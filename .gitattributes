@@ -1,0 +1,3 @@
+tools/*.sh text eol=lf
+toolchain.lock text eol=lf
+week1/** text eol=lf
