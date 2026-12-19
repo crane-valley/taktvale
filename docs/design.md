@@ -1,0 +1,265 @@
+# Taktvale engine design
+
+Design 0.2 · [Roadmap](roadmap.md) · [Overview](../README.md)
+
+Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the first 2D experiment. Player counts and performance numbers are research targets. Document versions are independent of save and protocol versions.
+
+## 1. Goals and boundaries
+
+| Workload | First experiment | Scope |
+| --- | --- | --- |
+| Cooperative 3D action for two to four players | Simultaneous hits on one enemy, dodging, hit zones, and rejoining a fight | One arena. Synchronize the poses and actions needed to resolve combat. |
+| Survival in a large persistent world | Crossing regions, building, transferring resources, waking dormant areas, and recovering after a crash | Start with one authoritative server. Transferring authority between servers is a separate research problem. |
+
+```text
+Client        input, prediction, interpolation, rendering, audio
+     |        commands / authoritative snapshots / confirmed events
+Server        admission, tick clock, ordering, interest management, storage
+     |        validated batches / transition results
+Engine core   time, identifiers, ordered events, replay
+     +-- Rules     combat, inventory, crafting, quests
+     +-- Space2D   tiles, axis-aligned boxes, 2D queries
+     +-- Space3D   region-local poses, capsules, 3D queries
+Proofs        specifications and proofs for each ruleset and spatial model
+```
+
+The local host plays both client and server roles in Phase 1. Phase 3 introduces a dedicated server. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
+
+### What the core can assume
+
+For ruleset and spatial model revision `R`, the transition has the following shape.
+
+```text
+Step_R(config, S[t], orderedCommands[t]) -> (S[t+1], E[t])
+```
+
+The host history code takes state, input, and event types plus a function that applies a batch. Each worker statically links one ruleset. Spatial dimensions, player counts, and record sizes belong to the ruleset. Only Room assumes two players, one input byte per tick, a 22-byte state, and a 32-bit tick counter.
+
+| Boundary | First implementation | Extension |
+| --- | --- | --- |
+| Timeline | Tick semantics, event order, save and restore, input correction | Each ruleset version supplies its types, encoding, and proofs. |
+| Space | `space2/tiles` owns integer coordinates and X-then-Y motion. | `space3` defines its own poses, collision, and terrain rules. |
+| Game | `games/room` owns the players, switch, and exit. | Extract `rules/combat` for the second game and `rules/inventory` later. |
+| Host | `host/local` owns input editing, the child process, and display. | Split into `host/server` and `host/client`. Specify network traffic separately from local IPC. |
+
+In Phase 1, run the same history and correction tests against a counter with no coordinates. Reject dependencies from shared host code to Room types. In Phase 4, run both 2D and 3D tests through the same history code. Revisit the boundary if that code needs dimension-specific branches.
+
+## 2. What determinism covers
+
+Successful runs should produce identical logical states and ordered events at every tick given the same rules, map and collision data, initial state, and accepted command stream. Network conditions can change which commands the server accepts. Replay consumes the accepted stream. If a later ruleset uses randomness, pin the generator version, state, and consumption order. Record external decisions as commands.
+
+| Layer | Evidence to retain |
+| --- | --- |
+| Simulation | Proofs of refinement against a reference specification, invariant preservation, canonical serialization, and replay composition |
+| I/O | A correspondence between accepted requests and completed replies, including the correct output prefix if a write stops early |
+| Host and network | Admission decisions, prediction corrections, applied event records, and reconnect tests |
+| Rendering, sound, and performance | Visual checks, duplicate playback tests, and measured latency distributions |
+
+The [proof obligations](#7-room-proof-obligations) apply to Room. Each new spatial model or persistence rule needs its own claims and evidence.
+
+## 3. Multiplayer timing and authority
+
+### Combat rules to establish in 2D
+
+From Phase 2, an entity reference is a pair of slot and generation. Increment the generation on release and retire slots at the generation limit. Keep simulation references separate from persistent IDs, connection IDs, and rendering handles.
+
+Start with fixed-capacity arrays. Read a single snapshot, admit actions, move, collect hits, aggregate damage, then process deaths and rewards.
+
+- Evaluate AI in entity ID order against the read-only snapshot.
+- A dodge grants invulnerability over a half-open interval starting on its admission tick. Aggregate valid hits from actors alive at the start of the tick simultaneously. Mutual defeat is possible.
+- Sort hit candidates by target ID, attack ID, and hit window. Apply each tuple once. Use a wide accumulator and clamp once at the end. Order deaths, rewards, and emitted events by stage and ID.
+- Fail the entire tick if the candidate buffer fills beyond capacity. Silently truncating it would make outcomes depend on enumeration order. Worker count and render frequency must not affect results.
+
+### Server input admission
+
+In Phase 3, only the server advances authoritative state at 60 Hz. Before stepping tick `t`, close its inbox. The input key consists of session, server-assigned player ID, and target tick. Clients issue inputs for increasing ticks and may resend recent identical inputs. Use packet sequence numbers to observe duplicates. Reordering alone does not invalidate a future input.
+
+Let `T` be the earliest open tick. Admit targets in `[T, T+12]`. Exclude expired inputs, old connection generations, and invalid actions. Identical retries collapse to one command. Missing inputs and conflicting values for a key at the deadline both yield neutral input. Sort by player ID and log accepted, missing, and conflicting inputs along with joins and departures.
+
+### Clock alignment
+
+Estimate the current server tick from tick numbers and send and receive times. In symmetric-delay tests with a one-way bound of `d` milliseconds, use `L = ceil(60d / 1000)`. Initially target `L + 2` ticks ahead. Fill startup and forward gaps with neutral inputs. A backward estimate must never assign a different action to an existing tick.
+
+Once per second, adjust the lead within 2–8 ticks. Add one for late inputs or subtract one for inputs too far in the future. Re-estimate the clock if both occur. Measure lateness and input-to-display latency on hardware before tuning these values.
+
+### Prediction and reconciliation
+
+Send a full snapshot every three ticks. A client predicts its own movement, dodge displacement and remaining time, attack recovery, provisional stamina use, and reversible effects. Interpolate other players. Use the last confirmed doors and platforms. Disable player pushing for Phase 3.
+
+Snapshot `S[k]` includes inputs through `k-1`. Discard earlier pending inputs and reapply only those from `k` onward. The server keeps resolved combat final. Clients wait for confirmation of hits, deaths, invulnerability outcomes, and rewards. Suppress movement during confirmed hit stun or death, and cancel invalidated effects. Keep interpolated poses out of gameplay decisions. The server replay proof excludes client predictions.
+
+The provisional prediction cap is **24 ticks** beyond the latest confirmed state. At 160 ms round trip plus 20 ms of one-way jitter, the symmetric test gives `L = 6`. Allow six ticks for delivery, two for snapshot cadence, one for phase offset, eight for input lead, and one for the resulting state. That totals 18 ticks. The remaining six cover two missed snapshots. Greater loss and clock drift can exhaust the budget. Stop prediction and request a full state at the limit. Room's local edit window remains 12 ticks.
+
+Check session, rules, map, and connection generation before accepting a newer snapshot. Deliver confirmed events on a separate numbered stream. Deduplicate them and request retransmission from the first gap. A snapshot does not acknowledge events. On reconnect, discard open inputs from the old generation and retain closed decisions. Fetch a snapshot and an event resume position for the same authoritative instant. Include rewards in state and suppress historical sounds.
+
+### Network acceptance test
+
+Run separate processes at round trips of 0, 80, and 160 ms with ±20 ms one-way jitter, 0%, 2%, and 5% loss, duplication, reordering, and a two-second disconnect.
+
+1. While inputs are pending, compare reconciled poses with an independent implementation.
+2. After recovery, stop inputs and freeze the test server at a common tick after the last target. Drain prediction and interpolation. Compare the local player's logical pose, recovery timers, and life state used for display with server state.
+3. Compare applied event numbers, contents, and order against the server log for each connection generation. Inject repeated prediction, ignored hit stun, and missing events to verify that the tests fail.
+4. Require zero confirmed state differences, duplicate event applications, and stale-generation inputs. Target resynchronization within two seconds of a stable connection. Record prediction errors, late input rates, and resynchronization frequency.
+
+## 4. Moving to 3D and persistent worlds
+
+### Coordinates and contact
+
+Phase 4 starts with a right-handed, Y-up space at 4,096 integer units per meter. Each region spans 64 meters per axis. Use signed 32-bit region coordinates and local components in `[0, 262144)`. Prove bounds on signed 64-bit intermediates. Normalize with floor division so a step of −1 from local zero lands at 262143 in the previous region. Reject region overflow. Rendering may use camera-relative floats, which stay outside physics.
+
+Start with upright capsules against static boxes. Reject overlapping spawn poses. Break contact-time ties by stable collider ID. Version attack paths as per-tick integer data independent of skeletal interpolation. Specify contact rounding, separation distance, iteration limits, and the stopping rule before implementation. Prove 3D physics separately. Combat rules can be tested against recorded contact decisions while that work is pending.
+
+### Persistence and recovery
+
+Phase 6 assumes one authoritative server, one transactional boundary, and stable persistent IDs. Every entity belongs to exactly one chunk. Cross-border collision references are read-only. Defer transfers into unloaded chunks.
+
+Give each move, resource transfer, and build operation an ID. Commit the source, destination, processed ID, result, and pending notification together before sending notifications. Recover from a consistent checkpoint and subsequent committed records. Test storage atomicity under faults as a separate assumption.
+
+An operation ID combines persistent issuer ID, generation, and increasing sequence number. Process operations in order per issuer. Hold future numbers and reject conflicting payloads for the same number. Persist the active generation and highest committed number. Return cached results for the most recent 1,024 operations. Older or expired retries require resynchronization without reapplying the operation. Deduplicate notifications by the same ID. Inject failures immediately before commit, after commit, and after notification. Retry operations on both sides of the retention boundary.
+
+### Chunk scheduling
+
+| Mode | Rule |
+| --- | --- |
+| Active | Advance at 60 Hz. |
+| Low | Every six ticks, run all six steps in order. Only isolated regions qualify. |
+| Sleep | Apply explicit dormancy rules to systems such as time-based growth. Exclude combat. |
+| Unloaded | Retain persistent state. Defer interactions until loading finishes. |
+
+At the start of a tick, conservatively bound movement, attack reach, and unprocessed travel in neighboring chunks. Catch both regions up to the same instant before possible contact, promote both to Active, and resolve boundaries in stable region ID order. Disable Low when bounds are unavailable. Defer interactions with unloaded regions without partial updates. Log their resume ticks and all mode changes.
+
+Sleep has its own semantics. Full-rate physics equivalence during sleep is outside the claim. Replicate each client's area of interest with periodic full recovery snapshots.
+
+At the end of Phase 2, measure bytes transferred, copy time, and validation cost per worker request. If one region exceeds budget, evaluate a resident worker with versioned checkpoints. A stateful worker needs a new deduplication contract and recovery proof before retries are safe.
+
+## 5. Phase 1 experiment
+
+Room is a local, two-player puzzle on a single screen. Step onto a switch to open the exit. The viewer shows the board, input history, up to 12 provisional ticks, and differences after an edit. Support pause, single-step, input editing, and replay. Online play comes later.
+
+Three outcomes define success.
+
+1. Prove movement, contact, device behavior, serialization, and replay against one mathematical specification. Termination and panic freedom depend on the execution assumptions.
+2. After successive edits within the last 12 unconfirmed ticks, match every state and event from a fresh independent replay. Changing display cadence must preserve the result for the same accepted inputs.
+3. Run the interactive demo at 60 Hz on a documented machine. Measure performance and test I/O and host history management separately.
+
+```text
+Host     [input log | timeline | audio | renderer]
+         -> request(map, S[t], inputs[t..n])
+         <- [(S[t+1], E[t]), ..., (S[n], E[n-1])]
+Worker   [framed I/O] -> [codec] -> [batch] -> [step]
+                                                  |
+                                     [motion] + [rules/room]
+```
+
+The proposed tree includes `core/{timeline,batch}`, `space2/tiles`, `formats/room_v1`, `games/room`, `bin/worker`, `host/`, `tests/vectors/`, and `toolchain.lock`. Separate implementation, specification, and proofs into `src/`, `specs/`, and `proofs/` within each verified module. Defer a public trait or scripting interface until a second game exercises the design.
+
+Keep the computation pure and single-threaded. Exclude wall time, randomness, pointer values, floating point, foreign calls, and variable-size dynamic allocation. Measure stack use and check fixed-array feasibility early.
+
+The host starts a worker with dedicated standard input and output pipes. Each request carries all its state so retries are independent of previous responses and elapsed time. Presentation never feeds back into simulation. Test reuse with another ruleset before generalizing. Rotation, rigid-body pushing, dynamic entity lifetimes, a generic entity component system, parallel execution, graphics verification, networking, and a full editor are outside Phase 1.
+
+## 6. Room rules, version 1
+
+| Property | Definition |
+| --- | --- |
+| Time | 60 ticks per second. State `S[t]` precedes input `I[t]`. The step returns `S[t+1]` and events `E[t]`. |
+| Map | Immutable 16 × 12 cells of 16 pixels each. The origin is top left. Positive axes point right and down. |
+| Terrain | 192 row-major bytes. Floor = 0, wall = 1, switch = 2, exit = 3. Exactly one switch and one exit. Treat the exterior as solid. |
+| Bodies | Two fixed players A and B. Each occupies an 8 × 8 pixel box at its top-left position. They can overlap each other. |
+| Spawn | A starts at (36, 36) px and B at (116, 36) px. Both centers must lie on floor and both bodies must be legal. Tick and both flags start at zero. |
+| Coordinates | 256 units per pixel, signed 32-bit components. Width 65536, height 49152, body size D = 2048, tile size T = 4096. Legal x is 0–63488 and y is 0–47104 inclusive. |
+| Input | One byte. Low nibble for A, high nibble for B. From least significant bit in each nibble, left, right, up, down. Opposites cancel. Each diagonal axis retains full speed. |
+| State | A 32-bit unsigned tick, four coordinates in A.x, A.y, B.x, B.y order, then Boolean latch and clear flags. The session fixes the map and rules. |
+
+### One tick
+
+1. Let `MAX = 2^32 - 1`. At MAX return End without advancing. If clear is already true, increment only the tick and emit no events.
+2. For each player, request −512, 0, or +512 units per axis. Resolve X first, then Y using the new X. On each axis take the longest prefix of one-unit steps for which every visited pose is legal. The path consists of two axis-aligned segments.
+3. A legal box `[x,x+D) × [y,y+D)` stays inside the map and has no positive-area overlap with any wall. Flush contact is legal. Clamp the target to the map before division. The orthogonal span covers cells from `floor(p/T)` to `floor((p+D-1)/T)`, at most two cells. Check walls only when the leading edge enters a new row or column. For positive motion stop at the near wall face minus D. For negative motion stop at the far face in increasing coordinate order. Prove that the displacement is smaller than T and crosses at most one boundary.
+4. A device is occupied when either center `(x+1024, y+1024)` falls in its cell, including its left and top edges. After both moves, flip the latch once on a false-to-true transition in aggregate switch occupancy. Emit `Toggle(newValue)`. A handoff that maintains occupancy does nothing.
+5. If the updated latch is on and the exit is occupied, set clear and emit `Clear`. At most two events occur, always Toggle before Clear. Advance the tick. Both devices remain traversable and walls never change.
+
+`Valid(M,S)` requires legal bodies and `clear == (latch && occupied(exit))`. Freezing the pose after completion preserves this invariant. At tick zero require the exact spawn state. Validity of a later snapshot alone establishes no history. Replay the inputs to establish reachability.
+
+## 7. Room proof obligations
+
+Define an independent reference function over integers and finite sequences. The specification must remain independent of the optimized implementation. These are proposed statements awaiting mechanical verification.
+
+| ID | Goal | Key checks |
+| --- | --- | --- |
+| P0 | Bound coordinates, arithmetic, and indices. Prove loop termination. | Check ranges before addition. Cover both edges and the final cell. Use the remaining count as a decreasing measure. |
+| P1 | Show that the fast axis solver equals the unit-step reference. | Distinguish contact from overlap. Prove the single-boundary lemma, first-wall safety, and maximal displacement. |
+| P2 | Prove that Step equals the single-valued reference transition and preserves validity. | Compose X and Y. Cover simultaneous entry, switch handoff, same-tick completion, and frozen states. Include a witness requiring actual movement. |
+| P3 | Prove both directions of the canonical codec for the same map and version. | For valid s, decoding its encoding returns s. For accepted bytes, encoding the decoded value returns the original bytes. Reject noncanonical forms. |
+| P4 | Prove that splitting, restoring, and replaying a corrected suffix preserves the whole trace. | Induct on input length using P2 and P3. Include every intermediate state and the ordered events. |
+| P5 | Relate every completed reply to an accepted request. Any partial write must be a correct prefix. | Maintain an I/O history invariant across short reads, short writes, EOF, and failures. Response deadlines and I/O termination remain separate. |
+
+### Replay law
+
+```text
+Run(M, s, []) = (s, [])
+Run(M, s, A) = (p, X)
+Run(M, decode_M(encode_M(p)).value, B_corrected) = (q, Y)
+----------------------------------------------------------
+Run(M, s, A ++ B_corrected) = (q, X ++ Y)
+```
+
+Assume a valid starting state, identical map and version, a shared prefix A, and `length(A) + length(B_corrected) <= MAX - s.tick`. Each trace entry pairs the new state with events stamped at the source tick. Run accepts finite sequences. The worker takes batches of up to 16 and composes them using P4. An over-budget batch returns End without changing state. The law applies only within budget.
+
+Claims about successful runs exclude process interruption, resource exhaustion, OS behavior, differences between the machine model and hardware, pixel or sound equality, and compatibility across rule versions.
+
+## 8. Room transport and local history
+
+### Wire format
+
+Version byte 1 identifies format 1 and rules 1 together. Allocate a new pair number if either changes. Replay prior logs only with their original rules. Reject unsupported pairs on connection and log load. The session pins the map bytes. Exclude request IDs from logical replay comparisons.
+
+Requests occupy 246 bytes and replies occupy 400 bytes. Encode fields explicitly in little-endian order without padding. Offsets below are inclusive.
+
+| Bytes | Contents |
+| --- | --- |
+| Both 0–15 | Bytes 0–3 are ASCII `RD2D`. Byte 4 is version 1, byte 5 is kind (1 request, 2 reply), byte 6 is status, byte 7 is count N. Bytes 8–15 hold a 64-bit unsigned request ID echoed in the reply. |
+| Request 16–207 | The 192 map bytes. Request status is zero and N ranges from 1 through 16. |
+| Request 208–229 | State, 22 bytes. Tick uses four bytes, each of four coordinates uses four, and each flag uses one byte restricted to 0 or 1. |
+| Request 230–245 | N input bytes followed by zeros to fill 16 bytes. |
+| Success 16–399 | Status zero and the same N. Sixteen 24-byte slots, each containing the next state, a Toggle byte (0 absent, 1 off, 2 on), and a Clear byte (0 or 1). Zero all unused slots. |
+| Error | Status 1 for invalid content or 2 for End. Count and the entire payload are zero. No partial success. |
+
+The event tick is the starting tick plus the zero-based slot index. The state tick is one greater. Extend P3 to canonical request and reply records, including error replies.
+
+- Validate request status, N, zero padding, every map constraint in section 6, spawn legality, state validity, and flag values. Return status 1 for violations. Then check `N <= MAX - tick`.
+- Drop the connection for invalid magic, version or kind, or mid-frame EOF. EOF between frames is a clean shutdown. Consume a complete frame before reporting a content error. Loop on partial reads and writes. Stop on I/O error or a write with zero progress. Allow one outstanding request and one writer per endpoint.
+- Assign increasing IDs, including a fresh ID for each retry. End the session before reuse. Check child generation, ID, count, consecutive ticks, states, event format, and pending input revision. The host tracks the child generation locally. Initial deadlines are five seconds at startup and 250 ms when warm.
+- On timeout, mismatched ID, early termination, or corruption, close the old pipes, restart, and retry once with unchanged history. Pause on another failure. Hold all effects until acceptance. Never retry a logical error automatically.
+
+A replay log contains four bytes of `RD2L`, a version byte, the full map, initial state, unsigned 32-bit input count, and exactly that many input bytes. Reject truncation, trailing bytes, and budget overflow. Enforce a separate host read limit. Replace edited bytes in place and preserve all other bits, even opposing inputs such as `0x03`. Keep toolchain metadata in a separate `replay.meta.json` file.
+
+### Confirmation and correction
+
+C is the next tick to execute. F is the first provisional tick. Maintain `0 <= F <= C <= MAX` and `C - F <= 12`. Avoid unsigned subtraction of 12 from either index. Retain up to 13 states from F through C and the inputs and events in `[F,C)`. At MAX permit correction and confirmation only.
+
+1. Normal play confirms each single-tick reply immediately. Editing mode permits changes only to provisional ticks. Stop at 12 pending ticks until explicit confirmation. Open a separate replay session to revisit confirmed history.
+2. For the earliest edit t, send `S[t]` and the corrected inputs in `[t,C)`. Validate the reply in temporary storage. Replace inputs, states from t+1 through C, and events in `[t,C)` atomically.
+3. Freeze C and F while a request or retry is pending. Show a busy indicator and reject further inputs, edits, and confirmations without queuing them. If the retry fails, preserve the unapplied proposal and pause without side effects until the user resumes or discards it.
+4. Only when F advances to F' may the host emit sounds and notifications in `[F,F')` in tick order. Deduplicate by session, tick, and kind. Provisional visuals can update immediately and must be reversible. Test duplicate playback within a session. External delivery across crashes has no exactly-once guarantee.
+
+## 9. Room regression tests
+
+### A stale snapshot changes the outcome
+
+Place walls at (4,4) and (5,5), the switch at (3,2), and the exit at (6,2). Every other cell is floor. Both players keep a top-left y of 36 px. Append seven zero bytes to each five-byte sequence. Set C to 12 and F to 0.
+
+| Run | First five inputs in hex | Events | Final x in pixels (A, B) | Clear |
+| --- | --- | --- | --- | --- |
+| Original | `12 12 12 12 12` | Toggle on at 3, Clear at 4 | 46, 106 | Yes |
+| Edit tick 3 | `12 12 12 10 12` | Toggle on then Clear, both at 4 | 44, 106 | Yes |
+| Then edit tick 4 | `12 12 12 10 10` | None | 42, 106 | No |
+
+If the first edit leaves the old `S[4]` in history, the second edit starts with the switch already on and incorrectly clears the room. Keep all three fixtures and compare every state and event against a fresh run after each edit.
+
+### Acceptance suite
+
+- Enumerate the 16 wall patterns in a 2 × 2 block away from devices and spawns. For each axis offset a cell boundary or that boundary minus D by −513, −512, −511, −1, 0, 1, 511, 512, and 513. Test legal placements with all 16 directional inputs against the unit-step reference. Include all four board corners and positions unreachable from regular movement.
+- Generate at least 100,000 transitions with a fixed seed. Split them evenly between ordinary trajectories and arbitrary valid states at tick 1 or later. Reject noninitial placements at tick zero. Compare every state byte and event with an independent integer implementation. Prove positive and negative witnesses separately.
+- Exercise correction depths 1–12, repeated and reverse-order edits, refusal of confirmed edits, ticks 0–12 and MAX−12 through MAX, counts 0, 1, 12, 16, and 17, exact and exceeded budgets, splits, and recombination. Replay at 30, 60, and 144 Hz display rates.
+- Split or cut frames at every byte boundary. Inject bad flags, unknown cells, duplicate devices, invalid bounds, stale IDs, restarts, and worker termination. Check for partial history updates and duplicate effects.
+- Record CPU, kernel, power settings, and build revision on fixed hardware. After warm-up, run three trials of 10,000 requests per workload. Measure p50, p95, p99, and maximum latency from host send through validation and history replacement. For this two-player demo, target p99 at or below 2 ms for one tick and 8 ms for a 12-tick correction in every trial. Report startup and rendered frame times separately.
