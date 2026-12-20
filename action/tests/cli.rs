@@ -518,5 +518,7 @@ mod playtest;
 #[path = "cli/mcp.rs"]
 mod mcp;
 
+#[path = "cli/room3.rs"]
+mod room3;
 #[path = "cli/session.rs"]
 mod session;

@@ -8,6 +8,8 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 **Current decision.** The [Phase 2 exit review](action-acceptance.md) supports starting Phase 3 with a bounded Rust session. The [offline session runner](session.md) tests input admission and replay. The [process lab](session-lab.md) checks prediction and recovery under simulated link faults in both host modes. The [local host recovery test](world-recovery.md) covers forced process termination around checkpoint publication. [Loopback TCP](loopback-join.md) checks version negotiation and rejoin across a planned host restart. The [acknowledgement tests](session-lab.md#acknowledgements-and-effect-captures) exercise lossy feedback and diagnose duplicate effects. Work on local 3D and world prototypes can proceed in parallel with outstanding acceptance checks. Keep the Phase 3 exit open for live LAN, authenticated platform identity, real relay routes, hardware budgets and independent agent trials. Keep agent-driven authoring, reproducible edits and replay as acceptance criteria through the 3D and persistent-world phases.
 
+**3D prototype.** [Lantern Tor](lantern-tor.md) exercises integer capsule motion, scripted traversal, tick inspection and first-difference reports on Windows and Linux. Track the camera, rendering checks, shared history and independent agent trials separately from the headless results.
+
 ## Seven phases
 
 | Phase | Playable experiment | Criteria for advancing, plus [agent trials](#coding-agent-acceptance) from Phase 2 |
