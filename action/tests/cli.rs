@@ -143,3 +143,210 @@ fn full_budget_replays() {
     let result = invoke(&["run"], &bytes, 0);
     assert_eq!(result["frames"][63]["after"]["tick"], 64);
 }
+
+fn compare(expected: &Value, observed: &Value, code: i32) -> Value {
+    let request = json!({"expected":expected,"observed":observed});
+    invoke(&["compare"], &serde_json::to_vec(&request).unwrap(), code)
+}
+
+fn golden() -> Value {
+    serde_json::from_slice(TRACE).unwrap()
+}
+
+#[test]
+fn compare_two_runs_reports_input_state_and_event_independently() {
+    let expected = invoke(&["run", "--sample"], &[], 0);
+    let mut case = sample();
+    case["commands"].as_array_mut().unwrap().remove(0);
+    let observed = invoke(&["run"], &serde_json::to_vec(&case).unwrap(), 0);
+    let result = compare(&expected, &observed, 3);
+    assert_eq!(result["classification"], "input_changed");
+    // Removing the dodge moves the hit from tick 2 to tick 1 in the same window.
+    assert_eq!(result["goals_equal"], true);
+    let first = &result["first"];
+    assert_eq!(
+        first["input"],
+        json!({"tick":0,"slot":0,"expected":{"actor":[0,1],"action":"dodge"},"observed":null})
+    );
+    assert_eq!(
+        first["state"],
+        json!({"tick":0,"phase":"after","state_tick":1,"path":"/slots/0/fighter/dodge_until","expected_id":[0,1],"observed_id":[0,1],"expected":2,"observed":0})
+    );
+    assert_eq!(first["event"]["tick"], 1);
+    assert_eq!(first["event"]["index"], 0);
+    assert_eq!(first["event"]["expected"]["hit"]["target"], json!([1, 1]));
+    assert_eq!(first["event"]["observed"]["hit"]["target"], json!([0, 1]));
+    assert_eq!(first["decision"], Value::Null);
+}
+
+#[test]
+fn a_goal_failure_alone_does_not_change_the_simulation() {
+    let mut case = sample();
+    case["goals"][0]["hp"] = json!(4);
+    let observed = invoke(&["run"], &serde_json::to_vec(&case).unwrap(), 3);
+    let result = compare(&golden(), &observed, 0);
+    assert_eq!(result["classification"], "identical");
+    assert_eq!(result["first_tick"], Value::Null);
+    assert_eq!(result["goals_equal"], false);
+    assert_eq!(
+        result["first"],
+        json!({"input":null,"decision":null,"state":null,"event":null})
+    );
+}
+
+#[test]
+fn repeated_hits_and_damage_precede_a_later_input_change() {
+    let expected = golden();
+    let mut observed = expected.clone();
+    let duplicate = expected["frames"][1]["events"][0].clone();
+    observed["frames"][1]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(duplicate.clone());
+    for (t, phase) in [(1, "after"), (2, "before")] {
+        observed["frames"][t][phase]["slots"][1]["fighter"]["hp"] = json!(1);
+    }
+    observed["frames"][2]["commands"][0]["action"] = json!("left");
+    let result = compare(&expected, &observed, 3);
+    assert_eq!(result["classification"], "divergence");
+    assert_eq!(result["first_tick"], 1);
+    assert_eq!(result["first"]["input"]["tick"], 2);
+    assert_eq!(
+        result["first"]["event"],
+        json!({"tick":1,"index":2,"expected":null,"observed":duplicate})
+    );
+    let state = &result["first"]["state"];
+    assert_eq!(state["tick"], 1);
+    assert_eq!(state["path"], "/slots/1/fighter/hp");
+    assert_eq!(state["expected"], 3);
+    assert_eq!(state["observed"], 1);
+    let reverse = compare(&observed, &expected, 3);
+    assert_eq!(reverse["first"]["event"]["expected"], duplicate);
+    assert_eq!(reverse["first"]["event"]["observed"], Value::Null);
+}
+
+#[test]
+fn equal_inputs_expose_order_ai_and_hidden_state_changes() {
+    let expected = golden();
+    let mut observed = expected.clone();
+    observed["frames"][3]["events"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    let result = compare(&expected, &observed, 3);
+    assert_eq!(result["classification"], "divergence");
+    assert_eq!(result["first"]["event"]["tick"], 3);
+    assert_eq!(result["first"]["event"]["index"], 0);
+    assert_eq!(result["first"]["state"], Value::Null);
+    let mut observed = expected.clone();
+    observed["frames"][0]["commands"][2]["action"] = json!("up");
+    let result = compare(&expected, &observed, 3);
+    assert_eq!(result["classification"], "divergence");
+    assert_eq!(result["first"]["input"], Value::Null);
+    assert_eq!(
+        result["first"]["decision"]["observed"]["actor"],
+        json!([2, 1])
+    );
+    let mut observed = expected.clone();
+    observed["frames"][1]["after"]["slots"][1]["fighter"]["attack"]["hit"][2] = Value::Null;
+    let result = compare(&expected, &observed, 3);
+    assert_eq!(
+        result["first"]["state"]["path"],
+        "/slots/1/fighter/attack/hit/2"
+    );
+    assert_eq!(result["first"]["state"]["expected"], 1);
+}
+
+#[test]
+fn distinguish_starting_states_and_different_horizons() {
+    let expected = golden();
+    let mut case = sample();
+    case["fighters"][0]["hp"] = json!(13);
+    let changed = invoke(&["run"], &serde_json::to_vec(&case).unwrap(), 3);
+    let result = compare(&expected, &changed, 3);
+    assert_eq!(result["classification"], "initial_state_changed");
+    assert_eq!(result["first"]["state"]["phase"], "before");
+    assert_eq!(result["first"]["state"]["state_tick"], 0);
+    let mut case = sample();
+    case["ticks"] = json!(5);
+    let short = invoke(&["run"], &serde_json::to_vec(&case).unwrap(), 3);
+    let result = compare(&expected, &short, 3);
+    assert_eq!(result["classification"], "duration_changed");
+    assert_eq!(result["first_tick"], 5);
+    assert_eq!(result["ticks"], json!({"expected":6,"observed":5}));
+}
+
+#[test]
+fn compare_rejects_incomplete_and_malformed_records() {
+    let expected = golden();
+    let inspect = invoke(&["inspect", "3", "--sample"], &[], 0);
+    let error = &compare(&expected, &inspect, 2)["error"];
+    assert_eq!(error["field"], "observed");
+    assert_eq!(error["code"], "incomplete_trace");
+    for (pointer, value, code) in [
+        ("/api", json!(2), "unsupported_version"),
+        ("/rules", json!(2), "unsupported_version"),
+        ("/goals", json!([]), "invalid_goals"),
+        ("/goals/0/status", json!("failed"), "invalid_goals"),
+        ("/frames/0/before/tick", json!(1), "invalid_frame"),
+        ("/frames/0/commands/1/actor", json!([0, 1]), "invalid_frame"),
+        (
+            "/frames/1/events/0/hit/attacker",
+            json!([2, 2]),
+            "invalid_frame",
+        ),
+        ("/frames/0/before/slots", json!([]), "invalid_comparison"),
+    ] {
+        let mut bad = expected.clone();
+        *bad.pointer_mut(pointer).unwrap() = value;
+        assert_eq!(compare(&bad, &expected, 2)["error"]["code"], code);
+    }
+    let mut bad = expected.clone();
+    bad["frames"][0]["before"]["extra"] = json!(false);
+    assert_eq!(
+        compare(&bad, &expected, 2)["error"]["code"],
+        "invalid_comparison"
+    );
+    assert_eq!(
+        invoke(&["compare", "--sample"], &[], 2)["error"]["code"],
+        "usage"
+    );
+}
+
+#[test]
+fn comparison_accepts_two_full_runs_and_enforces_its_own_byte_budget() {
+    let schema = invoke(&["schema"], &[], 0);
+    assert_eq!(schema["compare"]["max_bytes"], 524288);
+    assert_eq!(
+        schema["compare"]["schema"]["required"],
+        json!(["expected", "observed"])
+    );
+    let mut case = sample();
+    case["ticks"] = json!(64);
+    let run = invoke(&["run"], &serde_json::to_vec(&case).unwrap(), 0);
+    let mut input = serde_json::to_vec(&json!({"expected":run,"observed":run})).unwrap();
+    assert!(input.len() > 65536);
+    input.resize(524288, b' ');
+    assert_eq!(invoke(&["compare"], &input, 0)["goals_equal"], true);
+    input.push(b' ');
+    assert_eq!(
+        invoke(&["compare"], &input, 2)["error"],
+        json!({"code":"input_limit","max_bytes":524288})
+    );
+}
+
+#[test]
+fn report_empty_slot_generations_before_same_tick_inputs() {
+    let expected = golden();
+    let mut observed = expected.clone();
+    observed["frames"][2]["before"]["slots"][3]["generation"] = json!(2);
+    observed["frames"][2]["commands"][0]["action"] = json!("right");
+    let result = compare(&expected, &observed, 3);
+    assert_eq!(result["classification"], "divergence");
+    assert_eq!(result["first_tick"], 2);
+    let state = &result["first"]["state"];
+    assert_eq!(state["phase"], "before");
+    assert_eq!(state["path"], "/slots/3/generation");
+    assert_eq!(state["expected_id"], json!([3, 1]));
+    assert_eq!(state["observed_id"], json!([3, 2]));
+}

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use taktvale_action::{Action, Arena, Command, Error, Id, SLOTS, Side};
 
-const MAX_TICKS: u32 = 64;
+pub const MAX_TICKS: u32 = 64;
 
 #[derive(Debug, Serialize)]
 pub struct Fault {
@@ -15,9 +15,25 @@ pub struct Fault {
     field: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     location: Option<(usize, usize)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_bytes: Option<u64>,
 }
 
 impl Fault {
+    pub fn input_limit(max_bytes: u64) -> Self {
+        Self {
+            max_bytes: Some(max_bytes),
+            ..Self::new("input_limit")
+        }
+    }
+
+    pub fn at(code: &'static str, field: &str) -> Self {
+        Self {
+            field: Some(field.into()),
+            ..Self::new(code)
+        }
+    }
+
     pub fn new(code: &'static str) -> Self {
         Self {
             code,
@@ -25,6 +41,7 @@ impl Fault {
             reason: None,
             field: None,
             location: None,
+            max_bytes: None,
         }
     }
 }
@@ -66,18 +83,24 @@ pub struct Scenario {
     goals: Vec<Goal>,
 }
 
+pub fn decode<T: serde::de::DeserializeOwned + Serialize>(
+    bytes: &[u8],
+    code: &'static str,
+) -> Result<T, Fault> {
+    let data: T = serde_json::from_slice(bytes).map_err(|err| Fault {
+        location: Some((err.line(), err.column())),
+        ..Fault::new(code)
+    })?;
+    // Reject positional structs and missing nullable fields accepted by Serde.
+    if serde_json::from_slice::<Value>(bytes).map_err(|_| Fault::new(code))? != json!(&data) {
+        return Err(Fault::new(code));
+    }
+    Ok(data)
+}
+
 impl Scenario {
     pub fn parse(bytes: &[u8]) -> Result<Self, Fault> {
-        let case: Self = serde_json::from_slice(bytes).map_err(|err| Fault {
-            location: Some((err.line(), err.column())),
-            ..Fault::new("invalid_scenario")
-        })?;
-        // Serde also accepts positional sequences for named structs. Require the published object form.
-        if serde_json::from_slice::<Value>(bytes).map_err(|_| Fault::new("invalid_scenario"))?
-            != json!(&case)
-        {
-            return Err(Fault::new("invalid_scenario"));
-        }
+        let case: Self = decode(bytes, "invalid_scenario")?;
         if (case.format, case.rules, case.content) != (1, 1, 1) {
             return Err(Fault::new("unsupported_version"));
         }

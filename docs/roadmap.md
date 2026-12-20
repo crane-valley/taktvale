@@ -26,7 +26,7 @@ Pause feature work if old logs break, a proven contract weakens, an input applie
 
 ## Coding agent acceptance
 
-The [first Phase 2 sample](action.md) supports scripted combat, final HP goals and single-tick inspection on Windows and Linux. The full trials below remain open. Apply the [development tool contract](design.md#development-tools-for-coding-agents) alongside the existing gameplay and platform requirements. Budget the Phase 2 CLI, scenario runner, reducer, data editing, local MCP adapter and evaluation runs together. Run development trials locally. Keep external model calls out of routine CI.
+The [first Phase 2 sample](action.md) supports scripted combat, final HP goals, single-tick inspection and [replay comparison](action.md#compare-two-runs) on Windows and Linux. The full trials below remain open. Apply the [development tool contract](design.md#development-tools-for-coding-agents) alongside the existing gameplay and platform requirements. Budget the Phase 2 CLI, scenario runner, reducer, data editing, local MCP adapter and evaluation runs together. Run development trials locally. Keep external model calls out of routine CI.
 
 ### Phase 2 trials
 

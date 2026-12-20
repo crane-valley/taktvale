@@ -69,7 +69,8 @@ pub struct Arena {
     slots: [Slot; SLOTS],
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Hit {
     pub target: Id,
     pub attacker: Id,
@@ -77,7 +78,7 @@ pub struct Hit {
     pub window: u8,
 }
 
-#[derive(Debug, Eq, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Event {
     Hit(Hit),

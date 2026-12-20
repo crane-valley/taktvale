@@ -37,7 +37,7 @@ In Bash, pass a scenario directly with `taktvale run < action/examples/crossfire
 
 Each response is one compact JSON object followed by LF. It contains `api` and `status`. The bundled [schema](../action/scenario.schema.json) describes the input shape. Use integer literals, unique object keys and no unknown fields. The runner also checks the following limits and relationships.
 
-- Input is at most 65,536 bytes. Format, rules and content versions must each equal 1. Supply 1–64 ticks, 2–4 fighters including both sides, at most 256 commands and 1–4 distinct final HP goals for initial fighters.
+- A scenario is at most 65,536 bytes. Format, rules and content versions must each equal 1. Supply 1–64 ticks, 2–4 fighters including both sides, at most 256 commands and 1–4 distinct final HP goals for initial fighters.
 - Slots 0–3 start at generation 1. An actor ID is `[slot, generation]`. Death releases the slot and increments its generation. After generation 65535 the slot retires. Only library callers can spawn between ticks.
 - Each player may submit at most one command per tick. Omission means no new action. Reject stale IDs, enemy commands, out-of-range ticks and commands during an attack or dodge. A rejected step leaves the arena unchanged.
 
@@ -47,8 +47,52 @@ Each response is one compact JSON object followed by LF. It contains `api` and `
 | `sample` | Editable scenario under `sample` |
 | `run` | All frames and final goals |
 | `inspect TICK` | One frame at the zero-based source tick and the same final goals. The whole schedule must still be valid. |
+| `compare` | [First differences between two recorded runs](#compare-two-runs) |
 
 Exit 0 means success (`ok`). Exit 2 means `invalid`, with `error.code` and where available a line and column, field, tick or reason. No partial trace is returned. Exit 3 means `failed`. Every goal reports expected and observed HP, counting death as zero. A failed goal includes `hp_mismatch`. Exit 1 indicates a write failure.
+
+## Compare two runs
+
+Send `taktvale compare` a single JSON object with `expected` and `observed`. Each value is a complete API 1 `run` response, including its final goals. Record the builds and platforms alongside the traces. The command works offline and does not read paths or run either simulation again.
+
+Try removing the first dodge in PowerShell.
+
+```powershell
+$expected = taktvale run --sample | ConvertFrom-Json
+$case = (taktvale sample | ConvertFrom-Json).sample
+$case.commands = @($case.commands | Where-Object action -ne 'dodge')
+$observed = $case | ConvertTo-Json -Depth 12 -Compress | taktvale run | ConvertFrom-Json
+@{expected=$expected; observed=$observed} | ConvertTo-Json -Depth 24 -Compress | taktvale compare
+$LASTEXITCODE  # 3
+```
+
+Both runs meet the same HP goals. The first input difference is the missing dodge at tick 0. The first state difference is `/slots/0/fighter/dodge_until` in the resulting state at tick 1. The first event difference occurs during tick 1. The enemy hits player 0 one tick earlier, still only once in that window.
+
+### Read the result
+
+The result reports `classification`, the earliest source tick `first_tick`, both tick counts and `goals_equal`. It compares simulation data independently of goal checks. Two runs that fail the same goal can still have identical replays. Check the original `run` statuses for gameplay success.
+
+| Classification | Meaning |
+| --- | --- |
+| `identical` | All simulation records and lengths agree. Exit 0 and a null first tick. |
+| `initial_state_changed` | The two starting snapshots differ. |
+| `input_changed` | The first difference is an admitted player command. |
+| `divergence` | A state, AI decision or ordered event differs before any changed player input. |
+| `duration_changed` | The common prefix agrees. The first missing tick is the shorter run's length. |
+
+A difference returns exit 3. At each common tick compare the starting state first, then player commands, then AI decisions and results. Later input changes cannot hide earlier divergence. This identifies the first symptom, without inferring the cause.
+
+The four entries under `first` independently locate differences across the common prefix. Each reports the source tick and both values, or is null when that category agrees.
+
+- `input` and `decision` match commands by slot in ascending order and include actor IDs. A missing command has value null.
+- `state` identifies the before or after snapshot, its own tick, both slot generations and a JSON Pointer within that snapshot. Compare slots and arrays by index and object keys lexically. Report creation or removal of a whole object at its parent field.
+- `event` preserves order and duplicates. It reports the first unequal zero-based index and both events, with null for an absent event.
+
+### Comparison limits
+
+The [comparison schema](../action/compare.schema.json) is available under `compare.schema` in the `schema` response. Allow up to 524,288 input bytes for the pair. Each trace must cover ticks 0 through `ticks - 1` with consecutive frame numbers, at most four ordered commands and sixteen events per frame, and supported versions. Use compact JSON for long runs. A partial `inspect` result cannot substitute for a full trace.
+
+Exit 2 indicates an invalid request. Checks cover shape, versions, frame coverage, actor references, command order and goal status consistency. The comparator deliberately preserves recorded discrepancies such as repeated hits and inconsistent adjacent snapshots for diagnosis. It does not certify that either trace was produced by a legal playthrough.
 
 ## Rules 1
 
@@ -70,4 +114,4 @@ cargo +nightly-2026-08-15 test --locked --release
 
 Each profile compares the complete sample stdout with the same [golden trace](../action/tests/crossfire.trace.json). The tests also check 49 stationary duels against an independent damage schedule, repeated and reordered candidates, changes in input order, stale generations, invalid requests and goal failures.
 
-This is a headless prototype. The [Room proof](io-history.md) does not cover combat. Comparison with a checked subset, portable saves, release packaging, automated search, trace comparison and reduction, editing, MCP and the [agent trials](roadmap.md#phase-2-trials) remain open.
+This is a headless prototype. The [Room proof](io-history.md) does not cover combat. Comparison with a checked subset, portable saves, release packaging, automated search, failure reduction, editing, MCP and the [agent trials](roadmap.md#phase-2-trials) remain open.
