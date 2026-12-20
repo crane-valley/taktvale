@@ -110,13 +110,21 @@ impl Store {
     }
 }
 
+// Prefer repairing a damaged file before using an intact placeholder.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Slot {
+    Damaged,
+    Empty,
+    Saved(u32),
+}
+
 /// One full checkpoint per committed step, so recovery has no log tail.
 /// A failed publish ends the session. Reopen to resolve ambiguous failures.
 pub struct World {
     store: Store,
     session: Session,
     epoch: u32,
-    slots: [Option<u32>; 3],
+    slots: [Slot; 3],
     damaged: usize,
     stopped: bool,
 }
@@ -139,7 +147,7 @@ impl World {
             store,
             session: Session::new(1, arena),
             epoch: 1,
-            slots: [Some(arena.tick()), None, None],
+            slots: [Slot::Saved(arena.tick()), Slot::Empty, Slot::Empty],
             damaged: 0,
             stopped: false,
         })
@@ -161,7 +169,7 @@ impl World {
         let epoch = last
             .checked_add(1)
             .ok_or_else(|| invalid("Session generation exhausted"))?;
-        let mut slots = [None; 3];
+        let mut slots = [Slot::Damaged; 3];
         let mut newest: Option<Arena> = None;
         let mut damaged = 0;
         for (index, name) in SLOTS.iter().enumerate() {
@@ -171,7 +179,12 @@ impl World {
                 continue;
             }
             let bytes = read(&path)?;
-            if bytes == encode(b"TVP1", 1, &[]) {
+            if bytes.starts_with(b"TVP1") {
+                match checked(&bytes, b"TVP1", 0)? {
+                    Some(1) => slots[index] = Slot::Empty,
+                    Some(_) => return Err(invalid("Invalid placeholder generation")),
+                    None => damaged += 1,
+                }
                 continue;
             }
             let Some(id) = checked(&bytes, b"TVW1", SAVE_BYTES)? else {
@@ -183,10 +196,10 @@ impl World {
             }
             let arena = Arena::load(&bytes[8..8 + SAVE_BYTES])
                 .map_err(|_| invalid("Invalid world state"))?;
-            if slots.contains(&Some(arena.tick())) {
+            if slots.contains(&Slot::Saved(arena.tick())) {
                 return Err(invalid("Duplicate checkpoint boundary"));
             }
-            slots[index] = Some(arena.tick());
+            slots[index] = Slot::Saved(arena.tick());
             if newest.is_none_or(|a| arena.tick() > a.tick()) {
                 newest = Some(arena);
             }
@@ -248,7 +261,7 @@ impl World {
             SLOTS[slot],
             &encode(b"TVW1", self.epoch, &self.session.snapshot()),
         )?;
-        self.slots[slot] = Some(self.session.boundary());
+        self.slots[slot] = Slot::Saved(self.session.boundary());
         self.stopped = false;
         Ok(result)
     }

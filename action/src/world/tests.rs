@@ -201,3 +201,22 @@ fn killed_writer_releases_lock_and_replays_from_the_last_published_tick() {
         }
     }
 }
+
+#[test]
+fn damaged_placeholder_requires_recovery_and_is_repaired_before_an_empty_slot() {
+    for name in [SLOTS[1], SLOTS[2]] {
+        let path = Cleanup::new();
+        drop(World::create(&path.0, arena()).unwrap());
+        let file = path.0.join(name);
+        let mut bytes = fs::read(&file).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&file, bytes).unwrap();
+        assert!(World::resume(&path.0, false).is_err());
+        let mut resumed = World::resume(&path.0, true).unwrap();
+        assert_eq!(resumed.damaged_on_open(), 1);
+        assert_eq!(resumed.snapshot().unwrap(), arena().save());
+        resumed.advance().unwrap();
+        drop(resumed);
+        assert_eq!(World::resume(&path.0, false).unwrap().damaged_on_open(), 0);
+    }
+}
