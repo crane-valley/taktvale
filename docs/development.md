@@ -40,6 +40,8 @@ Run these commands from the worktree in PowerShell. [The Rust runner](../tools/c
 | `tools/contact.sh` | [Core isolation and short transfers](contact.md) |
 | `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
 | `tools/room.sh` | [Streaming worker, replay and history](replay.md) and the completion witness |
+| `tools/viewer.sh WORKER` | [Play, edit and replay](viewer.md) on WSLg or Linux with X11 and Vulkan |
+| `tools/check.sh accept WORKER` | [Fixed-seed comparisons and timing](viewer.md#latency) on an idle machine |
 | `tools/check.sh all` | All eight executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
@@ -63,6 +65,8 @@ The Windows worktree represents symlinks as text. Build on the native Linux file
 ## Pull request checks
 
 Every pull request into `main` runs **Taktvale CI** against the proposed merge. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
+
+Pull requests that change the viewer, host or viewer launcher also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
 
 Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 

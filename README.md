@@ -4,7 +4,9 @@ Taktvale is a game engine research project focused on deterministic simulation f
 
 The first experiment is a two-player puzzle in a single 2D room. Change an input from a few ticks ago, then compare the corrected run with a fresh replay. Every intermediate state and every event must agree, even after a second correction.
 
-**Phase 1 is in progress.** Room supports batches of up to 16 ticks and corrections to the last 12 provisional ticks. Try the [editable replay](docs/replay.md#try-successive-corrections) in a Linux terminal. The viewer and full I/O proof remain open.
+**[Play Moss Vault](docs/viewer.md)** in the Phase 1 Linux viewer. Guide both players, edit up to 12 provisional ticks, then replay the confirmed inputs. The [acceptance results](docs/viewer.md#recorded-run) cover the local experiment. The full I/O proof remains open.
+
+![Moss Vault](docs/moss-vault.png)
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
