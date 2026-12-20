@@ -8,7 +8,7 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 
 ![Moss Vault](docs/moss-vault.png)
 
-**[Run Crossfire](docs/action.md)** on Windows or Linux. The first Phase 2 sample runs a six-tick 2D encounter and lets you inspect any tick from the command line.
+**[Run Crossfire](docs/action.md)** on Windows or Linux. The first Phase 2 sample runs a six-tick 2D encounter and lets you inspect any tick or [compare two replays](docs/action.md#compare-two-runs) from the command line.
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.

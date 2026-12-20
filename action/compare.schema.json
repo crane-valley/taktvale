@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Taktvale action comparison v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expected", "observed"],
+  "properties": {"expected": {"$ref": "#/$defs/trace"}, "observed": {"$ref": "#/$defs/trace"}},
+  "$defs": {
+    "byte": {"type": "integer", "minimum": 0, "maximum": 255},
+    "word": {"type": "integer", "minimum": 0, "maximum": 65535},
+    "tick": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "id": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 3},{"$ref": "#/$defs/word"}]
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api", "format", "rules", "content", "ticks", "status", "frames", "goals"],
+      "properties": {
+        "api": {"const": 1},
+        "format": {"const": 1},
+        "rules": {"const": 1},
+        "content": {"const": 1},
+        "ticks": {"type": "integer", "minimum": 1, "maximum": 64},
+        "status": {"enum": ["ok", "failed"]},
+        "frames": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/frame"}},
+        "goals": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/goal"}}
+      }
+    },
+    "goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor", "expected", "observed", "status"],
+      "properties": {
+        "actor": {"$ref": "#/$defs/id"},
+        "expected": {"$ref": "#/$defs/byte"},
+        "observed": {"$ref": "#/$defs/byte"},
+        "status": {"enum": ["passed", "failed"]},
+        "code": {"const": "hp_mismatch"}
+      }
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "commands", "events", "after"],
+      "properties": {
+        "before": {"$ref": "#/$defs/snapshot"},
+        "commands": {"type": "array", "minItems": 0, "maxItems": 4, "items": {"$ref": "#/$defs/command"}},
+        "events": {"type": "array", "minItems": 0, "maxItems": 16, "items": {"$ref": "#/$defs/event"}},
+        "after": {"$ref": "#/$defs/snapshot"}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tick", "slots"],
+      "properties": {
+        "tick": {"$ref": "#/$defs/tick"},
+        "slots": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/slot"}}
+      }
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generation", "fighter"],
+      "properties": {
+        "generation": {"$ref": "#/$defs/word"},
+        "fighter": {"anyOf": [{"$ref": "#/$defs/fighter"},{"type": "null"}]}
+      }
+    },
+    "fighter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["side", "x", "y", "hp", "dodge_until", "attack"],
+      "properties": {
+        "side": {"enum": ["player", "enemy"]},
+        "x": {"$ref": "#/$defs/byte"},
+        "y": {"$ref": "#/$defs/byte"},
+        "hp": {"$ref": "#/$defs/byte"},
+        "dodge_until": {"$ref": "#/$defs/tick"},
+        "attack": {"anyOf": [{"$ref": "#/$defs/attack"},{"type": "null"}]}
+      }
+    },
+    "attack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "hit"],
+      "properties": {
+        "start": {"$ref": "#/$defs/tick"},
+        "hit": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {"anyOf": [{"$ref": "#/$defs/word"},{"type": "null"}]}
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor", "action"],
+      "properties": {
+        "actor": {"$ref": "#/$defs/id"},
+        "action": {"enum": ["left", "right", "up", "down", "attack", "dodge"]}
+      }
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["death"],
+          "properties": {"death": {"$ref": "#/$defs/id"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["hit"],
+          "properties": {"hit": {"$ref": "#/$defs/hit"}}
+        }
+      ]
+    },
+    "hit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attacker", "target", "start", "window"],
+      "properties": {
+        "attacker": {"$ref": "#/$defs/id"},
+        "target": {"$ref": "#/$defs/id"},
+        "start": {"$ref": "#/$defs/tick"},
+        "window": {"$ref": "#/$defs/byte"}
+      }
+    }
+  }
+}
