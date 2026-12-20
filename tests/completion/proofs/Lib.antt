@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+
+from Rattle.completion.crate.needs use main-returns-then-not-valid-goal,
+    main-returns-then-not-valid-2-goal, main-returns-goal
+from Rattle.terrain.specs use valid as terrain
+from Rattle.rules.specs use valid, step
+from Rattle.sweep.specs use walk
+from native.List use replicate, set, get_or
+from std.List use List
+from std.Path use ◌≡◌, refl
+from std.Bool use true, false
+from Prim.Native.Nat use ℕ
+
+abbrev board : List ℕ
+board = set (set (replicate 192 0) 35 2) 38 3
+
+map_ok : terrain board ≡ true
+unfolding replicate set get_or
+map_ok = refl
+
+spawn_ok : valid board (0, (9216, 9216), (29696, 9216), false, false) ≡ true
+unfolding replicate set get_or
+spawn_ok = refl
+
+live : valid board (4, (10752, 9216), (27648, 9216), false, false) ≡ true
+unfolding replicate set get_or
+live = refl
+
+finish : step board (4, (10752, 9216), (27648, 9216), false, false) 18 ≡
+    ((5, (11264, 9216), (27136, 9216), true, true), 2, true)
+unfolding replicate set get_or walk
+finish = refl
+
+pub main-returns-then-not-valid {𝓁} : main-returns-then-not-valid-goal {𝓁}
+main-returns-then-not-valid known = grind_qf (map_ok, spawn_ok)
+
+pub main-returns-then-not-valid-2 {𝓁} : main-returns-then-not-valid-2-goal {𝓁}
+main-returns-then-not-valid-2 known = grind_qf (live)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known = grind_qf (finish)
+
+pub ruleset default_tactic = (auto, with_elements)

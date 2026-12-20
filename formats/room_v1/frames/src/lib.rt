@@ -1,0 +1,133 @@
+#![targets("x86_64-linux")]
+
+use codec::{Raw, Word};
+use rules::{Slot, State};
+
+pub type Id = (Word, Word);
+pub type Header = (u8, u8, u8, u8, u8, u8, u8, u8, Id);
+pub type Request = (Id, State, u8);
+pub type WireIn = (Header, Raw, u8, [u8; 15]);
+pub type Reply = (Id, u8, Slot);
+pub type WireOut = (Header, Raw, u8, u8, [u8; 360]);
+
+#[total]
+fn padding(bytes: &[u8]) -> bool
+    ensures exact { result ≡ eqb (specs.nonzero bytes.now) 0 }
+{
+    let mut n = 0usize;
+    for &x in bytes {
+        if x != 0 {
+            n += 1;
+        }
+    }
+    n == 0
+}
+
+#[total]
+fn zeroed(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → bytes.now ≡ specs.replicate (length bytes.now) 0 }
+    ensures complete { bytes.now ≡ specs.replicate (length bytes.now) 0 → result ≡ true }
+{
+    padding(bytes)
+}
+
+#[total]
+pub fn framed(h: Header, kind: u8) -> bool
+    ensures exact { result ≡ (eqb h.0 82 && eqb h.1 68 && eqb h.2 50 && eqb h.3 68 && eqb h.4 1 && eqb h.5 kind) }
+{
+    h.0 == 82 && h.1 == 68 && h.2 == 50 && h.3 == 68 && h.4 == 1 && h.5 == kind
+}
+
+#[total]
+pub fn write_request(m: &[u8], q: Request) -> WireIn
+    requires { length m.now ≡ 192 }
+    requires valid { (specs.terrain m.now ≡ true) × (specs.valid m.now q.1 ≡ true) }
+    ensures exact { result ≡ specs.write_request q }
+    ensures accepted { specs.Accept m.now result }
+    ensures inverse { specs.read_request result ≡ q }
+{
+    ((82, 68, 50, 68, 1, 1, 0, 1, q.0), codec::encode(q.1), q.2, [0; 15])
+}
+
+#[total]
+pub fn read_request(m: &[u8], r: WireIn) -> Request
+    requires { specs.Accept m.now r }
+    ensures exact { result ≡ specs.read_request r }
+    ensures inverse { specs.write_request result ≡ r }
+{
+    (r.0.8, codec::decode(r.1), r.2)
+}
+
+#[total]
+pub fn write_reply(m: &[u8], q: Reply) -> WireOut
+    requires { specs.Allowed m.now q }
+    ensures exact { result ≡ specs.write_reply q }
+    ensures accepted { specs.Canonical m.now result }
+    ensures inverse { specs.read_reply result ≡ q }
+{
+    let n = if q.1 == 0 { 1 } else { 0 };
+    ((82, 68, 50, 68, 1, 2, q.1, n, q.0), codec::encode(q.2.0), q.2.1,
+        if q.2.2 { 1 } else { 0 }, [0; 360])
+}
+
+#[total]
+pub fn read_reply(m: &[u8], r: WireOut) -> Reply
+    requires { specs.Canonical m.now r }
+    ensures exact { result ≡ specs.read_reply r }
+    ensures inverse { specs.write_reply result ≡ r }
+{
+    (r.0.8, r.0.6, (codec::decode(r.1), r.2, r.3 == 1))
+}
+
+#[total]
+pub fn accept(m: &[u8], r: WireIn) -> bool
+    requires { length m.now ≡ 192 }
+    ensures sound { result ≡ true → specs.Accept m.now r }
+    ensures complete { specs.Accept m.now r → result ≡ true }
+{
+    framed(r.0, 1) && r.0.6 == 0 && r.0.7 == 1 && zeroed(&r.3) &&
+        terrain::valid(m) && r.1.5 <= 1 && r.1.6 <= 1 &&
+        rules::valid(m, codec::decode(r.1))
+}
+
+#[total]
+pub fn canonical(m: &[u8], r: WireOut) -> bool
+    requires { length m.now ≡ 192 }
+    ensures sound { result ≡ true → specs.Canonical m.now r }
+    ensures complete { specs.Canonical m.now r → result ≡ true }
+{
+    if !framed(r.0, 2) || r.0.6 > 2 || !zeroed(&r.4) ||
+            r.1.5 > 1 || r.1.6 > 1 || r.2 > 2 || r.3 > 1 {
+        return false;
+    }
+    let s = codec::decode(r.1);
+    if r.0.6 == 0 {
+        r.0.7 == 1 && rules::valid(m, s)
+    } else {
+        r.0.7 == 0 && s.0 == 0 && s.1.0 == 0 && s.1.1 == 0 &&
+            s.2.0 == 0 && s.2.1 == 0 && !s.3 && !s.4 && r.2 == 0 && r.3 == 0
+    }
+}
+
+#[total]
+pub fn respond(m: &[u8], r: WireIn) -> WireOut
+    requires { length m.now ≡ 192 }
+    ensures canonical { specs.Canonical m.now result }
+    ensures echo { result.0.8 ≡ r.0.8 }
+    ensures invalid { (specs.Accept m.now r → ⊥) → result.0.6 ≡ 1 }
+    ensures end { specs.Accept m.now r → (specs.decode r.1).0 ≡ 4294967295 → result.0.6 ≡ 2 }
+    ensures success {
+        specs.Accept m.now r → (specs.decode r.1).0 < 4294967295 →
+        specs.read_reply result ≡ (r.0.8, 0, specs.step m.now (specs.decode r.1) r.2)
+    }
+{
+    let empty = ((0, (0, 0), (0, 0), false, false), 0, false);
+    if !accept(m, r) {
+        return write_reply(m, (r.0.8, 1, empty));
+    }
+    let q = read_request(m, r);
+    if q.1.0 == 4294967295 {
+        return write_reply(m, (q.0, 2, empty));
+    }
+    write_reply(m, (q.0, 0, rules::step(m, q.1, q.2)))
+}

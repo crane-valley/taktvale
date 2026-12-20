@@ -1,0 +1,25 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn player(board: &[u8], x: i32, y: i32, keys: u8) -> (i32, i32)
+    requires { length board.now ≡ 192 }
+    requires bounds { specs.Bounded x y }
+    ensures bounds { specs.Bounded result.0 result.1 }
+    ensures motion { specs.Moved board.now x y keys result.0 result.1 }
+{
+    let (u, v) = sweep::pose(board, x as u32, y as u32, keys);
+    (u as i32, v as i32)
+}
+
+#[total]
+pub fn pair(board: &[u8], ax: i32, ay: i32, bx: i32, by: i32, input: u8) -> (i32, i32, i32, i32)
+    requires { length board.now ≡ 192 }
+    requires bounds { specs.Bounded ax ay × specs.Bounded bx by }
+    ensures bounds { specs.Bounded result.0 result.1 × specs.Bounded result.2 result.3 }
+    ensures first { specs.Moved board.now ax ay (input % 16) result.0 result.1 }
+    ensures second { specs.Moved board.now bx by (input / 16) result.2 result.3 }
+{
+    let a = player(board, ax, ay, input % 16);
+    let b = player(board, bx, by, input / 16);
+    (a.0, a.1, b.0, b.1)
+}

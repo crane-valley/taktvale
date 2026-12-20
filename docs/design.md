@@ -2,6 +2,8 @@
 
 Design 0.2 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
+[Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
+
 Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the first 2D experiment. Player counts and performance numbers are research targets. Document versions are independent of save and protocol versions.
 
 ## 1. Goals and boundaries
@@ -23,7 +25,7 @@ Engine core   time, identifiers, ordered events, replay
 Proofs        specifications and proofs for each ruleset and spatial model
 ```
 
-The local host plays both client and server roles in Phase 1. Phase 3 introduces a dedicated server. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
+The local host plays both client and server roles in Phase 1. Phase 3 introduces [player hosting and dedicated servers](hosting.md) with one portable Rust server library. A player-hosted session has one authority even when the client and server share a process. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
 
 ### What the core can assume
 

@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use Bool, eqb, leb, cond, ℕ,
+    ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌&&◌
+from Rattle.rules.specs use State
+
+abbrev pub Word : Type 0
+Word = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub bytes : ℕ → Word
+bytes x = (x % 256, (x / 256) % 256, (x / 65536) % 256, x / 16777216)
+
+abbrev pub value : Word → ℕ
+value b = b.0 + 256 * b.1 + 65536 * b.2 + 16777216 * b.3
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+abbrev pub Raw : Type 0
+Raw = Word × Word × Word × Word × Word × ℕ × ℕ
+
+abbrev pub encode : State → Raw
+encode s = (bytes s.0, bytes s.1.0, bytes s.1.1, bytes s.2.0, bytes s.2.1, bit s.3, bit s.4)
+
+abbrev pub decode : Raw → State
+decode r = (value r.0, (value r.1, value r.2), (value r.3, value r.4), eqb r.5 1, eqb r.6 1)
+
+abbrev pub flags : Raw → Bool
+flags r = leb r.5 1 && leb r.6 1

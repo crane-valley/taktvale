@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.terrain.crate.given use count-given
+from Rattle.terrain.specs use count as tally
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub count {𝓁} : count-given {𝓁, _}
+count = record {
+    loop-x = λ now. (now.n + tally now.d now.x-iterator ≡ tally now.d now.m.now) ×
+        (now.n + length now.x-iterator ≤ length now.m.now);
+}

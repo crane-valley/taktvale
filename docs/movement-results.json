@@ -1,0 +1,224 @@
+{
+  "recorded_commit": "3ce057fcbb09b30af5baf730db18eea97056f616",
+  "original_report_blob": "c4898d629f54debece5b3de5cfc931602c05bda2",
+  "build_seconds": 205.21,
+  "comparison": {
+    "adapter_wall_s": 0.002,
+    "cases": {
+      "corner": 256,
+      "edge": 256,
+      "multi-wall": 2048,
+      "orthogonal": 2051,
+      "overlap": 256,
+      "spawns": 256,
+      "wall-face": 3560
+    },
+    "input_sha256": "1d374070b2989d585d65ab032ac46e1d2b8f97c4ab94d05f92b3830bf1c5fae1",
+    "output_sha256": "3641f0a7d4ffb20abac0c601c5a726eff4bd5ebe29a03471efa0137843277050",
+    "reference_and_setup_s": 1.588,
+    "total": 8683
+  },
+  "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+  "input_sha256": {
+    "core/timeline/BUILD.bazel": "98bd9067d7d9300c3745b36a09eb536cc309155b0fa597ecd045374b68e870e4",
+    "core/timeline/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "core/timeline/src/lib.rt": "4922d85306f4ea668e8e13e5b714b8ab7c766964a932ef4d1d4e133aba1ab7d2",
+    "games/room/motion/BUILD.bazel": "60a60392ca59c7393c37f02147de922f748b90a18ac6abaf14e472285255622b",
+    "games/room/motion/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "games/room/motion/specs/Lib.antt": "5d3166d9cbab92f365b0ff9cbcb0f122bf524f6e31bbc8989560274fe40e9467",
+    "games/room/motion/src/lib.rt": "73f4e07dd1fc88d50f945ce198b85b41fcba0cf5e816ad58a2da4b8fce5cf893",
+    "space2/sweep/BUILD.bazel": "a2656ac782c76586724175a4a8423bc38d766aad6ef5869580d1ddd18b767b3f",
+    "space2/sweep/proofs/Lib.antt": "94007e33c38cc63d86f79d2802fc5205aa5799a579645614b302d70912cee7dd",
+    "space2/sweep/proofs/Path.antt": "06f69b03e24781cf3b53136febaa5f5f67d0b39978baf62e428e8ec446d95339",
+    "space2/sweep/specs/Lib.antt": "dd09256ac6f106dce97630579e8db04300b6e997752def27a459a67820e48351",
+    "space2/sweep/src/lib.rt": "1f2d515a3f095e259b682c8675710b5dbd7b4ae226dcb6fb9c0c1014fe7d7a7e",
+    "tests/movement/BUILD.bazel": "1f2e64017fbba4704b2a11da99cde4f6586a0b900c15d4fbbd87edd821715ae8",
+    "tests/movement/controls.py": "e201f837d1284f5c2c796e9e66b53e69ae24f6681eea099461eae101e986ad2a",
+    "tests/movement/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "tests/movement/reference.py": "55a4e6306a1384e1d413ef767e965f0ae161fab563bcd3a4ef9183066f9fe077",
+    "tests/movement/src/main.rt": "0245a51daf38451b93c0aab2d1105fe10d9b391152eadfd82bdc3559fe5b9f77",
+    "tests/movement/verify.py": "fc668beeeb753ce7e3da48c0a7592033854b6975de6a52ae6d8110aa86ed9d5f",
+    "tests/witness/BUILD.bazel": "c95c697a85ccce64240b48d5bc66445b9a87e3fc1b86fa188263dcf42ae42780",
+    "tests/witness/proofs/Lib.antt": "d6a0c8d8823b97d0ad7ac701ac797256c5fc5e5f90570a9e00dc3af0fc4e93e0",
+    "tests/witness/src/main.rt": "9cef6619d8d2ff58dfa7d77c32f5325af0330dbd54143fa97f3b9683d44c3031",
+    "toolchain.lock": "7e4265acd6fe3261f0c7ba8e6c52d41249dd2ba936d9e8e4425b0041cc13b81c",
+    "tools/movement.sh": "bff653a6d624df876932f5895c25d5ac95b27236af391595fa7ed83c87311343",
+    "tools/phase1.sh": "a69cfbe4353abd52322c4b0a813c0f28c7c18e9aa7c51a6a45655ec3384972e5",
+    "git-blob:ce6d3ac88c2a86aa126ba0f8aca346d95c7d2c01": "da041b8048e09be40119244ab13bd42fef184b3f6277db474ca80c19b0e2bbd3",
+    "git-blob:c8d081117ffc4818dace9dc703396015d0481c7a": "9daec5400da2ccc2a708c1377543f7ddba7be82e67ad50a69e367ce5993cd9f4",
+    "git-blob:e0ab5651ea1c81b672fc69acc77f074441083e14": "2acba882ee14e5b5ac7b8f94374ff10361ea182607e45ac614d4606ce7baa0b3"
+  },
+  "negative_controls": [
+    "wall",
+    "axis-order",
+    "player-input"
+  ],
+  "revision": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "rules": {
+    "//games/room/motion:motion": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//space2/sweep:sweep"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//space2/sweep:sweep": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//tests/movement:movement": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//games/room/motion:motion",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//tests/witness:witness": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//games/room/motion:motion",
+        "//space2/sweep:sweep",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "@rattle//library/access:access": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/alloc:alloc": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/global:global"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "alloc-unproved",
+        "object-unproved",
+        "vec-unproved"
+      ]
+    },
+    "@rattle//library/core:core": {
+      "axioms": [],
+      "deps": [],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "any-outline-unproved",
+        "mem-unproved",
+        "object-unproved",
+        "slice-disjoint-unproved"
+      ]
+    },
+    "@rattle//library/global:global": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/heap:heap": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/os:os": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/std:std": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/alloc:alloc",
+        "@rattle//library/global:global",
+        "@rattle//library/heap:heap",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "error-unproved",
+        "object-unproved",
+        "rc-object-counts-unproved",
+        "string-unproved",
+        "sync-arc-object-counts-unproved"
+      ]
+    }
+  },
+  "sha256": {
+    "movement": "5feebd0e7c8c633c69e677b50e0d50a37948c9c871397034504f1dbd40e28df2",
+    "movement.theorem": "d54809115375391d166f56784a1b0c0759ad9fb2540411b14071d5cae7260b55",
+    "movement.verdict": "5feebd0e7c8c633c69e677b50e0d50a37948c9c871397034504f1dbd40e28df2",
+    "witness": "e2d779de56f0b600897487ed8a978c280408bf9ada8d079b5f46e9dfd6c50244",
+    "witness.theorem": "a856c7573bb6a79f09821bbf7c10f7abcf848ab251a3e3aacc3df3dad4755d25",
+    "witness.verdict": "e2d779de56f0b600897487ed8a978c280408bf9ada8d079b5f46e9dfd6c50244"
+  }
+}

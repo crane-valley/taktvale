@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use List, pos, ℕ, ℤ, ◌≡◌, ◌≤ℤ◌
+from Rattle.sweep.specs use Legal, unit_pose
+
+abbrev pub Bounded : ℤ → ℤ → Type 0
+Bounded x y = (pos 0 ≤ℤ x) × (x ≤ℤ pos 63488) × (pos 0 ≤ℤ y) × (y ≤ℤ pos 47104)
+
+-- A legal start gives an exact result. The boundary still guarantees bounds for other starts.
+abbrev pub Moved : List ℕ → ℤ → ℤ → ℕ → ℤ → ℤ → Type 0
+Moved board x y keys u v =
+    (a b : ℕ) → x ≡ pos a → y ≡ pos b → Legal board a b →
+      let p = unit_pose board a b keys in
+      (u ≡ pos p.0) × (v ≡ pos p.1) × Legal board p.0 p.1

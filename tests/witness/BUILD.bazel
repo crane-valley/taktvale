@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "witness",
+    deps = [
+        "//games/room/motion",
+        "//space2/sweep",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,10 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let board = [0u8; 192];
+    let (ax, ay, bx, by) = motion::pair(&board, 9216, 9216, 29696, 9216, 0x12);
+    if ax == 9728 && ay == 9216 && bx == 29184 && by == 9216 { 0 } else { 1 }
+}

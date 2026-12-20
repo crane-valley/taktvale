@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "completion",
+    deps = [
+        "//formats/room_v1/frames",
+        "//games/room/rules",
+        "//games/room/terrain",
+        "//space2/sweep",
+        "@rattle//library/std",
+    ],
+)

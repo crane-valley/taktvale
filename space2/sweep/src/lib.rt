@@ -1,0 +1,77 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn open(board: &[u8], col: u32, row: u32) -> bool
+    requires { (length board.now ≡ 192) × (col < 16) × (row < 12) }
+    ensures { result ≡ specs.air board.now col row }
+{
+    board[(16 * row + col) as usize] != 1
+}
+
+#[total]
+fn clear(board: &[u8], vertical: bool, q: u32, i: u32) -> bool
+    requires { length board.now ≡ 192 }
+    requires span { q ≤ specs.limit (not vertical) }
+    requires cell { i < cond vertical 12 16 }
+    ensures { result ≡ specs.strip board.now vertical q i }
+{
+    let a = q / 4096;
+    let b = (q + 2047) / 4096;
+    if vertical {
+        open(board, a, i) && open(board, b, i)
+    } else {
+        open(board, i, a) && open(board, i, b)
+    }
+}
+
+#[total]
+fn axis(board: &[u8], vertical: bool, p: u32, q: u32, neg: bool, posi: bool) -> u32
+    requires { length board.now ≡ 192 }
+    requires along { p ≤ specs.limit vertical }
+    requires across { q ≤ specs.limit (not vertical) }
+    ensures bound { result ≤ specs.limit vertical }
+    ensures exact { result ≡ specs.fast (specs.strip board.now vertical q) (specs.limit vertical) p neg posi }
+{
+    if neg == posi {
+        return p;
+    }
+    if neg {
+        let t = if p < 512 { 0 } else { p - 512 };
+        if p / 4096 == t / 4096 || clear(board, vertical, q, t / 4096) {
+            t
+        } else {
+            (p / 4096) * 4096
+        }
+    } else {
+        let edge = if vertical { 47104 } else { 63488 };
+        let t = if p + 512 > edge { edge } else { p + 512 };
+        let cell = (t + 2047) / 4096;
+        if (p + 2047) / 4096 == cell || clear(board, vertical, q, cell) {
+            t
+        } else {
+            cell * 4096 - 2048
+        }
+    }
+}
+
+#[total]
+fn jump(board: &[u8], x: u32, y: u32, keys: u8) -> (u32, u32)
+    requires { length board.now ≡ 192 }
+    requires bounds { (x ≤ 63488) × (y ≤ 47104) }
+    ensures bounds { (result.0 ≤ 63488) × (result.1 ≤ 47104) }
+    ensures exact { result ≡ specs.destination board.now x y keys }
+{
+    let u = axis(board, false, x, y, keys % 2 == 1, keys / 2 % 2 == 1);
+    let v = axis(board, true, y, u, keys / 4 % 2 == 1, keys / 8 % 2 == 1);
+    (u, v)
+}
+
+#[total]
+pub fn pose(board: &[u8], x: u32, y: u32, keys: u8) -> (u32, u32)
+    requires { length board.now ≡ 192 }
+    requires bounds { (x ≤ 63488) × (y ≤ 47104) }
+    ensures bounds { (result.0 ≤ 63488) × (result.1 ≤ 47104) }
+    ensures refinement { specs.Legal board.now x y → specs.Legal board.now result.0 result.1 × (result ≡ specs.unit_pose board.now x y keys) }
+{
+    jump(board, x, y, keys)
+}

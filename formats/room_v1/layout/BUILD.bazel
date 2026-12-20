@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "layout",
+    deps = [
+        "//formats/room_v1/codec",
+        "//formats/room_v1/frames",
+    ],
+)

@@ -1,0 +1,639 @@
+{
+  "recorded_commit": "127a69d4c8842b04b168d8db4052b25c8c64138a",
+  "original_report_blob": "77428fbddc4b92259f55c7bf09b377044c47d57e",
+  "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+  "input_sha256": {
+    "bin/worker/BUILD.bazel": "1e5fa706fb5229e585899480068db37869b401c5b3b6de3129fee1cdf6264edf",
+    "bin/worker/proofs/Lib.antt": "fc6aec8b00c86d7aa2ce030fa2c1e057e28b4535a6dc7580008b53ee0fff608c",
+    "bin/worker/src/main.rt": "e4eb03810c83ee63e284a04c1228af5eaae7b3400d12a082d7f5a73a9982a8a3",
+    "core/timeline/BUILD.bazel": "98bd9067d7d9300c3745b36a09eb536cc309155b0fa597ecd045374b68e870e4",
+    "core/timeline/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "core/timeline/src/lib.rt": "4922d85306f4ea668e8e13e5b714b8ab7c766964a932ef4d1d4e133aba1ab7d2",
+    "formats/room_v1/codec/BUILD.bazel": "d7d2aa9c8ada035891f2ffc3df65048809044a0186c72a22c995891d886b30cf",
+    "formats/room_v1/codec/proofs/Lib.antt": "fc6aec8b00c86d7aa2ce030fa2c1e057e28b4535a6dc7580008b53ee0fff608c",
+    "formats/room_v1/codec/specs/Lib.antt": "a5c57542d9c02fa7b4c0361742f3b46577dd8410a542dd9b386a488ce8711651",
+    "formats/room_v1/codec/src/lib.rt": "4d768be6535ac2578f151779f2c8eb10f8686356cb180bf4d4854dc198151d65",
+    "formats/room_v1/frames/BUILD.bazel": "6441cb66d3ffa29238aa3908ac960ed0d5ba4b06dc5b31ef4e40726783668676",
+    "formats/room_v1/frames/proofs/Invariants.antt": "c4a791f19900486f5123c77103d64afb5cc14b9c110102ce65bdce58c9b1345c",
+    "formats/room_v1/frames/proofs/Lib.antt": "11ba7f4c1668e19df52f0fa4b450a516174c153ace6329dabae0a4136f1a550a",
+    "formats/room_v1/frames/specs/Lib.antt": "bd1f02ae71d45deeebba9e3b409655626f39c0eb8bd4ca38b9fce37129501d25",
+    "formats/room_v1/frames/src/lib.rt": "1169aea84afb844adc678c14ae73bba541a8c9f8f612cbd2ec9fed26984bcca1",
+    "formats/room_v1/layout/BUILD.bazel": "012f6e19fa83dd70632cace7c962bd74c5c7ced9447e161910b4b0082442c3e9",
+    "formats/room_v1/layout/proofs/Lib.antt": "fc6aec8b00c86d7aa2ce030fa2c1e057e28b4535a6dc7580008b53ee0fff608c",
+    "formats/room_v1/layout/specs/Lib.antt": "a44c87855142a7ba551d6e0dd76b2f08a9f91a6a03d101d95264fc9c4ebec3ee",
+    "formats/room_v1/layout/src/lib.rt": "dec711f5cdc214b0b5ff276ec6d1d6328f3acb20f920fcc7eb1c97c396a9c3de",
+    "games/room/BUILD.bazel": "51c84cbd9c29469046cb4941fc12688c84543c65d85ce6624abb3c069aed315e",
+    "games/room/motion/BUILD.bazel": "60a60392ca59c7393c37f02147de922f748b90a18ac6abaf14e472285255622b",
+    "games/room/motion/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "games/room/motion/specs/Lib.antt": "5d3166d9cbab92f365b0ff9cbcb0f122bf524f6e31bbc8989560274fe40e9467",
+    "games/room/motion/src/lib.rt": "73f4e07dd1fc88d50f945ce198b85b41fcba0cf5e816ad58a2da4b8fce5cf893",
+    "games/room/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "games/room/rules/BUILD.bazel": "f5e64970f1dc1c7db60bcf62b712e80216a1e8f972974dcbf450c90d7bb78c51",
+    "games/room/rules/proofs/Lib.antt": "fc6aec8b00c86d7aa2ce030fa2c1e057e28b4535a6dc7580008b53ee0fff608c",
+    "games/room/rules/specs/Lib.antt": "3eea58d263262a1fb12e3b872a3728a972aa2b8409174c2bbd34f92595d59bd1",
+    "games/room/rules/src/lib.rt": "438f44d45c46beaa0253b6c968318efab2615b07c97f2a53c36291d96f7f26d9",
+    "games/room/specs/Lib.antt": "9a21c33451721e2cf89356ca6d3b08aa78ac784c5085e6277fff21ab36738c84",
+    "games/room/src/main.rt": "556205399d2524267446ecd35b6a3505ac39c3ce51b44307f714247d7bbd8bb5",
+    "games/room/terrain/BUILD.bazel": "8485ff21b74e7ab5c0180c23320064cd60bd1172d680c8291c6a52d874c7e745",
+    "games/room/terrain/proofs/Invariants.antt": "812bb63ced54d47871186d28369357dd12231e95ba618740514e6a26d2098c2e",
+    "games/room/terrain/proofs/Lib.antt": "fc6aec8b00c86d7aa2ce030fa2c1e057e28b4535a6dc7580008b53ee0fff608c",
+    "games/room/terrain/specs/Lib.antt": "1a19bcd2d1fac2cad31c6661d14fccd02093dcf5bfb8beae06822287ffe17f63",
+    "games/room/terrain/src/lib.rt": "474312d01184cba571d70a959875163097b2cdc7373e98ab81b69defff4c943e",
+    "space2/sweep/BUILD.bazel": "a2656ac782c76586724175a4a8423bc38d766aad6ef5869580d1ddd18b767b3f",
+    "space2/sweep/proofs/Lib.antt": "94007e33c38cc63d86f79d2802fc5205aa5799a579645614b302d70912cee7dd",
+    "space2/sweep/proofs/Path.antt": "06f69b03e24781cf3b53136febaa5f5f67d0b39978baf62e428e8ec446d95339",
+    "space2/sweep/specs/Lib.antt": "dd09256ac6f106dce97630579e8db04300b6e997752def27a459a67820e48351",
+    "space2/sweep/src/lib.rt": "1f2d515a3f095e259b682c8675710b5dbd7b4ae226dcb6fb9c0c1014fe7d7a7e",
+    "space2/tiles/BUILD.bazel": "270a181b9fac81b5a3122f854fd23ffd09b1d958d6b9c9d199135831c7004d67",
+    "space2/tiles/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "space2/tiles/specs/Lib.antt": "7dd2025f144cbdce977b19cc9c8ca98d6d3169597a3301b8d46b130baff1d658",
+    "space2/tiles/src/lib.rt": "f51e743534ecfc3b1621a35a1351aaabded9ddd43256209bdbcd5186a5452c9d",
+    "tests/completion/BUILD.bazel": "9a224a9c97c258014d301f202883dbae80650dd1f7eaab55e7a21dec62776121",
+    "tests/completion/proofs/Lib.antt": "8d2bfe531a2a8925017e347201880154546c030c597b1a034944b80565b82cfc",
+    "tests/completion/src/main.rt": "cbfead1064dc01e4d04510c59fba9ea22fb5a36870bf739ffd9bfb802baf35d4",
+    "tests/movement/BUILD.bazel": "1f2e64017fbba4704b2a11da99cde4f6586a0b900c15d4fbbd87edd821715ae8",
+    "tests/movement/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "tests/movement/src/main.rt": "0245a51daf38451b93c0aab2d1105fe10d9b391152eadfd82bdc3559fe5b9f77",
+    "tests/witness/BUILD.bazel": "c95c697a85ccce64240b48d5bc66445b9a87e3fc1b86fa188263dcf42ae42780",
+    "tests/witness/proofs/Lib.antt": "d6a0c8d8823b97d0ad7ac701ac797256c5fc5e5f90570a9e00dc3af0fc4e93e0",
+    "tests/witness/src/main.rt": "9cef6619d8d2ff58dfa7d77c32f5325af0330dbd54143fa97f3b9683d44c3031",
+    "toolchain.lock": "7e4265acd6fe3261f0c7ba8e6c52d41249dd2ba936d9e8e4425b0041cc13b81c",
+    "tools/check.sh": "38d6ac60a1456ea269c1d3b3c01f82dd4afe716684108e08844c27c56aec206e",
+    "tools/check/Cargo.lock": "fc29fa85fbba6dd0937c2bd80d11446b1780df2c8037b1e9e49f39876c3acc8a",
+    "tools/check/Cargo.toml": "8a04517cdb916ff5a79b6c4f4108652feb59aae52e70083e1d4bbaf43617579f",
+    "tools/check/src/audit.rs": "e6cf1bf1954ee7355bda312aeae502e2426aacb5058ae664e1d3a3e45193c9fc",
+    "tools/check/src/io.rs": "c8eafb2beced05041e4d2089641be99fa32e4cb0605d8cffa9d01af23211edf1",
+    "tools/check/src/main.rs": "5766b0b5da7fac9b15893cddc1f22b619cacd93df63cfc4052ebacdee3542de5",
+    "tools/check/src/movement.rs": "c9c14dfb1ecc57807c3a51d3f4bc28a75353a9cb6ec294b6a0b89795c5cda9f5",
+    "tools/check/src/room.rs": "041ba396ee235ab244d96d18eecf02208d8f8b4637382c3e7f822ead9f9a0825",
+    "tools/movement.sh": "3f61e8c70a76e4555b7138810cce48b42e5a59c56130b59dfa048c416f6d527f",
+    "tools/phase1.sh": "13e2b160bb152938453648499d3f29b4dc0483a61f5c17d0afa7405080b4cb4b",
+    "tools/room.sh": "743acef10b6ca376c5dc945ce12b4f317f0eab0f222c70f01ef1d8e9a7fe12a3",
+    "git-blob:3c0354487eaf1db49208fc873e4629584810d488": "66a48bf97e763c81241b1c5b39aa60d6ea7a5da230180b3d2516376e178fd852",
+    "git-blob:75490b29c620f2a3e06eb7dec25a37d39048b6e1": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
+    "git-blob:39c8ea956ef7d564a774f456c69b355a71d6e0ab": "2ebcc163fcf66d9c2884416772fd18f85ef8abeb950df60fda6c69aec4ee7d07",
+    "git-blob:f36398369e04a28ea475236d66fbcf706660f428": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "git-blob:6cc04e947d45f073f83675d3e9c851f39b3b5749": "a85cbed84df18ac13b694c1c4de85aad439a4a48159464780ef6a702dfbe2c0b",
+    "git-blob:d5675a6bcd758e8c05c817915e362b8559672cec": "96c522099551a95da6b489c9e7bee4c16b8d45a92330bca29afe41956cbf183d"
+  },
+  "negative_controls": [
+    "core-leak",
+    "false-postcondition",
+    "broken-implementation",
+    "overlap",
+    "wall",
+    "axis-order",
+    "player-input",
+    "switch",
+    "weak-step",
+    "encoder",
+    "decoder",
+    "padding",
+    "layout",
+    "end"
+  ],
+  "revision": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "rules": {
+    "//bin/worker:worker": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//formats/room_v1/frames:frames",
+        "//formats/room_v1/layout:layout",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//core/timeline:timeline": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//echo:echo": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//formats/room_v1/codec:codec": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//games/room/rules:rules"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//formats/room_v1/frames:frames": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//formats/room_v1/codec:codec",
+        "//games/room/rules:rules",
+        "//games/room/terrain:terrain"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//formats/room_v1/layout:layout": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//formats/room_v1/codec:codec",
+        "//formats/room_v1/frames:frames"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//games/room/motion:motion": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//space2/sweep:sweep"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//games/room/rules:rules": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//space2/sweep:sweep"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//games/room/terrain:terrain": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//games/room:room": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//core/timeline:timeline",
+        "//space2/tiles:tiles",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//motion:motion": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//space2/sweep:sweep": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//space2/tiles:tiles": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//tests/completion:completion": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//formats/room_v1/frames:frames",
+        "//games/room/rules:rules",
+        "//games/room/terrain:terrain",
+        "//space2/sweep:sweep",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//tests/movement:movement": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//games/room/motion:motion",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//tests/witness:witness": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "//games/room/motion:motion",
+        "//space2/sweep:sweep",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "@rattle//library/access:access": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/alloc:alloc": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/global:global"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "alloc-unproved",
+        "object-unproved",
+        "vec-unproved"
+      ]
+    },
+    "@rattle//library/core:core": {
+      "axioms": [],
+      "deps": [],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "any-outline-unproved",
+        "mem-unproved",
+        "object-unproved",
+        "slice-disjoint-unproved"
+      ]
+    },
+    "@rattle//library/global:global": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/heap:heap": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/os:os": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/std:std": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/alloc:alloc",
+        "@rattle//library/global:global",
+        "@rattle//library/heap:heap",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "error-unproved",
+        "object-unproved",
+        "rc-object-counts-unproved",
+        "string-unproved",
+        "sync-arc-object-counts-unproved"
+      ]
+    },
+    "@rattle//tests/programs/cat:cat": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": false,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    }
+  },
+  "runner_sha256": "bea120316352e54d286f352ccde456bb531ed810898ccedb952466fd842ecf84",
+  "runs": [
+    {
+      "build_seconds": 363.054067488,
+      "tests": {
+        "movement": {
+          "adapter_wall_s": 0.010175527,
+          "cases": {
+            "corner": 256,
+            "edge": 256,
+            "multi-wall": 2048,
+            "orthogonal": 2051,
+            "overlap": 256,
+            "spawns": 256,
+            "wall-face": 3560
+          },
+          "input_sha256": "74058b5291776660275149336db606a429e9ec6c54b735b788dbbcbd7e48ff26",
+          "output_sha256": "62651ac5055d95ee6127886b71535d94f70547f881f05385abe55ebb6cbe5822",
+          "reference_and_setup_s": 0.039170234,
+          "total": 8683
+        },
+        "pipes": {
+          "cat": {
+            "bytes_each": 4357,
+            "exchanges": 1000,
+            "first_ms": 2.408149,
+            "max_warm_ms": 0.132282,
+            "pipe_capacity": 4096,
+            "short_host_reads": 1100,
+            "short_host_writes": 1000
+          },
+          "echo": {
+            "bytes_each": 4357,
+            "exchanges": 1000,
+            "first_ms": 15.495716,
+            "max_warm_ms": 28.43267,
+            "pipe_capacity": 4096,
+            "short_host_reads": 846369,
+            "short_host_writes": 1000
+          }
+        },
+        "probes": {
+          "bytes_each": 1,
+          "exchanges": 256,
+          "first_ms": 0.9841139999999999,
+          "max_warm_ms": 0.24423799999999998,
+          "pipe_capacity": 4096,
+          "short_host_reads": 0,
+          "short_host_writes": 0
+        },
+        "room": {
+          "cases": 822,
+          "comparison": {
+            "all-edges": 1,
+            "arbitrary": 256,
+            "bad-field": 7,
+            "both-events": 1,
+            "empty": 1,
+            "end": 1,
+            "exit": 1,
+            "framing": 6,
+            "fresh": 36,
+            "frozen": 1,
+            "handoff": 1,
+            "held": 1,
+            "invalid-before-end": 1,
+            "invalid-state": 11,
+            "last-tick": 1,
+            "last-unit": 1,
+            "one-short": 1,
+            "one-shot": 1,
+            "open-stdin": 1,
+            "padding": 15,
+            "simultaneous": 1,
+            "single": 1,
+            "spawn-device": 2,
+            "suffix": 29,
+            "terrain": 6,
+            "toggle-off": 1,
+            "truncated": 245,
+            "unknown-cell": 192
+          }
+        }
+      }
+    },
+    {
+      "build_seconds": 441.200970148,
+      "tests": {
+        "movement": {
+          "adapter_wall_s": 0.007262899,
+          "cases": {
+            "corner": 256,
+            "edge": 256,
+            "multi-wall": 2048,
+            "orthogonal": 2051,
+            "overlap": 256,
+            "spawns": 256,
+            "wall-face": 3560
+          },
+          "input_sha256": "74058b5291776660275149336db606a429e9ec6c54b735b788dbbcbd7e48ff26",
+          "output_sha256": "62651ac5055d95ee6127886b71535d94f70547f881f05385abe55ebb6cbe5822",
+          "reference_and_setup_s": 0.057473374,
+          "total": 8683
+        },
+        "pipes": {
+          "cat": {
+            "bytes_each": 4357,
+            "exchanges": 1000,
+            "first_ms": 3.2776549999999998,
+            "max_warm_ms": 4.979738,
+            "pipe_capacity": 4096,
+            "short_host_reads": 1142,
+            "short_host_writes": 1000
+          },
+          "echo": {
+            "bytes_each": 4357,
+            "exchanges": 1000,
+            "first_ms": 5.529382,
+            "max_warm_ms": 28.471159999999998,
+            "pipe_capacity": 4096,
+            "short_host_reads": 866125,
+            "short_host_writes": 1000
+          }
+        },
+        "probes": {
+          "bytes_each": 1,
+          "exchanges": 256,
+          "first_ms": 0.08909399999999999,
+          "max_warm_ms": 0.138515,
+          "pipe_capacity": 4096,
+          "short_host_reads": 0,
+          "short_host_writes": 0
+        },
+        "room": {
+          "cases": 822,
+          "comparison": {
+            "all-edges": 1,
+            "arbitrary": 256,
+            "bad-field": 7,
+            "both-events": 1,
+            "empty": 1,
+            "end": 1,
+            "exit": 1,
+            "framing": 6,
+            "fresh": 36,
+            "frozen": 1,
+            "handoff": 1,
+            "held": 1,
+            "invalid-before-end": 1,
+            "invalid-state": 11,
+            "last-tick": 1,
+            "last-unit": 1,
+            "one-short": 1,
+            "one-shot": 1,
+            "open-stdin": 1,
+            "padding": 15,
+            "simultaneous": 1,
+            "single": 1,
+            "spawn-device": 2,
+            "suffix": 29,
+            "terrain": 6,
+            "toggle-off": 1,
+            "truncated": 245,
+            "unknown-cell": 192
+          }
+        }
+      }
+    }
+  ],
+  "sha256": {
+    "cat": "ba81ad48646e243bb6ae3655d46ead153eefb3381e969db2b43f7eed4635f84f",
+    "cat.theorem": "db0e7e1286ce1ca0149dc3e84ea75404bf4e91ee40162ff045fc4cb10fdff4d2",
+    "cat.verdict": "ba81ad48646e243bb6ae3655d46ead153eefb3381e969db2b43f7eed4635f84f",
+    "completion": "2ea56e631aceaf1f466c170eb4a63dc7d11e96e5f0a949a9b63a8c49a36afe9e",
+    "completion.theorem": "ab208ff7160fa1220c326efe53c3fec6e65406ae5cc859d7c5d69c937d955c0c",
+    "completion.verdict": "2ea56e631aceaf1f466c170eb4a63dc7d11e96e5f0a949a9b63a8c49a36afe9e",
+    "echo": "4b737eec982407dca6f9230b39415ff97b9d70fec6e3bf3daa0456e4b41b519b",
+    "echo.theorem": "cafcf9c1e13dbfc2c5f3cb61a14a9fe46e7dc4f0b5c7526aed2bf7037e4679f4",
+    "echo.verdict": "4b737eec982407dca6f9230b39415ff97b9d70fec6e3bf3daa0456e4b41b519b",
+    "motion": "a9221ccfacc0eea0a0352d35c0b1e9f5cd48de75f0b1e1a191cff319cc2475c4",
+    "motion.theorem": "8b1201d453954dffb179fac7810e1b5d48289e3404c831eb7ccf2a7a1ab45e3f",
+    "motion.verdict": "a9221ccfacc0eea0a0352d35c0b1e9f5cd48de75f0b1e1a191cff319cc2475c4",
+    "movement": "5feebd0e7c8c633c69e677b50e0d50a37948c9c871397034504f1dbd40e28df2",
+    "movement.theorem": "d54809115375391d166f56784a1b0c0759ad9fb2540411b14071d5cae7260b55",
+    "movement.verdict": "5feebd0e7c8c633c69e677b50e0d50a37948c9c871397034504f1dbd40e28df2",
+    "room": "bea4827e343b73c64047f77c976276e4a26ff6f2c0b175fd9534252dcb733289",
+    "room.theorem": "54d093f12dd091af134d6da935b6034240c19c5adabd23a38a6c837a2c450c16",
+    "room.verdict": "bea4827e343b73c64047f77c976276e4a26ff6f2c0b175fd9534252dcb733289",
+    "witness": "e2d779de56f0b600897487ed8a978c280408bf9ada8d079b5f46e9dfd6c50244",
+    "witness.theorem": "a856c7573bb6a79f09821bbf7c10f7abcf848ab251a3e3aacc3df3dad4755d25",
+    "witness.verdict": "e2d779de56f0b600897487ed8a978c280408bf9ada8d079b5f46e9dfd6c50244",
+    "worker": "eaa2b29b12593c385e56a69a558dd133ed714f53bc052148ddde8c1a09a92e2b",
+    "worker.theorem": "e0b2b06ef5ec6cd785bb0f849e821d7fd24e5c4ef2a76519fe8301a6cac100ac",
+    "worker.verdict": "eaa2b29b12593c385e56a69a558dd133ed714f53bc052148ddde8c1a09a92e2b"
+  },
+  "suite": "all"
+}

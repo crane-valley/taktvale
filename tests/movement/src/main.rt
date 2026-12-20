@@ -1,0 +1,37 @@
+//! Batch differential-test adapter. This is separate from the Room wire format.
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn main() -> u8 {
+    let mut input = io::stdin();
+    let mut output = io::stdout();
+    let mut header = [0u8; 1];
+    let mut board = [0u8; 192];
+    let mut data = [0u8; 9];
+    loop {
+        if input.read_exact(&mut header).is_err() {
+            return 1;
+        }
+        if header[0] == 0 {
+            return if output.flush().is_ok() { 0 } else { 1 };
+        }
+        if input.read_exact(&mut board).is_err() || input.read_exact(&mut data).is_err() {
+            return 1;
+        }
+        let ax = u16::from_le_bytes([data[0], data[1]]) as i32;
+        let ay = u16::from_le_bytes([data[2], data[3]]) as i32;
+        let bx = u16::from_le_bytes([data[4], data[5]]) as i32;
+        let by = u16::from_le_bytes([data[6], data[7]]) as i32;
+        if ax > 63488 || ay > 47104 || bx > 63488 || by > 47104 {
+            return 2;
+        }
+        let (x, y, u, v) = motion::pair(&board, ax, ay, bx, by, data[8]);
+        for coord in [x, y, u, v] {
+            if output.write_all(&coord.to_le_bytes()).is_err() {
+                return 1;
+            }
+        }
+    }
+}

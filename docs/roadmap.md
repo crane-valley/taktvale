@@ -2,36 +2,38 @@
 
 Plan 0.2 · [Engine design](design.md) · [Overview](../README.md)
 
-Start with a single-screen 2D puzzle to establish the transition and replay laws. Introduce cooperative play and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
+Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
 
 ## Seven phases
 
 | Phase | Playable experiment | Criteria for advancing |
 | --- | --- | --- |
 | 1 | Local 2D cooperative puzzle with an editable replay | Check [P0–P4](design.md#7-room-proof-obligations), compare against an independent implementation, and replace corrected history consistently. Limit the verification claim to the core if P5 remains open. |
-| 2 | 2D action with generation-based entity IDs, attacks, dodges, and AI | Reject stale IDs. Count at most one hit per attack, target, and window. Permuting storage and candidate enumeration must preserve canonical results. |
-| 3 | Dedicated 2D server and two to four clients | Demonstrate convergence under delay, loss, reordering, and reconnection. Compare the accepted server log with an offline replay. |
+| 2 | 2D action with generation-based entity IDs, attacks, dodges, and AI | Reject stale IDs. Count at most one hit per attack, target, and window. Permuting storage and candidate enumeration must preserve canonical results. Compare [native Windows and Linux replays](hosting.md#acceptance-gates) with the checked subset. |
+| 3 | 2D player host on Windows and dedicated server on Linux, two to four players | Demonstrate convergence under delay, loss, reordering, and reconnection. Exercise LAN and relay routes, host loss and checkpoint restart. Compare both modes with an offline replay. |
 | 4 | One 3D room with capsule movement and a camera that moves from fixed to free | Preserve test cases for coordinate normalization, initial overlap, steps, corners, and simultaneous contacts. Keep all 2D replays passing. |
 | 5 | Four players fighting one large enemy in 3D | Run a 30-minute session covering simultaneous attacks, dodges, rejoining, and defeat rewards. Match outcomes and rewards to the server record. |
-| 6 | Gathering, construction, crafting, and saving across four chunks in a 2 × 2 layout | Interrupt and recover border crossings. Require zero loss or duplication under retries. Check sleep and wake semantics. |
+| 6 | Gathering, construction, crafting, and saving across four chunks in a 2 × 2 layout | Interrupt and recover border crossings. Require zero loss or duplication under retries. Check sleep and wake semantics and move closed worlds between host platforms. |
 | 7 | A streamed world with many simulated creatures | Test 4, 8, 16, then 32 simulated connections. Measure tick time, bandwidth, memory, and recovery time before setting capacity limits. |
+
+Before introducing a new runtime or moving rules to a new target, apply the [language and runtime gates](languages.md). Record the evidence with the phase results.
 
 Budget only Phase 1 initially. At every phase boundary, record proof effort, rebuild time, runtime cost, and gaps in verification. Use those measurements to estimate the next phase.
 
 Pause feature work if old logs break, a proven contract weakens, an input applies twice, or a state difference cannot be reproduced. Version any specification change and test migration.
 
-## Phase 1 research budget
+## Phase 1 milestones
 
-Allow twelve weeks for one experienced systems developer with AI assistance. The time needed to learn the proof system and discharge the obligations is uncertain. Treat each checkpoint as a decision about scope. An open obligation cannot become an implicit assumption in a later phase.
+Advance when the evidence for each milestone is reproducible. Record actual build and test durations with their inputs. Carry any open obligations forward explicitly.
 
-| Period | Work | Evidence to continue |
+| Milestone | Work | Evidence to continue |
 | --- | --- | --- |
-| Week 1 | Build the pinned toolchain in an isolated 64-bit environment. Check complete binaries for the bundled stream-copy example, a minimal move, and a pipe echo worker. | Keep verification verdicts, dependencies, axiom lists, and clean rebuild results. A false postcondition must fail. Document the trusted components required for I/O. |
-| Week 2 | Check build dependencies for leaks of Room types into the core. Establish initial validity and horizontal motion against one wall. Run 1,000 pipe exchanges with short reads and writes. | Each response must arrive while the input pipe remains open. If this fails, use finite file replay and defer live interaction. Re-estimate effort from proof time and rework. |
-| Weeks 3–5 | Cover the movement parts of P0–P2, both axes, contacts, board edges, corners, and both players. | Show that the optimized solver matches the specification. If blocked, prove and benchmark unit steps first. |
-| Weeks 6–8 | Add devices and completion. Finish P2 and P3 and build a single-request worker. | Pass the [three replay fixtures](design.md#9-room-regression-tests), simultaneous occupancy tests, invalid-input cases, and both codec proofs. Reduce scope to one map if necessary. |
-| Weeks 9–10 | Address P4, batch replies, the P5 I/O invariant, and host history. | Pass successive edits at every supported depth in Room and the counter. Report pure computation proofs separately from observed I/O behavior if P5 is open. |
-| Weeks 11–12 | Complete the viewer, measure performance, rebuild cleanly, and obtain an independent review. | Run 100,000 transitions, inject faults, repeat negative tests, and record which executable each proof covers. Report only results supported by evidence. |
+| [Toolchain probes](probes.md) | Build the pinned toolchain in an isolated 64-bit environment. Check complete binaries for the bundled stream-copy example, a minimal move, and a pipe echo worker. | Keep verification verdicts, dependencies, axiom lists, and clean rebuild results. A false postcondition must fail. Document the trusted components required for I/O. |
+| [Wall contact and pipes](contact.md) | Check build dependencies for leaks of Room types into the core. Establish initial validity and horizontal motion against one wall. Run 1,000 pipe exchanges with short reads and writes. | Each response must arrive while the input pipe remains open. If this fails, use finite file replay and defer live interaction. Re-estimate effort from proof time and rework. |
+| [Paired movement](movement.md) | Cover the movement parts of P0–P2, both axes, contacts, board edges, corners, and both players. | Show that the optimized solver matches the specification. If blocked, prove and benchmark unit steps first. |
+| [Room and codec](room.md) | Add devices and completion. Finish P2 and P3 and build a single-request worker. | Pass the [three replay fixtures](design.md#9-room-regression-tests), simultaneous occupancy tests, invalid-input cases, and both codec proofs. Reduce scope to one map if necessary. |
+| Replay and history | Address P4, batch replies, the P5 I/O invariant, and host history. | Pass successive edits at every supported depth in Room and the counter. Report pure computation proofs separately from observed I/O behavior if P5 is open. |
+| Viewer and acceptance | Complete the viewer, measure performance, rebuild cleanly, and obtain an independent review. | Run 100,000 transitions, inject faults, repeat negative tests, and record which executable each proof covers. Report only results supported by evidence. |
 
 Stop engine expansion if the one-axis proof cannot be reproduced or the checker accepts a false postcondition. Reduce the problem to a minimal case for the toolchain fork. If only transport is blocked, prioritize an offline replay utility. Report performance for the exact build covered by each claim.
 
