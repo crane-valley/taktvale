@@ -69,6 +69,20 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
         return playtest::search(case, limit);
     }
     match args.as_slice() {
+        [op] if op == "resume" => {
+            return scenario::checkpoint::resume(&read_input(input, MAX_BYTES)?);
+        }
+        [op, tick] | [op, tick, _]
+            if op == "checkpoint" && (args.len() == 2 || args[2] == "--sample") =>
+        {
+            let tick = tick.parse().map_err(|_| Fault::new("invalid_tick"))?;
+            let case = if args.len() == 3 {
+                Scenario::parse(SAMPLE.as_bytes())?
+            } else {
+                Scenario::parse(&read_input(input, MAX_BYTES)?)?
+            };
+            return scenario::checkpoint::create(case, tick);
+        }
         [op] | [op, _] if op == "reduce" => {
             let limit = args.get(1).map_or(Ok(MAX_ATTEMPTS), |v| {
                 v.parse()
@@ -111,6 +125,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
                         "operations":["show","preview ACTOR TICKS","apply ID","undo ACTOR REVISION","run [VERSION]"],
                         "max_ticks":taktvale_action::MAX_WINDUP, "max_bytes":windup::MAX_BYTES, "max_records":windup::CAPACITY
                     },
+                    "checkpoint": {"version":1,"state_bytes":taktvale_action::SAVE_BYTES,"max_bytes":MAX_BYTES,"resume_input":"full checkpoint response"},
                     "reduce": {"max_attempts": MAX_ATTEMPTS,"input":"schema"},
                     "artifact": {"version":1,"max_bytes":artifact::MAX_BYTES,"id":"sha256","file":"taktvale-<id>.json"},
                     "compare": {
@@ -173,7 +188,7 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     (code, result)

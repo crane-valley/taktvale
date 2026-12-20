@@ -104,6 +104,9 @@ impl Corpus {
             if t % 2 == 0 {
                 inputs.reverse();
             }
+            let restored = Arena::load(&arena.save()).unwrap();
+            assert_eq!(restored, arena);
+            arena = restored;
             let frame = arena.step(&inputs).unwrap();
             assert_eq!(frame.after.tick, t as u32 + 1);
             self.output.extend(encode(frame));

@@ -1,3 +1,4 @@
+pub mod checkpoint;
 pub mod playtest;
 pub mod reduce;
 
@@ -204,12 +205,32 @@ impl Scenario {
     }
 
     fn simulate(&self) -> Result<(Vec<Outcome>, Vec<taktvale_action::Frame>), Fault> {
+        self.simulate_with(None)
+    }
+
+    fn simulate_with(
+        &self,
+        checkpoint: Option<(u32, Arena)>,
+    ) -> Result<(Vec<Outcome>, Vec<taktvale_action::Frame>), Fault> {
         let (mut arena, goals) = self.initial()?;
         let mut commands = self.commands.clone();
         commands.sort_by_key(|c| (c.tick, c.actor));
         let mut commands = commands.into_iter().peekable();
         let mut frames = Vec::new();
-        for t in 0..self.ticks {
+        for t in 0..=self.ticks {
+            // Validate reachability against the prefix before continuing from
+            // the decoded state. The terminal boundary must be checked too.
+            if let Some((cut, saved)) = checkpoint
+                && t == cut
+            {
+                if saved != arena {
+                    return Err(Fault::new("checkpoint_mismatch"));
+                }
+                arena = saved;
+            }
+            if t == self.ticks {
+                break;
+            }
             let mut actions = Vec::new();
             while let Some(c) = commands.next_if(|c| c.tick == t) {
                 actions.push(Command {
