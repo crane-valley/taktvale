@@ -11,6 +11,8 @@ cargo run --locked --example world_lab -- create uninterrupted 64
 
 Compare the second and third JSON results. Both end at boundary 64 with identical `state` bytes. The resumed run starts at 17 with a higher `generation`. Concatenate the first two `events` arrays to compare all 64 ticks. Each inner array holds that tick's ordered events. The example drives two players against one enemy using the absolute tick. Each step also runs the accepted player actions through an offline arena for comparison.
 
+For a new world, use `create-ring` to try the [fixed-size alternative](checkpoint-ring.md). The following file publication steps describe the default layout.
+
 ## Host contract
 
 Use a dedicated local directory owned by the host. Only one cooperating writer may open it. Do not expose these paths or lifecycle calls to untrusted clients or MCP requests.

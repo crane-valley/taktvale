@@ -10,7 +10,7 @@ use taktvale_action::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [mode, path, ticks] = args.as_slice() else {
-        return Err("Expected create|resume|recover DIRECTORY TICKS".into());
+        return Err("Expected create|create-ring|resume|recover DIRECTORY TICKS".into());
     };
     let count: u32 = ticks.to_str().ok_or("Expected ticks")?.parse()?;
     if count > 256 {
@@ -18,12 +18,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let dir = Path::new(path);
     let mut world = match mode.to_str() {
-        Some("create") => {
+        Some("create" | "create-ring") => {
             let mut a = Arena::default();
             a.spawn(0, Side::Player, 3, 4, 255).unwrap();
             a.spawn(1, Side::Player, 5, 4, 255).unwrap();
             a.spawn(2, Side::Enemy, 4, 4, 255).unwrap();
-            World::create(dir, a)?
+            if mode == "create-ring" {
+                World::create_ring(dir, a)?
+            } else {
+                World::create(dir, a)?
+            }
         }
         Some("resume") => World::resume(dir, false)?,
         Some("recover") => World::resume(dir, true)?,
