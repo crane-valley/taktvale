@@ -6,6 +6,8 @@ Taktvale is a game engine research project focused on deterministic simulation f
 
 ![A heavy strike at Reed Hollow](docs/bellback.png)
 
+**[Explore Alder Reach](docs/alder-reach.md)** with the CLI or MCP. Edit the map and recipes, follow four border crossings and check every material transfer while a settlement grows.
+
 **[Play Lantern Tor](docs/lantern-player.md)** on Windows or Linux. Run, jump and light three beacons on a floating island. Record your inputs as an [editable scene](docs/lantern-tor.md), replay it through the CLI or MCP, and inspect a contact from three cameras.
 
 ![A jump to the second light in Lantern Tor at tick 152](docs/lantern-tor.png)
