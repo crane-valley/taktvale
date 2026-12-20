@@ -57,9 +57,19 @@ proof and dependency failures. Run `python3 -B -u tools/ci.py /absolute/path/to/
 with the bootstrapped compiler and pinned Bazel on PATH to reproduce this step.
 Update the CI targets and negative controls with changes to the fixtures.
 
-CI trusts the private [compiler snapshot](https://github.com/crane-valley/taktvale/releases/tag/ci-rattle-3237c1496bb7).
-It checks the archive, executable and Bazel digests and fetches the source
-revision pinned in the workflow. It does not repeat the compiler bootstrap
-or the two independent clean builds. Repeat those locally when upgrading
-the toolchain, then rotate the release asset and workflow pins together.
-Review the release and repository history before making the project public.
+Pull requests use the [checked Linux release](https://github.com/crane-valley/rattle/releases/tag/cv-rattle-3237c1496bb7-1).
+CI verifies the GitHub release attestation and the pinned SHA-256 digests in
+`toolchain.lock` before using any records. A missing or mismatched record fails
+the build. There are no partial cache matches or PR-writable proof stores.
+
+Rattle's `checked=take` trusts the producer of the logic and standard library
+records. It does not recheck them. The root module and all project code,
+program theorems, verdicts and negative controls run on every code change.
+See the [threat model](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md).
+
+Manual runs and the Sunday 03:17 UTC audit use only the authenticated bootstrap
+compiler and rebuild without records. Run this path against the exact release
+commit before shipping. During an upgrade, independently regenerate and compare
+the proof archive, then review the release names, source and recipe commits,
+and digests together. Neither path repeats the compiler bootstrap. Its final
+stages must match, but the compiler itself remains a trusted input.
