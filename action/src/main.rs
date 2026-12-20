@@ -3,7 +3,7 @@ mod compare;
 mod scenario;
 mod windup;
 
-use scenario::{Fault, Scenario, reduce::MAX_ATTEMPTS};
+use scenario::{Fault, Scenario, playtest, reduce::MAX_ATTEMPTS};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
@@ -27,6 +27,28 @@ fn read_input(input: impl Read, limit: u64) -> Result<Vec<u8>, Fault> {
 fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault> {
     if args.first().is_some_and(|op| op == "windup") {
         return windup::execute(&args[1..], input);
+    }
+    if args.first().is_some_and(|op| op == "playtest") {
+        args.remove(0);
+        let sample = args.last().is_some_and(|arg| arg == "--sample");
+        if sample {
+            args.pop();
+        }
+        let limit = match args.as_slice() {
+            [] => playtest::DEFAULT_STEPS,
+            [arg] => arg
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (1..=playtest::MAX_STEPS).contains(n))
+                .ok_or_else(|| Fault::new("invalid_limit"))?,
+            _ => return Err(Fault::new("usage")),
+        };
+        let case = if sample {
+            playtest::sample()?
+        } else {
+            Scenario::parse(&read_input(input, MAX_BYTES)?)?
+        };
+        return playtest::search(case, limit);
     }
     match args.as_slice() {
         [op] | [op, _] if op == "reduce" => {
@@ -61,7 +83,8 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
                 json!({
                     "schema": serde_json::from_str::<Value>(SCHEMA).unwrap(),
                     "max_bytes": MAX_BYTES,
-                    "operations": ["sample", "schema", "run", "inspect", "compare", "reduce", "save", "replay", "windup"],
+                    "operations": ["sample", "schema", "run", "inspect", "compare", "reduce", "save", "replay", "windup", "playtest"],
+                    "playtest": {"input":"schema","policy":playtest::POLICY,"default_steps":playtest::DEFAULT_STEPS,"max_steps":playtest::MAX_STEPS,"sample":playtest::sample()?},
                     "windup": {
                         "operations":["show","preview ACTOR TICKS","apply ID","undo ACTOR REVISION","run [VERSION]"],
                         "max_ticks":taktvale_action::MAX_WINDUP, "max_bytes":windup::MAX_BYTES, "max_records":windup::CAPACITY
@@ -128,11 +151,12 @@ fn main() -> ExitCode {
         1 => "error",
         2 => "invalid",
         4 => "refused",
+        5 => "incomplete",
         _ => "failed",
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale sample | schema | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     if writeln!(io::stdout().lock(), "{result}").is_err() {

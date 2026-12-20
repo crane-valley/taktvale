@@ -44,7 +44,7 @@ pub struct Search {
     pub exhausted: bool,
 }
 
-fn combat_failure(frames: &[Frame]) -> Option<Failure> {
+pub(super) fn combat_failure(frames: &[Frame]) -> Option<Failure> {
     let mut seen = BTreeSet::new();
     for (index, frame) in frames.iter().enumerate() {
         let tick = index as u32;
