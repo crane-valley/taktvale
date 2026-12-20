@@ -76,6 +76,9 @@ impl Transcript {
         self.chain.update((self.scratch.len() as u32).to_le_bytes());
         self.chain.update(&self.scratch);
     }
+    pub fn fingerprint(&self) -> [u8; 32] {
+        self.chain.clone().finalize().into()
+    }
     pub fn digest(&self) -> String {
         format!("{:x}", self.chain.clone().finalize())
     }

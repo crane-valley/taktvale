@@ -1,6 +1,7 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
 pub mod hunt;
+pub mod party;
 pub mod prediction;
 pub mod room3;
 mod save;
