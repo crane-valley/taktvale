@@ -36,6 +36,11 @@ impl Field {
                 schema.as_object_mut().unwrap().remove("$schema");
                 schema
             }
+            Document("script") => {
+                let mut schema = scenario::session::schema();
+                root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
+                schema
+            }
             Document(_) => json!({"type":"object"}),
         }
     }
@@ -96,6 +101,12 @@ const COMMANDS: &[Command] = &[
         "Validate a full checkpoint response and continue its run, returning the complete trace.",
         &[Document("save")],
         &[],
+    ),
+    command(
+        "session",
+        "Replay a bounded delivery schedule against the multiplayer authority. Omit script for the two-player example.",
+        &[Document("script")],
+        &["script"],
     ),
     command(
         "compare",
@@ -218,7 +229,7 @@ impl Command {
                 if !self.optional.contains(&name) {
                     return Err(Fault::at("missing_argument", name));
                 }
-                if name == "scenario" {
+                if matches!(name, "scenario" | "script") {
                     args.push("--sample".into());
                 }
                 continue;

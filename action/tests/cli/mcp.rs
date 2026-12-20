@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 17);
+    assert_eq!(tools.len(), 18);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -179,6 +179,10 @@ fn actions_match_the_cli_including_incomplete_and_failed_results() {
     let mut c = Client::ready(&[], None);
     assert_eq!(c.call("sample", json!({})), invoke(&["sample"], &[], 0));
     assert_eq!(c.call("run", json!({})), golden());
+    let session = c.call("session", json!({}));
+    assert_eq!(session, invoke(&["session", "--sample"], &[], 0));
+    let script: Value = serde_json::from_str(include_str!("../../examples/session.json")).unwrap();
+    assert_eq!(c.call("session", json!({"script":script})), session);
     let save = c.call("checkpoint", json!({"tick":2}));
     assert_eq!(save, invoke(&["checkpoint", "2", "--sample"], &[], 0));
     assert_eq!(c.call("resume", json!({"save":save})), golden());

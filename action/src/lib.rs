@@ -1,6 +1,7 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
 mod save;
+pub mod session;
 pub use save::{LoadError, SAVE_BYTES};
 
 use serde::{Deserialize, Serialize};

@@ -50,6 +50,7 @@ Each response is one compact JSON object followed by LF. It contains `api` and `
 | `checkpoint TICK [--sample]` | [Portable checkpoint](saves.md) after exactly TICK committed steps, including the initial and final boundaries |
 | `resume` | Complete run result from a checkpoint response, including the validated prefix |
 | `playtest [LIMIT] [--sample]` | [Find player inputs that meet all goals and replay them](playtest.md) |
+| `session [--sample]` | [Replay a multiplayer delivery schedule](session.md) and verify the accepted commands |
 | `compare` | [First differences between two recorded runs](#compare-two-runs) |
 | `reduce [LIMIT]` | [Checked failure and smaller scenario](failures.md) |
 | `save ID` | Save the reviewed reduction report's artifact in the current directory |
