@@ -10,6 +10,7 @@ fn main() {
         "src/lib.rs",
         "src/save.rs",
         "src/session.rs",
+        "src/prediction.rs",
         "src/scenario/session.rs",
         "examples/session.json",
         "src/main.rs",
