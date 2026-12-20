@@ -1,5 +1,7 @@
 # Bellback party stream
 
+[Play in the 3D viewer](bellback-player.md#host-and-join) or use the headless lab below.
+
 ## Run a local party
 
 From `action`, run `cargo build --locked --release --bin taktvale-party`.

@@ -142,7 +142,7 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn load(path: &Path) -> Result<Value> {
+pub fn manifest(path: &Path) -> Result<Value> {
     let mut bytes = vec![];
     File::open(path.join("capture.json"))?
         .take(262145)
@@ -153,6 +153,20 @@ fn load(path: &Path) -> Result<Value> {
         v["version"] == 1 && v["size"] == json!([W, H]),
         "Invalid capture version or dimensions"
     );
+    ensure!(
+        v["binary"]
+            .as_str()
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+            && ["name", "driver", "version", "backend"]
+                .iter()
+                .all(|k| v["adapter"][k].is_string()),
+        "Missing capture provenance"
+    );
+    Ok(v)
+}
+
+fn load(path: &Path) -> Result<Value> {
+    let v = manifest(path)?;
     let room = Room::read(&serde_json::to_vec(&v["scene"])?)?;
     let tick = u32::try_from(v["frame"]["tick"].as_u64().context("Missing tick")?)?;
     let play = Play::sample(&room, tick)?;
@@ -171,7 +185,7 @@ fn load(path: &Path) -> Result<Value> {
     }
     Ok(v)
 }
-fn close(a: &Value, b: &Value) -> bool {
+pub fn close(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len()
@@ -218,6 +232,17 @@ pub fn compare(a: &Path, b: &Path, portable: bool) -> Result<()> {
         left["frame"] == right["frame"] && left["scene"] == right["scene"],
         "Different scene, tick or logical state"
     );
+    compare_frames(a, b, &left, &right, portable, &CAMERAS)
+}
+
+pub fn compare_frames(
+    a: &Path,
+    b: &Path,
+    left: &Value,
+    right: &Value,
+    portable: bool,
+    cameras: &[(&str, View)],
+) -> Result<()> {
     ensure!(
         close(&left["cameras"], &right["cameras"]),
         "Different cameras"
@@ -230,7 +255,7 @@ pub fn compare(a: &Path, b: &Path, portable: bool) -> Result<()> {
     }
     let mut ok = true;
     let mut results = json!({});
-    for (label, _) in CAMERAS {
+    for (label, _) in cameras {
         for (mode, _) in MODES {
             let name = format!("{label}-{mode}.png");
             let x = read_pixels(&a.join(&name), &left["images"][&name])?;
