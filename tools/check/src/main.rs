@@ -1,3 +1,4 @@
+mod accept;
 mod audit;
 mod io;
 mod movement;
@@ -88,6 +89,7 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
     for path in [
         "tools/check",
         "host/history",
+        "host/room",
         "tools/phase1.sh",
         "tools/check.sh",
         "tools/contact.sh",
@@ -288,6 +290,7 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [what, worker] if what == "accept" => accept::run(Path::new(worker)),
         [what, worker] if what == "test-worker" => {
             println!("{}", room::check(Path::new(worker))?);
             Ok(())
@@ -298,7 +301,7 @@ fn main() -> Result<()> {
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
         [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
         _ => anyhow::bail!(
-            "Use tools/check.sh <probes|contact|movement|room|all|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
+            "Use tools/check.sh <probes|contact|movement|room|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
         ),
     }
 }

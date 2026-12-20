@@ -41,7 +41,7 @@ Both events belong to tick 4. The printed positions are in pixels.
 
 ## Executable checks
 
-The [independent oracle](../tools/check/src/room.rs) compares all 400 response bytes. It uses a [Rust unit walk](../tools/check/src/movement.rs) and a separate check of both center cells. The three [history fixtures](design.md#9-room-regression-tests) compare all 36 fresh steps with the retained history after 29 suffix steps. The original toggles at tick 3 and clears at 4. The first edit moves both events to tick 4. The second removes both events.
+The [independent oracle](../tools/check/src/room.rs) compares all 400 response bytes. It uses a [Rust unit walk](../host/room/src/lib.rs) and a separate check of both center cells. The three [history fixtures](design.md#9-room-regression-tests) compare all 36 fresh steps with the retained history after 29 suffix steps. The original toggles at tick 3 and clears at 4. The first edit moves both events to tick 4. The second removes both events.
 
 The remaining checks cover simultaneous entry, handoff, toggle-off behavior, exact edges, frozen and final ticks, all 256 input values on seeded boards, content errors, all 245 internal truncation points, and a reply while stdin stays open. One process handles only its first request. [Seven mutations](../tools/check/src/audit.rs) must fail specific proof obligations, including a weakened step contract, swapped flag offsets and a broken tick-limit check.
 

@@ -33,7 +33,7 @@ Advance when the evidence for each milestone is reproducible. Record actual buil
 | [Paired movement](movement.md) | Cover the movement parts of P0–P2, both axes, contacts, board edges, corners, and both players. | Show that the optimized solver matches the specification. If blocked, prove and benchmark unit steps first. |
 | [Room and codec](room.md) | Add devices and completion. Finish P2 and P3 and build a single-request worker. | Pass the [three replay fixtures](design.md#9-room-regression-tests), simultaneous occupancy tests, invalid-input cases, and both codec proofs. Reduce scope to one map if necessary. |
 | [Replay and history](replay.md) | Address P4, batch replies, the P5 I/O invariant, and host history. | Pass successive edits at every supported depth in Room and the counter. Report pure computation proofs separately from observed I/O behavior if P5 is open. |
-| Viewer and acceptance | Complete the viewer, measure performance, rebuild cleanly, and obtain an independent review. | Run 100,000 transitions, inject faults, repeat negative tests, and record which executable each proof covers. Report only results supported by evidence. |
+| [Viewer and acceptance](viewer.md) | Complete the viewer, measure performance, rebuild cleanly, and obtain an independent review. | Run 100,000 transitions, inject faults, repeat negative tests, and record which executable each proof covers. Report only results supported by evidence. |
 
 Stop engine expansion if the one-axis proof cannot be reproduced or the checker accepts a false postcondition. Reduce the problem to a minimal case for the toolchain fork. If only transport is blocked, prioritize an offline replay utility. Report performance for the exact build covered by each claim.
 
