@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const SLOTS: usize = 4;
+pub const MAX_WINDUP: u8 = 8;
 pub const EDGE: u8 = 15;
 const DAMAGE: u16 = 3;
 const CAPACITY: usize = SLOTS * (SLOTS - 1);
@@ -47,6 +48,9 @@ struct Fighter {
     x: u8,
     y: u8,
     hp: u8,
+    // Constant throughout a run and recorded once in the content header.
+    #[serde(skip)]
+    windup: u8,
     dodge_until: u32,
     attack: Option<Attack>,
 }
@@ -119,6 +123,21 @@ impl Default for Arena {
 
 impl Arena {
     pub fn spawn(&mut self, slot: u8, side: Side, x: u8, y: u8, hp: u8) -> Result<Id, Error> {
+        self.spawn_with_windup(slot, side, x, y, hp, 1)
+    }
+
+    pub fn spawn_with_windup(
+        &mut self,
+        slot: u8,
+        side: Side,
+        x: u8,
+        y: u8,
+        hp: u8,
+        windup: u8,
+    ) -> Result<Id, Error> {
+        if !(1..=MAX_WINDUP).contains(&windup) || (side == Side::Player && windup != 1) {
+            return Err(Error::InvalidSpawn);
+        }
         let entry = self
             .slots
             .get_mut(usize::from(slot))
@@ -131,6 +150,7 @@ impl Arena {
             x,
             y,
             hp,
+            windup,
             dodge_until: 0,
             attack: None,
         });
@@ -243,7 +263,8 @@ impl Arena {
         for (attacker, a) in self.living() {
             let Some(attack) = a.attack else { continue };
             let age = tick.checked_sub(attack.start).ok_or(Error::TickLimit)?;
-            if age == 0 {
+            let windup = u32::from(a.windup);
+            if age < windup {
                 continue;
             }
             for (target, b) in self.living() {
@@ -255,7 +276,7 @@ impl Arena {
                         target,
                         attacker,
                         start: attack.start,
-                        window: u8::from(age == 3),
+                        window: u8::from(age == windup + 2),
                     });
                 }
             }
@@ -292,10 +313,12 @@ impl Arena {
                 // Generation zero is a tombstone. Reusing the last ID would revive stale commands.
                 slot.generation = slot.generation.checked_add(1).unwrap_or(0);
             } else if let Some(a) = &mut f.attack {
-                match self.tick.checked_sub(a.start).ok_or(Error::TickLimit)? {
-                    3 => a.hit = [None; SLOTS],
-                    4 => f.attack = None,
-                    _ => {}
+                let age = self.tick.checked_sub(a.start).ok_or(Error::TickLimit)?;
+                let second = u32::from(f.windup) + 2;
+                if age == second {
+                    a.hit = [None; SLOTS];
+                } else if age == second + 1 {
+                    f.attack = None;
                 }
             }
         }

@@ -37,7 +37,19 @@
       "const": 1
     },
     "content": {
-      "const": 1
+      "oneOf": [
+        {"const": 1},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "enemy", "windup"],
+          "properties": {
+            "version": {"const": 2},
+            "enemy": {"$ref": "#/$defs/actor"},
+            "windup": {"type": "integer", "minimum": 2, "maximum": 8}
+          }
+        }
+      ]
     },
     "ticks": {
       "type": "integer",

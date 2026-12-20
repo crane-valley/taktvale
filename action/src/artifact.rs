@@ -76,7 +76,7 @@ struct Report {
     artifact: Artifact,
 }
 
-fn digest(bytes: &[u8]) -> String {
+pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -131,7 +131,7 @@ pub fn save(id: &str, input: impl std::io::Read) -> Result<(u8, Value), Fault> {
     Ok((0, json!({"id":id,"file":file,"bytes":bytes.len()})))
 }
 
-fn open(file: &str) -> Result<File, Fault> {
+pub fn open(file: &str) -> Result<File, Fault> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

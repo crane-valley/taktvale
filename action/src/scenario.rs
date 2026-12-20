@@ -73,12 +73,38 @@ struct Goal {
     hp: u8,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Content {
+    Legacy(u8),
+    Tuned { version: u8, enemy: Id, windup: u8 },
+}
+
+impl Content {
+    pub fn validate(self) -> Result<(), Fault> {
+        match self {
+            Self::Legacy(1) => Ok(()),
+            Self::Tuned {
+                version: 2,
+                enemy: Id(slot, 1),
+                windup,
+            } if usize::from(slot) < SLOTS
+                && (2..=taktvale_action::MAX_WINDUP).contains(&windup) =>
+            {
+                Ok(())
+            }
+            Self::Tuned { version: 2, .. } => Err(Fault::at("invalid_windup", "content")),
+            _ => Err(Fault::new("unsupported_version")),
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
     format: u8,
     rules: u8,
-    content: u8,
+    pub content: Content,
     ticks: u32,
     fighters: Vec<Spawn>,
     commands: Vec<Input>,
@@ -122,7 +148,8 @@ impl Scenario {
     }
 
     fn initial(&self) -> Result<(Arena, Vec<Goal>), Fault> {
-        if (self.format, self.rules, self.content) != (1, 1, 1) {
+        self.content.validate()?;
+        if (self.format, self.rules) != (1, 1) {
             return Err(Fault::new("unsupported_version"));
         }
         if !(1..=MAX_TICKS).contains(&self.ticks) {
@@ -143,10 +170,22 @@ impl Scenario {
         {
             return Err(Fault::new("invalid_schedule"));
         }
+        if let Content::Tuned { enemy, .. } = self.content
+            && !self
+                .fighters
+                .iter()
+                .any(|f| f.slot == enemy.0 && f.side == Side::Enemy)
+        {
+            return Err(Fault::at("invalid_enemy", "content.enemy"));
+        }
         let mut arena = Arena::default();
         for (index, f) in self.fighters.iter().enumerate() {
+            let windup = match self.content {
+                Content::Tuned { enemy, windup, .. } if f.slot == enemy.0 => windup,
+                _ => 1,
+            };
             arena
-                .spawn(f.slot, f.side, f.x, f.y, f.hp)
+                .spawn_with_windup(f.slot, f.side, f.x, f.y, f.hp, windup)
                 .map_err(|reason| Fault {
                     reason: Some(reason),
                     field: Some(format!("fighters[{index}]")),

@@ -507,3 +507,6 @@ fn explicit_save_and_replay_verify_the_exact_artifact() {
     }
     fs::remove_dir(dir).unwrap();
 }
+
+#[path = "cli/windup.rs"]
+mod windup;

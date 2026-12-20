@@ -156,3 +156,42 @@ fn reordered_and_repeated_candidates_cannot_change_the_result() {
     assert_eq!(b.resolve(hits).unwrap(), expected.events);
     assert_eq!(b, a);
 }
+
+#[test]
+fn windup_shifts_both_windows_and_recovery_only_for_the_selected_enemy() {
+    for delay in 1..=MAX_WINDUP {
+        let mut arena = Arena::default();
+        let p = arena.spawn(0, Side::Player, 1, 1, 200).unwrap();
+        let e = arena
+            .spawn_with_windup(1, Side::Enemy, 1, 2, 200, delay)
+            .unwrap();
+        let control = arena.spawn(2, Side::Enemy, 1, 2, 200).unwrap();
+        let mut contacts = Vec::new();
+        let mut other = Vec::new();
+        let mut starts = Vec::new();
+        let d = u32::from(delay);
+        for t in 0..=d + 3 {
+            let frame = arena.step(&[]).unwrap();
+            if frame.commands.contains(&cmd(e, Attack)) {
+                starts.push(t);
+            }
+            for event in frame.events {
+                let Event::Hit(hit) = event else {
+                    panic!("unexpected death")
+                };
+                assert_eq!(hit.target, p);
+                if hit.attacker == control {
+                    other.push(t);
+                } else {
+                    contacts.push((t, hit.window));
+                }
+            }
+        }
+        assert_eq!(contacts, [(d, 0), (d + 2, 1)]);
+        assert_eq!(starts, [0, d + 3]);
+        assert_eq!(
+            other,
+            (0..=d + 3).filter(|t| t % 2 == 1).collect::<Vec<_>>()
+        );
+    }
+}

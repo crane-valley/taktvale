@@ -1,6 +1,6 @@
 //! Compare recorded data without constructing a live arena from untrusted state.
 
-use crate::scenario::{Fault, MAX_TICKS, decode};
+use crate::scenario::{Content, Fault, MAX_TICKS, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use taktvale_action::{Command, Event, Id, SLOTS, Side};
@@ -21,7 +21,7 @@ struct Trace {
     api: u8,
     format: u8,
     rules: u8,
-    content: u8,
+    content: Content,
     status: String,
     ticks: u32,
     frames: Vec<RecordedFrame>,
@@ -93,13 +93,19 @@ impl Snapshot {
 impl Trace {
     fn validate(&self, field: &str) -> Result<(), Fault> {
         let error = |code| Fault::at(code, field);
-        if (self.api, self.format, self.rules, self.content) != (1, 1, 1, 1) {
+        self.content.validate()?;
+        if (self.api, self.format, self.rules) != (1, 1, 1) {
             return Err(error("unsupported_version"));
         }
         if !(1..=MAX_TICKS).contains(&self.ticks) || self.frames.len() != self.ticks as usize {
             return Err(error("incomplete_trace"));
         }
         let initial = &self.frames[0].before;
+        if let Content::Tuned { enemy, .. } = self.content
+            && initial.side(enemy) != Some(Side::Enemy)
+        {
+            return Err(error("invalid_enemy"));
+        }
         let mut failed = false;
         if !(1..=SLOTS).contains(&self.goals.len())
             || self.goals.windows(2).any(|g| g[0].actor >= g[1].actor)
@@ -195,7 +201,7 @@ pub fn compare(data: &[u8]) -> Result<(u8, Value), Fault> {
     let mut decision = None;
     let mut state = None;
     let mut event = None;
-    let mut outcome = None;
+    let mut outcome = (expected.content != observed.content).then_some(("content_changed", 0));
     for (a, b) in expected.frames.iter().zip(&observed.frames) {
         let tick = a.before.tick;
         let before_changed = a.before != b.before;
@@ -245,13 +251,14 @@ pub fn compare(data: &[u8]) -> Result<(u8, Value), Fault> {
         outcome = Some(("duration_changed", expected.ticks.min(observed.ticks)));
     }
     let classification = outcome.map_or("identical", |(class, _)| class);
-    Ok((
-        if outcome.is_none() { 0 } else { 3 },
-        json!({
-            "classification": classification, "first_tick": outcome.map(|(_,tick)|tick),
-            "ticks":{"expected":expected.ticks,"observed":observed.ticks},
-            "goals_equal":expected.goals==observed.goals,
-            "first":{"input":input,"decision":decision,"state":state,"event":event}
-        }),
-    ))
+    let mut result = json!({
+        "classification": classification, "first_tick": outcome.map(|(_,tick)|tick),
+        "ticks":{"expected":expected.ticks,"observed":observed.ticks},
+        "goals_equal":expected.goals==observed.goals,
+        "first":{"input":input,"decision":decision,"state":state,"event":event}
+    });
+    if expected.content != observed.content {
+        result["content"] = json!({"expected":expected.content, "observed":observed.content});
+    }
+    Ok((if outcome.is_none() { 0 } else { 3 }, result))
 }
