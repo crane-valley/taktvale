@@ -5,6 +5,7 @@ updates:
     directories:
       - /tools/check
       - /viewer
+      - /action
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

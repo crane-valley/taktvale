@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "rules": 1,
+  "content": 1,
+  "ticks": 6,
+  "fighters": [
+    {"slot": 0, "side": "player", "x": 3, "y": 3, "hp": 12},
+    {"slot": 1, "side": "player", "x": 5, "y": 3, "hp": 6},
+    {"slot": 2, "side": "enemy", "x": 4, "y": 3, "hp": 12}
+  ],
+  "commands": [
+    {"tick": 0, "actor": [0, 1], "action": "dodge"},
+    {"tick": 0, "actor": [1, 1], "action": "attack"},
+    {"tick": 2, "actor": [0, 1], "action": "attack"}
+  ],
+  "goals": [
+    {"actor": [0, 1], "hp": 3},
+    {"actor": [1, 1], "hp": 0},
+    {"actor": [2, 1], "hp": 0}
+  ]
+}

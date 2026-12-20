@@ -68,6 +68,8 @@ Every pull request into `main` runs **Taktvale CI** against the proposed merge. 
 
 Pull requests that change the viewer, host or viewer launcher also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
 
+The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows for changes under `action/` or to the CI workflow, toolchain lock or Git attributes. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
+
 Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 
 ```bash

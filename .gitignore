@@ -1,4 +1,5 @@
 /bazel-*/
 /tools/check/target/
 /viewer/target/
+/action/target/
 /host/*/target/
