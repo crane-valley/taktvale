@@ -16,3 +16,11 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 - [Replay and history](docs/replay.md) covers the replay law, streaming worker and confirmed events.
 - [Engine design](docs/design.md) defines the simulation, multiplayer protocol, and verification goals. It includes a replay example where a stale snapshot changes the outcome of the game.
 - [Development roadmap](docs/roadmap.md) sets out seven phases, the Phase 1 milestones, and the criteria for moving forward.
+
+## Contributing
+
+Start with the [Linux and WSL setup](docs/development.md#prepare-a-fresh-environment) and [contribution guide](CONTRIBUTING.md). See the [security policy](SECURITY.md) for private reporting and the limits of the verification process.
+
+## License
+
+Original Taktvale code, proofs and documentation are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), [third-party software](THIRD_PARTY_NOTICES.md) and [names and logos](TRADEMARKS.md).
