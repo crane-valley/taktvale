@@ -5,6 +5,8 @@ rattle_binary(
     deps = [
         "//formats/room_v1/frames",
         "//formats/room_v1/layout",
+        "//formats/room_v1/codec",
+        "//games/room/rules",
         "@rattle//library/std",
     ],
 )

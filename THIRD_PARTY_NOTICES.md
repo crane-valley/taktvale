@@ -8,6 +8,8 @@ The [Apache License 2.0](LICENSE) covers original Taktvale work. Each dependency
 
 The [test generator](tools/check/src/main.rs) adapts the upstream stream-copy example for a one-byte echo buffer. It marks the modified sources and copies the Rattle license and notice into the generated package. Preserve those files when redistributing the example. For a worker executable, check which library code is included and collect its applicable notices. The compiler and proof records are separate build inputs. Keep their accompanying licenses and notices with any redistributed copies.
 
+The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://github.com/crane-valley/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/tests/programs/cat/proofs) for framed Room exchanges, short transfers and the worker entry point. The adapted files carry the upstream copyright and Apache-2.0 identifier.
+
 ## Rust packages
 
 The [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 221 distinct external package versions, counting optional and platform-specific dependencies once per version. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.

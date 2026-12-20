@@ -1,0 +1,52 @@
+from Rattle.worker.specs use Bytes, Pending, Ready, History, next, exchange,
+    Written, CanWrite, Received, Request, Decision, Framed, body, slot, step, bit, Header, State, Raw, decode
+from Rattle.worker.crate.proofs.Events use advance
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
+from Rattle.std.specs.Lemmas.Io use append_nothing, append_assoc
+from Rattle.layout.specs use prefix
+from Prim.Native.Nat use ℕ, ◌*◌
+from native.List use length, take, drop, replicate, get_elem?
+from RattleGenerated.Prelude use Some, Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub final_chunk : (log : List Exchange) (b : Bytes) → Pending log b → CanWrite log b
+final_chunk log b p = ([], subst (Pending log) (sym (append_nothing b)) p)
+
+pub finish : (old new : List Exchange) (b : Bytes) → Pending old b → Written old b new → Ready new
+finish old new b (i, o, q, r, sent, h, link, a, z, eq) (j, p) =
+    let output : bytes_out 1 new ≡ o ++ r =
+        p ∙ ap (◌++ b) z ∙ append_assoc o sent b ∙ ap (o ++◌) eq in
+    subst (History (bytes_in 0 new)) (sym output)
+        (subst (λ x. History x (o ++ r)) (sym (j ∙ a)) (next h link))
+
+pub first : (log : List Exchange) (m : Bytes) (s : State) (keys pad : Bytes) (x : ℕ)
+    (t : State × ℕ × Bool) (b rest : Bytes) →
+    Pending log (body m s keys pad) → get_elem? keys 0 ≡ Some x → t ≡ step m s x →
+    b ≡ slot t.0 t.1 (bit t.2) → rest ≡ drop 1 keys →
+    Pending log (b ++ body m t.0 rest pad)
+first log m s [] pad x t b rest p is _ _ _ = absurd cc
+first log m s (k ∷ ks) pad x t b rest p is exact bytes tail =
+    subst (Pending log) (cc only (is, exact, bytes, tail)) p
+
+abbrev pub tail_bytes : Bytes → Raw → Bytes → ℕ → Bytes
+tail_bytes m r keys n = body m (decode r) (take n keys) (drop (n * 24) (replicate 384 0))
+
+pub begin_reply : (log : List Exchange) (h : Header) (m : Bytes) (r : Raw)
+    (keys : Bytes) (code n : ℕ) (head : Bytes) →
+    Received log (Request h m r keys) → (length m ≡ 192) × (length keys ≡ 16) × Framed h →
+    Decision h m r keys code n → head ≡ prefix (82, 68, 50, 68, 1, 2, code, n, h.8) →
+    Pending log (head ++ tail_bytes m r keys n)
+begin_reply log h m r keys code n head (i, hist, eq) (map_size, key_size, framed) decision exact =
+    (i, bytes_out 1 log, Request h m r keys, _, [], hist,
+     exchange h m r keys code n framed map_size key_size decision, eq, sym (append_nothing _),
+     ap (◌++ tail_bytes m r keys n) exact)
+
+pub after_header : (old new : List Exchange) (h : Header) (m : Bytes) (r : Raw)
+    (keys : Bytes) (code n : ℕ) (head : Bytes) →
+    Received old (Request h m r keys) → (length m ≡ 192) × (length keys ≡ 16) × Framed h →
+    Decision h m r keys code n → head ≡ prefix (82, 68, 50, 68, 1, 2, code, n, h.8) →
+    Written old head new → Pending new (tail_bytes m r keys n)
+after_header old new h m r keys code n head input shape decision exact sent =
+    advance {old = old} {new = new} {b = head} {rest = tail_bytes m r keys n}
+        (begin_reply old h m r keys code n head input shape decision exact) sent

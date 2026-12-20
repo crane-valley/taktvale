@@ -1,0 +1,25 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from Rattle tests/programs/cat for the Room request and reply protocol.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Rattle.worker.contracts use main-guarantee
+from Rattle.worker.specs use Safe, Clean
+from Rattle.std.specs.Lemmas.Claims use AlwaysOfCalls, EndsOfCalls
+from RattleGenerated.Logic.Special use Both
+from std.Bool use false, true
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- Pin the actual entry point, including the guarantee on nonterminating runs.
+worker_claim {𝓁} : main-guarantee {𝓁} ≡ λ _. record {
+    always = AlwaysOfCalls Safe;
+    ensures = EndsOfCalls Safe λ status calls. Both {𝓁, _, _} (Unit {0}) (status ≡ 0 → Clean calls);
+    may_panic = false;
+    total = none;
+    detaches = true;
+    limit = none;
+}
+worker_claim = refl

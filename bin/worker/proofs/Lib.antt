@@ -1,6 +1,241 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from Rattle tests/programs/cat for the Room request and reply protocol.
+
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+mod Guarantee
+mod Events
+mod Answer
+mod History
+from Rattle.worker.crate.proofs.History use room, more, begin, unchanged
+from Rattle.std.specs.Lemmas.Io use append_assoc
+use Rattle.worker.specs as specs
+from Rattle.worker.specs use Pending, body
+from Rattle.worker.crate.proofs.Events use advance
+from Rattle.worker.crate.proofs.Answer use first, final_chunk, finish, begin_reply, after_header, tail_bytes
+from native.List use replicate
+from std.Bool use true
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.worker.crate.needs use
+    main-needs, send-needs, fill-needs,
+    slots-send-requires-goal,
+    slots-returns-then-len-eq0-goal,
+    slots-send-2-requires-goal,
+    slots-slots-requires-goal,
+    answer-send-requires-goal,
+    answer-send-then-count-eq0-requires-goal,
+    answer-returns-then-count-eq0-goal,
+    answer-slots-requires-goal,
+    serve-fill-code-requires-goal,
+    serve-fill-requires-goal,
+    serve-fill-2-requires-goal,
+    serve-fill-3-requires-goal,
+    serve-returns-then-code-eq0-goal,
+    serve-answer-requires-goal
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.Path use refl, ap, subst, sym, ◌∙◌, ◌≡◌
+from native.List use length, take, drop
+from std.List use [], ◌++◌
+
+from Rattle.worker.crate.proofs.Events use read_safe, write_safe, remaining, got, eof, put, extend,
+    join_write, join_read, empty
+from Rattle.std.specs.System.Io use bytes_in, bytes_out
+from Rattle.worker.specs use Read, Written, CanWrite
+from Rattle.std.specs.Lemmas.Io use take-drop, append_nothing, length_joined
+
+pub send {𝓁} : send-needs {𝓁}
+send = record {
+    returns-then-len-eq0 = λ k. record { plain = tt; io = λ _.
+        (refl, sym (ap (bytes_out 1 k.io.old ++◌) (empty k.args.bytes.now cc) ∙ append_nothing _)) };
+    write-requires = λ k. record { plain = tt; io = omega };
+    write-always = λ k. own_steps λ _. write_safe k.requires.io;
+    returns-then-n-eq0 = λ k. record { plain = tt; io = λ eq. absurd cc };
+    split_at-requires = λ k. grind;
+    send-requires = λ k. record { plain = tt; io =
+        subst (CanWrite k.write.io) (sym k.split_at.ensures.rest)
+            (remaining {old = k.io.old} {new = k.write.io} {b = k.args.bytes.now}
+                k.in-Ok.field-0 k.requires.io (put k.write.ensures.io k.in-Ok.is)) };
+    send-always = λ _ _ safe. safe;
+    returns-in-Ok = λ k. record { plain = tt; io = λ yes.
+        let n = k.in-Ok.field-0 in
+        let b = k.args.bytes.now in
+        subst (λ x. Written k.io.old x k.send.io)
+            (ap (take n b ++◌) k.split_at.ensures.rest ∙ take-drop n b)
+            (join_write {old = k.io.old} {mid = k.write.io} {new = k.send.io}
+                {b = take n b} {c = k.split_at.result.1.now}
+                (put k.write.ensures.io k.in-Ok.is) (k.send.ensures.io yes)) };
+    returns = λ k. record { plain = tt; io = λ eq. absurd cc };
+}
+
+pub fill {𝓁} : fill-needs {𝓁}
+fill = record {
+    returns-then-len-eq0 = λ k. record { plain = tt; io =
+        ((λ _. (sym (ap (bytes_in 0 k.io.old ++◌) (empty k.args.bytes.new cc) ∙ append_nothing _), refl)),
+          λ eq. absurd omega) };
+    read-requires = λ k. record { plain = tt; io = omega };
+    read-always = λ k. own_steps λ _. read_safe k.requires.io;
+    returns-then-n-eq0 = λ k. record { plain = tt; io =
+        ((λ eq. absurd omega), λ _. eof {buf = k.borrow-read.new} k.read.ensures.io (cc only (k.in-Ok.is, k.if-n-eq0.is))) };
+    split_at_mut-requires = λ k. grind;
+    fill-requires = λ k.
+        let n = k.in-Ok.field-0 in
+        let b = k.borrow-read.new in
+        record { plain = tt; io = extend
+            {old = k.io.old} {new = k.read.io} {b = take n b}
+            {size = length k.args.bytes.old} {left = length k.split_at_mut.result.1.old}
+            k.requires.io (got k.read.ensures.io k.in-Ok.is)
+            (omega only (length_joined (take n b) (drop n b), ap length (take-drop n b),
+             ap length k.split_at_mut.ensures.rest, k.borrow-read.length)) };
+    fill-always = λ _ _ safe. safe;
+    returns-then-fill-eq2 = λ k. record { plain = tt; io =
+        ((λ _. subst (λ x. Read k.io.old x k.fill.io)
+            (cc only (k.split_at_mut.ensures.front, k.split_at_mut.ensures.writes_back,
+                k.end-value.0, k.end-value.1.0, k.end-bytes))
+            (join_read {old = k.io.old} {mid = k.read.io} {new = k.fill.io}
+             {b = take k.in-Ok.field-0 k.borrow-read.new} {c = k.borrow-fill.new}
+             (got k.read.ensures.io k.in-Ok.is)
+            (k.fill.ensures.io.0 k.if-fill-eq2.is))),
+         λ eq. absurd omega) };
+    returns = λ k. record { plain = tt; io = ((λ eq. absurd omega), λ eq. absurd omega) };
+}
+
+pub slots-send-requires {𝓁} : slots-send-requires-goal {𝓁}
+slots-send-requires k =
+    record { plain = tt; io = final_chunk k.io.old k.args.pad.now (subst (Pending k.io.old)
+        (ap (λ xs. body k.args.m.now k.args.s xs k.args.pad.now) (empty k.args.keys.now cc)) k.requires.io) }
+
+pub slots-returns-then-len-eq0 {𝓁} : slots-returns-then-len-eq0-goal {𝓁}
+slots-returns-then-len-eq0 k =
+    record { plain = tt; io = λ yes. finish k.io.old k.send.io k.args.pad.now
+        (subst (Pending k.io.old)
+        (ap (λ xs. body k.args.m.now k.args.s xs k.args.pad.now) (empty k.args.keys.now cc)) k.requires.io) (k.send.ensures.io yes) }
+
+pub slots-send-2-requires {𝓁} : slots-send-2-requires-goal {𝓁}
+slots-send-2-requires k =
+    record { plain = tt; io = (body k.args.m.now k.step-state.result.0 k.split_at-rest.result.1.now k.args.pad.now,
+        first k.io.old k.args.m.now k.args.s k.args.keys.now k.args.pad.now
+        k.element-keys.value k.step-state.result k.slot-bytes.result k.split_at-rest.result.1.now
+        k.requires.io k.element-keys.is k.step-state.ensures.exact k.slot-bytes.ensures.exact
+        k.split_at-rest.ensures.rest) }
+
+pub slots-slots-requires {𝓁} : slots-slots-requires-goal {𝓁}
+slots-slots-requires k =
+    record { plain = (k.requires.plain.0, k.step-state.ensures.preserves); io =
+        advance {old = k.io.old} {new = k.send-2.io} {b = k.slot-bytes.result}
+        {rest = body k.args.m.now k.step-state.result.0 k.split_at-rest.result.1.now k.args.pad.now}
+        (first k.io.old k.args.m.now k.args.s k.args.keys.now k.args.pad.now
+        k.element-keys.value k.step-state.result k.slot-bytes.result k.split_at-rest.result.1.now
+        k.requires.io k.element-keys.is k.step-state.ensures.exact k.slot-bytes.ensures.exact
+        k.split_at-rest.ensures.rest) (k.send-2.ensures.io k.if-not-send.is) }
+
+pub answer-send-requires {𝓁} : answer-send-requires-goal {𝓁}
+answer-send-requires k =
+    record { plain = tt; io = (tail_bytes k.args.m.now k.args.r k.args.keys.now k.classify-status.result.1,
+        begin_reply k.io.old k.args.h k.args.m.now k.args.r k.args.keys.now
+        k.classify-status.result.0 k.classify-status.result.1 k.prefix-head.result
+        k.requires.io k.requires.plain k.classify-status.ensures.decision k.prefix-head.ensures.exact) }
+
+pub answer-send-then-count-eq0-requires {𝓁} : answer-send-then-count-eq0-requires-goal {𝓁}
+answer-send-then-count-eq0-requires k =
+    record { plain = tt; io = final_chunk k.send.io (replicate 384 0)
+        (subst (λ n. Pending k.send.io (tail_bytes k.args.m.now k.args.r k.args.keys.now n))
+        k.if-count-eq0.is (after_header k.io.old k.send.io k.args.h k.args.m.now k.args.r
+            k.args.keys.now k.classify-status.result.0 k.classify-status.result.1 k.prefix-head.result
+            k.requires.io k.requires.plain k.classify-status.ensures.decision k.prefix-head.ensures.exact
+            (k.send.ensures.io k.if-not-send.is))) }
+
+pub answer-returns-then-count-eq0 {𝓁} : answer-returns-then-count-eq0-goal {𝓁}
+answer-returns-then-count-eq0 k =
+    record { plain = tt; io = λ yes. finish k.send.io k.send-then-count-eq0.io (replicate 384 0)
+        (subst (λ n. Pending k.send.io (tail_bytes k.args.m.now k.args.r k.args.keys.now n))
+        k.if-count-eq0.is (after_header k.io.old k.send.io k.args.h k.args.m.now k.args.r
+            k.args.keys.now k.classify-status.result.0 k.classify-status.result.1 k.prefix-head.result
+            k.requires.io k.requires.plain k.classify-status.ensures.decision k.prefix-head.ensures.exact
+            (k.send.ensures.io k.if-not-send.is))) (k.send-then-count-eq0.ensures.io yes) }
+
+pub answer-slots-requires {𝓁} : answer-slots-requires-goal {𝓁}
+answer-slots-requires k =
+    record { plain = (k.requires.plain.0, subst (λ s. specs.valid k.args.m.now s ≡ true) (sym k.decode.ensures.exact)
+        (k.classify-status.ensures.live omega).1); io =
+        subst (Pending k.send.io) (cc only (k.decode.ensures.exact, k.split_at-inputs.ensures.front,
+            k.split_at-tail.ensures.rest)) (after_header k.io.old k.send.io k.args.h k.args.m.now k.args.r
+            k.args.keys.now k.classify-status.result.0 k.classify-status.result.1 k.prefix-head.result
+            k.requires.io k.requires.plain k.classify-status.ensures.decision k.prefix-head.ensures.exact
+            (k.send.ensures.io k.if-not-send.is)) }
+
+pub main {𝓁} : main-needs {𝓁}
+main = record {
+    serve-requires = λ _. record { plain = tt; io = specs.start };
+    serve-always = λ _ _ safe. safe;
+    returns = λ k _ ends. rw (only_own ends) (record { plain = tt; io = k.serve.ensures.io });
+}
+
+pub serve-fill-code-requires {𝓁} : serve-fill-code-requires-goal {𝓁}
+serve-fill-code-requires k =
+    record { plain = tt; io = room k.loop-code.io [] 16
+        (begin k.loop-code.io k.loop-code.invariant) omega }
+
+pub serve-fill-requires {𝓁} : serve-fill-requires-goal {𝓁}
+serve-fill-requires k =
+    record { plain = tt; io = room k.fill-code.io k.borrow-fill.new 192
+        (more k.loop-code.io k.fill-code.io [] k.borrow-fill.new
+        (begin k.loop-code.io k.loop-code.invariant)
+            (k.fill-code.ensures.io.0 k.if-code-ne2.is))
+        (omega only (k.ranges-returned-h.h-length)) }
+
+pub serve-fill-2-requires {𝓁} : serve-fill-2-requires-goal {𝓁}
+serve-fill-2-requires k =
+    record { plain = tt; io = room k.fill.io (k.borrow-fill.new ++ k.borrow-fill-2.new) 22
+        (more k.fill-code.io k.fill.io k.borrow-fill.new k.borrow-fill-2.new
+        (more k.loop-code.io k.fill-code.io [] k.borrow-fill.new
+        (begin k.loop-code.io k.loop-code.invariant)
+            (k.fill-code.ensures.io.0 k.if-code-ne2.is))
+            (k.fill.ensures.io.0 k.if-fill-ne2.is))
+        (omega only (k.ranges-returned-h.h-length,
+            length_joined k.borrow-fill.new k.borrow-fill-2.new,
+            k.ranges-returned-m.m-length)) }
+
+pub serve-fill-3-requires {𝓁} : serve-fill-3-requires-goal {𝓁}
+serve-fill-3-requires k =
+    record { plain = tt; io = room k.fill-2.io ((k.borrow-fill.new ++ k.borrow-fill-2.new) ++ k.borrow-fill-3.new) 16
+        (more k.fill.io k.fill-2.io (k.borrow-fill.new ++ k.borrow-fill-2.new) k.borrow-fill-3.new
+        (more k.fill-code.io k.fill.io k.borrow-fill.new k.borrow-fill-2.new
+        (more k.loop-code.io k.fill-code.io [] k.borrow-fill.new
+        (begin k.loop-code.io k.loop-code.invariant)
+            (k.fill-code.ensures.io.0 k.if-code-ne2.is))
+            (k.fill.ensures.io.0 k.if-fill-ne2.is))
+            (k.fill-2.ensures.io.0 k.if-fill-ne2-2.is))
+        (omega only (k.ranges-returned-h.h-length,
+            length_joined k.borrow-fill.new k.borrow-fill-2.new,
+            k.ranges-returned-m.m-length,
+            length_joined (k.borrow-fill.new ++ k.borrow-fill-2.new) k.borrow-fill-3.new,
+            k.ranges-returned-s.s-length)) }
+
+pub serve-returns-then-code-eq0 {𝓁} : serve-returns-then-code-eq0-goal {𝓁}
+serve-returns-then-code-eq0 k =
+    record { plain = tt; io = λ _.
+        let end = k.fill-code.ensures.io.1 k.if-code-eq0.is in
+        (unchanged k.loop-code.io k.fill-code.io k.loop-code.invariant end.0, end.1) }
+
+pub serve-answer-requires {𝓁} : serve-answer-requires-goal {𝓁}
+serve-answer-requires k =
+    record { plain = (k.ranges-returned-m.m-length, k.ranges-returned-keys.keys-length,
+        sym k.framed.ensures.exact ∙ k.if-not-framed.is); io =
+        subst (specs.Received k.fill-3.io)
+            (append_assoc (k.borrow-fill.new ++ k.borrow-fill-2.new) k.borrow-fill-3.new k.borrow-fill-4.new
+             ∙ append_assoc k.borrow-fill.new k.borrow-fill-2.new (k.borrow-fill-3.new ++ k.borrow-fill-4.new)
+             ∙ (cc only (k.header-header.ensures.inverse, k.raw.ensures.inverse)))
+            (more k.fill-2.io k.fill-3.io ((k.borrow-fill.new ++ k.borrow-fill-2.new) ++ k.borrow-fill-3.new) k.borrow-fill-4.new
+        (more k.fill.io k.fill-2.io (k.borrow-fill.new ++ k.borrow-fill-2.new) k.borrow-fill-3.new
+        (more k.fill-code.io k.fill.io k.borrow-fill.new k.borrow-fill-2.new
+        (more k.loop-code.io k.fill-code.io [] k.borrow-fill.new
+        (begin k.loop-code.io k.loop-code.invariant)
+            (k.fill-code.ensures.io.0 k.if-code-ne2.is))
+            (k.fill.ensures.io.0 k.if-fill-ne2.is))
+            (k.fill-2.ensures.io.0 k.if-fill-ne2-2.is))
+            (k.fill-3.ensures.io.0 k.if-fill-ne2-3.is)) }
 
 pub ruleset default_tactic = (auto, with_elements)
