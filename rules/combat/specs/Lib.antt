@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use Bool, true, false, eqb, leb, not, cond, ℕ,
+    ◌+◌, ◌-◌, ◌&&◌, ◌||◌
+
+abbrev pub Player : Type 0
+Player = ℕ × ℕ × Bool
+
+abbrev pub Enemy : Type 0
+Enemy = ℕ × ℕ × Bool × Bool
+
+abbrev pub State : Type 0
+State = Player × Player × Enemy
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+abbrev pub admit : Player → ℕ → ℕ
+admit p key = cond (eqb p.0 0 || not (eqb p.1 0) || p.2) 0 key
+
+abbrev pub bot : State → ℕ
+bot s = bit (not (eqb s.2.0 0) && eqb s.2.1 0 && not (eqb s.0.0 0 && eqb s.1.0 0))
+
+-- Age zero denotes idle. A fresh attack is age one in the next snapshot.
+abbrev pub advance : ℕ → ℕ → ℕ → ℕ
+advance age key w = cond (eqb key 1) 1
+    (cond (eqb age 0 || leb (w + 2) age) 0 (age + 1))
+
+abbrev pub strike : Player → Enemy → ℕ
+strike p e = cond (eqb p.0 0 || eqb e.0 0) 0
+    (cond (eqb p.1 1) 1 (cond (eqb p.1 3) 2 0))
+
+-- 0 = no hit, 1 = first window, 2 = second window.
+abbrev pub contact : ℕ → ℕ → Bool → ℕ
+contact age w seen = cond (eqb age (w + 2)) 2
+    (bit (not seen && (eqb age w || eqb age (w + 1))))
+
+abbrev pub incoming : Player → ℕ → Enemy → ℕ → Bool → ℕ
+incoming p key e w seen = cond (eqb p.0 0 || eqb e.0 0 || p.2 || eqb key 2) 0
+    (contact e.1 w seen)
+
+abbrev pub damage : ℕ → ℕ
+damage hit = cond (eqb hit 0) 0 3
+
+abbrev pub player : Player → ℕ → ℕ → Player
+player p key hit =
+    let hp = p.0 - damage hit in
+    cond (eqb hp 0) (0, 0, false) (hp, advance p.1 key 1, eqb key 2)
+
+abbrev pub enemy : Enemy → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Enemy
+enemy e w key a b x y =
+    let hp = e.0 - (damage x + damage y) in
+    cond (eqb hp 0) (0, 0, false, false)
+        (hp, advance e.1 key w, eqb e.1 w && eqb a 1, eqb e.1 w && eqb b 1)
+
+abbrev pub Frame : Type 0
+Frame = State × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+
+abbrev pub step : State → ℕ → ℕ → ℕ → Frame
+step s w k l =
+    let i = admit s.0 k in
+    let j = admit s.1 l in
+    let t = bot s in
+    let a = incoming s.0 i s.2 w s.2.2 in
+    let b = incoming s.1 j s.2 w s.2.3 in
+    let x = strike s.0 s.2 in
+    let y = strike s.1 s.2 in
+    ((player s.0 i a, player s.1 j b, enemy s.2 w t a b x y), (i, j, t), (a, b, x, y))

@@ -1,5 +1,6 @@
 mod accept;
 mod audit;
+mod combat;
 mod io;
 mod movement;
 mod room;
@@ -20,6 +21,7 @@ const ROOM: &str = "//games/room:room";
 const MOVEMENT: &str = "//tests/movement:movement";
 const WITNESS: &str = "//tests/witness:witness";
 const WORKER: &str = "//bin/worker:worker";
+const DUEL: &str = "//tests/combat:duel";
 const COMPLETION: &str = "//tests/completion:completion";
 type Hashes = BTreeMap<String, String>;
 
@@ -98,6 +100,11 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
         "toolchain.lock",
     ] {
         snapshot(root, Path::new(path), work, &mut inputs)?;
+    }
+    if targets.contains(&DUEL) {
+        for path in ["rules/combat", "tests/combat", "action"] {
+            snapshot(root, Path::new(path), work, &mut inputs)?;
+        }
     }
     if targets.contains(&ECHO) {
         snapshot(root, Path::new("tests/pipe_echo"), work, &mut inputs)?;
@@ -197,6 +204,9 @@ fn exercise(dir: &Path, targets: &[&str]) -> Result<Value> {
         io::expect(&dir.join("completion"), &[], 0, &[])?;
         tests["room"] = room::check(&dir.join("worker"))?;
     }
+    if targets.contains(&DUEL) {
+        tests["combat"] = combat::check(dir)?;
+    }
     Ok(tests)
 }
 
@@ -205,11 +215,12 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         "probes" => &[CAT, ECHO, MOTION],
         "contact" => &[CAT, ECHO, ROOM],
         "movement" => &[MOVEMENT, WITNESS],
+        "combat" => &[DUEL],
         "room" => &[WORKER, COMPLETION],
         "all" | "ci" => &[
-            CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION,
+            CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION, DUEL,
         ],
-        _ => anyhow::bail!("Expected probes, contact, movement, room, all or ci"),
+        _ => anyhow::bail!("Expected probes, contact, movement, room, combat, all or ci"),
     };
     let rounds = if matches!(suite, "probes" | "all") {
         2
@@ -301,7 +312,7 @@ fn main() -> Result<()> {
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
         [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
         _ => anyhow::bail!(
-            "Use tools/check.sh <probes|contact|movement|room|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
+            "Use tools/check.sh <probes|contact|movement|room|combat|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
         ),
     }
 }

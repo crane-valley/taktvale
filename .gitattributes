@@ -2,6 +2,7 @@ tools/*.sh text eol=lf
 toolchain.lock text eol=lf
 core/** text eol=lf
 space2/** text eol=lf
+rules/** text eol=lf
 games/** text eol=lf
 bin/worker/** text eol=lf
 formats/room_v1/** text eol=lf
