@@ -57,3 +57,30 @@ Allowed m q = (q.1 ≤ 2) × (q.2.1 ≤ 2) ×
 abbrev pub Canonical : List ℕ → WireOut → Type 0
 Canonical m r = (r.0 ≡ header 2 r.0.6 r.0.8) × (r.4 ≡ replicate 360 0) ×
     (flags r.1 ≡ true) × (r.3 ≤ 1) × Allowed m (read_reply r)
+
+abbrev pub inputs : List ℕ → List ℕ → List ℕ
+inputs [] b = b
+inputs (x ∷ xs) b = x ∷ inputs xs b
+
+abbrev pub traces : List Slot → List Slot → List Slot
+traces [] b = b
+traces (x ∷ xs) b = x ∷ traces xs b
+
+abbrev pub run : List ℕ → State → List ℕ → State × List Slot
+run m s [] = (s, [])
+run m s (x ∷ xs) =
+    let slot = step m s x in
+    let rest = run m slot.0 xs in
+    (rest.0, slot ∷ rest.1)
+
+abbrev pub Split : List ℕ → State → List ℕ → List ℕ → State → Type 0
+Split m s a b restored =
+    let first = run m s a in
+    let next = run m restored b in
+    run m s (inputs a b) ≡ (next.0, traces first.1 next.1)
+
+abbrev pub Single : Header → Raw → WireIn
+Single h r = ((h.0, h.1, h.2, h.3, h.4, h.5, h.6, 1, h.8), r, 0, replicate 15 0)
+
+abbrev pub Batch : List ℕ → Header → Raw → List ℕ → Type 0
+Batch m h r pad = (0 < h.7) × (h.7 ≤ 16) × (nonzero pad ≡ 0) × Accept m (Single h r)

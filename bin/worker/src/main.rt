@@ -2,40 +2,53 @@
 
 use std::io::{self, Read, Write};
 
-// The map is passed unchanged. The four reads after the header follow wire order.
 #[unconfined]
 fn main() -> u8 {
     let mut input = io::stdin();
-    let mut h = [0u8; 16];
-    match input.read(&mut h) {
-        Ok(0) => return 0,
-        Ok(n) => {
-            if n > 16 || input.read_exact(&mut h[n..]).is_err() {
+    let mut output = io::stdout();
+    loop {
+        let mut h = [0u8; 16];
+        match input.read(&mut h) {
+            Ok(0) => return 0,
+            Ok(n) => {
+                if n > 16 || input.read_exact(&mut h[n..]).is_err() {
+                    return 1;
+                }
+            },
+            Err(_) => return 1,
+        }
+        let header = layout::header(h);
+        if !frames::framed(header, 1) {
+            return 1;
+        }
+        let mut m = [0u8; 192];
+        let mut s = [0u8; 22];
+        let mut keys = [0u8; 16];
+        if input.read_exact(&mut m).is_err() || input.read_exact(&mut s).is_err() ||
+                input.read_exact(&mut keys).is_err() {
+            return 1;
+        }
+        let mut raw = layout::raw(s);
+        let n = header.7 as usize;
+        let status = if n > 16 { 1 } else { frames::status(&m, header, raw, &keys[n..]) };
+        let count = if status == 0 { header.7 } else { 0 };
+        let reply = (82, 68, 50, 68, 1, 2, status, count, header.8);
+        if output.write_all(&layout::prefix(reply)).is_err() {
+            return 1;
+        }
+        let one = (82, 68, 50, 68, 1, 1, 0, 1, header.8);
+        let mut i = 0usize;
+        while i < count as usize {
+            let (head, state, toggle, clear, _) = frames::respond(&m, (one, raw, keys[i], [0; 15]));
+            if head.6 != 0 || output.write_all(&layout::payload(state)).is_err() ||
+                    output.write_all(&[toggle, clear]).is_err() {
                 return 1;
             }
-        },
-        Err(_) => return 1,
+            raw = state;
+            i += 1;
+        }
+        if output.write_all(&[0u8; 384][count as usize * 24..]).is_err() || output.flush().is_err() {
+            return 1;
+        }
     }
-    let header = layout::header(h);
-    if !frames::framed(header, 1) {
-        return 1;
-    }
-    let mut m = [0u8; 192];
-    let mut s = [0u8; 22];
-    let mut key = [0u8; 1];
-    let mut pad = [0u8; 15];
-    if input.read_exact(&mut m).is_err() || input.read_exact(&mut s).is_err() ||
-            input.read_exact(&mut key).is_err() || input.read_exact(&mut pad).is_err() {
-        return 1;
-    }
-    let raw = layout::raw(s);
-    let (head, state, toggle, clear, tail) = frames::respond(&m, (header, raw, key[0], pad));
-    let mut output = io::stdout();
-    if output.write_all(&layout::prefix(head)).is_err() ||
-            output.write_all(&layout::payload(state)).is_err() ||
-            output.write_all(&[toggle, clear]).is_err() ||
-            output.write_all(&tail).is_err() || output.flush().is_err() {
-        return 1;
-    }
-    0
 }

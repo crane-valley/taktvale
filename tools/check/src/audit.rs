@@ -178,6 +178,23 @@ pub fn controls(
         );
         passed.push("core-leak");
     }
+    if targets.contains(&WORKER) {
+        let path = work.join("formats/room_v1/frames/specs/Lib.antt");
+        let source = fs::read_to_string(&path)?;
+        let log = dest.join("lost-prefix.log");
+        fs::write(&path, source.replace("traces first.1 next.1", "next.1"))?;
+        let result = build(work, jobs, &[WORKER], &log);
+        fs::write(&path, source)?;
+        let text = fs::read_to_string(&log)?;
+        ensure!(
+            result? == Some(1)
+                && text.contains("split m s (x ∷ xs) b p h")
+                && text.contains("the equations do not join"),
+            "Missing split proof failure, see {}",
+            log.display()
+        );
+        passed.push("lost-prefix");
+    }
     for &(target, case, path, before, after, function, clause) in EDITS {
         if !targets.contains(&target) {
             continue;
@@ -217,6 +234,24 @@ const FRAMES: &str = "formats/room_v1/frames/src/lib.rt";
 const CODEC: &str = "formats/room_v1/codec/src/lib.rt";
 const SWEEP: &str = "space2/sweep/src/lib.rt";
 const EDITS: &[Edit] = &[
+    (
+        WORKER,
+        "batch-budget",
+        FRAMES,
+        "4294967295 - h.7 as u32",
+        "4294967295 - 1",
+        "status",
+        "end",
+    ),
+    (
+        WORKER,
+        "batch-padding",
+        FRAMES,
+        "!padding(pad)",
+        "false",
+        "status",
+        "invalid",
+    ),
     (
         MOTION,
         "false-postcondition",
