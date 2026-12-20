@@ -50,7 +50,7 @@ In Phase 1, run the same history and correction tests against a counter with no 
 
 ### Development tools for coding agents
 
-Phase 2 introduces one versioned Rust command API. Implement the headless CLI first and generate a local Model Context Protocol (MCP) adapter from the same definitions. A future editor uses those commands too. Keep the CLI usable offline without an editor or model account. Bundle the supported operations, schemas, limits and examples with each build.
+Phase 2 introduces one versioned Rust command API. Implement the headless CLI first and generate a [local Model Context Protocol (MCP) adapter](mcp.md) from the same definitions. A future editor uses those commands too. Keep the CLI usable offline without an editor or model account. Bundle the supported operations, schemas, limits and examples with each build.
 
 | Operation | Phase 2 contract |
 | --- | --- |

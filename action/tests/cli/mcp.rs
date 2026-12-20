@@ -1,0 +1,439 @@
+use super::{
+    Command, Stdio, Value, Write, compare, failing_case, golden, invoke, invoke_in, json, sample,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdout},
+};
+
+struct Client {
+    server: Child,
+    replies: BufReader<ChildStdout>,
+    serial: u32,
+}
+
+fn init() -> Value {
+    json!({"protocolVersion":"2025-11-25","clientInfo":{"name":"test","version":"1"},"capabilities":{}})
+}
+
+impl Client {
+    fn start(flags: &[&str], project: Option<&Path>) -> Self {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_taktvale"));
+        if let Some(dir) = project {
+            cmd.current_dir(dir);
+        }
+        let mut server = cmd
+            .arg("mcp")
+            .args(flags)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let replies = BufReader::new(server.stdout.take().unwrap());
+        Self {
+            server,
+            replies,
+            serial: 0,
+        }
+    }
+
+    fn ready(flags: &[&str], project: Option<&Path>) -> Self {
+        let mut client = Self::start(flags, project);
+        let result = client.rpc("initialize", init());
+        assert_eq!(result["result"]["protocolVersion"], "2025-11-25");
+        assert_eq!(result["result"]["capabilities"], json!({"tools":{}}));
+        client.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string());
+        client
+    }
+
+    fn send(&mut self, line: &str) {
+        writeln!(self.server.stdin.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    fn read(&mut self) -> Value {
+        let mut line = String::new();
+        assert!(self.replies.read_line(&mut line).unwrap() > 0);
+        assert!(line.len() < 256 * 1024);
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["jsonrpc"], "2.0");
+        reply
+    }
+
+    fn rpc(&mut self, method: &str, params: Value) -> Value {
+        self.serial += 1;
+        let id = format!("request-{}", self.serial);
+        self.send(&json!({"jsonrpc":"2.0","method":method,"params":params,"id":id}).to_string());
+        let reply = self.read();
+        assert_eq!(reply["id"], id);
+        reply
+    }
+
+    fn call(&mut self, name: &str, args: Value) -> Value {
+        let reply = self.rpc(
+            "tools/call",
+            json!({"name":format!("taktvale_{name}"),"arguments":args,"_meta":{"progressToken":0}}),
+        );
+        let result = &reply["result"];
+        let data = &result["structuredContent"];
+        assert_eq!(data["api"], 1, "{reply}");
+        assert_eq!(
+            result["content"],
+            json!([{"type":"text","text":data.to_string()}])
+        );
+        assert_eq!(result["isError"], data["status"] != "ok");
+        data.clone()
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.server.stdin.take();
+        if !std::thread::panicking() {
+            assert!(self.replies.fill_buf().unwrap().is_empty());
+            assert!(self.server.wait().unwrap().success());
+        } else {
+            let _ = self.server.kill();
+            let _ = self.server.wait();
+        }
+    }
+}
+
+struct Root(PathBuf);
+impl Root {
+    fn new(label: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("taktvale-mcp-{label}-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+    fn client(&self, flags: &[&str]) -> Client {
+        Client::ready(flags, Some(&self.0))
+    }
+}
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+#[test]
+fn handshake_discovery_and_framing_recover_after_errors() {
+    let mut c = Client::start(&[], None);
+    assert_eq!(c.rpc("tools/list", json!({}))["error"]["code"], -32002);
+    c.send("{");
+    assert_eq!(c.read()["error"]["code"], -32700);
+    c.send(&"x".repeat(1_048_600));
+    assert_eq!(c.read()["error"]["code"], -32600);
+    c.send(r#"{"jsonrpc":"2.0","method":"ping","id":7}"#);
+    assert_eq!(c.read(), json!({"jsonrpc":"2.0","id":7,"result":{}}));
+    assert_eq!(c.rpc("initialize", json!({}))["error"]["code"], -32602);
+    let mut params = init();
+    params["protocolVersion"] = json!("unknown");
+    assert_eq!(
+        c.rpc("initialize", params)["result"]["protocolVersion"],
+        "2025-11-25"
+    );
+    assert_eq!(c.rpc("tools/list", json!({}))["error"]["code"], -32002);
+    c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    let list = c.rpc("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 15);
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"],
+            !matches!(name, "taktvale_save" | "taktvale_windup_apply")
+        );
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        if name == "taktvale_compare" {
+            assert!(tool["inputSchema"]["$defs"]["trace"].is_object());
+        }
+        if name == "taktvale_run" {
+            assert!(tool["inputSchema"]["$defs"]["actor"].is_object());
+        }
+    }
+    assert_eq!(c.rpc("initialize", init())["error"]["code"], -32600);
+    assert_eq!(c.rpc("other", json!({}))["error"]["code"], -32601);
+    assert_eq!(
+        c.rpc("tools/call", json!({"name":"shell"}))["error"]["code"],
+        -32602
+    );
+    assert_eq!(
+        c.call("run", json!({"path":"../x"}))["error"]["code"],
+        "unknown_argument"
+    );
+    assert_eq!(
+        c.call("inspect", json!({"tick":"--sample"}))["error"]["code"],
+        "invalid_argument"
+    );
+    c.send(r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"taktvale_run","arguments":{"scenario":{"ticks":2,"ticks":1}}}}"#);
+    assert_eq!(c.read()["error"]["code"], -32700);
+    assert_eq!(c.call("schema", json!({})), invoke(&["schema"], &[], 0));
+}
+
+#[test]
+fn actions_match_the_cli_including_incomplete_and_failed_results() {
+    let mut c = Client::ready(&[], None);
+    assert_eq!(c.call("sample", json!({})), invoke(&["sample"], &[], 0));
+    assert_eq!(c.call("run", json!({})), golden());
+    assert_eq!(
+        c.call("inspect", json!({"tick":3,"scenario":sample()})),
+        invoke(&["inspect", "3", "--sample"], &[], 0)
+    );
+    let failed = c.call("run", json!({"scenario":failing_case()}));
+    assert_eq!(
+        failed,
+        invoke(&["run"], failing_case().to_string().as_bytes(), 3)
+    );
+    assert_eq!(
+        c.call(
+            "compare",
+            json!({"pair":{"expected":golden(),"observed":failed}})
+        ),
+        compare(&golden(), &failed, 0)
+    );
+    let solution = c.call("playtest", json!({}));
+    assert_eq!(solution, invoke(&["playtest", "--sample"], &[], 0));
+    assert_eq!(
+        invoke(&["run"], solution["scenario"].to_string().as_bytes(), 0),
+        solution["trace"]
+    );
+    assert_eq!(
+        c.call("playtest", json!({"limit":1})),
+        invoke(&["playtest", "1", "--sample"], &[], 5)
+    );
+    for invalid in [json!([]), json!({"goals":[]})] {
+        assert_eq!(
+            c.call("run", json!({"scenario":invalid})),
+            invoke(&["run"], invalid.to_string().as_bytes(), 2)
+        );
+    }
+    let mut empty = sample();
+    empty["goals"] = json!([]);
+    assert_eq!(
+        c.call("playtest", json!({"scenario":empty})),
+        invoke(&["playtest"], empty.to_string().as_bytes(), 2)
+    );
+}
+
+#[test]
+fn reassembles_pages_and_refuses_replaced_snapshots() {
+    let mut c = Client::ready(&[], None);
+    let mut case = sample();
+    case["ticks"] = json!(64);
+    let mut result = c.call("run", json!({"scenario":case}));
+    let revision = result["page"]["revision"].clone();
+    let mut data = String::new();
+    loop {
+        let p = &result["page"];
+        assert_eq!(p["offset"], data.len());
+        assert_eq!(p["revision"], revision);
+        let fragment = p["json"].as_str().unwrap();
+        assert!(!fragment.is_empty() && fragment.len() <= 16384);
+        data.push_str(fragment);
+        if p["next_offset"].is_null() {
+            assert_eq!(p["truncated"], false);
+            assert_eq!(p["total_bytes"], data.len());
+            break;
+        }
+        assert_eq!(p["truncated"], true);
+        assert_eq!(p["next_offset"], data.len());
+        result = c.call("page", json!({"revision":revision,"offset":data.len()}));
+    }
+    assert!(data.len() > 16384);
+    assert_eq!(revision, format!("{:x}", Sha256::digest(data.as_bytes())));
+    assert_eq!(
+        data,
+        invoke(&["run"], case.to_string().as_bytes(), 0).to_string()
+    );
+    assert_eq!(
+        c.call("page", json!({"revision":revision,"offset":data.len()}))["error"]["code"],
+        "invalid_page"
+    );
+    case["goals"][0]["hp"] = json!(4);
+    let other = c.call("run", json!({"scenario":case}));
+    assert_eq!(other["status"], "failed");
+    assert_ne!(other["page"]["revision"], revision);
+    let stale = c.call("page", json!({"revision":revision,"offset":0}));
+    assert_eq!(stale["status"], "refused");
+    assert_eq!(stale["error"]["code"], "stale_page");
+}
+
+#[test]
+fn artifact_access_is_scoped_to_one_reviewed_report() {
+    let root = Root::new("save");
+    let mut c = root.client(&[]);
+    let report = c.call("reduce", json!({"scenario":failing_case(),"limit":4}));
+    assert_eq!(
+        report,
+        invoke(&["reduce", "4"], failing_case().to_string().as_bytes(), 0)
+    );
+    let id = report["id"].as_str().unwrap();
+    let save = json!({"id":id,"report":report});
+    let denied = c.call("save", save.clone());
+    assert_eq!(denied["error"]["code"], "write_denied");
+    assert_eq!(
+        denied,
+        invoke_in(&["--read-only", "save", id], &[], 4, Some(&root.0))
+    );
+    assert_eq!(
+        c.call("replay", json!({"id":"../outside"})),
+        invoke_in(&["replay", "../outside"], &[], 4, Some(&root.0))
+    );
+    let mut writer = root.client(&["--allow-save", id]);
+    let mut changed = save.clone();
+    changed["report"]["artifact"]["original"]["goals"][0]["hp"] = json!(9);
+    assert_eq!(
+        writer.call("save", changed)["error"]["code"],
+        "artifact_mismatch"
+    );
+    writer.send(&json!({"jsonrpc":"2.0","method":"tools/call","params":{"name":"taktvale_save","arguments":save}}).to_string());
+    assert_eq!(writer.rpc("ping", json!({}))["result"], json!({}));
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+    let saved = writer.call("save", save.clone());
+    assert_eq!(saved["status"], "ok");
+    assert_eq!(
+        writer.call("save", save)["error"]["code"],
+        "artifact_exists"
+    );
+    for original in [false, true] {
+        let mut cli = vec!["replay", id];
+        if original {
+            cli.push("--original");
+        }
+        assert_eq!(
+            c.call("replay", json!({"id":id,"original":original})),
+            invoke_in(&cli, &[], 3, Some(&root.0))
+        );
+    }
+    fs::remove_file(root.0.join(format!("taktvale-{id}.json"))).unwrap();
+}
+
+#[test]
+fn edits_and_undo_need_separate_host_grants_and_current_revisions() {
+    let root = Root::new("apply");
+    let mut c = root.client(&[]);
+    let base = c.call("windup_show", json!({}));
+    assert_eq!(base, invoke_in(&["windup", "show"], &[], 0, Some(&root.0)));
+    let preview = c.call("windup_preview", json!({"actor":"editor","ticks":2}));
+    assert_eq!(
+        preview,
+        invoke_in(&["windup", "preview", "editor", "2"], &[], 0, Some(&root.0))
+    );
+    let id = preview["id"].as_str().unwrap();
+    let apply = json!({"id":id,"preview":preview});
+    let denied = c.call("windup_apply", apply.clone());
+    assert_eq!(
+        denied,
+        invoke_in(
+            &["--read-only", "windup", "apply", id],
+            &[],
+            4,
+            Some(&root.0)
+        )
+    );
+    assert_eq!(
+        root.client(&["--allow-save", id])
+            .call("windup_apply", apply.clone()),
+        denied
+    );
+    let mut editor = root.client(&["--allow-apply", id]);
+    let mut changed = apply.clone();
+    changed["preview"]["change"]["to"] = json!(4);
+    assert_eq!(
+        editor.call("windup_apply", changed)["error"]["code"],
+        "preview_mismatch"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+    let commit = editor.call("windup_apply", apply.clone());
+    assert_eq!(commit["revision"], id);
+    assert_eq!(
+        editor.call("windup_apply", apply)["error"]["code"],
+        "revision_conflict"
+    );
+    assert_eq!(
+        c.call("windup_run", json!({})),
+        invoke_in(&["windup", "run"], &[], 3, Some(&root.0))
+    );
+    let inverse = c.call("windup_undo", json!({"actor":"reviewer","revision":id}));
+    assert_eq!(
+        inverse,
+        invoke_in(&["windup", "undo", "reviewer", id], &[], 0, Some(&root.0))
+    );
+    let undo_id = inverse["id"].as_str().unwrap();
+    let undo = json!({"id":undo_id,"preview":inverse});
+    assert_eq!(editor.call("windup_apply", undo.clone()), denied);
+    let restored = root
+        .client(&["--allow-apply", undo_id])
+        .call("windup_apply", undo);
+    assert_eq!(restored["version"], base["version"]);
+    assert_eq!(c.call("windup_run", json!({})), golden());
+    assert_eq!(
+        c.call("windup_run", json!({"version":commit["version"]})),
+        invoke_in(
+            &["windup", "run", commit["version"].as_str().unwrap()],
+            &[],
+            3,
+            Some(&root.0)
+        )
+    );
+    for i in 1..=2 {
+        fs::remove_file(root.0.join(format!("taktvale-windup-{i:02}.json"))).unwrap();
+    }
+}
+
+#[test]
+fn bad_startup_permissions_and_unterminated_writes_fail_closed() {
+    for flags in [
+        vec!["--allow-save", "../foo"],
+        vec!["--allow-apply"],
+        vec!["--write"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_taktvale"))
+            .arg("mcp")
+            .args(flags)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+    let root = Root::new("partial");
+    let preview = root
+        .client(&[])
+        .call("windup_preview", json!({"actor":"tester","ticks":3}));
+    let id = preview["id"].as_str().unwrap();
+    let mut c = root.client(&["--allow-apply", id]);
+    let message = json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{
+        "name":"taktvale_windup_apply","arguments":{"id":id,"preview":preview}
+    }});
+    let mut invalid = message.clone();
+    invalid["result"] = json!({});
+    c.send(&invalid.to_string());
+    assert_eq!(c.read()["error"]["code"], -32600);
+    write!(c.server.stdin.take().unwrap(), "{message}").unwrap();
+    assert_eq!(c.read()["error"]["code"], -32700);
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_history_cannot_read_outside_the_project() {
+    let root = Root::new("linked");
+    let external = Root::new("other");
+    let path = root.0.join("taktvale-windup-01.json");
+    let outside = external.0.join("other.json");
+    fs::write(&outside, b"{}").unwrap();
+    std::os::unix::fs::symlink(&outside, &path).unwrap();
+    let denied = root.client(&[]).call("windup_show", json!({}));
+    assert_eq!(denied["error"]["code"], "storage_denied");
+    assert_eq!(
+        denied,
+        invoke_in(&["windup", "show"], &[], 4, Some(&root.0))
+    );
+    fs::remove_file(path).unwrap();
+    fs::remove_file(outside).unwrap();
+}

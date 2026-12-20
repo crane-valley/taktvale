@@ -1,5 +1,7 @@
 mod artifact;
+mod commands;
 mod compare;
+mod mcp;
 mod scenario;
 mod windup;
 
@@ -24,9 +26,25 @@ fn read_input(input: impl Read, limit: u64) -> Result<Vec<u8>, Fault> {
     Ok(bytes)
 }
 
-fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault> {
+enum Access {
+    Direct,
+    ReadOnly,
+    Approved { operation: &'static str, id: String },
+}
+
+impl Access {
+    fn check(&self, op: &str, proposed: &str) -> Result<(), Fault> {
+        match self {
+            Self::Direct => Ok(()),
+            Self::Approved { operation, id } if *operation == op && proposed == id => Ok(()),
+            _ => Err(Fault::new("write_denied")),
+        }
+    }
+}
+
+fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(u8, Value), Fault> {
     if args.first().is_some_and(|op| op == "windup") {
-        return windup::execute(&args[1..], input);
+        return windup::execute(&args[1..], input, access);
     }
     if args.first().is_some_and(|op| op == "playtest") {
         args.remove(0);
@@ -60,7 +78,10 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
             })?;
             return artifact::prepare(Scenario::parse(&read_input(input, MAX_BYTES)?)?, limit);
         }
-        [op, id] if op == "save" => return artifact::save(id, input),
+        [op, id] if op == "save" => {
+            access.check("save", id)?;
+            return artifact::save(id, input);
+        }
         [op, id] if op == "replay" => return artifact::replay(id, false),
         [op, id, flag] if op == "replay" && flag == "--original" => {
             return artifact::replay(id, true);
@@ -83,7 +104,8 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
                 json!({
                     "schema": serde_json::from_str::<Value>(SCHEMA).unwrap(),
                     "max_bytes": MAX_BYTES,
-                    "operations": ["sample", "schema", "run", "inspect", "compare", "reduce", "save", "replay", "windup", "playtest"],
+                    "operations": commands::operations(),
+                    "mcp": {"protocol":mcp::VERSION, "transport":"stdio","max_bytes":mcp::MAX_FRAME, "page_bytes":mcp::PAGE_BYTES, "default_access":"read_only"},
                     "playtest": {"input":"schema","policy":playtest::POLICY,"default_steps":playtest::DEFAULT_STEPS,"max_steps":playtest::MAX_STEPS,"sample":playtest::sample()?},
                     "windup": {
                         "operations":["show","preview ACTOR TICKS","apply ID","undo ACTOR REVISION","run [VERSION]"],
@@ -122,29 +144,24 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
     Scenario::parse(data)?.play(tick)
 }
 
-fn main() -> ExitCode {
-    let args = std::env::args_os()
-        .skip(1)
-        .take(5)
-        .map(|s| s.into_string().map_err(|_| Fault::new("usage")))
-        .collect::<Result<Vec<_>, _>>();
-    let (code, mut result) = args
-        .and_then(|args| execute(args, io::stdin().lock()))
-        .unwrap_or_else(|err| {
-            let code = match err.code {
-                "storage_write" => 1,
-                "artifact_exists"
-                | "artifact_mismatch"
-                | "invalid_artifact_id"
-                | "storage_denied"
-                | "preview_mismatch"
-                | "stale_undo"
-                | "revision_conflict"
-                | "history_limit" => 4,
-                _ => 2,
-            };
-            (code, json!({"error":err}))
-        });
+fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
+    let (code, mut result) = outcome.unwrap_or_else(|err| {
+        let code = match err.code {
+            "storage_write" => 1,
+            "artifact_exists"
+            | "artifact_mismatch"
+            | "invalid_artifact_id"
+            | "storage_denied"
+            | "write_denied"
+            | "stale_page"
+            | "preview_mismatch"
+            | "stale_undo"
+            | "revision_conflict"
+            | "history_limit" => 4,
+            _ => 2,
+        };
+        (code, json!({"error":err}))
+    });
     result["api"] = json!(1);
     result["status"] = json!(match code {
         0 => "ok",
@@ -156,9 +173,32 @@ fn main() -> ExitCode {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
+    (code, result)
+}
+
+fn main() -> ExitCode {
+    let args = std::env::args_os()
+        .skip(1)
+        .take(6)
+        .map(|s| s.into_string().map_err(|_| Fault::new("usage")))
+        .collect::<Result<Vec<_>, _>>();
+    if let Ok(args) = &args
+        && args.first().is_some_and(|s| s == "mcp")
+    {
+        return mcp::serve(&args[1..]);
+    }
+    let (code, result) = response(args.and_then(|mut args| {
+        let access = if args.first().is_some_and(|arg| arg == "--read-only") {
+            args.remove(0);
+            Access::ReadOnly
+        } else {
+            Access::Direct
+        };
+        execute(args, io::stdin().lock(), &access)
+    }));
     if writeln!(io::stdout().lock(), "{result}").is_err() {
         return ExitCode::from(1);
     }

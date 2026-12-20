@@ -1,0 +1,67 @@
+# Local MCP tools for the action sample
+
+Build the [Rust action CLI](action.md#run-and-inspect). Configure your MCP host to launch the absolute path to the development executable with one argument, `mcp`. Set its working directory to a private project folder you control. The server uses that directory for [failure artifacts](failures.md) and [wind-up history](windup.md). Use the same working directory for CLI checks.
+
+| Host setting | Windows example | Linux example |
+| --- | --- | --- |
+| Executable | `C:\Tools\taktvale.exe` | `/home/dev/bin/taktvale` |
+| Arguments | `["mcp"]` | `["mcp"]` |
+| Working directory | `C:\Projects\crossfire` | `/home/dev/crossfire` |
+
+The process needs no model account, network listener or project configuration file. Keep this interface out of player builds and servers. The host controls the executable, working directory and startup arguments. Protect those settings from agent edits. As with the CLI, use a trusted directory with cooperating writers.
+
+## First playtest
+
+1. Call `taktvale_playtest` with `{}`. Check for `status: "ok"` and read the returned scenario and trace. Crossfire starts with empty player inputs for this operation.
+2. Call `taktvale_run` with the returned scenario as the `scenario` argument. This runs the accepted inputs without searching.
+3. Call `taktvale_compare` with a `pair` containing the first trace as `expected` and the run result as `observed`. Expect `classification: "identical"` and `goals_equal: true`.
+4. Repeat the [CLI replay](playtest.md#repeat-a-result-without-the-search) independently. Try `{"limit":1}` on the playtest tool to check how the host displays an incomplete search.
+
+## Tool arguments
+
+Use `tools/list` for input schemas. The adapter maps each tool to the [same command definitions](../action/src/commands.rs) and invokes the CLI handler in process. Arguments are JSON values. Omit optional fields instead of sending null.
+
+| Tool | Arguments |
+| --- | --- |
+| `taktvale_schema`, `taktvale_sample` | None. Discover the API and retrieve the scripted sample. |
+| `taktvale_run`, `taktvale_inspect` | Optional `scenario` defaults to scripted Crossfire. Inspect also requires a zero-based `tick`. |
+| `taktvale_playtest` | Optional `scenario` and `limit`. See [search bounds](playtest.md). |
+| `taktvale_compare` | `pair` with two complete [run results](action.md#compare-two-runs). |
+| `taktvale_reduce` | A failing `scenario` and optional attempt `limit`. |
+| `taktvale_save` | A reviewed artifact `id` and full reduce response as `report`. |
+| `taktvale_replay` | An artifact `id` and optional boolean `original`. |
+| `taktvale_windup_show`, `taktvale_windup_run` | Show takes no arguments. Run optionally takes a retained `version`. |
+| `taktvale_windup_preview` | An `actor` label and integer `ticks`. |
+| `taktvale_windup_undo` | An `actor` and current edit `revision`. Returns a preview only. |
+| `taktvale_windup_apply` | A reviewed edit or undo `id` and the full `preview`. |
+| `taktvale_page` | A result `revision` and byte `offset` from the previous page. |
+
+## Approve one proposed write
+
+By default, both publication tools return `refused` with `write_denied`. Use `taktvale --read-only` before a regular CLI command to exercise the same policy. Direct CLI commands such as `taktvale save ID` continue to authorize their explicit write.
+
+Review the complete report or preview outside the agent. If approved, restart the host's subprocess in the same directory with **one** of the following argument lists, substituting the exact 64-character lowercase hexadecimal ID.
+
+- `["mcp", "--allow-save", "ID"]` authorizes saving that artifact.
+- `["mcp", "--allow-apply", "ID"]` authorizes publishing that edit or undo.
+
+Send the original object and its ID to the corresponding tool. The server checks the operation and ID before dispatching the write. Normal integrity checks, no-overwrite rules and revision checks still apply. Undo requires fresh approval of its own preview ID. Restore read-only startup after use. An actor label grants no permissions. No tool accepts a project path, shell command or new grant.
+
+## Transport and results
+
+The server implements the MCP [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools). It handles one request at a time, supports ping and exits at EOF. It advertises only tools. Send one UTF-8 JSON-RPC object per line, including a final LF. The input limit is 1,048,576 bytes per line including its terminator. Use unique integer or string IDs, with strings up to 1,024 UTF-8 bytes. The ordinary command byte limits apply to the compact JSON document extracted from the arguments.
+
+A minimal client sends the following messages in order, waiting for the initialization response before sending the notification.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-check","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"taktvale_playtest","arguments":{}}}
+```
+
+Read `result.structuredContent` or parse the JSON in the text content. The API status distinguishes `ok`, `invalid`, `failed`, `refused`, `incomplete` and `error`. All except `ok` set `isError`. Malformed frames and unknown methods or tools produce protocol errors. Only protocol messages go to standard output.
+
+Results over 16,384 bytes return a first fragment under `page`, retaining the API and status. Append each decoded `page.json` string in order. While `truncated` is true, call `taktvale_page` with the same `revision` and the returned `next_offset`. The last offset is null. Check the assembled UTF-8 byte count against `total_bytes` and its SHA-256 against `revision` before parsing. The assembled object equals the compact CLI result without the trailing LF.
+
+One session retains only its most recent large result. Small calls leave it intact. A different large result or a restart invalidates the previous revision. On `stale_page`, discard the partial result and repeat the original read. Page retrieval never reruns gameplay or rereads a changing history.

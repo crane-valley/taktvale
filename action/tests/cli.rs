@@ -514,3 +514,6 @@ mod windup;
 
 #[path = "cli/playtest.rs"]
 mod playtest;
+
+#[path = "cli/mcp.rs"]
+mod mcp;

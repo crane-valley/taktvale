@@ -31,7 +31,7 @@ $case | ConvertTo-Json -Depth 12 -Compress | taktvale inspect 3
 $LASTEXITCODE  # 3
 ```
 
-In Bash, pass a scenario directly with `taktvale run < action/examples/crossfire.json`. The CLI reads one UTF-8 JSON document to EOF unless given `--sample`. The scenario runner opens no project files. The [artifact commands](failures.md) and [wind-up editor](windup.md) use separate files in the working directory.
+In Bash, pass a scenario directly with `taktvale run < action/examples/crossfire.json`. For agent access, [start the local MCP server](mcp.md). The scenario CLI reads one UTF-8 JSON document to EOF unless given `--sample`. The scenario runner opens no project files. The [artifact commands](failures.md) and [wind-up editor](windup.md) use separate files in the working directory.
 
 ## API 1
 
@@ -120,4 +120,4 @@ cargo +nightly-2026-08-15 test --locked --release
 
 Each profile compares the complete sample stdout with the same [golden trace](../action/tests/crossfire.trace.json). The tests also check 49 stationary duels against an independent damage schedule, repeated and reordered candidates, changes in input order, stale generations, invalid requests and goal failures.
 
-This is a headless prototype. The [Room proof](io-history.md) does not cover combat. Comparison with a checked subset, portable saves, release packaging, general project editing, MCP and the [agent trials](roadmap.md#phase-2-trials) remain open.
+This is a headless prototype. The [Room proof](io-history.md) does not cover combat. Comparison with a checked subset, portable saves, release packaging, general project editing and the [agent trials](roadmap.md#phase-2-trials) remain open.
