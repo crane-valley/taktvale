@@ -10,11 +10,16 @@ The [test generator](tools/check/src/main.rs) adapts the upstream stream-copy ex
 
 ## Rust packages
 
-The [verification lockfile](tools/check/Cargo.lock) records exact versions and checksums, including optional and target-specific dependencies. The local history crate has no external dependencies at this revision. The table gives one available licensing choice per external package. Other choices remain available under the original terms.
+The [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 221 distinct external package versions, counting optional and platform-specific dependencies once per version. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
-| License choice | Packages |
+| License choice | Packages in the two lockfiles |
 | --- | --- |
-| MIT | anyhow, bitflags, block-buffer, cfg-if, cpufeatures, crypto-common, digest, errno, fastrand, generic-array, getrandom, itoa, libc, linux-raw-sys, memchr, once_cell, proc-macro2, quote, r-efi, roxmltree, rustix, serde, serde_core, serde_derive, serde_json, sha2, syn, tempfile, typenum, version_check, windows-link, windows-sys, zmij |
+| Apache-2.0 | codespan-reporting, gethostname, spirv, winit |
+| Apache-2.0 AND MIT | dpi |
 | MIT AND Unicode-3.0 | unicode-ident |
+| ISC | libloading |
+| CC0-1.0 | hexf-parse |
+| Zlib | foldhash, zlib-rs |
+| MIT | All other external packages in these lockfiles |
 
 When a lockfile or build target changes, inspect the resolved packages and their license files again. For each distributed build, include the applicable copyright and permission notices from the actual sources, including the Unicode data notice where applicable. Check the Rust runtime and any bundled native libraries separately.

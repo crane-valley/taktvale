@@ -2,7 +2,9 @@ version: 2
 updates:
   # Keep security updates available without opening routine version-update PRs.
   - package-ecosystem: cargo
-    directory: /tools/check
+    directories:
+      - /tools/check
+      - /viewer
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
