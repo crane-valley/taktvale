@@ -425,7 +425,7 @@ fn reject_passing_invalid_and_unbounded_reduction_requests() {
     );
     for limit in ["0", "1025", "x"] {
         assert_eq!(
-            invoke(&["reduce", limit], SAMPLE, 2)["error"]["code"],
+            invoke(&["reduce", limit], &[], 2)["error"]["code"],
             "invalid_limit"
         );
     }

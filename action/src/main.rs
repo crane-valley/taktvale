@@ -27,7 +27,10 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
     match args.as_slice() {
         [op] | [op, _] if op == "reduce" => {
             let limit = args.get(1).map_or(Ok(MAX_ATTEMPTS), |v| {
-                v.parse().map_err(|_| Fault::new("invalid_limit"))
+                v.parse()
+                    .ok()
+                    .filter(|n| (1..=MAX_ATTEMPTS).contains(n))
+                    .ok_or_else(|| Fault::new("invalid_limit"))
             })?;
             return artifact::prepare(Scenario::parse(&read_input(input, MAX_BYTES)?)?, limit);
         }
