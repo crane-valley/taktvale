@@ -26,8 +26,8 @@ case ${1:-} in
     cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
     exec cargo test --locked --manifest-path "$manifest"
     ;;
-  probes|contact|movement|room|all) ;;
-  *) echo 'Usage: bash tools/check.sh quick | probes | contact | movement | room | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
+  probes|contact|movement|room|combat|all) ;;
+  *) echo 'Usage: bash tools/check.sh quick | probes | contact | movement | room | combat | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
 esac
 exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }

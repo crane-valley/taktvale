@@ -1,0 +1,60 @@
+//! Test transport only. The combat library owns the total transition.
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+#[total]
+fn bit(b: bool) -> u8
+    ensures { (b ≡ true → result ≡ 1) × (b ≡ false → result ≡ 0) }
+{
+    if b { 1 } else { 0 }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut input = io::stdin();
+    let mut output = io::stdout();
+    let mut count = [0u8; 1];
+    let mut header = [0u8; 4];
+    let mut keys = [0u8; 2];
+    loop {
+        if input.read_exact(&mut count).is_err() {
+            return 1;
+        }
+        if count[0] == 0 {
+            return if output.flush().is_ok() { 0 } else { 1 };
+        }
+        if input.read_exact(&mut header).is_err() {
+            return 1;
+        }
+        let w = header[0];
+        if count[0] > 64 || w == 0 || w > 8 ||
+            header[1] == 0 || header[2] == 0 || header[3] == 0 {
+            return 2;
+        }
+        let mut s: combat::State = ((header[1], 0, false), (header[2], 0, false),
+            (header[3], 0, false, false));
+        let mut n = count[0];
+        loop {
+            if n == 0 { break; }
+            if input.read_exact(&mut keys).is_err() {
+                return 1;
+            }
+            if keys[0] > 2 || keys[1] > 2 {
+                return 2;
+            }
+            let (next, commands, hits) = combat::step(s, w, keys[0], keys[1]);
+            let (p, q, e) = next;
+            let row = [p.0, p.1, bit(p.2), q.0, q.1, bit(q.2),
+                e.0, e.1, bit(e.2), bit(e.3),
+                commands.0, commands.1, commands.2, hits.0, hits.1, hits.2, hits.3,
+                bit(s.0.0 != 0 && p.0 == 0), bit(s.1.0 != 0 && q.0 == 0),
+                bit(s.2.0 != 0 && e.0 == 0)];
+            if output.write_all(&row).is_err() {
+                return 1;
+            }
+            s = next;
+            n -= 1;
+        }
+    }
+}

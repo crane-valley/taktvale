@@ -120,4 +120,4 @@ cargo +nightly-2026-08-15 test --locked --release
 
 Each profile compares the complete sample stdout with the same [golden trace](../action/tests/crossfire.trace.json). The tests also check 49 stationary duels against an independent damage schedule, repeated and reordered candidates, changes in input order, stale generations, invalid requests and goal failures.
 
-This is a headless prototype. The [Room proof](io-history.md) does not cover combat. See the [native package checks](action-package.md) and [agent trial results](agent-trials/round-b/README.md). Comparison with a checked subset, portable saves, production distribution and general project editing remain open.
+This is a headless prototype. The [Room proof](io-history.md) does not cover combat. See the [native package checks](action-package.md) and [agent trial results](agent-trials/round-b/README.md). The [checked combat comparison](combat.md) covers 7,848 stationary cases with all eight enemy wind-ups. Portable saves, production distribution and general project editing remain open.

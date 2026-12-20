@@ -1,3 +1,5 @@
+mod combat;
+
 use super::*;
 use Action::*;
 

@@ -111,6 +111,9 @@ pub fn audit(work: &Path, dest: &Path, targets: &[&str]) -> Result<Value> {
         );
         Ok(())
     };
+    if binaries.contains(DUEL) {
+        edge(DUEL, "//rules/combat:combat")?;
+    }
     if binaries.contains(ROOM) {
         edge(ROOM, "//core/timeline:timeline")?;
         edge(ROOM, "//space2/tiles:tiles")?;
@@ -289,6 +292,24 @@ const FRAMES: &str = "formats/room_v1/frames/src/lib.rt";
 const CODEC: &str = "formats/room_v1/codec/src/lib.rt";
 const SWEEP: &str = "space2/sweep/src/lib.rt";
 const EDITS: &[Edit] = &[
+    (
+        DUEL,
+        "repeat-hit",
+        "rules/combat/src/lib.rt",
+        "!seen &&",
+        "true &&",
+        "contact",
+        "unique",
+    ),
+    (
+        DUEL,
+        "short-dodge",
+        "rules/combat/src/lib.rt",
+        "|| p.2 || key == 2",
+        "|| key == 2",
+        "incoming",
+        "immune",
+    ),
     (
         WORKER,
         "batch-budget",

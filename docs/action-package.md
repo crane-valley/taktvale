@@ -73,4 +73,4 @@ The local Linux clean run passed on Ubuntu Base 24.04.5 with UID 1000 under WSL 
 
 For Windows clean evidence, check the **Install the Windows archive on clean Server Core** step of [Verification](../.github/workflows/ci.yml) on the introducing PR. Require the clean installation success line and both hashes. A skipped step gives no clean evidence. Package steps run in existing jobs on manual dispatch and PR changes to the packaging example, its supporting files or the workflow. They do not upload binaries or run on the scheduled job.
 
-The archive hashes vary with toolchains and file timestamps. This milestone tests the sample on the specified userspaces. A production release still needs pinned build images, SDK and linker provenance, distribution review and a separate [checked combat comparison](hosting.md#acceptance-gates).
+The archive hashes vary with toolchains and file timestamps. This milestone tests the sample on the specified userspaces. A production release still needs pinned build images, SDK and linker provenance and distribution review. The [checked combat comparison](combat.md) exercises the native arena separately from package installation.

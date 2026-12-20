@@ -43,7 +43,7 @@ The [host history](../host/history/src/lib.rs) takes state, input and event type
 | --- | --- | --- |
 | Timeline | Tick semantics, event order, save and restore, input correction | Each ruleset version supplies its types, encoding, and proofs. |
 | Space | `space2/tiles` owns integer coordinates and X-then-Y motion. | `space3` defines its own poses, collision, and terrain rules. |
-| Game | `games/room` owns the players, switch, and exit. | Extract `rules/combat` for the second game and `rules/inventory` later. |
+| Game | `games/room` owns the players, switch, and exit. | `rules/combat` models stationary encounters. Add `rules/inventory` later. |
 | Host | `host/local` owns input editing, the child process, and display. | Split into `host/server` and `host/client`. Specify network traffic separately from local IPC. |
 
 In Phase 1, run the same history and correction tests against a counter with no coordinates. Reject dependencies from shared host code to Room types. In Phase 4, run both 2D and 3D tests through the same history code. Revisit the boundary if that code needs dimension-specific branches.
@@ -94,6 +94,8 @@ Start with fixed-capacity arrays. Read a single snapshot, admit actions, move, c
 - A dodge grants invulnerability over a half-open interval starting on its admission tick. Aggregate valid hits from actors alive at the start of the tick simultaneously. Mutual defeat is possible.
 - Sort hit candidates by target ID, attack ID, and hit window. Apply each tuple once. Use a wide accumulator and clamp once at the end. Order deaths, rewards, and emitted events by stage and ID.
 - Fail the entire tick if the candidate buffer fills beyond capacity. Silently truncating it would make outcomes depend on enumeration order. Worker count and render frequency must not affect results.
+
+The [checked combat subset](combat.md) fixes both player positions and the enemy position. Its Rattle step specifies simultaneous contact and damage without a candidate buffer. The native arena still enumerates and sorts candidates. Compare both implementations at the tick boundary before extending the model to movement or slot reuse.
 
 ### Server input admission
 
