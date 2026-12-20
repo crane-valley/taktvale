@@ -2,26 +2,20 @@
 
 Use a trusted, dedicated Linux environment with AVX2, about 32 GiB of RAM, network access, and at least 10 GB free for the bootstrap. Allow substantially more space for the full test suite. The initial setup uses Ubuntu 24.04 under WSL 2. It has access to mounted Windows files and is unsuitable for running hostile inputs.
 
-## Daily use
-
-From the Taktvale feature worktree in PowerShell, run the following commands individually.
-
-```powershell
-wsl -d Ubuntu-24.04 -- bash tools/phase1.sh check
-wsl -d Ubuntu-24.04 -- bash tools/phase1.sh status
-wsl -d Ubuntu-24.04 -- bash tools/phase1.sh shell
-```
-
-The shell opens in the pinned Rattle source directory. Use `build/rattle` there after the bootstrap succeeds. The wrapper sets the tool paths only for the current process. Exit the shell to return to PowerShell.
-
 ## Prepare a fresh environment
 
-Install Git, curl, CA certificates, build-essential, musl-tools, pkg-config, libssl-dev and util-linux in Ubuntu. The following commands assume the fork is already cloned under `E:\wktr\rattle`. On Linux, omit the WSL prefix and supply the path to the bare repository.
+Use a Linux terminal, either on Linux itself or inside WSL 2. Install Git, curl, CA certificates, build-essential, musl-tools, pkg-config, libssl-dev and util-linux on Ubuntu. Start in a directory on the Linux filesystem. The first clone below is a normal working copy. The second stores Rattle history without checking out the old compiler revision.
 
-```powershell
-wsl -d Ubuntu-24.04 -- bash tools/phase1.sh prepare /mnt/e/wktr/rattle/.bare
-wsl -d Ubuntu-24.04 -- bash tools/phase1.sh build
+```bash
+git clone https://github.com/crane-valley/taktvale.git
+git clone --bare https://github.com/crane-valley/rattle.git rattle.git
+cd taktvale
+bash tools/phase1.sh prepare ../rattle.git
+bash tools/phase1.sh build
+bash tools/check.sh quick
 ```
+
+With an existing full Rattle clone, pass its absolute Git directory instead of `../rattle.git`. For example, use `git -C /path/to/rattle rev-parse --absolute-git-dir` to locate it. A shallow clone may lack the pinned revision.
 
 The [lock file](../toolchain.lock) records the fork revision, host details, compiler versions and dependency hashes. Preparation reads the exact Git tree into `~/taktvale-phase1/<revision>` on the Linux filesystem. This preserves executable bits, symlinks and names reserved by Windows. Changes in a Windows worktree do not propagate to this snapshot. Use a separate clean environment when comparing revisions.
 
@@ -29,11 +23,23 @@ The first bootstrap can run for hours with long quiet periods. Keep the host awa
 
 `check` covers the host tools and dependency locks. A passing smoke test does not establish any engine proofs or verify the compiler itself. See the [roadmap](roadmap.md) for the remaining evidence.
 
+## Daily use
+
+From the Taktvale repository root in Linux, run the commands individually.
+
+```bash
+bash tools/phase1.sh check
+bash tools/phase1.sh status
+bash tools/phase1.sh shell
+```
+
+The shell opens in the pinned Rattle source directory. Use `build/rattle` there after the bootstrap succeeds. Exit the shell to return to PowerShell or your Linux terminal. From a Windows working copy, prefix each Bash command with `wsl -d Ubuntu-24.04 --` and use Linux paths for arguments.
+
 ## Verification commands
 
-Run these commands from the worktree in PowerShell. [The Rust runner](../tools/check/src/main.rs) uses the compiler pinned in [toolchain.lock](../toolchain.lock) and a [Cargo lockfile](../tools/check/Cargo.lock). The first run downloads crates. It stores Cargo outputs in `~/taktvale-phase1/check-target`. No project test command invokes Python.
+Run these commands from the Taktvale repository root in Linux. [The Rust runner](../tools/check/src/main.rs) uses the compiler pinned in [toolchain.lock](../toolchain.lock) and a [Cargo lockfile](../tools/check/Cargo.lock). The first run downloads crates. It stores Cargo outputs in `~/taktvale-phase1/check-target`. No project test command invokes Python.
 
-| Command after `wsl -d Ubuntu-24.04 -- bash` | Checks |
+| Command after `bash` | Checks |
 | --- | --- |
 | `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection and a live Linux pipe control |
 | `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
@@ -54,17 +60,11 @@ A complete run prints its evidence path. For `all`, look in `run-1` and `run-2` 
 
 ## Inspect the fork from Windows
 
-At this revision, Git for Windows rejects two reserved names and interprets two literal asterisks differently from WSL. It may report apparent modifications or deletions in a freshly populated worktree. Avoid staging or restoring those paths based on Windows status. Use Linux Git with explicit paths because the linked worktree points to a Windows drive letter. For the local bare layout, run the following from PowerShell.
-
-```powershell
-wsl -d Ubuntu-24.04 -- git --no-optional-locks --git-dir=/mnt/e/wktr/rattle/.bare/worktrees/main --work-tree=/mnt/e/wktr/rattle/main -c core.filemode=false -c core.symlinks=false -c core.autocrlf=false status --short --branch
-```
-
-The Windows worktree represents symlinks as text. Build on the native Linux filesystem using the archive from the bare repository.
+The current Rattle fork supports a normal Git for Windows clone. The older compiler revision pinned by Taktvale still contains reserved Windows filenames. Inspect that revision with `git show` or use the Linux snapshot created by `prepare`. Build on the Linux filesystem so symlinks and executable bits are preserved.
 
 ## Pull request checks
 
-Every pull request into `main` runs **Taktvale CI** against the proposed merge. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
+Every pull request into `main` runs **Taktvale CI** against the proposed merge. CI uses the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin) on the base branch to check sign-offs before building. In a full clone, run `cargo run --locked --manifest-path tools/check/Cargo.toml --bin dco -- origin/main HEAD` after fetching the base. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
 Pull requests that change the viewer, host or viewer launcher also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
 

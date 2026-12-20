@@ -1,0 +1,25 @@
+# Third-party software
+
+The [Apache License 2.0](LICENSE) covers original Taktvale work. Each dependency keeps its own terms. This inventory identifies sources for attribution. A binary distribution also needs the applicable license texts and notices for what it actually ships.
+
+## Rattle and AnTT
+
+[toolchain.lock](toolchain.lock) pins the [Rattle source tree](https://github.com/crane-valley/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Rattle is copyright 2026 Anthropic PBC. See the upstream [license](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/LICENSE) and [notice index](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/NOTICE) for the compiler, libraries, AnTT, x86 model and third-party ports.
+
+The [test generator](tools/check/src/main.rs) adapts the upstream stream-copy example for a one-byte echo buffer. It marks the modified sources and copies the Rattle license and notice into the generated package. Preserve those files when redistributing the example. For a worker executable, check which library code is included and collect its applicable notices. The compiler and proof records are separate build inputs. Keep their accompanying licenses and notices with any redistributed copies.
+
+## Rust packages
+
+The [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 221 distinct external package versions, counting optional and platform-specific dependencies once per version. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+
+| License choice | Packages in the two lockfiles |
+| --- | --- |
+| Apache-2.0 | codespan-reporting, gethostname, spirv, winit |
+| Apache-2.0 AND MIT | dpi |
+| MIT AND Unicode-3.0 | unicode-ident |
+| ISC | libloading |
+| CC0-1.0 | hexf-parse |
+| Zlib | foldhash, zlib-rs |
+| MIT | All other external packages in these lockfiles |
+
+When a lockfile or build target changes, inspect the resolved packages and their license files again. For each distributed build, include the applicable copyright and permission notices from the actual sources, including the Unicode data notice where applicable. Check the Rust runtime and any bundled native libraries separately.

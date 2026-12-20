@@ -29,14 +29,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
           persist-credentials: false
+
+      - name: Prepare the pinned Rust toolchain
+        run: |
+          grep -Fx "NIGHTLY=$RUSTUP_TOOLCHAIN" toolchain.lock
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
+          rustc -Vv | grep -Fx 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0'
 
       - name: Check the merge diff and select verification depth
         id: scope
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --check HEAD^1 HEAD
+            # Use the policy already on the base branch, including when a PR edits it.
+            policy=tools/check/src/bin/dco.rs
+            entry=$(git ls-tree HEAD^1 -- "$policy")
+            if [[ -n "$entry" ]]; then
+              test -f "$policy"
+              git show "HEAD^1:$policy" | rustc --edition=2024 --crate-name dco -o "$RUNNER_TEMP/dco" -
+              "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
+            fi
             if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host tools/viewer.sh; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
@@ -105,9 +119,6 @@ jobs:
       - name: Check scripts, evidence and host pipe harness
         run: |
           for script in tools/*.sh; do bash -n "$script"; done
-          grep -Fx "NIGHTLY=$RUSTUP_TOOLCHAIN" toolchain.lock
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
-          rustc -Vv | grep -Fx 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0'
           manifest=tools/check/Cargo.toml
           cargo fmt --all --manifest-path "$manifest" --check
           cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
