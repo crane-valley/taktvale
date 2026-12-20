@@ -16,6 +16,8 @@ Start with a single-screen 2D puzzle to establish the transition and replay laws
 | 6 | Gathering, construction, crafting, and saving across four chunks in a 2 × 2 layout | Interrupt and recover border crossings. Require zero loss or duplication under retries. Check sleep and wake semantics. |
 | 7 | A streamed world with many simulated creatures | Test 4, 8, 16, then 32 simulated connections. Measure tick time, bandwidth, memory, and recovery time before setting capacity limits. |
 
+Before introducing a new runtime or moving rules to a new target, apply the [language and runtime gates](languages.md). Record the evidence with the phase results.
+
 Budget only Phase 1 initially. At every phase boundary, record proof effort, rebuild time, runtime cost, and gaps in verification. Use those measurements to estimate the next phase.
 
 Pause feature work if old logs break, a proven contract weakens, an input applies twice, or a state difference cannot be reproduced. Version any specification change and test migration.

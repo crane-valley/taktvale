@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use List, Bool, true, false, eqb, cond, ℕ,
+    ◌+◌, ◌≤◌, ◌<◌, ◌≡◌
+pub from native.List use replicate
+from std.List use [], ◌∷◌
+pub from Rattle.rules.specs use State, Slot, valid, step
+pub from Rattle.terrain.specs use valid as terrain
+pub from Rattle.codec.specs use Word, Raw, flags, bit, encode, decode
+
+abbrev pub nonzero : List ℕ → ℕ
+nonzero [] = 0
+nonzero (x ∷ xs) = cond (eqb x 0) 0 1 + nonzero xs
+
+abbrev pub Id : Type 0
+Id = Word × Word
+
+abbrev pub Header : Type 0
+Header = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × Id
+
+abbrev pub header : ℕ → ℕ → Id → Header
+header kind status id = (82, 68, 50, 68, 1, kind, status, cond (eqb status 0) 1 0, id)
+
+abbrev pub Request : Type 0
+Request = Id × State × ℕ
+
+abbrev pub WireIn : Type 0
+WireIn = Header × Raw × ℕ × List ℕ
+
+abbrev pub read_request : WireIn → Request
+read_request r = (r.0.8, decode r.1, r.2)
+
+abbrev pub write_request : Request → WireIn
+write_request q = (header 1 0 q.0, encode q.1, q.2, replicate 15 0)
+
+abbrev pub Accept : List ℕ → WireIn → Type 0
+Accept m r = (r.0 ≡ header 1 0 r.0.8) × (r.3 ≡ replicate 15 0) ×
+    (terrain m ≡ true) × (flags r.1 ≡ true) × (valid m (decode r.1) ≡ true)
+
+abbrev pub Reply : Type 0
+Reply = Id × ℕ × Slot
+
+abbrev pub WireOut : Type 0
+WireOut = Header × Raw × ℕ × ℕ × List ℕ
+
+abbrev pub empty : Slot
+empty = ((0, (0, 0), (0, 0), false, false), 0, false)
+
+abbrev pub read_reply : WireOut → Reply
+read_reply r = (r.0.8, r.0.6, (decode r.1, r.2, eqb r.3 1))
+
+abbrev pub write_reply : Reply → WireOut
+write_reply q = (header 2 q.1 q.0, encode q.2.0, q.2.1, bit q.2.2, replicate 360 0)
+
+abbrev pub Allowed : List ℕ → Reply → Type 0
+Allowed m q = (q.1 ≤ 2) × (q.2.1 ≤ 2) ×
+    (q.1 ≡ 0 → valid m q.2.0 ≡ true) × (0 < q.1 → q.2 ≡ empty)
+
+abbrev pub Canonical : List ℕ → WireOut → Type 0
+Canonical m r = (r.0 ≡ header 2 r.0.6 r.0.8) × (r.4 ≡ replicate 360 0) ×
+    (flags r.1 ≡ true) × (r.3 ≤ 1) × Allowed m (read_reply r)

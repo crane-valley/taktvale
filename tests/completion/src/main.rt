@@ -1,0 +1,30 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let mut m = [0u8; 192];
+    m[35] = 2;
+    m[38] = 3;
+    let id = ((0, 1, 2, 3), (4, 5, 6, 7));
+    let spawn = (0, (9216, 9216), (29696, 9216), false, false);
+    if !terrain::valid(&m) || !rules::valid(&m, spawn) {
+        return 1;
+    }
+    let s = (4, (10752, 9216), (27648, 9216), false, false);
+    if !rules::valid(&m, s) {
+        return 2;
+    }
+    let request = frames::write_request(&m, (id, s, 0x12));
+    if !frames::accept(&m, request) {
+        return 3;
+    }
+    let reply = frames::respond(&m, request);
+    if !frames::canonical(&m, reply) {
+        return 4;
+    }
+    let (_, status, (next, toggle, clear)) = frames::read_reply(&m, reply);
+    if status == 0 && next.0 == 5 && next.1.0 == 11264 && next.2.0 == 27136 &&
+            next.3 && next.4 && toggle == 2 && clear { 0 } else { 5 }
+}

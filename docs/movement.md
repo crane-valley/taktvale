@@ -10,7 +10,7 @@ After [bootstrapping the pinned compiler](development.md), run this from the Tak
 wsl -d Ubuntu-24.04 -- bash tools/movement.sh
 ```
 
-The [runner](../tests/movement/verify.py) stages the movement packages in a new Linux workspace. It checks core dependencies, builds two executables with proof checking enabled, compares each binary against its own verdict, runs the archived binaries, and rejects three faulty variants. It writes the inputs and results under the printed `~/taktvale-phase1/movement-*` directory. The [recorded run](movement-results.json) includes file hashes, dependency flags, case counts and timings. The [Week 1 trust assumptions](week1.md#trust-boundary) still apply.
+The [runner](../tools/check/src/main.rs) stages the movement packages in a new Linux workspace. It checks core dependencies, builds two executables with proof checking enabled, compares each binary against its own verdict, runs the archived binaries, and rejects three faulty variants. It writes the inputs and results under the printed `~/taktvale-phase1/movement-*` directory. The [historical run before the Rust migration](movement-results.json) includes file hashes, dependency flags, case counts and timings. The [Week 1 trust assumptions](week1.md#trust-boundary) still apply.
 
 ## What is proved
 
@@ -34,8 +34,8 @@ The [reference](../space2/sweep/specs/Lib.antt) tests each candidate pose one un
 
 - The [total witness](../tests/witness/src/main.rt) checks that input `0x12` on an empty geometry fixture moves A from (36, 36) to (38, 36) and B from (116, 36) to (114, 36) in pixels. Its contract requires exit status zero.
 - The [differential adapter](../tests/movement/src/main.rt) calls the same paired function. Its entry point is unconfined for test I/O. The stream format and host comparison have no I/O correctness proof. They are independent of the eventual game protocol.
-- The [Python reference](../tests/movement/reference.py) visits integer positions and enumerates all overlapping cells at each unit. It compares all four returned coordinates for every case. Fixtures cover all input bytes, coincident players, diagonal corner order, board edges, contacts on every wall tile that has an accessible face, offsets crossing a second row or column, and seeded boards containing multiple walls.
-- The [negative controls](../tests/movement/controls.py) allow a one-unit wall penetration, use the original X for the Y sweep, and give B the low nibble. Each edit must leave its own named proof obligation open. An unrelated build failure cannot pass a control.
+- The [Rust reference](../tools/check/src/movement.rs) visits integer positions and enumerates all overlapping cells at each unit. It compares all four returned coordinates for every case. Fixtures cover all input bytes, coincident players, diagonal corner order, board edges, contacts on every wall tile that has an accessible face, offsets crossing a second row or column, and seeded boards containing multiple walls.
+- The [negative controls](../tools/check/src/audit.rs) allow a one-unit wall penetration, use the original X for the Y sweep, and give B the low nibble. Each edit must leave its own named proof obligation open. An unrelated build failure cannot pass a control.
 
 ## Recorded results
 

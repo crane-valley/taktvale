@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use Bool, List, true, false, eqb, leb, not, cond, ℕ,
+    ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌&&◌, ◌||◌
+from native.List use get_or
+from Rattle.sweep.specs use fits, strip, unit_pose
+
+abbrev pub Point : Type 0
+Point = ℕ × ℕ
+
+abbrev pub State : Type 0
+State = ℕ × Point × Point × Bool × Bool
+
+abbrev pub Slot : Type 0
+Slot = State × ℕ × Bool
+
+abbrev pub inside : Point → Bool
+inside p = leb p.0 63488 && leb p.1 47104
+
+abbrev pub legal : List ℕ → Point → Bool
+legal m p = inside p && fits (strip m false p.1) p.0
+
+abbrev pub cell : List ℕ → Point → ℕ
+cell m p = get_or m (16 * ((p.1 + 1024) / 4096) + (p.0 + 1024) / 4096) 1
+
+abbrev pub occupied : List ℕ → Point → Point → ℕ → Bool
+occupied m a b d = eqb (cell m a) d || eqb (cell m b) d
+
+abbrev pub complete : List ℕ → Point → Point → Bool → Bool
+complete m a b latch = latch && occupied m a b 3
+
+abbrev pub initial : State → Bool
+initial s = eqb s.1.0 9216 && eqb s.1.1 9216 && eqb s.2.0 29696 && eqb s.2.1 9216 &&
+    not s.3 && not s.4
+
+abbrev pub valid : List ℕ → State → Bool
+valid m s = legal m s.1 && legal m s.2 &&
+    (cond s.4 (complete m s.1 s.2 s.3) (not (complete m s.1 s.2 s.3))) &&
+    (not (eqb s.0 0) || initial s)
+
+abbrev pub resolve : List ℕ → State → Point → Point → Slot
+resolve m s a b =
+    let rise = not (occupied m s.1 s.2 2) && occupied m a b 2 in
+    let latch = cond rise (not s.3) s.3 in
+    let clear = complete m a b latch in
+    ((s.0 + 1, a, b, latch, clear), cond rise (cond latch 2 1) 0, clear)
+
+abbrev pub step : List ℕ → State → ℕ → Slot
+step m s keys = cond (eqb s.0 4294967295) (s, 0, false)
+    (cond s.4 ((s.0 + 1, s.1, s.2, s.3, s.4), 0, false)
+        (resolve m s (unit_pose m s.1.0 s.1.1 (keys % 16))
+                     (unit_pose m s.2.0 s.2.1 (keys / 16))))

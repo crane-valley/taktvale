@@ -85,16 +85,11 @@ if [[ ${1:-} == shell ]]; then
 fi
 mkdir -p "$logs"
 if [[ ${1:-} == check ]]; then check; exit; fi
+if [[ ${1:-} == week1 ]]; then exec bash "$project/tools/check.sh" week1; fi
 exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
 case ${1:-} in
   prepare) prepare "${2:-}"; check ;;
-  week1)
-    check
-    test -x build/rattle
-    cmp build/stage5/rattle build/rattle
-    exec python3 -B -u "$project/week1/verify.py" "$src/rattle" "$BAZEL_JOBS"
-    ;;
   build)
     log="$logs/$(date -u +%Y%m%dT%H%M%SZ).log"
     ln -sfn "$log" "$logs/latest.log"

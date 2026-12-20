@@ -2,6 +2,8 @@
 
 Design 0.2 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
+[Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
+
 Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the first 2D experiment. Player counts and performance numbers are research targets. Document versions are independent of save and protocol versions.
 
 ## 1. Goals and boundaries

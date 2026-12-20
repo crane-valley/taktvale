@@ -1,0 +1,43 @@
+#![targets("x86_64-linux")]
+
+use rules::State;
+
+pub type Word = (u8, u8, u8, u8);
+pub type Raw = (Word, Word, Word, Word, Word, u8, u8);
+
+#[total]
+fn pack(x: u32) -> Word
+    ensures exact { result ≡ specs.bytes x }
+    ensures inverse { specs.value result ≡ x }
+{
+    ((x % 256) as u8, (x / 256 % 256) as u8, (x / 65536 % 256) as u8,
+        (x / 16777216) as u8)
+}
+
+#[total]
+fn unpack(b: Word) -> u32
+    ensures exact { result ≡ specs.value b }
+    ensures inverse { specs.bytes result ≡ b }
+{
+    b.0 as u32 + 256 * b.1 as u32 + 65536 * b.2 as u32 + 16777216 * b.3 as u32
+}
+
+#[total]
+pub fn encode(s: State) -> Raw
+    ensures exact { result ≡ specs.encode s }
+    ensures flags { specs.flags result ≡ true }
+    ensures inverse { specs.decode result ≡ s }
+{
+    (pack(s.0), pack(s.1.0), pack(s.1.1), pack(s.2.0), pack(s.2.1),
+        if s.3 { 1 } else { 0 }, if s.4 { 1 } else { 0 })
+}
+
+#[total]
+pub fn decode(r: Raw) -> State
+    requires { specs.flags r ≡ true }
+    ensures exact { result ≡ specs.decode r }
+    ensures inverse { specs.encode result ≡ r }
+{
+    (unpack(r.0), (unpack(r.1), unpack(r.2)), (unpack(r.3), unpack(r.4)),
+        r.5 == 1, r.6 == 1)
+}

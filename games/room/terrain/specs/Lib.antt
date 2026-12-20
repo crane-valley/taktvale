@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use List, ℕ, ◌+◌, ◌≡◌, ◌&&◌, ◌||◌, Bool, eqb, cond, ltb
+from native.List use get_or
+from std.List use [], ◌∷◌
+
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count d (x ∷ xs) = cond (eqb d x || ltb 3 x) 1 0 + count d xs
+
+-- No cell equals 4 in a canonical map. This pass also counts every unknown tag.
+abbrev pub valid : List ℕ → Bool
+valid m = eqb (count 4 m) 0 && eqb (count 2 m) 1 && eqb (count 3 m) 1 &&
+    eqb (get_or m 34 1) 0 && eqb (get_or m 39 1) 0

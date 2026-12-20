@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/toolchain.lock"
+home="$HOME/taktvale-phase1"
+rattle="$home/$RATTLE_REV/rattle"
+export CARGO_HOME="$home/cargo" RUSTUP_HOME="$home/rustup" BAZELISK_HOME="$home/bazelisk"
+export RUSTUP_TOOLCHAIN="$NIGHTLY" CARGO_TARGET_DIR="$home/check-target"
+export PATH="$home/bin:$CARGO_HOME/bin:/usr/local/bin:/usr/bin:/bin"
+manifest="$project/tools/check/Cargo.toml"
+case ${1:-} in
+  demo)
+    exec cargo run --release --locked --manifest-path "$manifest" -- demo "${2:?Specify the worker path}"
+    ;;
+  quick)
+    cargo fmt --manifest-path "$manifest" --check
+    cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+    exec cargo test --locked --manifest-path "$manifest"
+    ;;
+  week1|week2|movement|room|all) ;;
+  *) echo 'Usage: bash tools/check.sh quick | week1 | week2 | movement | room | all | demo WORKER' >&2; exit 2 ;;
+esac
+exec 9>"$home/run.lock"
+flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
+bash "$project/tools/phase1.sh" check
+cmp "$rattle/build/stage5/rattle" "$rattle/build/rattle"
+exec cargo run --release --locked --manifest-path "$manifest" -- "$1" "$project" "$rattle" "$BAZEL_JOBS"

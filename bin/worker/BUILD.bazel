@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "worker",
+    deps = [
+        "//formats/room_v1/frames",
+        "//formats/room_v1/layout",
+        "@rattle//library/std",
+    ],
+)

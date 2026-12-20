@@ -29,9 +29,22 @@ The first bootstrap can run for hours with long quiet periods. Keep the host awa
 
 `check` covers the host tools and dependency locks. A passing smoke test does not establish any engine proofs or verify the compiler itself. See the [roadmap](roadmap.md) for the remaining evidence.
 
-## Check the first programs
+## Verification commands
 
-After the bootstrap, run `wsl -d Ubuntu-24.04 -- bash tools/phase1.sh week1` from PowerShell. This requires Python 3.12 in Ubuntu. See [Week 1 verification](week1.md) for the tests and the location of per-run evidence. The `status` command reports the bootstrap and smoke tests only.
+Run these commands from the worktree in PowerShell. [The Rust runner](../tools/check/src/main.rs) uses the compiler pinned in [toolchain.lock](../toolchain.lock) and a [Cargo lockfile](../tools/check/Cargo.lock). The first run downloads crates. It stores Cargo outputs in `~/taktvale-phase1/check-target`. No project test command invokes Python.
+
+| Command after `wsl -d Ubuntu-24.04 -- bash` | Checks |
+| --- | --- |
+| `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection and a live Linux pipe control |
+| `tools/phase1.sh week1` | [Bootstrap witnesses](week1.md), including two independent builds |
+| `tools/week2.sh` | [Core isolation and short transfers](week2.md) |
+| `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
+| `tools/room.sh` | [One-shot worker and completion](room.md) |
+| `tools/check.sh all` | All eight executables, two fresh builds, identical artifacts and proof settings, all negative controls |
+
+The single-suite entry points call the same runner. The first three historical JSON reports describe their original revisions. Their input lists predate the Rust migration. The current runner uses a different fixed-seed generator for arbitrary boards while keeping the deterministic fixtures, case counts, and a separate unit-walk implementation. Compare the recorded input hashes before treating runs as the same corpus.
+
+A complete run prints its evidence path. For `all`, look in `run-1` and `run-2` for the individual artifacts and in the parent for `passed.json`. A single-build suite keeps them together. Each build writes logs and rule metadata before running checks. Only a successful run writes `passed.json`. Use `tools/check.sh demo /absolute/path/to/worker` to run the [two-event fixture](room.md) against a specific archived worker. The bootstrap `status` command only reports bootstrap and smoke checks.
 
 ## Inspect the fork from Windows
 

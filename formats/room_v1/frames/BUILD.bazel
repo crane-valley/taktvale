@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "frames",
+    deps = [
+        "//formats/room_v1/codec",
+        "//games/room/rules",
+        "//games/room/terrain",
+    ],
+)

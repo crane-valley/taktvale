@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.frames.crate.given use padding-given
+from Rattle.frames.specs use nonzero as tally
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub padding {𝓁} : padding-given {𝓁, _}
+padding = record {
+    loop-x = λ now. (now.n + tally now.x-iterator ≡ tally now.bytes.now) ×
+        (now.n + length now.x-iterator ≤ length now.bytes.now);
+}

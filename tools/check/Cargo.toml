@@ -1,0 +1,16 @@
+[package]
+name = "taktvale-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+roxmltree = "0.21"
+rustix = { version = "1", features = ["event", "fs", "param", "pipe"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"

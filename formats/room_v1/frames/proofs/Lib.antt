@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+
+from Rattle.frames.crate.needs use zeroed-returns-clause-sound-goal, zeroed-returns-clause-complete-goal
+from Rattle.frames.specs use nonzero
+from Prim.Native.Nat use ℕ, zero, suc
+from native.List use replicate, length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl
+from std.Bool use true
+from native.Bool use eqb
+
+all_zero : (xs : List ℕ) → eqb (nonzero xs) 0 ≡ true → xs ≡ replicate (length xs) 0
+unfolding replicate
+all_zero [] _ = refl
+all_zero (x ∷ xs) h =
+    let head : x ≡ 0 = grind_qf in
+    let rest : eqb (nonzero xs) 0 ≡ true = grind_qf in
+    grind_qf (all_zero xs rest)
+
+zeros : (n : ℕ) → eqb (nonzero (replicate n 0)) 0 ≡ true
+unfolding replicate
+zeros zero = refl
+zeros (suc n) = grind_qf (zeros n)
+
+pub zeroed-returns-clause-sound {𝓁} : zeroed-returns-clause-sound-goal {𝓁}
+zeroed-returns-clause-sound known h =
+    all_zero known.args.bytes.now (cc only (h, known.padding.ensures.exact))
+
+pub zeroed-returns-clause-complete {𝓁} : zeroed-returns-clause-complete-goal {𝓁}
+zeroed-returns-clause-complete known h =
+    cc only (h, known.padding.ensures.exact, zeros (length known.args.bytes.now))
+
+pub ruleset default_tactic = (auto, with_elements)

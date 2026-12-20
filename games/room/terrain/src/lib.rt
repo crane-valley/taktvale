@@ -1,0 +1,23 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn count(m: &[u8], d: u8) -> usize
+    ensures { result ≡ specs.count d m.now }
+{
+    let mut n = 0;
+    for &x in m {
+        if d == x || x > 3 {
+            n += 1;
+        }
+    }
+    n
+}
+
+#[total]
+pub fn valid(m: &[u8]) -> bool
+    requires { length m.now ≡ 192 }
+    ensures { result ≡ specs.valid m.now }
+{
+    count(m, 4) == 0 && count(m, 2) == 1 && count(m, 3) == 1 &&
+        m[34] == 0 && m[39] == 0
+}

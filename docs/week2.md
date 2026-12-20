@@ -10,7 +10,7 @@ Prepare and bootstrap the [pinned toolchain](development.md), then run this comm
 wsl -d Ubuntu-24.04 -- bash tools/week2.sh
 ```
 
-The [runner](../week2/check.py) prints a fresh evidence directory under `~/taktvale-phase1/`. Keep the sources unchanged until it exits. It saves the explicit dependency graph, Bazel rules, build log, executables, theorem files, verdicts and rejection diagnostic. A successful run writes `passed.json`. Compare the hashes in [the recorded run](week2-results.json) before reusing its results. The [Week 1 trust assumptions](week1.md#trust-boundary) still apply.
+The [runner](../tools/check/src/main.rs) prints a fresh evidence directory under `~/taktvale-phase1/`. Keep the sources unchanged until it exits. It saves the explicit dependency graph, Bazel rules, build log, executables, theorem files, verdicts and rejection diagnostic. A successful run writes `passed.json`. Compare the hashes in [the recorded run](week2-results.json) before reusing its results. The [Week 1 trust assumptions](week1.md#trust-boundary) still apply.
 
 ## Model
 
@@ -28,7 +28,7 @@ The build checks explicit transitive dependencies of every target under `//core/
 
 ## Pipe experiment
 
-[The host](../week2/pipe_test.py) makes 1,000 sequential exchanges per process with each of the two checked Week 1 stream programs. It waits for a one-byte response before sending the remaining bytes. The next nonblocking write exceeds the input pipe capacity. Every exchange must actually produce a short host read and a short host write. The host compares every returned byte and requires complete output before closing stdin. It rejects EOF, trailing data, timeouts and nonzero exit status.
+[The host](../tools/check/src/io.rs) makes 1,000 sequential exchanges per process with each of the two checked Week 1 stream programs. It waits for a one-byte response before sending the remaining bytes. The next nonblocking write exceeds the input pipe capacity. Every exchange must actually produce a short host read and a short host write. The host compares every returned byte and requires complete output before closing stdin. It rejects EOF, trailing data, timeouts and nonzero exit status.
 
 The deadlines are five seconds for the first exchange and 250 ms for later ones. The reported times cover each exchange from the first host send attempt through receipt, excluding process creation. They are observations on this machine. The test does not force short writes inside the worker or prove latency, framing, throughput or P5.
 
