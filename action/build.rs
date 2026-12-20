@@ -1,0 +1,38 @@
+use sha2::{Digest, Sha256};
+use std::{env, fs, process::Command};
+
+fn main() {
+    let mut hash = Sha256::new();
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "build.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/scenario.rs",
+        "src/compare.rs",
+        "src/scenario/reduce.rs",
+        "src/artifact.rs",
+        "examples/crossfire.json",
+        "scenario.schema.json",
+        "compare.schema.json",
+    ] {
+        println!("cargo:rerun-if-changed={path}");
+        let data = fs::read(path).expect("read action build input");
+        hash.update((data.len() as u64).to_le_bytes());
+        hash.update(data);
+    }
+    let version = Command::new(env::var_os("RUSTC").unwrap())
+        .arg("-V")
+        .output()
+        .expect("rustc version");
+    assert!(version.status.success());
+    println!(
+        "cargo:rustc-env=ACTION_RUSTC={}",
+        String::from_utf8(version.stdout).unwrap().trim()
+    );
+    println!("cargo:rustc-env=ACTION_SOURCE={:x}", hash.finalize());
+    for key in ["TARGET", "PROFILE"] {
+        println!("cargo:rustc-env=ACTION_{key}={}", env::var(key).unwrap());
+    }
+}

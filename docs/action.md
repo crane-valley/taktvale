@@ -31,7 +31,7 @@ $case | ConvertTo-Json -Depth 12 -Compress | taktvale inspect 3
 $LASTEXITCODE  # 3
 ```
 
-In Bash, pass a scenario directly with `taktvale run < action/examples/crossfire.json`. The CLI reads one UTF-8 JSON document to EOF unless given `--sample`. It opens no project files.
+In Bash, pass a scenario directly with `taktvale run < action/examples/crossfire.json`. The CLI reads one UTF-8 JSON document to EOF unless given `--sample`. The scenario runner opens no project files. Only the [artifact commands](failures.md) access saved cases.
 
 ## API 1
 
@@ -48,8 +48,11 @@ Each response is one compact JSON object followed by LF. It contains `api` and `
 | `run` | All frames and final goals |
 | `inspect TICK` | One frame at the zero-based source tick and the same final goals. The whole schedule must still be valid. |
 | `compare` | [First differences between two recorded runs](#compare-two-runs) |
+| `reduce [LIMIT]` | [Checked failure and smaller scenario](failures.md) |
+| `save ID` | Save the reviewed reduction report's artifact in the current directory |
+| `replay ID [--original]` | Recheck the saved failure using the current build |
 
-Exit 0 means success (`ok`). Exit 2 means `invalid`, with `error.code` and where available a line and column, field, tick or reason. No partial trace is returned. Exit 3 means `failed`. Every goal reports expected and observed HP, counting death as zero. A failed goal includes `hp_mismatch`. Exit 1 indicates a write failure.
+Exit 0 means success (`ok`). Exit 2 means `invalid`, with `error.code` and where available a line and column, field, tick or reason. No partial trace is returned. Exit 3 means `failed`. Every goal reports expected and observed HP, counting death as zero. A failed goal includes `hp_mismatch`. Exit 1 indicates a write failure. Exit 4 indicates a refused artifact operation.
 
 ## Compare two runs
 
@@ -114,4 +117,4 @@ cargo +nightly-2026-08-15 test --locked --release
 
 Each profile compares the complete sample stdout with the same [golden trace](../action/tests/crossfire.trace.json). The tests also check 49 stationary duels against an independent damage schedule, repeated and reordered candidates, changes in input order, stale generations, invalid requests and goal failures.
 
-This is a headless prototype. The [Room proof](io-history.md) does not cover combat. Comparison with a checked subset, portable saves, release packaging, automated search, failure reduction, editing, MCP and the [agent trials](roadmap.md#phase-2-trials) remain open.
+This is a headless prototype. The [Room proof](io-history.md) does not cover combat. Comparison with a checked subset, portable saves, release packaging, automated search, editing, MCP and the [agent trials](roadmap.md#phase-2-trials) remain open.

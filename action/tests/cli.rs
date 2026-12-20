@@ -6,7 +6,15 @@ const SAMPLE: &[u8] = include_bytes!("../examples/crossfire.json");
 const TRACE: &[u8] = include_bytes!("crossfire.trace.json");
 
 fn invoke(args: &[&str], input: &[u8], code: i32) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_taktvale"))
+    invoke_in(args, input, code, None)
+}
+
+fn invoke_in(args: &[&str], input: &[u8], code: i32, dir: Option<&std::path::Path>) -> Value {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_taktvale"));
+    if let Some(path) = dir {
+        command.current_dir(path);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -25,6 +33,7 @@ fn invoke(args: &[&str], input: &[u8], code: i32) -> Value {
             0 => "ok",
             2 => "invalid",
             3 => "failed",
+            4 => "refused",
             _ => unreachable!(),
         }
     );
@@ -349,4 +358,152 @@ fn report_empty_slot_generations_before_same_tick_inputs() {
     assert_eq!(state["path"], "/slots/3/generation");
     assert_eq!(state["expected_id"], json!([3, 1]));
     assert_eq!(state["observed_id"], json!([3, 2]));
+}
+
+fn failing_case() -> Value {
+    let mut case = sample();
+    case["goals"][0]["hp"] = json!(4);
+    case
+}
+
+#[test]
+fn reduce_preserves_all_hp_results_and_discards_only_unnecessary_inputs() {
+    let input = failing_case().to_string();
+    let report = invoke(&["reduce"], input.as_bytes(), 0);
+    assert_eq!(invoke(&["reduce"], input.as_bytes(), 0), report);
+    let artifact = &report["artifact"];
+    assert_eq!(artifact["original"], failing_case());
+    assert_eq!(
+        artifact["signature"],
+        json!({"code":"hp_mismatch","actor":[0,1],"expected":4,"observed":3})
+    );
+    assert_eq!(artifact["field"], "goals.hp");
+    assert_eq!(artifact["search"]["exhausted"], false);
+    let reduced = &artifact["reduced"];
+    assert_eq!(
+        reduced["commands"],
+        json!([sample()["commands"][1], sample()["commands"][2]])
+    );
+    let a = invoke(&["run"], input.as_bytes(), 3);
+    let b = invoke(&["run"], reduced.to_string().as_bytes(), 3);
+    assert_eq!(a["goals"], b["goals"]);
+}
+
+#[test]
+fn reduce_restarts_from_legal_states_and_respects_the_search_bound() {
+    let mut case = failing_case();
+    case["goals"] = json!([{"actor":[2,1],"hp":11}]);
+    case["ticks"] = json!(64);
+    let input = case.to_string();
+    let short = invoke(&["reduce", "1"], input.as_bytes(), 0);
+    assert_eq!(
+        short["artifact"]["search"],
+        json!({"limit":1,"attempts":1,"exhausted":true})
+    );
+    assert_eq!(short["artifact"]["reduced"], case);
+    let result = invoke(&["reduce"], input.as_bytes(), 0);
+    let reduced = &result["artifact"]["reduced"];
+    assert_eq!(reduced["ticks"], 6);
+    assert_eq!(
+        invoke(&["run"], reduced.to_string().as_bytes(), 3)["goals"][0]["observed"],
+        0
+    );
+    case["goals"] = json!([{"actor":[0,1],"hp":9}]);
+    case["commands"] = json!([]);
+    case["ticks"] = json!(1);
+    let result = invoke(&["reduce"], case.to_string().as_bytes(), 0);
+    let reduced = &result["artifact"]["reduced"];
+    assert_eq!(reduced["fighters"].as_array().unwrap().len(), 2);
+    assert_eq!(reduced["fighters"][1]["side"], "enemy");
+}
+
+#[test]
+fn reject_passing_invalid_and_unbounded_reduction_requests() {
+    assert_eq!(
+        invoke(&["reduce"], SAMPLE, 2)["error"]["code"],
+        "no_failure"
+    );
+    for limit in ["0", "1025", "x"] {
+        assert_eq!(
+            invoke(&["reduce", limit], &[], 2)["error"]["code"],
+            "invalid_limit"
+        );
+    }
+    let mut bad = failing_case();
+    bad["commands"][0]["actor"] = json!([0, 2]);
+    assert_eq!(
+        invoke(&["reduce"], bad.to_string().as_bytes(), 2)["error"]["reason"],
+        "stale_id"
+    );
+    for id in ["../case", "C:\\outside", "abcd", &"A".repeat(64)] {
+        assert_eq!(
+            invoke(&["replay", id], &[], 4)["error"]["code"],
+            "invalid_artifact_id"
+        );
+    }
+}
+
+#[test]
+fn explicit_save_and_replay_verify_the_exact_artifact() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("taktvale-replay-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let local = |args: &[&str], input: &[u8], code| invoke_in(args, input, code, Some(&dir));
+    let mut report = local(&["reduce"], failing_case().to_string().as_bytes(), 0);
+    let id = report["id"].as_str().unwrap().to_owned();
+    let bytes = serde_json::to_vec(&report).unwrap();
+    let name = format!("taktvale-{id}.json");
+    let path = dir.join(&name);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    assert_eq!(
+        local(&["replay", &id], &[], 2)["error"]["code"],
+        "artifact_missing"
+    );
+    report["artifact"]["reduced"]["ticks"] = json!(3);
+    assert_eq!(
+        local(&["save", &id], report.to_string().as_bytes(), 4)["error"]["code"],
+        "artifact_mismatch"
+    );
+    assert!(!path.exists());
+    assert_eq!(local(&["save", &id], &bytes, 0)["file"], name);
+    let saved = fs::read(&path).unwrap();
+    assert_eq!(
+        local(&["save", &id], &bytes, 4)["error"]["code"],
+        "artifact_exists"
+    );
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    for (args, label) in [
+        (vec!["replay", id.as_str()], "reduced"),
+        (vec!["replay", id.as_str(), "--original"], "original"),
+    ] {
+        let result = local(&args, &[], 3);
+        assert_eq!(result["case"], label);
+        assert_eq!(result["reproduced"], true);
+        assert_eq!(result["recorded"], result["observed"]);
+        assert_eq!(result["runner"], result["producer"]);
+    }
+    fs::write(&path, b"corrupted").unwrap();
+    assert_eq!(
+        local(&["replay", &id], &[], 4)["error"]["code"],
+        "artifact_mismatch"
+    );
+    fs::remove_file(&path).unwrap();
+    #[cfg(unix)]
+    {
+        let other = dir.join("other");
+        fs::write(&other, &saved).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert_eq!(
+            local(&["replay", &id], &[], 4)["error"]["code"],
+            "storage_denied"
+        );
+        assert_eq!(
+            local(&["save", &id], &bytes, 4)["error"]["code"],
+            "artifact_exists"
+        );
+        assert_eq!(fs::read(&other).unwrap(), saved);
+        fs::remove_file(&path).unwrap();
+        fs::remove_file(&other).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
 }

@@ -1,7 +1,8 @@
+mod artifact;
 mod compare;
 mod scenario;
 
-use scenario::{Fault, Scenario};
+use scenario::{Fault, Scenario, reduce::MAX_ATTEMPTS};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
@@ -23,6 +24,23 @@ fn read_input(input: impl Read, limit: u64) -> Result<Vec<u8>, Fault> {
 }
 
 fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault> {
+    match args.as_slice() {
+        [op] | [op, _] if op == "reduce" => {
+            let limit = args.get(1).map_or(Ok(MAX_ATTEMPTS), |v| {
+                v.parse()
+                    .ok()
+                    .filter(|n| (1..=MAX_ATTEMPTS).contains(n))
+                    .ok_or_else(|| Fault::new("invalid_limit"))
+            })?;
+            return artifact::prepare(Scenario::parse(&read_input(input, MAX_BYTES)?)?, limit);
+        }
+        [op, id] if op == "save" => return artifact::save(id, input),
+        [op, id] if op == "replay" => return artifact::replay(id, false),
+        [op, id, flag] if op == "replay" && flag == "--original" => {
+            return artifact::replay(id, true);
+        }
+        _ => {}
+    }
     match args.first().map(String::as_str) {
         Some("compare") if args.len() == 1 => {
             return compare::compare(&read_input(input, compare::MAX_BYTES)?);
@@ -39,7 +57,9 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
                 json!({
                     "schema": serde_json::from_str::<Value>(SCHEMA).unwrap(),
                     "max_bytes": MAX_BYTES,
-                    "operations": ["sample", "schema", "run", "inspect", "compare"],
+                    "operations": ["sample", "schema", "run", "inspect", "compare", "reduce", "save", "replay"],
+                    "reduce": {"max_attempts": MAX_ATTEMPTS,"input":"schema"},
+                    "artifact": {"version":1,"max_bytes":artifact::MAX_BYTES,"id":"sha256","file":"taktvale-<id>.json"},
                     "compare": {
                         "max_bytes": compare::MAX_BYTES,
                         "schema": serde_json::from_str::<Value>(compare::SCHEMA).unwrap()
@@ -79,16 +99,29 @@ fn main() -> ExitCode {
         .collect::<Result<Vec<_>, _>>();
     let (code, mut result) = args
         .and_then(|args| execute(args, io::stdin().lock()))
-        .unwrap_or_else(|err| (2, json!({"error":err})));
+        .unwrap_or_else(|err| {
+            let code = match err.code {
+                "storage_write" => 1,
+                "artifact_exists"
+                | "artifact_mismatch"
+                | "invalid_artifact_id"
+                | "storage_denied" => 4,
+                _ => 2,
+            };
+            (code, json!({"error":err}))
+        });
     result["api"] = json!(1);
     result["status"] = json!(match code {
         0 => "ok",
+        1 => "error",
         2 => "invalid",
+        4 => "refused",
         _ => "failed",
     });
     if result["error"]["code"] == "usage" {
-        result["usage"] =
-            json!("taktvale sample | schema | run [--sample] | inspect TICK [--sample] | compare");
+        result["usage"] = json!(
+            "taktvale sample | schema | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original]"
+        );
     }
     if writeln!(io::stdout().lock(), "{result}").is_err() {
         return ExitCode::from(1);
