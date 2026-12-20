@@ -1,3 +1,5 @@
+pub mod reduce;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use taktvale_action::{Action, Arena, Command, Error, Id, SLOTS, Side};
@@ -6,7 +8,7 @@ pub const MAX_TICKS: u32 = 64;
 
 #[derive(Debug, Serialize)]
 pub struct Fault {
-    code: &'static str,
+    pub code: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     tick: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,7 +48,7 @@ impl Fault {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Spawn {
     slot: u8,
@@ -56,7 +58,7 @@ struct Spawn {
     hp: u8,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
     tick: u32,
@@ -64,14 +66,14 @@ struct Input {
     action: Action,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Goal {
     actor: Id,
     hp: u8,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
     format: u8,
@@ -98,42 +100,51 @@ pub fn decode<T: serde::de::DeserializeOwned + Serialize>(
     Ok(data)
 }
 
+#[derive(Serialize, Eq, PartialEq)]
+pub struct Outcome {
+    actor: Id,
+    expected: u8,
+    observed: u8,
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'static str>,
+}
+
 impl Scenario {
     pub fn parse(bytes: &[u8]) -> Result<Self, Fault> {
         let case: Self = decode(bytes, "invalid_scenario")?;
-        if (case.format, case.rules, case.content) != (1, 1, 1) {
-            return Err(Fault::new("unsupported_version"));
-        }
-        if !(1..=MAX_TICKS).contains(&case.ticks) {
-            return Err(Fault::new("tick_limit"));
-        }
-        if case.goals.is_empty() || case.goals.len() > SLOTS {
-            return Err(Fault::new("invalid_goals"));
-        }
-        if case.fighters.len() > SLOTS
-            || ![Side::Player, Side::Enemy]
-                .into_iter()
-                .all(|s| case.fighters.iter().any(|f| f.side == s))
-        {
-            return Err(Fault::new("invalid_roster"));
-        }
-        if case.commands.len() > MAX_TICKS as usize * SLOTS
-            || case.commands.iter().any(|cmd| cmd.tick >= case.ticks)
-        {
-            return Err(Fault::new("invalid_schedule"));
-        }
+        case.validate()?;
         Ok(case)
     }
 
-    pub fn play(mut self, inspect: Option<u32>) -> Result<(u8, Value), Fault> {
-        if inspect.is_some_and(|t| t >= self.ticks) {
-            return Err(Fault {
-                tick: inspect,
-                ..Fault::new("invalid_tick")
-            });
+    pub fn validate(&self) -> Result<(), Fault> {
+        self.initial().map(|_| ())
+    }
+
+    fn initial(&self) -> Result<(Arena, Vec<Goal>), Fault> {
+        if (self.format, self.rules, self.content) != (1, 1, 1) {
+            return Err(Fault::new("unsupported_version"));
+        }
+        if !(1..=MAX_TICKS).contains(&self.ticks) {
+            return Err(Fault::new("tick_limit"));
+        }
+        if self.goals.is_empty() || self.goals.len() > SLOTS {
+            return Err(Fault::new("invalid_goals"));
+        }
+        if self.fighters.len() > SLOTS
+            || ![Side::Player, Side::Enemy]
+                .into_iter()
+                .all(|s| self.fighters.iter().any(|f| f.side == s))
+        {
+            return Err(Fault::new("invalid_roster"));
+        }
+        if self.commands.len() > MAX_TICKS as usize * SLOTS
+            || self.commands.iter().any(|cmd| cmd.tick >= self.ticks)
+        {
+            return Err(Fault::new("invalid_schedule"));
         }
         let mut arena = Arena::default();
-        for (index, f) in self.fighters.into_iter().enumerate() {
+        for (index, f) in self.fighters.iter().enumerate() {
             arena
                 .spawn(f.slot, f.side, f.x, f.y, f.hp)
                 .map_err(|reason| Fault {
@@ -142,14 +153,21 @@ impl Scenario {
                     ..Fault::new("invalid_spawn")
                 })?;
         }
-        self.goals.sort_by_key(|g| g.actor);
-        if self.goals.iter().any(|g| arena.hp(g.actor).is_none())
-            || self.goals.windows(2).any(|g| g[0].actor == g[1].actor)
+        let mut goals = self.goals.clone();
+        goals.sort_by_key(|g| g.actor);
+        if goals.iter().any(|g| arena.hp(g.actor).is_none())
+            || goals.windows(2).any(|g| g[0].actor == g[1].actor)
         {
             return Err(Fault::new("invalid_goals"));
         }
-        self.commands.sort_by_key(|c| (c.tick, c.actor));
-        let mut commands = self.commands.into_iter().peekable();
+        Ok((arena, goals))
+    }
+
+    fn simulate(&self) -> Result<(Vec<Outcome>, Vec<taktvale_action::Frame>), Fault> {
+        let (mut arena, goals) = self.initial()?;
+        let mut commands = self.commands.clone();
+        commands.sort_by_key(|c| (c.tick, c.actor));
+        let mut commands = commands.into_iter().peekable();
         let mut frames = Vec::new();
         for t in 0..self.ticks {
             let mut actions = Vec::new();
@@ -165,24 +183,37 @@ impl Scenario {
                 field: Some("commands".into()),
                 ..Fault::new("invalid_command")
             })?;
-            if inspect.is_none_or(|tick| tick == t) {
-                frames.push(frame)
-            }
+            frames.push(frame);
         }
-        let mut goals = Vec::new();
-        let mut passed = true;
-        for goal in self.goals {
-            let actual = arena.hp(goal.actor).unwrap_or(0);
-            let mut result = json!({
-                "actor": goal.actor, "expected": goal.hp, "observed": actual, "status": "passed"
+        let results = goals
+            .into_iter()
+            .map(|goal| {
+                let observed = arena.hp(goal.actor).unwrap_or(0);
+                let passed = observed == goal.hp;
+                Outcome {
+                    actor: goal.actor,
+                    expected: goal.hp,
+                    observed,
+                    status: if passed { "passed" } else { "failed" },
+                    code: (!passed).then_some("hp_mismatch"),
+                }
+            })
+            .collect();
+        Ok((results, frames))
+    }
+
+    pub fn play(self, inspect: Option<u32>) -> Result<(u8, Value), Fault> {
+        if inspect.is_some_and(|t| t >= self.ticks) {
+            return Err(Fault {
+                tick: inspect,
+                ..Fault::new("invalid_tick")
             });
-            if actual != goal.hp {
-                passed = false;
-                result["status"] = json!("failed");
-                result["code"] = json!("hp_mismatch");
-            }
-            goals.push(result);
         }
+        let (goals, mut frames) = self.simulate()?;
+        if let Some(tick) = inspect {
+            frames = vec![frames.swap_remove(tick as usize)];
+        }
+        let passed = goals.iter().all(|g| g.code.is_none());
         Ok((
             if passed { 0 } else { 3 },
             json!({
