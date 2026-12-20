@@ -22,6 +22,12 @@ const OK: u8 = 1;
 const BUSY: u8 = 2;
 const REJECT: u8 = 3;
 const TIMEOUT: Duration = Duration::from_secs(8);
+pub const LOBBY_BUDGET: Duration = Duration::from_secs(120);
+const TURN_BUDGET: Duration = Duration::from_secs(2);
+// A fresh join may replay the full prefix before it can send its first input.
+const RECEIVE_BUDGET: Duration = Duration::from_millis(crate::hunt::MAX_TICKS as u64)
+    .saturating_add(TURN_BUDGET)
+    .saturating_add(TIMEOUT.saturating_mul(2));
 
 #[derive(Default, Debug, Serialize, Clone, Copy)]
 pub struct Traffic {

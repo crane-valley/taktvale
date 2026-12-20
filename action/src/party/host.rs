@@ -4,7 +4,38 @@ use std::thread;
 struct Link {
     stream: TcpStream,
     binding: u32,
-    catching_up: bool,
+    replay_time: Duration,
+}
+
+impl Link {
+    fn input_before(&mut self, tick: u32, end: Instant) -> io::Result<Command> {
+        let mut packet = [0; 9];
+        let mut read = 0;
+        let mut queued_only = false;
+        while read < packet.len() {
+            // All seats share one deadline. Later seats can still have a complete
+            // input in their socket buffers after a silent peer exhausted it.
+            if let Some(left) = end
+                .checked_duration_since(Instant::now())
+                .filter(|d| !d.is_zero())
+            {
+                self.stream.set_read_timeout(Some(left))?;
+            } else if !queued_only {
+                self.stream.set_nonblocking(true)?;
+                queued_only = true;
+            }
+            match self.stream.read(&mut packet[read..]) {
+                Ok(0) => return Err(invalid("Guest closed before submitting a turn")),
+                Ok(n) => read += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted && !queued_only => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        if queued_only {
+            self.stream.set_nonblocking(false)?
+        }
+        decode_input(packet, self.binding, tick)
+    }
 }
 
 pub struct Host {
@@ -103,15 +134,10 @@ impl Host {
         self.traffic.accepted += 1;
         self.traffic.catchup_ticks += (rows.len() / 4) as u64;
         self.generations[i] = binding;
-        let catching_up = !rows.is_empty();
-        if catching_up {
-            let extra = Duration::from_millis((rows.len() / 4) as u64);
-            stream.set_read_timeout(Some(TIMEOUT + extra))?;
-        }
         self.links[i] = Some(Link {
             stream,
             binding,
-            catching_up,
+            replay_time: Duration::from_millis((rows.len() / 4) as u64),
         });
         Ok(true)
     }
@@ -153,6 +179,35 @@ impl Host {
         self.traffic.lost += 1;
         self.links[i] = None;
     }
+    fn collect(&mut self, orders: &mut Orders, tick: u32) -> io::Result<()> {
+        let allowance = self
+            .links
+            .iter_mut()
+            .flatten()
+            .map(|link| std::mem::take(&mut link.replay_time))
+            .max()
+            .unwrap_or_default();
+        let end = Instant::now() + TURN_BUDGET + allowance;
+        for i in 0..PLAYERS {
+            if self.invited & (1 << i) == 0 {
+                continue;
+            }
+            let mut input = None;
+            if let Some(link) = &mut self.links[i] {
+                match link.input_before(tick, end) {
+                    Ok(c) => {
+                        input = Some(c);
+                        self.traffic.received += 9;
+                    }
+                    Err(e) if self.strict => return Err(e),
+                    Err(_) => self.disconnect(i),
+                }
+            }
+            orders.online[i] = input.is_some();
+            orders.commands[i] = input.unwrap_or_default();
+        }
+        Ok(())
+    }
     pub fn advance(&mut self, local: Option<Command>) -> io::Result<()> {
         let tick = self.timeline.boundary();
         if self.timeline.complete() {
@@ -180,30 +235,7 @@ impl Host {
         } else if mask & !self.connected() != 0 {
             self.poll(mask)?;
         }
-        for i in 0..PLAYERS {
-            if self.invited & (1 << i) == 0 {
-                continue;
-            }
-            let mut input = None;
-            if let Some(link) = &mut self.links[i] {
-                let received =
-                    take::<9>(&mut link.stream).and_then(|v| decode_input(v, link.binding, tick));
-                match received {
-                    Ok(c) => {
-                        if link.catching_up {
-                            link.stream.set_read_timeout(Some(TIMEOUT))?;
-                            link.catching_up = false;
-                        }
-                        input = Some(c);
-                        self.traffic.received += 9;
-                    }
-                    Err(e) if self.strict => return Err(e),
-                    Err(_) => self.disconnect(i),
-                }
-            }
-            orders.online[i] = input.is_some();
-            orders.commands[i] = input.unwrap_or_default();
-        }
+        self.collect(&mut orders, tick)?;
         let turn = self.timeline.commit(orders)?;
         let mut packet = [0; 40];
         packet[..4].copy_from_slice(&tick.to_le_bytes());
@@ -232,6 +264,7 @@ impl Host {
         }
         if self.timeline.complete() {
             for link in self.links.iter_mut().flatten() {
+                link.stream.set_read_timeout(Some(TIMEOUT))?;
                 if take::<32>(&mut link.stream)? != self.timeline.fingerprint() {
                     return Err(invalid("Client transcript diverged"));
                 }

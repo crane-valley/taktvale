@@ -50,12 +50,16 @@ impl Client {
         if available >= script.ticks {
             return Err(invalid("Seat cannot return before the final tick"));
         }
-        let limit = TIMEOUT
+        let limit = join_budget(self.binding == 0)
             + Duration::from_secs(u64::from(available - self.timeline.boundary()).div_ceil(60));
         let mut stream = loop {
             let mut stream = TcpStream::connect_timeout(&address(self.port).into(), TIMEOUT)?;
             configure(&stream)?;
-            stream.set_read_timeout(Some(limit))?;
+            stream.set_read_timeout(Some(
+                limit
+                    .saturating_sub(now.elapsed())
+                    .max(Duration::from_millis(1)),
+            ))?;
             stream.write_all(&hello(&self.timeline, self.slot as u8))?;
             self.traffic.sent += HELLO as u64;
             let status = take::<1>(&mut stream)?[0];
@@ -92,7 +96,7 @@ impl Client {
         self.traffic.catchup_ticks += u64::from(count);
         self.traffic.accepted += 1;
         // Other invited players may still be in the two-minute lobby.
-        stream.set_read_timeout(Some(TIMEOUT + Duration::from_secs(120)))?;
+        stream.set_read_timeout(Some(RECEIVE_BUDGET + LOBBY_BUDGET))?;
         self.first = true;
         self.stream = Some(stream);
         self.binding = binding;
@@ -117,7 +121,7 @@ impl Client {
         let data = take::<8>(stream)?;
         if self.first {
             self.first = false;
-            stream.set_read_timeout(Some(TIMEOUT))?;
+            stream.set_read_timeout(Some(RECEIVE_BUDGET))?;
         }
         self.traffic.received += 8;
         if data[..4] != tick.to_le_bytes() {
@@ -140,5 +144,24 @@ impl Client {
             self.traffic.receipts += 1;
         }
         Ok(())
+    }
+}
+
+fn join_budget(initial: bool) -> Duration {
+    if initial {
+        LOBBY_BUDGET + TIMEOUT
+    } else {
+        TIMEOUT
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn initially_offline_seat_can_wait_through_the_lobby() {
+        assert_eq!(join_budget(true) - join_budget(false), LOBBY_BUDGET);
+        assert!(join_budget(true) > Duration::from_secs(120));
+        let longest = TURN_BUDGET + Duration::from_millis(crate::hunt::MAX_TICKS as u64);
+        assert!(RECEIVE_BUDGET > longest + TIMEOUT);
     }
 }

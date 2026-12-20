@@ -13,7 +13,9 @@ taktvale-party lab dedicated 4 long-run --paced --soak
 ```
 
 Use a new directory for each lab. Its `encounter.json`, `session.tvh` and
-`report.json` retain the source, replay and measurements. The harness starts
+`report.json` retain the source, replay and measurements. The report's
+`build` object identifies the hashed build inputs, compiler, target and
+profile independently of the logical trace. The harness starts
 one independent client process per remote seat. Choose 2 to 4 controlled seats.
 The script always has four fighters. Unassigned fighters use built-in controllers.
 In player mode the host submits slot 0 locally. In dedicated mode it has no seat.
@@ -27,7 +29,12 @@ both a fresh file replay and a separate continuation without sockets.
 
 For a dedicated session in separate terminals, start the first command and then
 the two clients. Replace 4242 with a free local port. The host waits up to two
-minutes for the initial connections. Supply the same scene on both sides. The
+minutes for the initial connections. Initially offline guests include that
+lobby period in their join budget. The host collects all active inputs against
+one two-second turn deadline. When a seat stalls, the host still consumes
+already queued commands from the remaining sockets. When a new guest needs history, add one
+millisecond per turn in the longest missing prefix, at most 108 seconds.
+Client reads allow for this and for the lobby on the first turn. Supply the same scene on both sides. The
 ordinary server leaves a disconnected seat open for another process.
 
 ```sh

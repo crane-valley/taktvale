@@ -88,6 +88,10 @@ fn independent_processes_confirm_the_same_record_after_rejoining() {
             .unwrap();
         assert!(result.status.success(), "{result:?}");
         let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(
+            report["build"],
+            serde_json::json!({"source":env!("ACTION_SOURCE"),"rustc":env!("ACTION_RUSTC"),"target":env!("ACTION_TARGET"),"profile":env!("ACTION_PROFILE")})
+        );
         assert_eq!(report["traffic"]["receipts"], receipts);
         assert_eq!(report["traffic"]["catchup_ticks"], 124);
         assert_eq!(report["traffic"]["lost"], 1);
@@ -100,4 +104,44 @@ fn independent_processes_confirm_the_same_record_after_rejoining() {
         let data = fs::read(record).unwrap();
         assert_eq!(&data, reference.get_or_insert_with(|| data.clone()));
     }
+}
+
+#[test]
+fn two_stalled_peers_do_not_cost_the_healthy_guest_its_turn() {
+    let mut h = Host::bind(short(), 0, 0b0111, false).unwrap();
+    let port = h.port().unwrap();
+    let stalled = |slot| {
+        thread::spawn(move || {
+            let mut c = Client::connect(short(), port, slot).unwrap();
+            c.advance(None).unwrap();
+            c
+        })
+    };
+    let a = stalled(0);
+    let b = stalled(1);
+    let guest = thread::spawn(move || {
+        let mut c = Client::connect(short(), port, 2).unwrap();
+        c.advance(None).unwrap();
+        c.advance(Some(Input {
+            x: 1,
+            z: -1,
+            button: Button::Jump,
+        }))
+        .unwrap();
+        c.timeline().digest()
+    });
+    h.wait_for_players(Duration::from_secs(5)).unwrap();
+    h.advance(None).unwrap();
+    let _stalled = (a.join().unwrap(), b.join().unwrap());
+    let start = std::time::Instant::now();
+    h.advance(None).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(8));
+    assert_eq!(h.connected(), 4);
+    assert_eq!(h.traffic().lost, 2);
+    assert_eq!(h.timeline().last().departed, [0, 1]);
+    assert_eq!(
+        h.timeline().orders(1).unwrap().commands[2].button,
+        Button::Jump
+    );
+    assert_eq!(h.timeline().digest(), guest.join().unwrap());
 }

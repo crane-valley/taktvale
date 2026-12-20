@@ -102,7 +102,7 @@ fn period(ticks: u32) -> Duration {
     Duration::from_nanos(u64::from(ticks) * 1_000_000_000 / 60)
 }
 fn play(h: &mut Host, paced: bool, hosted: bool) -> Result<Value> {
-    h.wait_for_players(Duration::from_secs(120))?;
+    h.wait_for_players(taktvale_action::party::LOBBY_BUDGET)?;
     let first = h.timeline().boundary();
     let mut times = Vec::with_capacity((h.timeline().hunt().script().ticks - first) as usize);
     let mut missed = 0;
@@ -216,7 +216,9 @@ fn serve(options: Session<'_>, timeline: Timeline) -> Result<Value> {
             return Err("Offline or guest comparison failed".into());
         }
     }
-    let report = json!({"version":1,"mode":if hosted{"player"}else{"dedicated"},"lab":lab,"seats":seats,
+    let report = json!({"version":1,
+        "build":{"source":env!("ACTION_SOURCE"),"rustc":env!("ACTION_RUSTC"),"target":env!("ACTION_TARGET"),"profile":env!("ACTION_PROFILE")},
+        "mode":if hosted{"player"}else{"dedicated"},"lab":lab,"seats":seats,
         "trace":t.digest(),"summary":t.summary(),"timing":timing,"traffic":traffic,"replayed":true,
         "offline_trace":offline.as_ref().map(Timeline::digest),"recording_bytes":record.metadata()?.len(),"guests":guests});
     write_new(&output.join("report.json"), &report)?;
