@@ -55,3 +55,15 @@ wsl -d Ubuntu-24.04 -- git --no-optional-locks --git-dir=/mnt/e/wktr/rattle/.bar
 ```
 
 The Windows worktree represents symlinks as text. Build on the native Linux filesystem using the archive from the bare repository.
+
+## Pull request checks
+
+Every pull request into `main` runs **Taktvale CI** against the proposed merge. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
+
+Only changes confined to README.md and Markdown under docs/ stop there. Other changes and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
+
+```bash
+cargo run --release --locked --manifest-path tools/check/Cargo.toml -- ci "$PWD" "$RATTLE_ROOT" 1
+```
+
+CI trusts the private [compiler snapshot](https://github.com/crane-valley/taktvale/releases/tag/ci-rattle-3237c1496bb7). It checks the archive, executable and Bazel digests and fetches the source revision pinned in the workflow. It does not repeat the compiler bootstrap or the two independent clean builds. Repeat those locally when upgrading the toolchain, then rotate the release asset and workflow pins together. Review the release and repository history before making the project public.

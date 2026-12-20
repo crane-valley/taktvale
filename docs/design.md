@@ -25,7 +25,7 @@ Engine core   time, identifiers, ordered events, replay
 Proofs        specifications and proofs for each ruleset and spatial model
 ```
 
-The local host plays both client and server roles in Phase 1. Phase 3 introduces a dedicated server. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
+The local host plays both client and server roles in Phase 1. Phase 3 introduces [player hosting and dedicated servers](hosting.md) with one portable Rust server library. A player-hosted session has one authority even when the client and server share a process. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
 
 ### What the core can assume
 

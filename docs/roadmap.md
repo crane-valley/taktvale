@@ -2,18 +2,18 @@
 
 Plan 0.2 · [Engine design](design.md) · [Overview](../README.md)
 
-Start with a single-screen 2D puzzle to establish the transition and replay laws. Introduce cooperative play and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
+Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
 
 ## Seven phases
 
 | Phase | Playable experiment | Criteria for advancing |
 | --- | --- | --- |
 | 1 | Local 2D cooperative puzzle with an editable replay | Check [P0–P4](design.md#7-room-proof-obligations), compare against an independent implementation, and replace corrected history consistently. Limit the verification claim to the core if P5 remains open. |
-| 2 | 2D action with generation-based entity IDs, attacks, dodges, and AI | Reject stale IDs. Count at most one hit per attack, target, and window. Permuting storage and candidate enumeration must preserve canonical results. |
-| 3 | Dedicated 2D server and two to four clients | Demonstrate convergence under delay, loss, reordering, and reconnection. Compare the accepted server log with an offline replay. |
+| 2 | 2D action with generation-based entity IDs, attacks, dodges, and AI | Reject stale IDs. Count at most one hit per attack, target, and window. Permuting storage and candidate enumeration must preserve canonical results. Compare [native Windows and Linux replays](hosting.md#acceptance-gates) with the checked subset. |
+| 3 | 2D player host on Windows and dedicated server on Linux, two to four players | Demonstrate convergence under delay, loss, reordering, and reconnection. Exercise LAN and relay routes, host loss and checkpoint restart. Compare both modes with an offline replay. |
 | 4 | One 3D room with capsule movement and a camera that moves from fixed to free | Preserve test cases for coordinate normalization, initial overlap, steps, corners, and simultaneous contacts. Keep all 2D replays passing. |
 | 5 | Four players fighting one large enemy in 3D | Run a 30-minute session covering simultaneous attacks, dodges, rejoining, and defeat rewards. Match outcomes and rewards to the server record. |
-| 6 | Gathering, construction, crafting, and saving across four chunks in a 2 × 2 layout | Interrupt and recover border crossings. Require zero loss or duplication under retries. Check sleep and wake semantics. |
+| 6 | Gathering, construction, crafting, and saving across four chunks in a 2 × 2 layout | Interrupt and recover border crossings. Require zero loss or duplication under retries. Check sleep and wake semantics and move closed worlds between host platforms. |
 | 7 | A streamed world with many simulated creatures | Test 4, 8, 16, then 32 simulated connections. Measure tick time, bandwidth, memory, and recovery time before setting capacity limits. |
 
 Before introducing a new runtime or moving rules to a new target, apply the [language and runtime gates](languages.md). Record the evidence with the phase results.

@@ -43,6 +43,10 @@ The [independent oracle](../tools/check/src/room.rs) compares all 400 response b
 
 The remaining checks cover simultaneous entry, handoff, toggle-off behavior, exact edges, frozen and final ticks, all 256 input values on seeded boards, content errors, all 245 internal truncation points, and a reply while stdin stays open. One process handles only its first request. [Seven mutations](../tools/check/src/audit.rs) must fail specific proof obligations, including a weakened step contract, swapped flag offsets and a broken tick-limit check.
 
+## Recorded results
+
+Both clean builds in the [recorded run](room-results.json) passed 8,683 paired movement cases and 822 worker cases each. The eight executables, their theorem files and their verdicts matched byte for byte across both runs and a separate local run of the one-job CI command. The proof settings also matched. The suite rejected 14 controls across all milestones, including the seven Room mutations. A separate local pipe check split a valid request and a content error at every internal byte boundary. All 490 exchanges returned the expected reply with input still open. These split checks are observational and outside the recorded suite.
+
 ## Limits
 
 The [Week 1 trust boundary](week1.md#trust-boundary) applies. The dependency audit records the standard library's 12 unproved declarations. Application rules enable proofs and declare no extra axioms, unproved modules or foreign shims. The binary verdicts cover the checked contracts. The worker entry point has no I/O history contract yet.

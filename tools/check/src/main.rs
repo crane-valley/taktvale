@@ -209,12 +209,16 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         "week2" => &[CAT, ECHO, ROOM],
         "movement" => &[MOVEMENT, WITNESS],
         "room" => &[WORKER, COMPLETION],
-        "all" => &[
+        "all" | "ci" => &[
             CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION,
         ],
-        _ => anyhow::bail!("Expected week1, week2, movement, room or all"),
+        _ => anyhow::bail!("Expected week1, week2, movement, room, all or ci"),
     };
-    let rounds = if targets.contains(&MOTION) { 2 } else { 1 };
+    let rounds = if matches!(suite, "week1" | "all") {
+        2
+    } else {
+        1
+    };
     let rev = rattle.parent().context("Missing revision")?;
     let dest = tempfile::Builder::new()
         .prefix(&format!("{suite}-"))

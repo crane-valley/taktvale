@@ -26,12 +26,13 @@ fn check_core(text: &str) -> Result<()> {
         text.lines().any(|x| x == "//core/timeline:timeline"),
         "Missing timeline"
     );
-    for label in text.lines() {
-        ensure!(
-            label.starts_with("//core/") || label.starts_with("@rattle//library/core:"),
-            "Dependency outside core: {label}"
-        );
-    }
+    let outside: Vec<_> = text
+        .lines()
+        .filter(|label| {
+            !(label.starts_with("//core/") || label.starts_with("@rattle//library/core:"))
+        })
+        .collect();
+    ensure!(outside.is_empty(), "Dependencies outside core: {outside:?}");
     Ok(())
 }
 
@@ -166,11 +167,14 @@ pub fn controls(
             "filegroup(name = \"leak\", srcs = [\"//games/room:room_files\"])\n",
         )?;
         let graph = query(work, "deps(//core/...)", &[])?;
+        fs::write(dest.join("core-leak.txt"), &graph)?;
         ensure!(
-            graph.lines().any(|x| x == "//games/room:room_files")
-                && check_core(&graph)
-                    .is_err_and(|e| e.to_string().contains("//games/room:room_files")),
-            "Core accepted Room"
+            graph.lines().any(|x| x == "//games/room:room_files"),
+            "Leak control did not reach Room"
+        );
+        ensure!(
+            check_core(&graph).is_err_and(|e| e.to_string().contains("//games/room:room_files")),
+            "Missing Room dependency diagnostic"
         );
         passed.push("core-leak");
     }
@@ -334,6 +338,70 @@ const EDITS: &[Edit] = &[
 
 #[test]
 fn core_rejects_room() {
-    assert!(check_core("//core/timeline:timeline\n//games/room:room_files").is_err());
+    for outside in [
+        "//games/room:BUILD.bazel\n//games/room:room_files",
+        "//games/room:room_files\n//games/room:BUILD.bazel",
+    ] {
+        let error = check_core(&format!("//core/timeline:timeline\n{outside}")).unwrap_err();
+        for label in outside.lines() {
+            assert!(error.to_string().contains(label));
+        }
+    }
     check_core("//core/timeline:timeline\n@rattle//library/core:core").unwrap();
+}
+
+#[test]
+fn historical_evidence() -> Result<()> {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    let mut toolchain = None;
+    for (report, field, targets) in [
+        ("week1", "matching_sha256", &["cat", "echo", "motion"][..]),
+        ("week2", "sha256", &["cat", "echo", "room"][..]),
+        ("movement", "sha256", &["movement", "witness"][..]),
+    ] {
+        let data: Value =
+            serde_json::from_slice(&fs::read(docs.join(format!("{report}-results.json")))?)?;
+        let current = (
+            data["revision"]
+                .as_str()
+                .context("Missing revision")?
+                .to_owned(),
+            data["compiler_sha256"]
+                .as_str()
+                .context("Missing compiler hash")?
+                .to_owned(),
+        );
+        if let Some(previous) = toolchain.replace(current.clone()) {
+            ensure!(previous == current, "Toolchain mismatch: {report}");
+        }
+        let hashes = &data[field];
+        for &target in targets {
+            for suffix in ["", ".theorem", ".verdict"] {
+                let value = hashes[format!("{target}{suffix}")]
+                    .as_str()
+                    .context("Missing artifact hash")?;
+                ensure!(
+                    value.len() == 64
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                    "Invalid hash: {target}{suffix}"
+                );
+            }
+            ensure!(
+                hashes[target] == hashes[format!("{target}.verdict")],
+                "Verdict mismatch: {target}"
+            );
+        }
+        if report == "week2" {
+            let text =
+                serde_json::from_value::<Vec<String>>(data["core_labels"].clone())?.join("\n");
+            check_core(&text)?;
+            ensure!(
+                check_core(&format!("{text}\n//games/room:room")).is_err(),
+                "Dependency control failed"
+            );
+        }
+    }
+    Ok(())
 }

@@ -7,6 +7,7 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 **Phase 1 is in progress.** Room now runs one tick per request, including wall collisions, switch handoffs and completion. The Linux worker handles one request per process. Batch replay, host history and a viewer are still ahead.
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
+- [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
 - [Development setup](docs/development.md) prepares the pinned toolchain.
 - [Week 1 checks](docs/week1.md) reproduce the executable checks and explain their limits.
 - [Week 2 checks](docs/week2.md) cover spawn validity, wall contact, dependency boundaries and 1,000 live exchanges per worker.
