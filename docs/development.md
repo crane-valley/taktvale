@@ -62,7 +62,7 @@ The current Rattle fork supports a normal Git for Windows clone. The older compi
 
 ## Pull request checks
 
-Every pull request into `main` runs **Taktvale CI** against the proposed merge. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
+Every pull request into `main` runs **Taktvale CI** against the proposed merge. CI uses the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin) on the base branch to check sign-offs before building. In a full clone, run `bash .github/ci/check-dco.sh origin/main HEAD` after fetching the base. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
 Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 

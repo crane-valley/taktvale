@@ -13,3 +13,17 @@ Start with the [roadmap](docs/roadmap.md) and [language decisions](docs/language
 ## License
 
 Unless you explicitly state otherwise, contributions intentionally submitted for inclusion are licensed under the [Apache License 2.0](LICENSE), as described in section 5. Submit only material you have the right to contribute. Identify any third-party sources and their terms in the pull request.
+
+## Developer Certificate of Origin
+
+Read the [Developer Certificate of Origin 1.1](https://developercertificate.org/) before contributing. By adding your `Signed-off-by` trailer you certify that you have the right to submit the contribution under its stated license and accept the terms of the certificate. The record, including your sign-off, is public and may be retained indefinitely. Sign off only for yourself.
+
+Use a name and email address you can publish. A GitHub-provided noreply address works when it matches your commit author email. For each commit you author, use the following command after reviewing the staged changes.
+
+```bash
+git commit -s -m "Describe the change"
+```
+
+Git appends a trailer such as `Signed-off-by: Alex Example <alex@example.org>`. The author and sign-off must match. If you forgot to sign your own most recent unpublished commit, review it and use `git commit --amend --no-edit -s`. Ask other authors to sign their own work. Never add someone else's sign-off. Cryptographic commit signing is a separate operation.
+
+The requirement starts when this policy lands on `main`. The required CI check compares Git trailers to author identities on new non-merge commits, including documentation changes. A match alone cannot establish identity or ownership. Reviewers must check the origin of changes, including merge resolutions and any third-party material.

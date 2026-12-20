@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
           persist-credentials: false
 
       - name: Check the merge diff and select verification depth
@@ -37,6 +37,13 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --check HEAD^1 HEAD
+            # Use the policy already on the base branch, including when a PR edits it.
+            policy=.github/ci/check-dco.sh
+            entry=$(git ls-tree HEAD^1 -- "$policy")
+            if [[ -n "$entry" ]]; then
+              test -f "$policy"
+              git show "HEAD^1:$policy" | bash -s -- HEAD^1 HEAD^2
+            fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
               echo 'docs=true' >> "$GITHUB_OUTPUT"
             fi

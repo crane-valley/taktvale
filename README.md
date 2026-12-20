@@ -19,8 +19,8 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 
 ## Contributing
 
-Start with the [Linux and WSL setup](docs/development.md#prepare-a-fresh-environment) and [contribution guide](CONTRIBUTING.md). See the [security policy](SECURITY.md) for private reporting and the limits of the verification process.
+Start with the [Linux and WSL setup](docs/development.md#prepare-a-fresh-environment) and [contribution guide](CONTRIBUTING.md). Sign off each contribution under the [Developer Certificate of Origin](CONTRIBUTING.md#developer-certificate-of-origin). See the [security policy](SECURITY.md) for private reporting and the limits of the verification process.
 
 ## License
 
-Original Taktvale code, proofs and documentation are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), [third-party software](THIRD_PARTY_NOTICES.md) and [names and logos](TRADEMARKS.md).
+Original Taktvale code, proofs, tests and documentation are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), [third-party software](THIRD_PARTY_NOTICES.md) and [names and logos](TRADEMARKS.md).

@@ -9,3 +9,4 @@ tools/check/** text eol=lf
 tests/** text eol=lf
 .github/ci/bazel text eol=lf
 host/history/** text eol=lf
+.github/ci/check-dco.sh text eol=lf
