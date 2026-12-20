@@ -33,7 +33,19 @@ bash tools/phase1.sh status
 bash tools/phase1.sh shell
 ```
 
-The shell opens in the pinned Rattle source directory. Use `build/rattle` there after the bootstrap succeeds. Exit the shell to return to PowerShell or your Linux terminal. From a Windows working copy, prefix each Bash command with `wsl -d Ubuntu-24.04 --` and use Linux paths for arguments.
+The shell opens in the pinned Rattle source directory. Use `build/rattle` there after the bootstrap succeeds. Exit the shell to return to PowerShell or your Linux terminal.
+
+### Select a WSL distribution in PowerShell
+
+From the root of a Windows working copy, list the registered distributions. Replace the placeholder with the exact name of the development distribution where you prepared the pinned toolchain.
+
+```powershell
+wsl.exe --list --verbose
+$Distro = '<your-development-distribution>'
+wsl.exe -d $Distro -- bash tools/check.sh quick
+```
+
+Set `$Distro` once per PowerShell session. Prefix each Bash command with `wsl.exe -d $Distro --` and use Linux paths for arguments. This keeps builds and caches in the selected distribution even if the WSL default changes. If your development distribution is missing, check the setup before continuing. Keep the CI environment separate.
 
 ## Verification commands
 
