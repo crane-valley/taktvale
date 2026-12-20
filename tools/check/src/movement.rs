@@ -3,38 +3,7 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path, time::Instant};
 
-pub type Board = [u8; 192];
-pub type Point = (i32, i32);
-const TILE: i32 = 4096;
-const BODY: i32 = 2048;
-const XMAX: i32 = 16 * TILE - BODY;
-const YMAX: i32 = 12 * TILE - BODY;
-
-// The oracle visits every unit and inspects every cell of the box.
-pub fn legal(m: &Board, (x, y): Point) -> bool {
-    (0..=XMAX).contains(&x)
-        && (0..=YMAX).contains(&y)
-        && (y / TILE..=(y + BODY - 1) / TILE).all(|row| {
-            (x / TILE..=(x + BODY - 1) / TILE).all(|col| m[(row * 16 + col) as usize] != 1)
-        })
-}
-
-pub fn walk(m: &Board, mut p: Point, bits: u8) -> Point {
-    let bit = |mask: u8| i32::from(bits & mask != 0);
-    for (dx, dy) in [(bit(2) - bit(1), 0), (0, bit(8) - bit(4))] {
-        if (dx, dy) == (0, 0) {
-            continue;
-        }
-        for _ in 0..512 {
-            let next = (p.0 + dx, p.1 + dy);
-            if !legal(m, next) {
-                break;
-            }
-            p = next;
-        }
-    }
-    p
-}
+use taktvale_room::{BODY, Board, Point, TILE, XMAX, YMAX, fixture, legal, walk};
 
 pub struct Cases(pub u64);
 impl Cases {
@@ -56,15 +25,6 @@ impl Cases {
             }
         }
     }
-}
-
-pub fn fixture() -> Board {
-    let mut m = [0; 192];
-    m[68] = 1;
-    m[85] = 1;
-    m[35] = 2;
-    m[38] = 3;
-    m
 }
 
 pub fn check(binary: &Path) -> Result<Value> {

@@ -1,25 +1,13 @@
 use super::*;
-use crate::movement::legal;
 use std::{
     fs::File,
     io::Read,
     time::{Duration, Instant},
 };
-use taktvale_history::{Error, History, Ticket, WINDOW};
+use taktvale_history::{Error, WINDOW};
+use taktvale_room::{Client, Pipe, decode, expected, legal, problem, reference, request};
 
-type Timeline = History<State, u8, [u8; 2]>;
 const LIMIT: usize = 1 << 20;
-
-fn decode(raw: &[u8]) -> State {
-    let word = |i: usize| u32::from_le_bytes(raw[i..i + 4].try_into().unwrap());
-    State {
-        tick: word(0),
-        a: (word(4) as i32, word(8) as i32),
-        b: (word(12) as i32, word(16) as i32),
-        latch: raw[20] == 1,
-        done: raw[21] == 1,
-    }
-}
 
 struct Log {
     map: Board,
@@ -64,110 +52,6 @@ impl Log {
             inputs: bytes[223..].to_vec(),
         })
     }
-}
-
-fn request(m: &Board, s: State, keys: &[u8], id: u64) -> [u8; 246] {
-    assert!((1..=16).contains(&keys.len()));
-    let mut q = s.request(m, keys[0], id);
-    q[7] = keys.len() as u8;
-    q[230..230 + keys.len()].copy_from_slice(keys);
-    q
-}
-
-fn reference(m: &Board, mut s: State, keys: &[u8]) -> Vec<Slot> {
-    keys.iter()
-        .map(|&k| {
-            let v = s.step(m, k);
-            s = v.0;
-            v
-        })
-        .collect()
-}
-
-fn expected(q: &[u8; 246], slots: &[Slot]) -> [u8; 400] {
-    let mut r = reply(q, 0, None);
-    r[7] = slots.len() as u8;
-    for (out, (s, e)) in r[16..].as_chunks_mut::<24>().0.iter_mut().zip(slots) {
-        out[..22].copy_from_slice(&s.encode());
-        out[22..].copy_from_slice(e);
-    }
-    r
-}
-
-fn validate(q: &[u8; 246], r: &[u8; 400], trace: &[Slot]) -> Result<Vec<Slot>, Error> {
-    if matches!(r[6], 1 | 2) && *r == reply(q, r[6], None) {
-        return Err(Error::Rejected);
-    }
-    if *r != expected(q, trace) {
-        return Err(Error::Stale);
-    }
-    Ok(r[16..]
-        .as_chunks::<24>()
-        .0
-        .iter()
-        .take(trace.len())
-        .map(|slot| (decode(slot), [slot[22], slot[23]]))
-        .collect())
-}
-
-struct Client<'a> {
-    worker: &'a Path,
-    pipe: Option<io::Pipe>,
-    map: Board,
-    history: Timeline,
-}
-
-impl<'a> Client<'a> {
-    fn new(worker: &'a Path, map: Board, s: State) -> Self {
-        Self {
-            worker,
-            pipe: None,
-            map,
-            history: Timeline::new(s.tick, s),
-        }
-    }
-
-    fn send(&mut self, mut t: Ticket) -> Result<(), Error> {
-        loop {
-            let (s, keys) = self.history.request(t)?;
-            let q = request(&self.map, s, keys, t.id);
-            let trace = reference(&self.map, s, keys);
-            let deadline = Instant::now()
-                + Duration::from_millis(if self.pipe.is_none() { 5000 } else { 250 });
-            let result = (|| -> Result<_> {
-                if self.pipe.is_none() {
-                    self.pipe = Some(io::Pipe::start(self.worker)?);
-                }
-                self.pipe.as_mut().unwrap().exchange(&q, deadline)
-            })();
-            match result
-                .map_err(|_| Error::Stale)
-                .and_then(|r| validate(&q, &r, &trace))
-            {
-                Ok(slots) => return self.history.commit(t, slots),
-                Err(Error::Rejected) => {
-                    self.history.reject(t)?;
-                    return Err(Error::Rejected);
-                }
-                Err(_) => {
-                    self.pipe = None;
-                    t = self.history.failed(t)?;
-                }
-            }
-        }
-    }
-    fn append(&mut self, keys: &[u8]) -> Result<()> {
-        let ticket = self.history.append(keys).map_err(problem)?;
-        self.send(ticket).map_err(problem)
-    }
-    fn edit(&mut self, tick: u32, value: u8) -> Result<()> {
-        let ticket = self.history.edit(tick, value).map_err(problem)?;
-        self.send(ticket).map_err(problem)
-    }
-}
-
-fn problem(e: Error) -> anyhow::Error {
-    anyhow::anyhow!("History: {e:?}")
 }
 
 pub fn play(worker: &Path, path: &Path, changes: &[String]) -> Result<()> {
@@ -220,7 +104,7 @@ pub fn play(worker: &Path, path: &Path, changes: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn publish(client: &mut Client<'_>) -> Result<()> {
+fn publish(client: &mut Client) -> Result<()> {
     for (tick, events) in client
         .history
         .confirm(client.history.cursor())
@@ -233,8 +117,8 @@ fn publish(client: &mut Client<'_>) -> Result<()> {
     Ok(())
 }
 
-fn compare(client: &Client<'_>, initial: State, keys: &[u8]) -> Result<()> {
-    let trace = reference(&client.map, initial, keys);
+fn compare(client: &Client, initial: State, keys: &[u8]) -> Result<()> {
+    let trace = reference(client.board(), initial, keys);
     ensure!(
         client.history.first() == initial.tick && client.history.entries().len() == keys.len(),
         "History boundaries"
@@ -252,7 +136,7 @@ fn compare(client: &Client<'_>, initial: State, keys: &[u8]) -> Result<()> {
 pub fn check(worker: &Path) -> Result<Value> {
     let started = Instant::now();
     let map = fixture();
-    let mut pipe = io::Pipe::start(worker)?;
+    let mut pipe = Pipe::start(worker)?;
     let mut exchanges = 0;
     let mut run = |q: &[u8; 246], want: [u8; 400]| -> Result<[u8; 400]> {
         let reply = pipe.exchange(
@@ -339,7 +223,7 @@ pub fn check(worker: &Path) -> Result<Value> {
             compare(&client, SPAWN, &inputs)?;
         }
     }
-    client.pipe.as_mut().unwrap().terminate()?;
+    client.terminate()?;
     client.edit(0, 0x12)?;
     inputs[0] = 0x12;
     compare(&client, SPAWN, &inputs)?;
@@ -357,7 +241,7 @@ pub fn check(worker: &Path) -> Result<Value> {
         paused.send(ticket) == Err(Error::Paused) && paused.history.state() == SPAWN,
         "Lost proposal on retry"
     );
-    paused.worker = worker;
+    paused.reconnect(worker);
     let ticket = paused.history.resume().map_err(problem)?;
     paused.send(ticket).map_err(problem)?;
     compare(&paused, SPAWN, &inputs)?;
@@ -386,6 +270,8 @@ pub fn check(worker: &Path) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use taktvale_history::{History, Ticket};
+    use taktvale_room::validate;
 
     #[test]
     fn stale_replies_and_partial_confirmation() {

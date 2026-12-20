@@ -9,6 +9,9 @@ export RUSTUP_TOOLCHAIN="$NIGHTLY" CARGO_TARGET_DIR="$home/check-target"
 export PATH="$home/bin:$CARGO_HOME/bin:/usr/local/bin:/usr/bin:/bin"
 manifest="$project/tools/check/Cargo.toml"
 case ${1:-} in
+  accept)
+    exec cargo run --release --locked --manifest-path "$manifest" -- accept "${2:?Specify the worker path}"
+    ;;
   test-worker)
     exec cargo run --release --locked --manifest-path "$manifest" -- test-worker "${2:?Specify the worker path}"
     ;;
@@ -24,7 +27,7 @@ case ${1:-} in
     exec cargo test --locked --manifest-path "$manifest"
     ;;
   probes|contact|movement|room|all) ;;
-  *) echo 'Usage: bash tools/check.sh quick | probes | contact | movement | room | all | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/check.sh quick | probes | contact | movement | room | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
 esac
 exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }

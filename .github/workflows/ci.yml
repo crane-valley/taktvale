@@ -37,6 +37,9 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --check HEAD^1 HEAD
+            if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host tools/viewer.sh; then
+              echo 'viewer=true' >> "$GITHUB_OUTPUT"
+            fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
               echo 'docs=true' >> "$GITHUB_OUTPUT"
             fi
@@ -109,6 +112,12 @@ jobs:
           cargo fmt --all --manifest-path "$manifest" --check
           cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
           cargo test --locked --manifest-path "$manifest"
+
+      - name: Check the viewer when its inputs change
+        if: steps.scope.outputs.viewer == 'true'
+        run: |
+          cargo fmt --manifest-path viewer/Cargo.toml --check
+          cargo check --locked --manifest-path viewer/Cargo.toml --all-targets
 
       - name: Build, prove and exercise the checked executables
         if: steps.scope.outputs.docs != 'true'
