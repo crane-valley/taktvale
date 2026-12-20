@@ -88,3 +88,71 @@ fn bounded_arrivals_charge_only_the_sending_player() {
         "invalid_schedule"
     );
 }
+
+pub(super) fn capture() -> Value {
+    let event = json!({"death":[2,1]});
+    json!({"version":1,"slot":1,"through":18,
+        "connections":[{"tick":0,"connection":1},{"tick":4,"connection":0},{"tick":10,"connection":2}],
+        "confirmed":[{"tick":1,"event":event},{"tick":6,"event":event}],
+        "applied":[{"tick":3,"connection":1,"index":0,"event":event},
+            {"tick":10,"connection":2,"index":1,"event":event}]})
+}
+
+#[test]
+fn effect_ids_survive_reconnect_even_for_identical_payloads() {
+    let check = |v: &Value, code| invoke(&["--read-only", "audit"], v.to_string().as_bytes(), code);
+    let capture = capture();
+    assert!(check(&capture, 0)["first"].is_null());
+    for (field, value, reason) in [
+        ("index", json!(0), "duplicate"),
+        ("index", json!(2), "gap"),
+        ("connection", json!(1), "wrong_connection"),
+        ("tick", json!(5), "wrong_connection"),
+        ("event", json!({"death":[3,2]}), "payload"),
+    ] {
+        let mut v = capture.clone();
+        v["applied"][1][field] = value;
+        let result = check(&v, 3);
+        assert_eq!(result["first"]["reason"], reason);
+        assert_eq!(result["first"]["expected_index"], 1);
+    }
+    let mut v = capture.clone();
+    v["applied"][0]["tick"] = json!(1);
+    assert_eq!(check(&v, 3)["first"]["reason"], "early");
+    let mut v = capture.clone();
+    v["applied"].as_array_mut().unwrap().pop();
+    let tail = check(&v, 3);
+    assert_eq!(tail["first"]["reason"], "missing_tail");
+    assert_eq!(tail["first"]["tick"], 18);
+    let mut v = capture.clone();
+    v["applied"]
+        .as_array_mut()
+        .unwrap()
+        .push(capture["applied"][1].clone());
+    assert_eq!(check(&v, 3)["first"]["reason"], "duplicate");
+    v["applied"][2]["index"] = json!(2);
+    assert_eq!(check(&v, 3)["first"]["reason"], "unexpected");
+    for (key, val) in [
+        ("confirmed", json!([])),
+        ("through", json!(9)),
+        ("slot", json!(4)),
+        ("connections", json!([])),
+        ("version", json!(2)),
+    ] {
+        v = capture.clone();
+        v[key] = val;
+        check(&v, 2);
+    }
+    v = capture.clone();
+    v["connections"][2]["connection"] = json!(1);
+    check(&v, 2);
+    v = capture.clone();
+    v["applied"][0]["tick"] = json!(11);
+    check(&v, 2);
+    v = capture.clone();
+    v["confirmed"][0]["tick"] = json!(7);
+    check(&v, 2);
+    v = capture.clone();
+    v["applied"][0]["additional"] = json!(true);
+    check(&v, 2);
+}

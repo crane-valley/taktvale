@@ -36,8 +36,12 @@ impl Field {
                 schema.as_object_mut().unwrap().remove("$schema");
                 schema
             }
-            Document("script") => {
-                let mut schema = scenario::session::schema();
+            Document(name @ ("script" | "capture")) => {
+                let mut schema = if name == "script" {
+                    scenario::session::schema()
+                } else {
+                    scenario::audit::schema()
+                };
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
@@ -107,6 +111,12 @@ const COMMANDS: &[Command] = &[
         "Replay a bounded delivery schedule against the multiplayer authority. Omit script for the two-player example.",
         &[Document("script")],
         &["script"],
+    ),
+    command(
+        "audit",
+        "Find the first wrong confirmed effect in one client's completed session lab capture.",
+        &[Document("capture")],
+        &[],
     ),
     command(
         "compare",

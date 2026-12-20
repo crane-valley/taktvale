@@ -16,6 +16,7 @@ fn main() {
         "src/wire.rs",
         "src/wire/codec.rs",
         "src/scenario/session.rs",
+        "src/scenario/audit.rs",
         "examples/session.json",
         "src/main.rs",
         "src/commands.rs",

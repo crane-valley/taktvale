@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod checkpoint;
 pub mod playtest;
 pub mod reduce;
