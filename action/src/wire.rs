@@ -1,0 +1,270 @@
+//! Bounded stream framing for the local host experiment. A trusted adapter
+//! pairs each stream with one seat before this protocol starts.
+use crate::{
+    Action, Command, Event, Id,
+    session::{Delivery, Operation},
+};
+use std::io;
+mod codec;
+
+pub const REQUEST_BYTES: usize = 256;
+pub const RESPONSE_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub protocol: u16,
+    pub rules: u16,
+    pub content: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Request {
+    Join {
+        version: Version,
+    },
+    Input {
+        session: u32,
+        sequence: u32,
+        target: u32,
+        action: Action,
+    },
+}
+
+#[derive(Debug)]
+pub enum Response {
+    Refused,
+    Joined {
+        actor: Id,
+        session: u32,
+        boundary: u32,
+        state: [u8; crate::SAVE_BYTES],
+    },
+    Stale {
+        sequence: u32,
+    },
+    Committed {
+        session: u32,
+        sequence: u32,
+        boundary: u32,
+        state: [u8; crate::SAVE_BYTES],
+        accepted: Vec<Command>,
+        events: Vec<Event>,
+    },
+}
+
+pub struct Binding {
+    actor: Id,
+    connection: u32,
+    joined: bool,
+}
+
+impl Binding {
+    pub fn new(actor: Id, connection: u32) -> Self {
+        Self {
+            actor,
+            connection,
+            joined: false,
+        }
+    }
+
+    pub fn actor(&self) -> Id {
+        self.actor
+    }
+    /// Each stream gets exactly one successful handshake.
+    pub fn join(&mut self, expected: Version, request: Request) -> bool {
+        if self.joined || !matches!(request,Request::Join{version} if version==expected) {
+            return false;
+        }
+        self.joined = true;
+        true
+    }
+
+    pub fn input(&self, request: Request) -> io::Result<(u32, Delivery)> {
+        if self.joined
+            && let Request::Input {
+                session,
+                sequence,
+                target,
+                action,
+            } = request
+        {
+            return Ok((
+                sequence,
+                Delivery {
+                    session,
+                    actor: self.actor,
+                    connection: self.connection,
+                    operation: Operation::Input { target, action },
+                },
+            ));
+        }
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Expected a joined input",
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const VERSION: Version = Version {
+        protocol: 1,
+        rules: 1,
+        content: 2,
+    };
+    fn command() -> Request {
+        Request::Input {
+            session: 9,
+            sequence: 4,
+            target: 10,
+            action: Action::Right,
+        }
+    }
+
+    #[test]
+    fn versioned_join_and_seat_binding() {
+        let mut link = Binding::new(Id(2, 7), 42);
+        assert!(link.input(command()).is_err());
+        for version in [
+            Version {
+                protocol: 2,
+                ..VERSION
+            },
+            Version {
+                rules: 2,
+                ..VERSION
+            },
+            Version {
+                content: 1,
+                ..VERSION
+            },
+        ] {
+            assert!(!link.join(VERSION, Request::Join { version }));
+            assert!(link.input(command()).is_err());
+        }
+        let join = Request::Join { version: VERSION };
+        assert!(link.join(VERSION, join));
+        assert!(!link.join(VERSION, join));
+        assert!(link.input(join).is_err());
+        let (seq, delivery) = link.input(command()).unwrap();
+        assert_eq!(
+            (seq, delivery.actor, delivery.connection, delivery.session),
+            (4, Id(2, 7), 42, 9)
+        );
+    }
+
+    #[test]
+    fn partial_oversize_and_forged_frames_fail() {
+        let mut ok = Vec::new();
+        command().send(&mut ok).unwrap();
+        for n in 0..ok.len() {
+            assert!(Request::receive(&mut &ok[..n]).is_err());
+        }
+        for n in [0u16, 255, 65535] {
+            let mut bytes = n.to_le_bytes().to_vec();
+            bytes.extend([42; 4]);
+            let mut input = bytes.as_slice();
+            assert_eq!(
+                Request::receive(&mut input).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(input, &[42; 4]);
+        }
+        let mut bytes = ok.clone();
+        bytes[0] += 3;
+        bytes.extend([1, 1, 0]);
+        assert!(Request::receive(&mut bytes.as_slice()).is_err());
+        let mut bytes = ok.clone();
+        *bytes.last_mut().unwrap() = 255;
+        assert!(Request::receive(&mut bytes.as_slice()).is_err());
+        command().send(&mut ok).unwrap();
+        let mut input = ok.as_slice();
+        for _ in 0..2 {
+            assert!(matches!(
+                Request::receive(&mut input),
+                Ok(Request::Input { sequence: 4, .. })
+            ));
+        }
+        assert!(input.is_empty());
+    }
+
+    #[test]
+    fn reject_corrupt_or_mislabeled_commits() {
+        use crate::{Arena, Command, Event, Hit, Side};
+        let mut arena = Arena::default();
+        let actor = arena.spawn(1, Side::Player, 3, 4, 10).unwrap();
+        arena.step(&[]).unwrap();
+        let message = Response::Committed {
+            session: 1,
+            sequence: 1,
+            boundary: 1,
+            state: arena.save(),
+            accepted: vec![Command {
+                actor,
+                action: Action::Left,
+            }],
+            events: vec![
+                Event::Death(actor),
+                Event::Hit(Hit {
+                    target: Id(2, 1),
+                    attacker: actor,
+                    start: 0,
+                    window: 1,
+                }),
+            ],
+        };
+        let mut b = vec![];
+        message.send(&mut b).unwrap();
+        assert!(matches!(
+            Response::receive(&mut b.as_slice()),
+            Ok(Response::Committed { boundary: 1, .. })
+        ));
+        let commands = 15 + crate::SAVE_BYTES;
+        for i in [
+            2,
+            11,
+            15,
+            commands,
+            commands + 1,
+            commands + 4,
+            commands + 5,
+            commands + 6,
+            b.len() - 1,
+        ] {
+            let mut bad = b.clone();
+            bad[i] = 255;
+            assert!(Response::receive(&mut bad.as_slice()).is_err(), "byte {i}");
+        }
+        for i in 3..b.len() {
+            let mut bad = b[..i].to_vec();
+            bad[..2].copy_from_slice(&((i - 2) as u16).to_le_bytes());
+            assert!(Response::receive(&mut bad.as_slice()).is_err());
+        }
+    }
+
+    #[test]
+    fn input_codes_match_the_wire_table() {
+        for (code, action) in [
+            (0, Action::Left),
+            (1, Action::Right),
+            (2, Action::Up),
+            (3, Action::Down),
+            (4, Action::Attack),
+            (5, Action::Dodge),
+        ] {
+            let request = Request::Input {
+                session: 1,
+                sequence: 2,
+                target: 3,
+                action,
+            };
+            let mut bytes = Vec::new();
+            request.send(&mut bytes).unwrap();
+            assert_eq!(bytes, [14, 0, 2, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, code]);
+            assert!(
+                matches!(Request::receive(&mut bytes.as_slice()), Ok(Request::Input{action:a,..}) if a==action)
+            );
+        }
+    }
+}

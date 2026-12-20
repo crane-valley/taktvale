@@ -6,7 +6,7 @@ Start with a single-screen 2D puzzle to establish the transition and replay laws
 
 Make coding agents part of the development workflow from Phase 2. Gate each new capability on a [repeatable task](#coding-agent-acceptance) that a developer can verify independently.
 
-**Current decision.** The [Phase 2 exit review](action-acceptance.md) supports starting Phase 3 with a bounded Rust session. The [offline session runner](session.md) tests input admission and replay. The [process lab](session-lab.md) checks prediction and recovery under simulated link faults in both host modes. The [local host recovery test](world-recovery.md) covers forced process termination around checkpoint publication. Next, test live transport, identity and end-to-end rejoin after a restart. Keep agent-driven authoring, reproducible edits and replay as acceptance criteria through the 3D and persistent-world phases.
+**Current decision.** The [Phase 2 exit review](action-acceptance.md) supports starting Phase 3 with a bounded Rust session. The [offline session runner](session.md) tests input admission and replay. The [process lab](session-lab.md) checks prediction and recovery under simulated link faults in both host modes. The [local host recovery test](world-recovery.md) covers forced process termination around checkpoint publication. [Loopback TCP](loopback-join.md) checks version negotiation and rejoin across a planned host restart. Live LAN, authenticated platform identity and real relay routes are still open. Keep agent-driven authoring, reproducible edits and replay as acceptance criteria through the 3D and persistent-world phases.
 
 ## Seven phases
 

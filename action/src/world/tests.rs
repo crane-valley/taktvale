@@ -220,3 +220,17 @@ fn damaged_placeholder_requires_recovery_and_is_repaired_before_an_empty_slot() 
         assert_eq!(World::resume(&path.0, false).unwrap().damaged_on_open(), 0);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn releasing_writer_unlocks_even_if_another_descriptor_is_open() {
+    let path = Cleanup::new();
+    let world = World::create(&path.0, arena()).unwrap();
+    let inherited = world.store.lock.try_clone().unwrap();
+    assert!(World::resume(&path.0, false).is_err());
+    drop(world);
+    let reopened = World::resume(&path.0, false).unwrap();
+    drop(inherited);
+    assert!(World::resume(&path.0, false).is_err());
+    drop(reopened);
+}

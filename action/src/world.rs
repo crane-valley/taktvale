@@ -74,7 +74,15 @@ fn flush_directory(_: &Path) -> io::Result<()> {
 
 struct Store {
     dir: PathBuf,
-    _lock: File,
+    lock: File,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A concurrent process launch can temporarily retain a duplicate
+        // descriptor. Closing this handle alone may leave the lock held.
+        let _ = self.lock.unlock();
+    }
 }
 
 impl Store {
@@ -88,7 +96,7 @@ impl Store {
             .truncate(false)
             .open(path)?;
         lock.try_lock().map_err(io::Error::from)?;
-        Ok(Self { dir, _lock: lock })
+        Ok(Self { dir, lock })
     }
 
     fn publish(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
