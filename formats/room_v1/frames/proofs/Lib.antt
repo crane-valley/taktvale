@@ -3,8 +3,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 
-from Rattle.frames.crate.needs use zeroed-returns-clause-sound-goal, zeroed-returns-clause-complete-goal
-from Rattle.frames.specs use nonzero
+from Rattle.frames.crate.needs use read_request-returns-clause-replay-goal, zeroed-returns-clause-sound-goal, zeroed-returns-clause-complete-goal
+from Rattle.frames.specs use State, run, step, Split, decode, encode, nonzero
 from Prim.Native.Nat use ℕ, zero, suc
 from native.List use replicate, length
 from std.List use List, [], ◌∷◌
@@ -32,5 +32,19 @@ zeroed-returns-clause-sound known h =
 pub zeroed-returns-clause-complete {𝓁} : zeroed-returns-clause-complete-goal {𝓁}
 zeroed-returns-clause-complete known h =
     cc only (h, known.padding.ensures.exact, zeros (length known.args.bytes.now))
+
+pub split : (m : List ℕ) → (s : State) → (a b : List ℕ) → (p : State) →
+    (run m s a).0 ≡ p → Split m s a b p
+split m s [] b p h = cc only (h)
+split m s (x ∷ xs) b p h = cc only (split m (step m s x).0 xs b p h)
+
+pub replay : (m : List ℕ) → (s : State) → (a b : List ℕ) → (p : State) →
+    (run m s a).0 ≡ p → decode (encode p) ≡ p → Split m s a b (decode (encode p))
+replay m s a b p reached inverse = split m s a b (decode (encode p)) (cc only (reached, inverse))
+
+pub read_request-returns-clause-replay {𝓁} : read_request-returns-clause-replay-goal {𝓁}
+read_request-returns-clause-replay known s a b reached =
+    replay known.args.m.now s a b known.decode.result reached
+        (cc only (known.decode.ensures.inverse, known.decode.ensures.exact))
 
 pub ruleset default_tactic = (auto, with_elements)

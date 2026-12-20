@@ -244,8 +244,13 @@ dependencies = [
  "rustix",
  "serde_json",
  "sha2",
+ "taktvale-history",
  "tempfile",
 ]
+
+[[package]]
+name = "taktvale-history"
+version = "0.1.0"
 
 [[package]]
 name = "tempfile"

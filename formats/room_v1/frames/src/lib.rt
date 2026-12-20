@@ -54,6 +54,10 @@ pub fn read_request(m: &[u8], r: WireIn) -> Request
     requires { specs.Accept m.now r }
     ensures exact { result ≡ specs.read_request r }
     ensures inverse { specs.write_request result ≡ r }
+    ensures replay {
+        (s : specs.State) → (a b : List ℕ) → (specs.run m.now s a).0 ≡ result.1 →
+        specs.Split m.now s a b (specs.decode (specs.encode result.1))
+    }
 {
     (r.0.8, codec::decode(r.1), r.2)
 }
@@ -130,4 +134,18 @@ pub fn respond(m: &[u8], r: WireIn) -> WireOut
         return write_reply(m, (q.0, 2, empty));
     }
     write_reply(m, (q.0, 0, rules::step(m, q.1, q.2)))
+}
+
+#[total]
+pub fn status(m: &[u8], h: Header, r: Raw, pad: &[u8]) -> u8
+    requires { length m.now ≡ 192 }
+    ensures invalid { (specs.Batch m.now h r pad.now → ⊥) → result ≡ 1 }
+    ensures end { specs.Batch m.now h r pad.now → 4294967295 < (specs.decode r).0 + h.7 → result ≡ 2 }
+    ensures success { specs.Batch m.now h r pad.now → (specs.decode r).0 + h.7 ≤ 4294967295 → result ≡ 0 }
+{
+    let one = (h.0, h.1, h.2, h.3, h.4, h.5, h.6, 1, h.8);
+    if h.7 == 0 || h.7 > 16 || !padding(pad) || !accept(m, (one, r, 0, [0; 15])) {
+        return 1;
+    }
+    if codec::decode(r).0 > 4294967295 - h.7 as u32 { 2 } else { 0 }
 }

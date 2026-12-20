@@ -39,10 +39,12 @@ Run these commands from the worktree in PowerShell. [The Rust runner](../tools/c
 | `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
 | `tools/contact.sh` | [Core isolation and short transfers](contact.md) |
 | `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
-| `tools/room.sh` | [One-shot worker and completion](room.md) |
+| `tools/room.sh` | [Streaming worker, replay and history](replay.md) and the completion witness |
 | `tools/check.sh all` | All eight executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
-The single-suite entry points call the same runner. The first three historical JSON reports describe their original revisions. Their input lists predate the Rust migration. The current runner uses a different fixed-seed generator for arbitrary boards while keeping the deterministic fixtures, case counts, and a separate unit-walk implementation. Compare the recorded input hashes before treating runs as the same corpus.
+For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
+
+The single-suite entry points call the same runner. The first three historical JSON reports describe their original revisions. Their input lists predate the Rust migration. The current runner uses a different fixed-seed generator for arbitrary boards while keeping the deterministic movement fixtures, movement case counts and a separate unit-walk implementation. Compare the recorded input hashes before treating runs as the same corpus.
 
 Historical reports identify the original commit and report blob. In `input_sha256`, a key of the form `git-blob:<id>` refers to the exact bytes of a retired source path. Use `git cat-file blob <id> | sha256sum` in Linux to check the digest. For other keys, resolve the path at the recorded commit. The original report remains available with `git cat-file blob <original_report_blob>`.
 

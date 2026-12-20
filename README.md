@@ -4,7 +4,7 @@ Taktvale is a game engine research project focused on deterministic simulation f
 
 The first experiment is a two-player puzzle in a single 2D room. Change an input from a few ticks ago, then compare the corrected run with a fresh replay. Every intermediate state and every event must agree, even after a second correction.
 
-**Phase 1 is in progress.** Room now runs one tick per request, including wall collisions, switch handoffs and completion. The Linux worker handles one request per process. Batch replay, host history and a viewer are still ahead.
+**Phase 1 is in progress.** Room supports batches of up to 16 ticks and corrections to the last 12 provisional ticks. Try the [editable replay](docs/replay.md#try-successive-corrections) in a Linux terminal. The viewer and full I/O proof remain open.
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
@@ -12,6 +12,7 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 - [Toolchain probes](docs/probes.md) reproduce the executable checks and explain their limits.
 - [Contact and pipe checks](docs/contact.md) cover spawn validity, wall contact, dependency boundaries and 1,000 live exchanges per worker.
 - [Movement checks](docs/movement.md) cover two-axis movement, wall contact and the paired input byte.
-- [Room checks](docs/room.md) cover Room rules, canonical bytes and the one-shot worker.
+- [Room checks](docs/room.md) cover Room rules, canonical bytes and the original one-shot worker.
+- [Replay and history](docs/replay.md) covers the replay law, streaming worker and confirmed events.
 - [Engine design](docs/design.md) defines the simulation, multiplayer protocol, and verification goals. It includes a replay example where a stale snapshot changes the outcome of the game.
 - [Development roadmap](docs/roadmap.md) sets out seven phases, the Phase 1 milestones, and the criteria for moving forward.

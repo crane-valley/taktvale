@@ -1,3 +1,4 @@
+pub mod replay;
 use crate::{
     io,
     movement::{Board, Cases, Point, fixture, walk},
@@ -228,15 +229,7 @@ impl Probe<'_> {
         for i in 0..6 {
             self.check("framing", &change(i, 255), 1, &[])?;
         }
-        for (i, value) in [
-            (6, 1),
-            (7, 0),
-            (7, 2),
-            (7, 16),
-            (7, 17),
-            (228, 2),
-            (229, 255),
-        ] {
+        for (i, value) in [(6, 1), (7, 0), (7, 255), (7, 17), (228, 2), (229, 255)] {
             self.error("bad-field", &change(i, value), 1)?;
         }
         for i in 231..246 {
@@ -349,7 +342,12 @@ pub fn check(worker: &Path) -> Result<Value> {
     let q = SPAWN.request(&m, 0x12, u64::MAX);
     let expected = reply(&q, 0, Some(SPAWN.step(&m, 0x12)));
     p.check("single", &q, 0, &expected)?;
-    p.check("one-shot", &[q, q].concat(), 0, &expected)?;
+    p.check(
+        "stream",
+        &[q, q].concat(),
+        0,
+        &[expected, expected].concat(),
+    )?;
     io::open_input(worker, &q, &expected)?;
     p.counts.insert("open-stdin", 1);
     let mut rng = Cases(608);
@@ -377,6 +375,6 @@ pub fn check(worker: &Path) -> Result<Value> {
         p.tick("arbitrary", &m, s, key)?;
     }
     let count: usize = p.counts.values().sum();
-    ensure!(count == 822, "Unexpected suite size {count}");
-    Ok(json!({"cases":count,"comparison":p.counts}))
+    ensure!(count == 821, "Unexpected suite size {count}");
+    Ok(json!({"cases":count,"comparison":p.counts,"replay":replay::check(worker)?}))
 }

@@ -35,7 +35,7 @@ For ruleset and spatial model revision `R`, the transition has the following sha
 Step_R(config, S[t], orderedCommands[t]) -> (S[t+1], E[t])
 ```
 
-The host history code takes state, input, and event types plus a function that applies a batch. Each worker statically links one ruleset. Spatial dimensions, player counts, and record sizes belong to the ruleset. Only Room assumes two players, one input byte per tick, a 22-byte state, and a 32-bit tick counter.
+The [host history](../host/history/src/lib.rs) takes state, input and event types. A ruleset adapter applies and validates each proposed batch before committing its trace. Each worker statically links one ruleset. Spatial dimensions, player counts, and record sizes belong to the ruleset. Only Room assumes two players, one input byte per tick and a 22-byte state. The Phase 1 history and both of its test rulesets use 32-bit ticks.
 
 | Boundary | First implementation | Extension |
 | --- | --- | --- |

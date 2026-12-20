@@ -87,19 +87,15 @@ pub fn open_input(path: &Path, data: &[u8], expected: &[u8]) -> Result<()> {
     for byte in data {
         tx.write_all(&[*byte])?;
     }
-    let mut got = Vec::new();
-    child
-        .0
-        .stdout
-        .take()
-        .unwrap()
-        .take(401)
-        .read_to_end(&mut got)?;
+    let mut got = vec![0; expected.len()];
+    let mut rx = child.0.stdout.take().unwrap();
+    rx.read_exact(&mut got)?;
+    drop(tx);
+    ensure!(rx.read(&mut [0])? == 0, "Unexpected extra data");
     ensure!(
         child.0.wait()?.success() && got == expected,
         "Worker must reply before EOF"
     );
-    drop(tx);
     Ok(())
 }
 
@@ -226,4 +222,66 @@ fn live_linux_control() {
     let path = Path::new("/bin/cat");
     pipes(path, false).unwrap();
     pipes(path, true).unwrap();
+}
+
+/// A single writer and a single in-flight frame per worker.
+pub struct Pipe {
+    process: Running,
+    tx: std::process::ChildStdin,
+    rx: std::process::ChildStdout,
+}
+
+impl Pipe {
+    pub fn start(path: &Path) -> Result<Self> {
+        let mut process = Running(
+            Command::new(path)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?,
+        );
+        let tx = process.0.stdin.take().unwrap();
+        let rx = process.0.stdout.take().unwrap();
+        fcntl_setfl(&tx, fcntl_getfl(&tx)? | OFlags::NONBLOCK)?;
+        fcntl_setfl(&rx, fcntl_getfl(&rx)? | OFlags::NONBLOCK)?;
+        Ok(Self { process, tx, rx })
+    }
+
+    pub fn exchange(&mut self, frame: &[u8; 246], deadline: Instant) -> Result<[u8; 400]> {
+        let mut response = [0; 400];
+        let (mut sent, mut got) = (0, 0);
+        while got < response.len() {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .context("Worker deadline")?;
+            if sent < frame.len() {
+                let mut fd = [PollFd::new(&self.tx, PollFlags::OUT)];
+                ensure!(
+                    poll(&mut fd, Some(&Timespec::try_from(left)?))? > 0,
+                    "Write timeout"
+                );
+                let n = self.tx.write(&frame[sent..])?;
+                ensure!(n > 0, "Zero write");
+                sent += n;
+            } else {
+                let mut fd = [PollFd::new(&self.rx, PollFlags::IN)];
+                ensure!(
+                    poll(&mut fd, Some(&Timespec::try_from(left)?))? > 0,
+                    "Read timeout"
+                );
+                let n = self.rx.read(&mut response[got..])?;
+                ensure!(n > 0, "Short reply");
+                got += n;
+            }
+        }
+        ensure!(
+            Instant::now() <= deadline && self.process.0.try_wait()?.is_none(),
+            "Late reply or worker exit"
+        );
+        Ok(response)
+    }
+    pub fn terminate(&mut self) -> Result<()> {
+        self.process.0.kill()?;
+        self.process.0.wait()?;
+        Ok(())
+    }
 }
