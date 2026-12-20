@@ -267,4 +267,134 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn one_message_requires_exactly_one_unmodified_frame() {
+        let mut storage = [0x55; 64];
+        for request in [command(), Request::Join { version: VERSION }] {
+            let mut stream = vec![];
+            request.send(&mut stream).unwrap();
+            let len = stream.len();
+            for n in 0..len {
+                assert_eq!(
+                    request.encode_into(&mut storage[..n]).unwrap_err().kind(),
+                    io::ErrorKind::WriteZero
+                );
+                assert!(Request::decode(&stream[..n]).is_err());
+            }
+            storage.fill(0x55);
+            assert_eq!(request.encode_into(&mut storage[..len]).unwrap(), stream);
+            assert!(storage[len..].iter().all(|v| *v == 0x55));
+            let canonical = Request::decode(&stream).unwrap();
+            assert_eq!(canonical.encode_into(&mut storage).unwrap(), stream);
+            stream.push(0);
+            assert!(Request::decode(&stream).is_err());
+        }
+    }
+
+    #[test]
+    fn largest_response_round_trips_and_short_storage_never_panics() {
+        use crate::{Arena, Hit, SLOTS};
+        let mut arena = Arena::default();
+        arena.step(&[]).unwrap();
+        let state = arena.save();
+        let accepted = (0..SLOTS)
+            .map(|slot| Command {
+                actor: Id(slot as u8, 1),
+                action: Action::Dodge,
+            })
+            .collect();
+        let hit = Event::Hit(Hit {
+            target: Id(1, 1),
+            attacker: Id(0, 1),
+            start: 0,
+            window: 1,
+        });
+        let full = Response::Committed {
+            session: 1,
+            sequence: 2,
+            boundary: 1,
+            state,
+            accepted,
+            events: vec![hit; SLOTS * SLOTS],
+        };
+        let mut buf = [0; Response::MAX_ENCODED];
+        assert_eq!(
+            full.encode_into(&mut buf).unwrap().len(),
+            Response::MAX_ENCODED
+        );
+        for reply in [
+            full,
+            Response::Refused,
+            Response::Stale { sequence: 3 },
+            Response::Joined {
+                actor: Id(0, 1),
+                session: 1,
+                boundary: 1,
+                state,
+            },
+        ] {
+            let mut stream = vec![];
+            reply.send(&mut stream).unwrap();
+            for n in 0..stream.len() {
+                assert_eq!(
+                    reply.encode_into(&mut buf[..n]).unwrap_err().kind(),
+                    io::ErrorKind::WriteZero
+                );
+                assert!(Response::decode(&stream[..n]).is_err());
+            }
+            assert_eq!(
+                Response::decode(&stream)
+                    .unwrap()
+                    .encode_into(&mut buf)
+                    .unwrap(),
+                stream
+            );
+            stream.push(0);
+            assert!(Response::decode(&stream).is_err());
+        }
+    }
+
+    #[test]
+    fn sends_coalesce_the_prefix_and_tolerate_short_writes() {
+        #[derive(Default)]
+        struct Sink {
+            bytes: Vec<u8>,
+            calls: usize,
+            flushes: usize,
+            limit: usize,
+        }
+        impl io::Write for Sink {
+            fn write(&mut self, src: &[u8]) -> io::Result<usize> {
+                self.calls += 1;
+                let n = self.limit.min(src.len());
+                self.bytes.extend_from_slice(&src[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        for limit in [3, 4096] {
+            let mut sink = Sink {
+                limit,
+                ..Sink::default()
+            };
+            command().send(&mut sink).unwrap();
+            assert_eq!(sink.calls, Request::MAX_ENCODED.div_ceil(limit));
+            assert_eq!(sink.flushes, 1);
+            let mut buf = [0; Request::MAX_ENCODED];
+            assert_eq!(sink.bytes, command().encode_into(&mut buf).unwrap());
+            let invalid = Response::Joined {
+                actor: Id(9, 0),
+                session: 1,
+                boundary: 0,
+                state: [0; crate::SAVE_BYTES],
+            };
+            assert!(invalid.send(&mut sink).is_err());
+            assert_eq!(sink.bytes.len(), Request::MAX_ENCODED);
+            assert_eq!(sink.flushes, 1);
+        }
+    }
 }
