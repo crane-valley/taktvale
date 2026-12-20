@@ -1,4 +1,4 @@
-# Phase 1, Weeks 3–5
+# Paired movement and tile sweeps
 
 This checkpoint covers movement in [Room v1](design.md#6-room-rules-version-1). The two players can share a position. Both see the same immutable board. Each moves along X and then along Y using the new X.
 
@@ -10,7 +10,7 @@ After [bootstrapping the pinned compiler](development.md), run this from the Tak
 wsl -d Ubuntu-24.04 -- bash tools/movement.sh
 ```
 
-The [runner](../tools/check/src/main.rs) stages the movement packages in a new Linux workspace. It checks core dependencies, builds two executables with proof checking enabled, compares each binary against its own verdict, runs the archived binaries, and rejects three faulty variants. It writes the inputs and results under the printed `~/taktvale-phase1/movement-*` directory. The [historical run before the Rust migration](movement-results.json) includes file hashes, dependency flags, case counts and timings. The [Week 1 trust assumptions](week1.md#trust-boundary) still apply.
+The [runner](../tools/check/src/main.rs) stages the movement packages in a new Linux workspace. It checks core dependencies, builds two executables with proof checking enabled, compares each binary against its own verdict, runs the archived binaries, and rejects three faulty variants. It writes the inputs and results under the printed `~/taktvale-phase1/movement-*` directory. The [historical run before the Rust migration](movement-results.json) includes file hashes, dependency flags, case counts and timings. The [toolchain trust assumptions](probes.md#trust-boundary) still apply.
 
 ## What is proved
 
@@ -39,7 +39,7 @@ The [reference](../space2/sweep/specs/Lib.antt) tests each candidate pose one un
 
 ## Recorded results
 
-The clean Linux run produced verdicts for both executables. Both programs, their verdicts and their theorem files matched the development build byte for byte. The compiler matched Week 2. The application rules enabled proof checks and declared no additional axioms, unproved modules or foreign shims. The dependency report retains the 12 standard-library exclusions discussed in [Week 1](week1.md#first-run-on-the-pinned-toolchain).
+The clean Linux run produced verdicts for both executables. Both programs, their verdicts and their theorem files matched the development build byte for byte. The compiler matched the contact experiment. The application rules enabled proof checks and declared no additional axioms, unproved modules or foreign shims. The dependency report retains the 12 standard-library exclusions discussed in [the probe report](probes.md#first-run-on-the-pinned-toolchain).
 
 | Case family | Paired transitions |
 | --- | ---: |

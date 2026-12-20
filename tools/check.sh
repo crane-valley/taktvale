@@ -17,8 +17,8 @@ case ${1:-} in
     cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
     exec cargo test --locked --manifest-path "$manifest"
     ;;
-  week1|week2|movement|room|all) ;;
-  *) echo 'Usage: bash tools/check.sh quick | week1 | week2 | movement | room | all | demo WORKER' >&2; exit 2 ;;
+  probes|contact|movement|room|all) ;;
+  *) echo 'Usage: bash tools/check.sh quick | probes | contact | movement | room | all | demo WORKER' >&2; exit 2 ;;
 esac
 exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }

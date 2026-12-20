@@ -1,4 +1,4 @@
-# Phase 1, Weeks 6–8
+# Room transitions, codec and worker
 
 Room now has a total one-tick transition, a version 1 codec and a one-shot Linux worker. The [game rules](design.md#6-room-rules-version-1) and [wire format](design.md#wire-format) define the behavior. This checkpoint supports **one request with one input byte per process**. Counts 2 through 16 belong to the batch milestone and return invalid content in this build.
 
@@ -49,6 +49,6 @@ Both clean builds in the [recorded run](room-results.json) passed 8,683 paired m
 
 ## Limits
 
-The [Week 1 trust boundary](week1.md#trust-boundary) applies. The dependency audit records the standard library's 12 unproved declarations. Application rules enable proofs and declare no extra axioms, unproved modules or foreign shims. The binary verdicts cover the checked contracts. The worker entry point has no I/O history contract yet.
+The [toolchain trust boundary](probes.md#trust-boundary) applies. The dependency audit records the standard library's 12 unproved declarations. Application rules enable proofs and declare no extra axioms, unproved modules or foreign shims. The binary verdicts cover the checked contracts. The worker entry point has no I/O history contract yet.
 
 Batch composition, the general replay law (P4), host history and the proof about reads, writes and partial output (P5) remain open. The fixtures exercise successive corrections with a Rust harness. They do not establish arbitrary replay equivalence, snapshot reachability, latency bounds or crash recovery.

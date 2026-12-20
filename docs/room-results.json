@@ -1,4 +1,6 @@
 {
+  "recorded_commit": "127a69d4c8842b04b168d8db4052b25c8c64138a",
+  "original_report_blob": "77428fbddc4b92259f55c7bf09b377044c47d57e",
   "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
   "input_sha256": {
     "bin/worker/BUILD.bazel": "1e5fa706fb5229e585899480068db37869b401c5b3b6de3129fee1cdf6264edf",
@@ -67,12 +69,12 @@
     "tools/movement.sh": "3f61e8c70a76e4555b7138810cce48b42e5a59c56130b59dfa048c416f6d527f",
     "tools/phase1.sh": "13e2b160bb152938453648499d3f29b4dc0483a61f5c17d0afa7405080b4cb4b",
     "tools/room.sh": "743acef10b6ca376c5dc945ce12b4f317f0eab0f222c70f01ef1d8e9a7fe12a3",
-    "tools/week2.sh": "66a48bf97e763c81241b1c5b39aa60d6ea7a5da230180b3d2516376e178fd852",
-    "week1/echo/BUILD.bazel": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
-    "week1/motion/BUILD.bazel": "2ebcc163fcf66d9c2884416772fd18f85ef8abeb950df60fda6c69aec4ee7d07",
-    "week1/motion/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
-    "week1/motion/specs/Lib.antt": "a85cbed84df18ac13b694c1c4de85aad439a4a48159464780ef6a702dfbe2c0b",
-    "week1/motion/src/main.rt": "96c522099551a95da6b489c9e7bee4c16b8d45a92330bca29afe41956cbf183d"
+    "git-blob:3c0354487eaf1db49208fc873e4629584810d488": "66a48bf97e763c81241b1c5b39aa60d6ea7a5da230180b3d2516376e178fd852",
+    "git-blob:75490b29c620f2a3e06eb7dec25a37d39048b6e1": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
+    "git-blob:39c8ea956ef7d564a774f456c69b355a71d6e0ab": "2ebcc163fcf66d9c2884416772fd18f85ef8abeb950df60fda6c69aec4ee7d07",
+    "git-blob:f36398369e04a28ea475236d66fbcf706660f428": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "git-blob:6cc04e947d45f073f83675d3e9c851f39b3b5749": "a85cbed84df18ac13b694c1c4de85aad439a4a48159464780ef6a702dfbe2c0b",
+    "git-blob:d5675a6bcd758e8c05c817915e362b8559672cec": "96c522099551a95da6b489c9e7bee4c16b8d45a92330bca29afe41956cbf183d"
   },
   "negative_controls": [
     "core-leak",

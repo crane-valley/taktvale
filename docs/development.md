@@ -36,13 +36,15 @@ Run these commands from the worktree in PowerShell. [The Rust runner](../tools/c
 | Command after `wsl -d Ubuntu-24.04 -- bash` | Checks |
 | --- | --- |
 | `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection and a live Linux pipe control |
-| `tools/phase1.sh week1` | [Bootstrap witnesses](week1.md), including two independent builds |
-| `tools/week2.sh` | [Core isolation and short transfers](week2.md) |
+| `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
+| `tools/contact.sh` | [Core isolation and short transfers](contact.md) |
 | `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
 | `tools/room.sh` | [One-shot worker and completion](room.md) |
 | `tools/check.sh all` | All eight executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
 The single-suite entry points call the same runner. The first three historical JSON reports describe their original revisions. Their input lists predate the Rust migration. The current runner uses a different fixed-seed generator for arbitrary boards while keeping the deterministic fixtures, case counts, and a separate unit-walk implementation. Compare the recorded input hashes before treating runs as the same corpus.
+
+Historical reports identify the original commit and report blob. In `input_sha256`, a key of the form `git-blob:<id>` refers to the exact bytes of a retired source path. Use `git cat-file blob <id> | sha256sum` in Linux to check the digest. For other keys, resolve the path at the recorded commit. The original report remains available with `git cat-file blob <original_report_blob>`.
 
 A complete run prints its evidence path. For `all`, look in `run-1` and `run-2` for the individual artifacts and in the parent for `passed.json`. A single-build suite keeps them together. Each build writes logs and rule metadata before running checks. Only a successful run writes `passed.json`. Use `tools/check.sh demo /absolute/path/to/worker` to run the [two-event fixture](room.md) against a specific archived worker. The bootstrap `status` command only reports bootstrap and smoke checks.
 

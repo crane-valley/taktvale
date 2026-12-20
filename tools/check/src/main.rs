@@ -13,8 +13,8 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 const CAT: &str = "@rattle//tests/programs/cat:cat";
-const ECHO: &str = "//echo:echo";
-const MOTION: &str = "//motion:motion";
+const ECHO: &str = "//tests/pipe_echo:echo";
+const MOTION: &str = "//tests/axis_bounds:motion";
 const ROOM: &str = "//games/room:room";
 const MOVEMENT: &str = "//tests/movement:movement";
 const WITNESS: &str = "//tests/witness:witness";
@@ -89,7 +89,7 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
         "tools/check",
         "tools/phase1.sh",
         "tools/check.sh",
-        "tools/week2.sh",
+        "tools/contact.sh",
         "tools/movement.sh",
         "tools/room.sh",
         "toolchain.lock",
@@ -97,17 +97,11 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
         snapshot(root, Path::new(path), work, &mut inputs)?;
     }
     if targets.contains(&ECHO) {
-        snapshot(root, Path::new("week1/echo/BUILD.bazel"), work, &mut inputs)?;
-        fs::create_dir(work.join("echo"))?;
-        fs::copy(
-            work.join("week1/echo/BUILD.bazel"),
-            work.join("echo/BUILD.bazel"),
-        )?;
-        specialize(rattle, &work.join("echo"))?;
+        snapshot(root, Path::new("tests/pipe_echo"), work, &mut inputs)?;
+        specialize(rattle, &work.join("tests/pipe_echo"))?;
     }
     if targets.contains(&MOTION) {
-        snapshot(root, Path::new("week1/motion"), work, &mut inputs)?;
-        fs::rename(work.join("week1/motion"), work.join("motion"))?;
+        snapshot(root, Path::new("tests/axis_bounds"), work, &mut inputs)?;
     }
     if targets
         .iter()
@@ -205,16 +199,16 @@ fn exercise(dir: &Path, targets: &[&str]) -> Result<Value> {
 
 fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
     let targets: &[&str] = match suite {
-        "week1" => &[CAT, ECHO, MOTION],
-        "week2" => &[CAT, ECHO, ROOM],
+        "probes" => &[CAT, ECHO, MOTION],
+        "contact" => &[CAT, ECHO, ROOM],
         "movement" => &[MOVEMENT, WITNESS],
         "room" => &[WORKER, COMPLETION],
         "all" | "ci" => &[
             CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION,
         ],
-        _ => anyhow::bail!("Expected week1, week2, movement, room, all or ci"),
+        _ => anyhow::bail!("Expected probes, contact, movement, room, all or ci"),
     };
-    let rounds = if matches!(suite, "week1" | "all") {
+    let rounds = if matches!(suite, "probes" | "all") {
         2
     } else {
         1
@@ -270,13 +264,8 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
                 report["negative_controls"] = json!(audit::controls(&work, &dir, jobs, targets)?);
             }
             for (path, want) in &inputs {
-                let staged = if path.starts_with("week1/motion/") {
-                    &path[6..]
-                } else {
-                    path
-                };
                 ensure!(
-                    hash(&root.join(path))? == *want && hash(&work.join(staged))? == *want,
+                    hash(&root.join(path))? == *want && hash(&work.join(path))? == *want,
                     "Changed input: {path}"
                 );
             }
@@ -300,6 +289,6 @@ fn main() -> Result<()> {
     match args.as_slice() {
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
         [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
-        _ => anyhow::bail!("Use tools/check.sh <week1|week2|movement|room|all|demo WORKER>"),
+        _ => anyhow::bail!("Use tools/check.sh <probes|contact|movement|room|all|demo WORKER>"),
     }
 }

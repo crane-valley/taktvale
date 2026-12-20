@@ -220,7 +220,7 @@ const EDITS: &[Edit] = &[
     (
         MOTION,
         "false-postcondition",
-        "motion/src/main.rt",
+        "tests/axis_bounds/src/main.rt",
         "ensures legal",
         "ensures impossible { result ≡ pos 0 }\n    ensures legal",
         "horizontal",
@@ -229,7 +229,7 @@ const EDITS: &[Edit] = &[
     (
         MOTION,
         "broken-implementation",
-        "motion/src/main.rt",
+        "tests/axis_bounds/src/main.rt",
         "x + 512",
         "x + 511",
         "horizontal",
@@ -355,8 +355,8 @@ fn historical_evidence() -> Result<()> {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
     let mut toolchain = None;
     for (report, field, targets) in [
-        ("week1", "matching_sha256", &["cat", "echo", "motion"][..]),
-        ("week2", "sha256", &["cat", "echo", "room"][..]),
+        ("probes", "matching_sha256", &["cat", "echo", "motion"][..]),
+        ("contact", "sha256", &["cat", "echo", "room"][..]),
         ("movement", "sha256", &["movement", "witness"][..]),
     ] {
         let data: Value =
@@ -393,7 +393,7 @@ fn historical_evidence() -> Result<()> {
                 "Verdict mismatch: {target}"
             );
         }
-        if report == "week2" {
+        if report == "contact" {
             let text =
                 serde_json::from_value::<Vec<String>>(data["core_labels"].clone())?.join("\n");
             check_core(&text)?;

@@ -1,4 +1,6 @@
 {
+  "recorded_commit": "5a36a95d434ed518cd5b695cbe4508e8ed0531ac",
+  "original_report_blob": "aace84f178d570b22a6db475dd7dc6fa0d0a0bf1",
   "build_seconds": 195.66,
   "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
   "core_labels": [
@@ -24,11 +26,11 @@
     "space2/tiles/specs/Lib.antt": "7dd2025f144cbdce977b19cc9c8ca98d6d3169597a3301b8d46b130baff1d658",
     "space2/tiles/src/lib.rt": "f51e743534ecfc3b1621a35a1351aaabded9ddd43256209bdbcd5186a5452c9d",
     "toolchain.lock": "7e4265acd6fe3261f0c7ba8e6c52d41249dd2ba936d9e8e4425b0041cc13b81c",
-    "tools/week2.sh": "fec6e0a6d16d04b4aa5caf53c3717b787e4184ca08b6ecd897226cf7983074ab",
-    "week1/echo/BUILD.bazel": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
-    "week1/echo/specialize.py": "da041b8048e09be40119244ab13bd42fef184b3f6277db474ca80c19b0e2bbd3",
-    "week2/check.py": "9daec5400da2ccc2a708c1377543f7ddba7be82e67ad50a69e367ce5993cd9f4",
-    "week2/pipe_test.py": "2acba882ee14e5b5ac7b8f94374ff10361ea182607e45ac614d4606ce7baa0b3"
+    "git-blob:b6c19ce2175d239000a5379f0d71726d1a365450": "fec6e0a6d16d04b4aa5caf53c3717b787e4184ca08b6ecd897226cf7983074ab",
+    "git-blob:75490b29c620f2a3e06eb7dec25a37d39048b6e1": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
+    "git-blob:ce6d3ac88c2a86aa126ba0f8aca346d95c7d2c01": "da041b8048e09be40119244ab13bd42fef184b3f6277db474ca80c19b0e2bbd3",
+    "git-blob:c8d081117ffc4818dace9dc703396015d0481c7a": "9daec5400da2ccc2a708c1377543f7ddba7be82e67ad50a69e367ce5993cd9f4",
+    "git-blob:e0ab5651ea1c81b672fc69acc77f074441083e14": "2acba882ee14e5b5ac7b8f94374ff10361ea182607e45ac614d4606ce7baa0b3"
   },
   "negative_controls": [
     "core-to-room dependency",

@@ -85,7 +85,7 @@ if [[ ${1:-} == shell ]]; then
 fi
 mkdir -p "$logs"
 if [[ ${1:-} == check ]]; then check; exit; fi
-if [[ ${1:-} == week1 ]]; then exec bash "$project/tools/check.sh" week1; fi
+if [[ ${1:-} == probes ]]; then exec bash "$project/tools/check.sh" probes; fi
 exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
 case ${1:-} in
@@ -105,5 +105,5 @@ case ${1:-} in
     smoke
     echo 'Bootstrap and smoke checks passed' | tee "$logs/status"
     ;;
-  *) echo 'Usage: bash tools/phase1.sh prepare <bare-repo> | check | build | week1 | status | shell' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/phase1.sh prepare <bare-repo> | check | build | probes | status | shell' >&2; exit 2 ;;
 esac

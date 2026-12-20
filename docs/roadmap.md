@@ -22,18 +22,18 @@ Budget only Phase 1 initially. At every phase boundary, record proof effort, reb
 
 Pause feature work if old logs break, a proven contract weakens, an input applies twice, or a state difference cannot be reproduced. Version any specification change and test migration.
 
-## Phase 1 research budget
+## Phase 1 milestones
 
-Allow twelve weeks for one experienced systems developer with AI assistance. The time needed to learn the proof system and discharge the obligations is uncertain. Treat each checkpoint as a decision about scope. An open obligation cannot become an implicit assumption in a later phase.
+Advance when the evidence for each milestone is reproducible. Record actual build and test durations with their inputs. Carry any open obligations forward explicitly.
 
-| Period | Work | Evidence to continue |
+| Milestone | Work | Evidence to continue |
 | --- | --- | --- |
-| Week 1 | Build the pinned toolchain in an isolated 64-bit environment. Check complete binaries for the bundled stream-copy example, a minimal move, and a pipe echo worker. | Keep verification verdicts, dependencies, axiom lists, and clean rebuild results. A false postcondition must fail. Document the trusted components required for I/O. |
-| Week 2 | Check build dependencies for leaks of Room types into the core. Establish initial validity and horizontal motion against one wall. Run 1,000 pipe exchanges with short reads and writes. | Each response must arrive while the input pipe remains open. If this fails, use finite file replay and defer live interaction. Re-estimate effort from proof time and rework. |
-| Weeks 3–5 | Cover the movement parts of P0–P2, both axes, contacts, board edges, corners, and both players. | Show that the optimized solver matches the specification. If blocked, prove and benchmark unit steps first. |
-| Weeks 6–8 | Add devices and completion. Finish P2 and P3 and build a single-request worker. | Pass the [three replay fixtures](design.md#9-room-regression-tests), simultaneous occupancy tests, invalid-input cases, and both codec proofs. Reduce scope to one map if necessary. |
-| Weeks 9–10 | Address P4, batch replies, the P5 I/O invariant, and host history. | Pass successive edits at every supported depth in Room and the counter. Report pure computation proofs separately from observed I/O behavior if P5 is open. |
-| Weeks 11–12 | Complete the viewer, measure performance, rebuild cleanly, and obtain an independent review. | Run 100,000 transitions, inject faults, repeat negative tests, and record which executable each proof covers. Report only results supported by evidence. |
+| [Toolchain probes](probes.md) | Build the pinned toolchain in an isolated 64-bit environment. Check complete binaries for the bundled stream-copy example, a minimal move, and a pipe echo worker. | Keep verification verdicts, dependencies, axiom lists, and clean rebuild results. A false postcondition must fail. Document the trusted components required for I/O. |
+| [Wall contact and pipes](contact.md) | Check build dependencies for leaks of Room types into the core. Establish initial validity and horizontal motion against one wall. Run 1,000 pipe exchanges with short reads and writes. | Each response must arrive while the input pipe remains open. If this fails, use finite file replay and defer live interaction. Re-estimate effort from proof time and rework. |
+| [Paired movement](movement.md) | Cover the movement parts of P0–P2, both axes, contacts, board edges, corners, and both players. | Show that the optimized solver matches the specification. If blocked, prove and benchmark unit steps first. |
+| [Room and codec](room.md) | Add devices and completion. Finish P2 and P3 and build a single-request worker. | Pass the [three replay fixtures](design.md#9-room-regression-tests), simultaneous occupancy tests, invalid-input cases, and both codec proofs. Reduce scope to one map if necessary. |
+| Replay and history | Address P4, batch replies, the P5 I/O invariant, and host history. | Pass successive edits at every supported depth in Room and the counter. Report pure computation proofs separately from observed I/O behavior if P5 is open. |
+| Viewer and acceptance | Complete the viewer, measure performance, rebuild cleanly, and obtain an independent review. | Run 100,000 transitions, inject faults, repeat negative tests, and record which executable each proof covers. Report only results supported by evidence. |
 
 Stop engine expansion if the one-axis proof cannot be reproduced or the checker accepts a false postcondition. Reduce the problem to a minimal case for the toolchain fork. If only transport is blocked, prioritize an offline replay utility. Report performance for the exact build covered by each claim.
 

@@ -1,13 +1,9 @@
 tools/*.sh text eol=lf
 toolchain.lock text eol=lf
-week1/** text eol=lf
 core/** text eol=lf
 space2/** text eol=lf
 games/** text eol=lf
-week2/** text eol=lf
-tests/movement/** text eol=lf
-tests/witness/** text eol=lf
 bin/worker/** text eol=lf
 formats/room_v1/** text eol=lf
-tests/completion/** text eol=lf
 tools/check/** text eol=lf
+tests/** text eol=lf

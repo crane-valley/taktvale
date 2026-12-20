@@ -9,9 +9,9 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
 - [Development setup](docs/development.md) prepares the pinned toolchain.
-- [Week 1 checks](docs/week1.md) reproduce the executable checks and explain their limits.
-- [Week 2 checks](docs/week2.md) cover spawn validity, wall contact, dependency boundaries and 1,000 live exchanges per worker.
-- [Weeks 3–5 checks](docs/movement.md) cover two-axis movement, wall contact and the paired input byte.
-- [Weeks 6–8 checks](docs/room.md) cover Room rules, canonical bytes and the one-shot worker.
+- [Toolchain probes](docs/probes.md) reproduce the executable checks and explain their limits.
+- [Contact and pipe checks](docs/contact.md) cover spawn validity, wall contact, dependency boundaries and 1,000 live exchanges per worker.
+- [Movement checks](docs/movement.md) cover two-axis movement, wall contact and the paired input byte.
+- [Room checks](docs/room.md) cover Room rules, canonical bytes and the one-shot worker.
 - [Engine design](docs/design.md) defines the simulation, multiplayer protocol, and verification goals. It includes a replay example where a stale snapshot changes the outcome of the game.
-- [Development roadmap](docs/roadmap.md) sets out seven phases, the first twelve weeks of experiments, and the criteria for moving forward.
+- [Development roadmap](docs/roadmap.md) sets out seven phases, the Phase 1 milestones, and the criteria for moving forward.

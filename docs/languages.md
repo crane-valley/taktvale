@@ -45,7 +45,7 @@ Use the written versioned rules as the intended semantics and AnTT as their form
 
 ## Evidence and trust
 
-The [toolchain lock](../toolchain.lock), compiler mirror, private bootstrap snapshot, proof settings, source hashes and per-executable verdicts identify the tested build. When upgrading, repeat the bootstrap and compare two cold builds. Retain the previous artifacts for replay. Trust includes the source translation, proof checker, bootstrap, machine model, runtime, OS assumptions and Rust host. The worker verdict only covers stated contracts. See the [trust boundary](week1.md#trust-boundary) and [current limits](room.md#limits).
+The [toolchain lock](../toolchain.lock), compiler mirror, private bootstrap snapshot, proof settings, source hashes and per-executable verdicts identify the tested build. When upgrading, repeat the bootstrap and compare two cold builds. Retain the previous artifacts for replay. Trust includes the source translation, proof checker, bootstrap, machine model, runtime, OS assumptions and Rust host. The worker verdict only covers stated contracts. See the [trust boundary](probes.md#trust-boundary) and [current limits](room.md#limits).
 
 Record rules and format versions, content and collision data revisions, initial state digest, implementation, compiler and build identifiers alongside replays. Keep diagnostic metadata out of logical equality. Reject unknown rule and content versions. A changed build needs conformance evidence before resuming authority. Never migrate recorded history silently.
 
