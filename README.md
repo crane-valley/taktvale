@@ -2,7 +2,9 @@
 
 Taktvale is a game engine research project focused on deterministic simulation for cooperative 3D action games and persistent worlds.
 
-**[Try Lantern Tor](docs/lantern-tor.md)**, a 3D traversal experiment. Edit a JSON route, step up a terrace, jump over a wall and collect three lights. Inspect a contact or compare routes through the CLI and MCP.
+**[Play Lantern Tor](docs/lantern-player.md)** on Windows or Linux. Run, jump and light three beacons on a floating island. Record your inputs as an [editable scene](docs/lantern-tor.md), replay it through the CLI or MCP, and inspect a contact from three cameras.
+
+![A jump to the second light in Lantern Tor at tick 152](docs/lantern-tor.png)
 
 The first experiment is a two-player puzzle in a single 2D room. Change an input from a few ticks ago, then compare the corrected run with a fresh replay. Every intermediate state and every event must agree, even after a second correction.
 

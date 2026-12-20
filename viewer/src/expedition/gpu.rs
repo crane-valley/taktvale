@@ -1,0 +1,431 @@
+use crate::math::{Lens, V};
+use crate::mesh::Mesh;
+use anyhow::{Context, Result, ensure};
+use std::sync::Arc;
+use wgpu::{
+    util::{BufferInitDescriptor, DeviceExt},
+    *,
+};
+use winit::window::Window;
+
+pub const W: u32 = 1280;
+pub const H: u32 = 720;
+const MSAA: u32 = 4;
+const DEPTH: TextureFormat = TextureFormat::Depth32Float;
+const OFFSCREEN: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(u8)]
+pub enum Mode {
+    Colour = 0,
+    Depth = 1,
+    Contact = 2,
+}
+
+pub struct Frame<'a> {
+    pub lens: Lens,
+    pub focus: V,
+    pub seconds: f32,
+    pub mode: Mode,
+    pub moving: &'a Mesh,
+    pub overlay: &'a [u8],
+}
+
+struct Attachment {
+    msaa: TextureView,
+    depth: TextureView,
+    size: Extent3d,
+}
+fn attachment(
+    device: &Device,
+    size: Extent3d,
+    format: TextureFormat,
+    samples: u32,
+    usage: TextureUsages,
+) -> Texture {
+    device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: samples,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::RENDER_ATTACHMENT | usage,
+        view_formats: &[],
+    })
+}
+impl Attachment {
+    fn new(device: &Device, w: u32, h: u32, format: TextureFormat) -> Self {
+        let size = Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        let buffer = |f| {
+            attachment(device, size, f, MSAA, TextureUsages::empty())
+                .create_view(&Default::default())
+        };
+        Self {
+            msaa: buffer(format),
+            depth: buffer(DEPTH),
+            size,
+        }
+    }
+}
+
+pub struct Gpu {
+    device: Device,
+    queue: Queue,
+    shadow: TextureView,
+    uniform: Buffer,
+    sun_pipeline: RenderPipeline,
+    pipeline: RenderPipeline,
+    hud: RenderPipeline,
+    group: BindGroup,
+    light: BindGroup,
+    world: Buffer,
+    count: u32,
+    targets: Attachment,
+    pub info: AdapterInfo,
+    surface: Option<(Surface<'static>, SurfaceConfiguration)>,
+}
+
+fn vertex_buffer(device: &Device, data: &[u8]) -> Buffer {
+    device.create_buffer_init(&BufferInitDescriptor {
+        label: None,
+        contents: data,
+        usage: BufferUsages::VERTEX,
+    })
+}
+fn pipeline(
+    device: &Device,
+    shader: &ShaderModule,
+    vertex: &str,
+    fragment: Option<&str>,
+    format: TextureFormat,
+) -> RenderPipeline {
+    let ui = vertex == "hud";
+    let light = fragment.is_none();
+    let vertices = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3,3=>Float32];
+    let overlay = vertex_attr_array![0=>Float32x2,1=>Float32x4];
+    let layout = VertexBufferLayout {
+        array_stride: if ui { 24 } else { 40 },
+        step_mode: VertexStepMode::Vertex,
+        attributes: if ui { &overlay } else { &vertices },
+    };
+    let targets = [Some(ColorTargetState {
+        format,
+        blend: ui.then_some(BlendState::ALPHA_BLENDING),
+        write_mask: ColorWrites::ALL,
+    })];
+    device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(vertex),
+        layout: None,
+        vertex: VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            buffers: &[layout],
+            compilation_options: Default::default(),
+        },
+        primitive: PrimitiveState::default(),
+        depth_stencil: Some(DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: !ui,
+            depth_compare: if ui {
+                CompareFunction::Always
+            } else {
+                CompareFunction::LessEqual
+            },
+            stencil: Default::default(),
+            bias: if light {
+                DepthBiasState {
+                    constant: 2,
+                    slope_scale: 1.6,
+                    clamp: 0.,
+                }
+            } else {
+                Default::default()
+            },
+        }),
+        multisample: MultisampleState {
+            count: if light { 1 } else { MSAA },
+            ..Default::default()
+        },
+        fragment: fragment.map(|name| FragmentState {
+            module: shader,
+            entry_point: Some(name),
+            targets: &targets,
+            compilation_options: Default::default(),
+        }),
+        cache: None,
+        multiview: None,
+    })
+}
+
+impl Gpu {
+    pub async fn new(window: Option<Arc<Window>>, geometry: &Mesh) -> Result<Self> {
+        let instance = Instance::new(&InstanceDescriptor::from_env_or_default());
+        let surface = window
+            .as_ref()
+            .map(|w| instance.create_surface(w.clone()))
+            .transpose()?;
+        let adapter = instance
+            .request_adapter(&RequestAdapterOptions {
+                compatible_surface: surface.as_ref(),
+                power_preference: PowerPreference::HighPerformance,
+                ..Default::default()
+            })
+            .await
+            .context("No compatible Vulkan adapter")?;
+        let info = adapter.get_info();
+        let (device, queue) = adapter.request_device(&DeviceDescriptor::default()).await?;
+        let (width, height) = window
+            .map(|w| {
+                let s = w.inner_size();
+                (s.width.max(1), s.height.max(1))
+            })
+            .unwrap_or((W, H));
+        let mut format = OFFSCREEN;
+        let surface = if let Some(surface) = surface {
+            let mut config = surface
+                .get_default_config(&adapter, width, height)
+                .context("No display configuration")?;
+            format = surface
+                .get_capabilities(&adapter)
+                .formats
+                .into_iter()
+                .find(TextureFormat::is_srgb)
+                .context("No sRGB surface")?;
+            config.format = format;
+            config.present_mode = PresentMode::AutoVsync;
+            surface.configure(&device, &config);
+            Some((surface, config))
+        } else {
+            None
+        };
+        let targets = Attachment::new(&device, width, height, format);
+        let shadow = attachment(
+            &device,
+            Extent3d {
+                width: 2048,
+                height: 2048,
+                depth_or_array_layers: 1,
+            },
+            DEPTH,
+            1,
+            TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
+        let uniform = device.create_buffer(&BufferDescriptor {
+            label: Some("Camera and light"),
+            size: 8 * 16,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&SamplerDescriptor {
+            compare: Some(CompareFunction::LessEqual),
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let shader = device.create_shader_module(include_wgsl!("scene.wgsl"));
+        let sun_pipeline = pipeline(&device, &shader, "shadow", None, format);
+        let hud = pipeline(&device, &shader, "hud", Some("overlay"), format);
+        let pipeline = pipeline(&device, &shader, "scene", Some("colour"), format);
+        let light = device.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &sun_pipeline.get_bind_group_layout(0),
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        let group = device.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(&shadow),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let world = vertex_buffer(&device, &geometry.data);
+        let count = geometry.count();
+        Ok(Self {
+            device,
+            queue,
+            world,
+            count,
+            shadow,
+            uniform,
+            sun_pipeline,
+            pipeline,
+            hud,
+            group,
+            light,
+            targets,
+            info,
+            surface,
+        })
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) {
+        if let Some((surface, config)) = &mut self.surface
+            && w > 0
+            && h > 0
+        {
+            config.width = w;
+            config.height = h;
+            surface.configure(&self.device, config);
+            self.targets = Attachment::new(&self.device, w, h, config.format);
+        }
+    }
+    pub fn aspect(&self) -> f32 {
+        self.targets.size.width as f32 / self.targets.size.height as f32
+    }
+    fn draw(&self, frame: &Frame<'_>, target: &TextureView) -> CommandEncoder {
+        let lens = frame.lens;
+        let mut globals = Vec::with_capacity(128);
+        for v in [
+            lens.eye,
+            lens.right,
+            lens.up,
+            lens.forward,
+            frame.focus,
+            V(-0.56, 0.78, -0.39).unit(),
+        ] {
+            for a in [v.0, v.1, v.2, 0.] {
+                globals.extend(a.to_ne_bytes());
+            }
+        }
+        let reach = (lens.eye - frame.focus).length();
+        for a in [
+            lens.focal,
+            lens.aspect,
+            Lens::NEAR,
+            Lens::FAR,
+            frame.seconds,
+            frame.mode as u8 as f32,
+            (reach - 19.).max(0.),
+            41.,
+        ] {
+            globals.extend(a.to_ne_bytes());
+        }
+        self.queue.write_buffer(&self.uniform, 0, &globals);
+        let actors = vertex_buffer(&self.device, &frame.moving.data);
+        let ui = (!frame.overlay.is_empty()).then(|| vertex_buffer(&self.device, frame.overlay));
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let depth = |view| RenderPassDepthStencilAttachment {
+            view,
+            depth_ops: Some(Operations {
+                load: LoadOp::Clear(1.),
+                store: StoreOp::Store,
+            }),
+            stencil_ops: None,
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Sunlight"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(depth(&self.shadow)),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.sun_pipeline);
+            pass.set_bind_group(0, &self.light, &[]);
+            pass.set_vertex_buffer(0, self.world.slice(..));
+            pass.draw(3..self.count, 0..1);
+            pass.set_vertex_buffer(0, actors.slice(..));
+            pass.draw(0..frame.moving.count(), 0..1);
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Terrace"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &self.targets.msaa,
+                    depth_slice: None,
+                    resolve_target: Some(target),
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Discard,
+                    },
+                })],
+                depth_stencil_attachment: Some(depth(&self.targets.depth)),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.group, &[]);
+            pass.set_vertex_buffer(0, self.world.slice(..));
+            pass.draw(0..self.count, 0..1);
+            pass.set_vertex_buffer(0, actors.slice(..));
+            pass.draw(0..frame.moving.count(), 0..1);
+            if let Some(ui) = &ui {
+                pass.set_pipeline(&self.hud);
+                pass.set_vertex_buffer(0, ui.slice(..));
+                pass.draw(0..(frame.overlay.len() / 24) as u32, 0..1);
+            }
+        }
+        encoder
+    }
+
+    pub fn present(&self, frame: &Frame<'_>) -> Result<bool> {
+        let (surface, config) = self.surface.as_ref().context("No surface")?;
+        let image = match surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(SurfaceError::Lost | SurfaceError::Outdated) => {
+                surface.configure(&self.device, config);
+                return Ok(false);
+            }
+            Err(SurfaceError::Timeout) => return Ok(false),
+            Err(e) => return Err(e.into()),
+        };
+        let view = image.texture.create_view(&Default::default());
+        self.queue.submit([self.draw(frame, &view).finish()]);
+        image.present();
+        Ok(true)
+    }
+
+    pub fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {
+        ensure!(self.surface.is_none(), "Offscreen only");
+        let size = self.targets.size;
+        let image = attachment(&self.device, size, OFFSCREEN, 1, TextureUsages::COPY_SRC);
+        let view = image.create_view(&Default::default());
+        let mut encoder = self.draw(frame, &view);
+        let buffer = self.device.create_buffer(&BufferDescriptor {
+            label: Some("Frame capture"),
+            size: u64::from(W * H * 4),
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            image.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * 4),
+                    rows_per_image: Some(H),
+                },
+            },
+            size,
+        );
+        self.queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        self.device.poll(PollType::Wait)?;
+        rx.recv()??;
+        let bytes = buffer.slice(..).get_mapped_range().to_vec();
+        buffer.unmap();
+        Ok(bytes)
+    }
+}
