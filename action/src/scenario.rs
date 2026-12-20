@@ -2,6 +2,7 @@ pub mod audit;
 pub mod checkpoint;
 pub mod playtest;
 pub mod reduce;
+pub mod room3;
 pub mod session;
 
 use serde::{Deserialize, Serialize};

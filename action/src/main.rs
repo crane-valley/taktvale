@@ -43,6 +43,31 @@ impl Access {
 }
 
 fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(u8, Value), Fault> {
+    if args.first().is_some_and(|op| op == "room3") {
+        use scenario::room3;
+        use taktvale_action::room3::SAMPLE;
+        let sample = args.last().is_some_and(|arg| arg == "--sample");
+        if sample {
+            args.pop();
+        }
+        let inspect = match &args[1..] {
+            [op] if op == "sample" && !sample => return Ok((0, room3::sample())),
+            [op] if op == "schema" && !sample => return Ok((0, room3::description())),
+            [op] if op == "compare" && !sample => {
+                return room3::compare(&read_input(input, 2 * MAX_BYTES)?);
+            }
+            [op] if op == "run" => None,
+            [op, tick] if op == "inspect" => {
+                Some(tick.parse().map_err(|_| Fault::new("invalid_tick"))?)
+            }
+            _ => return Err(Fault::new("usage")),
+        };
+        return if sample {
+            room3::run(SAMPLE.as_bytes(), inspect)
+        } else {
+            room3::run(&read_input(input, MAX_BYTES)?, inspect)
+        };
+    }
     if args.first().is_some_and(|op| op == "windup") {
         return windup::execute(&args[1..], input, access);
     }
@@ -127,6 +152,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
                     "max_bytes": MAX_BYTES,
                     "operations": commands::operations(),
                     "session":scenario::session::description(),
+                    "room3":{"version":1,"schema":"room3 schema","sample":"room3 sample"},
                     "audit":{"max_bytes":scenario::audit::MAX_BYTES,"schema":scenario::audit::schema()},
                     "mcp": {"protocol":mcp::VERSION, "transport":"stdio","max_bytes":mcp::MAX_FRAME, "page_bytes":mcp::PAGE_BYTES, "default_access":"read_only"},
                     "playtest": {"input":"schema","policy":playtest::POLICY,"default_steps":playtest::DEFAULT_STEPS,"max_steps":playtest::MAX_STEPS,"sample":playtest::sample()?},
@@ -197,7 +223,7 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | room3 (sample | schema | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     (code, result)

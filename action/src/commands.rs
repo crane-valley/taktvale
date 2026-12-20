@@ -45,6 +45,12 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
+            Document("scene") => scenario::room3::schema(),
+            Document("scenes") => {
+                root["$defs"] = json!({"scene":scenario::room3::schema()});
+                json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
+                 "properties":{"expected":{"$ref":"#/$defs/scene"},"observed":{"$ref":"#/$defs/scene"}}})
+            }
             Document(_) => json!({"type":"object"}),
         }
     }
@@ -116,6 +122,39 @@ const COMMANDS: &[Command] = &[
         "audit",
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
+        &[],
+    ),
+    command(
+        "room3 schema",
+        "Discover 3D scene fields, route limits and units.",
+        &[],
+        &[],
+    ),
+    command(
+        "room3 sample",
+        "Read the editable Lantern Tor 3D scene and route.",
+        &[],
+        &[],
+    ),
+    command(
+        "room3 run",
+        "Replay a 3D route and check that every beacon lights. Omit scene for Lantern Tor.",
+        &[Document("scene")],
+        &["scene"],
+    ),
+    command(
+        "room3 inspect",
+        "Inspect capsule motion, blocking geometry and events at a zero-based tick.",
+        &[
+            Number("tick", 0, taktvale_action::room3::MAX_TICKS as u32 - 1),
+            Document("scene"),
+        ],
+        &["scene"],
+    ),
+    command(
+        "room3 compare",
+        "Compare layouts and locate the first different input, state and events in two 3D replays.",
+        &[Document("scenes")],
         &[],
     ),
     command(
@@ -239,7 +278,7 @@ impl Command {
                 if !self.optional.contains(&name) {
                     return Err(Fault::at("missing_argument", name));
                 }
-                if matches!(name, "scenario" | "script") {
+                if matches!(name, "scenario" | "script" | "scene") {
                     args.push("--sample".into());
                 }
                 continue;

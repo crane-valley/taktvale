@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 19);
+    assert_eq!(tools.len(), 24);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -453,4 +453,44 @@ fn linked_history_cannot_read_outside_the_project() {
     );
     fs::remove_file(path).unwrap();
     fs::remove_file(outside).unwrap();
+}
+
+#[test]
+fn room3_uses_the_same_bounded_read_only_routes() {
+    let mut c = Client::ready(&[], None);
+    let mut scene = super::room3::scene();
+    for op in ["schema", "sample"] {
+        assert_eq!(
+            c.call(&format!("room3_{op}"), json!({})),
+            invoke(&["room3", op], &[], 0)
+        );
+    }
+    assert_eq!(
+        c.call("room3_run", json!({})),
+        invoke(&["room3", "run", "--sample"], &[], 0)
+    );
+    assert_eq!(
+        c.call("room3_inspect", json!({"scene":scene,"tick":134})),
+        invoke(&["room3", "inspect", "134", "--sample"], &[], 0)
+    );
+    let expected = scene.clone();
+    scene["route"][2]["jump"] = json!(false);
+    assert_eq!(
+        c.call("room3_run", json!({"scene":scene})),
+        invoke(&["room3", "run"], scene.to_string().as_bytes(), 3)
+    );
+    let pair = json!({"expected":expected,"observed":scene});
+    assert_eq!(
+        c.call("room3_compare", json!({"scenes":pair})),
+        invoke(&["room3", "compare"], pair.to_string().as_bytes(), 3)
+    );
+    scene["spawn"] = json!([0, 0, 0]);
+    assert_eq!(
+        c.call("room3_run", json!({"scene":scene})),
+        invoke(&["room3", "run"], scene.to_string().as_bytes(), 2)
+    );
+    assert_eq!(
+        c.call("room3_run", json!({"file":"forbidden"}))["error"]["code"],
+        "unknown_argument"
+    );
 }

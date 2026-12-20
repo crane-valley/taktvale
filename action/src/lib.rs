@@ -1,8 +1,10 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
 pub mod prediction;
+pub mod room3;
 mod save;
 pub mod session;
+pub mod space3;
 pub mod wire;
 pub mod world;
 pub use save::{LoadError, SAVE_BYTES};

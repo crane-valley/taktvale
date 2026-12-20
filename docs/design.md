@@ -136,7 +136,7 @@ Run separate processes at round trips of 0, 80, and 160 ms with ±20 ms one-way 
 
 Phase 4 starts with a right-handed, Y-up space at 4,096 integer units per meter. Each region spans 64 meters per axis. Use signed 32-bit region coordinates and local components in `[0, 262144)`. Prove bounds on signed 64-bit intermediates. Normalize with floor division so a step of −1 from local zero lands at 262143 in the previous region. Reject region overflow. Rendering may use camera-relative floats, which stay outside physics.
 
-Start with upright capsules against static boxes. Reject overlapping spawn poses. Break contact-time ties by stable collider ID. Version attack paths as per-tick integer data independent of skeletal interpolation. Specify contact rounding, separation distance, iteration limits, and the stopping rule before implementation. Prove 3D physics separately. Combat rules can be tested against recorded contact decisions while that work is pending.
+The [Lantern Tor motion contract](lantern-tor.md#motion-contract) defines the first portable 3D experiment. Start with upright capsules against static boxes. Reject overlapping spawn poses. Break contact-time ties by stable collider ID. Version attack paths as per-tick integer data independent of skeletal interpolation. Specify contact rounding, separation distance, iteration limits, and the stopping rule before implementation. Prove 3D physics separately. Combat rules can be tested against recorded contact decisions while that work is pending.
 
 ### Persistence and recovery
 
