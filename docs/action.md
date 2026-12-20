@@ -47,6 +47,8 @@ Each response is one compact JSON object followed by LF. It contains `api` and `
 | `sample` | Editable scenario under `sample` |
 | `run` | All frames and final goals |
 | `inspect TICK` | One frame at the zero-based source tick and the same final goals. The whole schedule must still be valid. |
+| `checkpoint TICK [--sample]` | [Portable checkpoint](saves.md) after exactly TICK committed steps, including the initial and final boundaries |
+| `resume` | Complete run result from a checkpoint response, including the validated prefix |
 | `playtest [LIMIT] [--sample]` | [Find player inputs that meet all goals and replay them](playtest.md) |
 | `compare` | [First differences between two recorded runs](#compare-two-runs) |
 | `reduce [LIMIT]` | [Checked failure and smaller scenario](failures.md) |
@@ -120,4 +122,4 @@ cargo +nightly-2026-08-15 test --locked --release
 
 Each profile compares the complete sample stdout with the same [golden trace](../action/tests/crossfire.trace.json). The tests also check 49 stationary duels against an independent damage schedule, repeated and reordered candidates, changes in input order, stale generations, invalid requests and goal failures.
 
-This is a headless prototype. The [Room proof](io-history.md) does not cover combat. See the [native package checks](action-package.md) and [agent trial results](agent-trials/round-b/README.md). The [checked combat comparison](combat.md) covers 7,848 stationary cases with all eight enemy wind-ups. Portable saves, production distribution and general project editing remain open.
+This is a headless prototype. The [Room proof](io-history.md) does not cover combat. See the [native package checks](action-package.md) and [agent trial results](agent-trials/round-b/README.md). The [checked combat comparison](combat.md) covers 7,848 stationary cases with all eight enemy wind-ups. [Portable saves](saves.md) cover bounded scenarios and standalone arena snapshots. Production distribution and general project editing remain open.

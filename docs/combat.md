@@ -53,6 +53,8 @@ bash tools/check.sh combat
 
 The second command checks the dependency on the proved library, compares the executable with its verdict and runs the same request bytes through both implementations. It checks malformed input and requires two source mutations to fail at the intended contracts. Allowing a repeated hit must fail `contact/unique`. Shortening immunity must fail `incoming/immune`. The printed evidence directory contains `combat.in`, `rust.out`, `rattle.out`, logs and, on success, `passed.json`.
 
+The native test now [saves and restores](saves.md) before each step and checks the entire arena for equality. The original reference inputs and outputs remain pinned.
+
 Run the [native tests](action.md#reproduce-the-checks) on either platform to check both profiles against the pinned input and output digests. For a direct comparison, set `TAKTVALE_COMBAT_EVIDENCE` to a different empty absolute directory for each invocation. Compare `combat.in` and `rust.out` with the Linux suite's `combat.in` and `rattle.out` respectively. The test refuses to overwrite files. Review any change in the input or projection before updating the digests.
 
 ## Recorded comparison

@@ -97,6 +97,8 @@ Start with fixed-capacity arrays. Read a single snapshot, admit actions, move, c
 
 The [checked combat subset](combat.md) fixes both player positions and the enemy position. Its Rattle step specifies simultaneous contact and damage without a candidate buffer. The native arena still enumerates and sorts candidates. Compare both implementations at the tick boundary before extending the model to movement or slot reuse.
 
+The [portable checkpoint](saves.md) captures a committed arena boundary. The rules library loads it directly. The bounded scenario runner also checks that the recorded prefix reaches exactly that state before it resumes. Restore attack start ticks, target generations, per-actor wind-up and dodge deadlines together. A display trace omits wind-up and cannot replace a save.
+
 ### Server input admission
 
 In Phase 3, only the server advances authoritative state at 60 Hz. Before stepping tick `t`, close its inbox. The input key consists of session, server-assigned player ID, and target tick. Clients issue inputs for increasing ticks and may resend recent identical inputs. Use packet sequence numbers to observe duplicates. Reordering alone does not invalidate a future input.
