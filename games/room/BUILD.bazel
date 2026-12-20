@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "room",
+    deps = [
+        "//core/timeline",
+        "//space2/tiles",
+        "@rattle//library/std",
+    ],
+)

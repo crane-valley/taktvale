@@ -1,0 +1,15 @@
+#[total]
+pub fn slide(lo: i32, hi: i32, x: i32, left: bool, right: bool) -> i32
+    requires { specs.Inside lo hi x }
+    ensures { specs.Slide lo hi x left right result }
+{
+    if left == right {
+        return x;
+    }
+    // Widen the distance before subtracting endpoints of a signed interval.
+    if left {
+        if (x as i64) - (lo as i64) < 512 { lo } else { x - 512 }
+    } else {
+        if (hi as i64) - (x as i64) < 512 { hi } else { x + 512 }
+    }
+}
