@@ -1,4 +1,5 @@
 mod actors;
+mod battle;
 mod capture;
 mod gpu;
 mod hud;
@@ -6,32 +7,19 @@ mod math;
 mod mesh;
 mod play;
 mod record;
+mod shell;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
 use gpu::{Frame, Gpu, Mode};
 use math::{Camera, View, Y, metres};
 use play::Play;
-use std::{
-    collections::BTreeSet,
-    fs::File,
-    io::Read,
-    path::Path,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeSet, fs::File, io::Read, path::Path, time::Duration};
 use taktvale_action::{
     room3::{MAX_BYTES, Room, SAMPLE},
     space3::Input,
 };
-use winit::{
-    application::ApplicationHandler,
-    dpi::LogicalSize,
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop},
-    keyboard::{KeyCode as Key, PhysicalKey},
-    window::{Window, WindowId},
-};
+use winit::keyboard::KeyCode as Key;
 use world::Stage;
 
 fn room(file: &[String]) -> Result<Room> {
@@ -255,198 +243,43 @@ impl Game {
     }
 }
 
-struct App {
-    game: Game,
-    window: Option<Arc<Window>>,
-    gpu: Option<Gpu>,
-    last: Instant,
-    smoke: bool,
-    frames: u32,
-    active: bool,
-    error: Option<anyhow::Error>,
-}
-
-impl App {
-    fn handle(&mut self, event: &ActiveEventLoop, action: WindowEvent) -> Result<()> {
-        let g = &mut self.game;
-        match action {
-            WindowEvent::CloseRequested => event.exit(),
-            WindowEvent::Resized(s) => {
-                if let Some(gpu) = &mut self.gpu {
-                    gpu.resize(s.width, s.height);
-                }
-            }
-            WindowEvent::Focused(active) if !self.smoke => {
-                g.controls = Controls::empty();
-                self.active = active;
-                self.last = Instant::now();
-                if active && let Some(w) = &self.window {
-                    w.request_redraw();
-                }
-            }
-            WindowEvent::KeyboardInput { event: k, .. } => {
-                if let PhysicalKey::Code(code) = k.physical_key {
-                    if k.state == ElementState::Released {
-                        g.controls.keys.remove(&code);
-                    } else if code == Key::Escape {
-                        event.exit();
-                    } else if !k.repeat && g.controls.keys.insert(code) {
-                        g.button(code)?;
-                    }
-                }
-            }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Right,
-                ..
-            } => g.controls.drag = state.is_pressed(),
-            WindowEvent::CursorMoved { position, .. } => {
-                if let Some((x, y)) = g.controls.cursor.replace((position.x, position.y))
-                    && g.controls.drag
-                    && g.camera.view != View::Fixed
-                {
-                    g.camera.orbit(
-                        (x - position.x) as f32 * 0.006,
-                        (position.y - y) as f32 * 0.004,
-                    );
-                }
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let zoom = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.,
-                };
-                g.camera.radius = (g.camera.radius - zoom * 0.55).clamp(2.8, 17.);
-            }
-            WindowEvent::RedrawRequested if self.active && (!self.smoke || self.frames < 9) => {
-                let now = Instant::now();
-                let elapsed = now.saturating_duration_since(self.last);
-                self.last = now;
-                if self.smoke {
-                    match self.frames {
-                        0 => g.button(Key::KeyP)?,
-                        2 | 5 => g.button(Key::KeyC)?,
-                        3 => g.button(Key::F2)?,
-                        6 => g.button(Key::F3)?,
-                        _ => {}
-                    }
-                }
-                g.update(if self.smoke {
-                    Duration::from_millis(100)
-                } else {
-                    elapsed
-                })?;
-                if let Some(gpu) = &self.gpu
-                    && g.present(gpu)?
-                {
-                    self.frames += 1;
-                } else if self.smoke {
-                    bail!("Unable to present smoke frame {}", self.frames);
-                }
-                if self.smoke && self.frames >= 9 {
-                    event.exit();
-                } else if !self.smoke
-                    && let Some(w) = &self.window
-                {
-                    w.request_redraw();
-                }
-            }
-            _ => {}
-        }
-        Ok(())
+impl shell::Screen for Game {
+    fn title(&self) -> &'static str {
+        "Taktvale  /  Lantern Tor"
     }
-}
-
-impl ApplicationHandler for App {
-    fn resumed(&mut self, event: &ActiveEventLoop) {
-        if self.window.is_some() {
-            return;
-        }
-        let setup = || -> Result<_> {
-            let window = Arc::new(
-                event.create_window(
-                    Window::default_attributes()
-                        .with_title("Taktvale  /  Lantern Tor")
-                        .with_visible(!self.smoke)
-                        .with_inner_size(LogicalSize::new(1280., 720.))
-                        .with_min_inner_size(LogicalSize::new(640., 360.)),
-                )?,
-            );
-            let gpu =
-                pollster::block_on(Gpu::new(Some(window.clone()), &self.game.stage.geometry))?;
-            Ok((window, gpu))
-        };
-        match setup() {
-            Ok((window, gpu)) => {
-                self.gpu = Some(gpu);
-                self.last = Instant::now();
-                if self.smoke {
-                    event.set_control_flow(winit::event_loop::ControlFlow::Poll);
-                } else {
-                    window.request_redraw();
-                }
-                self.window = Some(window);
-            }
-            Err(e) => {
-                self.error = Some(e);
-                event.exit();
-            }
-        }
+    fn controls(&mut self) -> &mut Controls {
+        &mut self.controls
     }
-    fn about_to_wait(&mut self, event: &ActiveEventLoop) {
-        // A hidden window may never receive a native redraw request on Windows.
-        if self.smoke
-            && self.gpu.is_some()
-            && !event.exiting()
-            && let Err(e) = self.handle(event, WindowEvent::RedrawRequested)
-        {
-            self.error = Some(e);
-            event.exit();
-        }
+    fn camera(&mut self) -> &mut Camera {
+        &mut self.camera
     }
-    fn window_event(&mut self, event: &ActiveEventLoop, _id: WindowId, action: WindowEvent) {
-        if let Err(e) = self.handle(event, action) {
-            self.error = Some(e);
-            event.exit();
-        }
+    fn geometry(&self) -> &mesh::Mesh {
+        &self.stage.geometry
+    }
+    fn button(&mut self, key: Key) -> Result<()> {
+        self.button(key)
+    }
+    fn update(&mut self, dt: Duration) -> Result<()> {
+        self.update(dt)
+    }
+    fn present(&self, gpu: &Gpu) -> Result<bool> {
+        self.present(gpu)
+    }
+    fn tick(&self) -> u32 {
+        self.play.state().tick
     }
 }
 
 fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
+    let mut game = Game::new(room);
     if let Some(path) = record {
         ensure!(!path.try_exists()?, "Provide a new file to record a route");
+        game.recording = Some(record::Tape::default());
+        game.paused = true;
     }
-    let mut app = App {
-        game: Game::new(room),
-        window: None,
-        gpu: None,
-        last: Instant::now(),
-        frames: 0,
-        active: true,
-        smoke,
-        error: None,
-    };
-    if record.is_some() {
-        app.game.recording = Some(record::Tape::default());
-        app.game.paused = true;
-    }
-    let event_loop = EventLoop::new()?;
-    event_loop.run_app(&mut app)?;
-    if let Some(e) = app.error {
-        return Err(e);
-    }
-    if let (Some(path), Some(tape)) = (record, app.game.recording.as_ref()) {
-        tape.save(&app.game.room, app.game.play.state(), path)?;
-    }
-    if smoke {
-        ensure!(
-            app.frames >= 9 && app.game.play.state().tick == 54,
-            "Smoke test interrupted"
-        );
-        println!(
-            "{}",
-            serde_json::json!({"presented":app.frames,"ticks":app.game.play.state().tick})
-        );
+    let game = shell::run(game, smoke)?;
+    if let (Some(path), Some(tape)) = (record, game.recording.as_ref()) {
+        tape.save(&game.room, game.play.state(), path)?;
     }
     Ok(())
 }
@@ -454,6 +287,7 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
+        [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),
         [op, path, rest @ ..] if op == "record" => play(room(rest)?, false, Some(Path::new(path))),
@@ -468,7 +302,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
         ),
     }
 }

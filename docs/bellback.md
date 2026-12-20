@@ -1,5 +1,7 @@
 # Bellback at Reed Hollow
 
+[Control a fighter](bellback-player.md), capture any tick or resume from its turn history.
+
 [Run a loopback party](party.md) to compare the offline result with separate client processes and a saved command stream.
 
 ## Run, edit and inspect

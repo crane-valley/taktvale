@@ -95,7 +95,7 @@ impl Stage {
     }
 }
 
-fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
+pub fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
     let sea = focus - Y * 9.;
     m.quad(
         [
@@ -160,7 +160,7 @@ fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
     }
 }
 
-fn pine(m: &mut Mesh, p: V, h: f32) {
+pub fn pine(m: &mut Mesh, p: V, h: f32) {
     m.taper(
         p,
         p + Y * h * 0.86,
@@ -182,7 +182,7 @@ fn pine(m: &mut Mesh, p: V, h: f32) {
     }
 }
 
-fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
+pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
     let base = p + V(0.19, h * 0.54, 0.);
     m.taper(p, base, [h * 0.062, h * 0.038], 8, 0x533832, WOOD);
     for i in 0..8 {

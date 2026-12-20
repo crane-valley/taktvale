@@ -1,0 +1,259 @@
+use crate::{
+    Controls,
+    gpu::Gpu,
+    math::{Camera, View},
+    mesh::Mesh,
+};
+use anyhow::{Result, bail, ensure};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use winit::{
+    application::ApplicationHandler,
+    dpi::LogicalSize,
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{KeyCode as Key, PhysicalKey},
+    window::{Window, WindowId},
+};
+
+pub trait Screen {
+    fn title(&self) -> &'static str;
+    fn controls(&mut self) -> &mut Controls;
+    fn camera(&mut self) -> &mut Camera;
+    fn geometry(&self) -> &Mesh;
+    fn button(&mut self, key: Key) -> Result<()>;
+    fn update(&mut self, elapsed: Duration) -> Result<()>;
+    fn present(&self, gpu: &Gpu) -> Result<bool>;
+    fn tick(&self) -> u32;
+    fn hidden(&self) -> bool {
+        false
+    }
+    fn background(&self) -> bool {
+        false
+    }
+    fn finished_run(&self) -> bool {
+        false
+    }
+    fn blur(&mut self) {
+        *self.controls() = Controls::empty();
+    }
+    fn drag(&mut self, x: f32, y: f32) {
+        self.camera().orbit(x, y)
+    }
+    fn primary(&mut self, _pressed: bool) {}
+}
+
+struct App<G> {
+    game: G,
+    window: Option<Arc<Window>>,
+    gpu: Option<Gpu>,
+    last: Instant,
+    smoke: bool,
+    frames: u32,
+    active: bool,
+    error: Option<anyhow::Error>,
+}
+
+impl<G: Screen> App<G> {
+    fn handle(&mut self, event: &ActiveEventLoop, action: WindowEvent) -> Result<()> {
+        let g = &mut self.game;
+        match action {
+            WindowEvent::CloseRequested => event.exit(),
+            WindowEvent::Resized(s) => {
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.resize(s.width, s.height);
+                }
+            }
+            WindowEvent::Focused(active) if !self.smoke && !g.hidden() => {
+                g.blur();
+                self.active = active || g.background();
+                self.last = Instant::now();
+                if active && let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            WindowEvent::KeyboardInput { event: k, .. } => {
+                if let PhysicalKey::Code(code) = k.physical_key {
+                    if k.state == ElementState::Released {
+                        g.controls().keys.remove(&code);
+                    } else if code == Key::Escape {
+                        event.exit();
+                    } else if !k.repeat && g.controls().keys.insert(code) {
+                        g.button(code)?;
+                    }
+                }
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Right,
+                ..
+            } => g.controls().drag = state.is_pressed(),
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => g.primary(state.is_pressed()),
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some((x, y)) = g.controls().cursor.replace((position.x, position.y))
+                    && g.controls().drag
+                    && g.camera().view != View::Fixed
+                {
+                    g.drag(
+                        (x - position.x) as f32 * 0.006,
+                        (position.y - y) as f32 * 0.004,
+                    );
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let zoom = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.,
+                };
+                let cam = g.camera();
+                cam.radius = (cam.radius - zoom * 0.55).clamp(2.8, 17.);
+            }
+            WindowEvent::RedrawRequested if self.active && (!self.smoke || self.frames < 9) => {
+                let now = Instant::now();
+                let elapsed = now.saturating_duration_since(self.last);
+                if g.hidden() {
+                    let cadence = Duration::from_nanos(1_000_000_000 / 30);
+                    if self.frames != 0 && elapsed < cadence {
+                        event.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                            self.last + cadence,
+                        ));
+                        return Ok(());
+                    }
+                    event
+                        .set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + cadence));
+                }
+                self.last = now;
+                if self.smoke {
+                    match self.frames {
+                        0 => g.button(Key::KeyP)?,
+                        2 | 5 => g.button(Key::KeyC)?,
+                        3 => g.button(Key::F2)?,
+                        6 => g.button(Key::F3)?,
+                        _ => {}
+                    }
+                }
+                g.update(if self.smoke {
+                    Duration::from_millis(100)
+                } else {
+                    elapsed
+                })?;
+                if let Some(gpu) = &self.gpu
+                    && g.present(gpu)?
+                {
+                    self.frames += 1;
+                } else if self.smoke {
+                    bail!("Unable to present smoke frame {}", self.frames);
+                }
+                if (self.smoke && self.frames >= 9) || g.finished_run() {
+                    event.exit();
+                } else if !self.smoke
+                    && !g.hidden()
+                    && let Some(w) = &self.window
+                {
+                    w.request_redraw();
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl<G: Screen> ApplicationHandler for App<G> {
+    fn resumed(&mut self, event: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let setup = || -> Result<_> {
+            let window = Arc::new(
+                event.create_window(
+                    Window::default_attributes()
+                        .with_title(self.game.title())
+                        .with_visible(!self.smoke && !self.game.hidden())
+                        .with_inner_size(LogicalSize::new(1280., 720.))
+                        .with_min_inner_size(LogicalSize::new(640., 360.)),
+                )?,
+            );
+            let gpu = pollster::block_on(Gpu::new(Some(window.clone()), self.game.geometry()))?;
+            Ok((window, gpu))
+        };
+        match setup() {
+            Ok((window, gpu)) => {
+                self.gpu = Some(gpu);
+                self.last = Instant::now();
+                if self.smoke || self.game.hidden() {
+                    event.set_control_flow(winit::event_loop::ControlFlow::Poll);
+                } else {
+                    window.request_redraw();
+                }
+                self.window = Some(window);
+            }
+            Err(e) => {
+                self.error = Some(e);
+                event.exit();
+            }
+        }
+    }
+    fn about_to_wait(&mut self, event: &ActiveEventLoop) {
+        // A hidden window may never receive a native redraw request on Windows.
+        if (self.smoke || self.game.hidden())
+            && self.gpu.is_some()
+            && !event.exiting()
+            && let Err(e) = self.handle(event, WindowEvent::RedrawRequested)
+        {
+            self.error = Some(e);
+            event.exit();
+        }
+    }
+    fn window_event(&mut self, event: &ActiveEventLoop, _id: WindowId, action: WindowEvent) {
+        if let Err(e) = self.handle(event, action) {
+            self.error = Some(e);
+            event.exit();
+        }
+    }
+}
+
+pub fn run<G: Screen>(game: G, smoke: bool) -> Result<G> {
+    let mut app = App {
+        game,
+        window: None,
+        gpu: None,
+        last: Instant::now(),
+        frames: 0,
+        active: true,
+        smoke,
+        error: None,
+    };
+    let event_loop = EventLoop::new()?;
+    event_loop.run_app(&mut app)?;
+    if let Some(e) = app.error {
+        return Err(e);
+    }
+    if smoke {
+        ensure!(
+            app.frames == 9 && app.game.tick() == 54,
+            "Smoke test interrupted"
+        );
+        println!(
+            "{}",
+            serde_json::json!({"presented":app.frames,"ticks":app.game.tick()})
+        );
+    }
+    if app.game.hidden() {
+        ensure!(
+            app.frames > 0 && app.game.finished_run(),
+            "Automatic presentation interrupted"
+        );
+        println!(
+            "{}",
+            serde_json::json!({"presented":app.frames,"ticks":app.game.tick()})
+        );
+    }
+    Ok(app.game)
+}

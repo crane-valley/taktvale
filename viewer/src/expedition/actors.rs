@@ -12,6 +12,7 @@ pub struct Walker {
     pub air: bool,
     pub cloak: u32,
     pub swing: f32,
+    pub blade_tip: Option<V>,
 }
 
 pub fn traveller(m: &mut Mesh, pose: &Walker) {
@@ -22,6 +23,7 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
         air,
         cloak,
         swing,
+        blade_tip,
     } = *pose;
     let front = (-Z).offset(yaw);
     let right = X.offset(yaw);
@@ -93,8 +95,10 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
         m.taper(elbow, hand, [0.099, 0.071], 7, skin, WOOD);
         m.stone(hand, V(0.089, 0.099, 0.089), 6, 0x37282c, WOOD);
         if sign > 0. {
-            let dir =
+            let rest =
                 (front * (0.52 + reach * 0.48) + right * 0.28 + Y * (-0.46 + reach * 0.56)).unit();
+            let tip = blade_tip.unwrap_or(hand + rest * 1.02);
+            let dir = blade_tip.map_or(rest, |v| (v - hand).unit());
             m.rod(hand - dir * 0.18, hand + dir * 0.135, 0.033, 0x533e34, WOOD);
             m.rod(
                 hand + dir * 0.12 - right * 0.14,
@@ -103,14 +107,7 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
                 bronze,
                 GOLD,
             );
-            m.taper(
-                hand + dir * 0.15,
-                hand + dir * 1.02,
-                [0.083, 0.004],
-                4,
-                0xc6eeeb,
-                GOLD,
-            );
+            m.taper(hand + dir * 0.15, tip, [0.083, 0.004], 4, 0xc6eeeb, GOLD);
         }
     }
     let head = shoulder + Y * 0.287;
@@ -237,7 +234,7 @@ fn lantern(m: &mut Mesh, p: V, t: f32, on: bool) {
     }
 }
 
-fn capsule(m: &mut Mesh, p: V) {
+pub fn capsule(m: &mut Mesh, p: V) {
     let r = RADIUS as f32 / METRE as f32;
     let h = HEIGHT as f32 / METRE as f32;
     let c = 0xa1fff5;
@@ -313,6 +310,7 @@ pub fn actors(room: &Room, stage: &Stage, play: &Play, mode: Mode) -> Mesh {
                 air: state.body.support().is_none(),
                 cloak: 0xdb4930,
                 swing: 0.,
+                blade_tip: None,
             },
         );
     }
