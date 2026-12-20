@@ -1,0 +1,36 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn horizontal(x: i32, left: bool, right: bool) -> i32
+    requires { specs.Legal x }
+    ensures legal { specs.Legal result }
+    ensures exact { specs.Step x left right result }
+{
+    if left == right {
+        return x;
+    }
+    if left {
+        if x < 512 { 0 } else { x - 512 }
+    } else {
+        if x > 62976 { 63488 } else { x + 512 }
+    }
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let start = 9216;
+    let next = horizontal(start, false, true);
+    assert!(next == 9728);
+    assert!(horizontal(next, true, false) == start);
+    assert!(horizontal(start, false, false) == start);
+    assert!(horizontal(start, true, true) == start);
+    assert!(horizontal(511, true, false) == 0);
+    assert!(horizontal(512, true, false) == 0);
+    assert!(horizontal(62976, false, true) == 63488);
+    assert!(horizontal(62977, false, true) == 63488);
+    assert!(horizontal(0, true, false) == 0);
+    assert!(horizontal(63488, false, true) == 63488);
+    0
+}

@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use Bool, false, true, pos, ℤ, ◌≡◌, ◌+ℤ◌, ◌≤ℤ◌, ◌⊎◌
+
+abbrev pub Legal : ℤ → Type 0
+Legal x = (pos 0 ≤ℤ x) × (x ≤ℤ pos 63488)
+
+-- Either the full displacement fits, or the body stops flush with the edge.
+abbrev pub Step : ℤ → Bool → Bool → ℤ → Type 0
+Step x left right y =
+    (left ≡ right → y ≡ x)
+    × (left ≡ true → right ≡ false →
+        (y +ℤ pos 512 ≡ x) ⊎ ((x ≤ℤ pos 512) × (y ≡ pos 0)))
+    × (left ≡ false → right ≡ true →
+        (y ≡ x +ℤ pos 512) ⊎ ((pos 63488 ≤ℤ x +ℤ pos 512) × (y ≡ pos 63488)))

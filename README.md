@@ -4,7 +4,9 @@ Taktvale is a game engine research project focused on deterministic simulation f
 
 The first experiment is a two-player puzzle in a single 2D room. Change an input from a few ticks ago, then compare the corrected run with a fresh replay. Every intermediate state and every event must agree, even after a second correction.
 
-**Taktvale is in the design stage.** Implementation, machine-checked proofs, and performance measurements are planned.
+**Phase 1 is in progress.** The first executables check bounded horizontal motion and byte-stream I/O. The playable puzzle and its full proofs are still ahead.
 
+- [Development setup](docs/development.md) prepares the pinned toolchain.
+- [Week 1 checks](docs/week1.md) reproduce the executable checks and explain their limits.
 - [Engine design](docs/design.md) defines the simulation, multiplayer protocol, and verification goals. It includes a replay example where a stale snapshot changes the outcome of the game.
 - [Development roadmap](docs/roadmap.md) sets out seven phases, the first twelve weeks of experiments, and the criteria for moving forward.

@@ -1,0 +1,315 @@
+{
+  "revision": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "input_sha256": {
+    "toolchain.lock": "7e4265acd6fe3261f0c7ba8e6c52d41249dd2ba936d9e8e4425b0041cc13b81c",
+    "tools/phase1.sh": "a69cfbe4353abd52322c4b0a813c0f28c7c18e9aa7c51a6a45655ec3384972e5",
+    "week1/echo/BUILD.bazel": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
+    "week1/echo/specialize.py": "da041b8048e09be40119244ab13bd42fef184b3f6277db474ca80c19b0e2bbd3",
+    "week1/motion/BUILD.bazel": "2ebcc163fcf66d9c2884416772fd18f85ef8abeb950df60fda6c69aec4ee7d07",
+    "week1/motion/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "week1/motion/specs/Lib.antt": "a85cbed84df18ac13b694c1c4de85aad439a4a48159464780ef6a702dfbe2c0b",
+    "week1/motion/src/main.rt": "96c522099551a95da6b489c9e7bee4c16b8d45a92330bca29afe41956cbf183d",
+    "week1/probe.py": "9c8c788af98e436ac5d5400a86158428ae1f2c59d08e8604fab0ad3d9013a655",
+    "week1/verify.py": "f899318b1694702ae99acc77a3b4897025ae0b0517f10b4073a9b55bd49d836b"
+  },
+  "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+  "build_seconds": [
+    198.3,
+    204.89
+  ],
+  "matching_sha256": {
+    "cat": "ba81ad48646e243bb6ae3655d46ead153eefb3381e969db2b43f7eed4635f84f",
+    "cat.theorem": "db0e7e1286ce1ca0149dc3e84ea75404bf4e91ee40162ff045fc4cb10fdff4d2",
+    "cat.verdict": "ba81ad48646e243bb6ae3655d46ead153eefb3381e969db2b43f7eed4635f84f",
+    "motion": "a9221ccfacc0eea0a0352d35c0b1e9f5cd48de75f0b1e1a191cff319cc2475c4",
+    "motion.theorem": "8b1201d453954dffb179fac7810e1b5d48289e3404c831eb7ccf2a7a1ab45e3f",
+    "motion.verdict": "a9221ccfacc0eea0a0352d35c0b1e9f5cd48de75f0b1e1a191cff319cc2475c4",
+    "echo": "4b737eec982407dca6f9230b39415ff97b9d70fec6e3bf3daa0456e4b41b519b",
+    "echo.theorem": "cafcf9c1e13dbfc2c5f3cb61a14a9fe46e7dc4f0b5c7526aed2bf7037e4679f4",
+    "echo.verdict": "4b737eec982407dca6f9230b39415ff97b9d70fec6e3bf3daa0456e4b41b519b"
+  },
+  "rules": {
+    "//echo:echo": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//echo:echo.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//motion:motion": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//motion:motion.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/access:access": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/access:access.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/alloc:alloc": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/global:global"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "alloc-unproved",
+        "object-unproved",
+        "vec-unproved"
+      ]
+    },
+    "@rattle//library/alloc:alloc.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/global:global"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "alloc-unproved",
+        "object-unproved",
+        "vec-unproved"
+      ]
+    },
+    "@rattle//library/core:core": {
+      "axioms": [],
+      "deps": [],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "any-outline-unproved",
+        "mem-unproved",
+        "object-unproved",
+        "slice-disjoint-unproved"
+      ]
+    },
+    "@rattle//library/core:core.tests": {
+      "axioms": [],
+      "deps": [],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "any-outline-unproved",
+        "mem-unproved",
+        "object-unproved",
+        "slice-disjoint-unproved"
+      ]
+    },
+    "@rattle//library/global:global": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/global:global.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/heap:heap": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/heap:heap.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/os:os": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/os:os.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/std:std": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/alloc:alloc",
+        "@rattle//library/global:global",
+        "@rattle//library/heap:heap",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "error-unproved",
+        "object-unproved",
+        "rc-object-counts-unproved",
+        "string-unproved",
+        "sync-arc-object-counts-unproved"
+      ]
+    },
+    "@rattle//library/std:std.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/alloc:alloc",
+        "@rattle//library/global:global",
+        "@rattle//library/heap:heap",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "error-unproved",
+        "object-unproved",
+        "rc-object-counts-unproved",
+        "string-unproved",
+        "sync-arc-object-counts-unproved"
+      ]
+    },
+    "@rattle//tests/programs/cat:cat": {
+      "axioms": [],
+      "baseline": false,
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": false,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "@rattle//tests/programs/cat:cat.tests": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    }
+  }
+}
