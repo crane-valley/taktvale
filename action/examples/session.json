@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "session": 7,
+  "scenario": {
+    "format": 1,
+    "rules": 1,
+    "content": 1,
+    "ticks": 6,
+    "fighters": [
+      {
+        "slot": 0,
+        "side": "player",
+        "x": 3,
+        "y": 3,
+        "hp": 12
+      },
+      {
+        "slot": 1,
+        "side": "player",
+        "x": 5,
+        "y": 3,
+        "hp": 6
+      },
+      {
+        "slot": 2,
+        "side": "enemy",
+        "x": 4,
+        "y": 3,
+        "hp": 12
+      }
+    ],
+    "commands": [],
+    "goals": [
+      {
+        "actor": [0, 1],
+        "hp": 3
+      },
+      {
+        "actor": [1, 1],
+        "hp": 0
+      },
+      {
+        "actor": [2, 1],
+        "hp": 0
+      }
+    ]
+  },
+  "deliveries": [
+    {"at":0,"delivery":{"session":7,"actor":[1,1],"connection":1,"operation":{"kind":"input","target":0,"action":"attack"}}},
+    {"at":0,"delivery":{"session":7,"actor":[0,1],"connection":1,"operation":{"kind":"input","target":2,"action":"attack"}}},
+    {"at":0,"delivery":{"session":7,"actor":[0,1],"connection":1,"operation":{"kind":"input","target":0,"action":"dodge"}}},
+    {"at":0,"delivery":{"session":7,"actor":[1,1],"connection":1,"operation":{"kind":"input","target":0,"action":"attack"}}},
+    {"at":1,"delivery":{"session":7,"actor":[0,1],"connection":1,"operation":{"kind":"disconnect"}}},
+    {"at":1,"delivery":{"session":7,"actor":[0,1],"connection":1,"operation":{"kind":"reconnect"}}},
+    {"at":1,"delivery":{"session":7,"actor":[0,1],"connection":1,"operation":{"kind":"input","target":2,"action":"left"}}},
+    {"at":1,"delivery":{"session":7,"actor":[0,1],"connection":2,"operation":{"kind":"input","target":2,"action":"attack"}}},
+    {"at":2,"delivery":{"session":7,"actor":[1,1],"connection":1,"operation":{"kind":"input","target":0,"action":"attack"}}},
+    {"at":2,"delivery":{"session":7,"actor":[0,1],"connection":2,"operation":{"kind":"input","target":4,"action":"left"}}},
+    {"at":2,"delivery":{"session":7,"actor":[0,1],"connection":2,"operation":{"kind":"input","target":4,"action":"right"}}}
+  ]
+}

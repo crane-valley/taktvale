@@ -1,6 +1,7 @@
 mod combat;
 mod ordering;
 mod save;
+mod session;
 
 use super::*;
 use Action::*;

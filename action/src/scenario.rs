@@ -1,6 +1,7 @@
 pub mod checkpoint;
 pub mod playtest;
 pub mod reduce;
+pub mod session;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

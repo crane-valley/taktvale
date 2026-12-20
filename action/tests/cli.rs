@@ -517,3 +517,6 @@ mod playtest;
 
 #[path = "cli/mcp.rs"]
 mod mcp;
+
+#[path = "cli/session.rs"]
+mod session;
