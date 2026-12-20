@@ -1,4 +1,4 @@
-name: Phase 1
+name: Verification
 
 on:
   pull_request:
@@ -20,6 +20,8 @@ jobs:
     name: Taktvale CI
     runs-on: ubuntu-24.04
     timeout-minutes: 55
+    outputs:
+      action: ${{ steps.scope.outputs.action }}
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
       TAKTVALE_CHECKED: ${{ github.event_name == 'pull_request' && 'take' || 'off' }}
@@ -41,6 +43,9 @@ jobs:
       - name: Check the merge diff and select verification depth
         id: scope
         run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- action .github/workflows/ci.yml toolchain.lock .gitattributes; then
+            echo 'action=true' >> "$GITHUB_OUTPUT"
+          fi
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --check HEAD^1 HEAD
             # Use the policy already on the base branch, including when a PR edits it.
@@ -124,6 +129,15 @@ jobs:
           cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
           cargo test --locked --manifest-path "$manifest"
 
+      - name: Check the portable action sample on Linux
+        if: steps.scope.outputs.action == 'true'
+        working-directory: action
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo test --locked --release
+
       - name: Check the viewer when its inputs change
         if: steps.scope.outputs.viewer == 'true'
         run: |
@@ -139,3 +153,27 @@ jobs:
           rev=3237c1496bb7566637d2bacf51c67d8c984d4e56
           cargo run --release --locked --manifest-path tools/check/Cargo.toml -- \
             ci "$GITHUB_WORKSPACE" "$RUNNER_TEMP/$rev/rattle" 1
+
+  windows:
+    name: Action sample on Windows
+    needs: verify
+    if: needs.verify.outputs.action == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-08-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check native debug and release traces
+        working-directory: action
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
+          cargo test --locked
+          cargo test --locked --release

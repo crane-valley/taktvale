@@ -12,9 +12,9 @@ The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://git
 
 ## Rust packages
 
-The [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 221 distinct external package versions, counting optional and platform-specific dependencies once per version. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 221 distinct external package versions, counting optional and platform-specific dependencies once per version. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
-| License choice | Packages in the two lockfiles |
+| License choice | Packages in the lockfiles |
 | --- | --- |
 | Apache-2.0 | codespan-reporting, gethostname, spirv, winit |
 | Apache-2.0 AND MIT | dpi |
