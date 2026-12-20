@@ -219,6 +219,24 @@ fn native(archive: &Path, out: &Path) -> Result<()> {
     check(&bytes)
 }
 
+fn compile_probe(out: &Path) -> Result<PathBuf> {
+    let probe = out.join(if cfg!(windows) {
+        "install.exe"
+    } else {
+        "install"
+    });
+    let mut cmd = Command::new("rustc");
+    cmd.args(["--edition=2024", "-Dwarnings", "-Ctarget-cpu=x86-64"]);
+    if cfg!(windows) {
+        cmd.arg("-Ctarget-feature=+crt-static");
+    }
+    run(cmd
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("package/install.rs"))
+        .arg("-o")
+        .arg(&probe))?;
+    Ok(probe)
+}
+
 #[cfg(target_os = "linux")]
 fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
     let base = base.ok_or("Pass the Ubuntu Base archive after --clean")?;
@@ -235,6 +253,7 @@ fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
         .arg("-C")
         .arg(&root))?;
     fs::copy(archive, root.join("sample.tar.gz"))?;
+    fs::copy(compile_probe(out)?, root.join("install"))?;
     let bytes = run(Command::new("unshare")
         .args([
             "--user",
@@ -252,14 +271,8 @@ fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
             "/usr/bin/env",
             "-i",
             "PATH=/usr/bin:/bin",
-            "/bin/sh",
-            "-ec",
-            r#"test "$(id -u)" != 0
-cd /tmp
-mkdir 'new install'
-tar -xzf /sample.tar.gz -C 'new install'
-'new install/taktvale/taktvale' run --sample
-'new install/taktvale/taktvale' inspect 3 --sample"#,
+            "/install",
+            "/sample.tar.gz",
         ]))?;
     check(&bytes)?;
     fs::remove_dir_all(root)?;
@@ -267,32 +280,47 @@ tar -xzf /sample.tar.gz -C 'new install'
 }
 
 #[cfg(windows)]
-fn clean(archive: &Path, _: &Path, base: Option<PathBuf>) -> Result<()> {
+fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
     if base.is_some() {
         return Err("No image argument on Windows".into());
     }
+    let probe = compile_probe(out)?;
     let image = "mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee";
+    eprintln!("Pulling {image}");
     run(Command::new("docker").args(["pull", image]))?;
-    // Send only the archive. No host paths or developer tools are mounted.
-    let bytes = run(Command::new("docker")
-        .args([
-            "run",
-            "--rm",
-            "-i",
-            "--isolation=process",
-            "--network=none",
-            "--user",
-            "ContainerUser",
-            image,
-            "powershell.exe",
-            "-NoLogo",
-            "-NonInteractive",
-            "-NoProfile",
-            "-Command",
-            include_str!("../package/install.ps1"),
-        ])
-        .stdin(fs::File::open(archive)?))?;
-    check(&bytes)
+    eprintln!("Preparing Server Core filesystem");
+    let created = run(Command::new("docker").args([
+        "create",
+        "--isolation=process",
+        "--network=none",
+        "--user",
+        "ContainerUser",
+        image,
+        r"C:\install.exe",
+        r"C:\sample.zip",
+    ]))?;
+    let id = std::str::from_utf8(&created)?.trim();
+    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Expected container ID".into());
+    }
+    let result = (|| -> Result<()> {
+        for (path, name) in [(archive, "sample.zip"), (probe.as_path(), "install.exe")] {
+            run(Command::new("docker")
+                .arg("cp")
+                .arg(path)
+                .arg(format!("{id}:/{name}")))?;
+        }
+        eprintln!("Running the clean installation check");
+        let bytes = run(Command::new("docker").args(["start", "--attach", id]))?;
+        let code =
+            run(Command::new("docker").args(["inspect", "--format", "{{.State.ExitCode}}", id]))?;
+        if std::str::from_utf8(&code)?.trim() != "0" {
+            return Err("Guest execution failed".into());
+        }
+        check(&bytes)
+    })();
+    run(Command::new("docker").args(["rm", id]))?;
+    result
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]

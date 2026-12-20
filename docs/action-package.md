@@ -50,11 +50,11 @@ cargo +nightly-2026-08-15 run --locked --example package -- \
   "$HOME/crossfire-check" --clean "$HOME/ubuntu-base-24.04.5-base-amd64.tar.gz"
 ```
 
-The test changes root into a fresh Ubuntu Base filesystem under new user, network, mount and PID namespaces. It supplies only the archive and a minimal path. It extracts the tarball again inside the guest. Run this check on a developer host before accepting a new package. The regular Linux CI check exercises archive creation and extraction on the runner.
+The test changes root into a fresh Ubuntu Base filesystem under new user, network, mount and PID namespaces. It supplies the archive and a standalone [Rust test program](../action/package/install.rs) with a minimal path. The program checks its user ID, extracts the archive and runs both commands. It is never part of the player package. Run this check on a developer host before accepting a new package. The regular Linux CI check exercises archive creation and extraction on the runner.
 
 ### Windows
 
-For the clean check, use a Windows Server 2025 host with a Windows container engine. Docker is a test fixture on the builder. Players only need the ZIP. The builder pulls the pinned Windows Server Core LTSC 2025 image by digest and starts a disposable, process-isolated container as `ContainerUser` with networking disabled. The [guest launcher](../action/package/install.ps1) receives the ZIP over standard input, extracts it and streams the program's native output bytes back. It mounts no source or toolchain directories.
+For the clean check, use a Windows Server 2025 host with a Windows container engine. Docker is a test fixture on the builder. Players only need the ZIP. The builder pulls the pinned Windows Server Core LTSC 2025 image by digest and starts a disposable, process-isolated container as `ContainerUser` with networking disabled. The builder copies the ZIP and the same native Rust test program into the stopped container. The test checks its identity before extracting the archive. No source or toolchain directories are mounted.
 
 ```powershell
 cargo +nightly-2026-08-15 run --locked --example package -- "$env:TEMP\crossfire-check" --clean
