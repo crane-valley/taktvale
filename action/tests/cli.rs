@@ -34,6 +34,7 @@ fn invoke_in(args: &[&str], input: &[u8], code: i32, dir: Option<&std::path::Pat
             2 => "invalid",
             3 => "failed",
             4 => "refused",
+            5 => "incomplete",
             _ => unreachable!(),
         }
     );
@@ -510,3 +511,6 @@ fn explicit_save_and_replay_verify_the_exact_artifact() {
 
 #[path = "cli/windup.rs"]
 mod windup;
+
+#[path = "cli/playtest.rs"]
+mod playtest;

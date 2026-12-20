@@ -11,7 +11,7 @@ const CAPACITY: usize = SLOTS * (SLOTS - 1);
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Id(pub u8, pub u16);
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     Player,
@@ -36,13 +36,13 @@ pub struct Command {
     pub action: Action,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 struct Attack {
     start: u32,
     hit: [Option<u16>; SLOTS],
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 struct Fighter {
     side: Side,
     x: u8,
@@ -56,18 +56,22 @@ struct Fighter {
 }
 
 impl Fighter {
+    fn busy(self, tick: u32) -> bool {
+        self.attack.is_some() || tick < self.dodge_until
+    }
+
     fn distance(self, other: Self) -> u8 {
         self.x.abs_diff(other.x).max(self.y.abs_diff(other.y))
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 struct Slot {
     generation: u16,
     fighter: Option<Fighter>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Arena {
     tick: u32,
     slots: [Slot; SLOTS],
@@ -82,14 +86,14 @@ pub struct Hit {
     pub window: u8,
 }
 
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Event {
     Hit(Hit),
     Death(Id),
 }
 
-#[derive(Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Frame {
     pub before: Arena,
     pub commands: Vec<Command>,
@@ -176,6 +180,16 @@ impl Arena {
         self.get(id).ok().map(|f| f.hp)
     }
 
+    pub fn position(&self, id: Id) -> Option<(u8, u8)> {
+        self.get(id).ok().map(|f| (f.x, f.y))
+    }
+
+    pub fn ready_players(&self) -> impl Iterator<Item = Id> {
+        self.living()
+            .filter(|(_, f)| f.side == Side::Player && !f.busy(self.tick))
+            .map(|(id, _)| id)
+    }
+
     fn bot(&self, enemy: Fighter) -> Option<Action> {
         let (_, target) = self
             .living()
@@ -201,7 +215,7 @@ impl Arena {
             if f.side == Side::Enemy {
                 return Err(Error::EnemyControlled);
             }
-            if f.attack.is_some() || self.tick < f.dodge_until {
+            if f.busy(self.tick) {
                 return Err(Error::Busy);
             }
             if actions[usize::from(actor.0)].replace(action).is_some() {

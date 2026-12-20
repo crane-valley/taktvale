@@ -1,3 +1,4 @@
+pub mod playtest;
 pub mod reduce;
 
 use serde::{Deserialize, Serialize};
@@ -252,13 +253,17 @@ impl Scenario {
         if let Some(tick) = inspect {
             frames = vec![frames.swap_remove(tick as usize)];
         }
+        Ok(self.trace(goals, frames))
+    }
+
+    fn trace(&self, goals: Vec<Outcome>, frames: Vec<taktvale_action::Frame>) -> (u8, Value) {
         let passed = goals.iter().all(|g| g.code.is_none());
-        Ok((
+        (
             if passed { 0 } else { 3 },
             json!({
                 "rules": self.rules, "content": self.content, "format": self.format,
                 "ticks": self.ticks, "frames": frames, "goals": goals
             }),
-        ))
+        )
     }
 }
