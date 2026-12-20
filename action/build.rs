@@ -13,6 +13,7 @@ fn main() {
         "src/prediction.rs",
         "src/world.rs",
         "src/wire.rs",
+        "src/wire/codec.rs",
         "src/scenario/session.rs",
         "examples/session.json",
         "src/main.rs",

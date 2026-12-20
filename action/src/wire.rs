@@ -4,22 +4,20 @@ use crate::{
     Action, Command, Event, Id,
     session::{Delivery, Operation},
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::io::{self, Read, Write};
+use std::io;
+mod codec;
 
 pub const REQUEST_BYTES: usize = 256;
 pub const RESPONSE_BYTES: usize = 4096;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Version {
     pub protocol: u16,
     pub rules: u16,
     pub content: u32,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug)]
 pub enum Request {
     Join {
         version: Version,
@@ -32,15 +30,14 @@ pub enum Request {
     },
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, tag = "kind", rename_all = "snake_case")]
+#[derive(Debug)]
 pub enum Response {
     Refused,
     Joined {
         actor: Id,
         session: u32,
         boundary: u32,
-        state: Vec<u8>,
+        state: [u8; crate::SAVE_BYTES],
     },
     Stale {
         sequence: u32,
@@ -49,7 +46,7 @@ pub enum Response {
         session: u32,
         sequence: u32,
         boundary: u32,
-        state: Vec<u8>,
+        state: [u8; crate::SAVE_BYTES],
         accepted: Vec<Command>,
         events: Vec<Event>,
     },
@@ -105,51 +102,6 @@ impl Binding {
             io::ErrorKind::InvalidData,
             "Expected a joined input",
         ))
-    }
-}
-
-fn write_frame(out: &mut impl Write, body: &impl Serialize, limit: usize) -> io::Result<()> {
-    let bytes = serde_json::to_vec(body)?;
-    if bytes.len() + 2 > limit {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Frame too large",
-        ));
-    }
-    out.write_all(&(bytes.len() as u16).to_le_bytes())?;
-    out.write_all(&bytes)?;
-    out.flush()
-}
-
-fn read_frame<T: DeserializeOwned>(input: &mut impl Read, limit: usize) -> io::Result<T> {
-    let mut header = [0; 2];
-    input.read_exact(&mut header)?;
-    let size = usize::from(u16::from_le_bytes(header));
-    if size == 0 || size + 2 > limit {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid frame length",
-        ));
-    }
-    let mut bytes = vec![0; size];
-    input.read_exact(&mut bytes)?;
-    serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-}
-
-impl Request {
-    pub fn send(&self, out: &mut impl Write) -> io::Result<()> {
-        write_frame(out, self, REQUEST_BYTES)
-    }
-    pub fn receive(input: &mut impl Read) -> io::Result<Self> {
-        read_frame(input, REQUEST_BYTES)
-    }
-}
-impl Response {
-    pub fn send(&self, out: &mut impl Write) -> io::Result<()> {
-        write_frame(out, self, RESPONSE_BYTES)
-    }
-    pub fn receive(input: &mut impl Read) -> io::Result<Self> {
-        read_frame(input, RESPONSE_BYTES)
     }
 }
 
@@ -219,8 +171,12 @@ mod tests {
             );
             assert_eq!(input, &[42; 4]);
         }
-        let mut bytes = Vec::new();
-        write_frame(&mut bytes,&serde_json::json!({"kind":"input","session":9,"actor":[1,1],"sequence":4,"target":10,"action":"right"}),REQUEST_BYTES).unwrap();
+        let mut bytes = ok.clone();
+        bytes[0] += 3;
+        bytes.extend([1, 1, 0]);
+        assert!(Request::receive(&mut bytes.as_slice()).is_err());
+        let mut bytes = ok.clone();
+        *bytes.last_mut().unwrap() = 255;
         assert!(Request::receive(&mut bytes.as_slice()).is_err());
         command().send(&mut ok).unwrap();
         let mut input = ok.as_slice();
@@ -231,5 +187,59 @@ mod tests {
             ));
         }
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn reject_corrupt_or_mislabeled_commits() {
+        use crate::{Arena, Command, Event, Hit, Side};
+        let mut arena = Arena::default();
+        let actor = arena.spawn(1, Side::Player, 3, 4, 10).unwrap();
+        arena.step(&[]).unwrap();
+        let message = Response::Committed {
+            session: 1,
+            sequence: 1,
+            boundary: 1,
+            state: arena.save(),
+            accepted: vec![Command {
+                actor,
+                action: Action::Left,
+            }],
+            events: vec![
+                Event::Death(actor),
+                Event::Hit(Hit {
+                    target: Id(2, 1),
+                    attacker: actor,
+                    start: 0,
+                    window: 1,
+                }),
+            ],
+        };
+        let mut b = vec![];
+        message.send(&mut b).unwrap();
+        assert!(matches!(
+            Response::receive(&mut b.as_slice()),
+            Ok(Response::Committed { boundary: 1, .. })
+        ));
+        let commands = 15 + crate::SAVE_BYTES;
+        for i in [
+            2,
+            11,
+            15,
+            commands,
+            commands + 1,
+            commands + 4,
+            commands + 5,
+            commands + 6,
+            b.len() - 1,
+        ] {
+            let mut bad = b.clone();
+            bad[i] = 255;
+            assert!(Response::receive(&mut bad.as_slice()).is_err(), "byte {i}");
+        }
+        for i in 3..b.len() {
+            let mut bad = b[..i].to_vec();
+            bad[..2].copy_from_slice(&((i - 2) as u16).to_le_bytes());
+            assert!(Response::receive(&mut bad.as_slice()).is_err());
+        }
     }
 }

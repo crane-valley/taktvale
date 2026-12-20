@@ -115,7 +115,7 @@ fn join(
         session: world.generation(),
         actor: seat.actor(),
         boundary: arena.tick(),
-        state: state.to_vec(),
+        state,
     }
     .send(stream)?;
     Ok(true)
@@ -173,7 +173,7 @@ fn host(
                 session: world.generation(),
                 sequence: *seq,
                 boundary: frame.after.tick(),
-                state: state.to_vec(),
+                state,
                 accepted: accepted.clone(),
                 events: frame.events.clone(),
             }
