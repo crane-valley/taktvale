@@ -1,12 +1,14 @@
 # Taktvale development roadmap
 
-Plan 0.2 · [Engine design](design.md) · [Overview](../README.md)
+Plan 0.3 · [Engine design](design.md) · [Overview](../README.md)
 
 Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
 
+Make coding agents part of the development workflow from Phase 2. Gate each new capability on a [repeatable task](#coding-agent-acceptance) that a developer can verify independently.
+
 ## Seven phases
 
-| Phase | Playable experiment | Criteria for advancing |
+| Phase | Playable experiment | Criteria for advancing, plus [agent trials](#coding-agent-acceptance) from Phase 2 |
 | --- | --- | --- |
 | 1 | Local 2D cooperative puzzle with an editable replay | Check [P0–P5](design.md#7-room-proof-obligations), compare against an independent implementation, and replace corrected history consistently. Keep [worker I/O evidence](io-history.md) separate from host observations. |
 | 2 | 2D action with generation-based entity IDs, attacks, dodges, and AI | Reject stale IDs. Count at most one hit per attack, target, and window. Permuting storage and candidate enumeration must preserve canonical results. Compare [native Windows and Linux replays](hosting.md#acceptance-gates) with the checked subset. |
@@ -21,6 +23,40 @@ Before introducing a new runtime or moving rules to a new target, apply the [lan
 Budget only Phase 1 initially. At every phase boundary, record proof effort, rebuild time, runtime cost, and gaps in verification. Use those measurements to estimate the next phase.
 
 Pause feature work if old logs break, a proven contract weakens, an input applies twice, or a state difference cannot be reproduced. Version any specification change and test migration.
+
+## Coding agent acceptance
+
+These are planned capabilities. Apply the [development tool contract](design.md#development-tools-for-coding-agents) alongside the existing gameplay and platform requirements. Budget the Phase 2 CLI, scenario runner, reducer, data editing, local MCP adapter and evaluation runs together. Run development trials locally. Keep external model calls out of routine CI.
+
+### Phase 2 trials
+
+On clean Windows x64 and Linux x64 machines, run the packaged Rust action sample and inspect a tick without an editor or proof bootstrap. Require identical canonical traces across native builds. Compare the shared subset separately with the checked Linux reference under the [hosting gates](hosting.md#acceptance-gates). The Room explanation runs only on Linux x64 with the checked worker. For both combat tasks, verify the resulting artifacts on both native targets.
+
+| Task given to the agent | Evidence required for acceptance |
+| --- | --- |
+| Explain the [two Room edits](design.md#a-stale-snapshot-changes-the-outcome) | Identify the first changed input, state and event after each edit. Explain why Toggle moves from tick 3 to 4, then both events disappear. Reproduce all three outcomes without patching gameplay. |
+| Repair duplicate damage in [2D combat](design.md#combat-rules-to-establish-in-2d) | Reproduce a planted duplicate, isolate its first bad tick and reduce the case. Retain the original and replay the reduced failure before the fix. Add a regression and fix the implementation. Held-out cases must show one hit per attack, target and window and a legal hit in a later window. |
+| Change an enemy's wind-up deliberately | Preview a data edit, record the version decision and check the intended timing shift against an unchanged control encounter. Replay the original while the edit is active. Reject a conflicting write and stale undo. Undo the edit, recover the original trace and replay the edited version by ID. |
+
+Run deterministic checks for the action sample on both native platforms through the CLI and MCP. Require matching results and refusals for equivalent permissions. Check invalid schemas and empty goal sets as invalid requests, budget exhaustion without a violation as incomplete, and path escapes and unauthorized edits as refusals. Verify bounded pagination. Demonstrate a successful automated playtest and replay its inputs without the agent. Keep expected refusals distinct from failures of the test harness.
+
+### Later phase trials
+
+| Phase | Additional task and required evidence |
+| --- | --- |
+| 3 | Exercise two clients in each [host mode](hosting.md#acceptance-gates). Capture delay, duplication and reconnect. Reproduce a planted duplicate effect and locate the first incorrect confirmed event. After repair, check convergence and exactly one application of every expected effect. |
+| 4 | Inspect a 3D contact at a selected tick. Capture camera, depth and collision overlays. Compare logical state exactly and images on recorded GPU configurations against predefined tolerances. |
+| 5 | Explain a disputed hit using the attack window, animation sample and hit zone. Attach a bounded performance trace and check that instrumentation preserves the logical trace. |
+| 6 | Inspect a region before and after interrupted recovery. Use persistent IDs and transaction records to show no loss or duplication across a chunk boundary. |
+| 7 | Query a fixed active region and its deltas from a named revision as the world grows. Measure copied and returned bytes. Enforce declared region and output limits without copying the full world. |
+
+### How to evaluate usability
+
+1. Register one qualifying round before starting. For each task, choose one supported OS for agent attempts. Score that task once and repeat deterministic checks on every required target. Fix the starting revision, prompt, baseline, agent and model versions, permissions, machine, tool and evaluator builds, thresholds (including image tolerances and byte limits where applicable), time and cost budgets. Protect held-out cases and expected results from agent writes.
+2. Run three independent attempts per task per workflow, including the baseline where available. Reset worktrees, agent sessions and tool state between attempts. Count every attempt, including timeouts. Allow required approvals. Count hints, human repairs, tampering and weakened checks as failures without replacement.
+3. Require at least two unaided completions out of three with the new tools for each task. A developer must reproduce each accepted result from its artifacts. A false pass or skipped required check by the candidate tools in any attempt or deterministic test blocks advancement regardless of score.
+4. Keep all rounds. After a failed gate, require a documented fix before a new qualifying round. Repeat affected tasks when commands or rules change. If infrastructure fails or a model becomes unavailable, record the interruption and register a full replacement round before restarting. Never select the best round after the fact.
+5. Report completion counts, time to first playable run, first correct diagnosis and accepted result, tool calls and human interventions. Divide total cost including failures by accepted results. Mark unavailable baselines, missing measures and zero-success ratios explicitly. Limit baseline comparisons to observed differences in these runs.
 
 ## Phase 1 milestones
 
