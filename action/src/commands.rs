@@ -1,0 +1,228 @@
+//! The action CLI and MCP discovery share this closed set of commands.
+use crate::{Access, Fault, SCHEMA, compare, execute, playtest, scenario};
+use serde_json::{Map, Value, json};
+
+#[derive(Clone, Copy)]
+enum Field {
+    Text(&'static str),
+    Number(&'static str, u32, u32),
+    Original,
+    Document(&'static str),
+}
+use Field::*;
+
+impl Field {
+    fn name(self) -> &'static str {
+        match self {
+            Text(name) | Number(name, ..) | Document(name) => name,
+            Original => "original",
+        }
+    }
+
+    fn schema(self, root: &mut Value) -> Value {
+        match self {
+            Text(_) => json!({"type":"string"}),
+            Number(_, min, max) => json!({"type":"integer","minimum":min,"maximum":max}),
+            Original => json!({"type":"boolean","default":false}),
+            Document(name @ ("scenario" | "pair")) => {
+                let raw = if name == "scenario" {
+                    SCHEMA
+                } else {
+                    compare::SCHEMA
+                };
+                let mut schema: Value = serde_json::from_str(raw).unwrap();
+                // Local JSON pointers resolve against the tool schema root.
+                root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
+                schema.as_object_mut().unwrap().remove("$schema");
+                schema
+            }
+            Document(_) => json!({"type":"object"}),
+        }
+    }
+}
+
+pub struct Command {
+    path: &'static str,
+    description: &'static str,
+    fields: &'static [Field],
+    optional: &'static [&'static str],
+}
+
+const fn command(
+    path: &'static str,
+    description: &'static str,
+    fields: &'static [Field],
+    optional: &'static [&'static str],
+) -> Command {
+    Command {
+        path,
+        description,
+        fields,
+        optional,
+    }
+}
+
+const COMMANDS: &[Command] = &[
+    command("sample", "Get the scripted Crossfire scenario.", &[], &[]),
+    command(
+        "schema",
+        "Discover action API schemas, examples, capabilities and limits.",
+        &[],
+        &[],
+    ),
+    command(
+        "run",
+        "Simulate a scenario. Omit scenario for scripted Crossfire.",
+        &[Document("scenario")],
+        &["scenario"],
+    ),
+    command(
+        "inspect",
+        "Inspect one zero-based tick. Omit scenario for Crossfire.",
+        &[
+            Number("tick", 0, scenario::MAX_TICKS - 1),
+            Document("scenario"),
+        ],
+        &["scenario"],
+    ),
+    command(
+        "compare",
+        "Compare two complete run results in pair.expected and pair.observed.",
+        &[Document("pair")],
+        &[],
+    ),
+    command(
+        "reduce",
+        "Shrink a failing scenario and return a report for review.",
+        &[
+            Number("limit", 1, scenario::reduce::MAX_ATTEMPTS),
+            Document("scenario"),
+        ],
+        &["limit"],
+    ),
+    command(
+        "save",
+        "Save the full reduce report under its reviewed ID. Requires host approval.",
+        &[Text("id"), Document("report")],
+        &[],
+    ),
+    command(
+        "replay",
+        "Recheck a saved failure by ID. Set original to replay the full case.",
+        &[Text("id"), Original],
+        &["original"],
+    ),
+    command(
+        "windup show",
+        "Get the active enemy timing, version, revision and scenario.",
+        &[],
+        &[],
+    ),
+    command(
+        "windup preview",
+        "Preview an enemy timing change without publishing it.",
+        &[
+            Text("actor"),
+            Number("ticks", 1, taktvale_action::MAX_WINDUP as u32),
+        ],
+        &[],
+    ),
+    command(
+        "windup undo",
+        "Preview undo of the given active edit revision.",
+        &[Text("actor"), Text("revision")],
+        &[],
+    ),
+    command(
+        "windup apply",
+        "Publish a full edit or undo preview by its reviewed ID. Requires host approval.",
+        &[Text("id"), Document("preview")],
+        &[],
+    ),
+    command(
+        "windup run",
+        "Run the active or a retained scenario version.",
+        &[Text("version")],
+        &["version"],
+    ),
+    command(
+        "playtest",
+        "Find a joint schedule. Omit scenario to search Crossfire from scratch.",
+        &[
+            Number("limit", 1, playtest::MAX_STEPS),
+            Document("scenario"),
+        ],
+        &["limit", "scenario"],
+    ),
+];
+
+pub fn operations() -> Vec<&'static str> {
+    let mut names: Vec<_> = COMMANDS
+        .iter()
+        .map(|c| c.path.split(' ').next().unwrap())
+        .collect();
+    names.dedup();
+    names
+}
+
+pub fn find(name: &str) -> Option<&'static Command> {
+    COMMANDS.iter().find(|c| c.name() == name)
+}
+
+pub fn tools() -> Vec<Value> {
+    COMMANDS.iter().map(Command::tool).collect()
+}
+
+impl Command {
+    fn name(&self) -> String {
+        format!("taktvale_{}", self.path.replace(' ', "_"))
+    }
+
+    fn tool(&self) -> Value {
+        let mut schema =
+            json!({"type":"object","properties":{},"required":[],"additionalProperties":false});
+        for &field in self.fields {
+            let name = field.name();
+            let property = field.schema(&mut schema);
+            schema["properties"][name] = property;
+            if !self.optional.contains(&name) {
+                schema["required"].as_array_mut().unwrap().push(json!(name));
+            }
+        }
+        json!({"name":self.name(),"description":self.description,"inputSchema":schema,
+            "annotations":{"readOnlyHint":!matches!(self.path,"save"|"windup apply"),"openWorldHint":false}})
+    }
+
+    pub fn call(
+        &self,
+        mut arguments: Map<String, Value>,
+        access: &Access,
+    ) -> Result<(u8, Value), Fault> {
+        let mut args: Vec<_> = self.path.split(' ').map(String::from).collect();
+        let mut input = Vec::new();
+        for &field in self.fields {
+            let name = field.name();
+            let Some(value) = arguments.remove(name) else {
+                if !self.optional.contains(&name) {
+                    return Err(Fault::at("missing_argument", name));
+                }
+                if name == "scenario" {
+                    args.push("--sample".into());
+                }
+                continue;
+            };
+            match (field, value) {
+                (Text(_), Value::String(s)) => args.push(s),
+                (Number(..), Value::Number(n)) if n.is_u64() => args.push(n.to_string()),
+                (Original, Value::Bool(true)) => args.push("--original".into()),
+                (Original, Value::Bool(false)) => (),
+                (Document(_), doc) => input = serde_json::to_vec(&doc).unwrap(),
+                _ => return Err(Fault::at("invalid_argument", name)),
+            }
+        }
+        if !arguments.is_empty() {
+            return Err(Fault::new("unknown_argument"));
+        }
+        execute(args, &input[..], access)
+    }
+}

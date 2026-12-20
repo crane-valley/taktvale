@@ -80,12 +80,15 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn filename(id: &str) -> Result<String, Fault> {
-    if id.len() != 64
-        || !id
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 64
+        && id
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-    {
+}
+
+fn filename(id: &str) -> Result<String, Fault> {
+    if !valid_id(id) {
         return Err(Fault::new("invalid_artifact_id"));
     }
     Ok(format!("taktvale-{id}.json"))

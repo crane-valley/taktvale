@@ -200,9 +200,14 @@ fn publish(index: usize, p: &Preview) -> Result<(), Fault> {
     })
 }
 
-pub fn execute(args: &[String], input: impl Read) -> Result<(u8, Value), Fault> {
+pub fn execute(
+    args: &[String],
+    input: impl Read,
+    access: &crate::Access,
+) -> Result<(u8, Value), Fault> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     if let ["apply", id] = args.as_slice() {
+        access.check("apply", id)?;
         let preview: Preview = decode(&read_input(input, MAX_BYTES)?, "invalid_preview")?;
         if preview.id != *id {
             return Err(Fault::new("preview_mismatch"));
