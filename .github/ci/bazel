@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Keep negative-control builds in the same mode as the original build.
+if [[ ${1-} == --ignore_all_rc_files && ${2-} == build ]]; then
+  shift 2
+  case "$TAKTVALE_CHECKED" in
+    take|off) ;;
+    *) echo 'Invalid proof mode' >&2; exit 2 ;;
+  esac
+  exec "$TAKTVALE_BAZEL" --ignore_all_rc_files build "--define=checked=$TAKTVALE_CHECKED" "$@"
+fi
+exec "$TAKTVALE_BAZEL" "$@"

@@ -5,3 +5,4 @@ core/** text eol=lf
 space2/** text eol=lf
 games/** text eol=lf
 week2/** text eol=lf
+.github/ci/bazel text eol=lf
