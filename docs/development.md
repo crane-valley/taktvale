@@ -42,3 +42,24 @@ wsl -d Ubuntu-24.04 -- git --no-optional-locks --git-dir=/mnt/e/wktr/rattle/.bar
 ```
 
 The Windows worktree represents symlinks as text. Build on the native Linux filesystem using the archive from the bare repository.
+
+## Pull request checks
+
+Every pull request into `main` runs **Taktvale CI** against the proposed merge.
+The fast checks validate shell and Python syntax, compare recorded verdicts
+with executable hashes, test the core dependency guard, and exercise the pipe
+harness against Linux `cat`. Run them with `python3 -B tools/ci.py` on Linux.
+
+Only changes confined to README.md and Markdown under docs/ stop there.
+Other changes and manual runs build motion, room, cat and echo together,
+check proof settings and verdicts, run the binaries, and require the deliberate
+proof and dependency failures. Run `python3 -B -u tools/ci.py /absolute/path/to/rattle`
+with the bootstrapped compiler and pinned Bazel on PATH to reproduce this step.
+Update the CI targets and negative controls with changes to the fixtures.
+
+CI trusts the private [compiler snapshot](https://github.com/crane-valley/taktvale/releases/tag/ci-rattle-3237c1496bb7).
+It checks the archive, executable and Bazel digests and fetches the source
+revision pinned in the workflow. It does not repeat the compiler bootstrap
+or the two independent clean builds. Repeat those locally when upgrading
+the toolchain, then rotate the release asset and workflow pins together.
+Review the release and repository history before making the project public.
