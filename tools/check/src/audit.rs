@@ -252,7 +252,14 @@ pub fn controls(
         ensure!(source.matches(before).count() == 1, "Cannot apply {case}");
         let log = dest.join(format!("{case}.log"));
         fs::write(&path, source.replace(before, after))?;
-        let result = build(work, jobs, &[target], &log);
+        // Both the worker and respond consume the exact step contract. Build the
+        // library directly so parallel scheduling cannot hide respond's diagnostic.
+        let check = if case == "weak-step" {
+            "//formats/room_v1/frames:frames"
+        } else {
+            target
+        };
+        let result = build(work, jobs, &[check], &log);
         fs::write(&path, source)?;
         let text = fs::read_to_string(&log)?;
         if result? != Some(1)
