@@ -1,5 +1,6 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
+pub mod prediction;
 mod save;
 pub mod session;
 pub use save::{LoadError, SAVE_BYTES};
@@ -130,6 +131,11 @@ impl Default for Arena {
 }
 
 impl Arena {
+    /// Next input tick at this committed boundary.
+    pub fn tick(&self) -> u32 {
+        self.tick
+    }
+
     pub fn spawn(&mut self, slot: u8, side: Side, x: u8, y: u8, hp: u8) -> Result<Id, Error> {
         self.spawn_with_windup(slot, side, x, y, hp, 1)
     }

@@ -32,4 +32,4 @@ The [session library](../action/src/session.rs) owns a fixed inbox per player. A
 
 Use `{"kind":"disconnect"}` or `{"kind":"reconnect"}` as the operation for an explicit host lifecycle event. Connections start at 1. Reconnect requires the disconnected generation and increments it without resetting the rate counter. Session, actor generation and connection checks precede queuing.
 
-This is an offline test interface. Host code must supply trusted seat bindings and lifecycle decisions. Never forward a client's claimed actor, reconnect or disconnect as a trusted operation. The [network gates](design.md#network-acceptance-test) still require transport limits, identity checks, prediction, event delivery, recovery and separate-process measurements.
+This is an offline test interface. Host code must supply trusted seat bindings and lifecycle decisions. Never forward a client's claimed actor, reconnect or disconnect as a trusted operation. The [process lab](session-lab.md) exercises prediction, recovery and event delivery under simulated faults. The [network gates](design.md#network-acceptance-test) still require live transport checks.
