@@ -1,4 +1,5 @@
 mod combat;
+mod ordering;
 mod save;
 
 use super::*;
