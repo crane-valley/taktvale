@@ -6,10 +6,10 @@ At this milestone Room had a total one-tick transition, a version 1 codec and a 
 
 ## Original checks
 
-After [setting up the pinned compiler](development.md), run the following from the worktree in PowerShell.
+After [setting up the pinned compiler](development.md), [set `$Distro`](development.md#select-a-wsl-distribution-in-powershell) in PowerShell and run the following from the worktree.
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash tools/room.sh
+wsl.exe -d $Distro -- bash tools/room.sh
 ```
 
 The [runner](../tools/check/src/main.rs) prints an evidence directory under `~/taktvale-phase1/`. It builds in a fresh Linux workspace, archives the worker and completion witness with their theorem files and verdicts, then tests the archived executables. The [combined run record](room-results.json) contains input hashes, build settings, case counts and executable hashes. The large artifacts and mutation logs stay in that directory.

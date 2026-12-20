@@ -4,10 +4,10 @@ This experiment checks whether the pinned toolchain can produce executable evide
 
 ## Reproduce
 
-After the [environment setup](development.md), run the following from the Taktvale worktree.
+After the [environment setup](development.md), [set `$Distro`](development.md#select-a-wsl-distribution-in-powershell) in PowerShell and run the following from the Taktvale worktree.
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash tools/phase1.sh probes
+wsl.exe -d $Distro -- bash tools/phase1.sh probes
 ```
 
 Keep the source and toolchain unchanged while this runs. [The runner](../tools/check/src/main.rs) prints the evidence directory under `~/taktvale-phase1/probes-*`. It snapshots the experiment and creates two independent Bazel workspaces on the Linux filesystem. Both use the same bootstrapped compiler, pinned toolchain tree and downloaded dependencies. They start with separate output trees, ignore user configuration and disable disk and remote action caches. The wrapper checks the compiler against stage 5. These are two cold builds of the programs, with no second compiler bootstrap.

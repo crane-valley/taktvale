@@ -14,7 +14,7 @@ Run `bash tools/room.sh` from the worktree. Set `worker` to the absolute path of
 bash tools/viewer.sh "$worker"
 ```
 
-If you keep a verified copy at `~/taktvale-phase1/viewer-worker`, the argument is optional. Refresh that copy when changing the simulation. From PowerShell in the worktree, use `wsl -d Ubuntu-24.04 -- bash tools/viewer.sh`. The first build fetches graphics dependencies. The headless runner has a separate lockfile and no graphics dependencies.
+If you keep a verified copy at `~/taktvale-phase1/viewer-worker`, the argument is optional. Refresh that copy when changing the simulation. In PowerShell, [set `$Distro`](development.md#select-a-wsl-distribution-in-powershell) and run `wsl.exe -d $Distro -- bash tools/viewer.sh` from the worktree. The first build fetches graphics dependencies. The headless runner has a separate lockfile and no graphics dependencies.
 
 | Key | Action |
 | --- | --- |

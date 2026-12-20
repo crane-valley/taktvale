@@ -4,10 +4,10 @@ This checkpoint tests one fixed Room layout and the feasibility of keeping a pip
 
 ## Reproduce
 
-Prepare and bootstrap the [pinned toolchain](development.md), then run this command in the feature worktree.
+Bootstrap the [pinned toolchain](development.md), then [set `$Distro`](development.md#select-a-wsl-distribution-in-powershell) in PowerShell and run this command from the feature worktree.
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash tools/contact.sh
+wsl.exe -d $Distro -- bash tools/contact.sh
 ```
 
 The [runner](../tools/check/src/main.rs) prints a fresh evidence directory under `~/taktvale-phase1/`. Keep the sources unchanged until it exits. It saves the explicit dependency graph, Bazel rules, build log, executables, theorem files, verdicts and rejection diagnostic. A successful run writes `passed.json`. Compare the hashes in [the recorded run](contact-results.json) before reusing its results. The [toolchain trust assumptions](probes.md#trust-boundary) still apply.

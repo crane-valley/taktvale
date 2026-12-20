@@ -4,10 +4,10 @@ This checkpoint covers movement in [Room v1](design.md#6-room-rules-version-1). 
 
 ## Reproduce
 
-After [bootstrapping the pinned compiler](development.md), run this from the Taktvale worktree in PowerShell.
+After [bootstrapping the pinned compiler](development.md), [set `$Distro`](development.md#select-a-wsl-distribution-in-powershell) in PowerShell and run this from the Taktvale worktree.
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash tools/movement.sh
+wsl.exe -d $Distro -- bash tools/movement.sh
 ```
 
 The [runner](../tools/check/src/main.rs) stages the movement packages in a new Linux workspace. It checks core dependencies, builds two executables with proof checking enabled, compares each binary against its own verdict, runs the archived binaries, and rejects three faulty variants. It writes the inputs and results under the printed `~/taktvale-phase1/movement-*` directory. The [historical run before the Rust migration](movement-results.json) includes file hashes, dependency flags, case counts and timings. The [toolchain trust assumptions](probes.md#trust-boundary) still apply.
