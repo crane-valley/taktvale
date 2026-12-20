@@ -12,6 +12,7 @@ fn main() {
         "src/session.rs",
         "src/prediction.rs",
         "src/world.rs",
+        "src/world/ring.rs",
         "src/wire.rs",
         "src/wire/codec.rs",
         "src/scenario/session.rs",

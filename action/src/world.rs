@@ -11,6 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod ring;
+use ring::Ring;
+
 const SLOTS: [&str; 3] = ["a.save", "b.save", "c.save"];
 const MAX: usize = 8 + SAVE_BYTES + 32;
 const STAGING: &str = "pending.tmp";
@@ -110,7 +113,11 @@ impl Store {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        if read(&stage)? != bytes {
+        let mut written = Vec::new();
+        File::open(&stage)?
+            .take(bytes.len() as u64 + 1)
+            .read_to_end(&mut written)?;
+        if written != bytes {
             return Err(invalid("World write verification failed"));
         }
         fs::rename(&stage, target)?;
@@ -129,6 +136,7 @@ enum Slot {
 /// One full checkpoint per committed step, so recovery has no log tail.
 /// A failed publish ends the session. Reopen to resolve ambiguous failures.
 pub struct World {
+    ring: Option<Ring>,
     store: Store,
     session: Session,
     epoch: u32,
@@ -140,18 +148,35 @@ pub struct World {
 impl World {
     /// Create a new directory. Never initialize an existing world implicitly.
     pub fn create(dir: &Path, arena: Arena) -> io::Result<Self> {
+        Self::initialize(dir, arena, false)
+    }
+
+    /// Opt in to a fixed-size checkpoint ring for new worlds only.
+    pub fn create_ring(dir: &Path, arena: Arena) -> io::Result<Self> {
+        Self::initialize(dir, arena, true)
+    }
+
+    fn initialize(dir: &Path, arena: Arena, use_ring: bool) -> io::Result<Self> {
         fs::create_dir(dir)?;
         let store = Store::lock(dir)?;
-        store.publish(EPOCH, &encode(b"TVE1", 1, &[]))?;
-        for name in &SLOTS[1..] {
-            store.publish(name, &encode(b"TVP1", 1, &[]))?;
-        }
-        store.publish(SLOTS[0], &encode(b"TVW1", 1, &arena.save()))?;
+        let ring = if use_ring {
+            let ring = Ring::create(&store, arena)?;
+            store.publish(EPOCH, &encode(b"TVE2", 1, &[]))?;
+            Some(ring)
+        } else {
+            store.publish(EPOCH, &encode(b"TVE1", 1, &[]))?;
+            for name in &SLOTS[1..] {
+                store.publish(name, &encode(b"TVP1", 1, &[]))?;
+            }
+            store.publish(SLOTS[0], &encode(b"TVW1", 1, &arena.save()))?;
+            None
+        };
         #[cfg(unix)]
         if let Some(parent) = store.dir.parent() {
             flush_directory(parent)?;
         }
         Ok(Self {
+            ring,
             store,
             session: Session::new(1, arena),
             epoch: 1,
@@ -172,21 +197,44 @@ impl World {
         if !regular(&counter)? {
             return Err(invalid("Missing session generation"));
         }
-        let last = checked(&read(&counter)?, b"TVE1", 0)?
-            .ok_or_else(|| invalid("Damaged session generation"))?;
+        let header = read(&counter)?;
+        let tag = if header.starts_with(b"TVE2") {
+            b"TVE2"
+        } else {
+            b"TVE1"
+        };
+        let last =
+            checked(&header, tag, 0)?.ok_or_else(|| invalid("Damaged session generation"))?;
         let epoch = last
             .checked_add(1)
             .ok_or_else(|| invalid("Session generation exhausted"))?;
+        let mut ring = if tag == b"TVE2" {
+            for name in SLOTS {
+                if regular(&store.dir.join(name))? {
+                    return Err(invalid("Mixed checkpoint formats"));
+                }
+            }
+            Some(Ring::open(&store)?)
+        } else {
+            if regular(&store.dir.join(ring::NAME))? {
+                return Err(invalid("Mixed checkpoint formats"));
+            }
+            None
+        };
         let mut slots = [Slot::Damaged; 3];
         let mut newest: Option<Arena> = None;
         let mut damaged = 0;
         for (index, name) in SLOTS.iter().enumerate() {
-            let path = store.dir.join(name);
-            if !regular(&path)? {
-                damaged += 1;
-                continue;
-            }
-            let bytes = read(&path)?;
+            let bytes = if let Some(ring) = &mut ring {
+                ring.read(index)?
+            } else {
+                let path = store.dir.join(name);
+                if !regular(&path)? {
+                    damaged += 1;
+                    continue;
+                }
+                read(&path)?
+            };
             if bytes.starts_with(b"TVP1") {
                 match checked(&bytes, b"TVP1", 0)? {
                     Some(1) => slots[index] = Slot::Empty,
@@ -216,8 +264,9 @@ impl World {
         if damaged > 0 && !allow_recovery {
             return Err(invalid("Damaged checkpoint requires explicit recovery"));
         }
-        store.publish(EPOCH, &encode(b"TVE1", epoch, &[]))?;
+        store.publish(EPOCH, &encode(tag, epoch, &[]))?;
         Ok(Self {
+            ring,
             store,
             epoch,
             session: Session::new(epoch, arena),
@@ -265,10 +314,12 @@ impl World {
             .min_by_key(|(_, t)| **t)
             .unwrap()
             .0;
-        self.store.publish(
-            SLOTS[slot],
-            &encode(b"TVW1", self.epoch, &self.session.snapshot()),
-        )?;
+        let bytes = encode(b"TVW1", self.epoch, &self.session.snapshot());
+        if let Some(ring) = &mut self.ring {
+            ring.write(slot, &bytes)?;
+        } else {
+            self.store.publish(SLOTS[slot], &bytes)?;
+        }
         self.slots[slot] = Slot::Saved(self.session.boundary());
         self.stopped = false;
         Ok(result)

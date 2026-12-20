@@ -131,11 +131,26 @@ fn interrupted_writer() {
         return;
     };
     let root = Path::new("world");
-    let mut world = World::create(root, arena()).unwrap();
+    let mut world = if cut == "ring-partial" || cut == "ring-published" {
+        World::create_ring(root, arena()).unwrap()
+    } else {
+        World::create(root, arena()).unwrap()
+    };
     assert_eq!(world.deliver(attack(1, 0)).unwrap(), Receipt::Queued);
     world.advance().unwrap();
     world.deliver(attack(1, 6)).unwrap();
-    if cut == "partial" {
+    if cut == "ring-partial" {
+        use std::io::{Seek, SeekFrom};
+        let (next, _) = world.session.advance().unwrap();
+        let mut f = File::options()
+            .write(true)
+            .open(root.join(ring::NAME))
+            .unwrap();
+        f.seek(SeekFrom::Start(8192)).unwrap();
+        f.write_all(&encode(b"TVW1", 1, &next.after.save())[..44])
+            .unwrap();
+        f.sync_all().unwrap();
+    } else if cut == "partial" {
         let mut partial = File::create_new(root.join(STAGING)).unwrap();
         partial.write_all(b"TVW1").unwrap();
         partial.sync_all().unwrap();
@@ -147,7 +162,7 @@ fn interrupted_writer() {
             .unwrap();
         staged.sync_all().unwrap();
     } else {
-        assert_eq!(cut, "published");
+        assert!(cut == "published" || cut == "ring-published");
         world.advance().unwrap();
     }
     File::create_new("ready").unwrap();
@@ -158,7 +173,13 @@ fn interrupted_writer() {
 #[test]
 fn killed_writer_releases_lock_and_replays_from_the_last_published_tick() {
     use std::time::{Duration, Instant};
-    for cut in ["partial", "staged", "published"] {
+    for cut in [
+        "partial",
+        "staged",
+        "published",
+        "ring-partial",
+        "ring-published",
+    ] {
         let path = Cleanup::new();
         let root = path.0.parent().unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
@@ -183,7 +204,11 @@ fn killed_writer_releases_lock_and_replays_from_the_last_published_tick() {
         child.kill().unwrap();
         assert!(!child.wait().unwrap().success());
         assert!(blocked);
-        let mut world = World::resume(&path.0, false).unwrap();
+        if cut == "ring-partial" {
+            assert!(World::resume(&path.0, false).is_err());
+        }
+        let mut world = World::resume(&path.0, cut == "ring-partial").unwrap();
+        assert_eq!(world.damaged_on_open(), usize::from(cut == "ring-partial"));
         assert_eq!(world.deliver(attack(1, 6)).unwrap(), Receipt::StaleSession);
         let mut expected = arena();
         expected
@@ -192,7 +217,7 @@ fn killed_writer_releases_lock_and_replays_from_the_last_published_tick() {
                 action: Action::Attack,
             }])
             .unwrap();
-        if cut == "published" {
+        if cut == "published" || cut == "ring-published" {
             expected.step(&[]).unwrap();
         }
         assert_eq!(world.snapshot().unwrap(), expected.save());
@@ -233,4 +258,48 @@ fn releasing_writer_unlocks_even_if_another_descriptor_is_open() {
     drop(inherited);
     assert!(World::resume(&path.0, false).is_err());
     drop(reopened);
+}
+
+#[test]
+fn ring_reuses_space_recovers_two_backups_and_refuses_mixed_layouts() {
+    let path = Cleanup::new();
+    let mut w = World::create_ring(&path.0, arena()).unwrap();
+    let file = path.0.join(ring::NAME);
+    let mut history = vec![w.snapshot().unwrap()];
+    for _ in 0..20 {
+        w.advance().unwrap();
+        history.push(w.snapshot().unwrap());
+    }
+    drop(w);
+    let mut bytes = fs::read(&file).unwrap();
+    assert_eq!(bytes.len(), 12288);
+    let held = World::resume(&path.0, false).unwrap();
+    assert_eq!(held.snapshot().unwrap(), history[20]);
+    assert!(World::resume(&path.0, false).is_err());
+    drop(held);
+    bytes[4096 + 17] ^= 1;
+    bytes[8192 + 35] ^= 1;
+    fs::write(&file, &bytes).unwrap();
+    assert!(World::resume(&path.0, false).is_err());
+    let mut recovered = World::resume(&path.0, true).unwrap();
+    assert_eq!(recovered.generation(), 3);
+    assert_eq!(recovered.damaged_on_open(), 2);
+    assert_eq!(recovered.snapshot().unwrap(), history[18]);
+    for saved in &history[19..] {
+        recovered.advance().unwrap();
+        assert_eq!(&recovered.snapshot().unwrap(), saved);
+    }
+    drop(recovered);
+    drop(World::resume(&path.0, false).unwrap());
+    let extra = path.0.join(SLOTS[0]);
+    fs::write(&extra, b"unrelated").unwrap();
+    assert!(World::resume(&path.0, true).is_err());
+    fs::remove_file(extra).unwrap();
+    File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_len(8192)
+        .unwrap();
+    assert!(World::resume(&path.0, true).is_err());
 }
