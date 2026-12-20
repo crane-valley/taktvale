@@ -62,10 +62,25 @@ The Windows worktree represents symlinks as text. Build on the native Linux file
 
 Every pull request into `main` runs **Taktvale CI** against the proposed merge. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
-Only changes confined to README.md and Markdown under docs/ stop there. Other changes and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
+Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 
 ```bash
 cargo run --release --locked --manifest-path tools/check/Cargo.toml -- ci "$PWD" "$RATTLE_ROOT" 1
 ```
 
-CI trusts the private [compiler snapshot](https://github.com/crane-valley/taktvale/releases/tag/ci-rattle-3237c1496bb7). It checks the archive, executable and Bazel digests and fetches the source revision pinned in the workflow. It does not repeat the compiler bootstrap or the two independent clean builds. Repeat those locally when upgrading the toolchain, then rotate the release asset and workflow pins together. Review the release and repository history before making the project public.
+Pull requests use the [checked Linux release](https://github.com/crane-valley/rattle/releases/tag/cv-rattle-3237c1496bb7-1).
+CI verifies the GitHub release attestation and the pinned SHA-256 digests in
+`toolchain.lock` before using any records. A missing or mismatched record fails
+the build. There are no partial cache matches or PR-writable proof stores.
+
+Rattle's `checked=take` trusts the producer of the logic and standard library
+records. It does not recheck them. The root module and all project code,
+program theorems, verdicts and negative controls run on every code change.
+See the [threat model](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md).
+
+Manual runs and the Sunday 03:17 UTC audit use only the authenticated bootstrap
+compiler and rebuild without records. Run this path against the exact release
+commit before shipping. During an upgrade, independently regenerate and compare
+the proof archive, then review the release names, source and recipe commits,
+and digests together. Neither path repeats the compiler bootstrap. Its final
+stages must match, but the compiler itself remains a trusted input.

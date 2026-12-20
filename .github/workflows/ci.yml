@@ -4,21 +4,25 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 0'
 
 permissions:
   contents: read
+  attestations: read
 
 concurrency:
-  group: taktvale-ci-${{ github.event.pull_request.number || github.ref }}
+  group: taktvale-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
     name: Taktvale CI
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
+      TAKTVALE_CHECKED: ${{ github.event_name == 'pull_request' && 'take' || 'off' }}
     defaults:
       run:
         shell: bash
@@ -38,25 +42,40 @@ jobs:
             fi
           fi
 
-      - name: Fetch the private compiler
+      - name: Authenticate the release and check the pinned digests
         if: steps.scope.outputs.docs != 'true'
         working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api -H 'Accept: application/octet-stream' repos/crane-valley/taktvale/releases/assets/908318872 > compiler.tar.gz
-          echo 'f9dbc5adfc4ef2a19e4adc60a85b23b93bdca9899b83e6a5a66a7a1aa4bf2d57  compiler.tar.gz' | sha256sum -c -
-
-      - name: Check scripts, evidence and host pipe harness
-        run: |
-          for script in tools/*.sh; do bash -n "$script"; done
-          grep -Fx "NIGHTLY=$RUSTUP_TOOLCHAIN" toolchain.lock
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
-          rustc -Vv | grep -Fx 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0'
-          manifest=tools/check/Cargo.toml
-          cargo fmt --manifest-path "$manifest" --check
-          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
-          cargo test --locked --manifest-path "$manifest"
+          lock="$GITHUB_WORKSPACE/toolchain.lock"
+          read_pin() {
+            local value
+            value=$(sed -n "s/^$1=//p" "$lock")
+            [[ "$value" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            printf '%s' "$value"
+          }
+          if [[ "$TAKTVALE_CHECKED" == take ]]; then
+            tag=cv-rattle-3237c1496bb7-1
+            asset=rattle-3237c1496bb7-linux-x86_64-1.tar.gz
+            digest=$(read_pin RATTLE_BUNDLE_SHA)
+          else
+            tag=cv-bootstrap-3237c1496bb7-1
+            asset=bootstrap-3237c1496bb7-linux-x86_64-1.tar.gz
+            digest=$(read_pin RATTLE_BOOTSTRAP_SHA)
+          fi
+          gh release download "$tag" -R crane-valley/rattle -p "$asset"
+          echo "$digest  $asset" | sha256sum -c -
+          gh release verify-asset "$tag" "$asset" -R crane-valley/rattle
+          mkdir bundle
+          tar -xzf "$asset" -C bundle
+          cd bundle
+          grep -Fx "source=3237c1496bb7566637d2bacf51c67d8c984d4e56" BUILD-INFO
+          echo "$(read_pin RATTLE_COMPILER_SHA)  rattle" | sha256sum -c -
+          if [[ "$TAKTVALE_CHECKED" == take ]]; then
+            grep -Fx "recipe=c74768acc5c07a166f378e1044837b609c11f8fa" BUILD-INFO
+            echo "$(read_pin RATTLE_PROOFS_SHA)  checked.tar.gz" | sha256sum -c -
+          fi
 
       - name: Prepare the pinned Linux toolchain
         if: steps.scope.outputs.docs != 'true'
@@ -75,12 +94,28 @@ jobs:
           git init -q --bare source.git
           git --git-dir=source.git fetch --depth=1 --no-tags https://github.com/crane-valley/rattle.git "$rev"
           git --git-dir=source.git archive "$rev" rattle antt x86-model | tar -xf -
-          tar -xzf ../compiler.tar.gz rattle/build/rattle
-          echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/build/rattle' | sha256sum -c -
+          install -Dm755 ../bundle/rattle rattle/build/rattle
+          if [[ "$TAKTVALE_CHECKED" == take ]]; then
+            tar -xzf ../bundle/checked.tar.gz -C rattle/build
+          fi
+
+      - name: Check scripts, evidence and host pipe harness
+        run: |
+          for script in tools/*.sh; do bash -n "$script"; done
+          grep -Fx "NIGHTLY=$RUSTUP_TOOLCHAIN" toolchain.lock
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
+          rustc -Vv | grep -Fx 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0'
+          manifest=tools/check/Cargo.toml
+          cargo fmt --manifest-path "$manifest" --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
 
       - name: Build, prove and exercise the checked executables
         if: steps.scope.outputs.docs != 'true'
         run: |
+          export TAKTVALE_BAZEL="$RUNNER_TEMP/bazel"
+          export PATH="$GITHUB_WORKSPACE/.github/ci:$PATH"
+          echo "Rattle proof mode: $TAKTVALE_CHECKED"
           rev=3237c1496bb7566637d2bacf51c67d8c984d4e56
-          PATH="$RUNNER_TEMP:$PATH" cargo run --release --locked --manifest-path tools/check/Cargo.toml -- \
+          cargo run --release --locked --manifest-path tools/check/Cargo.toml -- \
             ci "$GITHUB_WORKSPACE" "$RUNNER_TEMP/$rev/rattle" 1
