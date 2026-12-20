@@ -13,6 +13,7 @@ fn main() {
         "src/compare.rs",
         "src/scenario/reduce.rs",
         "src/artifact.rs",
+        "src/windup.rs",
         "examples/crossfire.json",
         "scenario.schema.json",
         "compare.schema.json",

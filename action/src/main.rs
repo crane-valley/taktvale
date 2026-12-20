@@ -1,6 +1,7 @@
 mod artifact;
 mod compare;
 mod scenario;
+mod windup;
 
 use scenario::{Fault, Scenario, reduce::MAX_ATTEMPTS};
 use serde_json::{Value, json};
@@ -24,6 +25,9 @@ fn read_input(input: impl Read, limit: u64) -> Result<Vec<u8>, Fault> {
 }
 
 fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault> {
+    if args.first().is_some_and(|op| op == "windup") {
+        return windup::execute(&args[1..], input);
+    }
     match args.as_slice() {
         [op] | [op, _] if op == "reduce" => {
             let limit = args.get(1).map_or(Ok(MAX_ATTEMPTS), |v| {
@@ -57,7 +61,11 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
                 json!({
                     "schema": serde_json::from_str::<Value>(SCHEMA).unwrap(),
                     "max_bytes": MAX_BYTES,
-                    "operations": ["sample", "schema", "run", "inspect", "compare", "reduce", "save", "replay"],
+                    "operations": ["sample", "schema", "run", "inspect", "compare", "reduce", "save", "replay", "windup"],
+                    "windup": {
+                        "operations":["show","preview ACTOR TICKS","apply ID","undo ACTOR REVISION","run [VERSION]"],
+                        "max_ticks":taktvale_action::MAX_WINDUP, "max_bytes":windup::MAX_BYTES, "max_records":windup::CAPACITY
+                    },
                     "reduce": {"max_attempts": MAX_ATTEMPTS,"input":"schema"},
                     "artifact": {"version":1,"max_bytes":artifact::MAX_BYTES,"id":"sha256","file":"taktvale-<id>.json"},
                     "compare": {
@@ -94,7 +102,7 @@ fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
 fn main() -> ExitCode {
     let args = std::env::args_os()
         .skip(1)
-        .take(4)
+        .take(5)
         .map(|s| s.into_string().map_err(|_| Fault::new("usage")))
         .collect::<Result<Vec<_>, _>>();
     let (code, mut result) = args
@@ -105,7 +113,11 @@ fn main() -> ExitCode {
                 "artifact_exists"
                 | "artifact_mismatch"
                 | "invalid_artifact_id"
-                | "storage_denied" => 4,
+                | "storage_denied"
+                | "preview_mismatch"
+                | "stale_undo"
+                | "revision_conflict"
+                | "history_limit" => 4,
                 _ => 2,
             };
             (code, json!({"error":err}))
@@ -120,7 +132,7 @@ fn main() -> ExitCode {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale sample | schema | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original]"
+            "taktvale sample | schema | run [--sample] | inspect TICK [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     if writeln!(io::stdout().lock(), "{result}").is_err() {
