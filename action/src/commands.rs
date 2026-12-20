@@ -45,6 +45,7 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
+            Document("encounter") => scenario::hunt::schema(),
             Document("scene") => scenario::room3::schema(),
             Document("scenes") => {
                 root["$defs"] = json!({"scene":scenario::room3::schema()});
@@ -123,6 +124,39 @@ const COMMANDS: &[Command] = &[
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
         &[],
+    ),
+    command(
+        "hunt schema",
+        "Discover encounter bounds, attack paths and timing fields.",
+        &[],
+        &[],
+    ),
+    command(
+        "hunt sample",
+        "Read the editable Bellback encounter for four players.",
+        &[],
+        &[],
+    ),
+    command(
+        "hunt run",
+        "Replay a cooperative encounter. Omit encounter to fight Bellback.",
+        &[Document("encounter")],
+        &["encounter"],
+    ),
+    command(
+        "hunt inspect",
+        "Explain hits and misses at a zero-based tick, including attack samples and zones.",
+        &[
+            Number("tick", 0, taktvale_action::hunt::MAX_TICKS - 1),
+            Document("encounter"),
+        ],
+        &["encounter"],
+    ),
+    command(
+        "hunt profile",
+        "Compare instrumented and ordinary traces. Return timing percentiles and up to 16 slowest ticks.",
+        &[Document("encounter")],
+        &["encounter"],
     ),
     command(
         "room3 schema",
@@ -278,7 +312,7 @@ impl Command {
                 if !self.optional.contains(&name) {
                     return Err(Fault::at("missing_argument", name));
                 }
-                if matches!(name, "scenario" | "script" | "scene") {
+                if matches!(name, "scenario" | "script" | "scene" | "encounter") {
                     args.push("--sample".into());
                 }
                 continue;

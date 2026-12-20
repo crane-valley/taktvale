@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 24);
+    assert_eq!(tools.len(), 29);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -491,6 +491,47 @@ fn room3_uses_the_same_bounded_read_only_routes() {
     );
     assert_eq!(
         c.call("room3_run", json!({"file":"forbidden"}))["error"]["code"],
+        "unknown_argument"
+    );
+}
+
+#[test]
+fn hunt_explains_the_same_windows_in_both_interfaces() {
+    let mut c = Client::ready(&[], None);
+    for op in ["schema", "sample"] {
+        assert_eq!(
+            c.call(&format!("hunt_{op}"), json!({})),
+            invoke(&["hunt", op], &[], 0)
+        );
+    }
+    let mut scene = c.call("hunt_sample", json!({}))["encounter"].clone();
+    let run = invoke(&["hunt", "run", "--sample"], &[], 0);
+    assert_eq!(c.call("hunt_run", json!({"encounter":scene})), run);
+    let shot = c.call("hunt_inspect", json!({"tick":62}));
+    assert_eq!(shot, invoke(&["hunt", "inspect", "62", "--sample"], &[], 0));
+    assert_eq!(shot["checks"][0]["distance_squared"], 47728404);
+    assert_eq!(shot["events"]["strikes"][0]["zone"], "crown");
+    let next = c.call("hunt_inspect", json!({"tick":63}));
+    assert_eq!(next["checks"][0]["result"], "already_hit");
+    let profile = c.call("hunt_profile", json!({}));
+    assert_eq!(profile["matches"], true);
+    assert_eq!(profile["instrumented_trace"], run["trace"]);
+    assert_eq!(profile["profile"]["slowest"].as_array().unwrap().len(), 16);
+    assert_eq!(
+        c.call("hunt_inspect", json!({"tick":3600})),
+        invoke(&["hunt", "inspect", "3600", "--sample"], &[], 2)
+    );
+    scene["ticks"] = json!(40);
+    scene["offline"] = json!([]);
+    for code in [5, 2] {
+        assert_eq!(
+            c.call("hunt_run", json!({"encounter":scene})),
+            invoke(&["hunt", "run"], scene.to_string().as_bytes(), code)
+        );
+        scene["weapons"]["light"]["path"][0][0] = json!(2);
+    }
+    assert_eq!(
+        c.call("hunt_run", json!({"path":"x"}))["error"]["code"],
         "unknown_argument"
     );
 }

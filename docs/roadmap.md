@@ -10,6 +10,8 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 **3D prototype.** [Lantern Tor](lantern-tor.md) exercises integer capsule motion, scripted traversal, tick inspection and first-difference reports on Windows and Linux. The [3D player](lantern-player.md) shares history with the 2D host and records editable routes. Camera, depth and contact captures match the predefined limits on two tested Vulkan adapters. Independent agent trials and a proof of the motion rules remain open.
 
+**Cooperative combat.** [Bellback](bellback.md) supports four seats, sampled attack paths, reconnecting participants, one award per contributor and contact inspection. The offline half-hour trace matches on both platforms. Live sessions and agent evaluation have separate gates.
+
 ## Seven phases
 
 | Phase | Playable experiment | Criteria for advancing, plus [agent trials](#coding-agent-acceptance) from Phase 2 |

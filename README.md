@@ -2,6 +2,8 @@
 
 Taktvale is a game engine research project focused on deterministic simulation for cooperative 3D action games and persistent worlds.
 
+**[Run Bellback](docs/bellback.md)** to replay four fighters against one large opponent. Edit attack timing and paths in JSON. Inspect a disputed hit and compare an instrumented run to ordinary playback.
+
 **[Play Lantern Tor](docs/lantern-player.md)** on Windows or Linux. Run, jump and light three beacons on a floating island. Record your inputs as an [editable scene](docs/lantern-tor.md), replay it through the CLI or MCP, and inspect a contact from three cameras.
 
 ![A jump to the second light in Lantern Tor at tick 152](docs/lantern-tor.png)
