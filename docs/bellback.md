@@ -1,5 +1,7 @@
 # Bellback at Reed Hollow
 
+[Run a loopback party](party.md) to compare the offline result with separate client processes and a saved command stream.
+
 ## Run, edit and inspect
 
 Build the `taktvale` CLI in [action](../action) with

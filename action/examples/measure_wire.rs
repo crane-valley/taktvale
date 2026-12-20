@@ -3,6 +3,8 @@ use serde_json::{Value, json};
 use std::{hint::black_box, time::Instant};
 use taktvale_action::{
     Action, Arena, Command, Side,
+    hunt::{Button, Command as Move, Orders},
+    party,
     wire::{Request, Response},
 };
 
@@ -104,5 +106,36 @@ fn main() {
     report["decode_commit"] = measure(|| Response::decode(black_box(&y)).unwrap());
     report["save"] = measure(|| black_box(&arena).save());
     report["load"] = measure(|| Arena::load(black_box(&state)).unwrap());
+    let input = Move {
+        x: 1,
+        z: -1,
+        button: Button::Heavy,
+    };
+    let orders = Orders {
+        online: [true, true, false, true],
+        commands: [
+            input,
+            Move {
+                x: -1,
+                z: 1,
+                button: Button::Wait,
+            },
+            Move::default(),
+            Move {
+                x: 0,
+                z: -1,
+                button: Button::Dodge,
+            },
+        ],
+    };
+    let turn = party::encode_turn(orders).unwrap();
+    let packet = party::encode_input(1, 18740, input).unwrap();
+    assert_eq!(party::decode_turn(turn).unwrap(), orders);
+    assert_eq!(party::decode_input(packet, 1, 18740).unwrap(), input);
+    report["party"] = json!({"input_bytes":packet.len(),"turn_bytes":turn.len(),
+        "encode_input":measure(||party::encode_input(black_box(1),black_box(18740),black_box(input)).unwrap()),
+        "decode_input":measure(||party::decode_input(black_box(packet),black_box(1),black_box(18740)).unwrap()),
+        "encode_turn":measure(||party::encode_turn(black_box(orders)).unwrap()),
+        "decode_turn":measure(||party::decode_turn(black_box(turn)).unwrap())});
     println!("{report}");
 }
