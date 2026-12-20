@@ -1,12 +1,14 @@
 # Taktvale engine design
 
-Design 0.2 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.3 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
 Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the first 2D experiment. Player counts and performance numbers are research targets. Document versions are independent of save and protocol versions.
 
 ## 1. Goals and boundaries
+
+**Coding agent usability is an engine goal from Phase 2.** A developer should be able to give an agent a failing replay or a proposed rule change and receive a reproducible explanation, a reviewable change when needed, and evidence of its effects. The developer must be able to repeat the checks locally without the agent. The [agent workflow gates](roadmap.md#coding-agent-acceptance) apply alongside gameplay, portability and performance requirements.
 
 | Workload | First experiment | Scope |
 | --- | --- | --- |
@@ -45,6 +47,27 @@ The [host history](../host/history/src/lib.rs) takes state, input and event type
 | Host | `host/local` owns input editing, the child process, and display. | Split into `host/server` and `host/client`. Specify network traffic separately from local IPC. |
 
 In Phase 1, run the same history and correction tests against a counter with no coordinates. Reject dependencies from shared host code to Room types. In Phase 4, run both 2D and 3D tests through the same history code. Revisit the boundary if that code needs dimension-specific branches.
+
+### Development tools for coding agents
+
+Phase 2 introduces one versioned Rust command API. Implement the headless CLI first and generate a local Model Context Protocol (MCP) adapter from the same definitions. A future editor uses those commands too. Keep the CLI usable offline without an editor or model account. Bundle the supported operations, schemas, limits and examples with each build.
+
+| Operation | Phase 2 contract |
+| --- | --- |
+| Validate and run | Validate a bounded text scenario with versioned content, initial state, named actions, tick limits and explicit goals. Compile it to canonical inputs. Support scripted playback and bounded automated play toward a goal. Record actual accepted inputs, external decisions and any random generator version, state and seed. |
+| Inspect and compare | At source tick `t`, expose commands, `S[t]`, `S[t+1]` and `E[t]`. Find the first differing input, state field and ordered event separately, with expected and observed values and stable IDs. Distinguish a changed input from divergence under identical inputs. |
+| Reproduce a failure | Keep the original case, rule and content versions, build identities and failure signature. Reduce the case while preserving the check, diagnostic code, field and actor roles. Recheck each candidate from a legal starting state. Save the smallest case found and the search limit. Rerun by artifact ID through a fixed command. |
+| Edit and undo | Preview a typed change to project data. Bind the diff to the content hashes of the affected files and dependencies. Validate the complete change and recheck the base at atomic commit. Reject conflicts without partial effects. Record the actor, before and after hashes and inverse change. Undo checks the resulting revision before restoring the previous active version. |
+
+Keep gameplay data in immutable versions. An edit creates a new content identity and moves the active reference. Undo moves that reference back. Retain both versions for replay. Follow the [version policy](languages.md#evidence-and-trust). For a deliberate rule change, run each version against its own expectations and review intentional differences explicitly. Identify the implementation, target and checks behind each claim. The [Room worker proof](io-history.md) covers only its stated contracts.
+
+**Results.** Return versioned JSON with stable diagnostic codes, affected fields, limits reached and artifact IDs. Reject unsupported versions and unknown input fields. Bound input size, simulation and search work, artifact storage and response size. Page large results against a fixed revision and flag omissions. Keep timing and diagnostics outside logical equality. Use standard output only for results or MCP frames and send logs to standard error.
+
+Report each goal as passed, failed, untested or budget exhausted. A playtest with no goals is invalid. Denied access, path escapes and revision conflicts are refusals with distinct diagnostic codes. A playtest passes only when every goal passes. A violation fails the run even if other goals were skipped. Otherwise, missing coverage or an exhausted search leaves the result incomplete. Map success, invalid request, refusal, failed check and incomplete run to distinct CLI exit codes. Return the same structured status, codes and logical data through MCP. Exclude transport IDs and timing from parity comparisons.
+
+**Access.** Default to read-only project access. Require explicit authorization for the exact proposed write, including undo. Confine data reads, writes and artifacts to approved roots, reject traversal and link escapes, and treat replay strings as data. Expose no shell, arbitrary code execution or live state mutation through the adapter. Run agent source edits in an isolated worktree with protected evaluation inputs. Keep development interfaces out of distributed clients, player hosts and dedicated servers.
+
+Extend the versioned API for each later [phase trial](roadmap.md#later-phase-trials). Apply the same access, result and resource rules. Restrict fault injection to isolated local test sessions. Record delivery schedules separately from accepted commands so developers can reproduce a network fault or replay the authoritative outcome independently.
 
 ## 2. What determinism covers
 
