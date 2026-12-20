@@ -6,6 +6,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+taktvale-room = { path = "../../host/room" }
 taktvale-history = { path = "../../host/history" }
 anyhow = "1"
 roxmltree = "0.21"

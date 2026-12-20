@@ -1,93 +1,12 @@
 pub mod replay;
-use crate::{
-    io,
-    movement::{Board, Cases, Point, fixture, walk},
-};
+use crate::{io, movement::Cases};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct State {
-    tick: u32,
-    a: Point,
-    b: Point,
-    latch: bool,
-    done: bool,
-}
-type Slot = (State, [u8; 2]);
-const SPAWN: State = State {
-    tick: 0,
-    a: (9216, 9216),
-    b: (29696, 9216),
-    latch: false,
-    done: false,
-};
+use taktvale_room::{Board, SPAWN, Slot, State, fixture, reply};
 const MAX: u32 = u32::MAX;
 const ID: u64 = 0xfedcba9876543210;
-
-impl State {
-    fn on(self, m: &Board, device: u8) -> bool {
-        [self.a, self.b]
-            .iter()
-            .any(|&(x, y)| m[((y + 1024) / 4096 * 16 + (x + 1024) / 4096) as usize] == device)
-    }
-    fn step(self, m: &Board, key: u8) -> Slot {
-        let mut s = Self {
-            tick: self.tick.checked_add(1).unwrap(),
-            ..self
-        };
-        if s.done {
-            return (s, [0, 0]);
-        }
-        s.a = walk(m, s.a, key & 15);
-        s.b = walk(m, s.b, key >> 4);
-        let mut toggle = 0;
-        if s.on(m, 2) && !self.on(m, 2) {
-            s.latch = !s.latch;
-            toggle = 1 + u8::from(s.latch);
-        }
-        s.done = s.latch && s.on(m, 3);
-        (s, [toggle, u8::from(s.done)])
-    }
-    fn encode(self) -> [u8; 22] {
-        let mut bytes = [0; 22];
-        bytes[..4].copy_from_slice(&self.tick.to_le_bytes());
-        for (dst, value) in bytes[4..20]
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip([self.a.0, self.a.1, self.b.0, self.b.1])
-        {
-            dst.copy_from_slice(&value.to_le_bytes());
-        }
-        bytes[20] = self.latch.into();
-        bytes[21] = self.done.into();
-        bytes
-    }
-    fn request(self, m: &Board, key: u8, id: u64) -> [u8; 246] {
-        let mut q = [0; 246];
-        q[..8].copy_from_slice(b"RD2D\x01\x01\x00\x01");
-        q[8..16].copy_from_slice(&id.to_le_bytes());
-        q[16..208].copy_from_slice(m);
-        q[208..230].copy_from_slice(&self.encode());
-        q[230] = key;
-        q
-    }
-}
-
-fn reply(q: &[u8; 246], status: u8, slot: Option<Slot>) -> [u8; 400] {
-    let mut r = [0; 400];
-    r[..8].copy_from_slice(b"RD2D\x01\x02\x00\x00");
-    r[6] = status;
-    r[8..16].copy_from_slice(&q[8..16]);
-    if let Some((state, events)) = slot {
-        r[7] = 1;
-        r[16..38].copy_from_slice(&state.encode());
-        r[38..40].copy_from_slice(&events);
-    }
-    r
-}
 
 struct Probe<'a> {
     worker: &'a Path,

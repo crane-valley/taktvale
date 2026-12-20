@@ -184,7 +184,7 @@ The host starts a worker with dedicated standard input and output pipes. Each re
 
 ## 7. Room proof obligations
 
-Define an independent reference function over integers and finite sequences. The specification must remain independent of the optimized implementation. These are proposed statements awaiting mechanical verification.
+Define an independent reference function over integers and finite sequences. The specification must remain independent of the optimized implementation. See the [Phase 1 acceptance record](viewer.md#faults-and-proof-boundaries) for checked statements and open obligations.
 
 | ID | Goal | Key checks |
 | --- | --- | --- |
