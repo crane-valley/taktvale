@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod checkpoint;
+pub mod hunt;
 pub mod playtest;
 pub mod reduce;
 pub mod room3;
