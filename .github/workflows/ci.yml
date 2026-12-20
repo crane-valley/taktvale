@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 55
     outputs:
       action: ${{ steps.scope.outputs.action }}
+      package: ${{ steps.scope.outputs.package }}
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
       TAKTVALE_CHECKED: ${{ github.event_name == 'pull_request' && 'take' || 'off' }}
@@ -45,6 +46,12 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- action .github/workflows/ci.yml toolchain.lock .gitattributes; then
             echo 'action=true' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
+            [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+              ! git diff --quiet --no-renames HEAD^1 HEAD -- action/package action/examples/package.rs .github/workflows/ci.yml
+          }; then
+            echo 'package=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --check HEAD^1 HEAD
@@ -138,6 +145,13 @@ jobs:
           cargo test --locked
           cargo test --locked --release
 
+      - name: Build and unpack the Linux archive
+        if: steps.scope.outputs.package == 'true'
+        working-directory: action
+        run: |
+          cargo test --locked --example package
+          cargo run --locked --example package -- "$RUNNER_TEMP/action-package"
+
       - name: Check the viewer when its inputs change
         if: steps.scope.outputs.viewer == 'true'
         run: |
@@ -177,3 +191,12 @@ jobs:
           if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
           cargo test --locked
           cargo test --locked --release
+
+      - name: Install the Windows archive on clean Server Core
+        if: needs.verify.outputs.package == 'true'
+        working-directory: action
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked --example package
+          cargo run --locked --example package -- "$env:RUNNER_TEMP\action-package" --clean
