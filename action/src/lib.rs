@@ -3,6 +3,7 @@
 pub mod prediction;
 mod save;
 pub mod session;
+pub mod world;
 pub use save::{LoadError, SAVE_BYTES};
 
 use serde::{Deserialize, Serialize};

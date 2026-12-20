@@ -23,6 +23,7 @@ Read the [agent acceptance results](docs/agent-trials/round-b/README.md) for the
 - [Checked combat comparison](docs/combat.md) compares each tick of the Rust arena on Windows and Linux with the Rattle model for stationary combat.
 - [Multiplayer input replay](docs/session.md) lets you test delivery faults and replay the accepted commands offline.
 - [Session lab](docs/session-lab.md) runs two to four players in native processes and checks local prediction, reconnects and event delivery under simulated link faults.
+- [Host recovery](docs/world-recovery.md) saves each committed step and restarts a two-player sample under a fresh session generation.
 - [Phase 2 exit review](docs/action-acceptance.md) records the evidence, limits and first multiplayer development steps.
 - [Engine design](docs/design.md) defines the simulation, multiplayer protocol, and verification goals. It includes a replay example where a stale snapshot changes the outcome of the game.
 - [Development roadmap](docs/roadmap.md) sets out seven phases, the Phase 1 milestones, and the criteria for moving forward.
