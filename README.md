@@ -8,7 +8,7 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 
 ![Moss Vault](docs/moss-vault.png)
 
-**[Run Crossfire](docs/action.md)** on Windows or Linux. The first Phase 2 sample runs a six-tick 2D encounter and lets you inspect any tick or [compare two replays](docs/action.md#compare-two-runs) from the command line. [Reduce and replay a failure](docs/failures.md) to isolate a regression. [Edit the enemy's wind-up](docs/windup.md) and compare the original and edited runs before and after undo. [Find a schedule automatically](docs/playtest.md) and replay it without running the search again. [Connect an MCP client](docs/mcp.md) to use these tools locally.
+**[Run Crossfire](docs/action.md)** on Windows or Linux, or [install the native sample archive](docs/action-package.md). The first Phase 2 sample runs a six-tick 2D encounter and lets you inspect any tick or [compare two replays](docs/action.md#compare-two-runs) from the command line. [Reduce and replay a failure](docs/failures.md) to isolate a regression. [Edit the enemy's wind-up](docs/windup.md) and compare the original and edited runs before and after undo. [Find a schedule automatically](docs/playtest.md) and replay it without running the search again. [Connect an MCP client](docs/mcp.md) to use these tools locally.
 
 Read the [agent acceptance results](docs/agent-trials/round-b/README.md) for the observed CLI and MCP workflows and remaining gaps.
 

@@ -1,0 +1,348 @@
+//! Build and test a native, offline Crossfire archive from a trusted checkout.
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+const TRACE: &[u8] = include_bytes!("../tests/crossfire.trace.json");
+const TARGET: &str = env!("ACTION_TARGET");
+const EXE: &str = if cfg!(windows) {
+    "taktvale.exe"
+} else {
+    "taktvale"
+};
+
+fn digest(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+
+fn run(cmd: &mut Command) -> Result<Vec<u8>> {
+    let result = cmd.output()?;
+    if !result.status.success() {
+        return Err(format!(
+            "{} failed ({}): {}",
+            cmd.get_program().to_string_lossy(),
+            result.status,
+            String::from_utf8_lossy(&result.stderr)
+        )
+        .into());
+    }
+    Ok(result.stdout)
+}
+
+fn cargo() -> Command {
+    let mut cmd = Command::new(env!("CARGO"));
+    cmd.current_dir(env!("CARGO_MANIFEST_DIR"));
+    cmd
+}
+
+fn tar() -> Command {
+    #[cfg(windows)]
+    return Command::new(
+        Path::new(&env::var_os("SystemRoot").expect("Windows root")).join("System32/tar.exe"),
+    );
+    #[cfg(not(windows))]
+    Command::new("tar")
+}
+
+fn build(stage: &Path) -> Result<()> {
+    let rust = String::from_utf8(run(Command::new("rustc").args(["-Vv"]))?)?;
+    if !rust.lines().any(|line| line == format!("host: {TARGET}"))
+        || !rust
+            .lines()
+            .any(|line| line == "commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0")
+        || !matches!(
+            TARGET,
+            "x86_64-pc-windows-msvc" | "x86_64-unknown-linux-gnu"
+        )
+    {
+        return Err("Use the pinned native x64 compiler".into());
+    }
+    let flags = if cfg!(windows) {
+        "-Ctarget-cpu=x86-64 -Ctarget-feature=+crt-static"
+    } else {
+        "-Ctarget-cpu=x86-64"
+    };
+    let status = cargo()
+        .args([
+            "build",
+            "--locked",
+            "--release",
+            "--target",
+            TARGET,
+            "--bin",
+            "taktvale",
+        ])
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env("RUSTFLAGS", flags)
+        .status()?;
+    if !status.success() {
+        return Err("Release build failed".into());
+    }
+    let metadata: Value = serde_json::from_slice(&run(cargo().args([
+        "metadata",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        TARGET,
+    ]))?)?;
+    let binary = Path::new(
+        metadata["target_directory"]
+            .as_str()
+            .ok_or("Missing target directory")?,
+    )
+    .join(TARGET)
+    .join("release")
+    .join(EXE);
+    fs::copy(&binary, stage.join(EXE))?;
+    let manifest = json!({
+        "package": env!("CARGO_PKG_NAME"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "target": TARGET, "profile": "release", "rustflags": flags,
+        "compiler": rust.lines().next(), "source": env!("ACTION_SOURCE"),
+        "binary_sha256": digest(&fs::read(stage.join(EXE))?),
+    });
+    fs::write(
+        stage.join("build.json"),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    let action = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for name in ["LICENSE", "NOTICE"] {
+        fs::copy(action.join("..").join(name), stage.join(name))?;
+    }
+    fs::copy(action.join("package/README.txt"), stage.join("README.txt"))?;
+    licenses(stage, &metadata)
+}
+
+fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
+    let licenses = stage.join("licenses");
+    fs::create_dir(&licenses)?;
+    for package in metadata["packages"].as_array().ok_or("Missing packages")? {
+        if package["source"].is_null() {
+            if package["name"] != env!("CARGO_PKG_NAME") {
+                return Err("Review new workspace dependencies".into());
+            }
+            continue;
+        }
+        let name = package["name"].as_str().ok_or("Missing crate name")?;
+        let version = package["version"].as_str().ok_or("Missing crate version")?;
+        let root = Path::new(
+            package["manifest_path"]
+                .as_str()
+                .ok_or("Missing manifest")?,
+        )
+        .parent()
+        .ok_or("Missing crate directory")?;
+        let out = licenses.join(format!("{name}-{version}"));
+        fs::create_dir(&out)?;
+        match (name, package["license"].as_str()) {
+            ("unicode-ident", Some("(MIT OR Apache-2.0) AND Unicode-3.0")) => (),
+            (_, Some("MIT" | "MIT OR Apache-2.0" | "MIT/Apache-2.0" | "Unlicense OR MIT")) => (),
+            _ => return Err(format!("Review license for {name} {version}").into()),
+        }
+        let mit = if name == "generic-array" {
+            "LICENSE"
+        } else {
+            "LICENSE-MIT"
+        };
+        fs::copy(root.join(mit), out.join(mit))?;
+        if name == "unicode-ident" {
+            fs::copy(root.join("LICENSE-UNICODE"), out.join("LICENSE-UNICODE"))?;
+        }
+    }
+    let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
+    let rust = Path::new(sysroot.trim()).join("share/doc/rust");
+    fs::copy(
+        rust.join("COPYRIGHT-library.html"),
+        licenses.join("COPYRIGHT-library.html"),
+    )?;
+    let texts = licenses.join("licenses");
+    fs::create_dir(&texts)?;
+    for entry in fs::read_dir(rust.join("licenses"))? {
+        let file = entry?;
+        fs::copy(file.path(), texts.join(file.file_name()))?;
+    }
+    Ok(())
+}
+
+fn expected() -> Result<Vec<u8>> {
+    let mut inspection: Value = serde_json::from_slice(TRACE)?;
+    inspection["frames"] = json!([inspection["frames"][3]]);
+    let mut bytes = TRACE.to_vec();
+    serde_json::to_writer(&mut bytes, &inspection)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+fn check(actual: &[u8]) -> Result<()> {
+    if actual != expected()? {
+        return Err(format!(
+            "Unexpected sample or inspection bytes ({} bytes, SHA-256 {})",
+            actual.len(),
+            digest(actual)
+        )
+        .into());
+    }
+    println!(
+        "run={} inspect3={}",
+        digest(TRACE),
+        digest(&actual[TRACE.len()..])
+    );
+    Ok(())
+}
+
+fn native(archive: &Path, out: &Path) -> Result<()> {
+    let install = out.join("fresh install");
+    fs::create_dir(&install)?;
+    run(tar().arg("-xf").arg(archive).arg("-C").arg(&install))?;
+    let dir = install.join("taktvale");
+    let manifest: Value = serde_json::from_slice(&fs::read(dir.join("build.json"))?)?;
+    let exe = dir.join(EXE);
+    if manifest["binary_sha256"] != digest(&fs::read(&exe)?) || manifest["target"] != TARGET {
+        return Err("Installed manifest mismatch".into());
+    }
+    let mut bytes = Vec::new();
+    for args in [&["run", "--sample"][..], &["inspect", "3", "--sample"]] {
+        bytes.extend(run(Command::new(&exe)
+            .current_dir(out)
+            .env_clear()
+            .args(args))?);
+    }
+    check(&bytes)
+}
+
+#[cfg(target_os = "linux")]
+fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
+    let base = base.ok_or("Pass the Ubuntu Base archive after --clean")?;
+    if digest(&fs::read(&base)?)
+        != "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
+    {
+        return Err("Unexpected Ubuntu Base image".into());
+    }
+    let root = out.join("ubuntu");
+    fs::create_dir(&root)?;
+    run(tar()
+        .args(["--no-same-owner", "-xzf"])
+        .arg(base)
+        .arg("-C")
+        .arg(&root))?;
+    fs::copy(archive, root.join("sample.tar.gz"))?;
+    let bytes = run(Command::new("unshare")
+        .args([
+            "--user",
+            "--map-current-user",
+            "--net",
+            "--mount",
+            "--pid",
+            "--fork",
+            "--root",
+        ])
+        .arg(&root)
+        .args([
+            "--wd",
+            "/",
+            "/usr/bin/env",
+            "-i",
+            "PATH=/usr/bin:/bin",
+            "/bin/sh",
+            "-ec",
+            r#"test "$(id -u)" != 0
+cd /tmp
+mkdir 'new install'
+tar -xzf /sample.tar.gz -C 'new install'
+'new install/taktvale/taktvale' run --sample
+'new install/taktvale/taktvale' inspect 3 --sample"#,
+        ]))?;
+    check(&bytes)?;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn clean(archive: &Path, _: &Path, base: Option<PathBuf>) -> Result<()> {
+    if base.is_some() {
+        return Err("No image argument on Windows".into());
+    }
+    let image = "mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee";
+    run(Command::new("docker").args(["pull", image]))?;
+    // Send only the archive. No host paths or developer tools are mounted.
+    let bytes = run(Command::new("docker")
+        .args([
+            "run",
+            "--rm",
+            "-i",
+            "--isolation=process",
+            "--network=none",
+            "--user",
+            "ContainerUser",
+            image,
+            "powershell.exe",
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-Command",
+            include_str!("../package/install.ps1"),
+        ])
+        .stdin(fs::File::open(archive)?))?;
+    check(&bytes)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn clean(_: &Path, _: &Path, _: Option<PathBuf>) -> Result<()> {
+    Err("Unsupported target".into())
+}
+
+fn main() -> Result<()> {
+    let mut args = env::args_os().skip(1);
+    let out = std::path::absolute(args.next().ok_or("Expected a new output directory")?)?;
+    let mode = args.next();
+    let base = args.next().map(PathBuf::from);
+    if mode.as_deref().is_some_and(|flag| flag != "--clean") || args.next().is_some() {
+        return Err("Expected OUTPUT [--clean [UBUNTU_BASE]]".into());
+    }
+    fs::create_dir(&out)?;
+    let stage = out.join("taktvale");
+    fs::create_dir(&stage)?;
+    build(&stage)?;
+    let suffix = if cfg!(windows) { "zip" } else { "tar.gz" };
+    let name = format!(
+        "taktvale-action-{}-{TARGET}.{suffix}",
+        env!("CARGO_PKG_VERSION")
+    );
+    let archive = out.join(&name);
+    run(tar().current_dir(&out).args(["-acf", &name, "taktvale"]))?;
+    native(&archive, &out)?;
+    if mode.is_some() {
+        clean(&archive, &out, base)?;
+        println!("Clean installation passed for {TARGET}");
+    }
+    let dist = out.join("dist");
+    fs::create_dir(&dist)?;
+    let line = format!("{}  {name}\n", digest(&fs::read(&archive)?));
+    fs::rename(&archive, dist.join(&name))?;
+    fs::write(dist.join(format!("{name}.sha256")), &line)?;
+    print!("{line}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn both_complete_outputs_are_required() -> Result<()> {
+        let mut outputs = expected()?;
+        check(&outputs)?;
+        assert!(check(TRACE).is_err());
+        outputs[TRACE.len()] ^= 1;
+        assert!(check(&outputs).is_err());
+        Ok(())
+    }
+}
