@@ -60,7 +60,8 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/room.sh` | [Streaming worker, replay and history](replay.md) and the completion witness |
 | `tools/viewer.sh WORKER` | [Play, edit and replay](viewer.md) on WSLg or Linux with X11 and Vulkan |
 | `tools/check.sh accept WORKER` | [Fixed-seed comparisons and timing](viewer.md#latency) on an idle machine |
-| `tools/check.sh all` | All eight executables, two fresh builds, identical artifacts and proof settings, all negative controls |
+| `tools/check.sh combat` | [Stationary combat](combat.md), Rust replay comparison and two proof regressions |
+| `tools/check.sh all` | All nine executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
 
@@ -82,7 +83,7 @@ Pull requests that change the viewer, host or viewer launcher also run viewer fo
 
 The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows for changes under `action/` or to the CI workflow, toolchain lock or Git attributes. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
 
-Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all eight executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
+Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all nine executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 
 ```bash
 cargo run --release --locked --manifest-path tools/check/Cargo.toml -- ci "$PWD" "$RATTLE_ROOT" 1

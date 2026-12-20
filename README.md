@@ -20,6 +20,7 @@ Read the [agent acceptance results](docs/agent-trials/round-b/README.md) for the
 - [Movement checks](docs/movement.md) cover two-axis movement, wall contact and the paired input byte.
 - [Room checks](docs/room.md) cover Room rules, canonical bytes and the original one-shot worker.
 - [Replay and history](docs/replay.md) covers the replay law, streaming worker and confirmed events.
+- [Checked combat comparison](docs/combat.md) compares each tick of the Rust arena on Windows and Linux with the Rattle model for stationary combat.
 - [Engine design](docs/design.md) defines the simulation, multiplayer protocol, and verification goals. It includes a replay example where a stale snapshot changes the outcome of the game.
 - [Development roadmap](docs/roadmap.md) sets out seven phases, the Phase 1 milestones, and the criteria for moving forward.
 
