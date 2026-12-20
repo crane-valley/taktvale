@@ -4,9 +4,25 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+default-run = "taktvale-viewer"
+
+[features]
+default = ["vault"]
+vault = ["dep:taktvale-room"]
+
+[[bin]]
+name = "taktvale-viewer"
+path = "src/main.rs"
+required-features = ["vault"]
+
+[[bin]]
+name = "taktvale-3d"
+path = "src/expedition/main.rs"
 
 [dependencies]
-taktvale-room = { path = "../host/room" }
+taktvale-room = { path = "../host/room", optional = true }
+taktvale-action = { path = "../action" }
+taktvale-history = { path = "../host/history" }
 serde_json = "1"
 sha2 = "0.10"
 anyhow = "1"

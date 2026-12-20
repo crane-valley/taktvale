@@ -4,6 +4,9 @@ This local Phase 4 experiment adds a versioned 3D ruleset beside the 2D
 samples. The existing replays, worker bytes and proofs keep their meanings.
 No rendering result enters the simulation. All gameplay quantities use integers.
 
+[Play the room](lantern-player.md) on Windows or Linux. Record an input route,
+capture the contact at tick 134 or compare two sets of nine images.
+
 ## Reproduce the route
 
 From `action`, use the Rust CLI to replay the [editable scene](../action/examples/lantern-tor.json)
