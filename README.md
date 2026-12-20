@@ -10,6 +10,8 @@ The first experiment is a two-player puzzle in a single 2D room. Change an input
 
 **[Run Crossfire](docs/action.md)** on Windows or Linux. The first Phase 2 sample runs a six-tick 2D encounter and lets you inspect any tick or [compare two replays](docs/action.md#compare-two-runs) from the command line. [Reduce and replay a failure](docs/failures.md) to isolate a regression. [Edit the enemy's wind-up](docs/windup.md) and compare the original and edited runs before and after undo. [Find a schedule automatically](docs/playtest.md) and replay it without running the search again. [Connect an MCP client](docs/mcp.md) to use these tools locally.
 
+Read the [agent acceptance results](docs/agent-trials/README.md) for the observed CLI and MCP workflows and remaining gaps.
+
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
 - [Development setup](docs/development.md) prepares the pinned toolchain.

@@ -1,0 +1,2 @@
+tick=4 toggle=2 clear=1
+final=State { tick: 12, a: (11264, 9216), b: (27136, 9216), latch: true, done: true }
