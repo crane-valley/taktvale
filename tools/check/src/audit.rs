@@ -194,6 +194,54 @@ pub fn controls(
             log.display()
         );
         passed.push("lost-prefix");
+        for (case, before, after, proof, diagnostic) in [
+            (
+                "read-overwrite",
+                "fill(bytes.split_at_mut(n)",
+                "fill(bytes.split_at_mut(0)",
+                "Lib.antt",
+                "split_at_mut.ensures.front",
+            ),
+            (
+                "write-duplicate",
+                "send(bytes.split_at(n)",
+                "send(bytes.split_at(0)",
+                "Lib.antt",
+                "k.split_at.ensures.rest",
+            ),
+            (
+                "swapped-id",
+                "status, count, h.8",
+                "status, count, (h.8.1, h.8.0)",
+                "Lib.antt",
+                "k.prefix-head.ensures.exact",
+            ),
+            (
+                "weak-exit",
+                "specs.Clean (specs.all_calls io.log)",
+                "specs.Ready (specs.all_calls io.log)",
+                "Guarantee.antt",
+                "worker_claim = refl",
+            ),
+        ] {
+            let path = work.join("bin/worker/src/main.rt");
+            let source = fs::read_to_string(&path)?;
+            ensure!(source.matches(before).count() == 1, "Cannot apply {case}");
+            let log = dest.join(format!("{case}.log"));
+            fs::write(&path, source.replace(before, after))?;
+            let result = build(work, jobs, &[WORKER], &log);
+            fs::write(&path, source)?;
+            let text = fs::read_to_string(&log)?;
+            ensure!(
+                result? == Some(1)
+                    && text.contains("error:")
+                    && text.contains(&format!("--> bin/worker/proofs/{proof}:"))
+                    && text.contains(diagnostic),
+                "Unexpected diagnostic for {case}, see {}",
+                log.display()
+            );
+            passed.push(case);
+        }
     }
     for &(target, case, path, before, after, function, clause) in EDITS {
         if !targets.contains(&target) {
@@ -204,7 +252,14 @@ pub fn controls(
         ensure!(source.matches(before).count() == 1, "Cannot apply {case}");
         let log = dest.join(format!("{case}.log"));
         fs::write(&path, source.replace(before, after))?;
-        let result = build(work, jobs, &[target], &log);
+        // Both the worker and respond consume the exact step contract. Build the
+        // library directly so parallel scheduling cannot hide respond's diagnostic.
+        let check = if case == "weak-step" {
+            "//formats/room_v1/frames:frames"
+        } else {
+            target
+        };
+        let result = build(work, jobs, &[check], &log);
         fs::write(&path, source)?;
         let text = fs::read_to_string(&log)?;
         if result? != Some(1)

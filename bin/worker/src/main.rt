@@ -1,54 +1,158 @@
 #![targets("x86_64-linux")]
+#![never_panics]
 
-use std::io::{self, Read, Write};
+use std::io;
 
-#[unconfined]
-fn main() -> u8 {
-    let mut input = io::stdin();
-    let mut output = io::stdout();
+fn send(bytes: &[u8]) -> bool
+    requires io { specs.CanWrite io.old bytes.now }
+    always io { specs.Own specs.Safe io.log }
+    ensures io { result ≡ true → specs.Written io.old bytes.now io.new }
+{
+    if bytes.len() == 0 {
+        return true;
+    }
+    match io::write(1, bytes) {
+        Ok(n) => {
+            if n == 0 {
+                return false;
+            }
+            return send(bytes.split_at(n).1);
+        },
+        Err(_) => false,
+    }
+}
+
+// Only an initial zero-byte read is clean EOF (0). A short frame fails (1).
+// A complete buffer (2) can take multiple reads, each on a strictly smaller suffix.
+fn fill(bytes: &mut [u8]) -> u8
+    requires io { specs.Reading io.old (length bytes.old) }
+    always io { specs.Own specs.Safe io.log }
+    ensures io {
+        (result ≡ 2 → specs.Read io.old bytes.new io.new) ×
+        (result ≡ 0 → specs.Read io.old [] io.new × specs.Eof io.new)
+    }
+{
+    if bytes.len() == 0 {
+        return 2;
+    }
+    match io::read(0, bytes) {
+        Ok(n) => {
+            if n == 0 {
+                return 0;
+            }
+            if fill(bytes.split_at_mut(n).1) == 2 {
+                return 2;
+            }
+            1
+        },
+        Err(_) => 1,
+    }
+}
+
+#[total]
+fn classify(h: frames::Header, m: &[u8], r: codec::Raw, keys: &[u8]) -> (u8, u8)
+    requires { (length m.now ≡ 192) × (length keys.now ≡ 16) }
+    ensures decision { specs.Decision h m.now r keys.now result.0 result.1 }
+    ensures bound { result.1 ≤ 16 }
+    ensures live {
+        0 < result.1 → (specs.flags r ≡ true) × (specs.valid m.now (specs.decode r) ≡ true)
+    }
+{
+    if h.7 > 16 {
+        return (1, 0);
+    }
+    let status = frames::status(m, h, r, keys.split_at(h.7 as usize).1);
+    (status, if status == 0 { h.7 } else { 0 })
+}
+
+#[total]
+fn slot(s: rules::State, toggle: u8, clear: bool) -> [u8; 24]
+    ensures exact { result ≡ specs.slot s toggle (specs.bit clear) }
+{
+    let b = layout::payload(codec::encode(s));
+    [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11],
+        b[12], b[13], b[14], b[15], b[16], b[17], b[18], b[19], b[20], b[21],
+        toggle, if clear { 1 } else { 0 }]
+}
+
+fn slots(m: &[u8], s: rules::State, keys: &[u8], pad: &[u8]) -> bool
+    requires { (length m.now ≡ 192) × (specs.valid m.now s ≡ true) }
+    requires io { specs.Pending io.old (specs.body m.now s keys.now pad.now) }
+    always io { specs.Own specs.Safe io.log }
+    ensures io { result ≡ true → specs.Ready io.new }
+{
+    if keys.len() == 0 {
+        return send(pad);
+    }
+    let (state, toggle, clear) = rules::step(m, s, keys[0]);
+    let rest = keys.split_at(1).1;
+    let bytes = slot(state, toggle, clear);
+    if !send(&bytes) {
+        return false;
+    }
+    slots(m, state, rest, pad)
+}
+
+fn answer(h: frames::Header, m: &[u8], r: codec::Raw, keys: &[u8]) -> bool
+    requires { (length m.now ≡ 192) × (length keys.now ≡ 16) × specs.Framed h }
+    requires io { specs.Received io.old (specs.Request h m.now r keys.now) }
+    always io { specs.Own specs.Safe io.log }
+    ensures io { result ≡ true → specs.Ready io.new }
+{
+    let (status, count) = classify(h, m, r, keys);
+    let head = layout::prefix((82, 68, 50, 68, 1, 2, status, count, h.8));
+    let pad = [0u8; 384];
+    if !send(&head) {
+        return false;
+    }
+    if count == 0 {
+        return send(&pad);
+    }
+    let inputs = keys.split_at(count as usize).0;
+    let tail = pad.split_at(count as usize * 24).1;
+    slots(m, codec::decode(r), inputs, tail)
+}
+
+fn serve() -> u8
+    requires io { specs.Ready io.old }
+    always io { specs.Own specs.Safe io.log }
+    ensures io { result ≡ 0 → specs.Clean io.new }
+{
     loop {
         let mut h = [0u8; 16];
-        match input.read(&mut h) {
-            Ok(0) => return 0,
-            Ok(n) => {
-                if n > 16 || input.read_exact(&mut h[n..]).is_err() {
-                    return 1;
-                }
-            },
-            Err(_) => return 1,
+        let code = fill(&mut h);
+        if code == 0 {
+            return 0;
+        }
+        if code != 2 {
+            return 1;
         }
         let header = layout::header(h);
         if !frames::framed(header, 1) {
             return 1;
         }
         let mut m = [0u8; 192];
+        if fill(&mut m) != 2 {
+            return 1;
+        }
         let mut s = [0u8; 22];
+        if fill(&mut s) != 2 {
+            return 1;
+        }
         let mut keys = [0u8; 16];
-        if input.read_exact(&mut m).is_err() || input.read_exact(&mut s).is_err() ||
-                input.read_exact(&mut keys).is_err() {
+        if fill(&mut keys) != 2 {
             return 1;
         }
-        let mut raw = layout::raw(s);
-        let n = header.7 as usize;
-        let status = if n > 16 { 1 } else { frames::status(&m, header, raw, &keys[n..]) };
-        let count = if status == 0 { header.7 } else { 0 };
-        let reply = (82, 68, 50, 68, 1, 2, status, count, header.8);
-        if output.write_all(&layout::prefix(reply)).is_err() {
-            return 1;
-        }
-        let one = (82, 68, 50, 68, 1, 1, 0, 1, header.8);
-        let mut i = 0usize;
-        while i < count as usize {
-            let (head, state, toggle, clear, _) = frames::respond(&m, (one, raw, keys[i], [0; 15]));
-            if head.6 != 0 || output.write_all(&layout::payload(state)).is_err() ||
-                    output.write_all(&[toggle, clear]).is_err() {
-                return 1;
-            }
-            raw = state;
-            i += 1;
-        }
-        if output.write_all(&[0u8; 384][count as usize * 24..]).is_err() || output.flush().is_err() {
+        if !answer(header, &m, layout::raw(s), &keys) {
             return 1;
         }
     }
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.Safe io.log }
+    ensures io { result ≡ 0 → specs.Clean (specs.all_calls io.log) }
+{
+    serve()
 }

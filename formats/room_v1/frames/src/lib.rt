@@ -139,6 +139,7 @@ pub fn respond(m: &[u8], r: WireIn) -> WireOut
 #[total]
 pub fn status(m: &[u8], h: Header, r: Raw, pad: &[u8]) -> u8
     requires { length m.now ≡ 192 }
+    ensures accepted { result ≡ 0 → specs.Batch m.now h r pad.now }
     ensures invalid { (specs.Batch m.now h r pad.now → ⊥) → result ≡ 1 }
     ensures end { specs.Batch m.now h r pad.now → 4294967295 < (specs.decode r).0 + h.7 → result ≡ 2 }
     ensures success { specs.Batch m.now h r pad.now → (specs.decode r).0 + h.7 ≤ 4294967295 → result ≡ 0 }

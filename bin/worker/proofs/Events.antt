@@ -1,0 +1,93 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from Rattle tests/programs/cat for the Room request and reply protocol.
+
+from Rattle.worker.specs use Bytes, History, Reading, Pending, CanWrite, Written, Read, Safe, Eof
+from Rattle.std.specs.System.Io use Exchange, Reads, Writes, bytes_in, bytes_out, bytes_read,
+    count_of, decode, StartsWith
+from Rattle.std.specs.Lemmas.Io use is_a_read, is_a_write, append_assoc, append_nothing, length_joined, count_is,
+    read_adds_input, read_adds_no_output, take-drop, write_adds_no_input, write_adds_output
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from native.List use length, take, drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub empty : (b : Bytes) → length b ≡ 0 → b ≡ []
+empty [] _ = refl
+empty (_ ∷ _) h = absurd omega
+
+abbrev failure : ℕ → Result ℕ io-Errno
+failure e = Err (record { field-0 = e })
+
+success : (a : ℤ) (n : ℕ) → decode Ok failure a ≡ Ok n → a ≡ pos n
+success (pos k) n eq = cc
+success (negsuc k) n eq = absurd cc
+
+mod _ {old mid new : List Exchange} {b c : Bytes} where
+    pub join_read : Read old b mid → Read mid c new → Read old (b ++ c) new
+    join_read (i, o) (j, p) =
+        (j ∙ ap (◌++ c) i ∙ append_assoc _ b c, p ∙ o)
+
+    pub join_write : Written old b mid → Written mid c new → Written old (b ++ c) new
+    join_write (i, o) (j, p) =
+        (j ∙ i, p ∙ ap (◌++ c) o ∙ append_assoc _ b c)
+
+mod _ {old new : List Exchange} where
+    pub advance : {b rest : Bytes} → Pending old (b ++ rest) → Written old b new → Pending new rest
+    advance {b} {rest} (i, o, q, r, sent, h, link, a, z, eq) (j, p) =
+        (i, o, q, r, sent ++ b, h, link, j ∙ a, p ∙ ap (◌++ b) z ∙ append_assoc o sent b,
+         append_assoc sent b rest ∙ eq)
+
+    pub extend : {b : Bytes} {size left : ℕ} → Reading old size → Read old b new →
+        length b + left ≤ size → Reading new left
+    extend {b} {size} {left} (i, part, h, eq, fits) (j, p) bound =
+        (i, part ++ b, subst (History i) (sym p) h, j ∙ ap (◌++ b) eq ∙ append_assoc i part b,
+         omega only (length_joined part b, fits, bound))
+
+    pub read_event : {size : ℕ} (it : Reads 0 size old new) → Read old (bytes_read it.call) new
+    read_event it = (read_adds_input it, read_adds_no_output it 1 ∙ append_nothing _)
+
+    pub read_safe : {size : ℕ} → Reading old size → Reads 0 size old new → Safe new
+    read_safe before it =
+        inl ((_, it.call, it.is_next, is_a_read it),
+            extend before (read_event it) (omega only (it.has_bytes, it.at_most)))
+
+    pub write_event : {b : Bytes} (it : Writes 1 b old new) →
+        Written old (take (count_of it.call) b) new
+    write_event it = (write_adds_no_input it 0 ∙ append_nothing _, write_adds_output it)
+
+    pub remaining : {b : Bytes} (n : ℕ) → CanWrite old b → Written old (take n b) new →
+        CanWrite new (drop n b)
+    remaining {b} n (tail, p) w =
+        (tail, advance (subst (Pending old)
+            (ap (◌++ tail) (sym (take-drop n b)) ∙ append_assoc _ _ tail) p) w)
+
+    pub write_safe : {b : Bytes} → CanWrite old b → Writes 1 b old new → Safe new
+    write_safe before it =
+        let more = remaining (count_of it.call) before (write_event it) in
+        inr ((_, it.call, it.is_next, is_a_write it), _, more.1)
+
+    pub got : {size n : ℕ} {buf : Bytes} {result : Result ℕ io-Errno} →
+        (it : Reads 0 size old new) × StartsWith buf it.call × (result ≡ decode Ok failure it.call.result)
+        → result ≡ Ok n → Read old (take n buf) new
+    got {size} {n} {buf} (it, starts, answer) ok =
+        let count = count_is it.call n (success _ n (sym answer ∙ ok)) in
+        subst (λ x. Read old x new) (sym starts ∙ ap (λ k. take k buf) count) (read_event it)
+
+    pub eof : {size : ℕ} {buf : Bytes} {result : Result ℕ io-Errno} →
+        (it : Reads 0 size old new) × StartsWith buf it.call × (result ≡ decode Ok failure it.call.result)
+        → result ≡ Ok 0 → Read old [] new × Eof new
+    eof {size} {buf} (it, starts, answer) ok =
+        (got {buf = buf} (it, starts, answer) ok,
+         (old, it.call, it.is_next, (is_a_read it, success _ 0 (sym answer ∙ ok))))
+
+    pub put : {n : ℕ} {b : Bytes} {result : Result ℕ io-Errno} →
+        (it : Writes 1 b old new) × (result ≡ decode Ok failure it.call.result)
+        → result ≡ Ok n → Written old (take n b) new
+    put {n} {b} (it, answer) ok =
+        let count = count_is it.call n (success _ n (sym answer ∙ ok)) in
+        subst (λ k. Written old (take k b) new) count (write_event it)

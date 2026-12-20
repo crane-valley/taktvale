@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.worker.crate.given use serve-given
+from Rattle.worker.specs use Ready
+
+abbrev pub serve {𝓁} : serve-given {𝓁, _}
+serve = record { loop-code = λ now. Ready now.io.now }

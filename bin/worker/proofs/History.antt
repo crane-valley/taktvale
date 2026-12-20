@@ -1,0 +1,28 @@
+from Rattle.worker.specs use Bytes, History, Ready, Received, Reading, Read
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
+from Rattle.std.specs.Lemmas.Io use append_nothing, append_assoc
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, zero, suc
+from native.List use length, replicate
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+size : (n : ℕ) → length {A = ℕ} (replicate n 0) ≡ n
+unfolding replicate
+size zero = refl
+size (suc n) = ap suc (size n)
+
+pub begin : (log : List Exchange) → Ready log → Received log []
+begin log h = (bytes_in 0 log, h, sym (append_nothing _))
+
+pub more : (old new : List Exchange) (a b : Bytes) →
+    Received old a → Read old b new → Received new (a ++ b)
+more old new a b (i, h, eq) (j, p) =
+    (i, subst (History i) (sym p) h, j ∙ ap (◌++ b) eq ∙ append_assoc i a b)
+
+pub room : (log : List Exchange) (a : Bytes) (n : ℕ) →
+    Received log a → length a + n ≤ 246 → Reading log (length {A = ℕ} (replicate n 0))
+room log a n (i, h, eq) fits = (i, a, h, eq, omega only (fits, size n))
+
+pub unchanged : (old new : List Exchange) → Ready old → Read old [] new → Ready new
+unchanged old new h (i, o) = subst (History (bytes_in 0 new)) (sym o)
+    (subst (λ x. History x (bytes_out 1 old)) (sym (i ∙ append_nothing _)) h)

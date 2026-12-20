@@ -1,0 +1,90 @@
+from RattleGenerated.Prelude use List, ℕ, true, eqb, cond, ◌&&◌, ◌*◌, ◌<◌, ◌+◌, ◌≤◌, ◌≡◌
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use pos
+from native.List use length, take, drop, replicate
+from std.List use [], ◌∷◌, ◌++◌
+from std.Logic use ◌⊎◌
+
+pub from Rattle.frames.specs use Header, Batch, Raw, State, step, encode, decode, bit, flags, valid
+from Rattle.layout.specs use prefix, payload
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Framed : Header → Type 0
+Framed h = (eqb h.0 82 && eqb h.1 68 && eqb h.2 50 && eqb h.3 68 &&
+    eqb h.4 1 && eqb h.5 1) ≡ true
+
+abbrev pub Request : Header → Bytes → Raw → Bytes → Bytes
+Request h m r keys = prefix h ++ (m ++ (payload r ++ keys))
+
+abbrev pub Decision : Header → Bytes → Raw → Bytes → ℕ → ℕ → Type 0
+Decision h m r keys status count =
+    let Good = Batch m h r (drop h.7 keys) in
+    ((Good → ⊥) → status ≡ 1) ×
+    (Good → 4294967295 < (decode r).0 + h.7 → status ≡ 2) ×
+    (Good → (decode r).0 + h.7 ≤ 4294967295 → status ≡ 0) ×
+    (status ≡ 0 → Good) × (count ≡ cond (eqb status 0) h.7 0)
+
+abbrev pub slot : State → ℕ → ℕ → Bytes
+slot s toggle clear = payload (encode s) ++ [ toggle, clear ]
+
+abbrev pub body : Bytes → State → Bytes → Bytes → Bytes
+body m s [] pad = pad
+body m s (x ∷ xs) pad =
+    let t = step m s x in
+    slot t.0 t.1 (bit t.2) ++ body m t.0 xs pad
+
+abbrev pub Reply : Header → Bytes → Raw → Bytes → ℕ → ℕ → Bytes
+Reply h m r keys status count =
+    prefix (82, 68, 50, 68, 1, 2, status, count, h.8) ++
+    body m (decode r) (take count keys) (drop (count * 24) (replicate 384 0))
+
+pub data Pair : Bytes → Bytes → Type 0 where
+    exchange : (h : Header) (m : Bytes) (r : Raw) (keys : Bytes) (status count : ℕ) →
+        Framed h → length m ≡ 192 → length keys ≡ 16 → Decision h m r keys status count →
+        Pair (Request h m r keys) (Reply h m r keys status count)
+
+pub data History : Bytes → Bytes → Type 0 where
+    start : History [] []
+    next : {i o q r : Bytes} → History i o → Pair q r → History (i ++ q) (o ++ r)
+
+abbrev pub Ready : List Exchange → Type 0
+Ready log = History (bytes_in 0 log) (bytes_out 1 log)
+
+abbrev pub Reading : List Exchange → ℕ → Type 0
+Reading log capacity =
+    (i part : Bytes) × History i (bytes_out 1 log) ×
+    (bytes_in 0 log ≡ i ++ part) × (length part + capacity ≤ 246)
+
+abbrev pub Pending : List Exchange → Bytes → Type 0
+Pending log rest =
+    (i o q r sent : Bytes) × History i o × Pair q r ×
+    (bytes_in 0 log ≡ i ++ q) × (bytes_out 1 log ≡ o ++ sent) × (sent ++ rest ≡ r)
+
+abbrev pub Last : List Exchange → (Exchange → Type 0) → Type 0
+Last log P = (prior : List Exchange) × (call : Exchange) × (prior ++ [ call ] ≡ log) × P call
+
+abbrev pub Eof : List Exchange → Type 0
+Eof log = Last log λ call. (is_transfer "read" 0 call ≡ true) × (call.result ≡ pos 0)
+
+abbrev pub Clean : List Exchange → Type 0
+Clean log = Ready log × Eof log
+
+abbrev pub Safe : List Exchange → Type 0
+Safe log =
+    (Last log (λ call. is_transfer "read" 0 call ≡ true) × Reading log 0) ⊎
+    (Last log (λ call. is_transfer "write" 1 call ≡ true) × (rest : Bytes) × Pending log rest)
+
+abbrev pub Read : List Exchange → Bytes → List Exchange → Type 0
+Read old b new = (bytes_in 0 new ≡ bytes_in 0 old ++ b) × (bytes_out 1 new ≡ bytes_out 1 old)
+
+abbrev pub Written : List Exchange → Bytes → List Exchange → Type 0
+Written old b new = (bytes_in 0 new ≡ bytes_in 0 old) × (bytes_out 1 new ≡ bytes_out 1 old ++ b)
+
+abbrev pub CanWrite : List Exchange → Bytes → Type 0
+CanWrite log b = (tail : Bytes) × Pending log (b ++ tail)
+
+abbrev pub Received : List Exchange → Bytes → Type 0
+Received log b = (i : Bytes) × History i (bytes_out 1 log) × (bytes_in 0 log ≡ i ++ b)
