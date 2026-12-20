@@ -25,6 +25,8 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | --- | --- |
 | `taktvale_schema`, `taktvale_sample` | None. Discover the API and retrieve the scripted sample. |
 | `taktvale_run`, `taktvale_inspect` | Optional `scenario` defaults to scripted Crossfire. Inspect also requires a zero-based `tick`. |
+| `taktvale_checkpoint` | Required `tick` from zero through the scenario length. Optional `scenario` defaults to Crossfire. |
+| `taktvale_resume` | Pass the complete [checkpoint response](saves.md) as `save`. Both tools work in read-only mode. |
 | `taktvale_playtest` | Optional `scenario` and `limit`. See [search bounds](playtest.md). |
 | `taktvale_compare` | `pair` with two complete [run results](action.md#compare-two-runs). |
 | `taktvale_reduce` | A failing `scenario` and optional attempt `limit`. |

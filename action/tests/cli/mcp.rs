@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 17);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -179,6 +179,9 @@ fn actions_match_the_cli_including_incomplete_and_failed_results() {
     let mut c = Client::ready(&[], None);
     assert_eq!(c.call("sample", json!({})), invoke(&["sample"], &[], 0));
     assert_eq!(c.call("run", json!({})), golden());
+    let save = c.call("checkpoint", json!({"tick":2}));
+    assert_eq!(save, invoke(&["checkpoint", "2", "--sample"], &[], 0));
+    assert_eq!(c.call("resume", json!({"save":save})), golden());
     assert_eq!(
         c.call("inspect", json!({"tick":3,"scenario":sample()})),
         invoke(&["inspect", "3", "--sample"], &[], 0)

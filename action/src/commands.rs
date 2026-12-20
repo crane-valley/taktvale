@@ -86,6 +86,18 @@ const COMMANDS: &[Command] = &[
         &["scenario"],
     ),
     command(
+        "checkpoint",
+        "Return a portable save at a tick boundary before the next input. Omit scenario for Crossfire.",
+        &[Number("tick", 0, scenario::MAX_TICKS), Document("scenario")],
+        &["scenario"],
+    ),
+    command(
+        "resume",
+        "Validate a full checkpoint response and continue its run, returning the complete trace.",
+        &[Document("save")],
+        &[],
+    ),
+    command(
         "compare",
         "Compare two complete run results in pair.expected and pair.observed.",
         &[Document("pair")],

@@ -1,5 +1,8 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
+mod save;
+pub use save::{LoadError, SAVE_BYTES};
+
 use serde::{Deserialize, Serialize};
 
 pub const SLOTS: usize = 4;
