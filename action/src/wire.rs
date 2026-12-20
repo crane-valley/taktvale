@@ -242,4 +242,29 @@ mod tests {
             assert!(Response::receive(&mut bad.as_slice()).is_err());
         }
     }
+
+    #[test]
+    fn input_codes_match_the_wire_table() {
+        for (code, action) in [
+            (0, Action::Left),
+            (1, Action::Right),
+            (2, Action::Up),
+            (3, Action::Down),
+            (4, Action::Attack),
+            (5, Action::Dodge),
+        ] {
+            let request = Request::Input {
+                session: 1,
+                sequence: 2,
+                target: 3,
+                action,
+            };
+            let mut bytes = Vec::new();
+            request.send(&mut bytes).unwrap();
+            assert_eq!(bytes, [14, 0, 2, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, code]);
+            assert!(
+                matches!(Request::receive(&mut bytes.as_slice()), Ok(Request::Input{action:a,..}) if a==action)
+            );
+        }
+    }
 }
