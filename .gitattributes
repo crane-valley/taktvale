@@ -1,3 +1,7 @@
 tools/*.sh text eol=lf
 toolchain.lock text eol=lf
 week1/** text eol=lf
+core/** text eol=lf
+space2/** text eol=lf
+games/** text eol=lf
+week2/** text eol=lf

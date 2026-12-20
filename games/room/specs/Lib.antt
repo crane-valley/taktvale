@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use Bool, false, true, pos, ℕ, ℤ, ◌≡◌, ◌+ℤ◌, ◌≤ℤ◌, ◌-ℤ◌, ◌⊎◌
+from Rattle.tiles.specs use Inside
+
+-- One wall at tile (4, 2). Half-open boxes may touch without overlapping.
+abbrev pub Legal : ℤ → ℤ → Type 0
+Legal x y =
+    Inside (pos 0) (pos 63488) x × Inside (pos 0) (pos 47104) y
+    × ((x +ℤ pos 2048 ≤ℤ pos 16384) ⊎ (pos 20480 ≤ℤ x)
+       ⊎ (y +ℤ pos 2048 ≤ℤ pos 8192) ⊎ (pos 12288 ≤ℤ y))
+
+abbrev pub Initial : ℕ → ℤ → ℤ → ℤ → ℤ → Bool → Bool → Type 0
+Initial tick ax ay bx by latch clear =
+    (tick ≡ 0) × (latch ≡ false) × (clear ≡ false)
+    × (ax ≡ pos 9216) × (ay ≡ pos 9216) × (bx ≡ pos 29696) × (by ≡ pos 9216)
+    × Legal ax ay × Legal bx by
+    × Inside (pos 8192) (pos 12287) (ax +ℤ pos 1024)
+    × Inside (pos 8192) (pos 12287) (ay +ℤ pos 1024)
+    × Inside (pos 28672) (pos 32767) (bx +ℤ pos 1024)
+    × Inside (pos 8192) (pos 12287) (by +ℤ pos 1024)
+
+-- Every traversed coordinate is legal. A shorter move must have a blocked next unit.
+abbrev pub Travel : ℤ → ℤ → Bool → Bool → ℤ → Type 0
+Travel x y left right z =
+    (left ≡ right → z ≡ x)
+    × (left ≡ true → right ≡ false →
+        (z ≤ℤ x) × (x ≤ℤ z +ℤ pos 512)
+        × ((n : ℤ) → Inside z x n → Legal n y)
+        × ((z +ℤ pos 512 ≡ x) ⊎ (¬ Legal (z -ℤ pos 1) y)))
+    × (left ≡ false → right ≡ true →
+        (x ≤ℤ z) × (z ≤ℤ x +ℤ pos 512)
+        × ((n : ℤ) → Inside x z n → Legal n y)
+        × ((z ≡ x +ℤ pos 512) ⊎ (¬ Legal (z +ℤ pos 1) y)))

@@ -1,0 +1,52 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn spawn() -> (u32, i32, i32, i32, i32, bool, bool)
+    ensures { specs.Initial result.0 result.1 result.2 result.3 result.4 result.5 result.6 }
+{
+    (0, 9216, 9216, 29696, 9216, false, false)
+}
+
+#[total]
+fn horizontal(x: i32, y: i32, left: bool, right: bool) -> i32
+    requires { specs.Legal x y }
+    ensures legal { specs.Legal result y }
+    ensures path { specs.Travel x y left right result }
+{
+    if y <= 6144 || y >= 12288 {
+        return tiles::slide(0, 63488, x, left, right);
+    }
+    if x < 16384 {
+        tiles::slide(0, 14336, x, left, right)
+    } else {
+        tiles::slide(20480, 63488, x, left, right)
+    }
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let (tick, ax, ay, bx, by, _, _) = spawn();
+    assert!(horizontal(ax, ay, false, true) == 9728);
+    assert!(horizontal(bx, by, true, false) == 29184);
+    assert!(horizontal(14335, ay, false, true) == 14336);
+    assert!(horizontal(14336, ay, false, true) == 14336);
+    assert!(horizontal(20481, ay, true, false) == 20480);
+    assert!(horizontal(20480, ay, true, false) == 20480);
+    assert!(horizontal(14336, 6144, false, true) == 14848);
+    assert!(horizontal(14336, 6145, false, true) == 14336);
+    assert!(horizontal(20480, 12287, true, false) == 20480);
+    assert!(horizontal(20480, 12288, true, false) == 19968);
+    assert!(horizontal(14336, ay, true, true) == 14336);
+    assert!(horizontal(0, 0, true, false) == 0);
+    assert!(horizontal(63488, 47104, false, true) == 63488);
+    match timeline::next(tick) {
+        Some(1) => (),
+        _ => return 1,
+    }
+    match timeline::next(4294967295) {
+        None => 0,
+        Some(_) => 1,
+    }
+}

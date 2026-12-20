@@ -1,0 +1,239 @@
+{
+  "build_seconds": 195.66,
+  "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+  "core_labels": [
+    "//core/timeline:BUILD.bazel",
+    "//core/timeline:proofs/Lib.antt",
+    "//core/timeline:src/lib.rt",
+    "//core/timeline:timeline",
+    "//core/timeline:timeline.dev",
+    "//core/timeline:timeline.tests",
+    "//core/timeline:timeline.tests.dev",
+    "//core/timeline:timeline_files"
+  ],
+  "input_sha256": {
+    "core/timeline/BUILD.bazel": "98bd9067d7d9300c3745b36a09eb536cc309155b0fa597ecd045374b68e870e4",
+    "core/timeline/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "core/timeline/src/lib.rt": "4922d85306f4ea668e8e13e5b714b8ab7c766964a932ef4d1d4e133aba1ab7d2",
+    "games/room/BUILD.bazel": "51c84cbd9c29469046cb4941fc12688c84543c65d85ce6624abb3c069aed315e",
+    "games/room/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "games/room/specs/Lib.antt": "9a21c33451721e2cf89356ca6d3b08aa78ac784c5085e6277fff21ab36738c84",
+    "games/room/src/main.rt": "556205399d2524267446ecd35b6a3505ac39c3ce51b44307f714247d7bbd8bb5",
+    "space2/tiles/BUILD.bazel": "270a181b9fac81b5a3122f854fd23ffd09b1d958d6b9c9d199135831c7004d67",
+    "space2/tiles/proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "space2/tiles/specs/Lib.antt": "7dd2025f144cbdce977b19cc9c8ca98d6d3169597a3301b8d46b130baff1d658",
+    "space2/tiles/src/lib.rt": "f51e743534ecfc3b1621a35a1351aaabded9ddd43256209bdbcd5186a5452c9d",
+    "toolchain.lock": "7e4265acd6fe3261f0c7ba8e6c52d41249dd2ba936d9e8e4425b0041cc13b81c",
+    "tools/week2.sh": "fec6e0a6d16d04b4aa5caf53c3717b787e4184ca08b6ecd897226cf7983074ab",
+    "week1/echo/BUILD.bazel": "761dd77277b27dab8c626f5efb96ff37e82f1af2d2fbba78adfd4ec9dbd4357f",
+    "week1/echo/specialize.py": "da041b8048e09be40119244ab13bd42fef184b3f6277db474ca80c19b0e2bbd3",
+    "week2/check.py": "9daec5400da2ccc2a708c1377543f7ddba7be82e67ad50a69e367ce5993cd9f4",
+    "week2/pipe_test.py": "2acba882ee14e5b5ac7b8f94374ff10361ea182607e45ac614d4606ce7baa0b3"
+  },
+  "negative_controls": [
+    "core-to-room dependency",
+    "one-unit wall overlap"
+  ],
+  "pipes": {
+    "cat": {
+      "bytes_each": 4357,
+      "exchanges": 1000,
+      "first_ms": 0.119,
+      "max_warm_ms": 0.164,
+      "pipe_capacity": 4096,
+      "short_host_reads": 1988,
+      "short_host_writes": 1000
+    },
+    "echo": {
+      "bytes_each": 4357,
+      "exchanges": 1000,
+      "first_ms": 1.454,
+      "max_warm_ms": 1.892,
+      "pipe_capacity": 4096,
+      "short_host_reads": 862908,
+      "short_host_writes": 1000
+    }
+  },
+  "revision": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "rules": {
+    "//core/timeline:timeline": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "//echo:echo": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//games/room:room": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "//core/timeline:timeline",
+        "//space2/tiles:tiles",
+        "@rattle//library/std:std"
+      ],
+      "fallback": true,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    },
+    "//space2/tiles:tiles": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/access:access": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/alloc:alloc": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/global:global"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "alloc-unproved",
+        "object-unproved",
+        "vec-unproved"
+      ]
+    },
+    "@rattle//library/core:core": {
+      "axioms": [],
+      "deps": [],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "any-outline-unproved",
+        "mem-unproved",
+        "object-unproved",
+        "slice-disjoint-unproved"
+      ]
+    },
+    "@rattle//library/global:global": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/heap:heap": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/os:os": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": []
+    },
+    "@rattle//library/std:std": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/access:access",
+        "@rattle//library/alloc:alloc",
+        "@rattle//library/global:global",
+        "@rattle//library/heap:heap",
+        "@rattle//library/os:os"
+      ],
+      "kind": "_library",
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [
+        "error-unproved",
+        "object-unproved",
+        "rc-object-counts-unproved",
+        "string-unproved",
+        "sync-arc-object-counts-unproved"
+      ]
+    },
+    "@rattle//tests/programs/cat:cat": {
+      "axioms": [],
+      "deps": [
+        "@rattle//library/core:core",
+        "@rattle//library/std:std"
+      ],
+      "fallback": false,
+      "kind": "_binary",
+      "o3": false,
+      "proved": true,
+      "proves_on_build": true,
+      "shims": null,
+      "unproved": [],
+      "whole_program": false
+    }
+  },
+  "sha256": {
+    "cat": "ba81ad48646e243bb6ae3655d46ead153eefb3381e969db2b43f7eed4635f84f",
+    "cat.theorem": "db0e7e1286ce1ca0149dc3e84ea75404bf4e91ee40162ff045fc4cb10fdff4d2",
+    "cat.verdict": "ba81ad48646e243bb6ae3655d46ead153eefb3381e969db2b43f7eed4635f84f",
+    "echo": "4b737eec982407dca6f9230b39415ff97b9d70fec6e3bf3daa0456e4b41b519b",
+    "echo.theorem": "cafcf9c1e13dbfc2c5f3cb61a14a9fe46e7dc4f0b5c7526aed2bf7037e4679f4",
+    "echo.verdict": "4b737eec982407dca6f9230b39415ff97b9d70fec6e3bf3daa0456e4b41b519b",
+    "room": "bea4827e343b73c64047f77c976276e4a26ff6f2c0b175fd9534252dcb733289",
+    "room.theorem": "54d093f12dd091af134d6da935b6034240c19c5adabd23a38a6c837a2c450c16",
+    "room.verdict": "bea4827e343b73c64047f77c976276e4a26ff6f2c0b175fd9534252dcb733289"
+  }
+}

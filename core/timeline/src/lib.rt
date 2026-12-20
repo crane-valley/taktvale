@@ -1,0 +1,7 @@
+#[total]
+pub fn next(tick: u32) -> Option<u32>
+    ensures end { tick ≡ 4294967295 → result ≡ None }
+    ensures advance { tick < 4294967295 → result ≡ Some (tick + 1) }
+{
+    if tick == 4294967295 { None } else { Some(tick + 1) }
+}

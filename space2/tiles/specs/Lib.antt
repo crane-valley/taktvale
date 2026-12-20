@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use Bool, false, true, pos, ℤ, ◌≡◌, ◌+ℤ◌, ◌≤ℤ◌, ◌⊎◌
+
+abbrev pub Inside : ℤ → ℤ → ℤ → Type 0
+Inside lo hi x = (lo ≤ℤ x) × (x ≤ℤ hi)
+
+-- Characterize the endpoint without using the implementation's threshold tests.
+abbrev pub Slide : ℤ → ℤ → ℤ → Bool → Bool → ℤ → Type 0
+Slide lo hi x left right y =
+    Inside lo hi y
+    × (left ≡ right → y ≡ x)
+    × (left ≡ true → right ≡ false →
+        (y +ℤ pos 512 ≡ x) ⊎ ((x ≤ℤ lo +ℤ pos 512) × (y ≡ lo)))
+    × (left ≡ false → right ≡ true →
+        (y ≡ x +ℤ pos 512) ⊎ ((hi ≤ℤ x +ℤ pos 512) × (y ≡ hi)))
