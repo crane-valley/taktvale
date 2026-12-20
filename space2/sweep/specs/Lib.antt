@@ -1,0 +1,67 @@
+from RattleGenerated.Prelude use Bool, List, true, false, eqb, leb, not, cond, min, ℕ,
+    ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌≤◌, ◌<◌, ◌≡◌, ◌&&◌, ◌||◌
+from native.List use get_or
+from Prim.Native.Nat use zero, suc
+
+abbrev pub low : ℕ → ℕ
+low p = p / 4096
+
+abbrev pub high : ℕ → ℕ
+high p = (p + 2047) / 4096
+
+abbrev pub limit : Bool → ℕ
+limit vertical = cond vertical 47104 63488
+
+abbrev pub air : List ℕ → ℕ → ℕ → Bool
+air board col row = not (eqb (get_or board (16 * row + col) 1) 1)
+
+abbrev pub strip : List ℕ → Bool → ℕ → ℕ → Bool
+strip board vertical q i = cond vertical
+    (air board (low q) i && air board (high q) i)
+    (air board i (low q) && air board i (high q))
+
+abbrev pub fits : (ℕ → Bool) → ℕ → Bool
+fits f p = f (low p) && f (high p)
+
+abbrev pub Legal : List ℕ → ℕ → ℕ → Type 0
+Legal board x y = (x ≤ 63488) × (y ≤ 47104) × (fits (strip board false y) x ≡ true)
+
+-- Distances are counted from the original pose. Stop at the first invalid unit.
+unfoldable pub walk : (ℕ → Bool) → ℕ → ℕ → ℕ
+walk ok zero d = d
+walk ok (suc n) d = cond (ok (d + 1)) (walk ok n (d + 1)) d
+
+abbrev pub plus_ok : (ℕ → Bool) → ℕ → ℕ → ℕ → Bool
+plus_ok f edge x d = leb (x + d) edge && fits f (x + d)
+
+abbrev pub minus_ok : (ℕ → Bool) → ℕ → ℕ → Bool
+minus_ok f x d = leb d x && fits f (x - d)
+
+abbrev pub reference : (ℕ → Bool) → ℕ → ℕ → Bool → Bool → ℕ
+reference f edge x neg posi =
+    cond neg (cond posi x (x - walk (minus_ok f x) 512 0))
+        (cond posi (x + walk (plus_ok f edge x) 512 0) x)
+
+abbrev pub forward : (ℕ → Bool) → ℕ → ℕ → ℕ
+forward f x t = cond (eqb (high x) (high t) || f (high t)) t (high t * 4096 - 2048)
+
+abbrev pub backward : (ℕ → Bool) → ℕ → ℕ → ℕ
+backward f x t = cond (eqb (low x) (low t) || f (low t)) t (low x * 4096)
+
+abbrev pub fast : (ℕ → Bool) → ℕ → ℕ → Bool → Bool → ℕ
+fast f edge x neg posi =
+    cond neg (cond posi x (backward f x (x - 512)))
+        (cond posi (forward f x (min (x + 512) edge)) x)
+
+abbrev pub pressed : ℕ → ℕ → Bool
+pressed keys scale = eqb ((keys / scale) % 2) 1
+
+abbrev pub destination : List ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+destination board x y keys =
+    let u = fast (strip board false y) 63488 x (pressed keys 1) (pressed keys 2) in
+    (u, fast (strip board true u) 47104 y (pressed keys 4) (pressed keys 8))
+
+abbrev pub unit_pose : List ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+unit_pose board x y keys =
+    let u = reference (strip board false y) 63488 x (pressed keys 1) (pressed keys 2) in
+    (u, reference (strip board true u) 47104 y (pressed keys 4) (pressed keys 8))

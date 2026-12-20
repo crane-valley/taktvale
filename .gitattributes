@@ -5,3 +5,5 @@ core/** text eol=lf
 space2/** text eol=lf
 games/** text eol=lf
 week2/** text eol=lf
+tests/movement/** text eol=lf
+tests/witness/** text eol=lf

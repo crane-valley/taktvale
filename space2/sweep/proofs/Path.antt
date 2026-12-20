@@ -1,0 +1,169 @@
+from Prim.Native.Nat use zero, suc, ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, min
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+from native.Bool use eqb, leb
+from std.List use List
+from Rattle.sweep.specs use air, Legal, strip, destination, unit_pose, pressed
+from Rattle.sweep.specs use walk, plus_ok, minus_ok, low, high, fits, forward, backward, fast, reference
+
+-- Characterize a recursive walk by the first failed unit or the exhausted budget.
+pub reaches : (ok : ℕ → Bool) (n d stop : ℕ)
+    → d ≤ stop → stop ≤ d + n
+    → ((k : ℕ) → d < k → k ≤ stop → ok k ≡ true)
+    → (stop < d + n → ok (stop + 1) ≡ false)
+    → walk ok n d ≡ stop
+unfolding walk
+reaches ok zero d stop a b good blocked = omega
+reaches ok (suc n) d stop a b good blocked =
+    let cases : (d ≡ stop) ⊎ (d < stop) = omega in
+    elim cases [
+      | inl at_end ↦
+          let no : ok (d + 1) ≡ false = grind_qf (blocked (omega)) in
+          rw no at_end
+      | inr more ↦
+          let yes : ok (d + 1) ≡ true = good (d + 1) (omega) (omega) in
+          rw yes (reaches ok n (d + 1) stop (omega) (omega)
+              (λ k lo hi. good k (omega) hi) (λ h. blocked (omega)))
+    ]
+
+pub span : (p : ℕ) → (low p ≤ high p) × (high p ≤ low p + 1)
+span p = omega
+
+pub crossing : (p t : ℕ) → p ≤ t → t ≤ p + 512
+    → (high t ≤ high p + 1) × (low t ≤ low p + 1)
+crossing p t lo hi = omega
+
+-- The old trailing cell, old leading cell and new leading cell cover the sweep.
+pub right_clear : (f : ℕ → Bool) (x z p : ℕ)
+    → fits f x ≡ true → x ≤ p → p ≤ z → z ≤ x + 512
+    → f (high z) ≡ true → fits f p ≡ true
+right_clear f x z p start lo hi short end_ok =
+    let a : (low p ≡ low x) ⊎ (low p ≡ high x) = omega in
+    let b : (high p ≡ high x) ⊎ (high p ≡ high z) = omega in
+    grind_qf
+
+pub left_clear : (f : ℕ → Bool) (x z p : ℕ)
+    → fits f x ≡ true → z ≤ p → p ≤ x → x ≤ z + 512
+    → f (low z) ≡ true → fits f p ≡ true
+left_clear f x z p start lo hi short end_ok =
+    let a : (low p ≡ low x) ⊎ (low p ≡ low z) = omega in
+    let b : (high p ≡ high x) ⊎ (high p ≡ low x) = omega in
+    grind_qf
+
+pub plus_end : (f : ℕ → Bool) (x edge : ℕ)
+    → x ≤ edge → fits f x ≡ true
+    → let z = forward f x (min (x + 512) edge) in
+      (x ≤ z) × (z ≤ edge) × (z ≤ x + 512) × (f (high z) ≡ true)
+      × (z < x + 512 → plus_ok f edge x (z - x + 1) ≡ false)
+plus_end f x edge bound start =
+    let t = min (x + 512) edge in
+    let near : (x ≤ t) × (t ≤ edge) × (t ≤ x + 512) = omega in
+    let wall = high t * 4096 - 2048 in
+    let hit : high x < high t →
+        (x ≤ wall) × (wall < t) × (high wall ≡ high x) × (high (x + (wall - x + 1)) ≡ high t) =
+        λ h. omega in
+    let available : high x ≡ high t → f (high t) ≡ true = λ e. grind_qf in
+    let cases : (high x ≡ high t) ⊎ (high x < high t) = omega in
+    elim cases [
+      | inl same ↦ grind_qf (available same)
+      | inr step ↦ grind_qf (hit step)
+    ]
+
+pub minus_end : (f : ℕ → Bool) (x : ℕ)
+    → fits f x ≡ true
+    → let z = backward f x (x - 512) in
+      (z ≤ x) × (x ≤ z + 512) × (f (low z) ≡ true)
+      × (x < z + 512 → minus_ok f x (x - z + 1) ≡ false)
+minus_end f x start =
+    let t = x - 512 in
+    let wall = low x * 4096 in
+    let hit : low t < low x →
+        (t < wall) × (wall ≤ x) × (low wall ≡ low x) × (low (x - (x - wall + 1)) ≡ low t) =
+        λ h. omega in
+    let cases : (low x ≡ low t) ⊎ (low t < low x) = omega in
+    elim cases [
+      | inl same ↦ grind_qf
+      | inr step ↦ grind_qf (hit step)
+    ]
+
+pub right_exact : (f : ℕ → Bool) (x edge : ℕ)
+    → x ≤ edge → fits f x ≡ true
+    → let z = forward f x (min (x + 512) edge) in
+      (z ≤ edge) × (fits f z ≡ true) × (z ≡ x + walk (plus_ok f edge x) 512 0)
+right_exact f x edge bound start =
+    let z = forward f x (min (x + 512) edge) in
+    let (lo, hi, short, end_ok, stop) = plus_end f x edge bound start in
+    let safe : (p : ℕ) → x ≤ p → p ≤ z → fits f p ≡ true =
+        λ p a b. right_clear f x z p start a b short end_ok in
+    let good : (d : ℕ) → 0 < d → d ≤ z - x → plus_ok f edge x d ≡ true =
+        λ d a b. grind_qf (safe (x + d) (omega) (omega)) in
+    let walked = reaches (plus_ok f edge x) 512 0 (z - x) (omega) (omega) good
+          (λ h. stop (omega)) in
+    (hi, safe z lo (omega), omega)
+
+pub left_exact : (f : ℕ → Bool) (x edge : ℕ)
+    → x ≤ edge → fits f x ≡ true
+    → let z = backward f x (x - 512) in
+      (z ≤ edge) × (fits f z ≡ true) × (z ≡ x - walk (minus_ok f x) 512 0)
+left_exact f x edge bound start =
+    let z = backward f x (x - 512) in
+    let (hi, short, end_ok, stop) = minus_end f x start in
+    let safe : (p : ℕ) → z ≤ p → p ≤ x → fits f p ≡ true =
+        λ p a b. left_clear f x z p start a b short end_ok in
+    let good : (d : ℕ) → 0 < d → d ≤ x - z → minus_ok f x d ≡ true =
+        λ d a b. grind_qf (safe (x - d) (omega) (omega)) in
+    let walked = reaches (minus_ok f x) 512 0 (x - z) (omega) (omega) good
+          (λ h. stop (omega)) in
+    (omega, safe z (omega) hi, omega)
+
+pub exact : (f : ℕ → Bool) (x edge : ℕ) (neg posi : Bool)
+    → x ≤ edge → fits f x ≡ true
+    → let z = fast f edge x neg posi in
+      (z ≤ edge) × (fits f z ≡ true) × (z ≡ reference f edge x neg posi)
+exact f x edge false false bound start = (bound, start, refl)
+exact f x edge true true bound start = (bound, start, refl)
+exact f x edge true false bound start = left_exact f x edge bound start
+exact f x edge false true bound start = right_exact f x edge bound start
+
+pub transpose : (board : List ℕ) (x y : ℕ)
+    → fits (strip board false y) x ≡ fits (strip board true x) y
+transpose board x y = grind_qf
+
+pub pose_correct : (board : List ℕ) (x y keys : ℕ) → Legal board x y
+    → let p = destination board x y keys in
+      Legal board p.0 p.1 × (p ≡ unit_pose board x y keys)
+pose_correct board x y keys (bx, by, safe) =
+    let u = fast (strip board false y) 63488 x (pressed keys 1) (pressed keys 2) in
+    let v = fast (strip board true u) 47104 y (pressed keys 4) (pressed keys 8) in
+    let (bu, clear_x, hx) = exact (strip board false y) x 63488
+          (pressed keys 1) (pressed keys 2) bx safe in
+    let (bv, clear_y, hy) = exact (strip board true u) y 47104
+          (pressed keys 4) (pressed keys 8) by (sym (transpose board u y) ∙ clear_x) in
+    let result : (u, v) ≡ unit_pose board x y keys =
+        λ i. (hx i, (hy ∙ ap (λ t. reference (strip board true t) 47104 y
+            (pressed keys 4) (pressed keys 8)) hx) i) in
+    ((bu, bv, transpose board u v ∙ clear_y), result)
+
+-- Every tile with positive-area overlap is among the four tested corners.
+pub all_cells_clear : (board : List ℕ) (x y col row : ℕ)
+    → Legal board x y
+    → col * 4096 < x + 2048 → x < (col + 1) * 4096
+    → row * 4096 < y + 2048 → y < (row + 1) * 4096
+    → (col < 16) × (row < 12) × (air board col row ≡ true)
+all_cells_clear board x y col row (bx, by, clear) a b c d =
+    let xs : (col ≡ low x) ⊎ (col ≡ high x) = omega in
+    let ys : (row ≡ low y) ⊎ (row ≡ high y) = omega in
+    (omega, omega, grind_qf)
+
+-- Conversely every lookup made by fits refers to a cell the body actually overlaps.
+pub corners_suffice : (board : List ℕ) (x y : ℕ) → x ≤ 63488 → y ≤ 47104
+    → ((col row : ℕ) → col * 4096 < x + 2048 → x < (col + 1) * 4096
+        → row * 4096 < y + 2048 → y < (row + 1) * 4096 → air board col row ≡ true)
+    → Legal board x y
+corners_suffice board x y bx by clear =
+    (bx, by, grind_qf only (
+        clear (low x) (low y) (omega) (omega) (omega) (omega),
+        clear (high x) (low y) (omega) (omega) (omega) (omega),
+        clear (low x) (high y) (omega) (omega) (omega) (omega),
+        clear (high x) (high y) (omega) (omega) (omega) (omega)))

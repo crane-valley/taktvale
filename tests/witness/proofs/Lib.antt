@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.witness.crate.needs use main-returns-goal
+from Rattle.sweep.specs use Legal, unit_pose, walk
+from std.Path use refl, ◌≡◌
+from native.List use replicate
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+unfolding walk replicate
+main-returns known =
+    let a = known.pair-ax.ensures.first 9216 9216 refl refl (omega, omega, refl) in
+    let b = known.pair-ax.ensures.second 29696 9216 refl refl (omega, omega, refl) in
+    grind_qf (a.0, a.1, b.0, b.1)

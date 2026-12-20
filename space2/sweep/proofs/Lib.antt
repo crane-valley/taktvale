@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Path
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+
+from Rattle.sweep.crate.needs use pose-returns-clause-refinement-goal
+from Rattle.sweep.crate.proofs.Path use pose_correct
+
+pub pose-returns-clause-refinement {𝓁} : pose-returns-clause-refinement-goal {𝓁}
+pose-returns-clause-refinement known valid =
+    let a = known.args in
+    rw known.jump.ensures.exact (pose_correct a.board.now a.x a.y a.keys valid)
+
+pub ruleset default_tactic = (auto, with_elements)
