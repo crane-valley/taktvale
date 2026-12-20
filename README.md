@@ -22,7 +22,7 @@ Read the [agent acceptance results](docs/agent-trials/round-b/README.md) for the
 - [Replay and history](docs/replay.md) covers the replay law, streaming worker and confirmed events.
 - [Checked combat comparison](docs/combat.md) compares each tick of the Rust arena on Windows and Linux with the Rattle model for stationary combat.
 - [Multiplayer input replay](docs/session.md) lets you test delivery faults and replay the accepted commands offline.
-- [Session lab](docs/session-lab.md) runs two to four players in native processes and checks local prediction, reconnects and event delivery under simulated link faults.
+- [Session lab](docs/session-lab.md) runs two to four players in native processes and checks local prediction, reconnects and event delivery under simulated link faults. [Audit the first incorrect effect](docs/session-lab.md#acknowledgements-and-effect-captures) from the CLI or MCP.
 - [Host recovery](docs/world-recovery.md) saves each committed step and restarts a two-player sample under a fresh session generation. [Measure storage costs](docs/checkpoint-ring.md) for the default and fixed-size layouts.
 - [TCP rejoin](docs/loopback-join.md) lets agents edit inputs on either side of a host restart and inspect the resulting per-tick trace.
 - [Phase 2 exit review](docs/action-acceptance.md) records the evidence, limits and first multiplayer development steps.

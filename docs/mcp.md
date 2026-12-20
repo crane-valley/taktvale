@@ -28,6 +28,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_checkpoint` | Required `tick` from zero through the scenario length. Optional `scenario` defaults to Crossfire. |
 | `taktvale_resume` | Pass the complete [checkpoint response](saves.md) as `save`. Both tools work in read-only mode. |
 | `taktvale_session` | Optional [delivery script](session.md) as `script`. Defaults to the two-player reconnect example. |
+| `taktvale_audit` | Required `capture` from the [session lab](session-lab.md#acknowledgements-and-effect-captures). Locate the first wrong confirmed effect. |
 | `taktvale_playtest` | Optional `scenario` and `limit`. See [search bounds](playtest.md). |
 | `taktvale_compare` | `pair` with two complete [run results](action.md#compare-two-runs). |
 | `taktvale_reduce` | A failing `scenario` and optional attempt `limit`. |

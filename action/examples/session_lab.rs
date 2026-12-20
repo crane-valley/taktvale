@@ -1,4 +1,7 @@
 //! Native process lab. Only the controller advances logical time.
+#[path = "session_lab/feedback.rs"]
+mod feedback;
+use feedback::{Profile, Stream};
 #[path = "session_lab/link.rs"]
 mod link;
 #[path = "session_lab/process.rs"]
@@ -57,7 +60,7 @@ enum Reply {
     View {
         input: Option<Delivery>,
         first: usize,
-        applied: Vec<Event>,
+        applied: Vec<(usize, Event)>,
         display: Option<Pose>,
         boundary: u32,
         state: Vec<u8>,
@@ -125,7 +128,13 @@ impl Client {
                         && let Some(fresh) = events.get(offset..)
                     {
                         self.cursor += fresh.len();
-                        applied.extend_from_slice(fresh);
+                        applied.extend(
+                            fresh
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, e)| (first + offset + i, e)),
+                        );
                     }
                 }
                 _ => {}
@@ -299,6 +308,7 @@ fn reference(view: Arena, actor: Id, pending: &[(u32, Action)], end: u32) -> Opt
 struct Peer {
     pending: Vec<(u32, Action)>,
     endpoint: Endpoint,
+    stream: Stream,
     up: link::Link<Delivery>,
     down: link::Link<Update>,
     applied: Vec<Event>,
@@ -306,8 +316,21 @@ struct Peer {
     connection: u32,
 }
 
-fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serde_json::Value> {
+fn run(
+    mode: &str,
+    players: u8,
+    rtt: u32,
+    loss: u32,
+    trace: bool,
+    profile: Profile,
+) -> Result<serde_json::Value> {
+    let feedback = profile != Profile::Original;
     let local = mode == "player";
+    if let Profile::Capture { slot, .. } = profile
+        && slot >= players as usize
+    {
+        return Err("Unknown seat".into());
+    }
     if !matches!(mode, "player" | "dedicated")
         || !(2..=4).contains(&players)
         || !matches!(rtt, 0 | 80 | 160)
@@ -322,6 +345,7 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
     for slot in 0..players {
         peers.push(Peer {
             endpoint: Endpoint::new(players, slot, local)?,
+            stream: Stream::new(slot),
             up: link::Link::new(11 + u32::from(slot)),
             down: link::Link::new(37 + u32::from(slot)),
             applied: Vec::new(),
@@ -334,6 +358,7 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
     let mut predictions = Vec::new();
     let mut digest = Sha256::new();
     let mut history = vec![oracle];
+    let mut event_ticks = vec![];
     let mut confirmed = Vec::new();
     let mut accepted_count = 0;
     let mut stale_count = 0;
@@ -394,6 +419,17 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
             else {
                 return Err("Missing client view".into());
             };
+            if applied
+                .iter()
+                .enumerate()
+                .any(|(i, (index, _))| *index != first + i)
+            {
+                return Err(format!("Tick {now}, slot {slot}: wrong event number").into());
+            }
+            let duplicate = matches!(profile,Profile::Capture{slot:s,duplicate:true} if s==slot);
+            peer.stream
+                .present(now, peer.connection, &applied, duplicate);
+            let applied: Vec<_> = applied.into_iter().map(|(_, e)| e).collect();
             if trace {
                 trace_rows.push(json!({"tick":now,"slot":slot,"connection":peer.connection,"cursor":first,"applied":applied,"pose":display,"predicted_boundary":boundary,"input":input}));
             }
@@ -403,6 +439,21 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
                     peer.connection
                 )
             })?;
+            if feedback {
+                if !down {
+                    peer.stream
+                        .acks
+                        .send(now, rtt, loss, (peer.connection, peer.applied.len()))?;
+                }
+                for ack in peer.stream.acks.receive(now) {
+                    if !down {
+                        peer.stream.receive(peer.connection, ack)?;
+                    }
+                }
+                if trace {
+                    trace_rows.push(json!({"tick":now,"slot":slot,"acknowledged":peer.stream.next,"published":peer.stream.sent}));
+                }
+            }
             let view = Arena::load(&state).map_err(|_| "Invalid client state")?;
             if view.tick() < peer.view.tick() || history.get(view.tick() as usize) != Some(&view) {
                 return Err("Incorrect confirmed state".into());
@@ -481,12 +532,15 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
             digest.update(serde_json::to_vec(&(accepted, &events))?);
             digest.update(&state);
             history.push(oracle);
+            event_ticks.extend(std::iter::repeat_n(now, events.len()));
             confirmed.extend(events);
         }
         if now >= FREEZE
-            && peers
-                .iter()
-                .all(|p| p.view == oracle && p.applied == confirmed)
+            && peers.iter().all(|p| {
+                p.view == oracle
+                    && p.applied == confirmed
+                    && (!feedback || p.stream.next == confirmed.len())
+            })
         {
             closed = Some(now - FREEZE);
             break;
@@ -507,9 +561,15 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
                     },
                 )?;
             }
-            let first = peer.applied.len();
-            if first < confirmed.len() {
+            let start = if feedback {
+                peer.stream.next
+            } else {
+                peer.applied.len()
+            };
+            let pages = if feedback { 2 } else { 1 };
+            for first in (start..confirmed.len()).step_by(PAGE).take(pages) {
                 let end = (first + PAGE).min(confirmed.len());
+                peer.stream.sent = peer.stream.sent.max(end);
                 peer.down.send(
                     now,
                     rtt,
@@ -530,6 +590,20 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
     if accepted_count == 0 || (players < 4 && confirmed.is_empty()) {
         return Err("Empty combat workload".into());
     }
+    for (slot, peer) in peers.iter().enumerate() {
+        if !matches!(profile,Profile::Capture{slot:s,duplicate:true} if slot==s) {
+            peer.stream.verify(&confirmed)?;
+        }
+    }
+    if let Profile::Capture { slot, duplicate } = profile {
+        return peers[slot].stream.capture(
+            slot,
+            FREEZE + drain_ticks,
+            &event_ticks,
+            &confirmed,
+            duplicate,
+        );
+    }
     let corrections = predictions
         .iter()
         .filter(|(actor, end, pose)| history[*end as usize].pose(*actor) != *pose)
@@ -545,6 +619,13 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
         "lost":lost,"copies":copies,"reordered":reordered,"accepted":accepted_count,
         "late":late_count,"stale":stale_count,"rate_limited":limited_count,
         "confirmed_events":confirmed.len(),"resume_ticks":resume_ticks,"drain_ticks":drain_ticks});
+    if feedback {
+        let sum = |f: fn(&link::Link<(u32, usize)>) -> u32| {
+            peers.iter().map(|p| f(&p.stream.acks)).sum::<u32>()
+        };
+        report["ack"] = json!({"lost":sum(|l|l.lost),"copies":sum(|l|l.copies),"reordered":sum(|l|l.reordered),
+            "cursors":peers.iter().map(|p|p.stream.next).collect::<Vec<_>>()});
+    }
     if trace {
         report["trace"] = serde_json::Value::Array(trace_rows);
     }
@@ -552,17 +633,28 @@ fn run(mode: &str, players: u8, rtt: u32, loss: u32, trace: bool) -> Result<serd
 }
 
 fn main() -> Result<()> {
-    let args: Vec<_> = env::args().skip(1).collect();
+    let mut args: Vec<_> = env::args().skip(1).collect();
+    let profile = if args.first().is_some_and(|arg| arg == "feedback") {
+        args.remove(0);
+        Profile::Feedback
+    } else {
+        Profile::Original
+    };
     let results = match args.as_slice() {
         [op, players, slot] if op == "worker" => {
             return process::serve(Role::new(players.parse()?, slot.parse()?)?);
+        }
+        [op, mode, players, rtt, loss, slot] if matches!(op.as_str(),"capture"|"capture-duplicate") && profile==Profile::Feedback => {
+            let profile=Profile::Capture{slot:slot.parse()?,duplicate:op=="capture-duplicate"};
+            println!("{}",run(mode,players.parse()?,rtt.parse()?,loss.parse()?,false,profile)?);
+            return Ok(());
         }
         [op, mode, players, rtt, loss] if op == "trace" => vec![run(
             mode,
             players.parse()?,
             rtt.parse()?,
             loss.parse()?,
-            true,
+            true,profile,
         )?],
         [mode, players, rtt, loss] => {
             vec![run(
@@ -570,7 +662,7 @@ fn main() -> Result<()> {
                 players.parse()?,
                 rtt.parse()?,
                 loss.parse()?,
-                false,
+                false,profile,
             )?]
         }
         [op] if op == "matrix" => {
@@ -579,7 +671,7 @@ fn main() -> Result<()> {
                 for players in 2..=4 {
                     for rtt in [0, 80, 160] {
                         for loss in [0, 2, 5] {
-                            let trial = run(mode, players, rtt, loss, false)
+                            let trial = run(mode, players, rtt, loss, false,profile)
                                 .map_err(|err| format!("{mode} {players} {rtt} {loss}: {err}"))?;
                             results.push(trial);
                         }
@@ -596,9 +688,10 @@ fn main() -> Result<()> {
             }
             results
         }
-        _ => return Err("Expected matrix or [trace] MODE PLAYERS RTT LOSS".into()),
+        _ => return Err("Expected [feedback] matrix, [feedback] [trace] MODE PLAYERS RTT LOSS or feedback capture[-duplicate] MODE PLAYERS RTT LOSS SLOT".into()),
     };
-    println!("{}", json!({"version":1,"trials":results}));
+    let version = if profile == Profile::Original { 1 } else { 2 };
+    println!("{}", json!({"version":version,"trials":results}));
     Ok(())
 }
 
@@ -633,7 +726,14 @@ mod tests {
         };
         let expected = [x(), y()];
         let mut observed = Vec::new();
-        check_events(&mut observed, first, applied, &expected).unwrap();
+        assert_eq!(applied, [(0, x()), (1, y())]);
+        check_events(
+            &mut observed,
+            first,
+            applied.into_iter().map(|(_, e)| e).collect(),
+            &expected,
+        )
+        .unwrap();
         assert_eq!(observed, expected);
         assert!(check_events(&mut observed, 2, vec![y()], &expected).is_err());
         assert!(check_events(&mut Vec::new(), 0, vec![x(), x()], &expected).is_err());

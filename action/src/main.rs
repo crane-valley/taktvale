@@ -69,6 +69,9 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
         return playtest::search(case, limit);
     }
     match args.as_slice() {
+        [op] if op == "audit" => {
+            return scenario::audit::run(&read_input(input, scenario::audit::MAX_BYTES)?);
+        }
         [op] if op == "session" => return scenario::session::run(&read_input(input, MAX_BYTES)?),
         [op, flag] if op == "session" && flag == "--sample" => {
             return scenario::session::run(scenario::session::SAMPLE.as_bytes());
@@ -124,6 +127,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
                     "max_bytes": MAX_BYTES,
                     "operations": commands::operations(),
                     "session":scenario::session::description(),
+                    "audit":{"max_bytes":scenario::audit::MAX_BYTES,"schema":scenario::audit::schema()},
                     "mcp": {"protocol":mcp::VERSION, "transport":"stdio","max_bytes":mcp::MAX_FRAME, "page_bytes":mcp::PAGE_BYTES, "default_access":"read_only"},
                     "playtest": {"input":"schema","policy":playtest::POLICY,"default_steps":playtest::DEFAULT_STEPS,"max_steps":playtest::MAX_STEPS,"sample":playtest::sample()?},
                     "windup": {
@@ -193,7 +197,7 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     (code, result)
