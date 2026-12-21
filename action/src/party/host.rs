@@ -60,8 +60,8 @@ impl Host {
     }
     fn required(&self, orders: &Orders) -> u8 {
         let mut mask = self.invited;
-        for i in 0..PLAYERS {
-            if !orders.online[i] {
+        for (i, &online) in orders.online.iter().enumerate() {
+            if !online {
                 mask &= !(1 << i)
             }
         }
