@@ -45,6 +45,13 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
+            Document("expedition") => scenario::frontier::save_schema(),
+            Document("mission") => scenario::frontier::schema(),
+            Document("missions") => {
+                root["$defs"] = json!({"mission":scenario::frontier::schema()});
+                json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
+                 "properties":{"expected":{"$ref":"#/$defs/mission"},"observed":{"$ref":"#/$defs/mission"}}})
+            }
             Document("world") => scenario::wilds::schema(),
             Document("query") => scenario::wilds::query_schema(),
             Document("plan") => scenario::camp::schema(),
@@ -126,6 +133,54 @@ const COMMANDS: &[Command] = &[
         "audit",
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
+        &[],
+    ),
+    command(
+        "frontier schema",
+        "Read survival rules, inputs and route limits.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier sample",
+        "Get the editable Emberford expedition.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier run",
+        "Play a survival expedition and check extraction. Omit mission for Emberford.",
+        &[Document("mission")],
+        &["mission"],
+    ),
+    command(
+        "frontier inspect",
+        "Inspect actions and events at a zero-based expedition tick.",
+        &[
+            Number("tick", 0, taktvale_action::frontier::MAX_TICKS - 1),
+            Document("mission"),
+        ],
+        &["mission"],
+    ),
+    command(
+        "frontier checkpoint",
+        "Record an expedition prefix at a boundary before the next command.",
+        &[
+            Number("tick", 0, taktvale_action::frontier::MAX_TICKS),
+            Document("mission"),
+        ],
+        &["mission"],
+    ),
+    command(
+        "frontier resume",
+        "Verify a complete expedition prefix and finish with scripted controls.",
+        &[Document("expedition")],
+        &[],
+    ),
+    command(
+        "frontier compare",
+        "Locate first changed controls, events and state in two expeditions.",
+        &[Document("missions")],
         &[],
     ),
     command(
@@ -368,7 +423,7 @@ impl Command {
                 }
                 if matches!(
                     name,
-                    "scenario" | "script" | "scene" | "encounter" | "plan" | "world"
+                    "scenario" | "script" | "scene" | "encounter" | "plan" | "world" | "mission"
                 ) {
                     args.push("--sample".into());
                 }

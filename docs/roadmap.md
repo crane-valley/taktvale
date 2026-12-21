@@ -20,6 +20,8 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 **Streamed wildlife.** [Ridgewater](ridgewater.md) advances only the union of active regions, checks sparse reads at four map extents and measures local snapshots for 4, 8, 16 and 32 simulated observers. The [playable trail](ridgewater-trail.md) streams terrain and vegetation, records solo paths and checks camera reports against the same moving herds on two platforms. The independent agent exercise, persistence of dormant wildlife, network transport and device capacity tests remain open.
 
+**Survival expedition.** [Emberford](emberford.md) links four travelers, editable terrain, solid props, the wildlife clock, resource contention and a shared hunt in one local replay. Exercise completion, failure and incomplete runs through the CLI and MCP. Checkpoints travel between Windows and Linux. The field still needs a playable client, live synchronization, durable recovery and independent trials.
+
 ## Seven phases
 
 | Phase | Playable experiment | Criteria for advancing, plus [agent trials](#coding-agent-acceptance) from Phase 2 |

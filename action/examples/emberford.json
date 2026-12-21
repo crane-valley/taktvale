@@ -1,0 +1,123 @@
+{
+  "format": 1,
+  "rules": 1,
+  "land": {
+    "seed": 51276,
+    "radius": 64,
+    "herd": 8,
+    "river_z": 0,
+    "half_width": 5,
+    "hills": [
+      {"at":[-22,32],"radius":22,"rise_cm":470},
+      {"at":[23,37],"radius":16,"rise_cm":625},
+      {"at":[54,-19],"radius":17,"rise_cm":755},
+      {"at":[47,22],"radius":10,"rise_cm":115},
+      {"at":[120,5],"radius":23,"rise_cm":1405}
+    ],
+    "props": [
+      {"kind":"maple","at":[-14,18]},
+      {"kind":"boulder","at":[-4,15]},
+      {"kind":"pine","at":[0,26]},
+      {"kind":"lantern","at":[10,11]},
+      {"kind":"maple","at":[12,24]},
+      {"kind":"boulder","at":[21,15]},
+      {"kind":"boulder","at":[22,14]},
+      {"kind":"maple","at":[28,22]},
+      {"kind":"lantern","at":[32,9]},
+      {"kind":"pine","at":[36,21]},
+      {"kind":"boulder","at":[39,11]},
+      {"kind":"lantern","at":[46,13]},
+      {"kind":"maple","at":[46,21]},
+      {"kind":"boulder","at":[54,16]},
+      {"kind":"maple","at":[58,8]},
+      {"kind":"pine","at":[57,26]},
+      {"kind":"lantern","at":[62,11]},
+      {"kind":"lantern","at":[62,19]},
+      {"kind":"pine","at":[64,6]},
+      {"kind":"pine","at":[65,23]}
+    ],
+    "sites": [
+      {"id":"driftwood","kind":"timber","at":[3,14]},
+      {"id":"flint","kind":"stone","at":[5,21]},
+      {"id":"cedar","kind":"timber","at":[18,11]},
+      {"id":"slate","kind":"stone","at":[15,18]},
+      {"id":"rosehips","kind":"berries","at":[25,18]},
+      {"id":"kiln","kind":"forge","at":[30,13]},
+      {"id":"refuge","kind":"hearth","at":[43,16]},
+      {"id":"gate","kind":"post","at":[59,15]},
+      {"id":"crater","kind":"den","at":[85,14]},
+      {"id":"signal","kind":"beacon","at":[53,11]}
+    ]
+  },
+  "spawn": [
+    [-10,15],
+    [-8,18],
+    [-8,12],
+    [-10,8]
+  ],
+  "costs": {
+    "gear": [2,2],
+    "fire": [2,2]
+  },
+  "chill_ticks": 48,
+  "boss": {
+    "health": 2600,
+    "pace": 114,
+    "approach": 52,
+    "moves": [
+      {"kind":"sweep","windup":66,"active":26,"recovery":56,"reach":14600,"radius":6700,"damage":24},
+      {"kind":"crash","windup":76,"active":15,"recovery":62,"reach":20736,"radius":9632,"damage":35},
+      {"kind":"ripple","windup":70,"active":55,"recovery":67,"reach":45056,"radius":1950,"damage":18}
+    ]
+  },
+  "routes": [
+    ["driftwood","kiln","gate","crater","signal"],
+    ["flint","kiln","gate","crater","signal"],
+    ["cedar","refuge","gate","crater","signal"],
+    ["slate","rosehips","refuge","gate","crater","signal"]
+  ],
+  "ticks": 7200,
+  "controls": [],
+  "weapons": {
+    "light": {
+      "windup": 10,
+      "recovery": 16,
+      "cost": 12,
+      "damage": 13,
+      "radius": 2440,
+      "path": [
+        [1,-4900,3450,5760],
+        [1,-3770,4650,7800],
+        [1,-2150,6340,8810],
+        [1,0,7820,9180],
+        [1,2050,8500,8940],
+        [1,3820,9230,8000],
+        [1,5290,9830,6220]
+      ]
+    },
+    "heavy": {
+      "windup": 24,
+      "recovery": 34,
+      "cost": 32,
+      "damage": 21,
+      "radius": 3040,
+      "path": [
+        [1,-5700,5910,4810],
+        [1,-2900,6900,8540],
+        [1,0,7550,10240],
+        [1,3400,7540,9130],
+        [1,4850,7090,7230],
+        [1,6600,8420,5320],
+        [1,5600,9980,6060],
+        [1,3500,11340,8320],
+        [1,1980,12900,9130],
+        [2,1020,13990,9740],
+        [2,0,12540,10610],
+        [2,0,10000,10980],
+        [2,0,7400,11180],
+        [2,0,4410,11000],
+        [2,0,2020,10500]
+      ]
+    }
+  }
+}
