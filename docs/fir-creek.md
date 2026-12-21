@@ -14,8 +14,9 @@ Use the [pinned toolchain](development.md) on Windows x64 for the current refere
 trusted local path, outside the repository. The commands below assume
 `$HOME/fir-creek.tvf`. Only the packer's explicit `fetch` command downloads
 art. Running the sample needs no account, network, DCC software or editor.
-Rendering requires Vulkan with BC texture support and the viewer's usual
-multisample and compute features. The retained Linux reference path needs X11 for windowed play.
+The default renderer uses Vulkan with BC textures, multisampling and
+compute. Windows x64 also has a separate [wgpu DX12 comparison](forest-backends.md)
+build. The retained Linux reference path needs X11 for windowed play.
 
 From the repository root, build and test the opt-in player.
 

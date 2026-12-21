@@ -320,6 +320,7 @@ impl Recorder {
             "fps":n as f64*1e9/elapsed.max(1) as f64,"frame_start_fps":cadence,"acquire_skips":self.missed,
             "adapter":{"name":info.name,"backend":format!("{:?}",info.backend),"device":info.device,
                 "vendor":info.vendor,"driver":info.driver,"driver_info":info.driver_info},
+            "renderer":gpu.comparison(),
             "present_mode":gpu.surface.as_ref().map(|(_,c)|format!("{:?}",c.present_mode)),
             "timestamps":status,"period_ns":self.clocks.as_ref().map(Clocks::period),
             "triangle_columns":["main","reflection","near_shadow","far_shadow"],

@@ -12,7 +12,7 @@ mod trail;
 use crate::{
     capture,
     forest_pack::Pack,
-    gpu::{Frame, Gpu, Mode},
+    gpu::{Frame, Gpu, Mode, backend::Selection},
     math::{Lens, V, Y},
     mesh::Mesh,
     particles::{Source, Trigger},
@@ -38,8 +38,12 @@ pub fn run(mut args: &[String]) -> Result<()> {
     let mut timestamps = true;
     let mut fullscreen = false;
     let mut omit = None;
+    let mut backend = None;
+    let mut dxc = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
+            "--backend" if backend.is_none() => backend = Some(v.as_str()),
+            "--dxc" if dxc.is_none() => dxc = Some(v.as_str()),
             "--omit" if omit.is_none() => omit = Some(crate::gpu::timing::Omit::parse(v)?),
             "--profile" if profile.is_none() => profile = Some(v.parse::<u32>()?),
             "--fullscreen" if !fullscreen => {
@@ -69,6 +73,23 @@ pub fn run(mut args: &[String]) -> Result<()> {
         args = rest;
     }
     let op = args.first().map(String::as_str).unwrap_or_default();
+    ensure!(
+        backend.is_none() && dxc.is_none()
+            || matches!(
+                op,
+                "play"
+                    | "tour"
+                    | "smoke"
+                    | "bench"
+                    | "trace"
+                    | "shot"
+                    | "album"
+                    | "clip"
+                    | "retake"
+            ),
+        "Use --backend or --dxc with a rendering command"
+    );
+    let backend = Selection::parse(backend, dxc)?;
     ensure!(
         omit.is_none() || op == "trace",
         "Use --omit only with trace"
@@ -104,7 +125,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
     if let [op, pack, from, dir] = args
         && op == "retake"
     {
-        return report::retake(pack, Path::new(from), Path::new(dir), file);
+        return report::retake(pack, Path::new(from), Path::new(dir), file, backend);
     }
     if let [op, dir] = args
         && op == "check"
@@ -141,9 +162,13 @@ pub fn run(mut args: &[String]) -> Result<()> {
                 json!({"scene":site.scene.summary()?,"placements":site.count(),"pack":site.pack.summary()})
             );
         }
-        [op, pack] if matches!(op.as_str(), "play" | "tour" | "smoke") => {
-            player::run(load(scene, pack)?, op != "play", op == "smoke", window)?
-        }
+        [op, pack] if matches!(op.as_str(), "play" | "tour" | "smoke") => player::run(
+            load(scene, pack)?,
+            op != "play",
+            op == "smoke",
+            window,
+            backend,
+        )?,
         [op, pack, mode, count, camera] if op == "trace" => bench::trace(
             scene,
             pack,
@@ -151,8 +176,11 @@ pub fn run(mut args: &[String]) -> Result<()> {
             mode,
             crate::gpu::timing::Request::new(count.parse()?, timestamps)?.omitting(omit),
             camera,
+            backend,
         )?,
-        [op, pack, count] if op == "bench" => bench::measure(scene, pack, size, count.parse()?)?,
+        [op, pack, count] if op == "bench" => {
+            bench::measure(scene, pack, size, count.parse()?, backend)?
+        }
         [op, pack, name, dir] if op == "shot" => render(
             load(scene, pack)?,
             Plan::Shot {
@@ -162,6 +190,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             size,
             Path::new(dir),
             None,
+            backend,
         )?,
         [op, pack, dir] if op == "album" => render(
             load(scene, pack)?,
@@ -169,6 +198,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             size,
             Path::new(dir),
             None,
+            backend,
         )?,
         [op, pack, name, first, count, stride, dir] if op == "clip" => render(
             load(scene, pack)?,
@@ -181,9 +211,10 @@ pub fn run(mut args: &[String]) -> Result<()> {
             size,
             Path::new(dir),
             None,
+            backend,
         )?,
         _ => bail!(
-            "Expected creek [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
+            "Expected creek [--backend vulkan|dx12] [--dxc ABSOLUTE_SDK_DLL] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
         ),
     }
     Ok(())
@@ -191,9 +222,10 @@ pub fn run(mut args: &[String]) -> Result<()> {
 fn load(scene: Scene, pack: &str) -> Result<Arc<Site>> {
     Ok(Arc::new(Site::build(scene, Pack::open(Path::new(pack))?)?))
 }
-fn geometry(site: &Arc<Site>) -> Mesh {
+fn geometry(site: &Arc<Site>, backend: Selection) -> Mesh {
     Mesh {
         creek: Some(Arc::clone(site)),
+        creek_backend: backend,
         ..Default::default()
     }
 }

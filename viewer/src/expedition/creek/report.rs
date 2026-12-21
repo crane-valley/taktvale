@@ -1,6 +1,7 @@
 //! Derive every filename and lens from bounded inputs, including when reading old evidence.
 use super::{
-    Arc, Gpu, Path, Site, animate, capture, frame, fs, geometry, load, scene::Scene, trail,
+    Arc, Gpu, Path, Selection, Site, animate, capture, frame, fs, geometry, load, scene::Scene,
+    trail,
 };
 use crate::{gpu::woodland, look};
 use anyhow::{Context, Result, ensure};
@@ -117,6 +118,8 @@ pub struct Report {
     binary: String,
     shader: String,
     adapter: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renderer: Option<Value>,
     look: Value,
     frames: Vec<Evidence>,
 }
@@ -212,13 +215,19 @@ pub fn check(dir: &Path) -> Result<()> {
     let (report, scene) = Report::read(dir)?;
     println!(
         "{}",
-        json!({"size":report.size,"checked":report.frames.len(),"adapter":report.adapter,
+        json!({"size":report.size,"checked":report.frames.len(),"adapter":report.adapter,"renderer":report.renderer,
         "directory_sha256":report.directory_sha256,"scene":scene.summary()?})
     );
     Ok(())
 }
 
-pub fn retake(pack: &str, from: &Path, dir: &Path, override_scene: Option<&Path>) -> Result<()> {
+pub fn retake(
+    pack: &str,
+    from: &Path,
+    dir: &Path,
+    override_scene: Option<&Path>,
+    backend: Selection,
+) -> Result<()> {
     let (before, original) = Report::read(from)?;
     let scene = match override_scene {
         Some(_) => Scene::read(override_scene)?,
@@ -236,6 +245,7 @@ pub fn retake(pack: &str, from: &Path, dir: &Path, override_scene: Option<&Path>
         before.size,
         dir,
         Some((from, &before, &original)),
+        backend,
     )
 }
 
@@ -245,13 +255,14 @@ pub fn render(
     size: [u32; 2],
     dir: &Path,
     before: Option<(&Path, &Report, &Scene)>,
+    backend: Selection,
 ) -> Result<()> {
     let mut frames = plan.schedule(&site.scene, size)?;
     if let Some((_, old, _)) = before {
         same_schedule(&old.frames, &frames)?;
     }
     ensure!(!dir.try_exists()?, "Choose a new capture directory");
-    let gpu = pollster::block_on(Gpu::camera(&geometry(&site), size))?;
+    let gpu = pollster::block_on(Gpu::camera(&geometry(&site, backend), size))?;
     fs::create_dir(dir)?;
     save(&dir.join("scene.json"), &site.scene.text()?)?;
     let look = look::save(dir, false, false)?;
@@ -285,14 +296,16 @@ pub fn render(
         binary: capture::digest(&fs::read(std::env::current_exe()?)?),
         shader: capture::digest(woodland::SOURCE.as_bytes()),
         adapter: gpu.info.name.clone(),
+        renderer: Some(gpu.comparison()),
         look,
         frames,
     };
-    let mut result = json!({"gpu":report.adapter,"size":size,"frames":report.frames.len(),"last_frame":gpu.page_stats()});
+    let mut result = json!({"gpu":report.adapter, "renderer":report.renderer, "size":size,"frames":report.frames.len(),"last_frame":gpu.page_stats()});
     if let Some((from, previous, source)) = before {
         let style = look::Bundle::open(from)?.diff(&look::Bundle::open(dir)?)?;
         let comparison = json!({"version":1,"look":style["changes"],"scene":source.changes(&site.scene)?,
             "changed_frames":changed,"frames":differences,"same_adapter":previous.adapter==report.adapter,
+            "same_renderer":previous.renderer.as_ref().map(|r|Some(r)==report.renderer.as_ref()),
             "same_shader":previous.shader==report.shader,"same_binary":previous.binary==report.binary});
         save(
             &dir.join("retake.json"),
@@ -379,6 +392,7 @@ mod tests {
                 binary: String::new(),
                 shader: String::new(),
                 adapter: String::new(),
+                renderer: None,
                 look: Value::Null,
                 frames,
             };

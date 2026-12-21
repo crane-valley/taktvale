@@ -1,5 +1,5 @@
 use super::{
-    Site, animate,
+    Selection, Site, animate,
     display::Display,
     frame, geometry,
     scene::{Shot, vec3},
@@ -20,8 +20,14 @@ use std::{
 };
 use winit::keyboard::KeyCode as Key;
 
-pub fn run(site: Arc<Site>, tour: bool, smoke: bool, display: Display) -> Result<()> {
-    shell::run(Player::new(site, tour, smoke, display)?, smoke)?;
+pub fn run(
+    site: Arc<Site>,
+    tour: bool,
+    smoke: bool,
+    display: Display,
+    backend: Selection,
+) -> Result<()> {
+    shell::run(Player::new(site, tour, smoke, display, backend)?, smoke)?;
     Ok(())
 }
 
@@ -53,11 +59,17 @@ struct Player {
     monitor: serde_json::Value,
 }
 impl Player {
-    fn new(site: Arc<Site>, tour: bool, smoke: bool, display: Display) -> Result<Self> {
+    fn new(
+        site: Arc<Site>,
+        tour: bool,
+        smoke: bool,
+        display: Display,
+        backend: Selection,
+    ) -> Result<Self> {
         let mut camera = Camera::new(View::Free);
         let first = site.view("walk", 0)?;
         set_pose(&mut camera, first)?;
-        let mut mesh = geometry(&site);
+        let mut mesh = geometry(&site, backend);
         mesh.creek_timestamps = display.profile.is_some_and(|r| r.timestamps);
         Ok(Self {
             display,

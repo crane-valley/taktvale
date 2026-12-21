@@ -4,6 +4,7 @@ use crate::{
     post,
 };
 
+pub(crate) mod backend;
 mod canopy;
 pub(crate) mod pages;
 #[cfg(feature = "studio-ui")]
@@ -147,6 +148,10 @@ pub struct Gpu {
     count: u32,
     targets: Attachment,
     pub info: AdapterInfo,
+    #[cfg(feature = "fir-creek")]
+    compiler: Value,
+    #[cfg(feature = "fir-creek")]
+    instance_flags: InstanceFlags,
     surface: Option<(Surface<'static>, SurfaceConfiguration)>,
 }
 
@@ -277,7 +282,13 @@ impl Gpu {
         extent: [u32; 2],
         framed: bool,
     ) -> Result<Self> {
-        let instance = Instance::new(&InstanceDescriptor::from_env_or_default());
+        #[cfg(feature = "fir-creek")]
+        let selection = &geometry.creek_backend;
+        #[cfg(feature = "fir-creek")]
+        let (expected_backend, descriptor) = selection.descriptor();
+        #[cfg(not(feature = "fir-creek"))]
+        let (expected_backend, descriptor) = (Backend::Vulkan, backend::vulkan());
+        let instance = Instance::new(&descriptor);
         let surface = window
             .as_ref()
             .map(|w| instance.create_surface(w.clone()))
@@ -289,8 +300,15 @@ impl Gpu {
                 ..Default::default()
             })
             .await
-            .context("No compatible Vulkan adapter")?;
+            .with_context(|| {
+                format!("No compatible {expected_backend:?} adapter with the selected compiler")
+            })?;
         let info = adapter.get_info();
+        ensure!(
+            info.backend == expected_backend,
+            "Expected {expected_backend:?} adapter, got {:?}",
+            info.backend
+        );
         #[cfg(feature = "fir-creek")]
         let creek = geometry.creek.is_some();
         #[cfg(not(feature = "fir-creek"))]
@@ -590,6 +608,10 @@ impl Gpu {
             light,
             targets,
             info,
+            #[cfg(feature = "fir-creek")]
+            compiler: selection.compiler(),
+            #[cfg(feature = "fir-creek")]
+            instance_flags: descriptor.flags,
             surface,
         };
         #[cfg(feature = "fir-creek")]
@@ -603,6 +625,26 @@ impl Gpu {
             return Ok(gpu);
         }
         Ok(gpu)
+    }
+
+    #[cfg(feature = "fir-creek")]
+    pub(crate) fn comparison(&self) -> Value {
+        let info = &self.info;
+        let format = self
+            .surface
+            .as_ref()
+            .map_or(OFFSCREEN, |(_, config)| config.format);
+        json!({
+            "implementation":"wgpu", "wgpu_version":backend::WGPU_VERSION, "hal_version":backend::HAL_VERSION,
+            "compiler":self.compiler, "scene_msaa":MSAA,
+            "instance_flags":format!("{:?}", self.instance_flags),
+            "device_features":format!("{:?}", self.device.features()),
+            "adapter":{"name":info.name,"backend":format!("{:?}",info.backend), "device":info.device,
+                "vendor":info.vendor,"driver":info.driver,"driver_info":info.driver_info,
+                "device_type":format!("{:?}",info.device_type)},
+            "target":{"kind":if self.surface.is_some() {"surface"} else {"offscreen"},
+                "format":format!("{format:?}"),"srgb":format.is_srgb(),"sample_count":1},
+        })
     }
 
     pub fn water_view(&self) -> Value {
