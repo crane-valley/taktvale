@@ -81,6 +81,10 @@ alpha-to-coverage. The result leaves Vulkan sampling and rasterization
 differences open. A single draw with fresh resources does not establish
 steady-state performance or parity for a moving forest.
 
+The [resource checks](../tools/forest-compat/README.md) independently
+test the mesh and texture inputs. They can also build opaque and
+alternating-mip controls for this draw and [check all 36 depth images](../tools/forest-compat/observations.md#single-sample-shadow).
+
 The hardware debug layer and GPU validation reported zero warnings for
 the transfer, pipeline and flip-chain checks. Each window check had 32
 submissions and eight suspended frames. The WARP checks covered transfers,

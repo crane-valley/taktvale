@@ -1,0 +1,22 @@
+[package]
+name = "taktvale-forest-compat"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+default = []
+fir-creek = ["dep:pollster", "dep:wgpu"]
+dx12-reference = ["fir-creek", "wgpu/dx12"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+pollster = { version = "0.4", optional = true }
+wgpu = { version = "=26.0.1", default-features = false, features = ["std", "wgsl", "vulkan"], optional = true }
+
+[lints.rust]
+unsafe_code = "forbid"
