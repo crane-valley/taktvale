@@ -189,7 +189,7 @@ struct Core<S: Storage> {
     lean: bool,
 }
 impl<S: Storage> Core<S> {
-    fn new(storage: S, lean: bool, site: &Site) -> Result<Self> {
+    fn new(storage: S, lean: bool, site: &Site, terrain: Geometry) -> Result<Self> {
         let mut bytes = vec![];
         let mut scene = Vec::new();
         let mut add = |mesh: Geometry, key: &str, item: Instance| {
@@ -201,11 +201,7 @@ impl<S: Storage> Core<S> {
             };
             scene.push((Model::generated(&storage, mesh, key), draw));
         };
-        add(
-            Geometry::terrain(site.ground, lean),
-            "trail",
-            Instance::new(V::default(), 0., 1., 0),
-        );
+        add(terrain, "trail", Instance::new(V::default(), 0., 1., 0));
         for (mesh, key, item) in crate::creek::shelter::build(site) {
             add(mesh, key, item);
         }
@@ -309,7 +305,8 @@ pub struct Stream {
 #[cfg(not(fir_creek_standalone))]
 impl Stream {
     pub fn new(gpu: &Gpu, site: &Site) -> Result<Self> {
-        let core = Core::new(gpu.device.clone(), gpu.look.lean, site)?;
+        let terrain = Geometry::terrain(site.ground, gpu.look.lean);
+        let core = Core::new(gpu.device.clone(), gpu.look.lean, site, terrain)?;
         let buffer = gpu.device.create_buffer(&BufferDescriptor {
             label: Some("Forest instances"),
             size: core.capacity,
