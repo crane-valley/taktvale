@@ -10,6 +10,10 @@ The [test generator](tools/check/src/main.rs) adapts the upstream stream-copy ex
 
 The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://github.com/crane-valley/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/tests/programs/cat/proofs) for framed Room exchanges, short transfers and the worker entry point. The adapted files carry the upstream copyright and Apache-2.0 identifier.
 
+## Fir Creek
+
+The optional [forest pack](docs/forest-pack.md#credits-and-terms) uses models, textures and HDR environments from [Poly Haven](https://polyhaven.com/license) under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The credits list each artist and source. The repository contains source pins and the conversion code. The art files and generated pack are separate local downloads and build outputs.
+
 ## Rust packages
 
 The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 225 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
