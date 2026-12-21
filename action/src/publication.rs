@@ -1,11 +1,18 @@
-use super::{codec::Kind, invalid, io};
+//! Private single-writer directories shared by local world formats.
+#[cfg(test)]
+pub(crate) mod faults;
+use std::io;
+
+fn invalid(msg: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
 use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
 };
 
-pub(super) struct Files {
+pub(crate) struct Files {
     root: PathBuf,
     lock: File,
 }
@@ -25,7 +32,7 @@ fn regular(path: &Path) -> io::Result<()> {
     if !meta.is_file() || linked(&meta) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "Expected a regular settlement file",
+            "Expected a regular world file",
         ));
     }
     Ok(())
@@ -38,18 +45,18 @@ fn exists(path: &Path) -> io::Result<bool> {
         Err(e) => Err(e),
     }
 }
-pub(super) fn read(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn read(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     regular(path)?;
     let mut bytes = vec![];
     File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(invalid("Settlement file too large"));
+        return Err(invalid("World file too large"));
     }
     Ok(bytes)
 }
 fn verify(path: &Path, expected: &[u8]) -> io::Result<()> {
     if read(path, expected.len() as u64)? != expected {
-        return Err(invalid("Settlement readback mismatch"));
+        return Err(invalid("World readback mismatch"));
     }
     Ok(())
 }
@@ -69,9 +76,9 @@ fn parent(path: &Path) -> &Path {
 fn sync_parent(path: &Path) -> io::Result<()> {
     sync_dir(parent(path))
 }
-pub(super) fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> {
     if parent(path).canonicalize()? == root.root {
-        return Err(invalid("Export outside the settlement directory"));
+        return Err(invalid("Export outside the world directory"));
     }
     let mut file = File::create_new(path)?;
     file.write_all(bytes)?;
@@ -91,7 +98,7 @@ impl Files {
         if !meta.is_dir() || linked(&meta) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "Expected a private settlement directory",
+                "Expected a private world directory",
             ));
         }
         let root = root.canonicalize()?;
@@ -107,8 +114,15 @@ impl Files {
         lock.try_lock()?;
         Ok(Self { root, lock })
     }
-    pub fn get(&self, name: &str, kind: Kind) -> io::Result<Vec<u8>> {
-        read(&self.root.join(name), kind.limit())
+    pub fn read(&self, name: &str, limit: u64) -> io::Result<Vec<u8>> {
+        read(&self.root.join(name), limit)
+    }
+    pub fn replace_open(&self, name: &str, bytes: &[u8]) -> io::Result<File> {
+        self.publish(name, bytes)?;
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.root.join(name))
     }
     pub fn publish(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let path = self.root.join(name);
@@ -121,7 +135,7 @@ impl Files {
         #[cfg(test)]
         {
             f.write_all(&bytes[..bytes.len() / 2])?;
-            super::tests::point(name, "partial")?;
+            faults::point(name, "partial")?;
             f.write_all(&bytes[bytes.len() / 2..])?;
         }
         #[cfg(not(test))]
@@ -129,13 +143,13 @@ impl Files {
         f.sync_all()?;
         drop(f);
         #[cfg(test)]
-        super::tests::point(name, "flushed")?;
+        faults::point(name, "flushed")?;
         verify(&temp, bytes)?;
         #[cfg(test)]
-        super::tests::point(name, "verified")?;
+        faults::point(name, "verified")?;
         fs::rename(temp, path)?;
         #[cfg(test)]
-        super::tests::point(name, "replaced")?;
+        faults::point(name, "replaced")?;
         sync_dir(&self.root)
     }
 }

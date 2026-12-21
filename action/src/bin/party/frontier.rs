@@ -1,4 +1,6 @@
 //! Headless multiplayer expeditions and independent worker processes.
+#[path = "frontier/store.rs"]
+mod store;
 use super::{
     Command, File, Guests, Instant, Path, Read, Result, Session, Stdio, Value, env, fs, json,
     period, thread, write_new,
@@ -37,7 +39,8 @@ fn source(args: &[String]) -> Result<Log> {
 }
 fn persist(path: &Path, save: &Save) -> Result<()> {
     let mut f = File::create_new(path)?;
-    serde_json::to_writer(&mut f, save)?;
+    use std::io::Write;
+    f.write_all(&serde_json::to_vec(save)?)?;
     f.sync_all()?;
     if Save::read(&read(path, MAX_SAVE)?)?.verify()?.save() != *save {
         return Err("Recording diverged".into());
@@ -144,6 +147,7 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
         output,
         paced,
     } = session;
+    let stored = log.stored();
     let mut host = Host::bind(log, port, seats, hosted)?;
     let initial = host.log().save();
     if gap.is_some_and(|g| {
@@ -281,7 +285,7 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
         "p50_ns":q(50),"p95_ns":q(95),"p99_ns":q(99),"max_ns":q(100),"late":paced.then_some(late),"started_after_deadline":paced.then_some(late_start),
         "over_60hz":slow_turns,"worst_late":worst.into_iter().map(|s|s.1).collect::<Vec<_>>()});
     let report = json!({"version":1,"mode":if hosted{"player"}else{"dedicated"},"lab":lab,"seats":seats,
-        "start":initial.tick,"run":host.log().game().report(),"timing":timing,
+        "stored":stored,"start":initial.tick,"run":host.log().game().report(),"timing":timing,
         "traffic":network,"guests":guests,"replayed":true,"offline_match":lab.then_some(true),
         "build":{"source":env!("ACTION_SOURCE"),"rustc":env!("ACTION_RUSTC"),"target":env!("ACTION_TARGET"),"profile":env!("ACTION_PROFILE")}});
     write_new(&output.join("report.json"), &report)?;
@@ -289,20 +293,55 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
 }
 
 pub(super) fn run(args: &[String]) -> Result<Value> {
-    match args{
-        [op,mode,seats,out,rest @ ..]if op=="lab"=>{
-            let hosted=match mode.as_str(){"player"=>true,"dedicated"=>false,_=>return Err("Expected player or dedicated".into())};
-            let (paced,rest)=if rest.first().is_some_and(|s|s=="--paced"){(true,&rest[1..])}else{(false,rest)};
-            let (gap,rest)=match rest{
-                [k,i,a,b,rest @ ..]if k=="--gap"=>(Some(Gap{slot:i.parse()?,leave:a.parse()?,back:b.parse()?}),rest),
-                _=>(None,rest),
+    match args {
+        [op, mode, seats, out, rest @ ..] if op == "lab" => {
+            let hosted = match mode.as_str() {
+                "player" => true,
+                "dedicated" => false,
+                _ => return Err("Expected player or dedicated".into()),
             };
-            serve(Session{hosted,lab:true,port:0,seats:seats.parse()?,output:Path::new(out),paced},gap,source(rest)?)
+            let (paced, rest) = if rest.first().is_some_and(|s| s == "--paced") {
+                (true, &rest[1..])
+            } else {
+                (false, rest)
+            };
+            let (gap, rest) = match rest {
+                [k, i, a, b, rest @ ..] if k == "--gap" => (
+                    Some(Gap {
+                        slot: i.parse()?,
+                        leave: a.parse()?,
+                        back: b.parse()?,
+                    }),
+                    rest,
+                ),
+                _ => (None, rest),
+            };
+            serve(
+                Session {
+                    hosted,
+                    lab: true,
+                    port: 0,
+                    seats: seats.parse()?,
+                    output: Path::new(out),
+                    paced,
+                },
+                gap,
+                store::host(rest)?,
+            )
         }
-        [op,port,seats,out,rest @ ..]if op=="serve"=>{
-            serve(Session{hosted:false,lab:false,port:port.parse()?,seats:seats.parse()?,output:Path::new(out),paced:true},None,source(rest)?)
-        }
-        [op,port,slot,rest @ ..]if op=="bot"=>bot(port.parse()?,slot.parse()?,rest),
-        _=>Err("Expected frontier lab player|dedicated SEATS NEW_DIR [--paced] [--gap SLOT LEAVE BACK] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE] or bot PORT SLOT [--until BOUNDARY] [--record SAVE] [SOURCE]".into())
+        [op, port, seats, out, rest @ ..] if op == "serve" => serve(
+            Session {
+                hosted: false,
+                lab: false,
+                port: port.parse()?,
+                seats: seats.parse()?,
+                output: Path::new(out),
+                paced: true,
+            },
+            None,
+            store::host(rest)?,
+        ),
+        [op, port, slot, rest @ ..] if op == "bot" => bot(port.parse()?, slot.parse()?, rest),
+        _ => store::run(args),
     }
 }

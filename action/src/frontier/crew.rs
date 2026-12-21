@@ -1,6 +1,7 @@
 //! Trusted local parties. Every machine commits the same four commands.
 mod guest;
 mod host;
+mod store;
 #[cfg(test)]
 mod tests;
 use super::{Commands, Game, Input, Journal, MAX_TICKS, Mission, Save};
@@ -86,6 +87,7 @@ pub struct Log {
     journal: Journal,
     id: [u8; 32],
     rows: Vec<[u8; 4]>,
+    disk: Option<store::Writer>,
 }
 impl Log {
     pub fn new(mission: Mission) -> io::Result<Self> {
@@ -107,7 +109,12 @@ impl Log {
                 .encode()?,
             );
         }
-        Ok(Self { journal, id, rows })
+        Ok(Self {
+            journal,
+            id,
+            rows,
+            disk: None,
+        })
     }
     pub fn game(&self) -> &Game {
         self.journal.game()
@@ -147,9 +154,22 @@ impl Log {
         bytes
     }
     fn commit(&mut self, turn: Turn) -> io::Result<[u8; 4]> {
+        self.ready()?;
         let bytes = turn.encode()?;
         self.journal.step(turn.commands).map_err(invalid)?;
         self.rows.push(bytes);
+        if let Some(disk) = &mut self.disk
+            && let Err(error) = disk.publish(self.journal.game(), &self.rows)
+        {
+            // A failed publication may already be visible. Reopen to resolve it.
+            self.rows.pop();
+            let mut prior = Journal::new(self.game().mission().clone()).map_err(invalid)?;
+            for &row in &self.rows {
+                prior.step(Turn::decode(row)?.commands).map_err(invalid)?;
+            }
+            self.journal = prior;
+            return Err(error);
+        }
         Ok(bytes)
     }
     pub fn checkpoint(&self) -> bool {

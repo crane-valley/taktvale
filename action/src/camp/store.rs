@@ -1,6 +1,6 @@
 //! A single-writer local settlement with bounded recovery and a durable receipt sink.
 mod codec;
-mod files;
+use crate::publication as files;
 mod image;
 #[cfg(test)]
 mod tests;
@@ -8,6 +8,11 @@ mod tests;
 use super::*;
 use codec::{Frame, Kind};
 use files::Files;
+impl Files {
+    fn get(&self, name: &str, kind: Kind) -> io::Result<Vec<u8>> {
+        self.read(name, kind.limit())
+    }
+}
 use image::{Event, Image, MAX_INPUTS};
 use std::{io, path::Path};
 
@@ -244,7 +249,7 @@ impl Store {
         self.files.publish(HEAD, &head)?;
         #[cfg(test)]
         if matches!(event, Event::Deliver(_)) {
-            tests::point(HEAD, "delivered")?;
+            files::faults::point(HEAD, "delivered")?;
         }
         self.image = next;
         self.tip = tip;
