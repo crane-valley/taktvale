@@ -5,6 +5,10 @@ a Direct3D 12 GPU, BC texture support and a current driver. The kit
 includes the compiled shaders. It runs locally without an SDK,
 editor, account or network connection. Keep the files together.
 
+Use **Preview.cmd** for light editing checks. It starts a 1280 × 720
+window with Lean quality and a 30 FPS limit. It leaves display.json
+untouched.
+
 Open **Start.cmd** to walk around camp, **Tour.cmd** to follow the
 stream, or **Night.cmd** for the same tour by firelight. **Lean.cmd**
 reduces rendering cost. **Temporal.cmd** starts the same walkable scene
@@ -23,7 +27,8 @@ P prints the camera to the terminal. Press Escape to quit.
 
 ## Frame rate
 
-The player shortcuts read display.json and start at 60 FPS.
+Start, Tour, Night, Lean and Temporal use display.json and start at
+60 FPS. Preview uses its own 30 FPS limit.
 Keep version at 1. Change fps to an integer from 1 through 1000
 or the string "unlimited". F11 cycles the limit for this session.
 The display and driver can also limit throughput.
@@ -32,6 +37,16 @@ To record a short native tour in a PowerShell terminal, keep the
 window active until it closes. Use a new output name for each run.
 
     .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --display display.json --size 1080 --profile 300 tour fir-creek.tvf > timing.json
+
+## Inspect the renderer
+
+From this folder the following command renders one Lean frame without
+opening a window. The JSON includes the pixel digest, passes, dependencies
+and resource lifetimes. Replace cold with warm to render the previous
+tick first and inspect cache reuse. Use a fresh PNG filename or omit
+the filename to skip saving the picture.
+
+    .\taktvale-3d.exe --quality lean --effects fire.json creek --backend native --scene scene.json --size hd graph fir-creek.tvf crossing cold preview.png > graph.json
 
 ## Photographs and local settings
 

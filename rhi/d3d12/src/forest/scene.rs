@@ -2,9 +2,11 @@
 mod counters;
 mod data;
 mod draw;
+mod graph;
 mod history;
 mod tables;
 mod targets;
+mod trace;
 use super::{
     objects::*,
     pipeline::{HDR, MSAA, Pass, Pipeline},
@@ -159,6 +161,8 @@ pub struct Submission {
     pub page_work: PageWork,
     pub retire_after: Option<RetireCpu>,
     pub indexed: Vec<DrawStats>,
+    /// Present only when the caller requested a one-frame command-graph diagnostic.
+    pub graph: Option<Value>,
 }
 
 pub struct Upload {
@@ -291,6 +295,7 @@ impl Upload {
             pages: Pages::new(device, lean)?,
             packets: Default::default(),
             probe: None,
+            trace_next: false,
             rows: [None; IN_FLIGHT],
             pending: vec![],
             readbacks: std::array::from_fn(|_| None),
@@ -320,6 +325,7 @@ struct State {
     pages: Pages,
     packets: [draw::Packets; 5],
     probe: Option<draw::Probe>,
+    trace_next: bool,
     slots: Vec<SlotData>,
     rows: [Option<usize>; IN_FLIGHT],
     pending: Vec<MeasuredFrame>,
@@ -436,6 +442,11 @@ impl Creek {
         self.0.resources.pending.drain(..)
     }
 
+    /// Include the observed command graph in the next recorded submission.
+    pub fn trace_next_frame(&mut self) {
+        self.0.resources.trace_next = true;
+    }
+
     pub fn render(&mut self, frame: &Frame<'_>, options: RenderOptions) -> Result<Submission> {
         self.ready()?;
         ensure!(self.available()?, "Surface suspended");
@@ -460,7 +471,9 @@ impl Creek {
         }
         let i = queue.index();
         let slot = queue.start()?;
-        let readback = draw::record(s, &platform.device, slot, i, frame, options)?;
+        let trace = std::mem::take(&mut s.trace_next)
+            .then(|| trace::Trace::new(&s.targets, frame, i, s.history.next));
+        let readback = draw::record(s, &platform.device, slot, i, frame, options, trace.as_ref())?;
         // A failed wait can leave this copy in flight while another slot starts.
         s.readbacks[i] = readback;
         s.rows[i] = options.timestamp_row;
@@ -497,6 +510,7 @@ impl Creek {
         };
         Ok(Submission {
             indexed,
+            graph: trace.map(trace::Trace::report),
             encoded,
             submitted,
             presented,

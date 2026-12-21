@@ -86,6 +86,11 @@ fn launches(backend: Backend) -> BTreeMap<String, String> {
         );
     }
     if backend == Backend::Native {
+        let preview = format!("--quality lean {entry} --size hd --fps 30 play {PACK}");
+        files.insert(
+            "Preview.cmd".into(),
+            payload::launcher("", &preview, false, true),
+        );
         let action = format!("{entry} --display {DISPLAY} --temporal wind play {PACK}");
         files.insert(
             "Temporal.cmd".into(),
@@ -283,7 +288,12 @@ mod tests {
     fn native_selects_d3d12_for_every_graphical_launcher_and_records_it() {
         let native = launches(Backend::Native);
         let reference = launches(Backend::Reference);
-        assert_eq!(native.len(), 7);
+        assert_eq!(native.len(), 8);
+        assert_eq!(
+            native["Preview.cmd"],
+            native["Lean.cmd"].replace("--display display.json", "--size hd --fps 30")
+        );
+        assert!(!native["Preview.cmd"].contains(DISPLAY));
         assert_eq!(
             native["Shoot-4K.cmd"],
             native["Shoot.cmd"].replace("--size 1080", "--size 2160")

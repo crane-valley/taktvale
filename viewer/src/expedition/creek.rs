@@ -97,6 +97,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     | "bench"
                     | "trace"
                     | "workload"
+                    | "graph"
                     | "shot"
                     | "album"
                     | "clip"
@@ -108,16 +109,16 @@ pub fn run(mut args: &[String]) -> Result<()> {
         temporal.is_none()
             || matches!(
                 op,
-                "play" | "tour" | "trace" | "workload" | "clip" | "retake"
+                "play" | "tour" | "trace" | "workload" | "graph" | "clip" | "retake"
             ),
-        "Use --temporal with play, tour, trace, workload, clip or retake"
+        "Use --temporal with play, tour, trace, workload, graph, clip or retake"
     );
     let backend = Selection::parse(backend, dxc, validation)?.with_history(temporal)?;
     ensure!(
-        omit.is_none() || op == "trace",
-        "Use --omit only with trace"
+        omit.is_none() || matches!(op, "trace" | "graph"),
+        "Use --omit with trace or graph"
     );
-    let fixed = matches!(op, "shot" | "album" | "workload");
+    let fixed = matches!(op, "shot" | "album" | "workload" | "graph");
     let live = matches!(op, "play" | "tour");
     ensure!(
         window.is_none() || live,
@@ -140,11 +141,11 @@ pub fn run(mut args: &[String]) -> Result<()> {
         .transpose()?;
     ensure!(
         tick.is_none() || fixed,
-        "Use --tick with workload, shot or album"
+        "Use --tick with workload, graph, shot or album"
     );
     ensure!(
         size.is_none() || fixed || live || matches!(op, "clip" | "bench" | "trace"),
-        "Use --size with play, tour, shot, album, clip, bench, workload or trace"
+        "Use --size with play, tour, shot, album, clip, bench, workload, graph or trace"
     );
     let size = size.unwrap_or([1280, 720]);
     let tick = tick.unwrap_or(146);
@@ -196,8 +197,39 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-        [op, pack, camera] if op == "workload" => {
-            bench::workload(scene, pack, size, tick, camera, backend)?
+        [op, pack, camera] if op == "workload" => bench::inspect(
+            scene,
+            pack,
+            size,
+            tick,
+            camera,
+            backend,
+            bench::Inspection::Workload,
+        )?,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        [op, pack, camera, state, tail @ ..] if op == "graph" && tail.len() <= 1 => {
+            let png = tail.first().map(Path::new);
+            if let Some(path) = png {
+                ensure!(!path.try_exists()?, "Choose a new graph photograph");
+            }
+            let warm = match state.as_str() {
+                "cold" => false,
+                "warm" => true,
+                _ => bail!("Choose cold or warm for graph"),
+            };
+            bench::inspect(
+                scene,
+                pack,
+                size,
+                tick,
+                camera,
+                backend,
+                bench::Inspection::Graph { warm, omit, png },
+            )?
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+        [op, _, _, _, ..] if op == "graph" => {
+            bail!("Command graphs require native D3D12 on Windows x64")
         }
         #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
         [op, _, _] if op == "workload" => {
@@ -248,7 +280,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {

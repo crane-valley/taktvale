@@ -1,4 +1,7 @@
 use super::*;
+use graph::*;
+use tables::Source;
+use trace::{Key, Trace};
 
 type List = ID3D12GraphicsCommandList;
 pub(super) struct Attachment {
@@ -10,6 +13,26 @@ impl Attachment {
         transition(list, &self.texture.raw, self.state, state);
         self.state = state;
     }
+    pub(super) fn graph_layout(&self) -> Option<Layout> {
+        Some(match self.state {
+            SAMPLED => Layout::Shader,
+            D3D12_RESOURCE_STATE_RENDER_TARGET => Layout::Colour,
+            D3D12_RESOURCE_STATE_DEPTH_WRITE => Layout::DepthWrite,
+            D3D12_RESOURCE_STATE_COPY_SOURCE => Layout::CopySource,
+            D3D12_RESOURCE_STATE_COPY_DEST => Layout::CopyDest,
+            D3D12_RESOURCE_STATE_RESOLVE_SOURCE => Layout::ResolveSource,
+            D3D12_RESOURCE_STATE_RESOLVE_DEST => Layout::ResolveDest,
+            state
+                if state
+                    == (D3D12_RESOURCE_STATE_DEPTH_READ
+                        | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) =>
+            {
+                Layout::DepthReadSampled
+            }
+            _ => return None,
+        })
+    }
+
     fn depth(d: &ID3D12Device, size: [u32; 2], layers: u16, samples: u32) -> Result<Self> {
         Ok(Self {
             texture: Texture::depth(d, size, layers, samples)?,
@@ -86,7 +109,7 @@ pub(super) struct Targets {
     wind_uploads: Vec<transfer::TextureUpload>,
     pub bounce: [Colour; 3],
     pub depth: Attachment,
-    _reflection_depth: Attachment,
+    pub reflection_depth: Attachment,
     pub reflection: Colour,
     pub msaa: Colour,
     pub hdr: Attachment,
@@ -196,7 +219,7 @@ impl Targets {
             wind_uploads,
             bounce,
             depth,
-            _reflection_depth: reflection_depth,
+            reflection_depth,
             reflection,
             msaa,
             hdr,
@@ -210,8 +233,13 @@ impl Targets {
         })
     }
 
-    fn keep_wind(&mut self, list: &List) {
+    fn keep_wind(&mut self, list: &List, trace: Option<&Trace>) {
         if let Some(history) = &mut self.history {
+            if let Some(trace) = trace {
+                trace.pass("keep_previous_wind");
+                trace.access(Source::Wind, Region::Whole, COPY_FROM);
+                trace.access(Source::PreviousWind, Region::Whole, COPY_TO);
+            }
             let old = &mut history.wind;
             self.wind.set(list, D3D12_RESOURCE_STATE_COPY_SOURCE);
             old.set(list, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -223,9 +251,24 @@ impl Targets {
         }
     }
 
-    pub fn inputs(&mut self, i: usize, slot: &Slot, wind: Option<&[u8]>) -> Result<()> {
+    pub fn inputs(
+        &mut self,
+        i: usize,
+        slot: &Slot,
+        wind: Option<&[u8]>,
+        trace: Option<&Trace>,
+    ) -> Result<()> {
         let list = &slot.list;
         if !self.lights_ready {
+            if let Some(trace) = trace {
+                trace.pass("initialize_optional_inputs");
+                for source in [Source::Reflection, Source::Glow, Source::Bounce(0)] {
+                    trace.access(source, Region::Whole, CLEAR_COLOUR);
+                }
+                if self.history.is_some() {
+                    trace.access(Source::HistoryColour(1), Region::Whole, CLEAR_COLOUR);
+                }
+            }
             // Disabled branches can still have descriptors visible to the pixel shader.
             if let Some(pair) = &mut self.history {
                 pair.colour[1].begin(list);
@@ -238,9 +281,14 @@ impl Targets {
         }
         let first_wind = !self.wind_ready;
         if !first_wind {
-            self.keep_wind(list);
+            self.keep_wind(list, trace);
         }
         if let Some(data) = wind {
+            if let Some(trace) = trace {
+                trace.pass("upload_wind");
+                trace.transfer_buffer(Key::WindUpload, data.len() as u64, true);
+                trace.access(Source::Wind, Region::Whole, COPY_TO);
+            }
             self.wind.set(&slot.list, D3D12_RESOURCE_STATE_COPY_DEST);
             // SAFETY: Queue::start has retired slot i. Each slot has its own
             // staging memory and all copies target the same ordered wind field.
@@ -249,7 +297,7 @@ impl Targets {
         }
         ensure!(self.wind_ready, "Wind volume missing on first frame");
         if first_wind {
-            self.keep_wind(list);
+            self.keep_wind(list, trace);
         }
         self.wind.set(list, SAMPLED);
         Ok(())

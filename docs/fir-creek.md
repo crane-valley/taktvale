@@ -86,7 +86,9 @@ woodland.
 ## Windows field kit
 
 For the dedicated Windows x64 player, follow the [native kit instructions](direct-forest.md#offline-kit).
-Use `Temporal.cmd` to try [wind history](direct-forest.md#wind-history)
+Use `Preview.cmd` for a Lean window at 1280 × 720 with a 30 FPS limit.
+Inspect a single [command graph](direct-forest.md#inspect-a-command-graph)
+to see which passes and uploads a camera needs. Use `Temporal.cmd` to try [wind history](direct-forest.md#wind-history)
 or `Shoot-4K.cmd` to take independent 3840 × 2160 photographs.
 The commands below build the Vulkan reference kit.
 

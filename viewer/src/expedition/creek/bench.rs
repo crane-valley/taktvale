@@ -66,17 +66,28 @@ use super::renderer::Recorder;
 use crate::gpu::timing::{self, Request};
 
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-pub fn workload(
+pub(super) enum Inspection<'a> {
+    Workload,
+    Graph {
+        warm: bool,
+        omit: Option<timing::Omit>,
+        png: Option<&'a Path>,
+    },
+}
+
+#[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+pub(super) fn inspect(
     scene: Scene,
     pack: &str,
     size: [u32; 2],
     tick: u32,
     camera: &str,
     backend: Selection,
+    inspection: Inspection<'_>,
 ) -> Result<()> {
     ensure!(
         backend.native.is_some(),
-        "Draw statistics require --backend native"
+        "Single-view diagnostics require --backend native"
     );
     ensure!(tick <= 1_000_000, "Tick out of range");
     let site = load(scene, pack)?;
@@ -89,22 +100,52 @@ pub fn workload(
         bail!("Expected a native renderer");
     };
     let previous = tick.saturating_sub(1);
-    let warm = site.view(camera, previous)?;
-    let before = animate(&site, previous, warm.focus());
+    let warmup = !matches!(inspection, Inspection::Graph { warm: false, .. });
+    let before = if warmup {
+        let view = site.view(camera, previous)?;
+        Some((
+            animate(&site, previous, view.focus()),
+            view.lens(gpu.aspect())?,
+        ))
+    } else {
+        None
+    };
+    let prior = before
+        .as_ref()
+        .map(|(mesh, lens)| frame(mesh, *lens, previous));
     let moving = animate(&site, tick, shot.focus());
     let lens = shot.lens(gpu.aspect())?;
-    let indexed = device.workload(
-        &frame(&before, warm.lens(gpu.aspect())?, previous),
-        &frame(&moving, lens, tick),
-    )?;
-    output(
-        json!({
-            "version":1,"command":"workload","size":size,"tick":tick,"warmup_tick":previous,
-            "lens":lens.record(),"renderer":gpu.comparison(),"indexed":indexed,"end":gpu.page_stats()
-        }),
-        &site,
-        camera,
-    )
+    let subject = frame(&moving, lens, tick);
+    let mut report = json!({
+        "version":1,"size":size,"tick":tick,"warmup_tick":warmup.then_some(previous),
+        "lens":lens.record(),"renderer":gpu.comparison()
+    });
+    let mut valid = true;
+    match inspection {
+        Inspection::Workload => {
+            report["command"] = json!("workload");
+            report["indexed"] =
+                device.workload(prior.as_ref().expect("workload always warms up"), &subject)?;
+        }
+        Inspection::Graph { omit, png, .. } => {
+            let (graph, pixels) = device.graph(prior.as_ref(), &subject, omit)?;
+            valid = graph["valid"] == true;
+            report["command"] = json!("graph");
+            report["omit"] = json!(omit);
+            if let Some(path) = png {
+                capture::png_at(path, &pixels, size)?;
+            }
+            report["pixels_sha256"] = json!(capture::digest(&pixels));
+            report["graph"] = graph;
+        }
+    }
+    report["end"] = gpu.page_stats();
+    output(report, &site, camera)?;
+    ensure!(
+        valid,
+        "Invalid command graph. See graph.error in the JSON report"
+    );
+    Ok(())
 }
 
 pub fn trace(

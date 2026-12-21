@@ -1,7 +1,89 @@
 use super::super::pipeline::Bindings;
 use super::*;
 
-pub(super) type Handle = D3D12_GPU_DESCRIPTOR_HANDLE;
+#[derive(Clone, Copy)]
+pub(super) struct Handle {
+    pub raw: D3D12_GPU_DESCRIPTOR_HANDLE,
+    tag: Tag,
+}
+
+impl Handle {
+    pub fn sources(
+        self,
+        registers: &[super::super::pipeline::Register],
+    ) -> Option<impl Iterator<Item = Source> + '_> {
+        let created = Bindings::for_pass(self.tag.pass).srvs;
+        created.starts_with(registers).then_some(
+            registers
+                .iter()
+                .map(move |r| self.tag.source(r.space, r.register)),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Tag {
+    pass: Pass,
+    material: u8,
+    gi: u8,
+    slot: u8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Source {
+    Sky,
+    Sun,
+    Ambient,
+    Local,
+    Wind,
+    PreviousWind,
+    Motion,
+    Jobs(u8),
+    Sprites,
+    Material(u8, u8),
+    Film,
+    Hdr,
+    HistoryColour(u8),
+    Depth,
+    Reflection,
+    Glow,
+    Bounce(u8),
+}
+
+impl Source {
+    pub fn physical(self, temporal: bool) -> Self {
+        match self {
+            Self::HistoryColour(_) if !temporal => Self::Hdr,
+            _ => self,
+        }
+    }
+}
+
+impl Tag {
+    fn source(self, space: u32, register: u32) -> Source {
+        match (space, register) {
+            (0, 1) => Source::Sky,
+            (0, 3) => Source::Sun,
+            (0, 5) => Source::Ambient,
+            (0, 7) => Source::Local,
+            (0, 25) => Source::Wind,
+            (0, 30) => Source::PreviousWind,
+            (2, 3) => Source::Motion,
+            (0, 27) => Source::Jobs(self.slot),
+            (0, 29) => Source::Sprites,
+            (1, i @ 0..=2) => Source::Material(self.material, i as u8),
+            (1, 4) if self.pass == Pass::Focus => Source::Film,
+            (1, 4) if self.pass == Pass::Accumulate => Source::Hdr,
+            (1, 4) => Source::HistoryColour(self.slot),
+            (2, 1) => Source::HistoryColour(self.slot ^ 1),
+            (1, 5) => Source::Depth,
+            (1, 6) => Source::Reflection,
+            (1, 7) => Source::Glow,
+            (2, 0) => Source::Bounce(self.gi),
+            _ => unreachable!("Unmapped forest register ({space}, {register})"),
+        }
+    }
+}
 pub(super) struct Tables {
     pub heap: Heap,
     pub shadow: Vec<Handle>,
@@ -9,7 +91,7 @@ pub(super) struct Tables {
     pub light: [Handle; 3],
     pub sky: Handle,
     pub simulate: [Handle; IN_FLIGHT],
-    pub particle_output: Handle,
+    pub particle_output: D3D12_GPU_DESCRIPTOR_HANDLE,
     pub fire: Handle,
     pub post: [PostTables; 2],
     pub focus: Handle,
@@ -64,24 +146,33 @@ impl Tables {
         // Allocate immutable tables in root-signature order. The three GI
         // choices coexist so a toggle never overwrites an in-flight SRV.
         let mut table = |pass: Pass, material: usize, gi: usize, slot: usize| -> Handle {
+            let tag = Tag {
+                pass,
+                material: material as u8,
+                gi: gi as u8,
+                slot: slot as u8,
+            };
             let first = heap.gpu(next);
             for r in Bindings::for_pass(pass).srvs {
                 let to = heap.cpu(next);
                 next += 1;
-                match (r.space, r.register) {
-                    (0, 1) => sky_map.srv(d, to, false),
-                    (0, 3) => t.sun.texture.srv(d, to, true),
-                    (0, 5) => ambient.srv(d, to, false),
-                    (0, 7) => t.local.texture.srv(d, to, true),
-                    (0, 25) => t.wind.texture.srv(d, to, false),
-                    (0, 30) => t
+                match tag
+                    .source(r.space, r.register)
+                    .physical(t.history.is_some())
+                {
+                    Source::Sky => sky_map.srv(d, to, false),
+                    Source::Sun => t.sun.texture.srv(d, to, true),
+                    Source::Ambient => ambient.srv(d, to, false),
+                    Source::Local => t.local.texture.srv(d, to, true),
+                    Source::Wind => t.wind.texture.srv(d, to, false),
+                    Source::PreviousWind => t
                         .history
                         .as_ref()
                         .expect("Wind tracking")
                         .wind
                         .texture
                         .srv(d, to, false),
-                    (2, 3) => t
+                    Source::Motion => t
                         .history
                         .as_ref()
                         .expect("Motion target")
@@ -89,30 +180,25 @@ impl Tables {
                         .image
                         .texture
                         .srv(d, to, false),
-                    (0, 27) => raw_srv(d, &slots[slot].jobs, to),
-                    (0, 29) => raw_srv(d, &t.sprites, to),
-                    (1, i @ 0..=2) => assets.sets[material].maps[i as usize].srv(d, to, true),
-                    (1, 4) if pass == Pass::Focus => t.film.image.texture.srv(d, to, false),
-                    (1, 4) if pass == Pass::Accumulate => t.hdr.texture.srv(d, to, false),
-                    (1, 4) => {
-                        if let Some(pair) = &t.history {
-                            pair.colour[slot].image.texture.srv(d, to, false)
-                        } else {
-                            t.hdr.texture.srv(d, to, false)
-                        }
+                    Source::Jobs(i) => raw_srv(d, &slots[usize::from(i)].jobs, to),
+                    Source::Sprites => raw_srv(d, &t.sprites, to),
+                    Source::Material(material, i) => {
+                        assets.sets[usize::from(material)].maps[usize::from(i)].srv(d, to, true)
                     }
-                    (2, 1) => t.history.as_ref().expect("Previous frame").colour[slot ^ 1]
-                        .image
-                        .texture
-                        .srv(d, to, false),
-                    (1, 5) => t.depth.texture.srv(d, to, false),
-                    (1, 6) => t.reflection.image.texture.srv(d, to, false),
-                    (1, 7) => t.glow.image.texture.srv(d, to, false),
-                    (2, 0) => t.bounce[gi].image.texture.srv(d, to, false),
-                    _ => unreachable!("Unmapped forest register {r:?}"),
+                    Source::Film => t.film.image.texture.srv(d, to, false),
+                    Source::Hdr => t.hdr.texture.srv(d, to, false),
+                    Source::HistoryColour(i) => t.history.as_ref().expect("History colour").colour
+                        [usize::from(i)]
+                    .image
+                    .texture
+                    .srv(d, to, false),
+                    Source::Depth => t.depth.texture.srv(d, to, false),
+                    Source::Reflection => t.reflection.image.texture.srv(d, to, false),
+                    Source::Glow => t.glow.image.texture.srv(d, to, false),
+                    Source::Bounce(i) => t.bounce[usize::from(i)].image.texture.srv(d, to, false),
                 }
             }
-            first
+            Handle { raw: first, tag }
         };
         let mut shadow = Vec::new();
         let mut model = Vec::new();
@@ -175,5 +261,71 @@ impl Tables {
             post,
             focus,
         })
+    }
+}
+
+#[cfg(test)]
+mod graph_bindings_tests {
+    use super::*;
+
+    fn handle(pass: Pass, slot: u8) -> Handle {
+        Handle {
+            raw: D3D12_GPU_DESCRIPTOR_HANDLE { ptr: 0 },
+            tag: Tag {
+                pass,
+                material: 3,
+                gi: 2,
+                slot,
+            },
+        }
+    }
+
+    #[test]
+    fn graph_uses_the_shader_prefix_of_the_bound_descriptor_table() {
+        let reflection = Bindings::for_pass(Pass::Reflection);
+        let used: Vec<_> = handle(Pass::TrackPlants, 0)
+            .sources(reflection.srvs)
+            .unwrap()
+            .collect();
+        assert!(used.contains(&Source::Material(3, 0)));
+        assert!(used.contains(&Source::Bounce(2)));
+        assert!(used.contains(&Source::Wind));
+        assert!(!used.contains(&Source::PreviousWind));
+
+        let tracked = Bindings::for_pass(Pass::TrackPlants);
+        assert!(handle(Pass::Scene, 0).sources(tracked.srvs).is_none());
+    }
+
+    #[test]
+    fn graph_sources_follow_actual_history_ping_pong_and_disabled_fallback() {
+        for i in 0..2 {
+            let accum = Bindings::for_pass(Pass::Accumulate);
+            let sources: Vec<_> = handle(Pass::Accumulate, i)
+                .sources(accum.srvs)
+                .unwrap()
+                .collect();
+            assert_eq!(
+                sources,
+                [
+                    Source::Hdr,
+                    Source::Depth,
+                    Source::HistoryColour(i ^ 1),
+                    Source::Motion
+                ]
+            );
+
+            let finish = Bindings::for_pass(Pass::Finish);
+            let sources: Vec<_> = handle(Pass::Finish, i)
+                .sources(finish.srvs)
+                .unwrap()
+                .collect();
+            assert!(sources.contains(&Source::HistoryColour(i)));
+            assert!(
+                sources
+                    .into_iter()
+                    .map(|s| s.physical(false))
+                    .any(|s| s == Source::Hdr)
+            );
+        }
     }
 }

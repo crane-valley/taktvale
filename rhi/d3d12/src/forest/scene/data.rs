@@ -185,6 +185,13 @@ impl Pages {
         })
     }
 
+    pub fn logical_pages(&self) -> std::collections::BTreeMap<u64, u64> {
+        self.meshes
+            .iter()
+            .map(|(&key, page)| (key, page.size))
+            .collect()
+    }
+
     pub fn arena_bytes(&self) -> usize {
         self.staging.as_ref().map_or(0, PageStage::capacity)
     }
