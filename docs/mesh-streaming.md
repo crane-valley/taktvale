@@ -144,3 +144,32 @@ A different scene was rejected on open.
 Larger worlds still need a region index, independent base loading and
 a policy for crossing between regions. The current compiler handles two
 bundled static scenes. Moving models have a separate rendering path.
+
+## Garden and cascade revision
+
+Rebuild both archives with the same commands after changing the scenery.
+The viewer validates the archive identity and the requested scene. It does
+not check for newer procedural content. An earlier archive keeps its own
+scenery and uses the running viewer's shaders and moving characters.
+
+The garden uses two-metre cells. A shared sequence of roots keeps the
+first plants in place while closer levels add shoots, petals and fern
+leaves. Paving and solid footprints exclude roots on the island. Water
+sheets, rock faces, tree crowns and carved blocks also have independent
+pages. The shadow and indirect passes still use the base.
+
+A Windows cook from the garden change based on `9b763d7` produced these
+sizes. The fine column counts all replacements selected at once plus
+non-replaceable scenery. The base column counts decoded vertex data.
+Neither describes total process or graphics memory.
+
+| Scene | Pages | File bytes | Base bytes | Base triangles | Fine triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Encounter | 1,482 | 201,252,994 | 47,870,040 | 398,917 | 2,241,925 |
+| Island | 1,426 | 189,056,926 | 43,250,040 | 360,417 | 2,124,321 |
+
+At 24 MiB and two pixels, each Windows tour reached 25,159,680 resident
+detail bytes with zero read errors. The encounter read 97,116,756 bytes
+and evicted 656 pages. The island read 99,303,072 bytes and evicted 738
+pages. Each dropped 12 stale responses. These are individual observations
+from asynchronous runs. Repeating the camera path can change the counts.

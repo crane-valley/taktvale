@@ -10,6 +10,7 @@ mod landscape;
 mod light_room;
 mod lighting;
 mod math;
+mod meadow;
 mod mesh;
 #[path = "../parts.rs"]
 mod parts;
@@ -18,6 +19,7 @@ mod post;
 mod post_lab;
 mod record;
 mod rig;
+mod sanctum;
 mod shell;
 mod shrine;
 mod stream;

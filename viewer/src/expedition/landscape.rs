@@ -1,6 +1,7 @@
 use crate::stream::Grade;
 use crate::{grove, math::*, mesh::*};
 use std::f32::consts::TAU;
+mod gorge;
 
 const CLIFF: f32 = 14.;
 const STREAM: f32 = 13.;
@@ -59,7 +60,7 @@ fn mountains(m: &mut Mesh, focus: V) {
     let local = |j: usize, k: usize| {
         let d = Z.offset((k % SECTORS) as f32 * TAU / SECTORS as f32);
         let p = d * (64. + j as f32 * 4.);
-        let q = p + X * ((noise(p * 0.043) - 0.5) * 9.6);
+        let q = p + X * ((noise(p * 0.043) - 0.5) * 12.6) + Z * ((noise(p * 0.071) - 0.5) * 7.);
         let mut height = 0.;
         let mut freq = 0.019;
         let mut amp = 1.;
@@ -69,9 +70,9 @@ fn mountains(m: &mut Mesh, focus: V) {
             freq *= 2.11;
             amp *= 0.51;
         }
-        let highland = 0.36 + noise(d * 4.49) * 0.79;
+        let highland = 0.31 + noise(d * 4.49) * 0.90;
         let level = ((j as f32 - 1.) * 0.077).clamp(0., 1.);
-        let h = (height * 0.63 + 0.16) * level * (16. + j as f32 * 0.91) * highland;
+        let h = (height * 0.757 + 0.106) * level * (14. + j as f32 * 1.11) * highland;
         let foot = if j == 0 { -3. } else { 0. };
         p + Y * (h + foot - 10.)
     };
@@ -90,7 +91,7 @@ fn mountains(m: &mut Mesh, focus: V) {
             rock,
             ((v.1 - 0.5) * 0.125 + 1.14 * (0.65 - n.1)).clamp(0., 1.),
         );
-        let snow = ((v.1 + noise(v * 0.22) * 7. + 7.2 * n.1 - 21.) * 0.43).clamp(0., 1.);
+        let snow = ((v.1 + noise(v * 0.22) * 9. + 9.2 * n.1 - 28.) * 0.37).clamp(0., 1.);
         (focus + v, n, c.blend(V::rgb(0xfffafa), snow))
     };
     for i in (0..ROWS).step_by(8) {
@@ -98,6 +99,7 @@ fn mountains(m: &mut Mesh, focus: V) {
             m.patch(1.24, |m, grade| {
                 let depth = match grade {
                     Grade::Middle => 1,
+                    Grade::Native if !crate::lighting::get().lean => 1,
                     Grade::Fine => 3,
                     _ => 0,
                 };
@@ -108,7 +110,7 @@ fn mountains(m: &mut Mesh, focus: V) {
                         let c = vertex(j + 1, k + 1);
                         let d = vertex(j, k + 1);
                         for triangle in [[a, b, c], [a, c, d]] {
-                            facet(m, triangle, STONE, depth, 0.86);
+                            facet(m, triangle, 9., depth, 0.86);
                         }
                     }
                 }
@@ -156,6 +158,39 @@ fn pavilion(m: &mut Mesh, base: V, h: f32, tiers: usize) {
                         0x612627,
                         WOOD,
                     );
+                }
+                if grade != Grade::Base {
+                    for level in [0.39, 1.09, 1.79] {
+                        let z = y + Y * h * level + outward * (width * 0.78 + 0.046);
+                        m.box_axes(
+                            z,
+                            side * width * 1.79,
+                            Y * h * 0.072,
+                            outward * 0.047,
+                            0x742f1d,
+                            WOOD,
+                        );
+                    }
+                    let eave = y + outward * width * 1.22 + Y * h * 1.62;
+                    m.box_axes(
+                        eave,
+                        side * width * 2.32,
+                        Y * h * 0.068,
+                        outward * 0.084,
+                        0x61513a,
+                        WOOD,
+                    );
+                    for j in [-1., 1.] {
+                        let foot = eave + side * width * j * 1.039;
+                        m.rod(foot, foot + Y * h * 0.48, h * 0.082, 0x851417, WOOD);
+                        m.stone(
+                            foot - Y * h * 0.123,
+                            V(0.163, 0.226, 0.163) * h,
+                            6,
+                            0xff7137,
+                            18.,
+                        );
+                    }
                 }
                 let roof = |t: f32, l: f32| {
                     let r = width * (1.47 - 0.87 * l);
@@ -224,46 +259,14 @@ fn pavilion(m: &mut Mesh, base: V, h: f32, tiers: usize) {
         );
     }
 }
-fn fall(m: &mut Mesh, p: V, dir: V, r: f32, bottom: f32) {
-    let right = Y.cross(dir);
-    let drop = p.1 + 0.15 - bottom;
-    let vertex = |k: usize, j: usize| {
-        let t = j as f32 / 20.;
-        let u = k as f32 / 12. - 1.;
-        let scallop = 0.07 * (u * 17. + p.0).sin();
-        let q = p + Y * 0.16 + right * (u * r * (1. + t * t * 0.27));
-        let point = q + dir * (t * 3.41 + 0.02 * t * t + scallop) - Y * (t * t * drop);
-        (
-            point,
-            dir.blend(Y, (1. - t).powi(11)).unit(),
-            V(u * r, u.abs(), t),
-        )
-    };
-    for i in 0..24 {
-        for j in 0..20 {
-            let a = vertex(i, j);
-            let b = vertex(i + 1, j);
-            let c = vertex(i + 1, j + 1);
-            let d = vertex(i, j + 1);
-            for (q, n, uv) in [a, b, c, a, c, d] {
-                m.vertex(q, n, uv, STREAM);
-            }
-        }
-        let q = vertex(i, 20).0;
-        let h = 0.25 + 0.51 * noise(q * 2.3);
-        m.stone(q, V(r * 0.31, h, 0.76), 5, 0x98e7da, 17.);
-    }
-    for k in 0..5 {
-        let q = p - Y * (drop - 0.18) + dir * 3.42;
-        m.halo(q, X, Z, r * (1.59 + 0.63 * k as f32), 0x81cbd7, 17.);
-    }
-}
 fn crag(m: &mut Mesh, base: V, top: V, r: f32, seed: f32) {
     m.patch(0.38, |m, grade| {
         let sides = 34;
         let point = |i: usize, j: usize| {
             let d = Z.offset((j % sides) as f32 * TAU / sides as f32);
             let t = i as f32 / 9.;
+            let axis = Z.offset(seed * 25.59);
+            let inward = V(-top.0, 0., -top.2).unit();
             let rib = noise(d * 3.48 + X * seed);
             let split = noise(d * 11.61 + Z * seed);
             let f = 0.671
@@ -273,8 +276,14 @@ fn crag(m: &mut Mesh, base: V, top: V, r: f32, seed: f32) {
                 + 0.051 * (8.1 * t + seed + rib * 4.2).sin()
                 + 0.067 * noise(d * 6.8 + X * (i as f32 * 0.4));
 
-            let offset = (noise(d * 5.6) - 0.5) * (1.36 - (t - 0.5).abs() * 1.05);
-            (base.blend(top, t) + d * (r * f) + Y * offset, d)
+            let terrace = ((t * 2.37 + seed * 0.69).fract() * 1.52).min(1.);
+            let shoulder = 1. + 0.37 * ((1. - t) * 2.34).min(1.) * terrace;
+            let width = 1. - 0.23 * axis.dot(d).powi(2);
+            let splay = (1. - t).powi(2) * r * (noise(axis * 4.3) + 0.35);
+            let offset = (noise(d * 5.6 + axis * 3.13) - 0.5) * (1.86 + 0.058 * r);
+            let side = axis * splay + d * (r * f * shoulder * width);
+            let spill = (side.dot(inward) - r * (1.067 + 0.22 * (1. - t))).max(0.);
+            (base.blend(top, t) + side - inward * spill + Y * offset, d)
         };
         for j in 0..sides {
             for i in 0..9 {
@@ -292,7 +301,8 @@ fn crag(m: &mut Mesh, base: V, top: V, r: f32, seed: f32) {
                     Grade::Fine => 2,
                     _ => 0,
                 };
-                let tint = V::rgb(0x797b75);
+                let tint =
+                    V::rgb(0x4d6570).blend(V::rgb(0x998677), noise(top * 0.196 + X * seed) * 0.94);
                 for [v, w, z] in [[a, b, c], [a, c, d]] {
                     let mut face = (w - v).cross(z - v).unit();
                     if face.dot(n) < 0. {
@@ -366,21 +376,21 @@ pub fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
     );
     mountains(m, focus);
     for (i, (x, z, h, r)) in [
-        (-34., -30., 6., 5.3),
-        (-18., -50., 2.6, 6.),
-        (9., -43., 2.1, 4.6),
-        (24., -32., 5.2, 5.6),
-        (50., -22., 11.4, 6.),
-        (45., -5., 2., 4.),
-        (37., 16., 4., 5.),
-        (31., 32., 4.6, 5.4),
-        (17., 41., 3.6, 6.),
-        (-6., 46., 1.8, 6.),
-        (-31., 36., 9.5, 7.),
-        (-38., 19., 2., 3.9),
-        (-40., 4., -1., 5.),
-        (-46., -6., 1.1, 4.),
-        (-58., -19., 5.5, 6.),
+        (-35., -33., 7.5, 7.6),
+        (-18., -50., 5.2, 8.2),
+        (9., -43., 1.48, 6.72),
+        (27., -36., 9.4, 9.25),
+        (52., -24., 18., 7.41),
+        (45., -5., -0.57, 7.),
+        (37., 16., 5.7, 6.8),
+        (31., 32., 3.46, 7.1),
+        (17., 41., 13.6, 6.6),
+        (-6., 46., 0.8, 9.),
+        (-31., 36., 10.5, 8.9),
+        (-38., 19., 4.2, 6.),
+        (-40., 4., -0.91, 7.65),
+        (-46., -9., 7.1, 4.7),
+        (-58., -19., 16.7, 8.),
     ]
     .into_iter()
     .enumerate()
@@ -391,7 +401,7 @@ pub fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
         let base = V(p.0, sea.1 - 2., p.2);
         crag(m, base, p, r, i as f32);
         for j in 0..3 {
-            let d = dir.offset(2.64 + j as f32 * 1.71);
+            let d = dir.offset(1.32 + j as f32 * 1.93);
             let q = p + d * (r * 0.86) - Y * rng.between(1.9, 6.9);
             crag(
                 m,
@@ -410,7 +420,7 @@ pub fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
             let foot = base + d * (r * 1.03);
             let middle = foot.blend(ledge, rng.between(0.41, 0.71)) + d * r * 0.047;
             let tint = rng.choice(&[0x666c6a, 0x6b777c, 0x777767, 0x8a8887]);
-            if d.dot(dir) < 0.96 {
+            if d.dot(dir) < 0.87 {
                 m.taper(foot, middle, [width * 1.32, width], 5, tint, CLIFF);
                 m.taper(middle, ledge, [width, width * 0.74], 5, tint, CLIFF);
                 m.stone(
@@ -431,22 +441,12 @@ pub fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
                 grove::pine(m, p + offset * r, rng.between(1.34, 3.51));
             }
         }
-        if i % 3 == 0 || i == 1 {
-            pavilion(
-                m,
-                p,
-                if i == 1 { 0.984 } else { 0.648 },
-                if i == 1 || i == 10 { 4 } else { 2 },
-            );
-        }
-        if i % 3 != 2 {
-            fall(m, p + dir * r * 0.897, dir, r * 0.174, sea.1);
-        }
+        gorge::bank(m, p, dir, r, i, sea.1);
     }
     for (a, b) in [
-        (V(-18., 2.8, -50.), V(9., 2.3, -43.)),
-        (V(37., 4.2, 16.), V(31., 4.8, 32.)),
-        (V(-40., -0.8, 4.), V(-46., 1.3, -6.)),
+        (V(-18., 5.42, -50.), V(9., 1.68, -43.)),
+        (V(37., 5.9, 16.), V(31., 3.66, 32.)),
+        (V(-40., -0.71, 4.), V(-46., 7.31, -9.)),
     ] {
         crossing(m, focus + a, focus + b);
     }
