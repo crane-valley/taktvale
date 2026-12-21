@@ -48,6 +48,11 @@ missing.
 
 ### Deterministic path requests
 
+The [ground query](navigation.md) exercises revision changes, fixed
+slices and checkpoint replay on a single layer of square cells. Use
+`taktvale-party route` to reproduce the tile-border detour. Live actors
+and the wider acceptance scene below still need integration.
+
 Give a request a stable sequence number, entity generation, start and
 goal, navigation revision and eligible tick. Reserve a bounded number
 of node expansions per logical tick. Visit edges in increasing stable

@@ -3,6 +3,7 @@
 pub mod camp;
 pub mod frontier;
 pub mod hunt;
+pub mod navigation;
 pub mod party;
 pub mod prediction;
 mod publication;

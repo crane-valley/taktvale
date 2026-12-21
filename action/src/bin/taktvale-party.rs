@@ -1,13 +1,15 @@
 //! Local co-op harness, dedicated host and recording inspector.
 #[path = "party/frontier.rs"]
 mod frontier;
+#[path = "party/route.rs"]
+mod route;
 use serde_json::{Value, json};
 use std::{
     env,
     fs::{self, File},
     io::{self, Read, Write},
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitCode, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -247,6 +249,7 @@ fn replay(path: &Path, tick: Option<&str>) -> Result<Value> {
 fn run(args: &[String]) -> Result<Value> {
     match args{
         [op,rest @ ..] if op=="frontier"=>frontier::run(rest),
+        [op,rest @ ..] if op=="route"=>route::run(rest),
         [op,mode,seats,out,tail @ ..] if op=="lab"=>{
             let hosted=match mode.as_str(){"player"=>true,"dedicated"=>false,_=>return Err("Expected player or dedicated".into())};
             let (paced,src)=if tail.first().is_some_and(|s|s=="--paced"){(true,&tail[1..])}else{(false,tail)};
@@ -257,12 +260,25 @@ fn run(args: &[String]) -> Result<Value> {
         }
         [op,port,slot,src @ ..] if op=="bot"=>bot(port.parse()?,slot.parse()?,source(src)?),
         [op,file,tail @ ..] if op=="replay"&&tail.len()<=1=>replay(Path::new(file),tail.first().map(String::as_str)),
-        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], or replay FILE [TICK]".into())
+        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], or route PLAN STAGE [save SLICES NEW_FILE | resume FILE]".into())
     }
 }
 
-fn main() -> Result<()> {
-    let result = run(&env::args().skip(1).collect::<Vec<_>>())?;
-    println!("{result}");
-    Ok(())
+fn main() -> Result<ExitCode> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    match run(&args) {
+        Ok(result) => {
+            println!("{result}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(e) if args.first().is_some_and(|op| op == "route") => {
+            let message = e.to_string().chars().take(1024).collect::<String>();
+            println!(
+                "{}",
+                json!({"version":1,"ok":false,"error":"route","message":message})
+            );
+            Ok(ExitCode::FAILURE)
+        }
+        Err(e) => Err(e),
+    }
 }
