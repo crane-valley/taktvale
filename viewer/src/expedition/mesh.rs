@@ -38,6 +38,7 @@ pub struct Mesh {
     pub data: Vec<u8>,
     pub forest: bool,
     pub plants: Vec<crate::forest::Plant>,
+    pub gusts: Vec<crate::wind::Gust>,
     pub pages: Vec<std::sync::Arc<crate::gpu::pages::Page>>,
     pub ahead: Vec<std::sync::Arc<crate::gpu::pages::Page>>,
     pub retained: Option<std::sync::Arc<Vec<u8>>>,
@@ -59,6 +60,9 @@ impl Mesh {
         }
         for draw in &mut self.draws {
             draw.translate(delta);
+        }
+        for gust in &mut self.gusts {
+            gust.at = gust.at + delta;
         }
         for light in &mut self.lights {
             light.at = light.at + delta;

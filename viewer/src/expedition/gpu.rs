@@ -10,6 +10,8 @@ pub(crate) mod pages;
 pub(crate) mod panel;
 mod water;
 pub const SOURCE: &str = concat!(
+    include_str!("wind.wgsl"),
+    "\n",
     include_str!("scene.wgsl"),
     "\n",
     include_str!("field.wgsl"),
@@ -102,6 +104,7 @@ impl Attachment {
 pub struct Gpu {
     device: Device,
     queue: Queue,
+    air: crate::wind::gpu::Air,
     shadow: TextureView,
     uniform: Buffer,
     sun_pipeline: RenderPipeline,
@@ -361,14 +364,22 @@ impl Gpu {
             entry
         };
         let standard = pipeline(&device, &shader, "scene", Some(main_entry), scene_format);
-        let light = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &sun_pipeline.get_bind_group_layout(0),
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
+        let air = crate::wind::gpu::Air::new(&device);
+        let shadow_binding = |pipe: &RenderPipeline| {
+            device.create_bind_group(&BindGroupDescriptor {
+                label: Some("Sun and wind"),
+                layout: &pipe.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    air.map(),
+                    air.filter(),
+                ],
+            })
+        };
+        let light = shadow_binding(&sun_pipeline);
         let bind_geometry = |pipeline: &RenderPipeline, uniform: &Buffer| {
             device.create_bind_group(&BindGroupDescriptor {
                 label: None,
@@ -414,6 +425,8 @@ impl Gpu {
                         binding: 24,
                         resource: BindingResource::TextureView(field.radiance(3)),
                     },
+                    air.map(),
+                    air.filter(),
                 ],
             })
         };
@@ -438,14 +451,7 @@ impl Gpu {
                 (pipe, group)
             };
             let depth = pipeline(&device, &shader, "canopy_shadow", None, format);
-            let group = device.create_bind_group(&BindGroupDescriptor {
-                label: Some("Forest shadow"),
-                layout: &depth.get_bind_group_layout(0),
-                entries: &[BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                }],
-            });
+            let group = shadow_binding(&depth);
             let passes = canopy::Pipelines {
                 sun: (depth, group),
                 view: plant_pass(entry, scene_format, &uniform),
@@ -496,6 +502,7 @@ impl Gpu {
             levels,
             lamps: geometry.lights.clone(),
             count,
+            air,
             shadow,
             uniform,
             sun_pipeline,
@@ -620,6 +627,7 @@ impl Gpu {
     }
     pub fn page_stats(&self) -> Value {
         let mut stats = self.pages.borrow().stats();
+        stats["wind"] = self.air.stats();
         if let Some(grove) = &self.grove {
             let grove = grove.borrow();
             stats["vegetation"] = grove.stats();
@@ -743,9 +751,16 @@ impl Gpu {
         let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
             .then(|| vertex_buffer(&self.device, frame.overlay));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let actors = self
-            .studio
-            .apply(&self.device, &self.queue, &mut encoder, frame.moving)?;
+        let wind = self.air.update(
+            &self.queue,
+            self.look.wind,
+            frame.seconds,
+            frame.focus,
+            &frame.moving.gusts,
+        );
+        let actors =
+            self.studio
+                .apply(&self.device, &self.queue, &mut encoder, frame.moving, &wind)?;
         let depth = |view| RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(Operations {

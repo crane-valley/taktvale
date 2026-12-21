@@ -57,6 +57,7 @@ pub(super) fn mask(m: &mut Form) {
                 LACQUER,
             );
         }
+        let locks = m.mark();
         for k in 0..5 {
             let a = k as f32;
             let p = V(
@@ -124,6 +125,10 @@ pub(super) fn mask(m: &mut Form) {
                 },
             );
         }
+        m.bend(locks, |p| {
+            let u = ((0.079 - p.1) / 0.221).clamp(0., 1.);
+            u * u * (3. - 2. * u)
+        });
         let ear = V(0.212 * s, -0.035, 0.018);
         m.ring(ear, X * 0.056, Y * 0.064, 0.011, 12, BRASS);
         m.jewel(

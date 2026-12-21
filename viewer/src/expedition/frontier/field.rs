@@ -77,7 +77,7 @@ fn lamp(m: &mut Mesh, p: V, s: f32) {
     }
     m.firelight(p, 4.4 * s, 0xffaa45, 2.6, 0.11);
 }
-fn banner(m: &mut Mesh, p: V, dir: V, s: f32, t: f32) {
+pub(crate) fn banner(m: &mut Mesh, p: V, dir: V, s: f32) {
     let right = dir.cross(Y);
     m.taper(
         p - Y * 0.57,
@@ -99,7 +99,7 @@ fn banner(m: &mut Mesh, p: V, dir: V, s: f32, t: f32) {
         let point = |i: i32, v: f32| {
             let u = i as f32 / 9.;
             top + dir * s * (0.19 + v * 0.81 + u * 0.36)
-                + right * s * (0.06 + (u * 4.3 + t * 1.9).sin() * u * 0.29)
+                + right * s * (0.04 + (u * 4.3 + v * 1.6).sin() * u * 0.11)
                 - Y * s * u * (2.16 - (1. - (v - 0.5).abs() * 2.) * 0.42)
         };
         for (a, b, c) in [
@@ -109,12 +109,10 @@ fn banner(m: &mut Mesh, p: V, dir: V, s: f32, t: f32) {
             (0.91, 1., COPPER),
         ] {
             let tint = if i == 1 || i == 5 { CREAM } else { c };
-            m.quad(
-                [point(i, a), point(i, b), point(i + 1, b), point(i + 1, a)],
-                right,
-                tint,
-                CLOTH,
-            );
+            for (k, w) in [(i, a), (i, b), (i + 1, b), (i, a), (i + 1, b), (i + 1, a)] {
+                // The upper edge stays fixed. The fractional tag supplies the wind weight.
+                m.vertex(point(k, w), right, V::rgb(tint), 32. + k as f32 / 18.);
+            }
         }
     }
     m.taper(
@@ -408,7 +406,7 @@ fn court(m: &mut Mesh, p: V, t: f32, active: bool) {
             if active {
                 fire(m, base + Y * 2.86, 0.96, t);
             }
-            banner(m, at + side * k * 13.81, -side * k, 1.56, t);
+            banner(m, at + side * k * 13.81, -side * k, 1.56);
             if active {
                 for h in [0.31, 0.77] {
                     m.rod(
@@ -469,10 +467,10 @@ impl Trip<'_> {
                     fireplace(m, p, camp.fire, time);
                     if camp.fire {
                         hut(m, self.on_ground(p - Z * 3.27), false, time);
-                        banner(m, self.on_ground(p + X * 2.69), X, 1., time);
+                        banner(m, self.on_ground(p + X * 2.69), X, 1.);
                     }
                 }
-                Kind::Post => banner(m, p, X, 1.2, time),
+                Kind::Post => banner(m, p, X, 1.2),
                 Kind::Beacon => beacon(m, p, camp.delivered, time),
                 Kind::Den => court(m, p, time, self.fighting()),
                 kind => resource(m, p, kind, g.state().renew[i] <= g.wildlife().tick()),

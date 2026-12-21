@@ -1,7 +1,7 @@
 //! One game client for interactive expeditions, recorded input and offscreen evidence.
 mod bench;
 mod coop;
-mod field;
+pub(crate) mod field;
 mod panel;
 mod report;
 #[cfg(test)]

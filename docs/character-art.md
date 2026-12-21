@@ -137,7 +137,14 @@ preserves corners with different normals, weights or finishes.
 
 ## Warden measurements
 
-The warden asset digest starts with `6a993900649212c9`. In a 360-frame
+The [wind study](wind.md) uses the warden with digest prefix
+`5ff5051607ccc290`. The new export adds bend weights to the locks on
+the mask. Repacking the same corners on Windows and Linux changed
+only 756 weight bytes relative to the earlier model. The facial
+features, the hair roots and the sabre remain rigid.
+
+The following measurements used the earlier warden with digest
+prefix `6a993900649212c9`. In a 360-frame
 release encounter run on Windows Vulkan (RTX 4070 Ti), the peak moving
 geometry was 121,211 triangles. The viewer allocated 553,752 bytes for
 the part library, two 65,536-byte command buffers and 14,548,992 bytes

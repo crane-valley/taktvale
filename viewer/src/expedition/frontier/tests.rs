@@ -153,3 +153,90 @@ fn camera_and_rendered_surfaces_match_the_shared_chart() -> Result<()> {
     assert_eq!(before, trip.journal.save());
     Ok(())
 }
+
+#[test]
+fn attack_wind_replays_even_if_no_intermediate_frame_was_drawn() -> Result<()> {
+    let m = mission(&[])?;
+    let mut live = Trip::new(&m, 0)?;
+    live.seek(901)?;
+    let mut seen = std::collections::BTreeMap::new();
+    let mut first = None;
+    let mut snapshots = vec![];
+    let mut grid = crate::wind::Volume::default();
+    let weather = crate::wind::Weather::read("combat")?;
+    while live.fighting() {
+        live.seek(live.at() + 1)?;
+        if !live.fighting() {
+            break;
+        }
+        let mut local = live
+            .battle
+            .compose(live.game().hunt(), 0, Mode::Colour, false);
+        let hit = local.gusts.iter().any(|g| g.kind == "contact");
+        let mut sample = false;
+        if hit {
+            first.get_or_insert(live.at());
+        }
+        for g in &local.gusts {
+            if let std::collections::btree_map::Entry::Vacant(v) = seen.entry(g.kind) {
+                v.insert(live.at());
+                sample = true;
+            }
+        }
+        if sample {
+            local.offset_actors(live.den());
+            let t = live.at();
+            grid.refresh(weather, t as f32 / 60., live.den(), &local.gusts);
+            assert!(grid.data.iter().any(|q| q[..3] != [0; 3]));
+            snapshots.push((t, local.gusts, grid.data.clone()));
+        }
+    }
+    assert_eq!(first, Some(964));
+    assert_eq!(
+        seen.keys().copied().collect::<Vec<_>>(),
+        ["blade", "contact", "crash", "ripple", "sweep"]
+    );
+    let save = live.journal.save();
+    let mut review = Trip::new(&m, 2)?;
+    review.record = Some(&save);
+    for (t, expected, bytes) in snapshots {
+        review.seek(t)?;
+        review.frame(review.camera_view(16. / 9.), false, true, |f| {
+            assert_eq!(f.moving.gusts, expected);
+            grid.refresh(weather, f.seconds, f.focus, &f.moving.gusts);
+            assert_eq!(grid.data, bytes);
+            Ok(())
+        })?;
+    }
+    review.seek(save.tick)?;
+    assert_eq!(live.game().digest(), review.game().digest());
+    assert_eq!(live.game().trace(), review.game().trace());
+    Ok(())
+}
+
+#[test]
+fn swinging_out_of_reach_moves_air_without_a_hit() -> Result<()> {
+    let m = mission(&[])?;
+    let mut live = Trip::new(&m, 0)?;
+    live.seek(901)?;
+    let hp = live.game().hunt().state().boss.hp;
+    let mut wakes = Vec::new();
+    for i in 0..42 {
+        let mut commands = [Input::default(); 4];
+        if i == 0 {
+            commands[0].button = Button::Heavy;
+        }
+        live.advance(commands)?;
+        let mesh = live
+            .battle
+            .compose(live.game().hunt(), 0, Mode::Colour, false);
+        assert_eq!(live.game().hunt().state().boss.hp, hp);
+        assert!(!mesh.gusts.iter().any(|g| g.kind == "contact"));
+        if let Some(blade) = mesh.gusts.iter().find(|g| g.kind == "blade") {
+            wakes.push(blade.speed);
+        }
+    }
+    assert!(wakes.len() >= 6);
+    assert!(wakes.last() < wakes.first());
+    Ok(())
+}

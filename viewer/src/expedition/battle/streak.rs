@@ -149,6 +149,7 @@ struct Sample {
     window: u8,
     tip: V,
     pivot: V,
+    heavy: bool,
 }
 
 #[derive(Default)]
@@ -174,9 +175,37 @@ impl Trail {
             tick,
             swing: swing.start,
             window: frame.window,
+            heavy: swing.heavy,
             tip,
             pivot,
         });
+    }
+
+    pub(super) fn gust(&self, tick: u32) -> Option<crate::wind::Gust> {
+        let (tip, rest) = self.0.split_last()?;
+        let age = tick.checked_sub(tip.tick)?;
+        if age >= 6 {
+            return None;
+        }
+        let blade = tip.tip - tip.pivot;
+        let sweep = rest
+            .last()
+            .filter(|a| a.tick + 1 == tip.tick && a.swing == tip.swing && a.window == tip.window)
+            .map_or(blade, |a| tip.tip - a.tip);
+        let speed = if tip.heavy { 10.4 } else { 7.9 };
+        let dir = if sweep.length() > 0.01 {
+            sweep.unit()
+        } else {
+            blade.unit()
+        };
+        let centre = tip.pivot.blend(tip.tip, 0.68) + dir * (age as f32 * 0.117);
+        Some(crate::wind::Gust::jet(
+            "blade",
+            centre,
+            dir,
+            2.68,
+            speed * (1. - age as f32 / 6.),
+        ))
     }
 
     pub fn draw(&self, m: &mut Mesh, tick: u32, tint: u32) {

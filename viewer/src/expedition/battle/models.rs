@@ -137,6 +137,23 @@ impl Team<'_> {
         let tick = h.state().tick.saturating_sub(1);
         let state = h.state();
         let boss = state.boss;
+        m.gusts
+            .extend(self.trails.iter().filter_map(|t| t.gust(tick)));
+        m.gusts.extend(guardian_wind(h, tick));
+        for fx in self
+            .effects
+            .iter()
+            .filter(|fx| tick.saturating_sub(fx.tick) < 14)
+        {
+            let age = tick.saturating_sub(fx.tick) as f32;
+            m.gusts.push(crate::wind::Gust::wave(
+                "contact",
+                fx.contact.point,
+                0.24 + age * 0.19,
+                2.35,
+                (1. - age / 14.) * 9.,
+            ));
+        }
         let flash = |slot| {
             self.effects
                 .iter()
@@ -267,6 +284,54 @@ impl Team<'_> {
             }
         }
         m
+    }
+}
+
+fn guardian_wind(h: &Hunt, tick: u32) -> Option<crate::wind::Gust> {
+    use crate::wind::Gust;
+    let boss = h.state().boss;
+    if boss.hp == 0 {
+        return None;
+    }
+    let cast = boss.cast?;
+    let attack = h.pattern(cast.index);
+    let frame = tick.checked_sub(cast.start + u32::from(attack.windup))?;
+    let n = u32::from(attack.active) - 1;
+    match attack.kind {
+        Pattern::Sweep => {
+            let p = units(h.hazard(boss, tick, cast.mark)?.volume.at);
+            let near = if frame == 0 { tick + 1 } else { tick - 1 };
+            let q = units(h.hazard(boss, near, cast.mark)?.volume.at);
+            let direction = if frame == 0 { q - p } else { p - q };
+            Some(Gust::jet("sweep", p, direction, 3.56, 11.))
+        }
+        Pattern::Crash => {
+            // The hazard descends from 5 m by 8 m across its active interval.
+            let age = frame.checked_sub((n * 5).div_ceil(8))?;
+            if age >= 22 {
+                return None;
+            }
+            let mark = units(cast.mark);
+            let centre = V(mark.0, 0.18, mark.2);
+            Some(Gust::wave(
+                "crash",
+                centre,
+                age as f32 * 0.29,
+                3.07,
+                14. * (1. - age as f32 / 22.),
+            ))
+        }
+        Pattern::Ripple => {
+            let wave = h.hazard(boss, tick, cast.mark)?;
+            let root = units(boss.at) + Y * (560. / 4096.);
+            Some(Gust::wave(
+                "ripple",
+                root,
+                (units(wave.volume.at) - root).length(),
+                2.3,
+                8.8,
+            ))
+        }
     }
 }
 
