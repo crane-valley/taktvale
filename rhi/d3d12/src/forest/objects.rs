@@ -294,6 +294,11 @@ pub(crate) struct MeshStaging<'a> {
     len: usize,
 }
 
+pub(super) struct MeshDestination<'a> {
+    pub resource: &'a ID3D12Resource,
+    pub offset: u64,
+}
+
 fn fill_upload(
     resource: &ID3D12Resource,
     parts: &[&[u8]],
@@ -357,17 +362,18 @@ pub(super) fn mesh_parts(
     parts: &[&[u8]],
 ) -> Result<ID3D12Resource> {
     let (src, len) = upload_parts(device, parts, None)?;
-    let result = copy_mesh(device, &slot.list, &src, 0, len, None)?;
+    let result = copy_mesh(device, &slot.list, &src, 0, len, None, None)?;
     slot.uploads.push(src);
     Ok(result)
 }
 
 #[cfg(feature = "forest")]
-pub(crate) fn mesh_page(
+pub(super) fn mesh_page(
     device: &ID3D12Device,
     slot: &mut Slot,
     bytes: &[u8],
     staging: Option<MeshStaging<'_>>,
+    destination: Option<MeshDestination<'_>>,
     mut cpu: Option<&mut MeshUploadCpu>,
 ) -> Result<ID3D12Resource> {
     if let Some(staging) = staging {
@@ -389,11 +395,12 @@ pub(crate) fn mesh_page(
             staging.resource,
             staging.offset as u64,
             bytes.len() as u64,
+            destination,
             cpu,
         );
     }
     let (src, len) = upload_parts(device, &[bytes], cpu.as_deref_mut())?;
-    let result = copy_mesh(device, &slot.list, &src, 0, len, cpu)?;
+    let result = copy_mesh(device, &slot.list, &src, 0, len, destination, cpu)?;
     slot.uploads.push(src);
     Ok(result)
 }
@@ -402,29 +409,40 @@ fn copy_mesh(
     device: &ID3D12Device,
     list: &ID3D12GraphicsCommandList,
     src: &ID3D12Resource,
-    offset: u64,
+    source_offset: u64,
     len: u64,
+    destination: Option<MeshDestination<'_>>,
     mut cpu: Option<&mut MeshUploadCpu>,
 ) -> Result<ID3D12Resource> {
-    let res = timed(cpu.as_deref_mut().map(|c| &mut c.default_create_ns), || {
-        buffer(
-            device,
-            len,
-            D3D12_HEAP_TYPE_DEFAULT,
-            D3D12_RESOURCE_STATE_COMMON,
-            D3D12_RESOURCE_FLAG_NONE,
-        )
-    })?;
+    let independent = destination.is_none();
+    let (res, destination_offset) = if let Some(span) = destination {
+        (span.resource.clone(), span.offset)
+    } else {
+        let resource = timed(cpu.as_deref_mut().map(|c| &mut c.default_create_ns), || {
+            buffer(
+                device,
+                len,
+                D3D12_HEAP_TYPE_DEFAULT,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_FLAG_NONE,
+            )
+        })?;
+        (resource, 0)
+    };
     timed(cpu.map(|c| &mut c.record_ns), || {
-        // SAFETY: The private callers own the initialized source range and
-        // keep it through the fence. The copy promotes the new destination.
-        unsafe { list.CopyBufferRegion(&res, 0, src, offset, len) };
-        transition(
-            list,
-            &res,
-            D3D12_RESOURCE_STATE_COPY_DEST,
-            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER,
-        );
+        // SAFETY: The source is initialized and retained through the fence.
+        // Each pooled destination excludes live and retiring spans. Any prior
+        // use passed the evicting slot's fence. All copies precede the shared
+        // transition in finish_uploads. Independent destinations are new.
+        unsafe { list.CopyBufferRegion(&res, destination_offset, src, source_offset, len) };
+        if independent {
+            transition(
+                list,
+                &res,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER,
+            );
+        }
     });
     Ok(res)
 }

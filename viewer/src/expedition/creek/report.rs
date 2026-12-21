@@ -304,7 +304,8 @@ pub fn render(
         same_schedule(&old.frames, &frames)?;
     }
     ensure!(!dir.try_exists()?, "Choose a new capture directory");
-    let gpu = Client::camera(&geometry(&site, backend), size, false)?;
+    let streaming = frames.windows(2).any(|pair| pair[0].lens != pair[1].lens);
+    let gpu = Client::camera(&geometry(&site, backend, streaming), size, false)?;
     fs::create_dir(dir)?;
     save(&dir.join("scene.json"), &site.scene.text()?)?;
     let look = look::save(dir, false, false)?;

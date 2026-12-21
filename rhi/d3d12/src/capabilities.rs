@@ -302,20 +302,38 @@ fn format_support(device: &ID3D12Device, format: DXGI_FORMAT) -> Value {
     })
 }
 
-fn video_memory(adapter: &IDXGIAdapter4, node: u32, segment: DXGI_MEMORY_SEGMENT_GROUP) -> Value {
+fn memory_info(
+    adapter: &IDXGIAdapter4,
+    node: u32,
+    segment: DXGI_MEMORY_SEGMENT_GROUP,
+) -> windows::core::Result<DXGI_QUERY_VIDEO_MEMORY_INFO> {
     let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
     // SAFETY: The node is zero or an enumerated device node. The call gets
     // writable storage of the exact structure the call expects.
-    let result = unsafe { adapter.QueryVideoMemoryInfo(node, segment, &mut info) };
-    report(result.map_err(|error| error.code()), false, |_| {
-        json!({
-            "status": "available",
-            "budget_bytes": info.Budget,
-            "current_usage_bytes": info.CurrentUsage,
-            "available_for_reservation_bytes": info.AvailableForReservation,
-            "current_reservation_bytes": info.CurrentReservation,
-        })
-    })
+    unsafe { adapter.QueryVideoMemoryInfo(node, segment, &mut info) }?;
+    Ok(info)
+}
+
+#[cfg(feature = "forest")]
+pub(crate) fn available_local(adapter: &IDXGIAdapter4) -> Option<u64> {
+    let info = memory_info(adapter, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL).ok()?;
+    Some(info.Budget.saturating_sub(info.CurrentUsage))
+}
+
+fn video_memory(adapter: &IDXGIAdapter4, node: u32, segment: DXGI_MEMORY_SEGMENT_GROUP) -> Value {
+    report(
+        memory_info(adapter, node, segment).map_err(|error| error.code()),
+        false,
+        |info| {
+            json!({
+                "status": "available",
+                "budget_bytes": info.Budget,
+                "current_usage_bytes": info.CurrentUsage,
+                "available_for_reservation_bytes": info.AvailableForReservation,
+                "current_reservation_bytes": info.CurrentReservation,
+            })
+        },
+    )
 }
 
 fn support_status(supported: bool) -> &'static str {

@@ -238,6 +238,7 @@ fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'
             });
         }
     }
+    scene.pages.finish_uploads(&slot.list);
     Ok(())
 }
 

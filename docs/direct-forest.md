@@ -38,6 +38,8 @@ The cap affects presentation. The simulation still advances at 60 Hz.
 Lean changes detail and lighting, so review the final shot at the intended
 quality. Offscreen traces run unpaced. Keep those short when checking
 the [per-page upload fields](forest-timing.md#mesh-transfer-and-slot-reuse).
+A moving view can also [reserve GPU mesh memory](forest-timing.md#default-storage-for-moving-cameras)
+during setup. Use `direct.meshes.default_pool` to check its usage.
 
 ## Inspect a command graph
 

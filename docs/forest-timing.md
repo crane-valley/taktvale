@@ -320,6 +320,121 @@ retake matched all 7,372,800 pixels. The debug layer and GPU validation
 also covered 16-frame walks with forced temporary uploads due to
 faster camera motion, in queued and serial mode respectively.
 
+### DEFAULT storage for moving cameras
+
+A moving camera can bring high-detail pages into the scene after
+warmup. A single [DEFAULT buffer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/large-buffers)
+lets those arrivals reuse GPU memory. Each new page keeps its own
+bounded vertex and index views. The upload ring still supplies source
+bytes. First-frame batches and their eviction rules are unchanged.
+
+In Full, the dedicated player and the native backend request this
+space for windows, walking traces, the walk benchmark and captures
+whose lens changes. Lean, single shots, fixed traces and command-graph
+inspections skip the reserve. Check `direct.setup.mesh_default_reserve_bytes` in a trace.
+Zero means that the renderer used individual buffers. Full requests 26 MiB
+to cover 25,492,392 bytes of post-warmup arrivals on the recorded walk.
+Demand can change with the pack and route. A stationary player in an
+interactive Full window can still pay for the entire reserve.
+
+Check [DXGI local headroom](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info)
+at setup. Require the reserve plus the full 512 MiB logical mesh limit
+and the 24 MiB first-frame batch allowance to fit. This conservative
+snapshot cannot predict other allocations or a later budget change.
+If the query fails, the margin is too small or the reserve allocation
+runs out of memory, keep the individual path. An unaligned or oversized
+page and a fragmented or full pool also take that path. A failed
+individual allocation remains an error.
+
+The [range allocator](../rhi/d3d12/src/forest/scene/data/default_pool.rs)
+uses the lowest fitting offset. Each evicted span waits for the fence
+of the recording slot that observed the eviction. Reacquiring that
+slot releases and merges adjacent spans. No extra fence wait is
+introduced. Keep all copies before the draws. Each frame has one
+[direct submission](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12commandqueue-executecommandlists).
+The buffer [returns to COMMON](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12)
+after execution. A copy promotes it to COPY_DEST. A single transition
+then allows vertex and index reads. Revisit the states and lifetimes
+before batching multiple frame lists or using another queue.
+
+When present, `direct.meshes.default_pool` reports live, retiring and
+free bytes. Their sum must equal capacity. Inspect `largest_free_bytes`
+for fragmentation. Compare `placements` and `total_placed_bytes` with
+the counts and bytes of post-warmup uploads. The pool is separate from
+the logical active page limit. The transfer counters include the shared
+transition in CPU recording time.
+
+#### Comparing allocation strategies
+
+Use the Windows x64 dedicated player with the reference pack on the
+RTX 4070 Ti (621.47) and i5-13500. Record `creek --size hd trace PACK
+queued 96 walk` with validation off, timestamps on and history off.
+Time setup before the first frame. Use nearest-rank percentiles on
+measured frames after warmup. All times below are milliseconds.
+
+An earlier build toggled the reservation in the same executable.
+The three pairs per preset had identical triangle counts at every
+sample. The Full CPU upload median fell from 0.801 to 0.052 ms but
+the longest frame rose from 7.242 to 7.924 ms. In the latter frame
+the CPU spent 1.616 ms copying 8,631,840 bytes. No DEFAULT allocation
+occurred. A fixed crossing had no dynamic uploads. Reserving unused
+space there cost 26 MiB in Full and 9 MiB in Lean after draining.
+
+A second set of three pairs per preset compared startup allocation
+with allocation on the first moving transfer. Deferring the buffer
+put 0.614–1.141 ms of DEFAULT creation on the first upload. Transfer
+p95 rose from 0.625 to 1.016 ms in Full and 0.264 to 0.781 ms in
+Lean. Two of 576 paired frame samples had different triangle counts.
+These prototypes timed the shared barrier outside the per-page
+interval. Use the final implementation for end-to-end measurements.
+
+#### Walking trials and preset decision
+
+Compare the build from `8a6800f` with the candidate after including
+the shared barrier in CPU recording time and checking the DXGI
+margin. The test candidate enabled both presets, with a 9 MiB
+reservation for the Lean walk's 8,534,652 bytes of arrivals. Alternate
+which executable runs first for three pairs per preset. Repeat with
+both preset and executable order reversed. Keep all samples.
+
+| Preset | Transfer frames per build | CPU upload p50 | CPU upload p95 | Frame p50 | Frame p95 | Frame p99 | Frame maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 60 | 0.810 → 0.075 | 2.621 → 1.044 | 5.197 → 5.151 | 6.500 → 6.085 | 7.702 → 7.087 | 9.276 → 9.426 |
+| Lean | 48 | 0.695 → 0.056 | 1.618 → 0.411 | 2.357 → 2.325 | 3.659 → 4.024 | 5.230 → 13.274 | 9.512 → 16.800 |
+
+| Preset | GPU including transfers p50 | GPU p95 | GPU p99 | Setup p50 | Local MiB after drain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full | 5.210 → 5.159 | 5.976 → 5.653 | 6.222 → 5.962 | 1,286.8 → 1,305.3 | 564.78 → 566.28 |
+| Lean | 2.339 → 2.358 | 2.809 → 2.775 | 3.119 → 2.830 | 941.6 → 1,061.5 | 236.68 → 237.34 |
+
+Frame and GPU columns include 576 samples per preset per build. All
+six pairs in each preset had a lower median CPU upload time. All
+66 Full and 48 Lean post-warmup pages fit. Every walk uploaded
+68,505,132 bytes in Full or 38,120,664 in Lean, including warmup.
+Background arrivals changed the main triangle count at five paired
+Full samples. The other pass counts and all Lean counts matched.
+Setup varied substantially. This experiment does not isolate cold
+starts or establish a GPU speedup.
+
+All 14 candidate Lean frames over 8.33 ms occurred on the second walk
+of the first set. Thirteen uploaded no pages. The longest took 15.337 ms
+in preparation with zero uploads. Other slow frames included fence
+waits over 10 ms. In the reverse-order set alone Lean frame p99 was
+4.706 → 4.711 ms. The cause of the spikes remains open. Enable the
+reserve for Full and keep individual DEFAULT allocations for Lean.
+Revisit Lean with scheduler traces, paced display measurements and
+more devices before adopting this policy there.
+
+The two timed binaries had SHA-256 values
+`4c0c149641d4fbab596bf0eb7ff5674d2fc19755db25e3489f831f1338c57586`
+and `8b82c6d1d5a8b575034da9f5d68b5154dea0db5886f3f8777260c76a6631b97f`.
+The second hash predates the Lean opt-out. Compare settled clips using
+`--wind gale creek --size hd clip PACK walk 0 10 100 NEW_DIR` and
+`retake`. Against the initial prototype with the reserve disabled, Full differed at one pixel and Lean at ten across 9,216,000
+pixels each. Each difference was one channel code. Repeated captures
+with the reserve disabled also differed. See the
+[fire observations](direct-forest.md#fire-control).
+
 ### A walk with background loads
 
 On a Windows x64 RTX 4070 Ti with driver 621.47, run Full at 1920 × 1080
