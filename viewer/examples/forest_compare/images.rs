@@ -1,3 +1,4 @@
+use crate::experiment::{Inputs, Subject};
 use crate::scenario::{self, ReportRenderer};
 use crate::{
     close, digest, directory, id, local_name, look_settings, read_bytes, read_json, sha256,
@@ -59,7 +60,12 @@ struct Capture {
     frames: Vec<Frame>,
 }
 
-pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Result<Value> {
+pub(super) fn compare(
+    subject: Subject,
+    base: &Path,
+    other: &Path,
+    heatmaps: Option<&Path>,
+) -> Result<Value> {
     let base = directory(base)?;
     let other = directory(other)?;
     let (a, b) = (
@@ -71,11 +77,19 @@ pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Res
         "Capture plan, size or frame count differs"
     );
     ensure!(
-        a.scene_sha256 == b.scene_sha256
-            && a.directory_sha256 == b.directory_sha256
-            && look_settings(&a.look)? == look_settings(&b.look)?,
-        "Scene, content or look settings differ"
+        a.scene_sha256 == b.scene_sha256 && look_settings(&a.look)? == look_settings(&b.look)?,
+        "Scene or look settings differ"
     );
+    fn inputs(value: &Capture) -> Inputs<'_> {
+        Inputs {
+            directory: &value.directory_sha256,
+            binary: &value.binary,
+            shader: &value.shader,
+            look: &value.look,
+            renderer: &value.renderer,
+        }
+    }
+    subject.check(inputs(&a), inputs(&b))?;
     let scenario = scenario::compare(&a.renderer, &b.renderer, a.size, false)?;
     for (i, (a, b)) in a.frames.iter().zip(&b.frames).enumerate() {
         ensure!(
@@ -102,6 +116,7 @@ pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Res
         let left = read_frame(&base, a_frame, a.size)?;
         let right = read_frame(&other, b_frame, a.size)?;
         let mut stats = ImageStats::default();
+        let mut peak = Peak::default();
         let mut heatmap = output.as_ref().map(|_| Vec::with_capacity(pixel_count * 3));
         for (pixel, (left, right)) in left
             .as_chunks::<4>()
@@ -125,6 +140,7 @@ pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Res
                     *previous = error;
                 }
             }
+            peak.observe(max, pixel, left, right);
             stats.differing_pixels += u64::from(max != 0);
             stats.pixels_above_threshold += u64::from(max > THRESHOLD);
             if let Some(heatmap) = &mut heatmap {
@@ -141,7 +157,7 @@ pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Res
         if worst.is_none_or(|(_, worst_mae)| mae > worst_mae) {
             worst = Some((i, mae));
         }
-        rows.push(json!({"file":a_frame.file,"tick":a_frame.tick,"camera":a_frame.camera,"metrics":summary}));
+        rows.push(json!({"file":a_frame.file,"tick":a_frame.tick,"camera":a_frame.camera,"metrics":summary,"peak_pixel":peak.report(a.size[0])}));
         if let (Some(dir), Some(pixels)) = (&output, &heatmap) {
             write_heatmap(&dir.join(&a_frame.file), a.size, pixels)?;
         }
@@ -158,7 +174,7 @@ pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Res
         evidence["cover_shader"] = capture.look["cover_shader"].clone();
         evidence
     };
-    let comparison = json!({
+    let mut comparison = json!({
         "version":1, "comparison":"images", "status":"compared", "channel_units":"8-bit RGB code values",
         "conditions":{"size":a.size,"kind": match a.plan {
             Plan::Shot {..} => "shot", Plan::Album {..} => "album", Plan::Clip {..} => "clip",
@@ -168,6 +184,12 @@ pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Res
         "metrics":total.summary(),"temporal":temporal,"worst_frame_by_mae":rows[worst.unwrap().0],
         "frames":rows,
     });
+    subject.label(
+        "images",
+        &a.directory_sha256,
+        &b.directory_sha256,
+        &mut comparison,
+    );
     if let Some(path) = output {
         let mut report = BufWriter::new(fs::File::create_new(path.join("comparison.json"))?);
         serde_json::to_writer_pretty(&mut report, &comparison)?;
@@ -418,6 +440,36 @@ fn write_heatmap(path: &Path, [width, height]: [u32; 2], pixels: &[u8]) -> Resul
     Ok(())
 }
 
+#[derive(Default)]
+struct Peak {
+    delta: usize,
+    index: usize,
+    base: [u8; 4],
+    other: [u8; 4],
+}
+
+impl Peak {
+    fn observe(&mut self, delta: usize, index: usize, base: &[u8; 4], other: &[u8; 4]) {
+        if delta > self.delta {
+            *self = Self {
+                delta,
+                index,
+                base: *base,
+                other: *other,
+            };
+        }
+    }
+
+    fn report(&self, width: u32) -> Value {
+        if self.delta == 0 {
+            return Value::Null;
+        }
+        let width = width as usize;
+        json!({"x":self.index % width,"y":self.index / width,
+            "max_delta":self.delta,"base_rgb":self.base[..3],"other_rgb":self.other[..3]})
+    }
+}
+
 struct ImageStats {
     histogram: [u64; 256],
     differing_pixels: u64,
@@ -447,6 +499,7 @@ impl ImageStats {
         let pixels = self.histogram.iter().sum::<u64>() / 3;
         json!({
             "absolute_rgb":summarize(&self.histogram), "pixels":pixels,
+            "differing_pixels":self.differing_pixels, "pixels_over_24":self.pixels_above_threshold,
             "differing_pixel_fraction":self.differing_pixels as f64 / pixels as f64,
             "pixel_fraction_over_24":self.pixels_above_threshold as f64 / pixels as f64,
         })
@@ -475,4 +528,26 @@ fn summarize(histogram: &[u64]) -> Value {
     };
     json!({"channels":count, "mae":sum as f64 / count as f64, "rmse":(sum_squared as f64 / count as f64).sqrt(),
         "p95":quantile(95), "p99":quantile(99), "max":quantile(100)})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn peak_reports_the_first_largest_rgb_change_in_row_order() {
+        let mut p = Peak::default();
+        let a = [10, 22, 30, 255];
+        let b = [11, 22, 30, 255];
+        let c = [10, 255, 30, 255];
+        p.observe(0, 0, &a, &a);
+        assert!(p.report(3).is_null());
+        p.observe(1, 3, &a, &b);
+        p.observe(233, 5, &a, &c);
+        p.observe(233, 6, &c, &a);
+        assert_eq!(
+            p.report(3),
+            json!({"x":2,"y":1,"max_delta":233,
+            "base_rgb":[10,22,30],"other_rgb":[10,255,30]})
+        );
+    }
 }

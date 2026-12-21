@@ -10,7 +10,9 @@ Scene and look sidecars, forest pack identities, dimensions, cameras, ticks and
 lenses must match. Binary, shader and adapter differences are reported. A pixel
 differs if any RGB channel differs. The outlier fraction uses maximum RGB
 channel error greater than 24. MAE, RMSE and nearest-rank quantiles use all RGB
-channels. For clips, temporal error is the absolute change in signed RGB error
+channels. Each frame reports the first pixel with the largest change in
+`peak_pixel`, or null on a match. Coordinates start at zero in the top left.
+For clips, temporal error is the absolute change in signed RGB error
 between successive matched frames. A static color shift therefore does not
 count as a temporal residual. Camera albums do not have temporal order.
 
@@ -45,3 +47,23 @@ triangle workload does not isolate a backend's cost at equal work.
 A comparison reports differences. It does not certify visual parity,
 performance improvement, host identity, or that two pass labels measure the
 same GPU work across implementations.
+
+## Compare two cooked packs
+
+Use the same executable to capture or trace both packs. Keep the camera,
+lighting, wind, rendering settings and hardware fixed. Use this mode to
+check an asset change such as a new mesh layout or a silhouette mesh.
+
+    cargo run --frozen --release --no-default-features --example forest_compare -- pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR]
+    cargo run --frozen --release --no-default-features --example forest_compare -- pack-timing BASE_TRACE.json OTHER_TRACE.json
+
+The directory digests must differ. The tool requires matching executable,
+shader, cover shader, full look and renderer records. Both sides need
+compiler and hardware identities. Timing also checks the pass columns
+and timestamp period. The scene, camera and per-frame checks above still
+apply. Each side carries its own `directory_sha256` in `provenance`.
+The `comparison` field reports `pack-images` or `pack-timing`.
+
+The tool cannot tell which assets changed from the two hashes. Record
+the cook inputs and inspect the changed regions separately. Use the
+ordinary `images` and `timing` modes for renderer changes with a fixed pack.
