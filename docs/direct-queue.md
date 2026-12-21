@@ -82,7 +82,11 @@ differences open. A single draw with fresh resources does not establish
 steady-state performance or parity for a moving forest.
 
 The [resource checks](../tools/forest-compat/README.md) independently
-test the mesh and texture inputs. They can also build opaque and
+exercise vertex fetch, texture transfers, packed views, filtering and
+four-sample coverage on the direct queue. The optional `native-probe`
+feature works without wgpu. Use `compare-all` with both reference
+backends for a [paired check](../tools/forest-compat/observations.md#native-resource-checks).
+The same tool can also build opaque and
 alternating-mip controls for this draw and [check all 36 depth images](../tools/forest-compat/observations.md#single-sample-shadow).
 
 The hardware debug layer and GPU validation reported zero warnings for

@@ -1,5 +1,5 @@
 //! Direct command recording for the Fir Creek workload.
-mod objects;
+use crate::objects;
 mod pipeline;
 mod scene;
 mod shadow;

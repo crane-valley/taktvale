@@ -125,6 +125,7 @@ impl Texture {
         )?);
         Ok(())
     }
+    #[cfg(feature = "forest")]
     pub fn depth(device: &ID3D12Device, size: [u32; 2], slices: u16, samples: u32) -> Result<Self> {
         let mut desc = Self::image(DXGI_FORMAT_R32_TYPELESS, size);
         desc.DepthOrArraySize = slices;
@@ -145,6 +146,7 @@ impl Texture {
             }),
         )
     }
+    #[cfg(feature = "forest")]
     pub fn dsv(
         &self,
         device: &ID3D12Device,
@@ -304,4 +306,31 @@ pub(super) fn viewport(list: &ID3D12GraphicsCommandList, [width, height]: [u32; 
             windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
         );
     }
+}
+
+pub(super) fn model_input() -> [D3D12_INPUT_ELEMENT_DESC; 9] {
+    let input = |index, format, offset, instance| D3D12_INPUT_ELEMENT_DESC {
+        SemanticName: windows::core::s!("LOC"),
+        SemanticIndex: index,
+        Format: format,
+        InputSlot: u32::from(instance),
+        AlignedByteOffset: offset,
+        InputSlotClass: if instance {
+            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
+        } else {
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA
+        },
+        InstanceDataStepRate: u32::from(instance),
+    };
+    [
+        input(0, DXGI_FORMAT_R32G32B32_FLOAT, 0, false),
+        input(1, DXGI_FORMAT_R8G8B8A8_SNORM, 12, false),
+        input(2, DXGI_FORMAT_R8G8B8A8_SNORM, 16, false),
+        input(3, DXGI_FORMAT_R32G32_FLOAT, 20, false),
+        input(4, DXGI_FORMAT_R16G16B16A16_SNORM, 28, false),
+        input(5, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, true),
+        input(6, DXGI_FORMAT_R32G32B32A32_FLOAT, 16, true),
+        input(7, DXGI_FORMAT_R32G32B32A32_FLOAT, 32, true),
+        input(8, DXGI_FORMAT_R32G32B32A32_FLOAT, 48, true),
+    ]
 }

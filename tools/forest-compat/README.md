@@ -9,30 +9,50 @@ uses the CPU only. Neither the viewer nor a server depends on this package.
 Use a verified [Fir Creek pack](../../docs/forest-pack.md) outside the checkout.
 Run these commands from the repository root. On Windows x64 point `$Dxc` at
 a trusted installed Windows SDK containing both DXC and its matching DXIL DLL.
+Set `TAKTVALE_DXC` before building the optional native backend.
 
 ```powershell
 $Manifest = 'tools/forest-compat/Cargo.toml'
 $Pack = Join-Path $HOME 'fir-creek.tvf'
 $Sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/10.0.26100.0/x64'
 $Dxc = Join-Path $Sdk 'dxcompiler.dll'
+$env:TAKTVALE_DXC = Join-Path $Sdk 'dxc.exe'
 cargo test --locked --manifest-path $Manifest --all-features
 cargo run --locked --release --manifest-path $Manifest -- cpu $Pack
 cargo run --locked --release --manifest-path $Manifest --features fir-creek -- vulkan $Pack
 cargo run --locked --release --manifest-path $Manifest --features dx12-reference -- dx12 $Pack $Dxc
 cargo run --locked --release --manifest-path $Manifest --features dx12-reference -- compare $Pack $Dxc
+cargo run --locked --release --manifest-path $Manifest --features native-probe -- native $Pack --debug
+cargo run --locked --release --manifest-path $Manifest --all-features -- compare-all $Pack $Dxc
 ```
 
 On Linux the CPU and Vulkan commands also work with shell paths. The GPU
 controls require BC support and four-sample RGBA16 float render targets.
-The DX12 control uses wgpu and the SDK compiler. The native queue has a
-separate [shadow test](#single-sample-shadow-controls).
+The DX12 reference uses wgpu and the SDK compiler. The Windows x64
+`native-probe` feature uses Taktvale's direct queue and compiles the same
+four WGSL probes to DXIL offline. It does not enable wgpu. The native
+`--debug` switch requests the Windows D3D12 debug layer. Native output
+includes adapter and compiler provenance and the validation warning count.
+The native queue also has a separate [shadow test](#single-sample-shadow-controls).
 
 A successful command prints a versioned JSON object. Check the exit status
 before using it. On a command error, look for the JSON error on stderr.
 Inspect `gpu_checked` on each result. The CPU command reads only the selected
 pack regions, computes expected bytes and records no GPU measurements.
-The two-backend comparison checks vendor, device and adapter name. Those
-fields cannot distinguish two installed cards of the same model.
+The `compare` command compares the two wgpu backends. Use `compare-all`
+to add the native renderer in one process with validation off on the
+native path. It reports `vulkan_to_dx12`, `dx12_to_native` and
+`vulkan_to_native` separately. Require matching source hashes, vendor ID,
+device ID and adapter name. Those fields cannot distinguish two installed
+cards of the same model. The two Direct3D paths must also agree on driver
+version, Naga and SDK versions and both compiler DLL hashes.
+
+The command fails for mismatched inputs and failed CPU checks. A successful
+run may still report renderer differences. Inspect `typed_differences`,
+`gradient_difference` and `coverage_difference` in each pair. Compare
+`vertex` and `textures` on the individual reports for the bytes and ranges
+tested. The [observations](observations.md) separate these controls from
+the single-sample shadow comparison.
 
 ## What a passing check covers
 
@@ -127,7 +147,7 @@ same native depth at both quality levels for a given wind field. Inspect
 the `vulkan_to_native` deltas independently. Pass `--debug` to the example
 with Windows Graphics Tools installed for a separate validation run.
 
-## Connect a native backend
+## Connect another backend
 
 Use the [library](src/lib.rs) with default features and implement `Probe`.
 Pass a validated `archive::Pack` and `Some(&mut driver)` to `run`.

@@ -465,10 +465,11 @@ case. They do not establish the cause. The image digests remain
 exact records of individual captures.
 
 For a smaller reproduction, run the [compatibility tool](../tools/forest-compat/README.md).
-It checks the packed data and typed reads on the two wgpu backends.
-[Filter and coverage results](../tools/forest-compat/observations.md)
-show differences in fractional mip sampling and four-sample masks on
-this GPU. The single-sample shadow comparison covers all three paths.
+Use `compare-all` to check the same packed inputs and typed reads on all
+three paths. [Native resource checks](../tools/forest-compat/observations.md#native-resource-checks)
+found the same fractional mip and four-sample mask differences against
+Vulkan on both D3D12 implementations. The single-sample shadow comparison
+covers all three paths separately.
 These checks leave the size of each contribution to the full-scene
 difference open.
 

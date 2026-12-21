@@ -262,6 +262,7 @@ impl Texture {
             | DXGI_FORMAT_D32_FLOAT
             | DXGI_FORMAT_R32_TYPELESS
             | DXGI_FORMAT_R32_FLOAT => (1, 4),
+            DXGI_FORMAT_R32G32B32A32_UINT => (1, 16),
             DXGI_FORMAT_R16G16B16A16_TYPELESS | DXGI_FORMAT_R16G16B16A16_FLOAT => (1, 8),
             _ => bail!("Unsupported staging format {}", desc.Format.0),
         };

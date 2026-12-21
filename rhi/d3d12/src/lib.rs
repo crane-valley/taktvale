@@ -5,8 +5,13 @@
 mod capabilities;
 #[cfg(windows)]
 pub use capabilities::node_zero_memory;
+#[cfg(all(windows, feature = "compat-probe"))]
+pub mod compat_probe;
 #[cfg(all(windows, feature = "forest"))]
 pub mod forest;
+#[cfg(all(windows, any(feature = "forest", feature = "compat-probe")))]
+#[path = "forest/objects.rs"]
+mod objects;
 #[cfg(windows)]
 mod platform;
 #[cfg(windows)]

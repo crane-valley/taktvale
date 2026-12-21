@@ -104,3 +104,49 @@ filtering and 203 with 8× anisotropy. The two ramp totals were both 65,536
 covered samples. A total alone would miss the disagreement. All four
 explicit-mask controls matched on this GPU. The single-sample shadow
 experiment does not use alpha-to-coverage.
+
+## Native resource checks
+
+A later run on the same Windows GPU used the direct queue for the
+resource checks as well as the shadow draw. Build the
+[probe](README.md#run) with `native-probe` alone. Run `native` with
+and without `--debug` in separate processes. Then enable all features
+and run `compare-all`. The direct queue returned zero debug warnings.
+The two native runs agreed with the native leg of the combined run on
+the packed inputs and both filtering and coverage summaries.
+
+Each of the three paths matched the indexed fetch target, all 309
+subresources (127,227,064 bytes) and the CPU tolerances on the 4,944
+typed reads. The per-texture typed-read hashes matched across paths.
+The D3D12 runs also agreed on all 3,072 gradient cases in each test
+and all 32,768 masks in each of the eight panels.
+
+| Measured control | wgpu DX12 vs native | Vulkan vs native |
+| --- | ---: | ---: |
+| Integer level | 0 | 0 |
+| Integer levels with shader interpolation | 0 | 0 |
+| Fractional level, linear | 0 | 2,400 |
+| Fractional level, 2× anisotropic | 0 | 2,208 |
+| Fractional level, 8× anisotropic | 0 | 2,016 |
+| Explicit gradients, linear | 0 | 2,304 |
+| Explicit gradients, 2× anisotropic | 0 | 1,943 |
+| Explicit gradients, 8× anisotropic | 0 | 1,404 |
+| Hardware coverage on the exact ramp | 0 | 8,192 |
+| Hardware coverage at level 3 | 0 | 243 |
+| Hardware coverage with trilinear filtering | 0 | 243 |
+| Hardware coverage with 8× anisotropy | 0 | 203 |
+| Explicit masks in each panel | 0 | 0 |
+
+The two DX12 paths shared the Naga version and SDK compiler DLL hashes.
+These are counts of unequal outputs in isolated tests. They do not
+assign a cause to a driver, predict the visible area of a scene
+difference or justify changing the production sampler. The separate
+[shadow controls](#single-sample-shadow) use a single depth sample.
+
+| Native probe build | Digest |
+| --- | --- |
+| Combined probe executable SHA-256 | `eb731be80f6b91005b0f5c5bf0278e9d9f1211310ea5eb3f325b96afd4a0ef46` |
+| Fetch artifact BLAKE3-256 | `426b856fb5befa13ab769214f4ea3dd88e328b1cecb7d32974457fb520c5cfa7` |
+| Typed read artifact BLAKE3-256 | `0709ea67e4cd374c2e974c09a15d4546ba38d4ee57c3fb5549df4e64b427909f` |
+| Gradients artifact BLAKE3-256 | `874f7a46ddb1229743c7cc0d639264d21b5a023efe5fa95064315a605b93b6ae` |
+| Coverage artifact BLAKE3-256 | `f7e3ff0f70bedf52080d50123e966271eace956ec263ab084344772852585331` |

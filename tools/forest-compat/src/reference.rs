@@ -33,24 +33,105 @@ pub fn run(pack: &Pack, dxc: Option<&Path>) -> Result<Value> {
 
 pub fn compare(pack: &Pack, dxc: &Path) -> Result<Value> {
     let direct = selection(Some(dxc))?;
-    let (vk, a, ga) = capture(pack, backend::Selection::Vulkan)?;
-    let (dx, b, gb) = capture(pack, direct)?;
+    let vk = capture(pack, backend::Selection::Vulkan)?;
+    let dx = capture(pack, direct)?;
+    let mut report = differences(&vk, &dx)?;
+    report["version"] = json!(1);
+    report["vulkan"] = vk.0;
+    report["dx12"] = dx.0;
+    Ok(report)
+}
+
+#[cfg(all(
+    windows,
+    target_arch = "x86_64",
+    feature = "native-probe",
+    feature = "dx12-reference"
+))]
+pub fn compare_all(pack: &Pack, dxc: &Path) -> Result<Value> {
+    let direct = selection(Some(dxc))?;
+    let vk = capture(pack, backend::Selection::Vulkan)?;
+    let dx = capture(pack, direct)?;
+    let native = crate::native::capture(pack, false)?;
+    check_compiler(&dx.0, &native.0)?;
+    Ok(json!({
+        "version":1,
+        "vulkan_to_dx12":differences(&vk, &dx)?,
+        "dx12_to_native":differences(&dx, &native)?,
+        "vulkan_to_native":differences(&vk, &native)?,
+        "vulkan":vk.0, "dx12":dx.0, "native":native.0,
+    }))
+}
+
+#[cfg(all(
+    windows,
+    target_arch = "x86_64",
+    feature = "native-probe",
+    feature = "dx12-reference"
+))]
+fn check_compiler(dx: &Value, native: &Value) -> Result<()> {
+    let reference = &dx["adapter"]["compiler"];
+    let driver = &dx["adapter"]["driver"];
+    ensure!(
+        driver.as_str().is_some_and(|v| !v.is_empty())
+            && driver == &native["adapter"]["driver_version"],
+        "Different or missing D3D12 driver"
+    );
+    for name in ["fetch", "sample", "gradient", "coverage"] {
+        let shader = &native["compiler"][name];
+        let toolchain = &shader["toolchain"];
+        ensure!(
+            reference["frontend_version"].is_string()
+                && reference["sdk_version"].is_string()
+                && shader["naga"] == reference["frontend_version"]
+                && toolchain["sdk_version"] == reference["sdk_version"],
+            "Different translation or SDK versions for {name}"
+        );
+        let libraries = toolchain["libraries"]
+            .as_array()
+            .context("Missing compiler libraries")?;
+        for (library, key) in [
+            ("dxcompiler.dll", "dxcompiler_sha256"),
+            ("dxil.dll", "sdk_dxil_sha256"),
+        ] {
+            let dll = libraries
+                .iter()
+                .find(|lib| lib["name"] == library)
+                .with_context(|| format!("Missing {library} identity"))?;
+            ensure!(
+                dll["sha256"].is_string() && dll["sha256"] == reference[key],
+                "Different {library} for {name}"
+            );
+        }
+    }
+    Ok(())
+}
+
+type Capture = (Value, Masks, gradient::Samples);
+
+fn differences((base, a, ga): &Capture, (other, b, gb): &Capture) -> Result<Value> {
+    ensure!(
+        base["pack"] == other["pack"] && base["probes_sha256"] == other["probes_sha256"],
+        "Different pack or probes"
+    );
     for field in ["vendor", "device", "name"] {
         ensure!(
-            vk["adapter"][field] == dx["adapter"][field],
+            base["adapter"][field] == other["adapter"][field],
             "Different adapter {field}"
         );
     }
-    let vk_resources = vk["textures"]
+    let base_resources = base["textures"]
         .as_array()
-        .context("Missing Vulkan textures")?;
-    let dx_resources = dx["textures"].as_array().context("Missing DX12 textures")?;
+        .context("Missing base textures")?;
+    let other_resources = other["textures"]
+        .as_array()
+        .context("Missing other textures")?;
     ensure!(
-        vk_resources.len() == dx_resources.len(),
+        base_resources.len() == other_resources.len(),
         "Different resource counts"
     );
     let mut sampled_differences = Vec::new();
-    for (left, right) in vk_resources.iter().zip(dx_resources) {
+    for (left, right) in base_resources.iter().zip(other_resources) {
         ensure!(
             left["resource"] == right["resource"]
                 && left["format"] == right["format"]
@@ -61,10 +142,8 @@ pub fn compare(pack: &Pack, dxc: &Path) -> Result<Value> {
             sampled_differences.push(json!({"resource":left["resource"],"format":left["format"]}));
         }
     }
-    Ok(
-        json!({"version":1,"vulkan":vk,"dx12":dx,"typed_differences":sampled_differences,
-        "gradient_difference":ga.differences(&gb),"coverage_difference":a.differences(&b)}),
-    )
+    Ok(json!({"typed_differences":sampled_differences,
+        "gradient_difference":ga.differences(gb),"coverage_difference":a.differences(b)}))
 }
 
 fn selection(dxc: Option<&Path>) -> Result<backend::Selection> {
@@ -77,7 +156,7 @@ fn selection(dxc: Option<&Path>) -> Result<backend::Selection> {
     }
 }
 
-fn capture(pack: &Pack, path: backend::Selection) -> Result<(Value, Masks, gradient::Samples)> {
+fn capture(pack: &Pack, path: backend::Selection) -> Result<Capture> {
     let (requested, desc) = path.descriptor();
     let compiler = path.compiler();
     let instance = Instance::new(&desc);
@@ -422,4 +501,42 @@ impl Probe for Reference {
         }
         Ok(Readback { bytes, samples })
     }
+}
+
+#[cfg(all(
+    test,
+    windows,
+    target_arch = "x86_64",
+    feature = "native-probe",
+    feature = "dx12-reference"
+))]
+#[test]
+fn paired_direct_runs_require_matching_compilers_and_drivers() {
+    let dxc = "d".repeat(64);
+    let dxil = "e".repeat(64);
+    let mut dx = json!({"adapter":{"driver":"1","compiler":{
+        "frontend_version":"26.0.0","sdk_version":"10","dxcompiler_sha256":dxc,
+        "sdk_dxil_sha256":dxil
+    }}});
+    let mut native = json!({"adapter":{"driver_version":"1"},"compiler":{}});
+    for name in ["fetch", "sample", "gradient", "coverage"] {
+        native["compiler"][name] = json!({"naga":"26.0.0","toolchain":{
+            "sdk_version":"10","libraries":[{"name":"dxil.dll","sha256":dxil},
+                                            {"name":"dxcompiler.dll","sha256":dxc}]
+        }});
+    }
+    check_compiler(&dx, &native).unwrap();
+    for path in [
+        "/adapter/driver_version",
+        "/compiler/fetch/naga",
+        "/compiler/gradient/toolchain/libraries/0/sha256",
+        "/compiler/sample/toolchain/libraries/1/sha256",
+        "/compiler/coverage/toolchain/sdk_version",
+    ] {
+        let mut altered = native.clone();
+        *altered.pointer_mut(path).unwrap() = Value::Null;
+        assert!(check_compiler(&dx, &altered).is_err(), "{path}");
+    }
+    dx["adapter"]["driver"] = json!("2");
+    assert!(check_compiler(&dx, &native).is_err());
 }

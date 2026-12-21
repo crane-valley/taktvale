@@ -7,6 +7,7 @@ publish = false
 
 [features]
 forest = ["dep:taktvale-forest-shaders"]
+compat-probe = ["dep:taktvale-forest-shaders"]
 
 [target.'cfg(windows)'.build-dependencies]
 taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true }
