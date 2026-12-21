@@ -178,7 +178,7 @@ fn points(p:vec3f,n:vec3f,d:vec3f)->vec3f {
             let attenuation=pow(1.-s/(r*r),2.)/(0.65+s);
             let diffuse=0.13+0.87*max(0.,dot(a,n));
             let shine=0.23*pow(max(0.,dot(n,normalize(a-d))),24.);
-            light+=q.tint.rgb*q.tint.rgb*(q.tint.w*attenuation*(diffuse+shine));
+            light+=q.tint.rgb*q.tint.rgb*(q.tint.w*attenuation*(diffuse+shine)*local_visibility(p,n,l));
         }
     }
     return light*(0.85+0.6*dusk()+1.3*night());
@@ -239,8 +239,11 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
         return vec4f(b*(0.86+0.14*smoothstep(0.,0.06,fract(v.depth))),1.);
     }
     let kind=v.kind;
-    if kind==20u {return vec4f(tone(sky(d)),1.);}
-    if kind==5u {return vec4f(v.colour*v.colour*1.23,1.);}
+    if kind==20u {
+        if g.eye.w==2.||g.right.w>0.{return vec4f(0.,0.,0.,1.);}
+        return vec4f(tone(sky(d)),1.);
+    }
+    if kind==5u && g.eye.w!=2. {return vec4f(v.colour*v.colour*1.23,1.);}
     let p=v.p;
     let dist=length(p-g.eye.xyz);
     let t=weathering(p);
@@ -315,7 +318,15 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     }
     var lamps=vec3f(0.);
     if dist<55. {lamps=points(p,n,d);}
-    var col=albedo*(ambient+lamps+key)*occlusion;
+    var indirect=vec4f(0.);
+    if g.eye.w>0. && kind!=5u && kind!=3u{
+        indirect=bounce(p,n);
+        ambient*=1.-0.71*indirect.w;
+    }
+    let reflected=albedo*indirect.rgb;
+    if g.eye.w==2.{return vec4f(tone(reflected*3.6),1.);}
+    if g.right.w>0.{return vec4f(tone(reflected+albedo*lamps),1.);}
+    var col=(albedo*(ambient+lamps+key)+reflected)*occlusion;
     let conductor=select(vec3f(1.),mix(albedo,vec3f(1.),0.36),kind==6u||kind==16u);
     col+=sunbeam()*specular*gloss*shadow*conductor;
     col+=(ambient*0.114+sunbeam()*shadow*max(0.,dot(sun,d)*0.55))*rim;
@@ -330,8 +341,8 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
         let normal=normalize(vec3f(0.088*flow,1.,0.135*(wave-0.85)));
         let glint=pow(max(dot(reflect(d,normal),sun),0.),123.);
         let base=mix(vec3f(0.012,0.126,0.199),vec3f(0.029,0.483,0.494),field(uv*0.11));
-        let reflected=horizon()*(0.39+0.35*wave);
-        col=mix(base*(key+ambient),reflected,pow(1.-NdotV,2.))+sunbeam()*(glint*1.94+0.58*smoothstep(1.28,1.47,wave));
+        let reflected_sky=horizon()*(0.39+0.35*wave);
+        col=mix(base*(key+ambient),reflected_sky,pow(1.-NdotV,2.))+sunbeam()*(glint*1.94+0.58*smoothstep(1.28,1.47,wave));
     }
     if kind==13u{
         let u=v.colour.x;

@@ -70,8 +70,10 @@ The viewer bounds the point light list at 24, with moving lights first,
 and adds contact darkening for up to 12 footprints. The lean option
 prunes foliage, uses one shadow lookup in place of nine and omits the high
 cloud and valley mist detail. Both tiers use four coverage samples per
-pixel. This stage uses direct lights, a sky and ground ambient term and
-local contact darkening. Geometry still resides in memory.
+pixel. The full tier also uses [dynamic indirect light](bounce.md). Set `--gi on`
+to enable it on lean. F5 cycles daylight, dusk and night. If the field was
+allocated at startup, F6 cycles the composite, the bounce alone and the
+base lighting. Geometry still resides in memory.
 
 ## Frame measurement
 

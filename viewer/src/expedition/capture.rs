@@ -94,7 +94,7 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
         "version":1,"presentation":crate::lighting::get().record(),"layout":room.layout_id(),"scene":room.scene(),"frame":play.record(),
         "cameras":{},"images":{},"size":[W,H],"origin":stage.origin,
         "binary":digest(&fs::read(std::env::current_exe()?)?),
-        "shader":digest(include_bytes!("scene.wgsl")),
+        "shader":digest(crate::gpu::SOURCE.as_bytes()),
         "adapter":{"name":info.name,"driver":info.driver,"version":info.driver_info,"backend":format!("{:?}",info.backend)},
     });
     for (label, view) in CAMERAS {

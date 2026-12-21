@@ -1,4 +1,9 @@
-use crate::lighting;
+use crate::{
+    field::Field,
+    lighting::{self, Bounce},
+};
+
+pub const SOURCE: &str = concat!(include_str!("scene.wgsl"), "\n", include_str!("field.wgsl"));
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
 use anyhow::{Context, Result, ensure};
@@ -85,6 +90,10 @@ pub struct Gpu {
     group: BindGroup,
     light: BindGroup,
     world: Buffer,
+    field: Field,
+    look: lighting::Look,
+    pub(crate) bounce: Bounce,
+    pub(crate) controlled: bool,
     lamps: Vec<lighting::Lamp>,
     count: u32,
     targets: Attachment,
@@ -96,7 +105,7 @@ fn vertex_buffer(device: &Device, data: &[u8]) -> Buffer {
     device.create_buffer_init(&BufferInitDescriptor {
         label: None,
         contents: data,
-        usage: BufferUsages::VERTEX,
+        usage: BufferUsages::VERTEX | BufferUsages::STORAGE,
     })
 }
 fn pipeline(
@@ -230,7 +239,13 @@ impl Gpu {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let shader = device.create_shader_module(include_wgsl!("scene.wgsl"));
+        let shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("Expedition"),
+            source: ShaderSource::Wgsl(SOURCE.into()),
+        });
+        let world = vertex_buffer(&device, &geometry.data);
+        let bounce = lighting::get().bounce();
+        let field = Field::new(&device, &shader, &uniform, &shadow, &world, bounce)?;
         let sun_pipeline = pipeline(&device, &shader, "shadow", None, format);
         let hud = pipeline(&device, &shader, "hud", Some("overlay"), format);
         let pipeline = pipeline(&device, &shader, "scene", Some("colour"), format);
@@ -258,14 +273,25 @@ impl Gpu {
                     binding: 2,
                     resource: BindingResource::Sampler(&sampler),
                 },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: BindingResource::TextureView(&field.texture),
+                },
+                BindGroupEntry {
+                    binding: 4,
+                    resource: BindingResource::Sampler(&field.sampler),
+                },
             ],
         });
-        let world = vertex_buffer(&device, &geometry.data);
         let count = geometry.count();
         Ok(Self {
             device,
             queue,
             world,
+            field,
+            bounce,
+            controlled: false,
+            look: lighting::get(),
             lamps: geometry.lights.clone(),
             count,
             shadow,
@@ -279,6 +305,22 @@ impl Gpu {
             info,
             surface,
         })
+    }
+
+    pub fn cycle_light(&mut self, indirect: bool) -> String {
+        if indirect {
+            if self.look.bounce() == Bounce::Off {
+                return String::from("Launch with --gi on to inspect the bounce");
+            }
+            self.bounce = self.bounce.next();
+        } else {
+            self.look.light = (self.look.light + 1) % 3;
+        }
+        format!(
+            "{} / GI {:?}",
+            ["Day", "Dusk", "Night"][self.look.light as usize],
+            self.bounce
+        )
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -298,15 +340,24 @@ impl Gpu {
     fn draw(&self, frame: &Frame<'_>, target: &TextureView) -> CommandEncoder {
         let lens = frame.lens;
         let mut globals = Vec::with_capacity(lighting::BYTES as usize);
-        for v in [
+        for (v, w) in [
             lens.eye,
             lens.right,
             lens.up,
             lens.forward,
             frame.focus,
-            lighting::get().sun(),
-        ] {
-            for a in [v.0, v.1, v.2, 0.] {
+            self.look.sun(),
+        ]
+        .into_iter()
+        .zip([
+            self.bounce as u8 as f32,
+            f32::from(self.controlled),
+            0.,
+            0.,
+            0.,
+            0.,
+        ]) {
+            for a in [v.0, v.1, v.2, w] {
                 globals.extend(a.to_ne_bytes());
             }
         }
@@ -323,7 +374,7 @@ impl Gpu {
         ] {
             globals.extend(a.to_ne_bytes());
         }
-        lighting::extend(&mut globals, &self.lamps, frame.moving);
+        lighting::extend(self.look, &mut globals, &self.lamps, frame.moving);
         self.queue.write_buffer(&self.uniform, 0, &globals);
         let actors = vertex_buffer(&self.device, &frame.moving.data);
         let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
@@ -350,6 +401,15 @@ impl Gpu {
             pass.draw(3..self.count, 0..1);
             pass.set_vertex_buffer(0, actors.slice(..));
             pass.draw(0..frame.moving.count(), 0..1);
+        }
+        if self.bounce != Bounce::Off && frame.mode != Mode::Depth {
+            self.field.update(
+                &self.device,
+                &mut encoder,
+                &self.uniform,
+                frame.focus,
+                &actors,
+            );
         }
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
