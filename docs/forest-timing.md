@@ -471,3 +471,61 @@ shots and two gale walk clips (60 frames from tick 300 and 40 at dusk from
 tick 752, strides two and four). Of 176,256,000 pixels in 125 paired images,
 38 changed by at most one code value per channel. The renderer also shows
 small variations on repeated captures around the fire.
+
+## Depth order on the direct queue
+
+For the main and reflected views the native renderer now groups intact
+draws into four-metre bands along each view's forward axis. It estimates
+the smallest view-space depth from the first, middle and last
+instance origins, saturating at the band starting at 180 metres.
+Terrain and long batches can span multiple bands. This estimate only
+chooses submission order. Draws keep their previous order within each
+band. Shadows, mesh detail, shaders and depth tests are unchanged.
+
+The aim is to reject hidden work earlier. Alternating the old order,
+two- and four-metre bands after opaque geometry, a mixed group and
+four-metre bands across all materials favoured the last option in a
+preliminary trace. The renderer still pays for CPU binning and can
+change pipeline and material more often.
+
+### Paired runs
+
+Compare the dedicated release player at `7e2a2a9` with this revision.
+On an RTX 4070 Ti (621.47) and i5-13500, alternate the binaries for
+six pairs per row. Use `--quality full` or `--quality lean` followed
+by `creek --size 1080 trace PACK queued 480 CAMERA` with validation off.
+Pool 2,880 measured frames per build per row. Times are in milliseconds.
+
+| Preset and camera | GPU p50 | GPU p95 | GPU p99 | Main p50 | CPU encode p50 | Frame p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full walk | 7.405 → 7.282 | 7.854 → 7.812 | 8.042 → 7.974 | 4.250 → 4.104 | 0.945 → 0.928 | 8.847 → 8.679 |
+| Full crossing | 8.230 → 7.960 | 8.351 → 8.075 | 8.453 → 8.146 | 4.945 → 4.726 | 1.142 → 1.119 | 8.845 → 8.550 |
+| Lean walk | 3.394 → 3.300 | 4.036 → 3.991 | 4.104 → 4.033 | 2.425 → 2.340 | 0.601 → 0.605 | 4.467 → 4.485 |
+| Lean crossing | 3.567 → 3.481 | 3.614 → 3.529 | 3.647 → 3.651 | 2.554 → 2.485 | 0.753 → 0.787 | 4.255 → 4.300 |
+
+Camera, tick, settings, pack directory, shader and submitted triangle
+counts matched for each sample. Both main and total GPU medians fell
+in all 24 pairs. Total GPU p99 fell in 21. The change costs some CPU
+time in Lean. Both Lean frame p99s rose, and the slowest Lean walk frame
+took 13.479 ms versus 8.470 ms. Reflection p50 on the Full walk rose from
+0.573 to 0.583 ms. This comparison measures queue throughput without
+presentation. It does not measure fragment invocations or prove the same
+speedup on other hardware.
+
+### Image checks
+
+Use the [capture commands](fir-creek.md) with the default scene and
+compare the builds using `forest_compare images`. Capture daylight albums
+at tick 146 with default wind at 1080p and calm at 1440p. Also record
+1080p gale walks at dusk in Full (40 frames from tick 752, stride four)
+and by day in Lean (60 frames from tick 300, stride two). Draw order
+can break depth ties differently. Across these 124 pairs, 32 of
+276,480,000 pixels changed by more than 24 codes in any RGB channel.
+The largest channel change was 71 in the Lean walk.
+
+For a separate 3840 × 2160 check, shoot `crossing` at tick 146 with
+`--size 2160` on all three backends. The dedicated player, its retake
+and the combined native viewer produced the same pixel digest. Relative
+to native, wgpu DX12 differed by more than 24 codes at six pixels and
+wgpu Vulkan at 2.068% of pixels. These across-backend results include
+sampling differences discussed in [the migration notes](direct-forest.md).

@@ -205,7 +205,10 @@ fn load(path: &Path) -> Result<Capture> {
     ensure!(report.version == 1, "Expected capture report version 1");
     let [w, h] = report.size;
     ensure!(
-        matches!(report.size, [1280, 720] | [1920, 1080] | [2560, 1440]),
+        matches!(
+            report.size,
+            [1280, 720] | [1920, 1080] | [2560, 1440] | [3840, 2160]
+        ),
         "Unsupported Fir Creek capture size"
     );
     let count = report.frames.len();
