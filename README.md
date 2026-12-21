@@ -13,7 +13,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 | Sample | What you can try on Windows and Linux |
 | --- | --- |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
-| [Alder Reach](docs/alder-reach.md) | Replay a settlement plan in the CLI or MCP. Trace a shipment across a chunk boundary and check material balances after building a cabin. |
+| [Alder Reach](docs/alder-reach.md) | Replay a settlement plan in the CLI or MCP. [Save and resume](docs/settlement-storage.md) a shipment across a chunk boundary, then check material balances after building a cabin. |
 | [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
 | [Crossfire](docs/action.md) | [Install the native sample](docs/action-package.md), replay a six-tick encounter and [resume it on another platform](docs/saves.md). |
 
