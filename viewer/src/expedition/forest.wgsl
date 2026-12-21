@@ -9,11 +9,12 @@ fn plant_position(p:vec3f,t:Planting)->vec3f{
     let spin=mat2x2f(t.axis.y,-t.axis.x,t.axis.x,t.axis.y);
     let horizontal=spin*p.xz;
     let at=t.root.xyz+vec3f(horizontal.x,t.root.w*p.y,horizontal.y);
-    let phase=g.frame.x*1.84+dot(t.root.xz,vec2f(0.31,0.52));
-    let flutter=dot(horizontal,vec2f(3.71,2.93))+p.y*2.45;
-    let sway=sin(phase)*0.76+sin(phase*2.17+flutter)*0.24;
-    let flex=t.axis.z*clamp(p.y,0.,1.16);
-    return at+vec3f(sway,0.,sin(phase+0.94)*0.47)*flex;
+    let flow=wind_flex(at,g.focus.xyz);
+    let u=clamp(p.y,0.,1.16);
+    let tree=t.root.w>2.;
+    let reach=smoothstep(0.024,0.24,length(p.xz));
+    let weight=select(u*u,0.56*u*u+0.87*reach,tree);
+    return at+flow*(weight*t.axis.z);
 }
 @vertex fn canopy(v:Vertex,@location(4) id:u32)->Varying{
     let t=plantings[id];

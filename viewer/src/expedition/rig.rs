@@ -49,6 +49,30 @@ impl Draw {
         self.bend = self.bend * scale;
     }
 
+    fn flow(&self, air: &crate::wind::Volume) -> V {
+        let role = match self.part {
+            "mantle" => 0.032,
+            "mask" => 0.0058,
+            "hat" => 0.019,
+            _ => return self.bend,
+        };
+        let scale = self.basis[1].length();
+        let side = self.basis[0].unit();
+        let back = self.basis[2].unit();
+        let v = air.velocity(self.at);
+        let cross = v.dot(side);
+        let along = v.dot(back);
+        let lift = v.dot(Y);
+        let movement = if self.part == "mantle" {
+            side * cross
+                + Y * (lift + 0.36 * cross.abs() + 0.26 * along.abs())
+                + back * (along.max(-1.) + 0.29 * cross.abs())
+        } else {
+            side * cross + Y * lift + back * along
+        };
+        self.bend + movement * (role * scale / (1. + 0.003 * v.dot(v)).sqrt())
+    }
+
     pub fn name(&self) -> &'static str {
         self.part
     }
@@ -90,7 +114,11 @@ struct Batch {
     vertices: u32,
 }
 impl Batch {
-    fn build(ranges: &BTreeMap<&'static str, (u32, u32)>, m: &Mesh) -> Result<Self> {
+    fn build(
+        ranges: &BTreeMap<&'static str, (u32, u32)>,
+        m: &Mesh,
+        air: &crate::wind::Volume,
+    ) -> Result<Self> {
         let mut batch = Self {
             vertices: m.count(),
             ..Self::default()
@@ -117,7 +145,7 @@ impl Batch {
                 );
                 vector(axis, 1. / length);
             }
-            vector(p.bend, 0.);
+            vector(p.flow(air), 0.);
             for v in p.colours {
                 batch.poses.extend(v.to_le_bytes());
             }
@@ -262,8 +290,9 @@ impl Studio {
         queue: &Queue,
         encoder: &mut CommandEncoder,
         m: &Mesh,
+        air: &crate::wind::Volume,
     ) -> Result<Geometry> {
-        let batch = Batch::build(&self.ranges, m)?;
+        let batch = Batch::build(&self.ranges, m, air)?;
         let count = batch.vertices;
         let size = u64::from(count) * STRIDE;
         let need = size.max(120);
@@ -360,7 +389,7 @@ mod tests {
         for pose in 0..4 {
             let mut mesh = Mesh::default();
             crate::battle::beast::study(pose, &mut mesh);
-            let batch = Batch::build(&source.ranges, &mesh)?;
+            let batch = Batch::build(&source.ranges, &mesh, &Default::default())?;
             assert_eq!(batch.poses.len(), 29 * RECORD);
             assert!(batch.vertices > mesh.count());
         }
@@ -396,7 +425,17 @@ mod tests {
             traveller(&mut m, &pose);
             let blade = m.draws.iter().find(|d| d.part == "sabre").unwrap();
             assert!((blade.point(Y) - tip).length() < 0.00001);
-            let batch = Batch::build(&book.ranges, &m)?;
+            let mut wind = crate::wind::Volume::default();
+            wind.refresh(crate::wind::Weather::read("gale")?, 0.5, V::default(), &[]);
+            let mut affected = Vec::new();
+            for draw in &m.draws {
+                if draw.flow(&wind) != draw.bend {
+                    affected.push(draw.name());
+                }
+            }
+            affected.sort_unstable();
+            assert_eq!(affected, ["hat", "mantle", "mask"]);
+            let batch = Batch::build(&book.ranges, &m, &wind)?;
             assert_eq!(batch.poses.len(), 18 * RECORD);
             let mut expected = 9;
             let mut tile = 0;

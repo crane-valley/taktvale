@@ -71,12 +71,9 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
     let shades = [cloak, 0x79f6da, 0xf69545];
     m.draws.push(Draw::new("tunic", hip, axes, shades));
     let cape = hip + up * 0.434 + back * 0.137;
-    let flutter = (time * 4.53 + 0.46).sin();
     let flight = if air { 0.51 } else { 0.18 * gait } + swing * 0.22;
     m.draws.push(Draw::new("mantle", cape, axes, shades).flex(
-        back * (0.061 + flight + 0.041 * flutter)
-            + Y * (0.32 * flight + lower * 0.57)
-            + right * (0.117 * sway + 0.046 * flutter),
+        back * (0.061 + flight) + Y * (0.32 * flight + lower * 0.57) + right * (0.117 * sway),
     ));
     let head = hip + up * 0.677 + front * 0.031;
     let nod = (Y + front * (0.057 + 0.037 * breath + 0.25 * lower) + right * (0.035 * sway)).unit();
@@ -84,9 +81,8 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
     let face = [side, nod, side.cross(nod)];
     m.draws.push(Draw::new("mask", head, face, shades));
     m.draws.push(
-        Draw::new("hat", head - Y * 0.006, face, shades).flex(
-            right * (0.067 * sway + 0.031 * flutter) - front * (0.053 * gait + 0.013 * breath),
-        ),
+        Draw::new("hat", head - Y * 0.006, face, shades)
+            .flex(right * (0.067 * sway) - front * (0.053 * gait + 0.013 * breath)),
     );
     for side in [-1., 1.] {
         let phase = sway * side;

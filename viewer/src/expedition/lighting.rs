@@ -79,6 +79,7 @@ impl Reflections {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Look {
+    pub wind: crate::wind::Weather,
     pub light: u8,
     pub clean: bool,
     pub lean: bool,
@@ -145,6 +146,10 @@ impl Look {
         let mut options = args;
         loop {
             match options {
+                [flag, value, rest @ ..] if flag == "--wind" => {
+                    look.wind = crate::wind::Weather::read(value)?;
+                    options = rest;
+                }
                 [flag, value, rest @ ..] if flag == "--light" => {
                     look.light = match value.as_str() {
                         "day" => 0,
@@ -238,7 +243,7 @@ impl Look {
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
-        serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
+        serde_json::json!({"wind":self.wind,"light":(["day","dusk","night"][self.light as usize]),
             "water":match self.planar {Some(true)=>"planar",Some(false)=>"field",None=>"auto"},
             "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"reflections":self.specular().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
     }

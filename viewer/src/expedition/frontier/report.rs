@@ -358,6 +358,25 @@ fn shoot(end: &Journal, slot: usize, story: Story, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn gusts(record: &Save, slot: usize, boundary: u32) -> Result<Value> {
+    let mut trip = Trip::new(&record.mission, slot)?;
+    trip.pilot = Pilot::Replay;
+    trip.record = Some(record);
+    trip.seek(boundary)?;
+    let lens = trip.camera_view(16. / 9.);
+    let weather = lighting::get().wind;
+    trip.frame(lens,false,false,|frame|{
+        let mut grid=crate::wind::Volume::default();
+        grid.refresh(weather,frame.seconds,frame.focus,&frame.moving.gusts);
+        let members=(0..4).map(|i|{
+            let at=trip.feet(i)+Y*1.25;
+            json!({"slot":i,"at":at.array(),"velocity_mps":grid.velocity(at).array()})
+        }).collect::<Vec<_>>();
+        Ok(json!({"boundary":boundary,"state":trip.game().digest(),"trace":trip.game().trace(),
+            "weather":weather,"grid":grid.record(),"volume_sha256":capture::digest(grid.data.as_flattened()),"members":members}))
+    })
+}
+
 pub(super) fn run(args: &[String], slot: usize) -> Result<()> {
     match args {
         [op, rest @ ..] if op == "shots" => {
@@ -388,6 +407,20 @@ pub(super) fn run(args: &[String], slot: usize) -> Result<()> {
             Story::read(Path::new(file))?,
             Path::new(dir),
         ),
+        [op, b, rest @ ..] if op == "gusts" => {
+            println!(
+                "{}",
+                gusts(&play(&mission(rest)?)?.save(), slot, b.parse()?)?
+            );
+            Ok(())
+        }
+        [op, file, b] if op == "gusts-save" => {
+            println!(
+                "{}",
+                gusts(&verified(Path::new(file))?.save(), slot, b.parse()?)?
+            );
+            Ok(())
+        }
         [op, b, dir, rest @ ..] if op == "frame" => {
             let end = play(&mission(rest)?)?;
             let record = end.save();
@@ -406,7 +439,7 @@ pub(super) fn run(args: &[String], slot: usize) -> Result<()> {
         [op, a, b] if op == "compare" => audit::compare(a, b, false),
         [op, f, a, b] if op == "compare" && f == "--portable" => audit::compare(a, b, true),
         _ => bail!(
-            "Expected frontier [--slot N] play | demo | record NEW | replay SAVE | resume SAVE NEW | smoke NEW | march NEW | bench STRIDE | shots | report DIR | review SAVE DIR | album PLAN DIR | retake SAVE PLAN DIR | frame TICK DIR | compare [--portable] DIR DIR. Append a mission file to commands without a save or comparison."
+            "Expected frontier [--slot N] play | demo | record NEW | replay SAVE | resume SAVE NEW | smoke NEW | march NEW | bench STRIDE | shots | report DIR | review SAVE DIR | album PLAN DIR | retake SAVE PLAN DIR | frame TICK DIR | gusts TICK | gusts-save SAVE TICK | compare [--portable] DIR DIR. Append a mission file to commands without a save or comparison."
         ),
     }
 }

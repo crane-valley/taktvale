@@ -180,7 +180,7 @@ mod tests {
                         Plant::new(FORMS[i / LEVELS], V::default(), 1., aspect, 0.96, 0xffffff);
                     let (p, r) = plant.sphere();
                     let q = plant.world(V(c(0), c(1), c(2)));
-                    let wind = if plant.form.tree() { 0.012 } else { 0.14 };
+                    let wind = if plant.form.tree() { 0.017 } else { 0.19 };
                     assert!(
                         (q - p).length() + wind <= r,
                         "shape {i} point {q:?} is not covered by {r}"

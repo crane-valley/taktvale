@@ -50,10 +50,12 @@ fn light_space(p:vec3f)->vec3f {
 fn animated(v:Vertex)->vec3f {
     var p=v.p;
     if v.kind==4. || v.kind==11. || v.kind==15. {
-        let wave=g.frame.x*1.91+p.z*0.56+p.x*0.33;
-        let gust=sin(wave)*0.6+sin(wave*2.17+p.y*3.6)*0.4;
-        p.x+=0.052*gust*clamp(p.y+0.04,0.,2.);
-        p.z+=0.024*sin(wave+0.8)*clamp(p.y,0.,1.8);
+        p+=wind_flex(p,g.focus.xyz)*0.074*clamp(p.y,0.,1.8);
+    }else if v.kind>=32. && v.kind<33.{
+        let u=2.*(v.kind-32.);
+        let flow=wind_flex(p,g.focus.xyz);
+        let billow=0.35+0.65*u;
+        p+=vec3f(flow.x,abs(flow.y)*0.81,flow.z)*(u*billow*1.3);
     }
     return p;
 }
@@ -75,6 +77,7 @@ fn project_world(v:Vertex,world:vec3f)->Varying {
     o.n=v.normal;
     o.colour=v.colour;
     o.kind=u32(v.kind);
+    if o.kind==32u {o.kind=8u;}
     if o.kind==27u {o.kind=9u;}
     if o.kind==20u {
         o.pos=vec4f(v.p.xy,1.,1.);

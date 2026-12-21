@@ -36,6 +36,7 @@ mod sun_lab;
 mod vector;
 mod water_lab;
 mod wilds;
+mod wind;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -331,6 +332,7 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match lighting::configure(stream::configure(&args)?)? {
+        [op, rest @ ..] if op == "wind" => wind::run(rest),
         [op, rest @ ..] if op == "studio" => studio::run(rest),
         [op, rest @ ..] if op == "mesh" => stream::run(rest),
         [op, model, path] if op == "study" => study::run(model, Path::new(path)),
@@ -368,7 +370,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
+            "Expected wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
         ),
     }
 }
