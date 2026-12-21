@@ -23,11 +23,13 @@ fn light_cone(p:vec3f)->f32{
     let jitter=noise_hash(v.pos.xy);
     let count=select(26u,12u,g.right.w>0.);
     var sum=0.;
-    for(var i=0u;i<count;i++){
-        let t=limit*((f32(i)+jitter)/f32(count));
-        let p=g.eye.xyz+dir*t;
-        let density=exp(-max(0.,p.y)*0.091-t*0.026);
-        sum+=density*light_cone(p);
+    if g.optics.w==0.{
+        for(var i=0u;i<count;i++){
+            let t=limit*((f32(i)+jitter)/f32(count));
+            let p=g.eye.xyz+dir*t;
+            let density=exp(-max(0.,p.y)*0.091-t*0.026);
+            sum+=density*light_cone(p);
+        }
     }
     let shafts=(sum/f32(count))*limit*g.light.y;
     let d=0.8/size;

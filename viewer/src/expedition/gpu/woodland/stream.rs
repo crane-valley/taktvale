@@ -238,6 +238,15 @@ impl Stream {
             lean,
         })
     }
+    pub fn triangles(&self) -> [u64; 4] {
+        self.passes.each_ref().map(|p| p.triangles)
+    }
+    pub fn skip(&mut self, index: usize) {
+        let p = &mut self.passes[index];
+        p.draws.clear();
+        p.triangles = 0;
+        p.counts = [0; 3];
+    }
     pub fn profile(&self) -> Value {
         let r = &self.resident;
         let passes:Vec<_>=self.passes.iter().map(|p|json!({"triangles":p.triangles,"batches":p.draws.len(),"instances_by_level":p.counts})).collect();

@@ -45,6 +45,9 @@ Do not credit a version change to a backend.
   regressions. Report actual machine, sample counts and limitations.
   Define visual tolerances before comparing. Inspect heat maps and
   sequences for ghosting, shimmer, leaks, trails and unstable silhouettes.
+- Reproduce the [forest timing runs](forest-timing.md) first. Record
+  active monitor, render size and frame limit for each displayed run.
+  Use the same workload for the DX12 and direct command paths.
 - Preserve [synchronous profiling](../viewer/src/expedition/gpu.rs).
   It waits for GPU completion every frame and includes CPU work. Also
   bound several in-flight frames with completion fences. Measure command

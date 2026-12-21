@@ -59,3 +59,54 @@ pub fn measure(scene: Scene, pack: &str, size: [u32; 2], frames: u32) -> Result<
     );
     Ok(())
 }
+
+use crate::gpu::timing::{self, Recorder, Request};
+
+pub fn trace(
+    scene: Scene,
+    pack: &str,
+    size: [u32; 2],
+    mode: &str,
+    request: Request,
+    camera: &str,
+) -> Result<()> {
+    let path = match mode {
+        "serial" => timing::Path::Serial,
+        "queued" => timing::Path::Queued,
+        _ => bail!("Choose serial or queued"),
+    };
+    let site = load(scene, pack)?;
+    site.view(camera, 0)?;
+    let mut mesh = geometry(&site);
+    mesh.creek_timestamps = request.timestamps;
+    let gpu = pollster::block_on(Gpu::camera(&mesh, size))?;
+    let target = gpu.benchmark_target();
+    let mut record = Recorder::new(&gpu, request, path);
+    for n in 0..=request.frames {
+        let at = Instant::now();
+        let tick = n.saturating_sub(1) * site.scene.end() / (request.frames - 1);
+        let shot = site.view(camera, tick)?;
+        let lens = shot.lens(gpu.aspect())?;
+        let moving = animate(&site, tick, shot.focus());
+        record.draw(
+            &gpu,
+            &frame(&moving, lens, tick),
+            tick,
+            at,
+            Some(&target),
+            None,
+        )?;
+    }
+    output(record.finish(&gpu)?, &site, camera)
+}
+
+pub fn output(mut report: serde_json::Value, site: &Site, camera: &str) -> Result<()> {
+    report["camera"] = json!(camera);
+    report["scene"] = site.scene.summary()?;
+    report["directory_sha256"] = json!(site.pack.digest);
+    report["shader"] = json!(capture::digest(crate::gpu::woodland::SOURCE.as_bytes()));
+    report["binary"] = json!(capture::digest(&fs::read(std::env::current_exe()?)?));
+    report["look"] = crate::lighting::get().record();
+    println!("{report}");
+    Ok(())
+}

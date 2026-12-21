@@ -1,21 +1,27 @@
 use super::{
-    Site, animate, frame, geometry,
+    Site, animate,
+    display::Display,
+    frame, geometry,
     scene::{Shot, vec3},
     trail,
 };
 use crate::{
     Controls,
-    gpu::Gpu,
+    gpu::{Gpu, timing},
     math::{Camera, Lens, V, View},
     mesh::Mesh,
     shell::{self, Screen},
 };
 use anyhow::Result;
-use std::{sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use winit::keyboard::KeyCode as Key;
 
-pub fn run(site: Arc<Site>, tour: bool, smoke: bool) -> Result<()> {
-    shell::run(Player::new(site, tour, smoke)?, smoke)?;
+pub fn run(site: Arc<Site>, tour: bool, smoke: bool, display: Display) -> Result<()> {
+    shell::run(Player::new(site, tour, smoke, display)?, smoke)?;
     Ok(())
 }
 
@@ -41,14 +47,24 @@ struct Player {
     bookmark: Option<usize>,
     focus: [f32; 2],
     smoke: bool,
+    display: Display,
+    recorder: RefCell<Option<timing::Recorder>>,
+    tour_at_start: bool,
+    monitor: serde_json::Value,
 }
 impl Player {
-    fn new(site: Arc<Site>, tour: bool, smoke: bool) -> Result<Self> {
+    fn new(site: Arc<Site>, tour: bool, smoke: bool, display: Display) -> Result<Self> {
         let mut camera = Camera::new(View::Free);
         let first = site.view("walk", 0)?;
         set_pose(&mut camera, first)?;
+        let mut mesh = geometry(&site);
+        mesh.creek_timestamps = display.profile.is_some_and(|r| r.timestamps);
         Ok(Self {
-            mesh: geometry(&site),
+            display,
+            mesh,
+            recorder: RefCell::new(None),
+            tour_at_start: tour,
+            monitor: serde_json::Value::Null,
             site,
             camera,
             tick: 0,
@@ -112,8 +128,25 @@ impl Player {
     }
 }
 impl Screen for Player {
+    fn playback(&self) -> Option<shell::Playback> {
+        Some(self.display.state(self.paused))
+    }
+    fn borderless(&self) -> bool {
+        self.display.fullscreen
+    }
+    fn display_changed(&mut self, w: &winit::window::Window) {
+        if self.display.profile.is_some() {
+            self.monitor=w.current_monitor().map_or(serde_json::Value::Null,|m|{
+                let s=m.size();
+                serde_json::json!({"size":[s.width,s.height],"refresh_millihertz":m.refresh_rate_millihertz(),"borderless":self.display.fullscreen})
+            });
+        }
+    }
+    fn window_pixels(&self) -> Option<[u32; 2]> {
+        self.display.size
+    }
     fn title(&self) -> &'static str {
-        "Taktvale | Fir Creek | WASD to walk, hold right mouse to look, T for tour"
+        "Taktvale | Fir Creek | WASD to walk, hold right mouse to look, T for tour, F11 for FPS"
     }
     fn controls(&mut self) -> &mut Controls {
         &mut self.controls
@@ -143,9 +176,10 @@ impl Screen for Player {
                 self.on_foot = false;
                 set_pose(&mut self.camera, self.site.view("walk", 0)?)?;
             }
+            Key::F11 => self.display.cycle(),
             Key::Space => self.paused = !self.paused,
             Key::KeyN if self.paused => self.step()?,
-            Key::KeyP if !self.smoke => println!(
+            Key::KeyP if !self.smoke && self.display.profile.is_none() => println!(
                 "{}",
                 serde_json::json!({"tick":self.tick,"camera":self.pose()})
             ),
@@ -192,7 +226,31 @@ impl Screen for Player {
         Ok(())
     }
     fn present(&self, gpu: &Gpu) -> Result<bool> {
+        let now = Instant::now();
         let moving = animate(&self.site, self.tick, self.focus);
-        gpu.present(&frame(&moving, self.lens(gpu.aspect()), self.tick))
+        let frame = frame(&moving, self.lens(gpu.aspect()), self.tick);
+        if let Some(request) = self.display.profile {
+            let mut state = self.recorder.borrow_mut();
+            let recorder = state
+                .get_or_insert_with(|| timing::Recorder::new(gpu, request, timing::Path::Window));
+            recorder.draw(gpu, &frame, self.tick, now, None, self.playback())
+        } else {
+            gpu.present_with_detail(&frame, self.paused)
+        }
+    }
+    fn finished_run(&self) -> bool {
+        self.recorder
+            .borrow()
+            .as_ref()
+            .is_some_and(timing::Recorder::done)
+    }
+    fn finish(&mut self, gpu: &Gpu) -> Result<()> {
+        if let Some(record) = self.recorder.get_mut().take() {
+            let camera = if self.tour_at_start { "tour" } else { "play" };
+            let mut report = record.finish(gpu)?;
+            report["monitor_at_exit"] = self.monitor.take();
+            super::bench::output(report, &self.site, camera)?;
+        }
+        Ok(())
     }
 }

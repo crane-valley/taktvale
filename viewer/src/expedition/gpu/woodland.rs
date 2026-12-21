@@ -4,7 +4,10 @@ mod maps;
 mod pipeline;
 mod stream;
 mod views;
-use super::{DEPTH, Frame, Gpu, Lens, V, attachment};
+use super::{
+    DEPTH, Frame, Gpu, Lens, V, attachment,
+    timing::{Omit, Probe, stamp},
+};
 use crate::{creek::Site, lighting, particles::gpu::Particles, post::HDR, wind::gpu::Air};
 use anyhow::{Context, Result, ensure};
 use maps::Surfaces;
@@ -187,6 +190,9 @@ impl Renderer {
     pub fn resize(&mut self, gpu: &Gpu) {
         self.targets = Targets::new(gpu, &self.program, &self.effects);
     }
+    pub fn triangles(&self) -> [u64; 4] {
+        self.stream.triangles()
+    }
     pub fn stats(&self, air: &Air) -> Value {
         json!({"stream":self.stream.profile(),"wind":air.stats(),"particles":self.effects.stats(),
             "bounce_maps_bytes":self.indirect.bytes(),"texture_bytes":self.maps.bytes,"shadow_side":self.atlas.size,"placements":self.site.count()})
@@ -197,8 +203,10 @@ impl Renderer {
         frame: &Frame<'_>,
         target: &TextureView,
         settle: bool,
+        probe: Probe<'_>,
     ) -> Result<CommandEncoder> {
         let mut cmd = gpu.device.create_command_encoder(&Default::default());
+        let Probe { clocks, omit } = probe;
         let views = Views::new(gpu, &self.site, frame, self.atlas.size);
         let reflect = gpu.bounce == lighting::Bounce::On
             && gpu.reflections != lighting::Reflections::Off
@@ -219,10 +227,12 @@ impl Renderer {
             gpu.queue.write_buffer(
                 &v.uniforms,
                 0,
-                &views.bytes(gpu, &self.site, frame, i, reflect),
+                &views.bytes(gpu, &self.site, frame, i, reflect, omit),
             );
         }
+        stamp(&mut cmd, clocks, 0);
         self.effects.prepare(&gpu.queue, &mut cmd, frame, true);
+        stamp(&mut cmd, clocks, 1);
         // The hearth and lantern vary in brightness but neither light moves.
         let end = if self.atlas.cached {
             4
@@ -241,10 +251,22 @@ impl Renderer {
                 depth_stencil_attachment: Some(depth(map)),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.program.shadow);
-            pass.set_bind_group(0, &self.views[index].group, &[]);
-            self.stream.draw(&mut pass, &self.maps, index);
+            if !matches!(
+                (index, omit),
+                (stream::NEAR, Some(Omit::NearCasters)) | (stream::FAR, Some(Omit::FarCasters))
+            ) {
+                pass.set_pipeline(&self.program.shadow);
+                pass.set_bind_group(0, &self.views[index].group, &[]);
+                self.stream.draw(&mut pass, &self.maps, index);
+            } else {
+                self.stream.skip(index);
+            }
+            drop(pass);
+            if index <= stream::FAR {
+                stamp(&mut cmd, clocks, index as u32);
+            }
         }
+        stamp(&mut cmd, clocks, 4);
         self.atlas.cached = true;
         let illumination = self.indirect.update(
             &mut cmd,
@@ -253,6 +275,7 @@ impl Renderer {
             &self.views[stream::MAIN],
             &self.maps,
         );
+        stamp(&mut cmd, clocks, 5);
         let t = &mut self.targets;
         let lens = views::optical(gpu, frame);
         if lens && t.film.is_none() {
@@ -271,6 +294,7 @@ impl Renderer {
         for index in [stream::MIRROR, stream::MAIN] {
             let reflection = index == stream::MIRROR;
             if reflection && !reflect {
+                stamp(&mut cmd, clocks, 6);
                 continue;
             }
             let mut pass = cmd.begin_render_pass(&RenderPassDescriptor {
@@ -306,6 +330,8 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.views[index].group, &[]);
             pass.draw(0..3, 0..1);
+            drop(pass);
+            stamp(&mut cmd, clocks, if reflection { 6 } else { 7 });
         }
         if effects {
             let mut pass = cmd.begin_render_pass(&RenderPassDescriptor {
@@ -329,6 +355,7 @@ impl Renderer {
             pass.set_bind_group(1, &t.ember_depth, &[]);
             self.effects.draw(&mut pass);
         }
+        stamp(&mut cmd, clocks, 8);
         let film = t.film.as_ref().filter(|_| lens);
         let develop = film.map_or((target, &self.program.finish, &t.composite), |(view, _)| {
             (view, &self.program.film, &t.composite)
@@ -338,7 +365,13 @@ impl Renderer {
             && gpu.bounce != lighting::Bounce::Only
             && gpu.reflections != lighting::Reflections::Only)
             .then_some((&t.glow, &self.program.beams, &t.beams));
-        for (view, program, binding) in [scatter, Some(develop), expose].into_iter().flatten() {
+        for (index, stage) in [scatter, Some(develop), expose].into_iter().enumerate() {
+            if index == 1 {
+                stamp(&mut cmd, clocks, 9);
+            }
+            let Some((view, program, binding)) = stage else {
+                continue;
+            };
             let mut pass = cmd.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Scattering and water"),
                 color_attachments: &[colour(view, None)],
@@ -349,6 +382,7 @@ impl Renderer {
             pass.set_bind_group(1, binding, &[]);
             pass.draw(0..3, 0..1);
         }
+        stamp(&mut cmd, clocks, 10);
         Ok(cmd)
     }
 }

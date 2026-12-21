@@ -14,6 +14,24 @@ start, Space to pause and N for one tick. Press F5 to change time
 of day. Cycle through the twelve fixed views with the bracket keys.
 P prints the camera to the terminal. Press Escape to quit.
 
+## Frame rate
+
+The four player shortcuts read `display.json`. They start with a
+60 FPS limit. Change `fps` to any integer from 1 through 1000 or
+the string `"unlimited"`. Keep `version` at 1. Press F11 to switch
+between 30, 60, 90, 120, 144 and unlimited for this session. The
+title shows the new limit. The display and driver can still limit
+throughput. Pausing holds the frame until the view changes.
+
+To measure a short tour using the current settings, run this in
+PowerShell. Leave the window active until it closes. Use a new
+output name for each run.
+
+```powershell
+.\taktvale-3d.exe --effects fire.json creek --scene scene.json --display display.json --size 1080 --profile 300 tour fir-creek.tvf > timing.json
+Get-Content -Raw timing.json | ConvertFrom-Json | Select-Object fps, timestamps, gpu_ns
+```
+
 ## Make a photograph
 
 **Shoot.cmd** creates a new album of twelve 1080p images in this

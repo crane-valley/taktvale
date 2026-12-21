@@ -8,6 +8,8 @@ mod canopy;
 pub(crate) mod pages;
 #[cfg(feature = "studio-ui")]
 pub(crate) mod panel;
+#[cfg(feature = "fir-creek")]
+pub(crate) mod timing;
 mod water;
 #[cfg(feature = "fir-creek")]
 pub(crate) mod woodland;
@@ -303,6 +305,12 @@ impl Gpu {
             Features::TEXTURE_COMPRESSION_BC
         } else {
             Features::empty()
+        };
+        #[cfg(feature = "fir-creek")]
+        let required_features = if creek && geometry.creek_timestamps {
+            required_features | timing::supported(adapter.features())
+        } else {
+            required_features
         };
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
@@ -755,7 +763,9 @@ impl Gpu {
     ) -> Result<CommandEncoder> {
         #[cfg(feature = "fir-creek")]
         if let Some(w) = &self.woodland {
-            return w.borrow_mut().draw(self, frame, target, settle);
+            return w
+                .borrow_mut()
+                .draw(self, frame, target, settle, Default::default());
         }
         if let Some(cache) = &self.stream {
             cache
@@ -1020,20 +1030,28 @@ impl Gpu {
         Ok(encoder)
     }
 
-    pub fn present(&self, frame: &Frame<'_>) -> Result<bool> {
+    fn acquire(&self) -> Result<Option<SurfaceTexture>> {
         let (surface, config) = self.surface.as_ref().context("No surface")?;
-        let image = match surface.get_current_texture() {
-            Ok(frame) => frame,
+        match surface.get_current_texture() {
+            Ok(image) => Ok(Some(image)),
             Err(SurfaceError::Lost | SurfaceError::Outdated) => {
                 surface.configure(&self.device, config);
-                return Ok(false);
+                Ok(None)
             }
-            Err(SurfaceError::Timeout) => return Ok(false),
-            Err(e) => return Err(e.into()),
+            Err(SurfaceError::Timeout) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub fn present(&self, frame: &Frame<'_>) -> Result<bool> {
+        self.present_with_detail(frame, false)
+    }
+    pub(crate) fn present_with_detail(&self, frame: &Frame<'_>, settle: bool) -> Result<bool> {
+        let Some(image) = self.acquire()? else {
+            return Ok(false);
         };
         let view = image.texture.create_view(&Default::default());
         self.queue
-            .submit([self.draw(frame, &view, false)?.finish()]);
+            .submit([self.draw(frame, &view, settle)?.finish()]);
         image.present();
         Ok(true)
     }

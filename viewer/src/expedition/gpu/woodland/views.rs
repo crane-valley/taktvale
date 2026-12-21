@@ -64,6 +64,7 @@ impl Views {
         frame: &Frame<'_>,
         pass: usize,
         reflect: bool,
+        omit: Option<Omit>,
     ) -> Vec<u8> {
         let scene = &site.scene;
         let sky = &scene.sky;
@@ -130,9 +131,9 @@ impl Views {
                 } else {
                     0.
                 },
-                0.,
+                f32::from(omit == Some(Omit::SurfaceShadows)),
             ),
-            0.,
+            f32::from(omit == Some(Omit::Shafts)),
         );
         out
     }
