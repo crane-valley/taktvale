@@ -5,6 +5,9 @@ An agent can turn a triangulated OBJ and a small placement plan into a
 `taktvale-3d`. It runs on the CPU without a window, a display server,
 a modelling application or a separate build of the game.
 
+For the independently prepared conifer meshes, PBR surfaces and lighting
+probes see the [Fir Creek library](forest-pack.md).
+
 ## First edit
 
 Build the [native viewer](lantern-player.md#play-and-record). Run the
