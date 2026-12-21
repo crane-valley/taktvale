@@ -345,6 +345,14 @@ single executable. The observations narrow the search to the fire
 case. They do not establish the cause. The image digests remain
 exact records of individual captures.
 
+For a smaller reproduction, run the [compatibility tool](../tools/forest-compat/README.md).
+It checks the packed data and typed reads on the two wgpu backends.
+[Filter and coverage results](../tools/forest-compat/observations.md)
+show differences in fractional mip sampling and four-sample masks on
+this GPU. The single-sample shadow comparison covers all three paths.
+These checks leave the size of each contribution to the full-scene
+difference open.
+
 ### Migration decision
 
 The native path can play, profile and photograph Fir Creek. Keep it
