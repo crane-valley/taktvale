@@ -42,6 +42,32 @@ fn resolves_relative_indices_and_preserves_attribute_splits() -> Result<()> {
     assert_eq!(parse("vn 0 0 -1\nf 1//1 2 3")?.vertices[0].n, -Z);
     Ok(())
 }
+
+#[test]
+fn area_weighted_normals_cross_uv_and_material_splits_only_within_a_group() -> Result<()> {
+    let source = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 2\nvt 0 0\nvt 1 0\ns 7\nf 1/1 2/1 3/1\n";
+    let expected = (Z + Y * 2.).unit();
+    for split in [
+        "f 2/2 1/2 4/2",
+        "usemtl red\nf 2/1 1/1 4/1",
+        "usemtl red\nf 2/2 1/2 4/2",
+    ] {
+        let m = object::parse(&format!("{source}{split}"), &slots())?;
+        assert_eq!(m.vertices.len(), 6);
+        for i in [0, 1, 3, 4] {
+            assert!((m.vertices[i].n - expected).length() < 1e-6);
+        }
+        assert_eq!(m.vertices[2].n, Z);
+        assert_eq!(m.vertices[5].n, Y);
+    }
+    for change in ["s off", "s 8"] {
+        let m = object::parse(&format!("{source}{change}\nf 2/2 1/2 4/2"), &slots())?;
+        assert!(m.vertices[..3].iter().all(|v| v.n == Z));
+        assert!(m.vertices[3..].iter().all(|v| v.n == Y));
+    }
+    Ok(())
+}
+
 #[test]
 fn rejects_bad_records_before_building_pages() {
     for line in [

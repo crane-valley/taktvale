@@ -48,7 +48,8 @@ struct Input<'a> {
     material: Option<usize>,
     smooth: Option<u32>,
     keys: HashMap<Key, u32>,
-    generated: Vec<bool>,
+    groups: HashMap<(u32, u32), u32>,
+    generated: Vec<Option<u32>>,
     model: Model,
 }
 impl Input<'_> {
@@ -91,7 +92,13 @@ impl Input<'_> {
         };
         let i = self.model.vertices.len() as u32;
         self.keys.insert(key, i);
-        self.generated.push(!matches!(basis, Basis::Provided(_)));
+        // UV and material splits need distinct render vertices but can
+        // still contribute to the same smooth normal.
+        self.generated.push(match basis {
+            Basis::Provided(_) => None,
+            Basis::Group(group) => Some(*self.groups.entry((p, group)).or_insert(i)),
+            Basis::Flat(_) => Some(i),
+        });
         self.model.vertices.push(Sample {
             p: self.positions[p as usize],
             n,
@@ -144,9 +151,8 @@ impl Input<'_> {
                 let normal = (b - a).cross(c - a);
                 ensure!(normal.dot(normal) > 1e-20, "Degenerate face");
                 for i in face {
-                    let j = i as usize;
-                    if self.generated[j] {
-                        let sample = &mut self.model.vertices[j];
+                    if let Some(index) = self.generated[i as usize] {
+                        let sample = &mut self.model.vertices[index as usize];
                         sample.n = sample.n + normal;
                     }
                 }
@@ -173,6 +179,7 @@ pub(super) fn parse(s: &str, materials: &[Finish]) -> Result<Model> {
         tex: 0,
         keys: HashMap::new(),
         smooth: None,
+        groups: HashMap::new(),
         generated: vec![],
         model: Model {
             vertices: vec![],
@@ -184,8 +191,13 @@ pub(super) fn parse(s: &str, materials: &[Finish]) -> Result<Model> {
             .with_context(|| format!("OBJ line {}", i + 1))?;
     }
     ensure!(!data.model.faces.is_empty(), "No OBJ triangles");
-    for (v, generated) in data.model.vertices.iter_mut().zip(data.generated) {
-        if generated {
+    for (i, generated) in data.generated.into_iter().enumerate() {
+        if let Some(root) = generated {
+            if (root as usize) < i {
+                data.model.vertices[i].n = data.model.vertices[root as usize].n;
+                continue;
+            }
+            let v = &mut data.model.vertices[i];
             let length = v.n.length();
             ensure!(
                 length > 1e-10 && length.is_finite(),

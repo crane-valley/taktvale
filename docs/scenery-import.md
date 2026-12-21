@@ -87,6 +87,8 @@ does not follow paths or open external libraries or images. UV indices
 preserve splits, but the game uses procedural surface shading. Provide
 explicit normals for full control. Otherwise use a smoothing group for
 area-weighted vertex normals or flat shading for independent faces.
+Within a smoothing group the same source position shares a generated
+normal across UV and material splits, even on a curved surface.
 Flat triangles with no shared vertices cannot be simplified.
 
 A version 1 plan takes up to 64 KiB. Choose `tor`, `hunt` or `camp`.
