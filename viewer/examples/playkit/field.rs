@@ -3,6 +3,7 @@ use super::*;
 use payload::client;
 use taktvale_action::frontier::{Journal, Mission, Save};
 
+const LOOK: &str = "looks/valley";
 const MISSION: &str = "scenes/emberford.json";
 const JOURNEY: &str = "scenes/emberford.run.json";
 const TRAIL: &str = "scenes/ridgewater.json";
@@ -25,6 +26,8 @@ fn play(dir: &Path) -> Result<Save> {
 }
 
 pub(super) fn install(stage: &Path) -> Result<()> {
+    fs::create_dir(stage.join("looks"))?;
+    run(client(stage, "taktvale-3d").args(["--light", "dusk", "look", "export", LOOK]))?;
     fs::write(stage.join(JOURNEY), serde_json::to_vec(&play(stage)?)?)?;
     for (path, args) in PLANS {
         let bytes = run(client(stage, "taktvale-3d").args(args))?;
@@ -57,6 +60,33 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             "Installed camera plan differs for {path}"
         );
     }
+    let stored = lens(&["--look", LOOK, "look", "validate"])?;
+    ensure!(
+        stored == lens(&["--light", "dusk", "look", "validate"])?,
+        "Changed lighting or vegetation in the kit"
+    );
+    let field = "/effects/emitters/cinders/rate_hz";
+    let edited = out.join("edited embers");
+    let undo = out.join("original embers");
+    let edit = |source: &Path, value: &str, to: &Path| {
+        expect_json(
+            client(dir, "taktvale-3d")
+                .arg("--look")
+                .arg(source)
+                .args(["look", "set", field, value])
+                .arg(to),
+        )
+    };
+    let diff = edit(Path::new(LOOK), "77", &edited)?;
+    ensure!(
+        diff["changes"] == json!([{"path":field,"before":27,"after":77}]),
+        "Unexpected emitter diff"
+    );
+    edit(&edited, "27", &undo)?;
+    ensure!(
+        inventory(&undo)? == inventory(&dir.join(LOOK))?,
+        "Restoring the emitter changed unrelated files"
+    );
     let trip = cli(&["frontier", "run"], MISSION)?;
     let recorded = fs::read(dir.join(JOURNEY))?;
     let save = Save::read(&recorded).map_err(anyhow::Error::msg)?;

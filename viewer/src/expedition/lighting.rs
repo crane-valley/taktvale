@@ -141,8 +141,11 @@ impl Look {
         self.post
             .unwrap_or(if self.lean { Post::Off } else { Post::On })
     }
-    fn parse(args: &[String]) -> Result<(Self, &[String])> {
-        let mut look = Self::default();
+    pub(crate) fn parse(args: &[String]) -> Result<(Self, &[String])> {
+        Self::default().apply(args)
+    }
+    fn apply(self, args: &[String]) -> Result<(Self, &[String])> {
+        let mut look = self;
         let mut options = args;
         loop {
             match options {
@@ -274,7 +277,26 @@ impl Look {
 }
 
 pub fn configure(args: &[String]) -> Result<&[String]> {
-    let (settings, rest) = Look::parse(args)?;
+    let preset = match args {
+        [flag, dir, rest @ ..] if flag == "--look" => Some((dir, rest)),
+        [op, cmd, dir, _] if op == "look" && cmd == "retake" => Some((dir, args)),
+        _ => None,
+    };
+    let (settings, rest) = if let Some((dir, rest)) = preset {
+        let pack = crate::look::Bundle::open(std::path::Path::new(dir))?;
+        let result = pack.lighting.apply(rest)?;
+        pack.install();
+        result
+    } else {
+        let parsed = Look::parse(args)?;
+        if matches!(parsed.1,[op,cmd,..] if op=="look"&&cmd=="retake") {
+            bail!("Place --look DIR before overrides when retaking a capture");
+        }
+        parsed
+    };
+    if rest.first().is_some_and(|arg| arg == "--look") {
+        bail!("Place --look DIR once before other presentation options");
+    }
     if LOOK.set(settings).is_err() {
         bail!("Presentation already configured")
     }

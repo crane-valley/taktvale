@@ -20,6 +20,9 @@ static COVER: OnceLock<Recipe> = OnceLock::new();
 pub fn get() -> &'static Recipe {
     COVER.get_or_init(|| Recipe::read(SAMPLE).expect("checked cover profile"))
 }
+pub(crate) fn fallback(v: Recipe) {
+    COVER.get_or_init(|| v);
+}
 pub fn select(value: &str) -> Result<()> {
     COVER
         .set(Recipe::load(value)?)

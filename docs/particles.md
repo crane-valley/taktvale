@@ -7,6 +7,9 @@ the recipe and the [local wind](wind.md). The same recipe works during
 play, in a still image and in a clip. It has no authority over hit
 detection, damage, warmth, save files or network messages.
 
+Use [editable looks](looks.md) to change a single property in a
+captured clip and retake the same frames with the edited effect.
+
 ## Change one property
 
 Build [the 3D client](lantern-player.md#play-and-record). The default

@@ -179,10 +179,9 @@ pub(super) fn study(dir: &Path, orbit: Option<(Form, usize, u32)>) -> Result<()>
             }
         }
     }
-    let data = json!({"version":1,"presentation":lighting::get().record(),"size":[W,H],"adapter":gpu.info.name,
+    let data = json!({"version":1,"presentation":crate::look::save(dir,false,false)?,"size":[W,H],"adapter":gpu.info.name,
         "frames_per_second":30,"images":shots,"library":profile.check_budget()?.stats()});
     save(dir, "study.json", &serde_json::to_vec_pretty(&data)?)?;
-    save(dir, "trees.json", profile.text().as_bytes())?;
     save(dir, "REPORT.md", notes.as_bytes())?;
     println!(
         "{}",

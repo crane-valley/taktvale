@@ -4,6 +4,7 @@ mod coop;
 pub(crate) mod field;
 mod panel;
 mod report;
+pub(crate) use report::retake;
 #[cfg(test)]
 mod tests;
 mod window;

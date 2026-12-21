@@ -167,6 +167,9 @@ pub fn get() -> &'static Recipe {
     RECIPE.get_or_init(|| Recipe::read(SAMPLE).expect("validated particle recipe"))
 }
 
+pub(crate) fn fallback(v: Recipe) {
+    RECIPE.get_or_init(|| v);
+}
 pub fn select(name: &str) -> Result<()> {
     let v = Recipe::load(name)?;
     if RECIPE.set(v).is_err() {

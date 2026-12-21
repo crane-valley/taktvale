@@ -56,7 +56,7 @@ fonts. Check those on each destination.
 
 The builder copies the five binaries, camera plans, two editor templates,
 JSON scenarios, complete recordings of a hunt and an expedition,
-notices and a manifest. It can also
+an [editable look](looks.md), notices and a manifest. It can also
 cook all four [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). The hunt, garden,
 room and village use the corresponding archive with a 24 MiB detail
 budget when present. The compact kit generates its own static geometry.
@@ -80,6 +80,8 @@ The builder extracts into `install test/Taktvale` and hashes the entire
 tree before and after running the installed tools. All of these checks
 work without a GPU or a window.
 
+- Check the supplied look. Increase the number of cinders in the
+  hearth, check the single changed field and undo the edit.
 - Recompute the entire expedition from the installed mission, check the
   supplied recording, the eight cameras and the hit at boundary 964.
   Open a stored world, advance to 3,710, then run the final 81 ticks with
@@ -112,6 +114,23 @@ page counts and SHA-256 of each payload file other than the manifest itself.
 The package inventory covers the resolved native Cargo graphs and may
 include build dependencies. Review [notices](../THIRD_PARTY_NOTICES.md)
 and actual runtime requirements again before external distribution.
+
+## Editable looks
+
+The compact kits with editable looks had the following sizes. The five
+JSON sources in the installed look matched byte for byte across hosts.
+
+| Build | Archive bytes | Files | External crate versions |
+| --- | ---: | ---: | ---: |
+| Windows x64 | 7,569,836 | 256 | 101 |
+| Linux x64 | 8,337,468 | 280 | 112 |
+
+Each device reproduced all 13 views of the expedition and wildlife
+reports in a second run. All 32 cross-device images passed the
+[portable checks](lantern-player.md#capture-acceptance-criteria). Both
+clients could use the same Windows hearth clip to increase the cinder
+rate from 27 to 77. Each changed all 15 frames, then restored the
+original pictures on the same device after undo.
 
 ## Expedition kit exercise
 

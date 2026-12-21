@@ -16,22 +16,22 @@ const LAUNCH: [(&str, &str, &str); 11] = [
     (
         "Play-Emberford",
         "",
-        "--light dusk frontier play scenes/emberford.json",
+        "--look looks/valley frontier play scenes/emberford.json",
     ),
     (
         "Watch-Emberford",
         "",
-        "--light dusk frontier replay scenes/emberford.run.json",
+        "--look looks/valley frontier replay scenes/emberford.run.json",
     ),
     (
         "Explore-Ridgewater",
         "",
-        "--light day wilds play scenes/ridgewater.json",
+        "--look looks/valley --light day wilds play scenes/ridgewater.json",
     ),
     (
         "Watch-Ridgewater",
         "",
-        "--light dusk wilds demo scenes/ridgewater.json",
+        "--look looks/valley wilds demo scenes/ridgewater.json",
     ),
     ("Play-Bellback", "hunt", "--light dusk hunt"),
     (
