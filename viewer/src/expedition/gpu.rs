@@ -14,6 +14,7 @@ pub const SOURCE: &str = concat!(
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
 use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use wgpu::{
     util::{BufferInitDescriptor, DeviceExt},
@@ -270,6 +271,10 @@ impl Gpu {
             label: Some("Expedition"),
             source: ShaderSource::Wgsl(SOURCE.into()),
         });
+        ensure!(
+            geometry.data.len() as u64 <= device.limits().max_buffer_size,
+            "Scenery exceeds the adapter buffer limit. Load a mesh archive or select lean quality."
+        );
         let world = vertex_buffer(&device, &geometry.data);
         let bounce = lighting::get().bounce();
         let field = Field::new(&device, &shader, &uniform, &shadow, &world, bounce)?;
@@ -288,7 +293,8 @@ impl Gpu {
             )
         });
         let scene_format = if effects.is_some() { post::HDR } else { format };
-        let pipeline = pipeline(&device, &shader, "scene", Some("colour"), scene_format);
+        let entry = if geometry.cutaway { "follow" } else { "colour" };
+        let pipeline = pipeline(&device, &shader, "scene", Some(entry), scene_format);
         let light = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &sun_pipeline.get_bind_group_layout(0),
@@ -669,4 +675,11 @@ impl Gpu {
         buffer.unmap();
         Ok(bytes)
     }
+}
+
+pub fn distribution(mut times: Vec<u64>) -> Value {
+    times.sort_unstable();
+    let q = |p: usize| times[(times.len() * p).div_ceil(100) - 1];
+    json!({"p50":q(50),"p95":q(95),"p99":q(99),"max":q(100),
+        "over_60hz":times.iter().filter(|&&t|t>1_000_000_000/60).count()})
 }

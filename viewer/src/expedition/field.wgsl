@@ -249,18 +249,24 @@ fn smooth_probes(@builtin(global_invocation_id) id:vec3u){
 }
 // March the filtered occupancy channel from the receiver toward a nearby lamp.
 fn local_visibility(p:vec3f,n:vec3f,delta:vec3f)->f32{
-    if g.eye.w==0. || dot(delta,delta)<CELL*CELL{return 1.;}
+    if g.eye.w==0.{return 1.;}
+    let distance=length(delta)/CELL;
+    if distance<0.58{return 1.;}
     let start=to_cell(p)+n*0.71;
     let toward=to_cell(p+delta)-start;
-    let steps=length(toward)*1.46;
+    let steps=min(17.0,length(toward)*1.46);
     var peak=0.;
     for(var i=1;i<=16;i++){
-        let t=f32(i)/max(steps,1.);
-        if f32(i)>steps-0.98{break;}
-        let q=start+toward*t;
-        if any(q<vec3f(0.5)) || any(q>vec3f(CELLS)-0.5){continue;}
+        let remaining=steps-f32(i);
+        if remaining<0.43{break;}
+        let q=start+toward*(f32(i)/steps);
+        let bounds=min(q,vec3f(CELLS)-q);
+        let margin=min(bounds.x,min(bounds.y,bounds.z));
+        if margin<0.5{continue;}
         let uv=(q+vec3f(0.,f32(CELLS.y),0.))/vec3f(CELLS*vec3i(1,AXES,1));
-        peak=max(peak,textureSampleLevel(bounce_map,smooth_field,uv,0.).w);
+        // A new sample near a flame or field boundary must enter continuously.
+        let weight=smoothstep(0.43,1.78,remaining)*smoothstep(0.5,1.62,margin);
+        peak=max(peak,textureSampleLevel(bounce_map,smooth_field,uv,0.).w*weight);
     }
-    return 1.-smoothstep(0.346,0.73,peak);
+    return 1.-smoothstep(0.58,1.56,distance)*smoothstep(0.346,0.73,peak);
 }

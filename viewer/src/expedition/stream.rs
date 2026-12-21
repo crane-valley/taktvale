@@ -34,19 +34,22 @@ const PREFIX: usize = 44;
 pub enum Scene {
     Hunt,
     Tor,
+    Camp,
 }
 impl Scene {
     fn parse(name: &str) -> Result<Self> {
         match name {
             "hunt" => Ok(Self::Hunt),
             "tor" => Ok(Self::Tor),
-            _ => bail!("Choose hunt or tor"),
+            "camp" => Ok(Self::Camp),
+            _ => bail!("Choose hunt, tor or camp"),
         }
     }
     fn name(self) -> &'static str {
         match self {
             Self::Hunt => "hunt",
             Self::Tor => "tor",
+            Self::Camp => "camp",
         }
     }
 }
@@ -153,7 +156,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [op, path, mib, px] if op == "tour" => tour::run(Path::new(path), Options::parse(mib, px)?),
         _ => bail!(
-            "Expected mesh cook hunt|tor NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
+            "Expected mesh cook hunt|tor|camp NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
         ),
     }
 }

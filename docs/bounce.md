@@ -32,7 +32,10 @@ indirect term by 3.6 before tone mapping. Use matching settings for
 
 1. Voxelize opaque triangles in a 64 × 16 × 64 grid. Each cell measures
    0.625 m per side. The 40 × 10 × 40 m volume follows the integer-metre
-   scene focus. Cache the static layer, copy it at each update and
+   scene focus. Split large static meshes at complete triangles that
+   meet the device buffer alignment, binding size and dispatch limits.
+   All batches contribute to the same cells by atomic maximum.
+   Cache the static layer, copy it at each update and
    voxelize the current actors over it. A packed normal and surface
    colour give a stable priority when several triangles hit one cell.
 2. Compute outgoing diffuse colour from the directional shadow map and

@@ -25,10 +25,9 @@ struct Work {
     static_cells: Buffer,
     active_cells: Buffer,
     cached: Cell<Option<V>>,
-    scenery: BindGroup,
+    scenery: Vec<(BindGroup, u32)>,
     radiance: BindGroup,
     probes: BindGroup,
-    scenery_count: u32,
 }
 
 fn group(
@@ -114,12 +113,9 @@ impl Field {
         let anchor = V(focus.0.floor(), focus.1.floor(), focus.2.floor());
         if work.cached.get() != Some(anchor) {
             encoder.clear_buffer(&work.static_cells, 0, None);
-            dispatch(
-                encoder,
-                &work.bake,
-                &work.scenery,
-                [work.scenery_count.div_ceil(64), 1, 1],
-            );
+            for (scenery, count) in &work.scenery {
+                dispatch(encoder, &work.bake, scenery, [count.div_ceil(64), 1, 1]);
+            }
             work.cached.set(Some(anchor));
         }
         encoder.copy_buffer_to_buffer(&work.static_cells, 0, &work.active_cells, 0, GRID_BYTES);
@@ -164,6 +160,28 @@ fn dispatch(
     pass.dispatch_workgroups(x, y, z);
 }
 
+const FACE_BYTES: u64 = 3 * 40;
+fn scenery_ranges(size: u64, binding: u32, alignment: u32, groups: u32) -> Result<Vec<(u64, u32)>> {
+    ensure!(
+        size.is_multiple_of(FACE_BYTES) && alignment > 0,
+        "Incomplete scenery triangle"
+    );
+    // A binding begins on both a triangle boundary and a storage offset boundary.
+    // The voxel shader combines batches with the same atomic maximum as one pass.
+    let step = u64::from(alignment) * FACE_BYTES;
+    let limit = u64::from(binding).min(u64::from(groups) * 64 * FACE_BYTES);
+    let span = limit / step * step;
+    ensure!(span > 0, "Adapter cannot bind an aligned scenery batch");
+    let mut offset = 0;
+    let mut result = Vec::new();
+    while offset < size {
+        let bytes = span.min(size - offset);
+        result.push((offset, (bytes / FACE_BYTES) as u32));
+        offset += bytes;
+    }
+    Ok(result)
+}
+
 impl Work {
     fn new(
         device: &Device,
@@ -173,10 +191,13 @@ impl Work {
         world: &Buffer,
         texture: &TextureView,
     ) -> Result<Self> {
-        ensure!(
-            world.size() <= u64::from(device.limits().max_storage_buffer_binding_size),
-            "Scenery exceeds the lighting input limit. Use --gi off."
-        );
+        let limits = device.limits();
+        let ranges = scenery_ranges(
+            world.size(),
+            limits.max_storage_buffer_binding_size,
+            limits.min_storage_buffer_offset_alignment,
+            limits.max_compute_workgroups_per_dimension,
+        )?;
         let pipeline = |name: &str| {
             device.create_compute_pipeline(&ComputePipelineDescriptor {
                 label: Some(name),
@@ -220,15 +241,26 @@ impl Work {
         let static_cells = grid("Terrain cells");
         let active_cells = grid("Terrain and actor cells");
         let photons = grid("Outgoing diffuse light");
-        let scenery = group(
-            device,
-            &bake,
-            &[
-                (0, uniform.as_entire_binding()),
-                (5, world.as_entire_binding()),
-                (6, static_cells.as_entire_binding()),
-            ],
-        );
+        let scenery = ranges
+            .into_iter()
+            .map(|(offset, count)| {
+                let faces = BindingResource::Buffer(BufferBinding {
+                    buffer: world,
+                    offset,
+                    size: BufferSize::new(u64::from(count) * FACE_BYTES),
+                });
+                let bind = group(
+                    device,
+                    &bake,
+                    &[
+                        (0, uniform.as_entire_binding()),
+                        (5, faces),
+                        (6, static_cells.as_entire_binding()),
+                    ],
+                );
+                (bind, count)
+            })
+            .collect();
         let radiance = group(
             device,
             &shade,
@@ -279,8 +311,33 @@ impl Work {
             scenery,
             radiance,
             probes,
-            scenery_count: (world.size() / 120) as u32,
+
             cached: Cell::new(None),
         })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn split_large_scenery_without_losing_a_triangle() -> Result<()> {
+        for (binding, groups) in [(128 << 20, 65535), (512 << 20, 512), (30720, 4)] {
+            let size = FACE_BYTES * 1_532_027;
+            let mut end = 0;
+            let ranges = scenery_ranges(size, binding, 256, groups)?;
+            assert!(ranges.len() > 1);
+            for (offset, count) in ranges {
+                assert_eq!(offset, end);
+                assert!(offset.is_multiple_of(256) && count > 0);
+                assert!(count.div_ceil(64) <= groups);
+                let bytes = u64::from(count) * FACE_BYTES;
+                assert!(bytes <= u64::from(binding));
+                end += bytes;
+            }
+            assert_eq!(end, size);
+        }
+        assert!(scenery_ranges(119, 32768, 256, 8).is_err());
+        assert!(scenery_ranges(120, 119, 256, 8).is_err());
+        Ok(())
     }
 }

@@ -29,6 +29,12 @@ the encounter output path, or append a traversal scene as the last
 argument of the traversal command. The tick selects the zero-based
 input to apply before taking the shots.
 
+For a [settlement](alder-player.md#inspect-the-fair), save
+`taktvale-3d shots camp` and run `taktvale-3d camp shots`. Its count
+selects how many inputs have been applied, including zero for the
+initial map. A single input can change several builders or advance
+the settlement clock by many ticks.
+
 ## Find a combat contact
 
 Use the encounter client to scan a small part of a script or recording
@@ -98,7 +104,8 @@ the boss even when the two move apart.
 
 | Scene | Anchors |
 | --- | --- |
-| Both | `origin` is zero in the local render frame. |
+| All | `origin` is zero in the local render frame. |
+| Settlement | `mill` follows the hub. `p1` through `p4`, `node<ID>` and `building<ID>` resolve at ground level. Use decimal IDs, for example `node102` or `building10000`. |
 | Traversal | `focus` is the stage focus. `traveller` follows the feet. |
 | Encounter | `boss` follows the root, `crown` and `shell` are zone centres. `p1` through `p4` follow the feet of seats 0 through 3. |
 

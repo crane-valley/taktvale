@@ -38,6 +38,7 @@ impl Archive {
         let scene = match r.word()? {
             1 => Scene::Hunt,
             2 => Scene::Tor,
+            3 => Scene::Camp,
             _ => bail!("Unknown mesh scene"),
         };
         let base = r.word()?;

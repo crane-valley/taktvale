@@ -1,12 +1,13 @@
 # Streaming geometry
 
 Build the [native viewer](lantern-player.md#play-and-record). Use a
-new path in a local scratch directory for each archive. Both players
+new path in a local scratch directory for each archive. All three players
 keep their procedural scenery if the mesh option is absent.
 
 ```sh
 taktvale-3d mesh cook hunt hollow.tvm
 taktvale-3d mesh cook tor island.tvm
+taktvale-3d mesh cook camp meadow.tvm
 taktvale-3d mesh inspect hollow.tvm
 taktvale-3d mesh verify hollow.tvm
 taktvale-3d --mesh hollow.tvm --cache-mib 24 --error-px 2 --light dusk hunt demo
@@ -61,6 +62,10 @@ bundled scene. The archive stores a complete base mesh and a table of
 independently addressable detail levels. No archive data enters the host,
 colliders or recorded commands. A hand-edited traversal layout keeps
 using its own solid boxes and cannot use the bundled island archive.
+The scene tags are 1 for the encounter, 2 for the island and 3 for the
+[settlement](alder-player.md#stream-the-meadow). All settlement maps
+share the meadow. A change to a player, tree stock or building does
+not require rebuilding the terrain file.
 
 The first version uses the eight-byte signature `TVMESH01`, a little-endian
 32-bit directory size, the directory SHA-256 and the directory. The
@@ -142,7 +147,7 @@ command history matched the original file at zero budget byte for byte.
 A different scene was rejected on open.
 
 Larger worlds still need a region index, independent base loading and
-a policy for crossing between regions. The current compiler handles two
+a policy for crossing between regions. The current compiler handles three
 bundled static scenes. Moving models have a separate rendering path.
 
 ## Garden and cascade revision

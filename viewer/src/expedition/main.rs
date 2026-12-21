@@ -1,5 +1,6 @@
 mod actors;
 mod battle;
+mod camp;
 mod capture;
 mod director;
 mod field;
@@ -319,6 +320,7 @@ fn main() -> Result<()> {
             Path::new(dir),
             Some(director::Plan::read(Path::new(plan))?),
         ),
+        [op, rest @ ..] if op == "camp" => camp::run(rest),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),
@@ -335,7 +337,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected mesh, shots, study, lighting-lab, relay-lab, sun-lab, post-lab, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected mesh, shots, study, lighting-lab, relay-lab, sun-lab, post-lab, camp, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
         ),
     }
 }
