@@ -86,6 +86,8 @@ woodland.
 ## Windows field kit
 
 For the dedicated Windows x64 player, follow the [native kit instructions](direct-forest.md#offline-kit).
+Use `Temporal.cmd` to try [wind history](direct-forest.md#wind-history)
+or `Shoot-4K.cmd` to take independent 3840 × 2160 photographs.
 The commands below build the Vulkan reference kit.
 
 To give someone a standalone copy, build the dedicated ZIP on Windows x64.
@@ -224,6 +226,8 @@ It checks internal consistency. Keep the originals on a trusted system.
 
 `retake` checks the source, requires the same pack directory and
 replays the plan. With no overrides it restores the saved scene and look.
+With native D3D12, a retake also restores the clip's wind history mode.
+Choose `--temporal off` explicitly to repeat it without accumulation.
 Specify `--scene` for a new scene. Place `--look DIR` first when changing
 the lighting, wind or particle sources. The generic look includes
 `trees.json` and `cover.json` for compatibility. Forest placement comes

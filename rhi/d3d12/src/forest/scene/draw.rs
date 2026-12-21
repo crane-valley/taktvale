@@ -118,6 +118,8 @@ struct Packet {
 struct ContextState<'a> {
     slots: &'a SlotData,
     programs: &'a [Pipeline],
+    accumulate: Option<&'a Pipeline>,
+    post: tables::PostTables,
     tables: &'a Tables,
     assets: &'a Assets,
     draws: &'a [Packets; 5],
@@ -208,7 +210,9 @@ impl ContextState<'_> {
         address(&self.slots.uniforms) + (i * CAMERA_STEP) as u64
     }
     fn graphics(&self, list: &List, pass: Pass, view: usize) -> &Pipeline {
-        let p = if pass == Pass::Shadow
+        let p = if pass == Pass::Accumulate {
+            self.accumulate.expect("History pass requires a pipeline")
+        } else if pass == Pass::Shadow
             && view == 3
             && self.programs.len() > super::super::PROGRAMS.len()
         {
@@ -223,6 +227,9 @@ impl ContextState<'_> {
             list.SetGraphicsRootSignature(&p.root);
             if let Some(c) = p.bindings.camera {
                 list.SetGraphicsRootConstantBufferView(c, self.camera(view));
+            }
+            if let Some(c) = p.bindings.previous {
+                list.SetGraphicsRootConstantBufferView(c, self.camera(0));
             }
         }
         p
@@ -374,9 +381,24 @@ impl ContextState<'_> {
         t.depth.set(list, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         t.msaa.begin(list);
         let depth = t.dsv.cpu(MAIN_DEPTH);
-        bind(list, Some(t.msaa.rtv), Some(depth));
+        if let Some(history) = &mut t.history {
+            let motion = &mut history.motion;
+            let targets = [t.msaa.rtv, motion.rtv];
+            motion.begin(list);
+            // SAFETY: Full-size 4x MSAA targets are in render-target state.
+            unsafe {
+                list.OMSetRenderTargets(2, Some(targets.as_ptr()), false, Some(&depth));
+            }
+        } else {
+            bind(list, Some(t.msaa.rtv), Some(depth));
+        }
         clear(list, depth);
         self.geometry(list, Pass::Scene, 0);
+        if let Some(history) = &mut t.history {
+            let motion = &mut history.motion;
+            bind(list, Some(t.msaa.rtv), Some(depth));
+            motion.sample(list);
+        }
         self.triangle(list, Pass::Sky, 0, self.tables.sky);
     }
     fn resolve(&self, list: &List, t: &mut Targets, sprites: u32) {
@@ -402,11 +424,17 @@ impl ContextState<'_> {
         }
         t.hdr.set(list, SAMPLED);
     }
+    fn history(&self, list: &List, output: &mut targets::Colour, table: Handle) {
+        output.begin(list);
+        bind(list, Some(output.rtv), None);
+        self.triangle(list, Pass::Accumulate, 0, table);
+        output.sample(list);
+    }
     fn scatter(&self, list: &List, t: &mut Targets) {
         viewport(list, t.half);
         t.glow.begin(list);
         bind(list, Some(t.glow.rtv), None);
-        self.triangle(list, Pass::Scatter, 0, self.tables.scatter);
+        self.triangle(list, Pass::Scatter, 0, self.post.scatter);
         t.glow.sample(list);
     }
     fn finish(
@@ -420,7 +448,7 @@ impl ContextState<'_> {
         if lens {
             t.film.begin(list);
             bind(list, Some(t.film.rtv), None);
-            self.triangle(list, Pass::Film, 0, self.tables.develop);
+            self.triangle(list, Pass::Film, 0, self.post.develop);
             t.film.sample(list);
         }
         let back = if let Some(surface) = surface {
@@ -445,7 +473,7 @@ impl ContextState<'_> {
         if lens {
             self.triangle(list, Pass::Focus, 0, self.tables.focus);
         } else {
-            self.triangle(list, Pass::Finish, 0, self.tables.develop);
+            self.triangle(list, Pass::Finish, 0, self.post.develop);
         }
         if let Some(b) = back {
             transition(
@@ -469,7 +497,12 @@ pub(super) fn record(
 ) -> Result<Option<transfer::Readback>> {
     let gi = frame.bounce_passes.unwrap_or(0) as usize;
     ensure!(gi <= 2, "Invalid bounce pass count");
-    s.slots[i].write(d, frame, !s.targets.lights_ready)?;
+    s.slots[i].write(
+        d,
+        frame,
+        !s.targets.lights_ready,
+        s.accumulate.as_ref().map(|_| &mut s.history),
+    )?;
     let time = options.timestamp_row.is_some();
     mark(slot, time);
     s.targets.inputs(i, slot, frame.wind)?;
@@ -479,6 +512,8 @@ pub(super) fn record(
     let ctx = ContextState {
         slots: &s.slots[i],
         programs: &s.programs,
+        accumulate: s.accumulate.as_ref(),
+        post: s.tables.post[s.history.next],
         tables: &s.tables,
         assets: &s.assets,
         draws: &s.packets,
@@ -519,6 +554,12 @@ pub(super) fn record(
         mark(slot, time);
     }
     mark(slot, time);
+    if let Some(pair) = &mut t.history {
+        let table = ctx.post.accumulate.context("Missing history table")?;
+        ctx.history(&slot.list, &mut pair.colour[s.history.next], table);
+        s.history.next ^= 1;
+        mark(slot, time);
+    }
     if frame.scatter {
         ctx.scatter(&slot.list, t);
     }

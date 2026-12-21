@@ -23,21 +23,21 @@ struct Surface{
     @location(4) extra:vec3f,
     @location(5) @interpolate(flat) style:vec4f,
     @location(6) local:vec3f,
+    @location(7) motion:vec2f,
 }
-@vertex fn model(v:Vertex)->Surface{
+fn posed(v:Vertex, field:texture_3d<f32>, origin:vec3f, t:f32)->vec3f{
     let kind=u32(v.style.w);
     let m=mat3x3f(v.x.xyz,v.y.xyz,v.z.xyz);
     let centre=vec3f(v.x.w,v.y.w,v.z.w);
     let rel=m*v.position;
     var p=centre+rel;
-    let t=g.frame.x;
     if g.frame.y<3. && kind>=2u && kind<=8u{
-        let root=wind_flex(centre+vec3f(0.,2.,0.),g.focus.xyz);
+        let root=bend_at(field,centre+vec3f(0.,2.,0.),origin);
         let h=max(0.,rel.y);
         if kind<=4u{
             let pivot=m*(v.hinge.xyz*31.999);
             let phase=dot(pivot+centre,vec3f(0.84,0.39,1.61));
-            let branch=wind_flex(centre+pivot,g.focus.xyz);
+            let branch=bend_at(field,centre+pivot,origin);
             let height=clamp(h*0.085,0.,1.);
             let stem=root*h*(0.009+height*0.016);
             let w=v.hinge.w*(0.069+0.023*sin(phase+t*4.1));
@@ -54,9 +54,14 @@ struct Surface{
             p+=root*(h*factor*flutter);
         }
     }else if g.frame.y<3. && kind==11u{
-        let v0=wind_flex(p,g.focus.xyz);
+        let v0=bend_at(field,p,origin);
         p+=v0*(0.058*v.hinge.x);
     }
+    return p;
+}
+fn base_model(v:Vertex)->Surface{
+    let m=mat3x3f(v.x.xyz,v.y.xyz,v.z.xyz);
+    let p=posed(v,world_wind,g.focus.xyz,g.frame.x);
     var clip:vec4f;
     if g.frame.y>=3.{
         let face=u32(g.frame.y)-3u;
@@ -71,8 +76,9 @@ struct Surface{
             (z-g.lens.z)*g.lens.w/(g.lens.w-g.lens.z),z);
     }
     let n=safe_dir(m*v.normal.xyz);
-    return Surface(clip,p,n,vec4f(safe_dir(m*v.tangent.xyz),v.normal.w),v.uv,v.hinge.xyz,v.style,v.position);
+    return Surface(clip,p,n,vec4f(safe_dir(m*v.tangent.xyz),v.normal.w),v.uv,v.hinge.xyz,v.style,v.position,vec2f(0.));
 }
+@vertex fn model(v:Vertex)->Surface{return base_model(v);}
 @fragment fn occlude(v:Surface){
     if flags.x>0. && textureSample(base_map,tile,v.uv,0).a<0.48{discard;}
 }

@@ -129,7 +129,13 @@ frame may repeat a simulation tick. Both arrays exclude their own
 | `upload_pages`, `upload_bytes`, `upload_ns` | First GPU use of pages in this residency period. Includes allocation, CPU copy and recording any copy commands. The warmup also includes generated geometry. |
 | `index_ns` | CPU bounds checks for newly used index ranges. Existing pages can expose a new range. |
 | `wind_updated`, `gpu.wind_ns`, `gpu.mesh_ns` | Whether the wind volume was refreshed and the GPU intervals bracketing frame inputs and mesh copies. Frame inputs also initialize render targets at startup. An empty interval may have a small nonzero cost. |
+| `gpu.history_ns` | [Wind history](direct-forest.md#wind-history) filter within the scattering interval, present only when enabled and timed. The extra geometry work runs in the main pass. |
 | `gpu.including_transfers_ns` | Two input intervals plus the ten rendering stages. The existing `gpu_ns.total` still measures those ten stages alone. |
+
+The upload groups report `gpu_ns.history` only when every row has a
+history measurement. Otherwise this summary is null or absent. Include
+the cost of preserving the prior wind field in `gpu.wind_ns`. Adding
+the history breakdown to the frame total would double count it.
 
 The renderer uses [direct queue timestamps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing)
 and reads each slot after its existing fence completes. It adds two marks

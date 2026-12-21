@@ -7,8 +7,12 @@ editor, account or network connection. Keep the files together.
 
 Open **Start.cmd** to walk around camp, **Tour.cmd** to follow the
 stream, or **Night.cmd** for the same tour by firelight. **Lean.cmd**
-reduces rendering cost. These shortcuts and **Shoot.cmd** select the
-native Direct3D 12 renderer explicitly.
+reduces rendering cost. **Temporal.cmd** starts the same walkable scene
+with optional wind motion tracking. Press T to follow the tour in this
+mode. Compare the treetops while moving. Look for any lingering
+outlines near fast needles or the fire. This mode uses additional
+GPU time and about 63 MiB of extra image memory at 1080p.
+All shortcuts select the native Direct3D 12 renderer.
 
 Hold the right mouse button and drag to look. Walk with WASD, use
 Left Shift for speed and C to crouch. Use the mouse wheel to change
@@ -19,7 +23,7 @@ P prints the camera to the terminal. Press Escape to quit.
 
 ## Frame rate
 
-The four player shortcuts read display.json and start at 60 FPS.
+The player shortcuts read display.json and start at 60 FPS.
 Keep version at 1. Change fps to an integer from 1 through 1000
 or the string "unlimited". F11 cycles the limit for this session.
 The display and driver can also limit throughput.
@@ -32,11 +36,18 @@ window active until it closes. Use a new output name for each run.
 ## Photographs and local settings
 
 **Shoot.cmd** writes a new album of twelve 1080p PNGs and a local
-copy of its settings. Leave at least 120 MiB free. Wait for the
+copy of its settings. **Shoot-4K.cmd** captures at 3840 × 2160. Allow
+120 MiB for 1080p or 480 MiB for 4K. These stills use independent frames.
+Wait for the
 check to finish and open the indicated REPORT.md or the PNGs.
 For a single native shot, give the command a fresh destination.
 
-    .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --size 1440 shot fir-creek.tvf crossing new-shot
+    .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --size 2160 shot fir-creek.tvf crossing new-shot
+
+Record and repeat a short sequence with wind tracking in PowerShell.
+
+    .\taktvale-3d.exe --effects fire.json creek --scene scene.json --temporal wind --size 1080 clip fir-creek.tvf walk 295 24 1 walk-detail
+    .\taktvale-3d.exe creek retake fir-creek.tvf walk-detail walk-repeat
 
 Edit scene.json for the forest, cameras and lighting, fire.json
 for the campfire effects, and display.json for the FPS limit.

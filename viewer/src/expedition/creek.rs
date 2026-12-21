@@ -43,9 +43,17 @@ pub fn run(mut args: &[String]) -> Result<()> {
     let mut omit = None;
     let mut backend = None;
     let mut validation = None;
+    let mut temporal = None;
     let mut dxc = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
+            "--temporal" if temporal.is_none() => {
+                temporal = Some(match v.as_str() {
+                    "wind" => true,
+                    "off" => false,
+                    _ => bail!("Choose --temporal wind or off"),
+                })
+            }
             "--backend" if backend.is_none() => backend = Some(v.as_str()),
             "--validation" if validation.is_none() => validation = Some(v.as_str()),
             "--dxc" if dxc.is_none() => dxc = Some(v.as_str()),
@@ -95,7 +103,11 @@ pub fn run(mut args: &[String]) -> Result<()> {
             ),
         "Use --backend, --dxc and --validation only with a rendering command"
     );
-    let backend = Selection::parse(backend, dxc, validation)?;
+    ensure!(
+        temporal.is_none() || matches!(op, "play" | "tour" | "trace" | "clip" | "retake"),
+        "Use --temporal with play, tour, trace, clip or retake"
+    );
+    let backend = Selection::parse(backend, dxc, validation)?.with_history(temporal)?;
     ensure!(
         omit.is_none() || op == "trace",
         "Use --omit only with trace"
@@ -220,7 +232,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {
@@ -240,6 +252,8 @@ fn geometry(site: &Arc<Site>, backend: Selection) -> Mesh {
         creek_backend: backend.reference,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_native: backend.native,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        creek_temporal: backend.temporal.unwrap_or(false),
         ..Default::default()
     }
 }

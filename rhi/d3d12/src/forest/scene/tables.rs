@@ -11,9 +11,15 @@ pub(super) struct Tables {
     pub simulate: [Handle; IN_FLIGHT],
     pub particle_output: Handle,
     pub fire: Handle,
+    pub post: [PostTables; 2],
+    pub focus: Handle,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PostTables {
+    pub accumulate: Option<Handle>,
     pub scatter: Handle,
     pub develop: Handle,
-    pub focus: Handle,
 }
 
 fn raw_srv(d: &ID3D12Device, buffer: &ID3D12Resource, to: D3D12_CPU_DESCRIPTOR_HANDLE) {
@@ -50,7 +56,9 @@ impl Tables {
         let heap = Heap::new(
             d,
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-            64 + 32 * assets.sets.len() as u32,
+            // Each material needs two shadow SRVs and three scene tables
+            // with up to ten SRVs each. The remaining tables are shared.
+            96 + 32 * assets.sets.len() as u32,
         )?;
         let mut next = 0;
         // Allocate immutable tables in root-signature order. The three GI
@@ -66,11 +74,37 @@ impl Tables {
                     (0, 5) => ambient.srv(d, to, false),
                     (0, 7) => t.local.texture.srv(d, to, true),
                     (0, 25) => t.wind.texture.srv(d, to, false),
+                    (0, 30) => t
+                        .history
+                        .as_ref()
+                        .expect("Wind tracking")
+                        .wind
+                        .texture
+                        .srv(d, to, false),
+                    (2, 3) => t
+                        .history
+                        .as_ref()
+                        .expect("Motion target")
+                        .motion
+                        .image
+                        .texture
+                        .srv(d, to, false),
                     (0, 27) => raw_srv(d, &slots[slot].jobs, to),
                     (0, 29) => raw_srv(d, &t.sprites, to),
                     (1, i @ 0..=2) => assets.sets[material].maps[i as usize].srv(d, to, true),
                     (1, 4) if pass == Pass::Focus => t.film.image.texture.srv(d, to, false),
-                    (1, 4) => t.hdr.texture.srv(d, to, false),
+                    (1, 4) if pass == Pass::Accumulate => t.hdr.texture.srv(d, to, false),
+                    (1, 4) => {
+                        if let Some(pair) = &t.history {
+                            pair.colour[slot].image.texture.srv(d, to, false)
+                        } else {
+                            t.hdr.texture.srv(d, to, false)
+                        }
+                    }
+                    (2, 1) => t.history.as_ref().expect("Previous frame").colour[slot ^ 1]
+                        .image
+                        .texture
+                        .srv(d, to, false),
                     (1, 5) => t.depth.texture.srv(d, to, false),
                     (1, 6) => t.reflection.image.texture.srv(d, to, false),
                     (1, 7) => t.glow.image.texture.srv(d, to, false),
@@ -85,7 +119,16 @@ impl Tables {
         for material in 0..assets.sets.len() {
             shadow.push(table(Pass::Shadow, material, 0, 0));
             model.push(std::array::from_fn(|gi| {
-                table(Pass::Scene, material, gi, 0)
+                table(
+                    if t.history.is_some() {
+                        Pass::TrackPlants
+                    } else {
+                        Pass::Scene
+                    },
+                    material,
+                    gi,
+                    0,
+                )
             }));
         }
         let light = [
@@ -96,8 +139,13 @@ impl Tables {
         let sky = table(Pass::Sky, 0, 0, 0);
         let simulate = std::array::from_fn(|i| table(Pass::SimulateEffects, 0, 0, i));
         let fire = table(Pass::Embers, 0, 0, 0);
-        let scatter = table(Pass::Scatter, 0, 0, 0);
-        let develop = table(Pass::Finish, 0, 0, 0);
+        let mut post = |i| PostTables {
+            accumulate: t.history.as_ref().map(|_| table(Pass::Accumulate, 0, 0, i)),
+            scatter: table(Pass::Scatter, 0, 0, i),
+            develop: table(Pass::Finish, 0, 0, i),
+        };
+        let first = post(0);
+        let post = [first, if t.history.is_some() { post(1) } else { first }];
         let focus = table(Pass::Focus, 0, 0, 0);
         let particle_output = heap.gpu(next);
         let mut view = D3D12_UNORDERED_ACCESS_VIEW_DESC {
@@ -124,8 +172,7 @@ impl Tables {
             simulate,
             particle_output,
             fire,
-            scatter,
-            develop,
+            post,
             focus,
         })
     }

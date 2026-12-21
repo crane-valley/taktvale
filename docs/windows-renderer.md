@@ -189,7 +189,13 @@ incompatible changes. Test still views, camera motion, animation,
 moving branches, hair and fabric, particles, camera-relative rebasing,
 resolution changes and multiple simultaneous cameras.
 
-Implement a native path first. Translate that contract at the edge for
+The [Fir Creek trial](direct-forest.md#wind-history) implements the first
+single-view subset on the direct queue. It tracks camera and wind motion
+at the output resolution. Coverage changes, animated actors and
+translucent motion need further work before sharing that implementation
+with other worlds or treating it as a general velocity buffer.
+
+Translate the complete contract at the edge for
 optional [DLSS](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS.md)
 or [FSR](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/)
 after separate capability, license and distribution checks. Composite

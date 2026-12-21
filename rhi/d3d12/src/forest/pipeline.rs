@@ -35,6 +35,10 @@ pub(crate) enum Pass {
     TerrainMirror,
     Plants,
     PlantsMirror,
+    Accumulate,
+    TrackProps,
+    TrackPlants,
+    TrackTerrain,
 }
 
 pub(crate) struct Pipeline {
@@ -60,6 +64,7 @@ struct Draw {
     samples: u32,
     particles: bool,
     alpha_to_coverage: bool,
+    motion: bool,
 }
 
 impl Pass {
@@ -81,6 +86,10 @@ impl Pass {
             SimulateEffects => return None,
             Embers => ("sprite_vertex", "embers", Depth::Read, HDR, MSAA),
             SpriteColour => ("sprite_vertex", "sprite_colour", Depth::Read, HDR, MSAA),
+            TrackProps => ("moving_model", "moving_prop", Depth::Write, HDR, MSAA),
+            TrackPlants => ("moving_model", "moving_plant", Depth::Write, HDR, MSAA),
+            TrackTerrain => ("model", "moving_ground", Depth::Write, HDR, MSAA),
+            Accumulate => ("fullscreen", "accumulate", Depth::Off, HDR, 1),
             Scatter => ("fullscreen", "scatter", Depth::Off, HDR, 1),
             Finish => ("fullscreen", "develop", Depth::Off, output, 1),
             Film => ("fullscreen", "develop", Depth::Off, HDR, 1),
@@ -93,7 +102,11 @@ impl Pass {
             color,
             samples,
             particles: matches!(self, Embers | SpriteColour),
-            alpha_to_coverage: matches!(self, Scene | Terrain | Plants),
+            alpha_to_coverage: matches!(
+                self,
+                Scene | Terrain | Plants | TrackProps | TrackPlants | TrackTerrain
+            ),
+            motion: matches!(self, TrackProps | TrackPlants | TrackTerrain),
         })
     }
 }
@@ -119,7 +132,7 @@ impl Pipeline {
             device,
             &bindings,
             tile_anisotropy,
-            draw.is_some_and(|draw| draw.vertex == "model"),
+            draw.is_some_and(|draw| matches!(draw.vertex, "model" | "moving_model")),
         )
         .with_context(|| format!("{pass:?} root signature"))?;
         let state = match draw {
@@ -191,6 +204,9 @@ fn graphics(
     let depth_enabled = draw.depth != Depth::Off;
     let mut rtv_formats = [DXGI_FORMAT_UNKNOWN; 8];
     rtv_formats[0] = draw.color;
+    if draw.motion {
+        rtv_formats[1] = DXGI_FORMAT_R16G16_FLOAT;
+    }
     let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
         pRootSignature: ManuallyDrop::new(Some(root.clone())),
         VS: bytecode(draw.vertex),
@@ -224,7 +240,7 @@ fn graphics(
             FrontFace: stencil,
             BackFace: stencil,
         },
-        InputLayout: if draw.vertex == "model" {
+        InputLayout: if matches!(draw.vertex, "model" | "moving_model") {
             D3D12_INPUT_LAYOUT_DESC {
                 pInputElementDescs: input.as_ptr(),
                 NumElements: input.len() as u32,
@@ -233,7 +249,7 @@ fn graphics(
             D3D12_INPUT_LAYOUT_DESC::default()
         },
         PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
-        NumRenderTargets: u32::from(draw.color != DXGI_FORMAT_UNKNOWN),
+        NumRenderTargets: u32::from(draw.color != DXGI_FORMAT_UNKNOWN) + u32::from(draw.motion),
         RTVFormats: rtv_formats,
         DSVFormat: if depth_enabled {
             DEPTH

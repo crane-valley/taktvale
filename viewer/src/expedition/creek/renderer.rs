@@ -14,12 +14,27 @@ use std::{sync::Arc, time::Instant};
 use winit::window::Window;
 
 pub(super) struct Selection {
+    pub temporal: Option<bool>,
     #[cfg(not(fir_creek_standalone))]
     pub reference: backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub native: Option<taktvale_d3d12::Validation>,
 }
 impl Selection {
+    pub fn with_history(mut self, enabled: Option<bool>) -> Result<Self> {
+        if enabled == Some(true) {
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            ensure!(
+                self.native.is_some(),
+                "Wind history requires --backend native"
+            );
+            #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+            anyhow::bail!("Wind history requires native D3D12");
+        }
+        self.temporal = enabled;
+        Ok(self)
+    }
+
     pub fn parse(name: Option<&str>, dxc: Option<&str>, validation: Option<&str>) -> Result<Self> {
         #[cfg(fir_creek_standalone)]
         let name = name.or(Some("native"));
@@ -41,6 +56,7 @@ impl Selection {
                     #[cfg(not(fir_creek_standalone))]
                     reference: Default::default(),
                     native: Some(mode),
+                    temporal: None,
                 });
             }
             #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
@@ -56,6 +72,7 @@ impl Selection {
             );
             Ok(Self {
                 reference: backend::Selection::parse(name, dxc)?,
+                temporal: None,
                 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
                 native: None,
             })
@@ -82,6 +99,15 @@ macro_rules! dispatch {
 }
 
 impl Client {
+    pub(super) fn reset_history(&self) {
+        match self {
+            #[cfg(not(fir_creek_standalone))]
+            Self::Reference(..) => {}
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            Self::Native(device) => device.reset_history(),
+        }
+    }
+
     pub(super) fn camera(mesh: &Mesh, size: [u32; 2], _benchmark: bool) -> Result<Self> {
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         if let Some(mode) = mesh.creek_native {
@@ -265,6 +291,27 @@ mod tests {
             assert!(Selection::parse(Some(name), None, None).is_err());
         }
         assert!(Selection::parse(None, Some("dxc"), None).is_err());
+    }
+
+    #[test]
+    fn history_preserves_the_requested_renderer() {
+        let base = || Selection::parse(None, None, None).unwrap();
+        assert_eq!(base().temporal, None);
+        assert_eq!(
+            base().with_history(Some(false)).unwrap().temporal,
+            Some(false)
+        );
+        #[cfg(not(fir_creek_standalone))]
+        assert!(base().with_history(Some(true)).is_err());
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        assert_eq!(
+            Selection::parse(Some("native"), None, None)
+                .unwrap()
+                .with_history(Some(true))
+                .unwrap()
+                .temporal,
+            Some(true)
+        );
     }
 
     #[test]

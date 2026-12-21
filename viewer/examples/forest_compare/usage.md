@@ -67,3 +67,40 @@ The `comparison` field reports `pack-images` or `pack-timing`.
 The tool cannot tell which assets changed from the two hashes. Record
 the cook inputs and inspect the changed regions separately. Use the
 ordinary `images` and `timing` modes for renderer changes with a fixed pack.
+
+## Compare temporal stability against a spatial reference
+
+    cargo run --frozen --release --no-default-features --example forest_compare -- stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H]
+
+Use clips with at least two frames and the same camera schedule and
+rendering inputs. Capture the reference at twice the width and height
+and leave temporal rendering disabled there. The subject can use the
+default renderer or the `wind-v1` temporal mode with a stride of at most four
+ticks. Check the same scene,
+ticks, lenses, wind, light, look, pack, executable, shaders, renderer,
+compiler and adapter. The command verifies capture sidecars, frame
+order, image dimensions and each decoded pixel digest. It checks
+each renderer target size against its own clip before allowing the
+size difference. All other renderer evidence must agree apart from
+the recognized subject temporal key.
+
+The optional ROI uses subject pixel coordinates from the top left.
+An omitted ROI uses the complete subject frame. The reference is
+box averaged in linear light over the corresponding 2 × 2 source
+pixels. The output reports absolute same-time luminance error and
+magnitudes of the first and second differences of the signed error.
+The second difference requires three frames. Per-pixel p95 and p99
+use 1/4096 luminance bins. PNGs are decoded sequentially and only
+luminance in the current ROI plus per-pixel history is retained.
+
+The edge gradient ratio compares the subject and reference at strong
+reference edges. The report also counts reference edges that disappear
+while a subject edge remains, and newly visible reference edges that
+remain weak in the subject. An empty cohort returns a null fraction.
+Both fractions are clues for reviewing the paired images. Thin
+geometry, disocclusion, the spatial reference filter, and differences
+in edge placement can also produce these signals. Use a static
+camera and controlled wind to study foliage shimmer. A walking
+clip measures residual changes relative to the matching reference
+in screen coordinates. Keep flames and interface elements outside
+the ROI if the question concerns foliage.

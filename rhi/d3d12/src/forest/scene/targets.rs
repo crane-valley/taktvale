@@ -67,6 +67,12 @@ pub(super) const MAIN_DEPTH: u32 = 14;
 pub(super) const EMBER_DEPTH: u32 = 15;
 pub(super) const MIRROR_DEPTH: u32 = 16;
 
+pub(super) struct TemporalTargets {
+    pub colour: [Colour; 2],
+    pub motion: Colour,
+    pub wind: Attachment,
+}
+
 pub(super) struct Targets {
     pub size: [u32; 2],
     pub half: [u32; 2],
@@ -84,6 +90,7 @@ pub(super) struct Targets {
     pub reflection: Colour,
     pub msaa: Colour,
     pub hdr: Attachment,
+    pub history: Option<TemporalTargets>,
     pub glow: Colour,
     pub film: Colour,
     pub output: Option<Colour>,
@@ -92,7 +99,13 @@ pub(super) struct Targets {
     _rtv: Heap,
 }
 impl Targets {
-    pub fn new(d: &ID3D12Device, size: [u32; 2], lean: bool, offscreen: bool) -> Result<Self> {
+    pub fn new(
+        d: &ID3D12Device,
+        size: [u32; 2],
+        lean: bool,
+        offscreen: bool,
+        temporal: bool,
+    ) -> Result<Self> {
         ensure!(
             size.iter().all(|v| (1..=8192).contains(v)),
             "Unsupported forest output extent"
@@ -127,7 +140,11 @@ impl Targets {
             .texture
             .dsv(d, dsv.cpu(MIRROR_DEPTH), 0, false);
 
-        let rtv = Heap::new(d, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 8)?;
+        let rtv = Heap::new(
+            d,
+            D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+            if temporal { 11 } else { 8 },
+        )?;
         let one = |i, dims| Colour::new(d, rtv.cpu(i), dims, HDR, 1);
         let gi = [bounce_side; 2];
         let bounce = [one(0, gi)?, one(1, gi)?, one(2, gi)?];
@@ -138,6 +155,18 @@ impl Targets {
         let output = offscreen
             .then(|| Colour::new(d, rtv.cpu(7), size, OFFSCREEN, 1))
             .transpose()?;
+        let history = if temporal {
+            Some(TemporalTargets {
+                colour: [one(8, size)?, one(9, size)?],
+                motion: Colour::new(d, rtv.cpu(10), size, DXGI_FORMAT_R16G16_FLOAT, MSAA)?,
+                wind: Attachment {
+                    texture: Texture::new(d, field, D3D12_RESOURCE_STATE_COPY_DEST, None)?,
+                    state: D3D12_RESOURCE_STATE_COPY_DEST,
+                },
+            })
+        } else {
+            None
+        };
         let hdr = Attachment {
             texture: Texture::new(
                 d,
@@ -171,6 +200,7 @@ impl Targets {
             reflection,
             msaa,
             hdr,
+            history,
             glow,
             film,
             output,
@@ -180,24 +210,48 @@ impl Targets {
         })
     }
 
+    fn keep_wind(&mut self, list: &List) {
+        if let Some(history) = &mut self.history {
+            let old = &mut history.wind;
+            self.wind.set(list, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            old.set(list, D3D12_RESOURCE_STATE_COPY_DEST);
+            // SAFETY: Both volumes have identical layouts and live on this direct queue.
+            unsafe {
+                list.CopyResource(&old.texture.raw, &self.wind.texture.raw);
+            }
+            old.set(list, SAMPLED);
+        }
+    }
+
     pub fn inputs(&mut self, i: usize, slot: &Slot, wind: Option<&[u8]>) -> Result<()> {
         let list = &slot.list;
         if !self.lights_ready {
             // Disabled branches can still have descriptors visible to the pixel shader.
+            if let Some(pair) = &mut self.history {
+                pair.colour[1].begin(list);
+                pair.colour[1].sample(list);
+            }
             for target in [&mut self.reflection, &mut self.glow, &mut self.bounce[0]] {
                 target.begin(list);
                 target.sample(list);
             }
+        }
+        let first_wind = !self.wind_ready;
+        if !first_wind {
+            self.keep_wind(list);
         }
         if let Some(data) = wind {
             self.wind.set(&slot.list, D3D12_RESOURCE_STATE_COPY_DEST);
             // SAFETY: Queue::start has retired slot i. Each slot has its own
             // staging memory and all copies target the same ordered wind field.
             unsafe { self.wind_uploads[i].record(&slot.list, data)? };
-            self.wind.set(&slot.list, SAMPLED);
             self.wind_ready = true;
         }
         ensure!(self.wind_ready, "Wind volume missing on first frame");
+        if first_wind {
+            self.keep_wind(list);
+        }
+        self.wind.set(list, SAMPLED);
         Ok(())
     }
 }

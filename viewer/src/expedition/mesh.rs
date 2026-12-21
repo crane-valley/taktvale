@@ -44,6 +44,8 @@ pub struct Mesh {
     pub creek_backend: crate::gpu::backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_native: Option<taktvale_d3d12::Validation>,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub creek_temporal: bool,
     #[cfg(not(fir_creek_standalone))]
     pub build: Option<Box<crate::stream::Build>>,
     #[cfg(not(fir_creek_standalone))]

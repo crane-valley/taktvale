@@ -50,6 +50,7 @@ const PROGRAMS: [Pass; 19] = {
 fn pipelines(
     device: &ID3D12Device,
     full: bool,
+    temporal: bool,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
 ) -> Result<Vec<Pipeline>> {
     let mut programs = Vec::with_capacity(PROGRAMS.len() + 1);
@@ -58,6 +59,12 @@ fn pipelines(
             pass as usize == programs.len(),
             "Unexpected pipeline slot for {pass:?}"
         );
+        let pass = match pass {
+            Pass::Scene if temporal => Pass::TrackProps,
+            Pass::Terrain if temporal => Pass::TrackTerrain,
+            Pass::Plants if temporal => Pass::TrackPlants,
+            _ => pass,
+        };
         programs.push(Pipeline::new(
             device,
             pass,
@@ -73,7 +80,7 @@ fn pipelines(
 
 pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {
     let start = Instant::now();
-    let programs = pipelines(&platform.device, true, OUTPUT).inspect_err(|_| {
+    let programs = pipelines(&platform.device, true, false, OUTPUT).inspect_err(|_| {
         if let Err(e) = platform.check_messages() {
             eprintln!("{e:#}");
         }
