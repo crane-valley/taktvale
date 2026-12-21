@@ -46,7 +46,7 @@ fn lantern(m: &mut Mesh, at: V, size: f32) {
     m.firelight(at, 5.3 * size, 0xffac58, 1.92, 0.15);
 }
 
-fn marker(m: &mut Mesh, p: V, h: f32) {
+pub(super) fn marker(m: &mut Mesh, p: V, h: f32) {
     m.taper(p - Y * 0.26, p + Y * 0.59, [0.47, 0.29], 7, 0x9f8d76, 14.);
     m.taper(p + Y * 0.47, p + Y * h, [0.125, 0.077], 8, 0x6a4128, WOOD);
     m.rod(

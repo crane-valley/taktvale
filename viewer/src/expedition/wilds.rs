@@ -1,7 +1,7 @@
 //! A playable observation trail. Gameplay uses the same integer inputs as the CLI.
 mod album;
-mod fauna;
-mod land;
+pub(crate) mod fauna;
+pub(crate) mod land;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -74,8 +74,8 @@ impl Journey {
 }
 struct Walk {
     sky: Mesh,
-    terrain: RefCell<Trail>,
-    chart: Chart,
+    terrain: RefCell<Trail<'static>>,
+    chart: Chart<'static>,
     game: Journey,
     frames: u32,
     limit: u32,

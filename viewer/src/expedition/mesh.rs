@@ -47,6 +47,24 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    pub(crate) fn offset_actors(&mut self, delta: V) {
+        for v in self.data.as_chunks_mut::<40>().0 {
+            for (k, x) in delta.array().into_iter().enumerate() {
+                let bytes = &mut v[k * 4..k * 4 + 4];
+                let p = f32::from_ne_bytes((&*bytes).try_into().unwrap());
+                bytes.copy_from_slice(&(p + x).to_ne_bytes());
+            }
+        }
+        for draw in &mut self.draws {
+            draw.translate(delta);
+        }
+        for light in &mut self.lights {
+            light.at = light.at + delta;
+        }
+        for (at, _) in &mut self.feet {
+            *at = *at + delta;
+        }
+    }
     pub fn light(&mut self, at: V, radius: f32, colour: u32, intensity: f32) {
         self.firelight(at, radius, colour, intensity, 0.);
     }

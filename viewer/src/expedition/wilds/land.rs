@@ -17,7 +17,8 @@ const MEMORY: usize = 112 * 1024 * 1024;
 const M: i32 = 4096;
 const BANK: f32 = 0.;
 #[derive(Clone, Copy)]
-pub(super) struct Chart {
+pub(crate) struct Chart<'a> {
+    pub(crate) land: Option<&'a taktvale_action::frontier::Land>,
     origin: Coord,
     seed: u32,
 }
@@ -35,20 +36,52 @@ fn dye(a: u32, b: u32, u: f32) -> V {
     V::rgb(a).blend(V::rgb(b), u.clamp(0., 1.))
 }
 
-impl Chart {
+impl<'a> Chart<'a> {
+    pub(crate) fn expedition(start: Coord, land: &'a taktvale_action::frontier::Land) -> Self {
+        Self {
+            land: Some(land),
+            ..Self::new(start, land.seed)
+        }
+    }
+    pub(crate) fn cell(self, at: Coord) -> V {
+        self.feet(taktvale_action::frontier::units(at))
+    }
+    fn reserved(self, x: f32, z: f32, margin: f32) -> bool {
+        let Some(land) = self.land else {
+            return false;
+        };
+        let [i, j] = self.origin;
+        let close = |q: Coord| {
+            ((q[0] - i) as f32 - x)
+                .abs()
+                .max(((q[1] - j) as f32 - z).abs())
+        };
+        close(land.landmark(taktvale_action::frontier::Kind::Den)) <= 17.5 + margin
+            || land.sites.iter().any(|s| close(s.at) < 1.2 + margin)
+            || land.props.iter().any(|p| close(p.at) < 0.86 + margin)
+    }
     pub(super) fn new(origin: Coord, seed: u32) -> Self {
         Self {
+            land: None,
             origin: region(origin).map(|v| v * 64),
             seed,
         }
     }
-    pub(super) fn feet(self, at: Coord) -> V {
+    pub(crate) fn feet(self, at: Coord) -> V {
         let [x, z] = std::array::from_fn(|i| {
             (i64::from(at[i]) - i64::from(self.origin[i]) * i64::from(M)) as f32 / M as f32
         });
         V(x, self.ground(x, z), z)
     }
     fn site(self, x: i32, z: i32) -> Site {
+        if let Some(land) = self.land {
+            let s = land.surface([x + self.origin[0], z + self.origin[1]]);
+            return Site {
+                y: s.height_cm as f32 / 100.,
+                trail: s.trail_cm as f32 / 100.,
+                bank: s.shore_cm as f32 / 100.,
+            };
+        }
         let a = f64::from(x + self.origin[0]);
         let b = f64::from(z + self.origin[1]);
         let bend = 3.5 * (a * 0.043).sin() + 2.2 * (a * 0.097 + 0.8).sin();
@@ -75,7 +108,7 @@ impl Chart {
             bank: shore,
         }
     }
-    pub(in crate::wilds) fn ground(self, x: f32, z: f32) -> f32 {
+    pub(crate) fn ground(self, x: f32, z: f32) -> f32 {
         let (i, j) = (x.floor() as i32, z.floor() as i32);
         let (u, v) = (x - i as f32, z - j as f32);
         let h = |a, b| self.site(i + a, j + b).y;
@@ -145,7 +178,36 @@ impl Chart {
             );
         }
         flora::grove(&mut m, self, left, top);
-        ruins::build(&mut m, self, left, top);
+        if let Some(land) = self.land {
+            use taktvale_action::frontier::PropKind;
+            for p in &land.props {
+                let x = p.at[0] - self.origin[0];
+                let z = p.at[1] - self.origin[1];
+                if !(left..left + STEP).contains(&x) || !(top..top + STEP).contains(&z) {
+                    continue;
+                }
+                let base = self.cell(p.at);
+                let mut rng = Noise::seed(self.hash(x, z));
+                match p.kind {
+                    PropKind::Pine => flora::pine(&mut m, base, 10.6, &mut rng),
+                    PropKind::Maple => flora::aspen(&mut m, base, 8.2, &mut rng),
+                    PropKind::Lantern => ruins::marker(&mut m, base, 3.46),
+                    PropKind::Boulder => {
+                        m.stone(base, V(1.42, 1.8, 1.26), 8, 0x706362, 14.);
+                        m.stone(base + Y * 0.97, V(1.16, 0.87, 1.16), 7, 0x849249, 14.);
+                        m.stone(
+                            base - X * 0.46 + Z * 0.77,
+                            V(0.74, 0.88, 0.73),
+                            6,
+                            0x615752,
+                            14.,
+                        );
+                    }
+                }
+            }
+        } else {
+            ruins::build(&mut m, self, left, top);
+        }
         m
     }
 }
@@ -173,8 +235,8 @@ fn ring(key: Coord, radius: i32, flora: bool) -> impl Iterator<Item = Key> {
     })
 }
 
-pub(super) struct Trail {
-    chart: Chart,
+pub(crate) struct Trail<'a> {
+    chart: Chart<'a>,
     centre: Option<Coord>,
     lean: bool,
     pool: BTreeMap<Key, Arc<Page>>,
@@ -186,8 +248,8 @@ pub(super) struct Trail {
     trimmed: usize,
     peak: usize,
 }
-impl Trail {
-    pub(super) fn new(chart: Chart, lean: bool) -> Self {
+impl<'a> Trail<'a> {
+    pub(crate) fn new(chart: Chart<'a>, lean: bool) -> Self {
         Self {
             chart,
             centre: None,
@@ -265,7 +327,7 @@ impl Trail {
         self.peak = self.peak.max(self.bytes);
         Ok(())
     }
-    pub(super) fn place(&mut self, feet: V, mesh: &mut Mesh) -> Result<()> {
+    pub(crate) fn place(&mut self, feet: V, mesh: &mut Mesh) -> Result<()> {
         let key = [feet.0, feet.2].map(|x| (x / PATCH as f32).floor() as i32);
         if self.centre != Some(key) {
             self.move_to(key)?;
@@ -314,12 +376,12 @@ impl Trail {
             .sort_by(|a, b| (a.at - feet).length().total_cmp(&(b.at - feet).length()));
         Ok(())
     }
-    pub(super) fn stats(&self) -> serde_json::Value {
+    pub(crate) fn stats(&self) -> serde_json::Value {
         serde_json::json!({"cpu_bytes":self.bytes,"peak_cpu_bytes":self.peak,"urgent":self.urgent,
             "prefetched":self.ready,"trimmed":self.trimmed,"resident":self.pool.len()})
     }
 }
-pub(super) fn horizon() -> Mesh {
+pub(crate) fn horizon() -> Mesh {
     let mut m = Mesh {
         pond: Some(BANK),
         ..Mesh::default()

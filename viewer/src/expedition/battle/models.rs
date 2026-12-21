@@ -25,46 +25,116 @@ impl Battle {
     pub(super) fn highlight(&mut self, checks: &[Check]) {
         let tick = self.display_tick();
         let h = self.timeline.hunt();
-        let s = h.state();
-        let zones = h.zones(s.boss, tick);
-        self.effects.retain(|fx| tick.saturating_sub(fx.tick) < 35);
-        for (trail, member) in self.trails.iter_mut().zip(&s.members) {
-            trail.update(h, member, tick);
-        }
-        for check in checks.iter().filter(|v| v.result == Decision::Hit) {
-            let hit = check.candidate;
-            let (at, colour) = match hit.zone {
-                Zone::Crown => (units(zones.crown.at) + Y * 0.92, AMBER),
-                Zone::Shell => {
-                    let q = units(s.members[hit.attacker as usize].body.feet().world());
-                    let p = units(zones.shell.at);
-                    (
-                        p + (q - p).unit() * 1.85 + Y * 0.56,
-                        TINT[hit.attacker as usize],
-                    )
-                }
-                Zone::Body => (
-                    units(s.members[hit.target as usize].body.feet().world()) + Y * 1.64,
-                    DANGER,
-                ),
-            };
-            self.effects.push(Effect {
-                tick,
-                at,
-                damage: hit.damage,
-                colour,
-                target: hit.target,
-                contact: streak::Contact::new(check),
-            });
-        }
+        update(h, tick, checks, &mut self.effects, &mut self.trails);
     }
     pub(super) fn bodies(&self, mode: Mode) -> Mesh {
         self.compose(mode, true)
     }
     pub(super) fn compose(&self, mode: Mode, markers: bool) -> Mesh {
+        Team {
+            hunt: self.timeline.hunt(),
+            stride: self.stride,
+            trails: &self.trails,
+            effects: &self.effects,
+            slot: self.slot,
+        }
+        .compose(mode, markers)
+    }
+}
+
+fn update(
+    h: &Hunt,
+    tick: u32,
+    checks: &[Check],
+    effects: &mut Vec<Effect>,
+    trails: &mut [streak::Trail; 4],
+) {
+    let s = h.state();
+    let zones = h.zones(s.boss, tick);
+    effects.retain(|fx| tick.saturating_sub(fx.tick) < 35);
+    for (trail, member) in trails.iter_mut().zip(&s.members) {
+        trail.update(h, member, tick);
+    }
+    for check in checks.iter().filter(|v| v.result == Decision::Hit) {
+        let hit = check.candidate;
+        let (at, colour) = match hit.zone {
+            Zone::Crown => (units(zones.crown.at) + Y * 0.92, AMBER),
+            Zone::Shell => {
+                let q = units(s.members[hit.attacker as usize].body.feet().world());
+                let p = units(zones.shell.at);
+                (
+                    p + (q - p).unit() * 1.85 + Y * 0.56,
+                    TINT[hit.attacker as usize],
+                )
+            }
+            Zone::Body => (
+                units(s.members[hit.target as usize].body.feet().world()) + Y * 1.64,
+                DANGER,
+            ),
+        };
+        effects.push(Effect {
+            tick,
+            at,
+            damage: hit.damage,
+            colour,
+            target: hit.target,
+            contact: streak::Contact::new(check),
+        });
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Encounter {
+    stride: [f32; 4],
+    trails: [streak::Trail; 4],
+    effects: Vec<Effect>,
+}
+impl Encounter {
+    pub fn advance(&mut self, before: &taktvale_action::hunt::State, h: &Hunt, checks: &[Check]) {
+        for (i, member) in h.state().members.iter().enumerate() {
+            let d =
+                units(member.body.feet().world()) - units(before.members[i].body.feet().world());
+            let step = d.0.hypot(d.2);
+            self.stride[i] = stride(self.stride[i], step);
+        }
+        update(
+            h,
+            h.state().tick.saturating_sub(1),
+            checks,
+            &mut self.effects,
+            &mut self.trails,
+        );
+    }
+    pub fn compose(&self, h: &Hunt, slot: usize, mode: Mode, markers: bool) -> Mesh {
+        Team {
+            hunt: h,
+            slot,
+            trails: &self.trails,
+            effects: &self.effects,
+            stride: self.stride,
+        }
+        .compose(mode, markers)
+    }
+}
+pub(super) fn stride(old: f32, step: f32) -> f32 {
+    if (0.001..0.5).contains(&step) {
+        (old + step * 3.2).rem_euclid(std::f32::consts::TAU)
+    } else {
+        0.
+    }
+}
+struct Team<'a> {
+    hunt: &'a Hunt,
+    stride: [f32; 4],
+    trails: &'a [streak::Trail; 4],
+    effects: &'a [Effect],
+    slot: usize,
+}
+impl Team<'_> {
+    fn compose(&self, mode: Mode, markers: bool) -> Mesh {
         let mut m = Mesh::default();
-        let tick = self.display_tick();
-        let h = self.timeline.hunt();
+        let h = self.hunt;
+        let tick = h.state().tick.saturating_sub(1);
         let state = h.state();
         let boss = state.boss;
         let flash = |slot| {
