@@ -12,7 +12,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 [Build a native play kit](docs/play-kit.md) with six playable worlds, editable scenes, two recordings and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
 
-| Sample | What you can try on Windows and Linux |
+| Sample | What you can try in the research builds |
 | --- | --- |
 | [Fir Creek](docs/fir-creek.md) | Walk from a sunlit stream to a woodland camp, compose a close-up and retake it after a JSON edit. This separate sample uses an optional [CC0 forest pack](docs/forest-pack.md). Build the [Windows kit](docs/fir-creek.md#windows-field-kit) for offline use. |
 | [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md) and [host a party](docs/emberford-party.md). [Recover a host](docs/emberford-recovery.md) and continue on another computer. |
@@ -42,6 +42,11 @@ The first fighter's heavy attack hits the crown for 42 damage on tick 62. The ne
 For a longer workflow, [find a failing schedule](docs/playtest.md), [reduce and replay it](docs/failures.md), [edit attack timing](docs/windup.md) and [compare the traces](docs/action.md#compare-two-runs). The [agent trials](docs/agent-trials/round-b/README.md) record the observed outcomes and remaining gaps.
 
 ## Engineering notes
+
+Windows x64 is the client and player-host target. Windows and Linux x64
+share the headless server. The existing Linux viewers remain useful for
+research. See the [target decisions](docs/engine-targets.md), [renderer
+comparison](docs/windows-renderer.md) and [Virtual Assets plan](docs/virtual-assets.md).
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.

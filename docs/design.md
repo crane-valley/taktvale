@@ -1,6 +1,6 @@
 # Taktvale engine design
 
-Design 0.3 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.4 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
@@ -28,6 +28,12 @@ Proofs        specifications and proofs for each ruleset and spatial model
 ```
 
 The local host plays both client and server roles in Phase 1. Phase 3 introduces [player hosting and dedicated servers](hosting.md) with one portable Rust server library. A player-hosted session has one authority even when the client and server share a process. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
+
+### Product targets and data ownership
+
+Use a Windows x64 client with a thin Rust rendering hardware interface (RHI) over Direct3D 12. The current wgpu and Vulkan renderer remains the [comparison path](windows-renderer.md). The client can host the same authority as a headless Windows or Linux dedicated server. Only the dedicated server is a Linux product target. Retain Linux proof, development, CI and reference viewer paths.
+
+The [shared simulation](engine-targets.md) owns collision, navigation, AI, resources and world progression. Presentation consumes immutable snapshots. Put gameplay shapes, navigation tiles and sampled motion in the common cook. Keep render geometry, textures, shaders and sound in client data. [Virtual Assets](virtual-assets.md) use stable UUIDs for logical references and BLAKE3-256 for new payload identities. Existing packs, external hashes, saves and replays keep their versioned contracts.
 
 ### What the core can assume
 

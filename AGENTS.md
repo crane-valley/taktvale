@@ -3,3 +3,11 @@ Use English for repository files, code comments, commit messages, and pull reque
 Follow [the language decisions](docs/languages.md). Use Rust for headless tools, verification and tests. Keep Python confined to required DCC integrations. Run `bash tools/check.sh quick` in the pinned Linux environment and the suite covering the change.
 
 Name directories, commands, milestones and reports after the capability they describe. Use source revisions and measured results for provenance.
+
+## Technology selection
+
+Choose technology for the workload and target hardware. Popularity, familiarity and novelty alone do not justify a choice.
+
+For significant decisions, check current primary sources and compare the baseline with credible alternatives, including an in-house implementation where it could help. Weigh performance, quality, security, memory use, CPU and GPU parallelism, dependencies, maintenance and how easily coding agents can edit and verify the result.
+
+Benchmark representative workloads under comparable conditions before claiming an advantage. Record the rationale, alternatives, evidence and any untested assumptions with the decision. Revisit it when requirements, hardware, available implementations or measurements change.

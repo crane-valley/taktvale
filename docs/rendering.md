@@ -11,6 +11,15 @@ inspection and walking. It shares the Vulkan device path, wind volume,
 particle simulation and image tools. Its terrain, material library,
 lighting passes and camera controls are specific to that scene.
 
+## Windows client direction
+
+Develop a thin Rust RHI over Direct3D 12 for Windows x64. The
+[comparison protocol](windows-renderer.md) keeps the current Vulkan
+renderer as a reference, adds the same wgpu version on DX12 and then
+compares a direct implementation. Record the actual adapter and
+features for each path. Test offline capture and interactive presentation
+separately. The sections below describe the existing renderer.
+
 ## Art and lighting
 
 - Give the sky, clouds, distant ridges, water and atmospheric haze a shared

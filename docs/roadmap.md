@@ -1,6 +1,6 @@
 # Taktvale development roadmap
 
-Plan 0.3 · [Engine design](design.md) · [Overview](../README.md)
+Plan 0.4 · [Engine design](design.md) · [Overview](../README.md)
 
 Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
 
@@ -28,6 +28,27 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 **Survival expedition.** [Emberford](emberford.md) links four travelers, editable terrain, solid props, the wildlife clock, resource contention and a shared hunt in one local replay. Exercise completion, failure and incomplete runs through the CLI and MCP. Checkpoints travel between Windows and Linux. The [3D client](emberford-player.md) records manual play, resumes a prefix and produces illustrated reports without opening a window. [Local parties](emberford-party.md) synchronize the journey on player and dedicated hosts and replay gaps across process restarts. [Expedition directories](emberford-recovery.md) preserve confirmed turns across host process loss and export verified histories across host platforms. Test machine failures, multi-machine routes and independent tasks separately.
 
+## Client, content and server work
+
+These tracks advance alongside the playable experiments. The
+[product targets](engine-targets.md) apply throughout. Linux keeps the
+dedicated server, formal verification, tooling and CI. Keep existing
+research viewers available for comparisons.
+
+| Track | Order of work | Evidence for the next decision |
+| --- | --- | --- |
+| [Windows renderer](windows-renderer.md) | Instrument the reference client, probe D3D12, exercise a minimal Rust RHI and compare three paths on the same scene. Then test binding and memory, the render graph, shader and pipeline preparation, HDR and temporal history, GPU-driven drawing, optional upscalers, dense geometry and GI. | Keep GPU and CPU distributions, frame pacing, memory, build and startup costs, visual checks, agent workload and validation results. Retire the old path only after a documented migration decision. |
+| [Virtual Assets](virtual-assets.md) | Local sources, UUID and dependency checks, verified cache, common and client cooks, verified range access, storage and decompression trials, then distribution format. | Change one source. Show exactly which products and byte ranges changed, which stayed cached and how corruption was contained. Compare physical storage, cold and warm cook time, peak memory and bytes transferred. |
+| [Simulation](engine-targets.md#shared-simulation) | Separate common content, implement collision and local navigation updates, then AI scheduling, world partition and long cross-platform recovery runs. | Four players fell a tree, block a path, force a reroute, build, save and resume on the other OS. Compare each decision and the final world with a continuous replay. |
+
+An agent must be able to check dependency closure, reproduce a view,
+inspect a render pass and its GPU time, and report the first gameplay
+difference from the CLI. Use bounded versioned JSON, stable IDs and
+nonzero failure exits. A GUI remains optional for these tasks.
+The [selection policy](../AGENTS.md#technology-selection) applies to
+each significant choice. Treat proposed thresholds and SDK versions
+as test inputs until the corresponding checks have run.
+
 ## Seven phases
 
 | Phase | Playable experiment | Criteria for advancing, plus [agent trials](#coding-agent-acceptance) from Phase 2 |
@@ -42,7 +63,7 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 Before introducing a new runtime or moving rules to a new target, apply the [language and runtime gates](languages.md). Record the evidence with the phase results.
 
-Budget only Phase 1 initially. At every phase boundary, record proof effort, rebuild time, runtime cost, and gaps in verification. Use those measurements to estimate the next phase.
+At every phase boundary, record proof effort, rebuild time, runtime cost, and gaps in verification. Use those measurements to estimate the next phase.
 
 Pause feature work if old logs break, a proven contract weakens, an input applies twice, or a state difference cannot be reproduced. Version any specification change and test migration.
 
