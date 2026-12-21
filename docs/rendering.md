@@ -81,6 +81,10 @@ base lighting. [Optional mesh archives](mesh-streaming.md) page static
 detail from disk under a separate vertex buffer budget. The procedural
 path keeps its static mesh in memory.
 
+Use F7 to inspect [contact and bloom](optics.md) on full detail. Start
+with `--post off` to skip their texture allocations. The `post-lab` command
+checks visibility, glow, the HUD and depth in a small test room.
+
 ## Frame measurement
 
 The benchmark advances the bundled encounter one turn per frame. It

@@ -109,6 +109,10 @@ fn tone(colour:vec3f)->vec3f{
     let c=max(colour,vec3f(0.));
     return clamp(c*(2.15*c+0.126)/(c*(2.02*c+0.97)+0.206),vec3f(0.),vec3f(1.));
 }
+fn surface_light(rgb:vec3f,coverage:f32)->vec4f{
+    if g.up.w==0.{return vec4f(tone(rgb),1.);}
+    return vec4f(clamp(rgb,vec3f(0.),vec3f(64.)),coverage);
+}
 fn sky(ray:vec3f)->vec3f{
     let sunny=max(0.,dot(ray,g.sun.xyz));
     let blue=tint(vec3f(0.028,0.278,0.807),vec3f(0.263,0.205,0.48),vec3f(0.016,0.043,0.145));
@@ -241,9 +245,9 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     let kind=v.kind;
     if kind==20u {
         if g.eye.w==2.||g.right.w>0.{return vec4f(0.,0.,0.,1.);}
-        return vec4f(tone(sky(d)),1.);
+        return surface_light(sky(d),0.);
     }
-    if kind==5u && g.eye.w!=2. {return vec4f(v.colour*v.colour*1.23,1.);}
+    if kind==5u && g.eye.w!=2. {return vec4f(v.colour*v.colour*1.23,select(1.,-1.,g.up.w!=0.));}
     let p=v.p;
     let dist=length(p-g.eye.xyz);
     let t=weathering(p);
@@ -383,7 +387,8 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
         let grey=dot(col,vec3f(0.24,0.64,0.12));
         col=mix(col,grey*vec3f(0.62,0.86,1.0),0.7)*0.76;
     }
-    return vec4f(tone(col),1.);
+    let receives=select(select(1.,0.32,leaf),0.,kind==3u||kind==18u);
+    return surface_light(col,receives);
 }
 struct HudOut{
     @builtin(position) pos:vec4f,

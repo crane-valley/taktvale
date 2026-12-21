@@ -23,12 +23,40 @@ impl Bounce {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Post {
+    Off,
+    On,
+    Occlusion,
+    Bloom,
+}
+impl Post {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::On,
+            Self::On => Self::Occlusion,
+            Self::Occlusion => Self::Bloom,
+            Self::Bloom => Self::Off,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::On => "on",
+            Self::Occlusion => "ao",
+            Self::Bloom => "bloom",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Look {
     pub light: u8,
     pub clean: bool,
     pub lean: bool,
     pub gi: Option<Bounce>,
+    pub post: Option<Post>,
 }
 static LOOK: OnceLock<Look> = OnceLock::new();
 
@@ -40,6 +68,10 @@ impl Look {
     pub fn bounce(self) -> Bounce {
         self.gi
             .unwrap_or(if self.lean { Bounce::Off } else { Bounce::On })
+    }
+    pub fn finish(self) -> Post {
+        self.post
+            .unwrap_or(if self.lean { Post::Off } else { Post::On })
     }
     fn parse(args: &[String]) -> Result<(Self, &[String])> {
         let mut look = Self::default();
@@ -53,6 +85,16 @@ impl Look {
                         "night" => 2,
                         _ => bail!("Expected day, dusk or night"),
                     };
+                    options = rest;
+                }
+                [flag, value, rest @ ..] if flag == "--post" => {
+                    look.post = Some(match value.as_str() {
+                        "on" => Post::On,
+                        "off" => Post::Off,
+                        "ao" => Post::Occlusion,
+                        "bloom" => Post::Bloom,
+                        _ => bail!("Expected on, off, ao or bloom"),
+                    });
                     options = rest;
                 }
                 [flag, value, rest @ ..] if flag == "--gi" => {
@@ -83,7 +125,7 @@ impl Look {
     }
     pub fn record(self) -> serde_json::Value {
         serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
-            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"gi":(["off","on","only"][self.bounce() as usize])})
+            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"gi":(["off","on","only"][self.bounce() as usize])})
     }
     pub fn sun(self) -> V {
         match self.light {
@@ -170,6 +212,19 @@ mod tests {
         assert!(look.clean && look.lean && look.light == 2);
         assert_eq!(rest, ["hunt", "demo"]);
         assert_eq!(look.bounce(), Bounce::Off);
+        assert_eq!(look.finish(), Post::Off);
+        assert_eq!(Look::default().finish(), Post::On);
+        assert_eq!(Post::On.next().next().next().next(), Post::On);
+        for variant in [Post::On, Post::Off, Post::Occlusion, Post::Bloom] {
+            let args = [
+                "--post".into(),
+                variant.name().into(),
+                "--quality".into(),
+                "lean".into(),
+            ];
+            assert_eq!(Look::parse(&args).unwrap().0.finish(), variant);
+        }
+        assert!(Look::parse(&["--post".into(), "unknown".into()]).is_err());
         assert_eq!(Look::default().bounce(), Bounce::On);
         assert_eq!(Bounce::On.next().next().next(), Bounce::On);
         let (debug, _) = Look::parse(&["--gi".into(), "only".into()]).unwrap();

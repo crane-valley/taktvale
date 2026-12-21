@@ -13,6 +13,8 @@ mod mesh;
 #[path = "../parts.rs"]
 mod parts;
 mod play;
+mod post;
+mod post_lab;
 mod record;
 mod rig;
 mod shell;
@@ -302,6 +304,7 @@ fn main() -> Result<()> {
     match lighting::configure(stream::configure(&args)?)? {
         [op, rest @ ..] if op == "mesh" => stream::run(rest),
         [op, model, path] if op == "study" => study::run(model, Path::new(path)),
+        [op, path] if op == "post-lab" => post_lab::run(Path::new(path)),
         [op, path] if op == "lighting-lab" => light_room::run(Path::new(path)),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
@@ -318,7 +321,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected mesh, study, lighting-lab, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected mesh, study, lighting-lab, post-lab, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
         ),
     }
 }

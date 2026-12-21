@@ -1,9 +1,16 @@
 use crate::{
     field::Field,
-    lighting::{self, Bounce},
+    lighting::{self, Bounce, Post},
+    post,
 };
 
-pub const SOURCE: &str = concat!(include_str!("scene.wgsl"), "\n", include_str!("field.wgsl"));
+pub const SOURCE: &str = concat!(
+    include_str!("scene.wgsl"),
+    "\n",
+    include_str!("field.wgsl"),
+    "\n",
+    include_str!("post.wgsl")
+);
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
 use anyhow::{Context, Result, ensure};
@@ -16,7 +23,7 @@ use winit::window::Window;
 
 pub const W: u32 = 1280;
 pub const H: u32 = 720;
-const MSAA: u32 = 4;
+pub(crate) const MSAA: u32 = 4;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const OFFSCREEN: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 
@@ -42,7 +49,7 @@ struct Attachment {
     depth: TextureView,
     size: Extent3d,
 }
-fn attachment(
+pub(crate) fn attachment(
     device: &Device,
     size: Extent3d,
     format: TextureFormat,
@@ -73,7 +80,8 @@ impl Attachment {
         };
         Self {
             msaa: buffer(format),
-            depth: buffer(DEPTH),
+            depth: attachment(device, size, DEPTH, MSAA, TextureUsages::TEXTURE_BINDING)
+                .create_view(&Default::default()),
             size,
         }
     }
@@ -91,6 +99,8 @@ pub struct Gpu {
     light: BindGroup,
     world: Buffer,
     field: Field,
+    effects: Option<post::Effects>,
+    pub(crate) post: Post,
     pub studio: crate::rig::Studio,
     stream: Option<std::cell::RefCell<crate::stream::Cache>>,
     look: lighting::Look,
@@ -141,25 +151,27 @@ fn pipeline(
             compilation_options: Default::default(),
         },
         primitive: PrimitiveState::default(),
-        depth_stencil: Some(DepthStencilState {
-            format: DEPTH,
-            depth_write_enabled: !ui,
-            depth_compare: if ui {
-                CompareFunction::Always
-            } else {
-                CompareFunction::LessEqual
+        depth_stencil: (!ui || lighting::get().finish() == Post::Off).then_some(
+            DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: !ui,
+                depth_compare: if ui {
+                    CompareFunction::Always
+                } else {
+                    CompareFunction::LessEqual
+                },
+                stencil: Default::default(),
+                bias: if light {
+                    DepthBiasState {
+                        constant: 2,
+                        slope_scale: 1.6,
+                        clamp: 0.,
+                    }
+                } else {
+                    Default::default()
+                },
             },
-            stencil: Default::default(),
-            bias: if light {
-                DepthBiasState {
-                    constant: 2,
-                    slope_scale: 1.6,
-                    clamp: 0.,
-                }
-            } else {
-                Default::default()
-            },
-        }),
+        ),
         multisample: MultisampleState {
             count: if light { 1 } else { MSAA },
             ..Default::default()
@@ -250,7 +262,19 @@ impl Gpu {
         let field = Field::new(&device, &shader, &uniform, &shadow, &world, bounce)?;
         let sun_pipeline = pipeline(&device, &shader, "shadow", None, format);
         let hud = pipeline(&device, &shader, "hud", Some("overlay"), format);
-        let pipeline = pipeline(&device, &shader, "scene", Some("colour"), format);
+        let post = lighting::get().finish();
+        let effects = (post != Post::Off).then(|| {
+            post::Effects::new(
+                &device,
+                &shader,
+                format,
+                &uniform,
+                &targets.depth,
+                targets.size,
+            )
+        });
+        let scene_format = if effects.is_some() { post::HDR } else { format };
+        let pipeline = pipeline(&device, &shader, "scene", Some("colour"), scene_format);
         let light = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &sun_pipeline.get_bind_group_layout(0),
@@ -295,6 +319,8 @@ impl Gpu {
         let studio = crate::rig::Studio::new(&device)?;
         Ok(Self {
             studio,
+            effects,
+            post,
             device,
             queue,
             world,
@@ -318,6 +344,20 @@ impl Gpu {
         })
     }
 
+    pub fn cycle_post(&mut self) -> String {
+        if self.effects.is_none() {
+            return String::from("Launch with --post on to inspect the effects");
+        }
+        self.post = self.post.next();
+        format!("Post {}", self.post.name())
+    }
+    pub fn post_bytes(&self) -> u64 {
+        if self.effects.is_some() {
+            post::storage(self.targets.size)
+        } else {
+            0
+        }
+    }
     pub fn cycle_light(&mut self, indirect: bool) -> String {
         if indirect {
             if self.look.bounce() == Bounce::Off {
@@ -343,6 +383,14 @@ impl Gpu {
             config.height = h;
             surface.configure(&self.device, config);
             self.targets = Attachment::new(&self.device, w, h, config.format);
+            if let Some(effects) = self.effects.as_mut() {
+                effects.resize(
+                    &self.device,
+                    &self.uniform,
+                    &self.targets.depth,
+                    self.targets.size,
+                );
+            }
         }
     }
     pub fn aspect(&self) -> f32 {
@@ -371,6 +419,12 @@ impl Gpu {
                 .borrow_mut()
                 .prepare(&self.queue, frame.lens, self.targets.size.height, settle);
         }
+        let post = if frame.mode == Mode::Colour && !self.controlled && self.bounce != Bounce::Only
+        {
+            self.post
+        } else {
+            Post::Off
+        };
         let lens = frame.lens;
         let mut globals = Vec::with_capacity(lighting::BYTES as usize);
         for (v, w) in [
@@ -385,7 +439,7 @@ impl Gpu {
         .zip([
             self.bounce as u8 as f32,
             f32::from(self.controlled),
-            0.,
+            post as u8 as f32,
             0.,
             0.,
             0.,
@@ -446,13 +500,26 @@ impl Gpu {
                 &actors,
             );
         }
+        let overlay = |pass: &mut RenderPass<'_>| {
+            if let Some(ui) = &ui {
+                pass.set_pipeline(&self.hud);
+                pass.set_vertex_buffer(0, ui.slice(..));
+                pass.draw(0..(frame.overlay.len() / 24) as u32, 0..1);
+            }
+        };
         {
+            let (samples, resolve) = self
+                .effects
+                .as_ref()
+                .map_or((&self.targets.msaa, target), |fx| {
+                    (&fx.targets.samples, &fx.targets.scene)
+                });
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Terrace"),
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &self.targets.msaa,
+                    view: samples,
                     depth_slice: None,
-                    resolve_target: Some(target),
+                    resolve_target: Some(resolve),
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
                         store: StoreOp::Discard,
@@ -473,11 +540,27 @@ impl Gpu {
             pass.draw(0..actors.count, 0..1);
             pass.set_vertex_buffer(0, self.world.slice(..));
             pass.draw(0..3, 0..1);
-            if let Some(ui) = &ui {
-                pass.set_pipeline(&self.hud);
-                pass.set_vertex_buffer(0, ui.slice(..));
-                pass.draw(0..(frame.overlay.len() / 24) as u32, 0..1);
+            if self.effects.is_none() {
+                overlay(&mut pass);
             }
+        }
+        if let Some(effects) = &self.effects {
+            effects.filter(&mut encoder, post);
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Final lighting and interface"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &self.targets.msaa,
+                    depth_slice: None,
+                    resolve_target: Some(target),
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Discard,
+                    },
+                })],
+                ..Default::default()
+            });
+            effects.composite(&mut pass);
+            overlay(&mut pass);
         }
         Ok(encoder)
     }
