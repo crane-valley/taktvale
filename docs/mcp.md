@@ -29,6 +29,8 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_resume` | Pass the complete [checkpoint response](saves.md) as `save`. Both tools work in read-only mode. |
 | `taktvale_session` | Optional [delivery script](session.md) as `script`. Defaults to the two-player reconnect example. |
 | `taktvale_audit` | Required `capture` from the [session lab](session-lab.md#acknowledgements-and-effect-captures). Locate the first wrong confirmed effect. |
+| `taktvale_camp_sample`, `taktvale_camp_schema` | Get the [Alder Reach](alder-reach.md) map, recipes, operation sequence and limits. |
+| `taktvale_camp_run`, `taktvale_camp_inspect` | Optional `plan` selects an in-memory replay. Inspect requires a zero-based input `index`. Check receipts, region ownership, inventory and material balance. |
 | `taktvale_hunt_sample`, `taktvale_hunt_schema` | Read the [Bellback encounter](bellback.md) and its attack paths. |
 | `taktvale_hunt_run`, `taktvale_hunt_profile` | Omit `encounter` for the example. Profile compares two traces and lists up to 16 slow ticks. |
 | `taktvale_hunt_inspect` | Supply `tick` and optionally `encounter`. Check animation samples, candidates, accepted strikes and rewards. |

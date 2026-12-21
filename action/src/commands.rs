@@ -45,6 +45,7 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
+            Document("plan") => scenario::camp::schema(),
             Document("encounter") => scenario::hunt::schema(),
             Document("scene") => scenario::room3::schema(),
             Document("scenes") => {
@@ -124,6 +125,33 @@ const COMMANDS: &[Command] = &[
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
         &[],
+    ),
+    command(
+        "camp schema",
+        "Discover settlement operations, cell scale, stock order and retry limits.",
+        &[],
+        &[],
+    ),
+    command(
+        "camp sample",
+        "Read the editable four-chunk settlement and its operation sequence.",
+        &[],
+        &[],
+    ),
+    command(
+        "camp run",
+        "Check material balances, replay all operations and inspect the final settlement.",
+        &[Document("plan")],
+        &["plan"],
+    ),
+    command(
+        "camp inspect",
+        "Inspect state, receipts and chunk activation around one zero-based input.",
+        &[
+            Number("index", 0, taktvale_action::camp::MAX_ACTIONS as u32 - 1),
+            Document("plan"),
+        ],
+        &["plan"],
     ),
     command(
         "hunt schema",
@@ -312,7 +340,7 @@ impl Command {
                 if !self.optional.contains(&name) {
                     return Err(Fault::at("missing_argument", name));
                 }
-                if matches!(name, "scenario" | "script" | "scene" | "encounter") {
+                if matches!(name, "scenario" | "script" | "scene" | "encounter" | "plan") {
                     args.push("--sample".into());
                 }
                 continue;

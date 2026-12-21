@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod camp;
 pub mod checkpoint;
 pub mod hunt;
 pub mod playtest;

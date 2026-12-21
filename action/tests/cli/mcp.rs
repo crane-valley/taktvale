@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 29);
+    assert_eq!(tools.len(), 33);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -532,6 +532,52 @@ fn hunt_explains_the_same_windows_in_both_interfaces() {
     }
     assert_eq!(
         c.call("hunt_run", json!({"path":"x"}))["error"]["code"],
+        "unknown_argument"
+    );
+}
+
+#[test]
+fn camp_replays_the_same_border_and_retries_through_both_interfaces() {
+    let mut c = Client::ready(&[], None);
+    for op in ["schema", "sample"] {
+        assert_eq!(
+            c.call(&format!("camp_{op}"), json!({})),
+            invoke(&["camp", op], &[], 0)
+        );
+    }
+    let mut plan = c.call("camp_sample", json!({}))["plan"].clone();
+    let run = invoke(&["camp", "run", "--sample"], &[], 0);
+    assert_eq!(c.call("camp_run", json!({"plan":plan})), run);
+    assert_eq!(run["summary"]["crossings"], 4);
+    assert_eq!(run["summary"]["committed"], 29);
+    assert_eq!(run["final"]["ledger"]["balanced"], true);
+    assert_eq!(
+        run["trace"],
+        "05e39570540e8723d5b4a9c141c276e3753689cc242cc901e2ecb06f12355ffd"
+    );
+    assert_eq!(
+        run["final"]["state"],
+        "08f60fe3e2f124824b28ae567f34e7a4861a8e9c70c2b9cd76dd5dedb678154a"
+    );
+    let move_at = c.call("camp_inspect", json!({"index":8}));
+    assert_eq!(
+        move_at,
+        invoke(&["camp", "inspect", "8", "--sample"], &[], 0)
+    );
+    assert_eq!(move_at["before"]["player_chunks"][0], 0);
+    assert_eq!(move_at["after"]["player_chunks"][0], 1);
+    assert_eq!(move_at["reply"]["receipts"][0]["tick"], 125);
+    assert_eq!(
+        c.call("camp_inspect", json!({"index":64})),
+        invoke(&["camp", "inspect", "64", "--sample"], &[], 2)
+    );
+    plan["map"]["sources"][2]["period"] = json!(0);
+    assert_eq!(
+        c.call("camp_run", json!({"plan":plan})),
+        invoke(&["camp", "run"], plan.to_string().as_bytes(), 2)
+    );
+    assert_eq!(
+        c.call("camp_run", json!({"file":"x"}))["error"]["code"],
         "unknown_argument"
     );
 }
