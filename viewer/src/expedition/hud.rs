@@ -181,6 +181,8 @@ pub fn draw(stage: &Stage, room: &Room, play: &Play, lens: Lens, style: Caption)
     let mut ui = Hud::default();
     let title = if stage.original {
         "LANTERN TOR"
+    } else if stage.geometry.pond.is_some() {
+        "LOTUS CROSSING"
     } else {
         "CUSTOM ROOM"
     };

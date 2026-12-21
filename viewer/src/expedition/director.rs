@@ -228,9 +228,10 @@ pub fn example(scene: &str) -> Result<()> {
     let data = match scene {
         "hunt" => include_str!("../../cameras/hunt.json"),
         "tor" => include_str!("../../cameras/tor.json"),
+        "lotus" => include_str!("../../cameras/lotus.json"),
         "impact" => include_str!("../../cameras/impact.json"),
         "camp" => include_str!("../../cameras/camp.json"),
-        _ => bail!("Choose hunt, impact, camp or tor"),
+        _ => bail!("Choose hunt, impact, camp, lotus or tor"),
     };
     println!("{}", data.trim());
     Ok(())
@@ -247,6 +248,7 @@ mod tests {
         for config in [
             include_str!("../../cameras/hunt.json"),
             include_str!("../../cameras/tor.json"),
+            include_str!("../../cameras/lotus.json"),
             include_str!("../../cameras/impact.json"),
             include_str!("../../cameras/camp.json"),
         ] {

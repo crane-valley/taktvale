@@ -11,12 +11,17 @@ fn record(data: &[u8]) -> Result<Timeline> {
     Ok(tape)
 }
 
-const LAUNCH: [(&str, &str, &str); 5] = [
+const LAUNCH: [(&str, &str, &str); 6] = [
     ("Play-Bellback", "hunt", "--light dusk hunt"),
     (
         "Watch-Bellback",
         "hunt",
         "--light dusk hunt replay scenes/bellback.tvh",
+    ),
+    (
+        "Cross-Lotus-Bridge",
+        "lotus",
+        "--light dusk play scenes/lotus.json",
     ),
     ("Explore-Lantern-Tor", "tor", "--light day play"),
     ("Build-Alder-Reach", "camp", "--light dusk camp play --fair"),
@@ -47,7 +52,8 @@ fn client(dir: &Path, name: &str) -> Command {
     cmd.current_dir(dir).stdin(Stdio::null());
     cmd
 }
-pub fn install(root: &Path, stage: &Path, mesh: bool) -> Result<Value> {
+pub(super) fn install(root: &Path, stage: &Path, assets: Assets) -> Result<Value> {
+    let mesh = !matches!(assets, Assets::Compact);
     let samples = stage.join("scenes");
     let cameras = stage.join("cameras");
     fs::create_dir(&samples)?;
@@ -62,11 +68,16 @@ pub fn install(root: &Path, stage: &Path, mesh: bool) -> Result<Value> {
         fs::copy(root.join("action/examples").join(file), samples.join(file))?;
     }
     record(&fs::read(samples.join("bellback.json"))?)?.save(&stage.join(TAPE))?;
-    fs::copy(
-        root.join("viewer/scenes/alder-fair.json"),
-        samples.join("alder-fair.json"),
-    )?;
-    for file in ["hunt.json", "impact.json", "camp.json", "tor.json"] {
+    for file in ["alder-fair.json", "lotus.json", "islander.json"] {
+        fs::copy(root.join("viewer/scenes").join(file), samples.join(file))?;
+    }
+    for file in [
+        "hunt.json",
+        "impact.json",
+        "camp.json",
+        "tor.json",
+        "lotus.json",
+    ] {
         fs::copy(root.join("viewer/cameras").join(file), cameras.join(file))?;
     }
     for (label, scene, args) in LAUNCH {
@@ -83,8 +94,30 @@ pub fn install(root: &Path, stage: &Path, mesh: bool) -> Result<Value> {
     let mut info = json!({});
     if mesh {
         fs::create_dir(stage.join("terrain"))?;
-        for scene in ["hunt", "tor", "camp"] {
+        for scene in ["hunt", "tor", "camp", "lotus"] {
             let file = format!("terrain/{scene}.tvm");
+            if scene == "lotus"
+                && let Assets::Heron(obj) = &assets
+            {
+                let path = obj.canonicalize()?;
+                ensure!(
+                    path.is_file() && path.to_str().is_some(),
+                    "Expected a readable OBJ with a UTF-8 path"
+                );
+                let report: Value = serde_json::from_slice(&run(client(stage, "taktvale-3d")
+                    .args(["mesh", "import"])
+                    .arg(path)
+                    .args(["scenes/islander.json", &file]))?)?;
+                let mut verified = verify(stage, scene)?;
+                ensure!(
+                    report["archive"] == verified,
+                    "Imported scenery did not verify"
+                );
+                verified["sculpture"] = json!({"source_sha256":report["source_sha256"],
+                    "plan_sha256":report["plan_sha256"],"geometry":report["import"]});
+                info[scene] = verified;
+                continue;
+            }
             run(client(stage, "taktvale-3d").args(["mesh", "cook-indexed", scene, &file]))?;
             info[scene] = verify(stage, scene)?;
         }
@@ -174,7 +207,16 @@ pub fn exercise(dir: &Path, out: &Path, mesh: bool) -> Result<()> {
                 .all(|&name| parts.iter().any(|p| p["name"] == name)),
         "Incomplete character draft"
     );
-    for scene in ["hunt", "camp", "tor"] {
+    let route: Value = serde_json::from_slice(&run(client(dir, "taktvale")
+        .args(["room3", "run"])
+        .stdin(fs::File::open(dir.join("scenes/lotus.json"))?))?)?;
+    ensure!(
+        route["complete"] == true
+            && route["trajectory"]
+                == "fada221aee06ef832f175e3d9bf87638c96bac844f691ba4c40887dbe823c02c",
+        "Installed garden route diverged"
+    );
+    for scene in ["hunt", "camp", "tor", "lotus"] {
         let embedded: Value =
             serde_json::from_slice(&run(client(dir, "taktvale-3d").args(["shots", scene]))?)?;
         ensure!(

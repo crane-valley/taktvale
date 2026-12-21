@@ -255,6 +255,9 @@ pub fn actors(room: &Room, stage: &Stage, play: &Play, mode: Mode) -> Mesh {
             },
         );
     }
+    if stage.geometry.pond.is_some() {
+        crate::lotus::drift(&mut m, t, room.complete(state));
+    }
     if stage.original && room.complete(state) {
         for i in 0..6 {
             m.halo(

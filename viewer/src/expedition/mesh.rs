@@ -41,6 +41,7 @@ pub struct Mesh {
     pub lights: Vec<crate::lighting::Lamp>,
     pub feet: Vec<(V, f32)>,
     pub cutaway: bool,
+    pub pond: Option<f32>,
 }
 
 impl Mesh {

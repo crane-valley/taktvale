@@ -1,7 +1,7 @@
 # Native 3D play kit
 
-Build a local archive for a player or a coding agent. It opens into the three
-sample worlds using five small launchers. [Start here](../viewer/examples/playkit/START-HERE.md)
+Build a local archive for a player or a coding agent. It opens into four
+sample worlds using six small launchers. [Start here](../viewer/examples/playkit/START-HERE.md)
 covers controls, a turn-by-turn combat investigation, editable camera
 plans and a settlement save. Unpack the entire archive to a private local
 directory and keep the original scripts and scenes together.
@@ -40,7 +40,7 @@ if ((Get-FileHash -LiteralPath $zip.FullName).Hash -ne $expected) { throw 'Check
 
 Use a new directory inside a trusted local parent for every invocation.
 Allow room for the build cache, staging, archive and a second extracted
-copy. The detailed kit needs about 1.5 GB of scratch space in addition to
+copy. The detailed kit needs about 2 GB of scratch space in addition to
 the build. The packager uses the platform tar utility and builds release
 binaries with generic x86-64 instructions and default features disabled.
 The Windows target requests a static C runtime. The Linux build depends on
@@ -49,10 +49,20 @@ an X11 session on Linux. Check those on each destination.
 
 The builder copies the five binaries, camera plans, JSON scenarios,
 a complete four-seat recording, notices and a manifest. It can also
-cook all three [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). Launchers select
+cook all four [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). Launchers select
 the corresponding archive and a 24 MiB **detail** budget when present.
 The compact kit generates its own static geometry. Both use the same
 rules and character assets.
+
+For a garden with the [heron sculpture](scenery-import.md#editable-heron),
+supply the exported OBJ when building the kit from the viewer directory.
+The packager uses the islander placement plan. The archive contains
+the cooked sculpture. Its source path and the OBJ file stay out of the
+kit. Use assets you have the right to distribute.
+
+```sh
+cargo run --frozen --release --no-default-features --example playkit -- --mesh --heron /work/heron.obj /work/garden-kit
+```
 
 ## Acceptance checks
 
@@ -65,7 +75,9 @@ work without a GPU or a window.
 - Regenerate all 3,600 party turns. Compare their trace with the installed
   party replay and inspect the 42-damage hit at turn 62 with and without
   a recording in the player.
-- Match the three player camera plans and the fair plan. Check all twelve
+- Check the [garden trajectory](lotus-crossing.md) from the installed
+  scene against all 397 inputs.
+- Match the four scene camera plans and the fair plan. Check all twelve
   source parts in a fresh character draft. In the detailed kit, verify
   every terrain page before packing and after extraction.
 

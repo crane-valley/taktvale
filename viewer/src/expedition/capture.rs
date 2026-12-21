@@ -124,7 +124,7 @@ pub fn save(room: &Room, tick: u32, path: &Path, plan: Option<Plan>) -> Result<(
     let info = &gpu.info;
     fs::create_dir(path).context("Capture destination must be a new directory")?;
     let mut manifest = json!({
-        "version":1,"presentation":crate::lighting::get().record(),"layout":room.layout_id(),"scene":room.scene(),"frame":play.record(),
+        "version":1,"presentation":crate::lighting::get().record(),"water":gpu.water_view(),"layout":room.layout_id(),"scene":room.scene(),"frame":play.record(),
         "cameras":{},"images":{},"size":[W,H],"origin":stage.origin,
         "binary":digest(&fs::read(std::env::current_exe()?)?),
         "shader":digest(crate::gpu::SOURCE.as_bytes()),
@@ -294,6 +294,7 @@ pub fn compare_frames(
             && left["size"] == right["size"]
             && left["shader"] == right["shader"]
             && left["presentation"] == right["presentation"]
+            && left["water"] == right["water"]
             && left["geometry"] == right["geometry"]
             && left["characters"] == right["characters"],
         "Incompatible presentation options"

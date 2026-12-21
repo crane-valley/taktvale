@@ -75,6 +75,10 @@ The game uses the plan's RGB and surface settings. Adjust the plan to
 change a finish. The plan accepts `stone`, `grass`, `gold`, `wood`,
 `cloth` and `glaze`. Gold and glaze use the [world-space reflection field](reflections.md).
 
+Place the same sculpture over the fountain in [Lotus Crossing](lotus-crossing.md)
+using the [second plan](../viewer/scenes/islander.json). Each plan selects
+its own base scene and produces a separate archive.
+
 ## Input contract
 
 Use trusted, local, regular files. Keep OBJ records within 4,096 bytes
@@ -91,7 +95,7 @@ Within a smoothing group the same source position shares a generated
 normal across UV and material splits, even on a curved surface.
 Flat triangles with no shared vertices cannot be simplified.
 
-A version 1 plan takes up to 64 KiB. Choose `tor`, `hunt` or `camp`.
+A version 1 plan takes up to 64 KiB. Choose `tor`, `hunt`, `camp` or `lotus`.
 Use 1 to 64 materials with byte RGB triples and 1 to 32 placements.
 Use unique names in each list with 1 to 64 ASCII letters, digits,
 periods, underscores or hyphens. Scale ranges from 0.001 to 256, yaw from

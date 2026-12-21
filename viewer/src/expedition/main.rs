@@ -10,6 +10,7 @@ mod hud;
 mod landscape;
 mod light_room;
 mod lighting;
+mod lotus;
 mod math;
 mod meadow;
 mod mesh;
@@ -21,6 +22,7 @@ mod post_lab;
 mod record;
 mod reflection_lab;
 mod rig;
+mod route_bench;
 mod sanctum;
 mod shell;
 mod shrine;
@@ -29,6 +31,7 @@ mod study;
 mod sun_lab;
 #[path = "../vector.rs"]
 mod vector;
+mod water_lab;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -230,9 +233,13 @@ impl Game {
         Ok(())
     }
     fn present(&self, gpu: &Gpu) -> Result<bool> {
+        self.render(gpu.aspect(), |frame| gpu.present(frame))
+    }
+
+    fn render<T>(&self, aspect: f32, submit: impl FnOnce(&Frame<'_>) -> Result<T>) -> Result<T> {
         let lens = self
             .camera
-            .lens(self.focus(), self.stage.focus, gpu.aspect())
+            .lens(self.focus(), self.stage.focus, aspect)
             .avoid(
                 self.camera,
                 self.focus(),
@@ -253,7 +260,7 @@ impl Game {
         } else {
             hud::draw(&self.stage, &self.room, &self.play, lens, style)
         };
-        gpu.present(&Frame {
+        submit(&Frame {
             lens,
             focus: self.stage.focus,
             seconds: self.play.state().tick as f32 / 60.,
@@ -266,7 +273,11 @@ impl Game {
 
 impl shell::Screen for Game {
     fn title(&self) -> &'static str {
-        "Taktvale  /  Lantern Tor"
+        if self.stage.geometry.pond.is_some() {
+            "Taktvale  /  Lotus Crossing"
+        } else {
+            "Taktvale  /  Lantern Tor"
+        }
     }
     fn controls(&mut self) -> &mut Controls {
         &mut self.controls
@@ -310,6 +321,7 @@ fn main() -> Result<()> {
     match lighting::configure(stream::configure(&args)?)? {
         [op, rest @ ..] if op == "mesh" => stream::run(rest),
         [op, model, path] if op == "study" => study::run(model, Path::new(path)),
+        [op, path] if op == "water-lab" => water_lab::run(Path::new(path)),
         [op, path] if op == "post-lab" => post_lab::run(Path::new(path)),
         [op, path] if op == "reflection-lab" => reflection_lab::run(Path::new(path)),
         [op, path] if op == "grid-lab" => light_room::grids(Path::new(path)),
@@ -325,10 +337,11 @@ fn main() -> Result<()> {
         ),
         [op, rest @ ..] if op == "camp" => camp::run(rest),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
+        [op, rest @ ..] if op == "route-bench" => route_bench::run(room(rest)?),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),
         [op, path, rest @ ..] if op == "record" => play(room(rest)?, false, Some(Path::new(path))),
-        [op] if op == "smoke" => play(room(&[])?, true, None),
+        [op, rest @ ..] if op == "smoke" => play(room(rest)?, true, None),
         [op, tick, dir, rest @ ..] if op == "capture" => capture::save(
             &room(rest)?,
             tick.parse().context("Numeric tick required")?,
@@ -340,7 +353,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected mesh, shots, study, lighting-lab, reflection-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected mesh, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
         ),
     }
 }

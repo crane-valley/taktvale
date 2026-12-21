@@ -2,7 +2,8 @@
 
 Start with **Watch-Bellback** for a four-person fight or
 **Build-Alder-Reach** to take over a lantern-lit village. **Explore-Lantern-Tor**
-opens a traversal course. Use **Play-Bellback** to join the fight
+opens a traversal course. **Cross-Lotus-Bridge** opens a garden with a
+stepped bridge, two jumps and four folded birds. Use **Play-Bellback** to join the fight
 and **Watch-Harvest-Fair** to see how four builders raise the village.
 
 On Windows extract the whole ZIP, then run a `.cmd` launcher. On
@@ -29,6 +30,9 @@ full quality.
   Switch builders with 1 through 4. Select a resource with Q and
   press E to harvest. Make boards with B and build a cabin with N.
   P toggles pause. For an empty settlement run `./taktvale-3d camp play`.
+- **Lotus Crossing** — Press P to follow the recorded route or walk
+  across the bridge and turn right after the gate. Space jumps from
+  the bank to the stone and from the stone to the last island.
 - **Lantern Tor** — Jump with Space. Follow the path to three
   folded cranes. C changes the camera and H changes the help panel.
 
@@ -43,6 +47,8 @@ Use a fresh writable output directory outside the installation for
 every capture or save. Keep your source files for repeat runs.
 
 ```sh
+./taktvale-3d --light dusk shots 112 cameras/lotus.json ../bridge scenes/lotus.json
+./taktvale-3d route-bench scenes/lotus.json
 ./taktvale-party replay scenes/bellback.tvh 62
 ./taktvale-3d hunt cues 62 2
 ./taktvale-3d --light dusk hunt shots 62 cameras/impact.json ../contact
@@ -52,6 +58,13 @@ every capture or save. Keep your source files for repeat runs.
 ./taktvale-3d camp new ../home scenes/alder-fair.json
 ./taktvale-3d camp resume ../home
 ```
+
+For the garden, prepend `--mesh terrain/lotus.tvm --cache-mib 24`
+before `--light` to include any optional sculpture. Use this only in a
+kit with terrain files. Ask an agent to copy `scenes/lotus.json`, turn
+off the jump at `route[2]` and check the return to spawn. Restore that
+jump and check the original trajectory with `room3 run` on standard
+input or with the benchmark.
 
 Ask a coding agent to explain the 42-damage crown strike on turn 62
 and check the first fighter's duplicate contact on turn 63. The supplied

@@ -114,6 +114,7 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
             Scene::Hunt => 1,
             Scene::Tor => 2,
             Scene::Camp => 3,
+            Scene::Lotus => 4,
         },
     );
     word(&mut d, m.count() / 3);
@@ -178,6 +179,7 @@ pub(super) fn compile(scene: Scene, indexed: bool) -> Mesh {
         Scene::Hunt => crate::battle::arena::build(m),
         Scene::Tor => crate::world::Stage::compile(m),
         Scene::Camp => crate::camp::alder::build(m),
+        Scene::Lotus => crate::lotus::build(m),
     }
 }
 pub(super) fn check_mesh(m: &Mesh) -> Result<()> {

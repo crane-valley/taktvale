@@ -495,8 +495,7 @@ fn shade_scene(v:Varying)->vec4f{
 @fragment fn colour(v:Varying)->@location(0) vec4f{
     return shade_scene(v);
 }
-@fragment fn follow(v:Varying)->@location(0) vec4f{
-    let col=shade_scene(v);
+fn cutaway(v:Varying){
     if v.kind!=20u && v.kind!=5u && g.frame.y!=1.{
         let sight=g.focus.xyz+vec3f(0.,0.484,0.)-g.eye.xyz;
         let span=length(sight);
@@ -512,7 +511,10 @@ fn shade_scene(v:Varying)->vec4f{
             if fade>noise_value{discard;}
         }
     }
-    return col;
+}
+@fragment fn follow(v:Varying)->@location(0) vec4f{
+    cutaway(v);
+    return shade_scene(v);
 }
 struct HudOut{
     @builtin(position) pos:vec4f,

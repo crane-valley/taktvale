@@ -17,7 +17,7 @@ pub(crate) fn spray(m: &mut Mesh, at: V, head: V, side: V, dark: V, light: V, ki
     m.vertex(at + head, n, light, kind);
 }
 
-fn bough(m: &mut Mesh, line: &[(V, f32)], sides: usize, tint: u32) {
+pub(crate) fn bough(m: &mut Mesh, line: &[(V, f32)], sides: usize, tint: u32) {
     let mut prev = Vec::new();
     let mut last = (Y, Z);
     for (i, &(p, r)) in line.iter().enumerate() {
