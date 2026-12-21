@@ -239,6 +239,10 @@ like hardware and builds before attributing a change to an edit.
 
 ## Compare rendering choices
 
+Use [`creek workload`](forest-timing.md#indexed-draw-diagnostics) on native
+D3D12 to inspect one camera and tick by mesh, material and level of detail.
+Use a regular trace to measure frame time.
+
 ```sh
 taktvale-3d --gi only creek shot "$HOME/fir-creek.tvf" crossing bounce
 taktvale-3d --reflections only creek shot "$HOME/fir-creek.tvf" crossing reflections

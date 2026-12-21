@@ -1,4 +1,5 @@
 //! One shared forest workload, recorded directly into the D3D12 direct queue.
+mod counters;
 mod data;
 mod draw;
 mod history;
@@ -82,6 +83,8 @@ pub struct Frame<'a> {
 pub struct RenderOptions {
     pub timestamp_row: Option<usize>,
     pub measure_stream: bool,
+    /// Collect indexed draws on one warmed, synchronous offscreen submission.
+    pub measure_draws: bool,
     pub wait: bool,
     pub capture: bool,
 }
@@ -126,6 +129,23 @@ impl MeasuredFrame {
     }
 }
 
+/// One indexed draw in submission order. The timestamp interval contains
+/// measurement commands. Use normal traces for frame-time comparisons.
+pub struct DrawStats {
+    pub view: usize,
+    pub key: u64,
+    pub material: String,
+    pub instances: u64,
+    pub vertices: u64,
+    pub indices: u64,
+    pub ia_vertices: u64,
+    pub ia_primitives: u64,
+    pub vs_invocations: u64,
+    pub clipped_primitives: u64,
+    pub ps_invocations: u64,
+    pub ns: u64,
+}
+
 pub struct Submission {
     pub encoded: Instant,
     pub submitted: Instant,
@@ -133,6 +153,7 @@ pub struct Submission {
     pub presentation: Option<Presentation>,
     pub pixels: Option<Vec<u8>>,
     pub page_work: PageWork,
+    pub indexed: Vec<DrawStats>,
 }
 
 pub struct Upload {
@@ -264,6 +285,7 @@ impl Upload {
             pipeline_us,
             pages: Pages::default(),
             packets: Default::default(),
+            probe: None,
             rows: [None; IN_FLIGHT],
             pending: vec![],
             readbacks: std::array::from_fn(|_| None),
@@ -292,6 +314,7 @@ struct State {
     pipeline_us: u64,
     pages: Pages,
     packets: [draw::Packets; 5],
+    probe: Option<draw::Probe>,
     slots: Vec<SlotData>,
     rows: [Option<usize>; IN_FLIGHT],
     pending: Vec<MeasuredFrame>,
@@ -407,6 +430,14 @@ impl Creek {
             "Capture requires an offscreen texture"
         );
         ensure!(s.pending.len() < 4096, "Drain pending GPU timestamps");
+        ensure!(s.probe.is_none(), "Unretired draw queries");
+        if options.measure_draws {
+            ensure!(
+                options.wait && s.surface.is_none() && s.targets.lights_ready,
+                "Draw statistics require a warmed, synchronous offscreen render"
+            );
+            s.probe = Some(draw::Probe::new(&platform.device, frame)?);
+        }
         let i = queue.index();
         let slot = queue.start()?;
         let readback = draw::record(s, &platform.device, slot, i, frame, options)?;
@@ -431,7 +462,15 @@ impl Creek {
         } else {
             None
         };
+        let indexed = if let Some(probe) = self.0.resources.probe.take() {
+            // SAFETY: Draw queries always require wait above. retire(i) returned
+            // only after the direct queue fence for this command list completed.
+            unsafe { probe.read(frame, self.0.queue.frequency)? }
+        } else {
+            Vec::new()
+        };
         Ok(Submission {
+            indexed,
             encoded,
             submitted,
             presented,

@@ -16,7 +16,7 @@ pub const MIRROR: usize = 1;
 pub const NEAR: usize = 2;
 pub const FAR: usize = 3;
 
-const GENERATED_PAGE: u64 = 1 << 63;
+pub(super) const GENERATED_PAGE: u64 = 1 << 63;
 const _: () = assert!(GENERATED_PAGE > crate::forest_pack::MAX_FILE);
 const INSTANCE_BYTES: usize = 64;
 

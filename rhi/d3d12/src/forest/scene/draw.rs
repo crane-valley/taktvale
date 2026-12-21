@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::RefCell;
 use tables::Handle;
 use targets::{EMBER_DEPTH, MAIN_DEPTH, MIRROR_DEPTH};
 
@@ -108,11 +109,67 @@ impl Camera {
 }
 
 struct Packet {
+    source: u32,
     class: SurfaceClass,
     vb: D3D12_VERTEX_BUFFER_VIEW,
     ib: D3D12_INDEX_BUFFER_VIEW,
     material: usize,
     instances: Range<u32>,
+}
+
+pub(super) struct Probe {
+    gpu: counters::Counters,
+    order: RefCell<Vec<(usize, u32)>>,
+}
+
+impl Probe {
+    pub fn new(device: &ID3D12Device, frame: &Frame<'_>) -> Result<Self> {
+        let count = frame.draws[..4]
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != 1 || frame.reflect)
+            .try_fold(0usize, |n, (_, draws)| n.checked_add(draws.len()))
+            .context("Draw count overflow")?;
+        Ok(Self {
+            gpu: counters::Counters::new(device, count)?,
+            order: RefCell::new(Vec::with_capacity(count)),
+        })
+    }
+
+    /// # Safety
+    /// The fence covering the resolve on this object's command list must be complete.
+    pub unsafe fn read(self, frame: &Frame<'_>, frequency: u64) -> Result<Vec<DrawStats>> {
+        // SAFETY: The caller has waited for the submission fence.
+        let rows = unsafe { self.gpu.read(frequency)? };
+        let order = self.order.into_inner();
+        ensure!(rows.len() == order.len(), "Incomplete draw queries");
+        rows.into_iter()
+            .zip(order)
+            .map(|(q, (view, index))| {
+                let item = &frame.draws[view][index as usize];
+                let indices = (item.indices.end - item.indices.start) / 4;
+                let instances = u64::from(item.instances.end - item.instances.start);
+                ensure!(
+                    q.ia_primitives == indices / 3 * instances,
+                    "Draw primitive count disagrees with submitted range"
+                );
+                Ok(DrawStats {
+                    view,
+                    key: item.key,
+                    material: item.material.to_owned(),
+                    instances,
+                    vertices: (item.vertices.end - item.vertices.start) / 36,
+                    indices,
+                    ia_vertices: q.ia_vertices,
+                    ia_primitives: q.ia_primitives,
+                    vs_invocations: q.vs_invocations,
+                    clipped_primitives: q.clipped_primitives,
+                    ps_invocations: q.ps_invocations,
+                    ns: q.ns,
+                })
+            })
+            .collect()
+    }
 }
 
 struct ContextState<'a> {
@@ -123,6 +180,7 @@ struct ContextState<'a> {
     tables: &'a Tables,
     assets: &'a Assets,
     draws: &'a [Packets; 5],
+    probe: Option<&'a Probe>,
     gi: usize,
     instances: u32,
 }
@@ -136,7 +194,7 @@ fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'
         let camera = (i < 2).then(|| Camera::new(&frame.cameras[i]));
         let out = &mut passes[i];
         out.prepare(camera.is_some(), draws.len());
-        for item in *draws {
+        for (source, item) in draws.iter().enumerate() {
             ensure!(
                 item.instances.start < item.instances.end
                     && item.instances.end as usize <= instances.len(),
@@ -168,6 +226,7 @@ fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'
                 (0, SurfaceClass::Prop)
             };
             out.bins[bin].push(Packet {
+                source: source.try_into()?,
                 class,
                 vb,
                 ib,
@@ -288,6 +347,10 @@ impl ContextState<'_> {
                 }
                 list.IASetVertexBuffers(0, Some(&[draw.vb]));
                 list.IASetIndexBuffer(Some(&draw.ib));
+                if let Some(probe) = self.probe {
+                    probe.order.borrow_mut().push((view, draw.source));
+                    probe.gpu.begin(list);
+                }
                 list.DrawIndexedInstanced(
                     draw.ib.SizeInBytes / 4,
                     draw.instances.end - draw.instances.start,
@@ -295,6 +358,9 @@ impl ContextState<'_> {
                     0,
                     draw.instances.start,
                 );
+                if let Some(probe) = self.probe {
+                    probe.gpu.end(list);
+                }
             }
         }
     }
@@ -517,6 +583,7 @@ pub(super) fn record(
         tables: &s.tables,
         assets: &s.assets,
         draws: &s.packets,
+        probe: s.probe.as_ref(),
         gi,
         instances: frame.instances.len() as u32,
     };
@@ -566,6 +633,9 @@ pub(super) fn record(
     mark(slot, time);
     ctx.finish(&slot.list, t, s.surface.as_ref(), frame.optical)?;
     mark(slot, time);
+    if let Some(probe) = &s.probe {
+        probe.gpu.resolve(&slot.list)?;
+    }
     if options.capture {
         let output = t.output.as_mut().context("Missing offscreen output")?;
         output

@@ -261,6 +261,9 @@ the PNGs. It averages 2 × 2 reference pixels in linear light. Higher
 resolution gives a spatial control with its own sampling and LOD
 choices. It cannot supply ground truth for moving needles.
 
+To inspect geometry at a single tick, use [indexed draw diagnostics](forest-timing.md#indexed-draw-diagnostics)
+with the same camera and optional wind mode.
+
 ### How it works
 
 The [shader](../viewer/src/expedition/gpu/woodland/history.wgsl) uses

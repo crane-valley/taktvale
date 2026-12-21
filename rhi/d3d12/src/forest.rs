@@ -7,8 +7,8 @@ use crate::{platform::Platform, surface::OUTPUT};
 use anyhow::{Context, Result};
 use pipeline::{Pass, Pipeline};
 pub use scene::{
-    Creek, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions, Submission,
-    Upload,
+    Creek, DrawStats, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions,
+    Submission, Upload,
 };
 use serde_json::{Value, json};
 pub(crate) use shadow::draw_shadow;

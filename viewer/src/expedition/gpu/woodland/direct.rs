@@ -19,6 +19,7 @@ use taktvale_d3d12::{
 use winit::window::Window;
 
 mod telemetry;
+mod workload;
 
 pub(crate) struct Device {
     run: RefCell<Run>,
@@ -425,6 +426,7 @@ impl Profile {
         let options = RenderOptions {
             timestamp_row: self.request.timestamps.then_some(row),
             measure_stream: true,
+            measure_draws: false,
             wait,
             capture: false,
         };
