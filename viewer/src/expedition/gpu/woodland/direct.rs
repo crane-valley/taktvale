@@ -269,6 +269,41 @@ impl Device {
         )?;
         Ok(true)
     }
+    pub(crate) fn graph(
+        &self,
+        prior: Option<&Frame<'_>>,
+        subject: &Frame<'_>,
+        omit: Option<Omit>,
+    ) -> Result<(Value, Vec<u8>)> {
+        let mut run = self.run.borrow_mut();
+        if let Some(frame) = prior {
+            run.draw(
+                &self.settings,
+                frame,
+                true,
+                omit,
+                RenderOptions {
+                    wait: true,
+                    ..Default::default()
+                },
+            )?;
+        }
+        run.backend.trace_next_frame();
+        let frame = run.draw(
+            &self.settings,
+            subject,
+            true,
+            omit,
+            RenderOptions {
+                capture: true,
+                ..Default::default()
+            },
+        )?;
+        let graph = frame.graph.context("Missing D3D12 command graph")?;
+        let pixels = frame.pixels.context("Missing D3D12 readback")?;
+        Ok((graph, pixels))
+    }
+
     pub fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {
         self.run
             .borrow_mut()

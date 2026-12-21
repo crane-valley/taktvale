@@ -39,6 +39,92 @@ Lean changes detail and lighting, so review the final shot at the intended
 quality. Offscreen traces run unpaced. Keep those short when checking
 the [per-page upload fields](forest-timing.md#mesh-transfer-and-slot-reuse).
 
+## Inspect a command graph
+
+Use the dedicated player to inspect a single offscreen submission.
+Start with a cold Lean capture. A warm capture renders the preceding
+tick first, which lets you see the cached lights and wind history.
+At tick zero the warm-up also uses tick zero. Supply a fresh PNG
+path to inspect the same readback without a second render.
+
+```powershell
+& $Fir --quality lean creek --size hd --tick 146 graph $Pack crossing cold crossing.png > cold.json
+& $Fir --quality full creek --size hd --tick 146 --temporal wind graph $Pack crossing warm > warm.json
+$run = Get-Content -Raw warm.json | ConvertFrom-Json
+$run.graph.passes | Select-Object id, name
+$run.graph.dependencies | Where-Object kind -eq Raw | Select-Object -First 10
+```
+
+With the combined viewer add `--backend native` after `creek`. The
+[diagnostic omissions](forest-timing.md) also work with `graph`.
+A graph validation failure sets `graph.valid` to false, includes
+`graph.error` and exits with a failure code. Input, device and
+submission errors may stop the command before it prints a graph.
+Check the exit code and the JSON. For a camera with no temporal
+history, compare `pixels_sha256` with the `pixels` value of an
+equivalent [shot](fir-creek.md#photograph-retake-and-check). For
+warm history, use the second frame of a two-frame clip at stride 1.
+
+The [recorder](../rhi/d3d12/src/forest/scene/draw.rs) emits declarations
+at the selected clears, transfers, dispatches, draws and resolve. The
+[observer](../rhi/d3d12/src/forest/scene/trace.rs) follows the same
+register mapping as descriptor creation and reads the slot, material
+and history index of the bound table. Its graph covers one direct
+command list. Pass and resource IDs are zero-based and local to the
+report. Use resource names and pass order for comparisons.
+
+* `graph.passes[].accesses` records the resource, usage scope, access,
+  layout, mode and range. Reads require defined contents. Initialize
+  replaces a range. Preserve reads and updates it. Compatible reads
+  include read-only depth testing with simultaneous depth sampling.
+* `graph.resources` records logical shapes, imports and initial layouts.
+  Lifetimes give the first and last pass IDs for each accessed interval.
+  Both pass IDs are inclusive. Byte and subresource ranges use an
+  exclusive end. For textures the index is `layer × mip_count + mip`.
+* `graph.dependencies` reports read-after-write (`Raw`), write-after-read
+  (`War`), write-after-write (`Waw`) and layout dependencies. One pair of
+  passes can have several dependencies on different intervals. The
+  [validator](../rhi/d3d12/src/forest/scene/graph.rs) rejects invalid
+  ranges, missing inputs, reads before initialization, incompatible
+  uses within one pass and incompatible resolve pairs.
+
+Mesh page keys survive batching. Newly resident pages appear in
+`upload_mesh_pages`, with count and byte totals checked against the
+page manager. Materials, environment data, previously uploaded pages
+and validated per-frame uniforms enter as imports. Cached targets rely
+on the previous successful submission. Graphics SRVs use a conservative
+shader scope. A bound descriptor can be reported even if a branch
+skips the sample.
+
+This describes logical accesses. Copy payloads exclude physical row
+padding. The graph cannot prove descriptor validity, GPU completion,
+physical alias safety, actual barrier coverage or shader behavior.
+Keep the debug layer and fence checks. Diagnostics perform a readback
+and build JSON on demand. Use [frame timing](forest-timing.md) in
+separate runs for performance measurements.
+
+On an RTX 4070 Ti with driver 621.47 and the D3D12 debug layer, the
+720p crossing at tick 146 gave the following observations. The warm
+tests started at tick 145. Each warm graph read the local shadow
+cache and omitted its twelve face draws.
+
+| Quality and history | Frame | Passes | Logical page copies | Page bytes |
+| --- | --- | ---: | ---: | ---: |
+| Lean, off | Cold | 23 | 111 | 33,240,756 |
+| Lean, off | Warm | 9 | 0 | 0 |
+| Full, wind | Cold | 30 | 120 | 65,668,884 |
+| Full, wind | Warm | 16 | 0 | 0 |
+
+All four crossing digests matched the corresponding uninstrumented
+captures from the preceding renderer. A separate Lean test used
+`--omit near-casters` and the warm walk at tick 550. Two runs had
+identical graphs but differed at three fire pixels out of 921,600,
+by one 8-bit step in one channel at each pixel. Routing the four
+emitters to the unused forge event kept the light in place. Both
+repeats without particles matched, and neither particle pass was
+present. The cause of the small differences remains open. Compare
+actual captures when hashes differ. See [image checks](#image-checks).
+
 ## Build and run
 
 To compare three renderers, build the combined viewer. It still defaults
@@ -105,11 +191,12 @@ cargo run --frozen --release --manifest-path $Player --no-default-features --exa
 The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
 Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
 The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
-walking, retaking photographs and editing the JSON. All seven graphics
+walking, retaking photographs and editing the JSON. All eight graphics
 shortcuts request native D3D12. `Temporal.cmd` enables [wind history](#wind-history).
 `Shoot-4K.cmd` takes independent 3840 × 2160 photographs.
-The five interactive shortcuts read
-`display.json`, initially 60 FPS. The kit includes embedded DXIL and
+`Preview.cmd` uses a 1280 × 720 Lean window and a 30 FPS cap for short
+checks. The other five interactive shortcuts read `display.json`,
+initially 60 FPS. The kit includes embedded DXIL and
 needs no compiler installation. Packaging installs the dedicated binary
 as `taktvale-3d.exe` to keep the existing shortcuts and capture commands.
 The previous packaging entry in `viewer` builds the same dedicated

@@ -8,7 +8,7 @@ use windows::Win32::{
 };
 
 mod layout;
-pub(crate) use layout::Bindings;
+pub(crate) use layout::{Bindings, Register};
 
 pub(crate) const HDR: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
 pub(crate) const DEPTH: DXGI_FORMAT = DXGI_FORMAT_D32_FLOAT;
