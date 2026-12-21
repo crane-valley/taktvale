@@ -7,6 +7,95 @@ rules. A camera, sky or lamp edit can change the picture while keeping
 the entire movement history identical. A stone changes collision, and
 moving a crane can change which pickups the traveller collects.
 
+## Edit and report without a window
+
+Start with the CLI. The standard player build omits the GUI and its
+four font packages. From `viewer` build with
+`cargo build --locked --release --no-default-features --bin taktvale-3d`.
+Put that binary on the path. Use a trusted local directory and a
+fresh name for every output.
+
+```sh
+taktvale-3d studio new lotus bridge.json
+taktvale-3d studio inspect bridge.json
+taktvale-3d studio sight bridge.json
+taktvale-3d studio shot bridge.json first
+```
+
+Ask an agent for a patch using the `revision` and the [edit format](#project-format-1).
+The [example](#work-with-a-coding-agent) can also be saved as
+`edit.json` with the base set to the revision of `bridge.json`.
+
+```sh
+taktvale-3d studio preview bridge.json edit.json
+taktvale-3d studio report bridge.json edit.json comparison
+taktvale-3d studio apply bridge.json edit.json revised.json
+taktvale-3d studio play revised.json
+```
+
+Open `comparison/REPORT.md` or link its `before/view.png` and
+`after/view.png` in a response. The report lists the first 16 changed
+fields and links the complete `changes.json`. It shows the input, light,
+camera, goal outcome and whether the trajectory changed. Each side
+retains the exact project used for its image. For a like-for-like
+comparison leave time and camera unchanged.
+
+### Capture a sequence
+
+Save this plan as `views.json`. Run
+`taktvale-3d studio frames bridge.json views.json sequence` for
+1 through 16 pictures in one process with one renderer. The first
+image shows a gate post in front of the traveller. The second asks
+for a clearer view. Each item starts from the original project.
+Lights, cameras and reframing apply only to their own item.
+
+```json
+{
+  "version": 1,
+  "frames": [
+    { "tick": 250 },
+    { "tick": 250, "reframe": true },
+    { "tick": 112, "camera": "wind", "light": "night" },
+    { "tick": 250, "mode": "contact" },
+    { "tick": 250, "mode": "depth" }
+  ]
+}
+```
+
+`frames.json` lists image paths, revisions, trajectories, return counts,
+sight checks and pixel hashes. The Markdown index uses relative links.
+Keep the complete local directory to preserve those links. A single
+`shot` writes a clean 1280 × 720 `view.png`, `render.json` version 2
+and the project export. These commands need a Vulkan adapter and can
+run without a display server, UI or fonts. Use the same mesh options
+before `studio` on all captures.
+
+### Check the framing
+
+`sight` scans the active camera over the route and returns a summary,
+the first problematic input and the selected input. Five rays test
+the lower legs, torso, head and sides against the room's collision
+boxes. A sample outside the inner 91 percent of either image dimension
+counts as outside. A blocked sample identifies the first solid from
+the traveller. The test uses the orbit camera's 7 cm box padding.
+Vines, lamps and other details can extend past the boxes. Check the
+resulting image too.
+
+Use `studio suggest PROJECT NEW_PATCH` to propose a change at the
+selected input. It keeps a clear shot or tries up to 84 nearby positions
+aimed at the traveller. It prefers a short move with spare room to
+either side. The patch targets the selected camera by name and requires
+the original revision. Inspect other inputs before adopting it. This
+still camera aid does not smooth a moving camera or guarantee visibility
+throughout the route.
+
+## Optional interactive checks
+
+The play kit opts into the GUI. For a source build add
+`--features studio-ui` to the earlier Cargo command for `open`, `launch`,
+`render` and `exercise`. Use `studio schema` to list supported commands.
+Only those four commands initialize the editor and its fonts.
+
 Open **Open-Lotus-Studio** from the [play kit](play-kit.md), or run
 `taktvale-3d studio launch lotus`. The window title shows the new workspace.
 Look under `%LOCALAPPDATA%\Taktvale\Studio` on Windows and
@@ -15,8 +104,8 @@ Linux default. To control where the project is stored, run the following
 from the extracted kit or a folder with the client on the executable path.
 
 ```sh
-taktvale-3d studio new lotus bridge.json
-taktvale-3d studio open bridge.json work
+taktvale-3d studio new lotus garden.json
+taktvale-3d studio open garden.json work
 ```
 
 Use a new file or directory in a trusted local folder for each output.
@@ -25,7 +114,7 @@ detailed kit to include the streamed garden. The launcher does this for
 you. An archive and its garden must match. The editor needs the player's
 Vulkan driver, an X11 session on Linux and locally installed fonts. It
 tries Segoe UI and Consolas or Arial on Windows, DejaVu or Liberation 2
-on Linux. Rendering to files needs the fonts and driver. Inspection,
+on Linux. Capturing the editor panel needs the fonts and driver. Inspection,
 editing, previewing data and exporting need neither.
 
 ## Walk through an edit
@@ -155,9 +244,10 @@ The viewport is the game's render target sampled in the UI pass.
 The native window redraws on demand, during playback and while
 streamed pages are pending.
 
-Strict comparison requires the same executable, adapter and identical
-pixels for both images. With `studio compare --portable DIR DIR`, verify
-both image digests locally and compare only the game views using the
+Strict comparison requires the same executable, adapter and capture
+format, identical game pixels and, for editor captures, identical
+panel pixels. With `studio compare --portable DIR DIR`, verify
+each recorded image digest locally and compare only the game views using the
 [portable thresholds](lantern-player.md#capture-acceptance-criteria).
 Font rendering and local UI state can differ. Use the same archive,
 cache budget, detail threshold, project, display mode and lighting.

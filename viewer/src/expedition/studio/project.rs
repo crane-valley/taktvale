@@ -66,6 +66,7 @@ impl Time {
             Self::Night => "Night",
         }
     }
+    #[cfg(feature = "studio-ui")]
     pub fn next(self) -> Self {
         match self {
             Self::Day => Self::Dusk,
@@ -83,6 +84,7 @@ pub enum Kind {
     Stone,
 }
 impl Kind {
+    #[cfg(feature = "studio-ui")]
     pub fn name(self) -> &'static str {
         match self {
             Self::Amber => "Amber",
@@ -91,6 +93,7 @@ impl Kind {
             Self::Stone => "Step",
         }
     }
+    #[cfg(feature = "studio-ui")]
     pub fn next(self) -> Self {
         match self {
             Self::Amber => Self::Jade,
@@ -407,6 +410,11 @@ impl Session {
             self.project.tick = tick;
         }
         Ok(())
+    }
+    pub fn view(&self) -> Result<crate::math::Lens> {
+        self.project
+            .shot()?
+            .lens(&self.project.anchors(self.play.state().body.feet().world()))
     }
     pub fn report(&self) -> Value {
         let t = &self.track;

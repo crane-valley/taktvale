@@ -1,30 +1,38 @@
-use super::{
-    editor::Editor,
-    project::{Session, put, take},
-};
+use super::project::{Session, put, take};
 use crate::{
     capture::{close, digest, errors, read_pixels},
-    gpu::{Gpu, H, W, panel::SCREEN},
+    gpu::{Gpu, H, Mode, W},
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-pub fn record(ed: &Editor, gpu: &Gpu, out: &Path, scene: &[u8], panel: &[u8]) -> Result<()> {
+pub const SCREEN: [u32; 2] = [1600, 960];
+pub fn record(
+    s: &Session,
+    mode: Mode,
+    gpu: &Gpu,
+    out: &Path,
+    scene: &[u8],
+    panel: Option<&[u8]>,
+) -> Result<()> {
     let info = &gpu.info;
     let mut look = crate::lighting::get();
-    look.light = ed.p().light as u8;
+    look.light = s.project.light as u8;
     look.clean = true;
-    let record = json!({
-        "version":1,"project":ed.p().id(),"mode":format!("{:?}",ed.mode),"size":[W,H],
-        "lens":ed.view()?.record(),"presentation":look.record(),"water":gpu.water_view(),
+    let mut record = json!({
+        "version":if panel.is_some(){1}else{2},"project":s.project.id(),"mode":format!("{mode:?}"),"size":[W,H],
+        "lens":s.view()?.record(),"presentation":look.record(),"water":gpu.water_view(),
         "geometry":gpu.stream_view(),"characters":crate::rig::identity(),
         "binary":digest(&fs::read(std::env::current_exe()?)?),
         "shader":digest(crate::gpu::SOURCE.as_bytes()),
-        "panel_shader":digest(include_bytes!("../gpu/panel.wgsl")),
         "adapter":{"name":info.name,"driver":info.driver,"version":info.driver_info,"backend":format!("{:?}",info.backend)},
-        "view":digest(scene),"studio":digest(panel)
+        "view":digest(scene)
     });
+    if let Some(data) = panel {
+        record["studio"] = json!(digest(data));
+        record["panel_shader"] = json!(digest(include_bytes!("../gpu/panel.wgsl")));
+    }
     put(&out.join("render.json"), &record)
 }
 struct Checked {
@@ -33,30 +41,42 @@ struct Checked {
 }
 fn checked(path: &Path) -> Result<Checked> {
     let meta: Value = take(&path.join("render.json"))?;
-    let ed = Editor::new(Session::new(take(&path.join("project.json"))?)?);
+    let s = Session::new(take(&path.join("project.json"))?)?;
+    let has_panel = meta["version"] == 1;
+    let hash = |k: &str| {
+        meta[k]
+            .as_str()
+            .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
     ensure!(
-        meta["version"] == 1
-            && meta["project"] == ed.p().id()
+        (has_panel || meta["version"] == 2)
+            && meta["project"] == s.project.id()
             && meta["size"] == json!([W, H])
             && matches!(meta["mode"].as_str(), Some("Colour" | "Depth" | "Contact"))
-            && meta["presentation"]["light"] == json!(ed.p().light)
+            && meta["presentation"]["light"] == json!(s.project.light)
             && meta["presentation"]["hud"] == false
-            && ["binary", "shader", "panel_shader"].iter().all(|k| meta[k]
-                .as_str()
-                .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())))
+            && hash("binary")
+            && hash("shader")
+            && if has_panel {
+                hash("panel_shader") && hash("studio")
+            } else {
+                meta.get("panel_shader").is_none() && meta.get("studio").is_none()
+            }
             && ["name", "driver", "version", "backend"]
                 .iter()
                 .all(|k| meta["adapter"][k].is_string())
-            && close(&meta["lens"], &ed.view()?.record()),
+            && close(&meta["lens"], &s.view()?.record()),
         "Invalid studio render metadata"
     );
     ensure!(
-        ed.s.report() == take::<Value>(&path.join("report.json"))?
-            && ed.p().cameras == take(&path.join("cameras.json"))?
-            && *ed.s.track.room.scene() == take(&path.join("room.json"))?,
+        s.report() == take::<Value>(&path.join("report.json"))?
+            && s.project.cameras == take(&path.join("cameras.json"))?
+            && *s.track.room.scene() == take(&path.join("room.json"))?,
         "Studio export differs from replay"
     );
-    read_pixels(&path.join("studio.png"), &meta["studio"], SCREEN)?;
+    if has_panel {
+        read_pixels(&path.join("studio.png"), &meta["studio"], SCREEN)?;
+    }
     let pixels = read_pixels(&path.join("view.png"), &meta["view"], [W, H])?;
     Ok(Checked { meta, pixels })
 }
@@ -80,7 +100,7 @@ pub fn compare(a: &Path, b: &Path, portable: bool) -> Result<Value> {
     );
     if !portable {
         ensure!(
-            ["adapter", "binary", "panel_shader", "studio"]
+            ["version", "adapter", "binary", "panel_shader", "studio"]
                 .iter()
                 .all(|k| left[*k] == right[*k]),
             "Strict repeat requires the same binary, adapter and editor pixels"
@@ -93,6 +113,6 @@ pub fn compare(a: &Path, b: &Path, portable: bool) -> Result<Value> {
     );
     Ok(
         json!({"version":1,"revision":left["project"],"portable":portable,
-        "editor_pixels_compared":!portable,"view_mean":mean,"view_outliers":outliers}),
+        "editor_pixels_compared":!portable&&left["version"]==1,"view_mean":mean,"view_outliers":outliers}),
     )
 }

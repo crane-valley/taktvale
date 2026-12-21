@@ -4,6 +4,7 @@ use crate::{
     post,
 };
 
+#[cfg(feature = "studio-ui")]
 pub(crate) mod panel;
 mod water;
 pub const SOURCE: &str = concat!(

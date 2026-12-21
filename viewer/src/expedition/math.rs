@@ -136,7 +136,7 @@ impl Lens {
     }
 }
 
-fn intercept(start: V, dir: V, lo: V, hi: V) -> Option<f32> {
+pub(crate) fn intercept(start: V, dir: V, lo: V, hi: V) -> Option<f32> {
     let mut entry = 0.0f32;
     let mut exit = f32::INFINITY;
     for i in 0..3 {

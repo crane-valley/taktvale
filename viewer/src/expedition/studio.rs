@@ -1,19 +1,30 @@
+#[cfg(feature = "studio-ui")]
 mod app;
 mod diff;
+#[cfg(feature = "studio-ui")]
 mod editor;
+#[cfg(feature = "studio-ui")]
 mod icons;
+#[cfg(feature = "studio-ui")]
 mod ink;
+#[cfg(feature = "studio-ui")]
 mod input;
+#[cfg(feature = "studio-ui")]
 mod preview;
 mod project;
 mod proof;
-#[cfg(test)]
+mod shots;
+mod sight;
+#[cfg(all(test, feature = "studio-ui"))]
 mod tests;
+#[cfg(feature = "studio-ui")]
 mod ui;
 pub(crate) use project::Prop;
+#[cfg(feature = "studio-ui")]
+pub(crate) use proof::SCREEN;
 
 use crate::{Game, math::*, mesh::*, play::Play, shell};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use project::{Garden, Project, Session, put, take};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -66,7 +77,9 @@ fn player(s: Session, smoke: bool) -> Result<()> {
     shell::run(game, smoke)?;
     Ok(())
 }
+#[cfg(feature = "studio-ui")]
 fn launch(s: Session) -> Result<Value> {
+    use anyhow::Context;
     use std::{
         env, fs,
         path::PathBuf,
@@ -94,6 +107,29 @@ fn launch(s: Session) -> Result<Value> {
     )
 }
 fn schema() -> Value {
+    let mut commands = vec![
+        "new GARDEN NEW_FILE",
+        "inspect PROJECT",
+        "preview PROJECT PATCH",
+        "apply PROJECT PATCH NEW_FILE",
+        "export PROJECT NEW_DIR",
+        "shot PROJECT NEW_DIR",
+        "report PROJECT PATCH NEW_DIR",
+        "frames PROJECT PLAN NEW_DIR",
+        "sight PROJECT",
+        "suggest PROJECT NEW_PATCH",
+        "compare [--portable] DIR DIR",
+        "play PROJECT",
+        "smoke PROJECT",
+    ];
+    if cfg!(feature = "studio-ui") {
+        commands.extend([
+            "launch GARDEN",
+            "render PROJECT NEW_DIR",
+            "open PROJECT NEW_WORKSPACE",
+            "exercise lotus NEW_WORKSPACE",
+        ]);
+    }
     json!({
         "version":1,"command":"taktvale-3d studio",
         "examples":["lotus","tor"],
@@ -109,8 +145,8 @@ fn schema() -> Value {
         ]},
         "operations":["seek","light","activate","camera","remove_camera","beacon","remove_beacon",
             "prop","remove_prop","leg","route"],
-        "commands":["new GARDEN NEW_FILE","launch GARDEN","inspect PROJECT","preview PROJECT PATCH","apply PROJECT PATCH NEW_FILE",
-            "export PROJECT NEW_DIR","render PROJECT NEW_DIR","compare [--portable] DIR DIR","open PROJECT NEW_WORKSPACE","exercise lotus NEW_WORKSPACE","play PROJECT","smoke PROJECT"]
+        "commands":commands,"studio_ui":cfg!(feature="studio-ui"),
+        "frames":{"version":1,"frames":[{"tick":112},{"tick":250,"mode":"contact"},{"tick":278,"camera":"wind","mode":"depth"}]}
     })
 }
 fn execute(args: &[String]) -> Result<Value> {
@@ -120,7 +156,13 @@ fn execute(args: &[String]) -> Result<Value> {
         [op, flag, a, b] if op == "compare" && flag == "--portable" => {
             proof::compare(Path::new(a), Path::new(b), true)
         }
+        #[cfg(not(feature = "studio-ui"))]
+        [op, ..] if matches!(op.as_str(), "launch" | "exercise" | "open" | "render") => {
+            bail!("Build with --features studio-ui or use studio shot for a clean image")
+        }
+        #[cfg(feature = "studio-ui")]
         [op, name] if op == "launch" => launch(example(name)?),
+        #[cfg(feature = "studio-ui")]
         [op, scene, out] if op == "exercise" && scene == "lotus" => {
             app::open(example(scene)?, Path::new(out), true)
         }
@@ -133,6 +175,7 @@ fn execute(args: &[String]) -> Result<Value> {
             let mut s = Session::new(take(Path::new(path))?)?;
             match (op.as_str(), rest) {
                 ("inspect", []) => {}
+                #[cfg(feature = "studio-ui")]
                 ("open", [dir]) => return app::open(s, Path::new(dir), false),
                 ("preview", [patch]) => {
                     let before = s.project.clone();
@@ -147,6 +190,16 @@ fn execute(args: &[String]) -> Result<Value> {
                     put(Path::new(file), &s.project)?;
                 }
                 ("export", [dir]) => s.export(Path::new(dir))?,
+                ("sight", []) => return sight::inspect(&s),
+                ("suggest", [file]) => return sight::suggest(&s, Path::new(file)),
+                ("shot", [dir]) => return shots::one(&s, Path::new(dir)),
+                ("frames", [plan, dir]) => {
+                    return shots::series(s, take(Path::new(plan))?, Path::new(dir));
+                }
+                ("report", [patch, dir]) => {
+                    return shots::report(s, take(Path::new(patch))?, Path::new(dir));
+                }
+                #[cfg(feature = "studio-ui")]
                 ("render", [dir]) => {
                     let ed = editor::Editor::new(s);
                     preview::Preview::new(&ed, None)?.save(&ed, Path::new(dir))?;
