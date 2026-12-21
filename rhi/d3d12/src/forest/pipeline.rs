@@ -1,12 +1,10 @@
 use super::shader;
+use crate::objects::model_input;
 use anyhow::{Context, Result, ensure};
 use std::mem::ManuallyDrop;
-use windows::{
-    Win32::{
-        Foundation::{BOOL, FALSE, TRUE},
-        Graphics::{Direct3D12::*, Dxgi::Common::*},
-    },
-    core::s,
+use windows::Win32::{
+    Foundation::{BOOL, FALSE, TRUE},
+    Graphics::{Direct3D12::*, Dxgi::Common::*},
 };
 
 mod layout;
@@ -143,33 +141,6 @@ fn bytecode(entry: &str) -> D3D12_SHADER_BYTECODE {
         pShaderBytecode: bytes.as_ptr().cast(),
         BytecodeLength: bytes.len(),
     }
-}
-
-fn model_input() -> [D3D12_INPUT_ELEMENT_DESC; 9] {
-    let input = |index, format, offset, instance| D3D12_INPUT_ELEMENT_DESC {
-        SemanticName: s!("LOC"),
-        SemanticIndex: index,
-        Format: format,
-        InputSlot: u32::from(instance),
-        AlignedByteOffset: offset,
-        InputSlotClass: if instance {
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
-        } else {
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA
-        },
-        InstanceDataStepRate: u32::from(instance),
-    };
-    [
-        input(0, DXGI_FORMAT_R32G32B32_FLOAT, 0, false),
-        input(1, DXGI_FORMAT_R8G8B8A8_SNORM, 12, false),
-        input(2, DXGI_FORMAT_R8G8B8A8_SNORM, 16, false),
-        input(3, DXGI_FORMAT_R32G32_FLOAT, 20, false),
-        input(4, DXGI_FORMAT_R16G16B16A16_SNORM, 28, false),
-        input(5, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, true),
-        input(6, DXGI_FORMAT_R32G32B32A32_FLOAT, 16, true),
-        input(7, DXGI_FORMAT_R32G32B32A32_FLOAT, 32, true),
-        input(8, DXGI_FORMAT_R32G32B32A32_FLOAT, 48, true),
-    ]
 }
 
 fn color_blend(draw: Draw) -> D3D12_BLEND_DESC {

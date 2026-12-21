@@ -206,7 +206,14 @@ fn probe_registry_entries_match_the_viewer_inventory() {
     let mut registry = 0;
     for package in probe.split("[[package]]\n").skip(1) {
         let id = package.lines().take(4).collect::<Vec<_>>();
-        if id[0] == "name = \"taktvale-forest-compat\"" {
+        if matches!(
+            id[0],
+            "name = \"taktvale-forest-compat\""
+                | "name = \"taktvale-d3d12\""
+                | "name = \"taktvale-forest-shaders\""
+        ) {
+            assert_eq!(id[1], "version = \"0.1.0\"");
+            assert_eq!(id[2], "dependencies = [", "Expected a local path package");
             continue;
         }
         assert!(id[2].starts_with("source = \"registry+") && id[3].starts_with("checksum = "));

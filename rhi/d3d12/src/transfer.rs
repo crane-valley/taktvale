@@ -262,3 +262,15 @@ fn copy(list: &ID3D12GraphicsCommandList, dest: &CopyLocation, source: &CopyLoca
     // states and keeping the resources alive until GPU completion.
     unsafe { list.CopyTextureRegion(&dest.0, 0, 0, 0, &source.0, None) };
 }
+
+/// Read the initialized range of a dedicated readback buffer.
+///
+/// # Safety
+/// The GPU must have completed writing all bytes in this range.
+#[cfg(feature = "compat-probe")]
+pub(crate) unsafe fn packed_buffer(buffer: &ID3D12Resource, len: usize) -> Result<Vec<u8>> {
+    let range = D3D12_RANGE { Begin: 0, End: len };
+    let mapped = Mapping::new(buffer, range, D3D12_RANGE::default())?;
+    // SAFETY: The caller synchronized every byte of this newly mapped range.
+    Ok(unsafe { std::slice::from_raw_parts(mapped.data, len) }.to_vec())
+}

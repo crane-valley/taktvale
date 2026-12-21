@@ -13,6 +13,8 @@ mod shadow;
 #[path = "../../../viewer/examples/forest_pack/write.rs"]
 mod write;
 
+#[cfg(all(windows, target_arch = "x86_64", feature = "native-probe"))]
+mod native;
 #[cfg(feature = "fir-creek")]
 mod reference;
 
@@ -45,11 +47,28 @@ fn execute(args: &[OsString]) -> Result<serde_json::Value> {
         [mode, file, dll] if mode == "compare" => {
             reference::compare(&Pack::open(Path::new(file))?, Path::new(dll))
         }
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-probe"))]
+        [mode, file] if mode == "native" => native::run(&Pack::open(Path::new(file))?, false),
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-probe"))]
+        [mode, file, debug] if mode == "native" && debug == "--debug" => {
+            native::run(&Pack::open(Path::new(file))?, true)
+        }
+        #[cfg(all(
+            windows,
+            target_arch = "x86_64",
+            feature = "native-probe",
+            feature = "dx12-reference"
+        ))]
+        [mode, file, dll] if mode == "compare-all" => {
+            reference::compare_all(&Pack::open(Path::new(file))?, Path::new(dll))
+        }
         _ => bail!(concat!(
             "Expected cpu PACK | shadow-control (opaque or mip-bands) PACK NEW_TVF | ",
             "shadow-check PACK NORMAL_DIR OPAQUE_DIR BANDS_DIR | ",
             "with --features fir-creek, vulkan PACK | ",
-            "with --features dx12-reference, (dx12 or compare) PACK ABSOLUTE_DXCOMPILER_DLL"
+            "with --features dx12-reference, (dx12 or compare) PACK ABSOLUTE_DXCOMPILER_DLL | ",
+            "on Windows x64 with --features native-probe, native PACK [--debug] | ",
+            "with both features, compare-all PACK ABSOLUTE_DXCOMPILER_DLL"
         )),
     }
 }
