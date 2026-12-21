@@ -31,7 +31,8 @@ impl Bindings {
         // Union of the live vertex and pixel registers, ordered exactly as
         // descriptors must be written to each table.
         let (srvs, samplers): (&'static [Register], &'static [u32]) = match pass {
-            Shadow => (const { &[r(0, 25), r(1, 0)] }, &[2, 26]),
+            // Both paths bind the same table. Only cutouts sample the second SRV.
+            Shadow | SolidShadow => (const { &[r(0, 25), r(1, 0)] }, &[2, 26]),
             BounceSource => (const { &[r(0, 3), r(0, 5), r(0, 7), r(1, 0)] }, &[2, 4, 6]),
             Gather => (const { &[r(2, 0)] }, &[6]),
             ReturnLight => (const { &[r(0, 5), r(2, 0)] }, &[6]),
@@ -84,6 +85,7 @@ impl Bindings {
         let material = matches!(
             pass,
             Shadow
+                | SolidShadow
                 | Scene
                 | Reflection
                 | Terrain
@@ -296,6 +298,23 @@ pub(super) fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn depth_only_shares_the_cutout_table_but_omits_the_pixel_shader() {
+        let opaque = Bindings::for_pass(Pass::SolidShadow);
+        let masked = Bindings::for_pass(Pass::Shadow);
+        assert_eq!(opaque.srvs, masked.srvs);
+        assert_eq!(opaque.samplers, masked.samplers);
+        assert_eq!(opaque.camera, masked.camera);
+        assert_eq!(opaque.material, masked.material);
+        assert_eq!(opaque.srv_table, masked.srv_table);
+        let solid = Pass::SolidShadow.draw(Default::default()).unwrap();
+        let alpha = Pass::Shadow.draw(Default::default()).unwrap();
+        assert_eq!(solid.pixel, None);
+        assert_eq!(alpha.pixel, Some("occlude"));
+        assert_eq!(solid.vertex, alpha.vertex);
+        assert!(solid.depth == alpha.depth && solid.samples == alpha.samples);
+    }
 
     #[test]
     fn history_tables_extend_the_scene_without_shifting_mirror_descriptors() -> Result<()> {

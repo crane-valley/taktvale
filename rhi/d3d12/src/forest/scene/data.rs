@@ -8,6 +8,7 @@ use std::{
 pub(super) struct SurfaceMaps {
     pub maps: [Texture; 3],
     pub layered: bool,
+    pub solid: bool,
     pub flags: ID3D12Resource,
 }
 
@@ -57,6 +58,7 @@ impl Assets {
             make(DXGI_FORMAT_BC5_UNORM, normal)?,
             make(DXGI_FORMAT_BC3_UNORM, packed)?,
         ];
+        let solid = f32::from_le_bytes(flags[..4].try_into().unwrap()) == 0.;
         let flags = upload_buffer(d, &flags)?;
         self.bytes += input.maps.iter().map(|p| p.len() as u64).sum::<u64>();
         self.by_name.insert(key.to_owned(), self.sets.len());
@@ -64,6 +66,7 @@ impl Assets {
             maps,
             flags,
             layered: layers == 4,
+            solid,
         });
         Ok(())
     }
@@ -270,7 +273,8 @@ impl Pages {
             (1..=128 << 20).contains(&n)
                 && v.start.is_multiple_of(4)
                 && v.start < v.end
-                && v.end == i.start
+                && v.end <= i.start
+                && i.start.is_multiple_of(4)
                 && i.start < i.end
                 && i.end <= n
                 && (v.end - v.start).is_multiple_of(36)

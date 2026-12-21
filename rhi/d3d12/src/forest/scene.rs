@@ -558,6 +558,19 @@ mod tests {
             instances: 0..1,
         };
         assert!(pages.get(d, slot, &short).is_err());
+        let mut offset = MeshDraw {
+            key: 6,
+            page: &b,
+            material: "b",
+            vertices: 0..108,
+            indices: 120..132,
+            instances: 0..1,
+        };
+        assert_eq!(pages.get(d, slot, &offset)?, base + 120);
+        for invalid in [108..118, 96..108, 109..121, 144..156, 148..160] {
+            offset.indices = invalid;
+            assert!(pages.get(d, slot, &offset).is_err());
+        }
         pages.begin(slot, &[6]);
         assert_eq!(pages.stats()["retained_batch_bytes"], 120);
         assert!(pages.get(d, slot, &draws[0]).is_err());
