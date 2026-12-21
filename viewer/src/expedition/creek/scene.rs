@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
+pub const WALK_RADIUS: f32 = 16.;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
@@ -252,7 +254,9 @@ impl Scene {
         );
         for stop in &self.walk {
             ensure!(
-                world(stop.position, 16.) && (0.35..=2.).contains(&stop.height) && aim(stop.aim),
+                world(stop.position, WALK_RADIUS)
+                    && (0.35..=2.).contains(&stop.height)
+                    && aim(stop.aim),
                 "Invalid walk stop"
             );
         }

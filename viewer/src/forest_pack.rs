@@ -13,6 +13,21 @@ use std::{
 pub const MAGIC: &[u8; 8] = b"TVFIR001";
 pub const STRIDE: usize = 36;
 pub const MAX_FILE: u64 = 768 << 20;
+/// Model-space grid widths of the two clustered TVFIR001 detail levels.
+pub fn cluster_cells(family: &str) -> Option<[f32; 2]> {
+    let spacing = match family {
+        "root" => 0.012,
+        "twig" => 0.007,
+        "stump" => 0.016,
+        "log" => 0.017,
+        "snag" => 0.027,
+        "boulder" => 0.086,
+        "stone" => 0.064,
+        _ => return None,
+    };
+    Some([spacing, spacing * 2.8])
+}
+
 const FOOTER: u64 = 4 + 32 + MAGIC.len() as u64;
 
 #[derive(Serialize, Deserialize, Debug)]

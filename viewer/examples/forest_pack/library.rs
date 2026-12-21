@@ -138,17 +138,10 @@ fn static_model(src: &Model, name: &str, v: usize, out: &mut Writer) -> Result<(
         parts.push(src.decode(p, id)?);
     }
     mesh::save(out, &key, &parts)?;
-    let spacing = match name {
-        "root" => 0.012,
-        "twig" => 0.007,
-        "stump" => 0.016,
-        "log" => 0.017,
-        "snag" => 0.027,
-        "boulder" => 0.086,
-        "stone" => 0.064,
-        _ => return Ok(()),
+    let Some(cells) = crate::archive::cluster_cells(name) else {
+        return Ok(());
     };
-    for step in [spacing, spacing * 2.8] {
+    for step in cells {
         let level: Vec<Part> = parts.iter().map(|p| p.cluster(step)).collect();
         ensure!(
             level.iter().any(|p| !p.indices.is_empty()),

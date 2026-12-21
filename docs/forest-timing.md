@@ -153,3 +153,102 @@ shaft sampling rate while investigating shadow generation and main
 view overdraw. These are baseline measurements on one machine.
 A frame limit can save work per second even when the same frame
 still takes as much GPU time.
+
+## Sun shadows on the reference renderer
+
+The two directional depth maps follow the camera on a texel grid.
+Use the projected model box on both light axes, expanded by an allowance
+for the maximum branch or ground-cover motion. A tree behind the camera
+can still shadow the path, reflection, light shafts or indirect light.
+Exclude casters from the far map only when the expanded footprint fits
+inside the start of the blend band with another four far texels to spare.
+
+A tree's projected trunk-to-crown segment at the root's elevation selects
+branch detail for shadows crossing the walking area. Other distant trees
+retain their silhouette. This is a stable detail heuristic across camera
+motion. It does not exclude a tree from the map. Changes to the sun or
+a different walk boundary may change the selection. In the near map,
+small stones, twigs and roots can use their last level when its clustering
+grid width times scale is under 1.6 shadow texels. The pack format and
+clustering widths are unchanged. The per-material counts in the capture
+report include submitted geometry before clipping or alpha rejection.
+
+A separable tent now weights four bilinear comparison reads to filter
+coverage between texel centers. Surface shadows and light shafts both
+blend from 82% to 98.4% of the near extent. Retain 26 shaft steps, the
+existing map sizes, per-frame wind updates and the main view's material
+filtering. Cap anisotropy at two for distant shadow cutouts. See the
+[shadow mapping reference](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps)
+for background on snapping, comparison filtering and transitions.
+
+### Matched camera experiment
+
+The baseline was the release player from `e6f08d2`. Compare on the same
+Windows machine and driver as above, using `creek --size 1080 trace PACK
+queued 360 walk` and the fixed `crossing` camera. Run each pair in order
+A/B, B/A, A/B for both quality settings. Both paths span ticks 0–930,
+including the wind and particle updates. Pool 1,080 rows per cell and
+compute nearest-rank percentiles. Sum the near and far durations for
+each frame before taking percentiles. GPU times are p50 / p95 / p99 in
+milliseconds. Triangle counts are median millions for those two maps.
+
+| Quality and camera | Shadow triangles before → after | Sun maps before | Sun maps after | GPU total before | GPU total after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full walk | 6.858 → 5.744 | 1.918 / 1.971 / 2.005 | 1.640 / 1.662 / 1.809 | 8.410 / 9.207 / 9.503 | 8.214 / 8.916 / 9.106 |
+| Full crossing | 7.469 → 6.191 | 2.010 / 2.181 / 2.196 | 1.706 / 1.809 / 1.823 | 9.857 / 10.130 / 10.301 | 9.627 / 9.851 / 9.981 |
+| Lean walk | 5.534 → 4.603 | 0.801 / 0.821 / 0.828 | 0.710 / 0.723 / 0.729 | 3.829 / 4.312 / 4.362 | 3.752 / 4.281 / 4.330 |
+| Lean crossing | 6.104 → 4.866 | 0.856 / 0.871 / 0.873 | 0.725 / 0.737 / 0.738 | 4.034 / 4.097 / 4.223 | 3.956 / 4.016 / 4.140 |
+
+Full walk near/far p50 moved from 1.077/0.837 to 1.027/0.620 ms.
+The extra projection work increased CPU encode p50 from 1.347 to
+1.411 ms. Main shading with the new shadow filter took 5.094 ms versus
+5.037 ms. Full walk CPU frame p95 moved from 9.317 to 9.051 ms. Lean
+walk CPU frame p99 moved from 4.553 to 4.573 ms. Single outliers can
+still be slower. Recheck CPU-limited configurations separately.
+
+A prototype that drew overlapping levels for a camera-dependent tree
+transition increased far shadow time. Two cached 2048² D32 static
+layers would require another 32 MiB plus depth copies or a merge.
+[wgpu 26 depth copies](https://docs.rs/wgpu/26.0.1/wgpu/struct.CommandEncoder.html#method.copy_texture_to_texture)
+require the whole texture extent. Defer that experiment to the native
+renderer. Preserve this path for comparison.
+
+### Visual checks
+
+Compare all 12 daylight and dusk views at 1080p, with gale wind at dusk,
+plus the night camp and a Lean HD album. Mean absolute daylight RGB
+change was 0.68 on an 8-bit scale, with 0.46% of pixels changing by more
+than 24 in any channel. The corresponding dusk figures were 0.79 and
+0.63%. The largest single-channel dusk difference was 212. Inspect
+the brook, contact shadows, alpha edges and moving highlights even when
+the mean is low. An immediate daylight retake matched all 12 PNGs.
+
+With gale wind, compare HD clips starting at tick 300, stride two,
+for 60 frames on `walk` and 48 at `crossing`. The mean absolute change
+in signed RGB difference between consecutive frames was 0.91 and 0.69
+respectively. These figures measure a change in rendered output and
+include real motion. They cannot certify absence of shimmer or prove a
+quality gain. Keep fast motion, low sun and unusual custom scenes in
+the [renderer migration checks](windows-renderer.md).
+
+### Displayed workload
+
+On the same 1920 × 1080, 240 Hz monitor, run the updated release player
+with `--size 1080 --profile N` and either `--fps 60` or `--fps unlimited`.
+Use `tour` for movement and `play` with no input for a stationary camera.
+The capped runs used 360 frames each. Uncapped runs used 540 for Full
+and 900 for Lean. Poll board utilization and power at 200 ms intervals,
+excluding startup and the first measured second. There were 12–25
+board samples per run.
+
+| Preset and view | Frame starts/s capped / uncapped | Mean GPU busy (%) | Mean board power (W) |
+| --- | ---: | ---: | ---: |
+| Full moving | 60.0 / 110.0 | 52 / 100 | 169 / 279 |
+| Full stationary | 60.0 / 114.0 | 51 / 100 | 167 / 281 |
+| Lean moving | 60.0 / 241.3 | 25 / 100 | 83 / 278 |
+| Lean stationary | 60.0 / 247.0 | 25 / 100 | 82 / 282 |
+
+These short observations include other desktop GPU work. Frame starts
+can exceed physical scanout. Wall-clock runs cover different tick ranges
+and cannot isolate the change in shadow cost. Use the fixed tick traces
+for that comparison.
