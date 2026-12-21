@@ -10,6 +10,7 @@ pub struct Build {
     chunks: Vec<Patch>,
     blobs: Vec<Vec<u8>>,
     failed: bool,
+    indexed: bool,
 }
 
 impl Mesh {
@@ -58,7 +59,14 @@ impl Mesh {
         let radius = (hi - lo).length() * 0.5 + 0.14;
         let pages = [middle, fine].map(|m| {
             let bytes = pack(&m.data);
+            let (bytes, indexed) = if build.indexed {
+                let (wire, layout) = indexed::encode(&bytes);
+                (wire, Some(layout))
+            } else {
+                (bytes, None)
+            };
             let page = Page {
+                indexed,
                 triangles: m.count() / 3,
                 offset: 0,
                 digest: hash(&bytes),
@@ -125,6 +133,10 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
         floats(&mut d, &[patch.radius, patch.error[0], patch.error[1]]);
         for page in &patch.pages {
             word(&mut d, page.triangles);
+            if let Some(layout) = page.indexed {
+                word(&mut d, layout.vertices);
+                word(&mut d, layout.bytes);
+            }
             d.extend(page.digest);
         }
     }
@@ -133,7 +145,7 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
         d.len() <= MAX_DIR && total as u64 <= MAX_FILE,
         "Mesh archive too large"
     );
-    out.write_all(SIGNATURE)?;
+    out.write_all(if build.indexed { INDEXED } else { SIGNATURE })?;
     out.write_all(&(d.len() as u32).to_le_bytes())?;
     out.write_all(&hash(&d))?;
     out.write_all(&d)?;
@@ -145,10 +157,13 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-pub fn save(scene: Scene, path: &Path) -> Result<()> {
+pub fn save(scene: Scene, path: &Path, indexed: bool) -> Result<()> {
     ensure!(!path.try_exists()?, "Use a new archive path");
     let m = Mesh {
-        build: Some(Box::default()),
+        build: Some(Box::new(Build {
+            indexed,
+            ..Default::default()
+        })),
         ..Mesh::default()
     };
     let m = match scene {
@@ -198,8 +213,14 @@ mod tests {
     }
 
     fn bake() -> Vec<u8> {
+        bake_mode(false)
+    }
+    fn bake_mode(indexed: bool) -> Vec<u8> {
         let mut m = Mesh {
-            build: Some(Box::default()),
+            build: Some(Box::new(Build {
+                indexed,
+                ..Default::default()
+            })),
             ..Mesh::default()
         };
         m.sky();
@@ -236,11 +257,11 @@ mod tests {
         assert!(archive::read_page(&mut a.file, &a.chunks[0], 0, &mut read).is_err());
         assert_eq!(read as usize, 2 * 3 * PACKED);
         assert_eq!(
-            archive::read_page(&mut a.file, &a.chunks[0], 1, &mut read)?.len(),
+            archive::read_page(&mut a.file, &a.chunks[0], 1, &mut read)?.bytes(),
             3 * TRI
         );
         assert_eq!(
-            archive::read_page(&mut a.file, &a.chunks[1], 0, &mut read)?.len(),
+            archive::read_page(&mut a.file, &a.chunks[1], 0, &mut read)?.bytes(),
             2 * TRI
         );
         drop(a);
@@ -253,6 +274,40 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn verified_page_formats_agree_and_damage_is_local() -> Result<()> {
+        let fixture = Fixture::new();
+        let (base, mut a) = fixture.open(&bake())?;
+        let original = a.verify()?;
+        drop(a);
+        let mut bytes = bake_mode(true);
+        assert_eq!(bytes, bake_mode(true));
+        let (same, mut a) = fixture.open(&bytes)?;
+        assert_eq!(base.data, same.data);
+        assert!(a.indexed);
+        let info = a.verify()?;
+        assert_eq!(info["version"], 2);
+        assert_eq!(original["ordered_geometry"], info["ordered_geometry"]);
+        let offset = a.chunks[0].pages[0].offset as usize;
+        drop(a);
+        bytes[offset] ^= 1;
+        let (m, mut a) = fixture.open(&bytes)?;
+        assert_eq!(base.data, m.data);
+        assert!(a.verify().is_err());
+        let mut read = 0;
+        let other = archive::read_page(&mut a.file, &a.chunks[1], 1, &mut read)?;
+        assert_eq!(other.bytes(), a.chunks[1].pages[1].resident());
+        drop(a);
+        let size = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        for (field, value) in [(84, 0), (84, 9999), (88, 1), (88, u32::MAX)] {
+            let mut invalid = bytes.clone();
+            invalid[PREFIX + field..PREFIX + field + 4].copy_from_slice(&value.to_le_bytes());
+            let digest = hash(&invalid[PREFIX..PREFIX + size]);
+            invalid[12..PREFIX].copy_from_slice(&digest);
+            assert!(fixture.open(&invalid).is_err());
+        }
+        Ok(())
+    }
     #[test]
     fn rejects_unknown_schema_invalid_directory_intervals_and_root() -> Result<()> {
         let buf = bake();

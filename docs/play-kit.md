@@ -49,7 +49,7 @@ an X11 session on Linux. Check those on each destination.
 
 The builder copies the five binaries, camera plans, JSON scenarios,
 a complete four-seat recording, notices and a manifest. It can also
-cook all three [terrain archives](mesh-streaming.md). Launchers select
+cook all three [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). Launchers select
 the corresponding archive and a 24 MiB **detail** budget when present.
 The compact kit generates its own static geometry. Both use the same
 rules and character assets.
@@ -83,8 +83,9 @@ and actual runtime requirements again before external distribution.
 
 ## Local exercise
 
-With the player from `3064905`, built and extracted on each development
-host, the compact and detailed archives had these sizes.
+With the player from `3064905` and the original terrain format, built
+and extracted on each development host, the compact and detailed archives
+had these sizes. See [indexed pages](indexed-pages.md) for the newer measurements.
 
 | Native target | Compact bytes | With three archives | Files in detailed kit | External crate versions |
 | --- | ---: | ---: | ---: | ---: |

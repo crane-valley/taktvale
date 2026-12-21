@@ -5,6 +5,7 @@ new path in a local scratch directory for each archive. All three players
 keep their procedural scenery if the mesh option is absent.
 
 ```sh
+taktvale-3d mesh cook-indexed hunt compact.tvm
 taktvale-3d mesh cook hunt hollow.tvm
 taktvale-3d mesh cook tor island.tvm
 taktvale-3d mesh cook camp meadow.tvm
@@ -14,7 +15,13 @@ taktvale-3d --mesh hollow.tvm --cache-mib 24 --error-px 2 --light dusk hunt demo
 taktvale-3d --mesh island.tvm --quality lean play
 taktvale-3d --mesh hollow.tvm --cache-mib 0 --clean hunt capture 62 base
 taktvale-3d mesh tour hollow.tvm 24 2
+taktvale-3d mesh tour compact.tvm 24 2
 ```
+
+Use [indexed pages](indexed-pages.md) to share identical vertices on
+disk and on the GPU. The current player reads both versions. The original
+`cook` command retains its original file format. Use `cook-indexed` for
+version 2. Both commands accept `hunt`, `tor` and `camp`.
 
 Put the archive first, then any cache and error options, then the
 [display options](rendering.md#presentation-options). The defaults are
@@ -45,12 +52,14 @@ least recently drawn pages outside the current reservation first.
 Show a resident sibling during a switch, or fall back to the base.
 A failed page stays unavailable until the archive is reopened.
 
-The detail vertex buffer consists of 30,720-byte blocks, each holding
-256 triangles. A page can span non-adjacent blocks. There is no second
+The original detail vertex buffer uses 30,720-byte blocks, each holding
+256 triangles. Version 2 uses 3,072-byte slots for either 128 distinct
+vertices or 768 indices. A page can span non-adjacent blocks. There is no second
 copy during replacement in this arena. The budget excludes the resident
 base, CPU copies, directory, in-flight data, driver staging, moving
 actors, lighting and render targets. A page has at most 16,384 triangles,
-or 1,081,344 bytes on disk and 1,966,080 decoded bytes. Limit the archive
+at most 1,081,344 bytes on disk and 1,966,080 decoded bytes in version 1.
+See the [indexed layout](indexed-pages.md#layout) for version 2. Limit the archive
 to 8,192 pages, 800,000 base triangles, a 1 MiB directory and 768 MiB
 overall. The offline compiler holds the scene and the packed pages in
 memory while building the file.
@@ -89,7 +98,7 @@ the directory including the expected payload digests. Changing the
 schema requires a different signature. Rebuilding art is independent of
 the game and save formats.
 
-`cook` verifies the new file. `inspect` checks the directory and base
+Both cooking commands verify the new file. `inspect` checks the directory and base
 only. `verify` additionally checks all the pages. A capture waits for
 the final selection for its camera. Its manifest includes the archive
 identifier, budget, threshold and a digest of displayed levels. Transfer

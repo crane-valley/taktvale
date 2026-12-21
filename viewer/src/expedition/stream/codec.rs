@@ -34,6 +34,27 @@ pub fn pack(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+pub fn validated(vertex: &[u8; PACKED], bounds: Option<(V, f32)>, sky: bool) -> Result<V> {
+    let f = |start: usize| f32::from_le_bytes(vertex[start..start + 4].try_into().unwrap());
+    let p = V(f(0), f(4), f(8));
+    ensure!(
+        p.array().iter().all(|x| x.abs() <= 512.),
+        "Non-finite or unbounded mesh vertex"
+    );
+    if let Some((centre, radius)) = bounds {
+        let d = p - centre;
+        ensure!(d.dot(d) <= radius * radius, "Vertex outside its patch");
+    }
+    ensure!(
+        if sky {
+            vertex[15] == 20
+        } else {
+            vertex[15] < 20
+        },
+        "Invalid surface category"
+    );
+    Ok(p)
+}
 pub fn decode(bytes: &[u8], bounds: Option<(V, f32)>) -> Result<Vec<u8>> {
     ensure!(
         bytes.len().is_multiple_of(3 * PACKED),
@@ -41,25 +62,8 @@ pub fn decode(bytes: &[u8], bounds: Option<(V, f32)>) -> Result<Vec<u8>> {
     );
     let mut out = Vec::with_capacity(bytes.len() / PACKED * VERTEX);
     for (i, vertex) in bytes.as_chunks::<PACKED>().0.iter().enumerate() {
-        let f = |start: usize| f32::from_le_bytes(vertex[start..start + 4].try_into().unwrap());
-        let p = V(f(0), f(4), f(8));
-        ensure!(
-            p.array().iter().all(|x| x.abs() <= 512.),
-            "Non-finite or unbounded mesh vertex"
-        );
-        if let Some((centre, radius)) = bounds {
-            let d = p - centre;
-            ensure!(d.dot(d) <= radius * radius, "Vertex outside its patch");
-        }
+        let p = validated(vertex, bounds, bounds.is_none() && i < 3)?;
         let kind = vertex[15];
-        ensure!(
-            if bounds.is_none() && i < 3 {
-                kind == 20
-            } else {
-                kind < 20
-            },
-            "Invalid surface category"
-        );
         for v in p.array() {
             out.extend(v.to_ne_bytes());
         }
