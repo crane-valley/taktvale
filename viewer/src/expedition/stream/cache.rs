@@ -40,8 +40,33 @@ struct SelectionPlan {
     priority: Vec<usize>,
     reserved: BTreeSet<usize>,
 }
+fn slot_bytes(indexed: bool) -> usize {
+    if indexed { indexed::SLOT } else { BLOCK }
+}
+
 fn blocks(p: &Page) -> usize {
-    p.resident().div_ceil(BLOCK)
+    p.indexed
+        .map_or_else(|| p.resident().div_ceil(BLOCK), |v| v.slots(p.triangles))
+}
+
+fn runs(slots: &[usize], bytes: usize, unit: usize, stride: usize) -> Vec<Range<u32>> {
+    let mut spans: Vec<Range<u32>> = Vec::new();
+    let mut left = bytes;
+    for &slot in slots {
+        let start = (slot * unit / stride) as u32;
+        let len = left.min(unit);
+        let end = start + (len / stride) as u32;
+        if let Some(last) = spans.last_mut()
+            && last.end == start
+        {
+            last.end = end;
+        } else {
+            spans.push(start..end);
+        }
+        left -= len;
+    }
+    debug_assert_eq!(left, 0);
+    spans
 }
 
 fn projected(patch: &Patch, lens: Lens, height: u32) -> Option<f32> {
@@ -93,7 +118,8 @@ fn select(
         leaves.push(choice);
     }
     scores.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let mut available = options.budget / BLOCK;
+    let indexed = chunks.first().is_some_and(|p| p.pages[0].indexed.is_some());
+    let mut available = options.budget / slot_bytes(indexed);
     for &(key, _) in &scores {
         let patch = &chunks[key / 2];
         let prior = leaves[key / 2]
@@ -131,6 +157,7 @@ pub struct Cache {
     failed: BTreeSet<usize>,
     stopped: bool,
     arena: Option<Buffer>,
+    unit: usize,
     free: BTreeSet<usize>,
     entries: BTreeMap<usize, Entry>,
     draw_root: Vec<Range<u32>>,
@@ -145,12 +172,13 @@ impl Cache {
     pub fn new(device: &Device, archive: &Archive) -> Result<Self> {
         let chunks: Arc<[Patch]> = archive.chunks.clone().into();
         let worker = Worker::new(archive, chunks.clone())?;
-        let slots = archive.options.budget / BLOCK;
+        let unit = slot_bytes(archive.indexed);
+        let slots = archive.options.budget / unit;
         let arena = (slots > 0).then(|| {
             device.create_buffer(&BufferDescriptor {
                 label: Some("Resident mesh pages"),
-                size: (slots * BLOCK) as u64,
-                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                size: (slots * unit) as u64,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST | BufferUsages::INDEX,
                 mapped_at_creation: false,
             })
         });
@@ -159,6 +187,7 @@ impl Cache {
             options: archive.options,
             worker,
             arena,
+            unit,
             stopped: false,
             waiting: BTreeSet::new(),
             failed: BTreeSet::new(),
@@ -174,11 +203,11 @@ impl Cache {
     }
 
     fn used(&self) -> usize {
-        (self.options.budget / BLOCK - self.free.len()) * BLOCK
+        (self.options.budget / self.unit - self.free.len()) * self.unit
     }
     pub fn stats(&self) -> Value {
         let t = &self.stats;
-        json!({"archive":self.id,"cache_limit":self.options.budget,"allocated":self.options.budget/BLOCK*BLOCK,
+        json!({"archive":self.id,"cache_limit":self.options.budget,"allocated":self.options.budget/self.unit*self.unit,"slot_bytes":self.unit,
             "resident":self.used(),"peak_resident":t.peak,"uploads":t.uploaded,"disk_bytes":t.read,
             "requests":t.requests,"evictions":t.evictions,"stale":t.discarded,"errors":t.failures,
             "pending":self.waiting.len(),"max_pending":t.high_water,"reader_stopped":self.stopped,
@@ -191,8 +220,8 @@ impl Cache {
         json!({"archive":self.id,"cache_limit":self.options.budget,"error_px":self.options.pixels,"view":self.view})
     }
 
-    fn upload(&mut self, queue: &Queue, key: usize, data: &[u8], plan: &SelectionPlan) {
-        let need = data.len().div_ceil(BLOCK);
+    fn upload(&mut self, queue: &Queue, key: usize, data: archive::Payload, plan: &SelectionPlan) {
+        let need = blocks(&self.chunks[key / 2].pages[key % 2]);
         while self.free.len() < need {
             let candidate = self
                 .entries
@@ -206,31 +235,29 @@ impl Cache {
             self.stats.evictions += 1;
         }
         let slots: Vec<_> = (0..need).map(|_| self.free.pop_first().unwrap()).collect();
-        let mut spans: Vec<Range<u32>> = Vec::new();
-        let mut bytes = data;
-        for &slot in &slots {
-            let start = (slot * BLOCK / VERTEX) as u32;
-            let len = bytes.len().min(BLOCK);
-            let end = start + (len / VERTEX) as u32;
-            if let Some(last) = spans.last_mut()
-                && last.end == start
-            {
-                last.end = end;
-            } else {
-                spans.push(start..end);
+        let write = |slots: &[usize], bytes: &[u8], stride: usize| {
+            let spans = runs(slots, bytes.len(), self.unit, stride);
+            let mut offset = 0;
+            for span in &spans {
+                let count = span.len() * stride;
+                queue.write_buffer(
+                    self.arena.as_ref().unwrap(),
+                    span.start as u64 * stride as u64,
+                    &bytes[offset..offset + count],
+                );
+                offset += count;
             }
-            bytes = &bytes[len..];
-        }
-        let mut offset = 0;
-        for span in &spans {
-            let count = span.len() * VERTEX;
-            queue.write_buffer(
-                self.arena.as_ref().unwrap(),
-                span.start as u64 * VERTEX as u64,
-                &data[offset..offset + count],
-            );
-            offset += count;
-        }
+            spans
+        };
+        let spans = match &data {
+            archive::Payload::Flat(raw) => write(&slots, raw, VERTEX),
+            archive::Payload::Indexed(page) => {
+                let bytes = page.vertices.as_flattened();
+                let (verts, order) = slots.split_at(bytes.len().div_ceil(self.unit));
+                write(verts, bytes, indexed::STRIDE);
+                write(order, &page.remap(verts), 4)
+            }
+        };
         self.entries.insert(
             key,
             Entry {
@@ -240,7 +267,7 @@ impl Cache {
             },
         );
         self.stats.peak = self.stats.peak.max(self.used());
-        self.stats.uploaded += data.len() as u64;
+        self.stats.uploaded += data.bytes() as u64;
     }
 
     fn complete(&mut self, queue: &Queue, reply: Reply, plan: &SelectionPlan) -> bool {
@@ -253,7 +280,7 @@ impl Cache {
                 self.stats.failures += 1;
                 return true;
             }
-            Ok(data) if plan.reserved.contains(&key) => self.upload(queue, key, &data, plan),
+            Ok(data) if plan.reserved.contains(&key) => self.upload(queue, key, data, plan),
             Ok(_) => self.stats.discarded += 1,
         }
         false
@@ -373,15 +400,29 @@ impl Cache {
             .sum::<u32>();
     }
 
-    pub fn draw(&self, root: &Buffer, pass: &mut RenderPass<'_>) {
+    pub fn draw(
+        &self,
+        root: &Buffer,
+        pass: &mut RenderPass<'_>,
+        indexed: Option<&(wgpu::RenderPipeline, wgpu::BindGroup)>,
+    ) {
         pass.set_vertex_buffer(0, root.slice(..));
         for span in &self.draw_root {
             pass.draw(span.clone(), 0..1);
         }
         if let Some(arena) = &self.arena {
             pass.set_vertex_buffer(0, arena.slice(..));
-            for span in &self.draw_pages {
-                pass.draw(span.clone(), 0..1);
+            if let Some((pipeline, group)) = indexed {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, group, &[]);
+                pass.set_index_buffer(arena.slice(..), wgpu::IndexFormat::Uint32);
+                for span in &self.draw_pages {
+                    pass.draw_indexed(span.clone(), 0, 0..1);
+                }
+            } else {
+                for span in &self.draw_pages {
+                    pass.draw(span.clone(), 0..1);
+                }
             }
         }
     }
@@ -398,6 +439,7 @@ mod tests {
             error: [0.54, 0.13],
             pages: [256, 1024].map(|triangles| Page {
                 offset: 0,
+                indexed: None,
                 triangles,
                 digest: [0; 32],
             }),
@@ -465,6 +507,38 @@ mod tests {
             &BTreeSet::from([1, 2, 3]),
         );
         assert_eq!(skipped.reserved, BTreeSet::from([0, 4]));
+    }
+    #[test]
+    fn partial_vertex_and_index_runs_preserve_all_triangles() {
+        let slot = indexed::SLOT;
+        assert_eq!(
+            runs(&[1, 2, 5], slot * 2 + 24, slot, indexed::STRIDE),
+            [128..384, 640..641]
+        );
+        assert_eq!(
+            runs(&[0, 4, 5], slot * 2 + 12, slot, 4),
+            [0..768, 3072..3843]
+        );
+        let mut p = chunk(-Z * 7.);
+        for (page, n) in p.pages.iter_mut().zip([128, 256]) {
+            page.indexed = Some(indexed::Layout {
+                vertices: n,
+                bytes: 2100,
+            });
+        }
+        let plan = |budget| {
+            select(
+                std::slice::from_ref(&p),
+                Options { budget, pixels: 2. },
+                lens(),
+                720,
+                &BTreeSet::new(),
+            )
+        };
+        assert!(plan(slot * 2 - 1).priority.is_empty());
+        assert_eq!(plan(slot * 2).priority, [0]);
+        assert_eq!(plan(slot * 6 - 1).priority, [0]);
+        assert_eq!(plan(slot * 6).priority, [1]);
     }
     #[test]
     fn near_plane_crossings_stay_visible_and_sizes_are_bounded() {

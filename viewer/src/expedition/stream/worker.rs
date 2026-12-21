@@ -17,7 +17,7 @@ pub struct Worker {
 pub struct Reply {
     pub key: usize,
     pub read: u64,
-    pub data: Result<Vec<u8>>,
+    pub data: Result<archive::Payload>,
 }
 impl Worker {
     pub fn new(archive: &Archive, chunks: Arc<[Patch]>) -> Result<Self> {

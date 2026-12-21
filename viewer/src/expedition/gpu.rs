@@ -97,6 +97,7 @@ pub struct Gpu {
     uniform: Buffer,
     sun_pipeline: RenderPipeline,
     pipeline: RenderPipeline,
+    indexed: Option<(RenderPipeline, BindGroup)>,
     hud: RenderPipeline,
     group: BindGroup,
     light: BindGroup,
@@ -137,10 +138,16 @@ fn pipeline(
     let light = fragment.is_none();
     let vertices = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3,3=>Float32];
     let overlay = vertex_attr_array![0=>Float32x2,1=>Float32x4];
+    let indexed = vertex_attr_array![0=>Float32x3,1=>Sint8x4,2=>Sint16x4];
+    let (stride, attributes): (u64, &[VertexAttribute]) = match vertex {
+        "hud" => (24, &overlay),
+        "page" => (24, &indexed),
+        _ => (40, &vertices),
+    };
     let layout = VertexBufferLayout {
-        array_stride: if ui { 24 } else { 40 },
+        array_stride: stride,
         step_mode: VertexStepMode::Vertex,
-        attributes: if ui { &overlay } else { &vertices },
+        attributes,
     };
     let targets = [Some(ColorTargetState {
         format,
@@ -299,7 +306,7 @@ impl Gpu {
         });
         let scene_format = if effects.is_some() { post::HDR } else { format };
         let entry = if geometry.cutaway { "follow" } else { "colour" };
-        let pipeline = pipeline(&device, &shader, "scene", Some(entry), scene_format);
+        let standard = pipeline(&device, &shader, "scene", Some(entry), scene_format);
         let light = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &sun_pipeline.get_bind_group_layout(0),
@@ -308,52 +315,64 @@ impl Gpu {
                 resource: uniform.as_entire_binding(),
             }],
         });
-        let group = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::TextureView(&shadow),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: BindingResource::Sampler(&sampler),
-                },
-                BindGroupEntry {
-                    binding: 3,
-                    resource: BindingResource::TextureView(&field.views[0]),
-                },
-                BindGroupEntry {
-                    binding: 4,
-                    resource: BindingResource::Sampler(&field.sampler),
-                },
-                BindGroupEntry {
-                    binding: 18,
-                    resource: BindingResource::TextureView(&field.views[1]),
-                },
-                BindGroupEntry {
-                    binding: 19,
-                    resource: BindingResource::TextureView(&field.views[2]),
-                },
-                BindGroupEntry {
-                    binding: 22,
-                    resource: BindingResource::TextureView(field.radiance(1)),
-                },
-                BindGroupEntry {
-                    binding: 23,
-                    resource: BindingResource::TextureView(field.radiance(2)),
-                },
-                BindGroupEntry {
-                    binding: 24,
-                    resource: BindingResource::TextureView(field.radiance(3)),
-                },
-            ],
-        });
+        let bind_geometry = |pipeline: &RenderPipeline| {
+            device.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(&shadow),
+                    },
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: BindingResource::Sampler(&sampler),
+                    },
+                    BindGroupEntry {
+                        binding: 3,
+                        resource: BindingResource::TextureView(&field.views[0]),
+                    },
+                    BindGroupEntry {
+                        binding: 4,
+                        resource: BindingResource::Sampler(&field.sampler),
+                    },
+                    BindGroupEntry {
+                        binding: 18,
+                        resource: BindingResource::TextureView(&field.views[1]),
+                    },
+                    BindGroupEntry {
+                        binding: 19,
+                        resource: BindingResource::TextureView(&field.views[2]),
+                    },
+                    BindGroupEntry {
+                        binding: 22,
+                        resource: BindingResource::TextureView(field.radiance(1)),
+                    },
+                    BindGroupEntry {
+                        binding: 23,
+                        resource: BindingResource::TextureView(field.radiance(2)),
+                    },
+                    BindGroupEntry {
+                        binding: 24,
+                        resource: BindingResource::TextureView(field.radiance(3)),
+                    },
+                ],
+            })
+        };
+        let group = bind_geometry(&standard);
+        let indexed = geometry
+            .archive
+            .as_ref()
+            .is_some_and(|a| a.indexed)
+            .then(|| {
+                let pages = pipeline(&device, &shader, "page", Some(entry), scene_format);
+                let group = bind_geometry(&pages);
+                (pages, group)
+            });
         let count = geometry.count();
         let stream = geometry
             .archive
@@ -382,7 +401,8 @@ impl Gpu {
             shadow,
             uniform,
             sun_pipeline,
-            pipeline,
+            pipeline: standard,
+            indexed,
             hud,
             group,
             light,
@@ -646,7 +666,13 @@ impl Gpu {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
             if let Some(cache) = &self.stream {
-                cache.borrow().draw(&self.world, &mut pass);
+                cache
+                    .borrow()
+                    .draw(&self.world, &mut pass, self.indexed.as_ref());
+                if self.indexed.is_some() {
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_bind_group(0, &self.group, &[]);
+                }
             } else {
                 pass.set_vertex_buffer(0, self.world.slice(..));
                 pass.draw(3..self.count, 0..1);

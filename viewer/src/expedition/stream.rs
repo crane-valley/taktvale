@@ -2,6 +2,7 @@ mod archive;
 mod cache;
 mod codec;
 mod cook;
+mod indexed;
 mod tour;
 mod worker;
 
@@ -27,6 +28,7 @@ const PACKED: usize = 22;
 const VERTEX: usize = 40;
 const TRI: usize = 3 * VERTEX;
 const SIGNATURE: &[u8; 8] = b"TVMESH01";
+const INDEXED: &[u8; 8] = b"TVMESH02";
 const MAX_DIR: usize = MIB;
 const PREFIX: usize = 44;
 
@@ -141,7 +143,9 @@ pub fn run(args: &[String]) -> Result<()> {
         "Use mesh commands without --mesh"
     );
     match args {
-        [op, kind, path] if op == "cook" => cook::save(Scene::parse(kind)?, Path::new(path)),
+        [op, kind, path] if op == "cook" || op == "cook-indexed" => {
+            cook::save(Scene::parse(kind)?, Path::new(path), op == "cook-indexed")
+        }
         [op, path] if op == "inspect" || op == "verify" => {
             let (_, mut a) = Archive::open(Path::new(path), Options::default())?;
             println!(
@@ -156,7 +160,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [op, path, mib, px] if op == "tour" => tour::run(Path::new(path), Options::parse(mib, px)?),
         _ => bail!(
-            "Expected mesh cook hunt|tor|camp NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
+            "Expected mesh cook|cook-indexed hunt|tor|camp NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
         ),
     }
 }
@@ -165,14 +169,18 @@ pub fn run(args: &[String]) -> Result<()> {
 struct Page {
     offset: u64,
     triangles: u32,
+    indexed: Option<indexed::Layout>,
     digest: [u8; 32],
 }
 impl Page {
     fn wire(&self) -> usize {
-        self.triangles as usize * 3 * PACKED
+        self.indexed
+            .map_or(self.triangles as usize * 3 * PACKED, |v| v.bytes as usize)
     }
     fn resident(&self) -> usize {
-        self.triangles as usize * TRI
+        self.indexed.map_or(self.triangles as usize * TRI, |v| {
+            v.vertices as usize * indexed::STRIDE + self.triangles as usize * 12
+        })
     }
 }
 

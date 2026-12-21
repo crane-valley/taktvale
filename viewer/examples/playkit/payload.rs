@@ -85,7 +85,7 @@ pub fn install(root: &Path, stage: &Path, mesh: bool) -> Result<Value> {
         fs::create_dir(stage.join("terrain"))?;
         for scene in ["hunt", "tor", "camp"] {
             let file = format!("terrain/{scene}.tvm");
-            run(client(stage, "taktvale-3d").args(["mesh", "cook", scene, &file]))?;
+            run(client(stage, "taktvale-3d").args(["mesh", "cook-indexed", scene, &file]))?;
             info[scene] = verify(stage, scene)?;
         }
     }
@@ -97,7 +97,8 @@ fn verify(dir: &Path, scene: &str) -> Result<Value> {
         client(dir, "taktvale-3d").args(["mesh", "verify", &file])
     )?)?;
     ensure!(
-        data["scene"] == scene
+        data["version"] == 2
+            && data["scene"] == scene
             && data["pages"].as_u64().is_some_and(|p| p > 0)
             && data["pages"] == data["checked_pages"],
         "Missing mesh pages in {scene}"

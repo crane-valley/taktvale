@@ -60,7 +60,13 @@ fn animated(v:Vertex)->vec3f {
 @vertex fn shadow(v:Vertex)->@builtin(position) vec4f {
     return vec4f(light_space(animated(v)),1.);
 }
-@vertex fn scene(v:Vertex)->Varying {
+@vertex fn scene(v:Vertex)->Varying {return project_vertex(v);}
+@vertex fn page(@location(0) p:vec3f,@location(1) normal_kind:vec4i,@location(2) tint:vec4i)->Varying{
+    let n=vec3f(normal_kind.xyz)/127.;
+    let c=vec3f(tint.xyz)*(1./4096.);
+    return project_vertex(Vertex(p,n,c,f32(normal_kind.w)));
+}
+fn project_vertex(v:Vertex)->Varying {
     var o:Varying;
     o.n=v.normal;
     o.colour=v.colour;
