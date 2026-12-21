@@ -4,6 +4,7 @@ use crate::{
     post,
 };
 
+pub(crate) mod panel;
 mod water;
 pub const SOURCE: &str = concat!(
     include_str!("scene.wgsl"),
@@ -210,7 +211,7 @@ fn pipeline(
 
 impl Gpu {
     pub async fn new(window: Option<Arc<Window>>, geometry: &Mesh) -> Result<Self> {
-        Self::open(window, geometry, [W, H]).await
+        Self::open(window, geometry, [W, H], false).await
     }
 
     pub async fn camera(geometry: &Mesh, size: [u32; 2]) -> Result<Self> {
@@ -218,10 +219,15 @@ impl Gpu {
             matches!(size, [W, H] | [1920, 1080] | [2560, 1440]),
             "Unsupported offscreen size"
         );
-        Self::open(None, geometry, size).await
+        Self::open(None, geometry, size, false).await
     }
 
-    async fn open(window: Option<Arc<Window>>, geometry: &Mesh, extent: [u32; 2]) -> Result<Self> {
+    async fn open(
+        window: Option<Arc<Window>>,
+        geometry: &Mesh,
+        extent: [u32; 2],
+        framed: bool,
+    ) -> Result<Self> {
         let instance = Instance::new(&InstanceDescriptor::from_env_or_default());
         let surface = window
             .as_ref()
@@ -260,6 +266,12 @@ impl Gpu {
             Some((surface, config))
         } else {
             None
+        };
+        let (width, height) = if framed {
+            format = OFFSCREEN;
+            (W, H)
+        } else {
+            (width, height)
         };
         let targets = Attachment::new(&device, width, height, format);
         let shadow = attachment(
@@ -506,6 +518,9 @@ impl Gpu {
             self.bounce = Bounce::On;
         }
         format!("Diffuse bounces {}", self.passes)
+    }
+    pub(crate) fn set_light(&mut self, light: u8) {
+        self.look.light = light;
     }
     pub fn cycle_light(&mut self, indirect: bool) -> String {
         if indirect {
@@ -808,14 +823,18 @@ impl Gpu {
     pub fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {
         ensure!(self.surface.is_none(), "Offscreen only");
         let size = self.targets.size;
+        let image = attachment(&self.device, size, OFFSCREEN, 1, TextureUsages::COPY_SRC);
+        let view = image.create_view(&Default::default());
+        let encoder = self.draw(frame, &view, true)?;
+        self.readback(&image, encoder)
+    }
+    fn readback(&self, image: &Texture, mut encoder: CommandEncoder) -> Result<Vec<u8>> {
+        let size = image.size();
         let row = size.width * 4;
         ensure!(
             row.is_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT),
-            "Unaligned offscreen width"
+            "Unaligned readback"
         );
-        let image = attachment(&self.device, size, OFFSCREEN, 1, TextureUsages::COPY_SRC);
-        let view = image.create_view(&Default::default());
-        let mut encoder = self.draw(frame, &view, true)?;
         let buffer = self.device.create_buffer(&BufferDescriptor {
             label: Some("Frame capture"),
             size: u64::from(row) * u64::from(size.height),

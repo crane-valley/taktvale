@@ -15,34 +15,34 @@ use std::{
 pub type Anchors = BTreeMap<String, V>;
 const MAX_PLAN: u64 = 16_384;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
-    version: u8,
-    height: u32,
+    pub(crate) version: u8,
+    pub(crate) height: u32,
     pub markers: bool,
     pub diagnostics: bool,
-    shots: Vec<Shot>,
+    pub(crate) shots: Vec<Shot>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Shot {
-    name: String,
-    eye: Point,
-    target: Point,
-    fov_y: f32,
+pub(crate) struct Shot {
+    pub(crate) name: String,
+    pub(crate) eye: Point,
+    pub(crate) target: Point,
+    pub(crate) fov_y: f32,
     #[serde(default)]
-    roll: f32,
+    pub(crate) roll: f32,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Point {
-    anchor: String,
-    offset: [f32; 3],
+pub(crate) struct Point {
+    pub(crate) anchor: String,
+    pub(crate) offset: [f32; 3],
 }
 
 impl Point {
-    fn resolve(&self, anchors: &Anchors) -> Result<V> {
+    pub(crate) fn resolve(&self, anchors: &Anchors) -> Result<V> {
         let [x, y, z] = self.offset;
         ensure!(
             self.offset.iter().all(|v| v.abs() <= 256.),
@@ -63,7 +63,7 @@ impl Shot {
     fn label(&self) -> String {
         format!("shot-{}", self.name)
     }
-    fn lens(&self, anchors: &Anchors) -> Result<Lens> {
+    pub(crate) fn lens(&self, anchors: &Anchors) -> Result<Lens> {
         let eye = self.eye.resolve(anchors)?;
         let dir = self.target.resolve(anchors)? - eye;
         ensure!(
@@ -109,7 +109,7 @@ impl Plan {
         ensure!(bytes.len() as u64 <= MAX_PLAN, "Camera plan exceeds 16 KiB");
         serde_json::from_slice::<Self>(&bytes)?.checked()
     }
-    fn checked(self) -> Result<Self> {
+    pub(crate) fn checked(self) -> Result<Self> {
         ensure!(
             self.version == 1 && matches!(self.height, 720 | 1080 | 1440),
             "Expected camera plan 1 at 720, 1080 or 1440"

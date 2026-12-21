@@ -12,17 +12,19 @@ The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://git
 
 ## Rust packages
 
-The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 221 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 225 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
-| Apache-2.0 | codespan-reporting, gethostname, spirv, winit |
+| Apache-2.0 | ab_glyph, ab_glyph_rasterizer, codespan-reporting, gethostname, owned_ttf_parser, spirv, winit |
 | Apache-2.0 AND MIT | dpi |
 | MIT AND Unicode-3.0 | unicode-ident |
 | ISC | libloading |
 | CC0-1.0 | hexf-parse |
 | Zlib | foldhash, zlib-rs |
 | MIT | All other external packages in these lockfiles |
+
+The studio rasterizes text with ab_glyph and the host's installed fonts. Font files are not included in the repository or the kit.
 
 When a lockfile or build target changes, inspect the resolved packages and their license files again. For each distributed build, include the applicable copyright and permission notices from the actual sources, including the Unicode data notice where applicable. Check the Rust runtime and any bundled native libraries separately.
 

@@ -1,7 +1,7 @@
 # Native 3D play kit
 
 Build a local archive for a player or a coding agent. It opens into four
-sample worlds using six small launchers. [Start here](../viewer/examples/playkit/START-HERE.md)
+sample worlds using seven small launchers. [Start here](../viewer/examples/playkit/START-HERE.md)
 covers controls, a turn-by-turn combat investigation, editable camera
 plans and a settlement save. Unpack the entire archive to a private local
 directory and keep the original scripts and scenes together.
@@ -45,9 +45,10 @@ the build. The packager uses the platform tar utility and builds release
 binaries with generic x86-64 instructions and default features disabled.
 The Windows target requests a static C runtime. The Linux build depends on
 the host toolchain and libraries. The player needs a Vulkan driver, plus
-an X11 session on Linux. Check those on each destination.
+an X11 session on Linux. [Studio](studio.md) also uses locally installed
+fonts. Check those on each destination.
 
-The builder copies the five binaries, camera plans, JSON scenarios,
+The builder copies the five binaries, camera plans, two editor templates, JSON scenarios,
 a complete four-seat recording, notices and a manifest. It can also
 cook all four [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). Launchers select
 the corresponding archive and a 24 MiB **detail** budget when present.
@@ -77,6 +78,8 @@ work without a GPU or a window.
   a recording in the player.
 - Check the [garden trajectory](lotus-crossing.md) from the installed
   scene against all 397 inputs.
+- Inspect both Studio templates, take away the first jump on the bridge
+  route and compare the edited trajectory against the installed headless runner.
 - Match the four scene camera plans and the fair plan. Check all twelve
   source parts in a fresh character draft. In the detailed kit, verify
   every terrain page before packing and after extraction.

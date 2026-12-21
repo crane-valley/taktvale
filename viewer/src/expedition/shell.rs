@@ -27,6 +27,9 @@ pub trait Screen {
     fn update(&mut self, elapsed: Duration) -> Result<()>;
     fn present(&self, gpu: &Gpu) -> Result<bool>;
     fn tick(&self) -> u32;
+    fn start_light(&self) -> Option<u8> {
+        None
+    }
     fn hidden(&self) -> bool {
         false
     }
@@ -221,7 +224,10 @@ impl<G: Screen> ApplicationHandler for App<G> {
                         .with_min_inner_size(LogicalSize::new(640., 360.)),
                 )?,
             );
-            let gpu = pollster::block_on(Gpu::new(Some(window.clone()), self.game.geometry()))?;
+            let mut gpu = pollster::block_on(Gpu::new(Some(window.clone()), self.game.geometry()))?;
+            if let Some(light) = self.game.start_light() {
+                gpu.set_light(light);
+            }
             Ok((window, gpu))
         };
         match setup() {

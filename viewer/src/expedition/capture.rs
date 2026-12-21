@@ -28,7 +28,7 @@ const MODES: [(&str, Mode); 3] = [
     ("contact", Mode::Contact),
 ];
 
-fn digest(data: &[u8]) -> String {
+pub(crate) fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
@@ -46,7 +46,7 @@ pub fn png_at(path: &Path, data: &[u8], [width, height]: [u32; 2]) -> Result<()>
     Ok(())
 }
 
-fn read_pixels(path: &Path, hash: &Value, [width, height]: [u32; 2]) -> Result<Vec<u8>> {
+pub(crate) fn read_pixels(path: &Path, hash: &Value, [width, height]: [u32; 2]) -> Result<Vec<u8>> {
     let file = File::open(path)?;
     ensure!(
         file.metadata()?.len() <= u64::from(width * height * 4) + 4_313_600,
@@ -244,7 +244,7 @@ pub fn close(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn errors(a: &[u8], b: &[u8], portable: bool) -> (bool, f64, f64) {
+pub(crate) fn errors(a: &[u8], b: &[u8], portable: bool) -> (bool, f64, f64) {
     let mut total = 0u64;
     let mut outliers = 0u64;
     for (left, right) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0.iter()) {
