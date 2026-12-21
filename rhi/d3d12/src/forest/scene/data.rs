@@ -90,7 +90,69 @@ impl Assets {
     }
 }
 
+// Share only the first frame's small allocations. Streaming arrivals keep
+// their independent lifetimes. Even if one page pins every batch, the total
+// number of bytes tied up in the initial buffers stays bounded.
+const FIRST_BATCH: usize = 2 << 20;
+const FIRST_POOL: usize = 24 << 20;
+
+type Source<'a> = (u64, &'a Arc<Vec<u8>>);
+
+fn initial_batches<'a>(
+    sources: impl IntoIterator<Item = Source<'a>>,
+    limit: usize,
+    budget: usize,
+) -> Vec<Vec<Source<'a>>> {
+    let mut seen = HashSet::new();
+    let mut remaining = budget;
+    let mut groups = Vec::new();
+    let mut batch = Vec::new();
+    let mut bytes = 0;
+    for (key, page) in sources {
+        let n = page.len();
+        if n == 0 || !n.is_multiple_of(4) || n > limit.min(remaining) || !seen.insert(key) {
+            continue;
+        }
+        if seen.len() > 4096 {
+            break;
+        }
+        if n > limit - bytes {
+            if batch.len() > 1 {
+                groups.push(std::mem::take(&mut batch));
+            } else {
+                batch.clear();
+            }
+            bytes = 0;
+        }
+        bytes += n;
+        remaining -= n;
+        batch.push((key, page));
+    }
+    if batch.len() > 1 {
+        groups.push(batch);
+    }
+    groups
+}
+
+/// Track dead slices of still-resident buffers. Each live page keeps a COM
+/// reference. The last eviction hands that reference to an in-flight slot.
+struct Batch {
+    bytes: u64,
+    live: u64,
+}
+
+impl Batch {
+    fn retained(&self) -> u64 {
+        if self.live == 0 {
+            0
+        } else {
+            self.bytes - self.live
+        }
+    }
+}
+
 struct Page {
+    group: Option<usize>,
     raw: ID3D12Resource,
     source: Arc<Vec<u8>>,
     address: u64,
@@ -107,12 +169,16 @@ pub(super) struct Pages {
     pub measuring: bool,
     total: u64,
     peak: u64,
+    grouped: u32,
+    groups: Vec<Batch>,
 }
 
 impl Pages {
     pub fn stats(&self) -> Value {
         json!({"pages":self.meshes.len(),"active_page_bytes":self.bytes,"peak_active_bytes":self.peak,
-            "last_upload_bytes":self.work.bytes,"total_upload_bytes":self.total})
+            "last_upload_bytes":self.work.bytes,"total_upload_bytes":self.total,
+            "batched_pages":self.grouped,"batches":self.groups.len(),"batched_bytes":self.groups.iter().map(|b| b.bytes).sum::<u64>(),
+            "retained_batch_bytes":self.groups.iter().map(Batch::retained).sum::<u64>()})
     }
     pub fn begin(&mut self, slot: &mut Slot, resident: &[u64]) {
         self.work = PageWork::default();
@@ -126,8 +192,70 @@ impl Pages {
             // the next submission in the same queue also covers those lists.
             slot.uploads.push(page.raw.clone());
             self.bytes -= page.size;
+            if let Some(i) = page.group {
+                self.groups[i].live -= page.size;
+            }
             false
         });
+    }
+
+    pub fn start_pages(
+        &mut self,
+        d: &ID3D12Device,
+        slot: &mut Slot,
+        frame: &Frame<'_>,
+    ) -> Result<()> {
+        if self.total != 0 {
+            return Ok(());
+        }
+        let start = self.measuring.then(Instant::now);
+        let sources = frame
+            .draws
+            .iter()
+            .flat_map(|draws| draws.iter())
+            .map(|item| (item.key, item.page));
+        for batch in initial_batches(sources, FIRST_BATCH, FIRST_POOL) {
+            ensure!(
+                batch.iter().all(|(key, _)| self.keep.contains(key)),
+                "Draw references a nonresident forest page"
+            );
+            let parts = batch
+                .iter()
+                .map(|(_, src)| src.as_slice())
+                .collect::<Vec<_>>();
+            let raw = mesh_parts(d, slot, &parts)?;
+            let base = address(&raw);
+            let mut offset = 0;
+            for (key, source) in batch {
+                let size = source.len() as u64;
+                self.meshes.insert(
+                    key,
+                    Page {
+                        address: base + offset,
+                        source: Arc::clone(source),
+                        raw: raw.clone(),
+                        size,
+                        parts: vec![],
+                        group: Some(self.groups.len()),
+                    },
+                );
+                self.work.pages += 1;
+                self.work.bytes += size;
+                offset += size;
+            }
+            self.groups.push(Batch {
+                bytes: offset,
+                live: offset,
+            });
+        }
+        self.bytes = self.work.bytes;
+        self.total = self.bytes;
+        self.peak = self.bytes;
+        self.grouped = self.work.pages;
+        if let Some(t) = start.filter(|_| self.grouped != 0) {
+            self.work.upload_ns += t.elapsed().as_nanos() as u64;
+        }
+        Ok(())
     }
 
     pub fn get(&mut self, d: &ID3D12Device, slot: &mut Slot, input: &MeshDraw<'_>) -> Result<u64> {
@@ -168,6 +296,7 @@ impl Pages {
                 self.peak = self.peak.max(self.bytes);
                 e.insert(Page {
                     address: address(&raw),
+                    group: None,
                     source: Arc::clone(input.page),
                     raw,
                     size: n,
@@ -309,6 +438,54 @@ impl SlotData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn first_upload_groups_distinct_aligned_pages_in_draw_order() {
+        let a = Arc::new(vec![1u8; 4]);
+        let b = Arc::new(vec![2u8; 8]);
+        let big = Arc::new(vec![0u8; 16]);
+        let unaligned = Arc::new(vec![0u8; 7]);
+        let sources = [
+            (10, &b),
+            (11, &big),
+            (10, &b),
+            (12, &unaligned),
+            (13, &a),
+            (14, &a),
+            (15, &a),
+            (16, &b),
+        ];
+        let groups = initial_batches(sources, 12, 20);
+        assert_eq!(
+            groups,
+            vec![vec![(10, &b), (13, &a)], vec![(14, &a), (15, &a)]]
+        );
+        assert!(initial_batches([(1, &a), (1, &a)], 8, 8).is_empty());
+        assert!(initial_batches([(1, &a), (2, &a)], 8, 7).is_empty());
+        assert!(initial_batches([(1, &a), (2, &b)], 8, 12).is_empty());
+    }
+    #[test]
+    fn initial_pool_caps_page_count_and_never_includes_an_empty_source() {
+        let empty = Arc::new(vec![]);
+        let page = Arc::new(vec![0u8; 4]);
+        let items = std::iter::once((42, &empty)).chain((0..5000).map(|k| (k, &page)));
+        let groups = initial_batches(items, FIRST_BATCH, FIRST_POOL);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].len(), 4096);
+        assert_eq!(groups[0][42].1.len(), 4);
+        assert_eq!(groups[0][4095].0, 4095);
+    }
+    #[test]
+    fn only_partly_evicted_batches_pin_unused_ranges() {
+        let mut batch = Batch {
+            bytes: 16,
+            live: 16,
+        };
+        assert_eq!(batch.retained(), 0);
+        batch.live -= 12;
+        assert_eq!(batch.retained(), 12);
+        batch.live -= 4;
+        assert_eq!(batch.retained(), 0);
+    }
     #[test]
     fn particle_dispatch_covers_each_sprite_once() {
         let mut jobs = [0u8; 2 * JOB_BYTES];

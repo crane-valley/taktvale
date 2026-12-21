@@ -163,6 +163,63 @@ repeat. A 180-frame window tour with a 60 FPS limit produced 180 valid
 GPU rows and 59.99 frame starts per second. The serial, debug, GPU
 validation and CPU-only controls also kept row and byte counts consistent.
 
+### First-frame mesh batches
+
+On the native path, small pages requested together at startup can
+share one upload buffer and one default buffer. Each page retains its
+own key, vertex and index ranges, validation and lifetime. This leaves
+the pack, the shader inputs and later streaming decisions unchanged.
+Evicting one slice cannot free the buffer while another slice is live.
+The recording slot keeps a reference through its fence on eviction.
+
+Only the initial load participates. A batch holds up to 2 MiB of
+four-byte-aligned pages. A conservative 24 MiB input budget and a
+4,096-page cap bound the pool, including slices that may become
+stranded. The budget can include unpaired pages. Large pages, singletons
+and subsequent loads use individual allocations. In `direct.meshes`,
+`batched_pages`, `batches` and `batched_bytes` describe the initial
+groups. `retained_batch_bytes` counts the unused slices in partly
+resident buffers at the end. Add it to `active_page_bytes` to estimate
+the live mesh buffer payload. Driver alignment, staging, buffers
+awaiting retirement and other resources are outside this count.
+
+Compare dedicated Windows x64 release builds at `2a21eed` and with
+batching. On the RTX 4070 Ti (621.47), run six alternating pairs for
+each combination of Full or Lean and walk or crossing. For example,
+use `--quality full creek --size 1080 trace PACK queued 16 walk`.
+Read only `direct.streaming.warmup` for these comparisons. The initial
+page counts, uploaded bytes, camera and submitted triangle counts
+agreed. Background work can complete on different subsequent frames.
+
+Times are nearest-rank medians in milliseconds, individual → batched.
+The frame includes waiting for the GPU. It excludes the previous
+renderer setup, including texture uploads, and does not measure
+time to first display.
+
+| View | Pages sharing buffers | Buffers | CPU upload | GPU mesh copies | First frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full walk | 106 | 9 | 36.939 → 11.465 | 1.738 → 1.739 | 76.673 → 45.378 |
+| Full crossing | 111 | 11 | 43.061 → 17.968 | 2.659 → 2.664 | 111.532 → 79.552 |
+| Lean walk | 104 | 9 | 32.165 → 8.588 | 1.196 → 1.196 | 60.008 → 29.818 |
+| Lean crossing | 106 | 9 | 33.704 → 9.777 | 1.343 → 1.343 | 73.862 → 44.005 |
+
+CPU upload and first-frame wall time fell in all 24 pairs. The
+2,160-frame Full walk ended with 242,652 bytes stranded in the
+15,794,220 bytes initially grouped. A separate six-run sweep per view
+tried 256 KiB, 2 MiB and 16 MiB batches with a 64 MiB ceiling.
+Full walk median CPU upload was 21.266, 13.572 and 7.639 ms respectively.
+The largest groups tied the lifetime of up to 16 MiB to a single
+page and grouped 65,483,316 bytes at the crossing. The 2 MiB limit
+keeps most of the first-frame benefit with less risk of retention.
+
+We also tested [GPU upload heaps](https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html)
+per page on the same device. Four interleaved 360-frame Full walks
+per mode produced 44 post-warmup upload frames per mode. Replacing
+every staged copy reduced GPU mesh p95 on those frames from 0.354
+to 0.001 ms but raised CPU upload p95 from 2.131 to 3.302 ms.
+Keep the default-heap path for streaming. Retest with different
+workloads and memory architectures before changing that choice.
+
 ## Separate shadow costs
 
 The GPU columns cover particle simulation, near and far sun shadow maps,

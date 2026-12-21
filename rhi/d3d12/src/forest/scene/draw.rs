@@ -63,6 +63,7 @@ fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'
     let passes = &mut scene.packets;
     let instances = frame.instances.as_chunks::<64>().0;
     scene.pages.begin(slot, frame.resident);
+    scene.pages.start_pages(d, slot, frame)?;
     for (i, draws) in frame.draws.iter().enumerate() {
         let out: &mut Vec<Packet> = &mut passes[i];
         out.clear();

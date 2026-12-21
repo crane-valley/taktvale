@@ -4,7 +4,7 @@ use crate::{
     resource::{allocate, buffer, transition},
     transfer,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{ffi::c_void, ptr};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
@@ -226,8 +226,18 @@ impl Texture {
 }
 
 pub(super) fn upload_buffer(device: &ID3D12Device, data: &[u8]) -> Result<ID3D12Resource> {
-    ensure!(!data.is_empty(), "Empty upload");
-    let size = data.len().next_multiple_of(256);
+    Ok(upload_parts(device, &[data])?.0)
+}
+
+fn upload_parts(device: &ID3D12Device, parts: &[&[u8]]) -> Result<(ID3D12Resource, u64)> {
+    let len = parts
+        .iter()
+        .try_fold(0usize, |n, data| n.checked_add(data.len()))
+        .context("Upload overflow")?;
+    ensure!(len > 0, "Empty upload");
+    let size = len
+        .checked_next_multiple_of(256)
+        .context("Upload padding overflow")?;
     let resource = buffer(
         device,
         size as u64,
@@ -241,8 +251,12 @@ pub(super) fn upload_buffer(device: &ID3D12Device, data: &[u8]) -> Result<ID3D12
     unsafe {
         resource.Map(0, Some(&D3D12_RANGE::default()), Some(&mut out))?;
         ensure!(!out.is_null(), "Null upload pointer");
-        ptr::copy_nonoverlapping(data.as_ptr(), out.cast::<u8>(), data.len());
-        ptr::write_bytes(out.cast::<u8>().add(data.len()), 0, size - data.len());
+        let mut dst = out.cast::<u8>();
+        for data in parts {
+            ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
+            dst = dst.add(data.len());
+        }
+        ptr::write_bytes(dst, 0, size - len);
         resource.Unmap(
             0,
             Some(&D3D12_RANGE {
@@ -251,17 +265,26 @@ pub(super) fn upload_buffer(device: &ID3D12Device, data: &[u8]) -> Result<ID3D12
             }),
         );
     }
-    Ok(resource)
+    Ok((resource, len as u64))
 }
+
 pub(super) fn mesh_buffer(
     device: &ID3D12Device,
     slot: &mut Slot,
     data: &[u8],
 ) -> Result<ID3D12Resource> {
-    let src = upload_buffer(device, data)?;
+    mesh_parts(device, slot, &[data])
+}
+
+pub(super) fn mesh_parts(
+    device: &ID3D12Device,
+    slot: &mut Slot,
+    parts: &[&[u8]],
+) -> Result<ID3D12Resource> {
+    let (src, len) = upload_parts(device, parts)?;
     let res = buffer(
         device,
-        data.len() as u64,
+        len,
         D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_COMMON,
         D3D12_RESOURCE_FLAG_NONE,
@@ -270,8 +293,7 @@ pub(super) fn mesh_buffer(
     // SAFETY: The copy is bounded by both allocations. Retain the upload
     // until this slot retires. The scene owns the destination.
     unsafe {
-        slot.list
-            .CopyBufferRegion(&res, 0, &src, 0, data.len() as u64);
+        slot.list.CopyBufferRegion(&res, 0, &src, 0, len);
     }
     slot.uploads.push(src);
     transition(
