@@ -46,7 +46,9 @@ For a longer workflow, [find a failing schedule](docs/playtest.md), [reduce and 
 Windows x64 is the client and player-host target. Windows and Linux x64
 share the headless server. The existing Linux viewers remain useful for
 research. See the [target decisions](docs/engine-targets.md), [renderer
-comparison](docs/windows-renderer.md) and [Virtual Assets plan](docs/virtual-assets.md).
+comparison](docs/windows-renderer.md) and [Virtual Assets](docs/virtual-assets.md).
+The [local asset CLI](tools/assets/README.md) verifies originals, fills a
+cache for a chosen UUID and derives target-specific cook keys.
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.

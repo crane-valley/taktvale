@@ -7,6 +7,9 @@ Keep [the existing forest pack](forest-pack.md), provider checksums,
 previous evidence, saves and replays readable under their original
 versions.
 
+Start with the [local CLI](../tools/assets/README.md) or the
+[cross-platform exercise](#local-acceptance).
+
 ## Three different identities
 
 | Question | Identity | When it changes |
@@ -81,6 +84,80 @@ It carries no authority to publish an object.
   flags. Put driver-specific pipeline caches in another namespace.
   A change to a presentation-only dependency cannot invalidate world
   saves or the common [server content](engine-targets.md).
+
+## Local acceptance
+
+The [Rust CLI](../tools/assets/README.md) implements local registration,
+verification, closure materialization and [non-shader cook keys](../tools/assets/COOK-KEY.md).
+Its dependencies are independent of the renderer and the game server.
+Keep the editable documents, durable originals and disposable cache in
+three separate directories. Descriptions never select a storage path.
+The CLI verifies complete raw objects, including on cache hits. The
+partial distribution and remote workflows below remain open.
+
+### Windows and Linux replay
+
+Use clean directories on each platform. With the CLI example as a
+template, register these raw inputs and write three version 1 descriptions
+with empty settings. The two client IDs deliberately share bytes to
+exercise deduplication. Preserve the original line endings of the
+[mission](../action/examples/emberford.json).
+
+| UUID | Type | Source | Dependencies |
+| --- | --- | --- | --- |
+| `11111111-1111-4111-8111-111111111111` | scene | Emberford mission | none |
+| `22222222-2222-4222-8222-222222222222` | binary | [Fir Creek TVF](forest-pack.md) | none |
+| `33333333-3333-4333-8333-333333333333` | scene | same TVF | second UUID |
+
+The client source was 540,542,528 bytes with SHA-256
+`b359a80a04db5ecd42e587828d23e5ec1d4af96bf3c4ca985ccfbbad5b9a3860`.
+Windows x64 and Linux x64 under WSL each returned BLAKE3-256
+`90126c499fa51d35d9ef7e6504d2e3306673b7ebf88271578d0216d4728517f1`.
+The first client request transferred 540,542,528 and 0 bytes in
+dependency order. Repeating with a separate empty originals directory
+returned two hits and transferred zero bytes. The materialized files
+matched their inputs. The common request transferred just the 3,437
+mission bytes.
+
+For a key comparison, use the first and last UUIDs as roots. Use
+`version` and `format_version` 1. For both tools use version `fixture-1`
+and the identity of the exact UTF-8 bytes `asset-graph-interop-fixture-v1`.
+Use the identity of `{}` for configuration. Both inputs have no trailing
+newline. Supply no edges for the common recipe. Give the client edge
+the role `forest`. Both hosts returned the following key digests after
+the `taktvale-cook-v1:blake3-256:` prefix.
+
+| Platform / profile / product | Digest |
+| --- | --- |
+| common / portable / common-data | `981cc8dcffa1138e3f50da32ae649eb0bd7d6d17acf0c2e8ffbfc97932a1ca3d` |
+| windows-x64-d3d12 / full / client-data | `c53c3d8fe2b33a0c7c8102ba6ffe04bd6b9c3592df29787e480f7d8da387744d` |
+
+For playback, create separate stores and caches with only the mission
+description. Register the Windows cache object on both hosts, materialize
+the first UUID and point `MISSION` to the file under the local cache
+with the digest `7e3640cb7e4cf5d354f3f612997606196f3bccfee8801f583c54be1603d9a693`.
+Run the [party lab](emberford-party.md) in fresh directories.
+
+```text
+taktvale-party frontier lab player 4 crew --gap 3 901 3425 --mission MISSION
+taktvale-party frontier lab dedicated 4 crew --gap 3 901 3425 --mission MISSION
+```
+
+The Windows player host and Linux dedicated server each ran a separate
+loopback session without client assets in their respective stores.
+Both recovered the fourth seat, matched offline execution and replay,
+and won at tick 3,791. The 18,081-byte `crew/save.json` files compared
+equal with SHA-256
+`69ea188b216c2d163a0e545a586800a390af66bf779ff9690af7ea7d20f3eecc`.
+These checks cover a raw mission and synthetic tool identities. They
+leave cooked simulation products and communication between hosts untested.
+
+In a separate Linux interruption check, stopping registration of the
+TVF left a 58,720,256-byte staging file and no final digest name.
+A new request verified and published the correct bytes. The
+[local tests](../tools/assets/tests/local.rs) cover concurrent requests,
+corruption, root separation and invalid graphs. Power loss and hostile
+concurrent replacement of parent directories are outside this test.
 
 ## Distribution and partial verification
 
