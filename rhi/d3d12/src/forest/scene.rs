@@ -267,7 +267,7 @@ struct State {
     lean: bool,
     pipeline_us: u64,
     pages: Pages,
-    packets: [Vec<draw::Packet>; 5],
+    packets: [draw::Packets; 5],
     slots: Vec<SlotData>,
     rows: [Option<usize>; IN_FLIGHT],
     pending: Vec<MeasuredFrame>,

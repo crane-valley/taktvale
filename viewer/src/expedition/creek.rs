@@ -69,7 +69,8 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     "hd" => [1280, 720],
                     "1080" => [1920, 1080],
                     "1440" => [2560, 1440],
-                    _ => bail!("Choose hd, 1080 or 1440"),
+                    "2160" => [3840, 2160],
+                    _ => bail!("Choose hd, 1080, 1440 or 2160"),
                 })
             }
             "--tick" if tick.is_none() => tick = Some(v.parse::<u32>()?),
@@ -219,7 +220,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {

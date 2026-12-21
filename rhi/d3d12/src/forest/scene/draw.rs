@@ -41,7 +41,73 @@ fn classify(instances: &[[u8; 64]], layered: bool) -> Result<SurfaceClass> {
     }
 }
 
-pub(super) struct Packet {
+const BINS: usize = 46;
+
+#[derive(Default)]
+pub(super) struct Packets {
+    bins: Vec<Vec<Packet>>,
+}
+
+impl Packets {
+    fn prepare(&mut self, colour: bool, count: usize) {
+        if self.bins.is_empty() {
+            self.bins
+                .resize_with(if colour { BINS } else { 1 }, Vec::new);
+        }
+        for bin in &mut self.bins {
+            // Avoid retaining a full view in every bin after a long camera move.
+            let floor = (count / 4).max(1024);
+            if bin.capacity() > floor && bin.len() < bin.capacity() / 4 {
+                bin.shrink_to(floor.max(bin.len() * 2));
+            }
+            bin.clear();
+        }
+        if !colour {
+            self.bins[0].reserve(count);
+        }
+    }
+}
+
+fn word(bytes: &[u8], offset: usize) -> f32 {
+    f32::from_le_bytes(bytes[offset..][..4].try_into().unwrap())
+}
+
+#[derive(Clone, Copy)]
+struct Camera {
+    eye: [f32; 3],
+    forward: [f32; 3],
+}
+
+impl Camera {
+    fn new(bytes: &[u8]) -> Self {
+        // These are the first and fourth vec4s in the woodland camera uniform.
+        Self {
+            eye: [0, 4, 8].map(|offset| word(bytes, offset)),
+            forward: [48, 52, 56].map(|offset| word(bytes, offset)),
+        }
+    }
+
+    fn bin(self, instances: &[[u8; 64]]) -> usize {
+        // Sample a few origins in long runs. This key only affects submission
+        // order, never visibility, batching, or the depth test.
+        let depth = |row: &[u8; 64]| {
+            let origin = [12, 28, 44].map(|off| word(row, off));
+            (origin[0] - self.eye[0]) * self.forward[0]
+                + (origin[1] - self.eye[1]) * self.forward[1]
+                + (origin[2] - self.eye[2]) * self.forward[2]
+        };
+        let mut z = depth(&instances[0]);
+        if instances.len() > 1 {
+            z = z.min(depth(&instances[instances.len() - 1]));
+        }
+        if instances.len() > 2 {
+            z = z.min(depth(&instances[instances.len() / 2]));
+        }
+        ((z * 0.25) as usize).min(BINS - 1)
+    }
+}
+
+struct Packet {
     class: SurfaceClass,
     vb: D3D12_VERTEX_BUFFER_VIEW,
     ib: D3D12_INDEX_BUFFER_VIEW,
@@ -54,7 +120,7 @@ struct ContextState<'a> {
     programs: &'a [Pipeline],
     tables: &'a Tables,
     assets: &'a Assets,
-    draws: &'a [Vec<Packet>; 5],
+    draws: &'a [Packets; 5],
     gi: usize,
     instances: u32,
 }
@@ -65,9 +131,9 @@ fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'
     scene.pages.begin(slot, frame.resident);
     scene.pages.start_pages(d, slot, frame)?;
     for (i, draws) in frame.draws.iter().enumerate() {
-        let out: &mut Vec<Packet> = &mut passes[i];
-        out.clear();
-        out.reserve(draws.len());
+        let camera = (i < 2).then(|| Camera::new(&frame.cameras[i]));
+        let out = &mut passes[i];
+        out.prepare(camera.is_some(), draws.len());
         for item in *draws {
             ensure!(
                 item.instances.start < item.instances.end
@@ -90,15 +156,16 @@ fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'
                 SizeInBytes: (item.indices.end - item.indices.start) as u32,
                 Format: DXGI_FORMAT_R32_UINT,
             };
-            let class = if i < 2 {
-                classify(
-                    &instances[item.instances.start as usize..item.instances.end as usize],
-                    scene.assets.sets[material].layered,
-                )?
+            let (bin, class) = if let Some(camera) = camera {
+                let rows = &instances[item.instances.start as usize..item.instances.end as usize];
+                (
+                    camera.bin(rows),
+                    classify(rows, scene.assets.sets[material].layered)?,
+                )
             } else {
-                SurfaceClass::Prop
+                (0, SurfaceClass::Prop)
             };
-            out.push(Packet {
+            out.bins[bin].push(Packet {
                 class,
                 vb,
                 ib,
@@ -181,7 +248,7 @@ impl ContextState<'_> {
         unsafe {
             list.IASetVertexBuffers(1, Some(&[inst]));
             let mut last = None;
-            for draw in &self.draws[view.min(4)] {
+            for draw in self.draws[view.min(4)].bins.iter().flatten() {
                 if last != Some((draw.material, draw.class)) {
                     let handle = if pass == Pass::Shadow {
                         self.tables.shadow[draw.material]
@@ -478,6 +545,27 @@ pub(super) fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bins_follow_the_view_axis_and_bound_widely_spaced_runs() {
+        let mut view = [0; CAMERA_BYTES];
+        view[4..8].copy_from_slice(&10f32.to_le_bytes());
+        view[52..56].copy_from_slice(&(-1f32).to_le_bytes());
+        let camera = Camera::new(&view);
+        let row = |y: f32| {
+            let mut data = [0; 64];
+            data[28..32].copy_from_slice(&y.to_le_bytes());
+            data
+        };
+        assert_eq!(camera.bin(&[row(12.)]), 0);
+        assert_eq!(camera.bin(&[row(6.1)]), 0);
+        assert_eq!(camera.bin(&[row(6.)]), 1);
+        assert_eq!(camera.bin(&[row(-500.)]), BINS - 1);
+        assert_eq!(camera.bin(&[row(-20.), row(-2.)]), 3);
+        assert_eq!(camera.bin(&[row(-20.), row(2.), row(-20.)]), 2);
+        view[52..56].copy_from_slice(&1f32.to_le_bytes());
+        assert_eq!(Camera::new(&view).bin(&[row(22.)]), 3);
+    }
+
     #[test]
     fn variants_preserve_fractional_lod_and_mixed_batches() -> Result<()> {
         let row = |style: f32| {

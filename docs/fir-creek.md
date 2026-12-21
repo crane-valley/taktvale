@@ -66,7 +66,7 @@ taktvale-3d --quality lean --light night creek play "$HOME/fir-creek.tvf"
 
 `play` and `tour` default to a 60 FPS ceiling. Use `creek --fps 72 play`
 or `creek --fps unlimited tour` before the pack path. The display
-and driver can still limit throughput. `--size hd|1080|1440` requests
+and driver can still limit throughput. `--size hd|1080|1440|2160` requests
 a physical window size. Alternatively, `--fullscreen` opens a borderless
 window on the primary monitor. Paused views redraw on changes. An inactive
 window stops drawing and clears held input. Frame limits leave the
@@ -187,7 +187,7 @@ procedural rules. JSON changes are ordinary text diffs.
 ## Photograph, retake and check
 
 ```sh
-taktvale-3d creek --size 1440 shot "$HOME/fir-creek.tvf" crossing crossing-day
+taktvale-3d creek --size 2160 shot "$HOME/fir-creek.tvf" crossing crossing-day
 taktvale-3d --light night creek --size 1080 shot "$HOME/fir-creek.tvf" camp camp-night
 taktvale-3d creek album "$HOME/fir-creek.tvf" first
 taktvale-3d creek check first
@@ -201,9 +201,10 @@ taktvale-3d creek check stroll
 ```
 
 Global look options precede `creek`. Place `--scene`, `--size` and
-`--tick` before the operation. Use `hd` (1280 × 720, the default), `1080`
-or `1440`. A shot or album defaults to tick 146. The album photographs
-every named camera. A clip takes a camera, starting tick, frame count
+`--tick` before the operation. Use `hd` (1280 × 720, the default), `1080`,
+`1440` or `2160` (3840 × 2160). The 12 GiB raw image budget permits up to
+388 frames at 2160p per clip. A shot or album defaults to tick 146.
+The album photographs every named camera. A clip takes a camera, starting tick, frame count
 and tick stride. The call above samples both ends of the default walk at
 30 frames per second. A clip may contain up to 1,800 frames with a stride
 of 1 to 600 ticks, subject to a 12 GiB raw pixel limit. Allow several

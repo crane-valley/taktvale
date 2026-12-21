@@ -39,7 +39,10 @@ struct Evidence {
 impl Plan {
     fn schedule(&self, scene: &Scene, size: [u32; 2]) -> Result<Vec<Evidence>> {
         ensure!(
-            matches!(size, [1280, 720] | [1920, 1080] | [2560, 1440]),
+            matches!(
+                size,
+                [1280, 720] | [1920, 1080] | [2560, 1440] | [3840, 2160]
+            ),
             "Unsupported dimensions"
         );
         let ground = super::ground::Ground::new(scene);
@@ -349,6 +352,8 @@ mod tests {
             assert!(jobs(args.0, args.1, args.2).is_err());
         }
         assert!(clip(0, 1800, 1).schedule(&scene, [2560, 1440]).is_err());
+        assert!(clip(0, 388, 1).schedule(&scene, [3840, 2160]).is_ok());
+        assert!(clip(0, 389, 1).schedule(&scene, [3840, 2160]).is_err());
         assert!(clip(0, 1, 1).schedule(&scene, [64, 64]).is_err());
         assert!(
             Plan::Shot {

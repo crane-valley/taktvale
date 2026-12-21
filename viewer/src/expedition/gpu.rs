@@ -256,7 +256,7 @@ impl Gpu {
 
     pub async fn camera(geometry: &Mesh, size: [u32; 2]) -> Result<Self> {
         ensure!(
-            matches!(size, [W, H] | [1920, 1080] | [2560, 1440]),
+            matches!(size, [W, H] | [1920, 1080] | [2560, 1440] | [3840, 2160]),
             "Unsupported offscreen size"
         );
         Self::open(None, geometry, size, false).await
