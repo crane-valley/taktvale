@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "height": 720,
+  "markers": true,
+  "diagnostics": true,
+  "shots": [
+    {
+      "name": "spark",
+      "eye": {
+        "anchor": "hit1",
+        "offset": [-3.69, 0.78, 2.5]
+      },
+      "target": {
+        "anchor": "hit1",
+        "offset": [0.04, 0.05, 0]
+      },
+      "fov_y": 46,
+      "roll": -6
+    },
+    {
+      "name": "overhead",
+      "eye": {
+        "anchor": "hit1",
+        "offset": [-2.96, 5.24, 2.65]
+      },
+      "target": {
+        "anchor": "hit1",
+        "offset": [0, 0, 0]
+      },
+      "fov_y": 49,
+      "roll": 0
+    }
+  ]
+}

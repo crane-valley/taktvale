@@ -35,7 +35,7 @@ fn sample(battle: &mut Battle, tick: u32) -> Result<serde_json::Value> {
     )
 }
 
-fn anchors(battle: &Battle) -> Anchors {
+fn anchors(battle: &Battle, plan: Option<&Plan>) -> Anchors {
     let hunt = battle.timeline.hunt();
     let state = hunt.state();
     let zones = hunt.zones(state.boss, battle.display_tick());
@@ -47,6 +47,15 @@ fn anchors(battle: &Battle) -> Anchors {
     ]);
     for (i, p) in state.members.iter().enumerate() {
         values.insert(format!("p{}", i + 1), units(p.body.feet().world()));
+    }
+    if let Some(plan) = plan {
+        let impacts = battle
+            .effects
+            .iter()
+            .filter(|fx| fx.tick == battle.display_tick())
+            .map(|fx| fx.contact.point);
+        let extra = cues::anchors(&battle.timeline, impacts);
+        values.extend(extra.into_iter().filter(|(name, _)| plan.uses(name)));
     }
     values
 }
@@ -66,7 +75,7 @@ pub fn save(mut battle: Battle, tick: u32, path: &Path, plan: Option<Plan>) -> R
     let mut manifest = sample(&mut battle, tick)?;
     let state = *battle.timeline.hunt().state();
     let plan = plan.as_ref();
-    let anchors = anchors(&battle);
+    let anchors = anchors(&battle, plan);
     let takes = takes(&mut battle, plan, &anchors)?;
     let size = plan.map_or([W, H], Plan::size);
     let gpu = pollster::block_on(Gpu::camera(&battle.scenery, size))?;
@@ -151,7 +160,7 @@ fn check(path: &Path) -> Result<serde_json::Value> {
             "Capture disagrees with replay at {key}"
         );
     }
-    let anchors = anchors(&game);
+    let anchors = anchors(&game, plan.as_ref());
     let views = takes(&mut game, plan.as_ref(), &anchors)?;
     director::verify(&v, &anchors, &views)?;
     Ok(v)

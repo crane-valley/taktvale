@@ -29,6 +29,50 @@ the encounter output path, or append a traversal scene as the last
 argument of the traversal command. The tick selects the zero-based
 input to apply before taking the shots.
 
+## Find a combat contact
+
+Use the encounter client to scan a small part of a script or recording
+without a window, GPU commands or a rendering pass. For a custom script
+append `--scene FILE`. The first tick is zero-based. Supply a count from
+1 through 120 within the recording. A scan replays the prefix and limits
+the JSON response to 512 KiB. Query the next range separately.
+
+```sh
+taktvale-3d hunt cues 62 81
+taktvale-3d shots impact > impact.json
+taktvale-3d --light dusk hunt shots 62 impact.json contact
+taktvale-3d hunt cues 62 1 --replay contact/prefix.tvh
+taktvale-3d --light dusk hunt shots 62 impact.json check --replay contact/prefix.tvh
+taktvale-3d hunt compare contact check
+```
+
+The version 1 report contains `frames` in tick order. Each entry lists
+available camera anchors for that tick, accepted hits with their original
+integer checks, duplicate contacts, evaded contacts, dodge starts and the
+defeat flag. The trace covers the history through the last tick returned.
+Use the [impact plan](../viewer/cameras/impact.json) or put these names in
+either camera endpoint.
+
+| Anchor | Meaning at this tick |
+| --- | --- |
+| `hit1` through `hit8` | A point inside both contact spheres of an accepted strike, in the recorded order. |
+| `blade1` through `blade4` | A fighter's active weapon sample if the swing remains present. |
+| `hazard1` through `hazard4` | The enemy's active sample for the selected fighter. Wave bearings depend on that fighter's position. |
+
+The numbers after `hit` are ordinals within a tick. The other numbers
+identify seats 0 through 3 with the same convention as `p1` through `p4`.
+Anchor coordinates are in metres. For a hit, interpolate between the
+weapon and hurt centres by the weapon radius divided by the sum of the
+radii. This point describes overlap, which can be inside a visible mesh.
+The integer checks remain authoritative. Only requested dynamic anchors
+enter the shot manifest. The reader computes them again from replay.
+A missing anchor fails before the output directory is created.
+
+For example, the first fighter hits the crown on tick 62. Its next sample
+on tick 63 is a duplicate, while the second fighter scores a shell hit on
+that same tick. Tick 65 has no `hit1`. Tick 142 has two simultaneous shell
+hits. Set the target to `hit2` to follow the second one.
+
 ## Set the camera
 
 This plan places the camera relative to the first fighter and tracks
