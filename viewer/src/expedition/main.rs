@@ -310,6 +310,7 @@ fn main() -> Result<()> {
         [op, rest @ ..] if op == "mesh" => stream::run(rest),
         [op, model, path] if op == "study" => study::run(model, Path::new(path)),
         [op, path] if op == "post-lab" => post_lab::run(Path::new(path)),
+        [op, path] if op == "grid-lab" => light_room::grids(Path::new(path)),
         [op, path] if op == "relay-lab" => light_room::relay(Path::new(path)),
         [op, path] if op == "sun-lab" => sun_lab::run(Path::new(path)),
         [op, path] if op == "lighting-lab" => light_room::run(Path::new(path)),
@@ -337,7 +338,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected mesh, shots, study, lighting-lab, relay-lab, sun-lab, post-lab, camp, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected mesh, shots, study, lighting-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
         ),
     }
 }

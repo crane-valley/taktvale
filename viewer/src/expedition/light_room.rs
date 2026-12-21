@@ -48,7 +48,7 @@ pub fn run(path: &Path) -> Result<()> {
     fs::create_dir(path)?;
     let mut report = json!({"version":1,"adapter":gpu.info.name,"driver":gpu.info.driver_info,
         "shader":format!("{:x}",Sha256::digest(crate::gpu::SOURCE.as_bytes())),
-        "bounces":gpu.passes,"field_bytes":crate::field::RESIDENT,"size":[W,H],"centre_patch":[34,34],"checks":{}});
+        "bounces":gpu.passes,"field_bytes":gpu.field_bytes(),"levels":gpu.levels,"size":[W,H],"centre_patch":[34,34],"checks":{}});
     let eye = V(0., 4.61, 7.83);
     let forward = -eye.unit();
     let mut shot = |name: &str,
@@ -155,7 +155,7 @@ pub fn relay(path: &Path) -> Result<()> {
     fs::create_dir(path)?;
     let mut report = json!({"version":1,"adapter":gpu.info.name,"driver":gpu.info.driver_info,
         "shader":format!("{:x}",Sha256::digest(crate::gpu::SOURCE.as_bytes())),
-        "field_bytes":crate::field::RESIDENT,"size":[W,H],"centre_patch":[34,34]});
+        "field_bytes":gpu.field_bytes(),"levels":gpu.levels,"size":[W,H],"centre_patch":[34,34]});
     let mut shot = |name: &str,
                     passes: u8,
                     reflector: bool,
@@ -216,5 +216,166 @@ pub fn relay(path: &Path) -> Result<()> {
     writeln!(fs::File::create_new(path.join("relay.json"))?, "{report}")?;
     println!("{report}");
     ensure!(ok, "Second diffuse bounce checks failed");
+    Ok(())
+}
+
+pub fn grids(path: &Path) -> Result<()> {
+    ensure!(
+        lighting::get().levels() == 3,
+        "Use --gi-levels 3 to compare all grids"
+    );
+    let mut room = Mesh::default();
+    room.sky();
+    room.block(V(0., -0.11, 0.), V(5., 0.22, 5.), 0xffffff, DIFFUSE);
+    room.block(V(-1.37, 0.65, 0.), V(0.10, 1.30, 1.82), 0xff0e0b, DIFFUSE);
+    let far = X * 27.5;
+    room.block(far - Y * 0.3, V(16., 0.6, 13.), 0xffffff, DIFFUSE);
+    room.block(
+        far + V(-4.61, 3.2, 0.),
+        V(0.78, 6.4, 12.),
+        0x1847ff,
+        DIFFUSE,
+    );
+
+    let mut gpu = pollster::block_on(Gpu::new(None, &room))?;
+    gpu.controlled = true;
+    gpu.bounce = Bounce::Only;
+    gpu.passes = 1;
+    fs::create_dir(path)?;
+    let mut report = json!({"version":1,"adapter":gpu.info.name,"driver":gpu.info.driver_info,
+        "field_bytes":gpu.field_bytes(),"bounces":gpu.passes,"shader":format!("{:x}",Sha256::digest(crate::gpu::SOURCE.as_bytes())),
+        "size":[W,H],"centre_patch":[34,34],"checks":{}});
+    let mut reference = Vec::new();
+    let mut shot = |name: &str,
+                    levels: u8,
+                    distant: bool,
+                    focus_x: f32,
+                    wall: bool,
+                    lit: bool|
+     -> Result<([f64; 3], String)> {
+        let mut moving = Mesh::default();
+        let (point, offset, lamp, radius, energy) = if distant {
+            if wall {
+                moving.block(far + V(-1.72, 3.0, 0.), V(0.6, 6., 12.), 0, DIFFUSE);
+            }
+            (far, V(0., 7.1, 11.), far + V(-2.66, 2.55, 0.), 2.55, 31.)
+        } else {
+            if wall {
+                moving.block(V(-0.59, 0.86, 0.), V(0.13, 1.72, 4.), 0, DIFFUSE);
+            }
+            (
+                V::default(),
+                V(0., 1.63, 2.56),
+                V(-1.045, 0.63, 0.),
+                0.435,
+                18.,
+            )
+        };
+        if lit {
+            moving.light(lamp, radius, 0xffffff, energy);
+        }
+        let forward = -offset.unit();
+        let lens = Lens {
+            eye: point + offset,
+            forward,
+            right: X,
+            up: X.cross(forward),
+            aspect: W as f32 / H as f32,
+            focal: 7.7,
+        };
+        gpu.levels = levels;
+        let pixels = gpu.pixels(&Frame {
+            lens,
+            focus: X * focus_x,
+            seconds: 0.,
+            mode: Mode::Colour,
+            moving: &moving,
+            overlay: &[],
+        })?;
+        if name == "distant" {
+            reference = pixels.clone();
+        }
+        if name == "shift" {
+            let mut max = 0;
+            let mut changed = 0;
+            for (a, b) in reference
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(pixels.as_chunks::<4>().0)
+            {
+                if a != b {
+                    changed += 1;
+                    for k in 0..3 {
+                        max = max.max(a[k].abs_diff(b[k]));
+                    }
+                }
+            }
+            report["shift_error"] = json!({"pixels":changed,"maximum":max});
+        }
+        let value = centre(&pixels);
+        let hash = format!("{:x}", Sha256::digest(&pixels));
+        capture::png(&path.join(format!("{name}.png")), &pixels)?;
+        report["samples"][name] = json!({"rgb":value,"sha256":hash,"levels":levels,"focus_x":focus_x,"lit":lit,"blocked":wall,
+            "point":point.array(),"lamp":lamp.array(),"radius":radius});
+        Ok((value, hash))
+    };
+    let (base, _) = shot("base", 1, false, 0., false, true)?;
+    let (small, initial) = shot("detail", 2, false, 0., false, true)?;
+    let (closed, _) = shot("shade", 3, false, 0., true, true)?;
+    let (missing, _) = shot("short", 2, true, 0., false, true)?;
+    let (blue, reach) = shot("distant", 3, true, 0., false, true)?;
+    let (covered, _) = shot("covered", 3, true, 0., true, true)?;
+    let (dark, _) = shot("off", 3, true, 0., false, false)?;
+    let (_, shift) = shot("shift", 3, true, -1.25, false, true)?;
+    let (_, restore) = shot("restore", 3, true, 0., false, true)?;
+    let (_, again) = shot("return", 2, false, 0., false, true)?;
+
+    let mut transition = Vec::new();
+    for k in 0..=16 {
+        let (v, _) = shot(
+            &format!("edge-{k:02}"),
+            2,
+            false,
+            -4. - k as f32 * 0.25,
+            false,
+            true,
+        )?;
+        transition.push(v[0]);
+    }
+    let jump = transition
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0., f64::max);
+    report["max_red_step"] = json!(jump);
+    let checks = [
+        (
+            "fine_receiver",
+            small[0] > 12. && small[0] > base[0] + 8. && small[0] > 2.5 * small[2],
+        ),
+        ("fine_shadow", closed[0] < small[0] * 0.2),
+        (
+            "extended_receiver",
+            missing.iter().all(|&c| c < 1.) && blue[2] > 12. && blue[2] > blue[0] * 2.5,
+        ),
+        ("distant_shadow", covered[2] < blue[2] * 0.2),
+        ("lamp_removed", dark.iter().all(|&c| c < 1.)),
+        ("world_grid", reach == shift),
+        ("restored", reach == restore && initial == again),
+        (
+            "handover",
+            jump < 0.38 * small[0]
+                && transition[0] > small[0] * 0.9
+                && transition[16] < small[0] * 0.2,
+        ),
+    ];
+    for (name, ok) in checks {
+        report["checks"][name] = json!(ok);
+    }
+    let ok = checks.iter().all(|(_, ok)| *ok);
+    report["pass"] = json!(ok);
+    writeln!(fs::File::create_new(path.join("grids.json"))?, "{report}")?;
+    println!("{report}");
+    ensure!(ok, "Grid lighting checks failed");
     Ok(())
 }

@@ -1,4 +1,4 @@
-use crate::{lighting::Bounce, math::V};
+use crate::math::V;
 use anyhow::{Result, ensure};
 use std::cell::Cell;
 use wgpu::*;
@@ -7,14 +7,35 @@ const SIDE: u32 = 64;
 const HEIGHT: u32 = 16;
 const COUNT: u64 = SIDE as u64 * HEIGHT as u64 * SIDE as u64;
 const GRID_BYTES: u64 = 4 * COUNT;
-pub const RESIDENT: u64 = 3 * GRID_BYTES + 2 * 4 * 8 * COUNT;
+const RESIDENT: u64 = 3 * GRID_BYTES + 2 * 4 * 8 * COUNT;
+
+// Every level moves by an integral number of cells, including across zero.
+pub fn align(focus: V) -> V {
+    let snap = |v: f32| (v / 1.25).round() * 1.25;
+    V(snap(focus.0), snap(focus.1), snap(focus.2))
+}
+
+const LEVELS: [(u8, f64); 3] = [(3, 1.25), (1, 0.625), (2, 0.25)];
+fn grids(count: u8) -> impl Iterator<Item = (u8, f64)> {
+    LEVELS.into_iter().filter(move |&(level, _)| level <= count)
+}
+
+struct Scene<'a> {
+    device: &'a Device,
+    shader: &'a ShaderModule,
+    uniform: &'a Buffer,
+    shadow: &'a TextureView,
+    world: &'a Buffer,
+}
 
 pub struct Field {
-    pub texture: TextureView,
+    pub views: [TextureView; 3],
     pub sampler: Sampler,
-    work: Option<Work>,
+    work: Vec<Work>,
 }
 struct Work {
+    level: u8,
+    photons: Buffer,
     bake: ComputePipeline,
     shade: ComputePipeline,
     gather: ComputePipeline,
@@ -56,10 +77,10 @@ impl Field {
         uniform: &Buffer,
         shadow: &TextureView,
         world: &Buffer,
-        mode: Bounce,
+        levels: u8,
     ) -> Result<Self> {
-        let active = mode != Bounce::Off;
-        let size = if active {
+        ensure!(levels <= 3, "Unsupported light grid count");
+        let size = if levels > 0 {
             Extent3d {
                 width: SIDE,
                 height: 4 * HEIGHT,
@@ -72,78 +93,112 @@ impl Field {
                 depth_or_array_layers: 1,
             }
         };
-        let texture = device
-            .create_texture(&TextureDescriptor {
-                label: Some("Directional bounce"),
-                dimension: TextureDimension::D3,
-                size,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
-                sample_count: 1,
-                mip_level_count: 1,
-                view_formats: &[],
-            })
-            .create_view(&Default::default());
+        let volume = || {
+            device
+                .create_texture(&TextureDescriptor {
+                    label: Some("Directional bounce"),
+                    dimension: TextureDimension::D3,
+                    size,
+                    format: TextureFormat::Rgba16Float,
+                    usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
+                    sample_count: 1,
+                    mip_level_count: 1,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
         let sampler = device.create_sampler(&SamplerDescriptor {
             min_filter: FilterMode::Linear,
             mag_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let work = if active {
-            Some(Work::new(device, shader, uniform, shadow, world, &texture)?)
-        } else {
-            None
+        let base = volume();
+        let views = std::array::from_fn(|i| {
+            if i != 0 && i < levels as usize {
+                volume()
+            } else {
+                base.clone()
+            }
+        });
+        let scene = Scene {
+            device,
+            shader,
+            uniform,
+            shadow,
+            world,
         };
+        let mut work = Vec::with_capacity(levels.into());
+        for (level, spacing) in grids(levels) {
+            let w = Work::new(
+                &scene,
+                &views[usize::from(level - 1)],
+                level,
+                spacing,
+                work.last(),
+            )?;
+            work.push(w);
+        }
         Ok(Self {
-            texture,
+            views,
             sampler,
             work,
         })
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.work.len() as u64 * RESIDENT
     }
     pub fn update(
         &self,
         device: &Device,
         encoder: &mut CommandEncoder,
         uniform: &Buffer,
-        focus: V,
+        anchor: V,
         actors: &crate::rig::Geometry,
-        passes: u8,
+        [passes, levels]: [u8; 2],
     ) {
-        let Some(work) = &self.work else { return };
-        let anchor = V(focus.0.floor(), focus.1.floor(), focus.2.floor());
-        if work.cached.get() != Some(anchor) {
-            encoder.clear_buffer(&work.static_cells, 0, None);
-            for (scenery, count) in &work.scenery {
-                dispatch(encoder, &work.bake, scenery, [count.div_ceil(64), 1, 1]);
-            }
-            work.cached.set(Some(anchor));
-        }
-        encoder.copy_buffer_to_buffer(&work.static_cells, 0, &work.active_cells, 0, GRID_BYTES);
-        if actors.count >= 3 {
-            let moving = group(
-                device,
-                &work.bake,
-                &[
-                    (0, uniform.as_entire_binding()),
-                    (5, actors.binding()),
-                    (6, work.active_cells.as_entire_binding()),
-                ],
-            );
-            dispatch(
-                encoder,
-                &work.bake,
-                &moving,
-                [(actors.count / 3).div_ceil(64), 1, 1],
-            );
-        }
+        let active = || self.work.iter().filter(|w| w.level <= levels);
         let grid = [SIDE / 4, HEIGHT / 4, SIDE / 4];
-        dispatch(encoder, &work.shade, &work.radiance, grid);
-        for pass in 0..passes {
-            if pass == 1 {
-                dispatch(encoder, &work.reemit, &work.infill, grid);
+        for work in active() {
+            if work.cached.get() != Some(anchor) {
+                encoder.clear_buffer(&work.static_cells, 0, None);
+                for (scenery, count) in &work.scenery {
+                    dispatch(encoder, &work.bake, scenery, [count.div_ceil(64), 1, 1]);
+                }
+                work.cached.set(Some(anchor));
             }
-            dispatch(encoder, &work.gather, &work.probes, grid);
-            dispatch(encoder, &work.filter, &work.smooth, grid);
+            encoder.copy_buffer_to_buffer(&work.static_cells, 0, &work.active_cells, 0, GRID_BYTES);
+            if actors.count >= 3 {
+                let moving = group(
+                    device,
+                    &work.bake,
+                    &[
+                        (0, uniform.as_entire_binding()),
+                        (5, actors.binding()),
+                        (6, work.active_cells.as_entire_binding()),
+                    ],
+                );
+                dispatch(
+                    encoder,
+                    &work.bake,
+                    &moving,
+                    [(actors.count / 3).div_ceil(64), 1, 1],
+                );
+            }
+            dispatch(encoder, &work.shade, &work.radiance, grid);
+        }
+        // Fine rays can read the next grid. Finish each emission pass at
+        // all scales before any probe consumes that pass.
+        for pass in 0..passes {
+            if pass > 0 {
+                for work in active() {
+                    dispatch(encoder, &work.reemit, &work.infill, grid);
+                }
+            }
+            for work in active() {
+                dispatch(encoder, &work.gather, &work.probes, grid);
+                dispatch(encoder, &work.filter, &work.smooth, grid);
+            }
         }
     }
 }
@@ -184,13 +239,19 @@ fn scenery_ranges(size: u64, binding: u32, alignment: u32, groups: u32) -> Resul
 
 impl Work {
     fn new(
-        device: &Device,
-        shader: &ShaderModule,
-        uniform: &Buffer,
-        shadow: &TextureView,
-        world: &Buffer,
+        scene: &Scene<'_>,
         texture: &TextureView,
+        level: u8,
+        spacing: f64,
+        outer: Option<&Self>,
     ) -> Result<Self> {
+        let Scene {
+            device,
+            shader,
+            uniform,
+            shadow,
+            world,
+        } = *scene;
         let limits = device.limits();
         let ranges = scenery_ranges(
             world.size(),
@@ -204,7 +265,10 @@ impl Work {
                 layout: None,
                 module: shader,
                 entry_point: Some(name),
-                compilation_options: Default::default(),
+                compilation_options: PipelineCompilationOptions {
+                    constants: &[("CELL", spacing)],
+                    ..Default::default()
+                },
                 cache: None,
             })
         };
@@ -284,8 +348,19 @@ impl Work {
             device,
             &gather,
             &[
+                (0, uniform.as_entire_binding()),
                 (7, active_cells.as_entire_binding()),
                 (9, photons.as_entire_binding()),
+                (
+                    20,
+                    outer
+                        .map_or(&active_cells, |w| &w.active_cells)
+                        .as_entire_binding(),
+                ),
+                (
+                    21,
+                    outer.map_or(&photons, |w| &w.photons).as_entire_binding(),
+                ),
                 (10, BindingResource::TextureView(&raw)),
             ],
         );
@@ -299,6 +374,8 @@ impl Work {
             ],
         );
         Ok(Self {
+            level,
+            photons,
             bake,
             shade,
             gather,
@@ -311,7 +388,6 @@ impl Work {
             scenery,
             radiance,
             probes,
-
             cached: Cell::new(None),
         })
     }
@@ -319,6 +395,23 @@ impl Work {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn aligned_cells_and_parent_order() {
+        assert_eq!(grids(0).count(), 0);
+        assert_eq!(grids(1).collect::<Vec<_>>(), [(1, 0.625)]);
+        assert_eq!(grids(2).collect::<Vec<_>>(), [(1, 0.625), (2, 0.25)]);
+        assert_eq!(grids(3).collect::<Vec<_>>(), LEVELS);
+        for k in -72..72 {
+            let x = k as f32 * 1.25;
+            let z = align(V(x - 0.621, x + 0.622, x));
+            assert_eq!(z, V(x, x, x));
+            assert_eq!(align(V(x - 0.626, x + 0.626, x)), V(x - 1.25, x + 1.25, x));
+            for (_, s) in LEVELS {
+                assert_eq!((f64::from(z.0) / s).fract(), 0.);
+            }
+        }
+        assert_eq!(RESIDENT * 3, 14_942_208);
+    }
     #[test]
     fn split_large_scenery_without_losing_a_triangle() -> Result<()> {
         for (binding, groups) in [(128 << 20, 65535), (512 << 20, 512), (30720, 4)] {

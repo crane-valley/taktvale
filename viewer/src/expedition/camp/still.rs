@@ -167,7 +167,7 @@ fn benchmark(count: usize, rest: &[String]) -> Result<()> {
         "{}",
         json!({"version":1,"state":digest,"presentation":crate::lighting::get().record(),"adapter":gpu.info.name,"driver":gpu.info.driver_info,
         "size":[W,H],"warmup":WARMUP,"count":count,"static_triangles":g.terrain.count()/3,
-        "peak_moving_triangles":count_moving,"character_buffers":gpu.studio.memory(),"stream":gpu.stream_stats(),
+        "peak_moving_triangles":count_moving,"character_buffers":gpu.studio.memory(),"field_bytes":gpu.field_bytes(),"stream":gpu.stream_stats(),
         "frame_ns":crate::gpu::distribution(frame_ns),"submit_and_wait_ns":crate::gpu::distribution(wait_ns)})
     );
     Ok(())

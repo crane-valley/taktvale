@@ -1,6 +1,13 @@
 struct Lamp{
     position:vec4f,
     tint:vec4f,
+    disc:vec4f,
+}
+fn source_count(q:Lamp)->u32{return select(1u,4u,q.disc.w>0.);}
+fn source_point(q:Lamp,j:u32)->vec3f{
+    let x=select(-1.,1.,(j&1u)!=0u);
+    let z=select(-1.,1.,(j&2u)!=0u);
+    return q.position.xyz+vec3f(x,0.,z)*(q.disc.w*0.70710678);
 }
 struct Globals {
     eye:vec4f,
@@ -12,6 +19,7 @@ struct Globals {
     lens:vec4f,
     frame:vec4f,
     style:vec4f,
+    grid:vec4f,
     lamps:array<Lamp,24>,
     footprints:array<vec4f,12>,
 }
@@ -207,15 +215,21 @@ fn points(p:vec3f,n:vec3f,d:vec3f)->vec3f {
     var light=vec3f(0.);
     for(var i=0u;i<u32(g.style.z);i++){
         let q=g.lamps[i];
-        let l=q.position.xyz-p;
+        let centre=q.position.xyz-p;
         let r=q.position.w;
-        let s=dot(l,l);
-        if s<r*r{
+        let limit=r+q.disc.w;
+        if dot(centre,centre)>=limit*limit{continue;}
+        let count=source_count(q);
+        for(var j=0u;j<count;j++){
+            let l=source_point(q,j)-p;
+            let s=dot(l,l);
+            if s>=r*r{continue;}
             let a=l*inverseSqrt(max(0.0001,s));
             let attenuation=pow(1.-s/(r*r),2.)/(0.65+s);
             let diffuse=0.13+0.87*max(0.,dot(a,n));
             let shine=0.23*pow(max(0.,dot(n,normalize(a-d))),24.);
-            light+=q.tint.rgb*q.tint.rgb*(q.tint.w*attenuation*(diffuse+shine)*local_visibility(p,n,l));
+            let energy=q.tint.w*attenuation*(diffuse+shine)*local_visibility(p,n,l);
+            light+=q.tint.rgb*q.tint.rgb*(energy/f32(count));
         }
     }
     return light*(0.85+0.6*dusk()+1.3*night());

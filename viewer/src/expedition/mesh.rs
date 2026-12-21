@@ -45,7 +45,11 @@ pub struct Mesh {
 
 impl Mesh {
     pub fn light(&mut self, at: V, radius: f32, colour: u32, intensity: f32) {
+        self.firelight(at, radius, colour, intensity, 0.);
+    }
+    pub fn firelight(&mut self, at: V, radius: f32, colour: u32, intensity: f32, spread: f32) {
         self.lights.push(crate::lighting::Lamp {
+            spread,
             at,
             radius,
             tint: V::rgb(colour),
