@@ -62,6 +62,52 @@ The client runs a presentation clock at 60 ticks per second. It does
 not add combat, inventory, networking or authoritative physics to this
 woodland.
 
+## Windows field kit
+
+To give someone a standalone copy, build the dedicated ZIP on Windows x64.
+Use the original release pack whose full SHA-256 matches the
+[reference cook](forest-pack.md#local-checks). Keep it outside the
+repository. The [kit builder](play-kit.md) accepts this exact library
+for packaging and checks it again after copying. The standard kit
+does not contain the forest.
+
+From the repository root in PowerShell, use a new destination on a
+trusted local disk. Allow about 2 GB beyond the original pack and
+Cargo caches. Once the dependencies are present, packaging runs offline.
+
+```powershell
+cargo fetch --locked --manifest-path viewer/Cargo.toml --target x86_64-pc-windows-msvc
+Set-Location viewer
+cargo test --frozen --release --no-default-features --example playkit
+cargo run --frozen --release --no-default-features --example playkit -- --fir-creek "$HOME/fir-creek.tvf" "$HOME/woodland"
+Set-Location "$HOME/woodland/dist"
+$zip = Get-Item -LiteralPath 'taktvale-fir-creek-x86_64-pc-windows-msvc.zip'
+$expected = (Get-Content -LiteralPath ($zip.FullName + '.sha256')).Substring(0,64)
+if ((Get-FileHash -LiteralPath $zip.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
+```
+
+The builder compiles the player with the forest feature and a static
+C runtime. It includes the scene, fire, pack, [instructions](../viewer/examples/playkit/FIR-CREEK.md),
+art credits, licenses and dependency inventory. It extracts the ZIP to
+a path with spaces, checks every file, runs the installed tools without
+a display, validates all pack regions, checks tour clearance, edits and
+restores the sun, then checks every file again. The source cache, build
+tools and generated images stay out of the archive.
+
+Extract the whole ZIP into a writable location. Use `Tour.cmd` for the
+walk, `Night.cmd` for the fire, `Start.cmd` or `Lean.cmd` to explore,
+and `Shoot.cmd` to create and check an album. Edit `scene.json` or
+`fire.json` and relaunch. The player also accepts all commands below.
+Archive hashes detect accidental damage. Authenticate a transferred
+build and its expected hash separately.
+
+A local build included 226 files. An independent extraction to a path
+with spaces started the full, lean and night modes with no build tools
+on the path. The shooting shortcut produced twelve verified 1080p
+views. An immediate retake, a new sun angle and a restored sun angle
+changed zero, twelve and zero images respectively. This ran under an
+existing Windows installation with a working graphics driver.
+
 ## Work without a window
 
 ```sh

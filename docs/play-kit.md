@@ -6,6 +6,11 @@ covers a first edit, a local four-seat party, illustrated reports,
 controls, camera plans and a settlement save. Unpack the entire archive to a private local
 directory and keep the original scripts and scenes together.
 
+A separate [Fir Creek kit](fir-creek.md#windows-field-kit) bundles the
+opt-in Windows forest player with its pinned CC0 library. Use the
+dedicated `--fir-creek PACK NEW_DIRECTORY` mode by itself. Compact,
+detailed and studio builds skip this feature and its data.
+
 ## Build and verify
 
 Use the [pinned toolchain](development.md) on the target machine. The two

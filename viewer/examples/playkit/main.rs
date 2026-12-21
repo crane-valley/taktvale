@@ -1,4 +1,5 @@
 //! Prepare and exercise a native kit from a trusted source tree and local Cargo cache.
+mod creek;
 mod field;
 mod notices;
 mod payload;
@@ -88,7 +89,7 @@ fn binary(name: &str) -> String {
     format!("{name}{}", env::consts::EXE_SUFFIX)
 }
 
-fn programs(root: &Path, stage: &Path, studio: bool) -> Result<Value> {
+fn programs(root: &Path, stage: &Path, studio: bool, woodland: bool) -> Result<Value> {
     let rustc = String::from_utf8(run(Command::new("rustc").arg("-Vv"))?)?;
     ensure!(
         rustc.lines().any(|l| l == format!("host: {TARGET}"))
@@ -99,9 +100,20 @@ fn programs(root: &Path, stage: &Path, studio: bool) -> Result<Value> {
         "Use the pinned native x64 toolchain on Windows or Linux"
     );
     let mut packages = Vec::new();
-    for (folder, names) in PROGRAMS {
+    let creek = [("viewer", &["taktvale-3d"][..])];
+    let tools = if woodland { &creek[..] } else { &PROGRAMS[..] };
+    for &(folder, names) in tools {
         let mut cargo = Command::new(env!("CARGO"));
-        let ui = (studio && folder == "viewer").then_some(["--features", "studio-ui"]);
+        let features = if woodland {
+            Some(["--features", "fir-creek"])
+        } else {
+            (studio && folder == "viewer").then_some(["--features", "studio-ui"])
+        };
+        let targets: &[&str] = if woodland {
+            &["--bin", "taktvale-3d"]
+        } else {
+            &["--bins"]
+        };
         let status = cargo
             .current_dir(root.join(folder))
             .args([
@@ -109,11 +121,11 @@ fn programs(root: &Path, stage: &Path, studio: bool) -> Result<Value> {
                 "--frozen",
                 "--release",
                 "--no-default-features",
-                "--bins",
                 "--target",
                 TARGET,
             ])
-            .args(ui.into_iter().flatten())
+            .args(targets)
+            .args(features.into_iter().flatten())
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .env("RUSTFLAGS", FLAGS)
             .stdout(Stdio::inherit())
@@ -131,7 +143,7 @@ fn programs(root: &Path, stage: &Path, studio: bool) -> Result<Value> {
                 "--filter-platform",
                 TARGET,
             ])
-            .args(ui.into_iter().flatten()))?)?;
+            .args(features.into_iter().flatten()))?)?;
         let release = Path::new(
             meta["target_directory"]
                 .as_str()
@@ -184,7 +196,9 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
         [flag, key, file, dir] if flag == "--mesh" && key == "--heron" => {
             (dir, Assets::Heron(PathBuf::from(file)))
         }
-        _ => bail!("Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY"),
+        _ => bail!(
+            "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY"
+        ),
     };
     ensure!(
         !dir.is_empty() && !dir.to_string_lossy().starts_with("--"),
@@ -193,22 +207,57 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
     Ok((Path::new(dir), assets, studio))
 }
 
-fn package(out: &Path, assets: Assets, studio: bool) -> Result<Value> {
+enum Product {
+    Valley(Assets, bool),
+    Forest(PathBuf),
+}
+
+fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
+    if let [flag, pack, dir] = args
+        && flag == "--fir-creek"
+    {
+        ensure!(
+            !pack.is_empty()
+                && !dir.is_empty()
+                && ![pack, dir]
+                    .iter()
+                    .any(|s| s.to_string_lossy().starts_with("--")),
+            "Expected --fir-creek PACK NEW_DIRECTORY"
+        );
+        return Ok((Path::new(dir), Product::Forest(pack.into())));
+    }
+    let (dir, assets, studio) = options(args)?;
+    Ok((dir, Product::Valley(assets, studio)))
+}
+
+fn package(out: &Path, product: Product) -> Result<Value> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .context("Missing project root")?;
-    let mesh = !matches!(assets, Assets::Compact);
+    let (mesh, studio, woodland) = match &product {
+        Product::Valley(assets, studio) => (!matches!(assets, Assets::Compact), *studio, false),
+        Product::Forest(pack) => {
+            ensure!(cfg!(windows), "Build the Fir Creek kit on Windows x64");
+            creek::check_source(pack)?;
+            (false, false, true)
+        }
+    };
     let stage = out.join("Taktvale");
     fs::create_dir(out).context("Provide a new, private output directory")?;
     fs::create_dir(&stage)?;
-    let mut manifest = programs(root, &stage, studio)?;
+    let mut manifest = programs(root, &stage, studio, woodland)?;
     let fonts = manifest["packages"]
         .as_object()
         .context("Missing package list")?
         .keys()
         .any(|id| id.starts_with("ab_glyph-"));
     ensure!(fonts == studio, "Unexpected editor dependency selection");
-    manifest["mesh"] = payload::install(root, &stage, assets, studio)?;
+    match product {
+        Product::Valley(assets, _) => {
+            manifest["mesh"] = payload::install(root, &stage, assets, studio)?
+        }
+        Product::Forest(pack) => manifest["fir_creek"] = creek::install(root, &stage, &pack)?,
+    }
     manifest["files"] = json!(inventory(&stage)?);
     fs::write(
         stage.join("kit.json"),
@@ -217,7 +266,8 @@ fn package(out: &Path, assets: Assets, studio: bool) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let name = format!("taktvale-play-{TARGET}.{ext}");
+    let label = if woodland { "fir-creek" } else { "play" };
+    let name = format!("taktvale-{label}-{TARGET}.{ext}");
     let archive = out.join(&name);
     let mut cmd = tar()?;
     cmd.current_dir(out);
@@ -235,7 +285,11 @@ fn package(out: &Path, assets: Assets, studio: bool) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    payload::exercise(&installed, out, mesh, studio)?;
+    if woodland {
+        creek::exercise(&installed, out)?;
+    } else {
+        payload::exercise(&installed, out, mesh, studio)?;
+    }
     ensure!(
         inventory(&installed)? == expected,
         "Probe modified the installation"
@@ -256,9 +310,9 @@ fn package(out: &Path, assets: Assets, studio: bool) -> Result<Value> {
 
 fn main() -> Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
-    let (dir, assets, studio) = options(&args)?;
+    let (dir, product) = request(&args)?;
     let out = std::path::absolute(dir)?;
-    println!("{}", package(&out, assets, studio)?);
+    println!("{}", package(&out, product)?);
     Ok(())
 }
 
