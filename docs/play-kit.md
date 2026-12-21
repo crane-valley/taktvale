@@ -43,6 +43,10 @@ Allow room for the build cache, staging, archive and a second extracted
 copy. The detailed kit needs about 2 GB of scratch space in addition to
 the build. The packager uses the platform tar utility and builds release
 binaries with generic x86-64 instructions and default features disabled.
+The kit explicitly enables the optional `studio-ui` feature for the viewer
+and includes its dependencies in the notice inventory. Standard player
+builds can use [CLI reports](studio.md#edit-and-report-without-a-window)
+without compiling the GUI.
 The Windows target requests a static C runtime. The Linux build depends on
 the host toolchain and libraries. The player needs a Vulkan driver, plus
 an X11 session on Linux. [Studio](studio.md) also uses locally installed

@@ -1,6 +1,6 @@
 //! Composite the unmodified 16:9 player image and a glyph atlas directly on the GPU.
 use super::*;
-pub const SCREEN: [u32; 2] = [1600, 960];
+pub(crate) use crate::studio::SCREEN;
 
 pub struct Board {
     pub gpu: Gpu,

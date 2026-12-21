@@ -100,6 +100,7 @@ fn programs(root: &Path, stage: &Path) -> Result<Value> {
     let mut packages = Vec::new();
     for (folder, names) in PROGRAMS {
         let mut cargo = Command::new(env!("CARGO"));
+        let ui = (folder == "viewer").then_some(["--features", "studio-ui"]);
         let status = cargo
             .current_dir(root.join(folder))
             .args([
@@ -111,6 +112,7 @@ fn programs(root: &Path, stage: &Path) -> Result<Value> {
                 "--target",
                 TARGET,
             ])
+            .args(ui.into_iter().flatten())
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .env("RUSTFLAGS", FLAGS)
             .stdout(Stdio::inherit())
@@ -127,7 +129,8 @@ fn programs(root: &Path, stage: &Path) -> Result<Value> {
                 "1",
                 "--filter-platform",
                 TARGET,
-            ]))?)?;
+            ])
+            .args(ui.into_iter().flatten()))?)?;
         let release = Path::new(
             meta["target_directory"]
                 .as_str()

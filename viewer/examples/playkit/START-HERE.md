@@ -42,6 +42,23 @@ detail cache. To reduce GPU work, leave out the archive and run
 `./taktvale-3d --quality lean hunt`. The lean setting keeps the same
 combat rules.
 
+## Get an edit report from an agent
+
+Work from the extracted folder. Ask the agent to inspect
+`scenes/lotus.studio.json`, use `studio schema` to make a revision-bound
+patch and run `studio report`. The resulting `REPORT.md` links the
+before and after shots, changed fields and both route histories.
+
+```sh
+./taktvale-3d studio shot scenes/lotus.studio.json ../first-view
+./taktvale-3d studio sight scenes/lotus.studio.json
+./taktvale-3d studio report scenes/lotus.studio.json ../edit.json ../comparison
+```
+
+Use `studio frames PROJECT PLAN NEW_DIR` for up to sixteen views in one
+run. Get a sample plan from the `frames` field of `studio schema`.
+These commands work without opening the editor.
+
 ## Edit the garden
 
 Open **Open-Lotus-Studio**. The window title shows your new workspace.

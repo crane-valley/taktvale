@@ -1,9 +1,12 @@
 //! Studio field paths are made only from fixed schema keys and array indices.
-use super::{editor::Snapshot, project::Project};
+#[cfg(feature = "studio-ui")]
+use super::editor::Snapshot;
+use super::project::Project;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+#[cfg(feature = "studio-ui")]
 pub struct Review {
     pub before: Snapshot,
     pub edits: usize,

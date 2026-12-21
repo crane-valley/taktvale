@@ -16,7 +16,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 | --- | --- |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
 | [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. |
-| [Taktvale Studio](docs/studio.md) | Edit a course, change the lighting and cameras, preview an agent's proposed changes and undo them in one step. |
+| [Taktvale Studio](docs/studio.md) | Edit a course, check the camera and generate a [before and after report](docs/studio.md#edit-and-report-without-a-window) with the CLI. Open the optional editor for hands-on checks. |
 | [Lotus Crossing](docs/lotus-crossing.md) | Cross a curved bridge and jump between islands. Edit the route, import a heron sculpture and check the reflections in the pond. |
 | [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
 | [Crossfire](docs/action.md) | [Install the native sample](docs/action-package.md), replay a six-tick encounter and [resume it on another platform](docs/saves.md). |

@@ -396,7 +396,7 @@ impl Editor {
         }
     }
     pub fn view(&self) -> Result<Lens> {
-        self.p().shot()?.lens(&self.p().anchors(self.position()))
+        self.s.view()
     }
     pub fn change(&mut self, after: Snapshot) -> Result<()> {
         let before = self.snapshot();

@@ -67,6 +67,6 @@ impl Preview {
         ed.s.export(out)?;
         capture::png_at(&out.join("studio.png"), &panel, SCREEN)?;
         capture::png(&out.join("view.png"), &scene)?;
-        super::proof::record(ed, &self.board.gpu, out, &scene, &panel)
+        super::proof::record(&ed.s, ed.mode, &self.board.gpu, out, &scene, Some(&panel))
     }
 }
