@@ -1,7 +1,11 @@
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::{env, ffi::OsStr, path::Path, process::ExitCode};
-use taktvale_assets::{Graph, Identity, Store, cook::Recipe};
+use taktvale_assets::{
+    Graph, Identity, Store,
+    cook::Recipe,
+    range::{self, Manifest},
+};
 
 fn utf8<'a>(value: &'a OsStr, label: &str) -> Result<&'a str> {
     value
@@ -34,6 +38,27 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             let key = graph.cook_key(root, &recipe)?;
             Ok(json!({"ok":true,"root":root,"key":key.to_string(),"payloads_verified":false}))
         }
+        [op, layout, source, root] if op == "index-ranges" => {
+            let store = Store::open(Path::new(root))?;
+            let (manifest, status) = range::index(Path::new(layout), Path::new(source), &store)?;
+            Ok(
+                json!({"ok": true, "source_full_verified": true, "manifest": manifest, "status": status}),
+            )
+        }
+        [op, source, offset, bytes] if op == "hash-range" => {
+            let range = range::hash(
+                Path::new(source),
+                utf8(offset, "offset")?.parse()?,
+                utf8(bytes, "bytes")?.parse()?,
+            )?;
+            Ok(json!({"ok": true, "range": range}))
+        }
+        [op, manifest, digest, source, cache, id] if op == "fetch-range" => {
+            let manifest = Manifest::open(Path::new(manifest), utf8(digest, "manifest digest")?)?;
+            let cache = Store::open(Path::new(cache))?;
+            let range = manifest.fetch(Path::new(source), &cache, utf8(id, "range ID")?)?;
+            Ok(json!({"ok": true, "source_full_verified": false, "range": range}))
+        }
         [op, root, cache, directory, id] if op == "materialize" => {
             let graph = Graph::open(Path::new(directory))?;
             let store = Store::open(Path::new(root))?;
@@ -42,7 +67,7 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             Ok(json!({"ok": true, "root": id, "objects": graph.materialize(&store, &cache, id)?}))
         }
         _ => anyhow::bail!(
-            "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | cook-key DESCRIPTIONS UUID RECIPE | materialize STORE CACHE DESCRIPTIONS UUID"
+            "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | cook-key DESCRIPTIONS UUID RECIPE | materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | hash-range SOURCE OFFSET BYTES | fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID"
         ),
     }
 }

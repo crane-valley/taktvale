@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "target": "client",
+  "source": {
+    "algorithm": "blake3-256",
+    "digest": "90126c499fa51d35d9ef7e6504d2e3306673b7ebf88271578d0216d4728517f1",
+    "bytes": 540542528
+  },
+  "chunks": [
+    {
+      "id": "fir-0-spray-color-mip-5",
+      "kind": "material_mip",
+      "offset": 149591256,
+      "bytes": 4096
+    },
+    {
+      "id": "fir-0-spray-normal-mip-5",
+      "kind": "material_mip",
+      "offset": 155183656,
+      "bytes": 4096
+    },
+    {
+      "id": "fir-0-spray-surface-mip-5",
+      "kind": "material_mip",
+      "offset": 160776056,
+      "bytes": 4096
+    },
+    {
+      "id": "fir-0-lod-1",
+      "kind": "mesh_page",
+      "offset": 181640824,
+      "bytes": 909396
+    }
+  ]
+}

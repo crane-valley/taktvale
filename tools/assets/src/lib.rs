@@ -1,5 +1,6 @@
 //! Validated descriptions, dependency graphs and immutable local payloads.
 pub mod cook;
+pub mod range;
 mod store;
 pub use store::{Status, Store};
 
