@@ -1,6 +1,10 @@
 use crate::{math::*, mesh::Mesh, parts};
 use anyhow::{Context, Result, ensure};
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    sync::{Arc, Weak},
+};
 use wgpu::{
     util::{BufferInitDescriptor, DeviceExt},
     *,
@@ -36,11 +40,15 @@ impl Draw {
         self
     }
 
-    #[cfg(test)]
+    pub fn resize_about(&mut self, origin: V, scale: f32) {
+        self.at = origin + (self.at - origin) * scale;
+        self.basis = self.basis.map(|axis| axis * scale);
+        self.bend = self.bend * scale;
+    }
+
     pub fn name(&self) -> &'static str {
         self.part
     }
-    #[cfg(test)]
     pub fn point(&self, local: V) -> V {
         self.at + self.basis[0] * local.0 + self.basis[1] * local.1 + self.basis[2] * local.2
     }
@@ -168,6 +176,31 @@ impl Geometry {
     }
 }
 
+#[derive(Default)]
+struct Prefix {
+    owner: Weak<Vec<u8>>,
+    writes: u64,
+    bytes: u64,
+}
+
+impl Prefix {
+    // A weak reference prevents address reuse without keeping old mesh data alive.
+    fn update(&mut self, src: Option<&Arc<Vec<u8>>>, reallocated: bool) -> bool {
+        let Some(data) = src else {
+            self.owner = Weak::new();
+            return false;
+        };
+        let next = Arc::downgrade(data);
+        if !reallocated && self.owner.ptr_eq(&next) {
+            return false;
+        }
+        self.owner = next;
+        self.writes += 1;
+        self.bytes += data.len() as u64;
+        true
+    }
+}
+
 pub struct Studio {
     pipeline: ComputePipeline,
     book: Buffer,
@@ -175,6 +208,7 @@ pub struct Studio {
     poses: Storage,
     tiles: Storage,
     vertices: Storage,
+    prefix: RefCell<Prefix>,
 }
 
 impl Studio {
@@ -206,6 +240,7 @@ impl Studio {
             poses: Storage::default(),
             tiles: Storage::default(),
             vertices: Storage::default(),
+            prefix: RefCell::default(),
         })
     }
 
@@ -214,7 +249,8 @@ impl Studio {
     }
     pub fn memory(&self) -> serde_json::Value {
         serde_json::json!({"source_bytes":self.book.size(),"pose_bytes":self.poses.bytes(),
-            "tile_bytes":self.tiles.bytes(),"vertex_bytes":self.vertices.bytes()})
+            "tile_bytes":self.tiles.bytes(),"vertex_bytes":self.vertices.bytes(),
+            "prefix_writes":self.prefix.borrow().writes,"prefix_bytes_uploaded":self.prefix.borrow().bytes})
     }
 
     pub fn apply(
@@ -227,9 +263,22 @@ impl Studio {
         let batch = Batch::build(&self.ranges, m)?;
         let count = batch.vertices;
         let size = u64::from(count) * STRIDE;
-        let buffer = self.vertices.reserve(device, size.max(120), true)?;
+        let need = size.max(120);
+        let reallocated = need > self.vertices.bytes();
+        let buffer = self.vertices.reserve(device, need, true)?;
+        let upload = self
+            .prefix
+            .borrow_mut()
+            .update(m.retained.as_ref(), reallocated);
+        let mut offset = 0;
+        if let Some(data) = &m.retained {
+            offset = data.len() as u64;
+            if upload && offset > 0 {
+                queue.write_buffer(&buffer, 0, data);
+            }
+        }
         if !m.data.is_empty() {
-            queue.write_buffer(&buffer, 0, &m.data);
+            queue.write_buffer(&buffer, offset, &m.data);
         }
         if !batch.tiles.is_empty() {
             let blocks = (batch.tiles.len() / 4) as u32;
@@ -287,6 +336,20 @@ mod tests {
     use crate::actors::{Walker, traveller};
 
     #[test]
+    fn a_new_prefix_or_a_new_buffer_requires_an_upload() {
+        let mut p = Prefix::default();
+        let a = Arc::new(vec![1; 120]);
+        let b = Arc::new(vec![2; 120]);
+        assert!(p.update(Some(&a), true));
+        assert!(!p.update(Some(&a.clone()), false));
+        assert!(p.update(Some(&a), true));
+        assert!(p.update(Some(&b), false));
+        assert!(!p.update(None, false));
+        assert!(p.update(Some(&b), false));
+        assert_eq!((p.writes, p.bytes), (4, 480));
+    }
+
+    #[test]
     fn shared_parts_accept_all_guardian_studies() -> Result<()> {
         let mut source = Book::default();
         source.add(WARDEN)?;
@@ -315,6 +378,7 @@ mod tests {
         {
             let mut m = Mesh::default();
             m.sky();
+            m.retained = Some(Arc::new(vec![0; 240]));
             let pose = Walker {
                 feet: V::default(),
                 time: i as f32,
@@ -331,7 +395,7 @@ mod tests {
             assert!((blade.point(Y) - tip).length() < 0.00001);
             let batch = Batch::build(&book.ranges, &m)?;
             assert_eq!(batch.poses.len(), 18 * RECORD);
-            let mut expected = 3;
+            let mut expected = 9;
             let mut tile = 0;
             for (j, record) in batch.poses.as_chunks::<RECORD>().0.iter().enumerate() {
                 let read = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());

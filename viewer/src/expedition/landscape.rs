@@ -54,7 +54,7 @@ fn facet(m: &mut Mesh, vertices: [Sample; 3], kind: f32, depth: u8, amplitude: f
     }
 }
 
-fn mountains(m: &mut Mesh, focus: V) {
+pub(crate) fn mountains(m: &mut Mesh, focus: V) {
     const SECTORS: usize = 390;
     const ROWS: usize = 31;
     let local = |j: usize, k: usize| {

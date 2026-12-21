@@ -267,7 +267,7 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     return vec4f(fog,clamp(air*(0.7+0.73*low),0.,0.983));
 }
 
-@fragment fn colour(v:Varying)->@location(0) vec4f{
+fn shade_scene(v:Varying)->vec4f{
     let d=normalize(v.p-g.eye.xyz);
     if g.frame.y==1. {
         let z=clamp((v.depth-g.frame.z)/g.frame.w,0.,1.);
@@ -444,6 +444,28 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     }
     let receives=select(select(1.,0.32,leaf),0.,kind==3u||kind==18u);
     return surface_light(col,receives);
+}
+@fragment fn colour(v:Varying)->@location(0) vec4f{
+    return shade_scene(v);
+}
+@fragment fn follow(v:Varying)->@location(0) vec4f{
+    let col=shade_scene(v);
+    if v.kind!=20u && v.kind!=5u && g.frame.y!=1.{
+        let sight=g.focus.xyz+vec3f(0.,0.484,0.)-g.eye.xyz;
+        let span=length(sight);
+        let t=v.depth/max(0.01,span);
+        let gap=span-v.depth;
+        if gap>0.53{
+            let off=length(v.p-(g.eye.xyz+sight*t));
+            let radius=0.36+0.29*t;
+            let screen=1.-smoothstep(radius*0.69,radius*1.35,off);
+            let near_eye=1.-smoothstep(0.38,1.1,v.depth);
+            let fade=max(screen,near_eye)*smoothstep(0.53,0.82,gap);
+            let noise_value=fract(52.982*fract(dot(floor(v.pos.xy),vec2f(0.06711,0.00584))));
+            if fade>noise_value{discard;}
+        }
+    }
+    return col;
 }
 struct HudOut{
     @builtin(position) pos:vec4f,

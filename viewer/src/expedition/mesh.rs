@@ -36,9 +36,11 @@ pub struct Mesh {
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,
+    pub retained: Option<std::sync::Arc<Vec<u8>>>,
     pub draws: Vec<crate::rig::Draw>,
     pub lights: Vec<crate::lighting::Lamp>,
     pub feet: Vec<(V, f32)>,
+    pub cutaway: bool,
 }
 
 impl Mesh {
@@ -51,7 +53,7 @@ impl Mesh {
         });
     }
     pub fn count(&self) -> u32 {
-        (self.data.len() / 40) as u32
+        ((self.data.len() + self.retained.as_ref().map_or(0, |v| v.len())) / 40) as u32
     }
     pub fn vertex(&mut self, p: V, n: V, c: V, m: f32) {
         let record = [p.0, p.1, p.2, n.0, n.1, n.2, c.0, c.1, c.2, m].map(f32::to_ne_bytes);

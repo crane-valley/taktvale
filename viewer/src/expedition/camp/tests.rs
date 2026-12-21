@@ -1,0 +1,285 @@
+use super::*;
+use std::{env, fs, path::PathBuf};
+
+fn fresh() -> Result<Village> {
+    let p = starting(&[])?;
+    Ok(Village::with_terrain(simulate(&p, 0)?, 0, Mesh::default()))
+}
+fn choose(g: &mut Village, id: u32) -> Result<()> {
+    for _ in 0..g.targets().len() {
+        if g.selected().is_some_and(|(n, _)| n == id) {
+            return Ok(());
+        }
+        g.button(Key::KeyQ)?;
+    }
+    bail!("Missing nearby target {id}")
+}
+
+#[test]
+fn keyboard_loop_records_gathering_crafting_construction_and_trade() -> Result<()> {
+    let mut g = fresh()?;
+    g.record = Some(starting(&[])?);
+    g.camera.azimuth = 0.;
+    for (node, count) in [(100, 9), (101, 7), (102, 1)] {
+        choose(&mut g, node)?;
+        for _ in 0..count {
+            g.button(Key::KeyE)?;
+        }
+    }
+    assert_eq!(g.player().pack, [9, 7, 1, 0, 0]);
+    g.button(Key::KeyF)?;
+    assert_eq!(g.player().energy, 100);
+    for _ in 0..4 {
+        g.button(Key::KeyB)?;
+    }
+    g.button(Key::KeyX)?;
+    g.button(Key::KeyV)?;
+    g.camera.azimuth = std::f32::consts::PI;
+    g.button(Key::KeyG)?;
+    g.camera.azimuth = std::f32::consts::PI * 1.5;
+    g.button(Key::KeyN)?;
+    assert_eq!(g.world.buildings().len(), 3);
+    choose(&mut g, 10000)?;
+    g.button(Key::Tab)?;
+    g.button(Key::KeyT)?;
+    assert_eq!(g.world.buildings()[0].stock, [0, 1, 0, 0, 0]);
+    g.button(Key::Digit2)?;
+    choose(&mut g, 10000)?;
+    g.button(Key::KeyR)?;
+    assert_eq!(g.player().pack, [0, 1, 0, 0, 0]);
+    assert_eq!(g.world.buildings()[0].stock, [0; 5]);
+    choose(&mut g, 1)?;
+    g.button(Key::KeyT)?;
+    g.button(Key::Digit1)?;
+    assert_eq!(g.player().pack, [0, 1, 0, 0, 1]);
+    assert!(g.world.ledger().balanced);
+    let plan =
+        Plan::read(&serde_json::to_vec(g.record.as_ref().unwrap())?).map_err(anyhow::Error::msg)?;
+    assert_eq!(g.count, plan.inputs.len() as u64);
+    assert_eq!(simulate(&plan, plan.inputs.len())?, g.world);
+    assert!(
+        g.world
+            .progress()
+            .iter()
+            .all(|p| p.highest == p.acknowledged)
+    );
+    Ok(())
+}
+
+#[test]
+fn demo_steps_follow_the_same_prefix_at_three_frame_rates() -> Result<()> {
+    let p = plan(&[])?;
+    let done = simulate(&p, 64)?;
+    for hz in [30u64, 60, 144] {
+        let mut g = fresh()?;
+        g.script = Some(p.clone());
+        for i in 1..=hz * 33 {
+            if i % 39 == 0 {
+                g.button(Key::KeyE)?;
+                g.button(Key::KeyC)?;
+                g.button(Key::F3)?;
+            }
+            let ns = i * 1_000_000_000 / hz - (i - 1) * 1_000_000_000 / hz;
+            g.update(Duration::from_nanos(ns))?;
+        }
+        assert!(g.paused);
+        assert_eq!(g.count, 64);
+        assert_eq!(g.world, done);
+        g.button(Key::Period)?;
+        assert_eq!(g.world, done);
+    }
+    Ok(())
+}
+
+#[test]
+fn paused_inspection_and_recording_limits_do_not_apply_hidden_inputs() -> Result<()> {
+    let mut g = fresh()?;
+    let p = plan(&[])?;
+    g.script = Some(p.clone());
+    g.paused = true;
+    for _ in 0..8 {
+        g.button(Key::Period)?;
+    }
+    assert_eq!(g.world, simulate(&p, 8)?);
+    g.button(Key::KeyE)?;
+    g.button(Key::KeyU)?;
+    assert_eq!(g.world, simulate(&p, 8)?);
+    g.script = None;
+    g.paused = false;
+    g.button(Key::KeyU)?;
+    assert_eq!(g.player().at, [258, 254]);
+    assert!(g.world.pending(1).unwrap().is_empty());
+    let mut g = fresh()?;
+    let mut tape = starting(&[])?;
+    tape.inputs = vec![Input::Advance(1); MAX_ACTIONS - 1];
+    g.world = simulate(&tape, tape.inputs.len())?;
+    g.record = Some(tape);
+    g.count = (MAX_ACTIONS - 1) as u64;
+    let before = g.world.clone();
+    g.button(Key::KeyE)?;
+    assert!(g.paused && g.full);
+    g.button(Key::KeyP)?;
+    assert!(g.paused);
+    assert_eq!(g.world, before);
+    assert_eq!(g.record.unwrap().inputs.len(), MAX_ACTIONS - 1);
+    Ok(())
+}
+
+struct Root(PathBuf);
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+#[test]
+fn closing_an_active_host_waits_for_the_accepted_operation() -> Result<()> {
+    let path = env::temp_dir().join(format!(
+        "taktvale-alder-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    let mut g = fresh()?;
+    let store = Store::create(&path, g.world.map().clone())?;
+    let d = Root(path);
+    g.host = Some(host::Host::start(store)?);
+    choose(&mut g, 100)?;
+    g.button(Key::KeyE)?;
+    assert!(g.busy());
+    assert_eq!(g.player().pack, [0; 5]);
+    assert!(Store::open(&d.0).is_err());
+    g.button(Key::KeyE)?;
+    let result = g.host.as_mut().unwrap().finish()?.unwrap();
+    g.accept(result);
+    assert_eq!(g.count, 2);
+    let s = Store::open(&d.0)?;
+    assert_eq!(s.camp(), &g.world);
+    assert_eq!(g.player().pack, [1, 0, 0, 0, 0]);
+    assert_eq!(s.camp().progress()[0].acknowledged, 1);
+    Ok(())
+}
+
+#[test]
+fn markers_and_region_boundaries_follow_the_ledger_without_editing_it() -> Result<()> {
+    let mut g = fresh()?;
+    g.camera.azimuth = 0.;
+    g.controls.keys.insert(Key::KeyD);
+    for _ in 0..12 {
+        g.step()?;
+    }
+    assert_eq!(g.player().at, [256, 254]);
+    g.controls.keys.clear();
+    let c = g.world.clone();
+    let mut triangles = vec![];
+    for mode in [Mode::Colour, Mode::Depth, Mode::Contact] {
+        g.frame(mode, g.lens(16. / 9.), true, true, |frame| {
+            triangles.push(frame.moving.count() / 3);
+            assert_eq!(frame.moving.draws.len(), 64);
+            assert_eq!(frame.moving.feet.len(), 4);
+            Ok(())
+        })?;
+    }
+    assert!(triangles[2] > triangles[0]);
+    assert_eq!(g.world, c);
+    for i in [0u16, 255, 256, 511] {
+        let p = alder::position([i, i]);
+        assert_eq!([p.0, p.2], [(f32::from(i) - 256.) * 0.25; 2]);
+        assert!(p.1.is_finite());
+    }
+    Ok(())
+}
+#[test]
+fn four_builders_share_the_fair_and_finish_with_empty_outboxes() -> Result<()> {
+    let p = plan(&["--fair".into()])?;
+    assert_eq!(p.inputs.len(), 155);
+    let mut c = simulate(&p, 0)?;
+    let mut commits = 0;
+    for input in p.inputs {
+        let reply = c.apply(input);
+        commits += reply.receipts.len();
+        assert!(
+            reply
+                .receipts
+                .iter()
+                .all(|r| !matches!(r.effect, Effect::Refused(_)))
+        );
+        assert!(c.ledger().balanced);
+    }
+    assert_eq!(commits, 75);
+    assert!(
+        c.progress()
+            .iter()
+            .all(|p| p.highest > 0 && p.highest == p.acknowledged)
+    );
+    assert_eq!(c.buildings().len(), 7);
+    assert_eq!(
+        c.digest(),
+        "47c09e233651618d56ea80f2e8d4da27570711e620eb89636bcc8f3b5d6a4bd3"
+    );
+    Ok(())
+}
+
+#[test]
+fn maximum_lots_fit_the_moving_geometry_allocation() -> Result<()> {
+    let mut p = starting(&[])?;
+    p.map.sources.clear();
+    p.map.spawn[0] = [24, 24];
+    for k in 0..96u32 {
+        p.map.sources.push(Source {
+            id: 100 + k,
+            at: [19 + (k % 11) as u16, 19 + (k / 11) as u16],
+            item: Item::Fruit,
+            capacity: 32,
+            period: 1,
+        });
+    }
+    p.map.recipes.cabin = [0, 0, 1, 0, 0];
+    let mut c = simulate(&p, 0)?;
+    let sites: Vec<_> = (16..=32)
+        .flat_map(|x| (16..=32).map(move |z| [x, z]))
+        .filter(|at| near(*at, [24, 24]) && !c.nodes().iter().any(|n| n.source.at == *at))
+        .take(MAX_BUILDINGS)
+        .collect();
+    assert_eq!(sites.len(), MAX_BUILDINGS);
+    for at in sites {
+        for task in [
+            Task::Gather(100),
+            Task::Build {
+                kind: Structure::Cabin,
+                at,
+            },
+        ] {
+            let input = c.next(1, task).unwrap();
+            let result = c.apply(Input::Issue(input));
+            assert!(!matches!(result.receipts[0].effect, Effect::Refused(_)));
+        }
+        c.apply(Input::Advance(1));
+    }
+    let g = Village::with_terrain(c, 0, Mesh::default());
+    let moving = props::compose(&g, Mode::Contact, true);
+    assert!(moving.count() * 40 + 4 * 120 * 28000 < 128 * 1024 * 1024);
+    for data in [&moving.data, g.props.data.as_ref()] {
+        assert!(
+            data.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|v| f32::from_ne_bytes(*v).is_finite())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn scenery_reuses_the_same_prefix_until_a_harvest() -> Result<()> {
+    use std::sync::Arc;
+    let mut g = fresh()?;
+    let before = g.props.data.clone();
+    g.button(Key::KeyJ)?;
+    let moving = props::compose(&g, Mode::Colour, true);
+    assert!(Arc::ptr_eq(moving.retained.as_ref().unwrap(), &before));
+    choose(&mut g, 100)?;
+    g.button(Key::KeyE)?;
+    assert!(!Arc::ptr_eq(&g.props.data, &before));
+    Ok(())
+}

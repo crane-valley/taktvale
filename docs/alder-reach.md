@@ -1,5 +1,10 @@
 # Alder Reach
 
+Use the [3D player](alder-player.md) to gather, build and record new
+orders. The [harvest fair](../viewer/scenes/alder-fair.json) uses the
+same contract as the crossing example. Pass either plan to the action
+CLI or MCP to inspect the ledger without a window.
+
 ## Replay the example
 
 Build the [Rust action CLI](development.md) in `action`. The following

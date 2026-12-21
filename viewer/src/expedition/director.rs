@@ -229,7 +229,8 @@ pub fn example(scene: &str) -> Result<()> {
         "hunt" => include_str!("../../cameras/hunt.json"),
         "tor" => include_str!("../../cameras/tor.json"),
         "impact" => include_str!("../../cameras/impact.json"),
-        _ => bail!("Choose hunt, impact or tor"),
+        "camp" => include_str!("../../cameras/camp.json"),
+        _ => bail!("Choose hunt, impact, camp or tor"),
     };
     println!("{}", data.trim());
     Ok(())
@@ -247,6 +248,7 @@ mod tests {
             include_str!("../../cameras/hunt.json"),
             include_str!("../../cameras/tor.json"),
             include_str!("../../cameras/impact.json"),
+            include_str!("../../cameras/camp.json"),
         ] {
             let p = serde_json::from_str::<Plan>(config)
                 .unwrap()

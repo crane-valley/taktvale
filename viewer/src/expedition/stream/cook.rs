@@ -100,6 +100,7 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
         match scene {
             Scene::Hunt => 1,
             Scene::Tor => 2,
+            Scene::Camp => 3,
         },
     );
     word(&mut d, m.count() / 3);
@@ -149,6 +150,7 @@ pub fn save(scene: Scene, path: &Path) -> Result<()> {
     let m = match scene {
         Scene::Hunt => crate::battle::arena::build(m),
         Scene::Tor => crate::world::Stage::compile(m),
+        Scene::Camp => crate::camp::alder::build(m),
     };
     let mut file = BufWriter::new(File::create_new(path)?);
     encode(scene, m, &mut file)?;
