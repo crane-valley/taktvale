@@ -108,21 +108,8 @@ pub fn trace(
 pub fn output(mut report: serde_json::Value, site: &Site, camera: &str) -> Result<()> {
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     {
-        use anyhow::Context;
         // Sample after the final drain while this renderer's device is alive.
-        let adapter = &report["adapter"];
-        let number = |key: &str| -> Result<u32> {
-            Ok(adapter[key]
-                .as_u64()
-                .context("Missing adapter ID")?
-                .try_into()?)
-        };
-        report["dxgi_after_drain"] = taktvale_d3d12::node_zero_memory(
-            number("vendor")?,
-            number("device")?,
-            adapter["luid"].as_str(),
-        )
-        .unwrap_or_else(|e| json!({"status":"unavailable","reason":e.to_string()}));
+        report["dxgi_after_drain"] = memory_sample(&report, taktvale_d3d12::node_zero_memory);
     }
     report["camera"] = json!(camera);
     report["scene"] = site.scene.summary()?;
@@ -133,4 +120,73 @@ pub fn output(mut report: serde_json::Value, site: &Site, camera: &str) -> Resul
     report["look"] = crate::lighting::get().record();
     println!("{report}");
     Ok(())
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64", feature = "native-forest")))]
+fn memory_sample(
+    report: &serde_json::Value,
+    query: impl FnOnce(u32, u32, Option<&str>) -> Result<serde_json::Value>,
+) -> serde_json::Value {
+    use anyhow::Context;
+    // A two-lap bench stores the adapter inside renderer. Traces also expose it at the root.
+    let adapter = report
+        .get("adapter")
+        .filter(|a| a.is_object())
+        .unwrap_or(&report["renderer"]["adapter"]);
+    let number = |key: &str| -> Result<u32> {
+        Ok(adapter[key]
+            .as_u64()
+            .context("Missing adapter ID")?
+            .try_into()?)
+    };
+    let sample = || {
+        query(
+            number("vendor")?,
+            number("device")?,
+            adapter["luid"].as_str(),
+        )
+    };
+    sample().unwrap_or_else(|e| json!({"status":"unavailable","reason":e.to_string()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_accepts_bench_and_trace_adapters() {
+        let adapter = json!({"vendor":17,"device":23,"luid":"0000000000000123"});
+        for report in [
+            json!({"gpu":"test","renderer":{"adapter":adapter}}),
+            json!({"adapter":adapter}),
+        ] {
+            assert_eq!(
+                memory_sample(&report, |v, d, id| Ok(json!([v, d, id]))),
+                json!([17, 23, "0000000000000123"])
+            );
+        }
+        let report = json!({"renderer":{"adapter":{"vendor":1,"device":2}}});
+        assert_eq!(
+            memory_sample(&report, |v, d, id| Ok(json!([v, d, id]))),
+            json!([1, 2, null])
+        );
+        let failed = memory_sample(&report, |_, _, _| bail!("No DXGI sample"));
+        assert_eq!(
+            failed,
+            json!({"status":"unavailable","reason":"No DXGI sample"})
+        );
+    }
+
+    #[test]
+    fn optional_memory_cannot_discard_a_completed_run() {
+        for report in [
+            json!({"gpu":"unknown"}),
+            json!({"adapter":{"vendor":1,"device":-1}}),
+            json!({"renderer":{"adapter":{"vendor":1,"device":4294967296u64}}}),
+        ] {
+            let sample = memory_sample(&report, |_, _, _| panic!("unexpected query"));
+            assert_eq!(sample["status"], "unavailable");
+            assert!(!sample["reason"].as_str().unwrap().is_empty());
+        }
+    }
 }
