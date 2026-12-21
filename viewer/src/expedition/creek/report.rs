@@ -1,6 +1,6 @@
 //! Derive every filename and lens from bounded inputs, including when reading old evidence.
 use super::{
-    Arc, Gpu, Path, Selection, Site, animate, capture, frame, fs, geometry, load, scene::Scene,
+    Arc, Client, Path, Selection, Site, animate, capture, frame, fs, geometry, load, scene::Scene,
     trail,
 };
 use crate::{gpu::woodland, look};
@@ -262,7 +262,7 @@ pub fn render(
         same_schedule(&old.frames, &frames)?;
     }
     ensure!(!dir.try_exists()?, "Choose a new capture directory");
-    let gpu = pollster::block_on(Gpu::camera(&geometry(&site, backend), size))?;
+    let gpu = Client::camera(&geometry(&site, backend), size, false)?;
     fs::create_dir(dir)?;
     save(&dir.join("scene.json"), &site.scene.text()?)?;
     let look = look::save(dir, false, false)?;
@@ -295,7 +295,7 @@ pub fn render(
         directory_sha256: site.pack.digest.clone(),
         binary: capture::digest(&fs::read(std::env::current_exe()?)?),
         shader: capture::digest(woodland::SOURCE.as_bytes()),
-        adapter: gpu.info.name.clone(),
+        adapter: gpu.name().to_owned(),
         renderer: Some(gpu.comparison()),
         look,
         frames,

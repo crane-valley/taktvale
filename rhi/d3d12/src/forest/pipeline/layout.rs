@@ -24,7 +24,7 @@ pub(crate) struct Bindings {
 }
 
 impl Bindings {
-    pub(super) fn for_pass(pass: Pass) -> Self {
+    pub(crate) fn for_pass(pass: Pass) -> Self {
         use Pass::*;
         // Union of the live vertex and pixel registers, ordered exactly as
         // descriptors must be written to each table.
@@ -33,7 +33,7 @@ impl Bindings {
             BounceSource => (const { &[r(0, 3), r(0, 5), r(0, 7), r(1, 0)] }, &[2, 4, 6]),
             Gather => (const { &[r(2, 0)] }, &[6]),
             ReturnLight => (const { &[r(0, 5), r(2, 0)] }, &[6]),
-            Scene | Reflection => (
+            Scene | Reflection | Terrain | TerrainMirror | Plants | PlantsMirror => (
                 const {
                     &[
                         r(0, 1),
@@ -61,7 +61,11 @@ impl Bindings {
             Focus => (const { &[r(1, 4), r(1, 5)] }, &[6]),
         };
         let camera = (pass != ReturnLight).then_some(0);
-        let material = matches!(pass, Shadow | Scene | Reflection).then_some(1);
+        let material = matches!(
+            pass,
+            Shadow | Scene | Reflection | Terrain | TerrainMirror | Plants | PlantsMirror
+        )
+        .then_some(1);
         let srv_table = u32::from(camera.is_some()) + u32::from(material.is_some());
         let uavs: &'static [Register] = if pass == SimulateEffects {
             const { &[r(0, 28)] }

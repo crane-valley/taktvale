@@ -28,6 +28,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -89,7 +90,12 @@ fn binary(name: &str) -> String {
     format!("{name}{}", env::consts::EXE_SUFFIX)
 }
 
-fn programs(root: &Path, stage: &Path, studio: bool, woodland: bool) -> Result<Value> {
+fn programs(
+    root: &Path,
+    stage: &Path,
+    studio: bool,
+    woodland: Option<creek::Backend>,
+) -> Result<Value> {
     let rustc = String::from_utf8(run(Command::new("rustc").arg("-Vv"))?)?;
     ensure!(
         rustc.lines().any(|l| l == format!("host: {TARGET}"))
@@ -101,15 +107,19 @@ fn programs(root: &Path, stage: &Path, studio: bool, woodland: bool) -> Result<V
     );
     let mut packages = Vec::new();
     let creek = [("viewer", &["taktvale-3d"][..])];
-    let tools = if woodland { &creek[..] } else { &PROGRAMS[..] };
+    let tools = if woodland.is_some() {
+        &creek[..]
+    } else {
+        &PROGRAMS[..]
+    };
     for &(folder, names) in tools {
         let mut cargo = Command::new(env!("CARGO"));
-        let features = if woodland {
-            Some(["--features", "fir-creek"])
+        let features = if let Some(backend) = woodland {
+            Some(["--features", backend.feature()])
         } else {
             (studio && folder == "viewer").then_some(["--features", "studio-ui"])
         };
-        let targets: &[&str] = if woodland {
+        let targets: &[&str] = if woodland.is_some() {
             &["--bin", "taktvale-3d"]
         } else {
             &["--bins"]
@@ -163,7 +173,12 @@ fn programs(root: &Path, stage: &Path, studio: bool, woodland: bool) -> Result<V
                 .cloned(),
         );
     }
-    let licenses = notices::install(root, stage, &packages)?;
+    let licenses = notices::install(
+        root,
+        stage,
+        &packages,
+        woodland == Some(creek::Backend::Native),
+    )?;
     Ok(
         json!({"format":1,"target":TARGET,"rustc":rustc,"rustflags":FLAGS,"packages":licenses,"studio_ui":studio}),
     )
@@ -196,9 +211,7 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
         [flag, key, file, dir] if flag == "--mesh" && key == "--heron" => {
             (dir, Assets::Heron(PathBuf::from(file)))
         }
-        _ => bail!(
-            "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY"
-        ),
+        _ => bail!("{USAGE}"),
     };
     ensure!(
         !dir.is_empty() && !dir.to_string_lossy().starts_with("--"),
@@ -209,12 +222,12 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 
 enum Product {
     Valley(Assets, bool),
-    Forest(PathBuf),
+    Forest(PathBuf, creek::Backend),
 }
 
 fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
     if let [flag, pack, dir] = args
-        && flag == "--fir-creek"
+        && let Some(backend) = creek::Backend::flag(flag)
     {
         ensure!(
             !pack.is_empty()
@@ -222,9 +235,10 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
                 && ![pack, dir]
                     .iter()
                     .any(|s| s.to_string_lossy().starts_with("--")),
-            "Expected --fir-creek PACK NEW_DIRECTORY"
+            "Expected {} PACK NEW_DIRECTORY",
+            flag.to_string_lossy()
         );
-        return Ok((Path::new(dir), Product::Forest(pack.into())));
+        return Ok((Path::new(dir), Product::Forest(pack.into(), backend)));
     }
     let (dir, assets, studio) = options(args)?;
     Ok((dir, Product::Valley(assets, studio)))
@@ -235,11 +249,17 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         .parent()
         .context("Missing project root")?;
     let (mesh, studio, woodland) = match &product {
-        Product::Valley(assets, studio) => (!matches!(assets, Assets::Compact), *studio, false),
-        Product::Forest(pack) => {
+        Product::Valley(assets, studio) => (!matches!(assets, Assets::Compact), *studio, None),
+        Product::Forest(pack, backend) => {
             ensure!(cfg!(windows), "Build the Fir Creek kit on Windows x64");
+            if *backend == creek::Backend::Native {
+                ensure!(
+                    env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
+                    "Set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe"
+                );
+            }
             creek::check_source(pack)?;
-            (false, false, true)
+            (false, false, Some(*backend))
         }
     };
     let stage = out.join("Taktvale");
@@ -256,9 +276,23 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         Product::Valley(assets, _) => {
             manifest["mesh"] = payload::install(root, &stage, assets, studio)?
         }
-        Product::Forest(pack) => manifest["fir_creek"] = creek::install(root, &stage, &pack)?,
+        Product::Forest(pack, backend) => {
+            manifest["fir_creek"] = creek::install(root, &stage, &pack, backend)?
+        }
     }
-    manifest["files"] = json!(inventory(&stage)?);
+    let files = inventory(&stage)?;
+    if woodland == Some(creek::Backend::Native) {
+        ensure!(
+            !files.keys().any(|name| {
+                let basename = name.rsplit('/').next().unwrap_or(name);
+                ["dxc.exe", "dxcompiler.dll", "dxil.dll"]
+                    .iter()
+                    .any(|file| basename.eq_ignore_ascii_case(file))
+            }),
+            "The native kit must not contain SDK DXC files"
+        );
+    }
+    manifest["files"] = json!(files);
     fs::write(
         stage.join("kit.json"),
         serde_json::to_vec_pretty(&manifest)?,
@@ -266,7 +300,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if woodland { "fir-creek" } else { "play" };
+    let label = woodland.map_or("play", creek::Backend::label);
     let name = format!("taktvale-{label}-{TARGET}.{ext}");
     let archive = out.join(&name);
     let mut cmd = tar()?;
@@ -285,8 +319,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    if woodland {
-        creek::exercise(&installed, out)?;
+    if let Some(backend) = woodland {
+        creek::exercise(&installed, out, backend)?;
     } else {
         payload::exercise(&installed, out, mesh, studio)?;
     }
@@ -310,6 +344,13 @@ fn package(out: &Path, product: Product) -> Result<Value> {
 
 fn main() -> Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
+    if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
+        println!("{USAGE}");
+        println!(
+            "For --fir-creek-native, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+        );
+        return Ok(());
+    }
     let (dir, product) = request(&args)?;
     let out = std::path::absolute(dir)?;
     println!("{}", package(&out, product)?);

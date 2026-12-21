@@ -10,7 +10,7 @@ use crate::{
     math::{V, Y},
 };
 use anyhow::{Result, bail, ensure};
-use batch::Batch;
+pub(crate) use batch::Batch;
 pub(crate) use recipe::{Recipe, fallback};
 pub use recipe::{Trigger, get, select};
 use serde_json::json;

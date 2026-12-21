@@ -16,7 +16,8 @@ pub use sdk::Dxc;
 #[path = "../../../viewer/src/expedition/gpu/woodland_shader_sources.rs"]
 mod forest;
 
-const DXC_FLAGS: &[&str] = &["-HV", "2021", "-O3", "-Wno-parentheses-equality"];
+// Match the language and strictness used by the pinned Naga/wgpu DX12 control.
+const DXC_FLAGS: &[&str] = &["-HV", "2018", "-Ges", "-O3", "-Wno-parentheses-equality"];
 const MODEL: &str = "6_0";
 const NAGA: &str = "26.0.0";
 const SAMPLER_INDEX_SPACE: u8 = 255;
@@ -313,6 +314,9 @@ const FOREST_ENTRIES: &[&str] = &[
     "model",
     "occlude",
     "shade",
+    "shade_ground",
+    "shade_prop",
+    "shade_plant",
     "bounce_source",
     "gather",
     "return_light",

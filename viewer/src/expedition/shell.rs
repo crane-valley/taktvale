@@ -21,16 +21,16 @@ use winit::{
     window::{Window, WindowId},
 };
 
-pub trait Screen {
+pub trait Screen<D = Gpu> {
     fn title(&self) -> &'static str;
     fn controls(&mut self) -> &mut Controls;
     fn camera(&mut self) -> &mut Camera;
     fn geometry(&self) -> &Mesh;
     fn button(&mut self, key: Key) -> Result<()>;
     fn update(&mut self, elapsed: Duration) -> Result<()>;
-    fn present(&self, gpu: &Gpu) -> Result<bool>;
+    fn present(&self, gpu: &D) -> Result<bool>;
     fn tick(&self) -> u32;
-    fn finish(&mut self, _gpu: &Gpu) -> Result<()> {
+    fn finish(&mut self, _gpu: &D) -> Result<()> {
         Ok(())
     }
     fn playback(&self) -> Option<Playback> {
@@ -64,10 +64,57 @@ pub trait Screen {
     fn primary(&mut self, _pressed: bool) {}
 }
 
-struct App<G> {
+pub(crate) trait DisplayDevice: Sized {
+    fn open(window: Arc<Window>, mesh: &Mesh) -> Result<Self>;
+    fn resize(&mut self, width: u32, height: u32) -> Result<()>;
+    fn set_light(&mut self, light: u8);
+    fn cycle_light(&mut self, indirect: bool) -> String;
+    fn cycle_levels(&mut self) -> String;
+    fn cycle_reflections(&mut self) -> String;
+    fn cycle_post(&mut self) -> String;
+    fn cycle_bounces(&mut self) -> String;
+}
+
+impl DisplayDevice for Gpu {
+    fn open(window: Arc<Window>, mesh: &Mesh) -> Result<Self> {
+        pollster::block_on(Gpu::new(Some(window), mesh))
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        Gpu::resize(self, width, height);
+        Ok(())
+    }
+
+    fn set_light(&mut self, light: u8) {
+        Gpu::set_light(self, light);
+    }
+
+    fn cycle_light(&mut self, indirect: bool) -> String {
+        Gpu::cycle_light(self, indirect)
+    }
+
+    fn cycle_levels(&mut self) -> String {
+        Gpu::cycle_levels(self)
+    }
+
+    fn cycle_reflections(&mut self) -> String {
+        Gpu::cycle_reflections(self)
+    }
+
+    fn cycle_post(&mut self) -> String {
+        Gpu::cycle_post(self)
+    }
+
+    fn cycle_bounces(&mut self) -> String {
+        Gpu::cycle_bounces(self)
+    }
+}
+
+struct App<G, D> {
     game: G,
+    // Keep the window alive while the renderer releases its presentation resources.
+    gpu: Option<D>,
     window: Option<Arc<Window>>,
-    gpu: Option<Gpu>,
     last: Instant,
     smoke: bool,
     frames: u32,
@@ -76,7 +123,7 @@ struct App<G> {
     error: Option<anyhow::Error>,
 }
 
-impl<G: Screen> App<G> {
+impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
     fn schedule(&mut self, event: &ActiveEventLoop) -> Result<()> {
         use winit::event_loop::ControlFlow;
         if event.exiting() || self.smoke || self.game.hidden() {
@@ -136,7 +183,7 @@ impl<G: Screen> App<G> {
                 if let Some(gpu) = &mut self.gpu
                     && (before.is_none() || !self.pacer.zero_size)
                 {
-                    gpu.resize(s.width, s.height);
+                    gpu.resize(s.width, s.height)?;
                 }
             }
             WindowEvent::Focused(active) if !self.smoke && !g.hidden() => {
@@ -153,7 +200,7 @@ impl<G: Screen> App<G> {
                     if s.width > 0 && s.height > 0 {
                         self.pacer.zero_size = false;
                         if let Some(gpu) = &mut self.gpu {
-                            gpu.resize(s.width, s.height);
+                            gpu.resize(s.width, s.height)?;
                         }
                     }
                 }
@@ -328,7 +375,7 @@ impl<G: Screen> App<G> {
     }
 }
 
-impl<G: Screen> ApplicationHandler for App<G> {
+impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
     fn suspended(&mut self, event: &ActiveEventLoop) {
         if self.game.playback().is_some() && !self.smoke && !self.game.hidden() {
             self.pacer.suspended = true;
@@ -364,7 +411,7 @@ impl<G: Screen> ApplicationHandler for App<G> {
                         .with_min_inner_size(LogicalSize::new(640., 360.)),
                 )?,
             );
-            let mut gpu = pollster::block_on(Gpu::new(Some(window.clone()), self.game.geometry()))?;
+            let mut gpu = D::open(window.clone(), self.game.geometry())?;
             if let Some(light) = self.game.start_light() {
                 gpu.set_light(light);
             }
@@ -417,10 +464,14 @@ impl<G: Screen> ApplicationHandler for App<G> {
 }
 
 pub fn run<G: Screen>(game: G, smoke: bool) -> Result<G> {
-    let mut app = App {
+    run_with::<Gpu, G>(game, smoke)
+}
+
+pub(crate) fn run_with<D: DisplayDevice, G: Screen<D>>(game: G, smoke: bool) -> Result<G> {
+    let mut app = App::<G, D> {
         game,
-        window: None,
         gpu: None,
+        window: None,
         last: Instant::now(),
         frames: 0,
         active: true,

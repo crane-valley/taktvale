@@ -1,4 +1,6 @@
 //! Fir Creek uses the client device, surface, wind volume, effect kernel and capture path.
+#[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+pub(crate) mod direct;
 mod indirect;
 mod maps;
 mod pipeline;

@@ -33,6 +33,10 @@ pub(crate) enum Pass {
     Finish,
     Film,
     Focus,
+    Terrain,
+    TerrainMirror,
+    Plants,
+    PlantsMirror,
 }
 
 pub(crate) struct Pipeline {
@@ -68,9 +72,13 @@ impl Pass {
             BounceSource => ("fullscreen", "bounce_source", Depth::Off, HDR, 1),
             Gather => ("fullscreen", "gather", Depth::Off, HDR, 1),
             ReturnLight => ("fullscreen", "return_light", Depth::Off, HDR, 1),
-            Reflection => ("model", "shade", Depth::Write, HDR, 1),
+            TerrainMirror => ("model", "shade_ground", Depth::Write, HDR, 1),
+            PlantsMirror => ("model", "shade_plant", Depth::Write, HDR, 1),
+            Reflection => ("model", "shade_prop", Depth::Write, HDR, 1),
             ReflectionSky => ("sky_vertex", "sky_colour", Depth::Read, HDR, 1),
-            Scene => ("model", "shade", Depth::Write, HDR, MSAA),
+            Terrain => ("model", "shade_ground", Depth::Write, HDR, MSAA),
+            Plants => ("model", "shade_plant", Depth::Write, HDR, MSAA),
+            Scene => ("model", "shade_prop", Depth::Write, HDR, MSAA),
             Sky => ("sky_vertex", "sky_colour", Depth::Read, HDR, MSAA),
             SimulateEffects => return None,
             Embers => ("sprite_vertex", "embers", Depth::Read, HDR, MSAA),
@@ -87,7 +95,7 @@ impl Pass {
             color,
             samples,
             particles: matches!(self, Embers | SpriteColour),
-            alpha_to_coverage: self == Scene,
+            alpha_to_coverage: matches!(self, Scene | Terrain | Plants),
         })
     }
 }

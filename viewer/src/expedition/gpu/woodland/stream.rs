@@ -1,6 +1,10 @@
 use super::*;
 use crate::creek::{ground::Geometry, site::Instance};
 use crate::forest_pack::{Group, Page, STRIDE};
+#[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+mod native;
+#[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+pub(crate) use native::{Native, NativeDraw};
 mod paging;
 use paging::Resident;
 use std::ops::Range;
@@ -10,44 +14,68 @@ pub const MIRROR: usize = 1;
 pub const NEAR: usize = 2;
 pub const FAR: usize = 3;
 
+const GENERATED_PAGE: u64 = 1 << 63;
+const _: () = assert!(GENERATED_PAGE > crate::forest_pack::MAX_FILE);
+const INSTANCE_BYTES: usize = 64;
+
+trait Storage: Clone + Send + 'static {
+    type Blob: Send + 'static;
+    fn store(&self, data: Vec<u8>) -> Self::Blob;
+    fn size(buffer: &Self::Blob) -> u64;
+}
+
+impl Storage for Device {
+    type Blob = Buffer;
+
+    fn store(&self, data: Vec<u8>) -> Buffer {
+        self.create_buffer_init(&BufferInitDescriptor {
+            label: Some("Fir Creek detail level"),
+            contents: &data,
+            usage: BufferUsages::VERTEX | BufferUsages::INDEX,
+        })
+    }
+
+    fn size(buffer: &Buffer) -> u64 {
+        buffer.size()
+    }
+}
+
 struct Piece {
     name: String,
     vertices: Range<u64>,
     indices: Range<u64>,
     n: u32,
 }
-struct Model {
-    buffer: Buffer,
+
+struct Model<S: Storage> {
+    buffer: S::Blob,
     pieces: Vec<Piece>,
     used: u64,
 }
-impl Model {
-    fn create(dev: &Device, data: &[u8], parts: &[Group]) -> Self {
+
+impl<S: Storage> Model<S> {
+    fn create(storage: &S, data: Vec<u8>, parts: &[Group]) -> Self {
         let mut at = 0;
-        let mut pieces = vec![];
-        for p in parts {
-            let v = at + STRIDE as u64 * p.vertices as u64;
-            let end = v + 4 * p.indices as u64;
+        let mut pieces = Vec::with_capacity(parts.len());
+        for part in parts {
+            let vertices = at + STRIDE as u64 * u64::from(part.vertices);
+            let end = vertices + 4 * u64::from(part.indices);
             pieces.push(Piece {
-                name: p.material.clone(),
-                vertices: at..v,
-                indices: v..end,
-                n: p.indices,
+                name: part.material.clone(),
+                vertices: at..vertices,
+                indices: vertices..end,
+                n: part.indices,
             });
             at = end;
         }
-        let buffer = dev.create_buffer_init(&BufferInitDescriptor {
-            label: Some("Fir Creek detail level"),
-            contents: data,
-            usage: BufferUsages::VERTEX | BufferUsages::INDEX,
-        });
         Self {
-            buffer,
+            buffer: storage.store(data),
             pieces,
             used: 0,
         }
     }
-    fn generated(dev: &Device, mut mesh: Geometry, key: &str) -> Self {
+
+    fn generated(storage: &S, mut mesh: Geometry, key: &str) -> Self {
         let part = Group {
             material: key.into(),
             vertices: (mesh.bytes.len() / STRIDE) as u32,
@@ -56,9 +84,16 @@ impl Model {
         for n in mesh.indices {
             mesh.bytes.extend(n.to_le_bytes());
         }
-        Self::create(dev, &mesh.bytes, &[part])
+        Self::create(storage, mesh.bytes, &[part])
     }
-    fn draw(&self, pass: &mut RenderPass<'_>, maps: &Surfaces, items: Range<u32>) {
+
+    fn size(&self) -> u64 {
+        S::size(&self.buffer)
+    }
+}
+
+impl Model<Device> {
+    fn draw(&self, pass: &mut RenderPass<'_>, maps: &Surfaces, items: &Range<u32>) {
         for piece in &self.pieces {
             pass.set_vertex_buffer(0, self.buffer.slice(piece.vertices.clone()));
             pass.set_index_buffer(
@@ -159,27 +194,29 @@ struct Pass {
     counts: [u32; 3],
 }
 
-pub struct Stream {
-    scene: Vec<(Model, Range<u32>)>,
-    resident: Resident,
+struct Core<S: Storage> {
+    scene: Vec<(Model<S>, Draw)>,
+    resident: Resident<S>,
     frames: u64,
-    buffer: Buffer,
+    capacity: u64,
     bytes: Vec<u8>,
     base: usize,
     passes: [Pass; 4],
     camp: Vec<Draw>,
     lean: bool,
 }
-impl Stream {
-    pub fn new(gpu: &Gpu, site: &Site) -> Result<Self> {
-        let dev = &gpu.device;
-        let lean = gpu.look.lean;
+impl<S: Storage> Core<S> {
+    fn new(storage: S, lean: bool, site: &Site) -> Result<Self> {
         let mut bytes = vec![];
         let mut scene = Vec::new();
         let mut add = |mesh: Geometry, key: &str, item: Instance| {
-            let i = (bytes.len() / 64) as u32;
+            let i = (bytes.len() / INSTANCE_BYTES) as u32;
             item.write(&mut bytes);
-            scene.push((Model::generated(dev, mesh, key), i..i + 1));
+            let draw = Draw {
+                key: GENERATED_PAGE | scene.len() as u64,
+                items: i..i + 1,
+            };
+            scene.push((Model::generated(&storage, mesh, key), draw));
         };
         add(
             Geometry::terrain(site.ground, lean),
@@ -198,14 +235,14 @@ impl Stream {
             ) {
                 continue;
             }
-            let start = (bytes.len() / 64) as u32;
+            let start = (bytes.len() / INSTANCE_BYTES) as u32;
             for &item in items {
                 let delta = item.pos - site.fire;
                 if !matches!(item.kind, 10 | 13) && delta.0.hypot(delta.2) < 6.4 {
                     item.write(&mut bytes);
                 }
             }
-            let end = (bytes.len() / 64) as u32;
+            let end = (bytes.len() / INSTANCE_BYTES) as u32;
             if start == end {
                 continue;
             }
@@ -219,19 +256,14 @@ impl Stream {
             });
         }
         let base = bytes.len();
-        let buffer = dev.create_buffer(&BufferDescriptor {
-            label: Some("Forest instances"),
-            size: (site.count() * 64 * 5 + base) as u64,
-            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let resident = Resident::open(dev, site, lean)?;
+        let capacity = (site.count() * INSTANCE_BYTES * 5 + base) as u64;
+        let resident = Resident::open(storage, site, lean)?;
         Ok(Self {
             scene,
             resident,
             camp,
             frames: 0,
-            buffer,
+            capacity,
             bytes,
             base,
             passes: Default::default(),
@@ -266,12 +298,11 @@ impl Stream {
         json!({"mesh_budget":r.budget,"fixed_mesh_bytes":r.pinned,"pending":r.pending.len(),
             "background_uploads":r.asynchronous,"fallback_instances":r.fallbacks,"mesh_bytes":r.bytes,"peak_mesh_bytes":r.peak,"pages":r.pages.len(),
             "uploads":r.loads,"read_bytes":r.just_read,"evictions":r.evictions,
-            "instances_bytes":self.buffer.size(),"used_bytes":self.bytes.len(),"passes":passes,
-            "terrain_and_shelter":self.scene.iter().map(|a|a.0.buffer.size()).sum::<u64>()})
+            "instances_bytes":self.capacity,"used_bytes":self.bytes.len(),"passes":passes,
+            "terrain_and_shelter":self.scene.iter().map(|a|a.0.size()).sum::<u64>()})
     }
     pub fn prepare(
         &mut self,
-        gpu: &Gpu,
         site: &Arc<Site>,
         view: &Views,
         reflect: bool,
@@ -336,14 +367,9 @@ impl Stream {
                 if last > 0
                     && sel.high > 0.
                     && reach < sel.high + 2.8 / scale.max(0.4)
-                    && !self.resident.request(
-                        &gpu.device,
-                        site,
-                        name,
-                        self.frames,
-                        wait,
-                        main == 0,
-                    )?
+                    && !self
+                        .resident
+                        .request(site, name, self.frames, wait, main == 0)?
                 {
                     main = main.max(1);
                 }
@@ -406,7 +432,7 @@ impl Stream {
                         self.resident.pages.contains_key(&page.region.start),
                         "Missing resident level"
                     );
-                    let first = (self.bytes.len() / 64) as u32;
+                    let first = (self.bytes.len() / INSTANCE_BYTES) as u32;
                     let count = items.len() as u32;
                     for (item, blend) in items.drain(..) {
                         item.write_blend(&mut self.bytes, blend);
@@ -428,24 +454,72 @@ impl Stream {
             self.passes.iter().all(|p| p.triangles < 32_000_000),
             "Reduce local detail density"
         );
-        gpu.queue.write_buffer(&self.buffer, 0, &self.bytes);
         Ok(())
     }
-    pub fn draw(&self, pass: &mut RenderPass<'_>, maps: &Surfaces, index: usize) {
-        pass.set_vertex_buffer(1, self.buffer.slice(..));
-        for (mesh, items) in &self.scene {
-            mesh.draw(pass, maps, items.clone());
-        }
+    fn draws(&self, index: usize) -> impl Iterator<Item = (&Model<S>, &Draw)> {
         let draws = if index < 4 {
             &self.passes[index].draws
         } else {
             &self.camp
         };
-        for draw in draws {
-            self.resident.pages[&draw.key].draw(pass, maps, draw.items.clone());
+        self.scene.iter().map(|(mesh, draw)| (mesh, draw)).chain(
+            draws
+                .iter()
+                .map(|draw| (&self.resident.pages[&draw.key], draw)),
+        )
+    }
+}
+
+pub struct Stream {
+    core: Core<Device>,
+    buffer: Buffer,
+}
+
+impl Stream {
+    pub fn new(gpu: &Gpu, site: &Site) -> Result<Self> {
+        let core = Core::new(gpu.device.clone(), gpu.look.lean, site)?;
+        let buffer = gpu.device.create_buffer(&BufferDescriptor {
+            label: Some("Forest instances"),
+            size: core.capacity,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Ok(Self { core, buffer })
+    }
+
+    pub fn triangles(&self) -> [u64; 4] {
+        self.core.triangles()
+    }
+
+    pub fn skip(&mut self, index: usize) {
+        self.core.skip(index);
+    }
+
+    pub fn profile(&self) -> Value {
+        self.core.profile()
+    }
+
+    pub fn prepare(
+        &mut self,
+        gpu: &Gpu,
+        site: &Arc<Site>,
+        view: &Views,
+        reflect: bool,
+        settle: bool,
+    ) -> Result<()> {
+        self.core.prepare(site, view, reflect, settle)?;
+        gpu.queue.write_buffer(&self.buffer, 0, &self.core.bytes);
+        Ok(())
+    }
+
+    pub fn draw(&self, pass: &mut RenderPass<'_>, maps: &Surfaces, index: usize) {
+        pass.set_vertex_buffer(1, self.buffer.slice(..));
+        for (mesh, draw) in self.core.draws(index) {
+            mesh.draw(pass, maps, &draw.items);
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,13 +1,14 @@
 use super::{
-    Selection, Site, animate,
+    Client, Selection, Site, animate,
     display::Display,
     frame, geometry,
+    renderer::Recorder,
     scene::{Shot, vec3},
     trail,
 };
 use crate::{
     Controls,
-    gpu::{Gpu, timing},
+    gpu::timing,
     math::{Camera, Lens, V, View},
     mesh::Mesh,
     shell::{self, Screen},
@@ -27,7 +28,7 @@ pub fn run(
     display: Display,
     backend: Selection,
 ) -> Result<()> {
-    shell::run(Player::new(site, tour, smoke, display, backend)?, smoke)?;
+    shell::run_with::<Client, _>(Player::new(site, tour, smoke, display, backend)?, smoke)?;
     Ok(())
 }
 
@@ -54,7 +55,7 @@ struct Player {
     focus: [f32; 2],
     smoke: bool,
     display: Display,
-    recorder: RefCell<Option<timing::Recorder>>,
+    recorder: RefCell<Option<Recorder>>,
     tour_at_start: bool,
     monitor: serde_json::Value,
 }
@@ -139,7 +140,7 @@ impl Player {
         Ok(())
     }
 }
-impl Screen for Player {
+impl Screen<Client> for Player {
     fn playback(&self) -> Option<shell::Playback> {
         Some(self.display.state(self.paused))
     }
@@ -237,26 +238,23 @@ impl Screen for Player {
         }
         Ok(())
     }
-    fn present(&self, gpu: &Gpu) -> Result<bool> {
+    fn present(&self, gpu: &Client) -> Result<bool> {
         let now = Instant::now();
         let moving = animate(&self.site, self.tick, self.focus);
         let frame = frame(&moving, self.lens(gpu.aspect()), self.tick);
         if let Some(request) = self.display.profile {
             let mut state = self.recorder.borrow_mut();
-            let recorder = state
-                .get_or_insert_with(|| timing::Recorder::new(gpu, request, timing::Path::Window));
-            recorder.draw(gpu, &frame, self.tick, now, None, self.playback())
+            let recorder =
+                state.get_or_insert_with(|| Recorder::new(gpu, request, timing::Path::Window));
+            recorder.draw(gpu, &frame, self.tick, now, self.playback())
         } else {
             gpu.present_with_detail(&frame, self.paused)
         }
     }
     fn finished_run(&self) -> bool {
-        self.recorder
-            .borrow()
-            .as_ref()
-            .is_some_and(timing::Recorder::done)
+        self.recorder.borrow().as_ref().is_some_and(Recorder::done)
     }
-    fn finish(&mut self, gpu: &Gpu) -> Result<()> {
+    fn finish(&mut self, gpu: &Client) -> Result<()> {
         if let Some(record) = self.recorder.get_mut().take() {
             let camera = if self.tour_at_start { "tour" } else { "play" };
             let mut report = record.finish(gpu)?;

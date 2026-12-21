@@ -5,7 +5,8 @@ the official Rust [Windows bindings](https://github.com/microsoft/windows-rs)
 and a [dedicated platform crate](../rhi/d3d12/src/lib.rs). Application code
 uses a safe interface. The platform records commands directly. The server,
 normal viewer build and default play kit do not require the native renderer
-or an offline shader compiler.
+or an offline shader compiler. For a walking tour, captures, pass
+timings and the kit, see [the native forest](direct-forest.md).
 
 ## Run on Windows x64
 

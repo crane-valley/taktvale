@@ -1,0 +1,64 @@
+# Fir Creek – Native Direct3D 12
+
+Unpack the whole folder somewhere writable on a Windows x64 PC with
+a Direct3D 12 GPU, BC texture support and a current driver. The kit
+includes the compiled shaders. It runs locally without an SDK,
+editor, account or network connection. Keep the files together.
+
+Open **Start.cmd** to walk around camp, **Tour.cmd** to follow the
+stream, or **Night.cmd** for the same tour by firelight. **Lean.cmd**
+reduces rendering cost. These shortcuts and **Shoot.cmd** select the
+native Direct3D 12 renderer explicitly.
+
+Hold the right mouse button and drag to look. Walk with WASD, use
+Left Shift for speed and C to crouch. Use the mouse wheel to change
+the focal length. Press T to restart the tour, R to return to the
+start, Space to pause and N for one tick. Press F5 to change the
+time of day. Cycle through the fixed views with the bracket keys.
+P prints the camera to the terminal. Press Escape to quit.
+
+## Frame rate
+
+The four player shortcuts read display.json and start at 60 FPS.
+Keep version at 1. Change fps to an integer from 1 through 1000
+or the string "unlimited". F11 cycles the limit for this session.
+The display and driver can also limit throughput.
+
+To record a short native tour in a PowerShell terminal, keep the
+window active until it closes. Use a new output name for each run.
+
+    .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --display display.json --size 1080 --profile 300 tour fir-creek.tvf > timing.json
+
+## Photographs and local settings
+
+**Shoot.cmd** writes a new album of twelve 1080p PNGs and a local
+copy of its settings. Leave at least 120 MiB free. Wait for the
+check to finish and open the indicated REPORT.md or the PNGs.
+For a single native shot, use a fresh destination:
+
+    .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --size 1440 shot fir-creek.tvf crossing new-shot
+
+Edit scene.json for the forest, cameras and lighting, fire.json
+for the campfire effects, and display.json for the FPS limit.
+Reopen the player after editing. Keep the ZIP as a clean original.
+The following checks read the local files without opening a window:
+
+    .\taktvale-3d.exe --effects fire.json effects validate
+    .\taktvale-3d.exe creek --scene scene.json validate fir-creek.tvf
+    .\taktvale-3d.exe creek --scene scene.json inspect fir-creek.tvf
+
+## Build from source
+
+The packaging tool uses the pinned native Windows x64 Rust toolchain
+and the local Cargo cache. Set TAKTVALE_DXC to the absolute path of
+the installed Windows SDK x64 dxc.exe. From the viewer directory,
+pass the pinned Fir Creek pack and a new output directory:
+
+    cargo run --frozen --release --no-default-features --example playkit -- --fir-creek-native PACK.tvf NEW_DIRECTORY
+
+The SDK compiler and its DLLs stay on the build machine. The archive
+is named taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip.
+
+ART.md lists the Poly Haven sources. See LICENSE, NOTICE,
+THIRD_PARTY_NOTICES.md, CC0-1.0.txt and licenses for terms.
+kit.json records the renderer, packaged dependencies and file hashes.

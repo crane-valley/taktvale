@@ -1,4 +1,4 @@
-use super::{Model, Page, Site, selection};
+use super::{Model, Page, Site, Storage, selection};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -8,21 +8,20 @@ use std::{
     },
     thread,
 };
-use wgpu::Device;
 
-fn upload(dev: &Device, site: &Site, page: &Page) -> Result<Model> {
+fn load<S: Storage>(storage: &S, site: &Site, page: &Page) -> Result<Model<S>> {
     let data = site.pack.geometry(page)?;
-    Ok(Model::create(dev, &data, &page.groups))
+    Ok(Model::create(storage, data, &page.groups))
 }
 
 // Only optional top levels enter the worker. A validated lower level stays available.
-struct Worker {
+struct Worker<S: Storage> {
     thread: thread::JoinHandle<()>,
     orders: SyncSender<String>,
-    ready: Receiver<Result<(u64, Model)>>,
+    ready: Receiver<Result<(u64, Model<S>)>>,
 }
-impl Worker {
-    fn spawn(device: Device, site: Arc<Site>) -> Result<Self> {
+impl<S: Storage> Worker<S> {
+    fn spawn(storage: S, site: Arc<Site>) -> Result<Self> {
         let (orders, work) = mpsc::sync_channel::<String>(5);
         let (done, ready) = mpsc::sync_channel(2);
         let thread = thread::Builder::new()
@@ -30,7 +29,7 @@ impl Worker {
             .spawn(move || {
                 while let Ok(name) = work.recv() {
                     let page = &site.pack.index.models[&name].levels[0];
-                    let result = upload(&device, &site, page).map(|m| (page.region.start, m));
+                    let result = load(&storage, &site, page).map(|m| (page.region.start, m));
                     if done.send(result).is_err() {
                         break;
                     }
@@ -44,21 +43,22 @@ impl Worker {
     }
 }
 
-pub(super) struct Resident {
+pub(super) struct Resident<S: Storage> {
+    storage: S,
     pub loads: u64,
     pub evictions: u64,
     pub bytes: u64,
     pub peak: u64,
     pub just_read: u64,
     pub pinned: u64,
-    pub pages: BTreeMap<u64, Model>,
+    pub pages: BTreeMap<u64, Model<S>>,
     pub pending: BTreeSet<u64>,
-    worker: Option<Worker>,
+    worker: Option<Worker<S>>,
     pub fallbacks: u64,
     pub asynchronous: u64,
     pub budget: u64,
 }
-impl Drop for Resident {
+impl<S: Storage> Drop for Resident<S> {
     fn drop(&mut self) {
         if let Some(worker) = self.worker.take() {
             drop(worker.orders);
@@ -67,10 +67,11 @@ impl Drop for Resident {
         }
     }
 }
-impl Resident {
-    pub fn open(dev: &Device, site: &Site, lean: bool) -> Result<Self> {
+impl<S: Storage> Resident<S> {
+    pub fn open(storage: S, site: &Site, lean: bool) -> Result<Self> {
         let budget = if lean { 48 << 20 } else { 144 << 20 };
         let mut state = Self {
+            storage,
             loads: 0,
             evictions: 0,
             bytes: 0,
@@ -95,7 +96,7 @@ impl Resident {
                 available += page.region.length;
                 ensure!(available <= budget, "Forest detail budget exceeded");
                 if coarse {
-                    let model = upload(dev, site, page)?;
+                    let model = load(&state.storage, site, page)?;
                     state.insert(page.region.start, model, u64::MAX);
                 }
             }
@@ -103,11 +104,11 @@ impl Resident {
         state.pinned = state.bytes;
         Ok(state)
     }
-    fn insert(&mut self, key: u64, mut model: Model, tick: u64) {
+    fn insert(&mut self, key: u64, mut model: Model<S>, tick: u64) {
         model.used = tick;
         self.loads += 1;
-        self.just_read += model.buffer.size();
-        self.bytes += model.buffer.size();
+        self.just_read += model.size();
+        self.bytes += model.size();
         self.peak = self.peak.max(self.bytes);
         self.pages.insert(key, model);
     }
@@ -119,7 +120,7 @@ impl Resident {
                 return true;
             }
             self.evictions += 1;
-            self.bytes -= page.buffer.size();
+            self.bytes -= page.size();
             false
         });
         while !self.pending.is_empty() {
@@ -142,7 +143,6 @@ impl Resident {
 
     pub fn request(
         &mut self,
-        dev: &Device,
         site: &Arc<Site>,
         name: &str,
         tick: u64,
@@ -159,13 +159,13 @@ impl Resident {
         }
         if settle {
             if required {
-                self.insert(key, upload(dev, site, page)?, tick);
+                self.insert(key, load(&self.storage, site, page)?, tick);
             }
             return Ok(required);
         }
         if !self.pending.contains(&key) {
             if self.worker.is_none() {
-                self.worker = Some(Worker::spawn(dev.clone(), site.clone())?);
+                self.worker = Some(Worker::spawn(self.storage.clone(), site.clone())?);
             }
             match self
                 .worker

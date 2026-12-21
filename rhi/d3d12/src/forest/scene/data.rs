@@ -1,0 +1,317 @@
+use super::*;
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::c_void,
+    ptr,
+};
+
+pub(super) struct SurfaceMaps {
+    pub maps: [Texture; 3],
+    pub layered: bool,
+    pub flags: ID3D12Resource,
+}
+
+#[derive(Default)]
+pub(super) struct Assets {
+    pub by_name: HashMap<String, usize>,
+    pub sets: Vec<SurfaceMaps>,
+    pub sky: Option<Texture>,
+    pub ambient: Option<Texture>,
+    pub bytes: u64,
+}
+
+impl Assets {
+    pub fn material(
+        &mut self,
+        d: &ID3D12Device,
+        slot: &mut Slot,
+        input: Material<'_>,
+    ) -> Result<()> {
+        let Material {
+            key,
+            side,
+            mips,
+            layers,
+            maps: [colour, normal, packed],
+            flags,
+        } = input;
+        ensure!(
+            self.sets.len() < 256 && !key.is_empty() && !self.by_name.contains_key(key),
+            "Invalid or duplicate material {key}"
+        );
+        ensure!(
+            (4..=8192).contains(&side)
+                && side.is_power_of_two()
+                && mips == side.ilog2() - 1
+                && matches!(layers, 1 | 4),
+            "Invalid BC mip or layer count"
+        );
+        let mut make = |format, bytes: &[u8]| -> Result<Texture> {
+            let mut desc = Texture::image(format, [side, side]);
+            desc.DepthOrArraySize = layers as u16;
+            desc.MipLevels = mips as u16;
+            Texture::sampled(d, slot, desc, bytes)
+        };
+        let maps = [
+            make(DXGI_FORMAT_BC3_UNORM_SRGB, colour)?,
+            make(DXGI_FORMAT_BC5_UNORM, normal)?,
+            make(DXGI_FORMAT_BC3_UNORM, packed)?,
+        ];
+        let flags = upload_buffer(d, &flags)?;
+        self.bytes += input.maps.iter().map(|p| p.len() as u64).sum::<u64>();
+        self.by_name.insert(key.to_owned(), self.sets.len());
+        self.sets.push(SurfaceMaps {
+            maps,
+            flags,
+            layered: layers == 4,
+        });
+        Ok(())
+    }
+    pub fn environment(
+        &mut self,
+        d: &ID3D12Device,
+        slot: &mut Slot,
+        sky: Image<'_>,
+        ambient: Image<'_>,
+    ) -> Result<()> {
+        let mut make = |format, image: Image<'_>| -> Result<Texture> {
+            ensure!(
+                image.size.iter().all(|n| (1..=8192).contains(n)) && (1..=14).contains(&image.mips),
+                "Invalid forest image dimensions"
+            );
+            let mut desc = Texture::image(format, image.size);
+            desc.MipLevels = image.mips as u16;
+            self.bytes += image.data.len() as u64;
+            Texture::sampled(d, slot, desc, image.data)
+        };
+        self.sky = Some(make(DXGI_FORMAT_R9G9B9E5_SHAREDEXP, sky)?);
+        self.ambient = Some(make(DXGI_FORMAT_R8G8B8A8_UNORM, ambient)?);
+        Ok(())
+    }
+}
+
+struct Page {
+    raw: ID3D12Resource,
+    source: Arc<Vec<u8>>,
+    address: u64,
+    size: u64,
+    parts: Vec<(Range<u64>, Range<u64>)>,
+}
+
+#[derive(Default)]
+pub(super) struct Pages {
+    meshes: HashMap<u64, Page>,
+    keep: HashSet<u64>,
+    bytes: u64,
+    uploaded: u64,
+    total: u64,
+    peak: u64,
+}
+
+impl Pages {
+    pub fn stats(&self) -> Value {
+        json!({"pages":self.meshes.len(),"active_page_bytes":self.bytes,"peak_active_bytes":self.peak,
+            "last_upload_bytes":self.uploaded,"total_upload_bytes":self.total})
+    }
+    pub fn begin(&mut self, slot: &mut Slot, resident: &[u64]) {
+        self.uploaded = 0;
+        self.keep.clear();
+        self.keep.extend(resident.iter().copied());
+        self.meshes.retain(|key, page| {
+            if self.keep.contains(key) {
+                return true;
+            }
+            // Earlier command lists may still reference this page. A fence on
+            // the next submission in the same queue also covers those lists.
+            slot.uploads.push(page.raw.clone());
+            self.bytes -= page.size;
+            false
+        });
+    }
+
+    pub fn get(&mut self, d: &ID3D12Device, slot: &mut Slot, input: &MeshDraw<'_>) -> Result<u64> {
+        ensure!(
+            self.keep.contains(&input.key),
+            "Draw references a nonresident forest page"
+        );
+        let n = input.page.len() as u64;
+        let v = &input.vertices;
+        let i = &input.indices;
+        ensure!(
+            (1..=128 << 20).contains(&n)
+                && v.start.is_multiple_of(4)
+                && v.start < v.end
+                && v.end == i.start
+                && i.start < i.end
+                && i.end <= n
+                && (v.end - v.start).is_multiple_of(36)
+                && (i.end - i.start).is_multiple_of(12),
+            "Invalid mesh view"
+        );
+        let page = match self.meshes.entry(input.key) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                ensure!(
+                    self.bytes + n <= 512 << 20,
+                    "Too many active direct mesh pages"
+                );
+                let raw = mesh_buffer(d, slot, input.page)?;
+                self.bytes += n;
+                self.uploaded += n;
+                self.total += n;
+                self.peak = self.peak.max(self.bytes);
+                e.insert(Page {
+                    address: address(&raw),
+                    source: Arc::clone(input.page),
+                    raw,
+                    size: n,
+                    parts: vec![],
+                })
+            }
+        };
+        if !Arc::ptr_eq(&page.source, input.page) {
+            ensure!(page.source == *input.page, "Resident page changed content");
+            page.source = Arc::clone(input.page);
+        }
+        if !page.parts.iter().any(|(a, b)| a == v && b == i) {
+            let count = (v.end - v.start) / 36;
+            ensure!(
+                input.page[i.start as usize..i.end as usize]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|index| u64::from(u32::from_le_bytes(*index)) < count),
+                "Invalid forest index"
+            );
+            page.parts.push((v.clone(), i.clone()));
+        }
+        Ok(page.address)
+    }
+}
+
+pub(super) struct SlotData {
+    pub uniforms: ID3D12Resource,
+    pub jobs: ID3D12Resource,
+    pub instances: ID3D12Resource,
+    capacity: usize,
+}
+
+fn arena(d: &ID3D12Device, capacity: usize) -> Result<ID3D12Resource> {
+    buffer(
+        d,
+        capacity as u64,
+        D3D12_HEAP_TYPE_UPLOAD,
+        D3D12_RESOURCE_STATE_GENERIC_READ,
+        D3D12_RESOURCE_FLAG_NONE,
+    )
+}
+
+fn fill(resource: &ID3D12Resource, data: &[u8]) -> Result<()> {
+    let mut out: *mut c_void = ptr::null_mut();
+    // SAFETY: The slot's previous fence completed before mapping. This is an
+    // upload buffer dedicated to this slot, with a checked copy length.
+    unsafe {
+        ensure!(
+            data.len() as u64 <= resource.GetDesc().Width,
+            "Frame upload overflow"
+        );
+        resource.Map(0, Some(&D3D12_RANGE::default()), Some(&mut out))?;
+        ensure!(!out.is_null(), "Missing upload pointer");
+        ptr::copy_nonoverlapping(data.as_ptr(), out.cast(), data.len());
+        resource.Unmap(
+            0,
+            Some(&D3D12_RANGE {
+                Begin: 0,
+                End: data.len(),
+            }),
+        );
+    }
+    Ok(())
+}
+
+fn check_jobs(jobs: &[u8], sprites: u32) -> Result<()> {
+    ensure!(
+        sprites <= MAX_SPRITES
+            && jobs.len().is_multiple_of(JOB_BYTES)
+            && jobs.len() / JOB_BYTES <= MAX_JOBS,
+        "Invalid particle job count"
+    );
+    let mut first = 0;
+    for job in jobs.as_chunks::<JOB_BYTES>().0 {
+        let word = |i: usize| u32::from_le_bytes(job[i..i + 4].try_into().unwrap());
+        let lifetime = word(124);
+        let count = word(132)
+            .checked_add(word(136))
+            .context("Particle span overflow")?;
+        ensure!(
+            count > 0
+                && count <= MAX_SPRITES - first
+                && word(140) == first
+                && (lifetime & 65535) > 0
+                && (lifetime >> 16) >= (lifetime & 65535)
+                && (word(132) == 0 || word(116) > 0),
+            "Invalid particle span"
+        );
+        first += count;
+    }
+    ensure!(first == sprites, "Incomplete particle jobs");
+    Ok(())
+}
+
+impl SlotData {
+    pub fn new(d: &ID3D12Device) -> Result<Self> {
+        let capacity = 64 << 10;
+        Ok(Self {
+            uniforms: arena(d, CAMERA_STEP * CAMERAS)?,
+            jobs: arena(d, JOB_BYTES * MAX_JOBS)?,
+            instances: arena(d, capacity)?,
+            capacity,
+        })
+    }
+    pub fn write(&mut self, d: &ID3D12Device, frame: &Frame<'_>, first: bool) -> Result<()> {
+        let count = if first { CAMERAS } else { 4 };
+        ensure!(frame.cameras.len() == count, "Unexpected camera count");
+        let mut data = [0u8; CAMERA_STEP * CAMERAS];
+        for (view, bytes) in frame.cameras.iter().enumerate() {
+            ensure!(bytes.len() == CAMERA_BYTES, "Unexpected camera size");
+            let offset = view * CAMERA_STEP;
+            data[offset..offset + CAMERA_BYTES].copy_from_slice(bytes);
+        }
+        fill(&self.uniforms, &data[..count * CAMERA_STEP])?;
+        check_jobs(frame.jobs, frame.sprites)?;
+        if !frame.jobs.is_empty() {
+            fill(&self.jobs, frame.jobs)?;
+        }
+        let n = frame.instances.len();
+        ensure!(
+            (64..=64 << 20).contains(&n) && n.is_multiple_of(64),
+            "Invalid instance array"
+        );
+        if self.capacity < n {
+            let capacity = n.next_power_of_two();
+            self.instances = arena(d, capacity)?;
+            self.capacity = capacity;
+        }
+        fill(&self.instances, frame.instances)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn particle_dispatch_covers_each_sprite_once() {
+        let mut jobs = [0u8; 2 * JOB_BYTES];
+        for chunk in jobs.as_chunks_mut::<JOB_BYTES>().0 {
+            chunk[124..128].copy_from_slice(&0x0010_0001u32.to_le_bytes());
+            chunk[136] = 5;
+        }
+        assert!(check_jobs(&jobs, 10).is_err());
+        jobs[JOB_BYTES + 140] = 5;
+        check_jobs(&jobs, 10).unwrap();
+        assert!(check_jobs(&jobs, 9).is_err());
+        jobs[JOB_BYTES + 135] = 255;
+        assert!(check_jobs(&jobs, 10).is_err());
+        assert!(check_jobs(&[], 0).is_ok());
+    }
+}

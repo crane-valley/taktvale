@@ -1,0 +1,356 @@
+# Fir Creek on the Taktvale Direct3D 12 renderer
+
+The Windows x64 trial can render the complete [forest](fir-creek.md) through
+the engine's own direct queue. Choose the renderer at launch. The ordinary
+viewer and field kit still default to Vulkan. Keep both [wgpu paths](forest-backends.md)
+for comparisons. The native option covers this world only.
+
+## Build and run
+
+Use a local copy of the [CC0 pack](forest-pack.md#local-checks) and a trusted
+x64 Windows SDK installation. Start from the repository root in PowerShell.
+The shader compiler runs during the build. The wgpu DX12 control also needs
+the matching compiler DLL at runtime.
+
+```powershell
+$Pack = Join-Path $HOME 'fir-creek.tvf'
+$Sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/10.0.26100.0/x64'
+$env:TAKTVALE_DXC = Join-Path $Sdk 'dxc.exe'
+$DX = @('--backend','dx12','--dxc',(Join-Path $Sdk 'dxcompiler.dll'))
+$VK = @('--backend','vulkan')
+$Direct = @('--backend','native')
+Set-Location viewer
+cargo build --locked --release --no-default-features --features native-forest --bin taktvale-3d --example forest_compare
+$Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+$App = Join-Path $Target 'release/taktvale-3d.exe'
+$Compare = Join-Path $Target 'release/examples/forest_compare.exe'
+& $App creek @Direct --size 1080 --fps 60 play $Pack
+& $App creek @Direct --size 1080 --profile 360 tour $Pack > window.json
+& $App creek @Direct --size 1080 trace $Pack queued 360 walk > native.json
+& $App creek @DX --size 1080 trace $Pack queued 360 walk > dx.json
+& $App creek @VK --size 1080 trace $Pack queued 360 walk > vk.json
+& $Compare timing dx.json native.json
+& $Compare timing vk.json native.json
+& $App creek @DX --size 1080 --tick 146 album $Pack dx-day
+& $App creek @Direct retake $Pack dx-day native-day
+& $App creek check native-day
+& $Compare images dx-day native-day
+```
+
+Use fresh directories. Change `queued` to `serial` for a completion wait
+after every frame. Change `walk` to `crossing` to keep the camera fixed as
+time advances. Put `--quality lean` before `creek` to reduce detail.
+The [timing options](forest-timing.md) and [capture commands](fir-creek.md#photograph-retake-and-check)
+work on each path. A failed native request returns an error. The player
+never silently changes to another renderer.
+
+Use separate processes for validation. Install Windows Graphics Tools first.
+Keep the instrumentation out of performance and image comparisons.
+
+```powershell
+& $App creek @Direct --validation debug --size 1080 trace $Pack queued 96 walk
+& $App creek @Direct --validation gpu trace $Pack queued 16 walk
+& $App creek @Direct --validation debug smoke $Pack
+```
+
+## Offline kit
+
+With the compiler variable still set, run this command from `viewer` with
+a new destination and the pinned pack. The [field kit checks](fir-creek.md#windows-field-kit)
+also apply here.
+
+```powershell
+cargo run --frozen --release --no-default-features --example playkit -- --fir-creek-native $Pack "$HOME/woodland-native"
+```
+
+The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
+Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
+The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
+walking, retaking photographs and editing the JSON. All five graphics
+shortcuts request native D3D12. The four interactive shortcuts read
+`display.json`, initially 60 FPS. The kit includes embedded DXIL and
+needs no compiler installation. Its comparison build still links wgpu
+for other commands. The platform crate has no wgpu dependency.
+
+## What runs on each frame
+
+The [viewer](../viewer/src/expedition/gpu/woodland/direct.rs) supplies camera
+constants, selected mesh ranges, instances, wind and particle jobs.
+The renderer shares scene loading, JSON, the camera path, tick clock,
+page selection and shader sources with the controls. Rendering does not
+feed back into simulation state. The [platform boundary](../rhi/d3d12/src/forest/scene.rs)
+records direct command lists. It keeps three frame slots and an
+independent flip-chain buffer index. It checks byte ranges, index
+bounds, instance spans, resident page identity and particle jobs before
+submitting a list. Slots retain upload and readback resources through
+their completion fences. An evicted page stays alive until a later
+fence on the same queue covers its last use.
+
+The device uploads BC3 and BC5 surfaces, sky mips and the ambient map.
+Pipelines and descriptor tables are built outside the steady draw loop.
+Each material binds a table for its pass and bounce level. The main and
+reflected views select specialized terrain, plant or general material
+shaders. They share a lighting function with the reference shader.
+Whole batches qualify for specialization. The plant shader retains the
+original material kind and the fractional LOD crossfade.
+
+The trace covers particle simulation, near and far sun shadows, local
+shadows, ground bounce, reflection, main HDR color, particles, scattering
+and post-processing. Local shadow maps are cached. Color resolves after
+the last multisampled draw. Frame slots return GPU timestamps by sample
+index after completion. The [direct queue checks](direct-queue.md) cover
+the smaller shadow and transfer controls.
+
+Offscreen traces add `setup_ns` for scene loading and opening the
+renderer. Warmup includes the first mesh uploads. The native trace
+adds pipeline creation time and page statistics. In a Windows comparison
+build, `dxgi_after_drain` samples the calling process on node zero via
+[DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo).
+The lookup uses the adapter LUID when available and refuses ambiguous
+vendor/device pairs. Local and non-local usage are end snapshots.
+They reflect the whole process at that moment. Logical texture and mesh byte counts have a different
+scope. None is a measurement of peak residency.
+
+## Trial design
+
+The starting point was the [direct queue change](https://github.com/crane-valley/taktvale/pull/78)
+plus the whole-scene implementation in this change. The development runs
+used one Core i5-13500 and one RTX 4070 Ti, driver 621.47 (32.0.16.2147),
+Windows x64, release builds, wgpu 26.0.1, Naga 26.0.0 and the Windows SDK
+10.0.26100.0. The three comparison paths share the same executable, pack,
+scene, default look and effects for timing. Use the hashes below to identify
+the exact outputs. No other GPU was used for the performance results.
+
+### Why split the material shaders
+
+With a single combined terrain and prop fragment program, the first
+native implementation was slower. In three rotating runs of 360 Full
+walk frames per path the median GPU time was 8.763 ms on native, 8.040 ms
+on wgpu DX12 and 8.196 ms on Vulkan. The main pass alone took 5.412,
+4.756 and 5.083 ms respectively. Brief trials of compiler settings,
+device-local frame data and drawing terrain last did not close that gap
+across both views. A depth-only variant for opaque shadow casters had
+little effect on shadow time. Those variants would have added copies,
+ordering changes or extra pipeline switches.
+
+Separating four-layer terrain from ordinary props brought a 300-frame
+walk trial to 7.531 ms. The shared WGSL refactor changed the controls'
+compiled code too. We reran all three paths. Adding a plant variant
+reduced the two subsequent walk medians from 7.474 and 7.528 to 7.348
+and 7.390 ms. These are development observations, with other stages
+and compiler settings held constant within each pair. They do not
+predict a gain on a different driver.
+
+### Fire control
+
+A separate 1080p check used `--light dusk --wind gale`, camera `walk`
+and tick 760. In the early build the two DX12 paths differed by up to
+18 in an 8-bit RGB channel. The two pixels over one code reproduced at
+the same locations before and after specialization. Redirecting all
+emitters from fire to the unused forge event gave identical images.
+Enabling only the hearth emitter reproduced the large difference at
+(917, 901). This isolates a particle case. It does not identify a faulty
+API or a particular floating-point instruction.
+
+The original offline compiler used HLSL 2021. Matching the pinned
+[wgpu-hal arguments](https://docs.rs/crate/wgpu-hal/26.0.6/source/src/dx12/shader_compilation.rs)
+for language and strictness (`-HV 2018 -Ges`) removed the large
+difference. Keep that setting for this generated code. Handwritten
+shaders can be evaluated independently. The [migration guide](https://devblogs.microsoft.com/directx/hlsl-2021-migration-guide/)
+describes differences between the language modes.
+
+### Reusing upload memory
+
+One ordered 32 × 8 × 32 signed RGBA wind texture serves all passes.
+Each retired frame slot reuses its own staging buffer and copy layout.
+This keeps a pending GPU copy from racing the next CPU update. The field
+contains 32 KiB of packed values. Staging also accounts for row padding.
+
+We compared this with allocating a committed staging buffer for each
+update. Three alternating pairs of 360 Full queued frames per view used
+the same inputs. Every triangle count agreed. In the walk, median CPU
+encode time fell from 1.396 to 1.161 ms and p99 CPU frame time from
+11.250 to 8.656 ms. At the crossing, they fell from 1.586 to 1.346 ms
+and 10.550 to 8.610 ms. Over the two views the number of CPU frames
+over 16.67 ms fell from seven to zero out of 2,160. The traces cannot
+attribute every individual stall to an allocation.
+
+## Three-way results
+
+Each path ran three times per row at 1920 × 1080. We rotated the starting
+order across runs (Vulkan, wgpu DX12, native). Each launch loaded the site
+and renderer, then ran one uncounted synchronous warmup frame and a
+fixed schedule from tick 0 through 930. Full and Lean used four scene
+samples and a single-sample sRGB RGBA output. The queued path reused
+frame slots after completion. Serial waited every frame. The controls
+and native path used identical ordered ticks, camera samples, content
+and triangle counts for matched rows. Results exclude display and encoding
+a capture. All durations below are milliseconds.
+
+The three run medians appear in execution order. Each distribution
+uses pooled nearest-rank **p50 / p95 / p99 / maximum**. CPU frame
+includes waiting for a free slot. CPU encode includes scene preparation,
+page handling and command recording. Over-budget counts are GPU / CPU
+above 16.67 ms.
+
+| View and renderer | Frames | GPU p50 per run | GPU total | CPU frame | CPU encode | Over budget |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full walk · Vulkan | 1080 | 7.250 / 7.307 / 7.323 | 7.296 / 7.718 / 7.902 / 10.139 | 7.354 / 7.826 / 8.068 / 10.124 | 1.306 / 1.582 / 1.797 / 2.659 | 0 / 0 |
+| Full walk · wgpu DX12 | 1080 | 7.871 / 7.844 / 7.855 | 7.866 / 8.328 / 8.431 / 8.588 | 7.900 / 8.477 / 8.763 / 9.171 | 1.452 / 1.797 / 2.111 / 4.055 | 0 / 0 |
+| Full walk · Native | 1080 | 7.390 / 7.359 / 7.355 | 7.365 / 7.808 / 7.935 / 8.030 | 7.381 / 7.952 / 8.762 / 11.088 | 1.123 / 1.433 / 2.402 / 3.383 | 0 / 0 |
+| Full crossing · Vulkan | 1080 | 8.144 / 8.176 / 8.190 | 8.165 / 8.278 / 8.317 / 8.489 | 8.235 / 8.467 / 8.677 / 9.555 | 1.521 / 1.766 / 1.889 / 2.170 | 0 / 0 |
+| Full crossing · wgpu DX12 | 1080 | 8.839 / 8.868 / 8.814 | 8.842 / 9.239 / 9.367 / 9.580 | 8.899 / 9.367 / 9.684 / 10.933 | 1.714 / 2.087 / 2.443 / 4.968 | 0 / 0 |
+| Full crossing · Native | 1080 | 8.220 / 8.180 / 8.240 | 8.216 / 8.310 / 8.419 / 8.741 | 8.218 / 8.524 / 8.804 / 10.371 | 1.351 / 1.588 / 1.806 / 2.603 | 0 / 0 |
+| Lean walk · Vulkan | 1080 | 3.423 / 3.414 / 3.419 | 3.418 / 4.052 / 4.104 / 4.243 | 3.452 / 4.135 / 4.298 / 6.235 | 0.838 / 0.976 / 1.165 / 2.028 | 0 / 0 |
+| Lean walk · wgpu DX12 | 1080 | 3.706 / 3.704 / 3.703 | 3.706 / 4.272 / 4.324 / 4.509 | 3.737 / 4.333 / 4.520 / 5.938 | 1.002 / 1.243 / 1.917 / 3.092 | 0 / 0 |
+| Lean walk · Native | 1080 | 3.365 / 3.369 / 3.373 | 3.369 / 4.004 / 4.056 / 4.110 | 3.382 / 4.073 / 4.770 / 14.030 | 0.744 / 0.944 / 1.689 / 2.253 | 0 / 0 |
+| Lean crossing · Vulkan | 1080 | 3.597 / 3.607 / 3.610 | 3.606 / 3.658 / 3.675 / 3.833 | 3.654 / 3.867 / 4.046 / 4.614 | 1.095 / 1.303 / 1.448 / 1.858 | 0 / 0 |
+| Lean crossing · wgpu DX12 | 1080 | 3.870 / 3.877 / 3.880 | 3.876 / 4.052 / 4.085 / 4.282 | 3.936 / 4.149 / 4.324 / 5.085 | 1.227 / 1.457 / 1.780 / 3.296 | 0 / 0 |
+| Lean crossing · Native | 1080 | 3.542 / 3.556 / 3.567 | 3.557 / 3.614 / 3.634 / 3.797 | 3.567 / 3.742 / 4.008 / 4.531 | 0.973 / 1.127 / 1.351 / 1.941 | 0 / 0 |
+| Full walk, serial · Vulkan | 720 | 7.202 / 7.202 / 7.197 | 7.200 / 7.588 / 7.736 / 7.928 | 8.755 / 9.328 / 9.617 / 9.835 | 1.273 / 1.572 / 1.672 / 2.084 | 0 / 0 |
+| Full walk, serial · wgpu DX12 | 720 | 7.776 / 7.729 / 7.771 | 7.758 / 8.349 / 8.436 / 8.541 | 9.637 / 10.368 / 10.632 / 11.245 | 1.453 / 1.833 / 2.018 / 2.657 | 0 / 0 |
+| Full walk, serial · Native | 720 | 7.302 / 7.186 / 7.190 | 7.227 / 7.639 / 7.779 / 7.896 | 8.684 / 9.355 / 10.605 / 11.909 | 1.142 / 1.590 / 2.803 / 3.530 | 0 / 0 |
+
+The Full walk used 22.7% less median CPU encode time on native than
+wgpu DX12 and 14.0% less than Vulkan. This metric includes more than
+command recording. Median native GPU time was 6.4% below wgpu DX12
+and 0.9% above Vulkan. The native main pass was the fastest of the
+three here. Its two sun passes cost more than Vulkan's. At 8.762 ms
+the native CPU frame p99 was effectively level with wgpu DX12 and
+above Vulkan. The [provisional p99 objective](windows-renderer.md#gpu-driven-drawing-and-migration)
+is still open. These offscreen results say little about display latency.
+
+| Full walk GPU p50, ms | Near sun | Far sun | Reflection | Main | Particle draw | Scattering | Post |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 1.027 | 0.622 | 0.564 | 4.303 | 0.165 | 0.133 | 0.363 |
+| wgpu DX12 | 1.185 | 0.709 | 0.619 | 4.620 | 0.142 | 0.147 | 0.326 |
+| Native | 1.154 | 0.683 | 0.565 | 4.211 | 0.141 | 0.153 | 0.363 |
+
+### Startup and memory
+
+Times below pool 15 process launches per path across both presets.
+Setup measures from scene loading to the start of warmup. First frame
+includes synchronous completion. Memory is a separate measurement at
+the end of the **three Full queued walks** per path. Each snapshot used
+the same DXGI adapter. The values within each path repeated across
+those three runs.
+
+| Path | Setup, median / maximum ms | First frame, median / maximum ms | Local / non-local MiB |
+| --- | ---: | ---: | ---: |
+| Vulkan | 728 / 2,576 | 32.3 / 71.7 | 943.7 / 141.9 |
+| wgpu DX12 | 2,123 / 3,275 | 42.1 / 76.3 | 813.9 / 176.1 |
+| Native | 1,014 / 1,085 | 74.5 / 112.8 | 645.4 / 32.6 |
+
+Native pipeline creation took 7.8–9.5 ms per launch in this set. All
+20 Full pipelines exist before the first draw. An earlier build with
+the same shaders took up to 483 ms for creation. Driver and OS caches
+were left intact. These figures cannot establish cold-start cost.
+Native first-frame upload and pipeline preparation remain useful
+optimization targets. The first native Full walk ended with 122 mesh
+pages (68,319,564 bytes) and 381,331,500 bytes of image payload.
+
+| Comparison input | Digest |
+| --- | --- |
+| Executable SHA-256 | `023ab6055f668d94a09b9e1702a707d48ade893f0f744a45deb8ff36e2ff136a` |
+| Pack directory SHA-256 | `b237561523f721c710bda2a4491b82d4dacde587ceb08708d4a78d0f98e175cf` |
+| Shared WGSL SHA-256 | `83e550ade82d927b0874bf53ba2ae73989a2cc489780520a80953f8cd82c1b08` |
+| Native shader set BLAKE3-256 | `2a8b769bbb65b06139a413431ba0d466302451817c4515e274b524583b1fc007` |
+
+### Displayed runs
+
+The 1920 × 1080 window reported a 240 Hz monitor at exit. We recorded
+one short windowed session per condition and checked the render size
+and GPU sample count. `play` left the camera still. `tour` used the
+moving route. Each capped run used 360 frames. Full used 540 frames
+uncapped and Lean 900. The application counts frame starts. It does not
+count displayed scanouts. The board samples below use `nvidia-smi`
+every 200 ms from one second after the first measured frame through
+the last frame start. They include other GPU users.
+
+| Native | FPS limit | Frame starts/s | GPU p50 ms | Present p50 ms | Board samples | Mean use | Mean W |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full tour | 60 | 59.72 | 7.313 | 0.226 | 25 | 44.4% | 169.8 |
+| Full tour | Off | 134.24 | 7.429 | 0.125 | 15 | 99.1% | 277.5 |
+| Full still | 60 | 59.84 | 6.950 | 0.170 | 24 | 42.0% | 164.9 |
+| Full still | Off | 141.65 | 7.023 | 0.120 | 14 | 100.0% | 282.5 |
+| Lean tour | 60 | 59.91 | 3.471 | 0.220 | 24 | 21.3% | 78.5 |
+| Lean tour | Off | 314.14 | 3.121 | 0.112 | 9 | 100.0% | 281.0 |
+| Lean still | 60 | 59.85 | 3.430 | 0.184 | 24 | 21.1% | 77.6 |
+| Lean still | Off | 324.15 | 3.021 | 0.230 | 9 | 100.0% | 276.6 |
+
+Keep the 60 FPS default. The cap reduced the number of frames
+submitted per second. Full tour GPU time per frame remained similar.
+Disabling the application cap leaves DXGI sync interval 1 on native
+and AutoVsync on the controls. Both reference paths achieved
+59.87–59.96 frame starts/s on the capped tour. With the cap removed the
+wgpu DX12 Full and Lean tours produced 123.4 and 267.6 frame starts/s.
+Vulkan produced 60.1 and 61.7 with 13.1 and 13.9 ms median time in
+Present. The windows followed different tick schedules. Use the
+matched offscreen trials to compare work per frame.
+
+A separate debug-layer run recorded all 300 GPU samples. We sent
+pause, single-step, resume and F11 to the test window, resized twice
+and minimized it for about 780 ms. The three client sizes were
+1280 × 720, 1037 × 684 and 1175 × 703. Paused frames recorded ticks
+112 and 113. The longest interval was 1.22 s. The limit changed from
+60 to 90. A hidden smoke run presented nine frames. Offscreen
+validation completed 96 frames with the debug layer and 16 with GPU
+validation. Disabling timestamps kept the CPU trace available.
+
+### Image checks
+
+We ran `creek check` on the captures and used `forest_compare images`
+on matching inputs. The first four rows use the
+[reference cases](forest-backends.md). Changes count pixels with any
+difference in 8-bit RGB. The two DX12 paths used the same driver and
+shader compiler. The Vulkan columns compare Vulkan against native and
+give the mean absolute channel difference and the fraction of pixels
+differing by more than 24 in any channel.
+
+| Cameras and lighting | Frames | Pixels | DX12 changes | DX12 max | Vulkan mean | Vulkan over 24 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Day album, 1080p, tick 146 | 12 | 24,883,200 | 2 | 1 | 2.690 | 2.167% |
+| Night camp, 1080p, tick 146 | 1 | 2,073,600 | 6 | 1 | 1.508 | 0.403% |
+| Lean day album, 720p, tick 146 | 12 | 11,059,200 | 9 | 1 | 1.981 | 1.942% |
+| Gale walk, 720p, ticks 300–418 | 60 | 55,296,000 | 17 | 1 | 2.807 | 2.053% |
+| Dusk gale walk, 1080p, ticks 752–908 | 40 | 82,944,000 | 1,214 | 1 | — | — |
+| Lean night gale walk, 720p, ticks 12–81 | 24 | 22,118,400 | 0 | 0 | — | — |
+| Five lighting and lens checks | 5 | 13,593,600 | 0 | 0 | — | — |
+
+The last five views used the crossing at 1080p and tick 447 with
+GI only, reflection only and all of GI, reflection and post off, then
+a 1440p dusk shafts view of the canopy at tick 98 and a 1440p night
+sprig at tick 731. The two DX12 paths differed at 1,248 of 211,968,000
+pixels across 154 frames. The former outlier at tick 760 matched.
+The largest count was 115 pixels at tick 840. The mean absolute
+difference of frame-to-frame RGB changes was 0.0000101 in the dusk
+clip and 0.00000021 in the daylight gale clip. Four separate D32
+captures of the [sprays](direct-queue.md) matched exactly on the two
+DX12 paths with the debug layer enabled.
+
+We extracted the native ZIP, verified all 256 entries listed in
+`kit.json`, cleared the compiler variable and ran a nine-frame smoke
+test, the daylight album and a 180-frame tour. The 1080p tour produced
+59.99 frame starts/s with 180 valid GPU samples. The album differed
+from the comparison executable on six pixels in the camp view by
+one code each.
+
+To check repeatability we ran three separate processes per renderer
+at the same 1080p camp view and tick 146. Against the first run,
+native differed by one and three pixels, wgpu DX12 by two and four,
+Vulkan by zero in both runs. All changes were one code. With the
+emitters redirected to the unused event, all three paths reproduced
+their own images exactly. Tiny variations can occur even within a
+single executable. The observations narrow the search to the fire
+case. They do not establish the cause. The image digests remain
+exact records of individual captures.
+
+### Migration decision
+
+The native path can play, profile and photograph Fir Creek. Keep it
+opt-in while we investigate the Vulkan foliage differences, the CPU
+tail and first-frame work. The display runs are short and the only
+hardware tested for this comparison was a single desktop GPU.
+Longer sessions, additional devices, controlled cold starts and the
+other 3D worlds remain open. Preserve both controls during the
+[next renderer work](windows-renderer.md).

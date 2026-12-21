@@ -6,7 +6,7 @@ directory on a trusted local disk. The [normal kit](fir-creek.md#windows-field-k
 continues to use Vulkan and ships no compiler DLL. The comparison build
 uses the same wgpu, WGSL, mesh selection, live controls and capture commands
 on both APIs. See the [Windows renderer plan](windows-renderer.md) for
-the separate direct D3D12 path.
+the [separate direct D3D12 path](direct-forest.md).
 
 From the repository root, in PowerShell, select an installed x64 SDK.
 Substitute its version for the example below. Use fresh output paths.
