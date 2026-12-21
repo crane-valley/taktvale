@@ -63,6 +63,10 @@ contact geometry remain available. Captures record the display settings.
 Comparisons require matching settings even with `--portable`. Compare the
 recorded inputs or traces separately when evaluating changes in lighting.
 
+Use [camera plans](cameras.md) to frame one recorded turn from multiple
+positions at 720p, 1080p or 1440p. Both players resolve moving targets
+from the same logical state and verify the transforms on comparison.
+
 Run the [character study](character-art.md) to inspect close views,
 gear and motion in isolation. Captures from each scene include the
 character asset and pose shader digests.

@@ -465,6 +465,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut replay = None;
     let mut resume = None;
     let mut capture = None;
+    let mut plan = None;
     let mut demo = false;
     let mut smoke = false;
     let mut autoplay = false;
@@ -487,6 +488,12 @@ pub fn run(args: &[String]) -> Result<()> {
                 slot = n as usize;
                 Some(Role::Guest { port, slot: n })
             };
+            opts = rest;
+        }
+        [op, tick, path, dir, rest @ ..] if op == "shots" => {
+            plan = Some(crate::director::Plan::read(Path::new(path))?);
+            capture = Some((tick.parse::<u32>()?, Path::new(dir)));
+            demo = true;
             opts = rest;
         }
         [op, tick, dir, rest @ ..] if op == "capture" => {
@@ -557,7 +564,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     game.face_enemy();
     if let Some((tick, dir)) = capture {
-        return still::save(game, tick, dir);
+        return still::save(game, tick, dir, plan);
     }
     if let Some(r) = role {
         game.automated = autoplay;

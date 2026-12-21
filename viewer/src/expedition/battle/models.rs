@@ -54,6 +54,9 @@ impl Battle {
         }
     }
     pub(super) fn bodies(&self, mode: Mode) -> Mesh {
+        self.compose(mode, true)
+    }
+    pub(super) fn compose(&self, mode: Mode, markers: bool) -> Mesh {
         let mut m = Mesh::default();
         let tick = self.display_tick();
         let h = self.timeline.hunt();
@@ -165,28 +168,30 @@ impl Battle {
                     },
                 );
             }
-            let base = V(p.0, 0.039, p.2);
-            m.halo(
-                base,
-                X,
-                Z,
-                if active { 0.64 } else { 0.46 },
-                if hp == 0 { DANGER } else { tint },
-                WIRE,
-            );
-            if active {
-                m.halo(base, X, Z, 0.72, 0xfff3cf, WIRE);
-                let right = facing.cross(Y);
-                m.tri(
-                    [
-                        base + facing * 1.02,
-                        base + facing * 0.78 + right * 0.14,
-                        base + facing * 0.78 - right * 0.14,
-                    ],
-                    Y,
-                    tint,
+            if markers || debug {
+                let base = V(p.0, 0.039, p.2);
+                m.halo(
+                    base,
+                    X,
+                    Z,
+                    if active { 0.64 } else { 0.46 },
+                    if hp == 0 { DANGER } else { tint },
                     WIRE,
                 );
+                if active {
+                    m.halo(base, X, Z, 0.72, 0xfff3cf, WIRE);
+                    let right = facing.cross(Y);
+                    m.tri(
+                        [
+                            base + facing * 1.02,
+                            base + facing * 0.78 + right * 0.14,
+                            base + facing * 0.78 - right * 0.14,
+                        ],
+                        Y,
+                        tint,
+                        WIRE,
+                    );
+                }
             }
             if dodge {
                 for j in 0..3 {
@@ -195,7 +200,9 @@ impl Battle {
                 }
             }
         }
-        telegraph(&mut m, h, tick, debug);
+        if markers || debug {
+            telegraph(&mut m, h, tick, debug);
+        }
         for fx in &self.effects {
             let age = (tick - fx.tick) as f32 / 60.;
             if age > 0.32 {
