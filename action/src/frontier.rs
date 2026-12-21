@@ -1,4 +1,5 @@
 //! Emberford links a streamed wildlife world, a shared camp and a single hunt.
+pub mod crew;
 mod guide;
 mod journal;
 pub use journal::*;

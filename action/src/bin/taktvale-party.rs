@@ -1,4 +1,6 @@
 //! Local co-op harness, dedicated host and recording inspector.
+#[path = "party/frontier.rs"]
+mod frontier;
 use serde_json::{Value, json};
 use std::{
     env,
@@ -244,6 +246,7 @@ fn replay(path: &Path, tick: Option<&str>) -> Result<Value> {
 
 fn run(args: &[String]) -> Result<Value> {
     match args{
+        [op,rest @ ..] if op=="frontier"=>frontier::run(rest),
         [op,mode,seats,out,tail @ ..] if op=="lab"=>{
             let hosted=match mode.as_str(){"player"=>true,"dedicated"=>false,_=>return Err("Expected player or dedicated".into())};
             let (paced,src)=if tail.first().is_some_and(|s|s=="--paced"){(true,&tail[1..])}else{(false,tail)};

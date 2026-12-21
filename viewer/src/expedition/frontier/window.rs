@@ -1,12 +1,9 @@
 use super::*;
 impl Trip<'_> {
-    fn hand(&mut self) -> Input {
+    pub(super) fn held(&mut self) -> Input {
         let v = self.controls.input(self.camera);
         let held = |k| self.controls.keys.contains(&k);
-        let request = std::mem::take(&mut self.button);
-        let button = if request != Button::Wait {
-            request
-        } else if self.fighting() && held(Key::KeyK) {
+        let button = if self.fighting() && held(Key::KeyK) {
             Button::Heavy
         } else if self.fighting() && (held(Key::KeyJ) || self.pressed) {
             Button::Light
@@ -18,6 +15,25 @@ impl Trip<'_> {
             z: v.z,
             button,
         }
+    }
+    fn hand(&mut self) -> Input {
+        let mut input = self.held();
+        if self.button != Button::Wait {
+            input.button = std::mem::take(&mut self.button);
+        }
+        input
+    }
+    pub(super) fn store(&self, out: Option<&Path>) -> Result<()> {
+        if let Some(p) = out {
+            let save = self.journal.save();
+            let verified = save.verify().map_err(|e| anyhow!(e))?;
+            ensure!(
+                verified.game().report() == self.game().report(),
+                "Playback mismatch"
+            );
+            write(p, &serde_json::to_vec(&save)?)?;
+        }
+        Ok(())
     }
     pub(super) fn orders(&mut self) -> Result<Commands> {
         if let Some(r) = self.record {
@@ -60,10 +76,17 @@ impl Screen for Trip<'_> {
         self.clock
     }
     fn hidden(&self) -> bool {
-        self.march
+        self.march || self.link.as_ref().is_some_and(|net| net.hidden)
+    }
+    fn background(&self) -> bool {
+        self.link.is_some()
     }
     fn finished_run(&self) -> bool {
-        self.march && self.done()
+        (self.march && self.done())
+            || self
+                .link
+                .as_ref()
+                .is_some_and(|net| net.failure.is_some() || net.hidden && net.finished.is_some())
     }
     fn primary(&mut self, pressed: bool) {
         self.pressed = pressed;
@@ -79,6 +102,9 @@ impl Screen for Trip<'_> {
         self.pressed = false;
         self.button = Button::Wait;
         self.controls = Controls::empty();
+        if let Some(link) = &self.link {
+            link.reset(self.pilot == Pilot::Guide);
+        }
     }
     fn drag(&mut self, x: f32, y: f32) {
         self.camera.orbit(x, y);
@@ -88,7 +114,9 @@ impl Screen for Trip<'_> {
     }
     fn button(&mut self, key: Key) -> Result<()> {
         match key {
-            Key::KeyP | Key::Tab if !self.done() => self.paused = !self.paused,
+            Key::KeyP | Key::Tab if self.link.is_none() && !self.done() => {
+                self.paused = !self.paused
+            }
             Key::Period if self.paused => self.next()?,
             Key::KeyG if matches!(self.pilot, Pilot::Local | Pilot::Guide) => {
                 self.pilot = if self.pilot == Pilot::Local {
@@ -140,6 +168,9 @@ impl Screen for Trip<'_> {
         Ok(())
     }
     fn update(&mut self, elapsed: Duration) -> Result<()> {
+        if self.link.is_some() {
+            return self.network_step();
+        }
         if self.march {
             for _ in 0..2 {
                 if self.done() {
@@ -192,15 +223,7 @@ pub(super) fn launch(
     trip.paused = op == "smoke";
     trip.march = op == "march";
     let trip = shell::run(trip, op == "smoke")?;
-    if let Some(p) = out {
-        let save = trip.journal.save();
-        let verified = save.verify().map_err(|e| anyhow!(e))?;
-        ensure!(
-            verified.game().report() == trip.game().report(),
-            "Playback mismatch"
-        );
-        write(p, &serde_json::to_vec(&save)?)?;
-    }
+    trip.store(out)?;
     println!("{}", trip.game().report());
     Ok(())
 }
