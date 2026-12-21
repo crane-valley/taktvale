@@ -1,5 +1,6 @@
+use crate::grove::{self, maple, pine};
+pub use crate::landscape::ranges;
 use crate::{math::*, mesh::*};
-use std::f32::consts::TAU;
 use taktvale_action::{
     room3::{Room, SAMPLE},
     space3::{Point, REGION},
@@ -92,127 +93,6 @@ impl Stage {
             geometry: m,
             original,
         }
-    }
-}
-
-pub fn ranges(m: &mut Mesh, rng: &mut Noise, focus: V) {
-    let sea = focus - Y * 9.;
-    m.quad(
-        [
-            sea - X * 225. - Z * 225.,
-            sea + X * 225. - Z * 225.,
-            sea + X * 225. + Z * 225.,
-            sea - X * 225. + Z * 225.,
-        ],
-        Y,
-        0x28788a,
-        WATER,
-    );
-    for i in 0..70 {
-        let angle = TAU * i as f32 / 70.;
-        let dist = rng.between(60., 139.);
-        let foot = sea + V(angle.sin() * dist, -5., angle.cos() * dist);
-        let h = rng.between(13., 51.);
-        let wide = rng.between(9., 23.);
-        let colour = rng.choice(&[0x47697a, 0x577789, 0x5a7686, 0x5c8590]);
-        let shoulder = foot + V(rng.between(-6., 6.), h * 0.7, rng.between(-5., 5.));
-        let tip = shoulder + V(rng.between(-3., 3.), h * 0.3, 0.);
-        m.taper(foot, shoulder, [wide, wide * 0.36], 7, colour, STONE);
-        m.taper(
-            shoulder,
-            tip,
-            [wide * 0.37, 0.45],
-            7,
-            if h > 32. { 0xc1d9d9 } else { 0x79979c },
-            STONE,
-        );
-    }
-    for i in 0..24 {
-        let a = i as f32 * TAU / 24.;
-        let d = rng.between(93., 142.);
-        let p = sea + V(a.sin() * d, rng.between(30., 48.), a.cos() * d);
-        for j in -2..=2 {
-            let h = if j == 0 { 5.2 } else { rng.between(1.4, 4.0) };
-            m.stone(
-                p + V(j as f32 * 5.4, h * 0.62, rng.between(-1., 1.)),
-                V(7.9, h, 4.1),
-                7,
-                0xfff1cf,
-                CLOUD,
-            );
-        }
-    }
-    for i in 0..32 {
-        let a = i as f32 * TAU / 32.;
-        let d = rng.between(30., 57.);
-        let p = sea + V(a.sin() * d, -1., a.cos() * d);
-        let h = rng.between(3., 19.);
-        let crown = p + Y * h;
-        let r = rng.between(2., 6.);
-        m.taper(p, crown, [r * 1.3, r], 8, 0x506a74, STONE);
-        m.taper(crown, crown + Y * 0.35, [r, r * 0.88], 8, 0x6d9c58, TURF);
-        for _ in 0..6 {
-            let s = rng.between(-r * 0.5, r * 0.5);
-            let z = rng.between(-r * 0.5, r * 0.5);
-            let height = rng.between(1.2, 5.5);
-            pine(m, crown + V(s, 0.28, z), height);
-        }
-    }
-}
-
-pub fn pine(m: &mut Mesh, p: V, h: f32) {
-    m.taper(
-        p,
-        p + Y * h * 0.86,
-        [0.07 * h, 0.025 * h],
-        6,
-        0x784840,
-        WOOD,
-    );
-    for (k, c) in [0x166365, 0x287965, 0x469565].into_iter().enumerate() {
-        let base = p + Y * (h * (0.16 + k as f32 * 0.21));
-        m.taper(
-            base,
-            base + Y * (h * 0.53),
-            [h * (0.255 - k as f32 * 0.045), 0.],
-            7,
-            c,
-            PLANT,
-        );
-    }
-}
-
-pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
-    let base = p + V(0.19, h * 0.54, 0.);
-    m.taper(p, base, [h * 0.062, h * 0.038], 8, 0x533832, WOOD);
-    for i in 0..8 {
-        let a = i as f32 * TAU / 8.;
-        let r = if i == 0 {
-            0.
-        } else {
-            rng.between(0.16, 0.34) * h
-        };
-        let tip = base
-            + V(
-                a.sin() * r,
-                if i == 0 {
-                    0.43 * h
-                } else {
-                    rng.between(0.05, 0.31) * h
-                },
-                a.cos() * r,
-            );
-        m.taper(
-            base - Y * (h * 0.12),
-            tip,
-            [h * 0.03, h * 0.009],
-            6,
-            0x724633,
-            WOOD,
-        );
-        let size = h * rng.between(0.17, 0.28);
-        let colour = rng.choice(&[0xf6a544, 0xffca52, 0xdb7430, 0xffb635, 0xec6d2c]);
-        m.stone(tip, V(size, size * 0.73, size), 8, colour, PLANT);
     }
 }
 
@@ -326,7 +206,7 @@ fn garden(m: &mut Mesh, rng: &mut Noise) {
     ] {
         pine(m, V(x, -0.2, z), h);
     }
-    for _ in 0..1400 {
+    for _ in 0..2320 {
         let (x, z) = (rng.between(-11.9, 11.9), rng.between(-13.9, 13.9));
         if ((x + 5.).abs() < 1.2 && (-2.5..10.).contains(&z))
             || ((z + 1.).abs() < 1.25 && (-5.5..5.5).contains(&x))
@@ -340,28 +220,17 @@ fn garden(m: &mut Mesh, rng: &mut Noise) {
             0.76
         };
         let p = V(x, 0., z);
-        let h = s * rng.between(0.07, 0.29);
-        for i in 0..3 {
-            let d = X.offset(i as f32 * 1.23);
-            let foot = p + d * (0.09 * i as f32);
-            m.tri(
-                [foot - d * 0.045, foot + d * 0.045, foot + Y * h + d * 0.13],
-                Y,
-                rng.choice(&[0x548346, 0xa2c957, 0x509452, 0xbed358]),
-                PLANT,
-            );
+        grove::tuft(m, p, rng, s);
+        if rng.next() < 0.18 {
+            grove::wildflower(m, p, rng, s);
         }
-        if rng.next() < 0.12 {
-            m.stone(
-                p + Y * h,
-                V(0.06, 0.06, 0.06),
-                4,
-                rng.choice(&[0xffefd1, 0xf58b36, 0xf3c641]),
-                PLANT,
-            );
+        if s > 1. && rng.next() < 0.033 {
+            grove::border(m, p, rng);
         }
     }
 
+    crate::shrine::eaves(m, V(4., 5.04, -11.), X, Z, 4.85);
+    crate::shrine::ribbon(m, V(4., 4.53, -10.59), X, Z, 2.46);
     for dir in [-1., 1.] {
         let post = V(4. + dir * 2.5, 4.7, -11.);
         let rod = post + X * dir * 1.95;
@@ -370,6 +239,14 @@ fn garden(m: &mut Mesh, rng: &mut Noise) {
         let left = post + X * dir * 0.65;
         let right = rod - X * dir * 0.2;
         let d = Y * 2.34;
+        crate::shrine::embroidery(
+            m,
+            (left + right) * 0.5,
+            X,
+            Z,
+            (left - right).length() * 0.5,
+            2.34,
+        );
         m.quad([left, right, right - d, left - d], Z, 0xb33f31, CLOTH);
         m.tri(
             [right - d, left - d, (left + right) * 0.5 - d - Y * 0.59],

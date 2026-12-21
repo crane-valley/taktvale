@@ -1,5 +1,6 @@
 mod arena;
 mod beast;
+mod benchmark;
 mod models;
 mod numbers;
 mod online;
@@ -101,7 +102,7 @@ impl Battle {
     }
     fn orbit() -> Camera {
         let mut c = Camera::new(View::Orbit);
-        c.pitch = 0.32;
+        c.pitch = 0.228;
         c.radius = 8.75;
         c.azimuth = 0.21;
         c
@@ -469,6 +470,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut autoplay = false;
     let mut seat_set = false;
     match args {
+        [op, n] if op == "benchmark" => return benchmark::run(n.parse()?),
         [op, a, b] if op == "compare" => return still::compare(Path::new(a), Path::new(b), false),
         [op, flag, a, b] if op == "compare" && flag == "--portable" => {
             return still::compare(Path::new(a), Path::new(b), true);

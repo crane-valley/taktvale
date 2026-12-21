@@ -91,7 +91,7 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
     let info = &gpu.info;
     fs::create_dir(path).context("Capture destination must be a new directory")?;
     let mut manifest = json!({
-        "version":1,"layout":room.layout_id(),"scene":room.scene(),"frame":play.record(),
+        "version":1,"presentation":crate::lighting::get().record(),"layout":room.layout_id(),"scene":room.scene(),"frame":play.record(),
         "cameras":{},"images":{},"size":[W,H],"origin":stage.origin,
         "binary":digest(&fs::read(std::env::current_exe()?)?),
         "shader":digest(include_bytes!("scene.wgsl")),
@@ -246,6 +246,10 @@ pub fn compare_frames(
     ensure!(
         close(&left["cameras"], &right["cameras"]),
         "Different cameras"
+    );
+    ensure!(
+        left["presentation"] == right["presentation"],
+        "Incompatible presentation options"
     );
     if !portable {
         ensure!(

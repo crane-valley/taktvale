@@ -75,6 +75,7 @@ impl Beast {
                     BRASS,
                     GOLD,
                 );
+                m.feet.push((V(toe.0, 0., toe.2), 0.58));
                 m.stone(toe, V(0.36, 0.254, 0.364), 7, 0x383848, STONE);
                 for v in [-0.14, 0.14] {
                     let along = Y.cross(outward);
@@ -311,6 +312,15 @@ pub fn draw(m: &mut Mesh, hunt: &Hunt, tick: u32, flash: bool) {
         flash,
         defeated: boss.hp == 0,
     };
+    m.feet.push((units(boss.at), 2.84));
+    if !beast.defeated {
+        m.light(
+            beast.head + forward * 0.66,
+            3.1,
+            beast.colour(),
+            if warning { 1.4 } else { 0.55 },
+        );
+    }
     beast.legs(m);
     beast.carapace(m);
     beast.face(m);

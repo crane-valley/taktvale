@@ -1,4 +1,4 @@
-use crate::{math::*, mesh::*, world};
+use crate::{grove, math::*, mesh::*, world};
 use std::f32::consts::TAU;
 
 fn lantern(m: &mut Mesh, p: V) {
@@ -8,6 +8,7 @@ fn lantern(m: &mut Mesh, p: V) {
         m.rod(p + Y * y, p + Y * (y + 0.09), 0.16, 0xefaf5b, GOLD);
     }
     let b = p + Y * 2.97;
+    m.light(b + Y * 0.46, 5.35, 0xff993f, 5.4);
     m.taper(b, b + Y * 0.1, [0.24, 0.42], 8, 0x202c40, STONE);
     m.stone(b + Y * 0.46, V(0.34, 0.46, 0.34), 8, 0xffad50, GLOW);
     for k in 0..6 {
@@ -26,6 +27,8 @@ fn lantern(m: &mut Mesh, p: V) {
 
 fn arch(m: &mut Mesh, p: V, right: V, front: V) {
     let wood = 0x9b3929;
+    crate::shrine::eaves(m, p + Y * 6.31, right, front, 6.41);
+    crate::shrine::ribbon(m, p + Y * 3.95 + front * 0.281, right, front, 3.32);
     for s in [-1., 1.] {
         let q = p + right * s * 3.3;
         m.taper(q - Y * 0.5, q + Y * 0.8, [0.8, 0.62], 8, 0x45465c, STONE);
@@ -35,6 +38,7 @@ fn arch(m: &mut Mesh, p: V, right: V, front: V) {
         }
         let flag = q + front * 0.51 + Y * 4.5;
         let bot = flag - Y * 2.43;
+        crate::shrine::embroidery(m, flag, right, front, 0.49, 2.43);
         m.quad(
             [
                 flag - right * 0.49,
@@ -108,10 +112,10 @@ pub fn make() -> Mesh {
     let zero = V::default();
     m.block(-Y * 2.08, V(37., 4., 37.), 0x596963, STONE);
     m.block(-Y * 0.124, V(36.7, 0.218, 36.7), 0xa0ba72, TURF);
-    m.rod(-Y * 0.16, zero, 14.66, 0xcbb28b, PATH);
-    m.rod(Y * 0.001, Y * 0.002, 4.55, 0x86948e, PATH);
+    m.taper(-Y * 0.16, zero, [14.66; 2], 96, 0xbfa889, PATH);
+    m.taper(-Y * 0.029, Y * 0.002, [4.55; 2], 96, 0x8a978b, PATH);
     for r in [2.68, 2.87, 4.5, 7.86, 8., 13.82, 14., 14.35] {
-        m.halo(Y * 0.012, X, Z, r, 0x9c613f, GOLD)
+        m.halo(Y * 0.012, X, Z, r, 0x99663b, GOLD)
     }
     for k in 0..48 {
         let x = k as f32 * TAU / 48.;
@@ -169,28 +173,58 @@ pub fn make() -> Mesh {
                 lantern(&mut m, centre + r * (j as f32 * 3.85));
             }
         }
-        for _ in 0..28 {
-            let p = d * rng.between(17.7, 23.) + r * rng.between(-17., 17.);
-            if p.dot(r).abs() < 4.6 {
-                continue;
+        for sign in [-1., 1.] {
+            for (x, z, h) in [(8.8, 17.27, 7.9), (14.2, 16.93, 6.6)] {
+                let p = d * z + r * (sign * x);
+                let high = h * rng.between(0.84, 1.19);
+                grove::maple(&mut m, p - Y * 0.27, &mut rng, high);
+                for _ in 0..4 {
+                    let q = p + d * rng.between(-0.91, 1.78) + r * rng.between(-1.8, 1.8);
+                    m.stone(q - Y * 0.3, V(1.21, 0.81, 1.19), 7, 0x536260, 14.);
+                }
             }
-            let h = rng.between(3., 10.);
-            m.stone(p - Y * 1.5, V(2.3, 2., 2.3), 8, 0x44596b, STONE);
-            if rng.next() < 0.48 {
-                world::pine(&mut m, p, h)
-            } else {
-                world::maple(&mut m, p, &mut rng, h * 0.85)
+            for j in 0..5 {
+                let p = d * rng.between(19., 25.) + r * (sign * (5.95 + 2.98 * j as f32));
+                let h = rng.between(4.4, 10.9);
+                m.stone(p - Y * 3.9, V(3.68, 4.42, 3.68), 8, 0x4c5c64, 14.);
+                grove::pine(&mut m, p, h);
             }
         }
-        for _ in 0..340 {
+        for _ in 0..669 {
             let x = rng.between(-15., 15.);
-            let p = d * rng.between(10.1, 15.) + r * x;
+            let p = d * rng.between(10.5, 15.) + r * x;
             if p.length() < 14.68 {
                 continue;
             }
-            let colour = rng.choice(&[0xb3c368, 0x89954f, 0x45693d, 0xe9c057]);
-            let tip = p + Y * rng.between(0.06, 0.35) + X * 0.06;
-            m.tri([p - X * 0.04, p + X * 0.04, tip], Y, colour, PLANT);
+            let s = rng.between(0.71, 1.56);
+            grove::tuft(&mut m, p, &mut rng, s);
+            if rng.next() < 0.33 {
+                grove::wildflower(&mut m, p, &mut rng, s);
+            }
+            if rng.next() < 0.037 {
+                grove::border(&mut m, p, &mut rng);
+            }
+        }
+        for _ in 0..192 {
+            let x = rng.between(-12., 12.);
+            let z = rng.between(6.9, 14.61);
+            let p = d * z + r * x + Y * 0.021;
+            let q = X.offset(rng.next() * TAU);
+            let s = q.cross(Y);
+            let c = rng.choice(&[0xc25927, 0xd89033, 0xc51417, 0xf7a324, 0xdba136]);
+            let v = rng.between(0.054, 0.16);
+            m.tri(
+                [p - q * v * 0.5, p + s * v * 0.39 + Y * 0.005, p + q * v],
+                Y,
+                c,
+                15.,
+            );
+            m.tri(
+                [p - q * v * 0.5, p - s * v * 0.39 + Y * 0.012, p + q * v],
+                Y,
+                c,
+                15.,
+            );
         }
     }
     m

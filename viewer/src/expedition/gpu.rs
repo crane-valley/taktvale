@@ -1,3 +1,4 @@
+use crate::lighting;
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
 use anyhow::{Context, Result, ensure};
@@ -84,6 +85,7 @@ pub struct Gpu {
     group: BindGroup,
     light: BindGroup,
     world: Buffer,
+    lamps: Vec<lighting::Lamp>,
     count: u32,
     targets: Attachment,
     pub info: AdapterInfo,
@@ -218,7 +220,7 @@ impl Gpu {
         .create_view(&Default::default());
         let uniform = device.create_buffer(&BufferDescriptor {
             label: Some("Camera and light"),
-            size: 8 * 16,
+            size: lighting::BYTES,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -264,6 +266,7 @@ impl Gpu {
             device,
             queue,
             world,
+            lamps: geometry.lights.clone(),
             count,
             shadow,
             uniform,
@@ -294,14 +297,14 @@ impl Gpu {
     }
     fn draw(&self, frame: &Frame<'_>, target: &TextureView) -> CommandEncoder {
         let lens = frame.lens;
-        let mut globals = Vec::with_capacity(128);
+        let mut globals = Vec::with_capacity(lighting::BYTES as usize);
         for v in [
             lens.eye,
             lens.right,
             lens.up,
             lens.forward,
             frame.focus,
-            V(-0.56, 0.78, -0.39).unit(),
+            lighting::get().sun(),
         ] {
             for a in [v.0, v.1, v.2, 0.] {
                 globals.extend(a.to_ne_bytes());
@@ -320,9 +323,11 @@ impl Gpu {
         ] {
             globals.extend(a.to_ne_bytes());
         }
+        lighting::extend(&mut globals, &self.lamps, frame.moving);
         self.queue.write_buffer(&self.uniform, 0, &globals);
         let actors = vertex_buffer(&self.device, &frame.moving.data);
-        let ui = (!frame.overlay.is_empty()).then(|| vertex_buffer(&self.device, frame.overlay));
+        let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
+            .then(|| vertex_buffer(&self.device, frame.overlay));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let depth = |view| RenderPassDepthStencilAttachment {
             view,
@@ -364,9 +369,11 @@ impl Gpu {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
             pass.set_vertex_buffer(0, self.world.slice(..));
-            pass.draw(0..self.count, 0..1);
+            pass.draw(3..self.count, 0..1);
             pass.set_vertex_buffer(0, actors.slice(..));
             pass.draw(0..frame.moving.count(), 0..1);
+            pass.set_vertex_buffer(0, self.world.slice(..));
+            pass.draw(0..3, 0..1);
             if let Some(ui) = &ui {
                 pass.set_pipeline(&self.hud);
                 pass.set_vertex_buffer(0, ui.slice(..));
@@ -393,6 +400,21 @@ impl Gpu {
         Ok(true)
     }
 
+    pub fn benchmark_target(&self) -> TextureView {
+        attachment(
+            &self.device,
+            self.targets.size,
+            OFFSCREEN,
+            1,
+            TextureUsages::empty(),
+        )
+        .create_view(&Default::default())
+    }
+    pub fn render_and_wait(&self, frame: &Frame<'_>, target: &TextureView) -> Result<()> {
+        self.queue.submit([self.draw(frame, target).finish()]);
+        self.device.poll(PollType::Wait)?;
+        Ok(())
+    }
     pub fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {
         ensure!(self.surface.is_none(), "Offscreen only");
         let size = self.targets.size;

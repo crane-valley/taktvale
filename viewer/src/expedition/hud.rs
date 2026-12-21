@@ -1,57 +1,64 @@
 use crate::{gpu::Mode, math::*, play::Play, world::Stage};
 use taktvale_action::room3::Room;
 
-const INK: u32 = 0x102330;
+const INK: u32 = 0x08171e;
 const TEXT: u32 = 0xfff5df;
-const AMBER: u32 = 0xffc35c;
+const AMBER: u32 = 0xf3c379;
 const MINT: u32 = 0x93ffde;
 const PALE: u32 = 0xceebe4;
 
-fn glyph(c: char) -> [u8; 7] {
+// Each pair is a point on an 8 by 12 drawing grid. A space lifts the pen.
+fn outline(c: char) -> &'static str {
     match c {
-        'A' => [14, 17, 17, 31, 17, 17, 17],
-        'B' => [30, 17, 17, 30, 17, 17, 30],
-        'C' => [15, 16, 16, 16, 16, 16, 15],
-        'D' => [30, 17, 17, 17, 17, 17, 30],
-        'E' => [31, 16, 16, 30, 16, 16, 31],
-        'F' => [31, 16, 16, 30, 16, 16, 16],
-        'G' => [15, 16, 16, 23, 17, 17, 15],
-        'H' => [17, 17, 17, 31, 17, 17, 17],
-        'I' => [14, 4, 4, 4, 4, 4, 14],
-        'J' => [7, 2, 2, 2, 2, 18, 12],
-        'K' => [17, 18, 20, 24, 20, 18, 17],
-        'L' => [16, 16, 16, 16, 16, 16, 31],
-        'M' => [17, 27, 21, 21, 17, 17, 17],
-        'N' => [17, 25, 21, 21, 19, 17, 17],
-        'O' => [14, 17, 17, 17, 17, 17, 14],
-        'P' => [30, 17, 17, 30, 16, 16, 16],
-        'Q' => [14, 17, 17, 17, 21, 18, 13],
-        'R' => [30, 17, 17, 30, 20, 18, 17],
-        'S' => [15, 16, 16, 14, 1, 1, 30],
-        'T' => [31, 4, 4, 4, 4, 4, 4],
-        'U' => [17, 17, 17, 17, 17, 17, 14],
-        'V' => [17, 17, 17, 17, 17, 10, 4],
-        'W' => [17, 17, 17, 21, 21, 21, 10],
-        'X' => [17, 17, 10, 4, 10, 17, 17],
-        'Y' => [17, 17, 10, 4, 4, 4, 4],
-        'Z' => [31, 1, 2, 4, 8, 16, 31],
-        '0' => [14, 17, 19, 21, 25, 17, 14],
-        '1' => [4, 12, 4, 4, 4, 4, 14],
-        '2' => [14, 17, 1, 2, 4, 8, 31],
-        '3' => [30, 1, 1, 14, 1, 1, 30],
-        '4' => [2, 6, 10, 18, 31, 2, 2],
-        '5' => [31, 16, 16, 30, 1, 1, 30],
-        '6' => [14, 16, 16, 30, 17, 17, 14],
-        '7' => [31, 1, 2, 2, 4, 4, 4],
-        '8' => [14, 17, 17, 14, 17, 17, 14],
-        '9' => [14, 17, 17, 15, 1, 1, 14],
-        '/' => [1, 1, 2, 4, 8, 16, 16],
-        '-' => [0, 0, 0, 31, 0, 0, 0],
-        '+' => [0, 4, 4, 31, 4, 4, 0],
-        '.' => [0, 0, 0, 0, 0, 6, 6],
-        '>' => [16, 8, 4, 2, 4, 8, 16],
-        _ => [0; 7],
+        'A' => "0c408c 1878",
+        'B' => "0c00608184755606 5677898a6c0c",
+        'C' => "8260201103091b2c6c8a",
+        'D' => "0c00507183895c0c",
+        'E' => "80000c8c 0666",
+        'F' => "80000c 0666",
+        'G' => "8260201103080a2c6c8a8757",
+        'H' => "000c 808c 0686",
+        'I' => "2060 404c 2c6c",
+        'J' => "2080 60694c2c0a",
+        'K' => "000c 0880 358c",
+        'L' => "000c8c",
+        'M' => "0c0048808c",
+        'N' => "0c008c80",
+        'O' => "20607183897b6c2c1b09031120",
+        'P' => "0c00608284765606",
+        'Q' => "20607183897b6c2c1b09031120 588c",
+        'R' => "0c00608184755606 468c",
+        'S' => "816020020415365677898a6c2c0b",
+        'T' => "0080 404c",
+        'U' => "00091b2c6c7b8980",
+        'V' => "004c80",
+        'W' => "001c467c80",
+        'X' => "008c 0c80",
+        'Y' => "004680 464c",
+        'Z' => "00800c8c",
+        '0' => "30507183897b5c3c1b09031130",
+        '1' => "12404c 1c7c",
+        '2' => "02112060718385760c8c",
+        '3' => "0120608183756636 6677898a6c2c0b",
+        '4' => "6c600888",
+        '5' => "800005355676888a6c2c0b",
+        '6' => "816030110307091b3c5c7b898776551507",
+        '7' => "00802c",
+        '8' => "206081846626040220 2666878a6c2c0a0726",
+        '9' => "0b2c5c7b8983715020110315265685",
+        '/' => "0c80",
+        '-' => "1676",
+        '+' => "0686 424a",
+        '.' => "4b4c",
+        '>' => "12761a",
+        _ => "",
     }
+}
+fn grid(byte: u8) -> f32 {
+    f32::from(match byte {
+        b'0'..=b'9' => byte - b'0',
+        _ => 10 + byte - b'a',
+    })
 }
 
 #[derive(Default)]
@@ -72,38 +79,91 @@ impl Hud {
     }
 
     pub fn panel(&mut self, x: f32, y: f32, w: f32, h: f32, accent: u32) {
-        self.rect(x, y, w - 12., h, INK, 0.87);
-        self.tri(
-            [[x + w - 12., y], [x + w, y], [x + w - 12., y + h]],
-            INK,
-            0.87,
-        );
-        self.rect(x, y, 3., h, accent, 1.);
+        self.rect(x, y, w, h, INK, 0.91);
+        self.rect(x, y, w, 1., accent, 0.65);
+        self.rect(x, y + h - 1., w, 1., accent, 0.31);
+        self.rect(x - 2., y + 0.5 * h - 5., 3., 10., accent, 1.);
     }
     pub fn diamond(&mut self, x: f32, y: f32, r: f32, c: u32) {
         self.tri([[x - r, y], [x, y - r * 1.32], [x + r, y]], c, 1.);
         self.tri([[x - r, y], [x, y + r * 1.32], [x + r, y]], c, 0.76);
     }
+    pub fn stroke(&mut self, a: [f32; 2], b: [f32; 2], width: f32, c: u32) {
+        let [x, y] = a;
+        let [u, v] = b;
+        let dx = u - x;
+        let dy = v - y;
+        let r = width * 0.5 / (dx * dx + dy * dy).sqrt().max(0.0001);
+        let (sx, sy) = (dx * r, dy * r);
+        let [x, y] = [x - sx * 0.59, y - sy * 0.59];
+        let [u, v] = [u + sx * 0.59, v + sy * 0.59];
+        let (l, m, n, p) = (
+            [x - sy, y + sx],
+            [x + sy, y - sx],
+            [u + sy, v - sx],
+            [u - sy, v + sx],
+        );
+        self.tri([l, m, n], c, 1.);
+        self.tri([n, p, l], c, 1.);
+    }
     pub fn text(&mut self, x: f32, y: f32, s: f32, message: &str, c: u32) {
+        let u = s * 0.524;
         for (k, ch) in message.chars().enumerate() {
-            let x = x + k as f32 * s * 6.;
-            for (j, bits) in glyph(ch).into_iter().enumerate() {
-                let mut run = None;
-                for i in 0..=5 {
-                    if i < 5 && bits & (16 >> i) != 0 {
-                        run.get_or_insert(i);
-                    } else if let Some(start) = run.take() {
-                        self.rect(
-                            x + start as f32 * s,
-                            y + j as f32 * s,
-                            (i - start) as f32 * s,
-                            s,
-                            c,
-                            1.,
-                        );
+            let x = x + (k as f32 * 6. + 0.55) * s;
+            for path in outline(ch).split_whitespace() {
+                let mut last = None;
+                for pair in path.as_bytes().as_chunks::<2>().0 {
+                    let pos = [x + grid(pair[0]) * u, y + grid(pair[1]) * u];
+                    if let Some(prev) = last {
+                        self.stroke(prev, pos, s * 0.773, c);
                     }
+                    last = Some(pos);
                 }
             }
+        }
+    }
+    pub fn veil(&mut self, rect: [f32; 4], left: f32, right: f32) {
+        let [x, y, w, h] = rect;
+        let V(r, g, b) = V::rgb(INK);
+        let feather = (h * 0.19).min(12.);
+        let stops = [
+            (y - feather, 0.),
+            (y, 1.),
+            (y + h, 1.),
+            (y + h + feather, 0.),
+        ];
+        for edge in stops.windows(2) {
+            let [(a, oa), (z, oz)] = [edge[0], edge[1]];
+            for (u, v, o) in [
+                (x, a, left * oa),
+                (x + w, a, right * oa),
+                (x, z, left * oz),
+                (x + w, a, right * oa),
+                (x + w, z, right * oz),
+                (x, z, left * oz),
+            ] {
+                for value in [u / 640. - 1., 1. - v / 360., r, g, b, o] {
+                    self.0.extend(value.to_ne_bytes());
+                }
+            }
+        }
+    }
+    pub fn sigil(&mut self, x: f32, y: f32, r: f32, accent: u32) {
+        self.diamond(x, y, r + 1.27, INK);
+        self.diamond(x, y, r, accent);
+        self.diamond(x, y, r - 1.64, INK);
+        self.diamond(x, y, r * 0.39, accent);
+    }
+    pub fn prompt(&mut self, right: f32, y: f32, items: &[(&str, &str)]) {
+        let mut x = right;
+        for (key, word) in items.iter().rev() {
+            let title = word.len() as f32 * 10.45;
+            let cap = key.len() as f32 * 9.48 + 14.;
+            x -= title + cap + 10.;
+            self.rect(x, y, cap, 22., 0xfff7dc, 0.92);
+            self.text(x + 7., y + 6., 1.58, key, INK);
+            self.text(x + cap + 10., y + 5., 1.74, word, TEXT);
+            x -= 20.;
         }
     }
 }
@@ -125,15 +185,15 @@ pub fn draw(stage: &Stage, room: &Room, play: &Play, lens: Lens, style: Caption)
         "CUSTOM ROOM"
     };
     let state = play.state();
-    ui.panel(28., 26., 294., 78., AMBER);
-    ui.diamond(60., 65., 17., AMBER);
-    ui.diamond(60., 65., 12., INK);
+    ui.veil([0., 26., 275., 78.], 0.94, 0.83);
+    ui.veil([275., 26., 105., 78.], 0.83, 0.);
+    ui.sigil(60., 65., 19., AMBER);
     ui.diamond(60., 65., 6.5, MINT);
-    ui.text(96., 40., 3., title, TEXT);
+    ui.text(96., 42., 2.53, title, TEXT);
     ui.text(
         96.,
-        76.,
-        2.,
+        75.,
+        1.84,
         &format!(
             "LIGHTS  {} / {}",
             state.lit.count_ones(),
@@ -151,7 +211,8 @@ pub fn draw(stage: &Stage, room: &Room, play: &Play, lens: Lens, style: Caption)
         Mode::Contact => "CONTACTS",
         Mode::Depth => "DEPTH",
     };
-    ui.panel(1004., 26., 248., 44., MINT);
+    ui.veil([918., 26., 86., 44.], 0., 0.76);
+    ui.veil([1004., 26., 276., 44.], 0.76, 0.94);
     ui.text(1022., 41., 2., mode, PALE);
     ui.text(1131., 41., 2., &format!("T {}", play.start.tick), TEXT);
     if style.mode == Mode::Contact {
@@ -252,4 +313,21 @@ pub fn draw(stage: &Stage, room: &Room, play: &Play, lens: Lens, style: Caption)
         );
     }
     ui
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn letters_and_numbers_are_complete() {
+        for c in ('A'..='Z').chain('0'..='9') {
+            assert!(!outline(c).is_empty());
+            for stroke in outline(c).split_whitespace() {
+                assert!(stroke.len().is_multiple_of(2));
+                for pair in stroke.as_bytes().as_chunks::<2>().0 {
+                    assert!(grid(pair[0]) <= 8. && grid(pair[1]) <= 12.);
+                }
+            }
+        }
+    }
 }
