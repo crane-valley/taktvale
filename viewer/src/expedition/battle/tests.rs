@@ -187,3 +187,43 @@ fn reject_conflicting_sources_and_invalid_seats_before_opening_a_window() {
         assert!(run(&args).is_err());
     }
 }
+
+#[test]
+fn live_guardian_tracks_all_crown_positions_and_rests_after_defeat() -> Result<()> {
+    use crate::math::{X, Z};
+    let mut game = Battle::new(setup(None)?)?;
+    game.demo = true;
+    let mut heights = std::collections::BTreeSet::new();
+    let mut spent = false;
+    while !game.finished() {
+        game.step()?;
+        let tick = game.display_tick();
+        let hunt = game.timeline.hunt();
+        let boss = hunt.state().boss;
+        let mut mesh = crate::mesh::Mesh::default();
+        beast::draw(&mut mesh, hunt, tick, true);
+        assert_eq!(mesh.draws.len(), 29);
+        for d in &mesh.draws {
+            let p = d.point(V::default());
+            let [x, y, z] = [X, Y, Z].map(|a| d.point(a) - p);
+            assert!(
+                x.cross(y).dot(z).abs() > 0.01,
+                "singular placement at {tick}"
+            );
+        }
+        if boss.hp > 0 {
+            let target = hunt.zones(boss, tick).crown.at;
+            heights.insert(target[1]);
+            let visor = mesh.draws.iter().find(|d| d.name() == "visor").unwrap();
+            assert!((visor.point(V::default()) - units(target)).length() < 1e-5);
+            assert!(!mesh.lights.is_empty());
+        } else {
+            spent = true;
+            assert!(mesh.lights.is_empty());
+        }
+    }
+    assert!(spent);
+    assert_eq!(heights.len(), 2);
+    assert_eq!(game.timeline.digest(), SAMPLE_DIGEST);
+    Ok(())
+}

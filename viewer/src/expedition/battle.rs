@@ -1,5 +1,5 @@
 pub(crate) mod arena;
-mod beast;
+pub(crate) mod beast;
 mod benchmark;
 mod models;
 mod numbers;

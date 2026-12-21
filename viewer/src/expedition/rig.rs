@@ -8,6 +8,7 @@ use wgpu::{
 
 pub const SOURCE: &str = include_str!("rig.wgsl");
 const WARDEN: &[u8] = include_bytes!("../../art/warden.tvr");
+const BELLBACK: &[u8] = include_bytes!("../../art/bellback.tvr");
 const TILE: u32 = 128;
 const RECORD: usize = 112;
 const STRIDE: u64 = 40;
@@ -35,6 +36,10 @@ impl Draw {
         self
     }
 
+    #[cfg(test)]
+    pub fn name(&self) -> &'static str {
+        self.part
+    }
     #[cfg(test)]
     pub fn point(&self, local: V) -> V {
         self.at + self.basis[0] * local.0 + self.basis[1] * local.1 + self.basis[2] * local.2
@@ -176,6 +181,7 @@ impl Studio {
     pub fn new(device: &Device) -> Result<Self> {
         let mut source = Book::default();
         source.add(WARDEN)?;
+        source.add(BELLBACK)?;
         let book = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Character library"),
             contents: &source.bytes,
@@ -272,13 +278,28 @@ impl Studio {
 
 pub fn identity() -> serde_json::Value {
     use sha2::{Digest, Sha256};
-    serde_json::json!({"warden":format!("{:x}",Sha256::digest(WARDEN)),"shader":format!("{:x}",Sha256::digest(SOURCE.as_bytes()))})
+    serde_json::json!({"bellback":format!("{:x}",Sha256::digest(BELLBACK)),"warden":format!("{:x}",Sha256::digest(WARDEN)),"shader":format!("{:x}",Sha256::digest(SOURCE.as_bytes()))})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::actors::{Walker, traveller};
+
+    #[test]
+    fn shared_parts_accept_all_guardian_studies() -> Result<()> {
+        let mut source = Book::default();
+        source.add(WARDEN)?;
+        source.add(BELLBACK)?;
+        for pose in 0..4 {
+            let mut mesh = Mesh::default();
+            crate::battle::beast::study(pose, &mut mesh);
+            let batch = Batch::build(&source.ranges, &mesh)?;
+            assert_eq!(batch.poses.len(), 29 * RECORD);
+            assert!(batch.vertices > mesh.count());
+        }
+        Ok(())
+    }
 
     #[test]
     fn joints_cover_pose_and_preserve_the_hit_tip() -> Result<()> {
