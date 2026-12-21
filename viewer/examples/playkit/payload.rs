@@ -53,7 +53,7 @@ const LAUNCH: [(&str, &str, &str); 11] = [
         "--light night camp demo --fair",
     ),
 ];
-fn launcher(scene: &str, action: &str, mesh: bool, windows: bool) -> String {
+pub(super) fn launcher(scene: &str, action: &str, mesh: bool, windows: bool) -> String {
     let mut args = String::new();
     if mesh && !scene.is_empty() {
         args.push_str(&format!("--mesh terrain/{scene}.tvm --cache-mib 24 "));
