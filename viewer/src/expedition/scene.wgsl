@@ -68,6 +68,9 @@ fn animated(v:Vertex)->vec3f {
     return project_vertex(Vertex(p,n,c,f32(normal_kind.w)));
 }
 fn project_vertex(v:Vertex)->Varying {
+    return project_world(v,animated(v));
+}
+fn project_world(v:Vertex,world:vec3f)->Varying {
     var o:Varying;
     o.n=v.normal;
     o.colour=v.colour;
@@ -78,7 +81,7 @@ fn project_vertex(v:Vertex)->Varying {
         o.p=g.eye.xyz+g.forward.xyz*g.lens.x+g.right.xyz*v.p.x*g.lens.y+g.up.xyz*v.p.y;
         o.depth=g.lens.w;
     }else{
-        o.p=animated(v);
+        o.p=world;
         if v.kind==27. {o.p+=vec3f(g.focus.x,0.,g.focus.z);}
         let d=o.p-g.eye.xyz;
         let z=dot(d,g.forward.xyz);

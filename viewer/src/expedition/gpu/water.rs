@@ -88,6 +88,7 @@ impl Mirror {
         count: u32,
         actors: &crate::rig::Geometry,
         pages: &super::pages::Cache,
+        grove: Option<&super::canopy::Grove>,
     ) {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("Mirrored scenery and actors"),
@@ -121,6 +122,9 @@ impl Mirror {
         pass.draw(0..actors.count, 0..1);
         pass.set_vertex_buffer(0, root.slice(..));
         pass.draw(0..3, 0..1);
+        if let Some(g) = grove {
+            g.mirror(&mut pass);
+        }
     }
 }
 

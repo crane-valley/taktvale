@@ -12,9 +12,9 @@ pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PAGES: usize = 192;
 
 #[derive(Clone, Copy)]
-struct Bounds {
-    centre: V,
-    radius: f32,
+pub(super) struct Bounds {
+    pub centre: V,
+    pub radius: f32,
 }
 
 impl Bounds {
@@ -36,7 +36,7 @@ impl Bounds {
             radius: (b - a).length() * 0.5 + 0.2,
         }
     }
-    fn visible(self, camera: Lens) -> bool {
+    pub(super) fn visible(self, camera: Lens) -> bool {
         let d = self.centre - camera.eye;
         let z = d.dot(camera.forward);
         let inside = |axis, slope: f32| {
@@ -50,7 +50,8 @@ impl Bounds {
 }
 
 pub struct Page {
-    data: Vec<u8>,
+    data: Box<[u8]>,
+    pub(crate) plants: Box<[crate::forest::Plant]>,
     pub lamps: Vec<Lamp>,
     bounds: Bounds,
 }
@@ -66,10 +67,14 @@ impl Page {
             "Terrain outside the render frame"
         );
         Ok(Arc::new(Self {
-            data: m.data,
+            data: m.data.into_boxed_slice(),
+            plants: m.plants.into_boxed_slice(),
             lamps: m.lights,
             bounds,
         }))
+    }
+    pub fn cpu_bytes(&self) -> usize {
+        self.bytes() + std::mem::size_of_val(&*self.plants)
     }
     pub fn bytes(&self) -> usize {
         self.data.len()
@@ -106,14 +111,20 @@ impl Cache {
             "spares":self.spare.len(),"urgent":self.urgent,"prefetch":self.warmed,"promotions":self.promoted,"changes":self.changes,
             "max_bytes":self.high,"uploaded_bytes":self.uploaded,"uploads":self.writes,"evictions":self.evicted})
     }
-    pub fn prepare(&mut self, device: &Device, mesh: &Mesh, warm: bool) -> Result<bool> {
+    pub fn prepare(
+        &mut self,
+        device: &Device,
+        mesh: &Mesh,
+        warm: bool,
+        reserved: usize,
+    ) -> Result<bool> {
         let pages = &mesh.pages;
         let changed = self.blocks.len() != pages.len()
             || !self.blocks.iter().zip(pages).all(|(b, p)| b.matches(p));
         if !changed && mesh.ahead.is_empty() && self.spare.is_empty() {
             return Ok(false);
         }
-        let mut size = pages.iter().map(|p| p.bytes()).sum::<usize>();
+        let mut size = reserved + pages.iter().map(|p| p.bytes()).sum::<usize>();
         ensure!(
             pages.len() <= MAX_PAGES && size <= MAX_BYTES,
             "Resident terrain exceeds the page budget"

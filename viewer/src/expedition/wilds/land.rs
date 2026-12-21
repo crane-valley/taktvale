@@ -57,7 +57,19 @@ impl<'a> Chart<'a> {
                 .max(((q[1] - j) as f32 - z).abs())
         };
         close(land.landmark(taktvale_action::frontier::Kind::Den)) <= 17.5 + margin
-            || land.sites.iter().any(|s| close(s.at) < 1.2 + margin)
+            || land.sites.iter().any(|s| {
+                use taktvale_action::frontier::Kind;
+                if close(s.at) < 1.2 + margin {
+                    return true;
+                }
+                let (w, d) = match s.kind {
+                    Kind::Forge => (2.3, 2.15),
+                    Kind::Hearth => (2.9, 3.27),
+                    _ => return false,
+                };
+                ((s.at[0] - i) as f32 - x).abs() < w + margin
+                    && ((s.at[1] - j) as f32 - d - z).abs() < 1.83 + margin
+            })
             || land.props.iter().any(|p| close(p.at) < 0.86 + margin)
     }
     pub(super) fn new(origin: Coord, seed: u32) -> Self {
@@ -291,7 +303,7 @@ impl<'a> Trail<'a> {
                     v.insert(k.page(self.chart, self.lean)?)
                 }
             };
-            if total + page.bytes() > MAX_BYTES {
+            if total + page.bytes() > MAX_BYTES - crate::forest::BUDGET {
                 ensure!(k.flora, "Ground exceeds resident budget");
                 self.trimmed += 1;
                 continue;
@@ -299,7 +311,8 @@ impl<'a> Trail<'a> {
             total += page.bytes();
             self.shown.push(page.clone());
         }
-        self.bytes = total;
+        self.bytes = self.shown.iter().map(|p| p.cpu_bytes()).sum();
+        ensure!(self.bytes <= MEMORY, "Terrain exceeds CPU budget");
         let active = self
             .shown
             .iter()
@@ -309,10 +322,10 @@ impl<'a> Trail<'a> {
             if active.contains(&Arc::as_ptr(p)) {
                 return true;
             }
-            if self.bytes + p.bytes() > MEMORY {
+            if self.bytes + p.cpu_bytes() > MEMORY {
                 return false;
             }
-            self.bytes += p.bytes();
+            self.bytes += p.cpu_bytes();
             true
         });
         for k in ring(base, distant + 1, false).chain(ring(key, close + 1, true)) {
@@ -356,8 +369,8 @@ impl<'a> Trail<'a> {
             .find(|k| distance(k) <= 8. && !self.pool.contains_key(k))
         {
             let p = k.page(self.chart, self.lean)?;
-            if self.bytes + p.bytes() <= MEMORY {
-                self.bytes += p.bytes();
+            if self.bytes + p.cpu_bytes() <= MEMORY {
+                self.bytes += p.cpu_bytes();
                 self.peak = self.peak.max(self.bytes);
                 self.pool.insert(k, p);
                 self.ready += 1;
@@ -398,6 +411,7 @@ pub(crate) fn horizon() -> Mesh {
     backdrop.sky();
     backdrop.data.append(&mut m.data);
     backdrop.pond = m.pond;
+    backdrop.forest = true;
     backdrop
 }
 
@@ -418,6 +432,30 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn reserving_one_site_cannot_move_other_trees_or_the_flower_patch() {
+        use taktvale_action::frontier::{Mission, Prop, PropKind};
+        let mission = Mission::read(taktvale_action::frontier::SAMPLE.as_bytes()).unwrap();
+        let mut other = mission.land.clone();
+        other.props.push(Prop {
+            at: [7, 27],
+            kind: PropKind::Maple,
+        });
+        let a = Chart::expedition([0, 0], &mission.land);
+        let b = Chart::expedition([0, 0], &other);
+        let collect = |c: Chart| {
+            let mut all = c.ground_page([0, 0]).plants;
+            all.extend(flora::field(c, [0, 1], false).plants);
+            all.retain(|p| (p.at.0 - 7.).abs().max((p.at.2 - 27.).abs()) > 4.3);
+            all
+        };
+        let first = collect(a);
+        assert!(first.len() > 150);
+        assert_eq!(first, collect(b));
+        assert!(a.reserved(44., 12., 0.));
+        assert!(a.reserved(29., 10., 0.));
+    }
+
     #[test]
     fn cached_tiles_match_cold_entries_and_only_edge_pages_change() -> Result<()> {
         let c = Chart::new([0; 2], 51276);
@@ -448,6 +486,8 @@ mod tests {
         assert_eq!(cold.pages.len(), next.pages.len());
         for (l, r) in cold.pages.iter().zip(&next.pages) {
             assert_eq!(l.bytes(), r.bytes());
+            assert_eq!(l.cpu_bytes(), r.cpu_bytes());
+            assert_eq!(l.plants, r.plants);
             assert_eq!(l.lamps.len(), r.lamps.len());
         }
         Ok(())

@@ -5,6 +5,7 @@ type Face = [V; 3];
 #[derive(Default)]
 pub(in crate::wilds) struct Survey {
     terrain: Vec<Face>,
+    crowns: Vec<(V, V)>,
 }
 
 fn hits([a, b, c]: Face, eye: V, ray: V) -> bool {
@@ -32,12 +33,15 @@ fn hits([a, b, c]: Face, eye: V, ray: V) -> bool {
 impl Survey {
     pub(in crate::wilds) fn gather(&mut self, c: Chart, subject: V) {
         self.terrain.clear();
+        self.crowns.clear();
         let range = |v: f32| {
             ((v - 14.) / STEP as f32).floor() as i32..=((v + 14.) / STEP as f32).floor() as i32
         };
         for i in range(subject.0) {
             for j in range(subject.2) {
                 let m = c.ground_page([i, j]);
+                self.crowns
+                    .extend(m.plants.iter().filter_map(|p| p.crown()));
                 for tri in m.data.as_chunks::<120>().0 {
                     let v = |i: usize| f32::from_ne_bytes(tri[i..i + 4].try_into().unwrap());
                     let kind = v(36);
@@ -62,6 +66,14 @@ impl Survey {
     }
     pub(in crate::wilds) fn blocked(&self, eye: V, target: V) -> bool {
         self.terrain.iter().any(|&f| hits(f, eye, target - eye))
+            || self.crowns.iter().any(|&(p, axes)| {
+                let local = |v: V| V(v.0 / axes.0, v.1 / axes.1, v.2 / axes.2);
+                let a = local(eye - p);
+                let ray = local(target - eye);
+                let u = (-a.dot(ray) / ray.dot(ray).max(1e-8)).clamp(0., 1.);
+                let near = a + ray * u;
+                near.dot(near) <= 1.
+            })
     }
 }
 #[cfg(test)]
