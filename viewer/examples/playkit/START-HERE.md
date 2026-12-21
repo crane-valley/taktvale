@@ -17,6 +17,9 @@ the same way. The binaries are unsigned local development builds.
 Use WASD to move, right drag to turn, the wheel to zoom and Esc to exit.
 F5 changes time of day. F6, F7, F8 and F9 inspect indirect light,
 postprocessing, bounce count and lighting grids where available.
+F10 shows the geometry reflected in metal and water, disables dynamic
+reflections and returns to the composite on consecutive presses with
+full quality.
 
 - **Bellback** — Close with W. Use J for a fast cut and K for a heavy
   attack. Dodge with Shift. Jump over the expanding wave with Space.

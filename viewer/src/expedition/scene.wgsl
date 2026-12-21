@@ -290,6 +290,8 @@ fn shade_scene(v:Varying)->vec4f{
         return vec4f(b*(0.86+0.14*smoothstep(0.,0.06,fract(v.depth))),1.);
     }
     let kind=v.kind;
+    let reflective=kind==2u||kind==6u||kind==16u||kind==19u||kind==21u||kind==25u||kind==26u;
+    if g.sun.w==2. && !reflective{return vec4f(0.,0.,0.,1.);}
     if kind==20u {
         if g.eye.w==2.||g.right.w>0.{return vec4f(0.,0.,0.,1.);}
         return surface_light(sky(d),0.);
@@ -400,11 +402,28 @@ fn shade_scene(v:Varying)->vec4f{
     col+=sunbeam()*specular*gloss*shadow*conductor;
     col+=(ambient*0.114+sunbeam()*shadow*max(0.,dot(sun,d)*0.55))*rim;
     if kind==8u||kind==23u {col+=albedo*ambient*rim*1.14;}
+    let coverage=select(0.,1.-smoothstep(35.,72.,dist),g.sun.w>0.);
+    var specular_view=vec3f(0.);
+    if reflective && kind!=2u && coverage>0.{
+        var roughness=select(0.19,0.27,kind==19u);
+        if kind==21u{roughness=0.11;}
+        if kind==25u{roughness=0.028;}
+        if kind==26u{roughness=0.44;}
+        let ray=reflect(d,n);
+        specular_view=reflection(p,n,ray,roughness)*coverage;
+        let strength=select(0.18,0.094,kind==19u);
+        let fresnel=select(strength,0.34,kind==21u)+0.39*rim;
+        if kind==25u||kind==26u{
+            col=mix(col,specular_view,0.94);
+        }else{
+            col=col*(1.-strength*coverage*0.46)+specular_view*conductor*fresnel;
+        }
+    }
     if kind==19u||kind==21u{
         let env=reflect(d,n);
         let line=smoothstep(0.03,0.19,env.y);
         let shine=select(0.036,0.20,kind==21u);
-        col+=mix(vec3f(0.14,0.09,0.05),horizon(),line)*(shine+0.34*rim);
+        col+=mix(vec3f(0.14,0.09,0.05),horizon(),line)*(shine+0.34*rim)*(1.-coverage);
         col+=albedo*rim*ambient*1.6;
     }
     if kind==2u {
@@ -419,7 +438,15 @@ fn shade_scene(v:Varying)->vec4f{
         let base=mix(vec3f(0.012,0.126,0.199),vec3f(0.029,0.483,0.494),field(uv*0.11));
         let reflected_sky=horizon()*(0.39+0.35*wave);
         col=mix(base*(key+ambient),reflected_sky,pow(1.-NdotV,2.))+sunbeam()*(glint*1.94+0.58*smoothstep(1.28,1.47,wave));
+        if coverage>0. {
+            let light=reflection(p,normal,reflect(d,normal),0.092);
+            let fresnel=0.18+0.79*pow(1.-saturate(dot(normal,-d)),3.);
+            let water=mix(base*(0.63*key+ambient),light,fresnel)+sunbeam()*glint*0.71;
+            specular_view=light*coverage;
+            col=mix(col,water,coverage);
+        }
     }
+    if g.sun.w==2.{return vec4f(tone(specular_view),1.);}
     if kind==13u{
         let u=v.colour.x;
         let vdrop=v.colour.z;
