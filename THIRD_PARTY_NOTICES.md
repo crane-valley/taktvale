@@ -25,3 +25,7 @@ The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Ca
 | MIT | All other external packages in these lockfiles |
 
 When a lockfile or build target changes, inspect the resolved packages and their license files again. For each distributed build, include the applicable copyright and permission notices from the actual sources, including the Unicode data notice where applicable. Check the Rust runtime and any bundled native libraries separately.
+
+### Native play kit
+
+The [local kit](docs/play-kit.md) records its target-specific inventory and actual choices in `kit.json`. It copies the top-level notices and license files available in the resolved crates, plus the toolchain's library copyright report and license directory. For the pinned versions of gpu-alloc, gpu-alloc-types, gpu-descriptor, gpu-descriptor-types, naga, profiling, spirv and wgpu-core-deps-windows-linux-android, the registry packages omit a top-level license text. The [builder](viewer/examples/playkit/notices.rs) selects the declared Apache-2.0 option for these versions and supplies that text. The [CC0 1.0 Universal text](viewer/examples/playkit/CC0-1.0.txt) for hexf-parse 0.2.1 is copied verbatim from the Debian common license file `CC0-1.0`.

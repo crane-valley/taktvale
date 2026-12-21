@@ -1,0 +1,243 @@
+//! Prepare and exercise a native kit from a trusted source tree and local Cargo cache.
+mod notices;
+mod payload;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+const TARGET: &str = if cfg!(windows) {
+    "x86_64-pc-windows-msvc"
+} else {
+    "x86_64-unknown-linux-gnu"
+};
+const FLAGS: &str = if cfg!(windows) {
+    "-Ctarget-cpu=x86-64 -Ctarget-feature=+crt-static"
+} else {
+    "-Ctarget-cpu=x86-64"
+};
+const PROGRAMS: [(&str, &[&str]); 2] = [
+    ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
+    ("viewer", &["taktvale-3d", "taktvale-art"]),
+];
+
+fn run(cmd: &mut Command) -> Result<Vec<u8>> {
+    let result = cmd
+        .output()
+        .with_context(|| format!("Cannot run {:?}", cmd.get_program()))?;
+    ensure!(
+        result.status.success(),
+        "{:?} failed with {}: {}",
+        cmd.get_program(),
+        result.status,
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(result.stdout)
+}
+
+fn hash(path: &Path) -> Result<String> {
+    let mut digest = Sha256::new();
+    io::copy(&mut fs::File::open(path)?, &mut digest)?;
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
+    fn scan(base: &Path, path: &Path, files: &mut BTreeMap<String, String>) -> Result<()> {
+        for entry in fs::read_dir(path)? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                ensure!(
+                    entry.metadata()?.file_attributes() & 0x400 == 0,
+                    "Unexpected reparse point"
+                );
+            }
+            if kind.is_dir() {
+                scan(base, &path, files)?;
+            } else {
+                ensure!(kind.is_file(), "Unexpected link or special file");
+                let relative = path
+                    .strip_prefix(base)?
+                    .to_str()
+                    .context("Invalid filename")?
+                    .replace('\\', "/");
+                ensure!(
+                    files.insert(relative, hash(&path)?).is_none(),
+                    "Duplicate filename"
+                );
+            }
+        }
+        Ok(())
+    }
+    let mut files = BTreeMap::new();
+    scan(root, root, &mut files)?;
+    Ok(files)
+}
+
+fn binary(name: &str) -> String {
+    format!("{name}{}", env::consts::EXE_SUFFIX)
+}
+
+fn programs(root: &Path, stage: &Path) -> Result<Value> {
+    let rustc = String::from_utf8(run(Command::new("rustc").arg("-Vv"))?)?;
+    ensure!(
+        rustc.lines().any(|l| l == format!("host: {TARGET}"))
+            && rustc
+                .lines()
+                .any(|l| l == "commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0")
+            && cfg!(any(target_os = "windows", target_os = "linux")),
+        "Use the pinned native x64 toolchain on Windows or Linux"
+    );
+    let mut packages = Vec::new();
+    for (folder, names) in PROGRAMS {
+        let mut cargo = Command::new(env!("CARGO"));
+        let status = cargo
+            .current_dir(root.join(folder))
+            .args([
+                "build",
+                "--frozen",
+                "--release",
+                "--no-default-features",
+                "--bins",
+                "--target",
+                TARGET,
+            ])
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env("RUSTFLAGS", FLAGS)
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .status()?;
+        ensure!(status.success(), "Could not build {folder}");
+        let meta: Value = serde_json::from_slice(&run(Command::new(env!("CARGO"))
+            .current_dir(root.join(folder))
+            .args([
+                "metadata",
+                "--frozen",
+                "--no-default-features",
+                "--format-version",
+                "1",
+                "--filter-platform",
+                TARGET,
+            ]))?)?;
+        let release = Path::new(
+            meta["target_directory"]
+                .as_str()
+                .context("Missing target directory")?,
+        )
+        .join(TARGET)
+        .join("release");
+        for name in names {
+            fs::copy(release.join(binary(name)), stage.join(binary(name)))
+                .with_context(|| format!("Copy {name}"))?;
+        }
+        packages.extend(
+            meta["packages"]
+                .as_array()
+                .context("Missing package metadata")?
+                .iter()
+                .cloned(),
+        );
+    }
+    let licenses = notices::install(root, stage, &packages)?;
+    Ok(json!({"format":1,"target":TARGET,"rustc":rustc,"rustflags":FLAGS,"packages":licenses}))
+}
+
+fn tar() -> Result<Command> {
+    #[cfg(windows)]
+    return Ok(Command::new(
+        PathBuf::from(env::var_os("SystemRoot").context("Missing Windows root")?)
+            .join("System32/tar.exe"),
+    ));
+    #[cfg(not(windows))]
+    Ok(Command::new("tar"))
+}
+
+fn package(out: &Path, mesh: bool) -> Result<Value> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .context("Missing project root")?;
+    let stage = out.join("Taktvale");
+    fs::create_dir(out).context("Provide a new, private output directory")?;
+    fs::create_dir(&stage)?;
+    let mut manifest = programs(root, &stage)?;
+    manifest["mesh"] = payload::install(root, &stage, mesh)?;
+    manifest["files"] = json!(inventory(&stage)?);
+    fs::write(
+        stage.join("kit.json"),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
+    expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
+    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
+    let name = format!("taktvale-play-{TARGET}.{ext}");
+    let archive = out.join(&name);
+    let mut cmd = tar()?;
+    cmd.current_dir(out);
+    if cfg!(windows) {
+        cmd.args(["-a", "-cf"]);
+    } else {
+        cmd.arg("-czf");
+    }
+    run(cmd.arg(&name).arg("Taktvale"))?;
+    let extracted = out.join("install test");
+    fs::create_dir(&extracted)?;
+    run(tar()?.current_dir(&extracted).arg("-xf").arg(&archive))?;
+    let installed = extracted.join("Taktvale");
+    ensure!(
+        inventory(&installed)? == expected,
+        "Archive did not preserve the staged files"
+    );
+    payload::exercise(&installed, out, mesh)?;
+    ensure!(
+        inventory(&installed)? == expected,
+        "Probe modified the installation"
+    );
+    let digest = hash(&archive)?;
+    let dist = out.join("dist");
+    fs::create_dir(&dist)?;
+    fs::rename(&archive, dist.join(&name))?;
+    fs::write(
+        dist.join(format!("{name}.sha256")),
+        format!("{digest}  {name}\n"),
+    )?;
+    Ok(
+        json!({"format":1,"target":TARGET,"sha256":digest,"archive":name,"files":expected.len(),"mesh":mesh,
+        "crates":manifest["packages"].as_object().unwrap().len(),"installed_checks":true}),
+    )
+}
+
+fn main() -> Result<()> {
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let (dir, mesh) = match args.as_slice() {
+        [dir] if dir != "--mesh" => (dir, false),
+        [flag, dir] if flag == "--mesh" => (dir, true),
+        _ => bail!("Expected [--mesh] NEW_DIRECTORY"),
+    };
+    let out = std::path::absolute(PathBuf::from(dir))?;
+    println!("{}", package(&out, mesh)?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn built_in_files_have_distinct_paths() {
+        let mut set = std::collections::BTreeSet::new();
+        for (_, bins) in PROGRAMS {
+            for name in bins {
+                assert!(set.insert(binary(name)));
+            }
+        }
+        assert_eq!(set.len(), 5);
+    }
+}

@@ -10,6 +10,8 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 ## Try a sample
 
+[Build a native play kit](docs/play-kit.md) with five launchers, editable scenes, a recorded fight and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
+
 | Sample | What you can try on Windows and Linux |
 | --- | --- |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |

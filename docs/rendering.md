@@ -47,7 +47,8 @@ numerical agreement and keep screenshots out of automatic publication.
 
 Build the [native player](lantern-player.md#play-and-record) once for the
 traversal room, the [cooperative encounter](bellback-player.md) and the
-[settlement](alder-player.md).
+[settlement](alder-player.md). The [native play kit](play-kit.md)
+includes the three scenes and their camera plans in one archive.
 Put display options before the command. Capture directories must be new.
 
 ```sh

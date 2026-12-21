@@ -1,0 +1,185 @@
+use super::*;
+
+const MISSING: &[&str] = &[
+    "gpu-alloc-0.6.2",
+    "gpu-alloc-types-0.3.1",
+    "gpu-descriptor-0.3.2",
+    "gpu-descriptor-types-0.2.0",
+    "naga-26.0.0",
+    "profiling-1.0.18",
+    "spirv-0.3.0+sdk-1.3.268.0",
+    "wgpu-core-deps-windows-linux-android-26.0.0",
+];
+
+fn companion(file: &str) -> bool {
+    let upper = file.to_ascii_uppercase();
+    [
+        "LICENSE",
+        "LICENCE",
+        "NOTICE",
+        "COPYING",
+        "COPYRIGHT",
+        "UNLICENSE",
+    ]
+    .iter()
+    .any(|s| upper.starts_with(s))
+}
+
+fn checked_id(name: &str, ver: &str) -> Result<String> {
+    ensure!(
+        !name.is_empty()
+            && !ver.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            && ver
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b)),
+        "Invalid package name or version"
+    );
+    Ok(format!("{name}-{ver}"))
+}
+
+fn choice(name: &str, expression: &str) -> Result<&'static str> {
+    if MISSING.contains(&name) && matches!(expression, "Apache-2.0" | "MIT OR Apache-2.0") {
+        return Ok("Apache-2.0");
+    }
+    Ok(match expression {
+        "(MIT OR Apache-2.0) AND Unicode-3.0" => "MIT AND Unicode-3.0",
+        "Apache-2.0 AND MIT" => "Apache-2.0 AND MIT",
+        "Apache-2.0" => "Apache-2.0",
+        "ISC" => "ISC",
+        "Zlib" => "Zlib",
+        "CC0-1.0" if name == "hexf-parse-0.2.1" => "CC0-1.0",
+        "MIT"
+        | "MIT OR Apache-2.0"
+        | "MIT/Apache-2.0"
+        | "Apache-2.0/MIT"
+        | "Unlicense OR MIT"
+        | "Apache-2.0 OR MIT"
+        | "0BSD OR MIT OR Apache-2.0"
+        | "BSD-2-Clause OR Apache-2.0 OR MIT"
+        | "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        | "Zlib OR Apache-2.0 OR MIT"
+        | "MIT OR Zlib OR Apache-2.0"
+        | "MIT OR Apache-2.0 OR Zlib" => "MIT",
+        _ => bail!("Review license for {name}: {expression}"),
+    })
+}
+
+fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> Result<()> {
+    fs::create_dir(out)?;
+    let mut texts = Vec::new();
+    for item in fs::read_dir(crate_dir)? {
+        let item = item?;
+        let file = item.file_name();
+        let Some(name) = file.to_str() else { continue };
+        if companion(name) && item.file_type()?.is_file() {
+            fs::copy(item.path(), out.join(name))?;
+            texts.push(name.to_ascii_uppercase());
+        }
+    }
+    if terms == "CC0-1.0" {
+        fs::write(out.join("CC0-1.0.txt"), include_bytes!("CC0-1.0.txt"))?;
+    } else if terms == "Apache-2.0" && MISSING.contains(&id) {
+        fs::copy(root.join("LICENSE"), out.join("Apache-2.0.txt"))?;
+    } else {
+        ensure!(
+            texts
+                .iter()
+                .any(|n| n.starts_with("LICEN") || n.starts_with("COPYING")),
+            "Review missing license for {id}"
+        );
+        if terms.contains("Unicode-3.0") {
+            ensure!(
+                texts.iter().any(|t| t.contains("UNICODE")),
+                "Missing Unicode terms"
+            );
+        }
+        if terms == "Apache-2.0 AND MIT" {
+            ensure!(
+                texts.iter().any(|t| t.contains("MIT")) && texts.len() > 1,
+                "Missing combined terms for {id}"
+            );
+        }
+    }
+    Ok(())
+}
+
+pub fn install(root: &Path, stage: &Path, packages: &[Value]) -> Result<Value> {
+    for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
+        fs::copy(root.join(name), stage.join(name))?;
+    }
+    let licenses = stage.join("licenses");
+    fs::create_dir(&licenses)?;
+    let mut index = serde_json::Map::new();
+    for p in packages {
+        let name = p["name"].as_str().context("Missing crate name")?;
+        if p["source"].is_null() {
+            ensure!(
+                matches!(
+                    name,
+                    "taktvale-action" | "taktvale-viewer" | "taktvale-history"
+                ),
+                "Review local crate {name}"
+            );
+            continue;
+        }
+        ensure!(
+            p["source"] == "registry+https://github.com/rust-lang/crates.io-index",
+            "Review new crate source"
+        );
+        let id = checked_id(name, p["version"].as_str().context("Missing version")?)?;
+        let terms = choice(&id, p["license"].as_str().context("Missing license")?)?;
+        let entry = json!({"license":p["license"],"terms":terms,"repository":p["repository"],"authors":p["authors"]});
+        if let Some(found) = index.get(&id) {
+            ensure!(found == &entry, "Conflicting metadata for {id}");
+            continue;
+        }
+        let parent = Path::new(p["manifest_path"].as_str().context("Missing manifest")?)
+            .parent()
+            .context("Missing directory")?;
+        package(root, parent, &licenses.join(&id), &id, terms)?;
+        index.insert(id, entry);
+    }
+    let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
+    let dir = Path::new(sysroot.trim()).join("share/doc/rust");
+    fs::copy(
+        dir.join("COPYRIGHT-library.html"),
+        licenses.join("COPYRIGHT-library.html"),
+    )?;
+    let dest = licenses.join("licenses");
+    fs::create_dir(&dest)?;
+    for item in fs::read_dir(dir.join("licenses"))? {
+        let item = item?;
+        ensure!(
+            item.file_type()?.is_file(),
+            "Unexpected compiler license path"
+        );
+        fs::copy(item.path(), dest.join(item.file_name()))?;
+    }
+    Ok(Value::Object(index))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn review_unknown_terms_and_dependencies() {
+        assert_eq!(
+            choice("naga-26.0.0", "MIT OR Apache-2.0").unwrap(),
+            "Apache-2.0"
+        );
+        assert!(choice("hexf-parse-0.2.2", "CC0-1.0").is_err());
+        assert!(choice("demo-1.0.0", "MIT AND GPL-3.0").is_err());
+        for (n, v) in [
+            ("../file", "1.0"),
+            ("foo/bar", "1"),
+            ("file", "1/../../a"),
+            ("foo", "1:0"),
+        ] {
+            assert!(checked_id(n, v).is_err());
+        }
+        assert!(checked_id("spirv", "0.3.0+sdk-1.3.268.0").is_ok());
+        assert!(companion("NOTICES.md"));
+    }
+}
