@@ -4,16 +4,21 @@ use crate::forest_pack::{Pack, Surface};
 const GROUND: [&str; 4] = ["trail", "litter", "river", "lichen"];
 const SURFACE_BUDGET: u64 = 400 << 20;
 
+#[derive(Clone, Copy)]
 struct Plan<'a> {
     pack: &'a Pack,
-    names: &'a [&'a str],
+    key: &'a str,
     source: &'a Surface,
     skip: u32,
 }
 
 impl Plan<'_> {
-    fn key(&self) -> &str {
-        self.names[0]
+    fn names(&self) -> &[&str] {
+        if self.key == "trail" {
+            &GROUND
+        } else {
+            std::slice::from_ref(&self.key)
+        }
     }
 
     fn side(&self) -> u32 {
@@ -25,11 +30,11 @@ impl Plan<'_> {
     }
 
     fn layers(&self) -> u32 {
-        self.names.len() as u32
+        self.names().len() as u32
     }
 
     fn flags(&self) -> [u8; 16] {
-        let name = self.key();
+        let name = self.key;
         [
             self.source.cutout,
             name.contains("-far-"),
@@ -43,7 +48,7 @@ impl Plan<'_> {
     }
 
     fn visit_mips(&self, mut visit: impl FnMut(u32, usize, u32, u32, &[u8])) -> Result<()> {
-        for (layer, name) in self.names.iter().enumerate() {
+        for (layer, name) in self.names().iter().enumerate() {
             let source = self
                 .pack
                 .index
@@ -82,25 +87,25 @@ fn layer_mips(
     Ok(())
 }
 
-fn plans(pack: &Pack, lean: bool, mut visit: impl FnMut(Plan<'_>) -> Result<()>) -> Result<()> {
+fn material_plans(pack: &Pack, lean: bool) -> Result<impl Iterator<Item = Plan<'_>>> {
     let materials = &pack.index.materials;
     ensure!(
         materials.values().map(|m| m.region.length).sum::<u64>() <= SURFACE_BUDGET,
         "Surface budget exceeded"
     );
-    for (key, source) in materials {
-        if GROUND[1..].contains(&key.as_str()) {
-            continue;
-        }
-        let single = [key.as_str()];
-        let names: &[&str] = if key == "trail" { &GROUND } else { &single };
-        visit(Plan {
+    Ok(materials
+        .iter()
+        .filter(|(key, _)| !GROUND[1..].contains(&key.as_str()))
+        .map(move |(key, source)| Plan {
             pack,
-            names,
+            key,
             source,
             skip: u32::from(lean && source.size >= 1024),
-        })?;
-    }
+        }))
+}
+
+fn check_bindings(pack: &Pack) -> Result<()> {
+    let materials = &pack.index.materials;
     let bindable = |key| !GROUND[1..].contains(&key) && materials.contains_key(key);
     ensure!(
         ["trail", "pine", "linen"].into_iter().all(bindable)
@@ -113,21 +118,12 @@ fn plans(pack: &Pack, lean: bool, mut visit: impl FnMut(Plan<'_>) -> Result<()>)
     Ok(())
 }
 
-/// Three texture planes, each tightly packed in layer then mip order.
-#[cfg(all(
-    target_os = "windows",
-    target_arch = "x86_64",
-    feature = "native-forest"
-))]
-pub(super) struct Material<'a> {
-    pub key: &'a str,
-    pub side: u32,
-    pub mips: u32,
-    pub layers: u32,
-    pub colour: Vec<u8>,
-    pub normals: Vec<u8>,
-    pub packed: Vec<u8>,
-    pub flags: [u8; 16],
+#[cfg(not(fir_creek_standalone))]
+fn plans(pack: &Pack, lean: bool, mut visit: impl FnMut(Plan<'_>) -> Result<()>) -> Result<()> {
+    for plan in material_plans(pack, lean)? {
+        visit(plan)?;
+    }
+    check_bindings(pack)
 }
 
 #[cfg(all(
@@ -135,29 +131,13 @@ pub(super) struct Material<'a> {
     target_arch = "x86_64",
     feature = "native-forest"
 ))]
-pub(super) fn materials(
-    pack: &Pack,
-    lean: bool,
-    mut upload: impl FnMut(Material<'_>) -> Result<()>,
-) -> Result<()> {
-    plans(pack, lean, |plan| {
-        let top = plan.skip * plan.source.size.pow(2);
-        let bytes_per_plane = (plan.source.plane_bytes() - top as usize) * plan.names.len();
-        let mut planes = std::array::from_fn(|_| Vec::with_capacity(bytes_per_plane));
-        plan.visit_mips(|_, plane, _, _, pixels| planes[plane].extend_from_slice(pixels))?;
-        let [colour, normals, packed] = planes;
-        upload(Material {
-            key: plan.key(),
-            side: plan.side(),
-            mips: plan.mips(),
-            layers: plan.layers(),
-            colour,
-            normals,
-            packed,
-            flags: plan.flags(),
-        })
-    })
-}
+mod native;
+#[cfg(all(
+    target_os = "windows",
+    target_arch = "x86_64",
+    feature = "native-forest"
+))]
+pub(super) use native::materials;
 
 /// Unpadded texture subresources in mip order, with one array layer.
 pub(super) struct Image {
@@ -318,7 +298,7 @@ impl Surfaces {
                 gpu.queue.submit([]);
                 queued = 0;
             }
-            maps.insert(plan.key().into(), bind);
+            maps.insert(plan.key.into(), bind);
             Ok(())
         })?;
         let image = sky_data(site)?;

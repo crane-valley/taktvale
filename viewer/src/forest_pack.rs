@@ -261,6 +261,9 @@ impl Pack {
         file.seek(SeekFrom::Start(region.start))?;
         let mut data = vec![0; region.length as usize];
         file.read_exact(&mut data)?;
+        // Reading this range is complete. Hash its private snapshot without
+        // holding the archive cursor while another reader seeks and reads.
+        drop(file);
         ensure!(
             format!("{:x}", Sha256::digest(&data)) == region.digest,
             "Pack data checksum mismatch at {}",

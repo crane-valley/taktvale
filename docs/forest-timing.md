@@ -163,6 +163,66 @@ repeat. A 180-frame window tour with a 60 FPS limit produced 180 valid
 GPU rows and 59.99 frame starts per second. The serial, debug, GPU
 validation and CPU-only controls also kept row and byte counts consistent.
 
+### Material preparation before the first frame
+
+The native renderer can read the next materials while hashing earlier
+ones and sending verified planes to the device. The TVF cursor stays
+locked for each seek and read. Each worker verifies its own byte vector
+against the original SHA-256 digest before the GPU owner can use it.
+Single-layer materials borrow the three contiguous mip chains from this
+vector. The four ground layers still need repacking. Uploads and errors
+reach the owner in directory key order. A failed upload stops admission
+and joins the workers.
+
+Read `direct.setup.material_load` in a native trace. The loader requests
+up to five workers, leaving at least one logical CPU for the caller. It uses fewer
+when parallelism or thread creation is limited and falls back to serial
+loading when `workers` is zero. At most one material per worker plus the
+current upload can be outstanding. `peak_reserved_bytes` tracks the
+largest sum of estimated CPU payload sizes in this window. Each
+reservation covers a whole input region and, for ground, the packed
+output planes. The window is limited to 96 MiB. A material that would
+exceed that on its own runs alone. Allocator overhead, OS caches,
+thread stacks, GPU staging and driver memory are outside this count.
+
+`read_prepare_upload_ns` covers the material loop, including any
+mid-loop upload waits. Use `setup_ns.renderer` for the larger interval
+that also includes device setup, sky data, the final upload flush and
+pipeline creation. Both intervals precede the warmup frame.
+
+Compare dedicated Windows x64 release builds at `1592e0b` and with
+this change on an i5-13500 and RTX 4070 Ti (621.47). Use
+`--quality full creek --size 1080 trace PACK queued 16 walk`
+and repeat with Lean. Start a fresh process for each run and alternate
+the order in ten pairs per preset. The runs reused the same files without flushing the OS cache.
+Times below are nearest-rank milliseconds, before → after.
+
+| Preset | Renderer p50 | Renderer p95 | Material loop p50 after | Peak reserved after |
+| --- | ---: | ---: | ---: | ---: |
+| Full | 970.5 → 725.2 | 1,040.9 → 782.8 | 258.1 | 100,663,200 B |
+| Lean | 762.5 → 562.1 | 794.0 → 595.8 | 172.8 | 92,274,528 B |
+
+All 20 pairs improved for renderer setup with five workers. The Full
+warmup frame p95 rose from 46.6 to 60.9 ms. With ten samples p95
+is the maximum. These results do not measure cold storage, time to
+display or sustained frame rate. In a separate single-binary trial
+with eight repetitions per mode, Full renderer p50 was 1,006.6 ms
+with the old material copies, 933.4 with borrowing alone, 823.1 with
+one worker and 744.8 with two. A four-run sweep with two through five
+workers favored five for both presets on this PC. Revisit concurrency
+on smaller CPUs and slower storage.
+
+For a CPU check, set `TAKTVALE_TEST_FIR_CREEK_PACK` to the pack path
+and run this from `viewer/fir-creek` on Windows with the SDK configured.
+
+```text
+cargo test --frozen --release compare_materials_to_the_reference_mip_walk -- --ignored
+```
+
+The test checks both presets against the reference mip visitor,
+including all three plane digests and the order of material metadata.
+It also exercises upload cancellation and two bad region digests.
+
 ### First-frame mesh batches
 
 On the native path, small pages requested together at startup can

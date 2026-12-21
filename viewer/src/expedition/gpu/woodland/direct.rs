@@ -68,12 +68,9 @@ impl Device {
             ..Default::default()
         })?;
         let mut texture_bytes = 0;
-        maps::materials(&site.pack, look.lean, |m| {
-            let planes = [
-                m.colour.as_slice(),
-                m.normals.as_slice(),
-                m.packed.as_slice(),
-            ];
+        let material_start = Instant::now();
+        let loading = maps::materials(&site.pack, look.lean, |m| {
+            let planes = m.planes;
             texture_bytes += planes.iter().map(|p| p.len() as u64).sum::<u64>();
             upload
                 .material(forest::Material {
@@ -86,6 +83,7 @@ impl Device {
                 })
                 .with_context(|| format!("Uploading {}", m.key))
         })?;
+        let material_ns = material_start.elapsed().as_nanos();
         let sky = maps::sky_data(&site)?;
         let ambient = maps::ambient_data(&site);
         texture_bytes += sky.data.len() as u64;
@@ -95,7 +93,12 @@ impl Device {
         } else {
             upload.offscreen(size, look.lean, image(&sky), image(&ambient))?
         };
-        let info = backend.info()?;
+        let mut info = backend.info()?;
+        info["material_load"] = json!({
+            "workers":loading.workers,
+            "read_prepare_upload_ns":material_ns,
+            "peak_reserved_bytes":loading.peak,
+        });
         let a = &info["adapter"];
         ensure!(
             a["name"].is_string() && a["backend"] == "D3D12" && a["software"] == false,
