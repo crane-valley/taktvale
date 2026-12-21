@@ -238,6 +238,88 @@ when timestamps are enabled. There is no extra completion wait per frame.
 GPU rows. Per-stage CPU and GPU values can overlap. Summing them does not
 produce a frame time.
 
+### Mesh transfer and slot reuse
+
+Look at `dynamic_upload` when a frame stages individual pages. This
+includes individual pages outside the initial batches during warmup.
+Its `pages`, `arena_pages` and `arena_bytes` distinguish requests from
+the count and payload bytes that fit in shared staging memory. Under
+`cpu_ns`, inspect UPLOAD allocation (`upload_create_ns`), CPU mapping
+(`map_ns`, `copy_ns`, `unmap_ns`), DEFAULT allocation
+(`default_create_ns`) and GPU command recording (`record_ns`).
+These are sums over individual pages within `upload_ns`. Use
+`gpu.mesh_ns` to measure execution on the direct queue.
+
+When a trace retires a slot it also reports `retire_before` for prior
+work on that slot or `retire_after` for a synchronous completion.
+Each has `fence_wait_ns`, `timestamps_ns`, `release_ns` and
+`released_refs`. The last two include temporary uploads and evicted
+resource references. Other references may keep an allocation alive.
+Final draining after a queued trace lies outside these frame rows.
+
+On an RTX 4070 Ti (621.47) and i5-13500, a 198,468-byte transfer
+took 7.890 ms on the CPU, including 7.507 ms in UPLOAD creation.
+The GPU transfer took 0.011 ms. This was one of six pairs of Full
+and Lean 480-frame walks at 1080p testing 256 KiB per slot. It shows
+one source of long uploads. The [previous](#matched-traces)
+outliers had no per-allocation timing.
+
+We compared three staging strategies in one instrumented release build
+of the dedicated renderer from `8613dd1`. Rotate the starting strategy
+through three rounds at each preset. Run `creek --size hd trace PACK
+queued 96 walk` with the reference pack at Full and Lean. These shorter
+walks include adjacent requests for 1,301,544 and 8,275,392 bytes in
+Full. Compare CPU upload times across 54 post-warmup transfer frames
+per strategy. Each handled 57 pages. Times are in milliseconds.
+
+| Strategy | Pages using shared memory | CPU upload p50 | p95 | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| One temporary UPLOAD per page | 0 | 0.688 | 1.680 | 2.271 |
+| 256 KiB per slot | 18 | 0.730 | 1.824 | 2.234 |
+| Shared 9 MiB | 54 | 0.495 | 1.832 | 1.969 |
+
+The shared buffer reduced median time. Its p95 rose. DEFAULT allocation
+p95 rose from 0.621 to 0.875 ms. Map and unmap medians together stayed
+under 0.005 ms in each strategy. Keep explicit write ranges and
+[map and unmap](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map)
+each upload. The diagnostic selector was local to the experiment.
+
+The [native player](../rhi/d3d12/src/forest/scene/page_stage.rs)
+uses a single [fence-tracked upload ring](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management)
+per scene. Each part remains reserved until its slot is acquired again
+after retirement. Try the current offset, then the beginning. Restart at
+zero when the last active span retires. Full uses 10 MiB to cover the
+consecutive pair above. Lean uses 4 MiB for a largest observed request
+of 3,114,972 bytes. See `direct.setup.mesh_upload_arena_bytes` for the
+actual allocation. If the device runs out of memory during this
+allocation or a page has no contiguous free range, use the temporary
+path. First-frame batches and individual mesh lifetimes are unchanged.
+The direct queue keeps the same number of frame slots and waits.
+
+Repeat the 96-frame comparison against `1eb6af5` with the final
+10 and 4 MiB limits. Alternate the starting build over three pairs per
+preset. All 57 individual pages used shared staging after warmup.
+With identical camera and lighting inputs, total upload bytes matched.
+Background arrivals changed the main triangle count at two of 576
+paired samples, at ticks 78 and 88. Those frames used different numbers
+of lower-detail instances. Account for this when comparing frame costs.
+
+| Walk | Transfer frames per build | CPU upload p50 | CPU upload p95 | Frame p99 | Frame maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full | 30 | 0.952 → 0.655 | 2.301 → 1.688 | 7.429 → 6.806 | 8.988 → 20.565 |
+| Lean | 24 | 0.760 → 0.460 | 1.250 → 0.812 | 3.630 → 3.323 | 4.411 → 9.809 |
+
+The frame columns include all 288 measured samples per build per
+preset. Both maxima rose. The longest Full frame at tick 205 spent
+10.237 ms allocating an 8,631,840-byte DEFAULT resource, despite
+successful staging reuse. Its GPU mesh interval was 0.373 ms. The
+longest Lean frame had zero uploads and spent 9.028 ms waiting for a
+slot. Treat these short traces as diagnostics. A separate settled
+`--wind gale creek --size hd clip PACK walk 152 8 8 NEW_DIR` and
+retake matched all 7,372,800 pixels. The debug layer and GPU validation
+also covered 16-frame walks with forced temporary uploads due to
+faster camera motion, in queued and serial mode respectively.
+
 ### A walk with background loads
 
 On a Windows x64 RTX 4070 Ti with driver 621.47, run Full at 1920 × 1080

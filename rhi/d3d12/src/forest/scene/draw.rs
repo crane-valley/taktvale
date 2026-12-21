@@ -575,6 +575,7 @@ pub(super) fn record(
     s.targets.inputs(i, slot, frame.wind)?;
     mark(slot, time);
     s.pages.measuring = options.measure_stream;
+    s.pages.start_slot(i);
     packets(d, slot, s, frame)?;
     let ctx = ContextState {
         slots: &s.slots[i],

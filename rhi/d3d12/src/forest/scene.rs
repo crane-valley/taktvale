@@ -13,7 +13,7 @@ use super::{
 use crate::{
     IN_FLIGHT, Options, Presentation,
     platform::Platform,
-    queue::{Lifetime, Queue, Slot},
+    queue::{Lifetime, Queue, RetireCpu, Slot},
     resource::{buffer, transition},
     surface::{self, Surface},
     transfer,
@@ -94,6 +94,10 @@ pub struct PageWork {
     pub pages: u32,
     pub bytes: u64,
     pub upload_ns: u64,
+    pub dynamic_pages: u32,
+    pub arena_pages: u32,
+    pub arena_bytes: u64,
+    pub upload_cpu: MeshUploadCpu,
     pub index_ns: u64,
 }
 
@@ -153,6 +157,7 @@ pub struct Submission {
     pub presentation: Option<Presentation>,
     pub pixels: Option<Vec<u8>>,
     pub page_work: PageWork,
+    pub retire_after: Option<RetireCpu>,
     pub indexed: Vec<DrawStats>,
 }
 
@@ -283,7 +288,7 @@ impl Upload {
             tables,
             slots,
             pipeline_us,
-            pages: Pages::default(),
+            pages: Pages::new(device, lean)?,
             packets: Default::default(),
             probe: None,
             rows: [None; IN_FLIGHT],
@@ -330,6 +335,7 @@ impl Creek {
             "adapter":self.0.platform.describe()?,
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
             "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some()),
+            "mesh_upload_arena_bytes":s.pages.arena_bytes(),
             "history_bytes":if s.accumulate.is_some(){u64::from(s.targets.size[0])*u64::from(s.targets.size[1])*32+32768}else{0},
             "output": if s.surface.is_some() { "Bgra8UnormSrgb" } else { "Rgba8UnormSrgb" },
         }))
@@ -389,12 +395,16 @@ impl Creek {
         Ok(true)
     }
     fn retire(&mut self, i: usize) -> Result<()> {
+        self.retire_with_cpu(i, None).map(|_| ())
+    }
+
+    fn retire_with_cpu(&mut self, i: usize, cpu: Option<&mut RetireCpu>) -> Result<bool> {
         let Lifetime {
             platform,
             queue,
             resources,
         } = &mut self.0;
-        if let Some((_, times)) = queue.retire(platform, i)? {
+        if let Some((_, times)) = queue.retire_with_cpu(platform, i, cpu)? {
             if let Some(row) = resources.rows[i].take() {
                 resources
                     .pending
@@ -403,11 +413,18 @@ impl Creek {
             if platform.validation != crate::Validation::Off {
                 ensure!(platform.check_messages()? == 0, "D3D12 validation warnings");
             }
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
     pub fn ready(&mut self) -> Result<()> {
         self.retire(self.0.queue.index())
+    }
+    pub fn ready_measured(&mut self) -> Result<Option<RetireCpu>> {
+        let mut cpu = RetireCpu::default();
+        Ok(self
+            .retire_with_cpu(self.0.queue.index(), Some(&mut cpu))?
+            .then_some(cpu))
     }
     pub fn drain(&mut self) -> Result<()> {
         for i in 0..IN_FLIGHT {
@@ -454,8 +471,14 @@ impl Creek {
             let status = s.surface.as_ref().map(Surface::present).transpose()?;
             Ok((submitted, status, Instant::now()))
         })?;
+        let mut retire_after = None;
         let pixels = if options.capture || options.wait {
-            self.retire(i)?;
+            if options.measure_stream {
+                let mut cpu = RetireCpu::default();
+                retire_after = self.retire_with_cpu(i, Some(&mut cpu))?.then_some(cpu);
+            } else {
+                self.retire(i)?;
+            }
             if let Some(readback) = self.0.resources.readbacks[i].take() {
                 // SAFETY: This frame's fence covers the readback copy.
                 Some(unsafe { readback.packed()? })
@@ -480,6 +503,7 @@ impl Creek {
             presentation,
             pixels,
             page_work,
+            retire_after,
         })
     }
 }

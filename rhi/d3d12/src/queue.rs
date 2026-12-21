@@ -53,6 +53,18 @@ impl Slot {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(
+    not(feature = "forest"),
+    expect(dead_code, reason = "Only forest traces read slot retirement timings")
+)]
+pub struct RetireCpu {
+    pub fence_wait_ns: u64,
+    pub timestamps_ns: u64,
+    pub release_ns: u64,
+    pub released_refs: usize,
+}
+
 pub(crate) struct Queue {
     pub raw: ID3D12CommandQueue,
     pub frequency: u64,
@@ -135,16 +147,37 @@ impl Queue {
     }
 
     pub fn retire(&mut self, platform: &Platform, index: usize) -> Result<Option<(u64, Vec<u64>)>> {
-        let slot = &mut self.slots[index];
-        let value = slot.fence;
+        self.retire_with_cpu(platform, index, None)
+    }
+
+    pub fn retire_with_cpu(
+        &mut self,
+        platform: &Platform,
+        index: usize,
+        cpu: Option<&mut RetireCpu>,
+    ) -> Result<Option<(u64, Vec<u64>)>> {
+        let value = self.slots[index].fence;
         if value == 0 {
             return Ok(None);
         }
+        let start = cpu.as_ref().map(|_| Instant::now());
         self.wait(platform, value)?;
+        let waited = start.map(|_| Instant::now());
         let slot = &mut self.slots[index];
         // SAFETY: The fence was signalled after the slot's timestamp resolve.
         let times = unsafe { slot.stamps.read(self.frequency)? };
+        let read = start.map(|_| Instant::now());
+        let released_refs = slot.uploads.len();
         slot.uploads.clear();
+        if let (Some(cpu), Some(start), Some(waited), Some(read)) = (cpu, start, waited, read) {
+            let release_ns = read.elapsed().as_nanos() as u64;
+            *cpu = RetireCpu {
+                fence_wait_ns: waited.duration_since(start).as_nanos() as u64,
+                timestamps_ns: read.duration_since(waited).as_nanos() as u64,
+                release_ns,
+                released_refs,
+            };
+        }
         slot.fence = 0;
         Ok(Some((value, times)))
     }

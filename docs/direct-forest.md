@@ -31,6 +31,14 @@ runtime `--dxc` overrides. It supports `creek`, `look`, `trees`, `cover`,
 `effects` and `wind`. Use the [capture workflow](fir-creek.md#photograph-retake-and-check)
 with the same JSON files for offline changes, albums and clips.
 
+For a quick edit, start with `creek validate`. To check framing, take a
+single `--size hd` shot. For interactive debugging, use
+`& $Fir --quality lean creek --size hd --fps 30 play $Pack`.
+The cap affects presentation. The simulation still advances at 60 Hz.
+Lean changes detail and lighting, so review the final shot at the intended
+quality. Offscreen traces run unpaced. Keep those short when checking
+the [per-page upload fields](forest-timing.md#mesh-transfer-and-slot-reuse).
+
 ## Build and run
 
 To compare three renderers, build the combined viewer. It still defaults
