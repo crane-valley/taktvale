@@ -44,7 +44,7 @@ impl Backend {
     pub(super) fn feature(self) -> &'static str {
         match self {
             Self::Reference => "fir-creek",
-            Self::Native => "native-forest",
+            Self::Native => "fir-creek,native-forest",
         }
     }
 
@@ -291,7 +291,7 @@ mod tests {
         for key in ["pack", "scene", "effects", "display"] {
             assert_eq!(native_manifest[key], reference_manifest[key]);
         }
-        assert_eq!(Backend::Native.feature(), "native-forest");
+        assert_eq!(Backend::Native.feature(), "fir-creek,native-forest");
         assert_eq!(Backend::Native.label(), "fir-creek-native");
         assert!(Backend::Native.guide().contains("creek --backend native"));
     }

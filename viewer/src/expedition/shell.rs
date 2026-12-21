@@ -1,7 +1,12 @@
 mod pacing;
+#[cfg(fir_creek_standalone)]
+type DefaultDevice = crate::creek::Client;
+#[cfg(not(fir_creek_standalone))]
+type DefaultDevice = Gpu;
+#[cfg(not(fir_creek_standalone))]
+use crate::gpu::Gpu;
 use crate::{
     Controls,
-    gpu::Gpu,
     math::{Camera, View},
     mesh::Mesh,
 };
@@ -21,7 +26,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-pub trait Screen<D = Gpu> {
+pub trait Screen<D = DefaultDevice> {
     fn title(&self) -> &'static str;
     fn controls(&mut self) -> &mut Controls;
     fn camera(&mut self) -> &mut Camera;
@@ -75,6 +80,7 @@ pub(crate) trait DisplayDevice: Sized {
     fn cycle_bounces(&mut self) -> String;
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl DisplayDevice for Gpu {
     fn open(window: Arc<Window>, mesh: &Mesh) -> Result<Self> {
         pollster::block_on(Gpu::new(Some(window), mesh))
@@ -463,6 +469,7 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub fn run<G: Screen>(game: G, smoke: bool) -> Result<G> {
     run_with::<Gpu, G>(game, smoke)
 }

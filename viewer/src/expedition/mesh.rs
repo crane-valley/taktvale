@@ -40,20 +40,27 @@ pub struct Mesh {
     #[cfg(feature = "fir-creek")]
     pub creek_timestamps: bool,
     #[cfg(feature = "fir-creek")]
+    #[cfg(not(fir_creek_standalone))]
     pub creek_backend: crate::gpu::backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_native: Option<taktvale_d3d12::Validation>,
+    #[cfg(not(fir_creek_standalone))]
     pub build: Option<Box<crate::stream::Build>>,
+    #[cfg(not(fir_creek_standalone))]
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,
     pub forest: bool,
+    #[cfg(not(fir_creek_standalone))]
     pub bed: Option<Box<crate::cover::Bed>>,
     pub plants: Vec<crate::forest::Plant>,
     pub sources: Vec<crate::particles::Source>,
     pub gusts: Vec<crate::wind::Gust>,
+    #[cfg(not(fir_creek_standalone))]
     pub pages: Vec<std::sync::Arc<crate::gpu::pages::Page>>,
+    #[cfg(not(fir_creek_standalone))]
     pub ahead: Vec<std::sync::Arc<crate::gpu::pages::Page>>,
     pub retained: Option<std::sync::Arc<Vec<u8>>>,
+    #[cfg(not(fir_creek_standalone))]
     pub draws: Vec<crate::rig::Draw>,
     pub lights: Vec<crate::lighting::Lamp>,
     pub feet: Vec<(V, f32)>,
@@ -70,6 +77,7 @@ impl Mesh {
                 bytes.copy_from_slice(&(p + x).to_ne_bytes());
             }
         }
+        #[cfg(not(fir_creek_standalone))]
         for draw in &mut self.draws {
             draw.translate(delta);
         }

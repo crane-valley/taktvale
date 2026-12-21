@@ -26,6 +26,7 @@ trait Storage: Clone + Send + 'static {
     fn size(buffer: &Self::Blob) -> u64;
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl Storage for Device {
     type Blob = Buffer;
 
@@ -94,6 +95,7 @@ impl<S: Storage> Model<S> {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl Model<Device> {
     fn draw(&self, pass: &mut RenderPass<'_>, maps: &Surfaces, items: &Range<u32>) {
         for piece in &self.pieces {
@@ -293,11 +295,13 @@ impl<S: Storage> Core<S> {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub struct Stream {
     core: Core<Device>,
     buffer: Buffer,
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl Stream {
     pub fn new(gpu: &Gpu, site: &Site) -> Result<Self> {
         let core = Core::new(gpu.device.clone(), gpu.look.lean, site)?;

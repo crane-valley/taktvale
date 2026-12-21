@@ -19,7 +19,7 @@ pub use probe::check;
 const SETTINGS: usize = 176;
 const SPROUT: usize = 32;
 const INDIRECT: usize = 32;
-pub(crate) const KERNEL: &str = include_str!("scatter.wgsl");
+use super::KERNEL;
 
 fn shape(lean: bool) -> Vec<u8> {
     let mut mesh = Mesh::default();

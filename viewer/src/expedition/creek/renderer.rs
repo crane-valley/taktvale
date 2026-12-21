@@ -1,8 +1,10 @@
 //! Select a forest client once per run. The reference paths retain their own device.
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
 use crate::gpu::woodland::direct;
+#[cfg(not(fir_creek_standalone))]
+use crate::gpu::{Gpu, backend};
 use crate::{
-    gpu::{Frame, Gpu, backend, timing},
+    gpu::{Frame, timing},
     mesh::Mesh,
     shell::{DisplayDevice, Playback},
 };
@@ -12,12 +14,15 @@ use std::{sync::Arc, time::Instant};
 use winit::window::Window;
 
 pub(super) struct Selection {
+    #[cfg(not(fir_creek_standalone))]
     pub reference: backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub native: Option<taktvale_d3d12::Validation>,
 }
 impl Selection {
     pub fn parse(name: Option<&str>, dxc: Option<&str>, validation: Option<&str>) -> Result<Self> {
+        #[cfg(fir_creek_standalone)]
+        let name = name.or(Some("native"));
         if name == Some("native") {
             ensure!(
                 dxc.is_none(),
@@ -33,6 +38,7 @@ impl Selection {
                     _ => anyhow::bail!("Choose --validation debug or gpu"),
                 };
                 return Ok(Self {
+                    #[cfg(not(fir_creek_standalone))]
                     reference: Default::default(),
                     native: Some(mode),
                 });
@@ -40,39 +46,63 @@ impl Selection {
             #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
             anyhow::bail!("Native D3D12 needs Windows x64 and --features native-forest");
         }
-        ensure!(
-            validation.is_none(),
-            "--validation requires --backend native"
-        );
-        Ok(Self {
-            reference: backend::Selection::parse(name, dxc)?,
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            native: None,
-        })
+        #[cfg(fir_creek_standalone)]
+        anyhow::bail!("The standalone Fir Creek player supports only --backend native");
+        #[cfg(not(fir_creek_standalone))]
+        {
+            ensure!(
+                validation.is_none(),
+                "--validation requires --backend native"
+            );
+            Ok(Self {
+                reference: backend::Selection::parse(name, dxc)?,
+                #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+                native: None,
+            })
+        }
     }
 }
 
-pub(super) enum Client {
+pub(crate) enum Client {
+    #[cfg(not(fir_creek_standalone))]
     Reference(Box<Gpu>, Option<wgpu::TextureView>),
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     Native(Box<direct::Device>),
 }
 
+macro_rules! dispatch {
+    ($client:expr, $method:ident($($arg:expr),*)) => {
+        match $client {
+            #[cfg(not(fir_creek_standalone))]
+            Client::Reference(gpu, _) => gpu.$method($($arg),*),
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            Client::Native(gpu) => gpu.$method($($arg),*),
+        }
+    };
+}
+
 impl Client {
-    pub(super) fn camera(mesh: &Mesh, size: [u32; 2], benchmark: bool) -> Result<Self> {
+    pub(super) fn camera(mesh: &Mesh, size: [u32; 2], _benchmark: bool) -> Result<Self> {
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         if let Some(mode) = mesh.creek_native {
             return Ok(Self::Native(Box::new(direct::Device::new(
                 None, size, mesh, mode,
             )?)));
         }
-        let gpu = pollster::block_on(Gpu::camera(mesh, size))?;
-        let target = benchmark.then(|| gpu.benchmark_target());
-        Ok(Self::Reference(Box::new(gpu), target))
+        #[cfg(fir_creek_standalone)]
+        anyhow::bail!("Missing native forest backend");
+        #[cfg(not(fir_creek_standalone))]
+        {
+            let gpu = pollster::block_on(Gpu::camera(mesh, size))?;
+            let target = _benchmark.then(|| gpu.benchmark_target());
+            Ok(Self::Reference(Box::new(gpu), target))
+        }
     }
     pub(super) fn render_and_wait(&self, frame: &Frame<'_>) -> Result<()> {
         match self {
+            #[cfg(not(fir_creek_standalone))]
             Self::Reference(gpu, Some(target)) => gpu.render_and_wait(frame, target),
+            #[cfg(not(fir_creek_standalone))]
             Self::Reference(_, None) => anyhow::bail!("Missing forest benchmark target"),
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
             Self::Native(gpu) => gpu.render_and_wait(frame),
@@ -80,45 +110,26 @@ impl Client {
     }
     pub(super) fn name(&self) -> &str {
         match self {
+            #[cfg(not(fir_creek_standalone))]
             Self::Reference(gpu, _) => &gpu.info.name,
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
             Self::Native(gpu) => gpu.name(),
         }
     }
     pub(super) fn aspect(&self) -> f32 {
-        match self {
-            Self::Reference(gpu, _) => gpu.aspect(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.aspect(),
-        }
+        dispatch!(self, aspect())
     }
     pub(super) fn page_stats(&self) -> Value {
-        match self {
-            Self::Reference(gpu, _) => gpu.page_stats(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.page_stats(),
-        }
+        dispatch!(self, page_stats())
     }
     pub(super) fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {
-        match self {
-            Self::Reference(gpu, _) => gpu.pixels(frame),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.pixels(frame),
-        }
+        dispatch!(self, pixels(frame))
     }
     pub(super) fn present_with_detail(&self, frame: &Frame<'_>, settle: bool) -> Result<bool> {
-        match self {
-            Self::Reference(gpu, _) => gpu.present_with_detail(frame, settle),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.present_with_detail(frame, settle),
-        }
+        dispatch!(self, present_with_detail(frame, settle))
     }
     pub(super) fn comparison(&self) -> Value {
-        match self {
-            Self::Reference(gpu, _) => gpu.comparison(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.comparison(),
-        }
+        dispatch!(self, comparison())
     }
 }
 
@@ -135,6 +146,9 @@ impl DisplayDevice for Client {
                 mode,
             )?)));
         }
+        #[cfg(fir_creek_standalone)]
+        anyhow::bail!("Missing native forest backend");
+        #[cfg(not(fir_creek_standalone))]
         Ok(Self::Reference(
             Box::new(<Gpu as DisplayDevice>::open(window, mesh)?),
             None,
@@ -142,6 +156,7 @@ impl DisplayDevice for Client {
     }
     fn resize(&mut self, w: u32, h: u32) -> Result<()> {
         match self {
+            #[cfg(not(fir_creek_standalone))]
             Self::Reference(gpu, _) => {
                 gpu.resize(w, h);
                 Ok(())
@@ -151,50 +166,27 @@ impl DisplayDevice for Client {
         }
     }
     fn set_light(&mut self, light: u8) {
-        match self {
-            Self::Reference(gpu, _) => gpu.set_light(light),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.set_light(light),
-        }
+        dispatch!(self, set_light(light))
     }
     fn cycle_bounces(&mut self) -> String {
-        match self {
-            Self::Reference(gpu, _) => gpu.cycle_bounces(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.cycle_bounces(),
-        }
+        dispatch!(self, cycle_bounces())
     }
     fn cycle_reflections(&mut self) -> String {
-        match self {
-            Self::Reference(gpu, _) => gpu.cycle_reflections(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.cycle_reflections(),
-        }
+        dispatch!(self, cycle_reflections())
     }
     fn cycle_levels(&mut self) -> String {
-        match self {
-            Self::Reference(gpu, _) => gpu.cycle_levels(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.cycle_levels(),
-        }
+        dispatch!(self, cycle_levels())
     }
     fn cycle_post(&mut self) -> String {
-        match self {
-            Self::Reference(gpu, _) => gpu.cycle_post(),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.cycle_post(),
-        }
+        dispatch!(self, cycle_post())
     }
     fn cycle_light(&mut self, indirect: bool) -> String {
-        match self {
-            Self::Reference(gpu, _) => gpu.cycle_light(indirect),
-            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-            Self::Native(gpu) => gpu.cycle_light(indirect),
-        }
+        dispatch!(self, cycle_light(indirect))
     }
 }
 
 pub(super) enum Recorder {
+    #[cfg(not(fir_creek_standalone))]
     Reference(Box<timing::Recorder>),
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     Native(Box<direct::Profile>),
@@ -202,6 +194,7 @@ pub(super) enum Recorder {
 impl Recorder {
     pub(super) fn new(client: &Client, request: timing::Request, path: timing::Path) -> Self {
         match client {
+            #[cfg(not(fir_creek_standalone))]
             Client::Reference(gpu, _) => {
                 Self::Reference(Box::new(timing::Recorder::new(gpu, request, path)))
             }
@@ -211,6 +204,7 @@ impl Recorder {
     }
     pub(super) fn done(&self) -> bool {
         match self {
+            #[cfg(not(fir_creek_standalone))]
             Self::Reference(r) => r.done(),
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
             Self::Native(r) => r.done(),
@@ -225,21 +219,25 @@ impl Recorder {
         playback: Option<Playback>,
     ) -> Result<bool> {
         match (self, client) {
+            #[cfg(not(fir_creek_standalone))]
             (Self::Reference(r), Client::Reference(gpu, target)) => {
                 r.draw(gpu, frame, tick, start, target.as_ref(), playback)
             }
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
             (Self::Native(r), Client::Native(gpu)) => r.draw(gpu, frame, tick, start, playback),
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            #[cfg(not(fir_creek_standalone))]
             _ => anyhow::bail!("Renderer changed during capture"),
         }
     }
     pub(super) fn finish(self, client: &Client) -> Result<Value> {
         match (self, client) {
+            #[cfg(not(fir_creek_standalone))]
             (Self::Reference(r), Client::Reference(gpu, _)) => r.finish(gpu),
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
             (Self::Native(r), Client::Native(gpu)) => r.finish(gpu),
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            #[cfg(not(fir_creek_standalone))]
             _ => anyhow::bail!("Renderer changed during capture"),
         }
     }
@@ -248,8 +246,30 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(fir_creek_standalone)]
+    #[test]
+    fn standalone_defaults_to_native_and_rejects_reference_options() {
+        use taktvale_d3d12::Validation;
+        for (arg, expected) in [
+            (None, Validation::Off),
+            (Some("debug"), Validation::Debug),
+            (Some("gpu"), Validation::Gpu),
+        ] {
+            assert_eq!(
+                Selection::parse(None, None, arg).unwrap().native,
+                Some(expected)
+            );
+        }
+        for name in ["dx12", "vulkan", "auto", ""] {
+            assert!(Selection::parse(Some(name), None, None).is_err());
+        }
+        assert!(Selection::parse(None, Some("dxc"), None).is_err());
+    }
+
     #[test]
     fn native_cannot_silently_use_another_renderer() {
+        #[cfg(not(fir_creek_standalone))]
         assert!(Selection::parse(None, None, Some("debug")).is_err());
         assert!(Selection::parse(Some("native"), Some("dxc"), None).is_err());
         assert!(Selection::parse(Some("native"), None, Some("unknown")).is_err());

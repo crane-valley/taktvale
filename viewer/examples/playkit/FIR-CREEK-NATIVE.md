@@ -34,14 +34,14 @@ window active until it closes. Use a new output name for each run.
 **Shoot.cmd** writes a new album of twelve 1080p PNGs and a local
 copy of its settings. Leave at least 120 MiB free. Wait for the
 check to finish and open the indicated REPORT.md or the PNGs.
-For a single native shot, use a fresh destination:
+For a single native shot, give the command a fresh destination.
 
     .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --size 1440 shot fir-creek.tvf crossing new-shot
 
 Edit scene.json for the forest, cameras and lighting, fire.json
 for the campfire effects, and display.json for the FPS limit.
 Reopen the player after editing. Keep the ZIP as a clean original.
-The following checks read the local files without opening a window:
+You can also validate and inspect the local files offline.
 
     .\taktvale-3d.exe --effects fire.json effects validate
     .\taktvale-3d.exe creek --scene scene.json validate fir-creek.tvf
@@ -51,13 +51,14 @@ The following checks read the local files without opening a window:
 
 The packaging tool uses the pinned native Windows x64 Rust toolchain
 and the local Cargo cache. Set TAKTVALE_DXC to the absolute path of
-the installed Windows SDK x64 dxc.exe. From the viewer directory,
-pass the pinned Fir Creek pack and a new output directory:
+the installed Windows SDK x64 dxc.exe. Run the packager from
+viewer/fir-creek with the pinned pack and a new output directory.
 
     cargo run --frozen --release --no-default-features --example playkit -- --fir-creek-native PACK.tvf NEW_DIRECTORY
 
-The SDK compiler and its DLLs stay on the build machine. The archive
-is named taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip.
+The kit builds the dedicated Fir Creek player without a wgpu runtime
+dependency. The SDK compiler and its DLLs stay on the build machine.
+The archive is taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip.
 
 ART.md lists the Poly Haven sources. See LICENSE, NOTICE,
 THIRD_PARTY_NOTICES.md, CC0-1.0.txt and licenses for terms.

@@ -5,7 +5,9 @@ pub(crate) use edit::changes;
 mod files;
 #[cfg(feature = "fir-creek")]
 pub(crate) use files::{metadata, read as read_regular};
+#[cfg(not(fir_creek_standalone))]
 mod retake;
+#[cfg(not(fir_creek_standalone))]
 pub(crate) use retake::Original;
 #[cfg(test)]
 mod tests;
@@ -112,6 +114,7 @@ pub fn verify(dir: &Path, record: &Value) -> Result<bool> {
 pub fn run(args: &[String]) -> Result<()> {
     let bundle = Bundle::active();
     let data = match args {
+        #[cfg(not(fir_creek_standalone))]
         [op, src, out] if op == "retake" => return retake::run(Path::new(src), Path::new(out)),
         [op] if op == "validate" => bundle.describe(),
         [op] if op == "profile" => {
@@ -127,7 +130,12 @@ pub fn run(args: &[String]) -> Result<()> {
             diff
         }
         _ => bail!(
-            "Expected look profile | validate | export NEW_DIR | diff DIR | retake SOURCE NEW_DIR | set /FILE/FIELD JSON NEW_DIR"
+            "Expected look profile | validate | export NEW_DIR | diff DIR | set /FILE/FIELD JSON NEW_DIR{}",
+            if cfg!(fir_creek_standalone) {
+                ""
+            } else {
+                " | retake SOURCE NEW_DIR"
+            }
         ),
     };
     println!("{data}");

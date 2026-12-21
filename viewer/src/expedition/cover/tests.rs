@@ -48,6 +48,7 @@ fn reject_unknown_duplicate_positional_and_excessive_controls() -> Result<()> {
     assert!(Recipe::read(&[0; BYTES + 1]).is_err());
     Ok(())
 }
+#[cfg(not(fir_creek_standalone))]
 #[test]
 fn exclusions_and_static_faces_are_collected_independently() -> Result<()> {
     use crate::{

@@ -1,13 +1,18 @@
 //! Presentation-only vegetation on streamed ground and eligible static faces.
 pub mod boulder;
+pub(crate) const KERNEL: &str = include_str!("cover/scatter.wgsl");
+#[cfg(not(fir_creek_standalone))]
 mod faces;
+#[cfg(not(fir_creek_standalone))]
 pub(crate) mod gpu;
+#[cfg(not(fir_creek_standalone))]
 mod lab;
 #[cfg(test)]
 mod tests;
 
 use crate::{capture, math::V};
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(not(fir_creek_standalone))]
 pub use faces::Bed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -192,11 +197,19 @@ pub fn run(args: &[String]) -> Result<()> {
         [s, l, k, v] if s == "set" => print!("{}", r.edit(l, k, v)?.text()),
         [s, k, v] if s == "set" && k == "seed" => print!("{}", r.edit("", k, v)?.text()),
         [s, next] if s == "diff" => println!("{}", r.diff(&Recipe::load(next)?)),
+        #[cfg(not(fir_creek_standalone))]
         [s] if s == "check" => pollster::block_on(gpu::check(r))?,
+        #[cfg(not(fir_creek_standalone))]
         [s, dir] if s == "study" => lab::study(Path::new(dir), None)?,
+        #[cfg(not(fir_creek_standalone))]
         [s, view, n, dir] if s == "orbit" => lab::study(Path::new(dir), Some((view, n.parse()?)))?,
         _ => bail!(
-            "Expected cover profile | model | validate | set LAYER FIELD JSON | set seed UINT | diff OTHER | check | study NEW_DIR | orbit VIEW FRAMES NEW_DIR"
+            "Expected cover profile | model | validate | set LAYER FIELD JSON | set seed UINT | diff OTHER{}",
+            if cfg!(fir_creek_standalone) {
+                ""
+            } else {
+                " | check | study NEW_DIR | orbit VIEW FRAMES NEW_DIR"
+            }
         ),
     }
     Ok(())

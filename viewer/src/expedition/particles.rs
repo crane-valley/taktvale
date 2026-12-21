@@ -1,5 +1,6 @@
 //! Render-only sources reconstructed from logical time and accepted contacts.
 mod batch;
+#[cfg(not(fir_creek_standalone))]
 pub mod gpu;
 mod recipe;
 #[cfg(test)]
@@ -61,9 +62,15 @@ pub fn run(args: &[String]) -> Result<()> {
                 "schedule":jobs.stats(),"schedule_sha256":capture::digest(&jobs.bytes)})
             );
         }
+        #[cfg(not(fir_creek_standalone))]
         [op] if op == "check" => pollster::block_on(gpu::check(r))?,
         _ => bail!(
-            "Expected effects profile | validate | set NAME FIELD JSON | diff OTHER | sample EVENT AGE | check"
+            "Expected effects profile | validate | set NAME FIELD JSON | diff OTHER | sample EVENT AGE{}",
+            if cfg!(fir_creek_standalone) {
+                ""
+            } else {
+                " | check"
+            }
         ),
     }
     Ok(())

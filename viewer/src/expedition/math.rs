@@ -1,5 +1,6 @@
 pub use crate::vector::*;
 use serde_json::{Value, json};
+#[cfg(any(test, not(fir_creek_standalone)))]
 use taktvale_action::space3::{METRE, Point};
 
 impl V {
@@ -15,6 +16,7 @@ impl V {
         V(c * self.0 + s * self.2, self.1, -s * self.0 + c * self.2)
     }
 }
+#[cfg(any(test, not(fir_creek_standalone)))]
 pub fn metres(p: Point, origin: Point) -> V {
     let [x, y, z] = std::array::from_fn(|i| (p[i] - origin[i]) as f32 / METRE as f32);
     V(x, y, z)
@@ -107,6 +109,7 @@ impl Lens {
         Some(((x + 1.) * 0.5, (1. - y) * 0.5))
     }
 }
+#[cfg(any(test, not(fir_creek_standalone)))]
 impl Lens {
     pub fn avoid(
         mut self,

@@ -18,7 +18,6 @@ use std::{
 pub use archive::Archive;
 pub use cache::Cache;
 pub use cook::Build;
-pub(crate) use import::boulder;
 
 const MIB: usize = 1024 * 1024;
 const MAX_PAGES: usize = 8192;
@@ -203,10 +202,4 @@ struct Patch {
     pages: [Page; 2],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Grade {
-    Base,
-    Middle,
-    Fine,
-    Native,
-}
+pub use crate::grove::Grade;
