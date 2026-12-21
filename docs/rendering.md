@@ -45,8 +45,9 @@ numerical agreement and keep screenshots out of automatic publication.
 
 ## Presentation options
 
-Build the [native player](lantern-player.md#play-and-record) once for both
-the traversal room and the [cooperative encounter](bellback-player.md).
+Build the [native player](lantern-player.md#play-and-record) once for the
+traversal room, the [cooperative encounter](bellback-player.md) and the
+[settlement](alder-player.md).
 Put display options before the command. Capture directories must be new.
 
 ```sh
@@ -64,7 +65,7 @@ Comparisons require matching settings even with `--portable`. Compare the
 recorded inputs or traces separately when evaluating changes in lighting.
 
 Use [camera plans](cameras.md) to frame one recorded turn from multiple
-positions at 720p, 1080p or 1440p. Both players resolve moving targets
+positions at 720p, 1080p or 1440p. All three players resolve targets
 from the same logical state and verify the transforms on comparison.
 
 Run the [character study](character-art.md) to inspect close views,
@@ -77,7 +78,7 @@ arched surface with time and transverse coordinates for foam. The second
 spillway starts from the landing pool of the first. Water and foam have
 no fluid simulation. Wind, water and clouds follow replay time. The sun
 also controls sky colour, highlights and the 2048-square shadow map.
-The viewer bounds the point light list at 24, with moving lights first,
+The viewer bounds the local light list at 24, with moving lights first,
 and adds contact darkening for up to 12 footprints. The lean option
 prunes foliage, uses a single shadow lookup and omits the high
 cloud and valley mist detail. Both tiers use four coverage samples per
@@ -85,6 +86,9 @@ pixel. The full tier also uses [dynamic indirect light](bounce.md). Set `--gi on
 to enable it on lean. F5 cycles daylight, dusk and night. If the field was
 allocated at startup, F6 cycles the composite, the bounce alone and the
 base lighting. F8 switches between one and two diffuse bounces.
+Set `--gi-levels 1`, `2` or `3` to allocate the base grid, add a near
+grid or add both near and outer grids. F9 cycles the available counts.
+See the [grid exercise](bounce.md#near-and-distant-receivers).
 [Optional mesh archives](mesh-streaming.md) page static
 detail from disk under a separate vertex buffer budget. The procedural
 path keeps its static mesh in memory.

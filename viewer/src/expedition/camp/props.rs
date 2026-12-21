@@ -169,11 +169,12 @@ fn hearth(m: &mut Mesh, p: V) {
 
 fn flames(m: &mut Mesh, p: V, t: f32) {
     let top = p + Y * 0.16;
-    m.light(
-        top + Y * 0.17,
+    m.firelight(
+        top + Y * 0.189,
         3.1,
         0xff681a,
         5.1 + 0.55 * (t * 12.).sin() + 0.41 * (t * 4.7).cos(),
+        0.176,
     );
     for i in 0..11 {
         let a = i as f32 * 2.4;

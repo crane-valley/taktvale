@@ -109,6 +109,10 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
     let base = pack(&m.data);
     d.extend(hash(&base));
     for light in &m.lights {
+        ensure!(
+            light.spread == 0.,
+            "The static archive only stores point lights"
+        );
         floats(&mut d, &light.at.array());
         floats(&mut d, &[light.radius]);
         floats(&mut d, &light.tint.array());

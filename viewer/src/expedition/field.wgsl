@@ -1,7 +1,7 @@
 
 // Keep the four directional coefficients in separate slabs of the same 3D texture.
 const CELLS=vec3i(64,16,64);
-const CELL=0.625;
+override CELL:f32=0.625;
 const AXES=4;
 const DIRECTIONS=64;
 const REACH=12;
@@ -15,9 +15,16 @@ struct Face { data:array<f32,30> }
 @group(0) @binding(9) var<storage,read> source_light:array<u32>;
 @group(0) @binding(10) var output_field:texture_storage_3d<rgba16float,write>;
 
-fn cell_origin()->vec3f {
-    return floor(g.focus.xyz)-vec3f(32.,2.5,32.)*CELL;
+@group(0) @binding(18) var close_map:texture_3d<f32>;
+@group(0) @binding(19) var distant_map:texture_3d<f32>;
+@group(0) @binding(20) var<storage,read> outer_cells:array<u32>;
+@group(0) @binding(21) var<storage,read> outer_source:array<u32>;
+
+fn origin_of(spacing:f32)->vec3f{
+    return g.grid.xyz-vec3f(32.,select(2.5,5.5,spacing<0.5),32.)*spacing;
 }
+fn grid_cell(p:vec3f,spacing:f32)->vec3f{return (p-origin_of(spacing))/spacing;}
+fn cell_origin()->vec3f{return origin_of(CELL);}
 fn to_cell(p:vec3f)->vec3f{return (p-cell_origin())/CELL;}
 fn cell_index(c:vec3i)->u32{return u32(c.x+CELLS.x*(c.y+CELLS.y*c.z));}
 fn within(c:vec3i)->bool{return all(c>=vec3i(0)) && all(c<CELLS);}
@@ -113,13 +120,19 @@ fn illuminate(@builtin(global_invocation_id) id:vec3u){
     }
     for(var k=0u;k<u32(g.style.z);k++){
         let light=g.lamps[k];
-        let toward=light.position.xyz-p;
         let radius=light.position.w;
-        let d2=dot(toward,toward);
-        let cos_theta=max(0.,dot(n,toward)*inverseSqrt(max(d2,0.0001)));
-        if d2<radius*radius && cos_theta>0. && lamp_visible(c,toward){
-            let falloff=pow(1.-d2/(radius*radius),2.)/(0.65+d2);
-            incident+=light.tint.rgb*light.tint.rgb*(light.tint.w*falloff*cos_theta)*(0.85+0.6*dusk()+1.3*night());
+        let limit=radius+light.disc.w;
+        let centre=light.position.xyz-p;
+        if dot(centre,centre)>=limit*limit{continue;}
+        let count=source_count(light);
+        for(var j=0u;j<count;j++){
+            let toward=source_point(light,j)-p;
+            let d2=dot(toward,toward);
+            let cos_theta=max(0.,dot(n,toward)*inverseSqrt(max(d2,0.0001)));
+            if d2<radius*radius && cos_theta>0. && lamp_visible(c,toward){
+                let falloff=pow(1.-d2/(radius*radius),2.)/(0.65+d2);
+                incident+=light.tint.rgb*light.tint.rgb*(light.tint.w*falloff*cos_theta/f32(count))*(0.85+0.6*dusk()+1.3*night());
+            }
         }
     }
     emitted[i]=pack4x8unorm(vec4f(surface_colour(v)*incident*0.25,1.));
@@ -167,7 +180,8 @@ fn gather_light(@builtin(global_invocation_id) id:vec3u){
     var y=vec3f(0.);
     var z=vec3f(0.);
     var closed=0.;
-    let phase=seed(vec2f(c.xz)+f32(c.y)*vec2f(97.,511.))*6.2831853;
+    let absolute=c+vec3i(round(g.grid.xyz/CELL));
+    let phase=seed(vec2f(absolute.xz)+f32(absolute.y)*vec2f(97.,511.))*6.2831853;
     let spin=vec2f(cos(phase),sin(phase));
     for(var k=0;k<DIRECTIONS;k++){
         let turn=2.39996323*f32(k);
@@ -176,41 +190,93 @@ fn gather_light(@builtin(global_invocation_id) id:vec3u){
         let disk=vec2f(cos(turn),sin(turn))*r;
         let ray=vec3f(dot(disk,spin),h,dot(disk,vec2f(-spin.y,spin.x)));
         let step_vector=ray/max(abs(ray.x),max(abs(ray.y),abs(ray.z)));
+        var surface=0u;
+        var packed=0u;
+        var advance=0.;
+        var travel=0.;
         for(var t=1;t<=REACH;t++){
             let at=c+vec3i(round(step_vector*f32(t)));
             if !within(at){break;}
+            advance=f32(t);
             let index=cell_index(at);
-            let hit=cells[index];
-            if hit==0u{continue;}
-            let dist=length(vec3f(at-c));
-            let rgb=unpack4x8unorm(source_light[index]).xyz*4.;
-            let cosine=max(0.,dot(surface_normal(hit),-ray));
-            let weight=(1.-smoothstep(5.,13.,dist))*min(1.,cosine*2.4);
-            let col=rgb*(weight/f32(DIRECTIONS));
+            surface=cells[index];
+            if surface==0u{continue;}
+            packed=source_light[index];
+            travel=length(vec3f(at-c))*CELL;
+            break;
+        }
+        // Continue an unblocked ray in the next coarser field. Its source
+        // buffer contains exitance from the same bounce and frame.
+        if surface==0u && (CELL<0.5 || (CELL==0.625 && g.grid.w>2.5)){
+            let outer=select(1.25,0.625,CELL<0.5);
+            let start=grid_cell(cell_origin()+(vec3f(c)+0.5)*CELL,outer);
+            let passed=advance*CELL/outer;
+            for(var j=1;j<=REACH;j++){
+                let d=passed+f32(j)-0.26;
+                let at=vec3i(floor(start+step_vector*d));
+                if !within(at){break;}
+                let index=cell_index(at);
+                surface=outer_cells[index];
+                if surface==0u{continue;}
+                packed=outer_source[index];
+                travel=length(vec3f(at)+0.5-start)*outer;
+                break;
+            }
+        }
+        if surface!=0u{
+            let cosine=max(0.,dot(surface_normal(surface),-ray));
+            let range=max(CELL,0.625);
+            let weight=(1.-smoothstep(5.,13.,travel/range))*min(1.,cosine*2.4);
+            let col=unpack4x8unorm(packed).xyz*(4.*weight/f32(DIRECTIONS));
             a+=col;
             x+=col*ray.x;
             y+=col*ray.y;
             z+=col*ray.z;
-            closed+=1.-smoothstep(0.,5.,dist);
-            break;
+            closed+=1.-smoothstep(0.,5.,travel/CELL);
         }
     }
     store_coefficients(c,vec4f(a,closed/f32(DIRECTIONS)),x,y,z);
 }
 
-fn bounce(p:vec3f,n:vec3f)->vec4f{
-    let c=to_cell(p)+n*1.05;
-    let edge=min(c,vec3f(CELLS)-c);
-    let fade=smoothstep(0.5,3.,min(edge.x,min(edge.y,edge.z)));
-    if fade<=0.{return vec4f(0.);}
+// The blend follows the continuous focus. Keep a half anchor step in
+// reserve so no lookup reaches a neighbouring coefficient slab.
+fn extent_weight(c:vec3f,spacing:f32)->f32{
+    let relative=c+(g.grid.xyz-g.focus.xyz)/spacing;
+    let edge=min(relative,vec3f(CELLS)-relative);
+    let margin=(edge-vec3f(0.5))*spacing-vec3f(0.625);
+    return smoothstep(0.,2.60,min(margin.x,margin.z))*smoothstep(0.,0.71,margin.y);
+}
+fn response(field:texture_3d<f32>,c:vec3f,n:vec3f)->vec4f{
     let coord=c/vec3f(CELLS*vec3i(1,AXES,1));
     let slab=vec3f(0.,1./f32(AXES),0.);
-    let a=textureSampleLevel(bounce_map,smooth_field,coord,0.);
-    let x=textureSampleLevel(bounce_map,smooth_field,coord+slab,0.).xyz;
-    let y=textureSampleLevel(bounce_map,smooth_field,coord+2.*slab,0.).xyz;
-    let z=textureSampleLevel(bounce_map,smooth_field,coord+3.*slab,0.).xyz;
-    let response=a.xyz+1.87*(x*n.x+y*n.y+z*n.z);
-    return vec4f(max(vec3f(0.),response),a.w)*fade;
+    let a=textureSampleLevel(field,smooth_field,coord,0.);
+    let x=textureSampleLevel(field,smooth_field,coord+slab,0.).xyz;
+    let y=textureSampleLevel(field,smooth_field,coord+2.*slab,0.).xyz;
+    let z=textureSampleLevel(field,smooth_field,coord+3.*slab,0.).xyz;
+    let rgb=a.xyz+1.87*(x*n.x+y*n.y+z*n.z);
+    return vec4f(max(vec3f(0.),rgb),a.w);
+}
+
+// Snap the interpolation fraction in world space before translating
+// to the local grid. A cell shift then preserves the fractional bits.
+fn receiver_cell(p:vec3f,spacing:f32)->vec3f{
+    return round(p*(4096./spacing))*(1./4096.)-origin_of(spacing)/spacing;
+}
+fn bounce(p:vec3f,n:vec3f)->vec4f{
+    let near=receiver_cell(p,0.25)+n*1.05;
+    let fine=select(0.,extent_weight(near,0.25),g.grid.w>1.5);
+    if fine>=1.{return response(close_map,near,n);}
+    let mid=receiver_cell(p,0.625)+n*1.05;
+    let coverage=extent_weight(mid,0.625);
+    var light=vec4f(0.);
+    if g.grid.w>2.5 && coverage<1.{
+        let far=receiver_cell(p,1.25)+n*1.05;
+        let edge=extent_weight(far,1.25);
+        if edge>0.{light=response(distant_map,far,n)*edge;}
+    }
+    if coverage>0.{light=mix(light,response(bounce_map,mid,n),coverage);}
+    if fine>0.{light=mix(light,response(close_map,near,n),fine);}
+    return light;
 }
 
 @group(0) @binding(11) var raw_probes:texture_3d<f32>;
@@ -248,25 +314,51 @@ fn smooth_probes(@builtin(global_invocation_id) id:vec3u){
     store_coefficients(c,a*scale,x*scale,y*scale,z*scale);
 }
 // March the filtered occupancy channel from the receiver toward a nearby lamp.
-fn local_visibility(p:vec3f,n:vec3f,delta:vec3f)->f32{
-    if g.eye.w==0.{return 1.;}
-    let distance=length(delta)/CELL;
+fn grid_visibility(field:texture_3d<f32>,spacing:f32,p:vec3f,n:vec3f,delta:vec3f)->f32{
+    let distance=length(delta)/spacing;
     if distance<0.58{return 1.;}
-    let start=to_cell(p)+n*0.71;
-    let toward=to_cell(p+delta)-start;
-    let steps=min(17.0,length(toward)*1.46);
+    let start=grid_cell(p,spacing)+n*0.71;
+    let toward=grid_cell(p+delta,spacing)-start;
+    let path=length(toward);
+    let step=max(0.60,path/20.);
+    let axis=toward/max(path,0.001);
+    let source=start+toward;
     var peak=0.;
-    for(var i=1;i<=16;i++){
-        let remaining=steps-f32(i);
-        if remaining<0.43{break;}
-        let q=start+toward*(f32(i)/steps);
+    for(var i=1;i<=20;i++){
+        let t=f32(i)*step;
+        let remaining=path-t;
+        if remaining<0.36{break;}
+        let q=source-axis*t;
         let bounds=min(q,vec3f(CELLS)-q);
         let margin=min(bounds.x,min(bounds.y,bounds.z));
         if margin<0.5{continue;}
         let uv=(q+vec3f(0.,f32(CELLS.y),0.))/vec3f(CELLS*vec3i(1,AXES,1));
-        // A new sample near a flame or field boundary must enter continuously.
-        let weight=smoothstep(0.43,1.78,remaining)*smoothstep(0.5,1.62,margin);
-        peak=max(peak,textureSampleLevel(bounce_map,smooth_field,uv,0.).w*weight);
+        // March from the emitter so a post beside a lamp keeps the same
+        // sample phase across the floor. Fade both endpoints in cell units.
+        let weight=smoothstep(0.36,1.,remaining)*smoothstep(0.5,1.62,margin)
+            *smoothstep(0.65,1.65,t);
+        peak=max(peak,textureSampleLevel(field,smooth_field,uv,0.).w*weight);
     }
     return 1.-smoothstep(0.58,1.56,distance)*smoothstep(0.346,0.73,peak);
+}
+fn confidence(p:vec3f,delta:vec3f,spacing:f32)->f32{
+    let a=grid_cell(p,spacing)+(g.grid.xyz-g.focus.xyz)/spacing;
+    let b=a+delta/spacing;
+    let edge=min(min(a,b),vec3f(CELLS)-max(a,b));
+    let margin=(edge-vec3f(0.5))*spacing-vec3f(0.625);
+    return smoothstep(0.,2.6,min(margin.x,margin.z))*smoothstep(0.,0.5,margin.y);
+}
+fn local_visibility(p:vec3f,n:vec3f,delta:vec3f)->f32{
+    if g.eye.w==0.{return 1.;}
+    let fine=select(0.,confidence(p,delta,0.25),g.grid.w>1.5);
+    if fine>=1.{return grid_visibility(close_map,0.25,p,n,delta);}
+    let weight=confidence(p,delta,0.625);
+    var light=1.;
+    if g.grid.w>2.5 && weight<1.{
+        let outer=confidence(p,delta,1.25);
+        if outer>0.{light=mix(1.,grid_visibility(distant_map,1.25,p,n,delta),outer);}
+    }
+    if weight>0.{light=mix(light,grid_visibility(bounce_map,0.625,p,n,delta),weight);}
+    if fine>0.{light=mix(light,grid_visibility(close_map,0.25,p,n,delta),fine);}
+    return light;
 }

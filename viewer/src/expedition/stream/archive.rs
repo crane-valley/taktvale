@@ -58,6 +58,7 @@ impl Archive {
                 radius: r.float()?,
                 tint: r.position()?,
                 intensity: r.float()?,
+                spread: 0.,
             };
             ensure!(
                 lamp.radius > 0.

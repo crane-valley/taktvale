@@ -35,7 +35,7 @@ pub fn run(count: usize) -> Result<()> {
     }
     println!(
         "{}",
-        json!({"version":1,"presentation":crate::lighting::get().record(),"field_bytes":if crate::lighting::get().bounce()==crate::lighting::Bounce::Off{0}else{crate::field::RESIDENT},"post_bytes":gpu.post_bytes(),"size":[W,H],"adapter":gpu.info.name,"driver":gpu.info.driver_info,
+        json!({"version":1,"presentation":crate::lighting::get().record(),"field_bytes":gpu.field_bytes(),"post_bytes":gpu.post_bytes(),"size":[W,H],"adapter":gpu.info.name,"driver":gpu.info.driver_info,
         "warmup":WARMUP,"count":count,"trace":game.timeline.digest(),"stream":gpu.stream_stats(),"static_triangles":game.scenery.count()/3,
         "peak_moving_triangles":moving,"character_buffers":gpu.studio.memory(),"geometry_us":prepared.as_micros() as u64,
         "setup_us":ready.as_micros() as u64,"frame_ns":distribution(total),"submit_and_wait_ns":distribution(draw)})

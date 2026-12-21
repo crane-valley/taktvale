@@ -107,6 +107,7 @@ pub struct Gpu {
     look: lighting::Look,
     pub(crate) bounce: Bounce,
     pub(crate) passes: u8,
+    pub(crate) levels: u8,
     pub(crate) controlled: bool,
     lamps: Vec<lighting::Lamp>,
     count: u32,
@@ -277,7 +278,8 @@ impl Gpu {
         );
         let world = vertex_buffer(&device, &geometry.data);
         let bounce = lighting::get().bounce();
-        let field = Field::new(&device, &shader, &uniform, &shadow, &world, bounce)?;
+        let levels = lighting::get().levels();
+        let field = Field::new(&device, &shader, &uniform, &shadow, &world, levels)?;
         let sun_pipeline = pipeline(&device, &shader, "shadow", None, format);
         let hud = pipeline(&device, &shader, "hud", Some("overlay"), format);
         let post = lighting::get().finish();
@@ -321,11 +323,19 @@ impl Gpu {
                 },
                 BindGroupEntry {
                     binding: 3,
-                    resource: BindingResource::TextureView(&field.texture),
+                    resource: BindingResource::TextureView(&field.views[0]),
                 },
                 BindGroupEntry {
                     binding: 4,
                     resource: BindingResource::Sampler(&field.sampler),
+                },
+                BindGroupEntry {
+                    binding: 18,
+                    resource: BindingResource::TextureView(&field.views[1]),
+                },
+                BindGroupEntry {
+                    binding: 19,
+                    resource: BindingResource::TextureView(&field.views[2]),
                 },
             ],
         });
@@ -350,6 +360,7 @@ impl Gpu {
             controlled: false,
             look: lighting::get(),
             passes: lighting::get().passes(),
+            levels,
             lamps: geometry.lights.clone(),
             count,
             shadow,
@@ -363,6 +374,22 @@ impl Gpu {
             info,
             surface,
         })
+    }
+
+    pub fn field_bytes(&self) -> u64 {
+        self.field.bytes()
+    }
+
+    pub fn cycle_levels(&mut self) -> String {
+        let available = self.look.levels();
+        if available == 0 {
+            return String::from("Launch with --gi on to inspect the grids");
+        }
+        self.levels = self.levels % available + 1;
+        if self.bounce == Bounce::Off {
+            self.bounce = Bounce::On;
+        }
+        format!("Diffuse light grids {} / {}", self.levels, available)
     }
 
     pub fn cycle_post(&mut self) -> String {
@@ -493,7 +520,15 @@ impl Gpu {
         ] {
             globals.extend(a.to_ne_bytes());
         }
-        lighting::extend(self.look, &mut globals, &self.lamps, frame.moving);
+        let anchor = crate::field::align(frame.focus);
+        lighting::extend(
+            self.look,
+            &mut globals,
+            &self.lamps,
+            frame.moving,
+            anchor,
+            self.levels,
+        );
         self.queue.write_buffer(&self.uniform, 0, &globals);
         let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
             .then(|| vertex_buffer(&self.device, frame.overlay));
@@ -528,9 +563,9 @@ impl Gpu {
                 &self.device,
                 &mut encoder,
                 &self.uniform,
-                frame.focus,
+                anchor,
                 &actors,
-                self.passes,
+                [self.passes, self.levels],
             );
         }
         let overlay = |pass: &mut RenderPass<'_>| {

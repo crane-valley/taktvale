@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 const LAMPS: usize = 24;
 const FEET: usize = 12;
-pub const BYTES: u64 = (8 + 1 + 2 * LAMPS as u64 + FEET as u64) * 16;
+pub const BYTES: u64 = (8 + 2 + 3 * LAMPS as u64 + FEET as u64) * 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -60,6 +60,7 @@ pub struct Look {
     pub lean: bool,
     pub gi: Option<Bounce>,
     pub bounces: Option<u8>,
+    pub levels: Option<u8>,
     pub post: Option<Post>,
 }
 static LOOK: OnceLock<Look> = OnceLock::new();
@@ -70,17 +71,26 @@ pub fn get() -> Look {
 
 impl Look {
     pub fn bounce(self) -> Bounce {
-        self.gi.unwrap_or(if self.lean && self.bounces.is_none() {
-            Bounce::Off
-        } else {
-            Bounce::On
-        })
+        self.gi.unwrap_or(
+            if self.lean && self.bounces.is_none() && self.levels.is_none() {
+                Bounce::Off
+            } else {
+                Bounce::On
+            },
+        )
     }
     pub fn passes(self) -> u8 {
         if self.bounce() == Bounce::Off {
             0
         } else {
             self.bounces.unwrap_or(if self.lean { 1 } else { 2 })
+        }
+    }
+    pub fn levels(self) -> u8 {
+        if self.bounce() == Bounce::Off {
+            0
+        } else {
+            self.levels.unwrap_or(if self.lean { 1 } else { 3 })
         }
     }
     pub fn finish(self) -> Post {
@@ -109,6 +119,15 @@ impl Look {
                         "bloom" => Post::Bloom,
                         "shafts" => Post::Shafts,
                         _ => bail!("Expected on, off, ao, bloom or shafts"),
+                    });
+                    options = rest;
+                }
+                [flag, value, rest @ ..] if flag == "--gi-levels" => {
+                    look.levels = Some(match value.as_str() {
+                        "1" => 1,
+                        "2" => 2,
+                        "3" => 3,
+                        _ => bail!("Expected 1, 2 or 3 diffuse lighting grids"),
                     });
                     options = rest;
                 }
@@ -144,14 +163,14 @@ impl Look {
                 _ => break,
             }
         }
-        if look.gi == Some(Bounce::Off) && look.bounces.is_some() {
-            bail!("Remove --bounces when --gi is off");
+        if look.gi == Some(Bounce::Off) && (look.bounces.is_some() || look.levels.is_some()) {
+            bail!("Remove --bounces and --gi-levels when --gi is off");
         }
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
         serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
-            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"bounces":self.passes(),"gi":(["off","on","only"][self.bounce() as usize])})
+            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
     }
     pub fn sun(self) -> V {
         match self.light {
@@ -177,8 +196,16 @@ pub struct Lamp {
     pub radius: f32,
     pub tint: V,
     pub intensity: f32,
+    pub spread: f32,
 }
-pub fn extend(look: Look, globals: &mut Vec<u8>, static_lights: &[Lamp], moving: &Mesh) {
+pub fn extend(
+    look: Look,
+    globals: &mut Vec<u8>,
+    static_lights: &[Lamp],
+    moving: &Mesh,
+    anchor: V,
+    levels: u8,
+) {
     let count = (static_lights.len() + moving.lights.len()).min(LAMPS);
     let mut vec4 = |v: V, w: f32| {
         for v in [v.0, v.1, v.2, w] {
@@ -189,11 +216,14 @@ pub fn extend(look: Look, globals: &mut Vec<u8>, static_lights: &[Lamp], moving:
         V(f32::from(look.light), f32::from(look.lean), count as f32),
         moving.feet.len().min(FEET) as f32,
     );
+    vec4(anchor, f32::from(levels));
     for l in moving.lights.iter().chain(static_lights).take(count) {
         vec4(l.at, l.radius);
         vec4(l.tint, l.intensity);
+        vec4(V::default(), l.spread);
     }
     for _ in count..LAMPS {
+        vec4(V::default(), 0.);
         vec4(V::default(), 0.);
         vec4(V::default(), 0.);
     }
@@ -213,9 +243,11 @@ mod tests {
             mesh.light(V::default(), 1., 0xfff0aa, i as f32);
             mesh.feet.push((V::default(), 1.));
         }
+        mesh.lights[0].spread = 0.22;
         let mut data = vec![0; 128];
-        extend(Look::default(), &mut data, &[], &mesh);
+        extend(Look::default(), &mut data, &[], &mesh, V(1.25, 0., -2.5), 3);
         assert_eq!(data.len() as u64, BYTES);
+        assert_eq!(f32::from_ne_bytes(data[204..208].try_into().unwrap()), 0.22);
         assert_eq!(
             f32::from_ne_bytes(data[136..140].try_into().unwrap()),
             LAMPS as f32
@@ -260,6 +292,36 @@ mod tests {
         assert_eq!(Look::default().bounce(), Bounce::On);
         assert_eq!(Look::default().passes(), 2);
         assert_eq!(look.passes(), 0);
+        assert_eq!(look.levels(), 0);
+        assert_eq!(Look::default().levels(), 3);
+        assert_eq!(
+            data[144..160],
+            [1.25f32, 0., -2.5, 3.].map(f32::to_ne_bytes).as_flattened()[..]
+        );
+        for n in 1u8..=3 {
+            let opts = [
+                "--quality".into(),
+                "lean".into(),
+                "--gi-levels".into(),
+                n.to_string(),
+            ];
+            let custom = Look::parse(&opts).unwrap().0;
+            assert_eq!(custom.levels(), n);
+            assert_eq!(custom.bounce(), Bounce::On);
+            assert_eq!(custom.record()["gi_levels"], n);
+        }
+        for n in ["0", "4", "-1", "01"] {
+            assert!(Look::parse(&["--gi-levels".into(), n.into()]).is_err());
+        }
+        assert!(
+            Look::parse(&[
+                "--gi-levels".into(),
+                "2".into(),
+                "--gi".into(),
+                "off".into()
+            ])
+            .is_err()
+        );
         for (args, count) in [
             (vec!["--bounces", "1"], 1),
             (vec!["--bounces", "2", "--quality", "lean"], 2),
