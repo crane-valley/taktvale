@@ -133,12 +133,24 @@ fn warden(id: usize, m: &mut Mesh) -> Lens {
     }
 }
 
+fn bellback(id: usize, m: &mut Mesh) -> Lens {
+    crate::battle::beast::study(id, m);
+    let (eye, focus, focal) = [
+        (V(-0.4, 3.7, -11.2), Y * 2.54, 2.793),
+        (V(0.8, 2.71, -6.86), V(0.22, 2.668, -1.95), 3.04),
+        (V(-1.42, 4.55, -11.3), Y * 2.67, 2.7),
+        (V(1.28, 1.68, -10.4), Y * 2.635, 2.70),
+    ][id];
+    camera(eye, focus, focal)
+}
+
 type Pose = fn(usize, &mut Mesh) -> Lens;
 
 pub fn run(name: &str, path: &Path) -> Result<()> {
     let (scale, pose): (f32, Pose) = match name {
         "warden" => (1., warden),
-        _ => bail!("Expected study warden NEW_DIRECTORY"),
+        "bellback" => (2.24, bellback),
+        _ => bail!("Expected study warden|bellback NEW_DIRECTORY"),
     };
     let studio = set(scale);
     let gpu = pollster::block_on(Gpu::new(None, &studio))?;

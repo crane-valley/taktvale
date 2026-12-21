@@ -9,6 +9,7 @@ taktvale-3d hunt
 taktvale-3d hunt demo
 taktvale-3d hunt --seat 1 --record second.tvh
 taktvale-3d hunt replay second.tvh
+taktvale-3d study bellback guardian-study
 ```
 
 The [presentation options](rendering.md#presentation-options) apply to live
@@ -19,6 +20,12 @@ two-window attack. Watch the amber area and charge bar. Step away or
 press Shift as the sweep reaches you. Jump over the expanding wave. The
 moving light on the crest marks the crown. It drops within reach during
 recovery. Each participant who lands a hit shares the reward.
+
+The eyes and crest switch from jade to amber during preparation and red
+during the active hit window. The head turns for a sweep, the front legs
+rise for a crash and the bell rocks for a ripple. Keep using the ground
+markers and contact view for range. The [character study](character-art.md#bellback)
+provides four local views with no fight in progress.
 
 A local run controls the first of four fighters by default. The other
 three use the [script and controllers](bellback.md). Append `--scene FILE`

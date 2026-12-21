@@ -20,6 +20,8 @@ cargo build --locked --release --manifest-path viewer/Cargo.toml \
     --no-default-features --bin taktvale-3d --bin taktvale-art
 taktvale-art inspect viewer/art/warden.tvr
 taktvale-3d study warden my-study
+taktvale-art inspect viewer/art/bellback.tvr
+taktvale-3d study bellback guardian-study
 ```
 
 Use the binaries in the release directory. For an art rebuild, choose
@@ -87,6 +89,25 @@ warden uses 27,790 triangles including the second set of limbs.
 Different DCC versions can change triangulation or normals. Compare
 the compiled file on both machines when testing rendering.
 
+## Bellback
+
+Use `taktvale-art draft bellback scratch/bellback.json` to create the
+[guardian](../viewer/src/art/bellback.rs). Use the same Blender bridge
+and packer as for the warden. The source asset has 11 unique parts,
+32,947 vertices and 49,164 triangles. The packed file occupies 822,500
+bytes. Its digest starts with `d66dfb2c5ee9489e`. The studio views cover
+a three-quarter view, a close view of the mask, the moving rear legs
+and the raised front claws.
+
+Six articulated legs alternate between two tripods during approach.
+The shell, bell, standards and articulated head follow the encounter.
+The crown position comes from the same sphere as the combat rules.
+Antlers, flags and whiskers don't extend the hit volume. The eye lights
+follow the head as it turns. Cloth movement and the jaw are procedural
+and use the display tick. No model data is sent to other players.
+The studio uses four fixed examples for inspecting changes. Use an
+encounter capture for the state of a particular attack.
+
 ## Interchange
 
 The work file has an eight-byte `TVPART01` signature and a little-endian
@@ -114,7 +135,7 @@ invalid normals, duplicate names and unsupported material encodings.
 It drops triangles with repeated positions after quantization and
 preserves corners with different normals, weights or finishes.
 
-## Local check
+## Warden measurements
 
 The warden asset digest starts with `6a993900649212c9`. In a 360-frame
 release encounter run on Windows Vulkan (RTX 4070 Ti), the peak moving
@@ -131,3 +152,27 @@ Windows Vulkan and Linux software Vulkan passed 42 paired capture
 comparisons, with strict local repeats and matching encounter prefixes.
 The four study images also repeated exactly on each machine. No
 cross-adapter pixel identity is required.
+
+## Guardian measurements
+
+The 3,600-tick script exercises all three attacks, both crown heights
+and defeat. The local test checks all 29 placements at every tick, the
+live crown centre, shutdown of the guardian lights and the unchanged
+encounter digest. Check one-tick windups and the minimum two-tick active
+interval separately. The foreleg lift reaches one at the start of the
+crash and falls back to zero by the end of its active interval.
+
+On the same Windows GPU a new 360-frame release run with both models
+peaked at 193,701 moving triangles. The default, lean and 24 MiB mesh
+archive runs had median frame times of 2.18, 1.46 and 1.90 ms. The
+corresponding 99th percentiles were 2.70, 1.90 and 2.43 ms. The three
+traces matched the warden run. The new shared part table took 1,670,872
+bytes. Timings include other work on the rendering thread and vary with
+the machine. The numbers do not isolate the cost of a single model.
+
+Re-exporting from the saved Blender file and packing the same corners
+on Windows and Linux reproduced the compiled asset. The four local
+studies repeated on both adapters. Six encounter captures and a
+traversal capture passed 45 portable image comparisons, with matching
+command prefixes for the encounter. These checks included the missing
+player interval, recovery, attack frames, night lighting and defeat.
