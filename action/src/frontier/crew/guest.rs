@@ -10,6 +10,9 @@ pub struct Guest {
 }
 impl Guest {
     pub fn connect(mut log: Log, port: u16, slot: u8) -> io::Result<Self> {
+        if log.stored() {
+            return Err(invalid("Only the host may open the expedition directory"));
+        }
         if log.done() || port == 0 || slot >= 4 {
             return Err(invalid("Expected valid port, seat and active mission"));
         }

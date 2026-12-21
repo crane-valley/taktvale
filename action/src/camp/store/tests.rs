@@ -1,6 +1,6 @@
 use super::*;
+use crate::publication::faults::install;
 use std::{
-    cell::RefCell,
     env, fs,
     path::PathBuf,
     process::Command,
@@ -41,33 +41,6 @@ impl Drop for Scratch {
 }
 fn sample() -> Plan {
     Plan::read(SAMPLE.as_bytes()).unwrap()
-}
-
-struct Hook {
-    name: String,
-    stage: String,
-    signal: Option<PathBuf>,
-}
-thread_local! {static HOOK:RefCell<Option<Hook>>=const{RefCell::new(None)};}
-fn install(name: &str, stage: &str, signal: Option<PathBuf>) {
-    HOOK.set(Some(Hook {
-        name: name.to_owned(),
-        stage: stage.to_owned(),
-        signal,
-    }));
-}
-pub(super) fn point(name: &str, stage: &str) -> io::Result<()> {
-    let Some(h) = HOOK.with_borrow_mut(|slot| slot.take_if(|h| h.name == name && h.stage == stage))
-    else {
-        return Ok(());
-    };
-    if let Some(p) = h.signal {
-        fs::write(p, b"paused")?;
-        loop {
-            thread::park();
-        }
-    }
-    Err(io::ErrorKind::StorageFull.into())
 }
 
 #[test]

@@ -13,7 +13,7 @@ taktvale-party frontier lab player 3 retry --paced --gap 2 1010 2011 --resume cr
 taktvale-3d --light dusk frontier review crew/save.json field-notes
 ```
 
-Use a new directory for every run. Replace the sample with `--mission FILE` or start from a verified `--resume SAVE` as the last option. Supply a [mission JSON file](../action/examples/emberford.json) or the unwrapped `save` object from a checkpoint. With `--gap SLOT LEAVE BACK`, the selected client saves its prefix and exits before input LEAVE. A fresh process opens that prefix at BACK. Choose an invited seat and two increasing boundaries strictly inside the remaining run. In the example the guest leaves just after entering the den and returns just after the defeat.
+Use a new report directory for every run. To resume after host process loss, [create an expedition directory](emberford-recovery.md) once and use `--world DIR` as the last option on `lab`, `serve` or the 3D `host`. Keep that directory private and store all reports and guest recordings outside it. Replace the sample with `--mission FILE` or start from a verified `--resume SAVE` as the last option. Supply a [mission JSON file](../action/examples/emberford.json) or the unwrapped `save` object from a checkpoint. With `--gap SLOT LEAVE BACK`, the selected client saves its prefix and exits before input LEAVE. A fresh process opens that prefix at BACK. Choose an invited seat and two increasing boundaries strictly inside the remaining run. In the example the guest leaves just after entering the den and returns just after the defeat.
 
 Inspect `report.json` for the run, receipts, bytes transferred, per-seat fallback counts, guest bindings, recovered ticks, host timings and replay status. The lab checks the departure, control mask of every turn, handoff count, catch-up length, reciprocal payload totals, terminal receipts and exact save against an independent offline continuation. It also reads and replays the written file. Check `run.stage` and `run.remaining` to distinguish mission success from a successful test of failure. Keep `start.json`, `save.json` and the optional `left.json` to reproduce any view. All three are standard expedition saves.
 
@@ -78,4 +78,4 @@ Run `cargo run --locked --release --example measure_wire` in `action` and read `
 | Windows | 2.23 | 2.23 | 6.74 | 7.80 |
 | Linux | 1.88 | 1.83 | 6.68 | 7.43 |
 
-These samples use fixed hot inputs. They exclude socket I/O, state stamps, file serialization, rendering and simulation. Multi-machine LAN, relay, authenticated hosting and host crash recovery are separate work.
+These samples use fixed hot inputs. They exclude socket I/O, state stamps, file serialization, rendering and simulation. [Process recovery](emberford-recovery.md) has separate timings. Multi-machine LAN, relay and authenticated hosting remain open.

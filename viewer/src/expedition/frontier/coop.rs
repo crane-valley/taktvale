@@ -46,6 +46,7 @@ impl Drive {
 pub(super) struct Link {
     input: Arc<Mutex<Drive>>,
     messages: Receiver<Message>,
+    writer: Option<thread::JoinHandle<()>>,
     pub hosting: bool,
     pub hidden: bool,
     pub players: u8,
@@ -55,10 +56,23 @@ pub(super) struct Link {
 }
 impl Drop for Link {
     fn drop(&mut self) {
-        self.input.lock().unwrap().stop = true;
+        self.stop_writer();
     }
 }
 impl Link {
+    fn stop_writer(&mut self) {
+        self.input.lock().unwrap().stop = true;
+        if let Some(worker) = self.writer.take() {
+            if worker.join().is_err() {
+                self.failure = Some("Host worker panicked".into());
+            }
+            for msg in self.messages.try_iter() {
+                if let Message::Error(message) = msg {
+                    self.failure = Some(message);
+                }
+            }
+        }
+    }
     fn open(role: Role, log: Log, guide: bool, hidden: bool) -> Self {
         let input = Arc::new(Mutex::new(Drive {
             guided: guide,
@@ -66,7 +80,8 @@ impl Link {
         }));
         let (tx, messages) = mpsc::channel();
         let drive = Arc::clone(&input);
-        thread::spawn(move || match run(role, log, &drive, &tx) {
+        let stored = log.stored();
+        let worker = thread::spawn(move || match run(role, log, &drive, &tx) {
             Ok(Some(t)) => {
                 let _ = tx.send(Message::End(t));
             }
@@ -78,6 +93,7 @@ impl Link {
         Self {
             input,
             messages,
+            writer: stored.then_some(worker),
             hosting: matches!(role, Role::Host { .. }),
             hidden,
             players: 0,
@@ -258,20 +274,24 @@ pub(super) fn launch(args: &[String]) -> Result<()> {
     }
     let log = match rest {
         [] => Log::new(mission(&[])?)?,
+        [flag, dir] if flag == "--world" && op == "host" => Log::open(Path::new(dir))?,
         [flag, file] if flag == "--mission" => Log::new(mission(std::slice::from_ref(file))?)?,
         [flag, file] if flag == "--resume" => {
             let save = Save::read(&bounded(Path::new(file), frontier::MAX_SAVE)?)
                 .map_err(|e| anyhow!(e))?;
             Log::restore(&save)?
         }
-        _ => bail!("Use [--hidden | --guide] [--record NEW] [--resume SAVE | --mission FILE]"),
+        _ => bail!(
+            "Use [--hidden | --guide] [--record NEW] [--resume SAVE | --mission FILE | --world HOST_DIR]"
+        ),
     };
     ensure!(!log.done(), "Expedition ended");
     let m = log.game().mission().clone();
     let mut trip = Trip::new(&m, slot)?;
     trip.pilot = if guide { Pilot::Guide } else { Pilot::Local };
     trip.link = Some(Link::open(role, log, guide, hidden));
-    let trip = shell::run(trip, false)?;
+    let mut trip = shell::run(trip, false)?;
+    trip.link.as_mut().unwrap().stop_writer();
     let link = trip.link.as_ref().unwrap();
     if link.joined {
         trip.store(out)?;
@@ -303,6 +323,7 @@ mod tests {
         t.link = Some(Link {
             input: input.clone(),
             messages,
+            writer: None,
             hosting: false,
             hidden: false,
             players: 0,
@@ -402,6 +423,7 @@ mod tests {
         t.link = Some(Link {
             input,
             messages,
+            writer: None,
             hosting: true,
             hidden: false,
             players: 0,

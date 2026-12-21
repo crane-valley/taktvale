@@ -5,6 +5,7 @@ pub mod frontier;
 pub mod hunt;
 pub mod party;
 pub mod prediction;
+mod publication;
 pub mod room3;
 mod save;
 pub mod session;
