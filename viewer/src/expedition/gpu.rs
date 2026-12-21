@@ -91,6 +91,7 @@ pub struct Gpu {
     light: BindGroup,
     world: Buffer,
     field: Field,
+    stream: Option<std::cell::RefCell<crate::stream::Cache>>,
     look: lighting::Look,
     pub(crate) bounce: Bounce,
     pub(crate) controlled: bool,
@@ -284,10 +285,17 @@ impl Gpu {
             ],
         });
         let count = geometry.count();
+        let stream = geometry
+            .archive
+            .as_ref()
+            .map(|a| crate::stream::Cache::new(&device, a))
+            .transpose()?
+            .map(std::cell::RefCell::new);
         Ok(Self {
             device,
             queue,
             world,
+            stream,
             field,
             bounce,
             controlled: false,
@@ -337,7 +345,24 @@ impl Gpu {
     pub fn aspect(&self) -> f32 {
         self.targets.size.width as f32 / self.targets.size.height as f32
     }
-    fn draw(&self, frame: &Frame<'_>, target: &TextureView) -> CommandEncoder {
+    pub fn stream_stats(&self) -> serde_json::Value {
+        self.stream
+            .as_ref()
+            .map(|v| v.borrow().stats())
+            .unwrap_or_default()
+    }
+    pub fn stream_view(&self) -> serde_json::Value {
+        self.stream
+            .as_ref()
+            .map(|v| v.borrow().provenance())
+            .unwrap_or_default()
+    }
+    fn draw(&self, frame: &Frame<'_>, target: &TextureView, settle: bool) -> CommandEncoder {
+        if let Some(cache) = &self.stream {
+            cache
+                .borrow_mut()
+                .prepare(&self.queue, frame.lens, self.targets.size.height, settle);
+        }
         let lens = frame.lens;
         let mut globals = Vec::with_capacity(lighting::BYTES as usize);
         for (v, w) in [
@@ -428,8 +453,12 @@ impl Gpu {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
-            pass.set_vertex_buffer(0, self.world.slice(..));
-            pass.draw(3..self.count, 0..1);
+            if let Some(cache) = &self.stream {
+                cache.borrow().draw(&self.world, &mut pass);
+            } else {
+                pass.set_vertex_buffer(0, self.world.slice(..));
+                pass.draw(3..self.count, 0..1);
+            }
             pass.set_vertex_buffer(0, actors.slice(..));
             pass.draw(0..frame.moving.count(), 0..1);
             pass.set_vertex_buffer(0, self.world.slice(..));
@@ -455,7 +484,7 @@ impl Gpu {
             Err(e) => return Err(e.into()),
         };
         let view = image.texture.create_view(&Default::default());
-        self.queue.submit([self.draw(frame, &view).finish()]);
+        self.queue.submit([self.draw(frame, &view, false).finish()]);
         image.present();
         Ok(true)
     }
@@ -471,7 +500,11 @@ impl Gpu {
         .create_view(&Default::default())
     }
     pub fn render_and_wait(&self, frame: &Frame<'_>, target: &TextureView) -> Result<()> {
-        self.queue.submit([self.draw(frame, target).finish()]);
+        self.profile(frame, target, false)
+    }
+    pub fn profile(&self, frame: &Frame<'_>, target: &TextureView, settle: bool) -> Result<()> {
+        self.queue
+            .submit([self.draw(frame, target, settle).finish()]);
         self.device.poll(PollType::Wait)?;
         Ok(())
     }
@@ -480,7 +513,7 @@ impl Gpu {
         let size = self.targets.size;
         let image = attachment(&self.device, size, OFFSCREEN, 1, TextureUsages::COPY_SRC);
         let view = image.create_view(&Default::default());
-        let mut encoder = self.draw(frame, &view);
+        let mut encoder = self.draw(frame, &view, true);
         let buffer = self.device.create_buffer(&BufferDescriptor {
             label: Some("Frame capture"),
             size: u64::from(W * H * 4),

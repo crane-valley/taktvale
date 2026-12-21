@@ -73,7 +73,9 @@ cloud and valley mist detail. Both tiers use four coverage samples per
 pixel. The full tier also uses [dynamic indirect light](bounce.md). Set `--gi on`
 to enable it on lean. F5 cycles daylight, dusk and night. If the field was
 allocated at startup, F6 cycles the composite, the bounce alone and the
-base lighting. Geometry still resides in memory.
+base lighting. [Optional mesh archives](mesh-streaming.md) page static
+detail from disk under a separate vertex buffer budget. The procedural
+path keeps its static mesh in memory.
 
 ## Frame measurement
 

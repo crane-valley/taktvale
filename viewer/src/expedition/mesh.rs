@@ -12,6 +12,7 @@ pub const WOOD: f32 = 7.;
 pub const CLOTH: f32 = 8.;
 pub const PATH: f32 = 10.;
 
+#[derive(Clone)]
 pub struct Noise(u32);
 
 impl Noise {
@@ -32,6 +33,8 @@ impl Noise {
 
 #[derive(Default)]
 pub struct Mesh {
+    pub build: Option<Box<crate::stream::Build>>,
+    pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,
     pub lights: Vec<crate::lighting::Lamp>,
     pub feet: Vec<(V, f32)>,

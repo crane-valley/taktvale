@@ -14,7 +14,20 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn build(room: &Room) -> Self {
+    pub fn build(room: &Room) -> anyhow::Result<Self> {
+        let mesh = crate::stream::load(crate::stream::Scene::Tor)?.unwrap_or_default();
+        if mesh.archive.is_some() {
+            anyhow::ensure!(
+                room.layout_id() == Room::read(SAMPLE.as_bytes())?.layout_id(),
+                "Only the bundled traversal layout can use this archive"
+            );
+        }
+        Ok(Self::generate(room, mesh))
+    }
+    pub fn compile(mesh: Mesh) -> Mesh {
+        Self::generate(&Room::read(SAMPLE.as_bytes()).unwrap(), mesh).geometry
+    }
+    fn generate(room: &Room, mut m: Mesh) -> Self {
         let origin = room
             .scene()
             .spawn
@@ -25,7 +38,14 @@ impl Stage {
         } else {
             metres(room.scene().spawn, origin)
         };
-        let mut m = Mesh::default();
+        if m.archive.is_some() {
+            return Self {
+                origin,
+                focus,
+                geometry: m,
+                original,
+            };
+        }
         let mut rng = Noise::seed(14321);
         m.sky();
         ranges(&mut m, &mut rng, focus);

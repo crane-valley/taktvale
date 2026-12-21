@@ -1,3 +1,4 @@
+use crate::stream::Grade;
 use crate::{math::*, mesh::*};
 use std::f32::consts::TAU;
 
@@ -54,6 +55,9 @@ fn bough(m: &mut Mesh, line: &[(V, f32)], sides: usize, tint: u32) {
 }
 
 pub fn pine(m: &mut Mesh, p: V, h: f32) {
+    m.patch(h * 0.091, |m, grade| needles(m, p, h, grade))
+}
+fn needles(m: &mut Mesh, p: V, h: f32, grade: Grade) {
     let mut rng = Noise::seed((p.0.to_bits() ^ p.2.to_bits()).wrapping_add(h.to_bits()));
     let tilt = X.offset(rng.next() * TAU) * rng.between(0.004, 0.064);
     let axis = (Y + tilt) * h;
@@ -71,8 +75,14 @@ pub fn pine(m: &mut Mesh, p: V, h: f32) {
     );
     let base = V::rgb(rng.choice(&[0x134348, 0x124537, 0x225041, 0x235044]));
     let tip = V::rgb(rng.choice(&[0x70aa57, 0x70a77a, 0x8aa85a, 0x638e6c]));
-    let lean = crate::lighting::get().lean;
-    let detail = if lean {
+    let lean = grade == Grade::Base
+        || grade == Grade::Middle
+        || (grade == Grade::Native && crate::lighting::get().lean);
+    let detail = if grade == Grade::Base {
+        8
+    } else if grade == Grade::Middle {
+        13
+    } else if lean {
         9
     } else if h > 3. {
         19
@@ -84,7 +94,11 @@ pub fn pine(m: &mut Mesh, p: V, h: f32) {
         let t = 0.085 + z * 0.89;
         let radius = h * (0.228 - 0.182 * z.powf(1.44)) * (0.89 + 0.11 * (23. * z).sin());
         let origin = trunk(t);
-        let n = if lean {
+        let n = if grade == Grade::Base {
+            5
+        } else if grade == Grade::Middle {
+            8
+        } else if lean {
             7
         } else if h > 3. {
             10
@@ -100,7 +114,7 @@ pub fn pine(m: &mut Mesh, p: V, h: f32) {
             let end =
                 root + dir * r - Y * r * rng.between(0.08, 0.39) + Y * (z * z * z * h * 0.019);
             let c = base.blend(tip, 0.06 + 0.52 * z + rng.between(0., 0.24));
-            let top = root + Y * h * (if lean { 0.138 } else { 0.089 - 0.036 * z });
+            let top = root + Y * h * (if lean { 0.183 } else { 0.089 - 0.036 * z });
             let nrm = (Y + dir * 0.8).unit();
             for (pt, col) in [
                 (top, c * 1.21),
@@ -112,7 +126,7 @@ pub fn pine(m: &mut Mesh, p: V, h: f32) {
             ] {
                 m.vertex(pt, nrm, col, LEAF);
             }
-            if !lean && h > 3. {
+            if !lean && (h > 3. || grade == Grade::Fine) {
                 for s in [-1., 1.] {
                     let q = root.blend(end, 0.269);
                     spray(
@@ -139,9 +153,11 @@ pub fn pine(m: &mut Mesh, p: V, h: f32) {
     }
 }
 
-fn leaves(m: &mut Mesh, p: V, r: f32, rng: &mut Noise, colours: [V; 3]) {
+fn leaves(m: &mut Mesh, p: V, r: f32, rng: &mut Noise, colours: [V; 3], grade: Grade) {
     let [dark, mid, tip] = colours;
-    let lean = crate::lighting::get().lean;
+    let lean = grade == Grade::Base
+        || grade == Grade::Middle
+        || (grade == Grade::Native && crate::lighting::get().lean);
     for j in 0..59 {
         let t = rng.between(-0.67, 0.9);
         let a = j as f32 * 2.39996;
@@ -157,8 +173,21 @@ fn leaves(m: &mut Mesh, p: V, r: f32, rng: &mut Noise, colours: [V; 3]) {
         };
         let v = (d * 0.67 + Y * rng.between(-0.42, 0.54)) * r;
         let w = side * r * rng.between(0.125, 0.354);
-        if !lean || j % 2 == 0 {
-            spray(m, q - v * 0.5, v, w, body * 0.71, body * 1.21, LEAF);
+        if !lean || j % (if grade == Grade::Base { 4 } else { 2 }) == 0 {
+            let extent = match grade {
+                Grade::Base => 1.61,
+                Grade::Middle => 1.23,
+                _ => 1.,
+            };
+            spray(
+                m,
+                q - v * (0.5 * extent),
+                v * extent,
+                w * extent,
+                body * 0.71,
+                body * 1.21,
+                LEAF,
+            );
         }
         let size = r * rng.between(0.075, 0.182);
         let end = q + v * 0.37;
@@ -176,6 +205,13 @@ fn leaves(m: &mut Mesh, p: V, r: f32, rng: &mut Noise, colours: [V; 3]) {
 }
 
 pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
+    let seed = rng.clone();
+    m.patch(h * 0.078, |m, grade| {
+        *rng = seed.clone();
+        crown(m, p, rng, h, grade)
+    });
+}
+fn crown(m: &mut Mesh, p: V, rng: &mut Noise, h: f32, grade: Grade) {
     let dir = X.offset(rng.next() * TAU);
     let side = dir.cross(Y);
     let trunk = |t: f32| {
@@ -240,7 +276,7 @@ pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
             wood,
         );
         let cluster = h * rng.between(0.11, 0.174);
-        leaves(m, end, cluster, rng, palette);
+        leaves(m, end, cluster, rng, palette, grade);
         for sign in [-1., 1.] {
             let bud = fork
                 + across * h * sign * rng.between(0.066, 0.143)
@@ -256,7 +292,14 @@ pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
                 4,
                 wood,
             );
-            leaves(m, bud, cluster * rng.between(0.59, 0.94), rng, palette);
+            leaves(
+                m,
+                bud,
+                cluster * rng.between(0.59, 0.94),
+                rng,
+                palette,
+                grade,
+            );
         }
     }
 }

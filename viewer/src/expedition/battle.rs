@@ -1,4 +1,4 @@
-mod arena;
+pub(crate) mod arena;
 mod beast;
 mod benchmark;
 mod models;
@@ -95,7 +95,7 @@ impl Battle {
             queued: Button::Wait,
             budget: 0,
             hud: 0,
-            scenery: arena::make(),
+            scenery: arena::make()?,
             effects: Vec::new(),
             stride: [0.; 4],
         })

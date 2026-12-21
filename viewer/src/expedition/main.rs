@@ -14,6 +14,7 @@ mod play;
 mod record;
 mod shell;
 mod shrine;
+mod stream;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -107,10 +108,10 @@ struct Game {
 }
 
 impl Game {
-    fn new(room: Room) -> Self {
-        let stage = Stage::build(&room);
+    fn new(room: Room) -> Result<Self> {
+        let stage = Stage::build(&room)?;
         let play = Play::new(&room);
-        Self {
+        Ok(Self {
             room,
             stage,
             play,
@@ -122,7 +123,7 @@ impl Game {
             controls: Controls::empty(),
             budget: 0,
             recording: None,
-        }
+        })
     }
     fn reset(&mut self, route: bool) {
         self.play = Play::new(&self.room);
@@ -277,7 +278,7 @@ impl shell::Screen for Game {
 }
 
 fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
-    let mut game = Game::new(room);
+    let mut game = Game::new(room)?;
     if let Some(path) = record {
         ensure!(!path.try_exists()?, "Provide a new file to record a route");
         game.recording = Some(record::Tape::default());
@@ -292,7 +293,8 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    match lighting::configure(&args)? {
+    match lighting::configure(stream::configure(&args)?)? {
+        [op, rest @ ..] if op == "mesh" => stream::run(rest),
         [op, path] if op == "lighting-lab" => light_room::run(Path::new(path)),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
@@ -319,7 +321,7 @@ mod tests {
     use super::*;
     #[test]
     fn display_cadence_and_views_do_not_change_scripted_play() {
-        let mut g = Game::new(room(&[]).unwrap());
+        let mut g = Game::new(room(&[]).unwrap()).unwrap();
         let end = Play::sample(&g.room, 305).unwrap().record();
         for hz in [30_u64, 60, 144] {
             g.button(Key::KeyP).unwrap();
