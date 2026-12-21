@@ -1,5 +1,63 @@
 use super::*;
-use crate::{creek::scene::vec3, math::Y};
+use crate::{
+    creek::{scene::vec3, site::Instance},
+    math::Y,
+};
+pub struct Cascades {
+    pub near: bool,
+    pub far: bool,
+}
+
+fn cascades(centre: [f32; 2], extent: [f32; 2], regions: [[f32; 4]; 2]) -> Cascades {
+    let delta = |i: usize| {
+        let [x, y, w, _] = regions[i];
+        let dx = (centre[0] - x).abs();
+        let dy = (centre[1] - y).abs();
+        (
+            (dx - extent[0]).max(dy - extent[1]) - w,
+            (dx + extent[0]).max(dy + extent[1]),
+        )
+    };
+    let (gap, outer) = delta(0);
+    let far_pitch = regions[1][3];
+    // Include the entire blend band, receiver offset and bilinear shadow footprint.
+    let inside = outer + 4. * far_pitch < 0.82 * regions[0][2];
+    Cascades {
+        near: gap <= 0.,
+        far: !inside && delta(1).0 <= 0.,
+    }
+}
+
+// A stable trunk-to-crown footprint selects detail, never visibility. Trees
+// outside it still use the distant silhouette. Use the trunk's ground height
+// to avoid moving this boundary when the observer crosses uneven terrain.
+pub fn reaches_walk(root: V, crown: V, sun: V) -> bool {
+    let tip = crown - sun * ((crown.1 - root.1) / sun.1);
+    let mut enter = 0f32;
+    let mut leave = 1f32;
+    for (origin, delta) in [(root.0, tip.0 - root.0), (root.2, tip.2 - root.2)] {
+        let bound = crate::creek::scene::WALK_RADIUS;
+        if delta.abs() < 1e-6 {
+            if origin.abs() > bound {
+                return false;
+            }
+        } else {
+            let a = (-bound - origin) / delta;
+            let b = (bound - origin) / delta;
+            enter = enter.max(a.min(b));
+            leave = leave.min(a.max(b));
+        }
+    }
+    enter <= leave
+}
+fn shadow_regions(eye: [f32; 2], resolution: u32) -> [[f32; 4]; 2] {
+    [11.5, 43.].map(|r| {
+        let pitch = 2. * r / resolution as f32;
+        let snap = |f: f32| (f / pitch).round() * pitch;
+        [snap(eye[0]), snap(eye[1]), r, pitch]
+    })
+}
+
 pub struct Views {
     pub main: Lens,
     pub mirror: Lens,
@@ -33,11 +91,7 @@ impl Views {
         let rotation = original.0.atan2(-original.2) - yaw;
         let x = sun.cross(Y).unit();
         let y = x.cross(sun);
-        let regions = [11.5, 43.].map(|r| {
-            let pitch = 2. * r / resolution as f32;
-            let snap = |f: f32| (f / pitch).round() * pitch;
-            [snap(main.eye.dot(x)), snap(main.eye.dot(y)), r, pitch]
-        });
+        let regions = shadow_regions([main.eye.dot(x), main.eye.dot(y)], resolution);
         Self {
             main,
             mirror,
@@ -48,14 +102,29 @@ impl Views {
             rotation,
         }
     }
-    pub fn interior(&self, c: V, r: f32) -> bool {
-        let [x, y, side, _] = self.regions[0];
-        let edge = side * 0.8;
-        (self.x.dot(c) - x).abs() + r < edge && (self.y.dot(c) - y).abs() + r < edge
+    pub fn texel(&self, layer: usize) -> f32 {
+        self.regions[layer][3]
     }
-    pub fn casts(&self, centre: V, r: f32, i: usize) -> bool {
-        let [x, y, w, _] = self.regions[i];
-        (self.x.dot(centre) - x).abs() < w + r && (self.y.dot(centre) - y).abs() < w + r
+    pub fn casters(&self, c: V, pose: Instance, ext: V, r: f32) -> Cascades {
+        let delta = [self.x.dot(c), self.y.dot(c)];
+        let [a, b, d] = pose.basis;
+        let span = |n: V| a.dot(n).abs() * ext.0 + b.dot(n).abs() * ext.1 + d.dot(n).abs() * ext.2;
+        let local = c - pose.pos;
+        let height = (local.1 + span(Y)).max(0.);
+        // wind_flex is bounded by sqrt(1 + 0.24^2) + 0.29, including vertical drag.
+        let sway = match pose.kind {
+            2..=4 => {
+                let sideways = local.0.hypot(local.2) + r;
+                1.33 * (height * 0.025
+                    + 0.092
+                    + sideways * if pose.kind == 2 { 0.021 } else { 0.095 })
+            }
+            5..=8 => 1.33 * height * if pose.kind == 6 { 0.38 } else { 0.19 },
+            _ => 0.,
+        };
+        let sx = span(self.x) + sway + 0.01;
+        let sy = span(self.y) + sway + 0.01;
+        cascades(delta, [sx, sy], self.regions)
     }
     pub fn bytes(
         &self,
@@ -251,6 +320,7 @@ pub fn bind(
         if gpu.look.lean { 2 } else { 8 },
     );
     let clamp = linear(AddressMode::ClampToEdge, AddressMode::ClampToEdge, 1);
+    let silhouette = linear(AddressMode::Repeat, AddressMode::Repeat, 2);
     std::array::from_fn(|i| {
         let uniforms = dev.create_buffer(&BufferDescriptor {
             label: Some("Woodland camera"),
@@ -260,7 +330,7 @@ pub fn bind(
         });
         let mut entries = vec![
             buffer(0, &uniforms),
-            sampler(2, &tile),
+            sampler(2, if i == stream::FAR { &silhouette } else { &tile }),
             gpu.air.map(),
             gpu.air.filter(),
         ];
@@ -280,4 +350,65 @@ pub fn bind(
         let group = group(dev, layout, &entries);
         View { uniforms, group }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shadow_regions_snap_and_overlap_even_at_the_low_resolution() {
+        for resolution in [1024, 2048] {
+            let at = shadow_regions([0.; 2], resolution);
+            let pitch = at[0][3];
+            assert_eq!(
+                at,
+                shadow_regions([0.49 * pitch, -0.49 * pitch], resolution)
+            );
+            assert_eq!(shadow_regions([0.51 * pitch, 0.], resolution)[0][0], pitch);
+            let select = |x, e| cascades([x, 0.], [e, 0.1], at);
+            let core = select(0., 0.5);
+            assert!(core.near && !core.far);
+            let filter = select(at[0][2] * 0.82 - 3. * at[1][3], 0.);
+            assert!(filter.near && filter.far);
+            let edge = select(12., 0.5);
+            assert!(edge.near && edge.far);
+            let outside = select(12., 0.49);
+            assert!(!outside.near && outside.far);
+            assert!(select(46., 3.).far);
+            assert!(!select(46., 2.9).far);
+            let canopy = cascades([0., -15.], [0.25, 7.], at);
+            assert!(canopy.near && canopy.far);
+        }
+    }
+
+    #[test]
+    fn branch_detail_follows_sunlight_across_the_walk() {
+        let casts = |root: V, light: V| reaches_walk(root, root + Y * 12., light.unit());
+        let east = V(1., 1., 0.);
+        let far = V(26., 2., 0.);
+        assert!(casts(far, east));
+        assert!(!casts(far, Y));
+        assert!(!casts(far, V(-1., 1., 0.)));
+        assert!(casts(V(16., 0., -16.), Y));
+        assert!(!casts(V(26., 0., -16.1), east));
+        assert!(casts(V(26., 0., -24.), V(1., 1., -1.)));
+        assert!(!casts(V(26., 0., -15.), V(1., 1., 1.)));
+    }
+
+    #[test]
+    fn bilinear_pairs_match_a_normalized_tent_at_subtexel_offsets() {
+        for step in 0..=256 {
+            let f = step as f32 / 256.;
+            let left = 3. - 2. * f;
+            let right = 1. + 2. * f;
+            let lo = (2. - f) / left;
+            let hi = f / right;
+            let weights = [(1. - lo) * left, lo * left, (1. - hi) * right, hi * right];
+            for (got, want) in weights.into_iter().zip([1. - f, 2. - f, 1. + f, f]) {
+                assert!((got - want).abs() < 1e-6);
+            }
+            assert!((weights.iter().sum::<f32>() / 4. - 1.).abs() < 1e-6);
+        }
+    }
 }

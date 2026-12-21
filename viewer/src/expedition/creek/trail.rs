@@ -92,8 +92,9 @@ pub fn slide(obstacles: &[(V, f32)], start: V, delta: V) -> V {
                 p = p + axis * (min - arm.length());
             }
         }
-        p.0 = p.0.clamp(-16., 16.);
-        p.2 = p.2.clamp(-16., 16.);
+        let radius = super::scene::WALK_RADIUS;
+        p.0 = p.0.clamp(-radius, radius);
+        p.2 = p.2.clamp(-radius, radius);
     }
     p
 }

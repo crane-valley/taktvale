@@ -82,10 +82,20 @@ fn shade_region(p:vec3f,n:vec3f,i:u32)->f32{
     let bias=g.regions[i].w;
     let q=projection(p+(n*(0.74*(1.-abs(dot(n,g.sun.xyz))))+g.sun.xyz*0.43)*bias,i);
     if max(abs(q.x),abs(q.y))>=0.997{return 1.;}
-    let radius=0.86/f32(textureDimensions(shadows).x);
-    let d=vec2f(radius,radius*0.34);
-    let t=vec2f(d.y,-d.x);
-    return (shadow_tap(q,i,d)+shadow_tap(q,i,-d)+shadow_tap(q,i,t)+shadow_tap(q,i,-t))*0.25;
+    // Pair a separable tent's four discrete weights per axis into two bilinear reads.
+    let size=f32(textureDimensions(shadows).x);
+    let pixel=(q.xy*vec2f(0.5,-0.5)+0.5)*size-0.5;
+    let f=fract(pixel);
+    let left=3.-2.*f;
+    let right=1.+2.*f;
+    let centre=floor(pixel)+0.5;
+    let lo=(centre-1.+(2.-f)/left)/size;
+    let hi=(centre+1.+f/right)/size;
+    let a=textureSampleCompareLevel(shadows,compare,lo,i,q.z);
+    let b=textureSampleCompareLevel(shadows,compare,vec2f(hi.x,lo.y),i,q.z);
+    let c=textureSampleCompareLevel(shadows,compare,vec2f(lo.x,hi.y),i,q.z);
+    let d=textureSampleCompareLevel(shadows,compare,hi,i,q.z);
+    return ((a*left.x+b*right.x)*left.y+(c*left.x+d*right.x)*right.y)*0.0625;
 }
 fn sun_visible(p:vec3f,n:vec3f)->f32{
     let q=abs(projection(p,0u).xy);

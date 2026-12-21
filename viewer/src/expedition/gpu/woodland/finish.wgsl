@@ -11,10 +11,13 @@ fn distance_at(pixel:vec2i)->f32{
 fn read_scene(uv:vec2f)->vec3f{return textureSampleLevel(scene,edge,uv,0.).rgb;}
 fn light_cone(p:vec3f)->f32{
     let a=projection(p,0u);
-    let index=select(1u,0u,max(abs(a.x),abs(a.y))<0.99);
-    let q=projection(p,index);
-    if max(abs(q.x),abs(q.y))>0.99{return 0.;}
-    return shadow_tap(q,index,vec2f(0.));
+    let edge_factor=max(abs(a.x),abs(a.y));
+    if edge_factor<=0.82{return shadow_tap(a,0u,vec2f(0.));}
+    let b=projection(p,1u);
+    if max(abs(b.x),abs(b.y))>0.99{return 0.;}
+    let far=shadow_tap(b,1u,vec2f(0.));
+    if edge_factor>=0.984{return far;}
+    return mix(shadow_tap(a,0u,vec2f(0.)),far,smoothstep(0.82,0.984,edge_factor));
 }
 @fragment fn scatter(v:Screen)->@location(0) vec4f{
     let size=vec2f(textureDimensions(scene));

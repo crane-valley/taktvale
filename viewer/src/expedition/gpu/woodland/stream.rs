@@ -249,7 +249,20 @@ impl Stream {
     }
     pub fn profile(&self) -> Value {
         let r = &self.resident;
-        let passes:Vec<_>=self.passes.iter().map(|p|json!({"triangles":p.triangles,"batches":p.draws.len(),"instances_by_level":p.counts})).collect();
+        let passes:Vec<_>=self.passes.iter().map(|p|{
+            let mut surfaces=BTreeMap::<&str,u64>::new();
+            if p.triangles>0{
+                for (mesh,_) in &self.scene{
+                    for piece in &mesh.pieces{*surfaces.entry(&piece.name).or_default()+=u64::from(piece.n/3);}
+                }
+                for draw in &p.draws{
+                    for piece in &r.pages[&draw.key].pieces{
+                        *surfaces.entry(&piece.name).or_default()+=u64::from(piece.n/3)*draw.items.len()as u64;
+                    }
+                }
+            }
+            json!({"triangles":p.triangles,"batches":p.draws.len(),"instances_by_level":p.counts,"triangles_by_material":surfaces})
+        }).collect();
         json!({"mesh_budget":r.budget,"fixed_mesh_bytes":r.pinned,"pending":r.pending.len(),
             "background_uploads":r.asynchronous,"fallback_instances":r.fallbacks,"mesh_bytes":r.bytes,"peak_mesh_bytes":r.peak,"pages":r.pages.len(),
             "uploads":r.loads,"read_bytes":r.just_read,"evictions":r.evictions,
@@ -290,11 +303,23 @@ impl Stream {
             let centre = (hi + lo) * 0.5;
             let radius = (hi - lo).length() * 0.5;
             let last = asset.levels.len() - 1;
+            let family = name.split('-').next().unwrap();
+            // Only allow small debris to use a sub-footprint cluster here.
+            // Larger landmarks retain their contact and silhouette geometry.
+            let coarse_cell = match family {
+                "stone" | "twig" | "root" => crate::forest_pack::cluster_cells(family).unwrap()[1],
+                _ => f32::INFINITY,
+            };
             for &pose in placements {
                 let scale = pose.basis[0].length();
                 let delta = pose.pos - view.main.eye;
+                let divisor = scale.clamp(0.34, 1.34);
+                let limit = sel.end * divisor + 0.001;
+                if delta.0 * delta.0 + delta.2 * delta.2 > limit * limit {
+                    continue;
+                }
                 let distance = delta.0.hypot(delta.2);
-                let reach = distance / scale.clamp(0.34, 1.34);
+                let reach = distance / divisor;
                 if reach > sel.end {
                     continue;
                 }
@@ -334,11 +359,6 @@ impl Stream {
                 }
                 let mid = 1.min(last);
                 let tree = matches!(pose.kind, 2 | 3);
-                let grove_distance = if tree {
-                    pose.pos.0.hypot(pose.pos.2)
-                } else {
-                    distance
-                };
                 if reflect && c.1 + r > 0. && inside(view.mirror) && (sel.casts || distance < 6.8) {
                     let level = if reach > 18. || (reach > 8. && pose.kind == 12) {
                         last
@@ -347,24 +367,33 @@ impl Stream {
                     };
                     list[MIRROR][level].push((pose, 0.));
                 }
-                if view.casts(c, r, 0) && (sel.casts || distance < 6.8) {
+                if !sel.casts && distance >= 6.8 {
+                    continue;
+                }
+                let sun = view.casters(c, pose, (hi - lo) * 0.5, r);
+                if sun.near {
                     let top = reach < 3. && sel.casts && !matches!(pose.kind, 2 | 3);
-                    let level = if top {
+                    // The tent filter spans four texels. Keep the coarse grid
+                    // smaller than half that width along a model axis.
+                    let level = if scale * coarse_cell < 1.6 * view.texel(0) {
+                        last
+                    } else if top {
                         main
-                    } else if grove_distance > 28. {
+                    } else if !tree && distance > 28. {
                         last
                     } else {
                         mid
                     };
                     list[NEAR][level].push((pose, 0.));
                 }
-                if sel.casts && view.casts(c, r, 1) && !view.interior(c, r) {
-                    let level = if tree && grove_distance < 24. {
-                        mid
-                    } else {
-                        last
-                    };
-                    list[FAR][level].push((pose, 0.));
+                if sel.casts && sun.far {
+                    let use_branches = tree
+                        && views::reaches_walk(
+                            pose.pos,
+                            c + pose.basis[1] * ((hi.1 - lo.1) * 0.5),
+                            view.sun,
+                        );
+                    list[FAR][if use_branches { mid } else { last }].push((pose, 0.));
                 }
             }
             for (pass, group) in self.passes.iter_mut().zip(&mut list) {
