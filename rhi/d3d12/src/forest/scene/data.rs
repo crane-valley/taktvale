@@ -103,7 +103,8 @@ pub(super) struct Pages {
     meshes: HashMap<u64, Page>,
     keep: HashSet<u64>,
     bytes: u64,
-    uploaded: u64,
+    pub work: PageWork,
+    pub measuring: bool,
     total: u64,
     peak: u64,
 }
@@ -111,10 +112,10 @@ pub(super) struct Pages {
 impl Pages {
     pub fn stats(&self) -> Value {
         json!({"pages":self.meshes.len(),"active_page_bytes":self.bytes,"peak_active_bytes":self.peak,
-            "last_upload_bytes":self.uploaded,"total_upload_bytes":self.total})
+            "last_upload_bytes":self.work.bytes,"total_upload_bytes":self.total})
     }
     pub fn begin(&mut self, slot: &mut Slot, resident: &[u64]) {
-        self.uploaded = 0;
+        self.work = PageWork::default();
         self.keep.clear();
         self.keep.extend(resident.iter().copied());
         self.meshes.retain(|key, page| {
@@ -155,9 +156,14 @@ impl Pages {
                     self.bytes + n <= 512 << 20,
                     "Too many active direct mesh pages"
                 );
+                let start = self.measuring.then(Instant::now);
                 let raw = mesh_buffer(d, slot, input.page)?;
+                if let Some(t) = start {
+                    self.work.upload_ns += t.elapsed().as_nanos() as u64;
+                }
                 self.bytes += n;
-                self.uploaded += n;
+                self.work.pages += 1;
+                self.work.bytes += n;
                 self.total += n;
                 self.peak = self.peak.max(self.bytes);
                 e.insert(Page {
@@ -174,6 +180,7 @@ impl Pages {
             page.source = Arc::clone(input.page);
         }
         if !page.parts.iter().any(|(a, b)| a == v && b == i) {
+            let start = self.measuring.then(Instant::now);
             let count = (v.end - v.start) / 36;
             ensure!(
                 input.page[i.start as usize..i.end as usize]
@@ -183,6 +190,9 @@ impl Pages {
                     .all(|index| u64::from(u32::from_le_bytes(*index)) < count),
                 "Invalid forest index"
             );
+            if let Some(t) = start {
+                self.work.index_ns += t.elapsed().as_nanos() as u64;
+            }
             page.parts.push((v.clone(), i.clone()));
         }
         Ok(page.address)
