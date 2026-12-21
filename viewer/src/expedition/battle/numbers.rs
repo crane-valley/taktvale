@@ -4,8 +4,8 @@ use taktvale_action::hunt::{ADVERSARY, Pattern};
 
 const PAPER: u32 = 0xfff9e6;
 const MINT: u32 = 0x92ffd8;
-const INK: u32 = 0x102333;
-const FIRE: u32 = 0xff6945;
+const INK: u32 = 0x08151f;
+const FIRE: u32 = 0xf97047;
 const ORANGE: u32 = 0xffc05c;
 const PALE: u32 = 0xafcbd0;
 
@@ -32,14 +32,23 @@ impl Battle {
         if self.hud == 2 {
             return ui;
         }
-        ui.panel(380., 21., 520., 65., ORANGE);
-        ui.diamond(405., 44., 8., ORANGE);
-        ui.text(426., 35., 2.5, "BELLBACK", PAPER);
+        ui.veil([386., 16., 85., 49.], 0., 0.894);
+        ui.veil([471., 16., 338., 49.], 0.894, 0.894);
+        ui.veil([809., 16., 85., 49.], 0.894, 0.);
+        ui.sigil(457., 49., 10., ORANGE);
+        ui.sigil(823., 49., 10., ORANGE);
+        ui.text(480., 25., 2.23, "BELLBACK", PAPER);
         let label = format!("{} / {}", boss.hp, h.script().boss.health);
-        ui.text(866. - label.len() as f32 * 12., 38., 2., &label, ORANGE);
-        bar(&mut ui, [403., 65.], [462., 9.], hp, FIRE);
+        ui.text(
+            800. - label.len() as f32 * 10.35,
+            28.,
+            1.725,
+            &label,
+            ORANGE,
+        );
+        bar(&mut ui, [470., 46.], [340., 6.], hp, FIRE);
         for i in 1..4 {
-            ui.rect(402. + 115.5 * i as f32, 65., 2., 9., INK, 0.65)
+            ui.rect(469. + 85. * i as f32, 46., 1.5, 6., INK, 0.94);
         }
         if let Some(c) = boss.cast
             && boss.hp != 0
@@ -64,8 +73,10 @@ impl Battle {
             } else {
                 MINT
             };
-            ui.panel(496., 94., 288., 39., col);
-            centred(&mut ui, 635., 104., 2., name, col);
+            ui.veil([520., 65., 57., 24.], 0., 0.925);
+            ui.veil([577., 65., 126., 24.], 0.925, 0.925);
+            ui.veil([703., 65., 57., 24.], 0.925, 0.);
+            centred(&mut ui, 640., 69., 1.75, name, col);
             let v = if age < start {
                 age as f32 / start as f32
             } else if age < end {
@@ -73,30 +84,35 @@ impl Battle {
             } else {
                 1. - (age - end) as f32 / step.recovery as f32
             };
-            bar(&mut ui, [508., 124.], [254., 3.], v, col);
+            bar(&mut ui, [556., 86.], [168., 2.], v, col);
         }
-        ui.panel(24., 24., 238., 155., TINT[self.slot]);
-        ui.text(41., 36., 2., "REED HOLLOW", PAPER);
+        ui.veil([0., 21., 170., 120.], 0.97, 0.76);
+        ui.veil([170., 21., 94., 120.], 0.76, 0.);
+        ui.sigil(32., 39., 7., ORANGE);
+        ui.text(51., 33., 1.856, "REED HOLLOW", PAPER);
+        ui.rect(25., 54., 154., 1., ORANGE, 0.53);
         for (i, m) in state.members.iter().enumerate() {
-            let y = 71. + i as f32 * 26.;
+            let y = 64. + i as f32 * 18.7;
             let colour = if m.online { TINT[i] } else { PALE };
-            ui.diamond(46., y + 5., if i == self.slot { 6. } else { 3.6 }, colour);
-            ui.text(61., y - 1., 2., &format!("P{}", i + 1), colour);
+            if i == self.slot {
+                ui.diamond(31., y + 4.8, 4.32, colour)
+            }
+            ui.text(44., y, 1.62, &format!("P{}", i + 1), colour);
             if !m.online {
-                ui.text(100., y - 1., 2., "AWAY", PALE)
+                ui.text(77., y, 1.6, "AWAY", PALE)
             } else if m.hp == 0 {
                 ui.text(
-                    100.,
-                    y - 1.,
-                    2.,
+                    77.,
+                    y,
+                    1.6,
                     &format!("DOWN {}", m.recover_at.saturating_sub(tick).div_ceil(60)),
                     FIRE,
-                );
+                )
             } else {
                 bar(
                     &mut ui,
-                    [101., y + 1.],
-                    [121., 8.],
+                    [76., y + 3.],
+                    [112., 4.5],
                     m.hp as f32 / 100.,
                     colour,
                 );
@@ -126,9 +142,11 @@ impl Battle {
             Mode::Colour if self.paused => "PAUSED",
             _ => label,
         };
-        ui.panel(1010., 24., 248., 44., MINT);
-        ui.text(1023., 39., 2., view, MINT);
-        ui.text(1140., 39., 2., &format!("T {}", tick), PAPER);
+        ui.veil([978., 21., 78., 37.], 0., 0.83);
+        ui.veil([1056., 21., 224., 37.], 0.83, 0.935);
+        ui.text(1052., 34., 1.699, view, MINT);
+        ui.rect(1154., 30., 1., 18., MINT, 0.57);
+        ui.text(1173., 34., 1.699, &format!("T {}", tick), PAPER);
         if self.network_state == LinkState::Waiting {
             ui.panel(404., 284., 472., 70., ORANGE);
             centred(&mut ui, 637., 298., 2.5, "WAITING FOR PARTY", PAPER);
@@ -142,7 +160,7 @@ impl Battle {
                 if !(0.025..0.975).contains(&x) || !(0.03..0.83).contains(&v) {
                     continue;
                 }
-                let mut y = (v * 720.).max(149.);
+                let mut y = (v * 720.).max(110.);
                 let jitter = ((hit.tick * 17 + hit.damage as u32) % 29) as f32 - 14.;
                 let x = x * 1280. + jitter;
                 while labels
@@ -161,12 +179,14 @@ impl Battle {
             }
         }
         let colour = TINT[self.slot];
-        ui.panel(24., 613., 329., 83., colour);
+        ui.veil([0., 625., 292., 69.], 0.98, 0.84);
+        ui.veil([292., 625., 109., 69.], 0.84, 0.);
+        ui.sigil(43., 659., 16., colour);
         ui.text(
-            43.,
-            626.,
-            2.,
-            &format!("P{}     {} HP", self.slot + 1, selected.hp),
+            77.,
+            637.,
+            1.93,
+            &format!("P{}   {} HP", self.slot + 1, selected.hp),
             PAPER,
         );
         let a = if tick < selected.dodge_until {
@@ -176,18 +196,18 @@ impl Battle {
         } else {
             "READY"
         };
-        ui.text(260., 626., 2., a, colour);
+        ui.text(241., 638., 1.705, a, colour);
         bar(
             &mut ui,
-            [43., 653.],
-            [275., 11.],
+            [77., 659.],
+            [218., 8.],
             selected.hp as f32 / 100.,
             0x89ecac,
         );
         bar(
             &mut ui,
-            [43., 674.],
-            [275., 6.],
+            [77., 674.],
+            [197., 4.],
             selected.stamina as f32 / 100.,
             ORANGE,
         );
@@ -232,20 +252,33 @@ impl Battle {
                 ui.text(723., 562. + i as f32 * 21., 2., row, PAPER);
             }
         } else {
-            ui.panel(740., 624., 517., 72., MINT);
-            let (top, bottom) = if self.tape.is_some() || self.demo {
-                (
-                    "1-4 WATCH   TAB PAUSE   N STEP   H HELP",
-                    "C VIEW   F3 HIT ZONES   R START FRESH",
-                )
+            if self.tape.is_some() || self.demo {
+                ui.veil([754., 651., 95., 43.], 0., 0.82);
+                ui.veil([849., 651., 431., 43.], 0.82, 0.96);
+                ui.prompt(
+                    1248.,
+                    661.,
+                    &[
+                        ("1-4", "WATCH"),
+                        ("TAB", if self.paused { "PLAY" } else { "PAUSE" }),
+                        ("N", "STEP"),
+                        ("H", "HELP"),
+                    ],
+                );
             } else {
-                (
-                    "J LIGHT   K HEAVY   SHIFT DODGE   H HELP",
-                    "WASD MOVE   SPACE JUMP   F FOCUS",
-                )
-            };
-            ui.text(757., 639., 2., top, PAPER);
-            ui.text(757., 666., 2., bottom, PALE);
+                ui.veil([749., 651., 87., 43.], 0., 0.82);
+                ui.veil([836., 651., 444., 43.], 0.82, 0.96);
+                ui.prompt(
+                    1248.,
+                    661.,
+                    &[
+                        ("J", "LIGHT"),
+                        ("K", "HEAVY"),
+                        ("SHIFT", "DODGE"),
+                        ("H", "HELP"),
+                    ],
+                );
+            }
         }
         ui
     }

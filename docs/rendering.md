@@ -43,5 +43,72 @@ diagnostic frames with local run artifacts. Use the player guides to
 reproduce captures. Evaluate scene composition and motion separately from
 numerical agreement and keep screenshots out of automatic publication.
 
-This is a development target. The [initial player](lantern-player.md)
-and [combat viewer](bellback-player.md) establish the starting point.
+## Presentation options
+
+Build the [native player](lantern-player.md#play-and-record) once for both
+the traversal room and the [cooperative encounter](bellback-player.md).
+Put display options before the command. Capture directories must be new.
+
+```sh
+taktvale-3d --light day play
+taktvale-3d --light dusk hunt demo
+taktvale-3d --light night --quality lean hunt
+taktvale-3d --clean --light dusk hunt capture 62 dusk
+taktvale-3d --light day --quality full hunt benchmark 180
+```
+
+The default is daylight, full detail and a visible HUD. The clean option
+hides the HUD, including status and prompts. In-world attack markers and
+contact geometry remain available. Captures record the display settings.
+Comparisons require matching settings even with `--portable`. Compare the
+recorded inputs or traces separately when evaluating changes in lighting.
+
+The client generates ridges, crags, falls, roof tiles and branched trees
+from local geometry. Wind, water and clouds follow replay time. The sun
+also controls sky colour, highlights and the 2048-square shadow map.
+The viewer bounds the point light list at 24, with moving lights first,
+and adds contact darkening for up to 12 footprints. The lean option
+prunes foliage, uses one shadow lookup in place of nine and omits the high
+cloud and valley mist detail. Both tiers use four coverage samples per
+pixel. This stage uses direct lights, a sky and ground ambient term and
+local contact darkening. Geometry still resides in memory.
+
+## Frame measurement
+
+The benchmark advances the bundled encounter one turn per frame. It
+warms up for 12 turns, then times 12 to 1,800 frames at 1280 by 720. The
+reported trace includes warmup. Use the same frame count when comparing
+traces. Frame time starts **after** advancing the rules and includes
+building the moving geometry, encoding commands, submitting them and
+waiting for GPU completion. The nested submission interval starts after
+building the geometry and HUD. Neither interval includes file readback,
+window presentation, network traffic or the time to simulate a turn.
+
+The environment pass based on `4ce0d8e` used the release build on a
+GeForce RTX 4070 Ti with driver 621.47. Three runs of 180 measured
+frames per configuration gave these ranges in milliseconds. The baseline
+used the preceding scene with the same timing harness.
+
+| Scene | Static triangles | Geometry setup | Frame p50 | Frame p99 | Submit and wait p50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier scene | 72,976 | 10.4–13.5 | 2.56–3.03 | 7.28–13.70 | 0.92–1.08 |
+| Full | 632,249 | 61.9–62.9 | 2.59–2.77 | 3.01–5.15 | 1.44–1.55 |
+| Lean | 418,061 | 39.6–43.4 | 2.32–2.60 | 2.68–3.29 | 1.19–1.38 |
+
+All nine runs ended on the same trace. The larger scene takes more time
+to generate and submit. The ranges describe a local observation on a shared
+machine. They cannot establish a speedup or a hardware requirement.
+
+The Linux reference adapter was llvmpipe with Mesa 25.2.8 and LLVM
+20.1.2. For 48 measured frames each, median software frame times were
+345.9 ms on full and 245.8 ms on lean. Software rendering is useful for
+correctness checks and misses the 60 Hz budget on both tiers.
+
+We captured day at turn 62, dusk on lean at turn 142, night without the
+HUD at turn 130 and the day traversal at input 134. All 27 views repeated
+exactly on each adapter. All cross-adapter pairs passed the
+[image checks](lantern-player.md#capture-acceptance-criteria). The largest
+mean error was below 0.189 levels and the largest fraction above 24 levels
+was under 0.014%. Recorded turns matched byte for byte. A second capture
+of turn 62 with night lighting retained the same history and was rejected
+as a comparison against the day image set.

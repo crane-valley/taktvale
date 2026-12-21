@@ -25,6 +25,9 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
         swing,
         blade_tip,
     } = *pose;
+    if !air {
+        m.feet.push((feet, 0.64));
+    }
     let front = (-Z).offset(yaw);
     let right = X.offset(yaw);
     let sway = if air { 0.48 } else { stride.sin() };
@@ -203,6 +206,8 @@ fn lantern(m: &mut Mesh, p: V, t: f32, on: bool) {
     let c = if on { 0x72f5dc } else { 0xffad2e };
     let pulse = 0.06 * (t * 3.7 + p.0).sin();
     let peak = p + Y * pulse;
+    m.light(peak, 4.25, c, if on { 2.25 } else { 1.68 } + pulse);
+    m.feet.push((p - Y * 0.986, 0.72));
     let base = p - Y * 0.986;
     m.taper(base, base + Y * 0.18, [0.32, 0.215], 8, 0x414f5a, STONE);
     m.taper(

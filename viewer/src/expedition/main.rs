@@ -2,12 +2,16 @@ mod actors;
 mod battle;
 mod capture;
 mod gpu;
+mod grove;
 mod hud;
+mod landscape;
+mod lighting;
 mod math;
 mod mesh;
 mod play;
 mod record;
 mod shell;
+mod shrine;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -286,7 +290,7 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    match args.as_slice() {
+    match lighting::configure(&args)? {
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),

@@ -10,7 +10,6 @@ pub const WIRE: f32 = 5.;
 pub const GOLD: f32 = 6.;
 pub const WOOD: f32 = 7.;
 pub const CLOTH: f32 = 8.;
-pub const CLOUD: f32 = 9.;
 pub const PATH: f32 = 10.;
 
 pub struct Noise(u32);
@@ -34,9 +33,19 @@ impl Noise {
 #[derive(Default)]
 pub struct Mesh {
     pub data: Vec<u8>,
+    pub lights: Vec<crate::lighting::Lamp>,
+    pub feet: Vec<(V, f32)>,
 }
 
 impl Mesh {
+    pub fn light(&mut self, at: V, radius: f32, colour: u32, intensity: f32) {
+        self.lights.push(crate::lighting::Lamp {
+            at,
+            radius,
+            tint: V::rgb(colour),
+            intensity,
+        });
+    }
     pub fn count(&self) -> u32 {
         (self.data.len() / 40) as u32
     }

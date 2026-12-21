@@ -11,6 +11,9 @@ taktvale-3d hunt --seat 1 --record second.tvh
 taktvale-3d hunt replay second.tvh
 ```
 
+The [presentation options](rendering.md#presentation-options) apply to live
+play, replays, captures and the offscreen timing run.
+
 Close the distance with W. Hold J for short cuts or K for the slower
 two-window attack. Watch the amber area and charge bar. Step away or
 press Shift as the sweep reaches you. Jump over the expanding wave. The
