@@ -1,6 +1,10 @@
 //! A reusable directory of editable presentation sources for expedition captures.
 mod edit;
+#[cfg(feature = "fir-creek")]
+pub(crate) use edit::changes;
 mod files;
+#[cfg(feature = "fir-creek")]
+pub(crate) use files::{metadata, read as read_regular};
 mod retake;
 pub(crate) use retake::Original;
 #[cfg(test)]

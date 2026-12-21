@@ -7,6 +7,11 @@ a [wildlife album](ridgewater-trail.md). This lets an agent work from a
 specific picture without reconstructing the original command line.
 The client also saves these sources with tree and ground cover studies.
 
+[Fir Creek](fir-creek.md) adds a separate `scene.json` to its captures.
+Use `creek retake` with the same forest pack. Its authored and scattered
+models use the forest scene's own settings. The shared wind, effects,
+lighting and quality settings are editable through `look`.
+
 ## Change just one effect
 
 Use a terminal with `taktvale-3d` on the path. Choose fresh output

@@ -108,6 +108,16 @@ impl Particles {
         air: &Air,
         format: TextureFormat,
     ) -> Self {
+        Self::with_fragment(device, shader, uniform, air, format, "sprite_colour")
+    }
+    pub(crate) fn with_fragment(
+        device: &Device,
+        shader: &ShaderModule,
+        uniform: &Buffer,
+        air: &Air,
+        format: TextureFormat,
+        fragment: &str,
+    ) -> Self {
         let sim = Simulation::new(device, shader, uniform, air, false);
         let pass = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("Transparent effects"),
@@ -121,7 +131,7 @@ impl Particles {
             primitive: PrimitiveState::default(),
             fragment: Some(FragmentState {
                 module: shader,
-                entry_point: Some("sprite_colour"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(ColorTargetState {
                     format,
@@ -186,6 +196,21 @@ impl Particles {
             pass.set_bind_group(0, &self.view, &[]);
             pass.draw(0..6, 0..n);
         }
+    }
+    #[cfg(feature = "fir-creek")]
+    pub(crate) fn active(&self) -> bool {
+        self.batch.borrow().slots > 0
+    }
+    #[cfg(feature = "fir-creek")]
+    pub(crate) fn depth(&self, device: &Device, depth: &TextureView) -> BindGroup {
+        device.create_bind_group(&BindGroupDescriptor {
+            label: Some("Soft ember depth"),
+            layout: &self.pass.get_bind_group_layout(1),
+            entries: &[BindGroupEntry {
+                binding: 5,
+                resource: BindingResource::TextureView(depth),
+            }],
+        })
     }
     pub fn stats(&self) -> Value {
         self.batch.borrow().stats()

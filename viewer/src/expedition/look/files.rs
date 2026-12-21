@@ -1,6 +1,6 @@
 use super::*;
 
-fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(crate) fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(m) => {
             #[cfg(windows)]
@@ -19,7 +19,7 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
         Err(e) => Err(e.into()),
     }
 }
-pub(super) fn read(path: &Path, max: usize) -> Result<Vec<u8>> {
+pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>> {
     ensure!(
         metadata(path)?.is_some_and(|m| m.is_file() && m.len() <= max as u64),
         "Expected a regular file up to {max} bytes at {}",

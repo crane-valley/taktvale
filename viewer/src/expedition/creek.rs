@@ -1,0 +1,174 @@
+//! Standalone Fir Creek forest, with no world or renderer changes to the other samples.
+mod bench;
+pub(crate) mod ground;
+mod moss;
+mod player;
+pub(crate) mod scene;
+pub(crate) mod shelter;
+pub(crate) mod site;
+mod trail;
+
+use crate::{
+    capture,
+    forest_pack::Pack,
+    gpu::{Frame, Gpu, Mode},
+    math::{Lens, V, Y},
+    mesh::Mesh,
+    particles::{Source, Trigger},
+};
+use anyhow::{Result, bail, ensure};
+use scene::Scene;
+use serde_json::json;
+pub(crate) use site::Site;
+use std::{fs, path::Path, sync::Arc};
+
+mod report;
+#[cfg(test)]
+mod tests;
+use report::{Plan, render};
+
+pub fn run(mut args: &[String]) -> Result<()> {
+    crate::particles::fallback(crate::particles::Recipe::read(include_bytes!(
+        "../../effects/fir-creek.json"
+    ))?);
+    let (mut file, mut size, mut tick) = (None, None, None);
+    while let [k, v, rest @ ..] = args {
+        match k.as_str() {
+            "--scene" if file.is_none() => file = Some(Path::new(v)),
+            "--size" if size.is_none() => {
+                size = Some(match v.as_str() {
+                    "hd" => [1280, 720],
+                    "1080" => [1920, 1080],
+                    "1440" => [2560, 1440],
+                    _ => bail!("Choose hd, 1080 or 1440"),
+                })
+            }
+            "--tick" if tick.is_none() => tick = Some(v.parse::<u32>()?),
+            _ => break,
+        }
+        args = rest;
+    }
+    let op = args.first().map(String::as_str).unwrap_or_default();
+    let fixed = matches!(op, "shot" | "album");
+    ensure!(tick.is_none() || fixed, "Use --tick with shot or album");
+    ensure!(
+        size.is_none() || fixed || matches!(op, "clip" | "bench"),
+        "Use --size with shot, album, clip or bench"
+    );
+    let size = size.unwrap_or([1280, 720]);
+    let tick = tick.unwrap_or(146);
+    if let [op, pack, from, dir] = args
+        && op == "retake"
+    {
+        return report::retake(pack, Path::new(from), Path::new(dir), file);
+    }
+    if let [op, dir] = args
+        && op == "check"
+    {
+        ensure!(file.is_none(), "Check uses the stored scene");
+        return report::check(Path::new(dir));
+    }
+    let scene = Scene::read(file)?;
+    match args {
+        [op] if op == "profile" => print!("{}", scene.text()?),
+        [op] if op == "validate" => println!("{}", scene.summary()?),
+        [op, x, z] if op == "probe" => {
+            println!("{}", trail::probe(&scene, x.parse()?, z.parse()?)?)
+        }
+        [op, pack] if op == "inspect" => println!("{}", load(scene, pack)?.inspect()?),
+        [op, key, value] if op == "set" => print!("{}", scene.edit(key, value)?.text()?),
+        [op, key, value, out] if op == "set" => {
+            let next = scene.edit(key, value)?;
+            report::save(Path::new(out), &next.text()?)?;
+            println!(
+                "{}",
+                json!({"scene":next.summary()?,"changes":scene.changes(&next)?})
+            );
+        }
+        [op, other] if op == "diff" => println!(
+            "{}",
+            json!({"changes":scene.changes(&Scene::read(Some(Path::new(other)))?)?})
+        ),
+        [op, pack] if op == "validate" => {
+            let site = load(scene, pack)?;
+            site.pack.verify()?;
+            println!(
+                "{}",
+                json!({"scene":site.scene.summary()?,"placements":site.count(),"pack":site.pack.summary()})
+            );
+        }
+        [op, pack] if matches!(op.as_str(), "play" | "tour" | "smoke") => {
+            player::run(load(scene, pack)?, op != "play", op == "smoke")?
+        }
+        [op, pack, count] if op == "bench" => bench::measure(scene, pack, size, count.parse()?)?,
+        [op, pack, name, dir] if op == "shot" => render(
+            load(scene, pack)?,
+            Plan::Shot {
+                camera: name.clone(),
+                tick,
+            },
+            size,
+            Path::new(dir),
+            None,
+        )?,
+        [op, pack, dir] if op == "album" => render(
+            load(scene, pack)?,
+            Plan::Album { tick },
+            size,
+            Path::new(dir),
+            None,
+        )?,
+        [op, pack, name, first, count, stride, dir] if op == "clip" => render(
+            load(scene, pack)?,
+            Plan::Clip {
+                camera: name.clone(),
+                first: first.parse()?,
+                count: count.parse()?,
+                stride: stride.parse()?,
+            },
+            size,
+            Path::new(dir),
+            None,
+        )?,
+        _ => bail!(
+            "Expected creek [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
+        ),
+    }
+    Ok(())
+}
+fn load(scene: Scene, pack: &str) -> Result<Arc<Site>> {
+    Ok(Arc::new(Site::build(scene, Pack::open(Path::new(pack))?)?))
+}
+fn geometry(site: &Arc<Site>) -> Mesh {
+    Mesh {
+        creek: Some(Arc::clone(site)),
+        ..Default::default()
+    }
+}
+fn animate(site: &Site, tick: u32, focus: [f32; 2]) -> Mesh {
+    let mut moving = Mesh {
+        creek_focus: focus,
+        ..Default::default()
+    };
+    let flame = site.scene.camp.flame;
+    if flame > 0. {
+        moving.sources.push(Source::fire(
+            site.fire + Y * 0.054,
+            0.74 * flame.sqrt(),
+            Trigger::Hearth,
+            1234,
+            tick + 300,
+        ));
+    }
+    moving
+}
+fn frame(moving: &Mesh, lens: Lens, tick: u32) -> Frame<'_> {
+    Frame {
+        lens,
+        focus: V(lens.eye.0, 0., lens.eye.2),
+        seconds: tick as f32 / 60.,
+        mode: Mode::Colour,
+        moving,
+        overlay: &[],
+    }
+}

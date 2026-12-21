@@ -44,6 +44,9 @@ to an offline host to cook there. Use a fresh pack path each time.
 A failed cook may leave an incomplete file. Only use a pack after
 `check` succeeds. Keep source caches and packs outside the repository.
 
+After the full check, [start Fir Creek](fir-creek.md) with the resulting
+file. The player opens a local file and never invokes the packer.
+
 ## What the packer builds
 
 - Read static glTF 2.0 mesh primitives from the pinned buffers in metres.

@@ -10,6 +10,7 @@ default-run = "taktvale-viewer"
 default = ["vault"]
 vault = ["dep:taktvale-room"]
 studio-ui = ["dep:ab_glyph"]
+fir-creek = []
 
 [[bin]]
 name = "taktvale-viewer"

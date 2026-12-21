@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "seed": 4698,
+  "emitters": {
+    "cinders": {
+      "event": "fire",
+      "shape": "spark",
+      "rate_hz": 24,
+      "burst": 0,
+      "lifetime_ticks": [
+        41,
+        138
+      ],
+      "radius_m": 0.32,
+      "speed_mps": [
+        1.42,
+        2.73
+      ],
+      "cone_deg": 38.0,
+      "lift_mps2": 0.43,
+      "drag_per_s": 0.78,
+      "wind": 0.82,
+      "swirl_m": 0.18,
+      "size_m": [
+        0.008,
+        0.003
+      ],
+      "stretch_s": 0.007,
+      "colours": [
+        "#ffd56b",
+        "#fa3406"
+      ],
+      "gain": 2.66,
+      "opacity": 0.77
+    },
+    "hearth": {
+      "event": "fire",
+      "shape": "flame",
+      "rate_hz": 202,
+      "burst": 11,
+      "lifetime_ticks": [
+        12,
+        31
+      ],
+      "radius_m": 0.343,
+      "speed_mps": [
+        0.89,
+        1.91
+      ],
+      "cone_deg": 13.0,
+      "lift_mps2": 1.32,
+      "drag_per_s": 1.56,
+      "wind": 0.135,
+      "swirl_m": 0.122,
+      "size_m": [
+        0.158,
+        0.051
+      ],
+      "stretch_s": 0.062,
+      "colours": [
+        "#ffbc65",
+        "#ff4206"
+      ],
+      "gain": 1.45,
+      "opacity": 0.43
+    },
+    "heat": {
+      "event": "fire",
+      "shape": "glow",
+      "rate_hz": 16,
+      "burst": 2,
+      "lifetime_ticks": [
+        16,
+        42
+      ],
+      "radius_m": 0.24,
+      "speed_mps": [
+        0.27,
+        0.89
+      ],
+      "cone_deg": 23.0,
+      "lift_mps2": 0.59,
+      "drag_per_s": 1.42,
+      "wind": 0.32,
+      "swirl_m": 0.072,
+      "size_m": [
+        0.37,
+        0.156
+      ],
+      "stretch_s": 0.022,
+      "colours": [
+        "#ff8a1e",
+        "#e02e08"
+      ],
+      "gain": 0.32,
+      "opacity": 0.26
+    },
+    "smoke": {
+      "event": "fire",
+      "shape": "smoke",
+      "rate_hz": 23,
+      "burst": 0,
+      "lifetime_ticks": [
+        115,
+        213
+      ],
+      "radius_m": 0.23,
+      "speed_mps": [
+        1.23,
+        2.06
+      ],
+      "cone_deg": 12.0,
+      "lift_mps2": 0.99,
+      "drag_per_s": 0.63,
+      "wind": 0.77,
+      "swirl_m": 0.16,
+      "size_m": [
+        0.22,
+        1.49
+      ],
+      "stretch_s": 0.056,
+      "colours": [
+        "#807769",
+        "#bfc7d3"
+      ],
+      "gain": 0.46,
+      "opacity": 0.093
+    }
+  }
+}
