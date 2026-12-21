@@ -10,7 +10,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 ## Try a sample
 
-[Build a native play kit](docs/play-kit.md) with seven launchers, editable scenes, a recorded fight and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
+[Build a native play kit](docs/play-kit.md) with six playable worlds, editable scenes, two recordings and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
 
 | Sample | What you can try on Windows and Linux |
 | --- | --- |

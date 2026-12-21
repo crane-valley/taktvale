@@ -1,4 +1,5 @@
 //! Prepare and exercise a native kit from a trusted source tree and local Cargo cache.
+mod field;
 mod notices;
 mod payload;
 
@@ -87,7 +88,7 @@ fn binary(name: &str) -> String {
     format!("{name}{}", env::consts::EXE_SUFFIX)
 }
 
-fn programs(root: &Path, stage: &Path) -> Result<Value> {
+fn programs(root: &Path, stage: &Path, studio: bool) -> Result<Value> {
     let rustc = String::from_utf8(run(Command::new("rustc").arg("-Vv"))?)?;
     ensure!(
         rustc.lines().any(|l| l == format!("host: {TARGET}"))
@@ -100,7 +101,7 @@ fn programs(root: &Path, stage: &Path) -> Result<Value> {
     let mut packages = Vec::new();
     for (folder, names) in PROGRAMS {
         let mut cargo = Command::new(env!("CARGO"));
-        let ui = (folder == "viewer").then_some(["--features", "studio-ui"]);
+        let ui = (studio && folder == "viewer").then_some(["--features", "studio-ui"]);
         let status = cargo
             .current_dir(root.join(folder))
             .args([
@@ -151,7 +152,9 @@ fn programs(root: &Path, stage: &Path) -> Result<Value> {
         );
     }
     let licenses = notices::install(root, stage, &packages)?;
-    Ok(json!({"format":1,"target":TARGET,"rustc":rustc,"rustflags":FLAGS,"packages":licenses}))
+    Ok(
+        json!({"format":1,"target":TARGET,"rustc":rustc,"rustflags":FLAGS,"packages":licenses,"studio_ui":studio}),
+    )
 }
 
 fn tar() -> Result<Command> {
@@ -170,23 +173,27 @@ enum Assets {
     Heron(PathBuf),
 }
 
-fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets)> {
+fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
+    let (studio, args) = match args {
+        [flag, rest @ ..] if flag == "--studio" => (true, rest),
+        _ => (false, args),
+    };
     let (dir, assets) = match args {
         [dir] => (dir, Assets::Compact),
         [flag, dir] if flag == "--mesh" => (dir, Assets::Streamed),
         [flag, key, file, dir] if flag == "--mesh" && key == "--heron" => {
             (dir, Assets::Heron(PathBuf::from(file)))
         }
-        _ => bail!("Expected [--mesh [--heron OBJ]] NEW_DIRECTORY"),
+        _ => bail!("Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY"),
     };
     ensure!(
         !dir.is_empty() && !dir.to_string_lossy().starts_with("--"),
         "Provide a new directory"
     );
-    Ok((Path::new(dir), assets))
+    Ok((Path::new(dir), assets, studio))
 }
 
-fn package(out: &Path, assets: Assets) -> Result<Value> {
+fn package(out: &Path, assets: Assets, studio: bool) -> Result<Value> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .context("Missing project root")?;
@@ -194,8 +201,14 @@ fn package(out: &Path, assets: Assets) -> Result<Value> {
     let stage = out.join("Taktvale");
     fs::create_dir(out).context("Provide a new, private output directory")?;
     fs::create_dir(&stage)?;
-    let mut manifest = programs(root, &stage)?;
-    manifest["mesh"] = payload::install(root, &stage, assets)?;
+    let mut manifest = programs(root, &stage, studio)?;
+    let fonts = manifest["packages"]
+        .as_object()
+        .context("Missing package list")?
+        .keys()
+        .any(|id| id.starts_with("ab_glyph-"));
+    ensure!(fonts == studio, "Unexpected editor dependency selection");
+    manifest["mesh"] = payload::install(root, &stage, assets, studio)?;
     manifest["files"] = json!(inventory(&stage)?);
     fs::write(
         stage.join("kit.json"),
@@ -222,7 +235,7 @@ fn package(out: &Path, assets: Assets) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    payload::exercise(&installed, out, mesh)?;
+    payload::exercise(&installed, out, mesh, studio)?;
     ensure!(
         inventory(&installed)? == expected,
         "Probe modified the installation"
@@ -237,15 +250,15 @@ fn package(out: &Path, assets: Assets) -> Result<Value> {
     )?;
     Ok(
         json!({"format":1,"target":TARGET,"sha256":digest,"archive":name,"files":expected.len(),"mesh":mesh,
-        "crates":manifest["packages"].as_object().unwrap().len(),"installed_checks":true}),
+        "crates":manifest["packages"].as_object().unwrap().len(),"installed_checks":true,"studio_ui":studio}),
     )
 }
 
 fn main() -> Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
-    let (dir, assets) = options(&args)?;
+    let (dir, assets, studio) = options(&args)?;
     let out = std::path::absolute(dir)?;
-    println!("{}", package(&out, assets)?);
+    println!("{}", package(&out, assets, studio)?);
     Ok(())
 }
 
@@ -262,6 +275,9 @@ mod tests {
         };
         for bad in [
             &["--mesh"][..],
+            &["--studio"],
+            &["--studio", "--mesh"],
+            &["--studio", "--studio", "out"],
             &["--heron", "in.obj", "out"],
             &["--mesh", "--heron"],
             &["--mesh", "--heron", "in.obj"],
@@ -269,9 +285,24 @@ mod tests {
             assert!(options(&args(bad)).is_err());
         }
         let files = args(&["--mesh", "--heron", "the sculpture.obj", "new kit"]);
-        let (out, assets) = options(&files).unwrap();
+        let (out, assets, studio) = options(&files).unwrap();
+        assert!(!studio);
         assert_eq!(out, Path::new("new kit"));
         assert!(matches!(assets,Assets::Heron(f) if f==Path::new("the sculpture.obj")));
+        let files = args(&["--studio", "--mesh", "--heron", "in.obj", "kit"]);
+        let (_, assets, studio) = options(&files).unwrap();
+        assert!(studio && matches!(assets, Assets::Heron(_)));
+        for mode in [
+            vec!["kit"],
+            vec!["--mesh", "kit"],
+            vec!["--studio", "kit"],
+            vec!["--studio", "--mesh", "kit"],
+        ] {
+            let args = args(&mode);
+            let (_, assets, studio) = options(&args).unwrap();
+            assert_eq!(studio, mode.contains(&"--studio"));
+            assert_eq!(matches!(assets, Assets::Streamed), mode.contains(&"--mesh"));
+        }
     }
     #[test]
     fn built_in_files_have_distinct_paths() {

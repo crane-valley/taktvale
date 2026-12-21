@@ -1,10 +1,16 @@
 # Taktvale play kit for developers
 
-Start with **Watch-Bellback** for a four-person fight or
+Try **Watch-Emberford** to see four travelers gather materials, light
+a fire, fight a guardian and return to camp. **Play-Emberford** puts
+you in charge of the first traveler. **Watch-Ridgewater** follows a
+scripted walk through herds in a river valley. **Explore-Ridgewater**
+lets you take your own path.
+
+Use **Watch-Bellback** for a four-person fight or
 **Build-Alder-Reach** to take over a lantern-lit village. **Explore-Lantern-Tor**
 opens a traversal course. **Cross-Lotus-Bridge** opens a garden with a
-stepped bridge, two jumps and four folded birds. **Open-Lotus-Studio**
-lets you edit the course, scrub its timeline and review a proposed change. Use **Play-Bellback** to join the fight
+stepped bridge, two jumps and four folded birds. An optional
+**Open-Lotus-Studio** launcher lets you preview and adjust the course. Use **Play-Bellback** to join the fight
 and **Watch-Harvest-Fair** to see how four builders raise the village.
 
 On Windows extract the whole ZIP, then run a `.cmd` launcher. On
@@ -13,6 +19,66 @@ session. The player needs a Vulkan driver. Try the commands below
 from the extracted Taktvale directory. In PowerShell use
 `.\taktvale-3d.exe` for `./taktvale-3d` and adapt the other names
 the same way. The binaries are unsigned local development builds.
+
+## Make a game change without opening the editor
+
+Give your coding agent this first task.
+
+> Copy `scenes/emberford.json` to `../mission.json`. Replace the boulder
+> at `[-4,15]` with a lantern. Change the campfire cost from two timber
+> and two stone to one timber and two stone. Run the original and
+> changed missions and tell me when the party built its hearth, whether
+> it delivered the seal and which travelers earned rewards. Photograph
+> the new lantern, the camp and the first damaging hit. Return the
+> edited JSON, the save and links to those three images.
+
+For the rules check, pipe each mission into `./taktvale frontier run`.
+Use `./taktvale frontier schema` for limits and units. In
+`costs.fire`, index 0 means timber and index 1 means stone. The output
+includes `progress`, `remaining`, `rewards`, `state` and `trace`.
+Check `stage` for `won`. To reproduce the task in PowerShell 7, use a fresh workspace and run the following from this folder.
+
+```powershell
+$mission = Get-Content -Raw scenes/emberford.json | ConvertFrom-Json
+$mission.land.props[1].kind = "lantern"
+$mission.costs.fire[0] = 1
+$mission | ConvertTo-Json -Depth 32 -Compress | Out-File -NoClobber -Encoding utf8NoBOM ../mission.json
+Get-Content -Raw scenes/emberford.json | .\taktvale.exe frontier run
+Get-Content -Raw ../mission.json | .\taktvale.exe frontier run
+.\taktvale-3d.exe --light dusk frontier report ../pictures ../mission.json
+.\taktvale-3d.exe --light dusk frontier review ../pictures/save.json ../replay
+.\taktvale-3d.exe frontier compare ../pictures ../replay
+```
+
+Use a new directory for each report. Inspect `REPORT.md`, `manifest.json`
+and the shots that actually occurred. Use `frontier report` to follow
+events after editing. Use a copy of `cameras/emberford.json` with
+`frontier album PLAN NEW_DIR MISSION` for fixed angles and times.
+For wildlife, run `./taktvale-3d wilds scout 111 scenes/ridgewater.json`.
+The sample plan follows a hart. Try
+`./taktvale-3d --light dusk wilds album cameras/ridgewater.json ../herd scenes/ridgewater.json`.
+Rules and planning run without a GPU. Taking pictures requires Vulkan.
+
+## Test a local party
+
+The following commands use four client processes and one headless
+server on the same computer. No display or account is required.
+Use a private local directory and keep the port on loopback.
+
+```sh
+./taktvale-party frontier create ../river --mission scenes/emberford.json
+./taktvale-party frontier advance ../river 901
+./taktvale-party frontier lab dedicated 4 ../crew --gap 2 1263 3425 --world ../river
+./taktvale-party frontier inspect ../river
+./taktvale-party frontier export ../river ../party.json
+```
+
+Check `../crew/report.json` for `offline_match`, `traffic.receipts` and
+`traffic.catchup`. To resume an interrupted host use the same
+`--world` and a fresh report directory. Clients can reconnect from
+the start of the mission or any matching save. For two player windows
+use `./taktvale-3d frontier host 4252 2` and
+`./taktvale-3d frontier join 4252 1` in separate terminals.
 
 ## Controls
 
@@ -23,6 +89,12 @@ F10 shows the geometry reflected in metal and water, disables dynamic
 reflections and returns to the composite on consecutive presses with
 full quality.
 
+- **Emberford** — Follow the diamond. E gathers, crafts or delivers.
+  Q eats a berry. J and K attack. Left Shift dodges and Space jumps
+  in combat. G hands control to the guide or takes it back in Play.
+  P pauses, period steps and C changes the camera.
+- **Ridgewater** — Left Shift runs. F follows a nearby animal and
+  toggles back to the traveler. Use P to pause and period to step.
 - **Bellback** — Close with W. Use J for a fast cut and K for a heavy
   attack. Dodge with Shift. Jump over the expanding wave with Space.
   Watch the amber warning. P starts the demonstration and R starts
@@ -37,8 +109,8 @@ full quality.
 - **Lantern Tor** — Jump with Space. Follow the path to three
   folded cranes. C changes the camera and H changes the help panel.
 
-If the kit contains `terrain`, the launchers use a 24 MiB terrain
-detail cache. To reduce GPU work, leave out the archive and run
+Emberford and Ridgewater stream generated land. If the kit contains
+`terrain`, the four other worlds use a 24 MiB archive detail cache. To reduce GPU work, leave out the archive and run
 `./taktvale-3d --quality lean hunt`. The lean setting keeps the same
 combat rules.
 
@@ -61,7 +133,9 @@ These commands work without opening the editor.
 
 ## Edit the garden
 
-Open **Open-Lotus-Studio**. The window title shows your new workspace.
+Only kits with `studio_ui: true` in `kit.json` include the optional
+**Open-Lotus-Studio** launcher and `studio open` command. If available,
+open the launcher. The window title shows your new workspace.
 Use Space to preview the route. Pick the third item in Route, turn off
 the jump and scrub to the red marker at input 309. Press Ctrl+Z to
 restore the jump. Drag the view to orbit and right drag to pan. Add
@@ -83,7 +157,6 @@ every capture or save. Keep your source files for repeat runs.
 ```sh
 ./taktvale-3d studio schema
 ./taktvale-3d studio inspect scenes/lotus.studio.json
-./taktvale-3d studio open scenes/tor.studio.json ../workspace
 ./taktvale-3d --light dusk shots 112 cameras/lotus.json ../bridge scenes/lotus.json
 ./taktvale-3d route-bench scenes/lotus.json
 ./taktvale-party replay scenes/bellback.tvh 62
