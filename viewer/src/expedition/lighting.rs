@@ -280,6 +280,12 @@ pub fn configure(args: &[String]) -> Result<&[String]> {
     let preset = match args {
         [flag, dir, rest @ ..] if flag == "--look" => Some((dir, rest)),
         [op, cmd, dir, _] if op == "look" && cmd == "retake" => Some((dir, args)),
+        #[cfg(feature = "fir-creek")]
+        [op, cmd, _, dir, _] if op == "creek" && cmd == "retake" => Some((dir, args)),
+        #[cfg(feature = "fir-creek")]
+        [op, flag, _, cmd, _, dir, _] if op == "creek" && flag == "--scene" && cmd == "retake" => {
+            Some((dir, args))
+        }
         _ => None,
     };
     let (settings, rest) = if let Some((dir, rest)) = preset {
@@ -289,6 +295,12 @@ pub fn configure(args: &[String]) -> Result<&[String]> {
         result
     } else {
         let parsed = Look::parse(args)?;
+        #[cfg(feature = "fir-creek")]
+        if matches!(parsed.1,[op,cmd,..] if op=="creek"&&cmd=="retake")
+            || matches!(parsed.1,[op,flag,_,cmd,..] if op=="creek"&&flag=="--scene"&&cmd=="retake")
+        {
+            bail!("Place --look DIR before overrides when retaking a forest capture");
+        }
         if matches!(parsed.1,[op,cmd,..] if op=="look"&&cmd=="retake") {
             bail!("Place --look DIR before overrides when retaking a capture");
         }

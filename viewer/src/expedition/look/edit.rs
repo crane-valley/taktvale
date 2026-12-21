@@ -1,6 +1,6 @@
 use super::*;
 
-fn changes(before: &Value, after: &Value, path: &str, out: &mut Vec<Value>) {
+pub(crate) fn changes(before: &Value, after: &Value, path: &str, out: &mut Vec<Value>) {
     if before == after {
         return;
     }
@@ -25,7 +25,7 @@ fn changes(before: &Value, after: &Value, path: &str, out: &mut Vec<Value>) {
 }
 
 impl Bundle {
-    pub(super) fn diff(&self, next: &Self) -> Result<Value> {
+    pub(crate) fn diff(&self, next: &Self) -> Result<Value> {
         let mut rows = vec![];
         let after = next.sources();
         for (name, before) in self.sources() {

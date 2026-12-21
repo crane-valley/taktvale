@@ -3,9 +3,14 @@ mod battle;
 mod camp;
 mod capture;
 mod cover;
+#[cfg(feature = "fir-creek")]
+mod creek;
 mod director;
 mod field;
 mod forest;
+#[cfg(feature = "fir-creek")]
+#[path = "../forest_pack.rs"]
+pub mod forest_pack;
 mod frontier;
 mod gpu;
 mod grove;
@@ -335,6 +340,10 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match lighting::configure(stream::configure(&args)?)? {
+        #[cfg(feature = "fir-creek")]
+        [op, rest @ ..] if op == "creek" => creek::run(rest),
+        #[cfg(not(feature = "fir-creek"))]
+        [op, ..] if op == "creek" => bail!("Build taktvale-3d with --features fir-creek"),
         [op, rest @ ..] if op == "look" => look::run(rest),
         [op, rest @ ..] if op == "trees" => forest::trees::run(rest),
         [op, rest @ ..] if op == "cover" => cover::run(rest),

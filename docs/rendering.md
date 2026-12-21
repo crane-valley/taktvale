@@ -6,6 +6,11 @@ in camera, lighting quality or available graphics memory must leave the
 same recorded input history playable. A headless host needs no GPU or
 content creation tools.
 
+[Fir Creek](fir-creek.md) is an optional naturalistic forest for close
+inspection and walking. It shares the Vulkan device path, wind volume,
+particle simulation and image tools. Its terrain, material library,
+lighting passes and camera controls are specific to that scene.
+
 ## Art and lighting
 
 - Give the sky, clouds, distant ridges, water and atmospheric haze a shared

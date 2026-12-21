@@ -33,6 +33,10 @@ impl Noise {
 
 #[derive(Default)]
 pub struct Mesh {
+    #[cfg(feature = "fir-creek")]
+    pub creek: Option<std::sync::Arc<crate::creek::Site>>,
+    #[cfg(feature = "fir-creek")]
+    pub creek_focus: [f32; 2],
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,

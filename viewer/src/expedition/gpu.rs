@@ -9,6 +9,8 @@ pub(crate) mod pages;
 #[cfg(feature = "studio-ui")]
 pub(crate) mod panel;
 mod water;
+#[cfg(feature = "fir-creek")]
+pub(crate) mod woodland;
 pub const SOURCE: &str = concat!(
     include_str!("wind.wgsl"),
     "\n",
@@ -64,6 +66,7 @@ pub struct Frame<'a> {
 
 struct Attachment {
     msaa: TextureView,
+    format: TextureFormat,
     depth: TextureView,
     size: Extent3d,
 }
@@ -98,6 +101,7 @@ impl Attachment {
         };
         Self {
             msaa: buffer(format),
+            format,
             depth: attachment(device, size, DEPTH, MSAA, TextureUsages::TEXTURE_BINDING)
                 .create_view(&Default::default()),
             size,
@@ -106,6 +110,8 @@ impl Attachment {
 }
 
 pub struct Gpu {
+    #[cfg(feature = "fir-creek")]
+    woodland: Option<std::cell::RefCell<woodland::Renderer>>,
     device: Device,
     queue: Queue,
     air: crate::wind::gpu::Air,
@@ -283,7 +289,27 @@ impl Gpu {
             .await
             .context("No compatible Vulkan adapter")?;
         let info = adapter.get_info();
-        let (device, queue) = adapter.request_device(&DeviceDescriptor::default()).await?;
+        #[cfg(feature = "fir-creek")]
+        let creek = geometry.creek.is_some();
+        #[cfg(not(feature = "fir-creek"))]
+        let creek = false;
+        let required_features = if creek {
+            ensure!(
+                adapter
+                    .features()
+                    .contains(Features::TEXTURE_COMPRESSION_BC),
+                "Fir Creek needs BC texture support"
+            );
+            Features::TEXTURE_COMPRESSION_BC
+        } else {
+            Features::empty()
+        };
+        let (device, queue) = adapter
+            .request_device(&DeviceDescriptor {
+                required_features,
+                ..Default::default()
+            })
+            .await?;
         let (width, height) = window
             .map(|w| {
                 let s = w.inner_size();
@@ -314,12 +340,18 @@ impl Gpu {
         } else {
             (width, height)
         };
-        let targets = Attachment::new(&device, width, height, format);
+        let targets = Attachment::new(
+            &device,
+            width,
+            height,
+            if creek { post::HDR } else { format },
+        );
+        let shadow_side = if creek { 1 } else { 2048 };
         let shadow = attachment(
             &device,
             Extent3d {
-                width: 2048,
-                height: 2048,
+                width: shadow_side,
+                height: shadow_side,
                 depth_or_array_layers: 1,
             },
             DEPTH,
@@ -353,11 +385,18 @@ impl Gpu {
         let world = vertex_buffer(&device, &geometry.data);
         let bounce = lighting::get().bounce();
         let levels = lighting::get().levels();
-        let field = Field::new(&device, &shader, &uniform, &shadow, &world, levels)?;
+        let field = Field::new(
+            &device,
+            &shader,
+            &uniform,
+            &shadow,
+            &world,
+            if creek { 0 } else { levels },
+        )?;
         let sun_pipeline = pipeline(&device, &shader, "shadow", None, format);
         let hud = pipeline(&device, &shader, "hud", Some("overlay"), format);
         let post = lighting::get().finish();
-        let effects = (post != Post::Off).then(|| {
+        let effects = (post != Post::Off && !creek).then(|| {
             post::Effects::new(
                 &device,
                 &shader,
@@ -507,7 +546,9 @@ impl Gpu {
             .transpose()?
             .map(std::cell::RefCell::new);
         let studio = crate::rig::Studio::new(&device)?;
-        Ok(Self {
+        let gpu = Self {
+            #[cfg(feature = "fir-creek")]
+            woodland: None,
             studio,
             effects,
             post,
@@ -542,7 +583,18 @@ impl Gpu {
             targets,
             info,
             surface,
-        })
+        };
+        #[cfg(feature = "fir-creek")]
+        if let Some(site) = &geometry.creek {
+            let mut gpu = gpu;
+            gpu.woodland = Some(std::cell::RefCell::new(woodland::Renderer::new(
+                &gpu,
+                site.clone(),
+                format,
+            )?));
+            return Ok(gpu);
+        }
+        Ok(gpu)
     }
 
     pub fn water_view(&self) -> Value {
@@ -563,6 +615,10 @@ impl Gpu {
         if self.bounce == Bounce::Off {
             self.bounce = Bounce::On;
         }
+        #[cfg(feature = "fir-creek")]
+        if self.woodland.is_some() {
+            return format!("Ground bounce radii {} / {}", self.levels, available);
+        }
         format!("Diffuse light grids {} / {}", self.levels, available)
     }
 
@@ -579,7 +635,10 @@ impl Gpu {
         format!("Reflections {}", self.reflections.name())
     }
     pub fn cycle_post(&mut self) -> String {
-        if self.effects.is_none() {
+        let available = self.effects.is_some();
+        #[cfg(feature = "fir-creek")]
+        let available = available || self.woodland.is_some();
+        if !available {
             return String::from("Launch with --post on to inspect the effects");
         }
         self.post = self.post.next();
@@ -635,7 +694,11 @@ impl Gpu {
             config.width = w;
             config.height = h;
             surface.configure(&self.device, config);
-            self.targets = Attachment::new(&self.device, w, h, config.format);
+            self.targets = Attachment::new(&self.device, w, h, self.targets.format);
+            #[cfg(feature = "fir-creek")]
+            if let Some(w) = &self.woodland {
+                w.borrow_mut().resize(self);
+            }
             if let Some(m) = self.mirror.as_mut() {
                 m.targets = water::Targets::new(&self.device, self.targets.size, &self.pipeline);
             }
@@ -654,6 +717,10 @@ impl Gpu {
         self.targets.size.width as f32 / self.targets.size.height as f32
     }
     pub fn page_stats(&self) -> Value {
+        #[cfg(feature = "fir-creek")]
+        if let Some(w) = &self.woodland {
+            return w.borrow().stats(&self.air);
+        }
         let mut stats = self.pages.borrow().stats();
         stats["wind"] = self.air.stats();
         if let Some(p) = self.particles.get() {
@@ -686,6 +753,10 @@ impl Gpu {
         target: &TextureView,
         settle: bool,
     ) -> Result<CommandEncoder> {
+        #[cfg(feature = "fir-creek")]
+        if let Some(w) = &self.woodland {
+            return w.borrow_mut().draw(self, frame, target, settle);
+        }
         if let Some(cache) = &self.stream {
             cache
                 .borrow_mut()

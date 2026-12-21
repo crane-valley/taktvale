@@ -1,0 +1,482 @@
+{
+  "version": 1,
+  "seed": 181036,
+  "sky": {
+    "probe": "monks_forest",
+    "sun_degrees": [
+      -18.0,
+      51.0
+    ],
+    "sun_power": 6.4,
+    "sky_power": 0.67,
+    "haze": 0.0105,
+    "exposure": 1.22,
+    "leaf_transmission": 0.52
+  },
+  "creek": {
+    "width": 1.55,
+    "ripple": 1.0,
+    "flow": 0.76,
+    "absorption": 1.22
+  },
+  "forest": {
+    "fir": 1.0,
+    "undergrowth": 1.0,
+    "moss": 1.0
+  },
+  "camp": {
+    "position": [
+      4.6,
+      -3.0
+    ],
+    "yaw": 10.0,
+    "flame": 0.84,
+    "lantern": 0.65,
+    "canvas": [
+      0.53,
+      0.36,
+      0.172
+    ]
+  },
+  "landmarks": {
+    "arch-tree": {
+      "model": "fir-0",
+      "position": [
+        1.41,
+        4.43
+      ],
+      "yaw": 114.0,
+      "scale": 1.15,
+      "offset": -0.066,
+      "roll": 0.0
+    },
+    "camp-fir": {
+      "model": "fir-0",
+      "position": [
+        8.3,
+        -4.85
+      ],
+      "yaw": 77.0,
+      "scale": 1.25,
+      "offset": -0.05,
+      "roll": 0.0
+    },
+    "fallen-fir": {
+      "model": "log-0",
+      "position": [
+        -1.92,
+        2.9
+      ],
+      "yaw": 16.0,
+      "scale": 1.89,
+      "offset": 0.36,
+      "roll": -2.0
+    },
+    "lookout": {
+      "model": "fir-1",
+      "position": [
+        0.21,
+        -6.83
+      ],
+      "yaw": 78.0,
+      "scale": 1.2,
+      "offset": -0.04,
+      "roll": 0.0
+    },
+    "mound": {
+      "model": "boulder-4",
+      "position": [
+        -3.91,
+        1.25
+      ],
+      "yaw": 80.0,
+      "scale": 0.73,
+      "offset": 0.08,
+      "roll": 0.0
+    },
+    "near-tree": {
+      "model": "fir-1",
+      "position": [
+        4.65,
+        8.0
+      ],
+      "yaw": 45.0,
+      "scale": 0.95,
+      "offset": -0.015,
+      "roll": 0.0
+    },
+    "nurse-log": {
+      "model": "log-0",
+      "position": [
+        8.72,
+        0.67
+      ],
+      "yaw": 55.0,
+      "scale": 1.93,
+      "offset": 0.07,
+      "roll": 0.0
+    },
+    "path-tree": {
+      "model": "fir-1",
+      "position": [
+        5.46,
+        2.02
+      ],
+      "yaw": 32.0,
+      "scale": 1.04,
+      "offset": -0.05,
+      "roll": 0.0
+    },
+    "rock-moss": {
+      "model": "boulder-0",
+      "position": [
+        -0.1,
+        6.4
+      ],
+      "yaw": 30.0,
+      "scale": 0.68,
+      "offset": -0.04,
+      "roll": 0.0
+    },
+    "rock-pool": {
+      "model": "boulder-2",
+      "position": [
+        -2.82,
+        -2.7
+      ],
+      "yaw": 14.0,
+      "scale": 0.67,
+      "offset": -0.06,
+      "roll": 0.0
+    },
+    "roots": {
+      "model": "snag-0",
+      "position": [
+        -5.7,
+        4.35
+      ],
+      "yaw": 34.0,
+      "scale": 0.83,
+      "offset": -0.085,
+      "roll": 0.0
+    },
+    "seedling": {
+      "model": "sapling-1",
+      "position": [
+        1.3,
+        5.96
+      ],
+      "yaw": 12.0,
+      "scale": 1.23,
+      "offset": 0.0,
+      "roll": 0.0
+    },
+    "shade-tree": {
+      "model": "fir-0",
+      "position": [
+        -5.77,
+        -0.47
+      ],
+      "yaw": -114.0,
+      "scale": 1.23,
+      "offset": -0.05,
+      "roll": 0.0
+    },
+    "shore": {
+      "model": "stone-4",
+      "position": [
+        -0.35,
+        -1.33
+      ],
+      "yaw": 37.0,
+      "scale": 0.68,
+      "offset": 0.02,
+      "roll": 0.0
+    },
+    "stump-bank": {
+      "model": "stump-0",
+      "position": [
+        0.3,
+        2.34
+      ],
+      "yaw": 70.0,
+      "scale": 0.95,
+      "offset": -0.025,
+      "roll": 0.0
+    },
+    "twin": {
+      "model": "young-1",
+      "position": [
+        -4.6,
+        -2.45
+      ],
+      "yaw": 140.0,
+      "scale": 0.94,
+      "offset": -0.03,
+      "roll": 0.0
+    }
+  },
+  "cameras": {
+    "brook": {
+      "eye": [
+        -0.22,
+        1.13,
+        1.52
+      ],
+      "aim": [
+        1.37,
+        0.93,
+        -4.6
+      ],
+      "focal": 1.82,
+      "aperture_mm": 0.0
+    },
+    "camp": {
+      "eye": [
+        1.98,
+        1.76,
+        0.43
+      ],
+      "aim": [
+        4.79,
+        1.28,
+        -3.67
+      ],
+      "focal": 2.22,
+      "aperture_mm": 11.0
+    },
+    "canopy": {
+      "eye": [
+        2.04,
+        1.92,
+        1.63
+      ],
+      "aim": [
+        -2.2,
+        9.5,
+        -5.1
+      ],
+      "focal": 2.05,
+      "aperture_mm": 0.0
+    },
+    "cove": {
+      "eye": [
+        -1.87,
+        0.47,
+        6.8
+      ],
+      "aim": [
+        -0.41,
+        0.87,
+        0.12
+      ],
+      "focal": 1.79,
+      "aperture_mm": 0.0
+    },
+    "crossing": {
+      "eye": [
+        -3.0,
+        1.11,
+        5.97
+      ],
+      "aim": [
+        1.01,
+        0.98,
+        0.07
+      ],
+      "focal": 1.91,
+      "aperture_mm": 0.0
+    },
+    "embers": {
+      "eye": [
+        3.1,
+        1.17,
+        -1.99
+      ],
+      "aim": [
+        4.67,
+        0.89,
+        -3.21
+      ],
+      "focal": 2.29,
+      "aperture_mm": 9.5
+    },
+    "grove": {
+      "eye": [
+        4.2,
+        1.13,
+        5.94
+      ],
+      "aim": [
+        2.3,
+        1.35,
+        0.75
+      ],
+      "focal": 1.81,
+      "aperture_mm": 10.0
+    },
+    "hatchet": {
+      "eye": [
+        5.35,
+        1.03,
+        -1.6
+      ],
+      "aim": [
+        5.94,
+        0.93,
+        -2.49
+      ],
+      "focal": 2.44,
+      "aperture_mm": 17.0
+    },
+    "lantern": {
+      "eye": [
+        2.98,
+        1.29,
+        -2.91
+      ],
+      "aim": [
+        3.38,
+        1.05,
+        -3.56
+      ],
+      "focal": 2.43,
+      "aperture_mm": 10.0
+    },
+    "moss": {
+      "eye": [
+        -2.55,
+        0.83,
+        4.4
+      ],
+      "aim": [
+        0.42,
+        0.46,
+        1.6
+      ],
+      "focal": 2.11,
+      "aperture_mm": 0.0
+    },
+    "sprig": {
+      "eye": [
+        1.86,
+        1.1,
+        6.32
+      ],
+      "aim": [
+        1.27,
+        1.228,
+        6.13
+      ],
+      "focal": 2.37,
+      "aperture_mm": 9.2
+    },
+    "trail": {
+      "eye": [
+        2.17,
+        2.02,
+        9.98
+      ],
+      "aim": [
+        3.0,
+        1.0,
+        1.0
+      ],
+      "focal": 1.91,
+      "aperture_mm": 0.0
+    }
+  },
+  "walk": [
+    {
+      "tick": 0,
+      "position": [
+        2.4,
+        12.0
+      ],
+      "height": 1.6,
+      "aim": [
+        1.0,
+        1.0,
+        4.6
+      ]
+    },
+    {
+      "tick": 160,
+      "position": [
+        2.65,
+        8.4
+      ],
+      "height": 1.58,
+      "aim": [
+        0.61,
+        1.32,
+        1.2
+      ]
+    },
+    {
+      "tick": 320,
+      "position": [
+        2.82,
+        5.1
+      ],
+      "height": 1.52,
+      "aim": [
+        -0.7,
+        0.93,
+        0.7
+      ]
+    },
+    {
+      "tick": 500,
+      "position": [
+        2.84,
+        1.8
+      ],
+      "height": 1.56,
+      "aim": [
+        1.42,
+        0.97,
+        -2.4
+      ]
+    },
+    {
+      "tick": 650,
+      "position": [
+        2.56,
+        -0.31
+      ],
+      "height": 1.58,
+      "aim": [
+        4.9,
+        1.28,
+        -3.32
+      ]
+    },
+    {
+      "tick": 825,
+      "position": [
+        3.1,
+        -2.0
+      ],
+      "height": 1.48,
+      "aim": [
+        5.91,
+        1.15,
+        -3.91
+      ]
+    },
+    {
+      "tick": 930,
+      "position": [
+        3.39,
+        -2.38
+      ],
+      "height": 1.14,
+      "aim": [
+        4.76,
+        0.87,
+        -3.16
+      ]
+    }
+  ]
+}
