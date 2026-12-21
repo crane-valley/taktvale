@@ -1,0 +1,54 @@
+//! Inspection and loopback playback of a four-seat crossing.
+use super::{Path, Result, Value, json};
+use std::{fs::File, io::Read};
+use taktvale_action::crossing::{MAX_BYTES, Mission, Record, Store, compare};
+
+fn load(path: &str) -> Result<Mission> {
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut data)?;
+    Ok(Mission::read(&data)?)
+}
+
+pub(super) fn run(args: &[String]) -> Result<Value> {
+    let [path, op, tail @ ..] = args else {
+        return Err("Expected crossing PLAN OPERATION".into());
+    };
+    let mission = load(path)?;
+    let finish = |mut r: Record<'_>| -> Result<Value> {
+        r.advance_to(mission.ticks())?;
+        Ok(r.summary())
+    };
+    match (op.as_str(),tail){
+        ("run",[])=>finish(Record::new(&mission)?),
+        ("trace",[first,count])=>{
+            let first:u32=first.parse()?;
+            let count:u32=count.parse()?;
+            if !(1..=128).contains(&count) || first.checked_add(count).is_none_or(|end|end>mission.ticks()){
+                return Err("Choose 1 to 128 turns inside the recording".into())
+            }
+            let mut r=Record::new(&mission)?;
+            r.advance_to(first)?;
+            let before=r.state();
+            let mut rows=Vec::new();
+            for _ in 0..count{rows.push(r.advance()?);}
+            Ok(json!({"version":1,"before":before,"turns":rows,"after":r.summary()}))
+        }
+        ("save"|"advance",[stop,dir])=>Ok(Store::save(&mission,Path::new(dir),stop.parse()?,op=="save")?.summary()),
+        ("resume",[dir])=>finish(Store::open(&mission,Path::new(dir))?),
+        ("compare",[other])=>Ok(compare(&mission,&load(other)?)?),
+        ("lab",[role, paths @ ..]) if paths.len()<=1 =>{
+            let hosted=match role.as_str(){
+                "player"=>true,"dedicated"=>false,_=>return Err("Choose player or dedicated".into())
+            };
+            let mut r=if let Some(dir)=paths.first(){
+                Store::open(&mission,Path::new(dir))?
+            }else{Record::new(&mission)?};
+            let start=r.tick();
+            let traffic=r.lab(hosted)?;
+            Ok(json!({"version":1,"role":role,"start":start,"traffic":traffic,"replay":r.summary()}))
+        }
+        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR]".into()),
+    }
+}

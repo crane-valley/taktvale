@@ -6,6 +6,7 @@ pub const REGION: i64 = 64 * METRE;
 pub const RADIUS: i64 = 1536;
 pub const HEIGHT: i64 = 7168;
 pub const STEP: i64 = 1280;
+pub const MAX_GROUNDED_TRAVEL: i64 = 384;
 pub const MAX_BOXES: usize = 128;
 pub const LIMIT: i64 = REGION * (1_i64 << 31);
 pub type Point = [i64; 3];
@@ -47,6 +48,14 @@ pub enum Error {
     TooManyBoxes,
     InitialOverlap,
     InvalidInput,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroundedError {
+    Geometry(Error),
+    UnsupportedStart,
+    UnsupportedEnd,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -213,6 +222,45 @@ impl Space {
         })
     }
 
+    /// Sweep one horizontal axis by a signed distance for this tick.
+    /// A collision can shorten the move. Both the start and the resulting
+    /// pose must be supported in this space. Navigation certifies support
+    /// between them. The returned body has zero vertical velocity.
+    pub fn advance_grounded(
+        &self,
+        body: Body,
+        axis: Axis,
+        amount: i64,
+    ) -> Result<(Body, Vec<Contact>), GroundedError> {
+        let axis = match axis {
+            Axis::X => 0,
+            Axis::Y => return Err(GroundedError::Geometry(Error::InvalidInput)),
+            Axis::Z => 2,
+        };
+        if !(-MAX_GROUNDED_TRAVEL..=MAX_GROUNDED_TRAVEL).contains(&amount) {
+            return Err(GroundedError::Geometry(Error::InvalidInput));
+        }
+
+        let mut p = body.feet.world();
+        if !self.clear(p) {
+            return Err(GroundedError::Geometry(Error::InitialOverlap));
+        }
+        self.support(p).ok_or(GroundedError::UnsupportedStart)?;
+        let mut contacts = Vec::new();
+        self.sweep(p, axis, amount)
+            .apply(&mut p, axis, amount, &mut contacts);
+        let feet = Position::new(p).map_err(GroundedError::Geometry)?;
+        let support = self.support(p).ok_or(GroundedError::UnsupportedEnd)?;
+        Ok((
+            Body {
+                feet,
+                support: Some(support),
+                vertical: 0,
+            },
+            contacts,
+        ))
+    }
+
     /// The source pose stays untouched on failure, including world boundary overflow.
     pub fn advance(&self, body: Body, input: Input) -> Result<(Body, Vec<Contact>), Error> {
         if !(-1..=1).contains(&input.x) || !(-1..=1).contains(&input.z) {
@@ -232,7 +280,7 @@ impl Space {
         let speed = if input.x != 0 && input.z != 0 {
             271
         } else {
-            384
+            MAX_GROUNDED_TRAVEL
         };
         let mut contacts = Vec::new();
         let mut can_step = grounded && !jumping;
@@ -306,3 +354,6 @@ impl Sweep<'_> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod grounded_tests;

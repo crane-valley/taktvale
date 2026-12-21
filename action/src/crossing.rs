@@ -1,0 +1,384 @@
+//! Four recorded seats share an integer collision and navigation revision.
+mod plan;
+mod replay;
+#[cfg(test)]
+mod tests;
+pub mod transport;
+
+use crate::{
+    navigation::{self, Edit, Nav, Request, RequestId, Search, SearchStatus, Stamp},
+    party::invalid,
+    space3::{self, Axis, Body, Contact, METRE, Point, Solid, Space},
+};
+pub use plan::{Action, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE};
+pub use replay::{MAX_TRANSFER, Record, Store, Turn, compare, resume};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io;
+
+const VERSION: u16 = 1;
+const REACH: i64 = 2 * METRE;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Supplies {
+    pub felled_by: Option<u8>,
+    pub built_by: Option<u8>,
+    pub timber: u16,
+    pub revision: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "result")]
+pub enum Outcome {
+    Travel {
+        contact: Option<Contact>,
+    },
+    Boundary,
+    TooFar,
+    Claimed,
+    MissingTimber,
+    Occupied,
+    Committed {
+        replaced: Option<u32>,
+        solid: u32,
+        timber: u16,
+        revision: u64,
+        rebuilt: Vec<navigation::TileId>,
+        invalidated: RequestId,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Intent {
+    pub seat: u8,
+    pub action: Action,
+    pub outcome: Outcome,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "decision")]
+pub enum Decision {
+    Searching,
+    Planned { steps: u32, waypoints: Vec<Point> },
+    Moving,
+    Arrived,
+    Unreachable,
+    Limited { reason: navigation::Failure },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct State {
+    pub tick: u32,
+    pub terrain: Stamp,
+    pub supplies: Supplies,
+    pub players: [Point; 4],
+    pub creature: Point,
+    pub request: RequestId,
+    pub expanded: u32,
+    pub waypoint: u32,
+    pub pending: Option<navigation::Checkpoint>,
+    pub arrived: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Frame {
+    pub tick: u32,
+    pub commands: Vec<Intent>,
+    pub ai: Decision,
+    pub after: State,
+}
+
+struct Route {
+    id: RequestId,
+    search: Search,
+    next: usize,
+}
+
+impl Route {
+    fn new(
+        plan: &plan::Plan,
+        nav: &Nav,
+        start: Point,
+        tick: u32,
+    ) -> Result<Self, navigation::StartError> {
+        let stamp = nav.stamp();
+        let id = RequestId {
+            entity: 5,
+            generation: 1,
+            sequence: stamp.scope.revision + 1,
+        };
+        let request = Request {
+            id,
+            stamp,
+            start,
+            goal: plan.goal,
+            eligible_tick: u64::from(tick),
+            budget: plan.budget,
+        };
+        Ok(Self {
+            id,
+            search: nav.begin(request)?,
+            next: 0,
+        })
+    }
+
+    fn steer(
+        &mut self,
+        nav: &Nav,
+        space: &Space,
+        body: &mut Body,
+        tick: u32,
+    ) -> io::Result<Decision> {
+        let searching = self.search.next_tick().is_some();
+        let status = self
+            .search
+            .advance(nav, u64::from(tick))
+            .map_err(|_| invalid("Unexpected crossing search tick"))?;
+        let path = match status {
+            SearchStatus::Pending => return Ok(Decision::Searching),
+            SearchStatus::Unreachable => return Ok(Decision::Unreachable),
+            SearchStatus::Limited(reason) => return Ok(Decision::Limited { reason: *reason }),
+            SearchStatus::Invalidated { .. } => return Err(invalid("Stale crossing search")),
+            SearchStatus::Found(path) => path,
+        };
+        if path.request != self.id || !nav.is_current(path.stamp) {
+            return Err(invalid("Stale crossing path"));
+        }
+        if searching {
+            self.next = 1;
+            return Ok(Decision::Planned {
+                steps: path.steps,
+                waypoints: path.waypoints.clone(),
+            });
+        }
+        let Some(&goal) = path.waypoints.get(self.next) else {
+            return Ok(Decision::Arrived);
+        };
+        let [x, y, z] = body.feet().world();
+        let (axis, distance) = match (goal[0] - x, goal[1] - y, goal[2] - z) {
+            (d, 0, 0) if d != 0 => (Axis::X, d),
+            (0, 0, d) if d != 0 => (Axis::Z, d),
+            _ => return Err(invalid("Unexpected crossing waypoint")),
+        };
+        let limit = space3::MAX_GROUNDED_TRAVEL;
+        let (moved, hits) = space
+            .advance_grounded(*body, axis, distance.clamp(-limit, limit))
+            .map_err(|_| invalid("Path lost ground support"))?;
+        if !hits.is_empty() {
+            return Err(invalid("Path and collision geometry disagree"));
+        }
+        *body = moved;
+        if moved.feet().world() == goal {
+            self.next += 1;
+        }
+        Ok(if self.next == path.waypoints.len() {
+            Decision::Arrived
+        } else {
+            Decision::Moving
+        })
+    }
+}
+
+struct Game<'a> {
+    mission: &'a Mission,
+    tick: u32,
+    nav: Nav,
+    space: Space,
+    supplies: Supplies,
+    players: [Body; 4],
+    creature: Body,
+    route: Route,
+}
+
+fn close(point: Point, bounds: Solid) -> bool {
+    let mut remaining = REACH * REACH;
+    for i in [0, 2] {
+        let d = point[i] - point[i].clamp(bounds.min[i], bounds.max[i]);
+        if d.abs() > REACH {
+            return false;
+        }
+        remaining -= d * d;
+    }
+    remaining >= 0
+}
+
+fn collision(nav: &Nav) -> io::Result<Space> {
+    Space::new(nav.solids().collect()).map_err(|_| invalid("Invalid crossing collision geometry"))
+}
+
+impl<'a> Game<'a> {
+    fn new(mission: &'a Mission) -> io::Result<Self> {
+        let plan = &mission.plan;
+        let nav = mission.initial()?;
+        let space = collision(&nav)?;
+        let spawn = |point| {
+            let body = space
+                .spawn(point)
+                .map_err(|_| invalid("Invalid crossing spawn"))?;
+            if !mission.contains(point) || body.support() != Some(mission.floor.id) {
+                return Err(invalid("Unsupported crossing spawn"));
+            }
+            Ok(body)
+        };
+        let [a, b, c, d] = plan.players;
+        let players = [spawn(a)?, spawn(b)?, spawn(c)?, spawn(d)?];
+        let creature = spawn(plan.start)?;
+        let route = Route::new(plan, &nav, plan.start, 0)
+            .map_err(|_| invalid("Invalid crossing request"))?;
+        Ok(Self {
+            mission,
+            tick: 0,
+            nav,
+            space,
+            supplies: Supplies::default(),
+            players,
+            creature,
+            route,
+        })
+    }
+
+    fn state(&self) -> State {
+        let creature = self.creature.feet().world();
+        State {
+            tick: self.tick,
+            terrain: self.nav.stamp(),
+            supplies: self.supplies,
+            players: self.players.map(|b| b.feet().world()),
+            creature,
+            request: self.route.id,
+            expanded: self.route.search.expanded(),
+            waypoint: self.route.next as u32,
+            pending: self.route.search.checkpoint(),
+            arrived: creature == self.mission.plan.goal,
+        }
+    }
+
+    fn travel(&mut self, index: usize, axis: Axis, sign: i64) -> io::Result<Outcome> {
+        let step = space3::MAX_GROUNDED_TRAVEL * sign;
+        let (body, hits) = match self.space.advance_grounded(self.players[index], axis, step) {
+            Ok(row) => row,
+            Err(
+                space3::GroundedError::UnsupportedEnd
+                | space3::GroundedError::Geometry(space3::Error::RegionOverflow),
+            ) => return Ok(Outcome::Boundary),
+            Err(_) => return Err(invalid("Invalid crossing motion")),
+        };
+        if !self.mission.contains(body.feet().world()) {
+            return Ok(Outcome::Boundary);
+        }
+        self.players[index] = body;
+        Ok(Outcome::Travel {
+            contact: hits.first().copied(),
+        })
+    }
+
+    fn claim(&mut self, index: usize, fell: bool) -> io::Result<Outcome> {
+        let p = &self.mission.plan;
+        let mut supplies = self.supplies;
+        let seat = index as u8 + 1;
+        let (target, created) = if fell {
+            if supplies.felled_by.is_some() {
+                return Ok(Outcome::Claimed);
+            }
+            supplies.felled_by = Some(seat);
+            supplies.timber = p.timber;
+            (p.tree, p.log)
+        } else {
+            if supplies.built_by.is_some() {
+                return Ok(Outcome::Claimed);
+            }
+            let Some(rest) = supplies.timber.checked_sub(p.cost) else {
+                return Ok(Outcome::MissingTimber);
+            };
+            supplies.timber = rest;
+            supplies.built_by = Some(seat);
+            (p.shelter, p.shelter)
+        };
+        if !close(self.players[index].feet().world(), target) {
+            return Ok(Outcome::TooFar);
+        }
+        supplies.revision += 1;
+        let mut nav = self.nav.clone();
+        let mut edits = vec![Edit::Upsert(created)];
+        if fell {
+            edits.push(Edit::Remove(p.tree.id));
+        }
+        let update = nav
+            .commit(&edits)
+            .map_err(|_| invalid("Crossing edit failed"))?;
+        let space = collision(&nav)?;
+        let mut players = self.players;
+        let mut creature = self.creature;
+        for body in players.iter_mut().chain(std::iter::once(&mut creature)) {
+            let Ok(pose) = space.spawn(body.feet().world()) else {
+                return Ok(Outcome::Occupied);
+            };
+            if pose.support() != Some(self.mission.floor.id) {
+                return Ok(Outcome::Occupied);
+            }
+            *body = pose;
+        }
+        let route = match Route::new(p, &nav, creature.feet().world(), self.tick) {
+            Ok(route) => route,
+            Err(navigation::StartError::InvalidEndpoint { .. }) => return Ok(Outcome::Occupied),
+            Err(_) => return Err(invalid("Cannot schedule crossing reroute")),
+        };
+        let invalidated = self.route.id;
+        if !matches!(
+            self.route.search.advance(&nav, u64::from(self.tick)),
+            Ok(SearchStatus::Invalidated { .. })
+        ) {
+            return Err(invalid("Route survived a geometry change"));
+        }
+        self.nav = nav;
+        self.space = space;
+        self.players = players;
+        self.creature = creature;
+        self.route = route;
+        self.supplies = supplies;
+        Ok(Outcome::Committed {
+            replaced: fell.then_some(p.tree.id),
+            solid: created.id,
+            timber: supplies.timber,
+            revision: update.stamp.scope.revision,
+            rebuilt: update.rebuilt,
+            invalidated,
+        })
+    }
+
+    fn step(&mut self, inputs: [Action; 4]) -> io::Result<Frame> {
+        let tick = self.tick;
+        if tick >= self.mission.ticks() {
+            return Err(invalid("Crossing has ended"));
+        }
+        let mut commands = Vec::new();
+        for (index, action) in inputs.into_iter().enumerate() {
+            let outcome = match action {
+                Action::Wait => continue,
+                Action::West => self.travel(index, Axis::X, -1)?,
+                Action::East => self.travel(index, Axis::X, 1)?,
+                Action::North => self.travel(index, Axis::Z, -1)?,
+                Action::South => self.travel(index, Axis::Z, 1)?,
+                Action::Fell => self.claim(index, true)?,
+                Action::Build => self.claim(index, false)?,
+            };
+            commands.push(Intent {
+                seat: index as u8 + 1,
+                action,
+                outcome,
+            });
+        }
+        let ai = self
+            .route
+            .steer(&self.nav, &self.space, &mut self.creature, tick)?;
+        self.tick += 1;
+        Ok(Frame {
+            tick,
+            commands,
+            ai,
+            after: self.state(),
+        })
+    }
+}
