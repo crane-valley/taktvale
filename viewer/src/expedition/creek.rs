@@ -96,6 +96,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     | "smoke"
                     | "bench"
                     | "trace"
+                    | "workload"
                     | "shot"
                     | "album"
                     | "clip"
@@ -104,15 +105,19 @@ pub fn run(mut args: &[String]) -> Result<()> {
         "Use --backend, --dxc and --validation only with a rendering command"
     );
     ensure!(
-        temporal.is_none() || matches!(op, "play" | "tour" | "trace" | "clip" | "retake"),
-        "Use --temporal with play, tour, trace, clip or retake"
+        temporal.is_none()
+            || matches!(
+                op,
+                "play" | "tour" | "trace" | "workload" | "clip" | "retake"
+            ),
+        "Use --temporal with play, tour, trace, workload, clip or retake"
     );
     let backend = Selection::parse(backend, dxc, validation)?.with_history(temporal)?;
     ensure!(
         omit.is_none() || op == "trace",
         "Use --omit only with trace"
     );
-    let fixed = matches!(op, "shot" | "album");
+    let fixed = matches!(op, "shot" | "album" | "workload");
     let live = matches!(op, "play" | "tour");
     ensure!(
         window.is_none() || live,
@@ -133,10 +138,13 @@ pub fn run(mut args: &[String]) -> Result<()> {
     window.profile = profile
         .map(|n| crate::gpu::timing::Request::new(n, timestamps))
         .transpose()?;
-    ensure!(tick.is_none() || fixed, "Use --tick with shot or album");
+    ensure!(
+        tick.is_none() || fixed,
+        "Use --tick with workload, shot or album"
+    );
     ensure!(
         size.is_none() || fixed || live || matches!(op, "clip" | "bench" | "trace"),
-        "Use --size with play, tour, shot, album, clip, bench or trace"
+        "Use --size with play, tour, shot, album, clip, bench, workload or trace"
     );
     let size = size.unwrap_or([1280, 720]);
     let tick = tick.unwrap_or(146);
@@ -187,6 +195,14 @@ pub fn run(mut args: &[String]) -> Result<()> {
             window,
             backend,
         )?,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        [op, pack, camera] if op == "workload" => {
+            bench::workload(scene, pack, size, tick, camera, backend)?
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+        [op, _, _] if op == "workload" => {
+            bail!("Draw statistics require native D3D12 on Windows x64")
+        }
         [op, pack, mode, count, camera] if op == "trace" => bench::trace(
             scene,
             pack,
@@ -232,7 +248,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {

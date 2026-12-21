@@ -108,6 +108,100 @@ is `unsupported`, GPU summaries and row times are null and the CPU
 report remains available. `--no-timestamps` explicitly exercises the
 CPU-only path and reports `disabled`.
 
+## Indexed draw diagnostics
+
+Use the dedicated Windows x64 player or the [combined native build](direct-forest.md#build-and-run).
+Pick a camera and simulation tick first. This example inspects the same
+view with and without wind history.
+
+```powershell
+& $App creek @Direct --tick 466 --size 1080 workload $Pack walk > draws.json
+& $App creek @Direct --tick 466 --size 1080 --temporal wind workload $Pack walk > moving.json
+$frame = Get-Content -Raw draws.json | ConvertFrom-Json -Depth 64
+$frame.indexed.views
+$frame.indexed.draws | Where-Object view -eq main |
+    Sort-Object ps_invocations -Descending |
+    Select-Object -First 10 model,level,material,instances,triangles,vs_invocations,ps_invocations
+```
+
+The command renders the preceding tick as warmup, repeating zero when
+necessary, and waits for the requested pages. It then samples one
+offscreen frame on the direct queue. The ordinary player and traces do
+not allocate the per-draw query heaps. The report identifies the
+camera, lens, tick, scene, pack directory, render settings, GPU,
+compiler, source shader digest and executable.
+
+- `indexed.views` totals the main view, planar reflection and two
+  sun shadows. The reflection row is empty when disabled. Local shadows
+  are already cached. Fullscreen work, particles and compute dispatches
+  are outside this diagnostic.
+- `indexed.draws` follows submission order. A mesh page identifies
+  `model` and zero-based `level`. Generated geometry carries its local
+  `generated` index instead. Group by view and material before comparing
+  models. `vertices` and `indices` are the input ranges per instance.
+- `triangles`, `ia_vertices`, `vs_invocations`, `clipper_output` and
+  `ps_invocations` come from [pipeline statistics](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_query_data_pipeline_statistics).
+  The renderer checks the primitive count per draw against the index
+  range and per view against the stream plan. Pixel shader invocations
+  include work on pixels that may later be discarded. They cannot
+  establish visible coverage, memory traffic or elapsed time.
+- `instrumented_ns` brackets each draw with [timestamps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing).
+  Query overhead and altered draw overlap affect these intervals.
+  Use them to identify candidates, then test changes with ordinary
+  queued traces, including CPU and GPU tails. Avoid summing these
+  intervals to estimate the normal frame time.
+
+The diagnostic bounds the frame at 65,536 indexed draws and resolves
+only completed ranges on the recording command list. The readback is
+104 bytes per draw before allocation overhead. Both heaps and the
+readback stay alive through the submission fence.
+
+### Where to look in the forest
+
+On an RTX 4070 Ti with driver 621.47, inspect the twelve album cameras
+at tick 146 in Full, then sample `walk` at ticks 0, 155, 310, 466, 620,
+775 and 930 in both presets. Use the default scene and lighting at
+1080p. The table divides invocations for `sprays` by **all** pixel
+shader invocations on the indexed draws of that view, pooled across
+the seven walk samples. Query instrumentation is on in these captures.
+
+| Preset | Main | Reflection | Near shadow | Far shadow |
+| --- | ---: | ---: | ---: | ---: |
+| Full | 25.2% | 7.9% | 94.0% | 28.4% |
+| Lean | 12.5% | disabled | 94.2% | 26.9% |
+
+The Full main view ranges from 6.0% at `lantern` to 87.6% at `canopy`.
+In the near shadow at walk tick 466, `fir-0` and `fir-1` at level 1
+alone account for about 110 million of 124 million invocations. In the
+far shadow, the three `fir-far-*` materials make up 62.9% across the
+seven Full samples. The two cascades have different hotspots.
+Measure frame time separately after any intervention.
+
+We tried delaying the normal and material fetches until after the
+plant cutout. Three rotated orders of three 360-frame Full builds
+at 1080p gave the following queued GPU medians. The explicit-gradient
+variant evaluated UV derivatives before the discard. The implicit
+variant used ordinary filtered samples afterward.
+
+| View | Current (ms) | Explicit gradients (ms) | Implicit gradients (ms) |
+| --- | ---: | ---: | ---: |
+| Walk | 7.187 | 7.225 | 7.175 |
+| Crossing | 7.939 | 7.985 | 7.944 |
+| Canopy | 6.985 | 7.016 | 6.962 |
+
+Neither trial showed a consistent frame-time benefit. Keep the
+existing fetch order. Check the [filtering differences](../tools/forest-compat/observations.md)
+before changing leaf sampling.
+
+For the diagnostics themselves, four alternating 360-frame pairs per
+preset and view compared the standard queued trace against the parent
+build without this tooling. All 5,760 paired samples agreed on submitted
+triangle counts. The largest absolute change in median GPU time was
+0.042 ms. Full walk went from 7.229 to 7.271 ms and its CPU frame p99
+from 8.853 to 8.670 ms. Lean walk went from 3.295 to 3.287 ms and its
+CPU frame p99 from 4.531 to 4.400 ms. These measurements bound the
+observed differences in this run on one adapter.
+
 ## Streaming on the direct queue
 
 The native [D3D12 player](direct-forest.md) adds `direct.streaming` to
