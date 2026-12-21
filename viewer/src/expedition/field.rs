@@ -41,6 +41,9 @@ struct Work {
     gather: ComputePipeline,
     filter: ComputePipeline,
     reemit: ComputePipeline,
+    cache_surface: ComputePipeline,
+    reflection: BindGroup,
+    raw: TextureView,
     infill: BindGroup,
     smooth: BindGroup,
     static_cells: Buffer,
@@ -145,6 +148,12 @@ impl Field {
         })
     }
 
+    pub fn radiance(&self, level: u8) -> &TextureView {
+        self.work
+            .iter()
+            .find(|w| w.level == level)
+            .map_or(&self.views[0], |w| &w.raw)
+    }
     pub fn bytes(&self) -> u64 {
         self.work.len() as u64 * RESIDENT
     }
@@ -155,7 +164,7 @@ impl Field {
         uniform: &Buffer,
         anchor: V,
         actors: &crate::rig::Geometry,
-        [passes, levels]: [u8; 2],
+        [passes, levels, specular]: [u8; 3],
     ) {
         let active = || self.work.iter().filter(|w| w.level <= levels);
         let grid = [SIDE / 4, HEIGHT / 4, SIDE / 4];
@@ -198,6 +207,13 @@ impl Field {
             for work in active() {
                 dispatch(encoder, &work.gather, &work.probes, grid);
                 dispatch(encoder, &work.filter, &work.smooth, grid);
+            }
+        }
+        // The filtered probes own all data needed by diffuse shading.
+        // Reuse the raw gather texture after its last read for this frame.
+        if specular != 0 {
+            for w in active() {
+                dispatch(encoder, &w.cache_surface, &w.reflection, grid);
             }
         }
     }
@@ -285,6 +301,7 @@ impl Work {
         let gather = pipeline("gather_light");
         let filter = pipeline("smooth_probes");
         let reemit = pipeline("second_bounce");
+        let cache_surface = pipeline("cache_surface");
         let raw = device
             .create_texture(&TextureDescriptor {
                 label: Some("Raw probe samples"),
@@ -373,8 +390,21 @@ impl Work {
                 (11, BindingResource::TextureView(&raw)),
             ],
         );
+        let reflection = group(
+            device,
+            &cache_surface,
+            &[
+                (0, uniform.as_entire_binding()),
+                (7, active_cells.as_entire_binding()),
+                (9, photons.as_entire_binding()),
+                (10, BindingResource::TextureView(&raw)),
+            ],
+        );
         Ok(Self {
             level,
+            raw,
+            reflection,
+            cache_surface,
             photons,
             bake,
             shade,

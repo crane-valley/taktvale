@@ -90,6 +90,9 @@ base lighting. F8 switches between one and two diffuse bounces.
 Set `--gi-levels 1`, `2` or `3` to allocate the base grid, add a near
 grid or add both near and outer grids. F9 cycles the available counts.
 See the [grid exercise](bounce.md#near-and-distant-receivers).
+The full tier also traces [reflections](reflections.md) in these grids.
+F10 cycles between the regular view, the reflected geometry alone and
+the base materials. Use `--reflections off` to skip the extra work.
 [Optional mesh archives](mesh-streaming.md) page static
 detail from disk under a separate vertex buffer budget. The procedural
 path keeps its static mesh in memory.

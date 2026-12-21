@@ -81,11 +81,16 @@ impl<G: Screen> App<G> {
                     } else if code == Key::Escape {
                         event.exit();
                     } else if !k.repeat && g.controls().keys.insert(code) {
-                        if matches!(code, Key::F5 | Key::F6 | Key::F7 | Key::F8 | Key::F9) {
+                        if matches!(
+                            code,
+                            Key::F5 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::F10
+                        ) {
                             if let Some(gpu) = &mut self.gpu
                                 && let Some(window) = &self.window
                             {
-                                let status = if code == Key::F9 {
+                                let status = if code == Key::F10 {
+                                    gpu.cycle_reflections()
+                                } else if code == Key::F9 {
                                     gpu.cycle_levels()
                                 } else if code == Key::F8 {
                                     gpu.cycle_bounces()
@@ -154,6 +159,7 @@ impl<G: Screen> App<G> {
                         }
                         if matches!(self.frames, 1..=3) {
                             gpu.cycle_levels();
+                            gpu.cycle_reflections();
                         }
                         match self.frames {
                             1 | 2 | 8 => {

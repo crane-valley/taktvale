@@ -138,8 +138,9 @@ fades to zero at its boundary. Fine rays can continue into one parent.
 The sunlight map still covers a 52 m span along its two projected axes.
 The outermost field can be outside that coverage. Local occluders use
 the base of a streamed scene plus moving geometry. Transport at world
-scale, specular reflections and validation on a second physical GPU
-remain open.
+scale and validation on a second physical GPU remain open. The
+[specular pass](reflections.md) uses the same occupied cells to trace
+reflections in polished surfaces and water.
 
 ## Local measurements
 

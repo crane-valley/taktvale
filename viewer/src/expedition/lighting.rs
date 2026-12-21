@@ -53,6 +53,30 @@ impl Post {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Reflections {
+    Off,
+    On,
+    Only,
+}
+impl Reflections {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::On,
+            Self::On => Self::Only,
+            Self::Only => Self::Off,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::On => "on",
+            Self::Only => "only",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Look {
     pub light: u8,
@@ -62,6 +86,7 @@ pub struct Look {
     pub bounces: Option<u8>,
     pub levels: Option<u8>,
     pub post: Option<Post>,
+    pub reflections: Option<Reflections>,
 }
 static LOOK: OnceLock<Look> = OnceLock::new();
 
@@ -72,7 +97,11 @@ pub fn get() -> Look {
 impl Look {
     pub fn bounce(self) -> Bounce {
         self.gi.unwrap_or(
-            if self.lean && self.bounces.is_none() && self.levels.is_none() {
+            if self.lean
+                && self.bounces.is_none()
+                && self.levels.is_none()
+                && !matches!(self.reflections, Some(Reflections::On | Reflections::Only))
+            {
                 Bounce::Off
             } else {
                 Bounce::On
@@ -93,7 +122,18 @@ impl Look {
             self.levels.unwrap_or(if self.lean { 1 } else { 3 })
         }
     }
+    pub fn specular(self) -> Reflections {
+        self.reflections
+            .unwrap_or(if self.lean || self.bounce() != Bounce::On {
+                Reflections::Off
+            } else {
+                Reflections::On
+            })
+    }
     pub fn finish(self) -> Post {
+        if self.specular() == Reflections::Only {
+            return Post::Off;
+        }
         self.post
             .unwrap_or(if self.lean { Post::Off } else { Post::On })
     }
@@ -139,6 +179,15 @@ impl Look {
                     });
                     options = rest;
                 }
+                [flag, value, rest @ ..] if flag == "--reflections" => {
+                    look.reflections = Some(match value.as_str() {
+                        "on" => Reflections::On,
+                        "off" => Reflections::Off,
+                        "only" => Reflections::Only,
+                        _ => bail!("Expected on, off or only"),
+                    });
+                    options = rest;
+                }
                 [flag, value, rest @ ..] if flag == "--gi" => {
                     look.gi = Some(match value.as_str() {
                         "on" => Bounce::On,
@@ -166,11 +215,17 @@ impl Look {
         if look.gi == Some(Bounce::Off) && (look.bounces.is_some() || look.levels.is_some()) {
             bail!("Remove --bounces and --gi-levels when --gi is off");
         }
+        if look.specular() != Reflections::Off && look.bounce() != Bounce::On {
+            bail!("Use --gi on for reflections");
+        }
+        if look.specular() == Reflections::Only && look.post.is_some_and(|p| p != Post::Off) {
+            bail!("Omit --post or use --post off with --reflections only");
+        }
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
         serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
-            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
+            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"reflections":self.specular().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
     }
     pub fn sun(self) -> V {
         match self.light {
@@ -236,6 +291,33 @@ pub fn extend(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn specular_uses_an_active_field() {
+        use Reflections::*;
+        let parse = |a: &[&str]| {
+            Look::parse(&a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).map(|p| p.0)
+        };
+        assert_eq!(Look::default().specular(), On);
+        assert_eq!(parse(&["--gi", "only"]).unwrap().specular(), Off);
+        assert_eq!(parse(&["--gi", "off"]).unwrap().specular(), Off);
+        assert_eq!(
+            parse(&["--quality", "lean", "--gi", "on"])
+                .unwrap()
+                .specular(),
+            Off
+        );
+        let opt = parse(&["--reflections", "only", "--quality", "lean"]).unwrap();
+        assert_eq!(
+            (opt.bounce(), opt.specular(), opt.finish(), opt.levels()),
+            (Bounce::On, Only, Post::Off, 1)
+        );
+        assert_eq!(opt.record()["reflections"], "only");
+        assert_eq!(On.next().next().next(), On);
+        assert!(parse(&["--reflections", "on", "--gi", "only"]).is_err());
+        assert!(parse(&["--gi", "off", "--reflections", "only"]).is_err());
+        assert!(parse(&["--post", "ao", "--reflections", "only"]).is_err());
+        assert!(parse(&["--reflections", "unknown"]).is_err());
+    }
     #[test]
     fn bounded_light_table_and_settings() {
         let mut mesh = Mesh::default();

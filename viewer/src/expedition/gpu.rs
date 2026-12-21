@@ -1,6 +1,6 @@
 use crate::{
     field::Field,
-    lighting::{self, Bounce, Post},
+    lighting::{self, Bounce, Post, Reflections},
     post,
 };
 
@@ -8,6 +8,8 @@ pub const SOURCE: &str = concat!(
     include_str!("scene.wgsl"),
     "\n",
     include_str!("field.wgsl"),
+    "\n",
+    include_str!("reflection.wgsl"),
     "\n",
     include_str!("post.wgsl")
 );
@@ -102,6 +104,7 @@ pub struct Gpu {
     field: Field,
     effects: Option<post::Effects>,
     pub(crate) post: Post,
+    pub(crate) reflections: Reflections,
     pub studio: crate::rig::Studio,
     stream: Option<std::cell::RefCell<crate::stream::Cache>>,
     look: lighting::Look,
@@ -337,6 +340,18 @@ impl Gpu {
                     binding: 19,
                     resource: BindingResource::TextureView(&field.views[2]),
                 },
+                BindGroupEntry {
+                    binding: 22,
+                    resource: BindingResource::TextureView(field.radiance(1)),
+                },
+                BindGroupEntry {
+                    binding: 23,
+                    resource: BindingResource::TextureView(field.radiance(2)),
+                },
+                BindGroupEntry {
+                    binding: 24,
+                    resource: BindingResource::TextureView(field.radiance(3)),
+                },
             ],
         });
         let count = geometry.count();
@@ -359,6 +374,7 @@ impl Gpu {
             bounce,
             controlled: false,
             look: lighting::get(),
+            reflections: lighting::get().specular(),
             passes: lighting::get().passes(),
             levels,
             lamps: geometry.lights.clone(),
@@ -392,11 +408,26 @@ impl Gpu {
         format!("Diffuse light grids {} / {}", self.levels, available)
     }
 
+    pub fn cycle_reflections(&mut self) -> String {
+        if self.look.bounce() == Bounce::Off {
+            return String::from("Launch with --gi on to inspect reflections");
+        }
+        if self.bounce != Bounce::On {
+            self.bounce = Bounce::On;
+            self.reflections = Reflections::On;
+        } else {
+            self.reflections = self.reflections.next();
+        }
+        format!("Reflections {}", self.reflections.name())
+    }
     pub fn cycle_post(&mut self) -> String {
         if self.effects.is_none() {
             return String::from("Launch with --post on to inspect the effects");
         }
         self.post = self.post.next();
+        if self.reflections == Reflections::Only {
+            self.reflections = Reflections::On;
+        }
         format!("Post {}", self.post.name())
     }
     pub fn post_bytes(&self) -> u64 {
@@ -422,6 +453,9 @@ impl Gpu {
                 return String::from("Launch with --gi on to inspect the bounce");
             }
             self.bounce = self.bounce.next();
+            if self.reflections == Reflections::Only {
+                self.reflections = Reflections::On;
+            }
         } else {
             self.look.light = (self.look.light + 1) % 3;
         }
@@ -478,7 +512,16 @@ impl Gpu {
                 .borrow_mut()
                 .prepare(&self.queue, frame.lens, self.targets.size.height, settle);
         }
-        let post = if frame.mode == Mode::Colour && !self.controlled && self.bounce != Bounce::Only
+        let specular =
+            if frame.mode == Mode::Colour && !self.controlled && self.bounce == Bounce::On {
+                self.reflections
+            } else {
+                Reflections::Off
+            };
+        let post = if frame.mode == Mode::Colour
+            && !self.controlled
+            && self.bounce != Bounce::Only
+            && specular != Reflections::Only
         {
             self.post
         } else {
@@ -501,7 +544,7 @@ impl Gpu {
             post as u8 as f32,
             0.,
             0.,
-            0.,
+            specular as u8 as f32,
         ]) {
             for a in [v.0, v.1, v.2, w] {
                 globals.extend(a.to_ne_bytes());
@@ -565,7 +608,11 @@ impl Gpu {
                 &self.uniform,
                 anchor,
                 &actors,
-                [self.passes, self.levels],
+                [
+                    self.passes,
+                    self.levels,
+                    u8::from(specular != Reflections::Off),
+                ],
             );
         }
         let overlay = |pass: &mut RenderPass<'_>| {
