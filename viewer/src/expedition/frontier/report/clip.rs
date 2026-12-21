@@ -5,6 +5,13 @@ pub(super) fn recipes(dir: &Path) -> Result<()> {
         &dir.join("effects.json"),
         crate::particles::get().text().as_bytes(),
     )?;
+    if let Some(asset) = crate::cover::boulder::get() {
+        write(&dir.join("boulder.obj"), &asset.bytes)?;
+    }
+    write(
+        &dir.join("cover.json"),
+        crate::cover::get().text().as_bytes(),
+    )?;
     let air = serde_json::to_string_pretty(&lighting::get().wind)? + "\n";
     write(&dir.join("wind.json"), air.as_bytes())
 }
@@ -173,7 +180,7 @@ pub(super) fn shoot(
     let mut frames = vec![];
     let rate = 60 / track.step;
     let mut report = format!(
-        "# Expedition clip\n\n{} frames at {rate} fps, starting at boundary {}.\n\n[Camera](shot.json) · [Particle settings](effects.json) · [Wind](wind.json) · [Recording](save.json)\n",
+        "# Expedition clip\n\n{} frames at {rate} fps, starting at boundary {}.\n\n[Camera](shot.json) · [Particle settings](effects.json) · [Wind](wind.json) · [Ground cover](cover.json) · [Recording](save.json)\n",
         track.count, track.start
     );
     track.walk(tape,|trip,lens,row|{
@@ -202,12 +209,7 @@ pub(super) fn shoot(
     Ok(())
 }
 
-pub(super) fn check(dir: &Path) -> Result<()> {
-    let record = verified(&dir.join("save.json"))?.save();
-    let manifest: Value = serde_json::from_slice(&bounded(&dir.join("clip.json"), 2 << 20)?)?;
-    let track: Track = serde_json::from_value(manifest["track"].clone())?;
-    range(track.start, track.count, track.step, record.tick)?;
-    let shot: Shot = serde_json::from_slice(&bounded(&dir.join("shot.json"), PLAN_BYTES)?)?;
+pub(super) fn verify_recipes(dir: &Path, manifest: &Value) -> Result<()> {
     let recipe = crate::particles::Recipe::read(&bounded(&dir.join("effects.json"), 65536)?)?;
     let wind = crate::wind::Weather::read(
         dir.join("wind.json")
@@ -215,15 +217,34 @@ pub(super) fn check(dir: &Path) -> Result<()> {
             .context("Invalid clip path")?,
     )?;
     ensure!(
-        track.shot == shot && manifest["fps"] == 60 / track.step,
-        "Camera or cadence changed"
-    );
-    ensure!(
         manifest["look"]["effects"] == recipe.summary()
             && serde_json::from_value::<crate::wind::Weather>(manifest["look"]["wind"].clone())?
                 == wind,
         "Changed effects or wind recipe"
     );
+    let asset = dir.join("boulder.obj");
+    if !manifest["look"]["boulder"].is_null() || asset.try_exists()? {
+        let model =
+            crate::cover::boulder::Boulder::read(bounded(&asset, crate::cover::boulder::MAX)?)?;
+        ensure!(
+            manifest["look"]["boulder"] == model.record(),
+            "Changed boulder asset"
+        );
+    }
+    crate::cover::verify(dir, &manifest["look"])
+}
+
+pub(super) fn check(dir: &Path) -> Result<()> {
+    let record = verified(&dir.join("save.json"))?.save();
+    let manifest: Value = serde_json::from_slice(&bounded(&dir.join("clip.json"), 2 << 20)?)?;
+    let track: Track = serde_json::from_value(manifest["track"].clone())?;
+    range(track.start, track.count, track.step, record.tick)?;
+    let shot: Shot = serde_json::from_slice(&bounded(&dir.join("shot.json"), PLAN_BYTES)?)?;
+    ensure!(
+        track.shot == shot && manifest["fps"] == 60 / track.step,
+        "Camera or cadence changed"
+    );
+    verify_recipes(dir, &manifest)?;
     let frames = manifest["frames"]
         .as_array()
         .context("Missing clip frames")?;

@@ -51,8 +51,11 @@ taktvale-3d frontier clip-check first-strike
 ```
 
 The [shared wind](wind.md) drives both the character and the surroundings.
-A report or clip includes `effects.json` and `wind.json` beside the
-recording. Pass those files explicitly when repeating a tuned shot.
+A report or clip includes `effects.json`, `wind.json` and
+[`cover.json`](ground-cover.md) beside the recording. A custom
+boulder adds the source `boulder.obj`. Pass the files explicitly
+with `--effects`, `--wind`, `--cover` and, when present, `--boulder`
+when repeating a tuned shot.
 
 ## Take control and resume
 

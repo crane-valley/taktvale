@@ -18,6 +18,7 @@ use std::{
 pub use archive::Archive;
 pub use cache::Cache;
 pub use cook::Build;
+pub(crate) use import::boulder;
 
 const MIB: usize = 1024 * 1024;
 const MAX_PAGES: usize = 8192;

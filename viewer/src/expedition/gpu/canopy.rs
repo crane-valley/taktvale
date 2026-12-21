@@ -12,12 +12,12 @@ struct Bound {
     roots: BindGroup,
 }
 impl Bound {
-    fn new(device: &Device, pass: Pass, buffer: &Buffer) -> Self {
+    fn new(device: &Device, pass: Pass, buffer: &Buffer, binding: u32) -> Self {
         let roots = device.create_bind_group(&BindGroupDescriptor {
             label: Some("Plant table"),
             layout: &pass.0.get_bind_group_layout(1),
             entries: &[BindGroupEntry {
-                binding: 1,
+                binding,
                 resource: buffer.as_entire_binding(),
             }],
         });
@@ -76,7 +76,36 @@ impl Sun {
     }
 }
 
+struct Cover {
+    patch: crate::cover::gpu::Patch,
+    view: Bound,
+    sun: Bound,
+    mirror: Option<Bound>,
+}
+impl Cover {
+    fn new(device: &Device, p: Pipelines) -> Result<Self> {
+        let patch = crate::cover::gpu::Patch::new(device, lighting::get().lean)?;
+        let bind = |pass| Bound::new(device, pass, patch.roots(), 2);
+        let view = bind(p.view);
+        let sun = bind(p.sun);
+        let mirror = p.reflection.map(bind);
+        Ok(Self {
+            patch,
+            view,
+            sun,
+            mirror,
+        })
+    }
+    fn draw(&self, pass: &mut RenderPass<'_>, bound: &Bound) {
+        pass.set_pipeline(&bound.pass.0);
+        pass.set_bind_group(0, &bound.pass.1, &[]);
+        pass.set_bind_group(1, &bound.roots, &[]);
+        self.patch.draw(pass);
+    }
+}
+
 pub(super) struct Grove {
+    cover: Option<Cover>,
     models: Buffer,
     roots: Buffer,
     order: Buffer,
@@ -94,7 +123,7 @@ pub(super) struct Grove {
     plants: usize,
 }
 impl Grove {
-    pub fn new(device: &Device, pipelines: Pipelines) -> Result<Self> {
+    pub fn new(device: &Device, pipelines: Pipelines, cover: Option<Pipelines>) -> Result<Self> {
         let (data, shapes) = forest::library();
         ensure!(
             data.len() + LIMIT * (STRIDE + 4) <= forest::BUDGET,
@@ -117,11 +146,12 @@ impl Grove {
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind = |pass| Bound::new(device, pass, &roots);
+        let bind = |pass| Bound::new(device, pass, &roots, 1);
         let sun = bind(pipelines.sun);
         let view = bind(pipelines.view);
         let mirror = pipelines.reflection.map(bind);
         Ok(Self {
+            cover: cover.map(|p| Cover::new(device, p)).transpose()?,
             models,
             roots,
             shapes,
@@ -141,6 +171,7 @@ impl Grove {
     }
     pub fn bytes(&self) -> usize {
         (self.models.size() + self.roots.size() + self.order.size()) as usize
+            + self.cover.as_ref().map_or(0, |c| c.patch.bytes())
     }
     pub fn stats(&self) -> Value {
         let mut levels = [0; LEVELS];
@@ -152,7 +183,7 @@ impl Grove {
             shadow += triangles * b.shadow.len();
             levels[i % LEVELS] += b.colour.len();
         }
-        json!({"roots":self.plants,"drawn":self.staging.len(),"view_lod":levels,
+        json!({"cover":self.cover.as_ref().map(|c|c.patch.stats()),"roots":self.plants,"drawn":self.staging.len(),"view_lod":levels,
             "view_triangles":colour,"shadow_triangles":shadow,
             "models":self.models.size(),"placement_buffer":self.roots.size(),
             "order_buffer":self.order.size(),"root_uploads":self.root_updates,"root_bytes":self.root_bytes,
@@ -161,11 +192,15 @@ impl Grove {
     pub fn prepare(
         &mut self,
         queue: &Queue,
+        commands: &mut CommandEncoder,
         frame: &Frame<'_>,
         look: lighting::Look,
         mirror: Option<Lens>,
         changed: bool,
     ) -> Result<()> {
+        if let Some(c) = &mut self.cover {
+            c.patch.prepare(queue, commands, frame, changed);
+        }
         let pages = &frame.moving.pages;
         self.plants = pages.iter().map(|p| p.plants.len()).sum();
         ensure!(
@@ -233,14 +268,25 @@ impl Grove {
         }
     }
     pub fn shadow(&self, pass: &mut RenderPass<'_>) {
-        self.draw(pass, &self.sun, true)
+        self.draw(pass, &self.sun, true);
+        if let Some(c) = &self.cover {
+            c.draw(pass, &c.sun);
+        }
     }
     pub fn view(&self, pass: &mut RenderPass<'_>) {
-        self.draw(pass, &self.view, false)
+        self.draw(pass, &self.view, false);
+        if let Some(c) = &self.cover {
+            c.draw(pass, &c.view);
+        }
     }
     pub fn mirror(&self, pass: &mut RenderPass<'_>) {
         if let Some(pipe) = &self.mirror {
             self.draw(pass, pipe, false)
+        }
+        if let Some(c) = &self.cover
+            && let Some(pipe) = &c.mirror
+        {
+            c.draw(pass, pipe);
         }
     }
 }

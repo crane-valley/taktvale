@@ -146,6 +146,32 @@ impl<'a> Chart<'a> {
                 grid.push(self.site(x, z));
             }
         }
+        if crate::cover::get().enabled() {
+            let mut bed = crate::cover::Bed::new(self.origin, [left, top]);
+            for z in 0..STEP {
+                for x in 0..STEP {
+                    let i = ((z + 1) * 35 + x + 1) as usize;
+                    let corners = [grid[i], grid[i + 1], grid[i + 35], grid[i + 36]];
+                    let shore = corners.iter().map(|p| p.bank).sum::<f32>() * 0.25;
+                    let path = corners
+                        .iter()
+                        .map(|p| p.trail)
+                        .fold(f32::INFINITY, f32::min);
+                    let blocked =
+                        self.reserved((left + x) as f32 + 0.5, (top + z) as f32 + 0.5, 0.71);
+                    let access = if blocked {
+                        0.
+                    } else {
+                        fade((path - 0.56) / 1.16) * fade((shore + 0.24) / 0.84)
+                    };
+                    bed.soil[(z * STEP + x) as usize] = [
+                        (access * 255.).round() as u8,
+                        ((1. - fade(shore / 7.5)) * 255.).round() as u8,
+                    ];
+                }
+            }
+            m.bed = Some(bed);
+        }
         let mut vertices = Vec::with_capacity(33 * 33);
         for z in 0..=STEP {
             for x in 0..=STEP {
@@ -205,6 +231,10 @@ impl<'a> Chart<'a> {
                     PropKind::Maple => flora::aspen(&mut m, base, 8.2, &mut rng),
                     PropKind::Lantern => ruins::marker(&mut m, base, 3.46),
                     PropKind::Boulder => {
+                        if let Some(asset) = crate::cover::boulder::get() {
+                            asset.place(&mut m, base);
+                            continue;
+                        }
                         m.stone(base, V(1.42, 1.8, 1.26), 8, 0x706362, 14.);
                         m.stone(base + Y * 0.97, V(1.16, 0.87, 1.16), 7, 0x849249, 14.);
                         m.stone(
@@ -303,7 +333,7 @@ impl<'a> Trail<'a> {
                     v.insert(k.page(self.chart, self.lean)?)
                 }
             };
-            if total + page.bytes() > MAX_BYTES - crate::forest::BUDGET {
+            if total + page.bytes() > MAX_BYTES - crate::forest::BUDGET - crate::cover::BUDGET {
                 ensure!(k.flora, "Ground exceeds resident budget");
                 self.trimmed += 1;
                 continue;
