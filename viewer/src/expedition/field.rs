@@ -157,13 +157,18 @@ impl Field {
     pub fn bytes(&self) -> u64 {
         self.work.len() as u64 * RESIDENT
     }
+    pub fn invalidate(&self) {
+        for work in &self.work {
+            work.cached.set(None);
+        }
+    }
     pub fn update(
         &self,
         device: &Device,
         encoder: &mut CommandEncoder,
         uniform: &Buffer,
         anchor: V,
-        actors: &crate::rig::Geometry,
+        (actors, pages): (&crate::rig::Geometry, &crate::gpu::pages::Cache),
         [passes, levels, specular]: [u8; 3],
     ) {
         let active = || self.work.iter().filter(|w| w.level <= levels);
@@ -173,6 +178,19 @@ impl Field {
                 encoder.clear_buffer(&work.static_cells, 0, None);
                 for (scenery, count) in &work.scenery {
                     dispatch(encoder, &work.bake, scenery, [count.div_ceil(64), 1, 1]);
+                }
+                // The coarsest 80 m grid and its vertical offset fit inside 60 m.
+                for (buffer, count) in pages.near(anchor, 60.) {
+                    let tile = group(
+                        device,
+                        &work.bake,
+                        &[
+                            (0, uniform.as_entire_binding()),
+                            (5, buffer.as_entire_binding()),
+                            (6, work.static_cells.as_entire_binding()),
+                        ],
+                    );
+                    dispatch(encoder, &work.bake, &tile, [(count / 3).div_ceil(64), 1, 1]);
                 }
                 work.cached.set(Some(anchor));
             }

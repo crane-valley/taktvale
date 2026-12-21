@@ -1,6 +1,8 @@
 //! A bounded 60 Hz wildlife simulation. No allocation depends on the map area.
 pub mod feed;
 mod herd;
+mod hike;
+pub use hike::Hike;
 mod view;
 
 use crate::space3::REGION;
@@ -16,6 +18,7 @@ pub const MAX_STEPS: u32 = 36000;
 pub const MAX_WORK: u64 = 12_000_000;
 pub const MAX_PATHS: usize = 32;
 pub const MAX_HERD: usize = 64;
+pub const MAX_LEGS: usize = 1024;
 pub const RADIUS: i32 = 4096;
 pub const SIDE: i32 = REGION as i32;
 pub type Coord = [i32; 2];
@@ -115,7 +118,7 @@ impl Plan {
         for p in &self.paths {
             if usize::from(p.slot) >= self.paths.len()
                 || !slots.insert(p.slot)
-                || !(1..=64).contains(&p.legs.len())
+                || !(1..=MAX_LEGS).contains(&p.legs.len())
             {
                 return Err("invalid_path");
             }

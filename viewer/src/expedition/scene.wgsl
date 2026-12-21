@@ -58,6 +58,7 @@ fn animated(v:Vertex)->vec3f {
     return p;
 }
 @vertex fn shadow(v:Vertex)->@builtin(position) vec4f {
+    if v.kind==27. {return vec4f(2.,2.,2.,1.);}
     return vec4f(light_space(animated(v)),1.);
 }
 @vertex fn scene(v:Vertex)->Varying {return project_vertex(v);}
@@ -71,12 +72,14 @@ fn project_vertex(v:Vertex)->Varying {
     o.n=v.normal;
     o.colour=v.colour;
     o.kind=u32(v.kind);
+    if o.kind==27u {o.kind=9u;}
     if o.kind==20u {
         o.pos=vec4f(v.p.xy,1.,1.);
         o.p=g.eye.xyz+g.forward.xyz*g.lens.x+g.right.xyz*v.p.x*g.lens.y+g.up.xyz*v.p.y;
         o.depth=g.lens.w;
     }else{
         o.p=animated(v);
+        if v.kind==27. {o.p+=vec3f(g.focus.x,0.,g.focus.z);}
         let d=o.p-g.eye.xyz;
         let z=dot(d,g.forward.xyz);
         let ndc_z=(z-g.lens.z)*g.lens.w/(g.lens.w-g.lens.z);
