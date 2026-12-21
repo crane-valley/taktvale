@@ -8,6 +8,7 @@ pub mod room3;
 mod save;
 pub mod session;
 pub mod space3;
+pub mod wilds;
 pub mod wire;
 pub mod world;
 pub use save::{LoadError, SAVE_BYTES};

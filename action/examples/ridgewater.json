@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "seed": 51276,
+  "radius": 64,
+  "herd": 24,
+  "ticks": 1024,
+  "paths": [
+    {"slot":0,"start":[-512,61440],"legs":[{"ticks":512,"step":[512,0]},{"ticks":512,"step":[-512,0]}]},
+    {"slot":1,"start":[639488,147456],"legs":[{"ticks":512,"step":[0,384]},{"ticks":512,"step":[0,-384]}]},
+    {"slot":2,"start":[-671744,802816],"legs":[{"ticks":1024,"step":[352,0]}]},
+    {"slot":3,"start":[28672,-688128],"legs":[{"ticks":1024,"step":[0,320]}]}
+  ]
+}

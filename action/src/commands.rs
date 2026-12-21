@@ -45,6 +45,8 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
+            Document("world") => scenario::wilds::schema(),
+            Document("query") => scenario::wilds::query_schema(),
             Document("plan") => scenario::camp::schema(),
             Document("encounter") => scenario::hunt::schema(),
             Document("scene") => scenario::room3::schema(),
@@ -124,6 +126,30 @@ const COMMANDS: &[Command] = &[
         "audit",
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
+        &[],
+    ),
+    command(
+        "wilds schema",
+        "Discover wildlife, region query and reply limits.",
+        &[],
+        &[],
+    ),
+    command(
+        "wilds sample",
+        "Get a Ridgewater replay and a first active region request.",
+        &[],
+        &[],
+    ),
+    command(
+        "wilds run",
+        "Simulate nearby wildlife and verify the final world. Omit world for Ridgewater.",
+        &[Document("world")],
+        &["world"],
+    ),
+    command(
+        "wilds query",
+        "Read a single active region or changes from its prior revision.",
+        &[Document("query")],
         &[],
     ),
     command(
@@ -340,7 +366,10 @@ impl Command {
                 if !self.optional.contains(&name) {
                     return Err(Fault::at("missing_argument", name));
                 }
-                if matches!(name, "scenario" | "script" | "scene" | "encounter" | "plan") {
+                if matches!(
+                    name,
+                    "scenario" | "script" | "scene" | "encounter" | "plan" | "world"
+                ) {
                     args.push("--sample".into());
                 }
                 continue;

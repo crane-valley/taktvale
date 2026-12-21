@@ -6,6 +6,7 @@ pub mod playtest;
 pub mod reduce;
 pub mod room3;
 pub mod session;
+pub mod wilds;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

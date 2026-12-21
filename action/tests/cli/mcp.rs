@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 33);
+    assert_eq!(tools.len(), 37);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -578,6 +578,51 @@ fn camp_replays_the_same_border_and_retries_through_both_interfaces() {
     );
     assert_eq!(
         c.call("camp_run", json!({"file":"x"}))["error"]["code"],
+        "unknown_argument"
+    );
+}
+
+#[test]
+fn inspect_a_wildlife_region_and_reject_a_conflicting_revision() {
+    let mut c = Client::ready(&[], None);
+    let schema = c.call("wilds_schema", json!({}));
+    assert_eq!(schema, invoke(&["wilds", "schema"], &[], 0));
+    let sample = c.call("wilds_sample", json!({}));
+    assert_eq!(sample, invoke(&["wilds", "sample"], &[], 0));
+    let mut q = sample["query"].clone();
+    let mut check = |q: &Value, status| {
+        let v = c.call("wilds_query", json!({"query":q}));
+        assert_eq!(
+            v,
+            invoke(&["wilds", "query"], q.to_string().as_bytes(), status)
+        );
+        v
+    };
+    let first = check(&q, 0);
+    assert_eq!(first["metrics"]["copied_bodies"], 25);
+    q["since"] = first["revision"].clone();
+    q["tick"] = json!(1);
+    let delta = check(&q, 0);
+    assert_eq!(delta["removed"], json!([1]));
+    assert_eq!(delta["metrics"]["returned_bytes"], delta.to_string().len());
+    q["region"] = json!([0, 0]);
+    assert_eq!(check(&q, 4)["error"]["code"], "revision_conflict");
+    q["region"] = json!([4, 4]);
+    assert_eq!(check(&q, 2)["error"]["code"], "inactive_region");
+    q["region"] = json!([-1, 0]);
+    q["max_bytes"] = json!(512);
+    assert_eq!(check(&q, 2)["error"]["code"], "reply_limit");
+    let mut p = sample["world"].clone();
+    p["ticks"] = json!(1);
+    for path in p["paths"].as_array_mut().unwrap() {
+        path["legs"] = json!([{"ticks":1,"step":[0,0]}]);
+    }
+    assert_eq!(
+        c.call("wilds_run", json!({"world":p})),
+        invoke(&["wilds", "run"], p.to_string().as_bytes(), 0)
+    );
+    assert_eq!(
+        c.call("wilds_query", json!({"query":q,"file":"extra"}))["error"]["code"],
         "unknown_argument"
     );
 }
