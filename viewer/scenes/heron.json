@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "scene": "tor",
+  "cluster_triangles": 4096,
+  "materials": [
+    {
+      "name": "Briar",
+      "rgb": [
+        26,
+        58,
+        68
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Patina",
+      "rgb": [
+        35,
+        130,
+        132
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Lagoon",
+      "rgb": [
+        38,
+        188,
+        179
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Celadon",
+      "rgb": [
+        123,
+        224,
+        197
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Porcelain",
+      "rgb": [
+        249,
+        242,
+        211
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Sun",
+      "rgb": [
+        249,
+        174,
+        62
+      ],
+      "surface": "gold"
+    },
+    {
+      "name": "Chime",
+      "rgb": [
+        253,
+        222,
+        134
+      ],
+      "surface": "gold"
+    },
+    {
+      "name": "Saffron",
+      "rgb": [
+        244,
+        92,
+        37
+      ],
+      "surface": "cloth"
+    },
+    {
+      "name": "Carmine",
+      "rgb": [
+        179,
+        42,
+        49
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Charcoal",
+      "rgb": [
+        18,
+        29,
+        49
+      ],
+      "surface": "glaze"
+    },
+    {
+      "name": "Slate",
+      "rgb": [
+        68,
+        82,
+        108
+      ],
+      "surface": "stone"
+    },
+    {
+      "name": "Granite",
+      "rgb": [
+        149,
+        153,
+        142
+      ],
+      "surface": "stone"
+    }
+  ],
+  "instances": [
+    {
+      "name": "flight",
+      "position": [
+        8,
+        2.23,
+        -3
+      ],
+      "yaw_deg": -108,
+      "scale": 0.63
+    }
+  ],
+  "max_displacement_m": [
+    0.18,
+    0.065
+  ]
+}

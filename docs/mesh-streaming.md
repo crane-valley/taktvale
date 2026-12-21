@@ -3,6 +3,8 @@
 Build the [native viewer](lantern-player.md#play-and-record). Use a
 new path in a local scratch directory for each archive. All three players
 keep their procedural scenery if the mesh option is absent.
+Use the [landmark importer](scenery-import.md) to add static OBJ
+geometry and generate levels of detail from a JSON plan.
 
 ```sh
 taktvale-3d mesh cook-indexed hunt compact.tvm

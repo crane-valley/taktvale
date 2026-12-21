@@ -1,0 +1,198 @@
+use super::*;
+use std::collections::HashMap;
+const MAX_STREAM: usize = 1_200_000;
+
+fn index(raw: &str, count: usize) -> Result<u32> {
+    let value: i32 = raw
+        .parse()
+        .context("Expected a position, texture or normal index")?;
+    let offset = if value < 0 {
+        count as i64 + i64::from(value)
+    } else {
+        i64::from(value) - 1
+    };
+    ensure!(
+        offset >= 0 && offset < count as i64,
+        "Missing or forward OBJ index"
+    );
+    Ok(offset as u32)
+}
+fn number(raw: &str) -> Result<f32> {
+    let value: f32 = raw.parse().context("Expected a number")?;
+    ensure!(value.abs() <= 1_000_000., "Unbounded OBJ attribute");
+    Ok(value)
+}
+fn triple(raw: &[&str]) -> Result<V> {
+    Ok(V(number(raw[0])?, number(raw[1])?, number(raw[2])?))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Basis {
+    Provided(u32),
+    Group(u32),
+    Flat(u32),
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Key {
+    p: u32,
+    uv: Option<u32>,
+    basis: Basis,
+    material: usize,
+}
+
+struct Input<'a> {
+    names: HashMap<&'a str, usize>,
+    positions: Vec<V>,
+    normals: Vec<V>,
+    tex: usize,
+    material: Option<usize>,
+    smooth: Option<u32>,
+    keys: HashMap<Key, u32>,
+    generated: Vec<bool>,
+    model: Model,
+}
+impl Input<'_> {
+    fn corner(&mut self, s: &str) -> Result<u32> {
+        let mut fields = s.split('/');
+        let p = index(fields.next().unwrap(), self.positions.len())?;
+        let uv = fields.next();
+        let normal = fields.next();
+        ensure!(
+            fields.next().is_none() && !(uv == Some("") && normal.is_none()),
+            "Malformed vertex reference"
+        );
+        let uv = uv
+            .filter(|x| !x.is_empty())
+            .map(|x| index(x, self.tex))
+            .transpose()?;
+        let basis = if let Some(v) = normal {
+            Basis::Provided(index(v, self.normals.len())?)
+        } else if let Some(group) = self.smooth {
+            Basis::Group(group)
+        } else {
+            Basis::Flat(self.model.faces.len() as u32)
+        };
+        let material = self
+            .material
+            .context("Choose a material with usemtl or define default")?;
+        let key = Key {
+            p,
+            uv,
+            basis,
+            material,
+        };
+        if let Some(&i) = self.keys.get(&key) {
+            return Ok(i);
+        }
+        let n = if let Basis::Provided(id) = basis {
+            self.normals[id as usize]
+        } else {
+            V::default()
+        };
+        let i = self.model.vertices.len() as u32;
+        self.keys.insert(key, i);
+        self.generated.push(!matches!(basis, Basis::Provided(_)));
+        self.model.vertices.push(Sample {
+            p: self.positions[p as usize],
+            n,
+            material,
+        });
+        Ok(i)
+    }
+    fn line(&mut self, line: &str) -> Result<()> {
+        ensure!(line.len() <= 4096, "OBJ record too long");
+        let line = line.split_once('#').map_or(line, |p| p.0);
+        let words = line.split_ascii_whitespace().collect::<Vec<_>>();
+        match words.as_slice() {
+            [] | ["g" | "o" | "mtllib", ..] => {}
+            ["v", xyz @ ..] if xyz.len() == 3 => {
+                ensure!(self.positions.len() < MAX_STREAM, "Too many positions");
+                self.positions.push(triple(xyz)?);
+            }
+            ["vt", uvw @ ..] if (1..=3).contains(&uvw.len()) => {
+                ensure!(self.tex < MAX_STREAM, "Too many texture coordinates");
+                for s in uvw {
+                    number(s)?;
+                }
+                self.tex += 1;
+            }
+            ["vn", xyz @ ..] if xyz.len() == 3 => {
+                ensure!(self.normals.len() < MAX_STREAM, "Too many normals");
+                let normal = triple(xyz)?;
+                ensure!(normal.length() >= 0.00001, "Zero normal");
+                self.normals.push(normal.unit());
+            }
+            ["usemtl", name] => {
+                self.material = Some(
+                    *self
+                        .names
+                        .get(*name)
+                        .context("Add the named material to the plan")?,
+                )
+            }
+            ["s", "off" | "0"] => self.smooth = None,
+            ["s", "on"] => self.smooth = Some(1),
+            ["s", n] => {
+                let id: u32 = n.parse().context("Invalid smoothing group")?;
+                ensure!(id > 0, "Invalid smoothing group");
+                self.smooth = Some(id);
+            }
+            ["f", a, b, c] => {
+                ensure!(self.model.faces.len() < MAX_FACES, "Too many triangles");
+                let face = [self.corner(a)?, self.corner(b)?, self.corner(c)?];
+                let [a, b, c] = face.map(|i| self.model.vertices[i as usize].p);
+                let normal = (b - a).cross(c - a);
+                ensure!(normal.dot(normal) > 1e-20, "Degenerate face");
+                for i in face {
+                    let j = i as usize;
+                    if self.generated[j] {
+                        let sample = &mut self.model.vertices[j];
+                        sample.n = sample.n + normal;
+                    }
+                }
+                self.model.faces.push(face);
+            }
+            ["f", ..] => bail!("Triangulate polygons before import"),
+            _ => bail!("Unknown or malformed OBJ record"),
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn parse(s: &str, materials: &[Finish]) -> Result<Model> {
+    let names: HashMap<_, _> = materials
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.name.as_str(), i))
+        .collect();
+    let mut data = Input {
+        material: names.get("default").copied(),
+        names,
+        positions: vec![],
+        normals: vec![],
+        tex: 0,
+        keys: HashMap::new(),
+        smooth: None,
+        generated: vec![],
+        model: Model {
+            vertices: vec![],
+            faces: vec![],
+        },
+    };
+    for (i, line) in s.trim_start_matches('\u{feff}').lines().enumerate() {
+        data.line(line)
+            .with_context(|| format!("OBJ line {}", i + 1))?;
+    }
+    ensure!(!data.model.faces.is_empty(), "No OBJ triangles");
+    for (v, generated) in data.model.vertices.iter_mut().zip(data.generated) {
+        if generated {
+            let length = v.n.length();
+            ensure!(
+                length > 1e-10 && length.is_finite(),
+                "Invalid generated normal"
+            );
+            v.n = v.n * (1. / length);
+        }
+    }
+    Ok(data.model)
+}

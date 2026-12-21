@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "height": 1080,
+  "markers": false,
+  "diagnostics": false,
+  "shots": [
+    {
+      "name": "ledge",
+      "eye": {
+        "anchor": "origin",
+        "offset": [1.917, 4.876, -8.845]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [8, 4.246, -3]
+      },
+      "fov_y": 41,
+      "roll": 0
+    },
+    {
+      "name": "watch",
+      "eye": {
+        "anchor": "origin",
+        "offset": [-0.149, 4.372, -5.648]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [8, 4.404, -3]
+      },
+      "fov_y": 37,
+      "roll": 0
+    },
+    {
+      "name": "flight",
+      "eye": {
+        "anchor": "origin",
+        "offset": [0.617, 4.183, -0.868]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [8, 4.41, -3]
+      },
+      "fov_y": 41.5,
+      "roll": 0
+    },
+    {
+      "name": "crest",
+      "eye": {
+        "anchor": "origin",
+        "offset": [3.881, 5.695, -3.371]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [7.385, 5.745, -3.982]
+      },
+      "fov_y": 32,
+      "roll": -3.5
+    }
+  ]
+}
