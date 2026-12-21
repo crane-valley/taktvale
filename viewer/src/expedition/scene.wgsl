@@ -259,7 +259,7 @@ fn pavement(p:vec3f,t:vec2f,n:vec3f)->vec4f{
 
 fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     let z=max(0.,dist-16.);
-    let air=1.-exp(-z*(0.0054+0.000033*z));
+    let air=1.-exp(-z*(0.0047+0.000025*z));
     let low=exp(-max(0.,p.y+2.)*0.144);
     let scatter=mix(vec3f(0.104,0.353,0.566),horizon(),0.32+0.68*smoothstep(32.,164.,dist));
     let glow=pow(max(dot(d,g.sun.xyz),0.),9.);
@@ -306,6 +306,16 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
             albedo=mix(albedo,vec3f(0.089,0.238,0.067),moss*0.94);
         }
         occlusion*=mix(0.45,1.,smoothstep(-8.,0.5,p.y));
+    }
+    if kind==9u{
+        let folds=vec2f(p.x*0.35+p.z*0.185,p.y*0.17+p.z*0.12);
+        let grain=field(folds);
+        let ridges=abs(fract(1.73*grain+noise(t*0.18)*0.28)-0.5);
+        albedo*=0.58+0.52*grain+0.23*smoothstep(0.011,0.109,ridges);
+        let rock=vec3f(0.105,0.165,0.218)*(0.63+grain*0.77);
+        let frost=smoothstep(0.36,0.97,n.y+grain*0.68+noise(folds*3.18)*0.11);
+        albedo=mix(rock*0.61,albedo,frost);
+        n=normalize(n+vec3f(grain-0.52,0.,noise(folds*2.14+grain)-0.5)*0.80);
     }
     if kind==1u {
         let field_value=field(t*0.68);
@@ -398,11 +408,18 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     }
     if kind==13u{
         let u=v.colour.x;
-        let flow=vec2f(u*6.,p.y*0.37+g.frame.x*4.32);
-        let foam=field(flow)+0.28*noise(flow*3.7)+0.133*noise(flow*9.1);
-        let aerated=max(smoothstep(0.32,0.92,foam),0.91*smoothstep(0.73,0.97,v.colour.z));
-        col=mix(vec3f(0.048,0.426,0.586),vec3f(1.54),aerated)*(ambient+sunbeam()*0.76);
-        col+=0.23*sunbeam()*pow(v.colour.y,6.);
+        let vdrop=v.colour.z;
+        let scroll=g.frame.x*1.47;
+        let w=u+0.033*noise(vec2f(1.47*u,vdrop*6.2-scroll));
+        let channel=vec2f(w*4.16,vdrop*3.7-scroll);
+        let jet=field(channel)+0.29*noise(channel*vec2f(5.11,1.83));
+        let veins=pow(abs(sin(w*27.+noise(channel*2.)*3.9)),7.);
+        let rim_foam=smoothstep(0.72,1.,v.colour.y);
+        let pool=smoothstep(0.71,0.99,vdrop+jet*0.08);
+        let foam=max(0.87*pool,clamp(smoothstep(0.58,0.89,jet)+0.19*veins+0.41*rim_foam,0.,1.));
+        let river=mix(vec3f(0.016,0.198,0.259),vec3f(0.081,0.585,0.772),0.34+0.56*jet);
+        col=mix(river,vec3f(1.21,1.39,1.44),foam)*(ambient+sunbeam()*0.54);
+        col+=0.19*sunbeam()*veins;
     }
     if kind==17u{
         col=mix(vec3f(0.218,0.711,0.791),vec3f(1.21),field(p.xz*4.+g.frame.x))*(ambient+sunbeam()*0.73);
@@ -410,6 +427,11 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     if kind==18u{col=albedo*(0.48+1.93*dusk()+3.6*night());}
     if kind==3u{col=albedo*(1.51+0.87*rim+night());}
     var haze=fog_lit(p,d,dist);
+    if kind==9u{
+        let high=smoothstep(-5.,23.,p.y);
+        haze.w*=0.86-0.36*high;
+        haze=vec4f(mix(haze.xyz,horizon()*vec3f(0.61,0.76,0.83),0.55*high),haze.w);
+    }
     if p.y<1.35 && dist>22. && g.style.y<0.5{
         let w=vec2f(p.x+p.z*0.6,p.y*2.6+p.z*0.15);
         let fog=field(w*0.11+vec2f(g.frame.x*0.021,0.));

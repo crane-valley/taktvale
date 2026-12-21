@@ -71,8 +71,11 @@ Run the [character study](character-art.md) to inspect close views,
 gear and motion in isolation. Captures from each scene include the
 character asset and pose shader digests.
 
-The client generates ridges, crags, falls, roof tiles and branched trees
-from local geometry. Wind, water and clouds follow replay time. The sun
+The client generates distant snow ridges, stepped waterfalls, cliff gardens,
+towers and suspension bridges from local geometry. A waterfall uses an
+arched surface with time and transverse coordinates for foam. The second
+spillway starts from the landing pool of the first. Water and foam have
+no fluid simulation. Wind, water and clouds follow replay time. The sun
 also controls sky colour, highlights and the 2048-square shadow map.
 The viewer bounds the point light list at 24, with moving lights first,
 and adds contact darkening for up to 12 footprints. The lean option

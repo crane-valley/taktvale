@@ -6,7 +6,7 @@ const BARK: f32 = 12.;
 const LEAF: f32 = 11.;
 const PETAL: f32 = 15.;
 
-fn spray(m: &mut Mesh, at: V, head: V, side: V, dark: V, light: V, kind: f32) {
+pub(crate) fn spray(m: &mut Mesh, at: V, head: V, side: V, dark: V, light: V, kind: f32) {
     let n = (head.cross(side) + Y * (head.length() * side.length() * 0.9)).unit();
     let b = at + head * 0.52;
     m.vertex(at, n, dark, kind);

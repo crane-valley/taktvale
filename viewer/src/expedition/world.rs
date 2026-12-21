@@ -49,45 +49,25 @@ impl Stage {
         let mut rng = Noise::seed(14321);
         m.sky();
         ranges(&mut m, &mut rng, focus);
+        let mut footprints = Vec::new();
         for s in room.space().solids() {
             let lo = metres(s.min, origin);
             let hi = metres(s.max, origin);
             let size = hi - lo;
             let centre = (lo + hi) * 0.5;
             if original && s.id == 1 {
-                m.block(centre, size, 0x64746e, STONE);
+                m.block(centre - Y * 0.11, size - Y * 0.22, 0x64746e, STONE);
                 m.block(
                     centre + Y * (size.1 * 0.5 - 0.11),
                     size - Y * (size.1 - 0.22),
                     0x78a85d,
                     TURF,
                 );
-            } else if original && (2..=5).contains(&s.id) {
-                let cap = 0.094;
-                m.block(centre, size, 0x536872, STONE);
-                m.block(
-                    centre + Y * (size.1 * 0.5 - cap * 0.5 + 0.004),
-                    V(size.0 + 0.028, cap, size.2 + 0.028),
-                    0xd0c79f,
-                    PATH,
-                );
-                for dir in [-1., 1.] {
-                    let edge = centre + Y * (size.1 * 0.5 - 0.13);
-                    m.block(
-                        edge + X * (size.0 * dir * 0.5),
-                        V(0.018, 0.045, size.2),
-                        0xeeb64c,
-                        GOLD,
-                    );
-                    m.block(
-                        edge + Z * (size.2 * dir * 0.5),
-                        V(size.0, 0.045, 0.018),
-                        0xeeb64c,
-                        GOLD,
-                    );
-                }
             } else if original {
-                pillar(&mut m, lo, hi);
+                if lo.1 <= 0. {
+                    footprints.push((lo, hi));
+                }
+                crate::sanctum::masonry(&mut m, lo, hi, (2..=5).contains(&s.id));
             } else {
                 m.block(centre, size, 0x648178, STONE);
                 let top = centre + Y * (size.1 * 0.5 + 0.002);
@@ -105,7 +85,7 @@ impl Stage {
             }
         }
         if original {
-            garden(&mut m, &mut rng);
+            garden(&mut m, &mut rng, &footprints);
         }
         Self {
             origin,
@@ -116,43 +96,7 @@ impl Stage {
     }
 }
 
-fn pillar(m: &mut Mesh, lo: V, hi: V) {
-    let size = hi - lo;
-    let p = (lo + hi) * 0.5;
-    m.block(p, size, 0x384c56, STONE);
-    let w = V(size.0, 0., size.2);
-    for h in [lo.1 + 0.11, hi.1 - 0.12] {
-        let centre = V(p.0, h, p.2);
-        m.block(centre, w + V(0.1, 0.23, 0.1), 0x8a9687, STONE);
-        m.block(
-            centre + Y * 0.062,
-            w + V(0.114, 0.046, 0.114),
-            0xe8b75d,
-            GOLD,
-        );
-    }
-    if size.1 > size.0 {
-        for axis in [X, -X, Z, -Z] {
-            let outward = axis
-                * if axis.0 != 0. {
-                    size.0 * 0.5 + 0.002
-                } else {
-                    size.2 * 0.5 + 0.002
-                };
-            let border = V(0.13, size.1 * 0.72, 0.13);
-            m.block(p + outward, border, 0x697e75, STONE);
-            m.rod(
-                p + outward * 1.13 - Y * size.1 * 0.11,
-                p + outward * 1.13 + Y * size.1 * 0.18,
-                0.027,
-                0xa9faf1,
-                GLOW,
-            );
-        }
-    }
-}
-
-fn garden(m: &mut Mesh, rng: &mut Noise) {
+fn garden(m: &mut Mesh, rng: &mut Noise, footprints: &[(V, V)]) {
     for (a, b) in [
         (V(-5., 0., 9.), V(-5., 0., -1.)),
         (V(-5., 0., -1.), V(4., 0., -1.)),
@@ -226,7 +170,8 @@ fn garden(m: &mut Mesh, rng: &mut Noise) {
     ] {
         pine(m, V(x, -0.2, z), h);
     }
-    for _ in 0..2320 {
+    crate::meadow::garden(m, footprints);
+    for _ in 0..1250 {
         let (x, z) = (rng.between(-11.9, 11.9), rng.between(-13.9, 13.9));
         if ((x + 5.).abs() < 1.2 && (-2.5..10.).contains(&z))
             || ((z + 1.).abs() < 1.25 && (-5.5..5.5).contains(&x))
@@ -240,15 +185,19 @@ fn garden(m: &mut Mesh, rng: &mut Noise) {
             0.76
         };
         let p = V(x, 0., z);
+        if !crate::meadow::clear(p, footprints, 0.26) {
+            continue;
+        }
         grove::tuft(m, p, rng, s);
         if rng.next() < 0.18 {
             grove::wildflower(m, p, rng, s);
         }
-        if s > 1. && rng.next() < 0.033 {
+        if s > 1. && rng.next() < 0.033 && crate::meadow::clear(p, footprints, 0.78) {
             grove::border(m, p, rng);
         }
     }
 
+    crate::sanctum::garden_lights(m);
     crate::shrine::eaves(m, V(4., 5.04, -11.), X, Z, 4.85);
     crate::shrine::ribbon(m, V(4., 4.53, -10.59), X, Z, 2.46);
     for dir in [-1., 1.] {

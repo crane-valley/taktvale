@@ -192,7 +192,7 @@ pub fn build(mut m: Mesh) -> Mesh {
                 grove::pine(&mut m, p, h);
             }
         }
-        for _ in 0..669 {
+        for _ in 0..467 {
             let x = rng.between(-15., 15.);
             let p = d * rng.between(10.5, 15.) + r * x;
             if p.length() < 14.68 {
@@ -229,5 +229,6 @@ pub fn build(mut m: Mesh) -> Mesh {
             );
         }
     }
+    crate::meadow::rim(&mut m);
     m
 }

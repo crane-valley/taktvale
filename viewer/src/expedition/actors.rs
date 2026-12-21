@@ -173,43 +173,6 @@ pub fn traveller(m: &mut Mesh, pose: &Walker) {
     }
 }
 
-fn lantern(m: &mut Mesh, p: V, t: f32, on: bool) {
-    let c = if on { 0x72f5dc } else { 0xffad2e };
-    let pulse = 0.06 * (t * 3.7 + p.0).sin();
-    let peak = p + Y * pulse;
-    m.light(peak, 4.25, c, if on { 2.25 } else { 1.68 } + pulse);
-    m.feet.push((p - Y * 0.986, 0.72));
-    let base = p - Y * 0.986;
-    m.taper(base, base + Y * 0.18, [0.32, 0.215], 8, 0x414f5a, STONE);
-    m.taper(
-        base + Y * 0.15,
-        base + Y * 0.22,
-        [0.28, 0.28],
-        8,
-        0xf0a046,
-        GOLD,
-    );
-    m.halo(base + Y * 0.031, X, Z, 0.612, c, GLOW);
-    m.halo(base + Y * 0.032, X, Z, 0.738, 0x825c3a, GOLD);
-    m.taper(peak, peak + Y * 0.484, [0.254, 0.], 6, c, GLOW);
-    m.taper(
-        peak - Y * 0.393,
-        peak,
-        [0., 0.254],
-        6,
-        if on { 0x47d2d5 } else { 0xe98920 },
-        GLOW,
-    );
-    let x = X.offset(t * 0.87);
-    m.halo(peak, x, Y, 0.495, c, GLOW);
-    m.halo(peak, X, Z, 0.33, 0xffefb1, GLOW);
-    for i in 0..8 {
-        let a = TAU * i as f32 / 8.;
-        let p = peak + X.offset(a + t * 0.51) * 0.61 + Y * ((a + t * 0.25).fract() * 1.37 - 0.44);
-        m.stone(p, V(0.022, 0.044, 0.022), 4, 0xffe9a4, GLOW);
-    }
-}
-
 pub fn capsule(m: &mut Mesh, p: V) {
     let r = RADIUS as f32 / METRE as f32;
     let h = HEIGHT as f32 / METRE as f32;
@@ -240,7 +203,7 @@ pub fn actors(room: &Room, stage: &Stage, play: &Play, mode: Mode) -> Mesh {
     let p = metres(state.body.feet().world(), stage.origin);
     let t = state.tick as f32 / 60.;
     for b in &room.scene().beacons {
-        lantern(
+        crate::sanctum::lantern(
             &mut m,
             metres(b.at, stage.origin),
             t,

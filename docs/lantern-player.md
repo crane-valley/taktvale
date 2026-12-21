@@ -19,7 +19,16 @@ cargo run --locked --release --no-default-features --bin taktvale-3d -- play
 ```
 
 The [presentation options](rendering.md#presentation-options) select lighting,
-vegetation detail and HUD visibility for both 3D examples.
+vegetation detail and HUD visibility for both 3D examples. Follow the
+paving from the spawn to the raised platforms. Each folded crane over a
+lotus changes from amber to jade when the beacon is lit. The moving lamp,
+wings and sparks use the replay tick. The carved trim, suspended lights
+and vines are decorative. Use contact mode to see the exact boxes.
+
+The bundled island keeps flower stems away from the paved route and
+ground-level solid footprints. User rooms keep their own layout and
+plain collision boxes. Only the bundled layout accepts the island
+[mesh archive](mesh-streaming.md).
 The following examples assume the executable is on your path. Append a scene
 file to `play`, `record` or `capture` to replace the bundled example. Only the
 original layout uses the island artwork. A changed layout shows the actual
