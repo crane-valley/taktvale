@@ -26,6 +26,10 @@ bypasses the post effects. The depth and contact views keep the original
 materials. Compare command bytes between the three captures. Compare
 images against a repeat with the same options, plan and shader.
 
+[Lotus Crossing](lotus-crossing.md#water-and-light) adds a separate
+camera pass for the pond at full quality. Select `--water field` to use
+the method below for the pond. Both paths keep metal on the grids.
+
 ## What the renderer traces
 
 1. Voxelize the coarse static scene and the current posed geometry.

@@ -38,6 +38,7 @@ pub enum Scene {
     Hunt,
     Tor,
     Camp,
+    Lotus,
 }
 impl Scene {
     fn parse(name: &str) -> Result<Self> {
@@ -45,7 +46,8 @@ impl Scene {
             "hunt" => Ok(Self::Hunt),
             "tor" => Ok(Self::Tor),
             "camp" => Ok(Self::Camp),
-            _ => bail!("Choose hunt, tor or camp"),
+            "lotus" => Ok(Self::Lotus),
+            _ => bail!("Choose hunt, tor, camp or lotus"),
         }
     }
     fn name(self) -> &'static str {
@@ -53,6 +55,7 @@ impl Scene {
             Self::Hunt => "hunt",
             Self::Tor => "tor",
             Self::Camp => "camp",
+            Self::Lotus => "lotus",
         }
     }
 }
@@ -166,7 +169,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [op, path, mib, px] if op == "tour" => tour::run(Path::new(path), Options::parse(mib, px)?),
         _ => bail!(
-            "Expected mesh plan SCENE, mesh analyze OBJ PLAN, mesh import OBJ PLAN NEW_FILE, mesh cook|cook-indexed hunt|tor|camp NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
+            "Expected mesh plan SCENE, mesh analyze OBJ PLAN, mesh import OBJ PLAN NEW_FILE, mesh cook|cook-indexed hunt|tor|camp|lotus NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
         ),
     }
 }

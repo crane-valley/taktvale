@@ -23,7 +23,7 @@ taktvale-3d mesh tour compact.tvm 24 2
 Use [indexed pages](indexed-pages.md) to share identical vertices on
 disk and on the GPU. The current player reads both versions. The original
 `cook` command retains its original file format. Use `cook-indexed` for
-version 2. Both commands accept `hunt`, `tor` and `camp`.
+version 2. Both commands accept `hunt`, `tor`, `camp` and `lotus`.
 
 Put the archive first, then any cache and error options, then the
 [display options](rendering.md#presentation-options). The defaults are
@@ -72,9 +72,11 @@ An opt-in local archive replaces static presentation geometry for one
 bundled scene. The archive stores a complete base mesh and a table of
 independently addressable detail levels. No archive data enters the host,
 colliders or recorded commands. A hand-edited traversal layout keeps
-using its own solid boxes and cannot use the bundled island archive.
-The scene tags are 1 for the encounter, 2 for the island and 3 for the
-[settlement](alder-player.md#stream-the-meadow). All settlement maps
+using its own solid boxes and cannot use the bundled traversal archives.
+The scene tags are 1 for the encounter, 2 for the island, 3 for the
+[settlement](alder-player.md#stream-the-meadow) and 4 for the
+[garden](lotus-crossing.md). Older readers reject tag 4. Existing tags
+and page layouts have not changed. All settlement maps
 share the meadow. A change to a player, tree stock or building does
 not require rebuilding the terrain file.
 

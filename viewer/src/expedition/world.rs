@@ -15,6 +15,16 @@ pub struct Stage {
 
 impl Stage {
     pub fn build(room: &Room) -> anyhow::Result<Self> {
+        if crate::lotus::matches(room) {
+            let geometry = crate::stream::load(crate::stream::Scene::Lotus)?
+                .unwrap_or_else(|| crate::lotus::build(Mesh::default()));
+            return Ok(Self {
+                origin: [0; 3],
+                focus: V(0., 1., 0.),
+                geometry,
+                original: false,
+            });
+        }
         let mesh = crate::stream::load(crate::stream::Scene::Tor)?.unwrap_or_default();
         if mesh.archive.is_some() {
             anyhow::ensure!(

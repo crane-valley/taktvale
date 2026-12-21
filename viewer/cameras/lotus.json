@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "height": 1080,
+  "markers": false,
+  "diagnostics": false,
+  "shots": [
+    {
+      "name": "wind",
+      "eye": {
+        "anchor": "traveller",
+        "offset": [3.34, 1.58, 3.81]
+      },
+      "target": {
+        "anchor": "traveller",
+        "offset": [-1.52, 1.5, -0.12]
+      },
+      "fov_y": 54,
+      "roll": 0
+    },
+    {
+      "name": "pond",
+      "eye": {
+        "anchor": "origin",
+        "offset": [12.2, 2.18, 5.36]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [-4.92, 3.15, -5.31]
+      },
+      "fov_y": 55.5,
+      "roll": 0
+    },
+    {
+      "name": "isle",
+      "eye": {
+        "anchor": "origin",
+        "offset": [-2.71, 1.12, -0.12]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [-11.23, 3.28, -3.29]
+      },
+      "fov_y": 47.5,
+      "roll": 0
+    },
+    {
+      "name": "trail",
+      "eye": {
+        "anchor": "traveller",
+        "offset": [2.5, 2.32, 4.91]
+      },
+      "target": {
+        "anchor": "traveller",
+        "offset": [-0.69, 1.08, -0.61]
+      },
+      "fov_y": 51,
+      "roll": 0
+    },
+    {
+      "name": "arc",
+      "eye": {
+        "anchor": "origin",
+        "offset": [-12.21, 1.49, 3.76]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [1.75, 2.09, -2.24]
+      },
+      "fov_y": 45,
+      "roll": 0
+    }
+  ]
+}

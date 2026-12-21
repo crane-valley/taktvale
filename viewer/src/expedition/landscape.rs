@@ -119,7 +119,7 @@ pub(crate) fn mountains(m: &mut Mesh, focus: V) {
     }
 }
 
-fn pavilion(m: &mut Mesh, base: V, h: f32, tiers: usize) {
+pub(crate) fn pavilion(m: &mut Mesh, base: V, h: f32, tiers: usize) {
     let p = base;
     let walls = 0xa64428;
     for i in 0..tiers {
@@ -259,7 +259,7 @@ fn pavilion(m: &mut Mesh, base: V, h: f32, tiers: usize) {
         );
     }
 }
-fn crag(m: &mut Mesh, base: V, top: V, r: f32, seed: f32) {
+pub(crate) fn crag(m: &mut Mesh, base: V, top: V, r: f32, seed: f32) {
     m.patch(0.38, |m, grade| {
         let sides = 34;
         let point = |i: usize, j: usize| {

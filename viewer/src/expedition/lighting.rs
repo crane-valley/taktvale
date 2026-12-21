@@ -87,6 +87,7 @@ pub struct Look {
     pub levels: Option<u8>,
     pub post: Option<Post>,
     pub reflections: Option<Reflections>,
+    pub planar: Option<bool>,
 }
 static LOOK: OnceLock<Look> = OnceLock::new();
 
@@ -100,6 +101,7 @@ impl Look {
             if self.lean
                 && self.bounces.is_none()
                 && self.levels.is_none()
+                && self.planar != Some(true)
                 && !matches!(self.reflections, Some(Reflections::On | Reflections::Only))
             {
                 Bounce::Off
@@ -123,12 +125,13 @@ impl Look {
         }
     }
     pub fn specular(self) -> Reflections {
-        self.reflections
-            .unwrap_or(if self.lean || self.bounce() != Bounce::On {
+        self.reflections.unwrap_or(
+            if (self.lean && self.planar != Some(true)) || self.bounce() != Bounce::On {
                 Reflections::Off
             } else {
                 Reflections::On
-            })
+            },
+        )
     }
     pub fn finish(self) -> Post {
         if self.specular() == Reflections::Only {
@@ -179,6 +182,14 @@ impl Look {
                     });
                     options = rest;
                 }
+                [flag, value, rest @ ..] if flag == "--water" => {
+                    look.planar = Some(match value.as_str() {
+                        "planar" => true,
+                        "field" => false,
+                        _ => bail!("Expected planar or field"),
+                    });
+                    options = rest;
+                }
                 [flag, value, rest @ ..] if flag == "--reflections" => {
                     look.reflections = Some(match value.as_str() {
                         "on" => Reflections::On,
@@ -221,10 +232,14 @@ impl Look {
         if look.specular() == Reflections::Only && look.post.is_some_and(|p| p != Post::Off) {
             bail!("Omit --post or use --post off with --reflections only");
         }
+        if look.planar == Some(true) && look.specular() == Reflections::Off {
+            bail!("Enable reflections and diffuse light to request planar water");
+        }
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
         serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
+            "water":match self.planar {Some(true)=>"planar",Some(false)=>"field",None=>"auto"},
             "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"reflections":self.specular().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
     }
     pub fn sun(self) -> V {
@@ -317,6 +332,26 @@ mod tests {
         assert!(parse(&["--gi", "off", "--reflections", "only"]).is_err());
         assert!(parse(&["--post", "ao", "--reflections", "only"]).is_err());
         assert!(parse(&["--reflections", "unknown"]).is_err());
+    }
+    #[test]
+    fn planar_water_is_explicit_on_lean_and_requires_reflections() {
+        let parse = |s: &str| {
+            Look::parse(
+                &s.split_ascii_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            )
+            .map(|(o, _)| o)
+        };
+        assert!(parse("--water unknown").is_err());
+        assert!(parse("--water planar --reflections off").is_err());
+        assert!(parse("--water planar --gi off").is_err());
+        let lean = parse("--quality lean --water planar").unwrap();
+        assert_eq!(lean.specular(), Reflections::On);
+        assert_eq!(lean.levels(), 1);
+        assert_eq!(lean.record()["water"], "planar");
+        assert_eq!(parse("--water field").unwrap().planar, Some(false));
+        assert_eq!(Look::default().planar, None);
     }
     #[test]
     fn bounded_light_table_and_settings() {

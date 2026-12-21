@@ -48,7 +48,7 @@ fn save(mut g: Village, path: &Path, plan: Option<CameraPlan>, input: Option<Pla
     g.frames = (g.world.tick() % 216000) as u32;
     let state = g.world.digest();
     let mut v = json!({"version":1,"size":size,"cursor":g.count,"plan":input,
-        "world":g.world.view(),"characters":crate::rig::identity(),"presentation":crate::lighting::get().record(),
+        "world":g.world.view(),"characters":crate::rig::identity(),"presentation":crate::lighting::get().record(),"water":gpu.water_view(),
         "adapter":{"name":gpu.info.name,"driver":gpu.info.driver,"version":gpu.info.driver_info,"backend":format!("{:?}",gpu.info.backend)},
         "binary":format!("{:x}",Sha256::digest(fs::read(std::env::current_exe()?)?)),
         "shader":format!("{:x}",Sha256::digest(crate::gpu::SOURCE.as_bytes()))});
@@ -165,7 +165,7 @@ fn benchmark(count: usize, rest: &[String]) -> Result<()> {
     ensure!(digest == g.world.digest(), "Benchmark changed world");
     println!(
         "{}",
-        json!({"version":1,"state":digest,"presentation":crate::lighting::get().record(),"adapter":gpu.info.name,"driver":gpu.info.driver_info,
+        json!({"version":1,"state":digest,"presentation":crate::lighting::get().record(),"water":gpu.water_view(),"adapter":gpu.info.name,"driver":gpu.info.driver_info,
         "size":[W,H],"warmup":WARMUP,"count":count,"static_triangles":g.terrain.count()/3,
         "peak_moving_triangles":count_moving,"character_buffers":gpu.studio.memory(),"field_bytes":gpu.field_bytes(),"stream":gpu.stream_stats(),
         "frame_ns":crate::gpu::distribution(frame_ns),"submit_and_wait_ns":crate::gpu::distribution(wait_ns)})

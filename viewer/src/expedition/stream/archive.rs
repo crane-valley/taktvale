@@ -58,6 +58,7 @@ impl Archive {
             1 => Scene::Hunt,
             2 => Scene::Tor,
             3 => Scene::Camp,
+            4 => Scene::Lotus,
             _ => bail!("Unknown mesh scene"),
         };
         let base = r.word()?;
@@ -147,6 +148,9 @@ impl Archive {
         file.read_exact(&mut raw).context("Missing base geometry")?;
         ensure!(hash(&raw) == root_hash, "Damaged base geometry");
         m.data = decode(&raw, None)?;
+        if scene == Scene::Lotus {
+            m.pond = Some(crate::lotus::LEVEL);
+        }
         for chunk in &chunks {
             let vertices =
                 &m.data[chunk.base.start as usize * VERTEX..chunk.base.end as usize * VERTEX];

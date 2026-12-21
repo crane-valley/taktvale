@@ -10,12 +10,13 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 ## Try a sample
 
-[Build a native play kit](docs/play-kit.md) with five launchers, editable scenes, a recorded fight and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
+[Build a native play kit](docs/play-kit.md) with six launchers, editable scenes, a recorded fight and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
 
 | Sample | What you can try on Windows and Linux |
 | --- | --- |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
 | [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. |
+| [Lotus Crossing](docs/lotus-crossing.md) | Cross a curved bridge and jump between islands. Edit the route, import a heron sculpture and check the reflections in the pond. |
 | [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
 | [Crossfire](docs/action.md) | [Install the native sample](docs/action-package.md), replay a six-tick encounter and [resume it on another platform](docs/saves.md). |
 

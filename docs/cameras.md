@@ -22,6 +22,14 @@ taktvale-3d hunt compare encounter repeated
 taktvale-3d shots 152 tor.json ridge
 ```
 
+For the [garden](lotus-crossing.md), use the [Lotus Crossing plan](../viewer/cameras/lotus.json)
+with its matching scene. From the viewer directory, run
+
+```sh
+taktvale-3d shots lotus > garden.json
+taktvale-3d --light dusk shots 112 garden.json bridge scenes/lotus.json
+```
+
 Inspect `encounter/shot-watch-colour.png` for a view from the first
 fighter toward the enemy. Open `ridge/shot-gate-colour.png` to see the
 traveller near the gate. Use `--scene FILE` or `--replay FILE` after

@@ -161,15 +161,38 @@ fn tar() -> Result<Command> {
     Ok(Command::new("tar"))
 }
 
-fn package(out: &Path, mesh: bool) -> Result<Value> {
+enum Assets {
+    Compact,
+    Streamed,
+    Heron(PathBuf),
+}
+
+fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets)> {
+    let (dir, assets) = match args {
+        [dir] => (dir, Assets::Compact),
+        [flag, dir] if flag == "--mesh" => (dir, Assets::Streamed),
+        [flag, key, file, dir] if flag == "--mesh" && key == "--heron" => {
+            (dir, Assets::Heron(PathBuf::from(file)))
+        }
+        _ => bail!("Expected [--mesh [--heron OBJ]] NEW_DIRECTORY"),
+    };
+    ensure!(
+        !dir.is_empty() && !dir.to_string_lossy().starts_with("--"),
+        "Provide a new directory"
+    );
+    Ok((Path::new(dir), assets))
+}
+
+fn package(out: &Path, assets: Assets) -> Result<Value> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .context("Missing project root")?;
+    let mesh = !matches!(assets, Assets::Compact);
     let stage = out.join("Taktvale");
     fs::create_dir(out).context("Provide a new, private output directory")?;
     fs::create_dir(&stage)?;
     let mut manifest = programs(root, &stage)?;
-    manifest["mesh"] = payload::install(root, &stage, mesh)?;
+    manifest["mesh"] = payload::install(root, &stage, assets)?;
     manifest["files"] = json!(inventory(&stage)?);
     fs::write(
         stage.join("kit.json"),
@@ -217,19 +240,36 @@ fn package(out: &Path, mesh: bool) -> Result<Value> {
 
 fn main() -> Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
-    let (dir, mesh) = match args.as_slice() {
-        [dir] if dir != "--mesh" => (dir, false),
-        [flag, dir] if flag == "--mesh" => (dir, true),
-        _ => bail!("Expected [--mesh] NEW_DIRECTORY"),
-    };
-    let out = std::path::absolute(PathBuf::from(dir))?;
-    println!("{}", package(&out, mesh)?);
+    let (dir, assets) = options(&args)?;
+    let out = std::path::absolute(dir)?;
+    println!("{}", package(&out, assets)?);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sculpture_requires_streamed_scenery_and_separate_output() {
+        let args = |parts: &[&str]| {
+            parts
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        for bad in [
+            &["--mesh"][..],
+            &["--heron", "in.obj", "out"],
+            &["--mesh", "--heron"],
+            &["--mesh", "--heron", "in.obj"],
+        ] {
+            assert!(options(&args(bad)).is_err());
+        }
+        let files = args(&["--mesh", "--heron", "the sculpture.obj", "new kit"]);
+        let (out, assets) = options(&files).unwrap();
+        assert_eq!(out, Path::new("new kit"));
+        assert!(matches!(assets,Assets::Heron(f) if f==Path::new("the sculpture.obj")));
+    }
     #[test]
     fn built_in_files_have_distinct_paths() {
         let mut set = std::collections::BTreeSet::new();

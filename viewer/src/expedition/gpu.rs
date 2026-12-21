@@ -4,6 +4,7 @@ use crate::{
     post,
 };
 
+mod water;
 pub const SOURCE: &str = concat!(
     include_str!("scene.wgsl"),
     "\n",
@@ -11,7 +12,9 @@ pub const SOURCE: &str = concat!(
     "\n",
     include_str!("reflection.wgsl"),
     "\n",
-    include_str!("post.wgsl")
+    include_str!("post.wgsl"),
+    "\n",
+    include_str!("water.wgsl")
 );
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
@@ -103,6 +106,7 @@ pub struct Gpu {
     light: BindGroup,
     world: Buffer,
     field: Field,
+    mirror: Option<water::Mirror>,
     effects: Option<post::Effects>,
     pub(crate) post: Post,
     pub(crate) reflections: Reflections,
@@ -186,7 +190,11 @@ fn pipeline(
             },
         ),
         multisample: MultisampleState {
-            count: if light { 1 } else { MSAA },
+            count: if light || fragment == Some("mirror") {
+                1
+            } else {
+                MSAA
+            },
             ..Default::default()
         },
         fragment: fragment.map(|name| FragmentState {
@@ -266,12 +274,15 @@ impl Gpu {
             TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
-        let uniform = device.create_buffer(&BufferDescriptor {
-            label: Some("Camera and light"),
-            size: lighting::BYTES,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let camera_buffer = || {
+            device.create_buffer(&BufferDescriptor {
+                label: Some("Camera and light"),
+                size: lighting::BYTES,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let uniform = camera_buffer();
         let sampler = device.create_sampler(&SamplerDescriptor {
             compare: Some(CompareFunction::LessEqual),
             mag_filter: FilterMode::Linear,
@@ -306,7 +317,17 @@ impl Gpu {
         });
         let scene_format = if effects.is_some() { post::HDR } else { format };
         let entry = if geometry.cutaway { "follow" } else { "colour" };
-        let standard = pipeline(&device, &shader, "scene", Some(entry), scene_format);
+        let level = water::height(geometry, lighting::get());
+        let main_entry = if level.is_some() {
+            if geometry.cutaway {
+                "basin_follow"
+            } else {
+                "basin"
+            }
+        } else {
+            entry
+        };
+        let standard = pipeline(&device, &shader, "scene", Some(main_entry), scene_format);
         let light = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &sun_pipeline.get_bind_group_layout(0),
@@ -315,7 +336,7 @@ impl Gpu {
                 resource: uniform.as_entire_binding(),
             }],
         });
-        let bind_geometry = |pipeline: &RenderPipeline| {
+        let bind_geometry = |pipeline: &RenderPipeline, uniform: &Buffer| {
             device.create_bind_group(&BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
@@ -363,14 +384,27 @@ impl Gpu {
                 ],
             })
         };
-        let group = bind_geometry(&standard);
+        let group = bind_geometry(&standard, &uniform);
+        let mirror = level.map(|y| {
+            let pipeline = pipeline(&device, &shader, "scene", Some("mirror"), post::HDR);
+            let uniform = camera_buffer();
+            let group = bind_geometry(&pipeline, &uniform);
+            let targets = water::Targets::new(&device, targets.size, &standard);
+            water::Mirror {
+                y,
+                uniform,
+                group,
+                pipeline,
+                targets,
+            }
+        });
         let indexed = geometry
             .archive
             .as_ref()
             .is_some_and(|a| a.indexed)
             .then(|| {
                 let pages = pipeline(&device, &shader, "page", Some(entry), scene_format);
-                let group = bind_geometry(&pages);
+                let group = bind_geometry(&pages, &uniform);
                 (pages, group)
             });
         let count = geometry.count();
@@ -389,6 +423,7 @@ impl Gpu {
             queue,
             world,
             stream,
+            mirror,
             field,
             bounce,
             controlled: false,
@@ -412,6 +447,11 @@ impl Gpu {
         })
     }
 
+    pub fn water_view(&self) -> Value {
+        self.mirror
+            .as_ref()
+            .map_or(Value::Null, water::Mirror::record)
+    }
     pub fn field_bytes(&self) -> u64 {
         self.field.bytes()
     }
@@ -495,6 +535,9 @@ impl Gpu {
             config.height = h;
             surface.configure(&self.device, config);
             self.targets = Attachment::new(&self.device, w, h, config.format);
+            if let Some(m) = self.mirror.as_mut() {
+                m.targets = water::Targets::new(&self.device, self.targets.size, &self.pipeline);
+            }
             if let Some(effects) = self.effects.as_mut() {
                 effects.resize(
                     &self.device,
@@ -547,52 +590,63 @@ impl Gpu {
         } else {
             Post::Off
         };
-        let lens = frame.lens;
-        let mut globals = Vec::with_capacity(lighting::BYTES as usize);
-        for (v, w) in [
-            lens.eye,
-            lens.right,
-            lens.up,
-            lens.forward,
-            frame.focus,
-            self.look.sun(),
-        ]
-        .into_iter()
-        .zip([
-            self.bounce as u8 as f32,
-            f32::from(self.controlled),
-            post as u8 as f32,
-            0.,
-            0.,
-            specular as u8 as f32,
-        ]) {
-            for a in [v.0, v.1, v.2, w] {
+        let anchor = crate::field::align(frame.focus);
+        let mirror = self.mirror.as_ref().filter(|mirror| {
+            specular != Reflections::Off && frame.lens.eye.1 > mirror.y + Lens::NEAR
+        });
+        let globals = |lens: Lens, post: Post, specular: Reflections| {
+            let mut globals = Vec::with_capacity(lighting::BYTES as usize);
+            for (v, w) in [
+                lens.eye,
+                lens.right,
+                lens.up,
+                lens.forward,
+                frame.focus,
+                self.look.sun(),
+            ]
+            .into_iter()
+            .zip([
+                self.bounce as u8 as f32,
+                f32::from(self.controlled),
+                post as u8 as f32,
+                f32::from(mirror.is_some()),
+                mirror.map_or(0., |m| m.y),
+                specular as u8 as f32,
+            ]) {
+                for a in [v.0, v.1, v.2, w] {
+                    globals.extend(a.to_ne_bytes());
+                }
+            }
+            let reach = (lens.eye - frame.focus).length();
+            for a in [
+                lens.focal,
+                lens.aspect,
+                Lens::NEAR,
+                Lens::FAR,
+                frame.seconds,
+                frame.mode as u8 as f32,
+                (reach - 19.).max(0.),
+                41.,
+            ] {
                 globals.extend(a.to_ne_bytes());
             }
+            lighting::extend(
+                self.look,
+                &mut globals,
+                &self.lamps,
+                frame.moving,
+                anchor,
+                self.levels,
+            );
+            globals
+        };
+        self.queue
+            .write_buffer(&self.uniform, 0, &globals(frame.lens, post, specular));
+        if let Some(m) = mirror {
+            let lens = water::flip(frame.lens, m.y);
+            self.queue
+                .write_buffer(&m.uniform, 0, &globals(lens, Post::On, Reflections::Off));
         }
-        let reach = (lens.eye - frame.focus).length();
-        for a in [
-            lens.focal,
-            lens.aspect,
-            Lens::NEAR,
-            Lens::FAR,
-            frame.seconds,
-            frame.mode as u8 as f32,
-            (reach - 19.).max(0.),
-            41.,
-        ] {
-            globals.extend(a.to_ne_bytes());
-        }
-        let anchor = crate::field::align(frame.focus);
-        lighting::extend(
-            self.look,
-            &mut globals,
-            &self.lamps,
-            frame.moving,
-            anchor,
-            self.levels,
-        );
-        self.queue.write_buffer(&self.uniform, 0, &globals);
         let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
             .then(|| vertex_buffer(&self.device, frame.overlay));
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -635,6 +689,9 @@ impl Gpu {
                 ],
             );
         }
+        if let Some(m) = mirror {
+            m.draw(&mut encoder, &self.world, self.count, &actors);
+        }
         let overlay = |pass: &mut RenderPass<'_>| {
             if let Some(ui) = &ui {
                 pass.set_pipeline(&self.hud);
@@ -663,15 +720,20 @@ impl Gpu {
                 depth_stencil_attachment: Some(depth(&self.targets.depth)),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.group, &[]);
+            let bind_world = |pass: &mut RenderPass<'_>| {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.group, &[]);
+                if let Some(m) = &self.mirror {
+                    pass.set_bind_group(1, &m.targets.sample, &[]);
+                }
+            };
+            bind_world(&mut pass);
             if let Some(cache) = &self.stream {
                 cache
                     .borrow()
                     .draw(&self.world, &mut pass, self.indexed.as_ref());
                 if self.indexed.is_some() {
-                    pass.set_pipeline(&self.pipeline);
-                    pass.set_bind_group(0, &self.group, &[]);
+                    bind_world(&mut pass);
                 }
             } else {
                 pass.set_vertex_buffer(0, self.world.slice(..));

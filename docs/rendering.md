@@ -46,9 +46,9 @@ numerical agreement and keep screenshots out of automatic publication.
 ## Presentation options
 
 Build the [native player](lantern-player.md#play-and-record) once for the
-traversal room, the [cooperative encounter](bellback-player.md) and the
+traversal rooms, the [cooperative encounter](bellback-player.md) and the
 [settlement](alder-player.md). The [native play kit](play-kit.md)
-includes the three scenes and their camera plans in one archive.
+includes all four scenes and their camera plans.
 Put display options before the command. Capture directories must be new.
 
 ```sh
@@ -93,6 +93,8 @@ See the [grid exercise](bounce.md#near-and-distant-receivers).
 The full tier also traces [reflections](reflections.md) in these grids.
 F10 cycles between the regular view, the reflected geometry alone and
 the base materials. Use `--reflections off` to skip the extra work.
+[Lotus Crossing](lotus-crossing.md) also uses a reflected camera over
+the pond. Compare `--water planar` and `--water field` on the same route.
 [Optional mesh archives](mesh-streaming.md) page static
 detail from disk under a separate vertex buffer budget. The procedural
 path keeps its static mesh in memory.
