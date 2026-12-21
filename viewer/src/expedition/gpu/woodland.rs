@@ -20,23 +20,9 @@ use wgpu::{
     *,
 };
 
-pub(crate) const SOURCE: &str = concat!(
-    include_str!("../wind.wgsl"),
-    "\n",
-    include_str!("woodland/view.wgsl"),
-    "\n",
-    include_str!("woodland/lamps.wgsl"),
-    "\n",
-    include_str!("woodland/layers.wgsl"),
-    "\n",
-    include_str!("woodland/indirect.wgsl"),
-    "\n",
-    include_str!("woodland/finish.wgsl"),
-    "\n",
-    include_str!("../particles.wgsl"),
-    "\n",
-    include_str!("woodland/embers.wgsl"),
-);
+#[path = "woodland_shader_sources.rs"]
+mod shader_sources;
+pub(crate) use shader_sources::SOURCE;
 
 fn buffer(binding: u32, value: &Buffer) -> BindGroupEntry<'_> {
     BindGroupEntry {
@@ -194,7 +180,7 @@ impl Renderer {
         self.stream.triangles()
     }
     pub fn stats(&self, air: &Air) -> Value {
-        json!({"stream":self.stream.profile(),"wind":air.stats(),"particles":self.effects.stats(),
+        json!({"shader_parts":shader_sources::PARTS.len(),"stream":self.stream.profile(),"wind":air.stats(),"particles":self.effects.stats(),
             "bounce_maps_bytes":self.indirect.bytes(),"texture_bytes":self.maps.bytes,"shadow_side":self.atlas.size,"placements":self.site.count()})
     }
     pub fn draw(

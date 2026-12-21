@@ -12,6 +12,7 @@ vault = ["dep:taktvale-room"]
 studio-ui = ["dep:ab_glyph"]
 fir-creek = []
 dx12-reference = ["fir-creek", "wgpu/dx12"]
+native-forest = ["dx12-reference", "dep:taktvale-d3d12"]
 
 [[bin]]
 name = "taktvale-viewer"
@@ -25,6 +26,13 @@ path = "src/expedition/main.rs"
 [[bin]]
 name = "taktvale-art"
 path = "src/art/main.rs"
+
+[[example]]
+name = "direct_window"
+required-features = ["native-forest"]
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-d3d12 = { path = "../rhi/d3d12", optional = true, features = ["forest"] }
 
 [dependencies]
 taktvale-room = { path = "../host/room", optional = true }

@@ -1,0 +1,49 @@
+//! Windows platform boundary for Taktvale's direct command queue.
+#![deny(unsafe_op_in_unsafe_fn)]
+
+#[cfg(windows)]
+mod capabilities;
+#[cfg(all(windows, feature = "forest"))]
+pub mod forest;
+#[cfg(windows)]
+mod platform;
+#[cfg(windows)]
+mod queue;
+#[cfg(windows)]
+mod resource;
+#[cfg(windows)]
+mod runtime;
+#[cfg(windows)]
+mod timestamps;
+#[cfg(windows)]
+mod transfer;
+#[cfg(windows)]
+pub use runtime::Runtime;
+#[cfg(windows)]
+mod surface;
+#[cfg(windows)]
+pub use surface::{Presentation, Presenter};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Adapter {
+    #[default]
+    Hardware,
+    Warp,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Validation {
+    #[default]
+    Off,
+    Debug,
+    Gpu,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    pub adapter: Adapter,
+    pub validation: Validation,
+}
+
+/// The number of command allocators and sets of frame-local resources.
+pub const IN_FLIGHT: usize = 3;
