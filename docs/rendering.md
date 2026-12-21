@@ -72,16 +72,17 @@ from local geometry. Wind, water and clouds follow replay time. The sun
 also controls sky colour, highlights and the 2048-square shadow map.
 The viewer bounds the point light list at 24, with moving lights first,
 and adds contact darkening for up to 12 footprints. The lean option
-prunes foliage, uses one shadow lookup in place of nine and omits the high
+prunes foliage, uses a single shadow lookup and omits the high
 cloud and valley mist detail. Both tiers use four coverage samples per
 pixel. The full tier also uses [dynamic indirect light](bounce.md). Set `--gi on`
 to enable it on lean. F5 cycles daylight, dusk and night. If the field was
 allocated at startup, F6 cycles the composite, the bounce alone and the
-base lighting. [Optional mesh archives](mesh-streaming.md) page static
+base lighting. F8 switches between one and two diffuse bounces.
+[Optional mesh archives](mesh-streaming.md) page static
 detail from disk under a separate vertex buffer budget. The procedural
 path keeps its static mesh in memory.
 
-Use F7 to inspect [contact and bloom](optics.md) on full detail. Start
+Use F7 to inspect [contact, bloom and light shafts](optics.md). Start
 with `--post off` to skip their texture allocations. The `post-lab` command
 checks visibility, glow, the HUD and depth in a small test room.
 

@@ -19,6 +19,8 @@ struct Work {
     shade: ComputePipeline,
     gather: ComputePipeline,
     filter: ComputePipeline,
+    reemit: ComputePipeline,
+    infill: BindGroup,
     smooth: BindGroup,
     static_cells: Buffer,
     active_cells: Buffer,
@@ -106,6 +108,7 @@ impl Field {
         uniform: &Buffer,
         focus: V,
         actors: &crate::rig::Geometry,
+        passes: u8,
     ) {
         let Some(work) = &self.work else { return };
         let anchor = V(focus.0.floor(), focus.1.floor(), focus.2.floor());
@@ -139,8 +142,13 @@ impl Field {
         }
         let grid = [SIDE / 4, HEIGHT / 4, SIDE / 4];
         dispatch(encoder, &work.shade, &work.radiance, grid);
-        dispatch(encoder, &work.gather, &work.probes, grid);
-        dispatch(encoder, &work.filter, &work.smooth, grid);
+        for pass in 0..passes {
+            if pass == 1 {
+                dispatch(encoder, &work.reemit, &work.infill, grid);
+            }
+            dispatch(encoder, &work.gather, &work.probes, grid);
+            dispatch(encoder, &work.filter, &work.smooth, grid);
+        }
     }
 }
 
@@ -191,6 +199,7 @@ impl Work {
         let shade = pipeline("illuminate");
         let gather = pipeline("gather_light");
         let filter = pipeline("smooth_probes");
+        let reemit = pipeline("second_bounce");
         let raw = device
             .create_texture(&TextureDescriptor {
                 label: Some("Raw probe samples"),
@@ -230,6 +239,15 @@ impl Work {
                 (8, photons.as_entire_binding()),
             ],
         );
+        let infill = group(
+            device,
+            &reemit,
+            &[
+                (3, BindingResource::TextureView(texture)),
+                (7, active_cells.as_entire_binding()),
+                (8, photons.as_entire_binding()),
+            ],
+        );
         let probes = group(
             device,
             &gather,
@@ -253,6 +271,8 @@ impl Work {
             shade,
             gather,
             filter,
+            reemit,
+            infill,
             smooth,
             static_cells,
             active_cells,

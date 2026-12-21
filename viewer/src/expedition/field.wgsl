@@ -109,7 +109,7 @@ fn illuminate(@builtin(global_invocation_id) id:vec3u){
     let n=surface_normal(v);
     var incident=vec3f(0.);
     if g.right.w<0.5 {
-        incident=sunbeam()*max(0.,dot(n,g.sun.xyz))*sun_at(p,n);
+        incident=sunbeam()*max(0.,dot(n,g.sun.xyz))*sun_at(p,n)*skylight_visibility(p);
     }
     for(var k=0u;k<u32(g.style.z);k++){
         let light=g.lamps[k];
@@ -123,6 +123,29 @@ fn illuminate(@builtin(global_invocation_id) id:vec3u){
         }
     }
     emitted[i]=pack4x8unorm(vec4f(surface_colour(v)*incident*0.25,1.));
+}
+
+// Each invocation reuses only its own first-pass exitance. Incoming radiance
+// comes from the finished, read-only probe field for this frame.
+@compute @workgroup_size(4,4,4)
+fn second_bounce(@builtin(global_invocation_id) id:vec3u){
+    let c=vec3i(id);
+    let i=cell_index(c);
+    let v=cells[i];
+    if v==0u{return;}
+    let n=surface_normal(v);
+    let step_dir=n/max(0.001,max(abs(n.x),max(abs(n.y),abs(n.z))));
+    let q=c+vec3i(round(step_dir));
+    if !within(q)||cells[cell_index(q)]!=0u{return;}
+    let slab=vec3i(0,CELLS.y,0);
+    let a=textureLoad(bounce_map,q,0).rgb;
+    let x=textureLoad(bounce_map,q+slab,0).rgb;
+    let y=textureLoad(bounce_map,q+2*slab,0).rgb;
+    let z=textureLoad(bounce_map,q+3*slab,0).rgb;
+    let incoming=max(vec3f(0.),a+1.87*(x*n.x+y*n.y+z*n.z));
+    let extra=surface_colour(v)*incoming*0.82;
+    let first=unpack4x8unorm(emitted[i]).rgb;
+    emitted[i]=pack4x8unorm(vec4f(first+extra*0.25,1.));
 }
 
 fn store_coefficients(c:vec3i,a:vec4f,x:vec3f,y:vec3f,z:vec3f){

@@ -30,6 +30,7 @@ pub enum Post {
     On,
     Occlusion,
     Bloom,
+    Shafts,
 }
 impl Post {
     pub fn next(self) -> Self {
@@ -37,7 +38,8 @@ impl Post {
             Self::Off => Self::On,
             Self::On => Self::Occlusion,
             Self::Occlusion => Self::Bloom,
-            Self::Bloom => Self::Off,
+            Self::Bloom => Self::Shafts,
+            Self::Shafts => Self::Off,
         }
     }
     pub fn name(self) -> &'static str {
@@ -46,6 +48,7 @@ impl Post {
             Self::On => "on",
             Self::Occlusion => "ao",
             Self::Bloom => "bloom",
+            Self::Shafts => "shafts",
         }
     }
 }
@@ -56,6 +59,7 @@ pub struct Look {
     pub clean: bool,
     pub lean: bool,
     pub gi: Option<Bounce>,
+    pub bounces: Option<u8>,
     pub post: Option<Post>,
 }
 static LOOK: OnceLock<Look> = OnceLock::new();
@@ -66,8 +70,18 @@ pub fn get() -> Look {
 
 impl Look {
     pub fn bounce(self) -> Bounce {
-        self.gi
-            .unwrap_or(if self.lean { Bounce::Off } else { Bounce::On })
+        self.gi.unwrap_or(if self.lean && self.bounces.is_none() {
+            Bounce::Off
+        } else {
+            Bounce::On
+        })
+    }
+    pub fn passes(self) -> u8 {
+        if self.bounce() == Bounce::Off {
+            0
+        } else {
+            self.bounces.unwrap_or(if self.lean { 1 } else { 2 })
+        }
     }
     pub fn finish(self) -> Post {
         self.post
@@ -93,7 +107,16 @@ impl Look {
                         "off" => Post::Off,
                         "ao" => Post::Occlusion,
                         "bloom" => Post::Bloom,
-                        _ => bail!("Expected on, off, ao or bloom"),
+                        "shafts" => Post::Shafts,
+                        _ => bail!("Expected on, off, ao, bloom or shafts"),
+                    });
+                    options = rest;
+                }
+                [flag, value, rest @ ..] if flag == "--bounces" => {
+                    look.bounces = Some(match value.as_str() {
+                        "1" => 1,
+                        "2" => 2,
+                        _ => bail!("Expected one or two diffuse bounces (1 or 2)"),
                     });
                     options = rest;
                 }
@@ -121,11 +144,14 @@ impl Look {
                 _ => break,
             }
         }
+        if look.gi == Some(Bounce::Off) && look.bounces.is_some() {
+            bail!("Remove --bounces when --gi is off");
+        }
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
         serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
-            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"gi":(["off","on","only"][self.bounce() as usize])})
+            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"bounces":self.passes(),"gi":(["off","on","only"][self.bounce() as usize])})
     }
     pub fn sun(self) -> V {
         match self.light {
@@ -214,8 +240,14 @@ mod tests {
         assert_eq!(look.bounce(), Bounce::Off);
         assert_eq!(look.finish(), Post::Off);
         assert_eq!(Look::default().finish(), Post::On);
-        assert_eq!(Post::On.next().next().next().next(), Post::On);
-        for variant in [Post::On, Post::Off, Post::Occlusion, Post::Bloom] {
+        assert_eq!(Post::On.next().next().next().next().next(), Post::On);
+        for variant in [
+            Post::On,
+            Post::Off,
+            Post::Occlusion,
+            Post::Bloom,
+            Post::Shafts,
+        ] {
             let args = [
                 "--post".into(),
                 variant.name().into(),
@@ -226,6 +258,21 @@ mod tests {
         }
         assert!(Look::parse(&["--post".into(), "unknown".into()]).is_err());
         assert_eq!(Look::default().bounce(), Bounce::On);
+        assert_eq!(Look::default().passes(), 2);
+        assert_eq!(look.passes(), 0);
+        for (args, count) in [
+            (vec!["--bounces", "1"], 1),
+            (vec!["--bounces", "2", "--quality", "lean"], 2),
+            (vec!["--quality", "lean", "--gi", "only"], 1),
+            (vec!["--gi", "off"], 0),
+        ] {
+            let opts = args.into_iter().map(String::from).collect::<Vec<_>>();
+            assert_eq!(Look::parse(&opts).unwrap().0.passes(), count);
+        }
+        assert!(Look::parse(&["--bounces".into(), "3".into()]).is_err());
+        assert!(
+            Look::parse(&["--bounces".into(), "2".into(), "--gi".into(), "off".into()]).is_err()
+        );
         assert_eq!(Bounce::On.next().next().next(), Bounce::On);
         let (debug, _) = Look::parse(&["--gi".into(), "only".into()]).unwrap();
         assert_eq!(debug.bounce(), Bounce::Only);

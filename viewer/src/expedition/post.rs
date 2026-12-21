@@ -5,7 +5,7 @@ use crate::{
 use wgpu::*;
 
 pub const HDR: TextureFormat = TextureFormat::Rgba16Float;
-const AO: TextureFormat = TextureFormat::Rg16Float;
+const AIR: TextureFormat = TextureFormat::Rgba16Float;
 
 fn down(size: Extent3d, div: u32) -> Extent3d {
     Extent3d {
@@ -21,7 +21,7 @@ fn area(size: Extent3d) -> u64 {
 pub fn storage(size: Extent3d) -> u64 {
     let colour = (1 + u64::from(MSAA)) * area(size);
     let glow = 3 * area(down(size, 4)) + 2 * area(down(size, 8));
-    (colour + glow) * 8 + area(down(size, 2)) * 4
+    (colour + glow) * 8 + area(down(size, 2)) * 8
 }
 
 struct Filter {
@@ -65,7 +65,7 @@ impl Filter {
             })
         };
         Self {
-            occlusion: pipeline("ambient_occlusion", AO, 1),
+            occlusion: pipeline("ambient_occlusion", AIR, 1),
             high: pipeline("bright_pass", HDR, 1),
             horizontal: pipeline("horizontal", HDR, 1),
             vertical: pipeline("vertical", HDR, 1),
@@ -117,6 +117,7 @@ impl Targets {
         p: &Filter,
         uniform: &Buffer,
         depth: &TextureView,
+        shadow: &TextureView,
         size: Extent3d,
     ) -> Self {
         let texture = |f: TextureFormat, div: u32| {
@@ -153,12 +154,16 @@ impl Targets {
                         resource: uniform.as_entire_binding(),
                     },
                     BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(shadow),
+                    },
+                    BindGroupEntry {
                         binding: 13,
                         resource: BindingResource::TextureView(depth),
                     },
                 ],
             ),
-            target: texture(AO, 2),
+            target: texture(AIR, 2),
         };
         let glow = |pipe: &RenderPipeline, source: &TextureView, div: u32| Step {
             input: group(
@@ -187,6 +192,10 @@ impl Targets {
                 BindGroupEntry {
                     binding: 0,
                     resource: uniform.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(shadow),
                 },
                 BindGroupEntry {
                     binding: 12,
@@ -239,10 +248,11 @@ impl Effects {
         format: TextureFormat,
         uniform: &Buffer,
         depth: &TextureView,
+        shadow: &TextureView,
         size: Extent3d,
     ) -> Self {
         let pipes = Filter::new(device, shader, format);
-        let targets = Targets::new(device, &pipes, uniform, depth, size);
+        let targets = Targets::new(device, &pipes, uniform, depth, shadow, size);
         Self { pipes, targets }
     }
     pub fn resize(
@@ -250,14 +260,15 @@ impl Effects {
         device: &Device,
         uniform: &Buffer,
         depth: &TextureView,
+        shadow: &TextureView,
         size: Extent3d,
     ) {
-        self.targets = Targets::new(device, &self.pipes, uniform, depth, size);
+        self.targets = Targets::new(device, &self.pipes, uniform, depth, shadow, size);
     }
     pub fn filter(&self, encoder: &mut CommandEncoder, mode: Post) {
         let p = &self.pipes;
         let t = &self.targets;
-        if matches!(mode, Post::On | Post::Occlusion) {
+        if matches!(mode, Post::On | Post::Occlusion | Post::Shafts) {
             t.occlusion.render(encoder, &p.occlusion);
         }
         if matches!(mode, Post::On | Post::Bloom) {
@@ -285,7 +296,7 @@ mod tests {
             height: 1,
             depth_or_array_layers: 1,
         };
-        assert_eq!(storage(pixel), 84);
+        assert_eq!(storage(pixel), 88);
         let wide = Extent3d {
             width: 1921,
             height: 1081,
@@ -299,7 +310,7 @@ mod tests {
                 height: 720,
                 ..pixel
             }),
-            39_398_400
+            40_320_000
         );
     }
 }
