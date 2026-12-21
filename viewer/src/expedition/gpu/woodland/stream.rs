@@ -24,6 +24,7 @@ trait Storage: Clone + Send + 'static {
     type Blob: Send + 'static;
     fn store(&self, data: Vec<u8>) -> Self::Blob;
     fn size(buffer: &Self::Blob) -> u64;
+    fn extend_pinned(_model: &mut Model<Self>, _spare: u64) {}
 }
 
 #[cfg(not(fir_creek_standalone))]
@@ -47,6 +48,8 @@ struct Piece {
     name: String,
     vertices: Range<u64>,
     indices: Range<u64>,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    near: Option<Range<u64>>,
     n: u32,
 }
 
@@ -67,6 +70,8 @@ impl<S: Storage> Model<S> {
                 name: part.material.clone(),
                 vertices: at..vertices,
                 indices: vertices..end,
+                #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+                near: None,
                 n: part.indices,
             });
             at = end;

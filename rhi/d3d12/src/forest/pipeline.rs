@@ -35,6 +35,7 @@ pub(crate) enum Pass {
     TerrainMirror,
     Plants,
     PlantsMirror,
+    SolidShadow,
     Accumulate,
     TrackProps,
     TrackPlants,
@@ -58,7 +59,7 @@ enum Depth {
 #[derive(Clone, Copy)]
 struct Draw {
     vertex: &'static str,
-    pixel: &'static str,
+    pixel: Option<&'static str>,
     depth: Depth,
     color: DXGI_FORMAT,
     samples: u32,
@@ -71,7 +72,7 @@ impl Pass {
     fn draw(self, output: DXGI_FORMAT) -> Option<Draw> {
         use Pass::*;
         let (vertex, pixel, depth, color, samples) = match self {
-            Shadow => ("model", "occlude", Depth::Shadow, DXGI_FORMAT_UNKNOWN, 1),
+            Shadow | SolidShadow => ("model", "occlude", Depth::Shadow, DXGI_FORMAT_UNKNOWN, 1),
             BounceSource => ("fullscreen", "bounce_source", Depth::Off, HDR, 1),
             Gather => ("fullscreen", "gather", Depth::Off, HDR, 1),
             ReturnLight => ("fullscreen", "return_light", Depth::Off, HDR, 1),
@@ -97,7 +98,7 @@ impl Pass {
         };
         Some(Draw {
             vertex,
-            pixel,
+            pixel: (self != SolidShadow).then_some(pixel),
             depth,
             color,
             samples,
@@ -210,7 +211,7 @@ fn graphics(
     let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
         pRootSignature: ManuallyDrop::new(Some(root.clone())),
         VS: bytecode(draw.vertex),
-        PS: bytecode(draw.pixel),
+        PS: draw.pixel.map(bytecode).unwrap_or_default(),
         BlendState: color_blend(draw),
         SampleMask: u32::MAX,
         RasterizerState: D3D12_RASTERIZER_DESC {

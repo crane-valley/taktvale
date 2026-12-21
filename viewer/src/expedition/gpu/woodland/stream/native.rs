@@ -1,7 +1,9 @@
-use super::{Core, Site, Storage, Views};
+use super::{Core, Model, NEAR, Site, Storage, Views};
 use anyhow::Result;
 use serde_json::Value;
 use std::{ops::Range, sync::Arc};
+
+mod sprays;
 
 #[derive(Clone)]
 struct Cpu;
@@ -11,6 +13,12 @@ impl Storage for Cpu {
 
     fn store(&self, data: Vec<u8>) -> Self::Blob {
         Arc::new(data)
+    }
+
+    fn extend_pinned(model: &mut Model<Self>, spare: u64) {
+        if let Some(bytes) = Arc::get_mut(&mut model.buffer) {
+            sprays::append(bytes, &mut model.pieces, spare);
+        }
     }
 
     fn size(buffer: &Self::Blob) -> u64 {
@@ -108,7 +116,11 @@ impl Native {
                     page: &mesh.buffer,
                     material: &piece.name,
                     vertices: piece.vertices.clone(),
-                    indices: piece.indices.clone(),
+                    indices: if index == NEAR {
+                        piece.near.as_ref().unwrap_or(&piece.indices).clone()
+                    } else {
+                        piece.indices.clone()
+                    },
                     index_count: piece.n,
                     instances: draw.items.clone(),
                 })?;
@@ -124,7 +136,6 @@ mod tests {
     use crate::{
         creek::ground::Geometry,
         forest_pack::{Group, STRIDE},
-        gpu::woodland::stream::Model,
     };
 
     #[test]

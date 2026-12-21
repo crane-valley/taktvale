@@ -629,3 +629,105 @@ and the combined native viewer produced the same pixel digest. Relative
 to native, wgpu DX12 differed by more than 24 codes at six pixels and
 wgpu Vulkan at 2.068% of pixels. These across-backend results include
 sampling differences discussed in [the migration notes](direct-forest.md).
+
+## Native shadow casters
+
+The [draw counters](#indexed-draw-diagnostics) identify alpha-tested branch
+cards as the main source of pixel shader invocations in the near sun
+map. Two changes reduce work without reducing detail or changing the
+shadow filter.
+
+1. On pinned pages, the player recognizes the cooker's exact four-vertex
+   `sprays` cards, including their diagonal and winding. An extra index
+   range sorts whole cards by descending local Y of the first corner,
+   breaking ties by source order. This is a cheap approximation to
+   drawing upper foliage first. No camera or per-frame sort is needed.
+   Only the near sun view uses this range. Each instance still uses its
+   original vertices, alpha map, bend and wind field.
+2. A zero cutout flag selects a depth-only
+   [graphics pipeline](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_graphics_pipeline_state_desc)
+   for opaque geometry, including the terrain. The vertex program,
+   depth bias, comparison, root layout and descriptors match the
+   cutout path. The new pipeline omits the pixel shader. All other
+   materials keep their alpha test. This adds one prebuilt pipeline
+   in each preset.
+
+A page must pass the ordinary pack checksum and layout checks first.
+The budget reserves **all** reachable page levels before assigning any
+spare space to extra indices. The extension is capped at 256 KiB across
+all pinned pages. If a complete range does not fit or the topology differs,
+keep the original. The reference pack adds 185,568 bytes of indices for
+7,732 cards, including 6,316 on the three adult fir middle levels. The
+same 185,568 bytes are uploaded once in warmup. The stream includes
+them in its pinned and resident byte counts. They do not increase
+source bytes read. Each native vertex and index view must stay aligned,
+ordered and in bounds. Index values are checked for each distinct pair
+of ranges, even when two ranges share the same vertices.
+
+### Alternatives and scope
+
+We left the reference renderer unchanged. Sorting whole trees along
+the sun direction made little difference. Applying the new index order
+to all passes changed 922 of 24,883,200 pixels by over 24 codes in a
+12-frame gale clip looking up at the canopy. Separating the near
+shadow indices preserves draw order in the main view, reflection, far
+cascade and local lights. Grouping opaque draws before all cutouts was
+also slower in a short Full walk trial.
+
+An earlier depth-only experiment on the first direct renderer was
+inconclusive. With the current dedicated player we rotated three builds
+for three runs of 300 queued frames at 1080p. Full walk near-shadow
+medians were 1.153 ms on the baseline, 1.068 with the separate indices
+and 1.044 with both changes. Lean walk medians were 0.498, 0.493 and
+0.480 ms. The incremental effect of the opaque pipeline is small on
+this card. Recheck other devices and scenes before generalizing.
+
+At `--tick 466 --size 1080 workload PACK walk`, Full near-shadow
+pixel shader invocations fell from about 123.7 to 101.6 million, and
+Lean from 31.8 to 28.8 million. The following timings use ordinary
+`trace` runs without draw counters.
+
+### Matched traces
+
+Compare the dedicated release player at `234a886` and this revision
+on an RTX 4070 Ti (621.47) and i5-13500. Alternate the starting build
+for six pairs per row. Use `--quality full` or `--quality lean`,
+then `creek --size 1080 trace PACK queued 480 CAMERA`. Leave history
+and validation off. Pool 2,880 frame samples per build per row.
+All times below are in milliseconds.
+
+| Preset and camera | Near p50 | Near p95 | Far p50 | GPU p50 | GPU p95 | GPU p99 | Frame p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full walk | 1.158 → 1.051 | 1.185 → 1.076 | 0.684 → 0.678 | 7.266 → 7.136 | 7.802 → 7.635 | 7.971 → 7.772 | 9.371 → 9.099 |
+| Full crossing | 1.225 → 1.120 | 1.245 → 1.141 | 0.687 → 0.680 | 7.974 → 7.879 | 8.079 → 7.969 | 8.167 → 8.048 | 8.606 → 8.560 |
+| Lean walk | 0.500 → 0.482 | 0.516 → 0.498 | 0.268 → 0.266 | 3.304 → 3.284 | 4.015 → 3.979 | 4.074 → 4.040 | 4.518 → 4.580 |
+| Lean crossing | 0.510 → 0.496 | 0.525 → 0.510 | 0.269 → 0.267 | 3.473 → 3.459 | 3.524 → 3.509 | 3.553 → 3.532 | 4.022 → 3.953 |
+
+All 24 pairs had lower median GPU time and lower near-shadow p50,
+p95 and p99. GPU p99 fell in 21 pairs and frame p99 in 16. The
+submitted triangle counts, camera samples, scene, lighting, effects,
+pack directory, quality settings and post-warmup upload totals matched.
+These traces exclude presentation and do not predict power savings.
+
+The Lean walk frame p99 rose slightly. The slowest Full walk frame
+also rose from 17.142 to 30.102 ms. In the second candidate run at tick
+44, CPU upload work for a 224,268-byte page took 29.240 ms while the
+GPU mesh copy took 0.011 ms. At that tick all five other candidate
+runs spent less than 1.6 ms on the entire CPU encoding step. This
+does not isolate the cause of the outlier. Keep measuring per-page
+upload costs separately from steady shadow work.
+
+- Baseline player SHA-256 `522d84c10af0f8c6a165f062b7ef490c2e8bcfd2bfc4f6d73c42ac3ddb246379`
+- Candidate player SHA-256 `c15e188c9e1b59281f2d7637ea6824e2ef663d9062dd28a712375155b7493275`
+
+### Shadow image checks
+
+Repeat the [daylight albums and gale walks](#image-checks) above,
+then add a Full gale clip with `--temporal wind` and
+`clip PACK canopy 140 24 1 NEW_DIR` at 1080p. Also capture `crossing`
+at tick 146 at 3840 × 2160. Use `forest_compare images` on each pair
+of directories. Across 149 pairs, 43 of 334,540,800 pixels changed,
+with a maximum absolute RGB channel difference of one 8-bit code.
+The 4K shot and all 24 frames with wind history matched exactly.
+The native debug layer and GPU validation completed on separate
+diagnostic runs with the reference pack.

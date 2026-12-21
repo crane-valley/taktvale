@@ -22,7 +22,7 @@ pub fn shader_identity() -> Result<Value> {
     serde_json::from_str(SHADER_MANIFEST).context("Invalid embedded shader manifest")
 }
 
-const PROGRAMS: [Pass; 19] = {
+const PROGRAMS: [Pass; 20] = {
     use Pass::*;
     [
         Shadow,
@@ -44,6 +44,7 @@ const PROGRAMS: [Pass; 19] = {
         TerrainMirror,
         Plants,
         PlantsMirror,
+        SolidShadow,
     ]
 };
 

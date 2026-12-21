@@ -115,6 +115,17 @@ impl<S: Storage> Resident<S> {
                 }
             }
         }
+        // Optional views use only the slack left after reserving all streamable pages.
+        let mut spare = (budget - available).min(256 << 10);
+        for model in state.pages.values_mut() {
+            let before = model.size();
+            S::extend_pinned(model, spare);
+            let extra = model.size() - before;
+            ensure!(extra <= spare, "Forest detail extension exceeds the budget");
+            spare -= extra;
+            state.bytes += extra;
+        }
+        state.peak = state.peak.max(state.bytes);
         state.pinned = state.bytes;
         Ok(state)
     }

@@ -215,6 +215,13 @@ shaders. They share a lighting function with the reference shader.
 Whole batches qualify for specialization. The plant shader retains the
 original material kind and the fractional LOD crossfade.
 
+An explicit zero cutout flag selects a depth-only pipeline for shadow
+draws. Cutouts retain the original alpha test. For the near sun map
+only, the player can read an extra index range for pinned branch cards.
+It leaves the pack and the other views in the original triangle order.
+See [native shadow measurements](forest-timing.md#native-shadow-casters)
+for the memory budget and image checks.
+
 The trace covers particle simulation, near and far sun shadows, local
 shadows, ground bounce, reflection, main HDR color, particles, scattering
 and post-processing. Local shadow maps are cached. Color resolves after
@@ -374,7 +381,9 @@ on wgpu DX12 and 8.196 ms on Vulkan. The main pass alone took 5.412,
 device-local frame data and drawing terrain last did not close that gap
 across both views. A depth-only variant for opaque shadow casters had
 little effect on shadow time. Those variants would have added copies,
-ordering changes or extra pipeline switches.
+ordering changes or extra pipeline switches. A later
+[shadow trial](forest-timing.md#native-shadow-casters) measured a
+small, repeatable gain from depth-only draws in the newer player.
 
 Separating four-layer terrain from ordinary props brought a 300-frame
 walk trial to 7.531 ms. The shared WGSL refactor changed the controls'
@@ -485,7 +494,7 @@ those three runs.
 | Native | 1,014 / 1,085 | 74.5 / 112.8 | 645.4 / 32.6 |
 
 Native pipeline creation took 7.8–9.5 ms per launch in this set. All
-20 Full pipelines exist before the first draw. An earlier build with
+20 Full pipelines in that build were created before the first draw. An earlier build with
 the same shaders took up to 483 ms for creation. Driver and OS caches
 were left intact. These figures cannot establish cold-start cost.
 Native first-frame upload and pipeline preparation remain useful

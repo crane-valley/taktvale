@@ -323,6 +323,7 @@ impl ContextState<'_> {
                     };
                     let material = &self.assets.sets[draw.material];
                     let variant = match (pass, draw.class) {
+                        (Pass::Shadow, _) if material.solid => Pass::SolidShadow,
                         (Pass::Scene, SurfaceClass::Plants) => Pass::Plants,
                         (Pass::Reflection, SurfaceClass::Plants) => Pass::PlantsMirror,
                         (Pass::Scene, SurfaceClass::Terrain) => Pass::Terrain,
