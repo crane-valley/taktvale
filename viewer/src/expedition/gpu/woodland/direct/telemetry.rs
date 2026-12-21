@@ -15,10 +15,25 @@ struct Row {
     upload_bytes: u64,
     prepare_ns: u64,
     upload_ns: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dynamic_upload: Option<DynamicUpload>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retire_before: Option<Retirement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retire_after: Option<Retirement>,
     index_ns: u64,
     encode_ns: u64,
     frame_ns: u64,
     gpu: Option<Intervals>,
+}
+
+#[derive(Serialize)]
+struct DynamicUpload {
+    pages: u32,
+    arena_pages: u32,
+    arena_bytes: u64,
+    #[serde(with = "UploadCpu")]
+    cpu_ns: forest::MeshUploadCpu,
 }
 
 #[derive(Serialize)]
@@ -28,6 +43,29 @@ struct Intervals {
     #[serde(skip_serializing_if = "Option::is_none")]
     history_ns: Option<u64>,
     including_transfers_ns: u64,
+}
+
+#[derive(Serialize)]
+#[serde(remote = "forest::MeshUploadCpu")]
+struct UploadCpu {
+    upload_create_ns: u64,
+    map_ns: u64,
+    copy_ns: u64,
+    unmap_ns: u64,
+    default_create_ns: u64,
+    record_ns: u64,
+}
+
+#[derive(Serialize)]
+struct Retirement(#[serde(with = "RetireCpu")] forest::RetireCpu);
+
+#[derive(Serialize)]
+#[serde(remote = "forest::RetireCpu")]
+struct RetireCpu {
+    fence_wait_ns: u64,
+    timestamps_ns: u64,
+    release_ns: u64,
+    released_refs: usize,
 }
 
 pub(super) struct Stream {
@@ -48,6 +86,7 @@ impl Stream {
         tick: u32,
         run: &Run,
         work: forest::PageWork,
+        [retire_before, retire_after]: [Option<forest::RetireCpu>; 2],
         wind_updated: bool,
         cpu: &timing::Instants,
     ) {
@@ -58,6 +97,14 @@ impl Stream {
             upload_pages: work.pages,
             upload_bytes: work.bytes,
             upload_ns: work.upload_ns,
+            dynamic_upload: (work.dynamic_pages != 0).then_some(DynamicUpload {
+                pages: work.dynamic_pages,
+                arena_pages: work.arena_pages,
+                arena_bytes: work.arena_bytes,
+                cpu_ns: work.upload_cpu,
+            }),
+            retire_before: retire_before.map(Retirement),
+            retire_after: retire_after.map(Retirement),
             index_ns: work.index_ns,
             prepare_ns: run.prepare_ns,
             encode_ns: cpu.encoded.duration_since(cpu.acquired).as_nanos() as u64,
@@ -123,6 +170,41 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dynamic_transfer_fields_extend_the_existing_row() -> Result<()> {
+        let baseline = serde_json::to_value(Row::default())?;
+        assert_eq!(baseline["upload_ns"], 0);
+        assert!(baseline.get("dynamic_upload").is_none());
+        assert!(baseline.get("retire_before").is_none());
+        let measured = serde_json::to_value(Row {
+            upload_ns: 11,
+            dynamic_upload: Some(DynamicUpload {
+                pages: 1,
+                arena_pages: 1,
+                arena_bytes: 224_268,
+                cpu_ns: forest::MeshUploadCpu {
+                    copy_ns: 4,
+                    default_create_ns: 6,
+                    ..Default::default()
+                },
+            }),
+            retire_before: Some(Retirement(forest::RetireCpu {
+                release_ns: 7,
+                released_refs: 2,
+                ..Default::default()
+            })),
+            ..Default::default()
+        })?;
+        assert_eq!(measured["upload_ns"], 11);
+        assert_eq!(measured["dynamic_upload"]["arena_bytes"], 224_268);
+        assert_eq!(measured["dynamic_upload"]["cpu_ns"]["upload_create_ns"], 0);
+        assert_eq!(measured["dynamic_upload"]["cpu_ns"]["default_create_ns"], 6);
+        assert_eq!(measured["retire_before"]["release_ns"], 7);
+        assert_eq!(measured["retire_before"]["released_refs"], 2);
+        assert!(measured.get("retire_after").is_none());
+        Ok(())
+    }
 
     fn stream(timestamps: bool) -> Stream {
         let mut stream = Stream::new(timing::Request::new(16, timestamps).unwrap());

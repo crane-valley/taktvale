@@ -416,7 +416,7 @@ impl Profile {
         );
         let mut run = device.run.borrow_mut();
         let row = self.trace.len();
-        run.backend.ready()?;
+        let retire_before = run.backend.ready_measured()?;
         let ready = Instant::now();
         if !run.backend.available()? {
             self.trace.miss();
@@ -457,6 +457,7 @@ impl Profile {
             tick,
             &run,
             submission.page_work,
+            [retire_before, submission.retire_after],
             wind_before != run.uploads,
             &timings,
         );

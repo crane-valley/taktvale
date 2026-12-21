@@ -5,8 +5,14 @@ use crate::{
     transfer,
 };
 use anyhow::{Context, Result, ensure};
-use std::{ffi::c_void, ptr};
+use std::{ffi::c_void, ptr, time::Instant};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
+
+#[cfg(feature = "forest")]
+#[path = "scene/page_stage.rs"]
+mod page_stage;
+#[cfg(feature = "forest")]
+pub(crate) use page_stage::PageStage;
 
 pub(super) const SAMPLED: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0,
@@ -226,46 +232,115 @@ impl Texture {
 }
 
 pub(super) fn upload_buffer(device: &ID3D12Device, data: &[u8]) -> Result<ID3D12Resource> {
-    Ok(upload_parts(device, &[data])?.0)
+    Ok(upload_parts(device, &[data], None)?.0)
 }
 
-fn upload_parts(device: &ID3D12Device, parts: &[&[u8]]) -> Result<(ID3D12Resource, u64)> {
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MeshUploadCpu {
+    pub upload_create_ns: u64,
+    pub map_ns: u64,
+    pub copy_ns: u64,
+    pub unmap_ns: u64,
+    pub default_create_ns: u64,
+    pub record_ns: u64,
+}
+
+fn timed<T>(total: Option<&mut u64>, operation: impl FnOnce() -> T) -> T {
+    let start = total.as_ref().map(|_| Instant::now());
+    let result = operation();
+    if let (Some(total), Some(start)) = (total, start) {
+        *total += start.elapsed().as_nanos() as u64;
+    }
+    result
+}
+
+fn upload_size(parts: &[&[u8]]) -> Result<usize> {
     let len = parts
         .iter()
         .try_fold(0usize, |n, data| n.checked_add(data.len()))
         .context("Upload overflow")?;
     ensure!(len > 0, "Empty upload");
+    Ok(len)
+}
+
+fn upload_parts(
+    device: &ID3D12Device,
+    parts: &[&[u8]],
+    mut cpu: Option<&mut MeshUploadCpu>,
+) -> Result<(ID3D12Resource, u64)> {
+    let len = upload_size(parts)?;
     let size = len
         .checked_next_multiple_of(256)
         .context("Upload padding overflow")?;
-    let resource = buffer(
-        device,
-        size as u64,
-        D3D12_HEAP_TYPE_UPLOAD,
-        D3D12_RESOURCE_STATE_GENERIC_READ,
-        D3D12_RESOURCE_FLAG_NONE,
-    )?;
-    let mut out: *mut c_void = ptr::null_mut();
-    // SAFETY: The fresh, exclusively owned upload allocation covers the input
-    // and all CBV padding. No CPU reads are requested from write-combined memory.
-    unsafe {
-        resource.Map(0, Some(&D3D12_RANGE::default()), Some(&mut out))?;
-        ensure!(!out.is_null(), "Null upload pointer");
-        let mut dst = out.cast::<u8>();
-        for data in parts {
-            ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
-            dst = dst.add(data.len());
-        }
-        ptr::write_bytes(dst, 0, size - len);
-        resource.Unmap(
-            0,
-            Some(&D3D12_RANGE {
-                Begin: 0,
-                End: size,
-            }),
-        );
-    }
+    let resource = timed(cpu.as_deref_mut().map(|c| &mut c.upload_create_ns), || {
+        buffer(
+            device,
+            size as u64,
+            D3D12_HEAP_TYPE_UPLOAD,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+            D3D12_RESOURCE_FLAG_NONE,
+        )
+    })?;
+    fill_upload(&resource, parts, 0, size, cpu)?;
     Ok((resource, len as u64))
+}
+
+/// A checked range of the scene-owned upload buffer. Its frame slot must
+/// already have retired and remain exclusively owned while recording.
+#[cfg(feature = "forest")]
+pub(crate) struct MeshStaging<'a> {
+    resource: &'a ID3D12Resource,
+    offset: usize,
+    len: usize,
+}
+
+fn fill_upload(
+    resource: &ID3D12Resource,
+    parts: &[&[u8]],
+    offset: usize,
+    committed: usize,
+    mut cpu: Option<&mut MeshUploadCpu>,
+) -> Result<()> {
+    let len = upload_size(parts)?;
+    ensure!(len <= committed, "Upload data exceeds reserved range");
+    let end = offset
+        .checked_add(committed)
+        .context("Upload range overflow")?;
+    let mut out: *mut c_void = ptr::null_mut();
+    timed(cpu.as_deref_mut().map(|c| &mut c.map_ns), || {
+        // SAFETY: This is a CPU-visible upload buffer, mapped for writes only.
+        unsafe { resource.Map(0, Some(&D3D12_RANGE::default()), Some(&mut out)) }
+    })?;
+    if out.is_null() {
+        // SAFETY: A successful Map needs an Unmap even if it returned null.
+        unsafe { resource.Unmap(0, Some(&D3D12_RANGE::default())) };
+        anyhow::bail!("Null upload pointer");
+    }
+    timed(cpu.as_deref_mut().map(|c| &mut c.copy_ns), || {
+        // SAFETY: The buffer owns this allocation or a fence-retired span.
+        // The checked input length and padding cover exactly committed bytes.
+        unsafe {
+            let mut dst = out.cast::<u8>().add(offset);
+            for data in parts {
+                ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
+                dst = dst.add(data.len());
+            }
+            ptr::write_bytes(dst, 0, committed - len);
+        }
+    });
+    timed(cpu.map(|c| &mut c.unmap_ns), || {
+        // SAFETY: The range reflects exactly the region written.
+        unsafe {
+            resource.Unmap(
+                0,
+                Some(&D3D12_RANGE {
+                    Begin: offset,
+                    End: end,
+                }),
+            )
+        };
+    });
+    Ok(())
 }
 
 pub(super) fn mesh_buffer(
@@ -281,27 +356,76 @@ pub(super) fn mesh_parts(
     slot: &mut Slot,
     parts: &[&[u8]],
 ) -> Result<ID3D12Resource> {
-    let (src, len) = upload_parts(device, parts)?;
-    let res = buffer(
-        device,
-        len,
-        D3D12_HEAP_TYPE_DEFAULT,
-        D3D12_RESOURCE_STATE_COMMON,
-        D3D12_RESOURCE_FLAG_NONE,
-    )?;
-    // The first copy promotes this default buffer from COMMON to COPY_DEST.
-    // SAFETY: The copy is bounded by both allocations. Retain the upload
-    // until this slot retires. The scene owns the destination.
-    unsafe {
-        slot.list.CopyBufferRegion(&res, 0, &src, 0, len);
-    }
+    let (src, len) = upload_parts(device, parts, None)?;
+    let result = copy_mesh(device, &slot.list, &src, 0, len, None)?;
     slot.uploads.push(src);
-    transition(
-        &slot.list,
-        &res,
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER,
-    );
+    Ok(result)
+}
+
+#[cfg(feature = "forest")]
+pub(crate) fn mesh_page(
+    device: &ID3D12Device,
+    slot: &mut Slot,
+    bytes: &[u8],
+    staging: Option<MeshStaging<'_>>,
+    mut cpu: Option<&mut MeshUploadCpu>,
+) -> Result<ID3D12Resource> {
+    if let Some(staging) = staging {
+        ensure!(
+            staging.len == bytes.len(),
+            "Mesh staging range size changed"
+        );
+        fill_upload(
+            staging.resource,
+            &[bytes],
+            staging.offset,
+            staging.len,
+            cpu.as_deref_mut(),
+        )?;
+        // The scene owns the persistent upload range through the slot fence.
+        return copy_mesh(
+            device,
+            &slot.list,
+            staging.resource,
+            staging.offset as u64,
+            bytes.len() as u64,
+            cpu,
+        );
+    }
+    let (src, len) = upload_parts(device, &[bytes], cpu.as_deref_mut())?;
+    let result = copy_mesh(device, &slot.list, &src, 0, len, cpu)?;
+    slot.uploads.push(src);
+    Ok(result)
+}
+
+fn copy_mesh(
+    device: &ID3D12Device,
+    list: &ID3D12GraphicsCommandList,
+    src: &ID3D12Resource,
+    offset: u64,
+    len: u64,
+    mut cpu: Option<&mut MeshUploadCpu>,
+) -> Result<ID3D12Resource> {
+    let res = timed(cpu.as_deref_mut().map(|c| &mut c.default_create_ns), || {
+        buffer(
+            device,
+            len,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_COMMON,
+            D3D12_RESOURCE_FLAG_NONE,
+        )
+    })?;
+    timed(cpu.map(|c| &mut c.record_ns), || {
+        // SAFETY: The private callers own the initialized source range and
+        // keep it through the fence. The copy promotes the new destination.
+        unsafe { list.CopyBufferRegion(&res, 0, src, offset, len) };
+        transition(
+            list,
+            &res,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER,
+        );
+    });
     Ok(res)
 }
 

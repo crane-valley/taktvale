@@ -1,5 +1,7 @@
 //! Direct command recording for the Fir Creek workload.
 use crate::objects;
+pub use crate::queue::RetireCpu;
+pub use objects::MeshUploadCpu;
 mod pipeline;
 mod scene;
 mod shadow;

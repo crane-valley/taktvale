@@ -174,9 +174,29 @@ pub(super) struct Pages {
     peak: u64,
     grouped: u32,
     groups: Vec<Batch>,
+    staging: Option<PageStage>,
 }
 
 impl Pages {
+    pub fn new(device: &ID3D12Device, lean: bool) -> Result<Self> {
+        Ok(Self {
+            staging: PageStage::open(device, lean)?,
+            ..Default::default()
+        })
+    }
+
+    pub fn arena_bytes(&self) -> usize {
+        self.staging.as_ref().map_or(0, PageStage::capacity)
+    }
+
+    pub fn start_slot(&mut self, i: usize) {
+        // Keep the first population of the scene on the original staging path.
+        if self.total != 0
+            && let Some(stage) = &mut self.staging
+        {
+            stage.start(i);
+        }
+    }
     pub fn stats(&self) -> Value {
         json!({"pages":self.meshes.len(),"active_page_bytes":self.bytes,"peak_active_bytes":self.peak,
             "last_upload_bytes":self.work.bytes,"total_upload_bytes":self.total,
@@ -289,7 +309,18 @@ impl Pages {
                     "Too many active direct mesh pages"
                 );
                 let start = self.measuring.then(Instant::now);
-                let raw = mesh_buffer(d, slot, input.page)?;
+                let staging = self
+                    .staging
+                    .as_mut()
+                    .and_then(|a| a.reserve(input.page.len()));
+                let reused = staging.is_some();
+                let cpu = self.measuring.then_some(&mut self.work.upload_cpu);
+                let raw = mesh_page(d, slot, input.page, staging, cpu)?;
+                self.work.dynamic_pages += 1;
+                if reused {
+                    self.work.arena_pages += 1;
+                    self.work.arena_bytes += n;
+                }
                 if let Some(t) = start {
                     self.work.upload_ns += t.elapsed().as_nanos() as u64;
                 }
