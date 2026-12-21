@@ -1,0 +1,77 @@
+# Emberford
+
+Four travelers gather supplies, forge equipment, light a hearth, face a creature in its den and carry a seal to a signal tower. Edit the entire expedition in [one JSON file](../action/examples/emberford.json). Run it offline with the action CLI or [local MCP tools](mcp.md). The four seats share a clock, a camp inventory and one instance of the [wildlife simulation](ridgewater.md).
+
+## Change a mission and find the first difference
+
+Build the [action CLI](development.md) and put `taktvale` on the path. The examples use PowerShell 7.
+
+```powershell
+taktvale frontier schema
+taktvale frontier run --sample
+$base = (taktvale frontier sample | ConvertFrom-Json).mission
+$edit = (taktvale frontier sample | ConvertFrom-Json).mission
+$edit.boss.moves[0].windup = 84
+$edit | ConvertTo-Json -Depth 32 -Compress > crossing.json
+Get-Content -Raw crossing.json | taktvale frontier run
+$pair = @{ expected = $base; observed = $edit }
+$diff = $pair | ConvertTo-Json -Depth 32 -Compress | taktvale frontier compare | ConvertFrom-Json
+$diff.first
+```
+
+An intentional difference returns exit 3. Inspect `first.mission` for the changed field. Check `first.input`, `first.events` and `first.party` independently. Party comparisons include expedition and encounter state at each boundary. A change at input tick T can first affect boundary T + 1. Wildlife contributes to the final state digests. Its individual animals are outside the first-field comparison. The result also includes digests of the inputs and events. Reordering disjoint control spans has no effect after normalization.
+
+In this edit, the first input changes from wait to heavy at tick 997. Stamina first differs at boundary 999 under `/battle/members/2/stamina`. The first event difference is a shell hit at 1,008.
+
+Shift the river and move resources on the edited map. Save the mission object itself.
+
+```powershell
+$edit.land.sites[0].at = @(2,17)
+$edit.land.props[1].at = @(-3,14)
+$edit.land.river_z = 9
+$edit.land.hills[2].rise_cm = 1845
+$edit | ConvertTo-Json -Depth 32 -Compress > high-water.json
+Get-Content -Raw high-water.json | taktvale frontier run
+```
+
+Read `progress` for milestone ticks, `remaining` for the next goal and missing timber or stone, and `survey` for site names, coordinates, resource cooldowns, traveler warmth and the next route waypoint. A successful delivery exits 0. Invalid input exits 2. Freezing exits 3. An unfinished expedition at its tick limit or an exhausted navigation budget exits 5. An inspection succeeds if the requested tick can run, regardless of the eventual outcome.
+
+## Check a contact and resume in another process
+
+```powershell
+$hit = taktvale frontier inspect 963 --sample | ConvertFrom-Json
+$hit.events.combat.strikes
+$hit.contacts
+$save = (taktvale frontier checkpoint 1263 --sample | ConvertFrom-Json).save
+$save | ConvertTo-Json -Depth 32 -Compress > approach.json
+Get-Content -Raw approach.json | taktvale frontier resume
+```
+
+The sample enters the encounter on tick 900. The first combat input is 901. At expedition tick 963, the first heavy sample of the swing that started on encounter tick 38 deals 42 damage to the crown. Inspect the previous and following inputs to check the attack window. `before.game` and `after.game` include the valley positions where the party will return. During the fight use `before.battle` and `after.battle` for the local arena positions.
+
+A checkpoint at T contains all admitted inputs **before** T. Store the returned `save` object. Its four text lanes use one character per traveler per tick. Each represents one of nine directions including idle and one of seven buttons. Replay rebuilds the world, including dormant wildlife, from the initial mission. It checks the mission digest, transcript and boundary state before continuing with the remaining script. Verification takes time proportional to the prefix. These are local replay files. They provide no identity check or crash-safe server transaction. Use the [settlement host](settlement-storage.md) for separate storage recovery tests.
+
+## Authoring rules
+
+- Set `format` and `rules` to 1. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.
+- Place spawns, hills, props and sites in whole meters on the X,Z plane. Runtime positions use 4,096 units per meter. Heights are signed centimeters. The river winds around `river_z` and repeats every 192 m. `half_width` controls the banks. Hills add or subtract elevation. The den has a flat approach around a 30 m square combat area. Lattice samples interpolate on fixed triangle diagonals. Crossing water halves walking speed and quadruples exposure.
+- Put up to 96 solid pine trees, maples, boulders or lanterns in `land.props`. Players sweep X then Z against their footprints with a 38 cm body radius. Players can overlap. Keep spawn points clear. Leave the den and its perimeter free of props. Use up to 48 sites with distinct names of 1 to 24 lowercase ASCII letters, digits or hyphens. Keep sites four meters apart and three meters from props. Include one forge, hearth, den and beacon. Put other sites and props at least 19 m from the den on one axis.
+- Give each traveler a route of up to 32 named sites. A deterministic four-neighbor A* search plans around props with separate approaches for the four seats and a shared 32,768 expansion budget. A post is a waypoint. At other destinations the traveler attempts the local interaction until it succeeds. A route can wait on a missing resource or teammate. An empty route leaves the traveler idle in the valley. During the encounter, the existing [combat controllers](bellback.md) take over. Customize `boss` and `weapons` using the same timings and path samples as the encounter.
+- Use up to 1,024 non-overlapping overrides per mission, across all seats. Each entry supplies `slot` from 0 to 3, zero-based `tick`, positive duration `ticks` and an `input` like `{"x":1,"z":0,"button":"use"}`. Both axes range from −1 to 1. Buttons are `wait`, `use`, `eat`, `light`, `heavy`, `dodge` and `jump`. Movement applies in both modes. Use and eat apply outdoors. Attack, dodge and jump apply in combat. Inputs replace the entire seat command. Returning to automation resumes the current route and can require steering back to the next waypoint.
+- Each valley tick moves all travelers, updates wildlife, applies any chill, then handles actions in slot order. A resource provides two units and regrows after 600 valley ticks. The pack holds 99 per material. Capacity and costs are checked before the transfer. Costs list timber then stone. The party pays once for gear at the forge and once for the fire at the hearth. A simultaneous visitor can complete a route step at an already finished station.
+- Every `chill_ticks` valley ticks, warmth drops by one on land or four in water. Within 10 m of a lit hearth it rises by six instead. Eating spends one berry for up to 35 warmth. Bots try to eat at 52 or below. Zero warmth ends the expedition before the action phase. Start the hunt by using the den with gear, fire and all travelers within 1.75 m. The first successful entry ends that action phase.
+- During the fight the valley clock stops. The encounter has its own tick, four participant rewards and one shared seal on defeat. After 100 further ticks the party returns to its previous positions. The first successful delivery at the beacon consumes the seal and ends the expedition.
+
+## Local evidence
+
+| Input | Result |
+| --- | --- |
+| Sample | Gear 377, hearth 465, entered 900, defeated 3,424, returned 3,524 and delivered 3,790. One reward per traveler. |
+| First wind-up from 66 to 84 | Delivered at 3,844. |
+| Same timing plus the high-water edits | Delivered at 4,327. |
+| Fire cost changed to five timber and two stone | Missing three timber. First freeze at 4,799. |
+| Same shortfall with 400 ticks | Incomplete after crafting gear. |
+| Prop on the first resource | Rejected with `site_overlap`. |
+| One moving seat over 36,000 ticks, maximum radius and nine animals per region | 70 region crossings, 228 loads, 210 sleeps and 5,832,000 animal steps. No delivery expected. |
+
+Windows x64 and Linux x64 under WSL produced the same release results for all seven cases and the contact at 963. Both platforms and both debug and release builds agreed on the sample, tick 962 and checkpoints at boundaries 0, 465, 901, 1,263, 3,425, 3,525 and 3,791. Each checkpoint crossed in both directions with all four build pairings per direction. All 56 continuations matched the uninterrupted report after removing the restored boundary field. The tests cover local control and replay. Live party synchronization, durable expedition storage and formal proofs for these combined rules remain open.

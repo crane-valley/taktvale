@@ -358,6 +358,26 @@ impl World {
         }
         self.stats.active_peak = self.stats.active_peak.max(self.active.len());
     }
+    pub(crate) fn walk_party(&mut self, steps: [[i16; 2]; 4]) -> Result<()> {
+        if self.tick >= self.limit || self.players.len() != steps.len() {
+            return Err("invalid_control");
+        }
+        for (p, step) in self.players.iter().zip(steps) {
+            if p.path.legs.len() != 1
+                || step.iter().any(|v| v.unsigned_abs() > 512)
+                || !within(
+                    region([p.at[0] + i32::from(step[0]), p.at[1] + i32::from(step[1])]),
+                    self.radius,
+                )
+            {
+                return Err("invalid_control");
+            }
+        }
+        for (p, step) in self.players.iter_mut().zip(steps) {
+            p.path.legs[0].step = step;
+        }
+        self.advance()
+    }
     pub fn advance(&mut self) -> Result<()> {
         if self.tick >= self.limit {
             return Err("end_of_route");

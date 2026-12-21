@@ -29,6 +29,10 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_resume` | Pass the complete [checkpoint response](saves.md) as `save`. Both tools work in read-only mode. |
 | `taktvale_session` | Optional [delivery script](session.md) as `script`. Defaults to the two-player reconnect example. |
 | `taktvale_audit` | Required `capture` from the [session lab](session-lab.md#acknowledgements-and-effect-captures). Locate the first wrong confirmed effect. |
+| `taktvale_frontier_sample`, `taktvale_frontier_schema` | Get the [Emberford mission](emberford.md), map and controller schemas and resource limits. |
+| `taktvale_frontier_run`, `taktvale_frontier_inspect` | Supply an optional `mission` and add `tick` for inspection. Check the next goal, material shortfalls and combat contacts. |
+| `taktvale_frontier_checkpoint`, `taktvale_frontier_resume` | Supply a boundary `tick` and optional `mission`. Pass the returned `save` object as `expedition` to verify the inputs and finish the route. |
+| `taktvale_frontier_compare` | Supply `missions.expected` and `missions.observed`. Locate the first changed field, input, event and party boundary. |
 | `taktvale_wilds_schema`, `taktvale_wilds_sample` | Get [Ridgewater](ridgewater.md) limits, a world plan and a first region query. |
 | `taktvale_wilds_run`, `taktvale_wilds_query` | Run an optional `world` plan or submit a `query` for one region. Pass the last `revision` as `query.since` for upserts and removals. |
 | `taktvale_camp_sample`, `taktvale_camp_schema` | Get the [Alder Reach](alder-reach.md) map, recipes, operation sequence and limits. |

@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 37);
+    assert_eq!(tools.len(), 44);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -623,6 +623,61 @@ fn inspect_a_wildlife_region_and_reject_a_conflicting_revision() {
     );
     assert_eq!(
         c.call("wilds_query", json!({"query":q,"file":"extra"}))["error"]["code"],
+        "unknown_argument"
+    );
+}
+
+#[test]
+fn survival_runs_inspections_and_first_differences_match_the_cli() {
+    let mut c = Client::ready(&[], None);
+    for op in ["schema", "sample"] {
+        assert_eq!(
+            c.call(&format!("frontier_{op}"), json!({})),
+            invoke(&["frontier", op], &[], 0)
+        );
+    }
+    let mut m = c.call("frontier_sample", json!({}))["mission"].clone();
+    m["ticks"] = json!(100);
+    assert_eq!(
+        c.call("frontier_run", json!({"mission":m})),
+        invoke(&["frontier", "run"], m.to_string().as_bytes(), 5)
+    );
+    assert_eq!(
+        c.call("frontier_inspect", json!({"mission":m,"tick":5})),
+        invoke(&["frontier", "inspect", "5"], m.to_string().as_bytes(), 0)
+    );
+    let checkpoint = c.call("frontier_checkpoint", json!({"mission":m,"tick":88}));
+    assert_eq!(
+        checkpoint,
+        invoke(
+            &["frontier", "checkpoint", "88"],
+            m.to_string().as_bytes(),
+            0
+        )
+    );
+    let save = &checkpoint["save"];
+    assert_eq!(
+        c.call("frontier_resume", json!({"expedition":save})),
+        invoke(&["frontier", "resume"], save.to_string().as_bytes(), 5)
+    );
+    let mut p = json!({"expected":m,"observed":m});
+    p["observed"]["controls"] =
+        json!([{"tick":4,"ticks":1,"slot":0,"input":{"x":0,"z":0,"button":"use"}}]);
+    let diff = c.call("frontier_compare", json!({"missions":p}));
+    assert_eq!(
+        diff,
+        invoke(&["frontier", "compare"], p.to_string().as_bytes(), 3)
+    );
+    assert_eq!(diff["first"]["input"]["tick"], 4);
+    assert_eq!(diff["first"]["party"]["tick"], 5);
+    assert_eq!(diff["first"]["events"]["tick"], 4);
+    m["land"]["path"] = json!("untrusted");
+    assert_eq!(
+        c.call("frontier_run", json!({"mission":m}))["error"]["code"],
+        "invalid_mission"
+    );
+    assert_eq!(
+        c.call("frontier_inspect", json!({"file":"other","tick":5}))["error"]["code"],
         "unknown_argument"
     );
 }

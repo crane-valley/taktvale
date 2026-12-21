@@ -163,6 +163,12 @@ The [Ridgewater prototype](ridgewater.md) implements Active and Sleep with a one
 
 At the end of Phase 2, measure bytes transferred, copy time, and validation cost per worker request. If one region exceeds budget, evaluate a resident worker with versioned checkpoints. A stateful worker needs a new deduplication contract and recovery proof before retries are safe.
 
+### A combined survival mission
+
+[Emberford](emberford.md) has one authoritative action clock and two local clocks. Entering a hunt freezes travel, resource cooldowns, exposure and the wildlife neighborhood. Keep the party's world coordinates while the hunt uses its local arena. The first defeat issues one shared seal and one reward per eligible contributor. Returning to the valley consumes no new input from the battle. Resolve competing uses of the same resource in seat order.
+
+The author edits the mission as data. Local tools compile routes against the same collisions as the simulation, inspect a contact, compare first differences and reconstruct a prefix from actual controls. Separate the editable mission digest, input and event transcript, and boundary state digest. Store the controls for human and automated seats alike. Keep durable settlement storage and network ownership separate until their interruption tests also cover the transition between clocks.
+
 ## 5. Phase 1 experiment
 
 Room is a local, two-player puzzle on a single screen. Step onto a switch to open the exit. The viewer shows the board, input history, up to 12 provisional ticks, and differences after an edit. Support pause, single-step, input editing, and replay. Online play comes later.
