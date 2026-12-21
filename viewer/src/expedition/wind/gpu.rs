@@ -100,7 +100,7 @@ fn measure(@builtin(global_invocation_id) id:vec3u){
 pub async fn check(weather: Weather) -> anyhow::Result<()> {
     use anyhow::ensure;
     use wgpu::util::{BufferInitDescriptor, DeviceExt};
-    let adapter = Instance::new(&InstanceDescriptor::from_env_or_default())
+    let adapter = Instance::new(&crate::gpu::backend::vulkan())
         .request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
             ..Default::default()

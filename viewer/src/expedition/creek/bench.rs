@@ -1,11 +1,17 @@
 use super::*;
 use std::time::Instant;
 
-pub fn measure(scene: Scene, pack: &str, size: [u32; 2], frames: u32) -> Result<()> {
+pub fn measure(
+    scene: Scene,
+    pack: &str,
+    size: [u32; 2],
+    frames: u32,
+    backend: Selection,
+) -> Result<()> {
     ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
     let start = Instant::now();
     let site = load(scene, pack)?;
-    let gpu = pollster::block_on(Gpu::camera(&geometry(&site), size))?;
+    let gpu = pollster::block_on(Gpu::camera(&geometry(&site, backend), size))?;
     let target = gpu.benchmark_target();
     let ready = start.elapsed().as_millis();
     let draw = |tick: u32| -> Result<u64> {
@@ -48,16 +54,13 @@ pub fn measure(scene: Scene, pack: &str, size: [u32; 2], frames: u32) -> Result<
             "over_30hz":slow,"slowest_tick":peak_tick,"mesh_read_bytes":uploaded}),
         );
     }
-    println!(
-        "{}",
+    output(
         json!({"gpu":gpu.info.name,"size":size,"setup_ms":ready,"first_frame_ns":first,
         "passes":report,"samples_ns":raw,"examples":detail,"end":gpu.page_stats(),
-        "scene":site.scene.summary()?,"directory_sha256":site.pack.digest,
-        "shader":capture::digest(crate::gpu::woodland::SOURCE.as_bytes()),
-        "binary":capture::digest(&fs::read(std::env::current_exe()?)?),
-        "look":crate::lighting::get().record()})
-    );
-    Ok(())
+        "renderer":gpu.comparison()}),
+        &site,
+        "walk",
+    )
 }
 
 use crate::gpu::timing::{self, Recorder, Request};
@@ -69,6 +72,7 @@ pub fn trace(
     mode: &str,
     request: Request,
     camera: &str,
+    backend: Selection,
 ) -> Result<()> {
     let path = match mode {
         "serial" => timing::Path::Serial,
@@ -77,7 +81,7 @@ pub fn trace(
     };
     let site = load(scene, pack)?;
     site.view(camera, 0)?;
-    let mut mesh = geometry(&site);
+    let mut mesh = geometry(&site, backend);
     mesh.creek_timestamps = request.timestamps;
     let gpu = pollster::block_on(Gpu::camera(&mesh, size))?;
     let target = gpu.benchmark_target();
@@ -103,6 +107,7 @@ pub fn trace(
 pub fn output(mut report: serde_json::Value, site: &Site, camera: &str) -> Result<()> {
     report["camera"] = json!(camera);
     report["scene"] = site.scene.summary()?;
+    report["effects"] = crate::particles::get().summary();
     report["directory_sha256"] = json!(site.pack.digest);
     report["shader"] = json!(capture::digest(crate::gpu::woodland::SOURCE.as_bytes()));
     report["binary"] = json!(capture::digest(&fs::read(std::env::current_exe()?)?));

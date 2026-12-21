@@ -16,7 +16,7 @@ The optional [forest pack](docs/forest-pack.md#credits-and-terms) uses models, t
 
 ## Rust packages
 
-The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 225 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock) and [viewer lockfile](viewer/Cargo.lock) identify exact package versions and checksums. Together they contain 228 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
@@ -27,6 +27,8 @@ The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Ca
 | CC0-1.0 | hexf-parse |
 | Zlib | foldhash, zlib-rs |
 | MIT | All other external packages in these lockfiles |
+
+The opt-in Windows DX12 comparison adds gpu-allocator 0.27.0, presser 0.3.1 and range-alloc 0.1.5 to the viewer lockfile. Each offers MIT or Apache-2.0. The test uses the operator's installed Windows SDK. The standard play kits omit this feature and the SDK binaries.
 
 The studio rasterizes text with ab_glyph and the host's installed fonts. Font files are not included in the repository or the kit.
 

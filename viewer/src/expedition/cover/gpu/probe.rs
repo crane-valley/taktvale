@@ -91,7 +91,7 @@ fn probe(
     })
 }
 pub async fn check(recipe: &Recipe) -> Result<()> {
-    let adapter = Instance::new(&InstanceDescriptor::from_env_or_default())
+    let adapter = Instance::new(&crate::gpu::backend::vulkan())
         .request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
             ..Default::default()

@@ -53,7 +53,7 @@ pub(super) async fn check(profile: &Profile) -> Result<()> {
         rows.len() + 1 == lib.joints.len(),
         "Missing joint placement"
     );
-    let adapter = Instance::new(&InstanceDescriptor::from_env_or_default())
+    let adapter = Instance::new(&crate::gpu::backend::vulkan())
         .request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
             ..Default::default()

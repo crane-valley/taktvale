@@ -39,6 +39,8 @@ pub struct Mesh {
     pub creek_focus: [f32; 2],
     #[cfg(feature = "fir-creek")]
     pub creek_timestamps: bool,
+    #[cfg(feature = "fir-creek")]
+    pub creek_backend: crate::gpu::backend::Selection,
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,

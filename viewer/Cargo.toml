@@ -11,6 +11,7 @@ default = ["vault"]
 vault = ["dep:taktvale-room"]
 studio-ui = ["dep:ab_glyph"]
 fir-creek = []
+dx12-reference = ["fir-creek", "wgpu/dx12"]
 
 [[bin]]
 name = "taktvale-viewer"

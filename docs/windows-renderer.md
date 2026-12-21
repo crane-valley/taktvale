@@ -25,6 +25,10 @@ includes [experimental mesh features](https://github.com/gfx-rs/wgpu/blob/v31.0.
 and [work on the DX12 path](https://github.com/gfx-rs/wgpu/pull/8110).
 Do not credit a version change to a backend.
 
+The [wgpu comparison](forest-backends.md) exercises the first two paths
+on Windows. It records per-pass timings and image differences that a
+native renderer trial must account for.
+
 ### Capture protocol
 
 - Use [Fir Creek](fir-creek.md#reference-checks) with the same pack,
