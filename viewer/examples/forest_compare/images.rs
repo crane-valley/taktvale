@@ -1,0 +1,478 @@
+use crate::scenario::{self, ReportRenderer};
+use crate::{
+    close, digest, directory, id, local_name, look_settings, read_bytes, read_json, sha256,
+};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::{BufWriter, Cursor},
+    path::{Path, PathBuf},
+};
+
+const THRESHOLD: usize = 24;
+const MAX_FRAMES: usize = 1800;
+const MAX_RGBA_BYTES: u64 = 12 << 30;
+
+#[derive(PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Plan {
+    Shot {
+        camera: String,
+        tick: u32,
+    },
+    Album {
+        tick: u32,
+    },
+    Clip {
+        camera: String,
+        first: u32,
+        count: u32,
+        stride: u32,
+    },
+}
+
+#[derive(Deserialize)]
+struct Frame {
+    camera: String,
+    tick: u32,
+    file: String,
+    lens: Value,
+    pixels: Value,
+    size: Option<[u32; 2]>,
+}
+
+#[derive(Deserialize)]
+struct Capture {
+    version: u32,
+    size: [u32; 2],
+    plan: Plan,
+    scene_sha256: Value,
+    directory_sha256: Value,
+    binary: Value,
+    shader: Value,
+    #[serde(flatten)]
+    renderer: ReportRenderer,
+    look: Value,
+    frames: Vec<Frame>,
+}
+
+pub(super) fn compare(base: &Path, other: &Path, heatmaps: Option<&Path>) -> Result<Value> {
+    let base = directory(base)?;
+    let other = directory(other)?;
+    let (a, b) = (
+        load(&base).context("Base capture")?,
+        load(&other).context("Other capture")?,
+    );
+    ensure!(
+        a.size == b.size && a.plan == b.plan && a.frames.len() == b.frames.len(),
+        "Capture plan, size or frame count differs"
+    );
+    ensure!(
+        a.scene_sha256 == b.scene_sha256
+            && a.directory_sha256 == b.directory_sha256
+            && look_settings(&a.look)? == look_settings(&b.look)?,
+        "Scene, content or look settings differ"
+    );
+    let scenario = scenario::compare(&a.renderer, &b.renderer, a.size, false)?;
+    for (i, (a, b)) in a.frames.iter().zip(&b.frames).enumerate() {
+        ensure!(
+            a.file == b.file && a.tick == b.tick && a.camera == b.camera && close(&a.lens, &b.lens),
+            "Filename, tick, camera or lens differs at frame {i}"
+        );
+    }
+    let output = heatmaps
+        .map(|path| output_directory(path, &base, &other))
+        .transpose()?;
+    let is_clip = matches!(a.plan, Plan::Clip { .. });
+    let [width, height] = a.size;
+    let pixel_count = width as usize * height as usize;
+    let mut previous_errors = if is_clip {
+        vec![0_i16; pixel_count * 3]
+    } else {
+        Vec::new()
+    };
+    let mut temporal_histogram = [0; 511];
+    let mut total = ImageStats::default();
+    let mut worst = None;
+    let mut rows = Vec::with_capacity(a.frames.len());
+    for (i, (a_frame, b_frame)) in a.frames.iter().zip(&b.frames).enumerate() {
+        let left = read_frame(&base, a_frame, a.size)?;
+        let right = read_frame(&other, b_frame, a.size)?;
+        let mut stats = ImageStats::default();
+        let mut heatmap = output.as_ref().map(|_| Vec::with_capacity(pixel_count * 3));
+        for (pixel, (left, right)) in left
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(right.as_chunks::<4>().0)
+            .enumerate()
+        {
+            let mut max = 0;
+            for channel in 0..3 {
+                let error = i16::from(right[channel]) - i16::from(left[channel]);
+                let absolute = usize::from(error.unsigned_abs());
+                max = max.max(absolute);
+                stats.histogram[absolute] += 1;
+                if is_clip {
+                    let previous = &mut previous_errors[pixel * 3 + channel];
+                    if i > 0 {
+                        let residual = usize::from((error - *previous).unsigned_abs());
+                        temporal_histogram[residual] += 1;
+                    }
+                    *previous = error;
+                }
+            }
+            stats.differing_pixels += u64::from(max != 0);
+            stats.pixels_above_threshold += u64::from(max > THRESHOLD);
+            if let Some(heatmap) = &mut heatmap {
+                // Scale small differences to make isolated errors visible.
+                let red = (max * 8).min(255) as u8;
+                heatmap.extend_from_slice(&[red, (max * 2).min(255) as u8, 0]);
+            }
+        }
+        total.add(&stats);
+        let summary = stats.summary();
+        let mae = summary["absolute_rgb"]["mae"]
+            .as_f64()
+            .context("Empty image")?;
+        if worst.is_none_or(|(_, worst_mae)| mae > worst_mae) {
+            worst = Some((i, mae));
+        }
+        rows.push(json!({"file":a_frame.file,"tick":a_frame.tick,"camera":a_frame.camera,"metrics":summary}));
+        if let (Some(dir), Some(pixels)) = (&output, &heatmap) {
+            write_heatmap(&dir.join(&a_frame.file), a.size, pixels)?;
+        }
+    }
+    let temporal = if is_clip && a.frames.len() > 1 {
+        json!({"status":"compared","frame_pairs":a.frames.len()-1,
+            "metric":"absolute_change_in_signed_rgb_error","absolute_rgb":summarize(&temporal_histogram)})
+    } else {
+        json!({"status":"not_applicable","reason":"requires a clip with multiple ordered frames"})
+    };
+    let provenance = |capture: &Capture, mut evidence: Value| {
+        evidence["binary"] = capture.binary.clone();
+        evidence["shader"] = capture.shader.clone();
+        evidence["cover_shader"] = capture.look["cover_shader"].clone();
+        evidence
+    };
+    let comparison = json!({
+        "version":1, "comparison":"images", "status":"compared", "channel_units":"8-bit RGB code values",
+        "conditions":{"size":a.size,"kind": match a.plan {
+            Plan::Shot {..} => "shot", Plan::Album {..} => "album", Plan::Clip {..} => "clip",
+        },"matched_frames":a.frames.len(),"scene_sha256":a.scene_sha256,"directory_sha256":a.directory_sha256,
+            "renderer":scenario.conditions,"effects":a.look["effects"]},
+        "provenance":{"base":provenance(&a,scenario.base),"other":provenance(&b,scenario.other)},
+        "metrics":total.summary(),"temporal":temporal,"worst_frame_by_mae":rows[worst.unwrap().0],
+        "frames":rows,
+    });
+    if let Some(path) = output {
+        let mut report = BufWriter::new(fs::File::create_new(path.join("comparison.json"))?);
+        serde_json::to_writer_pretty(&mut report, &comparison)?;
+        use std::io::Write;
+        writeln!(report)?;
+        report.flush()?;
+    }
+    Ok(comparison)
+}
+
+fn load(path: &Path) -> Result<Capture> {
+    let report: Capture = serde_json::from_value(read_json(&path.join("creek.json"), 5 << 20)?)?;
+    ensure!(report.version == 1, "Expected capture report version 1");
+    let [w, h] = report.size;
+    ensure!(
+        matches!(report.size, [1280, 720] | [1920, 1080] | [2560, 1440]),
+        "Unsupported Fir Creek capture size"
+    );
+    let count = report.frames.len();
+    ensure!(
+        (1..=MAX_FRAMES).contains(&count) && count as u64 * u64::from(w * h) * 4 <= MAX_RGBA_BYTES,
+        "Too many frames or an oversized capture"
+    );
+    for value in [
+        &report.scene_sha256,
+        &report.directory_sha256,
+        &report.binary,
+        &report.shader,
+    ] {
+        digest(value)?;
+    }
+    ensure!(
+        report
+            .frames
+            .iter()
+            .all(|frame| frame.size.is_none_or(|size| size == report.size)),
+        "Frame dimensions contradict capture size"
+    );
+    let scene = read_bytes(&path.join("scene.json"), 1 << 20)?;
+    ensure!(
+        sha256(&scene) == digest(&report.scene_sha256)?,
+        "Scene file digest differs from report"
+    );
+    let scene: Value = serde_json::from_slice(&scene)?;
+    if report.frames.iter().any(|frame| frame.camera == "walk") {
+        let route_end = scene["walk"]
+            .as_array()
+            .and_then(|walk| walk.last())
+            .and_then(|knot| knot["tick"].as_u64())
+            .context("Missing walk route end")?;
+        ensure!(
+            report
+                .frames
+                .iter()
+                .all(|frame| u64::from(frame.tick) <= route_end),
+            "Image frame tick falls outside the walk route"
+        );
+    }
+    let cameras = scene["cameras"]
+        .as_object()
+        .context("Missing scene cameras")?;
+    let camera_names: BTreeSet<_> = cameras.keys().map(String::as_str).collect();
+    ensure!(
+        camera_names.iter().all(|name| id(name)),
+        "Invalid scene camera name"
+    );
+    let look = look_settings(&report.look)?;
+    for (file, value) in [
+        ("look.json", &look["look_file"]),
+        ("trees.json", &look["trees"]["sha256"]),
+        ("cover.json", &look["cover"]["sha256"]),
+        ("effects.json", &look["effects"]["sha256"]),
+    ] {
+        let recipe = read_bytes(&path.join(file), 2 << 20)?;
+        ensure!(
+            sha256(&recipe) == digest(value)?,
+            "Look file digest differs for {file}"
+        );
+    }
+    ensure!(
+        close(
+            &read_json(&path.join("wind.json"), 64 << 10)?,
+            &look["wind"]
+        ),
+        "Wind recipe differs from report"
+    );
+
+    match &report.plan {
+        Plan::Shot { camera, tick } => {
+            ensure!(
+                count == 1 && (camera == "walk" || camera_names.contains(camera.as_str())),
+                "Unexpected shot camera or frame count"
+            );
+            check_frame(&report.frames[0], camera, *tick, &format!("{camera}.png"))?;
+        }
+        Plan::Album { tick } => {
+            ensure!(
+                count == camera_names.len(),
+                "Album does not cover every scene camera"
+            );
+            for (frame, camera) in report.frames.iter().zip(camera_names) {
+                check_frame(frame, camera, *tick, &format!("{camera}.png"))?;
+            }
+        }
+        Plan::Clip {
+            camera,
+            first,
+            count: clip_count,
+            stride,
+        } => {
+            ensure!(
+                *clip_count as usize == count
+                    && (1..=600).contains(stride)
+                    && (camera == "walk" || camera_names.contains(camera.as_str())),
+                "Unexpected clip camera, count or stride"
+            );
+            for (index, frame) in report.frames.iter().enumerate() {
+                let tick = first
+                    .checked_add(index as u32 * stride)
+                    .context("Invalid clip tick")?;
+                check_frame(frame, camera, tick, &format!("frame-{index:04}.png"))?;
+            }
+        }
+    }
+    let expected: BTreeSet<_> = report
+        .frames
+        .iter()
+        .map(|frame| frame.file.as_str())
+        .collect();
+    let mut found = 0;
+    for (i, entry) in fs::read_dir(path)?.enumerate() {
+        ensure!(
+            i < MAX_FRAMES + 64,
+            "Capture directory has too many entries"
+        );
+        let entry = entry?;
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            let name = entry.file_name();
+            ensure!(
+                name.to_str().is_some_and(|name| expected.contains(name)),
+                "Unexpected PNG: {}",
+                name.to_string_lossy()
+            );
+            found += 1;
+        }
+    }
+    ensure!(found == count, "Missing PNG frames");
+    Ok(report)
+}
+
+fn check_frame(frame: &Frame, camera: &str, tick: u32, name: &str) -> Result<()> {
+    ensure!(
+        id(camera)
+            && tick <= 1_000_000
+            && frame.file == name
+            && frame.camera == camera
+            && frame.tick == tick,
+        "Unscheduled frame or invalid order at {name}"
+    );
+    digest(&frame.pixels)?;
+    let lens = frame.lens.as_object().context("Missing lens")?;
+    let scalar = |key: &str| {
+        lens.get(key)
+            .and_then(Value::as_f64)
+            .is_some_and(|n| n > 0.0)
+    };
+    let vector = |key: &str| {
+        lens.get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items.len() == 3
+                    && items
+                        .iter()
+                        .all(|item| item.as_f64().is_some_and(f64::is_finite))
+            })
+    };
+    ensure!(
+        ["aspect", "near", "far", "focal"].into_iter().all(scalar)
+            && ["eye", "forward", "right", "up"].into_iter().all(vector),
+        "Invalid lens for {name}"
+    );
+    Ok(())
+}
+
+fn read_frame(dir: &Path, frame: &Frame, [width, height]: [u32; 2]) -> Result<Vec<u8>> {
+    let path = dir.join(&frame.file);
+    let len = (width * height * 4) as usize;
+    let limit = len as u64 + 4_313_600;
+    let mut decoder = png::Decoder::new(Cursor::new(read_bytes(&path, limit)?));
+    decoder.set_limits(png::Limits { bytes: 64 << 20 });
+    let mut reader = decoder
+        .read_info()
+        .with_context(|| format!("Reading {}", path.display()))?;
+    let info = reader.info();
+    ensure!(
+        info.width == width
+            && info.height == height
+            && info.color_type == png::ColorType::Rgba
+            && info.bit_depth == png::BitDepth::Eight
+            && info.animation_control.is_none(),
+        "Expected a single {width} x {height} RGBA frame: {}",
+        path.display()
+    );
+    let mut pixels = vec![0; len];
+    let info = reader.next_frame(&mut pixels)?;
+    reader.finish()?;
+    ensure!(
+        info.buffer_size() == len
+            && pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
+            && sha256(&pixels) == digest(&frame.pixels)?,
+        "Incomplete, translucent or changed PNG: {}",
+        path.display()
+    );
+    Ok(pixels)
+}
+
+fn output_directory(path: &Path, base: &Path, other: &Path) -> Result<PathBuf> {
+    let abs = std::path::absolute(path)?;
+    let name = abs
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("Expected a new heatmap directory name")?;
+    ensure!(
+        name.len() <= 120 && local_name(name),
+        "Unsafe heatmap directory name"
+    );
+    let parent = directory(abs.parent().context("Missing output parent")?)?;
+    ensure!(
+        !parent.starts_with(base) && !parent.starts_with(other),
+        "Heatmap directory must be outside both captures"
+    );
+    let output = parent.join(name);
+    fs::create_dir(&output)
+        .with_context(|| format!("Creating fresh directory {}", output.display()))?;
+    Ok(output)
+}
+
+fn write_heatmap(path: &Path, [width, height]: [u32; 2], pixels: &[u8]) -> Result<()> {
+    let mut encoder = png::Encoder::new(BufWriter::new(fs::File::create_new(path)?), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(pixels)?;
+    writer.finish()?;
+    Ok(())
+}
+
+struct ImageStats {
+    histogram: [u64; 256],
+    differing_pixels: u64,
+    pixels_above_threshold: u64,
+}
+
+impl Default for ImageStats {
+    fn default() -> Self {
+        Self {
+            histogram: [0; 256],
+            differing_pixels: 0,
+            pixels_above_threshold: 0,
+        }
+    }
+}
+
+impl ImageStats {
+    fn add(&mut self, other: &Self) {
+        for (a, b) in self.histogram.iter_mut().zip(other.histogram) {
+            *a += b;
+        }
+        self.differing_pixels += other.differing_pixels;
+        self.pixels_above_threshold += other.pixels_above_threshold;
+    }
+
+    fn summary(&self) -> Value {
+        let pixels = self.histogram.iter().sum::<u64>() / 3;
+        json!({
+            "absolute_rgb":summarize(&self.histogram), "pixels":pixels,
+            "differing_pixel_fraction":self.differing_pixels as f64 / pixels as f64,
+            "pixel_fraction_over_24":self.pixels_above_threshold as f64 / pixels as f64,
+        })
+    }
+}
+
+fn summarize(histogram: &[u64]) -> Value {
+    let count = histogram.iter().sum::<u64>();
+    let mut sum = 0;
+    let mut sum_squared = 0;
+    for (error, &frequency) in histogram.iter().enumerate() {
+        let error = error as u64;
+        sum += error * frequency;
+        sum_squared += error * error * frequency;
+    }
+    let quantile = |p: u64| {
+        let rank = (count * p).div_ceil(100);
+        histogram
+            .iter()
+            .enumerate()
+            .scan(0, |acc, (error, &frequency)| {
+                *acc += frequency;
+                Some((error, *acc))
+            })
+            .find_map(|(error, cumulative)| (cumulative >= rank).then_some(error))
+    };
+    json!({"channels":count, "mae":sum as f64 / count as f64, "rmse":(sum_squared as f64 / count as f64).sqrt(),
+        "p95":quantile(95), "p99":quantile(99), "max":quantile(100)})
+}

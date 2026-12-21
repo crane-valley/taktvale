@@ -1,0 +1,253 @@
+use super::Pass;
+use anyhow::{Context, Result};
+use std::slice;
+use windows::Win32::Graphics::{Direct3D::ID3DBlob, Direct3D12::*};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Register {
+    pub(crate) space: u32,
+    pub(crate) register: u32,
+}
+
+const fn r(space: u32, register: u32) -> Register {
+    Register { space, register }
+}
+
+pub(crate) struct Bindings {
+    pub(crate) camera: Option<u32>,
+    pub(crate) material: Option<u32>,
+    pub(crate) srv_table: u32,
+    pub(crate) srvs: &'static [Register],
+    pub(crate) uav_table: Option<u32>,
+    pub(crate) uavs: &'static [Register],
+    samplers: &'static [u32],
+}
+
+impl Bindings {
+    pub(super) fn for_pass(pass: Pass) -> Self {
+        use Pass::*;
+        // Union of the live vertex and pixel registers, ordered exactly as
+        // descriptors must be written to each table.
+        let (srvs, samplers): (&'static [Register], &'static [u32]) = match pass {
+            Shadow => (const { &[r(0, 25), r(1, 0)] }, &[2, 26]),
+            BounceSource => (const { &[r(0, 3), r(0, 5), r(0, 7), r(1, 0)] }, &[2, 4, 6]),
+            Gather => (const { &[r(2, 0)] }, &[6]),
+            ReturnLight => (const { &[r(0, 5), r(2, 0)] }, &[6]),
+            Scene | Reflection => (
+                const {
+                    &[
+                        r(0, 1),
+                        r(0, 3),
+                        r(0, 5),
+                        r(0, 7),
+                        r(0, 25),
+                        r(1, 0),
+                        r(1, 1),
+                        r(1, 2),
+                        r(2, 0),
+                    ]
+                },
+                &[2, 4, 6, 26],
+            ),
+            Sky | ReflectionSky => (const { &[r(0, 1)] }, &[6]),
+            SimulateEffects => (const { &[r(0, 25), r(0, 27)] }, &[26]),
+            Embers => (const { &[r(0, 29), r(1, 5)] }, &[]),
+            SpriteColour => (const { &[r(0, 29)] }, &[]),
+            Scatter => (const { &[r(0, 3), r(1, 4), r(1, 5)] }, &[4, 6]),
+            Finish | Film => (
+                const { &[r(0, 1), r(0, 3), r(1, 4), r(1, 5), r(1, 6), r(1, 7)] },
+                &[4, 6],
+            ),
+            Focus => (const { &[r(1, 4), r(1, 5)] }, &[6]),
+        };
+        let camera = (pass != ReturnLight).then_some(0);
+        let material = matches!(pass, Shadow | Scene | Reflection).then_some(1);
+        let srv_table = u32::from(camera.is_some()) + u32::from(material.is_some());
+        let uavs: &'static [Register] = if pass == SimulateEffects {
+            const { &[r(0, 28)] }
+        } else {
+            &[]
+        };
+        Self {
+            camera,
+            material,
+            srv_table,
+            srvs,
+            uav_table: (!uavs.is_empty()).then_some(srv_table + 1),
+            uavs,
+            samplers,
+        }
+    }
+}
+
+fn descriptor(register: Register) -> D3D12_ROOT_PARAMETER {
+    D3D12_ROOT_PARAMETER {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
+        Anonymous: D3D12_ROOT_PARAMETER_0 {
+            Descriptor: D3D12_ROOT_DESCRIPTOR {
+                ShaderRegister: register.register,
+                RegisterSpace: register.space,
+            },
+        },
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+    }
+}
+
+fn ranges(
+    registers: &[Register],
+    kind: D3D12_DESCRIPTOR_RANGE_TYPE,
+) -> Vec<D3D12_DESCRIPTOR_RANGE> {
+    registers
+        .iter()
+        .enumerate()
+        .map(|(offset, register)| D3D12_DESCRIPTOR_RANGE {
+            RangeType: kind,
+            NumDescriptors: 1,
+            BaseShaderRegister: register.register,
+            RegisterSpace: register.space,
+            OffsetInDescriptorsFromTableStart: offset as u32,
+        })
+        .collect()
+}
+
+fn table(ranges: &[D3D12_DESCRIPTOR_RANGE]) -> D3D12_ROOT_PARAMETER {
+    D3D12_ROOT_PARAMETER {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+        Anonymous: D3D12_ROOT_PARAMETER_0 {
+            DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
+                NumDescriptorRanges: ranges.len() as u32,
+                pDescriptorRanges: ranges.as_ptr(),
+            },
+        },
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+    }
+}
+
+fn sampler(register: u32, tile_anisotropy: u32) -> D3D12_STATIC_SAMPLER_DESC {
+    let clamp = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    let wrap = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    let linear = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    let comparison = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    let (filter, address, compare) = match register {
+        2 => (
+            if tile_anisotropy > 1 {
+                D3D12_FILTER_ANISOTROPIC
+            } else {
+                linear
+            },
+            wrap,
+            D3D12_COMPARISON_FUNC_ALWAYS,
+        ),
+        4 => (
+            D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT,
+            clamp,
+            comparison,
+        ),
+        6 => (linear, clamp, D3D12_COMPARISON_FUNC_ALWAYS),
+        26 => (
+            D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+            clamp,
+            D3D12_COMPARISON_FUNC_ALWAYS,
+        ),
+        _ => unreachable!("unknown woodland sampler"),
+    };
+    D3D12_STATIC_SAMPLER_DESC {
+        Filter: filter,
+        AddressU: address,
+        AddressV: address,
+        AddressW: clamp,
+        MipLODBias: 0.0,
+        MaxAnisotropy: if register == 2 { tile_anisotropy } else { 1 },
+        ComparisonFunc: compare,
+        BorderColor: D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK,
+        MinLOD: 0.0,
+        MaxLOD: 32.0,
+        ShaderRegister: register,
+        RegisterSpace: 0,
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+    }
+}
+
+fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
+    // SAFETY: The blob owns its buffer and reports its size. The byte slice
+    // cannot outlive the borrowed blob.
+    unsafe {
+        let size = blob.GetBufferSize();
+        if size == 0 {
+            return &[];
+        }
+        slice::from_raw_parts(blob.GetBufferPointer().cast(), size)
+    }
+}
+
+fn serialize(bindings: &Bindings, tile_anisotropy: u32, input_layout: bool) -> Result<ID3DBlob> {
+    let srv_ranges = ranges(bindings.srvs, D3D12_DESCRIPTOR_RANGE_TYPE_SRV);
+    let uav_ranges = ranges(bindings.uavs, D3D12_DESCRIPTOR_RANGE_TYPE_UAV);
+    let samplers: Vec<_> = bindings
+        .samplers
+        .iter()
+        .map(|&reg| sampler(reg, tile_anisotropy))
+        .collect();
+
+    let mut params = Vec::with_capacity(4);
+    if bindings.camera.is_some() {
+        params.push(descriptor(r(0, 0)));
+    }
+    if bindings.material.is_some() {
+        params.push(descriptor(r(1, 3)));
+    }
+    params.push(table(&srv_ranges));
+    if bindings.uav_table.is_some() {
+        params.push(table(&uav_ranges));
+    }
+    let desc = D3D12_ROOT_SIGNATURE_DESC {
+        NumParameters: params.len() as u32,
+        pParameters: params.as_ptr(),
+        NumStaticSamplers: samplers.len() as u32,
+        pStaticSamplers: if samplers.is_empty() {
+            std::ptr::null()
+        } else {
+            samplers.as_ptr()
+        },
+        Flags: if input_layout {
+            D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+        } else {
+            D3D12_ROOT_SIGNATURE_FLAG_NONE
+        },
+    };
+    let mut signature = None;
+    let mut diagnostics = None;
+    // SAFETY: All descriptor lists and their backing arrays outlive this
+    // synchronous serializer, and the blob out-pointers are writable.
+    unsafe {
+        D3D12SerializeRootSignature(
+            &desc,
+            D3D_ROOT_SIGNATURE_VERSION_1_0,
+            &mut signature,
+            Some(&mut diagnostics),
+        )
+    }
+    .with_context(|| {
+        diagnostics
+            .as_ref()
+            .map(|blob| {
+                String::from_utf8_lossy(blob_bytes(blob))
+                    .trim_end_matches('\0')
+                    .to_owned()
+            })
+            .unwrap_or_else(|| "serialize forest root signature".to_owned())
+    })?;
+    signature.context("root signature serializer returned no bytecode")
+}
+
+pub(super) fn create(
+    device: &ID3D12Device,
+    bindings: &Bindings,
+    tile_anisotropy: u32,
+    input_layout: bool,
+) -> Result<ID3D12RootSignature> {
+    let signature = serialize(bindings, tile_anisotropy, input_layout)?;
+    // SAFETY: The serialized blob remains alive while the device consumes it.
+    unsafe { device.CreateRootSignature(0, blob_bytes(&signature)) }
+        .context("create forest root signature")
+}
