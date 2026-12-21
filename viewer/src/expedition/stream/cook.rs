@@ -13,8 +13,19 @@ pub struct Build {
     indexed: bool,
 }
 
+impl Build {
+    pub(super) fn new(indexed: bool) -> Box<Self> {
+        Box::new(Self {
+            indexed,
+            ..Default::default()
+        })
+    }
+}
 impl Mesh {
-    pub fn patch(&mut self, error: f32, mut draw: impl FnMut(&mut Mesh, Grade)) {
+    pub fn patch(&mut self, error: f32, draw: impl FnMut(&mut Mesh, Grade)) {
+        self.graded_patch([error, error * 0.31], draw)
+    }
+    pub(super) fn graded_patch(&mut self, error: [f32; 2], mut draw: impl FnMut(&mut Mesh, Grade)) {
         if self.build.is_none() {
             draw(self, Grade::Native);
             return;
@@ -78,7 +89,7 @@ impl Mesh {
             base: start..end,
             centre,
             radius,
-            error: [error, error * 0.31],
+            error,
             pages,
         });
     }
@@ -94,14 +105,8 @@ fn floats(d: &mut Vec<u8>, v: &[f32]) {
 }
 
 fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
+    check_mesh(&m)?;
     let build = m.build.take().context("Missing mesh compiler state")?;
-    ensure!(
-        !build.failed
-            && !build.chunks.is_empty()
-            && m.count() / 3 <= MAX_ROOT
-            && m.lights.len() <= MAX_LIGHTS,
-        "Scene exceeds the bounded mesh profile"
-    );
     let mut d = Vec::new();
     word(
         &mut d,
@@ -159,25 +164,51 @@ fn encode(scene: Scene, mut m: Mesh, out: &mut impl Write) -> Result<()> {
 
 pub fn save(scene: Scene, path: &Path, indexed: bool) -> Result<()> {
     ensure!(!path.try_exists()?, "Use a new archive path");
+    let m = compile(scene, indexed);
+    println!("{}", write_archive(scene, path, m)?);
+    Ok(())
+}
+
+pub(super) fn compile(scene: Scene, indexed: bool) -> Mesh {
     let m = Mesh {
-        build: Some(Box::new(Build {
-            indexed,
-            ..Default::default()
-        })),
+        build: Some(Build::new(indexed)),
         ..Mesh::default()
     };
-    let m = match scene {
+    match scene {
         Scene::Hunt => crate::battle::arena::build(m),
         Scene::Tor => crate::world::Stage::compile(m),
         Scene::Camp => crate::camp::alder::build(m),
-    };
+    }
+}
+pub(super) fn check_mesh(m: &Mesh) -> Result<()> {
+    let build = m.build.as_ref().context("Missing mesh compiler state")?;
+    ensure!(
+        !build.failed
+            && !build.chunks.is_empty()
+            && m.count() / 3 <= MAX_ROOT
+            && m.lights.len() <= MAX_LIGHTS,
+        "Scene exceeds the bounded mesh profile"
+    );
+    let entry = if build.indexed { 120 } else { 104 };
+    let dir = 48 + m.lights.len() * 32 + entry * build.chunks.len();
+    let total = PREFIX
+        + dir
+        + (m.count() as usize) * PACKED
+        + build.blobs.iter().map(Vec::len).sum::<usize>();
+    ensure!(
+        dir <= MAX_DIR && total as u64 <= MAX_FILE,
+        "Mesh archive too large"
+    );
+    Ok(())
+}
+pub(super) fn write_archive(scene: Scene, path: &Path, m: Mesh) -> Result<serde_json::Value> {
+    check_mesh(&m)?;
     let mut file = BufWriter::new(File::create_new(path)?);
     encode(scene, m, &mut file)?;
     file.get_ref().sync_all()?;
     drop(file);
     let (_, mut archive) = Archive::open(path, Options::default())?;
-    println!("{}", archive.verify()?);
-    Ok(())
+    archive.verify()
 }
 
 #[cfg(test)]

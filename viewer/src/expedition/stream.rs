@@ -2,6 +2,7 @@ mod archive;
 mod cache;
 mod codec;
 mod cook;
+mod import;
 mod indexed;
 mod tour;
 mod worker;
@@ -143,6 +144,11 @@ pub fn run(args: &[String]) -> Result<()> {
         "Use mesh commands without --mesh"
     );
     match args {
+        [op, scene] if op == "plan" => import::template(Scene::parse(scene)?),
+        [op, obj, plan] if op == "analyze" => import::run(Path::new(obj), Path::new(plan), None),
+        [op, obj, plan, out] if op == "import" => {
+            import::run(Path::new(obj), Path::new(plan), Some(Path::new(out)))
+        }
         [op, kind, path] if op == "cook" || op == "cook-indexed" => {
             cook::save(Scene::parse(kind)?, Path::new(path), op == "cook-indexed")
         }
@@ -160,7 +166,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [op, path, mib, px] if op == "tour" => tour::run(Path::new(path), Options::parse(mib, px)?),
         _ => bail!(
-            "Expected mesh cook|cook-indexed hunt|tor|camp NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
+            "Expected mesh plan SCENE, mesh analyze OBJ PLAN, mesh import OBJ PLAN NEW_FILE, mesh cook|cook-indexed hunt|tor|camp NEW_FILE, mesh inspect|verify FILE, or mesh tour FILE MIB PIXELS"
         ),
     }
 }

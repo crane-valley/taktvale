@@ -19,6 +19,8 @@ Taktvale is a game engine research project for cooperative action games and pers
 | [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
 | [Crossfire](docs/action.md) | [Install the native sample](docs/action-package.md), replay a six-tick encounter and [resume it on another platform](docs/saves.md). |
 
+[Import a landmark](docs/scenery-import.md) from a triangulated OBJ and a JSON plan. Adjust its finish, test the detail budget and [photograph the same frame](docs/cameras.md) after an edit.
+
 ## Investigate a hit
 
 With the [pinned Rust toolchain](docs/development.md), run these commands from the repository root.
