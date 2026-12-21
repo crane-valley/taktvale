@@ -64,6 +64,18 @@ impl Trip<'_> {
             &format!("{status}    T {}", self.at()),
             SAND,
         );
+        if let Some(link) = &self.link {
+            let role = if !link.joined {
+                "WAIT"
+            } else if link.hosting {
+                "HOST"
+            } else {
+                "GUEST"
+            };
+            let label = format!("{role}   {} ONLINE", link.players.count_ones());
+            ui.rect(21., 136., 196., 26., INK, 0.76);
+            ui.text(29., 143., 1.61, &label, MINT);
+        }
         let mut prompt = vec![];
         let tint = models::TINT[seat];
         if self.fighting() {
@@ -204,14 +216,19 @@ impl Trip<'_> {
                 },
             ));
         }
-        prompt.extend([("P", "PAUSE"), ("C", "VIEW"), ("F1", "HIDE")]);
+        if self.link.is_none() {
+            prompt.push(("P", "PAUSE"));
+        }
+        prompt.extend([("C", "VIEW"), ("F1", "HIDE")]);
         ui.veil([0., 650., 1280., 70.], 0.69, 0.74);
         ui.prompt(1246., 677., &prompt);
         let feedback = self
             .feedback
             .filter(|(_, t)| self.at().saturating_sub(*t) < 77)
             .map(|a| tag(a.0));
-        let message = if self.done() {
+        let message = if self.link.as_ref().is_some_and(|l| !l.joined) {
+            Some("SYNCHRONIZING PARTY")
+        } else if self.done() {
             Some(match g.state().stage {
                 Stage::Won => "SIGNAL LIT   /   EXPEDITION COMPLETE",
                 Stage::Frozen => "EXPEDITION LOST   /   FROZEN",

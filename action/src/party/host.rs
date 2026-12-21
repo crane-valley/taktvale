@@ -9,31 +9,7 @@ struct Link {
 
 impl Link {
     fn input_before(&mut self, tick: u32, end: Instant) -> io::Result<Command> {
-        let mut packet = [0; 9];
-        let mut read = 0;
-        let mut queued_only = false;
-        while read < packet.len() {
-            // All seats share one deadline. Later seats can still have a complete
-            // input in their socket buffers after a silent peer exhausted it.
-            if let Some(left) = end
-                .checked_duration_since(Instant::now())
-                .filter(|d| !d.is_zero())
-            {
-                self.stream.set_read_timeout(Some(left))?;
-            } else if !queued_only {
-                self.stream.set_nonblocking(true)?;
-                queued_only = true;
-            }
-            match self.stream.read(&mut packet[read..]) {
-                Ok(0) => return Err(invalid("Guest closed before submitting a turn")),
-                Ok(n) => read += n,
-                Err(e) if e.kind() == ErrorKind::Interrupted && !queued_only => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        if queued_only {
-            self.stream.set_nonblocking(false)?
-        }
+        let packet = read_before(&mut self.stream, end)?;
         decode_input(packet, self.binding, tick)
     }
 }

@@ -2,6 +2,8 @@
 
 Start with an [expedition](emberford.md). Edit the terrain, resources, routes, attacks or action timing in JSON. Capture a run, check a contact and share the inputs with another player. The native client and the action CLI consume the same mission and save format.
 
+[Host or join a local party](emberford-party.md) with the same mission and recordings. The commands below also work independently of a server.
+
 ## Send a field report
 
 Build the release executable from `viewer` with `cargo build --locked --release --no-default-features --bin taktvale-3d` and put it on the path. The following PowerShell 7 commands run without a window. Rendering requires a Vulkan device. Planning and comparison work without one.

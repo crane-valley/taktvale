@@ -14,7 +14,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 | Sample | What you can try on Windows and Linux |
 | --- | --- |
-| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md). |
+| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md) and [host a party](docs/emberford-party.md). |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
 | [Ridgewater](docs/ridgewater.md) | Trace herds near moving players. Request one region, apply a delta and measure recovery after packet loss in a local simulation. |
 | [Ridgewater trail](docs/ridgewater-trail.md) | Walk a valley, record a route or follow an animal by ID. Generate a field report with images directly from JSON. |

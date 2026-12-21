@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::{hint::black_box, time::Instant};
 use taktvale_action::{
     Action, Arena, Command, Side,
+    frontier::{Button as ActionButton, Input, crew},
     hunt::{Button, Command as Move, Orders},
     party,
     wire::{Request, Response},
@@ -137,5 +138,36 @@ fn main() {
         "decode_input":measure(||party::decode_input(black_box(packet),black_box(1),black_box(18740)).unwrap()),
         "encode_turn":measure(||party::encode_turn(black_box(orders)).unwrap()),
         "decode_turn":measure(||party::decode_turn(black_box(turn)).unwrap())});
+    let stroke = Input {
+        x: 1,
+        z: -1,
+        button: ActionButton::Heavy,
+    };
+    let choices = crew::Turn {
+        commands: [
+            stroke,
+            Input {
+                x: -1,
+                z: 1,
+                button: ActionButton::Use,
+            },
+            Input::default(),
+            Input {
+                x: 0,
+                z: -1,
+                button: ActionButton::Dodge,
+            },
+        ],
+        players: 11,
+    };
+    let packed = choices.encode().unwrap();
+    let input = crew::submission(1, 18740, stroke).unwrap();
+    assert_eq!(crew::Turn::decode(packed).unwrap(), choices);
+    assert_eq!(crew::admit(1, 18740, input).unwrap(), stroke);
+    report["expedition"] = json!({"input_bytes":input.len(),"turn_bytes":packed.len(),
+        "encode_input":measure(||crew::submission(black_box(1),black_box(18740),black_box(stroke)).unwrap()),
+        "decode_input":measure(||crew::admit(black_box(1),black_box(18740),black_box(input)).unwrap()),
+        "encode_turn":measure(||black_box(choices).encode().unwrap()),
+        "decode_turn":measure(||crew::Turn::decode(black_box(packed)).unwrap())});
     println!("{report}");
 }

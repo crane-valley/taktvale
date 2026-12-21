@@ -1,5 +1,6 @@
 //! One game client for interactive expeditions, recorded input and offscreen evidence.
 mod bench;
+mod coop;
 mod field;
 mod panel;
 mod report;
@@ -91,6 +92,7 @@ struct Trip<'a> {
     hide: bool,
     paused: bool,
     march: bool,
+    link: Option<coop::Link>,
     elapsed: u64,
     clock: u32,
     feedback: Option<(Effect, u32)>,
@@ -123,6 +125,7 @@ impl<'a> Trip<'a> {
             hide: false,
             paused: false,
             march: false,
+            link: None,
             elapsed: 0,
             clock: 0,
             feedback: None,
@@ -301,6 +304,9 @@ impl<'a> Trip<'a> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    if args.first().is_some_and(|op| op == "host" || op == "join") {
+        return coop::launch(args);
+    }
     let (slot, args) = match args {
         [flag, n, tail @ ..] if flag == "--slot" => (n.parse()?, tail),
         rest => (0, rest),
