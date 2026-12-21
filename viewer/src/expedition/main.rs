@@ -4,6 +4,7 @@ mod camp;
 mod capture;
 mod director;
 mod field;
+mod forest;
 mod frontier;
 mod gpu;
 mod grove;

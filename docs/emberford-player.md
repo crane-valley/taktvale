@@ -63,7 +63,7 @@ Use `--slot 0` through `--slot 3` after `frontier` to choose a traveler. The def
 | P or Tab, period | Pause and step a single input while paused. |
 | F1, F2, F3 | Hide the interface, inspect depth or show combat contacts. |
 
-The ground meshes follow the same triangle diagonals as the rules. Only authored solid props block travel. Decorative foliage, structures, wildlife and other travelers can overlap. The field clock stops during battle. Local combat poses, blade trails, hit zones and the guardian move into the den together. The field resumes after the celebration. These commands run locally. A recording is finalized on a normal exit and requires replay from the beginning when loaded.
+The ground meshes follow the same triangle diagonals as the rules. Both field scenes use [shared vegetation](ridgewater-trail.md#shared-vegetation) and report the same memory counters. Only authored solid props block travel. Decorative foliage, structures, wildlife and other travelers can overlap. The field clock stops during battle. Local combat poses, blade trails, hit zones and the guardian move into the den together. The field resumes after the celebration. These commands run locally. A recording is finalized on a normal exit and requires replay from the beginning when loaded.
 
 ## Measure a complete trip
 
@@ -71,7 +71,7 @@ The ground meshes follow the same triangle diagonals as the rules. Only authored
 
 `taktvale-3d --light dusk frontier bench 1` advances one tick per measured offscreen frame. Use a stride of 1 to 120, stopping at stage changes. The first frame includes mission setup in the client, GPU initialization and the initial page fill. After 12 warmup frames, the JSON separates simulation, scene assembly and GPU submission through completion. It includes up to 128 stage or page transitions, the 16 slowest frames above 1/60 s and the replay-checked result. Larger strides include more simulation work per image.
 
-Two Windows x64 release runs per tier on an RTX 4070 Ti drew 3,791 frames each at 1280 × 720 with dusk light, HUD, no readback and stride 1. The order was full, lean, full, lean. These measurements exclude display presentation, driver installation, network traffic and build time.
+Before shared vegetation, two Windows x64 release runs per tier on an RTX 4070 Ti drew 3,791 frames each at 1280 × 720 with dusk light, HUD, no readback and stride 1. The order was full, lean, full, lean. These measurements exclude display presentation, driver installation, network traffic and build time.
 
 | Tier | First frame ms | p50 ms | p99 ms | Maximum ms | Late frames |
 | --- | ---: | ---: | ---: | ---: | ---: |

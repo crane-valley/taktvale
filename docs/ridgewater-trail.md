@@ -50,6 +50,16 @@ Ground, water, trees and structures live in 32 m squares. Flowers, grass and ban
 
 The CPU prepares nearby pages ahead of travel. The renderer can upload one spare per frame and promote it on entry. A missing page is built on demand. Active pages participate in the color, shadow, reflection and indirect light passes. This procedural cache is independent of the [mesh archive](mesh-streaming.md). The retained terrain payload limits are 112 MiB on the CPU and 64 MiB on the GPU including spare pages. These limits exclude the rest of the scene, allocation overhead, temporary construction, staging, driver storage and render targets.
 
+## Shared vegetation
+
+[Ridgewater](ridgewater.md) and [Emberford](emberford-player.md) use one library of fir and maple crowns, grasses, reeds, star flowers, lupines and ferns. Each shape has three meshes. Root positions, orientations, widths, heights and tints come from the tile. A change to one reserved site cannot reroll distant plants on the same tile. The forge and shelter reserve ground under the floor, including before construction. These placements are decorative. Only the mission rules decide which props block travel.
+
+- The GPU keeps the models and a 32-byte record per root. A change to active pages refreshes the root table. There is room for 32,768 roots. A 4-byte index selects each visible instance. A camera move only needs the changed suffix of the draw order.
+- The lens, distance, plant size and quality tier choose the detail. The main view, reflected view and sun use the same pose and model. Off-camera trees can still cast shadows into the view. Trunks remain in the ground mesh for the indirect light grids. Leaves and stalks receive that light and cast directional shadows. The wildlife tracker uses approximate crowns to reject obstructed cameras. Check the resulting photograph when placing a camera by hand.
+- Inspect `pages.vegetation` in the benchmark. `roots` counts the active set, `drawn` the union across passes and `view_lod` the distant, middle and close counts for the view including reflections. `view_triangles` and `shadow_triangles` count submitted triangles per pass. `root_bytes` and `order_bytes` accumulate transfer sizes. `pages.bytes` counts active terrain vertices. `terrain_and_vegetation_bytes` adds the allocated plant buffers. `max_bytes` also includes spares at the high water mark.
+
+The shared geometry and tables fit within a 5 MiB reservation inside the 64 MiB limit. The CPU accounts for retained roots alongside vertex data. The GPU still processes visible instances each frame. Distant silhouettes change discretely when their detail changes.
+
 ## Local checks
 
 ```powershell
@@ -59,7 +69,7 @@ taktvale-3d --quality lean wilds bench 1024
 
 The benchmark warms 12 offscreen frames at tick zero. It distributes 12 to 1,800 measured frames over the entire route. The default world with 1,024 measured frames advances one tick per frame. Timing covers simulation, actor sampling, terrain, pose construction, drawing and waiting for GPU completion at 1280 × 720. It excludes setup, the HUD, presentation and image export. `crossings` records terrain page changes during measurement. These occur more often than the simulation's 64 m region changes.
 
-Six release processes per tier ran on an i5-13500 and an RTX 4070 Ti under Windows x64. Three pairs ran full first and three ran lean first. Each row gives the median of six per-process percentiles, the worst frame, the total frames above 1/60 s and the peak retained page payloads.
+Before shared vegetation, six release processes per tier ran on an i5-13500 and an RTX 4070 Ti under Windows x64. Three pairs ran full first and three ran lean first. Each row gives the median of six per-process percentiles, the worst frame, the total frames above 1/60 s and the peak retained page payloads.
 
 | Tier | p50 / p99 ms | Worst ms | Late / 6,144 | Late page changes / 48 | Peak CPU / GPU bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -69,3 +79,18 @@ Six release processes per tier ran on an i5-13500 and an RTX 4070 Ti under Windo
 All twelve replays reached the same state. After the initial fill, all 68 entering full pages and 44 entering lean pages per run came from prefetch. One pair accounted for 70 of the 71 late frames. That full run spent up to 107.71 ms inside renderer submission and completion. Only one late frame coincided with a change of pages, at tick 1,024, with no new upload. These measurements include scheduling effects. The cause of the stalls is unresolved. Do not infer a frame rate guarantee or a device limit from this route.
 
 A hidden window test presented nine frames on Windows and Linux under WSL, recording identical 54-tick routes across a region boundary. Each replay matched the CLI. Offscreen Vulkan checks on the same Windows GPU and Linux software rendering passed 25 portable comparisons covering the daylight, dusk, night, lean and tracked views, plus five strict dusk repeats per platform. The Markdown and routes matched. Two more portable views used traveler slot 2 and a 62,440 byte world with 2,490 legs. A mismatched manifest and an out-of-range camera were rejected.
+
+## Shared vegetation measurements
+
+Two pairs of Windows x64 release runs used a Core i5-13500 and an RTX 4070 Ti. Both used Vulkan at 1280 × 720, dusk, GPU completion per frame and no readback. The first pair ran the compact kit at `e4cb82b4` first. The second reversed the builds. Each process ran the same sample. Ridgewater used 1,024 frames without HUD and Emberford used 3,791 with HUD. The table gives the two full-tier results in milliseconds and peak resident terrain payloads including spares.
+
+| Route and build | p50 | p99 | Worst | Frames over 1/60 s | CPU bytes | GPU bytes |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Ridgewater before | 5.79, 5.72 | 9.45, 9.44 | 33.65 | 2 | 77,893,320 | 66,835,080 |
+| Ridgewater shared | 6.27, 6.22 | 9.87, 9.68 | 13.42 | 0 | 34,703,280 | 32,627,448 |
+| Emberford before | 6.00, 6.01 | 9.12, 9.13 | 12.45 | 0 | 76,632,480 | 66,912,960 |
+| Emberford shared | 6.28, 6.26 | 9.79, 9.73 | 19.52 | 1 | 33,912,120 | 31,922,208 |
+
+The denser vegetation cost frame time in these runs. Residency and cumulative traffic also differ. Emberford uploaded 44,973,360 terrain vertex bytes, 6,226,688 bytes of roots across nine fills and 82,552,200 bytes of draw indices. The older build sent 115,392,960 terrain vertex bytes in total. The new index traffic is a candidate for further work. The lean tier with shared models used at most 16,887,768 GPU bytes across both routes, with frame medians between 1.93 and 2.46 ms.
+
+All runs agreed on each route's final state. Across Windows and Linux software Vulkan, 32 portable image comparisons passed, including scripted and tracked shots. Thirteen frames repeated exactly on each device. Both clients presented nine hidden frames per platform and wrote matching short recordings. These results cover the sampled scenes. They do not establish a frame rate guarantee.

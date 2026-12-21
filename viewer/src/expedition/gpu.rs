@@ -4,6 +4,7 @@ use crate::{
     post,
 };
 
+mod canopy;
 pub(crate) mod pages;
 #[cfg(feature = "studio-ui")]
 pub(crate) mod panel;
@@ -17,7 +18,9 @@ pub const SOURCE: &str = concat!(
     "\n",
     include_str!("post.wgsl"),
     "\n",
-    include_str!("water.wgsl")
+    include_str!("water.wgsl"),
+    "\n",
+    include_str!("forest.wgsl")
 );
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
@@ -110,6 +113,7 @@ pub struct Gpu {
     world: Buffer,
     field: Field,
     pages: std::cell::RefCell<pages::Cache>,
+    grove: Option<std::cell::RefCell<canopy::Grove>>,
     mirror: Option<water::Mirror>,
     effects: Option<post::Effects>,
     pub(crate) post: Post,
@@ -157,6 +161,20 @@ fn pipeline(
         step_mode: VertexStepMode::Vertex,
         attributes,
     };
+    let roots = vertex_attr_array![4=>Uint32];
+    let layouts = [
+        layout,
+        VertexBufferLayout {
+            array_stride: 4,
+            step_mode: VertexStepMode::Instance,
+            attributes: &roots,
+        },
+    ];
+    let count = if matches!(vertex, "canopy" | "canopy_shadow") {
+        2
+    } else {
+        1
+    };
     let targets = [Some(ColorTargetState {
         format,
         blend: ui.then_some(BlendState::ALPHA_BLENDING),
@@ -168,7 +186,7 @@ fn pipeline(
         vertex: VertexState {
             module: shader,
             entry_point: Some(vertex),
-            buffers: &[layout],
+            buffers: &layouts[..count],
             compilation_options: Default::default(),
         },
         primitive: PrimitiveState::default(),
@@ -413,6 +431,34 @@ impl Gpu {
                 targets,
             }
         });
+        let grove = if geometry.forest {
+            let plant_pass = |frag, fmt, camera: &Buffer| {
+                let pipe = pipeline(&device, &shader, "canopy", Some(frag), fmt);
+                let group = bind_geometry(&pipe, camera);
+                (pipe, group)
+            };
+            let depth = pipeline(&device, &shader, "canopy_shadow", None, format);
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some("Forest shadow"),
+                layout: &depth.get_bind_group_layout(0),
+                entries: &[BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                }],
+            });
+            let passes = canopy::Pipelines {
+                sun: (depth, group),
+                view: plant_pass(entry, scene_format, &uniform),
+                reflection: mirror
+                    .as_ref()
+                    .map(|m| plant_pass("mirror", post::HDR, &m.uniform)),
+            };
+            Some(std::cell::RefCell::new(canopy::Grove::new(
+                &device, passes,
+            )?))
+        } else {
+            None
+        };
         let indexed = geometry
             .archive
             .as_ref()
@@ -439,6 +485,7 @@ impl Gpu {
             world,
             stream,
             pages: Default::default(),
+            grove,
             mirror,
             field,
             bounce,
@@ -572,7 +619,14 @@ impl Gpu {
         self.targets.size.width as f32 / self.targets.size.height as f32
     }
     pub fn page_stats(&self) -> Value {
-        self.pages.borrow().stats()
+        let mut stats = self.pages.borrow().stats();
+        if let Some(grove) = &self.grove {
+            let grove = grove.borrow();
+            stats["vegetation"] = grove.stats();
+            stats["terrain_and_vegetation_bytes"] =
+                json!(stats["bytes"].as_u64().unwrap() + grove.bytes() as u64);
+        }
+        stats
     }
 
     pub fn stream_stats(&self) -> serde_json::Value {
@@ -615,12 +669,24 @@ impl Gpu {
         };
         let anchor = crate::field::align(frame.focus);
         let mut pages = self.pages.borrow_mut();
-        if pages.prepare(&self.device, frame.moving, !settle)? {
+        let mut grove = self.grove.as_ref().map(|g| g.borrow_mut());
+        let reserve = grove.as_ref().map_or(0, |g| g.bytes());
+        let changed = pages.prepare(&self.device, frame.moving, !settle, reserve)?;
+        if changed {
             self.field.invalidate();
         }
         let mirror = self.mirror.as_ref().filter(|mirror| {
             specular != Reflections::Off && frame.lens.eye.1 > mirror.y + Lens::NEAR
         });
+        if let Some(g) = &mut grove {
+            g.prepare(
+                &self.queue,
+                frame,
+                self.look,
+                mirror.map(|m| water::flip(frame.lens, m.y)),
+                changed,
+            )?;
+        }
         let globals = |lens: Lens, post: Post, specular: Reflections| {
             let mut globals = Vec::with_capacity(lighting::BYTES as usize);
             for (v, w) in [
@@ -705,6 +771,9 @@ impl Gpu {
             }
             pass.set_vertex_buffer(0, actors.buffer.slice(..));
             pass.draw(0..actors.count, 0..1);
+            if let Some(g) = &grove {
+                g.shadow(&mut pass);
+            }
         }
         if self.bounce != Bounce::Off && frame.mode != Mode::Depth {
             self.field.update(
@@ -721,7 +790,14 @@ impl Gpu {
             );
         }
         if let Some(m) = mirror {
-            m.draw(&mut encoder, &self.world, self.count, &actors, &pages);
+            m.draw(
+                &mut encoder,
+                &self.world,
+                self.count,
+                &actors,
+                &pages,
+                grove.as_deref(),
+            );
         }
         let overlay = |pass: &mut RenderPass<'_>| {
             if let Some(ui) = &ui {
@@ -775,6 +851,9 @@ impl Gpu {
             pass.draw(0..actors.count, 0..1);
             pass.set_vertex_buffer(0, self.world.slice(..));
             pass.draw(0..3, 0..1);
+            if let Some(g) = &grove {
+                g.view(&mut pass);
+            }
             if self.effects.is_none() {
                 overlay(&mut pass);
             }
