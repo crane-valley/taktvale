@@ -1,10 +1,12 @@
 mod actors;
 mod battle;
 mod capture;
+mod field;
 mod gpu;
 mod grove;
 mod hud;
 mod landscape;
+mod light_room;
 mod lighting;
 mod math;
 mod mesh;
@@ -291,6 +293,7 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match lighting::configure(&args)? {
+        [op, path] if op == "lighting-lab" => light_room::run(Path::new(path)),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),

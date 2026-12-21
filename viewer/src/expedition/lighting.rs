@@ -6,11 +6,29 @@ const LAMPS: usize = 24;
 const FEET: usize = 12;
 pub const BYTES: u64 = (8 + 1 + 2 * LAMPS as u64 + FEET as u64) * 16;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Bounce {
+    Off,
+    On,
+    Only,
+}
+impl Bounce {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::On,
+            Self::On => Self::Only,
+            Self::Only => Self::Off,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Look {
     pub light: u8,
     pub clean: bool,
     pub lean: bool,
+    pub gi: Option<Bounce>,
 }
 static LOOK: OnceLock<Look> = OnceLock::new();
 
@@ -19,6 +37,10 @@ pub fn get() -> Look {
 }
 
 impl Look {
+    pub fn bounce(self) -> Bounce {
+        self.gi
+            .unwrap_or(if self.lean { Bounce::Off } else { Bounce::On })
+    }
     fn parse(args: &[String]) -> Result<(Self, &[String])> {
         let mut look = Self::default();
         let mut options = args;
@@ -31,6 +53,15 @@ impl Look {
                         "night" => 2,
                         _ => bail!("Expected day, dusk or night"),
                     };
+                    options = rest;
+                }
+                [flag, value, rest @ ..] if flag == "--gi" => {
+                    look.gi = Some(match value.as_str() {
+                        "on" => Bounce::On,
+                        "off" => Bounce::Off,
+                        "only" => Bounce::Only,
+                        _ => bail!("Expected on, off or only"),
+                    });
                     options = rest;
                 }
                 [flag, value, rest @ ..] if flag == "--quality" => {
@@ -52,7 +83,7 @@ impl Look {
     }
     pub fn record(self) -> serde_json::Value {
         serde_json::json!({"light":(["day","dusk","night"][self.light as usize]),
-            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean})
+            "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"gi":(["off","on","only"][self.bounce() as usize])})
     }
     pub fn sun(self) -> V {
         match self.light {
@@ -79,8 +110,7 @@ pub struct Lamp {
     pub tint: V,
     pub intensity: f32,
 }
-pub fn extend(globals: &mut Vec<u8>, static_lights: &[Lamp], moving: &Mesh) {
-    let look = get();
+pub fn extend(look: Look, globals: &mut Vec<u8>, static_lights: &[Lamp], moving: &Mesh) {
     let count = (static_lights.len() + moving.lights.len()).min(LAMPS);
     let mut vec4 = |v: V, w: f32| {
         for v in [v.0, v.1, v.2, w] {
@@ -116,7 +146,7 @@ mod tests {
             mesh.feet.push((V::default(), 1.));
         }
         let mut data = vec![0; 128];
-        extend(&mut data, &[], &mesh);
+        extend(Look::default(), &mut data, &[], &mesh);
         assert_eq!(data.len() as u64, BYTES);
         assert_eq!(
             f32::from_ne_bytes(data[136..140].try_into().unwrap()),
@@ -139,6 +169,12 @@ mod tests {
         let (look, rest) = Look::parse(&args).unwrap();
         assert!(look.clean && look.lean && look.light == 2);
         assert_eq!(rest, ["hunt", "demo"]);
+        assert_eq!(look.bounce(), Bounce::Off);
+        assert_eq!(Look::default().bounce(), Bounce::On);
+        assert_eq!(Bounce::On.next().next().next(), Bounce::On);
+        let (debug, _) = Look::parse(&["--gi".into(), "only".into()]).unwrap();
+        assert_eq!(debug.bounce(), Bounce::Only);
+        assert!(Look::parse(&["--gi".into(), "bad".into()]).is_err());
         assert!(Look::parse(&["--light".into(), "bad".into()]).is_err());
     }
 }

@@ -47,7 +47,7 @@ pub fn save(mut battle: Battle, tick: u32, path: &Path) -> Result<()> {
     ));
     manifest["shader"] = json!(format!(
         "{:x}",
-        Sha256::digest(include_bytes!("../scene.wgsl"))
+        Sha256::digest(crate::gpu::SOURCE.as_bytes())
     ));
     for (label, view) in CAMERAS {
         battle.camera.view = view;

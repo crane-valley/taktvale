@@ -81,7 +81,16 @@ impl<G: Screen> App<G> {
                     } else if code == Key::Escape {
                         event.exit();
                     } else if !k.repeat && g.controls().keys.insert(code) {
-                        g.button(code)?;
+                        if matches!(code, Key::F5 | Key::F6) {
+                            if let Some(gpu) = &mut self.gpu
+                                && let Some(window) = &self.window
+                            {
+                                let status = gpu.cycle_light(code == Key::F6);
+                                window.set_title(&format!("{} | {status}", g.title()));
+                            }
+                        } else {
+                            g.button(code)?;
+                        }
                     }
                 }
             }
@@ -130,6 +139,17 @@ impl<G: Screen> App<G> {
                 }
                 self.last = now;
                 if self.smoke {
+                    if let Some(gpu) = &mut self.gpu {
+                        match self.frames {
+                            1 | 2 | 8 => {
+                                gpu.cycle_light(false);
+                            }
+                            4 | 6 | 7 => {
+                                gpu.cycle_light(true);
+                            }
+                            _ => {}
+                        }
+                    }
                     match self.frames {
                         0 => g.button(Key::KeyP)?,
                         2 | 5 => g.button(Key::KeyC)?,
