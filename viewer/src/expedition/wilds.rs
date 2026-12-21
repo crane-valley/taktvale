@@ -1,5 +1,6 @@
 //! A playable observation trail. Gameplay uses the same integer inputs as the CLI.
 mod album;
+pub(crate) use album::retake;
 pub(crate) mod fauna;
 pub(crate) mod land;
 #[cfg(test)]

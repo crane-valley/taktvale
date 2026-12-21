@@ -1,25 +1,5 @@
 use super::*;
 
-pub(super) fn recipes(dir: &Path) -> Result<()> {
-    write(
-        &dir.join("effects.json"),
-        crate::particles::get().text().as_bytes(),
-    )?;
-    if let Some(asset) = crate::cover::boulder::get() {
-        write(&dir.join("boulder.obj"), &asset.bytes)?;
-    }
-    write(
-        &dir.join("cover.json"),
-        crate::cover::get().text().as_bytes(),
-    )?;
-    write(
-        &dir.join("trees.json"),
-        crate::forest::trees::get().text().as_bytes(),
-    )?;
-    let air = serde_json::to_string_pretty(&lighting::get().wind)? + "\n";
-    write(&dir.join("wind.json"), air.as_bytes())
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Track {
@@ -168,6 +148,9 @@ pub(super) fn shoot(
 ) -> Result<()> {
     ensure!(!dir.try_exists()?, "Use a new clip directory");
     let track = plan(tape, slot, n, camera)?;
+    render(tape, track, dir)
+}
+fn render(tape: &Save, track: Track, dir: &Path) -> Result<()> {
     let mut proof = Vec::new();
     track.walk(tape, |_, _, row| {
         proof.push(row);
@@ -175,7 +158,7 @@ pub(super) fn shoot(
     })?;
     let gpu = pollster::block_on(Gpu::new(None, &land::horizon()))?;
     fs::create_dir(dir)?;
-    recipes(dir)?;
+    let look = crate::look::save(dir, false, true)?;
     write(&dir.join("save.json"), &serde_json::to_vec(tape)?)?;
     write(
         &dir.join("shot.json"),
@@ -184,7 +167,7 @@ pub(super) fn shoot(
     let mut frames = vec![];
     let rate = 60 / track.step;
     let mut report = format!(
-        "# Expedition clip\n\n{} frames at {rate} fps, starting at boundary {}.\n\n[Camera](shot.json) · [Particle settings](effects.json) · [Wind](wind.json) · [Ground cover](cover.json) · [Trees](trees.json) · [Recording](save.json)\n",
+        "# Expedition clip\n\n{} frames at {rate} fps, starting at boundary {}.\n\n[Camera](shot.json) · [Lighting](look.json) · [Particle settings](effects.json) · [Wind](wind.json) · [Ground cover](cover.json) · [Trees](trees.json) · [Recording](save.json)\n",
         track.count, track.start
     );
     track.walk(tape,|trip,lens,row|{
@@ -200,8 +183,6 @@ pub(super) fn shoot(
         }
         Ok(())
     })?;
-    let mut look = lighting::get().record();
-    look["hud"] = json!(false);
     let manifest = json!({"track":track,"frames":frames,"fps":rate,"look":look,
         "adapter":gpu.info.name,"shader":capture::digest(gpu::SOURCE.as_bytes()),"models":crate::rig::identity()});
     write(&dir.join("REPORT.md"), report.as_bytes())?;
@@ -214,6 +195,9 @@ pub(super) fn shoot(
 }
 
 pub(super) fn verify_recipes(dir: &Path, manifest: &Value) -> Result<()> {
+    if crate::look::verify(dir, &manifest["look"])? {
+        return Ok(());
+    }
     let recipe = crate::particles::Recipe::read(&bounded(&dir.join("effects.json"), 65536)?)?;
     let wind = crate::wind::Weather::read(
         dir.join("wind.json")
@@ -239,7 +223,7 @@ pub(super) fn verify_recipes(dir: &Path, manifest: &Value) -> Result<()> {
     crate::cover::verify(dir, &manifest["look"])
 }
 
-pub(super) fn check(dir: &Path) -> Result<()> {
+fn checked(dir: &Path) -> Result<(Save, Track, Value)> {
     let record = verified(&dir.join("save.json"))?.save();
     let manifest: Value = serde_json::from_slice(&bounded(&dir.join("clip.json"), 2 << 20)?)?;
     let track: Track = serde_json::from_value(manifest["track"].clone())?;
@@ -270,9 +254,19 @@ pub(super) fn check(dir: &Path) -> Result<()> {
         i += 1;
         Ok(())
     })?;
+    Ok((record, track, manifest))
+}
+pub(super) fn retake(root: &Path, dir: &Path) -> Result<crate::look::Original> {
+    let (record, track, manifest) = checked(root)?;
+    let files = (0..track.count as usize).map(frame).collect();
+    render(&record, track, dir)?;
+    Ok(crate::look::Original::clip(manifest, files))
+}
+pub(super) fn check(dir: &Path) -> Result<()> {
+    let (_, track, _) = checked(dir)?;
     println!(
         "{}",
-        json!({"verified":i,"fps":60/track.step,"start":track.start})
+        json!({"verified":track.count,"fps":60/track.step,"start":track.start})
     );
     Ok(())
 }

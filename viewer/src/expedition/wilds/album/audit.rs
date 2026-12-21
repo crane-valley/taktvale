@@ -5,7 +5,7 @@ fn bounded(path: &Path, n: u64) -> Result<Vec<u8>> {
     ensure!(bytes.len() as u64 <= n, "Capture file exceeds size limit");
     Ok(bytes)
 }
-fn load(root: &Path) -> Result<(Value, Album)> {
+pub(super) fn load(root: &Path) -> Result<(Value, Album)> {
     let raw = bounded(&root.join("manifest.json"), 262144)?;
     let v: Value = serde_json::from_slice(&raw)?;
     let bytes = bounded(&root.join("world.json"), wilds::MAX_INPUT as u64)?;
@@ -18,8 +18,10 @@ fn load(root: &Path) -> Result<(Value, Album)> {
             && serde_json::from_value::<Album>(v["album"].clone())? == album,
         "World or camera evidence does not match the manifest"
     );
-    crate::forest::trees::verify(root, &v["lighting"])?;
-    crate::cover::verify(root, &v["lighting"])?;
+    if !crate::look::verify(root, &v["lighting"])? {
+        crate::forest::trees::verify(root, &v["lighting"])?;
+        crate::cover::verify(root, &v["lighting"])?;
+    }
     for k in ["binary", "shader"] {
         ensure!(
             v[k].as_str()

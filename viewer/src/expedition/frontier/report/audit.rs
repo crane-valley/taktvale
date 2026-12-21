@@ -1,6 +1,6 @@
 use super::*;
 
-fn check(root: &Path) -> Result<(Save, Story, Value)> {
+pub(super) fn check(root: &Path) -> Result<(Save, Story, Value)> {
     let end = verified(&root.join("save.json"))?;
     let record = end.save();
     let plan = Story::read(&root.join("story.json"))?;
@@ -27,7 +27,9 @@ fn check(root: &Path) -> Result<(Save, Story, Value)> {
             "Missing digest"
         );
     }
-    if manifest["look"].get("effects").is_some()
+    if manifest["look"].get("look_file").is_some()
+        || root.join("look.json").try_exists()?
+        || manifest["look"].get("effects").is_some()
         || manifest["look"].get("cover").is_some()
         || root.join("effects.json").try_exists()?
     {

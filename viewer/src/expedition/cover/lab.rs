@@ -101,13 +101,7 @@ pub(super) fn study(dir: &Path, orbit: Option<(&str, u32)>) -> Result<()> {
             "cover":gpu.page_stats()["vegetation"]["cover"]}));
         }
     }
-    let record = json!({"version":1,"frames_per_second":30,"adapter":gpu.info.name,"size":[W,H],"presentation":lighting::get().record(),"images":images});
-    if let Some(asset) = boulder::get() {
-        File::create_new(dir.join("boulder.obj"))?.write_all(&asset.bytes)?;
-    }
-    File::create_new(dir.join("trees.json"))?
-        .write_all(crate::forest::trees::get().text().as_bytes())?;
-    File::create_new(dir.join("cover.json"))?.write_all(get().text().as_bytes())?;
+    let record = json!({"version":1,"frames_per_second":30,"adapter":gpu.info.name,"size":[W,H],"presentation":crate::look::save(dir,false,true)?,"images":images});
     File::create_new(dir.join("study.json"))?.write_all(&serde_json::to_vec_pretty(&record)?)?;
     println!(
         "{}",

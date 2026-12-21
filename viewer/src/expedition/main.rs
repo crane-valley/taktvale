@@ -13,6 +13,7 @@ mod hud;
 mod landscape;
 mod light_room;
 mod lighting;
+mod look;
 mod lotus;
 mod math;
 mod meadow;
@@ -334,6 +335,7 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match lighting::configure(stream::configure(&args)?)? {
+        [op, rest @ ..] if op == "look" => look::run(rest),
         [op, rest @ ..] if op == "trees" => forest::trees::run(rest),
         [op, rest @ ..] if op == "cover" => cover::run(rest),
         [op, rest @ ..] if op == "effects" => particles::run(rest),
@@ -375,7 +377,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
+            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
         ),
     }
 }

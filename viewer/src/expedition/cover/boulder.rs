@@ -4,6 +4,7 @@ use crate::{mesh::Mesh, stream};
 pub const MAX: usize = 64 * 1024;
 pub const SLATE: &[u8] = include_bytes!("../../../vegetation/slate.obj");
 static MODEL: OnceLock<Boulder> = OnceLock::new();
+#[derive(Clone)]
 pub struct Boulder {
     pub bytes: Vec<u8>,
     data: Vec<u8>,
@@ -13,6 +14,9 @@ pub fn get() -> Option<&'static Boulder> {
 }
 pub fn summary() -> Value {
     get().map_or(Value::Null, Boulder::record)
+}
+pub(crate) fn fallback(v: Boulder) {
+    MODEL.get_or_init(|| v);
 }
 pub fn select(name: &str) -> Result<()> {
     let raw = if name == "slate" {

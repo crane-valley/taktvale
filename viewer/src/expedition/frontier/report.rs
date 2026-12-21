@@ -310,7 +310,7 @@ fn shoot(end: &Journal, slot: usize, story: Story, dir: &Path) -> Result<()> {
     let mut frames = vec![];
     let report = end.game().report();
     let mut notes = format!(
-        "# Emberford expedition\n\nTraveler {} · {} × {} · Boundary {} · {}\n\nFinal inventory · {} timber, {} stone, {} berries\n\nParty rewards · {}\n",
+        "# Emberford expedition\n\nTraveler {} · {} × {} · Boundary {} · {}\n\nFinal inventory · {} timber, {} stone, {} berries\n\nParty rewards · {}\n\n[Lighting](look.json) · [Wind](wind.json) · [Effects](effects.json) · [Ground cover](cover.json) · [Trees](trees.json)\n",
         slot + 1,
         size[0],
         size[1],
@@ -342,14 +342,12 @@ fn shoot(end: &Journal, slot: usize, story: Story, dir: &Path) -> Result<()> {
         frames.push(json!({"evidence":data,"pixels":capture::digest(&image),"pages":gpu.page_stats(),"terrain":t.terrain.borrow().stats()}));
         Ok(())
     })?;
-    let mut look = lighting::get().record();
-    look["hud"] = json!(story.hud);
+    let look = crate::look::save(dir, story.hud, true)?;
     let manifest = json!({"version":1,"slot":slot,"story":story,"run":report,"frames":frames,
         "look":look,"water":gpu.water_view(),"adapter":gpu.info.name,"models":crate::rig::identity(),
         "binary":capture::digest(&fs::read(std::env::current_exe()?)?),"shader":capture::digest(gpu::SOURCE.as_bytes())});
     write(&dir.join("save.json"), &serde_json::to_vec(&record)?)?;
     write(&dir.join("story.json"), &serde_json::to_vec_pretty(&story)?)?;
-    clip::recipes(dir)?;
     write(&dir.join("REPORT.md"), notes.as_bytes())?;
     write(&dir.join("manifest.json"), &serde_json::to_vec(&manifest)?)?;
     println!(
@@ -360,6 +358,29 @@ fn shoot(end: &Journal, slot: usize, story: Story, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn retake(root: &Path, dir: &Path, is_clip: bool) -> Result<crate::look::Original> {
+    if is_clip {
+        return clip::retake(root, dir);
+    }
+    let (record, plan, manifest) = audit::check(root)?;
+    let slot = serde_json::from_value::<usize>(manifest["slot"].clone())?;
+    let original = crate::look::Original::report(
+        root,
+        manifest,
+        plan.size(),
+        plan.views
+            .iter()
+            .map(|v| format!("shot-{}.png", v.shot.name))
+            .collect(),
+    )?;
+    shoot(
+        &record.verify().map_err(anyhow::Error::msg)?,
+        slot,
+        plan,
+        dir,
+    )?;
+    Ok(original)
+}
 fn gusts(record: &Save, slot: usize, boundary: u32) -> Result<Value> {
     let mut trip = Trip::new(&record.mission, slot)?;
     trip.pilot = Pilot::Replay;

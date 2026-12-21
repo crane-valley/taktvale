@@ -185,7 +185,7 @@ fn render(p: Plan, slot: u8, script: Album, path: &Path) -> Result<()> {
     fs::create_dir(path)?;
     let mut frames = vec![];
     let mut report = format!(
-        "# Ridgewater field notes\n\nTraveler {} · {} × {} · {} views\n",
+        "# Ridgewater field notes\n\nTraveler {} · {} × {} · {} views\n\n[Lighting](look.json) · [Wind](wind.json) · [Ground cover](cover.json) · [Trees](trees.json)\n",
         slot + 1,
         size[0],
         size[1],
@@ -225,19 +225,11 @@ fn render(p: Plan, slot: u8, script: Album, path: &Path) -> Result<()> {
         frames.push(json!({"name":name,"tick":cue.tick,"at":at,"state":state,"nearest":nearest,"subject":subject,"lens":lens.record(),
             "actors":actors.len(),"pixels":capture::digest(&image),"gpu":gpu.page_stats(),"terrain":walk.terrain.borrow().stats()}));
     }
-    let mut lighting = lighting::get().record();
-    lighting["hud"] = json!(false);
-    lighting["boulder"] = Value::Null;
+    let lighting = crate::look::save(path, false, false)?;
     let result = json!({"version":1,"world":p,"slot":slot,"album":script,"frames":frames,
         "lighting":lighting,"water":gpu.water_view(),"adapter":gpu.info.name,
         "binary":capture::digest(&fs::read(std::env::current_exe()?)?),
         "shader":capture::digest(gpu::SOURCE.as_bytes()),"models":crate::rig::identity()});
-    put(path, "cover.json", crate::cover::get().text().as_bytes())?;
-    put(
-        path,
-        "trees.json",
-        crate::forest::trees::get().text().as_bytes(),
-    )?;
     put(path, "world.json", &serde_json::to_vec(&p)?)?;
     put(path, "album.json", &serde_json::to_vec_pretty(&script)?)?;
     put(path, "REPORT.md", report.as_bytes())?;
@@ -250,6 +242,23 @@ fn render(p: Plan, slot: u8, script: Album, path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn retake(root: &Path, dir: &Path) -> Result<crate::look::Original> {
+    let (data, album) = audit::load(root)?;
+    let slot = serde_json::from_value::<u8>(data["slot"].clone())?;
+    let world = Plan::read(&serde_json::to_vec(&data["world"])?).map_err(anyhow::Error::msg)?;
+    let original = crate::look::Original::report(
+        root,
+        data,
+        album.size(),
+        album
+            .cues
+            .iter()
+            .map(|v| format!("shot-{}.png", v.shot.name))
+            .collect(),
+    )?;
+    render(world, slot, album, dir)?;
+    Ok(original)
+}
 fn bench(p: Plan, slot: u8, frames: u32) -> Result<()> {
     ensure!(
         (12..=1800).contains(&frames),

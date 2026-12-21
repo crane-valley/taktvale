@@ -154,6 +154,9 @@ const HEIGHTS: [f32; 6] = [-0.068, 0.041, 0.26, 0.52, 0.76, 0.994];
 pub fn get() -> &'static Profile {
     ACTIVE.get_or_init(|| Profile::read(SOURCE).expect("checked tree profile"))
 }
+pub(crate) fn fallback(v: Profile) {
+    ACTIVE.get_or_init(|| v);
+}
 pub fn select(name: &str) -> Result<()> {
     let p = Profile::load(name)?;
     p.check_budget()?;
@@ -180,6 +183,11 @@ fn form(name: &str) -> Result<Form> {
     }
 }
 impl Profile {
+    pub(crate) fn checked(bytes: &[u8]) -> Result<Self> {
+        let p = Self::read(bytes)?;
+        p.check_budget()?;
+        Ok(p)
+    }
     fn read(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() <= MAX, "Tree profile exceeds 16 KiB");
         let mut p: Self = serde_json::from_slice(bytes)?;

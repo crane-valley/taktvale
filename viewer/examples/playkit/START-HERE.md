@@ -59,6 +59,34 @@ The sample plan follows a hart. Try
 `./taktvale-3d --light dusk wilds album cameras/ridgewater.json ../herd scenes/ridgewater.json`.
 Rules and planning run without a GPU. Taking pictures requires Vulkan.
 
+## Change a visual effect and show the difference
+
+The Emberford and Ridgewater launchers read `looks/valley`. Keep
+this folder as a reference. From the extracted kit, give your agent
+this task.
+
+> At the campfire, raise the cinder rate from 27 to 77 per second.
+> Preserve the camera, wind, light, timing and save. Show me the
+> same moment before and after, report the number of changed frames
+> and confirm that the undo reproduces the original pictures.
+
+```sh
+./taktvale-3d --look looks/valley frontier clip 560 15 2 hearth ../before
+./taktvale-3d --look ../before look set /effects/emitters/cinders/rate_hz 77 ../more
+./taktvale-3d --look ../more look retake ../before ../after
+./taktvale-3d --look ../more look set /effects/emitters/cinders/rate_hz 27 ../undo
+./taktvale-3d --look ../undo look retake ../before ../back
+```
+
+Use fresh folders for all outputs. Open `REPORT.md` in each clip.
+Inspect `../after/retake.json` and `../back/retake.json`. The second
+should list no field changes and zero changed frames on the same
+build and device. Use `./taktvale-3d look retake ../before ../repeat`
+to repeat the original capture directly. To play the full mission with
+the edit, run `./taktvale-3d --look ../more frontier play scenes/emberford.json`.
+The clip has no HUD. To enable it for play, set `/look/hud` to `true`
+in a separate copy first.
+
 ## Test a local party
 
 The following commands use four client processes and one headless
