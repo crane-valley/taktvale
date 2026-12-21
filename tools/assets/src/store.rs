@@ -122,7 +122,7 @@ fn absent(path: &Path) -> Result<bool> {
 }
 
 #[cfg(windows)]
-fn within(path: &Path, root: &Path) -> bool {
+pub(crate) fn within(path: &Path, root: &Path) -> bool {
     let mut parts = path.components();
     root.components().all(|root_part| {
         parts.next().is_some_and(|part| {
@@ -135,7 +135,7 @@ fn within(path: &Path, root: &Path) -> bool {
 }
 
 #[cfg(not(windows))]
-fn within(path: &Path, root: &Path) -> bool {
+pub(crate) fn within(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
 }
 
@@ -178,7 +178,8 @@ impl Store {
         let parent = input.parent().context("Input must name a file")?;
         let name = input.file_name().context("Input must name a file")?;
         let canonical_parent = directory(parent)?;
-        self.publish(regular(&canonical_parent.join(name))?, None)
+        let source = regular(&canonical_parent.join(name))?;
+        self.publish(|staged| scan(source, None, |_, block| Ok(staged.write_all(block)?)))
     }
 
     pub fn verify(&self, expected: &Identity) -> Result<()> {
@@ -216,15 +217,26 @@ impl Store {
 
     pub fn cache(&self, cache: &Self, expected: &Identity) -> Result<(Status, u64)> {
         disjoint(self.root(), cache.root())?;
-        expected.validate()?;
-        let path = cache.path(expected);
-        if !absent(&path)? {
-            cache.verify(expected)?;
+        if cache.verified_hit(expected)? {
             return Ok((Status::Existing, 0));
         }
+        let source = self.object(expected)?;
         cache
-            .publish(self.object(expected)?, Some(expected))
+            .publish(|staged| {
+                scan(source, Some(expected), |_, block| {
+                    Ok(staged.write_all(block)?)
+                })
+            })
             .map(|(_, status)| (status, expected.bytes()))
+    }
+
+    pub(crate) fn verified_hit(&self, expected: &Identity) -> Result<bool> {
+        expected.validate()?;
+        if absent(&self.path(expected))? {
+            return Ok(false);
+        }
+        self.verify(expected)?;
+        Ok(true)
     }
 
     fn object(&self, expected: &Identity) -> Result<File> {
@@ -243,7 +255,11 @@ impl Store {
         self.0.join(identity.digest())
     }
 
-    fn publish(&self, source: File, expected: Option<&Identity>) -> Result<(Identity, Status)> {
+    /// Capture returns the checked identity of exactly what it wrote to the staging file.
+    pub(crate) fn publish(
+        &self,
+        capture: impl FnOnce(&mut File) -> Result<Identity>,
+    ) -> Result<(Identity, Status)> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let unique = NONCE.fetch_add(1, Ordering::Relaxed);
         let path = self
@@ -253,7 +269,7 @@ impl Store {
         let pending = Pending(path);
         // Drop the file handle before removing the staged path on error.
         let mut staged = file;
-        let id = scan(source, expected, |_, block| Ok(staged.write_all(block)?))?;
+        let id = capture(&mut staged)?;
         staged.sync_all()?;
         drop(staged);
         let destination = self.path(&id);
@@ -271,7 +287,7 @@ impl Store {
     }
 }
 
-fn scan(
+pub(crate) fn scan(
     mut input: File,
     expected: Option<&Identity>,
     mut use_block: impl FnMut(u64, &[u8]) -> Result<()>,

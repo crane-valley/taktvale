@@ -51,6 +51,71 @@ copies that payload once. The second revalidates the cache and reports
 zero transferred bytes. Replace `$store` in the last command with an
 empty, existing directory to check offline reuse.
 
+## Verify selected byte ranges
+
+Use [a range layout](examples/fir-creek-ranges.json) to give an agent a
+short list of named spans. The example describes one mesh page and three
+texture mips in the [pinned forest pack](../../docs/forest-pack.md).
+The tool treats them as opaque bytes. The renderer keeps its existing
+TVF reader. Use separate, local directories for original data, generated
+manifests and the disposable chunk cache.
+
+```text
+taktvale-assets index-ranges LAYOUT SOURCE STORE
+taktvale-assets hash-range SOURCE OFFSET BYTES
+taktvale-assets fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID
+```
+
+Use the build above and set `$Pack` to the absolute path of the TVF.
+The example keeps the trusted manifest digest alongside the layout in
+this guide. For a new layout, authorize the new digest in a trusted
+release or build record before passing it to consumers.
+
+```powershell
+$layout = (Resolve-Path 'tools/assets/examples/fir-creek-ranges.json').Path
+$dir = Join-Path ([IO.Path]::GetTempPath()) ("ranges-" + [guid]::NewGuid())
+$index = Join-Path $dir 'index'
+$chunks = Join-Path $dir 'chunks'
+$null = New-Item -ItemType Directory -Path $index,$chunks
+$built = & $exe index-ranges $layout $Pack $index | ConvertFrom-Json
+$expected = '6c5dc125b484494d0027ab540bf009768187ff4dbc33516464490bcbe5109a3c'
+if (!$built.ok -or $built.manifest.digest -ne $expected) { throw 'Unexpected range manifest' }
+$manifest = Join-Path $index $expected
+& $exe fetch-range $manifest $expected $Pack $chunks fir-0-lod-1
+& $exe fetch-range $manifest $expected (Join-Path $dir 'offline') $chunks fir-0-lod-1
+```
+
+The first fetch stages 909,396 bytes and publishes only after a length
+and digest check. The second verifies the cached object and reads zero
+source bytes. To get the exact local filename, join the cache path with
+`range.stored.digest` after success. A racing publisher can report
+`existing` after transferring bytes to its own staging file.
+
+- The layout specifies `version` 1, `target`, a complete trusted source
+  identity and a nonempty array of `chunks`. A chunk has a unique `id`,
+  `kind`, zero-based `offset` and positive `bytes`. IDs are at most 96
+  ASCII lowercase letters, digits, dots, underscores or hyphens and
+  start with a letter or digit. Use `common_data` for `common`, or
+  `material_mip` and `mesh_page` for `client`.
+- `index-ranges` validates all bounds before scanning the source once,
+  including gaps. It verifies the full source and derives exact BLAKE3-256
+  identities for the selected bytes during that scan. It writes a
+  version 1 JSON manifest to the local store in ascending offset order.
+  Each record replaces `bytes` with `stored`, `codec` (`raw`) and
+  `decoded_bytes`. Compressed texture blocks retain their original bytes.
+  `hash-range` reports a single span for authoring and testing.
+- `fetch-range` verifies the supplied digest over the exact manifest
+  bytes before parsing. On a cache miss it checks the source length
+  and reads only the named range in blocks of at most 64 KiB. Its
+  `source_full_verified` field is false. A different range can change
+  undetected. A hash supplied alongside an untrusted file cannot
+  authorize that file. Preserve the published JSON bytes including
+  line endings.
+- Both JSON inputs are limited to 1 MiB each. Use at most 4,096 disjoint
+  spans of at most 64 MiB each, within a source of at most 4 GiB.
+  Unexpected fields, overlapping spans and conflicting identities fail.
+  Codecs, remote reads and official distribution formats remain open.
+
 ## Derive a cook key
 
 Keep the recipe outside the description directory. The example uses

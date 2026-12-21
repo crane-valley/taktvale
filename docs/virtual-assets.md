@@ -92,8 +92,9 @@ verification, closure materialization and [non-shader cook keys](../tools/assets
 Its dependencies are independent of the renderer and the game server.
 Keep the editable documents, durable originals and disposable cache in
 three separate directories. Descriptions never select a storage path.
-The CLI verifies complete raw objects, including on cache hits. The
-partial distribution and remote workflows below remain open.
+The CLI verifies complete raw objects, including on cache hits. It can
+also [index and fetch selected ranges](#local-range-checks) from local
+files. Remote delivery remains open.
 
 ### Windows and Linux replay
 
@@ -179,6 +180,38 @@ Invalidate it on a change. Validate decoded size and structure. Use
 controlled samples to compare CPU and GPU output. Avoid a routine
 GPU-to-CPU readback for every subsequent use of trusted resident data.
 An overall file digest alone cannot validate a partial fetch.
+
+### Local range checks
+
+Follow the [range CLI example](../tools/assets/README.md#verify-selected-byte-ranges)
+on Windows and Linux. A trusted [layout](../tools/assets/examples/fir-creek-ranges.json)
+names four spans of the same 540,542,528-byte TVF used in the replay
+check above. The indexing step covers the full source once. The fetch
+step checks the manifest and each requested span independently.
+
+| ID | Offset | Stored bytes |
+| --- | ---: | ---: |
+| `fir-0-spray-color-mip-5` | 149,591,256 | 4,096 |
+| `fir-0-spray-normal-mip-5` | 155,183,656 | 4,096 |
+| `fir-0-spray-surface-mip-5` | 160,776,056 | 4,096 |
+| `fir-0-lod-1` | 181,640,824 | 909,396 |
+
+The 1,101-byte manifests matched exactly on Windows x64 and Linux x64
+under WSL. Both produced BLAKE3-256
+`6c5dc125b484494d0027ab540bf009768187ff4dbc33516464490bcbe5109a3c`.
+Fetching all four entries into empty caches read 921,684 source bytes
+per system. All four payloads matched across systems and matched
+independent SHA-256 checks of the original spans. Repeat with a missing
+source to check four verified hits and zero transferred bytes.
+[Tests](../tools/assets/tests/range.rs) cover concurrent publication,
+failure during indexing, corruption, a changed gap, a changed selected
+span and an unavailable source.
+
+This experiment can index a subset of a file. It does not check the
+semantic structure of mesh or texture data. The renderer still uses
+the TVF directory and its original checksums. An authenticated delivery
+channel, independent decoding and a complete distribution format remain
+open.
 
 ### Storage trial
 
