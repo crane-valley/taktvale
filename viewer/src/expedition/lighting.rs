@@ -146,6 +146,10 @@ impl Look {
         let mut options = args;
         loop {
             match options {
+                [flag, value, rest @ ..] if flag == "--effects" => {
+                    crate::particles::select(value)?;
+                    options = rest;
+                }
                 [flag, value, rest @ ..] if flag == "--wind" => {
                     look.wind = crate::wind::Weather::read(value)?;
                     options = rest;
@@ -243,7 +247,7 @@ impl Look {
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
-        serde_json::json!({"wind":self.wind,"light":(["day","dusk","night"][self.light as usize]),
+        serde_json::json!({"effects":crate::particles::get().summary(),"wind":self.wind,"light":(["day","dusk","night"][self.light as usize]),
             "water":match self.planar {Some(true)=>"planar",Some(false)=>"field",None=>"auto"},
             "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"reflections":self.specular().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
     }

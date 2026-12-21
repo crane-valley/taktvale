@@ -51,7 +51,7 @@ fn update(
 ) {
     let s = h.state();
     let zones = h.zones(s.boss, tick);
-    effects.retain(|fx| tick.saturating_sub(fx.tick) < 35);
+    effects.retain(|fx| tick.saturating_sub(fx.tick) < crate::particles::CONTACT_TICKS);
     for (trail, member) in trails.iter_mut().zip(&s.members) {
         trail.update(h, member, tick);
     }

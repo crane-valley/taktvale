@@ -22,7 +22,9 @@ pub const SOURCE: &str = concat!(
     "\n",
     include_str!("water.wgsl"),
     "\n",
-    include_str!("forest.wgsl")
+    include_str!("forest.wgsl"),
+    "\n",
+    include_str!("particles.wgsl")
 );
 use crate::math::{Lens, V};
 use crate::mesh::Mesh;
@@ -105,6 +107,9 @@ pub struct Gpu {
     device: Device,
     queue: Queue,
     air: crate::wind::gpu::Air,
+    particles: std::cell::OnceCell<crate::particles::gpu::Particles>,
+    shader: ShaderModule,
+    scene_format: TextureFormat,
     shadow: TextureView,
     uniform: Buffer,
     sun_pipeline: RenderPipeline,
@@ -503,6 +508,9 @@ impl Gpu {
             lamps: geometry.lights.clone(),
             count,
             air,
+            particles: Default::default(),
+            shader,
+            scene_format,
             shadow,
             uniform,
             sun_pipeline,
@@ -628,6 +636,9 @@ impl Gpu {
     pub fn page_stats(&self) -> Value {
         let mut stats = self.pages.borrow().stats();
         stats["wind"] = self.air.stats();
+        if let Some(p) = self.particles.get() {
+            stats["particles"] = p.stats();
+        }
         if let Some(grove) = &self.grove {
             let grove = grove.borrow();
             stats["vegetation"] = grove.stats();
@@ -758,6 +769,26 @@ impl Gpu {
             frame.focus,
             &frame.moving.gusts,
         );
+        let active = frame.mode == Mode::Colour
+            && self.bounce != Bounce::Only
+            && specular != Reflections::Only
+            && !self.controlled
+            && !frame.moving.sources.is_empty()
+            && !crate::particles::get().emitters.is_empty();
+        if active {
+            self.particles.get_or_init(|| {
+                crate::particles::gpu::Particles::new(
+                    &self.device,
+                    &self.shader,
+                    &self.uniform,
+                    &self.air,
+                    self.scene_format,
+                )
+            });
+        }
+        if let Some(p) = self.particles.get() {
+            p.prepare(&self.queue, &mut encoder, frame, active);
+        }
         let actors =
             self.studio
                 .apply(&self.device, &self.queue, &mut encoder, frame.moving, &wind)?;
@@ -868,6 +899,9 @@ impl Gpu {
             pass.draw(0..3, 0..1);
             if let Some(g) = &grove {
                 g.view(&mut pass);
+            }
+            if let Some(p) = self.particles.get() {
+                p.draw(&mut pass);
             }
             if self.effects.is_none() {
                 overlay(&mut pass);

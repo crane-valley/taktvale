@@ -38,6 +38,22 @@ Append a [mission file](../action/examples/emberford.json) to `report DIR`, `fra
 - Story version 1 allows 1 to 8 views in nondecreasing boundary order, up to 16 KiB. Choose a height of 720, 1080 or 1440 at 16:9. Toggle `hud` and `guides` independently. Choose distinct shot names of 1 to 32 lowercase ASCII letters, digits or hyphens.
 - Set `eye` and `target` to an anchor plus an offset in meters along X, Y and Z. Y is up. Use `traveler`, `p1` through `p4`, or `site-` followed by a site ID. The encounter adds `guardian`, `crown` and `shell`. Keep the eye above terrain and water, within 42 m of the observed traveler or den. Keep the target within 50 m of the same center. Choose a vertical field of view from 12° to 110° and roll from −180° to 180°. Check the actual image for occlusion by buildings, trees and other actors.
 
+## Capture motion
+
+Use [particle recipes and clips](particles.md) for moving effects.
+The following examples use the sample mission. The first starts after
+the campfire is lit. The second spans the first crown hit in that run.
+
+```sh
+taktvale-3d --light night frontier clip 470 120 2 hearth stove
+taktvale-3d --light dusk frontier clip 935 180 1 contact first-strike
+taktvale-3d frontier clip-check first-strike
+```
+
+The [shared wind](wind.md) drives both the character and the surroundings.
+A report or clip includes `effects.json` and `wind.json` beside the
+recording. Pass those files explicitly when repeating a tuned shot.
+
 ## Take control and resume
 
 ```powershell

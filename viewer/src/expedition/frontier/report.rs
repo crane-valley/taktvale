@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 mod audit;
+mod clip;
 
 const PLAN_BYTES: usize = 16_384;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -187,10 +188,10 @@ fn scene(t: &Trip<'_>, name: &str) -> Cue {
         ),
         "contact" => t.cue(
             name,
-            "guardian",
-            V(6.93, 1.47, 6.08),
-            V(0., 0.08, 0.92),
-            54.,
+            "crown",
+            V(-4.81, 1.18, 6.12),
+            V(-0.16, -0.41, 0.24),
+            46.,
         ),
         "victory" => t.cue(name, "guardian", V(5.2, 1.1, -8.45), V(0., -0.73, 0.), 52.),
         "signal" => t.cue(
@@ -348,6 +349,7 @@ fn shoot(end: &Journal, slot: usize, story: Story, dir: &Path) -> Result<()> {
         "binary":capture::digest(&fs::read(std::env::current_exe()?)?),"shader":capture::digest(gpu::SOURCE.as_bytes())});
     write(&dir.join("save.json"), &serde_json::to_vec(&record)?)?;
     write(&dir.join("story.json"), &serde_json::to_vec_pretty(&story)?)?;
+    clip::recipes(dir)?;
     write(&dir.join("REPORT.md"), notes.as_bytes())?;
     write(&dir.join("manifest.json"), &serde_json::to_vec(&manifest)?)?;
     println!(
@@ -365,11 +367,11 @@ fn gusts(record: &Save, slot: usize, boundary: u32) -> Result<Value> {
     trip.seek(boundary)?;
     let lens = trip.camera_view(16. / 9.);
     let weather = lighting::get().wind;
-    trip.frame(lens,false,false,|frame|{
-        let mut grid=crate::wind::Volume::default();
-        grid.refresh(weather,frame.seconds,frame.focus,&frame.moving.gusts);
-        let members=(0..4).map(|i|{
-            let at=trip.feet(i)+Y*1.25;
+    trip.frame(lens, false, false, |frame| {
+        let mut grid = crate::wind::Volume::default();
+        grid.refresh(weather, frame.seconds, frame.focus, &frame.moving.gusts);
+        let members = (0..4).map(|i| {
+            let at = trip.feet(i) + Y * 1.25;
             json!({"slot":i,"at":at.array(),"velocity_mps":grid.velocity(at).array()})
         }).collect::<Vec<_>>();
         Ok(json!({"boundary":boundary,"state":trip.game().digest(),"trace":trip.game().trace(),
@@ -379,6 +381,15 @@ fn gusts(record: &Save, slot: usize, boundary: u32) -> Result<Value> {
 
 pub(super) fn run(args: &[String], slot: usize) -> Result<()> {
     match args {
+        [op, start, count, step, camera, dir, rest @ ..] if op == "clip" => {
+            let tape = play(&mission(rest)?)?.save();
+            clip::shoot(&tape, slot, [start, count, step], camera, Path::new(dir))
+        }
+        [op, file, start, count, step, camera, dir] if op == "clip-save" => {
+            let tape = verified(Path::new(file))?.save();
+            clip::shoot(&tape, slot, [start, count, step], camera, Path::new(dir))
+        }
+        [op, dir] if op == "clip-check" => clip::check(Path::new(dir)),
         [op, rest @ ..] if op == "shots" => {
             let record = play(&mission(rest)?)?;
             println!(
@@ -439,7 +450,7 @@ pub(super) fn run(args: &[String], slot: usize) -> Result<()> {
         [op, a, b] if op == "compare" => audit::compare(a, b, false),
         [op, f, a, b] if op == "compare" && f == "--portable" => audit::compare(a, b, true),
         _ => bail!(
-            "Expected frontier [--slot N] play | demo | record NEW | replay SAVE | resume SAVE NEW | smoke NEW | march NEW | bench STRIDE | shots | report DIR | review SAVE DIR | album PLAN DIR | retake SAVE PLAN DIR | frame TICK DIR | gusts TICK | gusts-save SAVE TICK | compare [--portable] DIR DIR. Append a mission file to commands without a save or comparison."
+            "Expected frontier [--slot N] play | demo | record NEW | replay SAVE | resume SAVE NEW | smoke NEW | march NEW | bench STRIDE | shots | report DIR | review SAVE DIR | album PLAN DIR | retake SAVE PLAN DIR | frame TICK DIR | clip START COUNT STEP CAMERA DIR | clip-save SAVE START COUNT STEP CAMERA DIR | clip-check DIR | gusts TICK | gusts-save SAVE TICK | compare [--portable] DIR DIR. Append a mission file to commands without a save or comparison."
         ),
     }
 }
