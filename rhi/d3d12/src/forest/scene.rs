@@ -421,6 +421,81 @@ mod tests {
 
     #[test]
     #[ignore = "run with Windows Graphics Tools on the software adapter"]
+    fn batch_slices_keep_distinct_addresses_checks_and_lifetimes() -> Result<()> {
+        let mut pages = Pages::default();
+        let mut upload = Upload::new(Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        })?;
+        let d = &upload.inner.platform.device;
+        let slot = upload.inner.queue.active()?;
+        let a = Arc::new(vec![0; 120]);
+        let mut b = vec![0; 156];
+        b[144] = 3;
+        let b = Arc::new(b);
+        let draws = [
+            MeshDraw {
+                key: 5,
+                page: &a,
+                material: "a",
+                vertices: 0..108,
+                indices: 108..120,
+                instances: 0..1,
+            },
+            MeshDraw {
+                key: 6,
+                page: &b,
+                material: "b",
+                vertices: 0..144,
+                indices: 144..156,
+                instances: 0..1,
+            },
+        ];
+        let frame = Frame {
+            instances: &[],
+            draws: [&draws; 5],
+            resident: &[5, 6],
+            cameras: &[],
+            wind: None,
+            jobs: &[],
+            sprites: 0,
+            draw_particles: false,
+            reflect: false,
+            bounce_passes: None,
+            scatter: false,
+            optical: false,
+        };
+        pages.begin(slot, frame.resident);
+        pages.start_pages(d, slot, &frame)?;
+        assert_eq!((pages.work.pages, pages.work.bytes), (2, 276));
+        let base = pages.get(d, slot, &draws[0])?;
+        assert_eq!(pages.get(d, slot, &draws[1])?, base + 120);
+        let short = MeshDraw {
+            key: 6,
+            page: &b,
+            material: "b",
+            vertices: 36..144,
+            indices: 144..156,
+            instances: 0..1,
+        };
+        assert!(pages.get(d, slot, &short).is_err());
+        pages.begin(slot, &[6]);
+        assert_eq!(pages.stats()["retained_batch_bytes"], 120);
+        assert!(pages.get(d, slot, &draws[0]).is_err());
+        assert_eq!(pages.get(d, slot, &draws[1])?, base + 120);
+        pages.begin(slot, &[]);
+        assert_eq!(pages.stats()["retained_batch_bytes"], 0);
+        pages.begin(slot, frame.resident);
+        pages.start_pages(d, slot, &frame)?;
+        assert_eq!(pages.work.bytes, 0);
+        pages.get(d, slot, &draws[0])?;
+        assert_eq!(pages.work.bytes, 120);
+        pages.begin(slot, &[]);
+        upload.flush()
+    }
+
+    #[test]
+    #[ignore = "run with Windows Graphics Tools on the software adapter"]
     fn a_partial_material_upload_cannot_be_submitted() -> Result<()> {
         let mut upload = Upload::new(Options {
             adapter: crate::Adapter::Warp,
