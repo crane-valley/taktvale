@@ -1,12 +1,40 @@
 # Fir Creek on the Taktvale Direct3D 12 renderer
 
-The Windows x64 trial can render the complete [forest](fir-creek.md) through
-the engine's own direct queue. Choose the renderer at launch. The ordinary
-viewer and field kit still default to Vulkan. Keep both [wgpu paths](forest-backends.md)
-for comparisons. The native option covers this world only.
+Use the Windows x64 player to walk through the [forest](fir-creek.md),
+edit the scene and retake shots. It runs the complete scene on Taktvale's
+Direct3D 12 queue. This migration covers Fir Creek only.
+
+## Dedicated player
+
+For a ready-to-run copy, extract the [native kit](#offline-kit) and open
+`Taktvale/Start.cmd`. To build locally, use the [pinned toolchain](development.md),
+a trusted Windows x64 SDK and the [CC0 library](forest-pack.md#local-checks).
+Run from the repository root in PowerShell.
+
+```powershell
+$Pack = Join-Path $HOME 'fir-creek.tvf'
+$Sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/10.0.26100.0/x64'
+$env:TAKTVALE_DXC = Join-Path $Sdk 'dxc.exe'
+$Player = 'viewer/fir-creek/Cargo.toml'
+cargo build --locked --release --manifest-path $Player
+$Output = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'viewer/fir-creek/target' }
+$Fir = Join-Path $Output 'release/taktvale-fir-creek.exe'
+& $Fir creek validate $Pack
+& $Fir creek --size 1080 --fps 60 play $Pack
+& $Fir creek --size 1080 --tick 146 shot $Pack crossing stream-day
+& $Fir creek --size 1080 trace $Pack queued 360 walk > walk.json
+```
+
+Use fresh output paths. The dedicated executable defaults to native D3D12.
+An explicit `--backend native` works too. It rejects other backends and
+runtime `--dxc` overrides. It supports `creek`, `look`, `trees`, `cover`,
+`effects` and `wind`. Use the [capture workflow](fir-creek.md#photograph-retake-and-check)
+with the same JSON files for offline changes, albums and clips.
 
 ## Build and run
 
+To compare three renderers, build the combined viewer. It still defaults
+to Vulkan and can run [both wgpu paths](forest-backends.md).
 Use a local copy of the [CC0 pack](forest-pack.md#local-checks) and a trusted
 x64 Windows SDK installation. Start from the repository root in PowerShell.
 The shader compiler runs during the build. The wgpu DX12 control also needs
@@ -55,12 +83,15 @@ Keep the instrumentation out of performance and image comparisons.
 
 ## Offline kit
 
-With the compiler variable still set, run this command from `viewer` with
-a new destination and the pinned pack. The [field kit checks](fir-creek.md#windows-field-kit)
+From the repository root with the compiler variable set, fetch the
+dependencies once, then package from the local Cargo cache. Pass a new
+destination and the pinned pack. The [field kit checks](fir-creek.md#windows-field-kit)
 also apply here.
 
 ```powershell
-cargo run --frozen --release --no-default-features --example playkit -- --fir-creek-native $Pack "$HOME/woodland-native"
+$Player = 'viewer/fir-creek/Cargo.toml'
+cargo fetch --locked --manifest-path $Player --target x86_64-pc-windows-msvc
+cargo run --frozen --release --manifest-path $Player --no-default-features --example playkit -- --fir-creek-native $Pack "$HOME/woodland-native"
 ```
 
 The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
@@ -69,8 +100,96 @@ The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
 walking, retaking photographs and editing the JSON. All five graphics
 shortcuts request native D3D12. The four interactive shortcuts read
 `display.json`, initially 60 FPS. The kit includes embedded DXIL and
-needs no compiler installation. Its comparison build still links wgpu
-for other commands. The platform crate has no wgpu dependency.
+needs no compiler installation. Packaging installs the dedicated binary
+as `taktvale-3d.exe` to keep the existing shortcuts and capture commands.
+The previous packaging entry in `viewer` builds the same dedicated
+payload when given `--fir-creek-native`.
+
+## What changes with the dedicated build
+
+The [dedicated manifest](../viewer/fir-creek/Cargo.toml) compiles its own
+entry point against the shared scene, controls, renderer, timing and
+capture code. It keeps shader translation on the build machine. The SDK
+compiler and Naga do not ship as runtime libraries. The shader manifest
+also tracks the dedicated lockfile. The gameplay crate is a development
+dependency for tests and the packager. The regular viewer keeps its
+existing default and feature combinations.
+
+A separate manifest lets a contributor build this player without enabling
+the comparison backends or changing what a featureless build of the
+regular viewer means. The trade-off is one more lockfile and a build
+configuration to exercise. Run the CLI and dependency checks with
+`cargo test --locked --release --manifest-path viewer/fir-creek/Cargo.toml`
+on Windows x64. They cover JSON editing, unavailable commands, the native
+default and the absence of comparison and gameplay crates in the player's
+normal dependency tree.
+
+### Build comparison
+
+Use the same Windows x64 machine, pinned Rust compiler, SDK, cached sources,
+six build jobs and release settings. For each sample choose a fresh
+`CARGO_TARGET_DIR`, then repeat the command immediately without changes.
+Use `viewer/Cargo.toml` with `--bin taktvale-3d` or `viewer/fir-creek/Cargo.toml`
+with `--bin taktvale-fir-creek`. Both commands use
+`cargo build --frozen --release --no-default-features --features fir-creek,native-forest`.
+Alternate which build goes first over three pairs.
+
+Count unique package names and versions, including each root, from
+[Cargo's normal dependency edges](https://doc.rust-lang.org/cargo/commands/cargo-tree.html)
+with the same feature flags, `--target x86_64-pc-windows-msvc`,
+`--prefix none` and `--edges normal`. This count excludes build and
+development dependencies. It does not predict package size or runtime cost.
+
+| Windows x64 build | Packages | Empty target (seconds) | Median repeat (seconds) | Executable (bytes) |
+| --- | ---: | --- | ---: | ---: |
+| Combined | 106 | 70.605, 62.997, 63.722 | 0.287 | 15,042,048 |
+| Dedicated | 50 | 25.730, 24.821, 25.569 | 0.278 | 3,031,040 |
+
+The median build from an empty target fell from 63.722 to 25.569 seconds
+on this host. The immediate repeat is an up-to-date check. The samples
+do not measure incremental recompilation after an edit, a cold OS file
+cache or dependency downloads. The executables below come from separate
+trace builds. Outputs in different target directories had the same sizes
+but different digests.
+
+### Direct queue comparison
+
+For each row, alternate three pairs of 360-frame native queued traces
+at 1920 × 1080 on the same RTX 4070 Ti and driver 621.47. Use the same
+commands, scene, effects, quality and tick range as the [placement
+comparison](forest-timing.md#reusing-static-placement-data). Check the
+camera and submitted triangle counts at every tick. The pairs agreed.
+Pool 1,080 samples per executable per row. All times below are in
+milliseconds, combined viewer → dedicated player.
+
+| Preset and view | GPU p50 | GPU p95 | GPU p99 | CPU frame p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Full walk | 7.370 → 7.370 | 7.800 → 7.782 | 7.949 → 7.967 | 8.818 → 8.856 |
+| Full crossing | 8.160 → 8.197 | 8.256 → 8.278 | 8.349 → 8.459 | 8.808 → 9.261 |
+| Lean walk | 3.370 → 3.378 | 4.021 → 4.031 | 4.084 → 4.090 | 4.665 → 4.728 |
+| Lean crossing | 3.549 → 3.549 | 3.619 → 3.612 | 3.646 → 3.648 | 4.424 → 4.410 |
+
+GPU medians stayed within 0.04 ms. CPU frame p99 increased most at Full
+crossing. The longest CPU frame was 23.207 ms in the combined Lean walk
+and 10.093 ms in the dedicated Full walk. The main benefits here are a
+smaller executable and a shorter build. Keep profiling long frames
+independently of the packaging change.
+
+| Input or output | Digest |
+| --- | --- |
+| Combined trace executable SHA-256 | `5737876b5898e6f3a618ae2c71e0d7f9c8c06fd0c5817f00f4c3f3e52ce27d2e` |
+| Dedicated trace executable SHA-256 | `a5a1142e820538e2103d1a8f91a619d3062d754990a207c5c1052928cb6b0726` |
+| Shader set for both builds, BLAKE3-256 | `fa434f1d9d2d822dad606e24b1fcfe2469ec5eb8b01c9d3b63438b4606dbce92` |
+
+The offline kit uses a separate static-CRT build. One local archive was
+289,939,781 bytes. After extraction all 199 listed file hashes matched.
+The player presented nine smoke-test frames, completed both benchmark
+laps and recorded 180 valid GPU samples on a 1080p tour at a 60 FPS limit.
+The observed average was 59.79 frame starts per second. Editing
+`/sky/haze` to `0.019`, shooting `crossing` at tick 146 and retaking from
+that directory reproduced all 2,073,600 pixels. These checks used the
+development machine. An independent driver and clean-machine run remain
+open.
 
 ## What runs on each frame
 
@@ -355,9 +474,9 @@ difference open.
 
 ### Migration decision
 
-The native path can play, profile and photograph Fir Creek. Keep it
-opt-in while we investigate the Vulkan foliage differences, the CPU
-tail and first-frame work. The display runs are short and the only
+Use the dedicated build for native forest iteration. Keep the combined
+viewer as the control while investigating Vulkan foliage differences,
+the CPU tail and first-frame work. The display runs are short and the only
 hardware tested for this comparison was a single desktop GPU.
 Longer sessions, additional devices, controlled cold starts and the
 other 3D worlds remain open. Preserve both controls during the

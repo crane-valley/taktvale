@@ -1,6 +1,13 @@
-use crate::stream::Grade;
 use crate::{math::*, mesh::*};
 use std::f32::consts::TAU;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Grade {
+    Base,
+    Middle,
+    Fine,
+    Native,
+}
 
 const BARK: f32 = 12.;
 const LEAF: f32 = 11.;
@@ -54,9 +61,11 @@ pub(crate) fn bough(m: &mut Mesh, line: &[(V, f32)], sides: usize, tint: u32) {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub fn pine(m: &mut Mesh, p: V, h: f32) {
     m.patch(h * 0.091, |m, grade| needles(m, p, h, grade))
 }
+#[cfg(not(fir_creek_standalone))]
 fn needles(m: &mut Mesh, p: V, h: f32, grade: Grade) {
     let mut rng = Noise::seed((p.0.to_bits() ^ p.2.to_bits()).wrapping_add(h.to_bits()));
     let tilt = X.offset(rng.next() * TAU) * rng.between(0.004, 0.064);
@@ -153,6 +162,7 @@ fn needles(m: &mut Mesh, p: V, h: f32, grade: Grade) {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 fn leaves(m: &mut Mesh, p: V, r: f32, rng: &mut Noise, colours: [V; 3], grade: Grade) {
     let [dark, mid, tip] = colours;
     let lean = grade == Grade::Base
@@ -204,6 +214,7 @@ fn leaves(m: &mut Mesh, p: V, r: f32, rng: &mut Noise, colours: [V; 3], grade: G
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
     let seed = rng.clone();
     m.patch(h * 0.078, |m, grade| {
@@ -211,6 +222,7 @@ pub fn maple(m: &mut Mesh, p: V, rng: &mut Noise, h: f32) {
         crown(m, p, rng, h, grade)
     });
 }
+#[cfg(not(fir_creek_standalone))]
 fn crown(m: &mut Mesh, p: V, rng: &mut Noise, h: f32, grade: Grade) {
     let dir = X.offset(rng.next() * TAU);
     let side = dir.cross(Y);

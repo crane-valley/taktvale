@@ -1,13 +1,36 @@
 //! Bounded timing runs share the forest draw commands with normal presentation.
+#[cfg(not(fir_creek_standalone))]
 mod stamps;
 mod trace;
-use super::{Frame, Gpu, distribution};
-use anyhow::{Context, Result, bail, ensure};
+pub(super) const PASSES: [&str; 10] = [
+    "particle_simulation",
+    "near_shadow",
+    "far_shadow",
+    "local_shadows",
+    "ground_bounce",
+    "reflection",
+    "main",
+    "particle_draw",
+    "scattering",
+    "post",
+];
+pub(super) const COUNT: usize = PASSES.len() + 1;
+
+#[cfg(not(fir_creek_standalone))]
+use super::Gpu;
+use super::{Frame, distribution};
+#[cfg(not(fir_creek_standalone))]
+use anyhow::Context;
+use anyhow::{Result, bail, ensure};
 use serde::Serialize;
+#[cfg(not(fir_creek_standalone))]
 use serde_json::{Value, json};
+#[cfg(not(fir_creek_standalone))]
 pub(crate) use stamps::{Clocks, stamp, supported};
+#[cfg(not(fir_creek_standalone))]
 use std::{collections::VecDeque, time::Instant};
 pub(crate) use trace::{FrameSample, Instants, Report, Settings, TimestampStatus, Trace};
+#[cfg(not(fir_creek_standalone))]
 use wgpu::{PollType, SubmissionIndex, TextureView};
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -39,6 +62,7 @@ impl Omit {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 #[derive(Default)]
 pub(crate) struct Probe<'a> {
     pub clocks: Option<&'a Clocks>,
@@ -66,12 +90,14 @@ impl Request {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub struct Recorder {
     clocks: Option<Clocks>,
     trace: Trace,
     pending: VecDeque<SubmissionIndex>,
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl From<&Gpu> for Settings {
     fn from(gpu: &Gpu) -> Self {
         Self {
@@ -85,6 +111,7 @@ impl From<&Gpu> for Settings {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl Recorder {
     pub fn new(gpu: &Gpu, request: Request, path: Path) -> Self {
         Self {

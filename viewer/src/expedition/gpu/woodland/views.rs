@@ -68,6 +68,7 @@ pub struct Settings {
     pub reflections: lighting::Reflections,
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl From<&Gpu> for Settings {
     fn from(gpu: &Gpu) -> Self {
         Self {
@@ -252,10 +253,12 @@ pub fn optical(settings: impl Into<Settings>, frame: &Frame<'_>) -> bool {
         && settings.reflections != lighting::Reflections::Only
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub struct View {
     pub uniforms: Buffer,
     pub group: BindGroup,
 }
+#[cfg(not(fir_creek_standalone))]
 pub struct Atlas {
     pub size: u32,
     pub views: [TextureView; 2],
@@ -265,6 +268,7 @@ pub struct Atlas {
     local: TextureView,
     pub cached: bool,
 }
+#[cfg(not(fir_creek_standalone))]
 impl Atlas {
     pub fn new(dev: &Device, size: u32) -> Self {
         let map = attachment(
@@ -331,6 +335,7 @@ impl Atlas {
         }
     }
 }
+#[cfg(not(fir_creek_standalone))]
 pub fn bind(
     gpu: &Gpu,
     program: &Programs,

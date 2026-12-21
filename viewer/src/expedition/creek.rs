@@ -2,7 +2,8 @@
 mod bench;
 mod display;
 mod renderer;
-use renderer::{Client, Selection};
+pub(crate) use renderer::Client;
+use renderer::Selection;
 pub(crate) mod ground;
 mod moss;
 mod player;
@@ -218,7 +219,12 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek [--backend vulkan|dx12|native] [--dxc ABSOLUTE_SDK_DLL] [--validation debug|gpu] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
+            "Expected creek {} [--validation debug|gpu] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            if cfg!(fir_creek_standalone) {
+                "[--backend native]"
+            } else {
+                "[--backend vulkan|dx12|native] [--dxc ABSOLUTE_SDK_DLL]"
+            }
         ),
     }
     Ok(())
@@ -229,6 +235,7 @@ fn load(scene: Scene, pack: &str) -> Result<Arc<Site>> {
 fn geometry(site: &Arc<Site>, backend: Selection) -> Mesh {
     Mesh {
         creek: Some(Arc::clone(site)),
+        #[cfg(not(fir_creek_standalone))]
         creek_backend: backend.reference,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_native: backend.native,

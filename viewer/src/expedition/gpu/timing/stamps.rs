@@ -2,19 +2,7 @@
 use anyhow::{Result, ensure};
 use wgpu::*;
 
-pub(super) const PASSES: [&str; 10] = [
-    "particle_simulation",
-    "near_shadow",
-    "far_shadow",
-    "local_shadows",
-    "ground_bounce",
-    "reflection",
-    "main",
-    "particle_draw",
-    "scattering",
-    "post",
-];
-pub(super) const COUNT: usize = PASSES.len() + 1;
+use super::{COUNT, PASSES};
 const STRIDE: u64 = QUERY_RESOLVE_BUFFER_ALIGNMENT;
 const SIZE: u64 = (COUNT as u64) * 8;
 const _: () = assert!(STRIDE >= SIZE);

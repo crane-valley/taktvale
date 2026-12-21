@@ -4,7 +4,9 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::TAU, fs::File, io::Read};
 
+#[cfg(not(fir_creek_standalone))]
 pub mod gpu;
+#[cfg(not(fir_creek_standalone))]
 mod lab;
 #[cfg(test)]
 mod tests;
@@ -300,15 +302,25 @@ pub fn run(args: &[String]) -> Result<()> {
                 serde_json::json!({"wind":weather,"tick":grid.tick(),"velocity_mps":[x,y,z],"ripple":ripple})
             );
         }
+        #[cfg(not(fir_creek_standalone))]
         [op] if op == "check" => pollster::block_on(gpu::check(weather))?,
+        #[cfg(not(fir_creek_standalone))]
         [op, dir] if op == "study" => lab::study(std::path::Path::new(dir), 0)?,
+        #[cfg(not(fir_creek_standalone))]
         [op, n, dir] if op == "frames" => lab::study(std::path::Path::new(dir), {
             let samples = n.parse::<u32>()?;
             ensure!((1..=360).contains(&samples), "Choose 1 to 360 frames");
             samples
         })?,
         _ => {
-            bail!("Expected wind profile | probe TICK X Y Z | check | study DIR | frames COUNT DIR")
+            bail!(
+                "Expected wind profile | probe TICK X Y Z{}",
+                if cfg!(fir_creek_standalone) {
+                    ""
+                } else {
+                    " | check | study DIR | frames COUNT DIR"
+                }
+            )
         }
     }
     Ok(())

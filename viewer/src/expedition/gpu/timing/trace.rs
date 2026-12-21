@@ -1,5 +1,5 @@
 //! Backend-neutral CPU timeline and retirement-ordered GPU samples.
-use super::{Frame, Path, Request, distribution, stamps};
+use super::{COUNT, Frame, PASSES, Path, Request, distribution};
 use crate::{lighting, shell::Playback};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -39,7 +39,16 @@ pub(crate) struct Instants {
 }
 
 pub(crate) enum TimestampStatus {
-    Available { period_ns: f64 },
+    Available {
+        period_ns: f64,
+    },
+    #[cfg_attr(
+        fir_creek_standalone,
+        allow(
+            dead_code,
+            reason = "This status belongs to optional timestamp queries in the comparison viewer"
+        )
+    )]
     Unsupported,
     Disabled,
 }
@@ -84,7 +93,7 @@ struct Sample {
     reflections: &'static str,
     post: &'static str,
     cpu_ns: Cpu,
-    gpu_ns: Option<[u64; stamps::COUNT]>,
+    gpu_ns: Option<[u64; COUNT]>,
 }
 
 pub(crate) struct Trace {
@@ -232,13 +241,13 @@ impl Trace {
     }
 
     /// Insert the ten pass times and total for a previously recorded row.
-    pub fn set_gpu(&mut self, row: usize, times: [u64; stamps::COUNT]) -> Result<()> {
+    pub fn set_gpu(&mut self, row: usize, times: [u64; COUNT]) -> Result<()> {
         let entry = self
             .samples
             .get_mut(row)
             .context("GPU timing row has not been recorded")?;
         ensure!(entry.gpu_ns.is_none(), "GPU timing row already recorded");
-        ensure!(times[stamps::COUNT - 1] > 0, "Missing GPU total duration");
+        ensure!(times[COUNT - 1] > 0, "Missing GPU total duration");
         entry.gpu_ns = Some(times);
         Ok(())
     }
@@ -272,7 +281,7 @@ impl Trace {
             period_ns.is_some() || (valid.is_empty() && warmup.gpu_ns.is_none()),
             "GPU rows exist without available timestamps"
         );
-        let mut columns = stamps::PASSES.to_vec();
+        let mut columns = PASSES.to_vec();
         columns.push("total");
         let gpu_ns = if valid.is_empty() {
             Value::Null
@@ -467,11 +476,11 @@ mod tests {
                 || Value::Null,
             )?;
         }
-        trace.set_gpu(3, [900; stamps::COUNT])?;
-        trace.set_gpu(0, [99_000; stamps::COUNT])?;
-        trace.set_gpu(1, [200; stamps::COUNT])?;
-        assert!(trace.set_gpu(4, [100; stamps::COUNT]).is_err());
-        assert!(trace.set_gpu(1, [100; stamps::COUNT]).is_err());
+        trace.set_gpu(3, [900; COUNT])?;
+        trace.set_gpu(0, [99_000; COUNT])?;
+        trace.set_gpu(1, [200; COUNT])?;
+        assert!(trace.set_gpu(4, [100; COUNT]).is_err());
+        assert!(trace.set_gpu(1, [100; COUNT]).is_err());
         let output = trace.finish(report(now, TimestampStatus::Available { period_ns: 0.5 }))?;
         assert_eq!(output["requested_frames"], 16);
         assert_eq!(output["frames"], 3);

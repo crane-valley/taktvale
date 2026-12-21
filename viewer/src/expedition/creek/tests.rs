@@ -3,20 +3,23 @@ use super::{
     scene::{Scene, vec3},
     trail,
 };
-use crate::{
-    gpu::woodland,
-    math::{V, X, Y, Z},
-};
+#[cfg(not(fir_creek_standalone))]
+use crate::gpu::woodland;
+use crate::math::{V, X, Y, Z};
+#[cfg(not(fir_creek_standalone))]
 use wgpu::naga;
 #[test]
 fn validate_forest_shader_and_effects_offline() {
-    let module = naga::front::wgsl::parse_str(woodland::SOURCE).unwrap();
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .unwrap();
+    #[cfg(not(fir_creek_standalone))]
+    {
+        let module = naga::front::wgsl::parse_str(woodland::SOURCE).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
     let recipe = include_str!("../../../effects/fir-creek.json");
     let effects = crate::particles::Recipe::read(recipe.as_bytes()).unwrap();
     assert_eq!(effects.text(), recipe.replace("\r\n", "\n"));

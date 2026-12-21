@@ -107,10 +107,11 @@ fn programs(
     );
     let mut packages = Vec::new();
     let creek = [("viewer", &["taktvale-3d"][..])];
-    let tools = if woodland.is_some() {
-        &creek[..]
-    } else {
-        &PROGRAMS[..]
+    let native_creek = [("viewer/fir-creek", &["taktvale-fir-creek"][..])];
+    let tools = match woodland {
+        Some(creek::Backend::Native) => &native_creek[..],
+        Some(creek::Backend::Reference) => &creek[..],
+        None => &PROGRAMS[..],
     };
     for &(folder, names) in tools {
         let mut cargo = Command::new(env!("CARGO"));
@@ -119,7 +120,9 @@ fn programs(
         } else {
             (studio && folder == "viewer").then_some(["--features", "studio-ui"])
         };
-        let targets: &[&str] = if woodland.is_some() {
+        let targets: &[&str] = if woodland == Some(creek::Backend::Native) {
+            &["--bin", "taktvale-fir-creek"]
+        } else if woodland.is_some() {
             &["--bin", "taktvale-3d"]
         } else {
             &["--bins"]
@@ -162,7 +165,12 @@ fn programs(
         .join(TARGET)
         .join("release");
         for name in names {
-            fs::copy(release.join(binary(name)), stage.join(binary(name)))
+            let installed = if woodland == Some(creek::Backend::Native) {
+                "taktvale-3d"
+            } else {
+                name
+            };
+            fs::copy(release.join(binary(name)), stage.join(binary(installed)))
                 .with_context(|| format!("Copy {name}"))?;
         }
         packages.extend(
@@ -245,8 +253,13 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
 }
 
 fn package(out: &Path, product: Product) -> Result<Value> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    #[cfg(not(fir_creek_standalone))]
+    let root = manifest.parent().context("Missing project root")?;
+    #[cfg(fir_creek_standalone)]
+    let root = manifest
         .parent()
+        .and_then(Path::parent)
         .context("Missing project root")?;
     let (mesh, studio, woodland) = match &product {
         Product::Valley(assets, studio) => (!matches!(assets, Assets::Compact), *studio, None),

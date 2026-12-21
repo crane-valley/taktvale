@@ -8,7 +8,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs::File, io::Read};
 
-const MAX_FACES: usize = 800_000;
 const MAX_COPIES: usize = 1_200_000;
 const MAX_CLUSTERS: usize = 3_200;
 
@@ -112,17 +111,7 @@ pub fn template(scene: Scene) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Sample {
-    p: V,
-    n: V,
-    material: usize,
-}
-type Face = [u32; 3];
-struct Model {
-    vertices: Vec<Sample>,
-    faces: Vec<Face>,
-}
+use crate::object::{Face, Model, Sample};
 struct Levels {
     base: Vec<Face>,
     middle: Vec<Face>,
@@ -183,50 +172,6 @@ fn bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= limit, "Input grew past its limit");
     Ok(bytes)
-}
-
-pub(crate) fn boulder(bytes: &[u8]) -> Result<Mesh> {
-    let materials = [
-        ("default", [117, 110, 96]),
-        ("stone", [137, 132, 120]),
-        ("bare", [89, 83, 82]),
-    ]
-    .map(|(name, rgb)| Finish {
-        name: name.to_owned(),
-        rgb,
-        surface: Surface::Stone,
-    });
-    let model = object::parse(
-        std::str::from_utf8(bytes).context("Expected a UTF-8 OBJ")?,
-        &materials,
-    )?;
-    ensure!(
-        model.faces.len() <= 512,
-        "Use at most 512 triangles per boulder"
-    );
-    let mut mesh = Mesh::default();
-    for face in model.faces {
-        let [a, b, c] = face.map(|i| model.vertices[i as usize].p);
-        ensure!(
-            (b - a).cross(c - a).length() > 1e-5,
-            "Boulder triangle below minimum area"
-        );
-        for i in face {
-            let Sample { p, n, material } = model.vertices[i as usize];
-            ensure!(
-                p.0.abs().max(p.2.abs()) <= 1.6 && (-1.0..=2.5).contains(&p.1),
-                "Boulder vertices must fit within +/-1.6 m horizontally and -1..=2.5 m vertically"
-            );
-            let [r, g, b] = materials[material].rgb.map(f32::from);
-            let k = if materials[material].name == "bare" {
-                crate::mesh::STONE
-            } else {
-                14.
-            };
-            mesh.vertex(p, n, V(r, g, b) * (1. / 255.), k);
-        }
-    }
-    Ok(mesh)
 }
 
 fn add(m: &mut Mesh, plan: &Plan, source: Model) -> Result<Value> {

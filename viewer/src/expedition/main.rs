@@ -2,6 +2,7 @@ mod actors;
 mod battle;
 mod camp;
 mod capture;
+mod controls;
 mod cover;
 #[cfg(feature = "fir-creek")]
 mod creek;
@@ -23,6 +24,7 @@ mod lotus;
 mod math;
 mod meadow;
 mod mesh;
+mod object;
 mod particles;
 #[path = "../parts.rs"]
 mod parts;
@@ -48,14 +50,12 @@ mod wind;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
+use controls::Controls;
 use gpu::{Frame, Gpu, Mode};
 use math::{Camera, View, Y, metres};
 use play::Play;
-use std::{collections::BTreeSet, fs::File, io::Read, path::Path, time::Duration};
-use taktvale_action::{
-    room3::{MAX_BYTES, Room, SAMPLE},
-    space3::Input,
-};
+use std::{fs::File, io::Read, path::Path, time::Duration};
+use taktvale_action::room3::{MAX_BYTES, Room, SAMPLE};
 use winit::keyboard::KeyCode as Key;
 use world::Stage;
 
@@ -71,56 +71,6 @@ fn room(file: &[String]) -> Result<Room> {
         _ => bail!("Expected at most one scene file"),
     }
     Ok(Room::read(&bytes)?)
-}
-
-struct Controls {
-    keys: BTreeSet<Key>,
-    jump: bool,
-    drag: bool,
-    cursor: Option<(f64, f64)>,
-}
-impl Controls {
-    fn empty() -> Self {
-        Self {
-            keys: BTreeSet::new(),
-            jump: false,
-            drag: false,
-            cursor: None,
-        }
-    }
-    fn axis(&self, plus: Key, minus: Key) -> i8 {
-        i8::from(self.keys.contains(&plus)) - i8::from(self.keys.contains(&minus))
-    }
-    fn axes(&self) -> (i8, i8) {
-        let x = self.axis(Key::KeyD, Key::KeyA) + self.axis(Key::ArrowRight, Key::ArrowLeft);
-        let z = self.axis(Key::KeyS, Key::KeyW) + self.axis(Key::ArrowDown, Key::ArrowUp);
-        (x.clamp(-1, 1), z.clamp(-1, 1))
-    }
-    fn input(&mut self, camera: Camera) -> Input {
-        let jump = std::mem::take(&mut self.jump);
-        if camera.view == View::Free {
-            return Input::default();
-        }
-        let (x, z) = self.axes();
-        let dir = math::V(x as f32, 0., z as f32);
-        let local = if camera.view == View::Orbit {
-            dir.unit().offset(camera.azimuth)
-        } else {
-            dir
-        };
-        let quantize = |v: f32| {
-            if v.abs() < 0.382684 {
-                0
-            } else {
-                v.signum() as i8
-            }
-        };
-        Input {
-            x: quantize(local.0),
-            z: quantize(local.2),
-            jump,
-        }
-    }
 }
 
 struct Game {

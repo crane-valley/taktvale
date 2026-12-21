@@ -459,6 +459,7 @@ fn compile(
         "build_dependencies": {
             "standalone_cargo_lock": identity("Cargo.lock", cargo_lock),
             "viewer_cargo_lock": identity("viewer/Cargo.lock", include_bytes!("../../../viewer/Cargo.lock")),
+            "fir_creek_cargo_lock": identity("viewer/fir-creek/Cargo.lock", include_bytes!("../../../viewer/fir-creek/Cargo.lock")),
             "bridge": [
                 identity("lib.rs", include_bytes!("lib.rs")),
                 identity("sdk.rs", include_bytes!("sdk.rs")),

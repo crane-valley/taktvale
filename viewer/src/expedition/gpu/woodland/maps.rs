@@ -180,6 +180,7 @@ pub(super) fn sky_data(site: &Site) -> Result<Image> {
     })
 }
 
+#[cfg(not(fir_creek_standalone))]
 fn texture(device: &Device, size: Extent3d, format: TextureFormat, levels: u32) -> Texture {
     device.create_texture(&TextureDescriptor {
         label: Some("Forest material"),
@@ -193,6 +194,7 @@ fn texture(device: &Device, size: Extent3d, format: TextureFormat, levels: u32) 
     })
 }
 
+#[cfg(not(fir_creek_standalone))]
 fn write_mip(
     queue: &Queue,
     texture: &Texture,
@@ -226,6 +228,7 @@ fn write_mip(
     );
 }
 
+#[cfg(not(fir_creek_standalone))]
 fn surface(gpu: &Gpu, layers: &BindGroupLayout, plan: &Plan<'_>) -> Result<(BindGroup, u64)> {
     let side = plan.side();
     let extent = Extent3d {
@@ -269,6 +272,7 @@ fn surface(gpu: &Gpu, layers: &BindGroupLayout, plan: &Plan<'_>) -> Result<(Bind
     Ok((bind, bytes))
 }
 
+#[cfg(not(fir_creek_standalone))]
 fn upload_image(gpu: &Gpu, format: TextureFormat, image: &Image) -> TextureView {
     let [width, height] = image.size;
     let texture = texture(
@@ -293,12 +297,14 @@ fn upload_image(gpu: &Gpu, format: TextureFormat, image: &Image) -> TextureView 
     texture.create_view(&Default::default())
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub struct Surfaces {
     pub maps: BTreeMap<String, BindGroup>,
     pub sky: TextureView,
     pub bytes: u64,
 }
 
+#[cfg(not(fir_creek_standalone))]
 impl Surfaces {
     pub fn open(gpu: &Gpu, site: &Site, programs: &Programs) -> Result<Self> {
         let mut maps = BTreeMap::new();
@@ -325,6 +331,7 @@ impl Surfaces {
     }
 }
 
+#[cfg(not(fir_creek_standalone))]
 pub fn ambient(gpu: &Gpu, site: &Site) -> TextureView {
     upload_image(gpu, TextureFormat::Rgba8Unorm, &ambient_data(site))
 }

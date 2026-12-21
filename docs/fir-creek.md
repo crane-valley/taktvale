@@ -14,12 +14,20 @@ Use the [pinned toolchain](development.md) on Windows x64 for the current refere
 trusted local path, outside the repository. The commands below assume
 `$HOME/fir-creek.tvf`. Only the packer's explicit `fetch` command downloads
 art. Running the sample needs no account, network, DCC software or editor.
-The default renderer uses Vulkan with BC textures, multisampling and
-compute. Windows x64 has a [wgpu DX12 control](forest-backends.md)
-and a [native Direct3D 12 renderer](direct-forest.md). The retained
-Linux reference path needs X11 for windowed play.
+For editing, walking and photography on Windows x64, start with the
+[dedicated Direct3D 12 player](direct-forest.md#dedicated-player).
+It shares the scene, controls, recipes and capture format with the
+comparison viewer.
 
-From the repository root, build and test the opt-in player.
+### Comparison viewer
+
+The commands below use the comparison viewer. By default it uses Vulkan
+with BC textures, multisampling and compute. Windows x64 also has a
+[wgpu DX12 control](forest-backends.md) and the
+[native Direct3D 12 renderer](direct-forest.md). The Linux reference
+path needs X11 for windowed play.
+
+From the repository root, build and test the comparison viewer.
 
 ```sh
 cd viewer
@@ -77,8 +85,8 @@ woodland.
 
 ## Windows field kit
 
-For the separate Direct3D 12 package, follow the [native kit instructions](direct-forest.md#offline-kit).
-The commands below build the Vulkan kit.
+For the dedicated Windows x64 player, follow the [native kit instructions](direct-forest.md#offline-kit).
+The commands below build the Vulkan reference kit.
 
 To give someone a standalone copy, build the dedicated ZIP on Windows x64.
 Use the original release pack whose full SHA-256 matches the

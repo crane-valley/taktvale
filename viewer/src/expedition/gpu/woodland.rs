@@ -1,22 +1,37 @@
 //! Fir Creek uses the client device, surface, wind volume, effect kernel and capture path.
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
 pub(crate) mod direct;
+#[cfg(not(fir_creek_standalone))]
 mod indirect;
 mod maps;
+#[cfg(not(fir_creek_standalone))]
 mod pipeline;
 mod stream;
 mod views;
+#[cfg(not(fir_creek_standalone))]
 use super::{
-    DEPTH, Frame, Gpu, Lens, V, attachment,
-    timing::{Omit, Probe, stamp},
+    DEPTH, Gpu, attachment,
+    timing::{Probe, stamp},
 };
-use crate::{creek::Site, lighting, particles::gpu::Particles, post::HDR, wind::gpu::Air};
+use super::{Frame, timing::Omit};
+use crate::{
+    creek::Site,
+    lighting,
+    math::{Lens, V},
+};
+#[cfg(not(fir_creek_standalone))]
+use crate::{particles::gpu::Particles, post::HDR, wind::gpu::Air};
 use anyhow::{Context, Result, ensure};
+#[cfg(not(fir_creek_standalone))]
 use maps::Surfaces;
+#[cfg(not(fir_creek_standalone))]
 use pipeline::Programs;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc};
-use views::{Atlas, View, Views};
+use views::Views;
+#[cfg(not(fir_creek_standalone))]
+use views::{Atlas, View};
+#[cfg(not(fir_creek_standalone))]
 use wgpu::{
     util::{BufferInitDescriptor, DeviceExt},
     *,
@@ -26,24 +41,28 @@ use wgpu::{
 mod shader_sources;
 pub(crate) use shader_sources::SOURCE;
 
+#[cfg(not(fir_creek_standalone))]
 fn buffer(binding: u32, value: &Buffer) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
         resource: value.as_entire_binding(),
     }
 }
+#[cfg(not(fir_creek_standalone))]
 fn tex(binding: u32, value: &TextureView) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
         resource: BindingResource::TextureView(value),
     }
 }
+#[cfg(not(fir_creek_standalone))]
 fn sampler(binding: u32, value: &Sampler) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
         resource: BindingResource::Sampler(value),
     }
 }
+#[cfg(not(fir_creek_standalone))]
 fn group(dev: &Device, layout: &BindGroupLayout, entries: &[BindGroupEntry<'_>]) -> BindGroup {
     dev.create_bind_group(&BindGroupDescriptor {
         label: Some("Fir Creek"),
@@ -52,6 +71,7 @@ fn group(dev: &Device, layout: &BindGroupLayout, entries: &[BindGroupEntry<'_>])
     })
 }
 
+#[cfg(not(fir_creek_standalone))]
 struct Targets {
     size: Extent3d,
     ember_depth: BindGroup,
@@ -63,6 +83,7 @@ struct Targets {
     glow: TextureView,
     film: Option<(TextureView, BindGroup)>,
 }
+#[cfg(not(fir_creek_standalone))]
 impl Targets {
     fn new(gpu: &Gpu, p: &Programs, effects: &Particles) -> Self {
         let size = gpu.targets.size;
@@ -107,6 +128,7 @@ impl Targets {
         }
     }
 }
+#[cfg(not(fir_creek_standalone))]
 fn depth(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
     RenderPassDepthStencilAttachment {
         view,
@@ -117,6 +139,7 @@ fn depth(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
         stencil_ops: None,
     }
 }
+#[cfg(not(fir_creek_standalone))]
 fn colour<'a>(
     view: &'a TextureView,
     resolve_target: Option<&'a TextureView>,
@@ -135,6 +158,7 @@ fn colour<'a>(
         },
     })
 }
+#[cfg(not(fir_creek_standalone))]
 pub struct Renderer {
     site: Arc<Site>,
     program: Programs,
@@ -146,6 +170,7 @@ pub struct Renderer {
     effects: Particles,
     stream: stream::Stream,
 }
+#[cfg(not(fir_creek_standalone))]
 impl Renderer {
     pub fn new(gpu: &Gpu, site: Arc<Site>, format: TextureFormat) -> Result<Self> {
         let program = Programs::new(&gpu.device, format);

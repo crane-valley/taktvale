@@ -9,7 +9,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path, sync::OnceLock};
+#[cfg(not(fir_creek_standalone))]
 mod lab;
+#[cfg(not(fir_creek_standalone))]
 mod probe;
 pub(super) mod skeleton;
 #[cfg(test)]
@@ -284,7 +286,9 @@ pub fn plant(form: Form, at: V, h: f32, width: [f32; 2], rng: &mut Noise) -> Pla
 pub fn run(args: &[String]) -> Result<()> {
     let p = get();
     match args {
+        #[cfg(not(fir_creek_standalone))]
         [op] if op == "transitions" => lab::transitions()?,
+        #[cfg(not(fir_creek_standalone))]
         [op] if op == "check" => pollster::block_on(probe::check(p))?,
         [op] if op == "profile" => print!("{}", p.text()),
         [op] if op == "validate" => println!(
@@ -304,12 +308,19 @@ pub fn run(args: &[String]) -> Result<()> {
             let b = skeleton::Crown::new(p.species(form), form, variant);
             println!("{}", b.inspect(s, variant));
         }
+        #[cfg(not(fir_creek_standalone))]
         [op, dir] if op == "study" => lab::study(Path::new(dir), None)?,
+        #[cfg(not(fir_creek_standalone))]
         [op, s, v, n, dir] if op == "orbit" => {
             lab::study(Path::new(dir), Some((form(s)?, v.parse()?, n.parse()?)))?
         }
         _ => bail!(
-            "Expected trees profile | validate | check | transitions | diff FILE | set SPECIES FIELD JSON | prune|restore SPECIES LEVEL SPOKE | inspect SPECIES VARIANT | study DIR | orbit SPECIES VARIANT FRAMES DIR"
+            "Expected trees profile | validate | diff FILE | set SPECIES FIELD JSON | prune|restore SPECIES LEVEL SPOKE | inspect SPECIES VARIANT{}",
+            if cfg!(fir_creek_standalone) {
+                ""
+            } else {
+                " | check | transitions | study DIR | orbit SPECIES VARIANT FRAMES DIR"
+            }
         ),
     }
     Ok(())

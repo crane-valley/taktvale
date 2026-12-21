@@ -286,8 +286,11 @@ and command recording. CPU frame includes waiting for a free frame slot.
 The median encode cost fell in all 24 pairs. GPU throughput stayed similar,
 with more CPU time waiting for a slot. Frame p99 increased in three rows.
 The largest Lean crossing encode took 9.984 ms after the change versus
-2.274 ms before. These offscreen traces wait for required pages and cannot
-predict the worst frame during interactive background streaming.
+2.274 ms before. The first frame waits for required detail. Later queued
+frames use the same background page worker as unpaused play. For
+example, the dedicated and combined native viewers can admit pages on
+different frames. The paired runs above had the same triangle counts
+at each tick. This does not bound the cost of a later page arrival.
 
 Compare the twelve Full daylight shots, a night camp view, twelve Lean
 shots and two gale walk clips (60 frames from tick 300 and 40 at dusk from
