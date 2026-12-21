@@ -16,6 +16,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 | --- | --- |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
 | [Ridgewater](docs/ridgewater.md) | Trace herds near moving players. Request one region, apply a delta and measure recovery after packet loss in a local simulation. |
+| [Ridgewater trail](docs/ridgewater-trail.md) | Walk a valley, record a route or follow an animal by ID. Generate a field report with images directly from JSON. |
 | [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. |
 | [Taktvale Studio](docs/studio.md) | Edit a course, check the camera and generate a [before and after report](docs/studio.md#edit-and-report-without-a-window) with the CLI. Open the optional editor for hands-on checks. |
 | [Lotus Crossing](docs/lotus-crossing.md) | Cross a curved bridge and jump between islands. Edit the route, import a heron sculpture and check the reflections in the pond. |

@@ -36,6 +36,8 @@ pub struct Mesh {
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,
+    pub pages: Vec<std::sync::Arc<crate::gpu::pages::Page>>,
+    pub ahead: Vec<std::sync::Arc<crate::gpu::pages::Page>>,
     pub retained: Option<std::sync::Arc<Vec<u8>>>,
     pub draws: Vec<crate::rig::Draw>,
     pub lights: Vec<crate::lighting::Lamp>,

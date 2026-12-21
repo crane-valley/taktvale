@@ -11,6 +11,7 @@ fn main() {
         "src/wilds.rs",
         "src/wilds/feed.rs",
         "src/wilds/herd.rs",
+        "src/wilds/hike.rs",
         "src/wilds/view.rs",
         "src/scenario/wilds.rs",
         "examples/ridgewater.json",

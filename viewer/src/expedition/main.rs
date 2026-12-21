@@ -33,6 +33,7 @@ mod sun_lab;
 #[path = "../vector.rs"]
 mod vector;
 mod water_lab;
+mod wilds;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -345,6 +346,7 @@ fn main() -> Result<()> {
             Path::new(dir),
             Some(director::Plan::read(Path::new(plan))?),
         ),
+        [op, rest @ ..] if op == "wilds" => wilds::run(rest),
         [op, rest @ ..] if op == "camp" => camp::run(rest),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [op, rest @ ..] if op == "route-bench" => route_bench::run(room(rest)?),
@@ -363,7 +365,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected studio, mesh, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
+            "Expected studio, mesh, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
         ),
     }
 }

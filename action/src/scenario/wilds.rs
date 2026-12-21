@@ -18,7 +18,7 @@ pub fn schema() -> Value {
     let leg = object(json!({"ticks":num(1,n),"step":list(num(-512,512),2,2)}));
     let path = object(json!({"slot":num(0,31),
         "start":list(num(i64::from(-RADIUS*SIDE),i64::from((RADIUS+1)*SIDE-1)),2,2),
-        "legs":list(leg,1,64)}));
+        "legs":list(leg,1,MAX_LEGS)}));
     object(
         json!({"version":{"const":1},"seed":num(0,i64::from(u32::MAX)),
         "radius":num(1,i64::from(RADIUS)),"herd":num(1,MAX_HERD as i64),

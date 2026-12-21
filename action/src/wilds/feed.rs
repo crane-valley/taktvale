@@ -108,6 +108,9 @@ impl View {
             actors,
         })
     }
+    pub fn into_actors(self) -> Vec<Actor> {
+        self.actors
+    }
     pub fn actors(&self) -> &[Actor] {
         &self.actors
     }

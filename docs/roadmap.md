@@ -18,7 +18,7 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 **Cooperative combat.** [Bellback](bellback.md) supports four seats, sampled attack paths, reconnecting participants, one award per contributor and contact inspection. The offline half-hour trace matches on both platforms. [Loopback parties](party.md) in both host modes match the offline result in accelerated tests. The [playable encounter](bellback-player.md) records and replays local controls, displays four connected seats and compares captures against turn histories. [Paced tests](party.md#four-seat-paced-sessions) preserve the same 108,000 turns and rewards with late completions on both hosts. Deadline stability, remote sessions and agent evaluation remain open.
 
-**Streamed wildlife.** [Ridgewater](ridgewater.md) advances only the union of active regions, checks sparse reads at four map extents and measures local snapshots for 4, 8, 16 and 32 simulated observers. The independent agent exercise, persistence of dormant wildlife, network transport and device capacity tests remain open.
+**Streamed wildlife.** [Ridgewater](ridgewater.md) advances only the union of active regions, checks sparse reads at four map extents and measures local snapshots for 4, 8, 16 and 32 simulated observers. The [playable trail](ridgewater-trail.md) streams terrain and vegetation, records solo paths and checks camera reports against the same moving herds on two platforms. The independent agent exercise, persistence of dormant wildlife, network transport and device capacity tests remain open.
 
 ## Seven phases
 

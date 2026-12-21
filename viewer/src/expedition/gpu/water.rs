@@ -87,6 +87,7 @@ impl Mirror {
         root: &Buffer,
         count: u32,
         actors: &crate::rig::Geometry,
+        pages: &super::pages::Cache,
     ) {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("Mirrored scenery and actors"),
@@ -115,6 +116,7 @@ impl Mirror {
         // complete base as the sun and indirect light passes for this view.
         pass.set_vertex_buffer(0, root.slice(..));
         pass.draw(3..count, 0..1);
+        pages.draw(&mut pass, None);
         pass.set_vertex_buffer(0, actors.buffer.slice(..));
         pass.draw(0..actors.count, 0..1);
         pass.set_vertex_buffer(0, root.slice(..));

@@ -51,7 +51,7 @@ fn voxelize(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     if i>=arrayLength(&faces){return;}
     let kind=u32(faces[i].data[9]);
-    if kind==20u||kind==2u||kind==3u||kind==4u||kind==5u||kind==11u||kind==13u||kind==15u||kind==17u{return;}
+    if kind==27u||kind==20u||kind==2u||kind==3u||kind==4u||kind==5u||kind==11u||kind==13u||kind==15u||kind==17u{return;}
     let a=to_cell(face_vector(i,0u));
     let b=to_cell(face_vector(i,10u));
     let c=to_cell(face_vector(i,20u));

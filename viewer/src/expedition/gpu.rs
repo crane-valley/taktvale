@@ -4,6 +4,7 @@ use crate::{
     post,
 };
 
+pub(crate) mod pages;
 #[cfg(feature = "studio-ui")]
 pub(crate) mod panel;
 mod water;
@@ -108,6 +109,7 @@ pub struct Gpu {
     light: BindGroup,
     world: Buffer,
     field: Field,
+    pages: std::cell::RefCell<pages::Cache>,
     mirror: Option<water::Mirror>,
     effects: Option<post::Effects>,
     pub(crate) post: Post,
@@ -436,6 +438,7 @@ impl Gpu {
             queue,
             world,
             stream,
+            pages: Default::default(),
             mirror,
             field,
             bounce,
@@ -568,6 +571,10 @@ impl Gpu {
     pub fn aspect(&self) -> f32 {
         self.targets.size.width as f32 / self.targets.size.height as f32
     }
+    pub fn page_stats(&self) -> Value {
+        self.pages.borrow().stats()
+    }
+
     pub fn stream_stats(&self) -> serde_json::Value {
         self.stream
             .as_ref()
@@ -607,6 +614,10 @@ impl Gpu {
             Post::Off
         };
         let anchor = crate::field::align(frame.focus);
+        let mut pages = self.pages.borrow_mut();
+        if pages.prepare(&self.device, frame.moving, !settle)? {
+            self.field.invalidate();
+        }
         let mirror = self.mirror.as_ref().filter(|mirror| {
             specular != Reflections::Off && frame.lens.eye.1 > mirror.y + Lens::NEAR
         });
@@ -688,6 +699,10 @@ impl Gpu {
             pass.set_bind_group(0, &self.light, &[]);
             pass.set_vertex_buffer(0, self.world.slice(..));
             pass.draw(3..self.count, 0..1);
+            for (buffer, count) in pages.near(frame.focus, 68.) {
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..count, 0..1);
+            }
             pass.set_vertex_buffer(0, actors.buffer.slice(..));
             pass.draw(0..actors.count, 0..1);
         }
@@ -697,7 +712,7 @@ impl Gpu {
                 &mut encoder,
                 &self.uniform,
                 anchor,
-                &actors,
+                (&actors, &pages),
                 [
                     self.passes,
                     self.levels,
@@ -706,7 +721,7 @@ impl Gpu {
             );
         }
         if let Some(m) = mirror {
-            m.draw(&mut encoder, &self.world, self.count, &actors);
+            m.draw(&mut encoder, &self.world, self.count, &actors, &pages);
         }
         let overlay = |pass: &mut RenderPass<'_>| {
             if let Some(ui) = &ui {
@@ -755,6 +770,7 @@ impl Gpu {
                 pass.set_vertex_buffer(0, self.world.slice(..));
                 pass.draw(3..self.count, 0..1);
             }
+            pages.draw(&mut pass, Some(frame.lens));
             pass.set_vertex_buffer(0, actors.buffer.slice(..));
             pass.draw(0..actors.count, 0..1);
             pass.set_vertex_buffer(0, self.world.slice(..));
