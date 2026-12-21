@@ -232,10 +232,17 @@ fn pipeline(
             },
             ..Default::default()
         },
-        fragment: fragment.map(|name| FragmentState {
+        fragment: match (vertex, fragment) {
+            ("canopy_shadow", None) => Some("leaf_mask"),
+            ("canopy", Some("mirror")) => Some("leaf_mirror"),
+            ("canopy", Some("follow")) => Some("leaf_follow"),
+            ("canopy", Some("colour")) => Some("leaf_lit"),
+            _ => fragment,
+        }
+        .map(|name| FragmentState {
             module: shader,
             entry_point: Some(name),
-            targets: &targets,
+            targets: if light { &[] } else { &targets },
             compilation_options: Default::default(),
         }),
         cache: None,
@@ -476,6 +483,7 @@ impl Gpu {
                 .then(|| passes("ground_cover", "ground_shadow"));
             Some(std::cell::RefCell::new(canopy::Grove::new(
                 &device,
+                &queue,
                 passes("canopy", "canopy_shadow"),
                 cover,
             )?))

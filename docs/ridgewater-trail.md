@@ -52,7 +52,7 @@ The CPU prepares nearby pages ahead of travel. The renderer can upload one spare
 
 ## Shared vegetation
 
-The [ground cover profile](ground-cover.md) controls an additional layer of grass and moss near the traveler. Albums save `cover.json`. Retain the same settings when repeating a camera plan.
+The [ground cover profile](ground-cover.md) controls an additional layer of grass and moss near the traveler. The [tree profile](trees.md) controls the two variants of each tree species and their branches. Albums save `cover.json` and `trees.json`. Retain the same settings when repeating a camera plan.
 
 [Ridgewater](ridgewater.md) and [Emberford](emberford-player.md) use one library of fir and maple crowns, grasses, reeds, star flowers, lupines and ferns. Each shape has three meshes. Root positions, orientations, widths, heights and tints come from the tile. A change to one reserved site cannot reroll distant plants on the same tile. The forge and shelter reserve ground under the floor, including before construction. These placements are decorative. Only the mission rules decide which props block travel.
 

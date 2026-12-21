@@ -3,18 +3,10 @@ use crate::forest::{Form, Plant};
 use std::f32::consts::TAU;
 
 pub(super) fn pine(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
-    let yaw = rng.next() * TAU;
-    let tint = rng.choice(&[
-        0x51895f, 0x3b7763, 0x426858, 0x56895c, 0x74955d, 0xec9840, 0x528863, 0xb7612f,
-    ]);
-    Plant::new(Form::Fir, base, h, h * rng.between(0.68, 0.965), yaw, tint).plant(m);
+    crate::forest::trees::plant(Form::Fir, base, h, [0.68, 0.965], rng).plant(m);
 }
 pub(super) fn aspen(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
-    let yaw = rng.next() * TAU;
-    let tint = rng.choice(&[
-        0xe64b28, 0xf97325, 0xf8a328, 0xdfaa21, 0xfabb38, 0xe38e19, 0xd85e2b,
-    ]);
-    Plant::new(Form::Maple, base, h, h * rng.between(0.78, 1.04), yaw, tint).plant(m);
+    crate::forest::trees::plant(Form::Maple, base, h, [0.78, 1.04], rng).plant(m);
 }
 pub(super) fn grove(m: &mut Mesh, chart: Chart, x: i32, z: i32) {
     let mut rng = Noise::seed(chart.hash(x, z));

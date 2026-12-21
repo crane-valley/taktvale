@@ -18,6 +18,7 @@ fn load(root: &Path) -> Result<(Value, Album)> {
             && serde_json::from_value::<Album>(v["album"].clone())? == album,
         "World or camera evidence does not match the manifest"
     );
+    crate::forest::trees::verify(root, &v["lighting"])?;
     crate::cover::verify(root, &v["lighting"])?;
     for k in ["binary", "shader"] {
         ensure!(
