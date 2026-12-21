@@ -116,6 +116,7 @@ pub enum WorldError {
     RevisionExhausted,
 }
 
+#[derive(Clone)]
 pub struct Nav {
     stamp: Stamp,
     plane: i64,

@@ -50,8 +50,9 @@ missing.
 
 The [ground query](navigation.md) exercises revision changes, fixed
 slices and checkpoint replay on a single layer of square cells. Use
-`taktvale-party route` to reproduce the tile-border detour. Live actors
-and the wider acceptance scene below still need integration.
+`taktvale-party route` to reproduce the tile-border detour.
+[Timber Crossing](timber-crossing.md) connects these queries to a
+walking creature, four recorded seats and changes to collision geometry.
 
 Give a request a stable sequence number, entity generation, start and
 goal, navigation revision and eligible tick. Reserve a bounded number
@@ -90,8 +91,10 @@ Include long runs across region sleep and wake, with rendering omitted,
 then with a congested render queue. Track tick p50, p95, p99, maximum,
 missed deadlines, memory high water, queue depth, path latency in ticks
 and save recovery time. Repeat with different thread counts and
-supported CPUs. The proposed scene still needs an implementation and
-these trials. Local loopback tests cannot cover physical LAN, relay,
+supported CPUs. [Timber Crossing](timber-crossing.md#verification)
+covers the small, single-threaded recording and cross-platform restores.
+Worker scheduling, streaming, paced long runs and graphics contention
+remain open. Local loopback tests cannot cover physical LAN, relay,
 host invitation or cross-machine failures.
 
 ## Check the build boundary

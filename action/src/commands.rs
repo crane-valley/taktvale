@@ -45,6 +45,13 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
+            Document("crossing") => scenario::crossing::schema(),
+            Document("crossing_save") => scenario::crossing::save_schema(),
+            Document("crossings") => {
+                root["$defs"] = json!({"crossing":scenario::crossing::schema()});
+                json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
+                 "properties":{"expected":{"$ref":"#/$defs/crossing"},"observed":{"$ref":"#/$defs/crossing"}}})
+            }
             Document("expedition") => scenario::frontier::save_schema(),
             Document("mission") => scenario::frontier::schema(),
             Document("missions") => {
@@ -133,6 +140,54 @@ const COMMANDS: &[Command] = &[
         "audit",
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
+        &[],
+    ),
+    command(
+        "crossing schema",
+        "Read the four-seat recording format and navigation budgets.",
+        &[],
+        &[],
+    ),
+    command(
+        "crossing sample",
+        "Get the editable Timber Crossing plan.",
+        &[],
+        &[],
+    ),
+    command(
+        "crossing run",
+        "Check felling, construction and creature arrival. Omit crossing for Timber Crossing.",
+        &[Document("crossing")],
+        &["crossing"],
+    ),
+    command(
+        "crossing inspect",
+        "Inspect a zero-based turn including claims, contacts and path decisions.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS - 1),
+            Document("crossing"),
+        ],
+        &["crossing"],
+    ),
+    command(
+        "crossing checkpoint",
+        "Capture the boundary before a turn as an inline save. The end boundary is valid.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
+            Document("crossing"),
+        ],
+        &["crossing"],
+    ),
+    command(
+        "crossing resume",
+        "Verify the inline save against its plan and finish the crossing.",
+        &[Document("crossing_save")],
+        &[],
+    ),
+    command(
+        "crossing compare",
+        "Compare two plans and find the first changed crossing turn.",
+        &[Document("crossings")],
         &[],
     ),
     command(
@@ -423,7 +478,14 @@ impl Command {
                 }
                 if matches!(
                     name,
-                    "scenario" | "script" | "scene" | "encounter" | "plan" | "world" | "mission"
+                    "scenario"
+                        | "script"
+                        | "scene"
+                        | "encounter"
+                        | "plan"
+                        | "world"
+                        | "mission"
+                        | "crossing"
                 ) {
                     args.push("--sample".into());
                 }

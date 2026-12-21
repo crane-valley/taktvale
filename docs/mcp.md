@@ -29,6 +29,10 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_resume` | Pass the complete [checkpoint response](saves.md) as `save`. Both tools work in read-only mode. |
 | `taktvale_session` | Optional [delivery script](session.md) as `script`. Defaults to the two-player reconnect example. |
 | `taktvale_audit` | Required `capture` from the [session lab](session-lab.md#acknowledgements-and-effect-captures). Locate the first wrong confirmed effect. |
+| `taktvale_crossing_sample`, `taktvale_crossing_schema` | Read the [Timber Crossing](timber-crossing.md) plan and limits. |
+| `taktvale_crossing_run`, `taktvale_crossing_inspect` | Supply an optional `crossing` and add `tick` for inspection. See claims, contacts and the creature's decision. |
+| `taktvale_crossing_checkpoint`, `taktvale_crossing_resume` | Use a boundary `tick` with an optional `crossing`. Return the entire `save` object as `crossing_save` to verify and finish the recording. |
+| `taktvale_crossing_compare` | Supply `crossings.expected` and `crossings.observed`. Check plan identity and the first differing turn. |
 | `taktvale_frontier_sample`, `taktvale_frontier_schema` | Get the [Emberford mission](emberford.md), map and controller schemas and resource limits. |
 | `taktvale_frontier_run`, `taktvale_frontier_inspect` | Supply an optional `mission` and add `tick` for inspection. Check the next goal, material shortfalls and combat contacts. |
 | `taktvale_frontier_checkpoint`, `taktvale_frontier_resume` | Supply a boundary `tick` and optional `mission`. Pass the returned `save` object as `expedition` to verify the inputs and finish the route. |

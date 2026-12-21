@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 44);
+    assert_eq!(tools.len(), 51);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -148,6 +148,16 @@ fn handshake_discovery_and_framing_recover_after_errors() {
             !matches!(name, "taktvale_save" | "taktvale_windup_apply")
         );
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        if name == "taktvale_crossing_compare" {
+            assert_eq!(
+                tool["inputSchema"]["properties"]["crossings"]["properties"]["expected"]["$ref"],
+                "#/$defs/crossing"
+            );
+            assert_eq!(
+                tool["inputSchema"]["$defs"]["crossing"]["properties"]["players"]["minItems"],
+                4
+            );
+        }
         if name == "taktvale_compare" {
             assert!(tool["inputSchema"]["$defs"]["trace"].is_object());
         }
@@ -625,6 +635,94 @@ fn inspect_a_wildlife_region_and_reject_a_conflicting_revision() {
         c.call("wilds_query", json!({"query":q,"file":"extra"}))["error"]["code"],
         "unknown_argument"
     );
+}
+
+#[test]
+fn crossing_tools_are_file_free_and_agree_with_cli() {
+    let root = Root::new("crossing");
+    let mut c = root.client(&[]);
+    for op in ["sample", "schema"] {
+        assert_eq!(
+            c.call(&format!("crossing_{op}"), json!({})),
+            invoke(&["crossing", op], &[], 0)
+        );
+    }
+    let m = c.call("crossing_sample", json!({}))["crossing"].clone();
+    let full = c.call("crossing_run", json!({}));
+    assert_eq!(
+        full,
+        invoke(
+            &["--read-only", "crossing", "run"],
+            m.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(full["success"], true);
+    let intent = c.call("crossing_inspect", json!({"tick":7,"crossing":m}));
+    assert_eq!(
+        intent,
+        invoke(&["crossing", "inspect", "7", "--sample"], &[], 0)
+    );
+    assert_eq!(
+        intent["turn"]["frame"]["commands"][0]["outcome"]["result"],
+        "committed"
+    );
+    assert_eq!(
+        intent["turn"]["frame"]["commands"][1]["outcome"]["result"],
+        "claimed"
+    );
+    let saved = c.call("crossing_checkpoint", json!({"tick":35}));
+    assert_eq!(
+        saved,
+        invoke(&["crossing", "checkpoint", "35", "--sample"], &[], 0)
+    );
+    let mut save = saved["save"].clone();
+    assert_eq!(save["checkpoint"]["state"]["pending"]["slices"], 2);
+    assert_eq!(
+        c.call("crossing_resume", json!({"crossing_save":save})),
+        full
+    );
+    assert_eq!(
+        invoke(&["crossing", "resume"], save.to_string().as_bytes(), 0),
+        full
+    );
+    save["checkpoint"]["state"]["supplies"]["timber"] = json!(500);
+    assert_eq!(
+        c.call("crossing_resume", json!({"crossing_save":save}))["error"]["code"],
+        "invalid_crossing_save"
+    );
+    let mut other = m.clone();
+    other["cost"] = json!(6);
+    let incomplete = c.call("crossing_run", json!({"crossing":other}));
+    assert_eq!(
+        incomplete,
+        invoke(&["crossing", "run"], other.to_string().as_bytes(), 5)
+    );
+    assert_eq!(incomplete["success"], false);
+    let pair = json!({"expected":m,"observed":other});
+    let diff = c.call("crossing_compare", json!({"crossings":pair}));
+    assert_eq!(
+        diff,
+        invoke(&["crossing", "compare"], pair.to_string().as_bytes(), 3)
+    );
+    assert_eq!(diff["first_difference"]["tick"], 33);
+    assert_eq!(
+        c.call("crossing_inspect", json!({"tick":180}))["error"]["code"],
+        "invalid_tick"
+    );
+    assert_eq!(
+        c.call("crossing_inspect", json!({"tick":"--sample"}))["error"]["code"],
+        "invalid_argument"
+    );
+    assert_eq!(
+        c.call("crossing_run", json!({"file":"plan.json"}))["error"]["code"],
+        "unknown_argument"
+    );
+    assert_eq!(
+        c.call("crossing_run", json!({"crossing":null}))["error"]["code"],
+        "invalid_crossing"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
 }
 
 #[test]

@@ -117,5 +117,8 @@ Run `cargo test --frozen --manifest-path action/Cargo.toml --lib navigation::`
 and `cargo test --frozen --manifest-path action/Cargo.toml --test navigation`.
 They compare local rebuilds with full reconstruction, swept clearance
 with capsule placement and path lengths with breadth-first search.
-The larger [four-participant trial](engine-targets.md#cross-platform-acceptance-scene)
-also needs command arbitration, live motion and save recovery.
+[Timber Crossing](timber-crossing.md) uses the same search for a moving
+creature. Replay the four recorded participants, inspect both geometry
+changes and resume with a pending search. The [wider acceptance
+scene](engine-targets.md#cross-platform-acceptance-scene) also calls
+for scheduling and long-run checks.
