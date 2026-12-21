@@ -2,10 +2,24 @@
 
 A player should be able to invite friends, play and save a world on a normal Windows x64 gaming PC. The first networked experiment must also run headless on Linux x64. Both modes use one authoritative server library, the same rules implementation and the same save format. The current Phase 1 proof workstation is separate from this shipping target.
 
+## Product boundary
+
+Use one Windows x64 client and player host. A dedicated process runs on
+Windows or Linux x64. Linux product builds contain only the headless
+server. The existing Linux viewers are reference tools. Keep Linux CI,
+tools and formal verification available independently of product builds.
+
+Both dedicated targets need the [common simulation and its data](engine-targets.md).
+Physics, collision, pathfinding, AI, game clocks, rules and persistence
+must remain available with the client content directory absent. Exclude
+graphics, display, input devices, audio and editor dependencies. Recheck
+the target-specific Cargo dependency tree and the installed binary as
+these systems grow.
+
 ## One server, two launch modes
 
 ```text
-Windows player host                       Linux dedicated host
+Windows player host                       Windows or Linux dedicated host
   client UI and renderer                    headless entry point
      | local commands and snapshots               |
   bounded loopback queue                          |
