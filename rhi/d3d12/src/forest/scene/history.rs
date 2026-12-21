@@ -29,7 +29,9 @@ fn compatible(now: &[u8], old: &[u8]) -> bool {
         && forward >= 0.98
         // Focus levels, sun and lens, lighting, water and sky, bounce and
         // reflection settings, then aperture and diagnostic toggles.
-        && [76..112, 120..144, 176..208, 220..224, 236..240, 420..432]
+        // The per-view water visibility flag at 188 only affects the final
+        // composite, after the stored HDR history has been written.
+        && [76..112, 120..144, 176..188, 192..208, 220..224, 236..240, 420..432]
             .into_iter()
             .all(|r| now[r.clone()] == old[r])
 }
@@ -64,6 +66,16 @@ mod tests {
             out[i..i + 4].copy_from_slice(&value.to_le_bytes());
         }
         out
+    }
+
+    #[test]
+    fn water_visibility_keeps_history_but_changing_reflections_resets_it() {
+        let old = view(0., 0., 1.);
+        let mut active = view(0.02, 0., 1.);
+        active[188..192].copy_from_slice(&1f32.to_le_bytes());
+        assert!(compatible(&active, &old));
+        active[236..240].copy_from_slice(&1f32.to_le_bytes());
+        assert!(!compatible(&active, &old));
     }
 
     #[test]

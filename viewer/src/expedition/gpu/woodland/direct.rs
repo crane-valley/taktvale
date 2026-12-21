@@ -304,7 +304,8 @@ impl Run {
         );
         let reflect = settings.bounce == Bounce::On
             && settings.reflections != Reflections::Off
-            && settings.look.planar != Some(false);
+            && settings.look.planar != Some(false)
+            && self.stream.water_visible(&views, self.backend.size()[1]);
         let stream_start = options.measure_stream.then(Instant::now);
         self.stream.prepare(&self.site, &views, reflect, settle)?;
         if let Some(t) = stream_start {

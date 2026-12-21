@@ -222,6 +222,10 @@ It leaves the pack and the other views in the original triangle order.
 See [native shadow measurements](forest-timing.md#native-shadow-casters)
 for the memory budget and image checks.
 
+The native player can skip the planar reflection when no water surface
+can reach the final image. Use the [visibility checks and traces](forest-timing.md#native-reflection-visibility)
+to distinguish the requested look from the passes submitted on a frame.
+
 The trace covers particle simulation, near and far sun shadows, local
 shadows, ground bounce, reflection, main HDR color, particles, scattering
 and post-processing. Local shadow maps are cached. Color resolves after

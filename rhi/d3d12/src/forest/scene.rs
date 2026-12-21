@@ -342,6 +342,9 @@ impl Creek {
     pub fn reset_history(&mut self) {
         self.0.resources.history.reset();
     }
+    pub fn size(&self) -> [u32; 2] {
+        self.0.resources.targets.size
+    }
     pub fn needs_lights(&self) -> bool {
         !self.0.resources.targets.lights_ready
     }

@@ -731,3 +731,84 @@ with a maximum absolute RGB channel difference of one 8-bit code.
 The 4K shot and all 24 frames with wind history matched exactly.
 The native debug layer and GPU validation completed on separate
 diagnostic runs with the reference pack.
+
+## Native reflection visibility
+
+Use `triangles[1]` under `samples` to see whether a frame actually
+submitted reflection geometry. The `reflections` setting still describes
+the requested look. Use the reflection timestamp for measured time.
+A skipped interval can still cost a timestamp quantum.
+
+The [receiver test](../viewer/src/expedition/gpu/woodland/stream/native/water.rs)
+uses the same grid as the main depth pass. The
+[composite shader](../viewer/src/expedition/gpu/woodland/finish.wgsl)
+can sample the mirror only where a downward ray reaches the water plane
+in front of the scene and before view depth 65. First test the steepest
+ray. Then test the viewing frustum against low terrain patches. A patch
+covers six by six cells, including all boundary vertices. If solid ground
+starts below the near plane rays and rises above the water plane along
+every such ray, it blocks the mirror.
+
+Allow for the offset between pixel centers and the
+[multisampled depth](https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-rasterizer-stage-rules).
+Retain uncertain views, including those near the ground or with a view
+over the terrain rim. Below 720 pixels in height or above a 3:1 aspect
+ratio only the plane test runs. Revisit these bounds when changing
+projection, raster samples, terrain displacement or the water shader.
+The test affects the native renderer only. Wind history contains the
+HDR scene before water compositing and survives a visibility change.
+Changing the requested reflection setting still invalidates history.
+
+A trial [scissor rectangle](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-rssetscissorrects)
+on the reflected view retained its draw and vertex work. Two pilot
+pairs gave inconsistent results. Keep the full reflected view whenever
+a receiver may be visible, including geometry outside the main camera.
+
+### Reflection traces
+
+Use the two dedicated release players below on the same RTX 4070 Ti
+(621.47) and i5-13500. Alternate the first build, five pairs per camera,
+with `--quality full creek --size 1080 trace PACK queued 480 CAMERA`.
+Use the default scene and pack, validation and temporal history off.
+Each row pools 2,400 frames per build. Times are in milliseconds.
+
+| Camera | Skipped in candidate | Mirror p50 | GPU p50 | GPU p95 | GPU p99 | Frame p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| camp | 2,400 / 2,400 | 0.481 → 0.000 | 7.322 → 6.845 | 7.558 → 7.207 | 8.158 → 7.832 | 8.574 → 8.090 |
+| canopy | 2,400 / 2,400 | 0.047 → 0.000 | 6.902 → 6.840 | 7.564 → 7.204 | 8.286 → 7.882 | 8.914 → 8.141 |
+| crossing | 0 / 2,400 | 0.634 → 0.648 | 7.841 → 7.881 | 8.019 → 8.053 | 8.732 → 8.546 | 8.871 → 8.691 |
+| walk | 805 / 2,400 | 0.590 → 0.575 | 7.203 → 7.004 | 7.806 → 7.378 | 8.277 → 8.062 | 9.023 → 8.655 |
+
+Median GPU time fell in all five pairs on each of the three views
+with skips. It rose in all five pairs on `crossing` where the mirror
+stayed visible. Budget for that small regression when choosing views.
+On the walk, the last 161 frames per run skipped the pass starting at
+tick 619. Every pair matched main and sun triangle counts and matched
+reflection triangles wherever the pass ran.
+
+The samples include stalls in the third round. The longest candidate
+frame in `camp` took 524.489 ms with 517.852 ms in submission. A nearby
+GPU sample spent 519.516 ms inside the near shadow interval. The next
+baseline run in `canopy` reached 228.040 ms with 220.502 ms in submission.
+The timings do not isolate the cause. On walk tick 36 the candidate
+also recorded 33.299 ms in CPU encoding, including 32.208 ms uploading
+one 3,114,972-byte mesh page. The GPU copy took 0.130 ms. Check upload and
+submission times before drawing conclusions about worst cases.
+
+- Baseline player SHA-256 `c15e188c9e1b59281f2d7637ea6824e2ef663d9062dd28a712375155b7493275`
+- Candidate player SHA-256 `54d689f6878896a65b3a99657b2f83d95cb811bd39da9a8d1e1abf624cb69e2a`
+
+### Reflection image checks
+
+Retake the two daylight albums and the Full dusk walk from the
+[image checks](#image-checks) and the gale canopy clip from the
+[shadow checks](#shadow-image-checks). Also compare the walk through the
+visibility transition with `--wind gale creek --temporal wind --size 1080
+clip PACK walk 506 56 4 NEW_DIR`. Compare 24 additional views per
+scene at tick 307 with `--reflections only --wind gale`, ripple 3,
+seed 7 and width 0.65 at 720p, then seed 304 and width 2.6 at 1080p.
+Include a turn with focal lengths 0.75 to 5 and views near the ground
+and above the rim. All 48 reflection-only images matched. Across the
+192 pairs, 123 of 389,836,800 pixels differed, at most one 8-bit RGB
+code per channel. The debug layer and GPU validation ran separately
+at 720p on walk and camp respectively.

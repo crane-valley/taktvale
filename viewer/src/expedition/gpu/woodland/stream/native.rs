@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::{ops::Range, sync::Arc};
 
 mod sprays;
+mod water;
 
 #[derive(Clone)]
 struct Cpu;
@@ -47,13 +48,16 @@ pub(crate) struct Activity {
 
 pub(crate) struct Native {
     core: Core<Cpu>,
+    receivers: water::Receivers,
     pub activity: Activity,
 }
 
 impl Native {
     pub(crate) fn new(lean: bool, site: &Site) -> Result<Self> {
+        let terrain = super::Geometry::terrain(site.ground, lean);
         Ok(Self {
-            core: Core::new(Cpu, lean, site)?,
+            receivers: water::Receivers::new(&terrain),
+            core: Core::new(Cpu, lean, site, terrain)?,
             activity: Activity::default(),
         })
     }
@@ -77,6 +81,10 @@ impl Native {
             fallback_instances: after.fallbacks - fallbacks,
         };
         Ok(())
+    }
+
+    pub(crate) fn water_visible(&self, views: &Views, height: u32) -> bool {
+        self.receivers.visible(views.main, height)
     }
 
     pub(crate) fn triangles(&self) -> [u64; 4] {
