@@ -37,6 +37,7 @@ pub struct Mesh {
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,
     pub forest: bool,
+    pub bed: Option<Box<crate::cover::Bed>>,
     pub plants: Vec<crate::forest::Plant>,
     pub sources: Vec<crate::particles::Source>,
     pub gusts: Vec<crate::wind::Gust>,

@@ -227,10 +227,12 @@ fn render(p: Plan, slot: u8, script: Album, path: &Path) -> Result<()> {
     }
     let mut lighting = lighting::get().record();
     lighting["hud"] = json!(false);
+    lighting["boulder"] = Value::Null;
     let result = json!({"version":1,"world":p,"slot":slot,"album":script,"frames":frames,
         "lighting":lighting,"water":gpu.water_view(),"adapter":gpu.info.name,
         "binary":capture::digest(&fs::read(std::env::current_exe()?)?),
         "shader":capture::digest(gpu::SOURCE.as_bytes()),"models":crate::rig::identity()});
+    put(path, "cover.json", crate::cover::get().text().as_bytes())?;
     put(path, "world.json", &serde_json::to_vec(&p)?)?;
     put(path, "album.json", &serde_json::to_vec_pretty(&script)?)?;
     put(path, "REPORT.md", report.as_bytes())?;

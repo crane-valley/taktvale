@@ -24,6 +24,8 @@ pub const SOURCE: &str = concat!(
     "\n",
     include_str!("forest.wgsl"),
     "\n",
+    include_str!("cover.wgsl"),
+    "\n",
     include_str!("particles.wgsl")
 );
 use crate::math::{Lens, V};
@@ -157,11 +159,14 @@ fn pipeline(
     let ui = vertex == "hud";
     let light = fragment.is_none();
     let vertices = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3,3=>Float32];
+    let foliage = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3,3=>Float32,
+                                      4=>Float32x3,5=>Float32x3,6=>Float32x3,7=>Float32];
     let overlay = vertex_attr_array![0=>Float32x2,1=>Float32x4];
     let indexed = vertex_attr_array![0=>Float32x3,1=>Sint8x4,2=>Sint16x4];
     let (stride, attributes): (u64, &[VertexAttribute]) = match vertex {
         "hud" => (24, &overlay),
         "page" => (24, &indexed),
+        "ground_cover" | "ground_shadow" => (80, &foliage),
         _ => (40, &vertices),
     };
     let layout = VertexBufferLayout {
@@ -450,22 +455,29 @@ impl Gpu {
             }
         });
         let grove = if geometry.forest {
-            let plant_pass = |frag, fmt, camera: &Buffer| {
-                let pipe = pipeline(&device, &shader, "canopy", Some(frag), fmt);
-                let group = bind_geometry(&pipe, camera);
-                (pipe, group)
+            let passes = |vertex: &str, shadow: &str| {
+                let plant_pass = |frag, fmt, camera: &Buffer| {
+                    let pipe = pipeline(&device, &shader, vertex, Some(frag), fmt);
+                    let group = bind_geometry(&pipe, camera);
+                    (pipe, group)
+                };
+                let depth = pipeline(&device, &shader, shadow, None, format);
+                let group = shadow_binding(&depth);
+                canopy::Pipelines {
+                    sun: (depth, group),
+                    view: plant_pass(entry, scene_format, &uniform),
+                    reflection: mirror
+                        .as_ref()
+                        .map(|m| plant_pass("mirror", post::HDR, &m.uniform)),
+                }
             };
-            let depth = pipeline(&device, &shader, "canopy_shadow", None, format);
-            let group = shadow_binding(&depth);
-            let passes = canopy::Pipelines {
-                sun: (depth, group),
-                view: plant_pass(entry, scene_format, &uniform),
-                reflection: mirror
-                    .as_ref()
-                    .map(|m| plant_pass("mirror", post::HDR, &m.uniform)),
-            };
+            let cover = crate::cover::get()
+                .enabled()
+                .then(|| passes("ground_cover", "ground_shadow"));
             Some(std::cell::RefCell::new(canopy::Grove::new(
-                &device, passes,
+                &device,
+                passes("canopy", "canopy_shadow"),
+                cover,
             )?))
         } else {
             None
@@ -697,9 +709,11 @@ impl Gpu {
         let mirror = self.mirror.as_ref().filter(|mirror| {
             specular != Reflections::Off && frame.lens.eye.1 > mirror.y + Lens::NEAR
         });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
         if let Some(g) = &mut grove {
             g.prepare(
                 &self.queue,
+                &mut encoder,
                 frame,
                 self.look,
                 mirror.map(|m| water::flip(frame.lens, m.y)),
@@ -761,7 +775,6 @@ impl Gpu {
         }
         let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
             .then(|| vertex_buffer(&self.device, frame.overlay));
-        let mut encoder = self.device.create_command_encoder(&Default::default());
         let wind = self.air.update(
             &self.queue,
             self.look.wind,

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "seed": 72941,
+  "grass": {
+    "terrain_per_m2": 16.0,
+    "mesh_per_m2": 3.0,
+    "patch_m": 4,
+    "threshold": 0.37,
+    "min_up": 0.69,
+    "wet_bias": 0.16,
+    "height_m": [
+      0.095,
+      0.346
+    ],
+    "wind": 0.66,
+    "colours": [
+      "#5a852e",
+      "#e0d65e"
+    ]
+  },
+  "moss": {
+    "terrain_per_m2": 2.0,
+    "mesh_per_m2": 54.0,
+    "patch_m": 2,
+    "threshold": 0.42,
+    "min_up": 0.065,
+    "wet_bias": 0.21,
+    "height_m": [
+      0.055,
+      0.125
+    ],
+    "wind": 0.11,
+    "colours": [
+      "#345d39",
+      "#93ac3b"
+    ]
+  }
+}

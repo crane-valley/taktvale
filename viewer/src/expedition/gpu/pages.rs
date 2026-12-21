@@ -50,7 +50,8 @@ impl Bounds {
 }
 
 pub struct Page {
-    data: Box<[u8]>,
+    pub(crate) data: Box<[u8]>,
+    pub(crate) bed: Option<Box<crate::cover::Bed>>,
     pub(crate) plants: Box<[crate::forest::Plant]>,
     pub lamps: Vec<Lamp>,
     bounds: Bounds,
@@ -68,13 +69,16 @@ impl Page {
         );
         Ok(Arc::new(Self {
             data: m.data.into_boxed_slice(),
+            bed: m.bed,
             plants: m.plants.into_boxed_slice(),
             lamps: m.lights,
             bounds,
         }))
     }
     pub fn cpu_bytes(&self) -> usize {
-        self.bytes() + std::mem::size_of_val(&*self.plants)
+        self.bytes()
+            + std::mem::size_of_val(&*self.plants)
+            + self.bed.as_deref().map_or(0, std::mem::size_of_val)
     }
     pub fn bytes(&self) -> usize {
         self.data.len()

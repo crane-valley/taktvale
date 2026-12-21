@@ -117,6 +117,21 @@ fn field(p:vec2f)->f32{
     let s=octave(r);
     return noise(p)*0.508+noise(q)*0.272+noise(r)*0.134+noise(s)*0.086;
 }
+fn rock_random(cell:vec4u)->vec4f{
+    var h=(cell^(cell>>vec4u(16u)))*vec4u(0x7feb352du);
+    h=(h^(h>>vec4u(15u)))*vec4u(0x846ca68bu);
+    return vec4f(h>>vec4u(8u))*(1./16777216.);
+}
+fn mineral(p:vec3f)->f32{
+    let cell=bitcast<vec3u>(vec3i(floor(p)));
+    let q=fract(p);
+    let t=q*q*(3.-2.*q);
+    let idx=cell.x+cell.y*751u+cell.z*131071u;
+    let corners=vec4u(idx)+vec4u(0u,751u,131071u,131822u);
+    let u=mix(rock_random(corners),rock_random(corners+1u),vec4f(t.x));
+    let v=mix(u.xz,u.yw,vec2f(t.y));
+    return mix(v.x,v.y,t.z);
+}
 fn dusk()->f32{return select(0.,1.,g.style.x==1.);}
 fn night()->f32{return select(0.,1.,g.style.x==2.);}
 fn tint(a:vec3f,b:vec3f,c:vec3f)->vec3f{
@@ -323,18 +338,40 @@ fn shade_scene(v:Varying)->vec4f{
     var gloss=0.018;
     var shiny=12.;
     var occlusion=1.;
+    if kind==28u{
+        let f=mineral(p*73.);
+        let h=mineral(p*156.);
+        let pile=mineral(p*26.);
+        let detail=1.-smoothstep(3.,12.,dist);
+        let grit=f*0.40+h*0.37+pile*0.23;
+        let flecks=smoothstep(0.49,0.76,grit);
+        albedo*=mix(vec3f(0.9),vec3f(0.28+grit*0.92)+flecks*vec3f(0.81,0.56,0.24),detail);
+        n=normalize(n+(vec3f(f,h,pile)-0.5)*0.76*detail);
+        occlusion*=0.92;
+    }
     if kind==0u || kind==14u {
         let flow=vec2f(t.x*0.87+t.y*0.44,p.y*1.93+p.x*0.33-p.z*0.26);
-        let grain=field(flow*0.98);
-        let flakes=noise(t*24.);
+        var grain=field(flow*0.98);
+        var flakes=noise(t*24.);
+        if kind==14u{
+            grain=0.71*mineral(p*1.54)+0.29*mineral(p*4.6);
+            flakes=mineral(p*28.);
+        }
         albedo*=0.61+grain*0.61+flakes*0.16;
         if kind==14u{
             let shelf=smoothstep(0.23,0.76,n.y+0.92*grain-0.56);
-            let stripe=abs(fract(p.y*0.36+noise(t*0.1)*0.71)-0.50);
-            let crevices=field(vec2f(1.7*p.x+1.9*p.z,0.18*p.y+0.28*grain));
+            let stripe=abs(fract(p.y*0.36+mineral(p*0.34)*0.71)-0.50);
+            let crevices=mineral(p*vec3f(2.37,0.68,2.41)+0.56*grain);
             albedo*=0.53+0.28*smoothstep(0.013,0.079,stripe)+0.39*smoothstep(0.36,0.72,crevices);
-            let moss=max(shelf,0.82*smoothstep(0.56,0.72,field(t*0.49)+grain*0.091));
-            albedo=mix(albedo,vec3f(0.089,0.238,0.067),moss*0.94);
+            let weather=mineral(p*0.76)+grain*0.091;
+            let pores=mix(0.5,mineral(p*102.),1.-smoothstep(4.,19.,dist));
+            let lichen=mineral(p*7.45+grain);
+            let fibres=lichen*0.58+pores*0.17+flakes*0.25;
+            let flecks=smoothstep(0.31,0.59,fibres+0.52*weather-0.24);
+            let moss=max(shelf*(0.29+0.71*flecks),0.85*smoothstep(0.69,0.91,weather+0.36*fibres));
+            let velvet=mix(vec3f(0.025,0.082,0.034),vec3f(0.214,0.348,0.053),smoothstep(0.34,0.74,fibres));
+            albedo=mix(albedo,velvet,moss*0.94)*(0.65+0.57*fibres);
+            n=normalize(n+(vec3f(lichen,flakes,pores)-0.5)*0.39*moss);
         }
         occlusion*=mix(0.45,1.,smoothstep(-8.,0.5,p.y));
     }

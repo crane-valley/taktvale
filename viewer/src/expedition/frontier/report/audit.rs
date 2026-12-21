@@ -27,6 +27,12 @@ fn check(root: &Path) -> Result<(Save, Story, Value)> {
             "Missing digest"
         );
     }
+    if manifest["look"].get("effects").is_some()
+        || manifest["look"].get("cover").is_some()
+        || root.join("effects.json").try_exists()?
+    {
+        clip::verify_recipes(root, &manifest)?;
+    }
     let frames = manifest["frames"].as_array().context("Missing frames")?;
     ensure!(frames.len() == plan.views.len(), "Frame count mismatch");
     let mut rows = frames.iter();
