@@ -11,7 +11,28 @@ fn record(data: &[u8]) -> Result<Timeline> {
     Ok(tape)
 }
 
-const LAUNCH: [(&str, &str, &str); 7] = [
+const STUDIO: &str = "Open-Lotus-Studio";
+const LAUNCH: [(&str, &str, &str); 11] = [
+    (
+        "Play-Emberford",
+        "",
+        "--light dusk frontier play scenes/emberford.json",
+    ),
+    (
+        "Watch-Emberford",
+        "",
+        "--light dusk frontier replay scenes/emberford.run.json",
+    ),
+    (
+        "Explore-Ridgewater",
+        "",
+        "--light day wilds play scenes/ridgewater.json",
+    ),
+    (
+        "Watch-Ridgewater",
+        "",
+        "--light dusk wilds demo scenes/ridgewater.json",
+    ),
     ("Play-Bellback", "hunt", "--light dusk hunt"),
     (
         "Watch-Bellback",
@@ -23,7 +44,7 @@ const LAUNCH: [(&str, &str, &str); 7] = [
         "lotus",
         "--light dusk play scenes/lotus.json",
     ),
-    ("Open-Lotus-Studio", "lotus", "studio launch lotus"),
+    (STUDIO, "lotus", "studio launch lotus"),
     ("Explore-Lantern-Tor", "tor", "--light day play"),
     ("Build-Alder-Reach", "camp", "--light dusk camp play --fair"),
     (
@@ -34,7 +55,7 @@ const LAUNCH: [(&str, &str, &str); 7] = [
 ];
 fn launcher(scene: &str, action: &str, mesh: bool, windows: bool) -> String {
     let mut args = String::new();
-    if mesh {
+    if mesh && !scene.is_empty() {
         args.push_str(&format!("--mesh terrain/{scene}.tvm --cache-mib 24 "));
     }
     args.push_str(action);
@@ -48,18 +69,20 @@ fn launcher(scene: &str, action: &str, mesh: bool, windows: bool) -> String {
         )
     }
 }
-fn client(dir: &Path, name: &str) -> Command {
+pub(super) fn client(dir: &Path, name: &str) -> Command {
     let mut cmd = Command::new(dir.join(binary(name)));
     cmd.current_dir(dir).stdin(Stdio::null());
     cmd
 }
-pub(super) fn install(root: &Path, stage: &Path, assets: Assets) -> Result<Value> {
+pub(super) fn install(root: &Path, stage: &Path, assets: Assets, studio: bool) -> Result<Value> {
     let mesh = !matches!(assets, Assets::Compact);
     let samples = stage.join("scenes");
     let cameras = stage.join("cameras");
     fs::create_dir(&samples)?;
     fs::create_dir(&cameras)?;
     for file in [
+        "emberford.json",
+        "ridgewater.json",
         "bellback.json",
         "alder-reach.json",
         "lantern-tor.json",
@@ -85,7 +108,11 @@ pub(super) fn install(root: &Path, stage: &Path, assets: Assets) -> Result<Value
         let template = format!("scenes/{garden}.studio.json");
         run(client(stage, "taktvale-3d").args(["studio", "new", garden, &template]))?;
     }
+    field::install(stage)?;
     for (label, scene, args) in LAUNCH {
+        if label == STUDIO && !studio {
+            continue;
+        }
         let ext = if cfg!(windows) { "cmd" } else { "sh" };
         let path = stage.join(format!("{label}.{ext}"));
         fs::write(&path, launcher(scene, args, mesh, cfg!(windows)))?;
@@ -143,7 +170,34 @@ fn verify(dir: &Path, scene: &str) -> Result<Value> {
     );
     Ok(data)
 }
-pub fn exercise(dir: &Path, out: &Path, mesh: bool) -> Result<()> {
+pub fn exercise(dir: &Path, out: &Path, mesh: bool, studio: bool) -> Result<()> {
+    let schema: Value =
+        serde_json::from_slice(&run(client(dir, "taktvale-3d").args(["studio", "schema"]))?)?;
+    ensure!(
+        schema["studio_ui"] == studio,
+        "Unexpected studio configuration"
+    );
+    let ext = if cfg!(windows) { "cmd" } else { "sh" };
+    for (label, scene, args) in LAUNCH {
+        let path = dir.join(format!("{label}.{ext}"));
+        if label == STUDIO && !studio {
+            ensure!(!path.try_exists()?, "Unexpected studio launcher");
+            continue;
+        }
+        ensure!(
+            fs::read_to_string(&path)? == launcher(scene, args, mesh, cfg!(windows)),
+            "Launcher changed for {label}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            ensure!(
+                fs::metadata(path)?.permissions().mode() & 0o100 != 0,
+                "Unexecutable launcher {label}"
+            );
+        }
+    }
+    field::exercise(dir, out)?;
     let fair = "scenes/alder-fair.json";
     let fair_bytes = fs::read(dir.join(fair))?;
     ensure!(
@@ -290,7 +344,13 @@ mod tests {
             for windows in [true, false] {
                 let v = launcher(scene, args, true, windows);
                 let plain = launcher(scene, args, false, windows);
-                assert!(v.contains(&format!("--mesh terrain/{scene}.tvm --cache-mib 24 {args}")));
+                if scene.is_empty() {
+                    assert_eq!(v, plain);
+                } else {
+                    assert!(
+                        v.contains(&format!("--mesh terrain/{scene}.tvm --cache-mib 24 {args}"))
+                    );
+                }
                 assert!(!plain.contains("--mesh"));
                 assert!(plain.contains(args));
                 assert_eq!(v.contains("\r\n"), windows);

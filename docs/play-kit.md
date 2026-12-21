@@ -1,9 +1,9 @@
 # Native 3D play kit
 
-Build a local archive for a player or a coding agent. It opens into four
-sample worlds using seven small launchers. [Start here](../viewer/examples/playkit/START-HERE.md)
-covers controls, a turn-by-turn combat investigation, editable camera
-plans and a settlement save. Unpack the entire archive to a private local
+Build a local archive for a player or a coding agent. Choose from six
+sample worlds with ten launchers and an optional editor. [Start here](../viewer/examples/playkit/START-HERE.md)
+covers a first edit, a local four-seat party, illustrated reports,
+controls, camera plans and a settlement save. Unpack the entire archive to a private local
 directory and keep the original scripts and scenes together.
 
 ## Build and verify
@@ -43,20 +43,25 @@ Allow room for the build cache, staging, archive and a second extracted
 copy. The detailed kit needs about 2 GB of scratch space in addition to
 the build. The packager uses the platform tar utility and builds release
 binaries with generic x86-64 instructions and default features disabled.
-The kit explicitly enables the optional `studio-ui` feature for the viewer
-and includes its dependencies in the notice inventory. Standard player
-builds can use [CLI reports](studio.md#edit-and-report-without-a-window)
-without compiling the GUI.
+The standard kit skips the editor UI. Its rules, player, camera plans
+and [CLI reports](studio.md#edit-and-report-without-a-window) work
+independently of that feature. Pass `--studio` immediately after the
+argument separator to add the garden editor and its font dependencies.
+Use `--studio` alone or before `--mesh`. The builder checks the enabled
+feature against the packaged player's schema, launcher and dependencies.
 The Windows target requests a static C runtime. The Linux build depends on
-the host toolchain and libraries. The player needs a Vulkan driver, plus
-an X11 session on Linux. [Studio](studio.md) also uses locally installed
+the host toolchain and libraries. Image capture needs a Vulkan device.
+Interactive windows also need an X11 session on Linux. [Studio](studio.md) also uses locally installed
 fonts. Check those on each destination.
 
-The builder copies the five binaries, camera plans, two editor templates, JSON scenarios,
-a complete four-seat recording, notices and a manifest. It can also
-cook all four [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). Launchers select
-the corresponding archive and a 24 MiB **detail** budget when present.
-The compact kit generates its own static geometry. Both use the same
+The builder copies the five binaries, camera plans, two editor templates,
+JSON scenarios, complete recordings of a hunt and an expedition,
+notices and a manifest. It can also
+cook all four [terrain archives](mesh-streaming.md) with [indexed detail pages](indexed-pages.md). The hunt, garden,
+room and village use the corresponding archive with a 24 MiB detail
+budget when present. The compact kit generates its own static geometry.
+[Emberford](emberford-player.md) and [Ridgewater](ridgewater-trail.md)
+stream generated regions in both kits. Both use the same
 rules and character assets.
 
 For a garden with the [heron sculpture](scenery-import.md#editable-heron),
@@ -66,7 +71,7 @@ the cooked sculpture. Its source path and the OBJ file stay out of the
 kit. Use assets you have the right to distribute.
 
 ```sh
-cargo run --frozen --release --no-default-features --example playkit -- --mesh --heron /work/heron.obj /work/garden-kit
+cargo run --frozen --release --no-default-features --example playkit -- --studio --mesh --heron /work/heron.obj /work/garden-kit
 ```
 
 ## Acceptance checks
@@ -75,6 +80,14 @@ The builder extracts into `install test/Taktvale` and hashes the entire
 tree before and after running the installed tools. All of these checks
 work without a GPU or a window.
 
+- Recompute the entire expedition from the installed mission, check the
+  supplied recording, the eight cameras and the hit at boundary 964.
+  Open a stored world, advance to 3,710, then run the final 81 ticks with
+  four independent clients on trusted loopback. Check a 40-turn gap,
+  four confirmations, an idempotent append and a byte-identical export.
+  This check needs local TCP sockets. It never contacts an external server.
+- Match the wildlife state at tick 1,024 between the rules tool and the
+  installed scout. Plan five shots of a specific moving animal.
 - Run 155 settlement inputs in the CLI, check 75 committed operations
   and compare the state at tick 775 with a save opened by the store tool.
 - Regenerate all 3,600 party turns. Compare their trace with the installed
@@ -100,7 +113,29 @@ The package inventory covers the resolved native Cargo graphs and may
 include build dependencies. Review [notices](../THIRD_PARTY_NOTICES.md)
 and actual runtime requirements again before external distribution.
 
-## Local exercise
+## Expedition kit exercise
+
+The default archives contain ten launchers and no editor font crates.
+The detailed builds in this table use four terrain archives, the heron
+sculpture and the optional editor launcher. These are local measurements.
+
+| Build | Compact bytes | Detailed bytes | Compact files | Detailed files |
+| --- | ---: | ---: | ---: | ---: |
+| Windows x64 | 7,199,707 | 233,483,139 | 251 | 261 |
+| Linux x64 | 7,919,233 | 236,563,406 | 275 | 285 |
+
+Following the [first edit](../viewer/examples/playkit/START-HERE.md#make-a-game-change-without-opening-the-editor)
+from the installed kit changed the equipment crafting tick from 377 to
+361. The hearth still lit at 465, delivery occurred at 3,790 and one
+extra timber remained in the pack. All four travelers earned one
+reward each. The eight views of the edit repeated exactly on each
+device. All 21 [portable image comparisons](lantern-player.md#capture-acceptance-criteria)
+passed across the two devices. They covered eight original views, eight
+edited views and five wildlife views. Both versions of the stored lab
+matched the supplied expedition recording. Each compact build opened the
+two new worlds for nine hidden presentations apiece.
+
+## Earlier local exercise
 
 With the player from `3064905` and the original terrain format, built
 and extracted on each development host, the compact and detailed archives

@@ -91,12 +91,12 @@ throughout the route.
 
 ## Optional interactive checks
 
-The play kit opts into the GUI. For a source build add
+For the GUI, build the play kit with `--studio`. For a source build add
 `--features studio-ui` to the earlier Cargo command for `open`, `launch`,
 `render` and `exercise`. Use `studio schema` to list supported commands.
 Only those four commands initialize the editor and its fonts.
 
-Open **Open-Lotus-Studio** from the [play kit](play-kit.md), or run
+Open **Open-Lotus-Studio** from a [kit with the editor](play-kit.md), or run
 `taktvale-3d studio launch lotus`. The window title shows the new workspace.
 Look under `%LOCALAPPDATA%\Taktvale\Studio` on Windows and
 `$XDG_STATE_HOME/Taktvale/Studio` on Linux, with `~/.local/state` as the
