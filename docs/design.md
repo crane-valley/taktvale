@@ -159,6 +159,8 @@ At the start of a tick, conservatively bound movement, attack reach, and unproce
 
 Sleep has its own semantics. Full-rate physics equivalence during sleep is outside the claim. Replicate each client's area of interest with periodic full recovery snapshots.
 
+The [Ridgewater prototype](ridgewater.md) implements Active and Sleep with a one-region margin around each observer. Wildlife stays in its home region, reacts to neighboring players within eight meters and freezes during sleep. A replay rebuilds the schedule. The agent asks for one active region at two named times. The host sends each observer only its own sorted neighborhood and recovers from a lost baseline with a fresh snapshot. Keep this isolated from the durable settlement rules until ownership, movement across regions and storage recovery have joint tests.
+
 At the end of Phase 2, measure bytes transferred, copy time, and validation cost per worker request. If one region exceeds budget, evaluate a resident worker with versioned checkpoints. A stateful worker needs a new deduplication contract and recovery proof before retries are safe.
 
 ## 5. Phase 1 experiment

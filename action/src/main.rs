@@ -43,6 +43,9 @@ impl Access {
 }
 
 fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(u8, Value), Fault> {
+    if args.first().is_some_and(|op| op == "wilds") {
+        return scenario::wilds::execute(args, input);
+    }
     if args.first().is_some_and(|op| op == "camp") {
         return scenario::camp::execute(args, input);
     }
@@ -158,6 +161,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
                     "max_bytes": MAX_BYTES,
                     "operations": commands::operations(),
                     "session":scenario::session::description(),
+                    "wilds":{"version":1,"schema":"wilds schema","sample":"wilds sample"},
                     "camp":{"version":1,"schema":"camp schema","sample":"camp sample"},
                     "hunt":{"version":1,"schema":"hunt schema","sample":"hunt sample"},
                     "room3":{"version":1,"schema":"room3 schema","sample":"room3 sample"},
@@ -231,7 +235,7 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | camp (sample | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | wilds (sample | schema | run [--sample] | query) | camp (sample | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     (code, result)
