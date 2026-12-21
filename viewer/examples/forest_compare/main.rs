@@ -1,8 +1,10 @@
+mod experiment;
 mod images;
 mod scenario;
 mod timing;
 
 use anyhow::{Context, Result, bail, ensure};
+use experiment::Subject;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -14,14 +16,31 @@ use std::{
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let comparison = match args.as_slice() {
-        [cmd, base, other, extra @ ..] if cmd == "images" && extra.len() <= 1 => images::compare(
+        [cmd, base, other, extra @ ..]
+            if (cmd == "images" || cmd == "pack-images") && extra.len() <= 1 =>
+        {
+            images::compare(
+                if cmd == "pack-images" {
+                    Subject::Pack
+                } else {
+                    Subject::Renderer
+                },
+                Path::new(base),
+                Path::new(other),
+                extra.first().map(Path::new),
+            )
+        }
+        [cmd, base, other] if cmd == "timing" || cmd == "pack-timing" => timing::compare(
+            if cmd == "pack-timing" {
+                Subject::Pack
+            } else {
+                Subject::Renderer
+            },
             Path::new(base),
             Path::new(other),
-            extra.first().map(Path::new),
         ),
-        [cmd, base, other] if cmd == "timing" => timing::compare(Path::new(base), Path::new(other)),
         _ => bail!(
-            "Usage: forest_compare images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | timing BASE_TRACE.json OTHER_TRACE.json"
+            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json"
         ),
     }?;
     let mut output = std::io::stdout().lock();

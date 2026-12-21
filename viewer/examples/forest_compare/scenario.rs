@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 pub(super) struct ReportRenderer {
     #[serde(default)]
     renderer: Value,
@@ -35,6 +35,22 @@ pub(super) struct Pair {
 }
 
 impl ReportRenderer {
+    pub(super) fn identifies_build(&self) -> bool {
+        let compiler = &self.renderer["compiler"];
+        let adapter = &self.renderer["adapter"];
+        [
+            &self.renderer["implementation"],
+            &compiler["name"],
+            &compiler["output"],
+            &adapter["backend"],
+            &adapter["name"],
+        ]
+        .into_iter()
+        .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+            && adapter["vendor"].is_u64()
+            && adapter["device"].is_u64()
+    }
+
     fn check(&self, size: [u32; 2]) -> Result<Checked<'_>> {
         let renderer = &self.renderer;
         let reported = !renderer.is_null();

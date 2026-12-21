@@ -109,6 +109,59 @@ passed verification. A wrong-size input remained unchanged. A cook
 refused an existing output. Separate one-bit changes to a sky, material,
 mesh, directory and file signature all failed the pack check.
 
+## Changing one asset at a time
+
+Use [pack comparisons](../viewer/examples/forest_compare/usage.md#compare-two-cooked-packs)
+to hold the executable and rendering conditions fixed. Run the same
+`creek` command twice, changing only the pack and output path. Preserve
+the inputs and frame schedules. Use the reported peak coordinates and
+optional heatmaps to locate changes in the original images.
+
+### Local canopy and trunk trials
+
+Three temporary packs changed only the three mature fir models.
+The first trimmed transparent margins of the far cards, cutting
+12.3–23.9% of the card area and increasing each far mesh from 8 to
+22–29 triangles. The second limited the modeled wind displacement error
+to 6 cm and removed 0.3–6.7% of the area. The third ordered the finest
+trunk vertices by first reference and folded identical records. All
+628,056 indexed trunk vertex reads retained their original bytes and
+triangle order. The predicted fetch benefit of reordering was a
+cache-model estimate.
+
+On Windows x64, RTX 4070 Ti, driver 621.47, alternate three pairs per
+preset and view. Use the [direct queue](direct-forest.md) at 1920 × 1080
+with validation off and `trace PACK queued 360 walk` or `crossing`.
+Pool the 1,080 measured GPU totals per side within each row. Times are
+milliseconds, reference → variant. The original and each variant had
+separate baseline runs.
+
+| Variant | Full walk p50 | Full walk p99 | Full crossing p50 | Full crossing p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Contour | 7.366 → 7.258 | 7.954 → 7.853 | 8.128 → 8.089 | 8.333 → 8.418 |
+| Wind bound | 7.383 → 7.363 | 7.987 → 7.995 | 8.188 → 8.200 | 8.443 → 8.422 |
+| Trunk order | 7.388 → 7.352 | 7.949 → 7.962 | 8.181 → 8.218 | 8.396 → 8.441 |
+
+Compare the tick 146 album at 1080p and at 1440p with calm wind,
+a dusk gale walk at 1080p (`752 40 4`) and a Lean gale walk at 1080p
+(`300 60 2`). Each comparison covered 124 images and 276,480,000 pixels.
+The two contour packs changed 43,561 and 70,321 pixels respectively
+by more than 24 RGB code values in at least one channel. The Lean clip
+accounted for 38,656 and 63,907 of those pixels. The trunk comparison had
+35 different pixels, all within one code value. Keep the reference cook.
+A smaller displacement bound did not guarantee smaller image differences.
+The trunk order did not show a consistent frame-time benefit.
+
+The trial packs and their experimental cookers are local research inputs.
+These digests identify the observations for later comparison.
+
+| Input | SHA-256 |
+| --- | --- |
+| Trace and capture executable | `86b7ad4b8fb51e542b093ef20669b2c0131ce9facf75aa9a7e9f93f98b03fac8` |
+| Contour directory | `22b6a2062982e3eabebae1e0ffda5b2d5caa25e37a6b5cc71054c357c1eb2d8c` |
+| Wind bound directory | `4140079db8c688aa29fd61138dd75680351c3bf2295524051bd8d6a9b52734aa` |
+| Trunk order directory | `fe6346ce0a89bcff59cea25f64df905d5a328ee9b59bd5e2e2c648e4176d268f` |
+
 ## Credits and terms
 
 The standard sample uses [Poly Haven](https://polyhaven.com/) models,

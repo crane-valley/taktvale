@@ -1,3 +1,4 @@
+use crate::experiment::{Inputs, Subject};
 use crate::scenario::{self, ReportRenderer};
 use crate::{close, digest, id, look_settings, read_json};
 use anyhow::{Context, Result, ensure};
@@ -63,7 +64,7 @@ struct Sample {
     triangles: Option<Vec<u64>>,
 }
 
-pub(super) fn compare(base: &Path, other: &Path) -> Result<Value> {
+pub(super) fn compare(subject: Subject, base: &Path, other: &Path) -> Result<Value> {
     let base = read_json(base, 12 << 20)?;
     let other = read_json(other, 12 << 20)?;
     for (label, trace) in [("base", &base), ("other", &other)] {
@@ -92,11 +93,27 @@ pub(super) fn compare(base: &Path, other: &Path) -> Result<Value> {
         "Trace path, frame count, camera or timestamp setting differs"
     );
     ensure!(
-        a.directory_sha256 == b.directory_sha256
-            && a.scene == b.scene
-            && look_settings(&a.look)? == look_settings(&b.look)?,
-        "Content, scene or look settings differ"
+        a.scene == b.scene && look_settings(&a.look)? == look_settings(&b.look)?,
+        "Scene or look settings differ"
     );
+    fn inputs(value: &Trace) -> Inputs<'_> {
+        Inputs {
+            directory: &value.directory_sha256,
+            binary: &value.binary,
+            shader: &value.shader,
+            look: &value.look,
+            renderer: &value.renderer,
+        }
+    }
+    subject.check(inputs(&a), inputs(&b))?;
+    if subject == Subject::Pack {
+        ensure!(
+            a.gpu_columns == b.gpu_columns
+                && a.triangle_columns == b.triangle_columns
+                && base["period_ns"] == other["period_ns"],
+            "Pack comparisons require the same pass layout and timestamp period"
+        );
+    }
     ensure!(
         match_sample(&a.warmup, &b.warmup),
         "Warm-up camera, size or settings differ"
@@ -142,7 +159,7 @@ pub(super) fn compare(base: &Path, other: &Path) -> Result<Value> {
         evidence["gpu_timestamp_period_ns"] = raw["period_ns"].clone();
         evidence
     };
-    Ok(json!({
+    let mut comparison = json!({
         "version":1, "comparison":"timing", "status":"compared",
         "units":"nanoseconds", "change":"other_minus_base", "quantiles":"nearest_rank",
         "conditions":{"path":a.path,"camera":a.camera,"size":a.samples[0].size,
@@ -154,7 +171,14 @@ pub(super) fn compare(base: &Path, other: &Path) -> Result<Value> {
         "workload":workload, "cpu":cpu, "gpu":gpu,
         "gpu_passes_only_in_base":passes_a.difference(&passes_b).collect::<Vec<_>>(),
         "gpu_passes_only_in_other":passes_b.difference(&passes_a).collect::<Vec<_>>(),
-    }))
+    });
+    subject.label(
+        "timing",
+        &a.directory_sha256,
+        &b.directory_sha256,
+        &mut comparison,
+    );
+    Ok(comparison)
 }
 
 fn parse(raw: &Value) -> Result<Trace> {
