@@ -6,7 +6,9 @@ mod native;
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
 pub(crate) use native::{Native, NativeDraw};
 mod paging;
+mod prepare;
 use paging::Resident;
+use prepare::{Batches, PreparedSite};
 use std::ops::Range;
 
 pub const MAIN: usize = 0;
@@ -155,34 +157,6 @@ impl Selection {
     }
 }
 
-fn visible(lens: Lens, centre: V, r: f32) -> bool {
-    let p = centre - lens.eye;
-    let z = p.dot(lens.forward);
-    let x = lens.aspect / lens.focal;
-    let y = 1. / lens.focal;
-    z > -r
-        && p.dot(lens.right).abs() <= z * x + r * (1. + x * x).sqrt()
-        && p.dot(lens.up).abs() <= z * y + r * (1. + y * y).sqrt()
-}
-// A tall trunk can touch the sphere frustum even when every branch is behind us.
-fn in_view(lens: Lens, c: V, pose: Instance, ext: V) -> bool {
-    let rel = c - lens.eye;
-    let x = lens.forward * (lens.aspect / lens.focal);
-    let y = lens.forward * (1. / lens.focal);
-    let margin = if matches!(pose.kind, 2 | 3) {
-        0.98
-    } else {
-        0.26
-    };
-    [x + lens.right, x - lens.right, y + lens.up, y - lens.up]
-        .into_iter()
-        .all(|plane| {
-            let span = plane.dot(pose.basis[0]).abs() * ext.0
-                + plane.dot(pose.basis[1]).abs() * ext.1
-                + plane.dot(pose.basis[2]).abs() * ext.2;
-            rel.dot(plane) + span + margin * plane.length() >= 0.
-        })
-}
 struct Draw {
     key: u64,
     items: Range<u32>,
@@ -202,6 +176,8 @@ struct Core<S: Storage> {
     bytes: Vec<u8>,
     base: usize,
     passes: [Pass; 4],
+    batches: Batches,
+    prepared: Option<PreparedSite>,
     camp: Vec<Draw>,
     lean: bool,
 }
@@ -267,6 +243,8 @@ impl<S: Storage> Core<S> {
             bytes,
             base,
             passes: Default::default(),
+            batches: Default::default(),
+            prepared: None,
             lean,
         })
     }
@@ -300,161 +278,6 @@ impl<S: Storage> Core<S> {
             "uploads":r.loads,"read_bytes":r.just_read,"evictions":r.evictions,
             "instances_bytes":self.capacity,"used_bytes":self.bytes.len(),"passes":passes,
             "terrain_and_shelter":self.scene.iter().map(|a|a.0.size()).sum::<u64>()})
-    }
-    pub fn prepare(
-        &mut self,
-        site: &Arc<Site>,
-        view: &Views,
-        reflect: bool,
-        settle: bool,
-    ) -> Result<()> {
-        self.frames += 1;
-        let wait = settle || self.frames == 1;
-        self.resident.begin(self.frames, wait)?;
-        self.bytes.truncate(self.base);
-        for (index, p) in self.passes.iter_mut().enumerate() {
-            p.draws.clear();
-            p.counts = [0; 3];
-            p.triangles = if index == MIRROR && !reflect {
-                0
-            } else {
-                self.scene
-                    .iter()
-                    .flat_map(|a| &a.0.pieces)
-                    .map(|piece| u64::from(piece.n / 3))
-                    .sum()
-            };
-        }
-        let mut list: [[Vec<(Instance, f32)>; 3]; 4] = Default::default();
-        for (name, placements) in &site.props {
-            let asset = &site.pack.index.models[name];
-            let sel = selection(name, self.lean);
-            let lo = crate::creek::scene::vec3(asset.min);
-            let hi = crate::creek::scene::vec3(asset.max);
-            let centre = (hi + lo) * 0.5;
-            let radius = (hi - lo).length() * 0.5;
-            let last = asset.levels.len() - 1;
-            let family = name.split('-').next().unwrap();
-            // Only allow small debris to use a sub-footprint cluster here.
-            // Larger landmarks retain their contact and silhouette geometry.
-            let coarse_cell = match family {
-                "stone" | "twig" | "root" => crate::forest_pack::cluster_cells(family).unwrap()[1],
-                _ => f32::INFINITY,
-            };
-            for &pose in placements {
-                let scale = pose.basis[0].length();
-                let delta = pose.pos - view.main.eye;
-                let divisor = scale.clamp(0.34, 1.34);
-                let limit = sel.end * divisor + 0.001;
-                if delta.0 * delta.0 + delta.2 * delta.2 > limit * limit {
-                    continue;
-                }
-                let distance = delta.0.hypot(delta.2);
-                let reach = distance / divisor;
-                if reach > sel.end {
-                    continue;
-                }
-                let c = pose.transform(centre);
-                let r = radius * pose.basis.iter().map(|a| a.length()).fold(0., f32::max) + 0.14;
-                let detail = if reach < sel.high {
-                    0
-                } else if reach < sel.medium {
-                    1
-                } else {
-                    2
-                };
-                let mut main = detail.min(last);
-                if last > 0
-                    && sel.high > 0.
-                    && reach < sel.high + 2.8 / scale.max(0.4)
-                    && !self
-                        .resident
-                        .request(site, name, self.frames, wait, main == 0)?
-                {
-                    main = main.max(1);
-                }
-                let inside = |lens: Lens| {
-                    visible(lens, c, r) && (r < 1.2 || in_view(lens, c, pose, (hi - lo) * 0.5))
-                };
-                if inside(view.main) {
-                    let blend = sel.blend(main, last, reach);
-                    list[MAIN][main].push((pose, blend));
-                    if main < last && blend > 0. {
-                        list[MAIN][main + 1].push((pose, 0.5 + blend));
-                    }
-                }
-                let mid = 1.min(last);
-                let tree = matches!(pose.kind, 2 | 3);
-                if reflect && c.1 + r > 0. && inside(view.mirror) && (sel.casts || distance < 6.8) {
-                    let level = if reach > 18. || (reach > 8. && pose.kind == 12) {
-                        last
-                    } else {
-                        mid
-                    };
-                    list[MIRROR][level].push((pose, 0.));
-                }
-                if !sel.casts && distance >= 6.8 {
-                    continue;
-                }
-                let sun = view.casters(c, pose, (hi - lo) * 0.5, r);
-                if sun.near {
-                    let top = reach < 3. && sel.casts && !matches!(pose.kind, 2 | 3);
-                    // The tent filter spans four texels. Keep the coarse grid
-                    // smaller than half that width along a model axis.
-                    let level = if scale * coarse_cell < 1.6 * view.texel(0) {
-                        last
-                    } else if top {
-                        main
-                    } else if !tree && distance > 28. {
-                        last
-                    } else {
-                        mid
-                    };
-                    list[NEAR][level].push((pose, 0.));
-                }
-                if sel.casts && sun.far {
-                    let use_branches = tree
-                        && views::reaches_walk(
-                            pose.pos,
-                            c + pose.basis[1] * ((hi.1 - lo.1) * 0.5),
-                            view.sun,
-                        );
-                    list[FAR][if use_branches { mid } else { last }].push((pose, 0.));
-                }
-            }
-            for (pass, group) in self.passes.iter_mut().zip(&mut list) {
-                for (level, items) in group.iter_mut().enumerate() {
-                    if items.is_empty() {
-                        continue;
-                    }
-                    let page = &asset.levels[level];
-                    ensure!(
-                        self.resident.pages.contains_key(&page.region.start),
-                        "Missing resident level"
-                    );
-                    let first = (self.bytes.len() / INSTANCE_BYTES) as u32;
-                    let count = items.len() as u32;
-                    for (item, blend) in items.drain(..) {
-                        item.write_blend(&mut self.bytes, blend);
-                    }
-                    pass.draws.push(Draw {
-                        key: page.region.start,
-                        items: first..first + count,
-                    });
-                    pass.triangles += u64::from(count) * u64::from(page.triangles());
-                    pass.counts[level] += count;
-                }
-            }
-        }
-        ensure!(
-            self.resident.bytes <= self.resident.budget,
-            "Forest detail budget exceeded"
-        );
-        ensure!(
-            self.passes.iter().all(|p| p.triangles < 32_000_000),
-            "Reduce local detail density"
-        );
-        Ok(())
     }
     fn draws(&self, index: usize) -> impl Iterator<Item = (&Model<S>, &Draw)> {
         let draws = if index < 4 {
