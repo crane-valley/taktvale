@@ -252,3 +252,45 @@ These short observations include other desktop GPU work. Frame starts
 can exceed physical scanout. Wall-clock runs cover different tick ranges
 and cannot isolate the change in shadow cost. Use the fixed tick traces
 for that comparison.
+
+## Reusing static placement data
+
+The renderer keeps a packed instance record, a horizontal distance bound
+and transformed bounds per immutable site placement. The first pass over
+a site builds the cache. Replacing the site rebuilds it. The sample has
+36,266 placements, so 100 bytes per placement cost about 3.46 MiB of CPU
+memory before vector overhead and reused draw lists. Wind, light, camera,
+detail selection, fades and page residency still update each frame. The
+renderer retries pending page requests, including the case where a later
+instance needs the highest level immediately.
+
+Compare Windows x64 release builds of the combined viewer at `a02b57a`
+and with this change, using the [native renderer](direct-forest.md) with
+validation off, the same RTX 4070 Ti (621.47) and the same pack. For each
+preset and camera, run six interleaved pairs, reversing the starting order
+after the first three. Use `--quality full` or `--quality lean` followed by
+`creek --backend native --size 1080 trace PACK queued 360 CAMERA`. Pool the
+2,160 samples per build and row. The camera, ticks, settings and submitted
+triangle counts matched in each pair.
+
+Times are in milliseconds, before → after. CPU encode includes preparation
+and command recording. CPU frame includes waiting for a free frame slot.
+
+| Preset and view | Encode p50 | Encode p95 | Encode p99 | GPU p50 | CPU frame p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full walk | 1.261 → 1.052 | 2.183 → 1.843 | 2.830 → 2.653 | 7.381 → 7.383 | 8.889 → 8.950 |
+| Full crossing | 1.450 → 1.228 | 2.185 → 1.778 | 2.670 → 2.436 | 8.192 → 8.172 | 9.210 → 9.141 |
+| Lean walk | 0.804 → 0.662 | 1.304 → 1.257 | 1.999 → 1.761 | 3.369 → 3.382 | 4.345 → 4.403 |
+| Lean crossing | 1.025 → 0.785 | 1.210 → 1.059 | 1.457 → 1.416 | 3.550 → 3.546 | 3.892 → 4.012 |
+
+The median encode cost fell in all 24 pairs. GPU throughput stayed similar,
+with more CPU time waiting for a slot. Frame p99 increased in three rows.
+The largest Lean crossing encode took 9.984 ms after the change versus
+2.274 ms before. These offscreen traces wait for required pages and cannot
+predict the worst frame during interactive background streaming.
+
+Compare the twelve Full daylight shots, a night camp view, twelve Lean
+shots and two gale walk clips (60 frames from tick 300 and 40 at dusk from
+tick 752, strides two and four). Of 176,256,000 pixels in 125 paired images,
+38 changed by at most one code value per channel. The renderer also shows
+small variations on repeated captures around the fire.
