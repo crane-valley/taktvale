@@ -3,6 +3,8 @@
 
 #[cfg(windows)]
 mod capabilities;
+#[cfg(windows)]
+pub use capabilities::node_zero_memory;
 #[cfg(all(windows, feature = "forest"))]
 pub mod forest;
 #[cfg(windows)]

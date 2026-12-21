@@ -19,41 +19,88 @@ pub(crate) fn upload(
     count: u32,
     packed: &[u8],
 ) -> Result<ID3D12Resource> {
-    let layout = Layout::query(device, dest, first, count)?;
-    ensure!(
-        packed.len() == layout.packed_bytes(),
-        "Texture upload needs {} packed bytes, got {}",
-        layout.packed_bytes(),
-        packed.len()
-    );
-    let buffer = staging_buffer(
-        device,
-        &layout,
-        D3D12_HEAP_TYPE_UPLOAD,
-        D3D12_RESOURCE_STATE_GENERIC_READ,
-    )?;
-    {
-        let mapped = Mapping::new(&buffer, D3D12_RANGE::default(), layout.used_range())?;
-        for row in layout.rows() {
-            // SAFETY: Layout bounded this row inside the newly mapped upload
-            // buffer and the checked packed slice. The allocations are distinct.
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    packed.as_ptr().add(row.packed),
-                    mapped.data.add(row.staging),
-                    row.bytes,
-                );
+    let mut upload = TextureUpload::new(device, dest, first, count, packed.len())?;
+    // SAFETY: This staging allocation has never been submitted.
+    unsafe {
+        upload.record(list, packed)?;
+    }
+    Ok(upload.buffer)
+}
+
+pub(crate) struct TextureUpload {
+    dest: ID3D12Resource,
+    layout: Layout,
+    buffer: ID3D12Resource,
+}
+
+impl TextureUpload {
+    pub(crate) fn new(
+        device: &ID3D12Device,
+        dest: &ID3D12Resource,
+        first: u32,
+        count: u32,
+        bytes: usize,
+    ) -> Result<Self> {
+        let layout = Layout::query(device, dest, first, count)?;
+        ensure!(
+            bytes == layout.packed_bytes(),
+            "Texture upload needs {} packed bytes, got {}",
+            layout.packed_bytes(),
+            bytes
+        );
+        let buffer = staging_buffer(
+            device,
+            &layout,
+            D3D12_HEAP_TYPE_UPLOAD,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+        )?;
+        Ok(Self {
+            dest: dest.clone(),
+            layout,
+            buffer,
+        })
+    }
+
+    /// # Safety
+    /// Every previous copy from this allocation must have retired. Keep both
+    /// resources alive through execution of the new copy.
+    pub(crate) unsafe fn record(
+        &mut self,
+        list: &ID3D12GraphicsCommandList,
+        packed: &[u8],
+    ) -> Result<()> {
+        let Self {
+            buffer,
+            layout,
+            dest,
+        } = self;
+        ensure!(
+            packed.len() == layout.packed_bytes(),
+            "Texture upload size changed"
+        );
+        {
+            let mapped = Mapping::new(buffer, D3D12_RANGE::default(), layout.used_range())?;
+            for row in layout.rows() {
+                // SAFETY: Layout bounded this row inside the mapped upload
+                // buffer and the checked packed slice. The allocations are distinct.
+                unsafe {
+                    ptr::copy_nonoverlapping(
+                        packed.as_ptr().add(row.packed),
+                        mapped.data.add(row.staging),
+                        row.bytes,
+                    );
+                }
             }
         }
+        let mut placed = CopyLocation::buffer(buffer);
+        let mut texture = CopyLocation::texture(dest);
+        for (index, footprint) in layout.footprints() {
+            placed.set_footprint(footprint);
+            texture.set_index(index);
+            copy(list, &texture, &placed);
+        }
+        Ok(())
     }
-    let mut placed = CopyLocation::buffer(&buffer);
-    let mut texture = CopyLocation::texture(dest);
-    for (index, footprint) in layout.footprints() {
-        placed.set_footprint(footprint);
-        texture.set_index(index);
-        copy(list, &texture, &placed);
-    }
-    Ok(buffer)
 }
 
 /// Record a copy from COPY_SOURCE subresources. Keep the source and returned

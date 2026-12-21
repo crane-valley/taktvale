@@ -1,10 +1,12 @@
 //! Direct command recording for the Fir Creek workload.
 mod objects;
 mod pipeline;
+mod scene;
 mod shadow;
 use crate::{platform::Platform, surface::OUTPUT};
 use anyhow::{Context, Result};
 use pipeline::{Pass, Pipeline};
+pub use scene::{Creek, Frame, Image, Material, MeshDraw, RenderOptions, Submission, Upload};
 use serde_json::{Value, json};
 pub(crate) use shadow::draw_shadow;
 pub use shadow::{ShadowInput, ShadowOutput};
@@ -17,7 +19,7 @@ pub fn shader_identity() -> Result<Value> {
     serde_json::from_str(SHADER_MANIFEST).context("Invalid embedded shader manifest")
 }
 
-const PROGRAMS: [Pass; 15] = {
+const PROGRAMS: [Pass; 19] = {
     use Pass::*;
     [
         Shadow,
@@ -35,28 +37,40 @@ const PROGRAMS: [Pass; 15] = {
         Finish,
         Film,
         Focus,
+        Terrain,
+        TerrainMirror,
+        Plants,
+        PlantsMirror,
     ]
 };
 
-fn pipelines(device: &ID3D12Device, full: bool) -> Result<Vec<Pipeline>> {
+fn pipelines(
+    device: &ID3D12Device,
+    full: bool,
+    format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
+) -> Result<Vec<Pipeline>> {
     let mut programs = Vec::with_capacity(PROGRAMS.len() + 1);
     for pass in PROGRAMS {
+        anyhow::ensure!(
+            pass as usize == programs.len(),
+            "Unexpected pipeline slot for {pass:?}"
+        );
         programs.push(Pipeline::new(
             device,
             pass,
-            OUTPUT,
+            format,
             if full { 8 } else { 2 },
         )?);
     }
     if full {
-        programs.push(Pipeline::new(device, Pass::Shadow, OUTPUT, 2)?);
+        programs.push(Pipeline::new(device, Pass::Shadow, format, 2)?);
     }
     Ok(programs)
 }
 
 pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {
     let start = Instant::now();
-    let programs = pipelines(&platform.device, true).inspect_err(|_| {
+    let programs = pipelines(&platform.device, true, OUTPUT).inspect_err(|_| {
         if let Err(e) = platform.check_messages() {
             eprintln!("{e:#}");
         }

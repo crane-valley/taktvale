@@ -13,6 +13,41 @@ use windows::{
     core::HRESULT,
 };
 
+/// Snapshot node zero for the calling process without opening a second graphics
+/// device. A vendor/device pair alone can be ambiguous on a multi-GPU system.
+pub fn node_zero_memory(vendor: u32, device: u32, luid: Option<&str>) -> anyhow::Result<Value> {
+    let mut match_info = None;
+    // SAFETY: DXGI returns owned interfaces. Enumeration ends at NOT_FOUND.
+    // The descriptor is read while its adapter is alive.
+    unsafe {
+        let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+        for index in 0.. {
+            let adapter: IDXGIAdapter4 =
+                match factory.EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_UNSPECIFIED) {
+                    Ok(a) => a,
+                    Err(e) if e.code() == DXGI_ERROR_NOT_FOUND => break,
+                    Err(e) => return Err(e.into()),
+                };
+            let desc = adapter.GetDesc3()?;
+            if desc.VendorId != vendor || desc.DeviceId != device {
+                continue;
+            }
+            let id = desc.AdapterLuid;
+            let name = format!("{:08x}{:08x}", id.HighPart, id.LowPart);
+            if luid.is_some_and(|wanted| name != wanted) {
+                continue;
+            }
+            anyhow::ensure!(match_info.is_none(), "Ambiguous DXGI adapter");
+            match_info = Some(json!({
+                "luid":name, "node":0, "status":"matched",
+                "local":video_memory(&adapter, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL),
+                "non_local":video_memory(&adapter, 0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL),
+            }));
+        }
+    }
+    match_info.ok_or_else(|| anyhow::anyhow!("No matching DXGI adapter"))
+}
+
 /// Snapshot for the adapter used to create this device.
 pub(crate) fn query(device: &ID3D12Device, adapter: &IDXGIAdapter4) -> Value {
     let shader = shader_model(device);
@@ -269,7 +304,7 @@ fn format_support(device: &ID3D12Device, format: DXGI_FORMAT) -> Value {
 
 fn video_memory(adapter: &IDXGIAdapter4, node: u32, segment: DXGI_MEMORY_SEGMENT_GROUP) -> Value {
     let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-    // SAFETY: The node came from this adapter's device and info points to
+    // SAFETY: The node is zero or an enumerated device node. The call gets
     // writable storage of the exact structure the call expects.
     let result = unsafe { adapter.QueryVideoMemoryInfo(node, segment, &mut info) };
     report(result.map_err(|error| error.code()), false, |_| {

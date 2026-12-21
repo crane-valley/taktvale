@@ -148,6 +148,13 @@ impl Queue {
         slot.fence = 0;
         Ok(Some((value, times)))
     }
+    #[cfg(feature = "forest")]
+    pub fn active(&mut self) -> Result<&mut Slot> {
+        ensure!(self.recording, "No open D3D12 frame");
+        let index = self.index();
+        Ok(&mut self.slots[index])
+    }
+
     pub fn start(&mut self) -> Result<&mut Slot> {
         ensure!(
             !self.untracked && !self.recording,

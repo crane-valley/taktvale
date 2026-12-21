@@ -11,15 +11,14 @@ pub fn measure(
     ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
     let start = Instant::now();
     let site = load(scene, pack)?;
-    let gpu = pollster::block_on(Gpu::camera(&geometry(&site, backend), size))?;
-    let target = gpu.benchmark_target();
+    let gpu = Client::camera(&geometry(&site, backend), size, true)?;
     let ready = start.elapsed().as_millis();
     let draw = |tick: u32| -> Result<u64> {
         let at = Instant::now();
         let shot = site.view("walk", tick)?;
         let lens = shot.lens(gpu.aspect())?;
         let moving = animate(&site, tick, shot.focus());
-        gpu.render_and_wait(&frame(&moving, lens, tick), &target)?;
+        gpu.render_and_wait(&frame(&moving, lens, tick))?;
         Ok(at.elapsed().as_nanos() as u64)
     };
     let first = draw(0)?;
@@ -55,7 +54,7 @@ pub fn measure(
         );
     }
     output(
-        json!({"gpu":gpu.info.name,"size":size,"setup_ms":ready,"first_frame_ns":first,
+        json!({"gpu":gpu.name(),"size":size,"setup_ms":ready,"first_frame_ns":first,
         "passes":report,"samples_ns":raw,"examples":detail,"end":gpu.page_stats(),
         "renderer":gpu.comparison()}),
         &site,
@@ -63,7 +62,8 @@ pub fn measure(
     )
 }
 
-use crate::gpu::timing::{self, Recorder, Request};
+use super::renderer::Recorder;
+use crate::gpu::timing::{self, Request};
 
 pub fn trace(
     scene: Scene,
@@ -79,32 +79,38 @@ pub fn trace(
         "queued" => timing::Path::Queued,
         _ => bail!("Choose serial or queued"),
     };
+    let start = Instant::now();
     let site = load(scene, pack)?;
     site.view(camera, 0)?;
+    let loaded = Instant::now();
     let mut mesh = geometry(&site, backend);
     mesh.creek_timestamps = request.timestamps;
-    let gpu = pollster::block_on(Gpu::camera(&mesh, size))?;
-    let target = gpu.benchmark_target();
+    let gpu = Client::camera(&mesh, size, true)?;
     let mut record = Recorder::new(&gpu, request, path);
+    let opened = Instant::now();
     for n in 0..=request.frames {
         let at = Instant::now();
         let tick = n.saturating_sub(1) * site.scene.end() / (request.frames - 1);
         let shot = site.view(camera, tick)?;
         let lens = shot.lens(gpu.aspect())?;
         let moving = animate(&site, tick, shot.focus());
-        record.draw(
-            &gpu,
-            &frame(&moving, lens, tick),
-            tick,
-            at,
-            Some(&target),
-            None,
-        )?;
+        record.draw(&gpu, &frame(&moving, lens, tick), tick, at, None)?;
     }
-    output(record.finish(&gpu)?, &site, camera)
+    let mut report = record.finish(&gpu)?;
+    report["setup_ns"] = json!({
+        "site":loaded.duration_since(start).as_nanos(),
+        "renderer":opened.duration_since(loaded).as_nanos(),
+        "before_warmup":opened.duration_since(start).as_nanos(),
+    });
+    output(report, &site, camera)
 }
 
 pub fn output(mut report: serde_json::Value, site: &Site, camera: &str) -> Result<()> {
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    {
+        // Sample after the final drain while this renderer's device is alive.
+        report["dxgi_after_drain"] = memory_sample(&report, taktvale_d3d12::node_zero_memory);
+    }
     report["camera"] = json!(camera);
     report["scene"] = site.scene.summary()?;
     report["effects"] = crate::particles::get().summary();
@@ -114,4 +120,73 @@ pub fn output(mut report: serde_json::Value, site: &Site, camera: &str) -> Resul
     report["look"] = crate::lighting::get().record();
     println!("{report}");
     Ok(())
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64", feature = "native-forest")))]
+fn memory_sample(
+    report: &serde_json::Value,
+    query: impl FnOnce(u32, u32, Option<&str>) -> Result<serde_json::Value>,
+) -> serde_json::Value {
+    use anyhow::Context;
+    // A two-lap bench stores the adapter inside renderer. Traces also expose it at the root.
+    let adapter = report
+        .get("adapter")
+        .filter(|a| a.is_object())
+        .unwrap_or(&report["renderer"]["adapter"]);
+    let number = |key: &str| -> Result<u32> {
+        Ok(adapter[key]
+            .as_u64()
+            .context("Missing adapter ID")?
+            .try_into()?)
+    };
+    let sample = || {
+        query(
+            number("vendor")?,
+            number("device")?,
+            adapter["luid"].as_str(),
+        )
+    };
+    sample().unwrap_or_else(|e| json!({"status":"unavailable","reason":e.to_string()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_accepts_bench_and_trace_adapters() {
+        let adapter = json!({"vendor":17,"device":23,"luid":"0000000000000123"});
+        for report in [
+            json!({"gpu":"test","renderer":{"adapter":adapter}}),
+            json!({"adapter":adapter}),
+        ] {
+            assert_eq!(
+                memory_sample(&report, |v, d, id| Ok(json!([v, d, id]))),
+                json!([17, 23, "0000000000000123"])
+            );
+        }
+        let report = json!({"renderer":{"adapter":{"vendor":1,"device":2}}});
+        assert_eq!(
+            memory_sample(&report, |v, d, id| Ok(json!([v, d, id]))),
+            json!([1, 2, null])
+        );
+        let failed = memory_sample(&report, |_, _, _| bail!("No DXGI sample"));
+        assert_eq!(
+            failed,
+            json!({"status":"unavailable","reason":"No DXGI sample"})
+        );
+    }
+
+    #[test]
+    fn optional_memory_cannot_discard_a_completed_run() {
+        for report in [
+            json!({"gpu":"unknown"}),
+            json!({"adapter":{"vendor":1,"device":-1}}),
+            json!({"renderer":{"adapter":{"vendor":1,"device":4294967296u64}}}),
+        ] {
+            let sample = memory_sample(&report, |_, _, _| panic!("unexpected query"));
+            assert_eq!(sample["status"], "unavailable");
+            assert!(!sample["reason"].as_str().unwrap().is_empty());
+        }
+    }
 }

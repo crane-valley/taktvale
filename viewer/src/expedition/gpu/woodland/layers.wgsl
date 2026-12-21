@@ -132,11 +132,22 @@ fn lamp(p:vec3f,n:vec3f,at:vec4f,energy:vec3f,slot:u32)->vec3f{
     return energy*at.w*(w/(a+0.075))*(1.-smoothstep(4.,29.,a))*point_shadow(-delta,n,slot);
 }
 @fragment fn shade(v:Surface)->@location(0) vec4f{
+    if u32(v.style.w)==0u {return shade_surface(v,0u,soil(v));}
+    return shade_surface(v,u32(v.style.w),sample_layer(v.uv,0));
+}
+@fragment fn shade_ground(v:Surface)->@location(0) vec4f{
+    return shade_surface(v,0u,soil(v));
+}
+@fragment fn shade_prop(v:Surface)->@location(0) vec4f{
+    return shade_surface(v,u32(v.style.w),sample_layer(v.uv,0));
+}
+@fragment fn shade_plant(v:Surface)->@location(0) vec4f{
+    let kind=clamp(u32(v.style.w),2u,8u);
+    return shade_surface(v,kind,sample_layer(v.uv,0));
+}
+fn shade_surface(v:Surface,kind:u32,mat:Material)->vec4f{
     let p=v.p;
     let V=safe_dir(g.eye.xyz-p);
-    let kind=u32(v.style.w);
-    var mat=sample_layer(v.uv,0);
-    if kind==0u{mat=soil(v);}
     var alpha=1.;
     if flags.x>0.{
         alpha=smoothstep(0.24,0.72,mat.base.a);

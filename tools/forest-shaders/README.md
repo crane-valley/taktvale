@@ -4,6 +4,10 @@ Compile the reference renderer's shared WGSL module with Naga 26 and
 DirectX Shader Compiler. The tool builds all vertex, fragment and compute
 entry points in that module, including the particle simulation and the
 generic particle fragment. The renderer updates the wind volume on the CPU.
+Use HLSL 2018 and strict mode for this bridge to match the
+[pinned wgpu DX12 compiler path](https://docs.rs/crate/wgpu-hal/26.0.6/source/src/dx12/shader_compilation.rs).
+See the [forest comparison](../../docs/direct-forest.md) for the image
+and timing checks behind that choice.
 
 Run from the repository root with Rust and a trusted Windows x64 DXC
 installation. Set `$Dxc` to the absolute executable path and `$Out` to a

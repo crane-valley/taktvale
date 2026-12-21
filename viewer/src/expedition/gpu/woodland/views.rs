@@ -58,6 +58,35 @@ fn shadow_regions(eye: [f32; 2], resolution: u32) -> [[f32; 4]; 2] {
     })
 }
 
+#[derive(Clone, Copy)]
+pub struct Settings {
+    pub look: lighting::Look,
+    pub levels: u8,
+    pub post: lighting::Post,
+    pub bounce: lighting::Bounce,
+    pub passes: u8,
+    pub reflections: lighting::Reflections,
+}
+
+impl From<&Gpu> for Settings {
+    fn from(gpu: &Gpu) -> Self {
+        Self {
+            look: gpu.look,
+            levels: gpu.levels,
+            post: gpu.post,
+            bounce: gpu.bounce,
+            passes: gpu.passes,
+            reflections: gpu.reflections,
+        }
+    }
+}
+
+impl From<&Settings> for Settings {
+    fn from(settings: &Settings) -> Self {
+        *settings
+    }
+}
+
 pub struct Views {
     pub main: Lens,
     pub mirror: Lens,
@@ -68,7 +97,13 @@ pub struct Views {
     rotation: f32,
 }
 impl Views {
-    pub fn new(gpu: &Gpu, site: &Site, frame: &Frame<'_>, resolution: u32) -> Self {
+    pub fn new(
+        settings: impl Into<Settings>,
+        site: &Site,
+        frame: &Frame<'_>,
+        resolution: u32,
+    ) -> Self {
+        let settings = settings.into();
         let main = frame.lens;
         let flip = |p: V| V(p.0, -p.1, p.2);
         let mirror = Lens {
@@ -80,7 +115,7 @@ impl Views {
         };
         let sky = &site.scene.sky;
         let [yaw, elevation] = sky.sun_degrees.map(f32::to_radians);
-        let altitude = match gpu.look.light {
+        let altitude = match settings.look.light {
             1 => elevation.min(0.236),
             2 => 0.91,
             _ => elevation,
@@ -128,13 +163,14 @@ impl Views {
     }
     pub fn bytes(
         &self,
-        gpu: &Gpu,
+        settings: impl Into<Settings>,
         site: &Site,
         frame: &Frame<'_>,
         pass: usize,
         reflect: bool,
         omit: Option<Omit>,
     ) -> Vec<u8> {
+        let settings = settings.into();
         let scene = &site.scene;
         let sky = &scene.sky;
         let mut out = Vec::new();
@@ -148,21 +184,21 @@ impl Views {
         } else {
             self.main
         };
-        let time = gpu.look.light as usize;
+        let time = settings.look.light as usize;
         add(lens.eye, 0.);
-        add(lens.right, f32::from(gpu.look.lean));
+        add(lens.right, f32::from(settings.look.lean));
         add(lens.up, 1.);
         add(lens.forward, f32::from(pass == stream::MIRROR));
-        add(frame.focus, gpu.levels as f32);
+        add(frame.focus, settings.levels as f32);
         add(self.sun, sky.sun_power * [1., 0.76, 0.17][time]);
         add(V(lens.focal, lens.aspect, Lens::NEAR), Lens::FAR);
         add(
             V(
                 frame.seconds,
                 pass.saturating_sub(1) as f32,
-                gpu.post as u8 as f32,
+                settings.post as u8 as f32,
             ),
-            gpu.bounce as u8 as f32,
+            settings.bounce as u8 as f32,
         );
         add(
             V(
@@ -183,8 +219,8 @@ impl Views {
         );
         let (s, c) = self.rotation.sin_cos();
         add(V(s, c, time as f32), scene.forest.moss);
-        add(self.x, gpu.passes as f32);
-        add(self.y, gpu.reflections as u8 as f32);
+        add(self.x, settings.passes as f32);
+        add(self.y, settings.reflections as u8 as f32);
         for [x, y, z, t] in self.regions {
             add(V(x, y, z), t);
         }
@@ -195,7 +231,7 @@ impl Views {
         add(
             V(
                 focus,
-                if optical(gpu, frame) {
+                if optical(settings, frame) {
                     aperture * 0.001
                 } else {
                     0.
@@ -208,11 +244,12 @@ impl Views {
     }
 }
 
-pub fn optical(gpu: &Gpu, frame: &Frame<'_>) -> bool {
+pub fn optical(settings: impl Into<Settings>, frame: &Frame<'_>) -> bool {
+    let settings = settings.into();
     frame.moving.creek_focus[1] > 0.
-        && gpu.post == lighting::Post::On
-        && gpu.bounce != lighting::Bounce::Only
-        && gpu.reflections != lighting::Reflections::Only
+        && settings.post == lighting::Post::On
+        && settings.bounce != lighting::Bounce::Only
+        && settings.reflections != lighting::Reflections::Only
 }
 
 pub struct View {

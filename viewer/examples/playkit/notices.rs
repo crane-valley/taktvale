@@ -11,6 +11,19 @@ const MISSING: &[&str] = &[
     "wgpu-core-deps-windows-linux-android-26.0.0",
 ];
 
+const NATIVE_APACHE: &[(&str, &str, &str)] = &[
+    (
+        "blake3-1.8.9",
+        "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+        "LICENSE_A2",
+    ),
+    (
+        "constant_time_eq-0.6.2",
+        "CC0-1.0 OR MIT-0 OR Apache-2.0",
+        "LICENSE-APACHE",
+    ),
+];
+
 fn companion(file: &str) -> bool {
     let upper = file.to_ascii_uppercase();
     [
@@ -41,6 +54,12 @@ fn checked_id(name: &str, ver: &str) -> Result<String> {
 }
 
 fn choice(name: &str, expression: &str) -> Result<&'static str> {
+    if NATIVE_APACHE
+        .iter()
+        .any(|&(id, terms, _)| name == id && expression == terms)
+    {
+        return Ok("Apache-2.0");
+    }
     if MISSING.contains(&name) && matches!(expression, "Apache-2.0" | "MIT OR Apache-2.0") {
         return Ok("Apache-2.0");
     }
@@ -102,11 +121,17 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
                 "Missing combined terms for {id}"
             );
         }
+        if let Some(&(_, _, file)) = NATIVE_APACHE.iter().find(|&&(name, _, _)| name == id) {
+            ensure!(
+                texts.iter().any(|text| text == file),
+                "Missing Apache-2.0 text for {id}"
+            );
+        }
     }
     Ok(())
 }
 
-pub fn install(root: &Path, stage: &Path, packages: &[Value]) -> Result<Value> {
+pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> Result<Value> {
     for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
         fs::copy(root.join(name), stage.join(name))?;
     }
@@ -120,7 +145,9 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value]) -> Result<Value> {
                 matches!(
                     name,
                     "taktvale-action" | "taktvale-viewer" | "taktvale-history"
-                ),
+                ) || (native
+                    && matches!(name, "taktvale-d3d12" | "taktvale-forest-shaders")
+                    && p["license"] == "Apache-2.0"),
                 "Review local crate {name}"
             );
             continue;
@@ -171,6 +198,10 @@ mod tests {
         );
         assert!(choice("hexf-parse-0.2.2", "CC0-1.0").is_err());
         assert!(choice("demo-1.0.0", "MIT AND GPL-3.0").is_err());
+        for &(id, expression, _) in NATIVE_APACHE {
+            assert_eq!(choice(id, expression).unwrap(), "Apache-2.0");
+            assert!(choice("different-version", expression).is_err());
+        }
         for (n, v) in [
             ("../file", "1.0"),
             ("foo/bar", "1"),

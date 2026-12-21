@@ -10,12 +10,58 @@ const EFFECTS: &str = "fire.json";
 const DISPLAY: &str = "display.json";
 const SETTINGS: &str = "{\n  \"version\": 1,\n  \"fps\": 60\n}\n";
 const ENTRY: [&str; 5] = ["--effects", EFFECTS, "creek", "--scene", SCENE];
+const NATIVE_ENTRY: [&str; 7] = [
+    "--effects",
+    EFFECTS,
+    "creek",
+    "--backend",
+    "native",
+    "--scene",
+    SCENE,
+];
 const SHORTCUTS: [(&str, &str, &str); 4] = [
     ("Start", "", "play"),
     ("Tour", "", "tour"),
     ("Night", "--light night ", "tour"),
     ("Lean", "--quality lean ", "play"),
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Backend {
+    Reference,
+    Native,
+}
+
+impl Backend {
+    pub(super) fn flag(flag: &std::ffi::OsStr) -> Option<Self> {
+        match flag.to_str()? {
+            "--fir-creek" => Some(Self::Reference),
+            "--fir-creek-native" => Some(Self::Native),
+            _ => None,
+        }
+    }
+
+    pub(super) fn feature(self) -> &'static str {
+        match self {
+            Self::Reference => "fir-creek",
+            Self::Native => "native-forest",
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Reference => "fir-creek",
+            Self::Native => "fir-creek-native",
+        }
+    }
+
+    fn guide(self) -> &'static str {
+        match self {
+            Self::Reference => include_str!("FIR-CREEK.md"),
+            Self::Native => include_str!("FIR-CREEK-NATIVE.md"),
+        }
+    }
+}
 
 pub(super) fn check_source(path: &Path) -> Result<()> {
     let info = fs::symlink_metadata(path)?;
@@ -26,13 +72,14 @@ pub(super) fn check_source(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn launches() -> BTreeMap<String, String> {
+fn launches(backend: Backend) -> BTreeMap<String, String> {
+    let entry = match backend {
+        Backend::Reference => ENTRY.join(" "),
+        Backend::Native => NATIVE_ENTRY.join(" "),
+    };
     let mut files = BTreeMap::new();
     for (label, extra, mode) in SHORTCUTS {
-        let action = format!(
-            "{extra}{} --display {DISPLAY} {mode} {PACK}",
-            ENTRY.join(" ")
-        );
+        let action = format!("{extra}{entry} --display {DISPLAY} {mode} {PACK}");
         files.insert(
             format!("{label}.cmd"),
             payload::launcher("", &action, false, true),
@@ -48,8 +95,7 @@ fn launches() -> BTreeMap<String, String> {
             "if errorlevel 1 (pause & exit /b 1)\r\n",
             "echo Open %album%\\REPORT.md to view the photographs.\r\npause\r\n"
         ),
-        ENTRY.join(" "),
-        PACK
+        entry, PACK
     );
     files.insert("Shoot.cmd".into(), shoot);
     files
@@ -62,7 +108,16 @@ fn credits() -> Result<String> {
     Ok(format!("# Fir Creek art{list}"))
 }
 
-pub(super) fn install(root: &Path, stage: &Path, pack: &Path) -> Result<Value> {
+fn manifest(backend: Backend) -> Value {
+    let mut record = json!({"format":1,"pack":PACK,"bytes":BYTES,"sha256":PIN,"scene":SCENE,"effects":EFFECTS,"display":DISPLAY});
+    if backend == Backend::Native {
+        record["backend"] = json!("native");
+        record["graphics_api"] = json!("D3D12");
+    }
+    record
+}
+
+pub(super) fn install(root: &Path, stage: &Path, pack: &Path, backend: Backend) -> Result<Value> {
     let path = stage.join(PACK);
     fs::copy(pack, &path)?;
     check_source(&path)?;
@@ -72,25 +127,23 @@ pub(super) fn install(root: &Path, stage: &Path, pack: &Path) -> Result<Value> {
         stage.join(EFFECTS),
     )?;
     fs::write(stage.join(DISPLAY), SETTINGS)?;
-    fs::write(stage.join("START-HERE.md"), include_str!("FIR-CREEK.md"))?;
+    fs::write(stage.join("START-HERE.md"), backend.guide())?;
     fs::write(stage.join("ART.md"), credits()?)?;
     fs::write(stage.join("CC0-1.0.txt"), include_str!("CC0-1.0.txt"))?;
-    for (name, body) in launches() {
+    for (name, body) in launches(backend) {
         fs::write(stage.join(name), body)?;
     }
-    Ok(
-        json!({"format":1,"pack":PACK,"bytes":BYTES,"sha256":PIN,"scene":SCENE,"effects":EFFECTS,"display":DISPLAY}),
-    )
+    Ok(manifest(backend))
 }
 
-pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
+pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
     let query = |prefix: &[&str], args: &[&str]| -> Result<Value> {
         Ok(serde_json::from_slice(&run(client(dir, "taktvale-3d")
             .args(prefix)
             .args(args))?)?)
     };
     let local = |args: &[&str]| query(&ENTRY, args);
-    for (name, body) in launches() {
+    for (name, body) in launches(backend) {
         ensure!(
             fs::read_to_string(dir.join(name))? == body,
             "Unexpected launcher"
@@ -153,12 +206,26 @@ mod tests {
             &["--studio", "--fir-creek", "a", "b"],
             &["--mesh", "--fir-creek", "a", "b"],
             &["--fir-creek", "--mesh", "a", "b"],
+            &["--fir-creek-native"],
+            &["--fir-creek-native", "missing"],
+            &["--fir-creek-native", "", "kit"],
+            &["--fir-creek-native", "file", "--mesh"],
+            &["--studio", "--fir-creek-native", "a", "b"],
+            &["--mesh", "--fir-creek-native", "a", "b"],
+            &["--fir-creek-native", "--mesh", "a", "b"],
         ] {
             assert!(parse(parts).is_err());
         }
         let (dest, mode) = parse(&["--fir-creek", "my pack.tvf", "my kit"]).unwrap();
         assert_eq!(dest, Path::new("my kit"));
-        assert!(matches!(mode,Product::Forest(p) if p==Path::new("my pack.tvf")));
+        assert!(
+            matches!(mode, Product::Forest(p, Backend::Reference) if p == Path::new("my pack.tvf"))
+        );
+        let (dest, mode) = parse(&["--fir-creek-native", "my pack.tvf", "my native kit"]).unwrap();
+        assert_eq!(dest, Path::new("my native kit"));
+        assert!(
+            matches!(mode, Product::Forest(p, Backend::Native) if p == Path::new("my pack.tvf"))
+        );
         assert!(check_source(Path::new(env!("CARGO_MANIFEST_DIR"))).is_err());
         assert!(
             check_source(
@@ -180,7 +247,7 @@ mod tests {
                 .count(),
             27
         );
-        let files = launches();
+        let files = launches(Backend::Reference);
         assert_eq!(files.len(), 5);
         for body in files.values() {
             assert!(body.contains("cd /d \"%~dp0\"") && body.contains(&ENTRY.join(" ")));
@@ -198,5 +265,34 @@ mod tests {
         assert!(!shot.contains(DISPLAY));
         assert!(shot.contains("album=Album-%RANDOM%-%RANDOM%"));
         assert!(shot.contains("creek check \"%album%\""));
+    }
+
+    #[test]
+    fn native_selects_d3d12_for_every_graphical_launcher_and_records_it() {
+        let native = launches(Backend::Native);
+        let reference = launches(Backend::Reference);
+        assert_eq!(native.len(), 5);
+        for (name, original) in reference {
+            assert_eq!(
+                native[&name],
+                original.replacen("creek --scene", "creek --backend native --scene", 1)
+            );
+        }
+        let shot = &native["Shoot.cmd"];
+        assert!(shot.contains("creek check \"%album%\""));
+        assert!(shot.contains("--size 1080 album "));
+        assert!(!shot.contains(DISPLAY));
+        assert!(native.values().all(|body| !body.contains("--dxc")));
+        let native_manifest = manifest(Backend::Native);
+        let reference_manifest = manifest(Backend::Reference);
+        assert_eq!(native_manifest["backend"], "native");
+        assert_eq!(native_manifest["graphics_api"], "D3D12");
+        assert!(reference_manifest.get("backend").is_none());
+        for key in ["pack", "scene", "effects", "display"] {
+            assert_eq!(native_manifest[key], reference_manifest[key]);
+        }
+        assert_eq!(Backend::Native.feature(), "native-forest");
+        assert_eq!(Backend::Native.label(), "fir-creek-native");
+        assert!(Backend::Native.guide().contains("creek --backend native"));
     }
 }

@@ -1,5 +1,184 @@
 use super::*;
-use crate::forest_pack::Pack;
+use crate::forest_pack::{Pack, Surface};
+
+const GROUND: [&str; 4] = ["trail", "litter", "river", "lichen"];
+const SURFACE_BUDGET: u64 = 400 << 20;
+
+struct Plan<'a> {
+    pack: &'a Pack,
+    names: &'a [&'a str],
+    source: &'a Surface,
+    skip: u32,
+}
+
+impl Plan<'_> {
+    fn key(&self) -> &str {
+        self.names[0]
+    }
+
+    fn side(&self) -> u32 {
+        self.source.size >> self.skip
+    }
+
+    fn mips(&self) -> u32 {
+        self.source.levels() - self.skip
+    }
+
+    fn layers(&self) -> u32 {
+        self.names.len() as u32
+    }
+
+    fn flags(&self) -> [u8; 16] {
+        let name = self.key();
+        [
+            self.source.cutout,
+            name.contains("-far-"),
+            name == "sprays" || name.ends_with("-twigs"),
+            matches!(name, "trunk-a" | "trunk-b" | "pine" | "bark"),
+        ]
+        .map(|flag| f32::from(flag).to_ne_bytes())
+        .as_flattened()
+        .try_into()
+        .expect("Four floats are 16 bytes")
+    }
+
+    fn visit_mips(&self, mut visit: impl FnMut(u32, usize, u32, u32, &[u8])) -> Result<()> {
+        for (layer, name) in self.names.iter().enumerate() {
+            let source = self
+                .pack
+                .index
+                .materials
+                .get(*name)
+                .with_context(|| format!("Missing soil layer {name}"))?;
+            ensure!(source.size == self.source.size, "Different layer size");
+            let data = self.pack.read(&source.region)?;
+            layer_mips(source, self.skip, &data, |plane, level, side, pixels| {
+                visit(layer as u32, plane, level, side, pixels);
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn layer_mips(
+    source: &Surface,
+    skip: u32,
+    mut data: &[u8],
+    mut visit: impl FnMut(usize, u32, u32, &[u8]),
+) -> Result<()> {
+    for plane in 0..3 {
+        for level in 0..source.levels() {
+            let side = source.size >> level;
+            let (pixels, rest) = data
+                .split_at_checked((side * side) as usize)
+                .context("Short material mip")?;
+            data = rest;
+            if level >= skip {
+                visit(plane, level - skip, side, pixels);
+            }
+        }
+    }
+    ensure!(data.is_empty(), "Trailing material bytes");
+    Ok(())
+}
+
+fn plans(pack: &Pack, lean: bool, mut visit: impl FnMut(Plan<'_>) -> Result<()>) -> Result<()> {
+    let materials = &pack.index.materials;
+    ensure!(
+        materials.values().map(|m| m.region.length).sum::<u64>() <= SURFACE_BUDGET,
+        "Surface budget exceeded"
+    );
+    for (key, source) in materials {
+        if GROUND[1..].contains(&key.as_str()) {
+            continue;
+        }
+        let single = [key.as_str()];
+        let names: &[&str] = if key == "trail" { &GROUND } else { &single };
+        visit(Plan {
+            pack,
+            names,
+            source,
+            skip: u32::from(lean && source.size >= 1024),
+        })?;
+    }
+    let bindable = |key| !GROUND[1..].contains(&key) && materials.contains_key(key);
+    ensure!(
+        ["trail", "pine", "linen"].into_iter().all(bindable)
+            && pack.index.models.values().all(|model| model
+                .levels
+                .iter()
+                .all(|level| level.groups.iter().all(|group| bindable(&group.material)))),
+        "Incompatible forest layers"
+    );
+    Ok(())
+}
+
+/// Three texture planes, each tightly packed in layer then mip order.
+#[cfg(all(
+    target_os = "windows",
+    target_arch = "x86_64",
+    feature = "native-forest"
+))]
+pub(super) struct Material<'a> {
+    pub key: &'a str,
+    pub side: u32,
+    pub mips: u32,
+    pub layers: u32,
+    pub colour: Vec<u8>,
+    pub normals: Vec<u8>,
+    pub packed: Vec<u8>,
+    pub flags: [u8; 16],
+}
+
+#[cfg(all(
+    target_os = "windows",
+    target_arch = "x86_64",
+    feature = "native-forest"
+))]
+pub(super) fn materials(
+    pack: &Pack,
+    lean: bool,
+    mut upload: impl FnMut(Material<'_>) -> Result<()>,
+) -> Result<()> {
+    plans(pack, lean, |plan| {
+        let top = plan.skip * plan.source.size.pow(2);
+        let bytes_per_plane = (plan.source.plane_bytes() - top as usize) * plan.names.len();
+        let mut planes = std::array::from_fn(|_| Vec::with_capacity(bytes_per_plane));
+        plan.visit_mips(|_, plane, _, _, pixels| planes[plane].extend_from_slice(pixels))?;
+        let [colour, normals, packed] = planes;
+        upload(Material {
+            key: plan.key(),
+            side: plan.side(),
+            mips: plan.mips(),
+            layers: plan.layers(),
+            colour,
+            normals,
+            packed,
+            flags: plan.flags(),
+        })
+    })
+}
+
+/// Unpadded texture subresources in mip order, with one array layer.
+pub(super) struct Image {
+    pub size: [u32; 2],
+    pub mips: u32,
+    pub data: Vec<u8>,
+}
+
+pub(super) fn sky_data(site: &Site) -> Result<Image> {
+    let probe = site
+        .pack
+        .index
+        .skies
+        .get(&site.scene.sky.probe)
+        .context("Missing forest sky probe")?;
+    Ok(Image {
+        size: probe.size,
+        mips: probe.levels(),
+        data: site.pack.read(&probe.region)?,
+    })
+}
 
 fn texture(device: &Device, size: Extent3d, format: TextureFormat, levels: u32) -> Texture {
     device.create_texture(&TextureDescriptor {
@@ -14,20 +193,45 @@ fn texture(device: &Device, size: Extent3d, format: TextureFormat, levels: u32) 
     })
 }
 
-fn surface(
-    gpu: &Gpu,
-    pack: &Pack,
-    layers: &BindGroupLayout,
-    keys: &[&str],
-) -> Result<(BindGroup, u64)> {
-    let index = &pack.index.materials;
-    let source = index.get(keys[0]).context("Missing base layer")?;
-    let skip = u32::from(gpu.look.lean && source.size >= 1024);
-    let side = source.size >> skip;
+fn write_mip(
+    queue: &Queue,
+    texture: &Texture,
+    level: u32,
+    layer: u32,
+    [width, height]: [u32; 2],
+    pixels: &[u8],
+) {
+    queue.write_texture(
+        TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: Origin3d {
+                x: 0,
+                y: 0,
+                z: layer,
+            },
+            aspect: TextureAspect::All,
+        },
+        pixels,
+        TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: None,
+        },
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+fn surface(gpu: &Gpu, layers: &BindGroupLayout, plan: &Plan<'_>) -> Result<(BindGroup, u64)> {
+    let side = plan.side();
     let extent = Extent3d {
         width: side,
         height: side,
-        depth_or_array_layers: keys.len() as u32,
+        depth_or_array_layers: plan.layers(),
     };
     let dev = &gpu.device;
     let maps = [
@@ -35,69 +239,21 @@ fn surface(
         TextureFormat::Bc5RgUnorm,
         TextureFormat::Bc3RgbaUnorm,
     ]
-    .map(|fmt| texture(dev, extent, fmt, source.levels() - skip));
+    .map(|format| texture(dev, extent, format, plan.mips()));
     let mut bytes = 0;
-    for (layer, name) in keys.iter().enumerate() {
-        let m = index
-            .get(*name)
-            .with_context(|| format!("Missing soil layer {name}"))?;
-        ensure!(m.size == source.size, "Different layer size");
-        let data = pack.read(&m.region)?;
-
-        let mut rest = data.as_slice();
-        for tex in &maps {
-            for level in 0..source.levels() {
-                let n = source.size >> level;
-                let (pixels, more) = rest.split_at((n * n) as usize);
-                rest = more;
-                if level < skip {
-                    continue;
-                }
-                bytes += pixels.len() as u64;
-                gpu.queue.write_texture(
-                    TexelCopyTextureInfo {
-                        texture: tex,
-                        mip_level: level - skip,
-                        origin: Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: layer as u32,
-                        },
-                        aspect: TextureAspect::All,
-                    },
-                    pixels,
-                    TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(n * 4),
-                        rows_per_image: None,
-                    },
-                    Extent3d {
-                        width: n,
-                        height: n,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-        }
-        ensure!(rest.is_empty(), "Trailing material bytes");
-    }
-    let [colour, normals, packed] = maps.map(|tex| {
-        tex.create_view(&TextureViewDescriptor {
+    plan.visit_mips(|layer, plane, level, side, pixels| {
+        bytes += pixels.len() as u64;
+        write_mip(&gpu.queue, &maps[plane], level, layer, [side, side], pixels);
+    })?;
+    let [colour, normals, packed] = maps.map(|texture| {
+        texture.create_view(&TextureViewDescriptor {
             dimension: Some(TextureViewDimension::D2Array),
             ..Default::default()
         })
     });
-    let name = keys[0];
-    let flags = [
-        source.cutout,
-        name.contains("-far-"),
-        name == "sprays" || name.ends_with("-twigs"),
-        matches!(name, "trunk-a" | "trunk-b" | "pine" | "bark"),
-    ];
-    let data = flags.map(|f| f32::from(f).to_ne_bytes());
     let info = dev.create_buffer_init(&BufferInitDescriptor {
         label: Some("Foliage flags"),
-        contents: data.as_flattened(),
+        contents: &plan.flags(),
         usage: BufferUsages::UNIFORM,
     });
     let bind = group(
@@ -113,99 +269,67 @@ fn surface(
     Ok((bind, bytes))
 }
 
+fn upload_image(gpu: &Gpu, format: TextureFormat, image: &Image) -> TextureView {
+    let [width, height] = image.size;
+    let texture = texture(
+        &gpu.device,
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        format,
+        image.mips,
+    );
+    let mut rest = image.data.as_slice();
+    for mip in 0..image.mips {
+        let width = (width >> mip).max(1);
+        let height = (height >> mip).max(1);
+        let (pixels, tail) = rest.split_at((width * height * 4) as usize);
+        write_mip(&gpu.queue, &texture, mip, 0, [width, height], pixels);
+        rest = tail;
+    }
+    debug_assert!(rest.is_empty());
+    texture.create_view(&Default::default())
+}
+
 pub struct Surfaces {
     pub maps: BTreeMap<String, BindGroup>,
     pub sky: TextureView,
     pub bytes: u64,
 }
+
 impl Surfaces {
     pub fn open(gpu: &Gpu, site: &Site, programs: &Programs) -> Result<Self> {
-        let pack = &site.pack;
         let mut maps = BTreeMap::new();
         let mut bytes = 0;
-        let ground = ["trail", "litter", "river", "lichen"];
-        ensure!(
-            pack.index
-                .materials
-                .values()
-                .map(|m| m.region.length)
-                .sum::<u64>()
-                <= 400 << 20,
-            "Surface budget exceeded"
-        );
         let mut queued = 0;
-        for key in pack.index.materials.keys() {
-            if ground[1..].contains(&key.as_str()) {
-                continue;
-            }
-            let single = [key.as_str()];
-            let names: &[&str] = if key == "trail" { &ground } else { &single };
-            let (bind, n) = surface(gpu, pack, &programs.layers, names)?;
+        plans(&site.pack, gpu.look.lean, |plan| {
+            let (bind, n) = surface(gpu, &programs.layers, &plan)?;
             bytes += n;
             queued += n;
             if queued >= 32 << 20 {
                 gpu.queue.submit([]);
                 queued = 0;
             }
-            maps.insert(key.clone(), bind);
-        }
-        ensure!(
-            ["trail", "pine", "linen"]
-                .iter()
-                .all(|k| maps.contains_key(*k))
-                && pack.index.models.values().all(|m| m
-                    .levels
-                    .iter()
-                    .all(|l| l.groups.iter().all(|g| maps.contains_key(&g.material)))),
-            "Incompatible forest layers"
-        );
-        let probe = &pack.index.skies[&site.scene.sky.probe];
-        let [w, h] = probe.size;
-        let env = texture(
-            &gpu.device,
-            Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            TextureFormat::Rgb9e5Ufloat,
-            probe.levels(),
-        );
-        let data = pack.read(&probe.region)?;
-        let mut rest = data.as_slice();
-        for level in 0..probe.levels() {
-            let width = (w >> level).max(1);
-            let height = (h >> level).max(1);
-            let (pixels, more) = rest.split_at((width * height * 4) as usize);
-            gpu.queue.write_texture(
-                TexelCopyTextureInfo {
-                    mip_level: level,
-                    ..env.as_image_copy()
-                },
-                pixels,
-                TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: None,
-                },
-                Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-            rest = more;
-        }
-        let sky = env.create_view(&Default::default());
+            maps.insert(plan.key().into(), bind);
+            Ok(())
+        })?;
+        let image = sky_data(site)?;
+        let sky = upload_image(gpu, TextureFormat::Rgb9e5Ufloat, &image);
         Ok(Self {
             maps,
             sky,
-            bytes: bytes + probe.region.length,
+            bytes: bytes + image.data.len() as u64,
         })
     }
 }
 
 pub fn ambient(gpu: &Gpu, site: &Site) -> TextureView {
+    upload_image(gpu, TextureFormat::Rgba8Unorm, &ambient_data(site))
+}
+
+pub(super) fn ambient_data(site: &Site) -> Image {
     // Store broad sky visibility and near-ground contact separately. World texels are 10 cm.
     const N: i32 = 512;
     let mut field = vec![[255u8; 4]; (N * N) as usize];
@@ -257,21 +381,45 @@ pub fn ambient(gpu: &Gpu, site: &Site) -> TextureView {
             field[(j * N + k) as usize][2..].copy_from_slice(&quantized.to_be_bytes());
         }
     }
-    let size = Extent3d {
-        width: N as u32,
-        height: N as u32,
-        depth_or_array_layers: 1,
-    };
-    let map = texture(&gpu.device, size, TextureFormat::Rgba8Unorm, 1);
-    gpu.queue.write_texture(
-        map.as_image_copy(),
-        field.as_flattened(),
-        TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4 * N as u32),
-            rows_per_image: None,
-        },
-        size,
-    );
-    map.create_view(&Default::default())
+    Image {
+        size: [N as u32; 2],
+        mips: 1,
+        data: field.into_flattened(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compressed_planes_keep_order_and_exclude_the_skipped_mip() -> Result<()> {
+        let source = Surface {
+            size: 8,
+            cutout: true,
+            region: crate::forest_pack::Region {
+                start: 0,
+                length: 240,
+                digest: String::new(),
+            },
+        };
+        let mut data = Vec::new();
+        for plane in 0_u8..3 {
+            data.extend([plane; 64]);
+            data.extend([plane + 3; 16]);
+        }
+        let mut planes = Vec::new();
+        layer_mips(&source, 1, &data, |plane, mip, side, pixels| {
+            assert_eq!((mip, side), (0, 4));
+            planes.push((plane, pixels.to_vec()));
+        })?;
+        assert_eq!(
+            planes,
+            vec![(0, vec![3; 16]), (1, vec![4; 16]), (2, vec![5; 16])]
+        );
+        assert!(layer_mips(&source, 0, &data[..239], |_, _, _, _| {}).is_err());
+        data.push(0);
+        assert!(layer_mips(&source, 0, &data, |_, _, _, _| {}).is_err());
+        Ok(())
+    }
 }

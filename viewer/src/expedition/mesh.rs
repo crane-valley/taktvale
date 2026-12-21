@@ -41,6 +41,8 @@ pub struct Mesh {
     pub creek_timestamps: bool,
     #[cfg(feature = "fir-creek")]
     pub creek_backend: crate::gpu::backend::Selection,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub creek_native: Option<taktvale_d3d12::Validation>,
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,

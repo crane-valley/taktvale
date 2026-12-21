@@ -56,11 +56,10 @@ impl Surface {
     pub fn new(
         device: &Platform,
         queue: &Queue,
-        window: impl HasWindowHandle + 'static,
+        window: Box<dyn HasWindowHandle>,
         size: [u32; 2],
     ) -> Result<Self> {
         dimensions(size)?;
-        let window = Box::new(window);
         let RawWindowHandle::Win32(win) = window
             .window_handle()
             .map_err(|e| anyhow::anyhow!("Missing live Win32 window: {e}"))?
@@ -195,7 +194,7 @@ impl Presenter {
     ) -> Result<Self> {
         let platform = Platform::open(options)?;
         let queue = Queue::new(&platform.device)?;
-        let surface = Surface::new(&platform, &queue, window, size)?;
+        let surface = Surface::new(&platform, &queue, Box::new(window), size)?;
         Ok(Self(Lifetime {
             platform,
             queue: ManuallyDrop::new(queue),

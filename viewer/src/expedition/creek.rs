@@ -1,6 +1,8 @@
 //! Standalone Fir Creek forest, with no world or renderer changes to the other samples.
 mod bench;
 mod display;
+mod renderer;
+use renderer::{Client, Selection};
 pub(crate) mod ground;
 mod moss;
 mod player;
@@ -12,7 +14,7 @@ mod trail;
 use crate::{
     capture,
     forest_pack::Pack,
-    gpu::{Frame, Gpu, Mode, backend::Selection},
+    gpu::{Frame, Mode},
     math::{Lens, V, Y},
     mesh::Mesh,
     particles::{Source, Trigger},
@@ -39,10 +41,12 @@ pub fn run(mut args: &[String]) -> Result<()> {
     let mut fullscreen = false;
     let mut omit = None;
     let mut backend = None;
+    let mut validation = None;
     let mut dxc = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
             "--backend" if backend.is_none() => backend = Some(v.as_str()),
+            "--validation" if validation.is_none() => validation = Some(v.as_str()),
             "--dxc" if dxc.is_none() => dxc = Some(v.as_str()),
             "--omit" if omit.is_none() => omit = Some(crate::gpu::timing::Omit::parse(v)?),
             "--profile" if profile.is_none() => profile = Some(v.parse::<u32>()?),
@@ -74,7 +78,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
     }
     let op = args.first().map(String::as_str).unwrap_or_default();
     ensure!(
-        backend.is_none() && dxc.is_none()
+        backend.is_none() && dxc.is_none() && validation.is_none()
             || matches!(
                 op,
                 "play"
@@ -87,9 +91,9 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     | "clip"
                     | "retake"
             ),
-        "Use --backend or --dxc with a rendering command"
+        "Use --backend, --dxc and --validation only with a rendering command"
     );
-    let backend = Selection::parse(backend, dxc)?;
+    let backend = Selection::parse(backend, dxc, validation)?;
     ensure!(
         omit.is_none() || op == "trace",
         "Use --omit only with trace"
@@ -214,7 +218,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek [--backend vulkan|dx12] [--dxc ABSOLUTE_SDK_DLL] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
+            "Expected creek [--backend vulkan|dx12|native] [--dxc ABSOLUTE_SDK_DLL] [--validation debug|gpu] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
         ),
     }
     Ok(())
@@ -225,7 +229,9 @@ fn load(scene: Scene, pack: &str) -> Result<Arc<Site>> {
 fn geometry(site: &Arc<Site>, backend: Selection) -> Mesh {
     Mesh {
         creek: Some(Arc::clone(site)),
-        creek_backend: backend,
+        creek_backend: backend.reference,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        creek_native: backend.native,
         ..Default::default()
     }
 }

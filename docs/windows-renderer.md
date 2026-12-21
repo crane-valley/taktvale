@@ -28,7 +28,9 @@ Do not credit a version change to a backend.
 The [wgpu comparison](forest-backends.md) exercises the first two paths
 on Windows. It records per-pass timings and image differences that a
 native renderer trial must account for. The [direct queue checks](direct-queue.md)
-exercise the first common mesh pass across all three.
+exercise the first common mesh pass across all three. The [complete forest
+trial](direct-forest.md) adds the walking route, camp, captures and a
+standalone kit. Keep the Vulkan default while evaluating migration.
 
 ### Capture protocol
 

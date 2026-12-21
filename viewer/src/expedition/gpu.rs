@@ -284,6 +284,11 @@ impl Gpu {
     ) -> Result<Self> {
         #[cfg(feature = "fir-creek")]
         let selection = &geometry.creek_backend;
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        ensure!(
+            geometry.creek_native.is_none(),
+            "Native requests cannot use the reference device"
+        );
         #[cfg(feature = "fir-creek")]
         let (expected_backend, descriptor) = selection.descriptor();
         #[cfg(not(feature = "fir-creek"))]

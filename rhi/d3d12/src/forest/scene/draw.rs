@@ -1,0 +1,496 @@
+use super::*;
+use tables::Handle;
+use targets::{EMBER_DEPTH, MAIN_DEPTH, MIRROR_DEPTH};
+
+type List = ID3D12GraphicsCommandList;
+type Rtv = D3D12_CPU_DESCRIPTOR_HANDLE;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SurfaceClass {
+    Terrain,
+    Plants,
+    Prop,
+}
+
+// The last float packs an integral material kind and a fractional LOD blend.
+// Only specialize a batch when every instance takes the same shader path.
+fn classify(instances: &[[u8; 64]], layered: bool) -> Result<SurfaceClass> {
+    let mut has_ground = false;
+    let mut all_ground = true;
+    let mut all_plants = true;
+    for row in instances {
+        let style = f32::from_le_bytes(row[60..].try_into().unwrap());
+        ensure!(
+            (0.0..17.0).contains(&style),
+            "Invalid forest instance style"
+        );
+        has_ground |= style < 1.;
+        all_ground &= style < 1.;
+        all_plants &= (2.0..9.0).contains(&style);
+    }
+    if has_ground {
+        ensure!(
+            layered && all_ground,
+            "Terrain requires a dedicated four-layer draw"
+        );
+        Ok(SurfaceClass::Terrain)
+    } else if all_plants && !instances.is_empty() {
+        Ok(SurfaceClass::Plants)
+    } else {
+        Ok(SurfaceClass::Prop)
+    }
+}
+
+pub(super) struct Packet {
+    class: SurfaceClass,
+    vb: D3D12_VERTEX_BUFFER_VIEW,
+    ib: D3D12_INDEX_BUFFER_VIEW,
+    material: usize,
+    instances: Range<u32>,
+}
+
+struct ContextState<'a> {
+    slots: &'a SlotData,
+    programs: &'a [Pipeline],
+    tables: &'a Tables,
+    assets: &'a Assets,
+    draws: &'a [Vec<Packet>; 5],
+    gi: usize,
+    instances: u32,
+}
+
+fn packets(d: &ID3D12Device, slot: &mut Slot, scene: &mut State, frame: &Frame<'_>) -> Result<()> {
+    let passes = &mut scene.packets;
+    let instances = frame.instances.as_chunks::<64>().0;
+    scene.pages.begin(slot, frame.resident);
+    for (i, draws) in frame.draws.iter().enumerate() {
+        let out: &mut Vec<Packet> = &mut passes[i];
+        out.clear();
+        out.reserve(draws.len());
+        for item in *draws {
+            ensure!(
+                item.instances.start < item.instances.end
+                    && item.instances.end as usize <= instances.len(),
+                "Invalid instance range"
+            );
+            let material = *scene
+                .assets
+                .by_name
+                .get(item.material)
+                .with_context(|| format!("Missing material {}", item.material))?;
+            let base = scene.pages.get(d, slot, item)?;
+            let vb = D3D12_VERTEX_BUFFER_VIEW {
+                BufferLocation: base + item.vertices.start,
+                SizeInBytes: (item.vertices.end - item.vertices.start) as u32,
+                StrideInBytes: 36,
+            };
+            let ib = D3D12_INDEX_BUFFER_VIEW {
+                BufferLocation: base + item.indices.start,
+                SizeInBytes: (item.indices.end - item.indices.start) as u32,
+                Format: DXGI_FORMAT_R32_UINT,
+            };
+            let class = if i < 2 {
+                classify(
+                    &instances[item.instances.start as usize..item.instances.end as usize],
+                    scene.assets.sets[material].layered,
+                )?
+            } else {
+                SurfaceClass::Prop
+            };
+            out.push(Packet {
+                class,
+                vb,
+                ib,
+                material,
+                instances: item.instances.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn mark(slot: &mut Slot, enabled: bool) {
+    if enabled {
+        slot.stamps.mark(&slot.list);
+    }
+}
+
+fn bind(list: &List, rtv: Option<Rtv>, dsv: Option<Rtv>) {
+    // SAFETY: The handles belong to persistent heaps and each attachment is
+    // transitioned into its pass state before binding.
+    unsafe {
+        list.OMSetRenderTargets(
+            u32::from(rtv.is_some()),
+            rtv.as_ref().map(std::ptr::from_ref),
+            false,
+            dsv.as_ref().map(std::ptr::from_ref),
+        );
+    }
+}
+
+fn clear(list: &List, depth: Rtv) {
+    // SAFETY: All writable depth views here are D32 with no stencil plane.
+    unsafe {
+        list.ClearDepthStencilView(depth, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
+    }
+}
+
+impl ContextState<'_> {
+    fn camera(&self, i: usize) -> u64 {
+        address(&self.slots.uniforms) + (i * CAMERA_STEP) as u64
+    }
+    fn graphics(&self, list: &List, pass: Pass, view: usize) -> &Pipeline {
+        let p = if pass == Pass::Shadow
+            && view == 3
+            && self.programs.len() > super::super::PROGRAMS.len()
+        {
+            &self.programs[super::super::PROGRAMS.len()]
+        } else {
+            &self.programs[pass as usize]
+        };
+        // SAFETY: The root signature was built from this program's binding
+        // map. Each frame-local camera starts on a 256-byte boundary.
+        unsafe {
+            list.SetPipelineState(&p.state);
+            list.SetGraphicsRootSignature(&p.root);
+            if let Some(c) = p.bindings.camera {
+                list.SetGraphicsRootConstantBufferView(c, self.camera(view));
+            }
+        }
+        p
+    }
+    fn triangle(&self, list: &List, pass: Pass, view: usize, table: Handle) {
+        let p = self.graphics(list, pass, view);
+        // SAFETY: The descriptor table is immutable for this target set.
+        // All fullscreen stages generate positions from the vertex index.
+        unsafe {
+            list.SetGraphicsRootDescriptorTable(p.bindings.srv_table, table);
+            list.DrawInstanced(3, 1, 0, 0);
+        }
+    }
+    fn geometry(&self, list: &List, pass: Pass, view: usize) {
+        let mut current = None;
+        let inst = D3D12_VERTEX_BUFFER_VIEW {
+            BufferLocation: address(&self.slots.instances),
+            SizeInBytes: self.instances,
+            StrideInBytes: 64,
+        };
+        // SAFETY: Packets reference bounds-checked page slices and instance
+        // ranges. The lifetime of the referenced buffers covers this submission.
+        unsafe {
+            list.IASetVertexBuffers(1, Some(&[inst]));
+            let mut last = None;
+            for draw in &self.draws[view.min(4)] {
+                if last != Some((draw.material, draw.class)) {
+                    let handle = if pass == Pass::Shadow {
+                        self.tables.shadow[draw.material]
+                    } else {
+                        self.tables.model[draw.material][self.gi]
+                    };
+                    let material = &self.assets.sets[draw.material];
+                    let variant = match (pass, draw.class) {
+                        (Pass::Scene, SurfaceClass::Plants) => Pass::Plants,
+                        (Pass::Reflection, SurfaceClass::Plants) => Pass::PlantsMirror,
+                        (Pass::Scene, SurfaceClass::Terrain) => Pass::Terrain,
+                        (Pass::Reflection, SurfaceClass::Terrain) => Pass::TerrainMirror,
+                        _ => pass,
+                    };
+                    let p = match current {
+                        Some((previous, pipeline)) if previous == variant => pipeline,
+                        _ => {
+                            let pipeline = self.graphics(list, variant, view);
+                            current = Some((variant, pipeline));
+                            pipeline
+                        }
+                    };
+                    let flags = address(&material.flags);
+                    list.SetGraphicsRootConstantBufferView(
+                        p.bindings.material.expect("Model flags"),
+                        flags,
+                    );
+                    list.SetGraphicsRootDescriptorTable(p.bindings.srv_table, handle);
+                    last = Some((draw.material, draw.class));
+                }
+                list.IASetVertexBuffers(0, Some(&[draw.vb]));
+                list.IASetIndexBuffer(Some(&draw.ib));
+                list.DrawIndexedInstanced(
+                    draw.ib.SizeInBytes / 4,
+                    draw.instances.end - draw.instances.start,
+                    0,
+                    0,
+                    draw.instances.start,
+                );
+            }
+        }
+    }
+    fn simulate(&self, list: &List, t: &Targets, i: usize, jobs: u32) {
+        let p = &self.programs[Pass::SimulateEffects as usize];
+        // Buffers decay to COMMON across ExecuteCommandLists calls. The
+        // UAV-to-SRV transition orders compute writes before sprite reads.
+        transition(
+            list,
+            &t.sprites,
+            D3D12_RESOURCE_STATE_COMMON,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        );
+        // SAFETY: CPU validation guarantees disjoint output spans within the
+        // raw UAV. The input table belongs to this frame's retired slot.
+        unsafe {
+            list.SetPipelineState(&p.state);
+            list.SetComputeRootSignature(&p.root);
+            list.SetComputeRootConstantBufferView(p.bindings.camera.unwrap(), self.camera(0));
+            list.SetComputeRootDescriptorTable(p.bindings.srv_table, self.tables.simulate[i]);
+            list.SetComputeRootDescriptorTable(
+                p.bindings.uav_table.unwrap(),
+                self.tables.particle_output,
+            );
+            list.Dispatch(jobs, 1, 1);
+        }
+        transition(
+            list,
+            &t.sprites,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+        );
+    }
+    fn shadows(&self, slot: &mut Slot, t: &mut Targets, stamps: bool) {
+        t.sun.set(&slot.list, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        viewport(&slot.list, [t.shadow_side; 2]);
+        for k in 0..2 {
+            let depth = t.dsv.cpu(k);
+            bind(&slot.list, None, Some(depth));
+            clear(&slot.list, depth);
+            self.geometry(&slot.list, Pass::Shadow, 2 + k as usize);
+            mark(slot, stamps);
+        }
+        t.sun.set(&slot.list, SAMPLED);
+        if !t.lights_ready {
+            viewport(&slot.list, [t.shadow_side / 4; 2]);
+            for face in 0..12 {
+                let depth = t.dsv.cpu(2 + face);
+                bind(&slot.list, None, Some(depth));
+                clear(&slot.list, depth);
+                self.geometry(&slot.list, Pass::Shadow, 4 + face as usize);
+            }
+            t.local.set(&slot.list, SAMPLED);
+            t.lights_ready = true;
+        }
+        mark(slot, stamps);
+    }
+    fn indirect(&self, list: &List, t: &mut Targets) {
+        viewport(list, [t.bounce_side; 2]);
+        for (i, pass) in [Pass::BounceSource, Pass::Gather, Pass::ReturnLight]
+            .into_iter()
+            .enumerate()
+            .take(self.gi + 1)
+        {
+            let target = &mut t.bounce[i];
+            target.begin(list);
+            bind(list, Some(target.rtv), None);
+            self.triangle(list, pass, 0, self.tables.light[i]);
+            target.sample(list);
+        }
+    }
+    fn reflect(&self, list: &List, t: &mut Targets) {
+        viewport(list, t.half);
+        t.reflection.begin(list);
+        let depth = t.dsv.cpu(MIRROR_DEPTH);
+        bind(list, Some(t.reflection.rtv), Some(depth));
+        clear(list, depth);
+        self.geometry(list, Pass::Reflection, 1);
+        self.triangle(list, Pass::ReflectionSky, 1, self.tables.sky);
+        t.reflection.sample(list);
+    }
+    fn main(&self, list: &List, t: &mut Targets) {
+        viewport(list, t.size);
+        t.depth.set(list, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        t.msaa.begin(list);
+        let depth = t.dsv.cpu(MAIN_DEPTH);
+        bind(list, Some(t.msaa.rtv), Some(depth));
+        clear(list, depth);
+        self.geometry(list, Pass::Scene, 0);
+        self.triangle(list, Pass::Sky, 0, self.tables.sky);
+    }
+    fn resolve(&self, list: &List, t: &mut Targets, sprites: u32) {
+        t.depth.set(
+            list,
+            D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        );
+        if sprites > 0 {
+            bind(list, Some(t.msaa.rtv), Some(t.dsv.cpu(EMBER_DEPTH)));
+            let p = self.graphics(list, Pass::Embers, 0);
+            // SAFETY: DSV is read-only while the pixel shader samples its
+            // depth. The compute stage initialized each admitted sprite.
+            unsafe {
+                list.SetGraphicsRootDescriptorTable(p.bindings.srv_table, self.tables.fire);
+                list.DrawInstanced(6, sprites, 0, 0);
+            }
+        }
+        t.msaa.image.set(list, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+        t.hdr.set(list, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+        // SAFETY: Equal extents, typed RGBA16F, four samples into one.
+        unsafe {
+            list.ResolveSubresource(&t.hdr.texture.raw, 0, &t.msaa.image.texture.raw, 0, HDR);
+        }
+        t.hdr.set(list, SAMPLED);
+    }
+    fn scatter(&self, list: &List, t: &mut Targets) {
+        viewport(list, t.half);
+        t.glow.begin(list);
+        bind(list, Some(t.glow.rtv), None);
+        self.triangle(list, Pass::Scatter, 0, self.tables.scatter);
+        t.glow.sample(list);
+    }
+    fn finish(
+        &self,
+        list: &List,
+        t: &mut Targets,
+        surface: Option<&Surface>,
+        lens: bool,
+    ) -> Result<()> {
+        viewport(list, t.size);
+        if lens {
+            t.film.begin(list);
+            bind(list, Some(t.film.rtv), None);
+            self.triangle(list, Pass::Film, 0, self.tables.develop);
+            t.film.sample(list);
+        }
+        let back = if let Some(surface) = surface {
+            Some(surface.current()?.context("Surface suspended")?)
+        } else {
+            None
+        };
+        let output = if let Some(b) = back {
+            transition(
+                list,
+                &b.resource,
+                D3D12_RESOURCE_STATE_PRESENT,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+            );
+            b.rtv
+        } else {
+            let dest = t.output.as_mut().context("Missing offscreen target")?;
+            dest.begin(list);
+            dest.rtv
+        };
+        bind(list, Some(output), None);
+        if lens {
+            self.triangle(list, Pass::Focus, 0, self.tables.focus);
+        } else {
+            self.triangle(list, Pass::Finish, 0, self.tables.develop);
+        }
+        if let Some(b) = back {
+            transition(
+                list,
+                &b.resource,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PRESENT,
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn record(
+    s: &mut State,
+    d: &ID3D12Device,
+    slot: &mut Slot,
+    i: usize,
+    frame: &Frame<'_>,
+    options: RenderOptions,
+) -> Result<Option<transfer::Readback>> {
+    let gi = frame.bounce_passes.unwrap_or(0) as usize;
+    ensure!(gi <= 2, "Invalid bounce pass count");
+    s.slots[i].write(d, frame, !s.targets.lights_ready)?;
+    s.targets.inputs(i, slot, frame.wind)?;
+    packets(d, slot, s, frame)?;
+    let ctx = ContextState {
+        slots: &s.slots[i],
+        programs: &s.programs,
+        tables: &s.tables,
+        assets: &s.assets,
+        draws: &s.packets,
+        gi,
+        instances: frame.instances.len() as u32,
+    };
+    let t = &mut s.targets;
+    // SAFETY: All root descriptor tables below refer to this single live heap.
+    unsafe {
+        slot.list
+            .SetDescriptorHeaps(&[Some(ctx.tables.heap.raw.clone())]);
+    }
+    let time = options.timestamp_row.is_some();
+    mark(slot, time);
+    if frame.sprites > 0 {
+        ctx.simulate(&slot.list, t, i, (frame.jobs.len() / JOB_BYTES) as u32);
+    }
+    mark(slot, time);
+    ctx.shadows(slot, t, time);
+    if frame.bounce_passes.is_some() {
+        ctx.indirect(&slot.list, t);
+    }
+    mark(slot, time);
+    if frame.reflect {
+        ctx.reflect(&slot.list, t);
+    }
+    mark(slot, time);
+    ctx.main(&slot.list, t);
+    let particles = if frame.draw_particles {
+        frame.sprites
+    } else {
+        0
+    };
+    if particles > 0 {
+        mark(slot, time);
+    }
+    ctx.resolve(&slot.list, t, particles);
+    if particles == 0 {
+        mark(slot, time);
+    }
+    mark(slot, time);
+    if frame.scatter {
+        ctx.scatter(&slot.list, t);
+    }
+    mark(slot, time);
+    ctx.finish(&slot.list, t, s.surface.as_ref(), frame.optical)?;
+    mark(slot, time);
+    if options.capture {
+        let output = t.output.as_mut().context("Missing offscreen output")?;
+        output
+            .image
+            .set(&slot.list, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        Ok(Some(transfer::readback(
+            d,
+            &slot.list,
+            &output.image.texture.raw,
+            0,
+            1,
+        )?))
+    } else {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn variants_preserve_fractional_lod_and_mixed_batches() -> Result<()> {
+        let row = |style: f32| {
+            let mut data = [0; 64];
+            data[60..].copy_from_slice(&style.to_le_bytes());
+            data
+        };
+        assert_eq!(classify(&[row(0.)], true)?, SurfaceClass::Terrain);
+        assert_eq!(
+            classify(&[row(2.5), row(8.75)], false)?,
+            SurfaceClass::Plants
+        );
+        assert_eq!(classify(&[row(3.), row(9.)], false)?, SurfaceClass::Prop);
+        assert_eq!(classify(&[row(16.)], true)?, SurfaceClass::Prop);
+        assert!(classify(&[row(0.)], false).is_err());
+        assert!(classify(&[row(0.), row(1.)], true).is_err());
+        assert!(classify(&[row(f32::NAN)], true).is_err());
+        Ok(())
+    }
+}

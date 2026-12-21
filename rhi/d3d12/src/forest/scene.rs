@@ -1,0 +1,409 @@
+//! One shared forest workload, recorded directly into the D3D12 direct queue.
+mod data;
+mod draw;
+mod tables;
+mod targets;
+use super::{
+    objects::*,
+    pipeline::{HDR, MSAA, Pass, Pipeline},
+    pipelines,
+};
+use crate::{
+    IN_FLIGHT, Options, Presentation,
+    platform::Platform,
+    queue::{Lifetime, Queue, Slot},
+    resource::{buffer, transition},
+    surface::{self, Surface},
+    transfer,
+};
+use anyhow::{Context, Result, ensure};
+use data::{Assets, Pages, SlotData};
+use raw_window_handle::HasWindowHandle;
+use serde_json::{Value, json};
+use std::{mem::ManuallyDrop, ops::Range, sync::Arc, time::Instant};
+use tables::Tables;
+use targets::Targets;
+use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
+
+const OFFSCREEN: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+const CAMERAS: usize = 16;
+const CAMERA_BYTES: usize = 432;
+const CAMERA_STEP: usize = 512;
+const JOB_BYTES: usize = 144;
+const MAX_JOBS: usize = 256;
+const MAX_SPRITES: u32 = 4096;
+const SPRITE_BYTES: u64 = 64;
+
+pub struct Image<'a> {
+    pub size: [u32; 2],
+    pub mips: u32,
+    pub data: &'a [u8],
+}
+
+pub struct Material<'a> {
+    pub key: &'a str,
+    pub side: u32,
+    pub mips: u32,
+    pub layers: u32,
+    /// BC3 sRGB, BC5 and BC3 linear. Layer-major, then largest to smallest mip.
+    pub maps: [&'a [u8]; 3],
+    pub flags: [u8; 16],
+}
+
+/// Keys stay bound to immutable page content for the lifetime of one scene.
+pub struct MeshDraw<'a> {
+    pub key: u64,
+    pub page: &'a Arc<Vec<u8>>,
+    pub material: &'a str,
+    pub vertices: Range<u64>,
+    pub indices: Range<u64>,
+    pub instances: Range<u32>,
+}
+
+pub struct Frame<'a> {
+    pub instances: &'a [u8],
+    /// Main, reflection, near sun, far sun, and shared local-light casters.
+    pub draws: [&'a [MeshDraw<'a>]; 5],
+    pub resident: &'a [u64],
+    /// Four live views plus twelve local views on the first frame only.
+    pub cameras: &'a [Vec<u8>],
+    pub wind: Option<&'a [u8]>,
+    pub jobs: &'a [u8],
+    pub sprites: u32,
+    pub draw_particles: bool,
+    pub reflect: bool,
+    pub bounce_passes: Option<u8>,
+    pub scatter: bool,
+    pub optical: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct RenderOptions {
+    pub timestamp_row: Option<usize>,
+    pub wait: bool,
+    pub capture: bool,
+}
+
+pub struct Submission {
+    pub encoded: Instant,
+    pub submitted: Instant,
+    pub presented: Instant,
+    pub presentation: Option<Presentation>,
+    pub pixels: Option<Vec<u8>>,
+}
+
+pub struct Upload {
+    inner: Lifetime<Assets>,
+    bytes: usize,
+    aborted: bool,
+}
+
+impl Upload {
+    pub fn new(options: Options) -> Result<Self> {
+        let platform = Platform::open(options)?;
+        let mut queue = Queue::new(&platform.device)?;
+        queue.start()?;
+        Ok(Self {
+            inner: Lifetime {
+                platform,
+                queue: ManuallyDrop::new(queue),
+                resources: ManuallyDrop::new(Assets::default()),
+            },
+            bytes: 0,
+            aborted: false,
+        })
+    }
+
+    pub fn material(&mut self, input: Material<'_>) -> Result<()> {
+        ensure!(!self.aborted, "Discard the failed forest upload");
+        // A later texture may fail after copies for earlier planes were
+        // recorded. Those temporary destinations will no longer be alive.
+        self.aborted = true;
+        let size = input.maps.iter().map(|m| m.len()).sum::<usize>();
+        let state = &mut self.inner;
+        state
+            .resources
+            .material(&state.platform.device, state.queue.active()?, input)?;
+        self.bytes += size;
+        // Bound the staging peak during the initial load. No frame has started.
+        if self.bytes >= 48 << 20 {
+            self.flush()?;
+            self.inner.queue.start()?;
+        }
+        self.aborted = false;
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        let state = &mut self.inner;
+        let i = state.queue.index();
+        state.queue.submit()?;
+        state.queue.retire(&state.platform, i)?;
+        self.bytes = 0;
+        Ok(())
+    }
+
+    pub fn offscreen(
+        self,
+        size: [u32; 2],
+        lean: bool,
+        sky: Image<'_>,
+        ambient: Image<'_>,
+    ) -> Result<Creek> {
+        self.finish(None, size, lean, sky, ambient)
+    }
+
+    pub fn window(
+        self,
+        window: impl HasWindowHandle + 'static,
+        size: [u32; 2],
+        lean: bool,
+        sky: Image<'_>,
+        ambient: Image<'_>,
+    ) -> Result<Creek> {
+        self.finish(Some(Box::new(window)), size, lean, sky, ambient)
+    }
+
+    fn finish(
+        mut self,
+        window: Option<Box<dyn HasWindowHandle>>,
+        size: [u32; 2],
+        lean: bool,
+        sky: Image<'_>,
+        ambient: Image<'_>,
+    ) -> Result<Creek> {
+        ensure!(!self.aborted, "Discard the failed forest upload");
+        let state = &mut self.inner;
+        state
+            .resources
+            .environment(&state.platform.device, state.queue.active()?, sky, ambient)?;
+        self.flush()?;
+        let platform = self.inner.platform.clone();
+        let device = &platform.device;
+        let queue = Queue::new(device)?;
+        let format = if window.is_some() {
+            surface::OUTPUT
+        } else {
+            OFFSCREEN
+        };
+        let surface = window
+            .map(|w| Surface::new(&platform, &queue, w, size))
+            .transpose()?;
+        let assets = std::mem::take(&mut *self.inner.resources);
+        let start = Instant::now();
+        let programs = pipelines(device, !lean, format)?;
+        let pipeline_us = start.elapsed().as_micros() as u64;
+        let slots = (0..IN_FLIGHT)
+            .map(|_| SlotData::new(device))
+            .collect::<Result<Vec<_>>>()?;
+        let targets = Targets::new(device, size, lean, surface.is_none())?;
+        let tables = Tables::new(device, &assets, &slots, &targets)?;
+        let resources = State {
+            assets,
+            programs,
+            surface,
+            lean,
+            targets,
+            tables,
+            slots,
+            pipeline_us,
+            pages: Pages::default(),
+            packets: Default::default(),
+            rows: [None; IN_FLIGHT],
+            pending: vec![],
+            readbacks: std::array::from_fn(|_| None),
+        };
+        ensure!(
+            platform.check_messages()? == 0,
+            "D3D12 setup validation warnings"
+        );
+        Ok(Creek(Lifetime {
+            platform,
+            queue: ManuallyDrop::new(queue),
+            resources: ManuallyDrop::new(resources),
+        }))
+    }
+}
+
+struct State {
+    assets: Assets,
+    programs: Vec<Pipeline>,
+    surface: Option<Surface>,
+    targets: Targets,
+    tables: Tables,
+    lean: bool,
+    pipeline_us: u64,
+    pages: Pages,
+    packets: [Vec<draw::Packet>; 5],
+    slots: Vec<SlotData>,
+    rows: [Option<usize>; IN_FLIGHT],
+    pending: Vec<(usize, [u64; 11])>,
+    readbacks: [Option<transfer::Readback>; IN_FLIGHT],
+}
+
+pub struct Creek(Lifetime<State>);
+
+impl Creek {
+    pub fn info(&self) -> Result<Value> {
+        let s = &*self.0.resources;
+        Ok(json!({
+            "adapter":self.0.platform.describe()?,
+            "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
+            "pipeline_us":s.pipeline_us, "pipelines":s.programs.len(),
+            "output": if s.surface.is_some() { "Bgra8UnormSrgb" } else { "Rgba8UnormSrgb" },
+        }))
+    }
+    pub fn stats(&self) -> Value {
+        let mut stats = self.0.resources.pages.stats();
+        stats["image_bytes"] = json!(self.0.resources.assets.bytes);
+        stats
+    }
+    pub fn needs_lights(&self) -> bool {
+        !self.0.resources.targets.lights_ready
+    }
+    pub fn resize(&mut self, size: [u32; 2]) -> Result<()> {
+        self.drain()?;
+        let Lifetime {
+            platform,
+            queue,
+            resources,
+        } = &mut self.0;
+        let s = &mut **resources;
+        let surface = s
+            .surface
+            .as_mut()
+            .context("Cannot resize an offscreen capture")?;
+        surface.resize(platform, queue, size)?;
+        if !size.contains(&0) && size != s.targets.size {
+            let targets = Targets::new(&platform.device, size, s.lean, false)?;
+            let tables = Tables::new(&platform.device, &s.assets, &s.slots, &targets)?;
+            s.tables = tables;
+            s.targets = targets;
+        }
+        Ok(())
+    }
+    pub fn available(&self) -> Result<bool> {
+        let s = &*self.0.resources;
+        if let Some(surface) = &s.surface {
+            ensure!(
+                surface.size == s.targets.size,
+                "Surface and renderer extent disagree"
+            );
+            return Ok(surface.current()?.is_some());
+        }
+        Ok(true)
+    }
+    fn retire(&mut self, i: usize) -> Result<()> {
+        let Lifetime {
+            platform,
+            queue,
+            resources,
+        } = &mut self.0;
+        if let Some((_, times)) = queue.retire(platform, i)? {
+            if let Some(row) = resources.rows[i].take() {
+                ensure!(times.len() == 10, "Incomplete direct queue timing");
+                let mut ns = [0; 11];
+                ns[..10].copy_from_slice(&times);
+                ns[10] = times.iter().sum();
+                resources.pending.push((row, ns));
+            }
+            if platform.validation != crate::Validation::Off {
+                ensure!(platform.check_messages()? == 0, "D3D12 validation warnings");
+            }
+        }
+        Ok(())
+    }
+    pub fn ready(&mut self) -> Result<()> {
+        self.retire(self.0.queue.index())
+    }
+    pub fn drain(&mut self) -> Result<()> {
+        for i in 0..IN_FLIGHT {
+            self.retire(i)?;
+        }
+        self.0.platform.healthy()
+    }
+    pub fn timings(&mut self) -> impl Iterator<Item = (usize, [u64; 11])> + '_ {
+        self.0.resources.pending.drain(..)
+    }
+
+    pub fn render(&mut self, frame: &Frame<'_>, options: RenderOptions) -> Result<Submission> {
+        self.ready()?;
+        ensure!(self.available()?, "Surface suspended");
+        let Lifetime {
+            platform,
+            queue,
+            resources,
+        } = &mut self.0;
+        let s = &mut **resources;
+        ensure!(
+            !options.capture || s.surface.is_none(),
+            "Capture requires an offscreen texture"
+        );
+        ensure!(s.pending.len() < 4096, "Drain pending GPU timestamps");
+        let i = queue.index();
+        let slot = queue.start()?;
+        let readback = draw::record(s, &platform.device, slot, i, frame, options)?;
+        // A failed wait can leave this copy in flight while another slot starts.
+        s.readbacks[i] = readback;
+        s.rows[i] = options.timestamp_row;
+        let encoded = Instant::now();
+        let (submitted, presentation, presented) = queue.execute(|| {
+            let submitted = Instant::now();
+            let status = s.surface.as_ref().map(Surface::present).transpose()?;
+            Ok((submitted, status, Instant::now()))
+        })?;
+        let pixels = if options.capture || options.wait {
+            self.retire(i)?;
+            if let Some(readback) = self.0.resources.readbacks[i].take() {
+                // SAFETY: This frame's fence covers the readback copy.
+                Some(unsafe { readback.packed()? })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(Submission {
+            encoded,
+            submitted,
+            presented,
+            presentation,
+            pixels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "run with Windows Graphics Tools on the software adapter"]
+    fn a_partial_material_upload_cannot_be_submitted() -> Result<()> {
+        let mut upload = Upload::new(Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        })?;
+        let block = [0; 16];
+        let material = |normal| Material {
+            key: "edge",
+            side: 4,
+            mips: 1,
+            layers: 1,
+            maps: [&block, normal, &block],
+            flags: [0; 16],
+        };
+        assert!(upload.material(material(&[])).is_err());
+        let e = upload.material(material(&block)).unwrap_err();
+        assert!(e.to_string().contains("Discard the failed forest upload"));
+        let image = || Image {
+            size: [1, 1],
+            mips: 1,
+            data: &[0; 4],
+        };
+        let finish = upload.offscreen([64, 64], false, image(), image());
+        assert!(
+            matches!(finish, Err(e) if e.to_string().contains("Discard the failed forest upload"))
+        );
+        Ok(())
+    }
+}
