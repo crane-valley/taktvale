@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    capture::{self, png},
+    capture,
+    director::{self, Anchors, Plan},
     gpu::{H, W},
 };
 use anyhow::Context;
@@ -34,10 +35,41 @@ fn sample(battle: &mut Battle, tick: u32) -> Result<serde_json::Value> {
     )
 }
 
-pub fn save(mut battle: Battle, tick: u32, path: &Path) -> Result<()> {
+fn anchors(battle: &Battle) -> Anchors {
+    let hunt = battle.timeline.hunt();
+    let state = hunt.state();
+    let zones = hunt.zones(state.boss, battle.display_tick());
+    let mut values = Anchors::from([
+        ("origin".into(), V::default()),
+        ("boss".into(), battle.centre()),
+        ("crown".into(), units(zones.crown.at)),
+        ("shell".into(), units(zones.shell.at)),
+    ]);
+    for (i, p) in state.members.iter().enumerate() {
+        values.insert(format!("p{}", i + 1), units(p.body.feet().world()));
+    }
+    values
+}
+
+fn takes(
+    battle: &mut Battle,
+    plan: Option<&Plan>,
+    anchors: &Anchors,
+) -> Result<Vec<director::Take>> {
+    director::takes(plan, anchors, &CAMERAS, |view| {
+        battle.camera.view = view;
+        battle.lens(W as f32 / H as f32)
+    })
+}
+
+pub fn save(mut battle: Battle, tick: u32, path: &Path, plan: Option<Plan>) -> Result<()> {
     let mut manifest = sample(&mut battle, tick)?;
     let state = *battle.timeline.hunt().state();
-    let gpu = pollster::block_on(Gpu::new(None, &battle.scenery))?;
+    let plan = plan.as_ref();
+    let anchors = anchors(&battle);
+    let takes = takes(&mut battle, plan, &anchors)?;
+    let size = plan.map_or([W, H], Plan::size);
+    let gpu = pollster::block_on(Gpu::camera(&battle.scenery, size))?;
     fs::create_dir(path).context("Choose a new capture directory")?;
     manifest["characters"] = crate::rig::identity();
     manifest["presentation"] = crate::lighting::get().record();
@@ -50,21 +82,32 @@ pub fn save(mut battle: Battle, tick: u32, path: &Path) -> Result<()> {
         "{:x}",
         Sha256::digest(crate::gpu::SOURCE.as_bytes())
     ));
-    for (label, view) in CAMERAS {
-        battle.camera.view = view;
-        let aspect = W as f32 / H as f32;
-        manifest["cameras"][label] = battle.lens(aspect).record();
-        for (name, mode) in [
-            ("colour", Mode::Colour),
-            ("contact", Mode::Contact),
-            ("depth", Mode::Depth),
-        ] {
-            let bytes = battle.render(mode, aspect, |frame| gpu.pixels(&frame))?;
+    if let Some(p) = plan {
+        p.attach(&mut manifest, &anchors);
+    }
+    for take in takes {
+        let label = &take.label;
+        manifest["cameras"][label] = take.lens.record();
+        for &(name, mode) in capture::modes(plan) {
+            let bytes = if let Some(p) = plan {
+                let moving = battle.compose(mode, p.markers);
+                gpu.pixels(&Frame {
+                    lens: take.lens,
+                    focus: V::default(),
+                    seconds: battle.timeline.boundary() as f32 / 60.,
+                    mode,
+                    moving: &moving,
+                    overlay: &[],
+                })?
+            } else {
+                battle.camera.view = take.view.unwrap();
+                battle.render(mode, take.lens.aspect, |frame| gpu.pixels(&frame))?
+            };
             if let Some(view) = gpu.stream_view().as_object() {
                 manifest["geometry"][label] = json!(view);
             }
             let file = format!("{label}-{name}.png");
-            png(&path.join(&file), &bytes)?;
+            capture::png_at(&path.join(&file), &bytes, size)?;
             manifest["images"][file] = json!(format!("{:x}", Sha256::digest(bytes)));
         }
     }
@@ -96,23 +139,21 @@ fn check(path: &Path) -> Result<serde_json::Value> {
     game.tape = Some(tape);
     game.demo = true;
     game.face_enemy();
-    let expected = sample(&mut game, tick)?;
+    let plan = Plan::load(&v)?;
+    let mut expected = sample(&mut game, tick)?;
+    if let Some(p) = &plan {
+        expected["version"] = json!(2);
+        expected["size"] = json!(p.size());
+    }
     for (key, value) in expected.as_object().unwrap() {
         ensure!(
             v.get(key) == Some(value),
             "Capture disagrees with replay at {key}"
         );
     }
-    for (label, view) in CAMERAS {
-        game.camera.view = view;
-        ensure!(
-            capture::close(
-                &game.lens(W as f32 / H as f32).record(),
-                &v["cameras"][label]
-            ),
-            "Inconsistent {label} camera"
-        );
-    }
+    let anchors = anchors(&game);
+    let views = takes(&mut game, plan.as_ref(), &anchors)?;
+    director::verify(&v, &anchors, &views)?;
     Ok(v)
 }
 

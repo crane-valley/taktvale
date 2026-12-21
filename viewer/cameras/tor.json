@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "height": 1080,
+  "markers": false,
+  "diagnostics": false,
+  "shots": [
+    {
+      "name": "gate",
+      "eye": {
+        "anchor": "traveller",
+        "offset": [-3.05, 1.54, 5.8]
+      },
+      "target": {
+        "anchor": "traveller",
+        "offset": [0, 1.44, 0]
+      },
+      "fov_y": 47,
+      "roll": 0
+    },
+    {
+      "name": "cape",
+      "eye": {
+        "anchor": "traveller",
+        "offset": [-1.65, 1.56, -3.65]
+      },
+      "target": {
+        "anchor": "traveller",
+        "offset": [0, 1.1, 0]
+      },
+      "fov_y": 37,
+      "roll": 0
+    },
+    {
+      "name": "valley",
+      "eye": {
+        "anchor": "origin",
+        "offset": [13, 7.1, 17.5]
+      },
+      "target": {
+        "anchor": "origin",
+        "offset": [0, 2.27, -6.2]
+      },
+      "fov_y": 44,
+      "roll": 0
+    }
+  ]
+}

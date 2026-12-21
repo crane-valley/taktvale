@@ -190,6 +190,18 @@ fn pipeline(
 
 impl Gpu {
     pub async fn new(window: Option<Arc<Window>>, geometry: &Mesh) -> Result<Self> {
+        Self::open(window, geometry, [W, H]).await
+    }
+
+    pub async fn camera(geometry: &Mesh, size: [u32; 2]) -> Result<Self> {
+        ensure!(
+            matches!(size, [W, H] | [1920, 1080] | [2560, 1440]),
+            "Unsupported offscreen size"
+        );
+        Self::open(None, geometry, size).await
+    }
+
+    async fn open(window: Option<Arc<Window>>, geometry: &Mesh, extent: [u32; 2]) -> Result<Self> {
         let instance = Instance::new(&InstanceDescriptor::from_env_or_default());
         let surface = window
             .as_ref()
@@ -210,7 +222,7 @@ impl Gpu {
                 let s = w.inner_size();
                 (s.width.max(1), s.height.max(1))
             })
-            .unwrap_or((W, H));
+            .unwrap_or(extent.into());
         let mut format = OFFSCREEN;
         let surface = if let Some(surface) = surface {
             let mut config = surface
@@ -620,12 +632,17 @@ impl Gpu {
     pub fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {
         ensure!(self.surface.is_none(), "Offscreen only");
         let size = self.targets.size;
+        let row = size.width * 4;
+        ensure!(
+            row.is_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT),
+            "Unaligned offscreen width"
+        );
         let image = attachment(&self.device, size, OFFSCREEN, 1, TextureUsages::COPY_SRC);
         let view = image.create_view(&Default::default());
         let mut encoder = self.draw(frame, &view, true)?;
         let buffer = self.device.create_buffer(&BufferDescriptor {
             label: Some("Frame capture"),
-            size: u64::from(W * H * 4),
+            size: u64::from(row) * u64::from(size.height),
             usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -635,8 +652,8 @@ impl Gpu {
                 buffer: &buffer,
                 layout: TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(W * 4),
-                    rows_per_image: Some(H),
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(size.height),
                 },
             },
             size,

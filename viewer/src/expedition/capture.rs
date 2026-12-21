@@ -1,5 +1,6 @@
 use crate::{
     actors,
+    director::{self, Anchors, Plan},
     gpu::{Frame, Gpu, H, Mode, W},
     hud::{self, Caption},
     math::{Camera, Lens, V, View, metres},
@@ -32,7 +33,11 @@ fn digest(data: &[u8]) -> String {
 }
 
 pub fn png(path: &Path, data: &[u8]) -> Result<()> {
-    let mut encoder = png::Encoder::new(File::create_new(path)?, W, H);
+    png_at(path, data, [W, H])
+}
+
+pub fn png_at(path: &Path, data: &[u8], [width, height]: [u32; 2]) -> Result<()> {
+    let mut encoder = png::Encoder::new(File::create_new(path)?, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header()?;
@@ -41,19 +46,22 @@ pub fn png(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn read_pixels(path: &Path, hash: &Value) -> Result<Vec<u8>> {
+fn read_pixels(path: &Path, hash: &Value, [width, height]: [u32; 2]) -> Result<Vec<u8>> {
     let file = File::open(path)?;
-    ensure!(file.metadata()?.len() <= 8_000_000, "Oversized capture");
+    ensure!(
+        file.metadata()?.len() <= u64::from(width * height * 4) + 4_313_600,
+        "Oversized capture"
+    );
     let mut reader = png::Decoder::new(BufReader::new(file)).read_info()?;
     let header = reader.info();
     ensure!(
-        (header.width, header.height) == (W, H)
+        (header.width, header.height) == (width, height)
             && header.color_type == png::ColorType::Rgba
             && header.bit_depth == png::BitDepth::Eight
             && header.animation_control.is_none(),
-        "Expected a single 1280 x 720 RGBA frame"
+        "Expected a single {width} x {height} RGBA frame"
     );
-    let mut data = vec![0; (W * H * 4) as usize];
+    let mut data = vec![0; (width * height * 4) as usize];
     let info = reader.next_frame(&mut data)?;
     ensure!(
         info.buffer_size() == data.len() && data.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
@@ -84,10 +92,35 @@ fn cameras(room: &Room, stage: &Stage, play: &Play, view: View) -> Lens {
     )
 }
 
-pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
+pub fn modes(plan: Option<&Plan>) -> &'static [(&'static str, Mode)] {
+    if plan.is_some_and(|p| !p.diagnostics) {
+        &MODES[..1]
+    } else {
+        &MODES
+    }
+}
+
+fn anchors(stage: &Stage, play: &Play) -> Anchors {
+    Anchors::from([
+        ("origin".into(), V::default()),
+        ("focus".into(), stage.focus),
+        (
+            "traveller".into(),
+            metres(play.state().body.feet().world(), stage.origin),
+        ),
+    ])
+}
+
+pub fn save(room: &Room, tick: u32, path: &Path, plan: Option<Plan>) -> Result<()> {
     let play = Play::sample(room, tick)?;
     let stage = Stage::build(room)?;
-    let gpu = pollster::block_on(Gpu::new(None, &stage.geometry))?;
+    let plan = plan.as_ref();
+    let anchors = anchors(&stage, &play);
+    let takes = director::takes(plan, &anchors, &CAMERAS, |view| {
+        cameras(room, &stage, &play, view)
+    })?;
+    let size = plan.map_or([W, H], Plan::size);
+    let gpu = pollster::block_on(Gpu::camera(&stage.geometry, size))?;
     let info = &gpu.info;
     fs::create_dir(path).context("Capture destination must be a new directory")?;
     let mut manifest = json!({
@@ -98,26 +131,34 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
         "characters":crate::rig::identity(),
         "adapter":{"name":info.name,"driver":info.driver,"version":info.driver_info,"backend":format!("{:?}",info.backend)},
     });
-    for (label, view) in CAMERAS {
-        let lens = cameras(room, &stage, &play, view);
+    if let Some(p) = plan {
+        p.attach(&mut manifest, &anchors);
+    }
+    for take in takes {
+        let lens = take.lens;
+        let label = &take.label;
         manifest["cameras"][label] = lens.record();
-        for (mode_name, mode) in MODES {
+        for &(mode_name, mode) in modes(plan) {
             let name = format!("{label}-{mode_name}.png");
             let moving = actors::actors(room, &stage, &play, mode);
-            let ui = hud::draw(
-                &stage,
-                room,
-                &play,
-                lens,
-                Caption {
-                    view,
-                    mode,
-                    paused: true,
-                    route: true,
-                    help: false,
-                    recording: None,
-                },
-            );
+            let ui = if let Some(view) = take.view {
+                hud::draw(
+                    &stage,
+                    room,
+                    &play,
+                    lens,
+                    Caption {
+                        view,
+                        mode,
+                        paused: true,
+                        route: true,
+                        help: false,
+                        recording: None,
+                    },
+                )
+            } else {
+                hud::Hud::default()
+            };
             let pixels = gpu.pixels(&Frame {
                 lens,
                 focus: stage.focus,
@@ -126,7 +167,7 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
                 moving: &moving,
                 overlay: &ui.0,
             })?;
-            png(&path.join(&name), &pixels)?;
+            png_at(&path.join(&name), &pixels, size)?;
             manifest["images"][&name] = json!(digest(&pixels));
             if let Some(view) = gpu.stream_view().as_object() {
                 manifest["geometry"][label] = json!(view);
@@ -141,7 +182,7 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
     writeln!(file, "{manifest}")?;
     println!(
         "{}",
-        json!({"version":1,"tick":tick,"layout":room.layout_id(),"adapter":manifest["adapter"],"images":manifest["images"]})
+        json!({"version":manifest["version"],"tick":tick,"layout":room.layout_id(),"adapter":manifest["adapter"],"images":manifest["images"]})
     );
     Ok(())
 }
@@ -153,14 +194,11 @@ pub fn manifest(path: &Path) -> Result<Value> {
         .read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= 262144, "Manifest too large");
     let v: Value = serde_json::from_slice(&bytes)?;
+    Plan::load(&v)?;
     ensure!(
-        v["version"] == 1 && v["size"] == json!([W, H]),
-        "Invalid capture version or dimensions"
-    );
-    ensure!(
-        v["binary"]
+        ["binary", "shader"].iter().all(|k| v[*k]
             .as_str()
-            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())))
             && ["name", "driver", "version", "backend"]
                 .iter()
                 .all(|k| v["adapter"][k].is_string()),
@@ -180,13 +218,12 @@ fn load(path: &Path) -> Result<Value> {
     );
     let stage = Stage::build(&room)?;
     ensure!(v["origin"] == json!(stage.origin), "Inconsistent origin");
-    for (label, view) in CAMERAS {
-        let expected = cameras(&room, &stage, &play, view).record();
-        ensure!(
-            close(&expected, &v["cameras"][label]),
-            "Invalid camera: {label}"
-        );
-    }
+    let plan = Plan::load(&v)?;
+    let anchors = anchors(&stage, &play);
+    let takes = director::takes(plan.as_ref(), &anchors, &CAMERAS, |view| {
+        cameras(&room, &stage, &play, view)
+    })?;
+    director::verify(&v, &anchors, &takes)?;
     Ok(v)
 }
 pub fn close(a: &Value, b: &Value) -> bool {
@@ -252,7 +289,11 @@ pub fn compare_frames(
         "Different cameras"
     );
     ensure!(
-        left["presentation"] == right["presentation"]
+        left["version"] == right["version"]
+            && left["director"] == right["director"]
+            && left["size"] == right["size"]
+            && left["shader"] == right["shader"]
+            && left["presentation"] == right["presentation"]
             && left["geometry"] == right["geometry"]
             && left["characters"] == right["characters"],
         "Incompatible presentation options"
@@ -265,11 +306,28 @@ pub fn compare_frames(
     }
     let mut ok = true;
     let mut results = json!({});
-    for (label, _) in cameras {
-        for (mode, _) in MODES {
+    let plan = Plan::load(left)?;
+    let size = plan.as_ref().map_or([W, H], Plan::size);
+    let labels = if let Some(p) = &plan {
+        p.labels()
+    } else {
+        cameras.iter().map(|&(k, _)| k.to_owned()).collect()
+    };
+    let modes = modes(plan.as_ref());
+    let count = labels.len() * modes.len();
+    for report in [left, right] {
+        ensure!(
+            report["images"]
+                .as_object()
+                .is_some_and(|obj| obj.len() == count),
+            "Unexpected image count"
+        );
+    }
+    for label in labels {
+        for &(mode, _) in modes {
             let name = format!("{label}-{mode}.png");
-            let x = read_pixels(&a.join(&name), &left["images"][&name])?;
-            let y = read_pixels(&b.join(&name), &right["images"][&name])?;
+            let x = read_pixels(&a.join(&name), &left["images"][&name], size)?;
+            let y = read_pixels(&b.join(&name), &right["images"][&name], size)?;
             let (pass, mean, fraction) = errors(&x, &y, portable);
             results[&name] = json!({"mean":mean,"fraction":fraction,"pass":pass});
             ok &= pass;

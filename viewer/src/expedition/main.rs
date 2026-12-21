@@ -1,6 +1,7 @@
 mod actors;
 mod battle;
 mod capture;
+mod director;
 mod field;
 mod gpu;
 mod grove;
@@ -309,22 +310,30 @@ fn main() -> Result<()> {
         [op, path] if op == "relay-lab" => light_room::relay(Path::new(path)),
         [op, path] if op == "sun-lab" => sun_lab::run(Path::new(path)),
         [op, path] if op == "lighting-lab" => light_room::run(Path::new(path)),
+        [op, target] if op == "shots" => director::example(target),
+        [op, tick, plan, dir, rest @ ..] if op == "shots" => capture::save(
+            &room(rest)?,
+            tick.parse()?,
+            Path::new(dir),
+            Some(director::Plan::read(Path::new(plan))?),
+        ),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),
         [op, path, rest @ ..] if op == "record" => play(room(rest)?, false, Some(Path::new(path))),
         [op] if op == "smoke" => play(room(&[])?, true, None),
-        [op, tick, dir, rest @ ..] if op == "capture" => capture::capture(
+        [op, tick, dir, rest @ ..] if op == "capture" => capture::save(
             &room(rest)?,
             tick.parse().context("Numeric tick required")?,
             Path::new(dir),
+            None,
         ),
         [op, a, b] if op == "compare" => capture::compare(Path::new(a), Path::new(b), false),
         [op, flag, a, b] if op == "compare" && flag == "--portable" => {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected mesh, study, lighting-lab, relay-lab, sun-lab, post-lab, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected mesh, shots, study, lighting-lab, relay-lab, sun-lab, post-lab, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
         ),
     }
 }

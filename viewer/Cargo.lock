@@ -1463,6 +1463,7 @@ dependencies = [
  "anyhow",
  "png",
  "pollster",
+ "serde",
  "serde_json",
  "sha2",
  "taktvale-action",
