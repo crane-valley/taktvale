@@ -6,12 +6,12 @@ use std::time::Instant;
 
 // Match the headless room3 trajectory so a measured run can be checked
 // against the same inputs without rendering or keeping a log in memory.
-fn initial(play: &Play) -> Result<Sha256> {
+pub(crate) fn initial(play: &Play) -> Result<Sha256> {
     let mut trace = Sha256::new();
     serde_json::to_writer(&mut trace, &play.state())?;
     Ok(trace)
 }
-fn append(trace: &mut Sha256, play: &Play) -> Result<()> {
+pub(crate) fn append(trace: &mut Sha256, play: &Play) -> Result<()> {
     let events = play.events().context("Expected a completed tick")?;
     serde_json::to_writer(trace, &(play.tick_input, play.state(), events))?;
     Ok(())

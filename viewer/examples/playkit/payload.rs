@@ -11,7 +11,7 @@ fn record(data: &[u8]) -> Result<Timeline> {
     Ok(tape)
 }
 
-const LAUNCH: [(&str, &str, &str); 6] = [
+const LAUNCH: [(&str, &str, &str); 7] = [
     ("Play-Bellback", "hunt", "--light dusk hunt"),
     (
         "Watch-Bellback",
@@ -23,6 +23,7 @@ const LAUNCH: [(&str, &str, &str); 6] = [
         "lotus",
         "--light dusk play scenes/lotus.json",
     ),
+    ("Open-Lotus-Studio", "lotus", "studio launch lotus"),
     ("Explore-Lantern-Tor", "tor", "--light day play"),
     ("Build-Alder-Reach", "camp", "--light dusk camp play --fair"),
     (
@@ -79,6 +80,10 @@ pub(super) fn install(root: &Path, stage: &Path, assets: Assets) -> Result<Value
         "lotus.json",
     ] {
         fs::copy(root.join("viewer/cameras").join(file), cameras.join(file))?;
+    }
+    for garden in ["tor", "lotus"] {
+        let template = format!("scenes/{garden}.studio.json");
+        run(client(stage, "taktvale-3d").args(["studio", "new", garden, &template]))?;
     }
     for (label, scene, args) in LAUNCH {
         let ext = if cfg!(windows) { "cmd" } else { "sh" };
@@ -215,6 +220,49 @@ pub fn exercise(dir: &Path, out: &Path, mesh: bool) -> Result<()> {
             && route["trajectory"]
                 == "fada221aee06ef832f175e3d9bf87638c96bac844f691ba4c40887dbe823c02c",
         "Installed garden route diverged"
+    );
+    let base = "scenes/lotus.studio.json";
+    let inspect = |path: &str| -> Result<Value> {
+        Ok(serde_json::from_slice(&run(
+            client(dir, "taktvale-3d").args(["studio", "inspect", path])
+        )?)?)
+    };
+    let project = inspect(base)?;
+    ensure!(
+        project["trajectory"] == route["trajectory"]
+            && inspect("scenes/tor.studio.json")?["complete"] == true,
+        "Studio templates diverged"
+    );
+    let patch = out.join("test edit.json");
+    let file = out.join("test project.json");
+    let folder = out.join("test export");
+    fs::write(
+        &patch,
+        serde_json::to_vec(&json!({"version":1,"base":project["revision"],
+        "edits":[{"op":"leg","index":2,"leg":{"ticks":43,"x":1,"z":0,"jump":false}}]}))?,
+    )?;
+    run(client(dir, "taktvale-3d")
+        .args(["studio", "apply", base])
+        .arg(patch)
+        .arg(&file))?;
+    let edit: Value = serde_json::from_slice(&run(client(dir, "taktvale-3d")
+        .args(["studio", "export"])
+        .arg(file)
+        .arg(&folder))?)?;
+    let missed = client(dir, "taktvale")
+        .args(["room3", "run"])
+        .stdin(fs::File::open(folder.join("room.json"))?)
+        .output()?;
+    ensure!(missed.status.code() == Some(3), "Expected a missed goal");
+    let check: Value = serde_json::from_slice(&missed.stdout)?;
+    ensure!(
+        edit["complete"] == false
+            && check["complete"] == false
+            && edit["trajectory"]
+                == "615bb886005a7e60c44f7eafd77ba24c90899b8ddc3bd6e80a3b798906eee527"
+            && edit["returns"] == json!([309])
+            && edit["trajectory"] == check["trajectory"],
+        "Studio route export failed"
     );
     for scene in ["hunt", "camp", "tor", "lotus"] {
         let embedded: Value =

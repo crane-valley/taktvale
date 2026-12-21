@@ -3,7 +3,8 @@
 Start with **Watch-Bellback** for a four-person fight or
 **Build-Alder-Reach** to take over a lantern-lit village. **Explore-Lantern-Tor**
 opens a traversal course. **Cross-Lotus-Bridge** opens a garden with a
-stepped bridge, two jumps and four folded birds. Use **Play-Bellback** to join the fight
+stepped bridge, two jumps and four folded birds. **Open-Lotus-Studio**
+lets you edit the course, scrub its timeline and review a proposed change. Use **Play-Bellback** to join the fight
 and **Watch-Harvest-Fair** to see how four builders raise the village.
 
 On Windows extract the whole ZIP, then run a `.cmd` launcher. On
@@ -41,12 +42,31 @@ detail cache. To reduce GPU work, leave out the archive and run
 `./taktvale-3d --quality lean hunt`. The lean setting keeps the same
 combat rules.
 
+## Edit the garden
+
+Open **Open-Lotus-Studio**. The window title shows your new workspace.
+Use Space to preview the route. Pick the third item in Route, turn off
+the jump and scrub to the red marker at input 309. Press Ctrl+Z to
+restore the jump. Drag the view to orbit and right drag to pan. Add
+a lamp under Props. Cycle its type or click a coordinate and type.
+Save with Ctrl+S or capture with F12. The editor reads installed
+Segoe UI or Arial on Windows and DejaVu or Liberation 2 on Linux.
+
+Ask an agent to read `studio schema`, inspect the latest
+`save-NNNN/project.json` or `initial/project.json` and prepare
+`inbox.json` in the workspace using that revision. Click Review edit
+and inspect each field, the preview and the route. Press Enter to
+accept or Escape to discard. Undo a whole proposal with Ctrl+Z.
+
 ## Try an edit with an agent
 
 Use a fresh writable output directory outside the installation for
 every capture or save. Keep your source files for repeat runs.
 
 ```sh
+./taktvale-3d studio schema
+./taktvale-3d studio inspect scenes/lotus.studio.json
+./taktvale-3d studio open scenes/tor.studio.json ../workspace
 ./taktvale-3d --light dusk shots 112 cameras/lotus.json ../bridge scenes/lotus.json
 ./taktvale-3d route-bench scenes/lotus.json
 ./taktvale-party replay scenes/bellback.tvh 62

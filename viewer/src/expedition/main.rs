@@ -27,6 +27,7 @@ mod sanctum;
 mod shell;
 mod shrine;
 mod stream;
+mod studio;
 mod study;
 mod sun_lab;
 #[path = "../vector.rs"]
@@ -122,6 +123,8 @@ struct Game {
     controls: Controls,
     budget: u64,
     recording: Option<record::Tape>,
+    props: Vec<studio::Prop>,
+    start_light: Option<u8>,
 }
 
 impl Game {
@@ -140,6 +143,8 @@ impl Game {
             controls: Controls::empty(),
             budget: 0,
             recording: None,
+            props: Vec::new(),
+            start_light: None,
         })
     }
     fn reset(&mut self, route: bool) {
@@ -246,7 +251,8 @@ impl Game {
                 self.stage.origin,
                 self.room.space().solids(),
             );
-        let moving = actors::actors(&self.room, &self.stage, &self.play, self.mode);
+        let mut moving = actors::actors(&self.room, &self.stage, &self.play, self.mode);
+        studio::decorate(&self.props, &mut moving);
         let style = hud::Caption {
             view: self.camera.view,
             mode: self.mode,
@@ -278,6 +284,9 @@ impl shell::Screen for Game {
         } else {
             "Taktvale  /  Lantern Tor"
         }
+    }
+    fn start_light(&self) -> Option<u8> {
+        self.start_light
     }
     fn controls(&mut self) -> &mut Controls {
         &mut self.controls
@@ -319,6 +328,7 @@ fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match lighting::configure(stream::configure(&args)?)? {
+        [op, rest @ ..] if op == "studio" => studio::run(rest),
         [op, rest @ ..] if op == "mesh" => stream::run(rest),
         [op, model, path] if op == "study" => study::run(model, Path::new(path)),
         [op, path] if op == "water-lab" => water_lab::run(Path::new(path)),
@@ -353,7 +363,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected mesh, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
+            "Expected studio, mesh, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
         ),
     }
 }
