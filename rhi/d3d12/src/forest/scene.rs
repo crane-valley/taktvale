@@ -170,6 +170,7 @@ pub struct Upload {
     bytes: usize,
     aborted: bool,
     temporal: bool,
+    streaming: bool,
 }
 
 impl Upload {
@@ -186,7 +187,13 @@ impl Upload {
             bytes: 0,
             aborted: false,
             temporal: false,
+            streaming: false,
         })
+    }
+
+    /// Hint that the camera visits new parts of the scene after warmup.
+    pub fn reserve_streaming_meshes(&mut self, on: bool) {
+        self.streaming = on;
     }
 
     pub fn enable_history(&mut self, on: bool) {
@@ -292,7 +299,7 @@ impl Upload {
             tables,
             slots,
             pipeline_us,
-            pages: Pages::new(device, lean)?,
+            pages: Pages::new(&platform, lean, self.streaming)?,
             packets: Default::default(),
             probe: None,
             trace_next: false,
@@ -342,6 +349,7 @@ impl Creek {
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
             "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some()),
             "mesh_upload_arena_bytes":s.pages.arena_bytes(),
+            "mesh_default_reserve_bytes":s.pages.default_bytes(),
             "history_bytes":if s.accumulate.is_some(){u64::from(s.targets.size[0])*u64::from(s.targets.size[1])*32+32768}else{0},
             "output": if s.surface.is_some() { "Bgra8UnormSrgb" } else { "Rgba8UnormSrgb" },
         }))

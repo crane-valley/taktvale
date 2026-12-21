@@ -69,6 +69,8 @@ impl Device {
             ..Default::default()
         })?;
         upload.enable_history(mesh.creek_temporal);
+        // Lean reduced transfer time but regressed at the frame tail in the paired walks.
+        upload.reserve_streaming_meshes(mesh.creek_streaming && !look.lean);
         let mut texture_bytes = 0;
         let material_start = Instant::now();
         let loading = maps::materials(&site.pack, look.lean, |m| {

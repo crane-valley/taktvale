@@ -11,7 +11,7 @@ pub fn measure(
     ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
     let start = Instant::now();
     let site = load(scene, pack)?;
-    let gpu = Client::camera(&geometry(&site, backend), size, true)?;
+    let gpu = Client::camera(&geometry(&site, backend, true), size, true)?;
     let ready = start.elapsed().as_millis();
     let draw = |tick: u32| -> Result<u64> {
         let at = Instant::now();
@@ -92,7 +92,7 @@ pub(super) fn inspect(
     ensure!(tick <= 1_000_000, "Tick out of range");
     let site = load(scene, pack)?;
     let shot = site.view(camera, tick)?;
-    let gpu = Client::camera(&geometry(&site, backend), size, false)?;
+    let gpu = Client::camera(&geometry(&site, backend, false), size, false)?;
     #[cfg(fir_creek_standalone)]
     let Client::Native(device) = &gpu;
     #[cfg(not(fir_creek_standalone))]
@@ -166,7 +166,7 @@ pub fn trace(
     let site = load(scene, pack)?;
     site.view(camera, 0)?;
     let loaded = Instant::now();
-    let mut mesh = geometry(&site, backend);
+    let mut mesh = geometry(&site, backend, camera == "walk");
     mesh.creek_timestamps = request.timestamps;
     let gpu = Client::camera(&mesh, size, true)?;
     let mut record = Recorder::new(&gpu, request, path);
