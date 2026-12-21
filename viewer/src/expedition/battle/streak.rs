@@ -61,29 +61,37 @@ fn blade(m: &mut Mesh, p: V, line: V, width: V, tone: V) {
 }
 
 pub fn impact(m: &mut Mesh, fx: &Effect, tick: u32, light: bool) {
-    let age = (tick - fx.tick) as f32;
-    if age >= 20. {
-        return;
-    }
+    use crate::particles::{Source, Trigger};
     let contact = fx.contact;
-    let t = age / 60.;
-    let c = match contact.zone {
-        Zone::Crown => 0xffbf52,
-        Zone::Shell => fx.colour,
-        Zone::Body => 0xff5532,
-    };
-    let colour = V::rgb(c);
-    let g = 1. - age * 0.05;
-    let axis = contact.axis;
-    let a = axis.cross(if axis.1.abs() < 0.88 { Y } else { Z }).unit();
-    let b = axis.cross(a);
-    let mut rng = Noise::seed(contact.id);
-    let p = contact.point;
+    let elapsed = tick - fx.tick;
     let scale = if contact.zone == Zone::Crown {
         1.
     } else {
         0.78
     };
+    let kind = match contact.zone {
+        Zone::Crown => Trigger::Crown,
+        Zone::Shell => Trigger::Shell,
+        Zone::Body => Trigger::Body,
+    };
+    m.sources.push(Source {
+        kind,
+        scale,
+        at: contact.point,
+        axis: contact.axis,
+        key: contact.id,
+        elapsed,
+    });
+    let age = elapsed as f32;
+    let c = match contact.zone {
+        Zone::Crown => 0xffbf52,
+        Zone::Shell => fx.colour,
+        Zone::Body => 0xff5532,
+    };
+    let axis = contact.axis;
+    let a = axis.cross(if axis.1.abs() < 0.88 { Y } else { Z }).unit();
+    let b = axis.cross(a);
+    let p = contact.point;
     if age < 6. {
         let hot = 1. - age / 6.;
         if light {
@@ -116,29 +124,6 @@ pub fn impact(m: &mut Mesh, fx: &Effect, tick: u32, light: bool) {
                 V::rgb(0xffedaa) * 1.36,
             );
         }
-    }
-    let count = if contact.zone == Zone::Crown { 26 } else { 16 };
-    for k in 0..count {
-        let angle = k as f32 * 2.39996 + rng.next() * 0.33;
-        let dir = a * angle.cos() + b * angle.sin();
-        let outward = dir * rng.between(0.54, 1.26) + axis * rng.between(0.16, 0.99);
-        let v = outward * rng.between(3.3, 8.6) * scale + Y * rng.between(0.37, 2.52);
-        let foot = p + v * (t + 0.048) - Y * (12.2 * t * t);
-        let velocity = v - Y * (24.4 * t);
-        let width = (0.006 + rng.next() * 0.019) * g;
-        let l = (0.019 + 0.056 * rng.next()) * g;
-        if foot.1 < 0.029 {
-            continue;
-        }
-        let shade = colour.blend(V::rgb(0xfff6d2), rng.between(0.11, 0.62)) * (0.79 + 0.46 * g);
-        blade(m, foot, velocity * l, axis.cross(dir) * width, shade);
-        blade(
-            m,
-            foot,
-            velocity * l,
-            dir.cross(velocity).unit() * width,
-            shade,
-        );
     }
 }
 

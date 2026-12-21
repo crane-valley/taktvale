@@ -1,4 +1,5 @@
 use super::*;
+use crate::particles::{Source, Trigger};
 use std::f32::consts::{PI, TAU};
 
 const TIMBER: u32 = 0x683422;
@@ -9,33 +10,8 @@ const CREAM: u32 = 0xffdb8d;
 const GRAIN: u32 = 0x9b6439;
 const RED: u32 = 0xb4382b;
 
-fn fire(m: &mut Mesh, p: V, s: f32, t: f32) {
-    for i in 0..9 {
-        let a = i as f32 * 2.399;
-        let f = ((t * 2.3 + a).sin() + 1.) * 0.5;
-        let d = Z.offset(a);
-        let q = p + d * (0.052 * i as f32 * s);
-        let r = (0.115 + 0.13 * f) * s;
-        let tip = q + Y * (s * (0.54 + 0.41 * f)) + X * (r * (t * 6. + a).sin()) - d * r * 0.7;
-        m.taper(
-            q - Y * 0.084,
-            tip,
-            [r, 0.],
-            6,
-            if i < 4 { 0xffd467 } else { 0xff5118 },
-            GLOW,
-        );
-    }
-    for i in 0..32 {
-        let a = i as f32 * 2.399;
-        let phase = (a + t * 0.58).fract();
-        let r = (1. - phase) * s * 0.034;
-        let q = p
-            + Z.offset(a + phase) * s * (0.45 + 0.37 * phase)
-            + Y * s * (0.52 + 1.79 * phase)
-            + X * phase * 0.47;
-        m.tri([q - X * r, q + X * r, q + Y * r * 3.4], Z, 0xffba44, GLOW);
-    }
+fn fire(m: &mut Mesh, p: V, s: f32, kind: Trigger, key: u32, ticks: u32) {
+    m.sources.push(Source::fire(p, s, kind, key, ticks));
     m.firelight(p + Y * s * 0.8, s * 8.5, 0xff842c, 3.6, 0.36);
 }
 fn lamp(m: &mut Mesh, p: V, s: f32) {
@@ -124,7 +100,7 @@ pub(crate) fn banner(m: &mut Mesh, p: V, dir: V, s: f32) {
         GOLD,
     );
 }
-fn hut(m: &mut Mesh, p: V, forge: bool, t: f32) {
+fn hut(m: &mut Mesh, p: V, forge: bool, tick: u32) {
     let tone = if forge { RED } else { JADE };
     let size = if forge { 1.75 } else { 2.31 };
     let top = p + Y * 2.69;
@@ -223,7 +199,7 @@ fn hut(m: &mut Mesh, p: V, forge: bool, t: f32) {
         let q = p - X * 0.71;
         m.taper(q, q + Y * 1.26, [0.85, 0.69], 10, 0x55464a, STONE);
         m.taper(q + Y * 1.24, q + Y * 1.42, [0.82; 2], 10, COPPER, 16.);
-        fire(m, q + Y * 1.41, 0.69, t);
+        fire(m, q + Y * 1.41, 0.69, Trigger::Forge, 1, tick + 240);
         let b = p + X * 0.68 + Z * 0.73;
         m.taper(b, b + Y * 0.78, [0.39, 0.30], 9, TIMBER, WOOD);
         m.block(b + Y * 0.87, V(0.91, 0.25, 0.47), 0x3f4a55, 19.);
@@ -249,19 +225,29 @@ fn hut(m: &mut Mesh, p: V, forge: bool, t: f32) {
     }
 }
 
-fn fireplace(m: &mut Mesh, p: V, on: bool, t: f32) {
+fn fireplace(m: &mut Mesh, p: V, age: Option<u32>) {
     for i in 0..11 {
         let d = Z.offset(i as f32 * TAU / 11.);
         m.stone(p + d * 0.59, V(0.212, 0.26, 0.2), 5, 0x584250, 14.);
     }
     for i in 0..4 {
         let d = X.offset(i as f32 * 1.52);
-        m.rod(p + d * 0.51, p - d * 0.12 + Y * 0.41, 0.11, GRAIN, WOOD);
+        let a = p + d * 0.51 + Y * 0.12;
+        let b = p - d * 0.12 + Y * 0.41;
+        m.rod(a, b, 0.106, 0x49262a, WOOD);
+        m.rod(a, a + (a - b).unit() * 0.012, 0.084, GRAIN, WOOD);
+        if age.is_some() {
+            let side = d.cross(Y);
+            for stripe in [-0.041, 0.019, 0.072] {
+                let rim = side * stripe + Y * (0.116 - 0.66 * stripe * stripe);
+                m.rod(a.blend(b, 0.23) + rim, b + rim, 0.009, 0xff4b0c, GLOW);
+            }
+        }
     }
-    if !on {
+    let Some(age) = age else {
         return;
-    }
-    fire(m, p + Y * 0.25, 1.16, t);
+    };
+    fire(m, p + Y * 0.25, 1.16, Trigger::Hearth, 2, age);
     for d in [-1., 1.] {
         m.rod(
             p + X * d * 0.98,
@@ -272,9 +258,52 @@ fn fireplace(m: &mut Mesh, p: V, on: bool, t: f32) {
         );
     }
     m.rod(p - X + Y * 2.08, p + X + Y * 2.08, 0.044, TIMBER, WOOD);
-    m.rod(p + Y * 2.1, p + Y * 1.48, 0.023, ROOF, 19.);
-    m.taper(p + Y * 1.16, p + Y * 1.57, [0.225, 0.39], 10, 0x38434c, 19.);
-    m.taper(p + Y * 1.58, p + Y * 1.72, [0.43, 0.08], 10, COPPER, 16.);
+    let rim = p + Y * 1.58;
+    for (bottom, top, r1, r2, tint) in [
+        (1.14, 1.24, 0.18, 0.33, 0x282d42),
+        (1.24, 1.41, 0.33, 0.413, 0x2a3a4c),
+        (1.41, 1.54, 0.413, 0.38, 0x35455a),
+        (1.54, 1.58, 0.404, 0.404, COPPER),
+        (1.59, 1.62, 0.428, 0.411, 0x8a4731),
+        (1.62, 1.7, 0.411, 0.175, 0xb56432),
+        (1.7, 1.75, 0.071, 0.054, 0x442532),
+        (1.75, 1.8, 0.101, 0.074, 0xd4863e),
+    ] {
+        m.taper(
+            p + Y * bottom,
+            p + Y * top,
+            [r1, r2],
+            16,
+            tint,
+            if tint == COPPER { GOLD } else { 19. },
+        );
+    }
+    for i in 0..12 {
+        let out = Z.offset(i as f32 * TAU / 12.);
+        m.rod(
+            rim + out * 0.397 - Y * 0.16,
+            rim + out * 0.429 - Y * 0.16,
+            0.02,
+            COPPER,
+            GOLD,
+        );
+    }
+    for sign in [-1., 1.] {
+        let hook = rim + X * (sign * 0.405) - Y * 0.094;
+        m.rod(hook, p + Y * 1.965, 0.019, 0x52352e, 19.);
+        m.rod(hook - X * 0.05, hook + X * 0.05, 0.06, COPPER, 16.);
+        let l = p + Y * 2.08 + X * (sign * 0.04);
+        m.rod(l, p + Y * 1.954, 0.024, 0x52352e, 19.);
+    }
+    if let Some(elapsed) = age.checked_sub(39) {
+        m.sources.push(Source::fire(
+            rim + X * 0.31 + Y * 0.062,
+            1.,
+            Trigger::Steam,
+            11,
+            elapsed,
+        ));
+    }
 }
 
 fn resource(m: &mut Mesh, p: V, k: Kind, ready: bool) {
@@ -380,7 +409,7 @@ fn beacon(m: &mut Mesh, p: V, on: bool, t: f32) {
         m.taper(core, core + Y * 100., [0.14, 0.042], 7, 0xff8d32, GLOW);
     }
 }
-fn court(m: &mut Mesh, p: V, t: f32, active: bool) {
+fn court(m: &mut Mesh, p: V, age: u32, active: bool) {
     for i in 0..4 {
         let f = Z.offset(i as f32 * PI * 0.5);
         let side = f.cross(Y);
@@ -404,7 +433,8 @@ fn court(m: &mut Mesh, p: V, t: f32, active: bool) {
                 16.,
             );
             if active {
-                fire(m, base + Y * 2.86, 0.96, t);
+                let key = 3 + i * 2 + u32::from(k > 0.);
+                fire(m, base + Y * 2.86, 0.96, Trigger::Brazier, key, age);
             }
             banner(m, at + side * k * 13.81, -side * k, 1.56);
             if active {
@@ -457,22 +487,27 @@ impl Trip<'_> {
             }
             match s.kind {
                 Kind::Forge => {
-                    hut(m, p - Z * 2.15, true, time);
+                    hut(m, p - Z * 2.15, true, self.at());
                     m.taper(p, p + Y * 0.57, [0.35, 0.26], 8, TIMBER, WOOD);
                     if camp.gear {
                         m.taper(p + Y * 0.5, p + Y * 0.63, [0.37, 0.24], 8, COPPER, 16.);
                     }
                 }
                 Kind::Hearth => {
-                    fireplace(m, p, camp.fire, time);
+                    let age = g
+                        .state()
+                        .progress
+                        .fire
+                        .map(|tick| self.at().saturating_sub(tick + 1));
+                    fireplace(m, p, age);
                     if camp.fire {
-                        hut(m, self.on_ground(p - Z * 3.27), false, time);
+                        hut(m, self.on_ground(p - Z * 3.27), false, self.at());
                         banner(m, self.on_ground(p + X * 2.69), X, 1.);
                     }
                 }
                 Kind::Post => banner(m, p, X, 1.2),
                 Kind::Beacon => beacon(m, p, camp.delivered, time),
-                Kind::Den => court(m, p, time, self.fighting()),
+                Kind::Den => court(m, p, g.hunt().state().tick, self.fighting()),
                 kind => resource(m, p, kind, g.state().renew[i] <= g.wildlife().tick()),
             }
             if !self.fighting() && markers && Some(i) == g.next_site(self.slot) && d < 30. {

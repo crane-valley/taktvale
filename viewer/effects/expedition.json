@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "seed": 98131,
+  "emitters": {
+    "cinders": {
+      "event": "fire",
+      "shape": "spark",
+      "rate_hz": 27,
+      "burst": 8,
+      "lifetime_ticks": [
+        44,
+        123
+      ],
+      "radius_m": 0.32,
+      "speed_mps": [
+        1.1,
+        2.7
+      ],
+      "cone_deg": 38.0,
+      "lift_mps2": 0.43,
+      "drag_per_s": 0.78,
+      "wind": 0.82,
+      "swirl_m": 0.18,
+      "size_m": [
+        0.018,
+        0.006
+      ],
+      "stretch_s": 0.019,
+      "colours": [
+        "#fff48b",
+        "#ff4c0a"
+      ],
+      "gain": 3.38,
+      "opacity": 0.94
+    },
+    "flash": {
+      "event": "contact",
+      "shape": "glow",
+      "rate_hz": 0,
+      "burst": 4,
+      "lifetime_ticks": [
+        4,
+        11
+      ],
+      "radius_m": 0.18,
+      "speed_mps": [
+        0.2,
+        1.3
+      ],
+      "cone_deg": 68.0,
+      "lift_mps2": 0.4,
+      "drag_per_s": 2.5,
+      "wind": 0.28,
+      "swirl_m": 0.03,
+      "size_m": [
+        0.58,
+        0.24
+      ],
+      "stretch_s": 0.0,
+      "colours": [
+        "#ffe9af",
+        "#ff630d"
+      ],
+      "gain": 4.9,
+      "opacity": 0.92
+    },
+    "hearth": {
+      "event": "fire",
+      "shape": "flame",
+      "rate_hz": 81,
+      "burst": 11,
+      "lifetime_ticks": [
+        19,
+        38
+      ],
+      "radius_m": 0.31,
+      "speed_mps": [
+        0.98,
+        2.35
+      ],
+      "cone_deg": 14.0,
+      "lift_mps2": 1.72,
+      "drag_per_s": 1.56,
+      "wind": 0.18,
+      "swirl_m": 0.077,
+      "size_m": [
+        0.195,
+        0.025
+      ],
+      "stretch_s": 0.077,
+      "colours": [
+        "#ffb326",
+        "#ff3609"
+      ],
+      "gain": 1.46,
+      "opacity": 0.94
+    },
+    "heat": {
+      "event": "fire",
+      "shape": "glow",
+      "rate_hz": 16,
+      "burst": 2,
+      "lifetime_ticks": [
+        16,
+        42
+      ],
+      "radius_m": 0.24,
+      "speed_mps": [
+        0.27,
+        0.89
+      ],
+      "cone_deg": 23.0,
+      "lift_mps2": 0.59,
+      "drag_per_s": 1.42,
+      "wind": 0.32,
+      "swirl_m": 0.072,
+      "size_m": [
+        0.43,
+        0.21
+      ],
+      "stretch_s": 0.022,
+      "colours": [
+        "#ff6e12",
+        "#f93509"
+      ],
+      "gain": 0.64,
+      "opacity": 0.29
+    },
+    "impact": {
+      "event": "contact",
+      "shape": "spark",
+      "rate_hz": 0,
+      "burst": 37,
+      "lifetime_ticks": [
+        9,
+        29
+      ],
+      "radius_m": 0.18,
+      "speed_mps": [
+        4.4,
+        12.8
+      ],
+      "cone_deg": 91.0,
+      "lift_mps2": -18.4,
+      "drag_per_s": 1.51,
+      "wind": 0.55,
+      "swirl_m": 0.038,
+      "size_m": [
+        0.039,
+        0.004
+      ],
+      "stretch_s": 0.036,
+      "colours": [
+        "#ffe797",
+        "#ff4f09"
+      ],
+      "gain": 3.7,
+      "opacity": 0.99
+    },
+    "smoke": {
+      "event": "fire",
+      "shape": "smoke",
+      "rate_hz": 14,
+      "burst": 0,
+      "lifetime_ticks": [
+        88,
+        172
+      ],
+      "radius_m": 0.19,
+      "speed_mps": [
+        1.17,
+        1.91
+      ],
+      "cone_deg": 17.0,
+      "lift_mps2": 0.84,
+      "drag_per_s": 0.63,
+      "wind": 0.78,
+      "swirl_m": 0.21,
+      "size_m": [
+        0.19,
+        0.95
+      ],
+      "stretch_s": 0.042,
+      "colours": [
+        "#775463",
+        "#afa09b"
+      ],
+      "gain": 0.62,
+      "opacity": 0.26
+    },
+    "steam": {
+      "event": "steam",
+      "shape": "smoke",
+      "rate_hz": 18,
+      "burst": 0,
+      "lifetime_ticks": [
+        33,
+        77
+      ],
+      "radius_m": 0.052,
+      "speed_mps": [
+        0.43,
+        0.94
+      ],
+      "cone_deg": 15.0,
+      "lift_mps2": 0.91,
+      "drag_per_s": 0.94,
+      "wind": 0.48,
+      "swirl_m": 0.066,
+      "size_m": [
+        0.061,
+        0.248
+      ],
+      "stretch_s": 0.023,
+      "colours": [
+        "#fff1c2",
+        "#cdcbe1"
+      ],
+      "gain": 1.17,
+      "opacity": 0.32
+    }
+  }
+}

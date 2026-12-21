@@ -232,11 +232,40 @@ fn swinging_out_of_reach_moves_air_without_a_hit() -> Result<()> {
             .compose(live.game().hunt(), 0, Mode::Colour, false);
         assert_eq!(live.game().hunt().state().boss.hp, hp);
         assert!(!mesh.gusts.iter().any(|g| g.kind == "contact"));
+        assert!(mesh.sources.is_empty());
         if let Some(blade) = mesh.gusts.iter().find(|g| g.kind == "blade") {
             wakes.push(blade.speed);
         }
     }
     assert!(wakes.len() >= 6);
     assert!(wakes.last() < wakes.first());
+    Ok(())
+}
+
+#[test]
+fn cooking_and_contact_follow_recorded_birth_times() -> Result<()> {
+    use crate::particles::Trigger;
+    let mission = mission(&[])?;
+    let mut trip = Trip::new(&mission, 0)?;
+    for tick in [465, 466, 504, 505, 963, 964, 965] {
+        trip.seek(tick)?;
+        trip.frame(trip.camera_view(16. / 9.), false, false, |f| {
+            let emitters = &f.moving.sources;
+            let age = |kind| emitters.iter().find(|s| s.kind == kind).map(|s| s.elapsed);
+            assert_eq!(age(Trigger::Hearth), tick.checked_sub(466));
+            assert_eq!(age(Trigger::Steam), tick.checked_sub(505));
+            assert_eq!(age(Trigger::Forge), Some(tick + 240));
+            if tick == 964 {
+                let hit = emitters.iter().find(|s| s.kind == Trigger::Crown).unwrap();
+                let wake = f.moving.gusts.iter().find(|g| g.kind == "contact").unwrap();
+                assert_eq!(hit.elapsed, 0);
+                assert_eq!(hit.at, wake.at);
+            }
+            if tick < 964 {
+                assert!(!emitters.iter().any(|s| s.kind.hit()));
+            }
+            Ok(())
+        })?;
+    }
     Ok(())
 }
