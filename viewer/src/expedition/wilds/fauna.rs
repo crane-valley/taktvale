@@ -512,7 +512,7 @@ fn distant(m: &mut Mesh, p: &Pose, species: Kind) {
     }
 }
 
-pub(super) fn populate(
+pub(crate) fn populate(
     m: &mut Mesh,
     chart: Chart,
     actors: &[Actor],
@@ -553,7 +553,12 @@ fn draw(m: &mut Mesh, chart: Chart, a: Actor, at: V, seconds: f32, dist: f32, de
     let moving = a.body.motion != Motion::Rest;
     let run = a.body.motion == Motion::Flee;
     if a.body.kind == Kind::Traveller {
-        let cloak = [0xa83228, 0x14758b, 0x73469b, 0x298157][(a.body.id as usize - 1) % 4];
+        let palette = if chart.land.is_some() {
+            crate::battle::models::COATS
+        } else {
+            [0xa83228, 0x14758b, 0x73469b, 0x298157]
+        };
+        let cloak = palette[(a.body.id as usize - 1) % 4];
         if !detailed {
             m.taper(
                 at + Y * 0.23,

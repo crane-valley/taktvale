@@ -4,6 +4,7 @@ mod camp;
 mod capture;
 mod director;
 mod field;
+mod frontier;
 mod gpu;
 mod grove;
 mod hud;
@@ -346,6 +347,7 @@ fn main() -> Result<()> {
             Path::new(dir),
             Some(director::Plan::read(Path::new(plan))?),
         ),
+        [op, rest @ ..] if op == "frontier" => frontier::run(rest),
         [op, rest @ ..] if op == "wilds" => wilds::run(rest),
         [op, rest @ ..] if op == "camp" => camp::run(rest),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
@@ -365,7 +367,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected studio, mesh, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
+            "Expected studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
         ),
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use std::f32::consts::TAU;
 
-fn pine(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
+pub(super) fn pine(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
     let lean = Z.offset(rng.next() * TAU) * h * 0.063;
     m.taper(
         base - Y * 0.34,
@@ -59,7 +59,7 @@ fn pine(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
     }
 }
 
-fn aspen(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
+pub(super) fn aspen(m: &mut Mesh, base: V, h: f32, rng: &mut Noise) {
     let lean = Z.offset(rng.next() * TAU) * h * 0.09;
     let fork = base + lean * 0.65 + Y * h * 0.49;
     let crown = base + lean + Y * h;
@@ -119,7 +119,7 @@ pub(super) fn grove(m: &mut Mesh, chart: Chart, x: i32, z: i32) {
         let u = x as f32 + rng.next() * 32.;
         let v = z as f32 + rng.next() * 32.;
         let s = chart.site(u.round() as i32, v.round() as i32);
-        if s.bank < 1.3 || s.trail < 3. || s.bank < 12. && i > 5 {
+        if chart.reserved(u, v, 3.2) || s.bank < 1.3 || s.trail < 3. || s.bank < 12. && i > 5 {
             continue;
         }
         let at = V(u, chart.ground(u, v), v);
@@ -134,7 +134,7 @@ pub(super) fn grove(m: &mut Mesh, chart: Chart, x: i32, z: i32) {
         let u = x as f32 + rng.next() * 32.;
         let v = z as f32 + rng.next() * 32.;
         let s = chart.site(u.round() as i32, v.round() as i32);
-        if s.trail < 2.1 {
+        if chart.reserved(u, v, 2.7) || s.trail < 2.1 {
             continue;
         }
         let at = V(u, chart.ground(u, v), v);
@@ -236,7 +236,7 @@ pub(super) fn field(chart: Chart, key: Coord, lean: bool) -> Mesh {
             let c = rng.choice(&[0x88867a, 0xae9b80, 0x5f6658, 0xb5ab9c]);
             m.stone(at, V(1.6 * r, 0.63 * r, r), 4, c, 14.);
         }
-        if at.1 < 0.02 || s.trail < 0.88 + rng.next() * 0.54 {
+        if chart.reserved(u, v, 0.) || at.1 < 0.02 || s.trail < 0.88 + rng.next() * 0.54 {
             continue;
         }
         let reed = s.bank < 1.75;

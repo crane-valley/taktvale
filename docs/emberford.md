@@ -2,6 +2,8 @@
 
 Four travelers gather supplies, forge equipment, light a hearth, face a creature in its den and carry a seal to a signal tower. Edit the entire expedition in [one JSON file](../action/examples/emberford.json). Run it offline with the action CLI or [local MCP tools](mcp.md). The four seats share a clock, a camp inventory and one instance of the [wildlife simulation](ridgewater.md).
 
+[Play in 3D or capture a report](emberford-player.md) from the same mission or checkpoint. A report can include both exploration and combat.
+
 ## Change a mission and find the first difference
 
 Build the [action CLI](development.md) and put `taktvale` on the path. The examples use PowerShell 7.

@@ -2,7 +2,7 @@ pub(crate) mod arena;
 pub(crate) mod beast;
 mod benchmark;
 mod cues;
-mod models;
+pub(crate) mod models;
 mod numbers;
 mod online;
 mod still;
@@ -216,11 +216,7 @@ impl Battle {
         for (i, m) in self.timeline.hunt().state().members.iter().enumerate() {
             let d = units(m.body.feet().world()) - units(before[i].body.feet().world());
             let step = d.0.hypot(d.2);
-            self.stride[i] = if (0.001..0.5).contains(&step) {
-                (self.stride[i] + step * 3.2).rem_euclid(std::f32::consts::TAU)
-            } else {
-                0.
-            };
+            self.stride[i] = models::stride(self.stride[i], step);
         }
         if self.locked && self.camera.view == View::Orbit {
             self.face_enemy();

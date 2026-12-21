@@ -40,6 +40,9 @@ impl Draw {
         self
     }
 
+    pub(crate) fn translate(&mut self, delta: V) {
+        self.at = self.at + delta;
+    }
     pub fn resize_about(&mut self, origin: V, scale: f32) {
         self.at = origin + (self.at - origin) * scale;
         self.basis = self.basis.map(|axis| axis * scale);
