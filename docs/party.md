@@ -126,6 +126,43 @@ bytes with SHA-256
 | Player | 3 | 2,764,404 | 2,915,272 | 3 |
 | Dedicated | 4 | 3,686,045 | 3,887,377 | 4 |
 
+## Four-seat paced sessions
+
+Release binaries from `11e681e7b7fbb8a686dc0d50074cd6d6a045cbad` ran
+`lab player 4 NAME --paced --soak` on native Windows x64 and
+`lab dedicated 4 NAME --paced --soak` on Linux x86-64 in a virtual machine
+on the same development PC. Each spawned separate loopback bot processes.
+The build input fingerprint in both reports was
+`48b6f125c2166da6dc057c25c985ff7b2efe4d6ccdeec5e730f65a2ceff97a10`.
+
+Both authorities committed 108,000 turns, replayed their own session files
+and matched all client receipts and the offline transcript. A returning
+client recovered 124 turns. Both files matched the accelerated recording
+above byte for byte, including 935 simultaneous-hit turns, 130 dodges,
+39 defeats and 39 rewards for each of the four seats. The payload byte
+counts in the table above also held with pacing enabled.
+
+| Authority | Step p50 ms | p95 ms | p99 ms | Max ms | Late completions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows player | 0.1374 | 0.3671 | 0.6339 | 105.521 | 2,070 |
+| Linux dedicated | 0.1111 | 0.3194 | 0.3916 | 39.870 | 28 |
+
+Step times include command collection, simulation and sending the result.
+They exclude the scheduled wait. A completion is late if it falls after the
+start of the next 60 Hz slot, including any scheduling delay. The loop
+catches up without dropping a turn. Both monotonic timers reported
+1,800,000 ms. The external Linux process timer reported 32 minutes
+3.53 seconds, including startup and verification. A preliminary run also
+showed a gap between those two clocks. The cause remains unconfirmed.
+
+The Windows authority reached 11,423,744 bytes of sampled working set.
+The largest sample summed over all four processes was 42,450,944 bytes
+(713 samples). The Linux process timer recorded a maximum resident set
+of 12,980 KiB. These measures have different scopes. Other rendering and
+build work ran concurrently. This is evidence of agreement under load.
+Deadlines were missed on both hosts. Minimum hardware, sustained frame
+rate, remote transport and the cause of late wakes remain open.
+
 The [wire microbenchmark](loopback-join.md) also reports `party` data
 for a nine-byte input and a four-byte turn. The latter encodes three active
 players and one offline seat. Observed medians in nanoseconds on one Core

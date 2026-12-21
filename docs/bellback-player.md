@@ -1,7 +1,5 @@
 # Play Bellback at Reed Hollow
 
-![A fighter lands a heavy blow on the crown at tick 62](bellback.png)
-
 Build the [native 3D player](lantern-player.md#play-and-record) once from
 `viewer` with a Vulkan driver. Run it in a directory where you can create
 files. All examples assume the binary is on your path.

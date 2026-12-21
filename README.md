@@ -1,26 +1,37 @@
 # Taktvale
 
-Taktvale is a game engine research project focused on deterministic simulation for cooperative 3D action games and persistent worlds.
+Taktvale is a game engine research project for cooperative action games and persistent worlds. A player and a coding agent can replay the same inputs, inspect a single tick and check what changed after an edit.
 
-**[Play Bellback](docs/bellback-player.md)** on Windows or Linux. Control one of four fighters against a large opponent or [replay the encounter](docs/bellback.md). Edit attack timing and paths in JSON. Inspect a disputed hit and compare an instrumented run to ordinary playback. [Host a local party](docs/party.md) with separate client processes, rejoin and replay the saved session.
+[Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Development setup](docs/development.md) · [MCP tools](docs/mcp.md)
 
-![A heavy strike at Reed Hollow](docs/bellback.png)
+![Moss Vault, a two-player puzzle with an editable input history](docs/moss-vault.png)
 
-**[Explore Alder Reach](docs/alder-reach.md)** with the CLI or MCP. Edit the map and recipes, follow four border crossings and check every material transfer while a settlement grows.
+**[Moss Vault](docs/viewer.md)** is the first 2D experiment. Guide two players to the seal and gate, change an earlier move and replay the result. The Linux viewer lets you edit up to 12 provisional ticks. See the [recorded run](docs/viewer.md#recorded-run) and the [worker I/O proof](docs/io-history.md).
 
-**[Play Lantern Tor](docs/lantern-player.md)** on Windows or Linux. Run, jump and light three beacons on a floating island. Record your inputs as an [editable scene](docs/lantern-tor.md), replay it through the CLI or MCP, and inspect a contact from three cameras.
+## Try a sample
 
-![A jump to the second light in Lantern Tor at tick 152](docs/lantern-tor.png)
+| Sample | What you can try on Windows and Linux |
+| --- | --- |
+| [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
+| [Alder Reach](docs/alder-reach.md) | Replay a settlement plan in the CLI or MCP. Trace a shipment across a chunk boundary and check material balances after building a cabin. |
+| [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
+| [Crossfire](docs/action.md) | [Install the native sample](docs/action-package.md), replay a six-tick encounter and [resume it on another platform](docs/saves.md). |
 
-The first experiment is a two-player puzzle in a single 2D room. Change an input from a few ticks ago, then compare the corrected run with a fresh replay. Every intermediate state and every event must agree, even after a second correction.
+## Investigate a hit
 
-**[Play Moss Vault](docs/viewer.md)** in the Phase 1 Linux viewer. Guide both players, edit up to 12 provisional ticks, then replay the confirmed inputs. The [acceptance results](docs/viewer.md#recorded-run) cover the local experiment. The [worker I/O proof](docs/io-history.md) covers ordered replies and partial writes.
+With the [pinned Rust toolchain](docs/development.md), run these commands from the repository root.
 
-![Moss Vault](docs/moss-vault.png)
+```sh
+cd action
+cargo run --locked -- hunt inspect 62 --sample
+cargo run --locked -- hunt inspect 63 --sample
+```
 
-**[Run Crossfire](docs/action.md)** on Windows or Linux, or [install the native sample archive](docs/action-package.md). The first Phase 2 sample runs a six-tick 2D encounter and lets you inspect any tick or [compare two replays](docs/action.md#compare-two-runs) from the command line. [Save and resume an encounter](docs/saves.md) across Windows and Linux. [Reduce and replay a failure](docs/failures.md) to isolate a regression. [Edit the enemy's wind-up](docs/windup.md) and compare the original and edited runs before and after undo. [Find a schedule automatically](docs/playtest.md) and replay it without running the search again. [Connect an MCP client](docs/mcp.md) to use these tools locally.
+The first fighter's heavy attack hits the crown for 42 damage on tick 62. The next sample belongs to the same attack window, so the same target cannot take damage again. An agent can inspect both steps with `taktvale_hunt_inspect`.
 
-Read the [agent acceptance results](docs/agent-trials/round-b/README.md) for the observed CLI and MCP workflows and remaining gaps.
+For a longer workflow, [find a failing schedule](docs/playtest.md), [reduce and replay it](docs/failures.md), [edit attack timing](docs/windup.md) and [compare the traces](docs/action.md#compare-two-runs). The [agent trials](docs/agent-trials/round-b/README.md) record the observed outcomes and remaining gaps.
+
+## Engineering notes
 
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
