@@ -13,3 +13,5 @@ host/history/** text eol=lf
 host/room/** text eol=lf
 viewer/** text eol=lf
 action/** text eol=lf
+viewer/art/*.tvr binary
+tools/art/** text eol=lf

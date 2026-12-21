@@ -91,6 +91,7 @@ pub struct Gpu {
     light: BindGroup,
     world: Buffer,
     field: Field,
+    pub studio: crate::rig::Studio,
     stream: Option<std::cell::RefCell<crate::stream::Cache>>,
     look: lighting::Look,
     pub(crate) bounce: Bounce,
@@ -291,7 +292,9 @@ impl Gpu {
             .map(|a| crate::stream::Cache::new(&device, a))
             .transpose()?
             .map(std::cell::RefCell::new);
+        let studio = crate::rig::Studio::new(&device)?;
         Ok(Self {
+            studio,
             device,
             queue,
             world,
@@ -357,7 +360,12 @@ impl Gpu {
             .map(|v| v.borrow().provenance())
             .unwrap_or_default()
     }
-    fn draw(&self, frame: &Frame<'_>, target: &TextureView, settle: bool) -> CommandEncoder {
+    fn draw(
+        &self,
+        frame: &Frame<'_>,
+        target: &TextureView,
+        settle: bool,
+    ) -> Result<CommandEncoder> {
         if let Some(cache) = &self.stream {
             cache
                 .borrow_mut()
@@ -401,10 +409,12 @@ impl Gpu {
         }
         lighting::extend(self.look, &mut globals, &self.lamps, frame.moving);
         self.queue.write_buffer(&self.uniform, 0, &globals);
-        let actors = vertex_buffer(&self.device, &frame.moving.data);
         let ui = (!frame.overlay.is_empty() && !lighting::get().clean)
             .then(|| vertex_buffer(&self.device, frame.overlay));
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let actors = self
+            .studio
+            .apply(&self.device, &self.queue, &mut encoder, frame.moving)?;
         let depth = |view| RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(Operations {
@@ -424,8 +434,8 @@ impl Gpu {
             pass.set_bind_group(0, &self.light, &[]);
             pass.set_vertex_buffer(0, self.world.slice(..));
             pass.draw(3..self.count, 0..1);
-            pass.set_vertex_buffer(0, actors.slice(..));
-            pass.draw(0..frame.moving.count(), 0..1);
+            pass.set_vertex_buffer(0, actors.buffer.slice(..));
+            pass.draw(0..actors.count, 0..1);
         }
         if self.bounce != Bounce::Off && frame.mode != Mode::Depth {
             self.field.update(
@@ -459,8 +469,8 @@ impl Gpu {
                 pass.set_vertex_buffer(0, self.world.slice(..));
                 pass.draw(3..self.count, 0..1);
             }
-            pass.set_vertex_buffer(0, actors.slice(..));
-            pass.draw(0..frame.moving.count(), 0..1);
+            pass.set_vertex_buffer(0, actors.buffer.slice(..));
+            pass.draw(0..actors.count, 0..1);
             pass.set_vertex_buffer(0, self.world.slice(..));
             pass.draw(0..3, 0..1);
             if let Some(ui) = &ui {
@@ -469,7 +479,7 @@ impl Gpu {
                 pass.draw(0..(frame.overlay.len() / 24) as u32, 0..1);
             }
         }
-        encoder
+        Ok(encoder)
     }
 
     pub fn present(&self, frame: &Frame<'_>) -> Result<bool> {
@@ -484,7 +494,8 @@ impl Gpu {
             Err(e) => return Err(e.into()),
         };
         let view = image.texture.create_view(&Default::default());
-        self.queue.submit([self.draw(frame, &view, false).finish()]);
+        self.queue
+            .submit([self.draw(frame, &view, false)?.finish()]);
         image.present();
         Ok(true)
     }
@@ -504,7 +515,7 @@ impl Gpu {
     }
     pub fn profile(&self, frame: &Frame<'_>, target: &TextureView, settle: bool) -> Result<()> {
         self.queue
-            .submit([self.draw(frame, target, settle).finish()]);
+            .submit([self.draw(frame, target, settle)?.finish()]);
         self.device.poll(PollType::Wait)?;
         Ok(())
     }
@@ -513,7 +524,7 @@ impl Gpu {
         let size = self.targets.size;
         let image = attachment(&self.device, size, OFFSCREEN, 1, TextureUsages::COPY_SRC);
         let view = image.create_view(&Default::default());
-        let mut encoder = self.draw(frame, &view, true);
+        let mut encoder = self.draw(frame, &view, true)?;
         let buffer = self.device.create_buffer(&BufferDescriptor {
             label: Some("Frame capture"),
             size: u64::from(W * H * 4),

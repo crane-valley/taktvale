@@ -141,21 +141,21 @@ impl Battle {
                     blade_tip = Some(units(last.volume.at).blend(first, release));
                 }
             }
-            let foot = p - Y
-                * (if hp == 0 {
-                    0.66
-                } else if dodge {
-                    0.29
-                } else {
-                    0.
-                });
             if debug {
                 actors::capsule(&mut m, p)
             } else {
                 actors::traveller(
                     &mut m,
                     &Walker {
-                        feet: foot,
+                        feet: p,
+                        time: tick as f32 / 60.,
+                        lower: if hp == 0 {
+                            0.405
+                        } else if dodge {
+                            0.278
+                        } else {
+                            0.
+                        },
                         yaw: (-facing.0).atan2(-facing.2),
                         stride: self.stride[i],
                         air: member.body.support().is_none(),

@@ -7,6 +7,8 @@ use taktvale_action::{
 
 pub struct Walker {
     pub feet: V,
+    pub time: f32,
+    pub lower: f32,
     pub yaw: f32,
     pub stride: f32,
     pub air: bool,
@@ -15,190 +17,159 @@ pub struct Walker {
     pub blade_tip: Option<V>,
 }
 
+fn joint(a: V, b: V, lengths: [f32; 2], bend: V) -> V {
+    let [first, second] = lengths;
+    let reach = (b - a).length().max(0.01);
+    let towards = (b - a).unit();
+    let axis = (bend - towards * towards.dot(bend)).unit();
+    let from = ((first * first - second * second + reach * reach) / (2. * reach))
+        .clamp(reach * 0.21, reach * 0.79);
+    a + towards * from + axis * (first * first - from * from).max(0.).sqrt()
+}
+
+fn segment(from: V, to: V, length: f32, right: V, sign: f32) -> [V; 3] {
+    let along = (to - from).unit();
+    let hint = if along.dot(right).abs() > 0.986 {
+        Y
+    } else {
+        right
+    };
+    let z = along.cross(hint).unit();
+    let x = z.cross(along);
+    [x * sign, (to - from) * (1. / length), z]
+}
+
 pub fn traveller(m: &mut Mesh, pose: &Walker) {
+    use crate::rig::Draw;
     let Walker {
         feet,
         yaw,
         stride,
+        time,
         air,
         cloak,
         swing,
         blade_tip,
+        lower,
     } = *pose;
     if !air {
         m.feet.push((feet, 0.64));
     }
     let front = (-Z).offset(yaw);
     let right = X.offset(yaw);
-    let sway = if air { 0.48 } else { stride.sin() };
-    let torso = feet + Y * (0.78 + 0.045 * sway.abs());
-    let dark = 0x232b3e;
-    let bronze = 0xd78c3a;
-    let skin = 0xa5573c;
-    let wool = 0xffd889;
-    // Feet follow opposing arcs. The planted foot stays on the support plane.
-    for sign in [-1., 1.] {
-        let phase = sign * sway;
-        let hip = torso + right * (0.115 * sign);
-        let knee = hip - Y * 0.31 + front * (0.08 + phase * 0.21);
-        let lift = if air {
-            0.19 + sign * 0.086
-        } else {
-            (sign * stride.cos()).max(0.) * sway.abs() * 0.34
-        };
-        let ankle = feet + right * (0.128 * sign) + Y * (0.125 + lift) + front * (phase * 0.31);
-        m.taper(hip, knee, [0.13, 0.095], 7, dark, CLOTH);
-        m.taper(knee, ankle, [0.102, 0.085], 7, 0x59382b, WOOD);
-        m.rod(knee - Y * 0.035, knee - Y * 0.09, 0.11, bronze, GOLD);
-        m.stone(
-            ankle + front * 0.045,
-            V(0.129, 0.117, 0.148),
-            7,
-            0x39272a,
-            WOOD,
-        );
-    }
-    let shoulder = torso + Y * 0.46 + front * 0.033;
-    m.taper(
-        torso - Y * 0.085,
-        shoulder,
-        [0.224, 0.254],
-        9,
-        0x254055,
-        CLOTH,
-    );
-    m.taper(
-        torso - Y * 0.068,
-        torso + Y * 0.11,
-        [0.262, 0.209],
-        10,
-        cloak,
-        CLOTH,
-    );
-    m.rod(torso + Y * 0.108, torso + Y * 0.187, 0.232, 0x67412b, WOOD);
-    m.box_axes(
-        torso + Y * 0.14 + front * 0.222,
-        right * 0.124,
-        Y * 0.09,
-        front * 0.046,
-        bronze,
-        GOLD,
-    );
-    for sign in [-1., 1.] {
-        let arm = shoulder + right * (0.258 * sign);
-        let elbow = arm + right * (0.084 * sign)
-            - Y * (0.219 + 0.04 * sign * sway)
-            - front * (sign * sway * 0.162);
-        let reach = if sign > 0. { swing } else { 0. };
-        let hand = elbow
-            + front * (0.135 - sign * sway * 0.112 + reach * 0.23)
-            + Y * (-0.201 + reach * 0.36);
-        m.rod(arm, elbow, 0.097, 0x263e51, CLOTH);
-        m.stone(arm, V(0.154, 0.128, 0.159), 8, bronze, GOLD);
-        m.taper(elbow, hand, [0.099, 0.071], 7, skin, WOOD);
-        m.stone(hand, V(0.089, 0.099, 0.089), 6, 0x37282c, WOOD);
-        if sign > 0. {
-            let rest =
-                (front * (0.52 + reach * 0.48) + right * 0.28 + Y * (-0.46 + reach * 0.56)).unit();
-            let tip = blade_tip.unwrap_or(hand + rest * 1.02);
-            let dir = blade_tip.map_or(rest, |v| (v - hand).unit());
-            m.rod(hand - dir * 0.18, hand + dir * 0.135, 0.033, 0x533e34, WOOD);
-            m.rod(
-                hand + dir * 0.12 - right * 0.14,
-                hand + dir * 0.12 + right * 0.14,
-                0.034,
-                bronze,
-                GOLD,
-            );
-            m.taper(hand + dir * 0.15, tip, [0.083, 0.004], 4, 0xc6eeeb, GOLD);
-        }
-    }
-    let head = shoulder + Y * 0.287;
-    m.stone(head, V(0.264, 0.274, 0.268), 10, 0x153047, STONE);
-    m.taper(
-        head + front * 0.125,
-        head + front * 0.24,
-        [0.213, 0.183],
-        10,
-        0x142534,
-        STONE,
+    let (sine, cosine) = stride.sin_cos();
+    let gait = if stride == 0. { 0. } else { 1. };
+    let sway = if air { 0.62 } else { sine };
+    let breath = (time * 2.8).sin();
+    let dip = 0.025 * sway.abs() + swing * 0.047 + lower;
+    let hip = feet + Y * (0.804 - dip + 0.009 * breath);
+    let lean = 0.039 + 0.091 * sway.abs() + 0.23 * swing + 0.8 * lower;
+    let up = (Y + front * lean).unit();
+    let cross = right.offset(0.136 * sway - 0.27 * swing);
+    let back = cross.cross(up).unit();
+    let axes = [up.cross(back), up, back];
+    let shades = [cloak, 0x79f6da, 0xf69545];
+    m.draws.push(Draw::new("tunic", hip, axes, shades));
+    let cape = hip + up * 0.434 + back * 0.137;
+    let flutter = (time * 4.53 + 0.46).sin();
+    let flight = if air { 0.51 } else { 0.18 * gait } + swing * 0.22;
+    m.draws.push(Draw::new("mantle", cape, axes, shades).flex(
+        back * (0.061 + flight + 0.041 * flutter)
+            + Y * (0.32 * flight + lower * 0.57)
+            + right * (0.117 * sway + 0.046 * flutter),
+    ));
+    let head = hip + up * 0.677 + front * 0.031;
+    let nod = (Y + front * (0.057 + 0.037 * breath + 0.25 * lower) + right * (0.035 * sway)).unit();
+    let side = nod.cross(-front).unit();
+    let face = [side, nod, side.cross(nod)];
+    m.draws.push(Draw::new("mask", head, face, shades));
+    m.draws.push(
+        Draw::new("hat", head - Y * 0.006, face, shades).flex(
+            right * (0.067 * sway + 0.031 * flutter) - front * (0.053 * gait + 0.013 * breath),
+        ),
     );
     for side in [-1., 1.] {
-        let eye = head + front * 0.244 + right * (0.076 * side);
-        m.rod(eye - Y * 0.03, eye + Y * 0.036, 0.017, 0xffedac, GLOW);
-    }
-    m.taper(
-        head + Y * 0.036,
-        head + Y * 0.24,
-        [0.316, 0.171],
-        10,
-        cloak,
-        CLOTH,
-    );
-    m.rod(head + Y * 0.048, head + Y * 0.086, 0.311, bronze, GOLD);
-    m.stone(head + Y * 0.238, V(0.175, 0.082, 0.184), 8, cloak, CLOTH);
-    m.taper(
-        shoulder - Y * 0.01,
-        shoulder + Y * 0.122,
-        [0.282, 0.251],
-        10,
-        wool,
-        CLOTH,
-    );
-
-    let back = shoulder - front * 0.182;
-    let tail = torso - Y * 0.125 - front * (0.38 + sway.abs() * 0.18) + right * 0.08 * sway;
-    let middle = back.blend(tail, 0.64) - front * 0.07;
-    let edge = right * 0.29;
-    for sign in [-1., 1.] {
-        m.quad(
-            [back, back + edge * sign, tail + edge * sign * 1.18, middle],
-            -front,
-            cloak,
-            CLOTH,
+        let phase = sway * side;
+        let root = hip + right * (0.116 * side);
+        let lift = if air {
+            0.174 + side * 0.083
+        } else {
+            (side * cosine).max(0.) * 0.186 * gait
+        };
+        let toe = feet
+            + right * ((0.139 + 0.17 * lower) * side)
+            + Y * (0.119 + lift)
+            + front * (0.271 * phase - side * (0.039 + swing * 0.11 + lower * 0.41));
+        let knee = joint(root, toe, [0.361, 0.35], front + right * (side * 0.27));
+        let boot_yaw = yaw - side * (0.107 + lower * 0.29);
+        let foot = [X.offset(boot_yaw), Y, Z.offset(boot_yaw)];
+        m.draws.push(Draw::new(
+            "trouser",
+            root,
+            segment(root, knee, 0.348, right, side),
+            shades,
+        ));
+        m.draws.push(Draw::new(
+            "greave",
+            knee,
+            segment(knee, toe, 0.338, right, side),
+            shades,
+        ));
+        m.draws.push(Draw::new("boot", toe, foot, shades));
+        let shoulder = hip + up * 0.42 + axes[0] * (0.234 * side);
+        let reach = if side > 0. { swing } else { 0. };
+        let relaxed = shoulder + right * (0.117 * side) - up * (0.427 - 0.067 * phase.abs())
+            + front * (0.154 - 0.155 * phase);
+        let raised = blade_tip.map_or(shoulder + front * 0.48, |p| {
+            shoulder + (p - shoulder).unit() * 0.495
+        });
+        let hand = relaxed.blend(raised, reach);
+        let elbow = joint(
+            shoulder,
+            hand,
+            [0.274, 0.243],
+            right * (side * 0.46) - front * 0.78 - Y * 0.23,
         );
-        m.tri(
-            [middle, tail + edge * sign * 1.18, tail - Y * 0.12],
-            -front,
-            cloak,
-            CLOTH,
-        );
-        m.rod(
-            tail + edge * sign * 1.18,
-            tail - Y * 0.12,
-            0.022,
-            wool,
-            CLOTH,
-        );
-    }
-    let crest = middle - front * 0.02 + Y * 0.122;
-    m.quad(
-        [
-            crest + Y * 0.13,
-            crest + right * 0.101,
-            crest - Y * 0.12,
-            crest - right * 0.101,
-        ],
-        -front,
-        wool,
-        GLOW,
-    );
-    let pack = back - Y * 0.109 - front * 0.132;
-    m.rod(
-        pack - right * 0.26,
-        pack + right * 0.26,
-        0.1,
-        0x5a473a,
-        WOOD,
-    );
-    for k in [-0.162, 0.162] {
-        m.rod(
-            pack + right * k,
-            pack + right * (k + 0.035),
-            0.109,
-            bronze,
-            GOLD,
-        );
+        m.draws.push(Draw::new(
+            "sleeve",
+            shoulder,
+            segment(shoulder, elbow, 0.253, right, side),
+            shades,
+        ));
+        m.draws.push(Draw::new(
+            "gauntlet",
+            elbow,
+            segment(elbow, hand, 0.235, right, side),
+            shades,
+        ));
+        m.draws
+            .push(Draw::new("glove", hand, [right * side, Y, -front], shades));
+        if side > 0. {
+            let blade = blade_tip.map_or_else(
+                || (front * 0.62 + right * 0.45 - Y * 0.45).unit(),
+                |tip| tip - hand,
+            );
+            if blade.length() > 0.016 {
+                let direction = blade.unit();
+                let flat = (right * 0.61 + Y * 0.79).unit();
+                let axis = if direction.dot(flat).abs() > 0.98 {
+                    front
+                } else {
+                    flat
+                };
+                let edge = axis.cross(direction).unit();
+                let cross = direction.cross(edge);
+                let guard = direction * (blade.length() * 0.42).min(0.165);
+                m.draws
+                    .push(Draw::new("grip", hand, [cross, direction, edge], shades));
+                m.draws.push(Draw::new(
+                    "sabre",
+                    hand + guard,
+                    [cross, blade - guard, edge],
+                    shades,
+                ));
+            }
+        }
     }
 }
 
@@ -310,6 +281,8 @@ pub fn actors(room: &Room, stage: &Stage, play: &Play, mode: Mode) -> Mesh {
             &mut m,
             &Walker {
                 feet: p,
+                time: t,
+                lower: 0.,
                 yaw: play.facing,
                 stride: play.stride,
                 air: state.body.support().is_none(),

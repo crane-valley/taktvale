@@ -95,6 +95,7 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
         "cameras":{},"images":{},"size":[W,H],"origin":stage.origin,
         "binary":digest(&fs::read(std::env::current_exe()?)?),
         "shader":digest(crate::gpu::SOURCE.as_bytes()),
+        "characters":crate::rig::identity(),
         "adapter":{"name":info.name,"driver":info.driver,"version":info.driver_info,"backend":format!("{:?}",info.backend)},
     });
     for (label, view) in CAMERAS {
@@ -251,7 +252,9 @@ pub fn compare_frames(
         "Different cameras"
     );
     ensure!(
-        left["presentation"] == right["presentation"] && left["geometry"] == right["geometry"],
+        left["presentation"] == right["presentation"]
+            && left["geometry"] == right["geometry"]
+            && left["characters"] == right["characters"],
         "Incompatible presentation options"
     );
     if !portable {

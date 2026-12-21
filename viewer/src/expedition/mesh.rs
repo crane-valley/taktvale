@@ -36,6 +36,7 @@ pub struct Mesh {
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,
+    pub draws: Vec<crate::rig::Draw>,
     pub lights: Vec<crate::lighting::Lamp>,
     pub feet: Vec<(V, f32)>,
 }
@@ -53,9 +54,8 @@ impl Mesh {
         (self.data.len() / 40) as u32
     }
     pub fn vertex(&mut self, p: V, n: V, c: V, m: f32) {
-        for a in [p.0, p.1, p.2, n.0, n.1, n.2, c.0, c.1, c.2, m] {
-            self.data.extend(a.to_ne_bytes());
-        }
+        let record = [p.0, p.1, p.2, n.0, n.1, n.2, c.0, c.1, c.2, m].map(f32::to_ne_bytes);
+        self.data.extend_from_slice(record.as_flattened());
     }
     pub fn sky(&mut self) {
         for p in [V(-1., -1., 0.), V(3., -1., 0.), V(-1., 3., 0.)] {

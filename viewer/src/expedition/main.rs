@@ -10,11 +10,17 @@ mod light_room;
 mod lighting;
 mod math;
 mod mesh;
+#[path = "../parts.rs"]
+mod parts;
 mod play;
 mod record;
+mod rig;
 mod shell;
 mod shrine;
 mod stream;
+mod study;
+#[path = "../vector.rs"]
+mod vector;
 mod world;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -295,6 +301,7 @@ fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match lighting::configure(stream::configure(&args)?)? {
         [op, rest @ ..] if op == "mesh" => stream::run(rest),
+        [op, model, path] if op == "study" => study::run(model, Path::new(path)),
         [op, path] if op == "lighting-lab" => light_room::run(Path::new(path)),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
         [] => play(room(&[])?, false, None),
@@ -311,7 +318,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
+            "Expected mesh, study, lighting-lab, hunt, play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke"
         ),
     }
 }

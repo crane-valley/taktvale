@@ -39,6 +39,7 @@ pub fn save(mut battle: Battle, tick: u32, path: &Path) -> Result<()> {
     let state = *battle.timeline.hunt().state();
     let gpu = pollster::block_on(Gpu::new(None, &battle.scenery))?;
     fs::create_dir(path).context("Choose a new capture directory")?;
+    manifest["characters"] = crate::rig::identity();
     manifest["presentation"] = crate::lighting::get().record();
     manifest["adapter"] = json!({"name":gpu.info.name,"driver":gpu.info.driver,"version":gpu.info.driver_info,"backend":format!("{:?}",gpu.info.backend)});
     manifest["binary"] = json!(format!(
