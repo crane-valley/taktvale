@@ -19,6 +19,10 @@ required-features = ["vault"]
 name = "taktvale-3d"
 path = "src/expedition/main.rs"
 
+[[bin]]
+name = "taktvale-art"
+path = "src/art/main.rs"
+
 [dependencies]
 taktvale-room = { path = "../host/room", optional = true }
 taktvale-action = { path = "../action" }

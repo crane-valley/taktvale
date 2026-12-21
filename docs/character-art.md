@@ -1,0 +1,133 @@
+# Character art
+
+Keep the scene authoring tool, editable models and game data separate.
+The Rust authoring tool describes original meshes. A Blender bridge
+creates named local parts, materials and bend weights, supports editing,
+and exports triangulated corners. The Rust packer validates those
+corners before producing compact assets. Only the native rendering
+client embeds them. Models are presentation data. They cannot supply
+commands, collision geometry, damage, movement or save state.
+
+## Inspect and rebuild
+
+Build the Rust binaries from the repository root. The character study
+uses the player renderer, materials, shadows and joint paths. It writes
+a local lineup, close view, stride and action frame plus the cameras,
+pixel hashes, triangle counts and allocated buffer sizes in `study.json`.
+
+```sh
+cargo build --locked --release --manifest-path viewer/Cargo.toml \
+    --no-default-features --bin taktvale-3d --bin taktvale-art
+taktvale-art inspect viewer/art/warden.tvr
+taktvale-3d study warden my-study
+```
+
+Use the binaries in the release directory. For an art rebuild, choose
+new paths in a local scratch directory. The example assumes that the
+release directory and Blender are on the command path.
+
+```sh
+taktvale-art draft warden scratch/warden.json
+blender --background --factory-startup --disable-autoexec \
+    --python-exit-code 1 --python tools/art/atelier.py -- \
+    scratch/warden.json scratch/warden.blend scratch/warden.parts
+taktvale-art pack scratch/warden.parts scratch/warden.tvr
+```
+
+The editable scene holds one source object per unique part. A single
+limb supplies both sides at runtime. Keep the `tv_part` object property,
+the local pivot and the metric scale. Edit mesh vertices in object
+space. Object transforms in the preview only place the parts for the
+artist. The bridge exports evaluated meshes with modifiers. Set
+`tv_colour` to six hex digits and use material properties `tv_kind`
+and `tv_slot` for the shader and palette. Slot zero preserves the
+authored colour. Slots one through three multiply it by a character
+tint. The optional point attribute `tv_bend` ranges from zero to one.
+Run the bridge with just an output path to export an edited local copy.
+
+```sh
+blender --background --factory-startup --disable-autoexec scratch/edited.blend \
+    --python-exit-code 1 --python tools/art/atelier.py -- scratch/edited.parts
+taktvale-art pack scratch/edited.parts scratch/edited.tvr
+```
+
+Review the part list and hash. To test an edit in a development branch,
+replace the corresponding file under `viewer/art/`, rebuild the player
+and repeat the study and encounter captures. Update the Rust draft to
+preserve the source of changes intended for distribution. The packaged
+game needs neither the draft nor Blender. The tools only read trusted
+local projects.
+
+## GPU animation
+
+The viewer builds a reusable vertex and index table from the asset.
+Each frame sends transforms, palette colours, bend displacements and
+a map of 128-corner workgroups. A compute pass expands the requested
+character parts after the effects in a shared vertex buffer. The
+colour, sun shadow, depth and indirect light passes see the same posed
+geometry. Only the live range feeds the light volume, even after a
+larger previous frame. The benchmark reports the high-water buffer
+allocations separately from the static mesh page budget.
+
+The warden uses 18 placements from 12 source parts. Feet follow the
+walk cycle and knees bend with stance height. Arms reach for the weapon
+and the grip retains its length while the edge reaches the active
+contact centre. The cape, feathers and tassels follow pose and replay
+time through weighted offsets. The silhouette can cross the collision
+capsule. Use the contact view to inspect the actual gameplay volumes.
+The rig uses rigid parts and simple secondary motion. It does not
+simulate cloth collisions or support arbitrary skeletons.
+
+The original model comes from the [draft](../viewer/src/art/warden.rs).
+The first checked export used Blender 5.3.1. Reopening the editable file
+and exporting it again gave the same packed bytes. Windows and Linux
+also packed the same corner file identically. The asset has 16,848
+unique vertices, 23,682 triangles and 412,056 bytes. A fully placed
+warden uses 27,790 triangles including the second set of limbs.
+Different DCC versions can change triangulation or normals. Compare
+the compiled file on both machines when testing rendering.
+
+## Interchange
+
+The work file has an eight-byte `TVPART01` signature and a little-endian
+u32 part count. Each part has a 24-byte zero-padded ASCII name and a
+u32 triangle count. Each triangle has three corners in order. A corner
+stores seven little-endian binary32 values for position, unit normal
+and bend weight, then five bytes for the surface, palette slot and
+three colour channels. Local axes use metres, Y up and forward along
+negative Z. The bridge converts to and from the Z-up editing convention.
+
+## Compiled asset
+
+The viewer reads `TVRIG001`, a u32 part count and a sequence of parts.
+Each part holds the name, u32 vertex and triangle counts, packed
+vertices and three zero-based u16 indices per triangle. Each vertex
+contains three signed 16-bit coordinates scaled by 8192, a surface
+byte, a palette byte, three signed normal bytes scaled by 127, an
+unsigned bend weight byte, RGB and one reserved byte. Integers use
+little-endian order. A different layout requires a new signature.
+Keep new assets local until validation and review are complete.
+
+Allow up to 128 parts, 65,536 vertices per part and 250,000 triangles
+per file. The packer rejects non-finite or out-of-range positions,
+invalid normals, duplicate names and unsupported material encodings.
+It drops triangles with repeated positions after quantization and
+preserves corners with different normals, weights or finishes.
+
+## Local check
+
+The warden asset digest starts with `6a993900649212c9`. In a 360-frame
+release encounter run on Windows Vulkan (RTX 4070 Ti), the peak moving
+geometry was 121,211 triangles. The viewer allocated 553,752 bytes for
+the part library, two 65,536-byte command buffers and 14,548,992 bytes
+for moving vertices. The median and 99th percentile of synchronized
+[frame time](rendering.md) were 2.67 and 3.02 ms at 1280 by 720 in the
+default configuration. The lean run gave 1.69 and 2.09 ms. Full quality
+with the 24 MiB encounter archive gave 2.25 and 2.80 ms. These are
+short local samples, subject to cache state and scheduling. All three
+traces matched the same input run at `1c52011`.
+
+Windows Vulkan and Linux software Vulkan passed 42 paired capture
+comparisons, with strict local repeats and matching encounter prefixes.
+The four study images also repeated exactly on each machine. No
+cross-adapter pixel identity is required.

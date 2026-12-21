@@ -63,6 +63,10 @@ contact geometry remain available. Captures record the display settings.
 Comparisons require matching settings even with `--portable`. Compare the
 recorded inputs or traces separately when evaluating changes in lighting.
 
+Run the [character study](character-art.md) to inspect close views,
+gear and motion in isolation. Captures from each scene include the
+character asset and pose shader digests.
+
 The client generates ridges, crags, falls, roof tiles and branched trees
 from local geometry. Wind, water and clouds follow replay time. The sun
 also controls sky colour, highlights and the 2048-square shadow map.

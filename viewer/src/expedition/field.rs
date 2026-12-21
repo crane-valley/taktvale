@@ -105,7 +105,7 @@ impl Field {
         encoder: &mut CommandEncoder,
         uniform: &Buffer,
         focus: V,
-        actors: &Buffer,
+        actors: &crate::rig::Geometry,
     ) {
         let Some(work) = &self.work else { return };
         let anchor = V(focus.0.floor(), focus.1.floor(), focus.2.floor());
@@ -120,13 +120,13 @@ impl Field {
             work.cached.set(Some(anchor));
         }
         encoder.copy_buffer_to_buffer(&work.static_cells, 0, &work.active_cells, 0, GRID_BYTES);
-        if actors.size() >= 120 {
+        if actors.count >= 3 {
             let moving = group(
                 device,
                 &work.bake,
                 &[
                     (0, uniform.as_entire_binding()),
-                    (5, actors.as_entire_binding()),
+                    (5, actors.binding()),
                     (6, work.active_cells.as_entire_binding()),
                 ],
             );
@@ -134,7 +134,7 @@ impl Field {
                 encoder,
                 &work.bake,
                 &moving,
-                [(actors.size() / 120).div_ceil(64) as u32, 1, 1],
+                [(actors.count / 3).div_ceil(64), 1, 1],
             );
         }
         let grid = [SIDE / 4, HEIGHT / 4, SIDE / 4];

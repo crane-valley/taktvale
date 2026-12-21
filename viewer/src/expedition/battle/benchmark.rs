@@ -30,7 +30,7 @@ pub fn run(count: usize) -> Result<()> {
         game.step()?;
         let t = Instant::now();
         let dt = game.render(Mode::Colour, W as f32 / H as f32, |frame| {
-            moving = moving.max(frame.moving.count() / 3);
+            moving = moving.max(gpu.studio.count(frame.moving) / 3);
             let submit = Instant::now();
             gpu.render_and_wait(&frame, &target)?;
             Ok(submit.elapsed())
@@ -44,7 +44,7 @@ pub fn run(count: usize) -> Result<()> {
         "{}",
         json!({"version":1,"presentation":crate::lighting::get().record(),"field_bytes":if crate::lighting::get().bounce()==crate::lighting::Bounce::Off{0}else{crate::field::RESIDENT},"size":[W,H],"adapter":gpu.info.name,"driver":gpu.info.driver_info,
         "warmup":WARMUP,"count":count,"trace":game.timeline.digest(),"stream":gpu.stream_stats(),"static_triangles":game.scenery.count()/3,
-        "peak_moving_triangles":moving,"geometry_us":prepared.as_micros() as u64,
+        "peak_moving_triangles":moving,"character_buffers":gpu.studio.memory(),"geometry_us":prepared.as_micros() as u64,
         "setup_us":ready.as_micros() as u64,"frame_ns":distribution(total),"submit_and_wait_ns":distribution(draw)})
     );
     Ok(())

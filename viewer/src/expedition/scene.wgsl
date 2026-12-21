@@ -250,7 +250,7 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     let sun=g.sun.xyz;
     var n=v.n*inverseSqrt(max(0.000001,dot(v.n,v.n)));
     let leaf=kind==4u||kind==11u||kind==15u;
-    if leaf && dot(n,d)>0. {n=-n;}
+    if (leaf||kind==23u||kind==21u) && dot(n,d)>0. {n=-n;}
     var albedo=v.colour*v.colour;
     var gloss=0.018;
     var shiny=12.;
@@ -300,6 +300,14 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
         let jacquard=abs(sin((t.x+t.y)*216.))*abs(sin((t.x-t.y)*203.));
         albedo*=0.93+0.139*jacquard;
     }
+    if kind==19u||kind==21u{
+        gloss=select(0.58,1.34,kind==21u);
+        shiny=select(72.,124.,kind==21u);
+    }
+    if kind==22u{
+        gloss=0.14;
+        shiny=31.;
+    }
     let NdotL=dot(sun,n);
     let NdotV=clamp(dot(n,-d),0.,1.);
     let specular=pow(max(dot(normalize(sun-d),n),0.),shiny);
@@ -330,7 +338,14 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     let conductor=select(vec3f(1.),mix(albedo,vec3f(1.),0.36),kind==6u||kind==16u);
     col+=sunbeam()*specular*gloss*shadow*conductor;
     col+=(ambient*0.114+sunbeam()*shadow*max(0.,dot(sun,d)*0.55))*rim;
-    if kind==8u {col+=albedo*ambient*rim*1.14;}
+    if kind==8u||kind==23u {col+=albedo*ambient*rim*1.14;}
+    if kind==19u||kind==21u{
+        let env=reflect(d,n);
+        let line=smoothstep(0.03,0.19,env.y);
+        let shine=select(0.036,0.20,kind==21u);
+        col+=mix(vec3f(0.14,0.09,0.05),horizon(),line)*(shine+0.34*rim);
+        col+=albedo*rim*ambient*1.6;
+    }
     if kind==2u {
         let uv=p.xz;
         let now=g.frame.x;
