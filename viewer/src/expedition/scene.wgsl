@@ -151,19 +151,52 @@ fn sky(ray:vec3f)->vec3f{
     return sky_rgb;
 }
 
+fn skylight_visibility(p:vec3f)->f32{
+    if g.style.y>0.5{return 1.;}
+    let shadow=p.xz+(10.-p.y)*g.sun.xz/max(g.sun.y,0.18);
+    let w=shadow*0.049+vec2f(g.frame.x*0.024,0.043);
+    let clouds=0.68*noise(w)+0.32*noise(octave(w));
+    return 1.-0.34*smoothstep(0.47,0.76,clouds);
+}
+const POISSON=array<vec2f,12>(
+    vec2f(-0.077,0.084),vec2f(0.348,-0.139),vec2f(-0.256,-0.408),
+    vec2f(0.116,0.475),vec2f(-0.578,0.289),vec2f(0.301,-0.625),
+    vec2f(0.646,0.294),vec2f(-0.853,-0.161),vec2f(-0.163,0.846),
+    vec2f(-0.658,-0.757),vec2f(0.817,-0.477),vec2f(0.519,0.854)
+);
 fn shadow_at(p:vec3f,n:vec3f)->f32{
     let q=light_space(p+n*0.018);
-    if abs(q.x)>0.996 || abs(q.y)>0.996 || q.z<0. || q.z>1. {return 1.;}
+    let edge=max(abs(q.x),abs(q.y));
+    if edge>0.996 || q.z<0. || q.z>1. {return 1.;}
     let uv=q.xy*vec2f(0.5,-0.5)+0.5;
     let depth=q.z-0.00013;
     if g.style.y>0.5{return textureSampleCompareLevel(shadows,shadow_sampler,uv,depth);}
-    let delta=1.186/2048.;
-    var total=0.;
-    for(var i=0;i<9;i++){
-        let dir=vec2f(f32(i%3)-1.,f32(i/3)-1.);
-        total+=textureSampleCompareLevel(shadows,shadow_sampler,uv+dir*delta,depth);
+    let size=vec2f(textureDimensions(shadows));
+    let x=normalize(cross(g.sun.xyz,vec3f(0,1,0)));
+    let y=cross(x,g.sun.xyz);
+    // Approximate the receiver plane in the fixed orthographic shadow volume.
+    let facing=dot(g.sun.xyz,n);
+    let slope=vec2f(dot(x,n),-dot(y,n))*(52./110.)*sign(facing)/max(abs(facing),0.22);
+    var blockers=0.;
+    var separation=0.;
+    for(var i=0;i<8;i++){
+        let o=POISSON[i]*7.;
+        let pixel=clamp(floor(uv*size+o),vec2f(0.),size-1.);
+        let gap=depth+dot(slope,(pixel+0.5)/size-uv)-textureLoad(shadows,vec2i(pixel),0);
+        if gap>0.00074{
+            separation+=gap;
+            blockers+=1.;
+        }
     }
-    return total/9.;
+    let distance_to_blocker=110.*separation/max(1.,blockers);
+    let radius=clamp(1.01+distance_to_blocker*(0.89+0.35*dusk()),1.,5.2);
+    var total=0.;
+    for(var i=0;i<12;i++){
+        let delta=POISSON[i]*radius/size;
+        let compare=depth+clamp(dot(slope,delta),-0.0019,0.0019);
+        total+=textureSampleCompareLevel(shadows,shadow_sampler,uv+delta,compare);
+    }
+    return mix(total/12.,1.,smoothstep(0.926,0.996,edge));
 }
 fn ambient_light(n:vec3f)->vec3f{
     let high=tint(vec3f(0.257,0.367,0.622),vec3f(0.371,0.254,0.471),vec3f(0.069,0.137,0.267));
@@ -316,7 +349,7 @@ fn fog_lit(p:vec3f,d:vec3f,dist:f32)->vec4f{
     let NdotV=clamp(dot(n,-d),0.,1.);
     let specular=pow(max(dot(normalize(sun-d),n),0.),shiny);
     let rim=pow(1.-NdotV,3.);
-    let shadow=shadow_at(p,n);
+    let shadow=shadow_at(p,n)*skylight_visibility(p);
     let key=sunbeam()*max(0.,NdotL)*shadow;
     var ambient=ambient_light(n);
     if leaf{

@@ -105,6 +105,7 @@ pub struct Gpu {
     stream: Option<std::cell::RefCell<crate::stream::Cache>>,
     look: lighting::Look,
     pub(crate) bounce: Bounce,
+    pub(crate) passes: u8,
     pub(crate) controlled: bool,
     lamps: Vec<lighting::Lamp>,
     count: u32,
@@ -270,6 +271,7 @@ impl Gpu {
                 format,
                 &uniform,
                 &targets.depth,
+                &shadow,
                 targets.size,
             )
         });
@@ -329,6 +331,7 @@ impl Gpu {
             bounce,
             controlled: false,
             look: lighting::get(),
+            passes: lighting::get().passes(),
             lamps: geometry.lights.clone(),
             count,
             shadow,
@@ -357,6 +360,16 @@ impl Gpu {
         } else {
             0
         }
+    }
+    pub fn cycle_bounces(&mut self) -> String {
+        if self.passes == 0 {
+            return String::from("Launch with --gi on to inspect the bounce");
+        }
+        self.passes = 3 - self.passes;
+        if self.bounce == Bounce::Off {
+            self.bounce = Bounce::On;
+        }
+        format!("Diffuse bounces {}", self.passes)
     }
     pub fn cycle_light(&mut self, indirect: bool) -> String {
         if indirect {
@@ -388,6 +401,7 @@ impl Gpu {
                     &self.device,
                     &self.uniform,
                     &self.targets.depth,
+                    &self.shadow,
                     self.targets.size,
                 );
             }
@@ -498,6 +512,7 @@ impl Gpu {
                 &self.uniform,
                 frame.focus,
                 &actors,
+                self.passes,
             );
         }
         let overlay = |pass: &mut RenderPass<'_>| {
