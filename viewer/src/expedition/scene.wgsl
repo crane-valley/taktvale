@@ -40,6 +40,7 @@ struct Varying{
     @location(2) colour:vec3f,
     @location(3) @interpolate(flat) kind:u32,
     @location(4) depth:f32,
+    @location(5) spray:vec3f,
 }
 fn light_space(p:vec3f)->vec3f {
     let x=normalize(cross(g.sun.xyz,vec3f(0,1,0)));

@@ -146,6 +146,10 @@ impl Look {
         let mut options = args;
         loop {
             match options {
+                [flag, value, rest @ ..] if flag == "--trees" => {
+                    crate::forest::trees::select(value)?;
+                    options = rest;
+                }
                 [flag, value, rest @ ..] if flag == "--boulder" => {
                     crate::cover::boulder::select(value)?;
                     options = rest;
@@ -255,7 +259,7 @@ impl Look {
         Ok((look, options))
     }
     pub fn record(self) -> serde_json::Value {
-        serde_json::json!({"cover_shader":crate::capture::digest(crate::cover::gpu::KERNEL.as_bytes()),"boulder":crate::cover::boulder::summary(),"cover":crate::cover::get().summary(),"effects":crate::particles::get().summary(),"wind":self.wind,"light":(["day","dusk","night"][self.light as usize]),
+        serde_json::json!({"trees":crate::forest::trees::get().summary(),"cover_shader":crate::capture::digest(crate::cover::gpu::KERNEL.as_bytes()),"boulder":crate::cover::boulder::summary(),"cover":crate::cover::get().summary(),"effects":crate::particles::get().summary(),"wind":self.wind,"light":(["day","dusk","night"][self.light as usize]),
             "water":match self.planar {Some(true)=>"planar",Some(false)=>"field",None=>"auto"},
             "quality":if self.lean{"lean"}else{"full"},"hud":!self.clean,"post":self.finish().name(),"reflections":self.specular().name(),"bounces":self.passes(),"gi_levels":self.levels(),"gi":(["off","on","only"][self.bounce() as usize])})
     }

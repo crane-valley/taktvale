@@ -12,14 +12,35 @@ struct Bound {
     roots: BindGroup,
 }
 impl Bound {
-    fn new(device: &Device, pass: Pass, buffer: &Buffer, binding: u32) -> Self {
+    fn new(
+        device: &Device,
+        pass: Pass,
+        buffer: &Buffer,
+        binding: u32,
+        joints: Option<(&Buffer, &TextureView, &Sampler)>,
+    ) -> Self {
+        let mut entries = vec![BindGroupEntry {
+            binding,
+            resource: buffer.as_entire_binding(),
+        }];
+        if let Some((j, atlas, filter)) = joints {
+            entries.push(BindGroupEntry {
+                binding: 3,
+                resource: j.as_entire_binding(),
+            });
+            entries.push(BindGroupEntry {
+                binding: 4,
+                resource: BindingResource::TextureView(atlas),
+            });
+            entries.push(BindGroupEntry {
+                binding: 5,
+                resource: BindingResource::Sampler(filter),
+            });
+        }
         let roots = device.create_bind_group(&BindGroupDescriptor {
             label: Some("Plant table"),
             layout: &pass.0.get_bind_group_layout(1),
-            entries: &[BindGroupEntry {
-                binding,
-                resource: buffer.as_entire_binding(),
-            }],
+            entries: &entries,
         });
         Self { pass, roots }
     }
@@ -85,7 +106,7 @@ struct Cover {
 impl Cover {
     fn new(device: &Device, p: Pipelines) -> Result<Self> {
         let patch = crate::cover::gpu::Patch::new(device, lighting::get().lean)?;
-        let bind = |pass| Bound::new(device, pass, patch.roots(), 2);
+        let bind = |pass| Bound::new(device, pass, patch.roots(), 2, None);
         let view = bind(p.view);
         let sun = bind(p.sun);
         let mirror = p.reflection.map(bind);
@@ -107,9 +128,11 @@ impl Cover {
 pub(super) struct Grove {
     cover: Option<Cover>,
     models: Buffer,
+    joints: Buffer,
     roots: Buffer,
     order: Buffer,
     previous: Vec<[u8; 4]>,
+    radii: [f32; 2],
     shapes: [Range<u32>; COUNT],
     groups: [Batch; COUNT],
     staging: Vec<[u8; 4]>,
@@ -123,12 +146,50 @@ pub(super) struct Grove {
     plants: usize,
 }
 impl Grove {
-    pub fn new(device: &Device, pipelines: Pipelines, cover: Option<Pipelines>) -> Result<Self> {
-        let (data, shapes) = forest::library();
-        ensure!(
-            data.len() + LIMIT * (STRIDE + 4) <= forest::BUDGET,
-            "Shared vegetation exceeds terrain reserve"
+    pub fn new(
+        device: &Device,
+        queue: &Queue,
+        pipelines: Pipelines,
+        cover: Option<Pipelines>,
+    ) -> Result<Self> {
+        let forest::Library {
+            data,
+            spans: shapes,
+            joints,
+            radii,
+        } = forest::Library::bake(forest::trees::get())?;
+        let joints = device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("Shared branch pivots"),
+            contents: joints.as_flattened(),
+            usage: BufferUsages::STORAGE,
+        });
+        use forest::leaves;
+        let atlas = device.create_texture_with_data(
+            queue,
+            &TextureDescriptor {
+                label: Some("Fir and maple sprays"),
+                size: Extent3d {
+                    width: leaves::SIDE as u32,
+                    height: leaves::SIDE as u32,
+                    depth_or_array_layers: leaves::LAYERS as u32,
+                },
+                mip_level_count: leaves::LEVELS,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rg8Unorm,
+                usage: TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            util::TextureDataOrder::LayerMajor,
+            &leaves::atlas(),
         );
+        let view = atlas.create_view(&TextureViewDescriptor::default());
+        let sampler = device.create_sampler(&SamplerDescriptor {
+            min_filter: FilterMode::Linear,
+            mag_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Linear,
+            ..Default::default()
+        });
         let models = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Plant models"),
             contents: &data,
@@ -146,15 +207,17 @@ impl Grove {
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind = |pass| Bound::new(device, pass, &roots, 1);
+        let bind = |pass| Bound::new(device, pass, &roots, 1, Some((&joints, &view, &sampler)));
         let sun = bind(pipelines.sun);
         let view = bind(pipelines.view);
         let mirror = pipelines.reflection.map(bind);
         Ok(Self {
             cover: cover.map(|p| Cover::new(device, p)).transpose()?,
             models,
+            joints,
             roots,
             shapes,
+            radii,
             groups: std::array::from_fn(|_| Batch::default()),
             staging: Vec::with_capacity(LIMIT),
             previous: Vec::with_capacity(LIMIT),
@@ -170,7 +233,9 @@ impl Grove {
         })
     }
     pub fn bytes(&self) -> usize {
-        (self.models.size() + self.roots.size() + self.order.size()) as usize
+        forest::leaves::BYTES
+            + (self.models.size() + self.roots.size() + self.joints.size() + self.order.size())
+                as usize
             + self.cover.as_ref().map_or(0, |c| c.patch.bytes())
     }
     pub fn stats(&self) -> Value {
@@ -185,7 +250,7 @@ impl Grove {
         }
         json!({"cover":self.cover.as_ref().map(|c|c.patch.stats()),"roots":self.plants,"drawn":self.staging.len(),"view_lod":levels,
             "view_triangles":colour,"shadow_triangles":shadow,
-            "models":self.models.size(),"placement_buffer":self.roots.size(),
+            "models":self.models.size(),"atlas":forest::leaves::BYTES,"joints":self.joints.size(),"placement_buffer":self.roots.size(),
             "order_buffer":self.order.size(),"root_uploads":self.root_updates,"root_bytes":self.root_bytes,
             "order_writes":self.changes,"order_bytes":self.sent})
     }
@@ -216,7 +281,7 @@ impl Grove {
         }
         let sun = Sun::new(look.sun(), frame.focus);
         for (i, p) in plants().enumerate() {
-            let (centre, radius) = p.sphere();
+            let (centre, radius) = p.sphere(&self.radii);
             let b = Bounds { centre, radius };
             let visible = b.visible(frame.lens) || mirror.is_some_and(|lens| b.visible(lens));
             let light = sun.covers(b);

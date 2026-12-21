@@ -105,6 +105,8 @@ pub(super) fn study(dir: &Path, orbit: Option<(&str, u32)>) -> Result<()> {
     if let Some(asset) = boulder::get() {
         File::create_new(dir.join("boulder.obj"))?.write_all(&asset.bytes)?;
     }
+    File::create_new(dir.join("trees.json"))?
+        .write_all(crate::forest::trees::get().text().as_bytes())?;
     File::create_new(dir.join("cover.json"))?.write_all(get().text().as_bytes())?;
     File::create_new(dir.join("study.json"))?.write_all(&serde_json::to_vec_pretty(&record)?)?;
     println!(

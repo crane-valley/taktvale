@@ -233,6 +233,11 @@ fn render(p: Plan, slot: u8, script: Album, path: &Path) -> Result<()> {
         "binary":capture::digest(&fs::read(std::env::current_exe()?)?),
         "shader":capture::digest(gpu::SOURCE.as_bytes()),"models":crate::rig::identity()});
     put(path, "cover.json", crate::cover::get().text().as_bytes())?;
+    put(
+        path,
+        "trees.json",
+        crate::forest::trees::get().text().as_bytes(),
+    )?;
     put(path, "world.json", &serde_json::to_vec(&p)?)?;
     put(path, "album.json", &serde_json::to_vec_pretty(&script)?)?;
     put(path, "REPORT.md", report.as_bytes())?;

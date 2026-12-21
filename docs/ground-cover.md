@@ -4,7 +4,8 @@ Use the [profile](../viewer/vegetation/cover.json) to change short-range
 vegetation in [Emberford](emberford-player.md) and
 [Ridgewater](ridgewater-trail.md). These are visual settings.
 A player can run a different profile locally without changing any
-world input, collision shape, reward or checkpoint.
+world input, collision shape, reward or checkpoint. Use the separate
+[tree profile](trees.md) to change branches, growth and leaf colour.
 
 ## Edit one field and reproduce the view
 

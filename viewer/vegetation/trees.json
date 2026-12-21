@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "fir": {
+    "seed": 17171,
+    "growth": 1.0,
+    "levels": 12,
+    "spokes": 7,
+    "forks": 4,
+    "first_branch": 0.155,
+    "spread": 0.217,
+    "lift": -0.028,
+    "twist_deg": 137.5,
+    "lean": 0.038,
+    "leaf_scale": 1.0,
+    "wind": 1.0,
+    "wood": "#875134",
+    "leaves": [
+      "#438061",
+      "#337967",
+      "#709c4f",
+      "#bf7427"
+    ],
+    "pruned": []
+  },
+  "maple": {
+    "seed": 4280402,
+    "growth": 1.0,
+    "levels": 7,
+    "spokes": 2,
+    "forks": 2,
+    "first_branch": 0.296,
+    "spread": 0.277,
+    "lift": 0.223,
+    "twist_deg": 137.5,
+    "lean": 0.062,
+    "leaf_scale": 1.0,
+    "wind": 1.15,
+    "wood": "#a4603c",
+    "leaves": [
+      "#de4321",
+      "#f57927",
+      "#f3ad20",
+      "#ba3022"
+    ],
+    "pruned": []
+  }
+}

@@ -12,6 +12,10 @@ pub(super) fn recipes(dir: &Path) -> Result<()> {
         &dir.join("cover.json"),
         crate::cover::get().text().as_bytes(),
     )?;
+    write(
+        &dir.join("trees.json"),
+        crate::forest::trees::get().text().as_bytes(),
+    )?;
     let air = serde_json::to_string_pretty(&lighting::get().wind)? + "\n";
     write(&dir.join("wind.json"), air.as_bytes())
 }
@@ -180,7 +184,7 @@ pub(super) fn shoot(
     let mut frames = vec![];
     let rate = 60 / track.step;
     let mut report = format!(
-        "# Expedition clip\n\n{} frames at {rate} fps, starting at boundary {}.\n\n[Camera](shot.json) · [Particle settings](effects.json) · [Wind](wind.json) · [Ground cover](cover.json) · [Recording](save.json)\n",
+        "# Expedition clip\n\n{} frames at {rate} fps, starting at boundary {}.\n\n[Camera](shot.json) · [Particle settings](effects.json) · [Wind](wind.json) · [Ground cover](cover.json) · [Trees](trees.json) · [Recording](save.json)\n",
         track.count, track.start
     );
     track.walk(tape,|trip,lens,row|{
@@ -231,6 +235,7 @@ pub(super) fn verify_recipes(dir: &Path, manifest: &Value) -> Result<()> {
             "Changed boulder asset"
         );
     }
+    crate::forest::trees::verify(dir, &manifest["look"])?;
     crate::cover::verify(dir, &manifest["look"])
 }
 
