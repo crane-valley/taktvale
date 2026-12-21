@@ -51,7 +51,18 @@ taktvale-3d --quality lean --light night creek play "$HOME/fir-creek.tvf"
 | P | Print the current tick and camera as JSON to the terminal |
 | F5, F6, F7 | Cycle time of day, indirect light and post effects |
 | F8, F9, F10 | Change bounce count, gather radii and reflections when GI is available |
+| F11 | Cycle the temporary frame limit through 30, 60, 90, 120, 144 and unlimited |
 | Escape | Exit |
+
+`play` and `tour` default to a 60 FPS ceiling. Use `creek --fps 72 play`
+or `creek --fps unlimited tour` before the pack path. The display
+and driver can still limit throughput. `--size hd|1080|1440` requests
+a physical window size. Alternatively, `--fullscreen` opens a borderless
+window on the primary monitor. Paused views redraw on changes. An inactive
+window stops drawing and clears held input. Frame limits leave the
+60 Hz clock, offline shots, clips and benchmarks independent.
+See [frame timing](forest-timing.md) for window, queue and GPU pass
+measurements.
 
 The terrain covers the view beyond the 32 × 32 metre walking area.
 Foot travel follows the ground and wades at water level. Horizontal
@@ -87,7 +98,7 @@ if ((Get-FileHash -LiteralPath $zip.FullName).Hash -ne $expected) { throw 'Check
 ```
 
 The builder compiles the player with the forest feature and a static
-C runtime. It includes the scene, fire, pack, [instructions](../viewer/examples/playkit/FIR-CREEK.md),
+C runtime. It includes the scene, fire, display settings, pack, [instructions](../viewer/examples/playkit/FIR-CREEK.md),
 art credits, licenses and dependency inventory. It extracts the ZIP to
 a path with spaces, checks every file, runs the installed tools without
 a display, validates all pack regions, checks tour clearance, edits and
@@ -96,12 +107,12 @@ tools and generated images stay out of the archive.
 
 Extract the whole ZIP into a writable location. Use `Tour.cmd` for the
 walk, `Night.cmd` for the fire, `Start.cmd` or `Lean.cmd` to explore,
-and `Shoot.cmd` to create and check an album. Edit `scene.json` or
-`fire.json` and relaunch. The player also accepts all commands below.
+and `Shoot.cmd` to create and check an album. Edit `scene.json`, `fire.json`
+or `display.json` and relaunch. The player also accepts all commands below.
 Archive hashes detect accidental damage. Authenticate a transferred
 build and its expected hash separately.
 
-A local build included 226 files. An independent extraction to a path
+An earlier local build without the display file included 226 files. An independent extraction to a path
 with spaces started the full, lean and night modes with no build tools
 on the path. The shooting shortcut produced twelve verified 1080p
 views. An immediate retake, a new sun angle and a restored sun angle

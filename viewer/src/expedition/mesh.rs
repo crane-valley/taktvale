@@ -37,6 +37,8 @@ pub struct Mesh {
     pub creek: Option<std::sync::Arc<crate::creek::Site>>,
     #[cfg(feature = "fir-creek")]
     pub creek_focus: [f32; 2],
+    #[cfg(feature = "fir-creek")]
+    pub creek_timestamps: bool,
     pub build: Option<Box<crate::stream::Build>>,
     pub archive: Option<Box<crate::stream::Archive>>,
     pub data: Vec<u8>,

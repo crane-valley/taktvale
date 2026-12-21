@@ -1,5 +1,6 @@
 //! Standalone Fir Creek forest, with no world or renderer changes to the other samples.
 mod bench;
+mod display;
 pub(crate) mod ground;
 mod moss;
 mod player;
@@ -32,8 +33,27 @@ pub fn run(mut args: &[String]) -> Result<()> {
         "../../effects/fir-creek.json"
     ))?);
     let (mut file, mut size, mut tick) = (None, None, None);
+    let mut window = None;
+    let mut profile = None;
+    let mut timestamps = true;
+    let mut fullscreen = false;
+    let mut omit = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
+            "--omit" if omit.is_none() => omit = Some(crate::gpu::timing::Omit::parse(v)?),
+            "--profile" if profile.is_none() => profile = Some(v.parse::<u32>()?),
+            "--fullscreen" if !fullscreen => {
+                fullscreen = true;
+                args = &args[1..];
+                continue;
+            }
+            "--no-timestamps" if timestamps => {
+                timestamps = false;
+                args = &args[1..];
+                continue;
+            }
+            "--fps" if window.is_none() => window = Some(display::Display::value(v)?),
+            "--display" if window.is_none() => window = Some(display::Display::read(v)?),
             "--scene" if file.is_none() => file = Some(Path::new(v)),
             "--size" if size.is_none() => {
                 size = Some(match v.as_str() {
@@ -49,11 +69,35 @@ pub fn run(mut args: &[String]) -> Result<()> {
         args = rest;
     }
     let op = args.first().map(String::as_str).unwrap_or_default();
+    ensure!(
+        omit.is_none() || op == "trace",
+        "Use --omit only with trace"
+    );
     let fixed = matches!(op, "shot" | "album");
+    let live = matches!(op, "play" | "tour");
+    ensure!(
+        window.is_none() || live,
+        "Use --fps or --display with play or tour"
+    );
+    let mut window = window.unwrap_or_default();
+    window.size = size;
+    ensure!(
+        !fullscreen || live && size.is_none(),
+        "Use --fullscreen with play or tour and omit --size"
+    );
+    window.fullscreen = fullscreen;
+    ensure!(profile.is_none() || live, "Use --profile with play or tour");
+    ensure!(
+        timestamps || profile.is_some() || op == "trace",
+        "Use --no-timestamps with trace or --profile"
+    );
+    window.profile = profile
+        .map(|n| crate::gpu::timing::Request::new(n, timestamps))
+        .transpose()?;
     ensure!(tick.is_none() || fixed, "Use --tick with shot or album");
     ensure!(
-        size.is_none() || fixed || matches!(op, "clip" | "bench"),
-        "Use --size with shot, album, clip or bench"
+        size.is_none() || fixed || live || matches!(op, "clip" | "bench" | "trace"),
+        "Use --size with play, tour, shot, album, clip, bench or trace"
     );
     let size = size.unwrap_or([1280, 720]);
     let tick = tick.unwrap_or(146);
@@ -98,8 +142,16 @@ pub fn run(mut args: &[String]) -> Result<()> {
             );
         }
         [op, pack] if matches!(op.as_str(), "play" | "tour" | "smoke") => {
-            player::run(load(scene, pack)?, op != "play", op == "smoke")?
+            player::run(load(scene, pack)?, op != "play", op == "smoke", window)?
         }
+        [op, pack, mode, count, camera] if op == "trace" => bench::trace(
+            scene,
+            pack,
+            size,
+            mode,
+            crate::gpu::timing::Request::new(count.parse()?, timestamps)?.omitting(omit),
+            camera,
+        )?,
         [op, pack, count] if op == "bench" => bench::measure(scene, pack, size, count.parse()?)?,
         [op, pack, name, dir] if op == "shot" => render(
             load(scene, pack)?,
@@ -131,7 +183,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             None,
         )?,
         _ => bail!(
-            "Expected creek [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
+            "Expected creek [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR"
         ),
     }
     Ok(())

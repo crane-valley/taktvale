@@ -1,3 +1,4 @@
+mod pacing;
 use crate::{
     Controls,
     gpu::Gpu,
@@ -5,13 +6,15 @@ use crate::{
     mesh::Mesh,
 };
 use anyhow::{Result, bail, ensure};
+pub(crate) use pacing::Playback;
+use pacing::{Pacer, Wake};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalSize, Size},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode as Key, PhysicalKey},
@@ -27,6 +30,19 @@ pub trait Screen {
     fn update(&mut self, elapsed: Duration) -> Result<()>;
     fn present(&self, gpu: &Gpu) -> Result<bool>;
     fn tick(&self) -> u32;
+    fn finish(&mut self, _gpu: &Gpu) -> Result<()> {
+        Ok(())
+    }
+    fn playback(&self) -> Option<Playback> {
+        None
+    }
+    fn borderless(&self) -> bool {
+        false
+    }
+    fn display_changed(&mut self, _window: &Window) {}
+    fn window_pixels(&self) -> Option<[u32; 2]> {
+        None
+    }
     fn start_light(&self) -> Option<u8> {
         None
     }
@@ -56,16 +72,70 @@ struct App<G> {
     smoke: bool,
     frames: u32,
     active: bool,
+    pacer: Pacer,
     error: Option<anyhow::Error>,
 }
 
 impl<G: Screen> App<G> {
+    fn schedule(&mut self, event: &ActiveEventLoop) -> Result<()> {
+        use winit::event_loop::ControlFlow;
+        if event.exiting() || self.smoke || self.game.hidden() {
+            return Ok(());
+        }
+        let Some(state) = self.game.playback() else {
+            return Ok(());
+        };
+        let Some(w) = &self.window else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        // Low presentation rates still need movement and input updates.
+        let step = Duration::from_nanos(16_666_667);
+        if self.pacer.available(self.active) && !state.paused && now >= self.last + step {
+            self.game.update(now.duration_since(self.last))?;
+            self.last = now;
+        }
+        let policy = match self.pacer.wake(now, self.active, state) {
+            Wake::Idle => ControlFlow::Wait,
+            Wake::At(at) => ControlFlow::WaitUntil(if state.paused {
+                at
+            } else {
+                at.min(self.last + step)
+            }),
+            Wake::Draw => {
+                w.request_redraw();
+                ControlFlow::Wait
+            }
+        };
+        event.set_control_flow(policy);
+        Ok(())
+    }
     fn handle(&mut self, event: &ActiveEventLoop, action: WindowEvent) -> Result<()> {
         let g = &mut self.game;
+        let before = g.playback().filter(|_| !self.smoke && !g.hidden());
+        let available = self.pacer.available(self.active);
         match action {
             WindowEvent::CloseRequested => event.exit(),
+            WindowEvent::Occluded(hidden) if before.is_some() => {
+                self.pacer.occluded = hidden;
+                self.pacer.invalidate();
+            }
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } if before.is_some() => {
+                if let Some(w) = &self.window {
+                    g.display_changed(w);
+                }
+            }
             WindowEvent::Resized(s) => {
-                if let Some(gpu) = &mut self.gpu {
+                self.pacer.zero_size = s.width == 0
+                    || s.height == 0
+                    || self
+                        .window
+                        .as_ref()
+                        .is_some_and(|w| w.is_minimized() == Some(true));
+                self.pacer.invalidate();
+                if let Some(gpu) = &mut self.gpu
+                    && (before.is_none() || !self.pacer.zero_size)
+                {
                     gpu.resize(s.width, s.height);
                 }
             }
@@ -73,7 +143,24 @@ impl<G: Screen> App<G> {
                 g.blur();
                 self.active = active || g.background();
                 self.last = Instant::now();
-                if active && let Some(w) = &self.window {
+                if active
+                    && before.is_some()
+                    && self.pacer.zero_size
+                    && let Some(w) = &self.window
+                    && w.is_minimized() != Some(true)
+                {
+                    let s = w.inner_size();
+                    if s.width > 0 && s.height > 0 {
+                        self.pacer.zero_size = false;
+                        if let Some(gpu) = &mut self.gpu {
+                            gpu.resize(s.width, s.height);
+                        }
+                    }
+                }
+                if active
+                    && before.is_none()
+                    && let Some(w) = &self.window
+                {
                     w.request_redraw();
                 }
             }
@@ -84,6 +171,7 @@ impl<G: Screen> App<G> {
                     } else if code == Key::Escape {
                         event.exit();
                     } else if !k.repeat && g.controls().keys.insert(code) {
+                        self.pacer.invalidate();
                         if matches!(
                             code,
                             Key::F5 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::F10
@@ -106,6 +194,15 @@ impl<G: Screen> App<G> {
                             }
                         } else {
                             g.button(code)?;
+                            if code == Key::F11
+                                && let Some(p) = g.playback()
+                                && let Some(w) = &self.window
+                            {
+                                let fps = p
+                                    .fps
+                                    .map_or_else(|| "unlimited".to_owned(), |n| n.to_string());
+                                w.set_title(&format!("{} | FPS {fps}", g.title()));
+                            }
                         }
                     }
                 }
@@ -125,6 +222,7 @@ impl<G: Screen> App<G> {
                     && g.controls().drag
                     && g.camera().view != View::Fixed
                 {
+                    self.pacer.invalidate();
                     g.drag(
                         (x - position.x) as f32 * 0.006,
                         (position.y - y) as f32 * 0.004,
@@ -132,6 +230,7 @@ impl<G: Screen> App<G> {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.pacer.invalidate();
                 let zoom = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.,
@@ -141,6 +240,12 @@ impl<G: Screen> App<G> {
             }
             WindowEvent::RedrawRequested if self.active && (!self.smoke || self.frames < 9) => {
                 let now = Instant::now();
+                if let Some(state) = before {
+                    if self.pacer.wake(now, self.active, state) != Wake::Draw {
+                        return Ok(());
+                    }
+                    self.pacer.began(now, state);
+                }
                 let elapsed = now.saturating_duration_since(self.last);
                 if g.hidden() {
                     let cadence = Duration::from_nanos(1_000_000_000 / 30);
@@ -193,10 +298,13 @@ impl<G: Screen> App<G> {
                     self.frames += 1;
                 } else if self.smoke {
                     bail!("Unable to present smoke frame {}", self.frames);
+                } else {
+                    self.pacer.invalidate();
                 }
                 if (self.smoke && self.frames >= 9) || g.finished_run() {
                     event.exit();
-                } else if !self.smoke
+                } else if before.is_none()
+                    && !self.smoke
                     && !g.hidden()
                     && let Some(w) = &self.window
                 {
@@ -205,12 +313,38 @@ impl<G: Screen> App<G> {
             }
             _ => {}
         }
+        if let Some(old) = before {
+            if available != self.pacer.available(self.active) {
+                self.last = Instant::now();
+                self.pacer.reset();
+                g.blur();
+            }
+            if g.playback().is_some_and(|s| old.paused != s.paused) {
+                self.last = Instant::now();
+                self.pacer.invalidate();
+            }
+        }
         Ok(())
     }
 }
 
 impl<G: Screen> ApplicationHandler for App<G> {
+    fn suspended(&mut self, event: &ActiveEventLoop) {
+        if self.game.playback().is_some() && !self.smoke && !self.game.hidden() {
+            self.pacer.suspended = true;
+            self.game.blur();
+            event.set_control_flow(winit::event_loop::ControlFlow::Wait);
+        }
+    }
     fn resumed(&mut self, event: &ActiveEventLoop) {
+        if self.pacer.suspended {
+            self.pacer.suspended = false;
+            self.pacer.reset();
+            self.last = Instant::now();
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
         if self.window.is_some() {
             return;
         }
@@ -219,8 +353,14 @@ impl<G: Screen> ApplicationHandler for App<G> {
                 event.create_window(
                     Window::default_attributes()
                         .with_title(self.game.title())
+                        .with_fullscreen(self.game.borderless().then(|| {
+                            winit::window::Fullscreen::Borderless(event.primary_monitor())
+                        }))
                         .with_visible(!self.smoke && !self.game.hidden())
-                        .with_inner_size(LogicalSize::new(1280., 720.))
+                        .with_inner_size(self.game.window_pixels().map_or_else(
+                            || Size::Logical(LogicalSize::new(1280., 720.)),
+                            |[w, h]| Size::Physical(PhysicalSize::new(w, h)),
+                        ))
                         .with_min_inner_size(LogicalSize::new(640., 360.)),
                 )?,
             );
@@ -232,6 +372,7 @@ impl<G: Screen> ApplicationHandler for App<G> {
         };
         match setup() {
             Ok((window, gpu)) => {
+                self.game.display_changed(&window);
                 self.gpu = Some(gpu);
                 self.last = Instant::now();
                 if self.smoke || self.game.hidden() {
@@ -248,6 +389,11 @@ impl<G: Screen> ApplicationHandler for App<G> {
         }
     }
     fn about_to_wait(&mut self, event: &ActiveEventLoop) {
+        if let Err(e) = self.schedule(event) {
+            self.error = Some(e);
+            event.exit();
+            return;
+        }
         // A hidden window may never receive a native redraw request on Windows.
         if (self.smoke || self.game.hidden())
             && self.gpu.is_some()
@@ -259,7 +405,11 @@ impl<G: Screen> ApplicationHandler for App<G> {
         }
     }
     fn window_event(&mut self, event: &ActiveEventLoop, _id: WindowId, action: WindowEvent) {
-        if let Err(e) = self.handle(event, action) {
+        let draw = matches!(action, WindowEvent::RedrawRequested);
+        if let Err(e) = self
+            .handle(event, action)
+            .and_then(|_| if draw { self.schedule(event) } else { Ok(()) })
+        {
             self.error = Some(e);
             event.exit();
         }
@@ -274,6 +424,7 @@ pub fn run<G: Screen>(game: G, smoke: bool) -> Result<G> {
         last: Instant::now(),
         frames: 0,
         active: true,
+        pacer: Pacer::default(),
         smoke,
         error: None,
     };
@@ -301,6 +452,9 @@ pub fn run<G: Screen>(game: G, smoke: bool) -> Result<G> {
             "{}",
             serde_json::json!({"presented":app.frames,"ticks":app.game.tick()})
         );
+    }
+    if let Some(gpu) = &app.gpu {
+        app.game.finish(gpu)?;
     }
     Ok(app.game)
 }

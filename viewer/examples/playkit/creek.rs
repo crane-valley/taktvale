@@ -7,6 +7,8 @@ const BYTES: u64 = 540_542_528;
 const PIN: &str = "b359a80a04db5ecd42e587828d23e5ec1d4af96bf3c4ca985ccfbbad5b9a3860";
 const SCENE: &str = "scene.json";
 const EFFECTS: &str = "fire.json";
+const DISPLAY: &str = "display.json";
+const SETTINGS: &str = "{\n  \"version\": 1,\n  \"fps\": 60\n}\n";
 const ENTRY: [&str; 5] = ["--effects", EFFECTS, "creek", "--scene", SCENE];
 const SHORTCUTS: [(&str, &str, &str); 4] = [
     ("Start", "", "play"),
@@ -27,7 +29,10 @@ pub(super) fn check_source(path: &Path) -> Result<()> {
 fn launches() -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     for (label, extra, mode) in SHORTCUTS {
-        let action = format!("{extra}{} {mode} {PACK}", ENTRY.join(" "));
+        let action = format!(
+            "{extra}{} --display {DISPLAY} {mode} {PACK}",
+            ENTRY.join(" ")
+        );
         files.insert(
             format!("{label}.cmd"),
             payload::launcher("", &action, false, true),
@@ -66,13 +71,16 @@ pub(super) fn install(root: &Path, stage: &Path, pack: &Path) -> Result<Value> {
         root.join("viewer/effects/fir-creek.json"),
         stage.join(EFFECTS),
     )?;
+    fs::write(stage.join(DISPLAY), SETTINGS)?;
     fs::write(stage.join("START-HERE.md"), include_str!("FIR-CREEK.md"))?;
     fs::write(stage.join("ART.md"), credits()?)?;
     fs::write(stage.join("CC0-1.0.txt"), include_str!("CC0-1.0.txt"))?;
     for (name, body) in launches() {
         fs::write(stage.join(name), body)?;
     }
-    Ok(json!({"format":1,"pack":PACK,"bytes":BYTES,"sha256":PIN,"scene":SCENE,"effects":EFFECTS}))
+    Ok(
+        json!({"format":1,"pack":PACK,"bytes":BYTES,"sha256":PIN,"scene":SCENE,"effects":EFFECTS,"display":DISPLAY}),
+    )
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
@@ -88,6 +96,10 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             "Unexpected launcher"
         );
     }
+    ensure!(
+        fs::read_to_string(dir.join(DISPLAY))? == SETTINGS,
+        "Unexpected presentation settings"
+    );
     let verified = local(&["validate", PACK])?;
     let inspected = local(&["inspect", PACK])?;
     let default = query(&["creek"], &["validate"])?;
@@ -175,7 +187,15 @@ mod tests {
             assert!(body.contains(".\\taktvale-3d.exe") && body.contains(PACK));
             assert!(!body.replace("\r\n", "").contains('\n'));
         }
+        assert_eq!(
+            serde_json::from_str::<Value>(SETTINGS).unwrap(),
+            json!({"version":1,"fps":60})
+        );
+        for (name, _, mode) in SHORTCUTS {
+            assert!(files[&format!("{name}.cmd")].contains(&format!("--display {DISPLAY} {mode}")));
+        }
         let shot = &files["Shoot.cmd"];
+        assert!(!shot.contains(DISPLAY));
         assert!(shot.contains("album=Album-%RANDOM%-%RANDOM%"));
         assert!(shot.contains("creek check \"%album%\""));
     }

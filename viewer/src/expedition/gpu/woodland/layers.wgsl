@@ -174,7 +174,8 @@ fn lamp(p:vec3f,n:vec3f,at:vec4f,energy:vec3f,slot:u32)->vec3f{
     let metallic=clamp(mat.info.z,0.,1.);
     let ao=mix(0.32,1.,mat.info.x);
     let incoming=g.sun.xyz;
-    let visible=sun_visible(p,N);
+    var visible=1.;
+    if g.optics.z==0.{visible=sun_visible(p,N);}
     let grazing=clamp(dot(incoming,N),0.,1.);
     let height=select(0.,v.local.y,kind>=2u&&kind<=8u);
     if kind==12u{
