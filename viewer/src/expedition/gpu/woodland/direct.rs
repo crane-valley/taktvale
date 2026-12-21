@@ -67,6 +67,7 @@ impl Device {
             validation,
             ..Default::default()
         })?;
+        upload.enable_history(mesh.creek_temporal);
         let mut texture_bytes = 0;
         let material_start = Instant::now();
         let loading = maps::materials(&site.pack, look.lean, |m| {
@@ -106,12 +107,15 @@ impl Device {
         );
         let adapter = json!({"name":a["name"],"vendor":a["vendor"],"device":a["device"],"luid":a["luid"],
             "backend":"D3D12","driver_info":a["driver_version"],"validation":a["validation"]});
-        let renderer = json!({
+        let mut renderer = json!({
             "implementation":"taktvale-d3d12", "adapter":adapter,"scene_msaa":4,
             "target":{"kind":if live{"surface"}else{"offscreen"},"format":info["output"],"srgb":true,"sample_count":1},
             "compiler":{"name":"offline-dxc","shader_model":"6_0","output":"DXIL",
                 "toolchain":shader["toolchain"],"artifact":shader["artifact_identity"]},
         });
+        if mesh.creek_temporal {
+            renderer["temporal"] = json!("wind-v1");
+        }
         let settings = views::Settings {
             look,
             levels: look.levels(),
@@ -141,6 +145,9 @@ impl Device {
         })
     }
 
+    pub fn reset_history(&self) {
+        self.run.borrow_mut().backend.reset_history();
+    }
     pub fn name(&self) -> &str {
         self.info["adapter"]["name"].as_str().unwrap()
     }

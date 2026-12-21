@@ -16,11 +16,13 @@ const fn r(space: u32, register: u32) -> Register {
 pub(crate) struct Bindings {
     pub(crate) camera: Option<u32>,
     pub(crate) material: Option<u32>,
+    pub(crate) previous: Option<u32>,
     pub(crate) srv_table: u32,
     pub(crate) srvs: &'static [Register],
     pub(crate) uav_table: Option<u32>,
     pub(crate) uavs: &'static [Register],
     samplers: &'static [u32],
+    camera_register: Register,
 }
 
 impl Bindings {
@@ -33,6 +35,23 @@ impl Bindings {
             BounceSource => (const { &[r(0, 3), r(0, 5), r(0, 7), r(1, 0)] }, &[2, 4, 6]),
             Gather => (const { &[r(2, 0)] }, &[6]),
             ReturnLight => (const { &[r(0, 5), r(2, 0)] }, &[6]),
+            TrackProps | TrackPlants | TrackTerrain => (
+                const {
+                    &[
+                        r(0, 1),
+                        r(0, 3),
+                        r(0, 5),
+                        r(0, 7),
+                        r(0, 25),
+                        r(1, 0),
+                        r(1, 1),
+                        r(1, 2),
+                        r(2, 0),
+                        r(0, 30),
+                    ]
+                },
+                &[2, 4, 6, 26],
+            ),
             Scene | Reflection | Terrain | TerrainMirror | Plants | PlantsMirror => (
                 const {
                     &[
@@ -53,6 +72,7 @@ impl Bindings {
             SimulateEffects => (const { &[r(0, 25), r(0, 27)] }, &[26]),
             Embers => (const { &[r(0, 29), r(1, 5)] }, &[]),
             SpriteColour => (const { &[r(0, 29)] }, &[]),
+            Accumulate => (const { &[r(1, 4), r(1, 5), r(2, 1), r(2, 3)] }, &[]),
             Scatter => (const { &[r(0, 3), r(1, 4), r(1, 5)] }, &[4, 6]),
             Finish | Film => (
                 const { &[r(0, 1), r(0, 3), r(1, 4), r(1, 5), r(1, 6), r(1, 7)] },
@@ -63,10 +83,22 @@ impl Bindings {
         let camera = (pass != ReturnLight).then_some(0);
         let material = matches!(
             pass,
-            Shadow | Scene | Reflection | Terrain | TerrainMirror | Plants | PlantsMirror
+            Shadow
+                | Scene
+                | Reflection
+                | Terrain
+                | TerrainMirror
+                | Plants
+                | PlantsMirror
+                | TrackProps
+                | TrackPlants
+                | TrackTerrain
         )
         .then_some(1);
-        let srv_table = u32::from(camera.is_some()) + u32::from(material.is_some());
+        let previous = matches!(pass, TrackProps | TrackPlants).then_some(2);
+        let srv_table = u32::from(camera.is_some())
+            + u32::from(material.is_some())
+            + u32::from(previous.is_some());
         let uavs: &'static [Register] = if pass == SimulateEffects {
             const { &[r(0, 28)] }
         } else {
@@ -75,11 +107,13 @@ impl Bindings {
         Self {
             camera,
             material,
+            previous,
             srv_table,
             srvs,
             uav_table: (!uavs.is_empty()).then_some(srv_table + 1),
             uavs,
             samplers,
+            camera_register: if pass == Accumulate { r(2, 2) } else { r(0, 0) },
         }
     }
 }
@@ -195,10 +229,13 @@ fn serialize(bindings: &Bindings, tile_anisotropy: u32, input_layout: bool) -> R
 
     let mut params = Vec::with_capacity(4);
     if bindings.camera.is_some() {
-        params.push(descriptor(r(0, 0)));
+        params.push(descriptor(bindings.camera_register));
     }
     if bindings.material.is_some() {
         params.push(descriptor(r(1, 3)));
+    }
+    if bindings.previous.is_some() {
+        params.push(descriptor(r(2, 2)));
     }
     params.push(table(&srv_ranges));
     if bindings.uav_table.is_some() {
@@ -254,4 +291,29 @@ pub(super) fn create(
     // SAFETY: The serialized blob remains alive while the device consumes it.
     unsafe { device.CreateRootSignature(0, blob_bytes(&signature)) }
         .context("create forest root signature")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_tables_extend_the_scene_without_shifting_mirror_descriptors() -> Result<()> {
+        let mirror = Bindings::for_pass(Pass::Reflection);
+        for pass in [Pass::TrackTerrain, Pass::TrackPlants, Pass::TrackProps] {
+            let b = Bindings::for_pass(pass);
+            assert_eq!(b.camera, Some(0));
+            assert_eq!(b.material, Some(1));
+            assert_eq!(b.previous, (pass != Pass::TrackTerrain).then_some(2));
+            assert_eq!(b.srv_table, if b.previous.is_some() { 3 } else { 2 });
+            assert_eq!(b.srvs.split_last(), Some((&r(0, 30), mirror.srvs)));
+            serialize(&b, 8, true)?;
+        }
+        let post = Bindings::for_pass(Pass::Accumulate);
+        assert_eq!(post.camera_register, r(2, 2));
+        assert_eq!(post.srv_table, 1);
+        assert_eq!(post.srvs, &[r(1, 4), r(1, 5), r(2, 1), r(2, 3)]);
+        serialize(&post, 2, false)?;
+        Ok(())
+    }
 }

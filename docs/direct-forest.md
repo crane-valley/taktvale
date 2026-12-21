@@ -97,8 +97,10 @@ cargo run --frozen --release --manifest-path $Player --no-default-features --exa
 The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
 Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
 The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
-walking, retaking photographs and editing the JSON. All five graphics
-shortcuts request native D3D12. The four interactive shortcuts read
+walking, retaking photographs and editing the JSON. All seven graphics
+shortcuts request native D3D12. `Temporal.cmd` enables [wind history](#wind-history).
+`Shoot-4K.cmd` takes independent 3840 × 2160 photographs.
+The five interactive shortcuts read
 `display.json`, initially 60 FPS. The kit includes embedded DXIL and
 needs no compiler installation. Packaging installs the dedicated binary
 as `taktvale-3d.exe` to keep the existing shortcuts and capture commands.
@@ -230,6 +232,124 @@ The lookup uses the adapter LUID when available and refuses ambiguous
 vendor/device pairs. Local and non-local usage are end snapshots.
 They reflect the whole process at that moment. Logical texture and mesh byte counts have a different
 scope. None is a measurement of peak residency.
+
+## Wind history
+
+On native D3D12, select `--temporal wind` for `play`, `tour`, `trace`
+or a clip. The default is off. A clip needs at least two frames and a
+stride of one to four ticks. Use `retake` with the native backend to
+restore the mode, or set it explicitly to run a control. A temporal
+report has `renderer.temporal = "wind-v1"`. Stills and albums remain
+independent. Traces and ordinary image comparisons reject a mismatch
+in temporal mode. The dedicated [stability comparison](../viewer/examples/forest_compare/usage.md#compare-temporal-stability-against-a-spatial-reference)
+allows this specific difference.
+
+```powershell
+& $App --wind gale creek @Direct --temporal wind --size 1080 clip $Pack canopy 140 24 1 tracked
+& $App creek @Direct retake $Pack tracked repeat
+& $App creek @Direct --temporal off retake $Pack tracked baseline
+& $App --wind gale creek @Direct --size 2160 clip $Pack canopy 140 24 1 reference
+& $Compare stability tracked reference
+& $Compare stability baseline reference
+```
+
+For walking footage, substitute `walk 295 24 1` and fresh directories,
+then add `0,0,1920,490` to the comparison commands to isolate the upper
+canopy. `$Compare` is the release `forest_compare` example. It checks
+the clip schedules and input identities before decoding and validating
+the PNGs. It averages 2 × 2 reference pixels in linear light. Higher
+resolution gives a spatial control with its own sampling and LOD
+choices. It cannot supply ground truth for moving needles.
+
+### How it works
+
+The [shader](../viewer/src/expedition/gpu/woodland/history.wgsl) uses
+the previous rendered camera, wind origin, time and signed wind volume.
+The vertex shader evaluates the old position of flexible geometry and
+stores its additional displacement in normalized screen coordinates.
+The filter reconstructs camera motion from depth and adds this wind
+residual. The offset points from the current pixel to the previous
+frame, with positive Y downward. The direct queue preserves the old
+wind before changing the shared field. The simulation never reads this
+render-only copy.
+
+The filter runs at native resolution on resolved HDR before scattering
+and final composition. It checks depth for each of four bilinear taps,
+clips history to the current cross-shaped neighborhood, and reduces
+its weight on bright or inconsistent samples. The two history images
+alternate on the direct queue independently of the three CPU slots.
+The filter ignores history on the first frame, a restart, a camera
+shortcut, a resize, a time reversal, a gap over 75 ms, a camera jump
+over 0.75 m, a forward-vector dot product below 0.98 or incompatible
+view settings. Multiple presents may share a tick. A short trace across the whole
+route can skip enough ticks to invalidate history on most frames. Use
+at least 234 samples over the default 930-tick walk to keep adjacent
+samples at most four ticks apart.
+
+The additional images cost 32 bytes per pixel for two RGBA16F buffers
+and four RG16F motion samples, plus 32 KiB of prior wind. That is about
+63.3 MiB at 1080p before allocation overhead. See `direct.end.history_bytes`
+and the [timing columns](forest-timing.md#streaming-on-the-direct-queue).
+The ordinary path allocates none of these images. No jitter or
+upscaling is applied. Depth and motion use sample zero, so partial
+coverage can pick the wrong surface. Fire has no separate motion
+vector. Inspect newly visible edges and fast camera motion.
+
+Separating accumulation from history validation follows the
+[temporal antialiasing survey](https://research.nvidia.com/labs/rtr/publication/yang2020survey/).
+The current-to-previous convention also leaves room for
+[external reconstruction](windows-renderer.md#hdr-and-temporal-history).
+This trial uses engine shaders and requires no upscaling SDK.
+
+### Image comparison
+
+On a GeForce RTX 4070 Ti with driver 621.47, use the same executable
+for all twelve clips, the [pinned pack](forest-pack.md#local-checks),
+Full at 1080p against 2160p, the schedules and crops above, and both
+calm and gale wind. Each cell lists off / wind. The first two columns
+use mean absolute errors in linear sRGB luminance. The second is the
+magnitude of the second time difference of the signed error, in
+screen coordinates. Smaller is closer to the reference.
+
+| View and wind | Same frame | Second difference | Old edges retained | New edges weak |
+| --- | ---: | ---: | ---: | ---: |
+| Canopy, calm | .03019 / .03019 | .00000 / .00000 | — | — |
+| Canopy, gale | .02969 / .02775 | .05081 / .04554 | 35.05% / 31.10% | 22.44% / 25.07% |
+| Walk, calm | .01542 / .01457 | .03787 / .03553 | 14.33% / 11.76% | 7.24% / 8.37% |
+| Walk, gale | .01555 / .01483 | .03816 / .03607 | 13.90% / 11.49% | 7.25% / 8.51% |
+
+An edge appears when reference gradient magnitude rises from at most
+0.02 to at least 0.04. It is weak if the subject still reads at most
+0.02. The reverse transition tests lingering edges. The fixed calm
+clip had no such transitions. These are sensitivity checks. Spatial
+sampling alone can move an edge. The filter reduced the second
+difference by 10.4% in the fixed gale and 5.5% in the moving gale.
+It also weakened some new edges. This tradeoff is why the mode is
+optional.
+
+### Cost of wind history
+
+Run `creek --temporal wind --size 1080 trace PACK queued 360 walk` in
+the dedicated player. Alternate the order with `--temporal off` over
+four pairs per condition. Use `crossing` for the stationary view and
+put `--quality lean` before `creek` for Lean. The same adapter, driver
+and inputs as the image check were used. Each row contains 1,440
+samples per mode, with identical ticks, lenses and submitted triangle
+counts. The values are milliseconds, off / wind. GPU time covers the
+ten stages. CPU frame time includes waits. The last column measures
+only the isolated filter when enabled.
+
+| Preset and camera | GPU p50 | GPU p95 | GPU p99 | CPU frame p99 | Filter p50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full walk | 7.239 / 7.556 | 7.746 / 8.066 | 7.890 / 8.206 | 8.691 / 8.802 | .184 |
+| Full crossing | 7.956 / 8.266 | 8.043 / 8.367 | 8.123 / 8.460 | 8.548 / 8.913 | .206 |
+| Lean walk | 3.291 / 3.554 | 3.986 / 4.233 | 4.032 / 4.279 | 4.284 / 4.838 | .176 |
+| Lean crossing | 3.459 / 3.729 | 3.510 / 3.791 | 3.548 / 3.810 | 3.881 / 4.422 | .191 |
+
+The extra main-pass work and memory traffic matter alongside the
+filter. In separate 180-frame Full tours in a 1920 × 1080 window with
+the kit's 60 FPS limit, frame starts averaged 59.79 / 59.88 FPS.
+GPU p50 was 7.10 / 7.39 ms. These short runs check pacing on one GPU.
 
 ## Trial design
 

@@ -1,6 +1,7 @@
 mod experiment;
 mod images;
 mod scenario;
+mod stability;
 mod timing;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -30,6 +31,13 @@ fn main() -> Result<()> {
                 extra.first().map(Path::new),
             )
         }
+        [cmd, subject, reference, roi @ ..] if cmd == "stability" && roi.len() <= 1 => {
+            images::stability(
+                Path::new(subject),
+                Path::new(reference),
+                roi.first().map(|r| r.as_os_str()),
+            )
+        }
         [cmd, base, other] if cmd == "timing" || cmd == "pack-timing" => timing::compare(
             if cmd == "pack-timing" {
                 Subject::Pack
@@ -40,7 +48,7 @@ fn main() -> Result<()> {
             Path::new(other),
         ),
         _ => bail!(
-            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json"
+            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H]"
         ),
     }?;
     let mut output = std::io::stdout().lock();

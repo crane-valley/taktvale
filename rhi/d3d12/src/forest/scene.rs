@@ -1,6 +1,7 @@
 //! One shared forest workload, recorded directly into the D3D12 direct queue.
 mod data;
 mod draw;
+mod history;
 mod tables;
 mod targets;
 use super::{
@@ -97,20 +98,29 @@ pub struct MeasuredFrame {
     pub row: usize,
     pub wind_ns: u64,
     pub pages_ns: u64,
+    pub history_ns: Option<u64>,
     /// Keep the ten draw stages and their sum comparable to the wgpu trace.
     pub passes_ns: [u64; 11],
 }
 
 impl MeasuredFrame {
     fn from_intervals(row: usize, ns: &[u64]) -> Result<Self> {
-        ensure!(ns.len() == 12, "Incomplete direct queue timing");
+        ensure!(
+            matches!(ns.len(), 12 | 13),
+            "Incomplete direct queue timing"
+        );
         let mut passes_ns = [0; 11];
-        passes_ns[..10].copy_from_slice(&ns[2..]);
+        // Preserve the aggregate and existing columns. Expose the extra
+        // operation as a breakdown of the HDR work before final composition.
+        passes_ns[..8].copy_from_slice(&ns[2..10]);
+        passes_ns[8] = ns[10..ns.len() - 1].iter().sum();
+        passes_ns[9] = ns[ns.len() - 1];
         passes_ns[10] = ns[2..].iter().sum();
         Ok(Self {
             row,
             wind_ns: ns[0],
             pages_ns: ns[1],
+            history_ns: (ns.len() == 13).then_some(ns[10]),
             passes_ns,
         })
     }
@@ -129,6 +139,7 @@ pub struct Upload {
     inner: Lifetime<Assets>,
     bytes: usize,
     aborted: bool,
+    temporal: bool,
 }
 
 impl Upload {
@@ -144,7 +155,12 @@ impl Upload {
             },
             bytes: 0,
             aborted: false,
+            temporal: false,
         })
+    }
+
+    pub fn enable_history(&mut self, on: bool) {
+        self.temporal = on;
     }
 
     pub fn material(&mut self, input: Material<'_>) -> Result<()> {
@@ -224,16 +240,22 @@ impl Upload {
             .transpose()?;
         let assets = std::mem::take(&mut *self.inner.resources);
         let start = Instant::now();
-        let programs = pipelines(device, !lean, format)?;
+        let programs = pipelines(device, !lean, self.temporal, format)?;
+        let accumulate = self
+            .temporal
+            .then(|| Pipeline::new(device, Pass::Accumulate, format, 2))
+            .transpose()?;
         let pipeline_us = start.elapsed().as_micros() as u64;
         let slots = (0..IN_FLIGHT)
             .map(|_| SlotData::new(device))
             .collect::<Result<Vec<_>>>()?;
-        let targets = Targets::new(device, size, lean, surface.is_none())?;
+        let targets = Targets::new(device, size, lean, surface.is_none(), self.temporal)?;
         let tables = Tables::new(device, &assets, &slots, &targets)?;
         let resources = State {
             assets,
             programs,
+            accumulate,
+            history: Default::default(),
             surface,
             lean,
             targets,
@@ -261,6 +283,8 @@ impl Upload {
 struct State {
     assets: Assets,
     programs: Vec<Pipeline>,
+    accumulate: Option<Pipeline>,
+    history: history::History,
     surface: Option<Surface>,
     targets: Targets,
     tables: Tables,
@@ -282,7 +306,8 @@ impl Creek {
         Ok(json!({
             "adapter":self.0.platform.describe()?,
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
-            "pipeline_us":s.pipeline_us, "pipelines":s.programs.len(),
+            "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some()),
+            "history_bytes":if s.accumulate.is_some(){u64::from(s.targets.size[0])*u64::from(s.targets.size[1])*32+32768}else{0},
             "output": if s.surface.is_some() { "Bgra8UnormSrgb" } else { "Rgba8UnormSrgb" },
         }))
     }
@@ -290,6 +315,9 @@ impl Creek {
         let mut stats = self.0.resources.pages.stats();
         stats["image_bytes"] = json!(self.0.resources.assets.bytes);
         stats
+    }
+    pub fn reset_history(&mut self) {
+        self.0.resources.history.reset();
     }
     pub fn needs_lights(&self) -> bool {
         !self.0.resources.targets.lights_ready
@@ -307,8 +335,16 @@ impl Creek {
             .as_mut()
             .context("Cannot resize an offscreen capture")?;
         surface.resize(platform, queue, size)?;
+        s.history.reset();
         if !size.contains(&0) && size != s.targets.size {
-            let targets = Targets::new(&platform.device, size, s.lean, false)?;
+            let targets = Targets::new(
+                &platform.device,
+                size,
+                s.lean,
+                false,
+                s.accumulate.is_some(),
+            )?;
+            s.history.next = 0;
             let tables = Tables::new(&platform.device, &s.assets, &s.slots, &targets)?;
             s.tables = tables;
             s.targets = targets;
@@ -415,7 +451,11 @@ mod tests {
         assert_eq!((row.row, row.wind_ns, row.pages_ns), (7, 101, 102));
         assert_eq!(row.passes_ns, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 55]);
         assert!(MeasuredFrame::from_intervals(0, &[1; 10]).is_err());
-        assert!(MeasuredFrame::from_intervals(0, &[1; 13]).is_err());
+        assert_eq!(row.history_ns, None);
+        let h = MeasuredFrame::from_intervals(9, &[101, 102, 1, 2, 3, 4, 5, 6, 7, 8, 33, 9, 10])?;
+        assert_eq!(h.history_ns, Some(33));
+        assert_eq!(h.passes_ns, [1, 2, 3, 4, 5, 6, 7, 8, 42, 10, 88]);
+        assert!(MeasuredFrame::from_intervals(0, &[1; 14]).is_err());
         Ok(())
     }
 

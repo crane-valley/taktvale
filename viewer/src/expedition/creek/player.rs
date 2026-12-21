@@ -15,7 +15,7 @@ use crate::{
 };
 use anyhow::Result;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -56,6 +56,7 @@ struct Player {
     smoke: bool,
     display: Display,
     recorder: RefCell<Option<Recorder>>,
+    cut: Cell<bool>,
     tour_at_start: bool,
     monitor: serde_json::Value,
 }
@@ -76,6 +77,7 @@ impl Player {
             display,
             mesh,
             recorder: RefCell::new(None),
+            cut: Cell::new(false),
             tour_at_start: tour,
             monitor: serde_json::Value::Null,
             site,
@@ -183,6 +185,7 @@ impl Screen<Client> for Player {
                 self.tour = key == Key::KeyT;
                 self.bookmark = None;
                 self.focus = [4., 0.];
+                self.cut.set(true);
                 self.tick = 0;
                 self.carry = 0;
                 self.paused = false;
@@ -218,6 +221,7 @@ impl Screen<Client> for Player {
                 if let Some(i) = choice
                     && let Some(&shot) = self.site.scene.cameras.values().nth(i)
                 {
+                    self.cut.set(true);
                     self.bookmark = Some(i);
                     self.take_over();
                     self.on_foot = false;
@@ -240,6 +244,9 @@ impl Screen<Client> for Player {
     }
     fn present(&self, gpu: &Client) -> Result<bool> {
         let now = Instant::now();
+        if self.cut.replace(false) {
+            gpu.reset_history();
+        }
         let moving = animate(&self.site, self.tick, self.focus);
         let frame = frame(&moving, self.lens(gpu.aspect()), self.tick);
         if let Some(request) = self.display.profile {

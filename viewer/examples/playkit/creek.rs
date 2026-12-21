@@ -85,19 +85,31 @@ fn launches(backend: Backend) -> BTreeMap<String, String> {
             payload::launcher("", &action, false, true),
         );
     }
-    let shoot = format!(
-        concat!(
-            "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\" || exit /b 1\r\n",
-            "set \"RANDOM=\"\r\nset \"album=Album-%RANDOM%-%RANDOM%\"\r\n",
-            ".\\taktvale-3d.exe {} --size 1080 album {} \"%album%\"\r\n",
-            "if errorlevel 1 (pause & exit /b 1)\r\n",
-            ".\\taktvale-3d.exe creek check \"%album%\"\r\n",
-            "if errorlevel 1 (pause & exit /b 1)\r\n",
-            "echo Open %album%\\REPORT.md to view the photographs.\r\npause\r\n"
-        ),
-        entry, PACK
-    );
-    files.insert("Shoot.cmd".into(), shoot);
+    if backend == Backend::Native {
+        let action = format!("{entry} --display {DISPLAY} --temporal wind play {PACK}");
+        files.insert(
+            "Temporal.cmd".into(),
+            payload::launcher("", &action, false, true),
+        );
+    }
+    let shoot = |height| {
+        format!(
+            concat!(
+                "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\" || exit /b 1\r\n",
+                "set \"RANDOM=\"\r\nset \"album=Album-%RANDOM%-%RANDOM%\"\r\n",
+                ".\\taktvale-3d.exe {} --size {} album {} \"%album%\"\r\n",
+                "if errorlevel 1 (pause & exit /b 1)\r\n",
+                ".\\taktvale-3d.exe creek check \"%album%\"\r\n",
+                "if errorlevel 1 (pause & exit /b 1)\r\n",
+                "echo Open %album%\\REPORT.md to view the photographs.\r\npause\r\n"
+            ),
+            entry, height, PACK
+        )
+    };
+    files.insert("Shoot.cmd".into(), shoot(1080));
+    if backend == Backend::Native {
+        files.insert("Shoot-4K.cmd".into(), shoot(2160));
+    }
     files
 }
 
@@ -271,7 +283,15 @@ mod tests {
     fn native_selects_d3d12_for_every_graphical_launcher_and_records_it() {
         let native = launches(Backend::Native);
         let reference = launches(Backend::Reference);
-        assert_eq!(native.len(), 5);
+        assert_eq!(native.len(), 7);
+        assert_eq!(
+            native["Shoot-4K.cmd"],
+            native["Shoot.cmd"].replace("--size 1080", "--size 2160")
+        );
+        assert_eq!(
+            native["Temporal.cmd"],
+            native["Start.cmd"].replace(" play ", " --temporal wind play ")
+        );
         for (name, original) in reference {
             assert_eq!(
                 native[&name],

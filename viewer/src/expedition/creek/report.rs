@@ -37,6 +37,22 @@ struct Evidence {
     pixels: String,
 }
 impl Plan {
+    fn check_history(&self, enabled: bool) -> Result<()> {
+        ensure!(
+            !enabled
+                || matches!(
+                    self,
+                    Self::Clip {
+                        stride: 1..=4,
+                        count: 2..,
+                        ..
+                    }
+                ),
+            "Wind history needs a clip of at least two frames with a stride of one to four ticks"
+        );
+        Ok(())
+    }
+
     fn schedule(&self, scene: &Scene, size: [u32; 2]) -> Result<Vec<Evidence>> {
         ensure!(
             matches!(
@@ -142,6 +158,22 @@ fn row(dir: &Path, item: &Evidence, size: [u32; 2]) -> Result<Vec<u8>> {
     capture::read_pixels(&path, &json!(item.pixels), size)
 }
 impl Report {
+    fn history(&self) -> Result<bool> {
+        let Some(mode) = self.renderer.as_ref().and_then(|r| r.get("temporal")) else {
+            return Ok(false);
+        };
+        ensure!(
+            mode == "wind-v1"
+                && self
+                    .renderer
+                    .as_ref()
+                    .and_then(|r| r.get("implementation"))
+                    .is_some_and(|v| v == "taktvale-d3d12"),
+            "Invalid temporal renderer record"
+        );
+        Ok(true)
+    }
+
     fn markdown(&self, changed: Option<usize>) -> String {
         let count = self.frames.len();
         let mut body = format!(
@@ -192,6 +224,7 @@ impl Report {
             "Invalid source record"
         );
         ensure!(look::verify(dir, &report.look)?, "Missing look");
+        report.plan.check_history(report.history()?)?;
         same_schedule(&report.frames, &report.plan.schedule(&scene, report.size)?)?;
         let mut images = 0;
         for file in fs::read_dir(dir)? {
@@ -232,6 +265,11 @@ pub fn retake(
     backend: Selection,
 ) -> Result<()> {
     let (before, original) = Report::read(from)?;
+    let backend = if backend.temporal.is_none() && before.history()? {
+        backend.with_history(Some(true))?
+    } else {
+        backend
+    };
     let scene = match override_scene {
         Some(_) => Scene::read(override_scene)?,
         None => original.clone(),
@@ -260,6 +298,7 @@ pub fn render(
     before: Option<(&Path, &Report, &Scene)>,
     backend: Selection,
 ) -> Result<()> {
+    plan.check_history(backend.temporal.unwrap_or(false))?;
     let mut frames = plan.schedule(&site.scene, size)?;
     if let Some((_, old, _)) = before {
         same_schedule(&old.frames, &frames)?;
@@ -340,6 +379,11 @@ mod tests {
             stride,
             camera: "walk".into(),
         };
+        assert!(clip(0, 2, 1).check_history(true).is_ok());
+        assert!(clip(0, 2, 4).check_history(true).is_ok());
+        assert!(clip(0, 2, 5).check_history(true).is_err());
+        assert!(clip(0, 1, 1).check_history(true).is_err());
+        assert!(Plan::Album { tick: 1 }.check_history(true).is_err());
         let jobs = |first, count, stride| clip(first, count, stride).schedule(&scene, hd);
         for args in [
             (0, 0, 1),

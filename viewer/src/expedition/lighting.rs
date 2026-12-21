@@ -276,16 +276,32 @@ impl Look {
     }
 }
 
+#[cfg(feature = "fir-creek")]
+fn creek_retake_source(args: &[String]) -> Option<&String> {
+    // Renderer and scene switches precede the verb. They must not reset the
+    // saved wind, lighting or effect recipe when reproducing a capture.
+    let [op, flags @ .., command, _, source, _] = args else {
+        return None;
+    };
+    let (pairs, rest) = flags.as_chunks::<2>();
+    (op == "creek"
+        && command == "retake"
+        && rest.is_empty()
+        && pairs.iter().all(|pair| {
+            matches!(
+                pair[0].as_str(),
+                "--scene" | "--backend" | "--validation" | "--dxc" | "--temporal"
+            )
+        }))
+    .then_some(source)
+}
+
 pub fn configure(args: &[String]) -> Result<&[String]> {
     let preset = match args {
         [flag, dir, rest @ ..] if flag == "--look" => Some((dir, rest)),
         [op, cmd, dir, _] if op == "look" && cmd == "retake" => Some((dir, args)),
         #[cfg(feature = "fir-creek")]
-        [op, cmd, _, dir, _] if op == "creek" && cmd == "retake" => Some((dir, args)),
-        #[cfg(feature = "fir-creek")]
-        [op, flag, _, cmd, _, dir, _] if op == "creek" && flag == "--scene" && cmd == "retake" => {
-            Some((dir, args))
-        }
+        [op, ..] if op == "creek" => creek_retake_source(args).map(|dir| (dir, args)),
         _ => None,
     };
     let (settings, rest) = if let Some((dir, rest)) = preset {
@@ -296,9 +312,7 @@ pub fn configure(args: &[String]) -> Result<&[String]> {
     } else {
         let parsed = Look::parse(args)?;
         #[cfg(feature = "fir-creek")]
-        if matches!(parsed.1,[op,cmd,..] if op=="creek"&&cmd=="retake")
-            || matches!(parsed.1,[op,flag,_,cmd,..] if op=="creek"&&flag=="--scene"&&cmd=="retake")
-        {
+        if creek_retake_source(parsed.1).is_some() {
             bail!("Place --look DIR before overrides when retaking a forest capture");
         }
         if matches!(parsed.1,[op,cmd,..] if op=="look"&&cmd=="retake") {
@@ -361,6 +375,32 @@ pub fn extend(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "fir-creek")]
+    #[test]
+    fn creek_retake_keeps_the_saved_look_across_renderer_options() {
+        let source = |line: &str| {
+            let args: Vec<_> = line.split_whitespace().map(str::to_owned).collect();
+            creek_retake_source(&args).cloned()
+        };
+        for flags in [
+            "",
+            "--scene other.json",
+            "--temporal off",
+            "--backend native --validation debug --scene other.json --temporal wind",
+            "--dxc compiler.dll --backend dx12",
+        ] {
+            let cmd = format!("creek {flags} retake pack saved new");
+            assert_eq!(source(&cmd).as_deref(), Some("saved"));
+        }
+        assert_eq!(source("creek --scene retake pack saved new"), None);
+        assert_eq!(source("creek shot retake pack saved new"), None);
+        assert_eq!(source("creek --backend native shot pack saved new"), None);
+        assert_eq!(
+            source("--wind gale creek --temporal off retake pack saved new"),
+            None
+        );
+    }
+
     #[test]
     fn specular_uses_an_active_field() {
         use Reflections::*;

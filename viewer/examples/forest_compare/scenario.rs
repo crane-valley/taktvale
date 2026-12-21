@@ -1,11 +1,12 @@
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
+const STABILITY_TEMPORAL_MODE: &str = "wind-v1";
 
 #[derive(Deserialize, PartialEq)]
 pub(super) struct ReportRenderer {
     #[serde(default)]
-    renderer: Value,
+    pub(super) renderer: Value,
     adapter: Value,
     #[serde(default)]
     backend: Value,
@@ -177,6 +178,18 @@ pub(super) fn compare(
 ) -> Result<Pair> {
     let a = base.check(size).context("Base renderer metadata")?;
     let b = other.check(size).context("Other renderer metadata")?;
+    ensure!(
+        base.renderer.get("temporal") == other.renderer.get("temporal"),
+        "Temporal rendering modes differ"
+    );
+    if let Some(mode) = base.renderer.get("temporal") {
+        ensure!(
+            mode == STABILITY_TEMPORAL_MODE
+                && a.implementation == Some("taktvale-d3d12")
+                && b.implementation == a.implementation,
+            "Invalid temporal renderer"
+        );
+    }
     let recorded_both = !a.target.is_null() && !b.target.is_null();
     if recorded_both {
         for key in ["kind", "format", "srgb", "sample_count"] {
@@ -227,6 +240,7 @@ pub(super) fn compare(
             "render_configuration":if recorded_both {"matched"} else {"metadata_unavailable_on_at_least_one_side"},
             "target_format":if recorded_both {&a.target["format"]} else {&Value::Null},
             "target_srgb":if recorded_both {&a.target["srgb"]} else {&Value::Null},
+            "temporal":base.renderer["temporal"],
             "scene_msaa":if recorded_both {a.scene_msaa} else {&Value::Null},
             "adapter_model":if model_differs {"different"} else if pci_known {"matched_name_and_pci_ids"} else {"matched_name_only"},
             "driver_fields":driver_evidence,
@@ -234,6 +248,63 @@ pub(super) fn compare(
         base: base.provenance(&a),
         other: other.provenance(&b),
     })
+}
+
+pub(super) fn stability(
+    subject: &ReportRenderer,
+    reference: &ReportRenderer,
+    a_size: [u32; 2],
+    b_size: [u32; 2],
+) -> Result<Value> {
+    let a = subject.check(a_size).context("Subject renderer metadata")?;
+    let b = reference
+        .check(b_size)
+        .context("Reference renderer metadata")?;
+    ensure!(
+        subject.identifies_build() && reference.identifies_build(),
+        "Stability requires renderer, adapter and compiler identities"
+    );
+    ensure!(
+        a.target["srgb"] == true && b.target["srgb"] == true,
+        "Stability requires sRGB render targets"
+    );
+    ensure!(
+        reference.renderer.get("temporal").is_none(),
+        "Reference must have no temporal mode"
+    );
+    let temporal = subject.renderer.get("temporal");
+    if let Some(mode) = temporal {
+        ensure!(
+            mode == STABILITY_TEMPORAL_MODE && a.implementation == Some("taktvale-d3d12"),
+            "Unsupported subject temporal mode"
+        );
+    }
+    let normalize = |renderer: &Value| -> Result<Value> {
+        let mut renderer = renderer.clone();
+        let fields = renderer
+            .as_object_mut()
+            .context("Missing renderer record")?;
+        fields.remove("temporal");
+        let target = fields
+            .get_mut("target")
+            .and_then(Value::as_object_mut)
+            .context("Missing renderer target")?;
+        if let Some(size) = target.get_mut("size") {
+            ensure!(!size.is_null(), "Invalid explicit renderer target size");
+            // check() has already compared this size with its own clip.
+            *size = json!("validated_capture_size");
+        }
+        Ok(renderer)
+    };
+    ensure!(
+        subject.adapter == reference.adapter
+            && subject.backend == reference.backend
+            && subject.driver == reference.driver
+            && subject.driver_info == reference.driver_info
+            && normalize(&subject.renderer)? == normalize(&reference.renderer)?,
+        "Renderer, target, compiler or adapter evidence differs"
+    );
+    Ok(temporal.cloned().unwrap_or(Value::Null))
 }
 
 fn compatible<T: PartialEq>(a: Option<T>, b: Option<T>, key: &str) -> Result<Option<T>> {
@@ -276,4 +347,62 @@ fn backend(value: &Value) -> Result<Option<&str>> {
         "Dx12" | "D3D12" => "D3D12",
         _ => name,
     }))
+}
+
+#[cfg(test)]
+mod stability_tests {
+    use super::*;
+
+    fn render(size: [u32; 2]) -> Value {
+        json!({
+            "adapter":"device",
+            "renderer":{
+                "implementation":"taktvale-d3d12","compiler":{"name":"offline-dxc","output":"DXIL"},
+                "adapter":{"backend":"D3D12","name":"device","vendor":1,"device":2,"driver_info":"v1"},
+                "scene_msaa":4,"target":{"kind":"offscreen","format":"Rgba8UnormSrgb","srgb":true,
+                    "sample_count":1,"size":size}
+            }
+        })
+    }
+
+    fn compare(a: &Value, b: &Value) -> Result<Value> {
+        stability(
+            &serde_json::from_value(a.clone())?,
+            &serde_json::from_value(b.clone())?,
+            [1920, 1080],
+            [3840, 2160],
+        )
+    }
+
+    #[test]
+    fn accepts_spatial_reference_and_current_wind_mode_only_on_subject() {
+        let mut a = render([1920, 1080]);
+        let mut b = render([3840, 2160]);
+        assert!(compare(&a, &b).unwrap().is_null());
+        a["renderer"]["temporal"] = json!("wind-v1");
+        assert_eq!(compare(&a, &b).unwrap(), "wind-v1");
+        b["renderer"]["temporal"] = json!("wind-v1");
+        assert!(compare(&a, &b).is_err());
+        b["renderer"].as_object_mut().unwrap().remove("temporal");
+        a["renderer"]["temporal"] = json!("unknown");
+        assert!(compare(&a, &b).is_err());
+    }
+
+    #[test]
+    fn rejects_changed_compiler_adapter_target_or_driver() {
+        let a = render([1920, 1080]);
+        let b = render([3840, 2160]);
+        for difference in [
+            "/renderer/compiler/output",
+            "/renderer/adapter/device",
+            "/renderer/adapter/driver_info",
+            "/renderer/target/srgb",
+            "/renderer/target/size",
+            "/renderer/scene_msaa",
+        ] {
+            let mut other = b.clone();
+            *other.pointer_mut(difference).unwrap() = json!("different");
+            assert!(compare(&a, &other).is_err(), "{difference}");
+        }
+    }
 }

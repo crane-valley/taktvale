@@ -18,6 +18,7 @@ forest_sources!(
     "gpu/woodland/layers.wgsl",
     "gpu/woodland/indirect.wgsl",
     "gpu/woodland/finish.wgsl",
+    "gpu/woodland/history.wgsl",
     "particles.wgsl",
     "gpu/woodland/embers.wgsl",
 );

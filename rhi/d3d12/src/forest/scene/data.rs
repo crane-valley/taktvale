@@ -407,7 +407,13 @@ impl SlotData {
             capacity,
         })
     }
-    pub fn write(&mut self, d: &ID3D12Device, frame: &Frame<'_>, first: bool) -> Result<()> {
+    pub fn write(
+        &mut self,
+        d: &ID3D12Device,
+        frame: &Frame<'_>,
+        first: bool,
+        history: Option<&mut history::History>,
+    ) -> Result<()> {
         let count = if first { CAMERAS } else { 4 };
         ensure!(frame.cameras.len() == count, "Unexpected camera count");
         let mut data = [0u8; CAMERA_STEP * CAMERAS];
@@ -415,6 +421,9 @@ impl SlotData {
             ensure!(bytes.len() == CAMERA_BYTES, "Unexpected camera size");
             let offset = view * CAMERA_STEP;
             data[offset..offset + CAMERA_BYTES].copy_from_slice(bytes);
+        }
+        if let Some(history) = history {
+            history.prepare(&mut data[..CAMERA_STEP]);
         }
         fill(&self.uniforms, &data[..count * CAMERA_STEP])?;
         check_jobs(frame.jobs, frame.sprites)?;

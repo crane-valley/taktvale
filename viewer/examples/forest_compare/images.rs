@@ -1,5 +1,6 @@
 use crate::experiment::{Inputs, Subject};
 use crate::scenario::{self, ReportRenderer};
+use crate::stability::{Metrics, Roi, luminance};
 use crate::{
     close, digest, directory, id, local_name, look_settings, read_bytes, read_json, sha256,
 };
@@ -91,12 +92,7 @@ pub(super) fn compare(
     }
     subject.check(inputs(&a), inputs(&b))?;
     let scenario = scenario::compare(&a.renderer, &b.renderer, a.size, false)?;
-    for (i, (a, b)) in a.frames.iter().zip(&b.frames).enumerate() {
-        ensure!(
-            a.file == b.file && a.tick == b.tick && a.camera == b.camera && close(&a.lens, &b.lens),
-            "Filename, tick, camera or lens differs at frame {i}"
-        );
-    }
+    matched_frames(&a, &b)?;
     let output = heatmaps
         .map(|path| output_directory(path, &base, &other))
         .transpose()?;
@@ -198,6 +194,77 @@ pub(super) fn compare(
         report.flush()?;
     }
     Ok(comparison)
+}
+
+pub(super) fn stability(
+    subject: &Path,
+    reference: &Path,
+    roi: Option<&std::ffi::OsStr>,
+) -> Result<Value> {
+    let subject = directory(subject)?;
+    let reference = directory(reference)?;
+    let a = load(&subject).context("Subject capture")?;
+    let b = load(&reference).context("Reference capture")?;
+    ensure!(
+        matches!(a.plan, Plan::Clip { .. })
+            && a.plan == b.plan
+            && a.frames.len() == b.frames.len()
+            && a.frames.len() >= 2,
+        "Stability requires matching clips with at least two frames"
+    );
+    ensure!(
+        a.size.map(|n| n * 2) == b.size,
+        "Reference dimensions must be exactly twice the subject"
+    );
+    ensure!(
+        a.scene_sha256 == b.scene_sha256
+            && a.directory_sha256 == b.directory_sha256
+            && a.binary == b.binary
+            && a.shader == b.shader
+            && a.look == b.look,
+        "Scene, pack, executable, shader or look evidence differs"
+    );
+    digest(&a.look["cover_shader"]).context("Missing cover shader identity")?;
+    let temporal = scenario::stability(&a.renderer, &b.renderer, a.size, b.size)?;
+    let Plan::Clip { stride, .. } = &a.plan else {
+        unreachable!()
+    };
+    ensure!(
+        temporal.is_null() || *stride <= 4,
+        "Temporal clips require a stride of at most four ticks to reuse history"
+    );
+    matched_frames(&a, &b)?;
+    let roi = Roi::parse(roi, a.size)?;
+    let mut result = Metrics::new(roi);
+    for (left, right) in a.frames.iter().zip(&b.frames) {
+        // The full decoded image is dropped after extracting each luma ROI.
+        let left = luminance(&read_frame(&subject, left, a.size)?, a.size[0], roi, 1);
+        let right = luminance(&read_frame(&reference, right, b.size)?, b.size[0], roi, 2);
+        result.frame(&left, &right);
+    }
+    Ok(json!({
+        "version":1,"comparison":"stability","status":"compared",
+        "channel_units":"linear_srgb_luminance","pixel_quantile_bin_width":1./4096.,
+        "conditions":{"subject_size":a.size,"reference_size":b.size,"roi":roi.coordinates(),
+            "matched_frames":a.frames.len(),"camera":a.frames[0].camera,"stride":stride,
+            "look":a.look,"subject_renderer":a.renderer.renderer,"reference_renderer":b.renderer.renderer,
+            "first_tick":a.frames[0].tick,"last_tick":a.frames.last().unwrap().tick,
+            "scene_sha256":a.scene_sha256,"directory_sha256":a.directory_sha256,
+            "binary":a.binary,"shader":a.shader,"cover_shader":a.look["cover_shader"],
+            "subject_temporal":temporal,"reference_temporal":null,
+            "reference_filter":"2x2_box_linear_light"},
+        "metrics":result.report()
+    }))
+}
+
+fn matched_frames(a: &Capture, b: &Capture) -> Result<()> {
+    for (i, (a, b)) in a.frames.iter().zip(&b.frames).enumerate() {
+        ensure!(
+            a.file == b.file && a.tick == b.tick && a.camera == b.camera && close(&a.lens, &b.lens),
+            "Filename, tick, camera or lens differs at frame {i}"
+        );
+    }
+    Ok(())
 }
 
 fn load(path: &Path) -> Result<Capture> {

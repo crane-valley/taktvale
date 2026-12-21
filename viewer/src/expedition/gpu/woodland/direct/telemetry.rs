@@ -25,6 +25,8 @@ struct Row {
 struct Intervals {
     wind_ns: u64,
     mesh_ns: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history_ns: Option<u64>,
     including_transfers_ns: u64,
 }
 
@@ -76,6 +78,7 @@ impl Stream {
         item.gpu = Some(Intervals {
             wind_ns: frame.wind_ns,
             mesh_ns: frame.pages_ns,
+            history_ns: frame.history_ns,
             including_transfers_ns: frame.wind_ns + frame.pages_ns + frame.passes_ns[10],
         });
         Ok(())
@@ -108,6 +111,7 @@ impl Stream {
                 "cpu_ns":{"prepare":cpu(|r|r.prepare_ns),"upload":cpu(|r|r.upload_ns),
                     "index":cpu(|r|r.index_ns),"encode":cpu(|r|r.encode_ns),"frame":cpu(|r|r.frame_ns)},
                 "gpu_ns":{"wind":gpu(|g|g.wind_ns),"mesh":gpu(|g|g.mesh_ns),
+                    "history":rows.iter().map(|r|r.gpu.as_ref()?.history_ns).collect::<Option<Vec<_>>>().map(distribution),
                     "including_transfers":gpu(|g|g.including_transfers_ns)}
             })
         };
@@ -153,6 +157,7 @@ mod tests {
             row,
             wind_ns: 1,
             pages_ns: row as u64,
+            history_ns: None,
             passes_ns,
         }
     }
@@ -184,6 +189,7 @@ mod tests {
         let report = s.finish()?;
         assert_eq!(report["with_upload"], json!({"frames":0}));
         assert!(report["without_upload"]["gpu_ns"]["mesh"].is_null());
+        assert!(report["without_upload"]["gpu_ns"]["history"].is_null());
         assert!(report["samples"][0]["gpu"].is_null());
         assert!(stream(true).finish().is_err());
         Ok(())
