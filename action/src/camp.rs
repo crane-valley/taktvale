@@ -4,6 +4,7 @@ pub use economy::Ledger;
 mod order;
 pub use order::Progress;
 mod regions;
+pub mod store;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;

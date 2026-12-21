@@ -4,8 +4,9 @@
 
 Build the [Rust action CLI](development.md) in `action`. The following
 commands assume `taktvale` is on your path. Use the [editable plan](../action/examples/alder-reach.json)
-or the embedded sample. Everything here runs in memory. No tool in this
-group reads or modifies a save directory.
+or the embedded sample. The commands in this section run in memory.
+Use the separate [settlement host](settlement-storage.md) to publish,
+recover or transfer a settlement.
 
 ```sh
 taktvale camp sample
@@ -142,4 +143,5 @@ private counters and queues omitted from the compact inspection view.
 generation rollover, interrupted delivery, resource accounting under
 12,000 repeat submissions, loading the two side chunks of a diagonal
 crossing, deferred regrowth and wake-up. These are executable checks.
-The store must still be tested independently across process termination.
+The [storage checks](settlement-storage.md#recovery-checks) interrupt a
+separate writer process at publication and notification boundaries.
