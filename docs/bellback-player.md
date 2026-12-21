@@ -27,6 +27,21 @@ rise for a crash and the bell rocks for a ripple. Keep using the ground
 markers and contact view for range. The [character study](character-art.md#bellback)
 provides four local views with no fight in progress.
 
+Each fighter leaves a narrow trail along up to six recorded blade
+positions. The trail never connects two attack windows. A confirmed
+strike adds a short spark burst from inside the two overlapping spheres.
+A light can follow the impact for six ticks, subject to the moving light
+budget. A rejected overlap emits no new burst. The same replay rebuilds
+the trails and lamps on resume. Contact mode omits the fighter trails
+and sparks. A white cross marks each accepted contact for a single tick.
+Orange and blue segments connect it to the attack and target centres.
+
+Follow the chevrons to read sweep direction. The bright edge follows the
+current attack sample. The descending lantern marks a crash. A ring of
+spikes marks the moving wave. The painted guides are cues, and the 3D
+contact spheres determine damage. Use the [contact scan](cameras.md#find-a-combat-contact)
+to pick an angle around a specific hit from an input recording.
+
 A local run controls the first of four fighters by default. The other
 three use the [script and controllers](bellback.md). Append `--scene FILE`
 to start a new encounter from edited JSON. The sample includes a scheduled

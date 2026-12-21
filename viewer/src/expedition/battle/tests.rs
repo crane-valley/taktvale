@@ -87,12 +87,22 @@ fn resume_restores_poses_and_recent_impacts_before_manual_control() -> Result<()
     }
     let stride = game.stride;
     let impacts = game.effects.len();
+    let moving = game.bodies(Mode::Colour);
     assert!(impacts >= 2);
     let mut resumed = Battle::new(setup(None)?)?;
     resumed.load(game.timeline, true)?;
     assert_eq!(resumed.tick(), 143);
     assert_eq!(resumed.effects.len(), impacts);
     assert_eq!(resumed.stride, stride);
+    let restored = resumed.bodies(Mode::Colour);
+    assert!(restored.data == moving.data);
+    assert_eq!(restored.lights.len(), moving.lights.len());
+    for (a, b) in restored.lights.iter().zip(&moving.lights) {
+        assert_eq!(
+            (a.at, a.radius, a.tint, a.intensity),
+            (b.at, b.radius, b.tint, b.intensity)
+        );
+    }
     let mut spec = setup(None)?;
     spec.ticks = 1;
     spec.offline.clear();
@@ -224,6 +234,52 @@ fn live_guardian_tracks_all_crown_positions_and_rests_after_defeat() -> Result<(
     }
     assert!(spent);
     assert_eq!(heights.len(), 2);
+    assert_eq!(game.timeline.digest(), SAMPLE_DIGEST);
+    Ok(())
+}
+
+#[test]
+fn inspect_each_spark_against_the_reported_overlap() -> Result<()> {
+    use taktvale_action::hunt::{Decision, Hunt};
+    let spec = setup(None)?;
+    let mut trace = Hunt::new(spec.clone())?;
+    let mut game = Battle::new(spec)?;
+    game.demo = true;
+    let mut observed = 0;
+    while !game.finished() {
+        game.step()?;
+        let tick = game.display_tick();
+        let (_, checks) = trace.inspect(game.timeline.orders(tick)?)?;
+        let mut sparks = game.effects.iter().filter(|v| v.tick == tick);
+        for check in checks.iter().filter(|c| c.result == Decision::Hit) {
+            let hit = sparks.next().unwrap();
+            assert_eq!(hit.contact.zone, check.candidate.zone);
+            assert_eq!(hit.damage, check.candidate.damage);
+            for s in [check.weapon, check.hurt] {
+                let d = (hit.contact.point - units(s.at)).length();
+                assert!(d <= s.radius as f32 / 4096. + 1e-5);
+            }
+            observed += 1;
+        }
+        assert!(sparks.next().is_none());
+        if tick == 63 {
+            assert!(checks.iter().any(|c| c.result == Decision::AlreadyHit));
+        }
+        if !checks.is_empty() || !game.effects.is_empty() {
+            let drawn = game.bodies(Mode::Colour);
+            assert!(drawn.lights.len() <= 8);
+            assert!(drawn.count() < 110_000);
+            assert!(
+                drawn
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|n| f32::from_ne_bytes(*n).is_finite())
+            );
+        }
+    }
+    assert!(observed >= 100);
     assert_eq!(game.timeline.digest(), SAMPLE_DIGEST);
     Ok(())
 }

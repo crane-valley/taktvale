@@ -1,10 +1,13 @@
 pub(crate) mod arena;
 pub(crate) mod beast;
 mod benchmark;
+mod cues;
 mod models;
 mod numbers;
 mod online;
 mod still;
+mod streak;
+mod tells;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -72,6 +75,7 @@ struct Battle {
     hud: u8,
     scenery: Mesh,
     effects: Vec<models::Effect>,
+    trails: [streak::Trail; 4],
     stride: [f32; 4],
 }
 
@@ -97,6 +101,7 @@ impl Battle {
             hud: 0,
             scenery: arena::make()?,
             effects: Vec::new(),
+            trails: Default::default(),
             stride: [0.; 4],
         })
     }
@@ -130,6 +135,7 @@ impl Battle {
         self.paused = false;
         self.stride = [0.; 4];
         self.effects.clear();
+        self.trails = Default::default();
         self.blur();
         if !demo {
             self.tape = None;
@@ -206,7 +212,7 @@ impl Battle {
     }
     fn apply(&mut self, orders: Orders) -> Result<()> {
         let before = self.timeline.hunt().state().members;
-        self.timeline.commit(orders)?;
+        let checks = self.timeline.commit_inspected(orders)?;
         for (i, m) in self.timeline.hunt().state().members.iter().enumerate() {
             let d = units(m.body.feet().world()) - units(before[i].body.feet().world());
             let step = d.0.hypot(d.2);
@@ -219,7 +225,7 @@ impl Battle {
         if self.locked && self.camera.view == View::Orbit {
             self.face_enemy();
         }
-        self.highlight();
+        self.highlight(&checks);
         Ok(())
     }
     fn finished(&self) -> bool {
@@ -471,6 +477,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut autoplay = false;
     let mut seat_set = false;
     match args {
+        [op, rest @ ..] if op == "cues" => return cues::run(rest),
         [op, n] if op == "benchmark" => return benchmark::run(n.parse()?),
         [op, a, b] if op == "compare" => return still::compare(Path::new(a), Path::new(b), false),
         [op, flag, a, b] if op == "compare" && flag == "--portable" => {

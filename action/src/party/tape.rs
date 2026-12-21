@@ -1,5 +1,5 @@
 use super::*;
-use crate::hunt::{MAX_BYTES, MAX_TICKS};
+use crate::hunt::{Check, MAX_BYTES, MAX_TICKS};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -74,11 +74,21 @@ impl Timeline {
     pub fn commit(&mut self, orders: Orders) -> io::Result<[u8; 4]> {
         let record = encode_turn(orders)?;
         let events = self.hunt.step(orders).map_err(reject)?;
+        self.append(orders, record, events);
+        Ok(record)
+    }
+    /// Commit the same turn and expose the contact checks before damage removes a swing.
+    pub fn commit_inspected(&mut self, orders: Orders) -> io::Result<Vec<Check>> {
+        let record = encode_turn(orders)?;
+        let (events, checks) = self.hunt.inspect(orders).map_err(reject)?;
+        self.append(orders, record, events);
+        Ok(checks)
+    }
+    fn append(&mut self, orders: Orders, record: [u8; 4], events: Events) {
         self.transcript.add(orders, self.hunt.state(), &events);
         self.rows.extend_from_slice(&record);
         self.prefixes.push(self.transcript.fingerprint());
         self.events = events;
-        Ok(record)
     }
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let mut out = BufWriter::new(File::create_new(path)?);
@@ -128,6 +138,44 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inspecting_contacts_preserves_every_turn_and_the_complete_record() {
+        use crate::hunt::{Decision, SAMPLE};
+        let spec = Script::read(SAMPLE.as_bytes()).unwrap();
+        let mut reference = Timeline::new(spec.clone()).unwrap();
+        let mut instrumented = Timeline::new(spec).unwrap();
+        let mut hits = 0;
+        let mut repeated = 0;
+        while !reference.complete() {
+            let orders = reference.hunt().scripted();
+            reference.commit(orders).unwrap();
+            let checks = instrumented.commit_inspected(orders).unwrap();
+            let accepted = checks
+                .iter()
+                .filter(|c| c.result == Decision::Hit)
+                .map(|c| c.candidate)
+                .collect::<Vec<_>>();
+            hits += accepted.len();
+            repeated += checks
+                .iter()
+                .filter(|c| c.result == Decision::AlreadyHit)
+                .count();
+            assert_eq!(accepted, reference.last().strikes);
+            assert_eq!(reference.last(), instrumented.last());
+            assert_eq!(reference.fingerprint(), instrumented.fingerprint());
+        }
+        assert!(hits > 0 && repeated > 0);
+        assert!(
+            instrumented
+                .commit_inspected(reference.orders(0).unwrap())
+                .is_err()
+        );
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        reference.write(&mut a).unwrap();
+        instrumented.write(&mut b).unwrap();
+        assert_eq!(a, b);
+    }
     #[test]
     fn interrupted_and_changed_recordings_are_rejected() {
         let mut t = Timeline::new(Script::read(crate::hunt::SAMPLE.as_bytes()).unwrap()).unwrap();

@@ -96,6 +96,11 @@ pub struct Take {
     pub lens: Lens,
 }
 impl Plan {
+    pub fn uses(&self, name: &str) -> bool {
+        self.shots
+            .iter()
+            .any(|s| s.eye.anchor == name || s.target.anchor == name)
+    }
     pub fn read(path: &Path) -> Result<Self> {
         let mut bytes = Vec::new();
         File::open(path)?
@@ -157,7 +162,7 @@ impl Plan {
         Ok(Some(plan))
     }
 }
-fn bindings(anchors: &Anchors) -> Value {
+pub fn bindings(anchors: &Anchors) -> Value {
     json!(
         anchors
             .iter()
@@ -223,7 +228,8 @@ pub fn example(scene: &str) -> Result<()> {
     let data = match scene {
         "hunt" => include_str!("../../cameras/hunt.json"),
         "tor" => include_str!("../../cameras/tor.json"),
-        _ => bail!("Choose hunt or tor"),
+        "impact" => include_str!("../../cameras/impact.json"),
+        _ => bail!("Choose hunt, impact or tor"),
     };
     println!("{}", data.trim());
     Ok(())
@@ -240,6 +246,7 @@ mod tests {
         for config in [
             include_str!("../../cameras/hunt.json"),
             include_str!("../../cameras/tor.json"),
+            include_str!("../../cameras/impact.json"),
         ] {
             let p = serde_json::from_str::<Plan>(config)
                 .unwrap()
