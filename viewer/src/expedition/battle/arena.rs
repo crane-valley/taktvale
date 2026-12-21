@@ -104,8 +104,10 @@ fn arch(m: &mut Mesh, p: V, right: V, front: V) {
     );
 }
 
-pub fn make() -> Mesh {
-    let mut m = Mesh::default();
+pub fn make() -> anyhow::Result<Mesh> {
+    Ok(crate::stream::load(crate::stream::Scene::Hunt)?.unwrap_or_else(|| build(Mesh::default())))
+}
+pub fn build(mut m: Mesh) -> Mesh {
     let mut rng = Noise::seed(713);
     m.sky();
     world::ranges(&mut m, &mut rng, V::default());

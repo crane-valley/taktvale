@@ -59,6 +59,9 @@ pub fn save(mut battle: Battle, tick: u32, path: &Path) -> Result<()> {
             ("depth", Mode::Depth),
         ] {
             let bytes = battle.render(mode, aspect, |frame| gpu.pixels(&frame))?;
+            if let Some(view) = gpu.stream_view().as_object() {
+                manifest["geometry"][label] = json!(view);
+            }
             let file = format!("{label}-{name}.png");
             png(&path.join(&file), &bytes)?;
             manifest["images"][file] = json!(format!("{:x}", Sha256::digest(bytes)));

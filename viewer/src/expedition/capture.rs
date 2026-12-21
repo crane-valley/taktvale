@@ -86,7 +86,7 @@ fn cameras(room: &Room, stage: &Stage, play: &Play, view: View) -> Lens {
 
 pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
     let play = Play::sample(room, tick)?;
-    let stage = Stage::build(room);
+    let stage = Stage::build(room)?;
     let gpu = pollster::block_on(Gpu::new(None, &stage.geometry))?;
     let info = &gpu.info;
     fs::create_dir(path).context("Capture destination must be a new directory")?;
@@ -127,6 +127,9 @@ pub fn capture(room: &Room, tick: u32, path: &Path) -> Result<()> {
             })?;
             png(&path.join(&name), &pixels)?;
             manifest["images"][&name] = json!(digest(&pixels));
+            if let Some(view) = gpu.stream_view().as_object() {
+                manifest["geometry"][label] = json!(view);
+            }
         }
     }
     ensure!(
@@ -174,7 +177,7 @@ fn load(path: &Path) -> Result<Value> {
         v["layout"] == room.layout_id() && v["frame"] == play.record(),
         "Capture disagrees with replay"
     );
-    let stage = Stage::build(&room);
+    let stage = Stage::build(&room)?;
     ensure!(v["origin"] == json!(stage.origin), "Inconsistent origin");
     for (label, view) in CAMERAS {
         let expected = cameras(&room, &stage, &play, view).record();
@@ -248,7 +251,7 @@ pub fn compare_frames(
         "Different cameras"
     );
     ensure!(
-        left["presentation"] == right["presentation"],
+        left["presentation"] == right["presentation"] && left["geometry"] == right["geometry"],
         "Incompatible presentation options"
     );
     if !portable {

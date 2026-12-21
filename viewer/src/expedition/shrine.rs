@@ -1,12 +1,22 @@
+use crate::stream::Grade;
 use crate::{math::*, mesh::*};
 
 pub fn eaves(m: &mut Mesh, p: V, right: V, front: V, span: f32) {
+    m.patch(span * 0.046, |m, grade| {
+        roof(m, p, right, front, span, grade)
+    })
+}
+fn roof(m: &mut Mesh, p: V, right: V, front: V, span: f32, grade: Grade) {
     let at = |t: f32, s: f32| {
         p + right * span * t
             + front * s * (span * 0.169)
             + Y * span * (0.175 * t.powi(4) + 0.139 * (1. - s.abs()).powi(2))
     };
-    let tiles = 36;
+    let tiles = match grade {
+        Grade::Base => 8,
+        Grade::Middle => 16,
+        _ => 36,
+    };
     for j in 0..tiles {
         let x = j as f32 * 2. / tiles as f32 - 1.;
         let next = x + 2. / tiles as f32;
@@ -21,7 +31,9 @@ pub fn eaves(m: &mut Mesh, p: V, right: V, front: V, span: f32) {
                     colour,
                     STONE,
                 );
-                m.rod(at(x, a), at(x, b), span * 0.005, 0x386677, STONE);
+                if grade != Grade::Base {
+                    m.rod(at(x, a), at(x, b), span * 0.005, 0x386677, STONE);
+                }
             }
             let a = at(x, sign);
             let b = at(next, sign);
