@@ -402,7 +402,11 @@ pub(super) fn record(
     let gi = frame.bounce_passes.unwrap_or(0) as usize;
     ensure!(gi <= 2, "Invalid bounce pass count");
     s.slots[i].write(d, frame, !s.targets.lights_ready)?;
+    let time = options.timestamp_row.is_some();
+    mark(slot, time);
     s.targets.inputs(i, slot, frame.wind)?;
+    mark(slot, time);
+    s.pages.measuring = options.measure_stream;
     packets(d, slot, s, frame)?;
     let ctx = ContextState {
         slots: &s.slots[i],
@@ -419,7 +423,6 @@ pub(super) fn record(
         slot.list
             .SetDescriptorHeaps(&[Some(ctx.tables.heap.raw.clone())]);
     }
-    let time = options.timestamp_row.is_some();
     mark(slot, time);
     if frame.sprites > 0 {
         ctx.simulate(&slot.list, t, i, (frame.jobs.len() / JOB_BYTES) as u32);

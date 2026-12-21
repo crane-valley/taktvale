@@ -28,14 +28,25 @@ pub(crate) struct NativeDraw<'a> {
     pub(crate) instances: Range<u32>,
 }
 
+#[derive(Default, Clone, Copy, serde::Serialize)]
+pub(crate) struct Activity {
+    pub pending: usize,
+    pub worker_pages: u64,
+    pub worker_ns: u64,
+    pub accepted_bytes: u64,
+    pub fallback_instances: u64,
+}
+
 pub(crate) struct Native {
     core: Core<Cpu>,
+    pub activity: Activity,
 }
 
 impl Native {
     pub(crate) fn new(lean: bool, site: &Site) -> Result<Self> {
         Ok(Self {
             core: Core::new(Cpu, lean, site)?,
+            activity: Activity::default(),
         })
     }
 
@@ -46,7 +57,18 @@ impl Native {
         reflect: bool,
         settle: bool,
     ) -> Result<()> {
-        self.core.prepare(site, view, reflect, settle)
+        let before = &self.core.resident;
+        let (pages, fallbacks) = (before.asynchronous, before.fallbacks);
+        self.core.prepare(site, view, reflect, settle)?;
+        let after = &self.core.resident;
+        self.activity = Activity {
+            pending: after.pending.len(),
+            worker_pages: after.asynchronous - pages,
+            worker_ns: after.worker_ns,
+            accepted_bytes: after.just_read,
+            fallback_instances: after.fallbacks - fallbacks,
+        };
+        Ok(())
     }
 
     pub(crate) fn triangles(&self) -> [u64; 4] {

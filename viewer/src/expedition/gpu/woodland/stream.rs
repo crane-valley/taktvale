@@ -4,7 +4,7 @@ use crate::forest_pack::{Group, Page, STRIDE};
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
 mod native;
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
-pub(crate) use native::{Native, NativeDraw};
+pub(crate) use native::{Activity, Native, NativeDraw};
 mod paging;
 mod prepare;
 use paging::Resident;

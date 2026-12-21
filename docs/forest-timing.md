@@ -68,7 +68,9 @@ taktvale-3d creek --size 1080 --fps unlimited --profile 600 play "$HOME/fir-cree
 - Each run accepts 16 through 3600 frames. A warmup clears startup work
   with one wait. Queued and window runs finish the outstanding work once
   at the end. The window relies on surface backpressure during the run.
-  Normal play requests no timestamp features or query buffers.
+  Normal wgpu play requests no timestamp features or query buffers.
+  The native queue allocates a query heap per slot but writes no marks
+  during ordinary play.
 
 ## Interpret the JSON
 
@@ -81,10 +83,10 @@ ceiling. The requested size can differ from the actual render extent.
 
 | Field | Interpretation |
 | --- | --- |
-| `elapsed_ns`, `drain_ns`, `fps` | Wall time from the first measured frame through the last completion, final wait and total throughput. Excludes JSON generation and query readback. |
+| `elapsed_ns`, `drain_ns`, `fps` | Wall time from the first measured frame through the last completion, final wait and total throughput. Excludes final JSON generation. Native slot waits include retirement and timestamp readback. |
 | `frame_start_fps` | Starts per second over the N−1 measured intervals. Use this for window cadence. |
 | `cpu_ns` | Frame start interval, camera and scene preparation, slot wait, surface acquisition, command encoding including streaming and uploads, submission, present call, explicit completion wait and total CPU wall time inside the frame. |
-| `gpu_ns` | Per-pass elapsed GPU time in ns and total time between the first and last marks. |
+| `gpu_ns` | Per-pass elapsed GPU time in ns and the sum of the ten rendering stages. |
 | `warmup`, `samples` | Separate first frame and measured rows. Use `gpu_columns` and `triangle_columns` to decode the arrays. Triangles describe submissions before rasterization. |
 | `examples`, `acquire_skips` | Selected streaming counters and recoverable surface acquisition failures. |
 
@@ -96,7 +98,7 @@ separate measurements. Only compare equal passes, content, camera
 ticks, sizes, lighting and effect settings. Use the
 [comparison protocol](windows-renderer.md#capture-protocol).
 
-Timestamps require both query and encoder timestamp features. Each
+On wgpu, timestamps require both query and encoder timestamp features. Each
 frame resolves its own aligned range. After the run a single asynchronous
 map reads those ranges. Subtract counters before applying the
 [queue period](https://docs.rs/wgpu/26.0.1/wgpu/struct.Queue.html#method.get_timestamp_period).
@@ -105,6 +107,61 @@ Reversed counters and zero-length frames yield null rows.
 is `unsupported`, GPU summaries and row times are null and the CPU
 report remains available. `--no-timestamps` explicitly exercises the
 CPU-only path and reports `disabled`.
+
+## Streaming on the direct queue
+
+The native [D3D12 player](direct-forest.md) adds `direct.streaming` to
+the same serial, queued and window traces. Look at `with_upload` and
+`without_upload` separately. The first upload of a mesh page can happen
+several frames after it reaches the CPU cache. Compare the number of
+frames and bytes in each group before interpreting quantiles. Empty
+groups contain just a zero frame count.
+
+Join `direct.streaming.samples[i]` to `samples[i]` by position. A displayed
+frame may repeat a simulation tick. Both arrays exclude their own
+`warmup` row. All times are nanoseconds.
+
+| Field in a streaming row | Meaning |
+| --- | --- |
+| `accepted_bytes`, `worker_pages`, `worker_ns` | Bytes added to the CPU page cache this frame, count of accepted worker results and their summed load and validation time. Work can begin earlier and run concurrently. Synchronous loads count only toward bytes. |
+| `pending`, `fallback_instances` | Outstanding high-detail requests at frame end and required instances that used an available lower level during this frame. |
+| `prepare_ns` | Wall time selecting mesh pages and preparing instance data, including any synchronous page reads. This falls within the top-level CPU encode interval. |
+| `upload_pages`, `upload_bytes`, `upload_ns` | First GPU use of pages in this residency period. Includes allocation, CPU copy and recording any copy commands. The warmup also includes generated geometry. |
+| `index_ns` | CPU bounds checks for newly used index ranges. Existing pages can expose a new range. |
+| `wind_updated`, `gpu.wind_ns`, `gpu.mesh_ns` | Whether the wind volume was refreshed and the GPU intervals bracketing frame inputs and mesh copies. Frame inputs also initialize render targets at startup. An empty interval may have a small nonzero cost. |
+| `gpu.including_transfers_ns` | Two input intervals plus the ten rendering stages. The existing `gpu_ns.total` still measures those ten stages alone. |
+
+The renderer uses [direct queue timestamps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing)
+and reads each slot after its existing fence completes. It adds two marks
+when timestamps are enabled. There is no extra completion wait per frame.
+`--no-timestamps` leaves CPU and byte counters available and returns null
+GPU rows. Per-stage CPU and GPU values can overlap. Summing them does not
+produce a frame time.
+
+### A walk with background loads
+
+On a Windows x64 RTX 4070 Ti with driver 621.47, run Full at 1920 × 1080
+with `creek --size 1080 trace PACK queued 2160 walk`. In one development
+run the warmup uploaded 42,827,172 bytes. After warmup 18 worker results
+arrived and 11 frames uploaded 25,492,392 bytes in total. The largest
+upload was 8,631,840 bytes. There were no fallback instances.
+The trace executable SHA-256 was
+`f364afeb734e2fd31a1f5ce68e796802472875d8030e15b1a0c06d4b901511a6`.
+
+The median upload frame spent 0.850 ms in CPU allocation and copy
+recording and 0.022 ms in the GPU mesh interval. The maxima were 2.163
+and 0.355 ms. The longest CPU frame (16.924 ms) had no new mesh transfer
+and spent 16.215 ms waiting for a slot. This observation alone cannot
+attribute that wait to a particular earlier submission. Keep the raw
+rows for diagnosis and measure more camera paths before changing the
+transfer policy.
+
+A second build (`451188723f98de15d9b9b324ae55b4b3c709c8318c14615ccbc7cd2eb3546e05`,
+SHA-256) matched the route, submitted triangle counts and upload totals.
+Its longest CPU frame was 11.874 ms. The 16.924 ms outlier did not
+repeat. A 180-frame window tour with a 60 FPS limit produced 180 valid
+GPU rows and 59.99 frame starts per second. The serial, debug, GPU
+validation and CPU-only controls also kept row and byte counts consistent.
 
 ## Separate shadow costs
 

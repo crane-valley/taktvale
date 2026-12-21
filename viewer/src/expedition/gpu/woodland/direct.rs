@@ -18,6 +18,8 @@ use taktvale_d3d12::{
 };
 use winit::window::Window;
 
+mod telemetry;
+
 pub(crate) struct Device {
     run: RefCell<Run>,
     settings: views::Settings,
@@ -34,6 +36,7 @@ struct Run {
     stream: stream::Native,
     wind: wind::Volume,
     uploads: u64,
+    prepare_ns: u64,
     particles: particles::Batch,
 }
 
@@ -121,6 +124,7 @@ impl Device {
             site,
             wind: Default::default(),
             uploads: 0,
+            prepare_ns: 0,
             particles: Default::default(),
         });
         Ok(Self {
@@ -290,7 +294,11 @@ impl Run {
         let reflect = settings.bounce == Bounce::On
             && settings.reflections != Reflections::Off
             && settings.look.planar != Some(false);
+        let stream_start = options.measure_stream.then(Instant::now);
         self.stream.prepare(&self.site, &views, reflect, settle)?;
+        if let Some(t) = stream_start {
+            self.prepare_ns = t.elapsed().as_nanos() as u64;
+        }
         let first = self.backend.needs_lights();
         let wind_changed = self.wind.refresh(
             settings.look.wind,
@@ -360,6 +368,7 @@ pub(crate) struct Profile {
     request: timing::Request,
     path: timing::Path,
     trace: timing::Trace,
+    streaming: telemetry::Stream,
 }
 impl Profile {
     pub fn new(request: timing::Request, path: timing::Path) -> Self {
@@ -367,14 +376,16 @@ impl Profile {
             request,
             path,
             trace: timing::Trace::new(request, path),
+            streaming: telemetry::Stream::new(request),
         }
     }
     pub fn done(&self) -> bool {
         self.trace.done()
     }
     fn collect(&mut self, run: &mut Run) -> Result<()> {
-        for (row, ns) in run.backend.timings() {
-            self.trace.set_gpu(row, ns)?;
+        for frame in run.backend.timings() {
+            self.trace.set_gpu(frame.row, frame.passes_ns)?;
+            self.streaming.retire(frame)?;
         }
         Ok(())
     }
@@ -403,9 +414,11 @@ impl Profile {
         let wait = row == 0 || self.path == timing::Path::Serial;
         let options = RenderOptions {
             timestamp_row: self.request.timestamps.then_some(row),
+            measure_stream: true,
             wait,
             capture: false,
         };
+        let wind_before = run.uploads;
         let submission = run.draw(
             &device.settings,
             frame,
@@ -427,6 +440,13 @@ impl Profile {
             wait,
             needs_slot: row > taktvale_d3d12::IN_FLIGHT && self.path != timing::Path::Serial,
         };
+        self.streaming.push(
+            tick,
+            &run,
+            submission.page_work,
+            wind_before != run.uploads,
+            &timings,
+        );
         self.trace.push(
             timing::FrameSample {
                 tick,
@@ -475,6 +495,7 @@ impl Profile {
         })?;
         report["direct"] =
             json!({"setup":device.info,"end":run.backend.info()?,"meshes":run.backend.stats()});
+        report["direct"]["streaming"] = self.streaming.finish()?;
         Ok(report)
     }
 }

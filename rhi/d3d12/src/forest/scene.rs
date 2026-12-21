@@ -80,8 +80,40 @@ pub struct Frame<'a> {
 #[derive(Clone, Copy, Default)]
 pub struct RenderOptions {
     pub timestamp_row: Option<usize>,
+    pub measure_stream: bool,
     pub wait: bool,
     pub capture: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct PageWork {
+    pub pages: u32,
+    pub bytes: u64,
+    pub upload_ns: u64,
+    pub index_ns: u64,
+}
+
+pub struct MeasuredFrame {
+    pub row: usize,
+    pub wind_ns: u64,
+    pub pages_ns: u64,
+    /// Keep the ten draw stages and their sum comparable to the wgpu trace.
+    pub passes_ns: [u64; 11],
+}
+
+impl MeasuredFrame {
+    fn from_intervals(row: usize, ns: &[u64]) -> Result<Self> {
+        ensure!(ns.len() == 12, "Incomplete direct queue timing");
+        let mut passes_ns = [0; 11];
+        passes_ns[..10].copy_from_slice(&ns[2..]);
+        passes_ns[10] = ns[2..].iter().sum();
+        Ok(Self {
+            row,
+            wind_ns: ns[0],
+            pages_ns: ns[1],
+            passes_ns,
+        })
+    }
 }
 
 pub struct Submission {
@@ -90,6 +122,7 @@ pub struct Submission {
     pub presented: Instant,
     pub presentation: Option<Presentation>,
     pub pixels: Option<Vec<u8>>,
+    pub page_work: PageWork,
 }
 
 pub struct Upload {
@@ -237,7 +270,7 @@ struct State {
     packets: [Vec<draw::Packet>; 5],
     slots: Vec<SlotData>,
     rows: [Option<usize>; IN_FLIGHT],
-    pending: Vec<(usize, [u64; 11])>,
+    pending: Vec<MeasuredFrame>,
     readbacks: [Option<transfer::Readback>; IN_FLIGHT],
 }
 
@@ -301,11 +334,9 @@ impl Creek {
         } = &mut self.0;
         if let Some((_, times)) = queue.retire(platform, i)? {
             if let Some(row) = resources.rows[i].take() {
-                ensure!(times.len() == 10, "Incomplete direct queue timing");
-                let mut ns = [0; 11];
-                ns[..10].copy_from_slice(&times);
-                ns[10] = times.iter().sum();
-                resources.pending.push((row, ns));
+                resources
+                    .pending
+                    .push(MeasuredFrame::from_intervals(row, &times)?);
             }
             if platform.validation != crate::Validation::Off {
                 ensure!(platform.check_messages()? == 0, "D3D12 validation warnings");
@@ -322,7 +353,7 @@ impl Creek {
         }
         self.0.platform.healthy()
     }
-    pub fn timings(&mut self) -> impl Iterator<Item = (usize, [u64; 11])> + '_ {
+    pub fn timings(&mut self) -> impl Iterator<Item = MeasuredFrame> + '_ {
         self.0.resources.pending.drain(..)
     }
 
@@ -346,6 +377,7 @@ impl Creek {
         // A failed wait can leave this copy in flight while another slot starts.
         s.readbacks[i] = readback;
         s.rows[i] = options.timestamp_row;
+        let page_work = s.pages.work;
         let encoded = Instant::now();
         let (submitted, presentation, presented) = queue.execute(|| {
             let submitted = Instant::now();
@@ -369,6 +401,7 @@ impl Creek {
             presented,
             presentation,
             pixels,
+            page_work,
         })
     }
 }
@@ -376,6 +409,16 @@ impl Creek {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transfer_intervals_are_separate_from_the_render_total() -> Result<()> {
+        let row = MeasuredFrame::from_intervals(7, &[101, 102, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])?;
+        assert_eq!((row.row, row.wind_ns, row.pages_ns), (7, 101, 102));
+        assert_eq!(row.passes_ns, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 55]);
+        assert!(MeasuredFrame::from_intervals(0, &[1; 10]).is_err());
+        assert!(MeasuredFrame::from_intervals(0, &[1; 13]).is_err());
+        Ok(())
+    }
+
     #[test]
     #[ignore = "run with Windows Graphics Tools on the software adapter"]
     fn a_partial_material_upload_cannot_be_submitted() -> Result<()> {

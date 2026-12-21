@@ -7,6 +7,7 @@ use std::{
         mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
     },
     thread,
+    time::Instant,
 };
 
 fn load<S: Storage>(storage: &S, site: &Site, page: &Page) -> Result<Model<S>> {
@@ -14,11 +15,17 @@ fn load<S: Storage>(storage: &S, site: &Site, page: &Page) -> Result<Model<S>> {
     Ok(Model::create(storage, data, &page.groups))
 }
 
+struct Delivery<S: Storage> {
+    key: u64,
+    model: Model<S>,
+    load_ns: u64,
+}
+
 // Only optional top levels enter the worker. A validated lower level stays available.
 struct Worker<S: Storage> {
     thread: thread::JoinHandle<()>,
     orders: SyncSender<String>,
-    ready: Receiver<Result<(u64, Model<S>)>>,
+    ready: Receiver<Result<Delivery<S>>>,
 }
 impl<S: Storage> Worker<S> {
     fn spawn(storage: S, site: Arc<Site>) -> Result<Self> {
@@ -29,7 +36,12 @@ impl<S: Storage> Worker<S> {
             .spawn(move || {
                 while let Ok(name) = work.recv() {
                     let page = &site.pack.index.models[&name].levels[0];
-                    let result = load(&storage, &site, page).map(|m| (page.region.start, m));
+                    let start = Instant::now();
+                    let result = load(&storage, &site, page).map(|model| Delivery {
+                        key: page.region.start,
+                        model,
+                        load_ns: start.elapsed().as_nanos() as u64,
+                    });
                     if done.send(result).is_err() {
                         break;
                     }
@@ -50,6 +62,7 @@ pub(super) struct Resident<S: Storage> {
     pub bytes: u64,
     pub peak: u64,
     pub just_read: u64,
+    pub worker_ns: u64,
     pub pinned: u64,
     pub pages: BTreeMap<u64, Model<S>>,
     pub pending: BTreeSet<u64>,
@@ -76,6 +89,7 @@ impl<S: Storage> Resident<S> {
             evictions: 0,
             bytes: 0,
             just_read: 0,
+            worker_ns: 0,
             peak: 0,
             pinned: 0,
             pages: BTreeMap::new(),
@@ -115,6 +129,7 @@ impl<S: Storage> Resident<S> {
 
     pub fn begin(&mut self, tick: u64, settle: bool) -> Result<()> {
         self.just_read = 0;
+        self.worker_ns = 0;
         self.pages.retain(|_, page| {
             if tick.saturating_sub(page.used) <= 180 {
                 return true;
@@ -125,7 +140,11 @@ impl<S: Storage> Resident<S> {
         });
         while !self.pending.is_empty() {
             let ready = &self.worker.as_ref().context("No forest worker")?.ready;
-            let (key, model) = if settle {
+            let Delivery {
+                key,
+                model,
+                load_ns,
+            } = if settle {
                 ready.recv()??
             } else {
                 match ready.try_recv() {
@@ -136,6 +155,7 @@ impl<S: Storage> Resident<S> {
             };
             ensure!(self.pending.remove(&key), "Unexpected forest page");
             self.asynchronous += 1;
+            self.worker_ns += load_ns;
             self.insert(key, model, tick);
         }
         Ok(())

@@ -222,7 +222,8 @@ the smaller shadow and transfer controls.
 
 Offscreen traces add `setup_ns` for scene loading and opening the
 renderer. Warmup includes the first mesh uploads. The native trace
-adds pipeline creation time and page statistics. In a Windows comparison
+adds pipeline creation time, page statistics and
+[per-frame upload timings](forest-timing.md#streaming-on-the-direct-queue). In a Windows comparison
 build, `dxgi_after_drain` samples the calling process on node zero via
 [DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo).
 The lookup uses the adapter LUID when available and refuses ambiguous
