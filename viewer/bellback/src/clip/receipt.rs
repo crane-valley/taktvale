@@ -117,10 +117,10 @@ pub(crate) fn check(dir: &Path) -> Result<Value> {
         );
         total += png.len();
     }
-    Ok(
-        json!({"version":1,"checked_frames":plan.views.len(),"png_bytes":total,
+    let mut summary = json!({"version":1,"checked_frames":plan.views.len(),"png_bytes":total,
         "anchor_boundary":plan.report["anchor_boundary"],"anchor_index":plan.report["anchor_index"],
         "fps":plan.report["clip"]["fps"],"plan_sha256":receipt.plan_sha256,
-        "trace":take.tape.trace}),
-    )
+        "trace":take.local().trace});
+    crate::take::describe_world(&mut summary, &take.recording);
+    Ok(summary)
 }

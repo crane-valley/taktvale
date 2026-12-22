@@ -1,26 +1,58 @@
 //! Optional offline view of a recorded hit and the tested button edits.
 use crate::{
-    Camera, Scene, Weather,
+    Camera, Scene, Take, Weather,
     scene::{Focus, Shot},
     take::Event,
 };
 use anyhow::{Context, Result};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io::Write,
     path::Path,
 };
-use taktvale_action::frontier::{Save, contact::evasion::Evasion};
+use taktvale_action::frontier::{contact::evasion::Evasion, crew::Recording};
+
+pub(super) struct Study {
+    evidence: Evasion,
+    branch: Option<Recording>,
+    pub report: Value,
+}
+
+impl Study {
+    pub fn search(take: &Take, boundary: u32, slot: u8) -> Result<Self> {
+        let evidence = take
+            .local()
+            .evade(boundary, slot)
+            .map_err(anyhow::Error::msg)?;
+        let branch = evidence
+            .save
+            .as_ref()
+            .map(|s| take.capture(s.clone()))
+            .transpose()?;
+        let mut report = json!(evidence);
+        if take.placement.is_some() {
+            report["save"] = json!(branch);
+            take.describe_boundary(&mut report, boundary);
+            crate::take::describe_world(&mut report, &take.recording);
+        }
+        Ok(Self {
+            evidence,
+            branch,
+            report,
+        })
+    }
+}
 
 pub(super) fn write(
     root: &Path,
-    original: &Save,
-    report: &Evasion,
+    original: &Recording,
+    study: &Study,
     mut scene: Scene,
     mut camera: Camera,
     weather: Weather,
 ) -> Result<()> {
+    let report = &study.evidence;
     let page = page(report)?;
     // A successful branch can remove the hurt marker. Bind both views to
     // the selected player and use the original numeric boundary instead.
@@ -46,8 +78,12 @@ pub(super) fn write(
     write("scene.json", &view)?;
     write("wind.json", &serde_json::to_vec_pretty(&weather)?)?;
     write("original.json", &serde_json::to_vec(original)?)?;
-    write("report.json", &serde_json::to_vec(report)?)?;
-    if let Some(save) = &report.save {
+    let data = match original {
+        Recording::Local(_) => serde_json::to_vec(report)?,
+        Recording::Placed(_) => serde_json::to_vec(&study.report)?,
+    };
+    write("report.json", &data)?;
+    if let Some(save) = &study.branch {
         write("branch.json", &serde_json::to_vec(save)?)?;
     }
     write("index.html", page.as_bytes())
@@ -73,10 +109,10 @@ mod tests {
     #[test]
     fn the_offline_report_contains_only_the_selected_evidence() -> Result<()> {
         let source = Take::load(&Source::Sample)?;
-        let report = source.tape.evade(1020, 3).map_err(anyhow::Error::msg)?;
+        let report = source.local().evade(1020, 3).map_err(anyhow::Error::msg)?;
         let html = page(&report)?;
         assert!(report.save.is_some());
-        assert!(!html.contains("__EVASION__") && !html.contains(&source.tape.trace));
+        assert!(!html.contains("__EVASION__") && !html.contains(&source.local().trace));
         let data = html
             .split_once("id=\"evidence\">")
             .unwrap()

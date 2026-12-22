@@ -191,7 +191,7 @@ fn only_confirmed_hits_move_the_upper_body_and_the_feet_stay_planted() -> Result
     let evade = branch::Orders::read(&game.take, 3, include_bytes!("../../examples/evade.json"))?;
     play.seek(&game.take, 954)?;
     for t in 954..1024 {
-        let mut input = game.take.tape.at(t).map_err(anyhow::Error::msg)?;
+        let mut input = game.take.local().at(t).map_err(anyhow::Error::msg)?;
         input[3] = evade.input(t).unwrap();
         play.advance(input)?;
         if t == 1016 {

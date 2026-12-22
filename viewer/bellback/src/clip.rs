@@ -135,13 +135,13 @@ impl Plan {
         let base = shot.view(marks);
         let mut views = Vec::with_capacity((span + 1) as usize);
         let mut frames = Vec::with_capacity(views.capacity());
-        let mut trip = Journal::new(take.tape.mission.clone()).map_err(anyhow::Error::msg)?;
+        let mut trip = Journal::new(take.local().mission.clone()).map_err(anyhow::Error::msg)?;
         for i in 0..=span {
             let t = start + i * step;
             let camera = request.view(base, i, span)?;
             while trip.game().state().tick < t {
                 let cmd = take
-                    .tape
+                    .local()
                     .at(trip.game().state().tick)
                     .map_err(anyhow::Error::msg)?;
                 trip.step(cmd).map_err(anyhow::Error::msg)?;
@@ -153,10 +153,11 @@ impl Plan {
             if let Some(score) = &scene.guardian_motion {
                 frame["guardian_motion"] = json!(score.sample(trip.game()));
             }
+            take.describe_boundary(&mut frame, t);
             frames.push(frame);
         }
         let inputs = [
-            ("save.json", serde_json::to_vec(&take.tape)?),
+            ("save.json", serde_json::to_vec(&take.recording)?),
             ("scene.json", serde_json::to_vec_pretty(&scene)?),
             ("wind.json", serde_json::to_vec_pretty(&weather)?),
             ("clip.json", serde_json::to_vec_pretty(&request)?),

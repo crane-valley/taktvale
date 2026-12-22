@@ -4,7 +4,11 @@ use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use taktvale_action::{
-    frontier::{self, Journal, Save, Stage, compose},
+    frontier::{
+        self, Journal, Save, Stage, compose,
+        crew::{Placement, Recording},
+        world::MAX_WORLD_SAVE,
+    },
     hunt::{self, Check},
 };
 use taktvale_bellback::battle::models::Encounter;
@@ -211,18 +215,17 @@ impl Marks {
 }
 
 pub struct Take {
-    pub tape: Save,
+    pub recording: Recording,
+    pub placement: Option<Placement>,
     pub marks: Marks,
     pub stage: Stage,
     resume: bool,
 }
 
-fn guide(source: &Source) -> Result<Save> {
+fn guide(source: &Source) -> Result<Recording> {
     let brief = match source {
         Source::Recording(file) => {
-            let tape = Save::read(&bytes(file, frontier::MAX_SAVE)?).map_err(|e| anyhow!(e))?;
-            tape.verify().map_err(|e| anyhow!(e))?;
-            return Ok(tape);
+            return Ok(Recording::read(&bytes(file, MAX_WORLD_SAVE)?)?);
         }
         Source::Brief(file) => {
             let data = bytes(file, compose::MAX_BRIEF)?;
@@ -241,26 +244,52 @@ fn guide(source: &Source) -> Result<Save> {
     };
     let trial = compose::compose(brief.mission, &brief.sheet)
         .map_err(|error| anyhow!("Could not compile guide: {}", json!(error)))?;
-    Ok(trial.save)
+    Ok(Recording::Local(trial.save))
 }
 
 impl Take {
     pub fn load(source: &Source) -> Result<Self> {
-        Self::index(guide(source)?)
+        Self::from_recording(guide(source)?, false)
     }
 
     pub fn expedition(source: &Source) -> Result<Self> {
-        let tape = guide(source)?;
-        taktvale_bellback::journey::extents(&tape.mission)?;
-        let mut take = Self::scan(tape, true)?;
+        let recording = guide(source)?;
+        let mut take = Self::from_recording(recording, true)?;
         take.resume &= matches!(source, Source::Recording(_));
         Ok(take)
     }
 
+    #[cfg(test)]
     pub(super) fn index(tape: Save) -> Result<Self> {
         Self::scan(tape, false)
     }
+    #[cfg(test)]
     pub(super) fn scan(tape: Save, route: bool) -> Result<Self> {
+        Self::from_recording(Recording::Local(tape), route)
+    }
+
+    pub fn local(&self) -> &Save {
+        self.recording.local()
+    }
+
+    pub fn from_recording(recording: Recording, route: bool) -> Result<Self> {
+        let placement = match &recording {
+            Recording::Local(local) => {
+                local.verify().map_err(anyhow::Error::msg)?;
+                None
+            }
+            Recording::Placed(save) => {
+                let world = save.verify().map_err(anyhow::Error::msg)?;
+                Some(Placement {
+                    anchor: world.anchor(),
+                    first_tick: world.first_tick(),
+                })
+            }
+        };
+        let tape = recording.local();
+        if route {
+            taktvale_bellback::journey::extents(&tape.mission)?;
+        }
         let mut trip = Journal::new(tape.mission.clone()).map_err(|e| anyhow!(e))?;
         let mut marks = Marks {
             route: route.then_some(Route {
@@ -286,9 +315,10 @@ impl Take {
                 marks.observe(input + 1, trip.game().hunt(), events.combat);
             }
         }
-        ensure!(trip.save() == tape, "Expedition replay diverged");
+        ensure!(&trip.save() == tape, "Expedition replay diverged");
         Ok(Self {
-            tape,
+            recording,
+            placement,
             marks,
             stage: trip.game().state().stage,
             resume: !trip.game().finished(),
@@ -298,26 +328,58 @@ impl Take {
     pub fn opening(&self, resume: bool) -> Option<u32> {
         if self.marks.route.is_some() {
             return Some(if resume && self.resume {
-                self.tape.tick
+                self.local().tick
             } else {
                 0
             });
         }
         if resume && self.stage == Stage::Encounter {
-            Some(self.tape.tick)
+            Some(self.local().tick)
         } else {
             self.marks.entry
         }
     }
 
+    pub fn capture(&self, local: Save) -> Result<Recording> {
+        ensure!(
+            local.mission == self.local().mission,
+            "Changed the source mission"
+        );
+        match self.placement {
+            None => Ok(Recording::Local(local)),
+            Some(place) => {
+                let journal = local.verify().map_err(anyhow::Error::msg)?;
+                Ok(Recording::capture(journal, Some(place))?)
+            }
+        }
+    }
+
     pub fn identity(&self) -> Value {
-        json!({"boundaries":self.marks,"expedition_end":self.tape.tick,"stage":self.stage,
-            "mission":self.tape.source,"state":self.tape.state,"trace":self.tape.trace})
+        let tape = self.local();
+        let mut id = json!({"boundaries":self.marks,"expedition_end":tape.tick,"stage":self.stage,
+            "mission":tape.source,"state":tape.state,"trace":tape.trace});
+        describe_world(&mut id, &self.recording);
+        id
+    }
+
+    pub fn describe_boundary(&self, record: &mut Value, tick: u32) {
+        if let Some(place) = self.placement {
+            // The replay clock was checked on input. A playback extension
+            // must have passed the same guard before reaching this boundary.
+            record["world_tick"] = json!((place.first_tick.0 + u64::from(tick)).to_string());
+        }
+    }
+}
+
+pub fn describe_world(value: &mut Value, recording: &Recording) {
+    if let Recording::Placed(world) = recording {
+        value["world"] = world.summary();
     }
 }
 
 pub struct Playback {
     pub trip: Journal,
+    pub placement: Option<Placement>,
     pub models: Encounter,
     pub pickups: taktvale_bellback::journey::pickup::Pickups,
     pub checks: Vec<Check>,
@@ -328,7 +390,8 @@ pub struct Playback {
 impl Playback {
     pub fn new(take: &Take) -> Result<Self> {
         Ok(Self {
-            trip: Journal::new(take.tape.mission.clone()).map_err(|e| anyhow!(e))?,
+            placement: take.placement,
+            trip: Journal::new(take.local().mission.clone()).map_err(|e| anyhow!(e))?,
             models: Encounter::default(),
             pickups: Default::default(),
             checks: Vec::new(),
@@ -341,7 +404,24 @@ impl Playback {
         self.trip.game().state().tick
     }
 
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub fn stamp(&self) -> [u8; 32] {
+        let game = self.trip.game();
+        self.placement
+            .map_or_else(|| frontier::crew::stamp(game), |place| place.stamp(game))
+    }
+
     pub fn advance(&mut self, commands: frontier::Commands) -> Result<()> {
+        if let Some(place) = self.placement {
+            ensure!(
+                place
+                    .first_tick
+                    .0
+                    .checked_add(u64::from(self.boundary()) + 1)
+                    .is_some(),
+                "world_tick_overflow"
+            );
+        }
         let before = *self.trip.game().hunt().state();
         let (mut events, checks) = self.trip.inspect(commands).map_err(|e| anyhow!(e))?;
         if events.combat.is_some() {
@@ -364,7 +444,7 @@ impl Playback {
             *self = Self::new(take)?;
         }
         while self.boundary() < t {
-            self.advance(take.tape.at(self.boundary()).map_err(|e| anyhow!(e))?)?;
+            self.advance(take.local().at(self.boundary()).map_err(|e| anyhow!(e))?)?;
         }
         ensure!(
             take.marks.route.is_some() || self.trip.game().state().stage == Stage::Encounter,

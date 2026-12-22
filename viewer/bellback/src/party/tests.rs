@@ -1,11 +1,11 @@
 use super::*;
 use crate::Source;
-use taktvale_action::frontier::Button;
+use taktvale_action::frontier::{Button, Save};
 
 fn sample() -> Result<Take> {
     Take::load(&Source::Sample)
 }
-fn job(role: Role, mode: Mode, prefix: Save) -> Job {
+fn job(role: Role, mode: Mode, prefix: Recording) -> Job {
     Job {
         role,
         mode,
@@ -22,7 +22,7 @@ fn open_host(take: &Take, seats: u8) -> Result<(Job, Peer, u16)> {
         Mode::Guide,
         point(take, false)?,
     );
-    let host = Host::bind(Log::restore(&cfg.prefix)?, 0, seats, true)?;
+    let host = Host::bind(cfg.prefix.restore()?, 0, seats, true)?;
     let port = host.port()?;
     Ok((cfg, Peer::Host(host), port))
 }
@@ -57,11 +57,11 @@ fn validate_roles_limits_orders_and_resume_boundary() -> Result<()> {
     let plan = include_bytes!("../../examples/evade.json");
     assert!(Orders::read(&take, 1, plan).is_err());
     let cfg = parse("host", "0 4 unused.json --guide --until 970 --fast")?;
-    assert_eq!(cfg.prefix.tick, 901);
+    assert_eq!(cfg.prefix.local().tick, 901);
     let mut p = Playback::new(&take)?;
     p.seek(&take, 944)?;
     let middle = Take::index(p.trip.save())?;
-    assert_eq!(point(&middle, true)?.tick, 944);
+    assert_eq!(point(&middle, true)?.local().tick, 944);
     assert_eq!(point(&middle, false)?, cfg.prefix);
     assert_eq!(parse("join", "1069 0 unused.json --guide")?.seat(), 0);
     Ok(())
@@ -80,10 +80,7 @@ impl Observer for Mirror {
         self.0.advance(turn.commands).unwrap();
         assert_eq!(self.0.boundary(), log.boundary());
         if log.checkpoint() {
-            assert_eq!(
-                taktvale_action::frontier::crew::stamp(self.0.trip.game()),
-                log.stamp()
-            );
+            assert_eq!(self.0.stamp(), log.stamp());
         }
     }
 }
@@ -108,13 +105,13 @@ fn host_and_three_guests_repeat_a_delayed_gather_from_departure() -> Result<()> 
     let changed = Take::scan(save, true)?;
     assert_eq!(changed.stage, Stage::Won);
     assert_eq!(changed.marks.at(crate::take::Event::Forge), Some(402));
-    assert_eq!(point(&changed, true)?.tick, 0);
+    assert_eq!(point(&changed, true)?.local().tick, 0);
     let mut before = Playback::new(&changed)?;
     for boundary in [160, 1358] {
         before.seek(&changed, boundary)?;
         let prefix = Take::scan(before.trip.save(), true)?;
-        assert_eq!(point(&prefix, true)?, prefix.tape);
-        assert_eq!(point(&prefix, false)?.tick, 0);
+        assert_eq!(point(&prefix, true)?, prefix.recording);
+        assert_eq!(point(&prefix, false)?.local().tick, 0);
     }
     Ok(())
 }
@@ -139,7 +136,7 @@ fn exercise_party(take: &Take, slot_with_plan: u8, plans: Orders, expected: u32)
             guest.expedition = cfg.expedition;
             let mut mirror = Mirror(Playback::new(take)?);
             workers.push(scope.spawn(move || -> Result<_> {
-                let mut link = Peer::open(Log::restore(&guest.prefix)?, guest.role)?;
+                let mut link = Peer::open(guest.prefix.restore()?, guest.role)?;
                 let mut record = Record::default();
                 guest.play(&mut link, &Cancel::default(), &mut mirror, &mut record)?;
                 assert_eq!(mirror.0.trip.save(), link.log().save());
@@ -184,7 +181,7 @@ fn interrupt_an_idle_guest_before_the_host_has_all_players() -> Result<()> {
     };
     thread::scope(|scope| -> Result<()> {
         let t = scope.spawn(|| -> Result<_> {
-            let mut guest = Peer::open(Log::restore(&cfg.prefix)?, cfg.role)?;
+            let mut guest = Peer::open(cfg.prefix.restore()?, cfg.role)?;
             cfg.play(&mut guest, &stop, &mut (), &mut Record::default())?;
             Ok(guest.log().save())
         });
@@ -200,7 +197,7 @@ fn interrupt_an_idle_guest_before_the_host_has_all_players() -> Result<()> {
         thread::sleep(Duration::from_millis(60));
         let requested = Instant::now();
         stop.request();
-        assert_eq!(t.join().unwrap()?, cfg.prefix);
+        assert_eq!(&t.join().unwrap()?, cfg.prefix.local());
         assert!(requested.elapsed() < Duration::from_secs(2));
         Ok(())
     })
@@ -215,7 +212,7 @@ fn reconnect_uses_only_the_missing_suffix_after_an_exact_exit() -> Result<()> {
         let mut guest = job(role, Mode::Guide, cfg.prefix.clone());
         guest.until = Some(933);
         let t = scope.spawn(move || -> Result<_> {
-            let mut peer = Peer::open(Log::restore(&guest.prefix)?, role)?;
+            let mut peer = Peer::open(guest.prefix.restore()?, role)?;
             guest.play(
                 &mut peer,
                 &Cancel::default(),
@@ -236,10 +233,10 @@ fn reconnect_uses_only_the_missing_suffix_after_an_exact_exit() -> Result<()> {
     assert_eq!(prefix.tick, 933);
     assert_eq!(host.traffic().fallback[1], 17);
     thread::scope(|scope| -> Result<()> {
-        let guest = job(role, Mode::Guide, prefix);
+        let guest = job(role, Mode::Guide, Recording::Local(prefix));
         let mut view = Mirror(Playback::new(&take)?);
         let t = scope.spawn(move || -> Result<_> {
-            let mut peer = Peer::open(Log::restore(&guest.prefix)?, role)?;
+            let mut peer = Peer::open(guest.prefix.restore()?, role)?;
             guest.play(
                 &mut peer,
                 &Cancel::default(),

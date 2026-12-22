@@ -15,8 +15,8 @@ use std::{
 };
 use taktvale_action::{
     frontier::{
-        Input, Save, Stage,
-        crew::{Guest, Host, Log, Traffic, Turn},
+        Input, Stage,
+        crew::{Guest, Host, Log, Recording, Traffic, Turn},
     },
     party::LOBBY_BUDGET,
 };
@@ -45,7 +45,7 @@ enum Mode {
 pub struct Job {
     role: Role,
     mode: Mode,
-    prefix: Save,
+    prefix: Recording,
     output: String,
     until: Option<u32>,
     fast: bool,
@@ -75,7 +75,7 @@ impl Cancel {
     }
 }
 
-fn point(take: &Take, resume: bool) -> Result<Save> {
+fn point(take: &Take, resume: bool) -> Result<Recording> {
     let at = take
         .opening(resume)
         .context("Expected a recorded encounter")?;
@@ -85,17 +85,18 @@ fn point(take: &Take, resume: bool) -> Result<Save> {
         !tape.trip.game().finished(),
         "No turns remain at this boundary"
     );
-    Ok(tape.trip.save())
+    Ok(Recording::capture(tape.trip, take.placement)?)
 }
 
 pub fn entry(take: &Take, path: &str) -> Result<Value> {
-    let save = point(take, false)?;
-    let data = serde_json::to_vec(&save)?;
+    let recording = point(take, false)?;
+    let save = recording.local();
+    let data = serde_json::to_vec(&recording)?;
     branch::write(&mut File::create_new(path)?, &data)?;
-    Ok(
-        json!({"version":1,"entry":save.tick,"source":save.source,"trace":save.trace,
-        "state":save.state,"save_sha256":digest(&data)}),
-    )
+    let mut report = json!({"version":1,"entry":save.tick,"source":save.source,"trace":save.trace,
+        "state":save.state,"save_sha256":digest(&data)});
+    crate::take::describe_world(&mut report, &recording);
+    Ok(report)
 }
 
 impl Job {
@@ -124,7 +125,7 @@ impl Job {
             [flag, stop, t @ ..] if flag == "--until" => {
                 let t_stop = stop.parse::<u32>()?;
                 ensure!(
-                    prefix.tick < t_stop && t_stop <= prefix.mission.ticks,
+                    prefix.local().tick < t_stop && t_stop <= prefix.local().mission.ticks,
                     "Expected a later boundary within the mission"
                 );
                 (Some(t_stop), t)
@@ -167,15 +168,15 @@ impl Job {
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub fn departure(&self) -> bool {
-        self.expedition && self.prefix.tick == 0
+        self.expedition && self.prefix.local().tick == 0
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub fn boundary(&self) -> u32 {
-        self.prefix.tick
+        self.prefix.local().tick
     }
 
     pub fn run(self, stop: &Cancel, observer: &mut impl Observer) -> Result<Value> {
-        let log = Log::restore(&self.prefix)?;
+        let log = self.prefix.restore()?;
         let mut file = File::create_new(&self.output).context("Choose a fresh party save")?;
         let mut peer = match Peer::open(log, self.role) {
             Ok(p) => p,
@@ -188,16 +189,14 @@ impl Job {
         let outcome = self.play(&mut peer, stop, observer, &mut record);
         // The worker owns the last admitted row, even when painting falls behind.
         let log = peer.log();
-        let save = log.save();
-        let data = serde_json::to_vec(&save)?;
+        let recording = log.recording()?;
+        let save = recording.local();
+        let data = serde_json::to_vec(&recording)?;
         branch::write(&mut file, &data)?;
         outcome?;
-        let verified = Save::read(&data)
-            .map_err(anyhow::Error::msg)?
-            .verify()
-            .map_err(anyhow::Error::msg)?;
+        let verified = Recording::read(&data)?.restore()?;
         ensure!(
-            verified.save() == save,
+            verified.recording()? == recording,
             "The local party save did not replay"
         );
         let game = verified.game();
@@ -209,16 +208,18 @@ impl Job {
         } else {
             "closed"
         };
-        Ok(json!({
+        let mut report = json!({
             "version":1,"role":if matches!(self.role,Role::Host{..}){"host"}else{"join"},
-            "seat":self.seat(),"prefix":self.prefix.tick,"joined":record.joined,
+            "seat":self.seat(),"prefix":self.prefix.local().tick,"joined":record.joined,
             "driver":match self.mode {Mode::Guide=>"guide",Mode::Plan(_)=>"orders",Mode::Live=>"live",Mode::Smoke=>"smoke"},
             "fast_host":self.fast, "submitted":record.submitted,"players":record.players,
             "stop":why,"traffic":peer.traffic(),"source":save.source,"save_sha256":digest(&data),
             "end":{"boundary":save.tick,"stage":game.state().stage,"finished":log.done(),
                 "state":save.state,"trace":save.trace,"hp":fight.members.map(|m|m.hp),
                 "guardian_hp":fight.boss.hp,"rewards":fight.members.map(|m|m.rewards)}
-        }))
+        });
+        crate::take::describe_world(&mut report, &recording);
+        Ok(report)
     }
 
     fn play(

@@ -82,6 +82,10 @@ prefix that the host can verify. A guest may be behind. A recording
 made from the player window covers the turns that the view has applied.
 Reopen and inspect the host directory for the committed boundary.
 
+Use [Bellback with a world checkpoint](bellback-world.md) to play
+from an exported prefix, compare edited inputs, join the same party
+or capture an event with both clocks in the report.
+
 ## Data contract
 
 - Pass the unwrapped `world_save` object to `--resume` or `append`.

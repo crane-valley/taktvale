@@ -229,14 +229,18 @@ impl Session {
                 record["expedition"]["pickups"] = json!(image.gestures);
             }
         }
+        self.take
+            .describe_boundary(&mut record, playback.boundary());
         record
     }
 
     fn plan(&self) -> Value {
         let shots=self.scene.shots.iter().map(|s|{
             let at=s.resolve(&self.take.marks);
-            json!({"id":s.id,"event":s.event,"shift":s.shift,"boundary":at,
-                "status": if at.is_some() {"ready"} else if self.take.marks.at(s.event).is_none() {"missing_event"} else if self.scene.expedition{"outside_recording"}else{"outside_encounter"}})
+            let mut info = json!({"id":s.id,"event":s.event,"shift":s.shift,"boundary":at,
+                "status": if at.is_some() {"ready"} else if self.take.marks.at(s.event).is_none() {"missing_event"} else if self.scene.expedition{"outside_recording"}else{"outside_encounter"}});
+            if let Some(t) = at { self.take.describe_boundary(&mut info,t); }
+            info
         }).collect::<Vec<_>>();
         json!({"version":1,"take":self.take.identity(),"scene":self.scene,
             "wind":self.weather,"shots":shots})
@@ -325,20 +329,27 @@ fn run(args: &[String]) -> Result<Value> {
             "Boundary outside the recorded view"
         );
         if op == "evade" {
-            let result = take
-                .tape
-                .evade(boundary, args[1].parse()?)
-                .map_err(anyhow::Error::msg)?;
+            let study = evasion::Study::search(&take, boundary, args[1].parse()?)?;
             if let Some(path) = args.get(2) {
-                evasion::write(Path::new(path), &take.tape, &result, scene, camera, weather)?;
+                evasion::write(
+                    Path::new(path),
+                    &take.recording,
+                    &study,
+                    scene,
+                    camera,
+                    weather,
+                )?;
             }
-            return Ok(json!(result));
+            return Ok(study.report);
         }
         let report = take
-            .tape
+            .local()
             .explain(boundary, false)
             .map_err(anyhow::Error::msg)?;
-        return Ok(json!(report));
+        let mut report = json!(report);
+        take.describe_boundary(&mut report, boundary);
+        take::describe_world(&mut report, &take.recording);
+        return Ok(report);
     }
     if matches!(op, "clip" | "clip-plan") {
         let plan = clip::Plan::compile(

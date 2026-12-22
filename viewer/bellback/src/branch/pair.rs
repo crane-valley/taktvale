@@ -19,7 +19,7 @@ impl Variant {
         let (at, start) = script.resolve(base)?;
         let turns = script.steps.iter().map(|s| s.ticks).sum();
         let (report, data) = simulate(base, script)?;
-        let take = Take::scan(Save::read(&data).map_err(anyhow::Error::msg)?, trail)?;
+        let take = Take::from_recording(Recording::read(&data)?, trail)?;
         ensure!(
             trail || take.marks.contains(at),
             "The result does not include the comparison boundary"
@@ -41,6 +41,7 @@ impl Variant {
                 && self.seat == other.seat
                 && self.at == other.at
                 && self.turns == other.turns
+                && self.take.placement == other.take.placement
                 && self.report["original_trace"] == other.report["original_trace"]
                 && self.report["source"] == other.report["source"]
                 && self.report["prefix_trace"] == other.report["prefix_trace"],
@@ -48,11 +49,11 @@ impl Variant {
         );
         let end = self.start + self.turns;
         let mut result = self.rows(other, self.start, end)?;
-        let overlap = self.take.tape.tick.min(other.take.tape.tick);
+        let overlap = self.take.local().tick.min(other.take.local().tick);
         result["after"] = self.rows(other, end, overlap)?;
         result["unpaired"] = json!([
-            self.take.tape.tick - overlap,
-            other.take.tape.tick - overlap
+            self.take.local().tick - overlap,
+            other.take.local().tick - overlap
         ]);
         Ok(result)
     }
@@ -60,8 +61,8 @@ impl Variant {
         let mut counts = [0u32; 4];
         let mut first = None;
         for t in start..end {
-            let a = self.take.tape.at(t).map_err(anyhow::Error::msg)?;
-            let b = other.take.tape.at(t).map_err(anyhow::Error::msg)?;
+            let a = self.take.local().at(t).map_err(anyhow::Error::msg)?;
+            let b = other.take.local().at(t).map_err(anyhow::Error::msg)?;
             for (seat, count) in counts.iter_mut().enumerate() {
                 if a[seat] != b[seat] {
                     *count += 1;
@@ -91,7 +92,10 @@ impl Pair {
         let left = Variant::new(base, a)?;
         let right = Variant::new(base, b)?;
         let inputs = left.compare(&right)?;
-        let boundary = left.at.min(left.take.tape.tick).min(right.take.tape.tick);
+        let boundary = left
+            .at
+            .min(left.take.local().tick)
+            .min(right.take.local().tick);
         use Event::*;
         let mut milestones = Vec::new();
         for event in [
@@ -139,7 +143,7 @@ mod tests {
         let left = include_bytes!("../../examples/gather.json");
         let right = include_bytes!("../../examples/harvest.json");
         let pair = Pair::new(&base, left.to_vec(), right.to_vec())?;
-        assert_eq!(pair.left.take.tape, base.tape);
+        assert_eq!(pair.left.take.recording, base.recording);
         let value = pair.report(&base);
         assert_eq!(value["anchor"], 137);
         assert_eq!(value["inputs"]["different_by_seat"], json!([25, 0, 0, 0]));
@@ -152,6 +156,50 @@ mod tests {
         assert_eq!(find("gather")["subjects"]["right"]["slot"], 1);
         assert_eq!(find("forge")["delta"], 24);
         assert_eq!(find("delivery")["delta"], 0);
+        Ok(())
+    }
+
+    #[test]
+    fn identical_local_inputs_in_different_worlds_are_not_a_pair() -> Result<()> {
+        use taktvale_action::{
+            frontier::crew::Placement,
+            space3::{Position, WorldAnchor, WorldTick},
+        };
+        let plain = Take::expedition(&Source::Sample)?;
+        let place = |x, tick| -> Result<Take> {
+            let placement = Placement {
+                anchor: WorldAnchor::new(Position::new([x, 0, 0]).unwrap()),
+                first_tick: WorldTick(tick),
+            };
+            let trip = plain.local().verify().map_err(anyhow::Error::msg)?;
+            Take::from_recording(Recording::capture(trip, Some(placement))?, true)
+        };
+        let first = 1_u64 << 53;
+        let base = place(-1, first)?;
+        let plan = include_bytes!("../../examples/harvest.json");
+        let pair = Pair::new(
+            &base,
+            include_bytes!("../../examples/gather.json").to_vec(),
+            plan.to_vec(),
+        )?;
+        assert_eq!(pair.left.take.recording, base.recording);
+        assert_eq!(pair.right.report["first_changed_input"], 136);
+        let updated = Recording::read(&pair.right.data)?;
+        assert_eq!(updated, pair.right.take.recording);
+        assert_eq!(
+            pair.right.report["world"],
+            pair.right.take.identity()["world"]
+        );
+        assert_eq!(pair.right.take.placement, base.placement);
+        assert_ne!(
+            pair.right.report["world"]["digest"],
+            base.identity()["world"]["digest"]
+        );
+        for other in [place(0, first)?, place(-1, first + 1)?, plain] {
+            let candidate = Variant::new(&other, plan.to_vec())?;
+            assert_eq!(pair.right.take.local(), candidate.take.local());
+            assert!(pair.right.compare(&candidate).is_err());
+        }
         Ok(())
     }
 
@@ -172,7 +220,10 @@ mod tests {
         assert_eq!(pair.left.at, 466);
         assert_eq!(pair.right.report["anchor"]["branch"], Value::Null);
         assert_eq!(pair.inputs["after"]["until_exclusive"], 457);
-        assert_eq!(pair.inputs["unpaired"][0], pair.left.take.tape.tick - 457);
+        assert_eq!(
+            pair.inputs["unpaired"][0],
+            pair.left.take.local().tick - 457
+        );
         assert_eq!(pair.inputs["unpaired"][1], 0);
         let fire = pair
             .milestones

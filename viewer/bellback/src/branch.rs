@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs::File, io::Write, path::Path};
 use taktvale_action::{
-    frontier::{Button, Input, Save, Stage},
+    frontier::{Button, Input, Save, Stage, crew::Recording},
     hunt,
 };
 
@@ -121,7 +121,7 @@ impl Orders {
         );
         let (_, first) = script.resolve(take)?;
         ensure!(
-            take.marks.visible(first) && first < take.tape.mission.ticks,
+            take.marks.visible(first) && first < take.local().mission.ticks,
             "Plan starts outside the recorded stage"
         );
         let moves = script
@@ -267,12 +267,32 @@ impl Control {
         Ok(())
     }
 
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub fn save_live(
+        &mut self,
+        original: &Take,
+        play: &mut Playback,
+        file: &mut File,
+    ) -> Result<Value> {
+        let finish = if !self.expedition && play.trip.game().state().stage == Stage::Return {
+            self.complete(play)
+        } else {
+            Ok(())
+        };
+        // Automatic travel can reach the world clock limit after a successful fight.
+        // Preserve all admitted inputs before reporting that the return was cut short.
+        let (report, data) = self.result(original, play)?;
+        write(file, &data)?;
+        finish?;
+        Ok(report)
+    }
+
     pub fn result(&self, original: &Take, play: &Playback) -> Result<(Value, Vec<u8>)> {
         let save = play.trip.save();
-        let shared = original.tape.tick.min(save.tick);
+        let shared = original.local().tick.min(save.tick);
         let first_difference = (0..4)
             .filter_map(|i| {
-                original.tape.lanes[i]
+                original.local().lanes[i]
                     .bytes()
                     .zip(save.lanes[i].bytes())
                     .position(|(a, b)| a != b)
@@ -282,20 +302,23 @@ impl Control {
         ensure!(
             shared >= self.start
                 && first_difference.is_none_or(|t| t >= self.start)
-                && original.tape.mission == save.mission,
+                && original.local().mission == save.mission,
             "Recorded prefix changed"
         );
-        let data = serde_json::to_vec(&save)?;
-        let verified = Save::read(&data)
-            .map_err(anyhow::Error::msg)?
-            .verify()
-            .map_err(anyhow::Error::msg)?;
-        ensure!(verified.save() == save, "Branch does not replay");
+        ensure!(
+            original.placement == play.placement,
+            "Playback changed placement"
+        );
+        let recording = original.capture(save)?;
+        let data = serde_json::to_vec(&recording)?;
+        let verified = Recording::read(&data)?.restore()?;
+        ensure!(verified.recording()? == recording, "Branch does not replay");
+        let save = recording.local();
         let game = verified.game();
         let end = game.state();
         let fight = game.hunt().state();
         let mut report = json!({
-            "version":1,"original_trace":original.tape.trace,"source":save.source,
+            "version":1,"original_trace":original.local().trace,"source":save.source,
             "start":self.start,"prefix_trace":self.prefix_trace,"first_changed_input":first_difference,
             "compared_inputs":shared,"seat":self.seat,
             "manual":{"inputs":self.controlled,"accepted":{
@@ -310,6 +333,7 @@ impl Control {
         if self.expedition {
             report["manual"]["interactions"] = json!(self.interactions);
         }
+        crate::take::describe_world(&mut report, &recording);
         Ok((report, data))
     }
 }
@@ -363,7 +387,7 @@ fn simulate(take: &Take, script: Script) -> Result<(Value, Vec<u8>)> {
     }
     let (mut result, data) = control.result(take, &play)?;
     result["anchor"] = json!({"event":script.from.event,"boundary":anchor,
-        "original":at(&take.tape,anchor,script.seat)?,
+        "original":at(take.local(),anchor,script.seat)?,
         "branch":at(&play.trip.save(),anchor,script.seat)?});
     Ok((result, data))
 }
@@ -418,7 +442,7 @@ mod tests {
             }),
         )?;
         control.complete(&mut prefix)?;
-        assert_eq!(prefix.trip.save(), changed.tape);
+        assert_eq!(&prefix.trip.save(), changed.local());
         assert!(control.turn(&mut prefix, None).is_err());
         Ok(())
     }
@@ -484,7 +508,7 @@ mod tests {
             let final_state = run.verify().map_err(anyhow::Error::msg)?;
             assert_eq!(final_state.game().state().stage, Stage::Won);
             for i in 0..4 {
-                assert_eq!(&run.lanes[i][..954], &take.tape.lanes[i][..954]);
+                assert_eq!(&run.lanes[i][..954], &take.local().lanes[i][..954]);
                 assert_eq!(final_state.game().hunt().state().members[i].rewards, 1);
             }
         }
@@ -499,7 +523,7 @@ mod tests {
         let plan = EVADE.replace("\"party\"", "\"pause\"");
         let (_, short) = simulate(&take, Script::parse(plan.as_bytes())?)?;
         let paused = Take::index(Save::read(&short).map_err(anyhow::Error::msg)?)?;
-        assert_eq!(paused.tape.tick, 1027);
+        assert_eq!(paused.local().tick, 1027);
         assert_eq!(paused.marks.last, Some(1027));
         assert!(paused.marks.hurt.is_none());
         let mut play = Playback::new(&paused)?;

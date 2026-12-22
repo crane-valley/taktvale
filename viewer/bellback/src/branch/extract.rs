@@ -22,11 +22,11 @@ fn plan(
     let (anchor, start) = script.resolve(take)?;
     let end = start.checked_add(ticks).context("Invalid end")?;
     ensure!(
-        end <= take.tape.tick && take.marks.visible(start) && take.marks.visible(end - 1),
+        end <= take.local().tick && take.marks.visible(start) && take.marks.visible(end - 1),
         "Requested inputs are outside this recorded stage"
     );
     for i in start..end {
-        let input = take.tape.at(i).map_err(anyhow::Error::msg)?[seat];
+        let input = take.local().at(i).map_err(anyhow::Error::msg)?[seat];
         if let Some(step) = script.steps.last_mut()
             && step.input == input
         {
@@ -44,13 +44,15 @@ fn plan(
     let actual = Orders::read(take, seat, &data)?;
     for t in start..end {
         ensure!(
-            actual.input(t) == Some(take.tape.at(t).map_err(anyhow::Error::msg)?[seat]),
+            actual.input(t) == Some(take.local().at(t).map_err(anyhow::Error::msg)?[seat]),
             "Extracted input mismatch at {t}"
         );
     }
-    let result = json!({"version":1,"source":take.tape.source,"trace":take.tape.trace,
+    let mut result = json!({"version":1,"source":take.local().source,"trace":take.local().trace,
         "seat":seat,"event":event,"anchor":anchor,"from":start,"until_exclusive":end,
         "steps":script.steps.len(),"plan_sha256":digest(&data)});
+    take.describe_boundary(&mut result, anchor);
+    crate::take::describe_world(&mut result, &take.recording);
     Ok((result, data))
 }
 
@@ -84,7 +86,7 @@ mod tests {
             serde_json::from_slice::<Value>(include_bytes!("../../examples/gather.json"))?
         );
         let (out, _) = simulate(&take, Script::read(&bytes, true)?)?;
-        assert_eq!(out["end"]["trace"], take.tape.trace);
+        assert_eq!(out["end"]["trace"], take.local().trace);
         assert!(plan(&take, 3, Event::End, -1, 1).is_ok());
         assert!(plan(&take, 3, Event::End, 0, 1).is_err());
         Ok(())
