@@ -121,6 +121,33 @@ pub fn origin(game: &Session<'_>) -> Point {
     [x, 0, z]
 }
 
+impl Camera {
+    pub fn validate_target(&self, mission: &taktvale_action::crossing::Mission) -> Result<()> {
+        ensure!(
+            self.focus != Focus::Hearth || mission.survival().is_some(),
+            "Hearth focus requires survival rules"
+        );
+        ensure!(
+            self.focus != Focus::Depot || mission.hauling().is_some(),
+            "Depot focus requires hauling rules"
+        );
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let c = self;
+        ensure!(
+            (2.0..=110.).contains(&c.distance)
+                && (12.0..=85.).contains(&c.elevation)
+                && (-360.0..=360.).contains(&c.azimuth)
+                && (15.0..=80.).contains(&c.vertical_fov)
+                && c.target_offset.iter().all(|v| v.abs() <= 80.),
+            "Invalid camera settings"
+        );
+        Ok(())
+    }
+}
+
 pub fn validate_samples(samples: u8) -> Result<()> {
     ensure!(matches!(samples, 1 | 4), "Choose 1 or 4 samples");
     Ok(())
@@ -135,7 +162,7 @@ impl Scene {
         }
         let scene: Self = serde_json::from_slice(bytes)?;
         validate_samples(scene.samples)?;
-        let c = scene.camera;
+        scene.camera.validate()?;
         let l = scene.lighting;
         ensure!(scene.version == 1, "Unsupported scene version");
         ensure!(
@@ -150,14 +177,6 @@ impl Scene {
                 && matches!(scene.shadow_size, 512 | 1024 | 2048)
                 && matches!(scene.lamp_shadow_size, 0 | 128 | 256 | 512),
             "Invalid output, playback rate or shadow size"
-        );
-        ensure!(
-            (2.0..=110.).contains(&c.distance)
-                && (12.0..=85.).contains(&c.elevation)
-                && (-360.0..=360.).contains(&c.azimuth)
-                && (15.0..=80.).contains(&c.vertical_fov)
-                && c.target_offset.iter().all(|v| v.abs() <= 80.),
-            "Invalid camera settings"
         );
         let sun = triple(l.sun_direction);
         ensure!(

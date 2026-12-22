@@ -29,6 +29,20 @@ use different scene files. Both start without the overlay and run at
    without cues. A take records the game inputs. Pass the sheet again when
    replaying a take. Camera targets follow the selected view.
 
+## Capture all six scenes
+
+```powershell
+& $play storyboard --project Watch --acting Watch/acting.json --shots Watch/shots.json --out PhotoBook --samples 4
+```
+
+Open `PhotoBook/index.html` to review the pictures or attach
+`PhotoBook/overview.png` to a progress report. Omit `--out PhotoBook`
+to preview the selection without using a GPU. Omit `--shots Watch/shots.json`
+to get the default selection, including any refused action or cold
+exposure. Each entry in `shots.json` uses an exact boundary or the
+first occurrence of an event with an optional signed turn offset.
+Keep each camera close to the action after changing the movement targets.
+
 ## Change the blocking
 
 Edit the four move targets in the fifth stage of `tasks.json` and compose a

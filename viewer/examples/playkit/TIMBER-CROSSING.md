@@ -35,6 +35,10 @@ Keep an untouched copy if you plan to edit the JSON files.
   To direct a retake, follow `Watch/README.md`. Edit the four movement
   targets in `Watch/tasks.json` or change the expressions in
   `Watch/acting.json`. Use `Watch.svg` to see the original positions.
+- **Storyboard.cmd** captures six scenes from Hollow Watch. Open
+  `index.html` in the new `Storyboard-*` folder to see all six
+  and select a frame. Share `overview.png` or the full-size pictures.
+  `board.json` records the state and camera for each shot.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new

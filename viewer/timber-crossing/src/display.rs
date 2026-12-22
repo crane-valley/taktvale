@@ -10,7 +10,24 @@ use taktvale_d3d12::{
     stage::{Frame, Lighting, SHADER_MANIFEST, Sampling, Stage, Timings, World},
 };
 
+mod album;
+pub(super) use album::Album;
 mod window;
+
+fn write_png(path: &std::path::Path, size: [u32; 2], pixels: &[u8]) -> Result<()> {
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, size[0], size[1]);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        let mut out = encoder.write_header()?;
+        out.write_image_data(pixels)?;
+        out.finish()?;
+    }
+    publish(path, &png)
+}
+
 fn options(config: &Launch) -> Options {
     Options {
         adapter: if config.warp {
@@ -214,17 +231,7 @@ pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Valu
         result["overlay_triangles"] = json!(overlay.data.len() / 120);
         result["rgba_sha256"] = json!(format!("{:x}", Sha256::digest(&pixels)));
         result["image"] = json!(path);
-        let mut png = Vec::new();
-        {
-            let mut encoder = png::Encoder::new(&mut png, scene.size[0], scene.size[1]);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(png::BitDepth::Eight);
-            encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-            let mut out = encoder.write_header()?;
-            out.write_image_data(&pixels)?;
-            out.finish()?;
-        }
-        publish(path, &png)?;
+        write_png(path, scene.size, &pixels)?;
         Ok(result)
     } else {
         window::play(config, game, land)
