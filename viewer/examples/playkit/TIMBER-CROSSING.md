@@ -28,6 +28,13 @@ Keep an untouched copy if you plan to edit the JSON files.
   and writes a new `Timber-*.png`.
 - **Watch Team.cmd** plays a guide generated from seven assignments
   in `Tasks.json`. To change the jobs, follow the instructions below.
+- **Hollow Watch.cmd** opens a campfire scene on pause at turn 110.
+  Press Space and watch the red forester wave and the blue one cheer.
+  Use Esc to save a new `Watch-*.json` with the accepted turns.
+  **Wave Photo.cmd** writes a close-up to a new `Wave-*.png`.
+  To direct a retake, follow `Watch/README.md`. Edit the four movement
+  targets in `Watch/tasks.json` or change the expressions in
+  `Watch/acting.json`. Use `Watch.svg` to see the original positions.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new

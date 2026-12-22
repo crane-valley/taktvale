@@ -453,3 +453,113 @@ fn compose_a_brief_review_an_interaction_and_preserve_previous_work() {
     lab.run(&["compose", "team plan.json", "--out", "invalid.json"], 2);
     assert!(!lab.0.join("invalid.json").exists());
 }
+
+#[test]
+fn retake_the_same_turns_with_a_different_performance() {
+    let lab = Scratch::new("acting");
+    let start = ["init", "Watch", "--watch"];
+    let created = lab.run(&start, 0);
+    lab.run(&start, 2);
+    lab.run(&["init", "Other", "--cedar", "--watch"], 2);
+    assert!(!lab.0.join("Other").exists());
+    assert_eq!(
+        created["trace_sha256"],
+        "fe3443cd20c10ec6886b8edb6996182365d9adf67afbf720b65a11f2ab7ad087"
+    );
+    assert_eq!(
+        read(&lab.0.join("Watch/acting.schema.json")),
+        lab.run(&["acting-schema"], 0)
+    );
+    assert_eq!(
+        read(&lab.0.join("Watch/tasks.schema.json")),
+        lab.run(&["brief-schema"], 0)
+    );
+    let rebuilt = lab.run(&["compose", "Watch/tasks.json", "--out", "Second.json"], 0);
+    assert_eq!(created["plan_sha256"], rebuilt["plan_sha256"]);
+    assert_eq!(
+        read(&lab.0.join("Second.json")),
+        read(&lab.0.join("Watch/plan.json"))
+    );
+    let a = ["--acting", "Watch/acting.json"];
+    let args = ["probe", "172", "--project", "Watch"];
+    let plain = lab.run(&[&args[..], &["--save", "Plain.json"]].concat(), 0);
+    let acted = lab.run(&[&args[..], &a, &["--save", "Waved.json"]].concat(), 0);
+    assert!(plain.get("poses").is_none());
+    assert_eq!(acted["session"], plain["session"]);
+    assert_eq!(acted["poses"][0]["gesture"], "wave");
+    assert_eq!(acted["poses"][1]["face"], "joy");
+    assert_eq!(acted["poses"][2]["face"], "worry");
+    assert_eq!(acted["poses"][3]["gesture"], "warm");
+    assert_ne!(acted["actor_triangles"], plain["actor_triangles"]);
+    assert_eq!(
+        fs::read(lab.0.join("Plain.json")).unwrap(),
+        fs::read(lab.0.join("Waved.json")).unwrap()
+    );
+    let replay = [
+        "probe",
+        "172",
+        "--take",
+        "Plain.json",
+        "--scene",
+        "Watch/scene.json",
+    ];
+    let again = lab.run(&[&replay[..], &a].concat(), 0);
+    assert_eq!(acted["session"]["replay"], again["session"]["replay"]);
+    assert_eq!(acted["poses"], again["poses"]);
+    let close = lab.run(
+        &[
+            "probe",
+            "172",
+            "--plan",
+            "Watch/plan.json",
+            "--scene",
+            "Watch/portrait.json",
+            "--acting",
+            "Watch/acting.json",
+        ],
+        0,
+    );
+    assert_eq!(close["session"], acted["session"]);
+    assert_ne!(close["poses"][0]["yaw"], acted["poses"][0]["yaw"]);
+    assert_eq!(close["poses"][2], acted["poses"][2]);
+    let mut sheet = read(&lab.0.join("Watch/acting.json"));
+    sheet["cues"][4]["gesture"] = json!("cheer");
+    fs::write(lab.0.join("new.json"), serde_json::to_vec(&sheet).unwrap()).unwrap();
+    let changed = lab.run(&[&replay[..], &["--acting", "new.json"]].concat(), 0);
+    assert_eq!(changed["session"]["replay"], acted["session"]["replay"]);
+    assert_eq!(changed["poses"][0]["gesture"], "cheer");
+    lab.run(&[&args[..], &a, &a].concat(), 2);
+    lab.run(
+        &[
+            "audit",
+            "--project",
+            "Watch",
+            "--acting",
+            "Watch/acting.json",
+        ],
+        2,
+    );
+    lab.run(
+        &[
+            "survey",
+            "172",
+            "--project",
+            "Watch",
+            "--acting",
+            "Watch/acting.json",
+        ],
+        2,
+    );
+    lab.run(
+        &[
+            "probe",
+            "1",
+            "--acting",
+            "Watch/acting.json",
+            "--save",
+            "bad.json",
+        ],
+        2,
+    );
+    assert!(!lab.0.join("bad.json").exists());
+}

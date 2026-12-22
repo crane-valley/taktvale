@@ -40,6 +40,7 @@ pub struct Motion {
     pub yaw: f32,
     distance: f32,
     last_move: u32,
+    last_action: u32,
     last_swing: Option<(u32, bool)>,
 }
 
@@ -55,6 +56,14 @@ impl Motion {
             self.face(delta);
             self.distance += delta.length();
             self.last_move = tick;
+        }
+    }
+    pub fn idle_turns(&self, tick: u32) -> u32 {
+        let last = self.last_move.max(self.last_action);
+        if last == 0 {
+            u32::MAX
+        } else {
+            tick.saturating_sub(last)
         }
     }
     pub fn gait(&self, tick: u32) -> f32 {
@@ -208,6 +217,12 @@ impl<'a> Session<'a> {
             if let Some(label) = label {
                 self.notices[i] = Some((after.tick, label));
             }
+            if matches!(
+                command.outcome,
+                Outcome::Tended { .. } | Outcome::PickedUp { .. } | Outcome::Deposited { .. }
+            ) {
+                self.workers[i].last_action = after.tick;
+            }
             if matches!(command.outcome, Outcome::Tended { .. })
                 && let Some(rule) = self.world.survival
             {
@@ -233,6 +248,7 @@ impl<'a> Session<'a> {
             };
             self.workers[i].face(metres(centre(target), after.players[i]));
             self.workers[i].last_swing = Some((after.tick, build));
+            self.workers[i].last_action = after.tick + 11;
         }
     }
 

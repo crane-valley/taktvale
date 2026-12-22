@@ -1,0 +1,8 @@
+{
+  "focus": "seat1",
+  "target_offset": [ 0, 0.49, 0.025 ],
+  "azimuth": 143,
+  "elevation": 13,
+  "distance": 2.15,
+  "vertical_fov": 29
+}

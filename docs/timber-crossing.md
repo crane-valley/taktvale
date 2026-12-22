@@ -564,6 +564,62 @@ seat at a time. These roles do not accept remote users.
   timings. `--debug` requests the D3D12 debug layer. `--warp` selects
   software rendering.
 
+### Direct a campfire scene
+
+[Hollow Watch](../viewer/timber-crossing/watch/README.md) gives the
+four foresters separate marks around a fire. Use the standalone
+player from the previous section. The extracted kit includes this
+project as `Watch`. Choose a new directory when using `init`.
+
+```powershell
+& $Player init Camp --watch
+& $Player acting-schema
+& $Player probe 110 --project Camp --acting Camp/acting.json
+& $Player play --project Camp --acting Camp/acting.json --start 110
+& $Player shot 172 wave.png --plan Camp/plan.json --scene Camp/portrait.json --acting Camp/acting.json --clean --samples 4
+```
+
+The [cue sheet](../viewer/timber-crossing/watch/acting.json) controls
+presentation. Each peer can use a different sheet and camera. Supply
+`--acting` explicitly when playing or inspecting a guide or a take.
+A recording keeps the accepted inputs. To repeat a shot, keep its scene,
+sheet and camera overrides alongside the recording. Changing the sheet
+does not change the plan, the network messages or the replay digest.
+
+```json
+{
+  "version": 1,
+  "cues": [
+    { "seat": 1, "start": 160, "end": 205, "fade": 4, "look": "camera", "face": "smile", "gesture": "wave" },
+    { "seat": 2, "start": 164, "end": 201, "look": "seat1", "face": "joy", "gesture": "cheer" }
+  ]
+}
+```
+
+- Use at most 64 cues and 32 KiB. `seat` runs from 1 to 4. Give the
+  inclusive boundaries `start` and `end` in the original mission, even
+  for a partial take. Cues on the same seat must have disjoint intervals.
+- `fade` eases in and out over this many turns at each end. Its default
+  is four or half the interval rounded down, whichever is smaller.
+  Both endpoints have zero weight when the fade is positive. Set it to
+  zero to include both at full strength. A single-boundary pose is valid.
+- `look` accepts `camera`, `fox`, `hearth`, `depot` or another forester
+  (`seat1` through `seat4`). The plan must provide the named landmark.
+  The head turns within limits while walking. Idle foresters can pivot
+  toward the target.
+- `face` accepts `neutral`, `smile`, `joy`, `worry` or `rest`.
+  `gesture` accepts `none`, `wave`, `cheer` or `warm`. Omit unused
+  fields. Provide at least one target, expression or gesture with
+  an effect. Tools and carried wood take priority over gestures.
+- Use `probe` to inspect the pose at a boundary on either OS. When
+  cues are active, `poses` has four entries in seat order. A null
+  slot uses the usual animation. Angles are radians. `yaw` is the
+  body angle, `turn` is relative head yaw and `pitch` is positive
+  downward. `weight` is the cue blend, `reach` the available arm
+  motion and `beat` the gesture phase signal. The player samples
+  accepted turns, so looking at the camera depends on the current
+  view. Use `audit` or `survey` without presentation cues.
+
 ### Connect two views on one PC
 
 Use the [local party protocol](#join-a-local-party) from two Windows

@@ -1,4 +1,6 @@
+use crate::acting::Pose;
 use crate::actors::freight;
+mod expression;
 use crate::mesh::{CLOTH, GOLD, Mesh, STONE, WOOD};
 use crate::vector::{V, X, Y, Z};
 
@@ -23,23 +25,26 @@ struct Figure<'a> {
     mesh: &'a mut Mesh,
     at: V,
     yaw: f32,
+    pitch: f32,
 }
 
 impl Figure<'_> {
+    fn rotate(&self, p: V) -> V {
+        if self.pitch == 0. {
+            return p.offset(self.yaw);
+        }
+        let (s, c) = self.pitch.sin_cos();
+        V(p.0, c * p.1 - s * p.2, s * p.1 + c * p.2).offset(self.yaw)
+    }
+
     fn point(&self, p: V) -> V {
-        self.at + p.offset(self.yaw)
+        self.at + self.rotate(p)
     }
 
     fn axes(&mut self, p: V, x: V, y: V, z: V, c: u32, m: f32) {
         let p = self.point(p);
-        self.mesh.box_axes(
-            p,
-            x.offset(self.yaw),
-            y.offset(self.yaw),
-            z.offset(self.yaw),
-            c,
-            m,
-        );
+        self.mesh
+            .box_axes(p, self.rotate(x), self.rotate(y), self.rotate(z), c, m);
     }
 
     fn box_at(&mut self, p: V, size: V, c: u32, m: f32) {
@@ -53,12 +58,12 @@ impl Figure<'_> {
 
     fn tri(&mut self, p: [V; 3], out: V, c: u32, m: f32) {
         let p = p.map(|v| self.point(v));
-        self.mesh.tri(p, out.offset(self.yaw), c, m);
+        self.mesh.tri(p, self.rotate(out), c, m);
     }
 
     fn quad(&mut self, p: [V; 4], out: V, c: u32, m: f32) {
         let p = p.map(|v| self.point(v));
-        self.mesh.quad(p, out.offset(self.yaw), c, m);
+        self.mesh.quad(p, self.rotate(out), c, m);
     }
 
     fn round(&mut self, p: V, extent: V, c: u32, m: f32) {
@@ -321,17 +326,19 @@ pub fn worker(
     mesh: &mut Mesh,
     seat: u8,
     feet: V,
-    yaw: f32,
+    pose: Pose,
     gait: f32,
     (work, build): (f32, bool),
     carried: u16,
 ) {
+    let yaw = pose.yaw;
     let style = usize::from(seat.clamp(1, 4) - 1);
     let w = &WARDROBES[style];
     let mut f = Figure {
         mesh,
         at: feet,
         yaw,
+        pitch: 0.,
     };
     let stride = gait.clamp(-1., 1.);
     let work = work.clamp(0., 1.);
@@ -408,14 +415,31 @@ pub fn worker(
         } else {
             idle + V(-0.008, 0.011, 0.042) * lift
         };
-        let elbow = shoulder.blend(hand, 0.54) + V(s * 0.023, -0.022, -0.016);
+        let acting = expression::arm(pose, shoulder, s);
+        let (elbow, hand) = acting.unwrap_or_else(|| {
+            (
+                shoulder.blend(hand, 0.54) + V(s * 0.023, -0.022, -0.016),
+                hand,
+            )
+        });
         f.taper(shoulder, elbow, [0.048, 0.041], w.coat, CLOTH);
         f.taper(elbow, hand, [0.039, 0.029], w.coat, CLOTH);
         let cuff = hand.blend(elbow, 0.27);
         f.taper(cuff, hand, [0.040, 0.033], w.trim, CLOTH);
-        f.round(hand, V(0.035, 0.038, 0.034), w.skin, CLOTH);
+        if acting.is_some() {
+            f.round(shoulder, V(0.048, 0.048, 0.048), w.coat, CLOTH);
+            f.round(elbow, V(0.042, 0.042, 0.042), w.coat, CLOTH);
+            expression::palm(&mut f, elbow, hand, s, w.skin, pose);
+        } else {
+            f.round(hand, V(0.035, 0.038, 0.034), w.skin, CLOTH);
+        }
         if s > 0. && !carrying {
-            tool(&mut f, hand, strike, lift, build, w.trim);
+            let grip = if pose.reach > 0. {
+                pack + V(0.093, -0.083, -0.03)
+            } else {
+                hand
+            };
+            tool(&mut f, grip, strike, lift, build, w.trim);
         }
     }
     if carrying {
@@ -437,6 +461,14 @@ pub fn worker(
     }
 
     let h = V(0., 0.681 + bob, 0.013 + 0.016 * strike * lift);
+    let h = if pose.turn != 0. || pose.pitch != 0. {
+        f.at = f.point(h);
+        f.yaw += pose.turn;
+        f.pitch = pose.pitch;
+        V(0., 0., 0.)
+    } else {
+        h
+    };
     f.round(h + V(0., 0., -0.024), V(0.110, 0.114, 0.085), w.hair, CLOTH);
     f.round(
         h + V(0., -0.006, 0.016),
@@ -462,12 +494,7 @@ pub fn worker(
         w.skin,
         CLOTH,
     );
-    f.round(
-        h + V(0.006, -0.039, 0.086),
-        V(0.025, 0.006, 0.009),
-        0x854c40,
-        CLOTH,
-    );
+    expression::mouth(&mut f, h, pose);
     for s in [-1., 1.] {
         f.round(
             h + V(s * 0.091, -0.016, 0.025),
@@ -475,12 +502,7 @@ pub fn worker(
             w.skin,
             CLOTH,
         );
-        f.round(
-            h + V(s * 0.039, 0.023, 0.092),
-            V(0.011, 0.014, 0.009),
-            INK,
-            STONE,
-        );
+        expression::eye(&mut f, h, s, pose);
         f.round(
             h + V(s * 0.048, -0.015, 0.085),
             V(0.016, 0.010, 0.009),
@@ -557,6 +579,7 @@ pub fn fox(mesh: &mut Mesh, feet: V, yaw: f32, gait: f32, time: f32) {
         mesh,
         at: feet,
         yaw,
+        pitch: 0.,
     };
     let stride = gait.clamp(-1., 1.);
     let bob = stride.abs() * 0.015;

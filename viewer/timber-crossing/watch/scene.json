@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "title": "Hollow Watch",
+  "firebreak": 1.19,
+  "camera": {
+    "focus": "hearth",
+    "target_offset": [ -0.08, 0.67, 0.07 ],
+    "azimuth": 148,
+    "elevation": 21,
+    "distance": 6,
+    "vertical_fov": 39
+  },
+  "lighting": {
+    "sun_direction": [ 0.84, 0.51, -0.38 ],
+    "sunlight": [ 0.73, 0.6, 0.69 ],
+    "sky": [ 0.185, 0.239, 0.42 ],
+    "ground": [ 0.132, 0.144, 0.192 ],
+    "mist": [ 0.108, 0.164, 0.345 ],
+    "density": 0.00265
+  },
+  "forest_seed": 241,
+  "shadow_size": 1024,
+  "lamp_shadow_size": 256,
+  "samples": 1,
+  "size": [ 1280, 720 ],
+  "fps": 30,
+  "turns_per_second": 8,
+  "overlay": false,
+  "path": false
+}
