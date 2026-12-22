@@ -17,6 +17,15 @@ pub const CLOTH: f32 = 8.;
 #[derive(Default)]
 pub struct Mesh {
     pub data: Vec<u8>,
+    pub joints: Vec<crate::rig_data::Joint>,
+}
+
+pub(super) fn linear_code(code: u8) -> u8 {
+    (V::rgb(u32::from(code)).2 * 255.).round() as u8
+}
+
+pub(super) fn linear_tint(colour: u32) -> u32 {
+    u32::from_be_bytes(colour.to_be_bytes().map(linear_code))
 }
 
 impl V {

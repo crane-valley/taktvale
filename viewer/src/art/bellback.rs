@@ -1,6 +1,7 @@
 mod carapace;
 mod crown;
 mod limbs;
+mod mane;
 use crate::form::*;
 use std::f32::consts::{PI, TAU};
 

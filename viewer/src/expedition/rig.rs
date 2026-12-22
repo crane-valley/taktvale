@@ -216,7 +216,7 @@ pub fn identity() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::core::{RECORD, TILE};
+    use super::core::data::{RECORD, TILE};
     use super::*;
     use crate::{
         actors::{Walker, traveller},

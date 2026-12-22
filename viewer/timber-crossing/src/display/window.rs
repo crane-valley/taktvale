@@ -131,13 +131,13 @@ impl App<'_> {
             self.scene.size = [actual.width, actual.height];
         }
         self.active = self.smoke() || window.has_focus();
-        let stage = Stage::window_sampled(
+        let stage = super::dress(Stage::window_sampled(
             window.clone(),
             self.scene.size,
             world(&self.land, &self.scene),
             options(self.config),
             super::sampling(&self.scene),
-        )?;
+        )?)?;
         self.view = Some(View { window, stage });
         if let Some(online) = &mut self.online
             && let Some(signal) = online.signal.take()
@@ -374,7 +374,7 @@ impl App<'_> {
                 self.step()?;
             }
         }
-        let actors = self.config.cast(&self.game, &self.scene, self.input.seat);
+        let actors = self.config.cast(&self.game, &self.scene, self.input.seat)?;
         let overlay = hud::with_party(
             &self.game,
             &self.scene,
@@ -387,11 +387,14 @@ impl App<'_> {
             .as_mut()
             .context("Missing stage")?
             .stage
-            .present(&Frame {
-                light: lighting(&self.game, &self.scene),
-                actors: &actors.data,
-                overlay: &overlay.data,
-            })?;
+            .present_posed(
+                &Frame {
+                    light: lighting(&self.game, &self.scene),
+                    actors: &actors.data,
+                    overlay: &overlay.data,
+                },
+                actors.skin(),
+            )?;
         match status {
             Presentation::Submitted => {}
             Presentation::Occluded => self.occluded += 1,
@@ -612,7 +615,7 @@ fn drive<'a>(config: &'a Launch, app: &mut App<'a>, completed: &mut Option<Outco
 }
 
 fn final_report(app: &mut App<'_>) -> Result<Value> {
-    let actors = app.config.cast(&app.game, &app.scene, app.input.seat);
+    let actors = app.config.cast(&app.game, &app.scene, app.input.seat)?;
     let mut result = report(&app.game, &app.scene, &app.land, &actors)?;
     result["graphics"] = finish(
         &mut app.view.as_mut().context("Missing display")?.stage,

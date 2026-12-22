@@ -49,8 +49,8 @@ pub(super) fn head(m: &mut Form) {
     );
     m.jewel(
         crest + Y * 0.357 + Z * 0.093,
-        X * 0.116,
-        Y * 0.21 + Z * 0.053,
+        X * 0.13,
+        Y * 0.315 + Z * 0.053,
         Z * 0.071,
         BRASS,
     );
@@ -68,6 +68,16 @@ pub(super) fn head(m: &mut Form) {
         Y * 0.138,
         Z * 0.046,
         BRASS,
+    );
+    let incisor = snout - Y * 0.139 - Z * 0.19;
+    m.spine(
+        &[
+            (incisor, 0.063),
+            (incisor - Y * 0.08, 0.055),
+            (incisor - Y * 0.14 + Z * 0.017, 0.006),
+        ],
+        10,
+        IVORY,
     );
     for s in [-1., 1.] {
         let x = X * s;
@@ -94,21 +104,25 @@ pub(super) fn head(m: &mut Form) {
             12,
             IVORY,
         );
-        let p = snout + x * 0.385 - Y * 0.11 - Z * 0.017;
+        let p = snout + x * 0.386 - Y * 0.108 - Z * 0.083;
         m.spine(
             &[
                 (p, 0.116),
                 (p - Y * 0.13 - Z * 0.034, 0.092),
                 (p - Y * 0.248 - Z * 0.04 - x * 0.019, 0.051),
-                (p - Y * 0.337 - x * 0.04, 0.004),
+                (p - Y * 0.394 - x * 0.056, 0.004),
             ],
             12,
             IVORY,
         );
-        for j in 0..2 {
-            let t = snout - Y * 0.139 + x * (0.072 + 0.131 * j as f32) - Z * 0.154;
+        for j in 1..=2 {
+            let t = snout - Y * 0.139 + x * (0.117 * j as f32) - Z * (0.186 - 0.012 * j as f32);
             m.spine(
-                &[(t, 0.065), (t - Y * 0.108, 0.053), (t - Y * 0.134, 0.014)],
+                &[
+                    (t, 0.066),
+                    (t - Y * 0.077, 0.056),
+                    (t - Y * 0.136 + Z * 0.019, 0.006),
+                ],
                 8,
                 IVORY,
             );
@@ -153,75 +167,56 @@ pub(super) fn jaw(m: &mut Form) {
             IVORY,
         );
     }
-    for i in -3..=3 {
-        let j = i as f32;
-        let p = V(j * 0.107, -0.212, -0.468 + 0.021 * j * j);
-        let q = p + V(j * 0.039, -0.301 + 0.012 * j * j, -0.022);
-        m.spine(
-            &[
-                (p, 0.074),
-                (p.blend(q, 0.76), 0.067),
-                (q + Z * 0.117 - Y * 0.08, 0.004),
-            ],
-            9,
-            if i % 2 == 0 { JADE_BLUE } else { VERDIGRIS },
-        );
-    }
+    mane::beard(m);
 }
 
 pub(super) fn flank(m: &mut Form) {
-    let p = V(0.464, 0.205, -0.842);
+    let p = V(0.444, 0.189, -0.839);
     let across = V(0.878, 0.058, 0.474).unit();
     let up = V(-0.05, 0.998, -0.01);
     let out = up.cross(across).unit();
-    m.oval(p, [across * 0.38, up * 0.276, out * 0.19], 22, INK);
-    let eye = p + out * 0.112 + Y * 0.017;
-    let lid = across + Y * 0.295;
-    m.oval(eye, [lid * 0.307, up * 0.163, out * 0.126], 18, COPPER);
-    let lens = eye + out * 0.046;
-    m.oval(lens, [lid * 0.265, up * 0.144, out * 0.124], 20, GEM);
-    let iris = lens + out * 0.114 - across * 0.027;
-    m.oval(iris, [across * 0.056, up * 0.126, out * 0.029], 14, PITCH);
-    m.ball(
-        iris + V(-0.018, 0.043, -0.03),
-        V(0.023, 0.033, 0.023),
-        9,
-        Paint(0xffffff, 3, 3),
-    );
-    let brow = |t: f32| {
-        curve(
-            V(0.141, 0.286, -1.022),
-            V(0.745, 0.498, -1.247),
-            V(1.055, 0.649, -0.463),
-            t,
-        )
-    };
-    m.spine(
-        &(0..=12)
-            .map(|i| {
-                let t = i as f32 / 12.;
-                (brow(t), 0.015 + 0.139 * (t * PI).sin().max(0.).sqrt())
-            })
-            .collect::<Vec<_>>(),
-        12,
+    let tilt = across + Y * 0.317;
+    m.oval(p, [tilt * 0.418, up * 0.291, out * 0.192], 24, INK);
+    let eye = p + out * 0.118;
+    m.oval(eye, [tilt * 0.346, up * 0.225, out * 0.122], 24, COPPER);
+    let lens = eye + out * 0.048;
+    m.oval(lens, [tilt * 0.310, up * 0.194, out * 0.127], 24, GEM);
+    let iris = lens + out * 0.106 - across * 0.109 - up * 0.026;
+    m.oval(iris, [across * 0.130, up * 0.159, out * 0.038], 18, PITCH);
+    m.oval(
+        iris + out * 0.021,
+        [across * 0.107, up * 0.135, out * 0.025],
+        18,
         BRASS,
     );
-    cord(
-        m,
-        |t| brow(0.046 + 0.89 * t) + V(0., 0.049, -0.151 * (PI * t).sin().max(0.).sqrt()),
-        0.023,
-        16,
-        EDGE,
+    m.oval(
+        iris + out * 0.033,
+        [across * 0.083, up * 0.135, out * 0.025],
+        18,
+        INK,
     );
-    m.spine(
-        &[
-            (brow(0.61) + Y * 0.052, 0.111),
-            (V(0.829, 0.714, -0.692), 0.081),
-            (V(0.932, 0.886, -0.62), 0.003),
-        ],
-        10,
-        IVORY,
+    m.oval(
+        iris + out * 0.047,
+        [across * 0.038, up * 0.123, out * 0.016],
+        14,
+        PITCH,
     );
+    m.oval(
+        iris + out * 0.056 + up * 0.054 - across * 0.041,
+        [across * 0.03, up * 0.037, out * 0.019],
+        12,
+        BRIGHT,
+    );
+    m.ball(
+        iris + out * 0.049 - up * 0.072 + across * 0.048,
+        V(0.015, 0.015, 0.015),
+        8,
+        GEM,
+    );
+    let rim = |t: f32| lens + tilt * (0.328 * t.cos()) + up * (0.217 * t.sin()) + out * 0.005;
+    cord(m, |u| rim(PI * (1.10 + 0.84 * u)), 0.019, 14, EDGE);
+    mane::brows(m);
+    mane::mane(m);
     let ear = V(0.814, 0.275, 0.075);
     let tip = ear + V(0.762, 0.503, 0.31);
     let axis = (tip - ear).unit();
@@ -246,30 +241,6 @@ pub(super) fn flank(m: &mut Form) {
         COPPER,
     );
     let hinge = V(0.847, 0.041, -0.394);
-    for i in 0..6 {
-        let t = i as f32 / 5.;
-        let root = hinge + V(-0.218 * t, 0.32 - 0.54 * t, -0.084 * t);
-        let mid = root + V(0.324, -0.204 - 0.15 * t, 0.27);
-        let point = mid + V(0.37 * (1. - t), 0.192 - 0.534 * t, 0.41);
-        m.spine(
-            &[
-                (root, 0.143),
-                (root.blend(mid, 0.66), 0.189),
-                (mid, 0.149),
-                (mid.blend(point, 0.58), 0.099),
-                (point, 0.006),
-            ],
-            10,
-            if i % 2 == 0 { JADE_BLUE } else { VERDIGRIS },
-        );
-        cord(
-            m,
-            |v| curve(root - Z * 0.134, mid - Z * 0.18, point, v),
-            0.023,
-            8,
-            if i % 2 == 0 { BRASS } else { SEAFOAM },
-        );
-    }
     let patch = V(0.759, -0.132, -0.61);
     m.oval(
         patch,
@@ -307,33 +278,7 @@ pub(super) fn flank(m: &mut Form) {
     );
     let start = m.mark();
     fringe(m, clasp + X * 0.057, 0.787);
-    let whip = |t: f32| {
-        curve(
-            V(0.408, -0.185, -1.093),
-            V(1.846, -0.613, -1.247),
-            V(1.73, 0.14, 0.224),
-            t,
-        )
-    };
-    m.spine(
-        &(0..=18)
-            .map(|i| {
-                let t = i as f32 / 18.;
-                (whip(t), 0.046 - 0.042 * t)
-            })
-            .collect::<Vec<_>>(),
-        8,
-        IVORY,
-    );
-    for i in 0..4 {
-        let t = 0.043 + i as f32 * 0.034;
-        m.line(
-            whip(t),
-            whip(t + 0.018),
-            0.055,
-            if i == 2 { GEM } else { BRASS },
-        );
-    }
+    mane::whiskers(m);
     m.bend(start, |p| ((-p.1).max(p.0 - 0.643)).max(0.).powi(2));
 }
 
@@ -356,6 +301,22 @@ pub(super) fn antler(m: &mut Form) {
         16,
         IVORY,
     );
+    let tine = |t: f32| 0.25 * (1. - t).powf(0.735) + 0.012;
+    for (t, u, shade) in [(0.813, 0.92, COPPER), (0.898, 1., BRASS)] {
+        m.spine(
+            &(0..=6)
+                .map(|i| {
+                    let v = t + (u - t) * i as f32 / 6.;
+                    (arc(v), tine(v) + 0.004)
+                })
+                .collect::<Vec<_>>(),
+            16,
+            shade,
+        );
+    }
+    for t in [0.822, 0.894] {
+        band(m, arc(t), arc(t + 0.017), tine(t) + 0.019, EDGE);
+    }
     for (t, r) in [
         (0.021, 0.277),
         (0.107, 0.254),

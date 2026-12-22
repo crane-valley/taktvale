@@ -1,4 +1,4 @@
-use super::{CLOTH, Figure, INK, Pose, STONE, V, X, Y, Z};
+use super::{CLOTH, Figure, INK, Pose, V, X, Y, Z};
 use crate::acting::{Face, Gesture};
 
 pub(super) fn arm(pose: Pose, shoulder: V, side: f32) -> Option<(V, V)> {
@@ -52,80 +52,104 @@ pub(super) fn palm(f: &mut Figure<'_>, elbow: V, hand: V, side: f32, skin: u32, 
 }
 
 pub(super) fn mouth(f: &mut Figure<'_>, h: V, p: Pose) {
-    let color = 0x854c40;
-    if p.face == Face::Neutral || p.weight <= 0. {
-        f.round(
-            h + V(0.006, -0.039, 0.086),
-            V(0.025, 0.006, 0.009),
-            color,
-            CLOTH,
-        );
-        return;
-    }
     let bend = match p.face {
-        Face::Smile => 0.013,
-        Face::Joy => 0.018,
-        Face::Worry => -0.011,
+        Face::Smile => 0.014,
+        Face::Joy => 0.016,
+        Face::Worry => -0.013,
         _ => 0.,
     } * p.weight;
-    let mid = h + V(0., -0.044 - bend * 0.35, 0.092);
-    if p.face == Face::Joy {
+    let mid = h + V(0., -0.048 - bend * 0.35, 0.111);
+    if p.face == Face::Joy && p.weight > 0. {
         f.round(
-            mid + Y * 0.001,
-            V(0.021, 0.005 + 0.010 * p.weight, 0.007),
-            0x783634,
+            mid,
+            V(0.022, 0.005 + 0.010 * p.weight, 0.007),
+            0x6b2335,
             CLOTH,
         );
         f.round(
-            mid - Y * 0.006,
-            V(0.013, 0.005 * p.weight, 0.0075),
-            0xd87b68,
+            mid - Y * 0.006 + Z * 0.006,
+            V(0.014, 0.006 * p.weight, 0.004),
+            0xeb776b,
             CLOTH,
         );
     }
-    for side in [-1., 1.] {
-        let inner = mid + X * (side * 0.018) + Y * (bend * 0.32) - Z * 0.001;
-        let corner = mid + X * (side * 0.030) + Y * bend - Z * 0.004;
-        f.taper(mid, inner, [0.0045, 0.004], color, CLOTH);
-        f.taper(inner, corner, [0.004, 0.002], color, CLOTH);
+    for s in [-1., 1.] {
+        let corner = mid + X * (s * 0.027) + Y * bend - Z * 0.002;
+        let inner = mid + X * (s * 0.015) + Y * (bend * 0.29);
+        f.taper(mid, inner, [0.0035, 0.0034], 0x6a2a2a, CLOTH);
+        f.taper(inner, corner, [0.0034, 0.0018], 0x6a2a2a, CLOTH);
     }
 }
 
 pub(super) fn eye(f: &mut Figure<'_>, h: V, s: f32, p: Pose) {
-    let centre = h + V(s * 0.039, 0.023, 0.092);
+    let centre = h + V(s * 0.051, 0.005, 0.106);
+    let out = V(s * 0.34, 0., 0.94);
+    let side = V(s * 0.94, 0., -0.34);
     let close = if matches!(p.face, Face::Joy | Face::Rest) {
         p.weight
     } else {
         0.
     };
     if close > 0.5 {
-        let arch = if p.face == Face::Joy { 0.010 } else { -0.005 };
-        let middle = centre + Y * (arch * close) + Z * 0.002;
-        let inner = centre - X * (s * 0.015) + Z * 0.004;
-        let outer = centre + X * (s * 0.015) - Z * 0.005;
-        f.taper(inner, middle, [0.0035, 0.005], INK, STONE);
-        f.taper(middle, outer, [0.005, 0.0035], INK, STONE);
+        let arch = if p.face == Face::Joy { 0.012 } else { -0.006 };
+        let mid = centre + Y * (arch * close) + Z * 0.003;
+        f.taper(centre - side * 0.018, mid, [0.003, 0.005], INK, CLOTH);
+        f.taper(mid, centre + side * 0.018, [0.005, 0.003], INK, CLOTH);
     } else {
-        f.round(centre, V(0.011, 0.014 * (1. - close), 0.009), INK, STONE);
-        if p.face != Face::Neutral {
-            f.round(
-                centre + V(-0.002, 0.004, 0.008),
-                V(0.003, 0.004, 0.002) * p.weight,
-                0xfff5db,
-                STONE,
-            );
-        }
-    }
-    if p.face == Face::Worry {
-        let at = centre + V(0., 0.024, -0.009);
+        let y = 1. - close;
+        f.round(centre, V(0.019, 0.026 * y, 0.011), 0x271326, CLOTH);
+        f.round(
+            centre - Y * (0.008 * y) + out * 0.006,
+            V(0.015, 0.014 * y, 0.008),
+            0x984922,
+            CLOTH,
+        );
+        f.round(
+            centre + out * 0.009,
+            V(0.0115, 0.019 * y, 0.007),
+            INK,
+            CLOTH,
+        );
+        f.round(
+            centre + out * 0.016 + Y * (0.008 * y) - X * 0.004,
+            V(0.005, 0.006 * y, 0.003),
+            0xfff3df,
+            crate::mesh::GLOW,
+        );
+        f.round(
+            centre + out * 0.012 - Y * (0.011 * y) + side * 0.006,
+            V(0.003, 0.003 * y, 0.002),
+            0xf9c072,
+            crate::mesh::GLOW,
+        );
         f.taper(
-            at + V(-s * 0.014, 0.009 * p.weight, 0.006),
-            at + V(s * 0.015, -0.003 * p.weight, -0.006),
-            [0.005 * p.weight, 0.003 * p.weight],
-            0x513527,
+            centre + side * 0.012 + Y * 0.013 * y,
+            centre + side * 0.025 + Y * 0.020 * y,
+            [0.0055, 0.001],
+            INK,
             CLOTH,
         );
     }
+    let tilt = if p.face == Face::Worry {
+        0.012 * p.weight
+    } else {
+        0.
+    };
+    let brow = centre + Y * 0.04 - Z * 0.002;
+    f.taper(
+        brow - side * 0.017 + Y * tilt,
+        brow + Y * 0.004,
+        [0.003, 0.0055],
+        0x5d2b21,
+        CLOTH,
+    );
+    f.taper(
+        brow + Y * 0.004,
+        brow + side * 0.018 - Y * (0.002 + tilt * 0.4),
+        [0.0055, 0.0015],
+        0x5d2b21,
+        CLOTH,
+    );
 }
 
 #[cfg(test)]

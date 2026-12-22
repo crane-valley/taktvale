@@ -8,6 +8,8 @@ the lake uses the existing travelers, guardian, weapons, zones, flags,
 trail history and wind. The Vulkan [Reed Hollow player](bellback-player.md)
 keeps its own setting and controls.
 
+![Travelers in red and blue attack the antlered guardian on the lake court](screenshots/bellback.jpg)
+
 ## Make a take
 
 In `viewer/bellback`, use the pinned toolchain. Windows builds need
@@ -41,6 +43,35 @@ the final digests and replay the actual journal before indexing it. The
 clock is the expedition boundary after the last accepted input. The hunt
 has a separate local counter. The first contact in the example follows
 expedition input 963 at boundary 964 and hunt boundary 63.
+
+<details>
+<summary>Retake the opening image</summary>
+
+The [guardian and travelers](character-art.md#bellback) above appear one
+tick after first contact. To retake the shot, copy [dusk.json](../viewer/bellback/examples/dusk.json),
+set `size` to `[3840, 2160]` and replace the `shots` array with the following
+view. Run `taktvale-bellback --save original.json --scene my-scene.json shot strike Strike.png`
+from the extracted kit with your copy named `my-scene.json`.
+
+```json
+[
+  {
+    "id": "strike",
+    "event": "contact",
+    "shift": 1,
+    "camera": {
+      "focus": "pair",
+      "azimuth": -30,
+      "elevation": 2,
+      "distance": 9.75,
+      "height": 2.45,
+      "fov": 42
+    }
+  }
+]
+```
+
+</details>
 
 `plan` lists entry, first accepted swing, dodge, jump, first contact against
 the guardian, first hurt player, defeat and the last recorded encounter

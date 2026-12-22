@@ -97,9 +97,24 @@ fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
     }
 }
 
+fn dress(stage: Stage) -> Result<Stage> {
+    let book = actors::book()?;
+    let spans = book.ranges.values().copied().collect::<Vec<_>>();
+    stage.with_rig(&book.bytes, &spans)
+}
+
+impl actors::Cast {
+    fn skin(&self) -> taktvale_d3d12::stage::Pose<'_> {
+        taktvale_d3d12::stage::Pose {
+            joints: &self.batch.poses,
+            tiles: &self.batch.tiles,
+        }
+    }
+}
+
 fn intervals(t: Timings) -> Value {
-    let total = t.shadow_ns + t.lamp_ns + t.scene_ns + t.overlay_ns + t.resolve_ns;
-    json!({"submission":t.submission,"total_ns":total,
+    let total = t.pose_ns + t.shadow_ns + t.lamp_ns + t.scene_ns + t.overlay_ns + t.resolve_ns;
+    json!({"submission":t.submission,"total_ns":total,"pose_ns":t.pose_ns,
         "shadow_ns":t.shadow_ns,"lamp_ns":t.lamp_ns,"scene_ns":t.scene_ns,"overlay_ns":t.overlay_ns,"resolve_ns":t.resolve_ns})
 }
 
@@ -120,19 +135,19 @@ fn finish(stage: &mut Stage, config: &Launch) -> Result<Value> {
 fn profile(config: &Launch, mut game: Session<'_>, land: Mesh, count: u32) -> Result<Value> {
     const WARMUP: u32 = 4;
     let scene = &config.scene;
-    let mut stage = Stage::offscreen_sampled(
+    let mut stage = dress(Stage::offscreen_sampled(
         scene.size,
         world(&land, scene),
         options(config),
         sampling(scene),
-    )?;
+    )?)?;
     let first = game.tick();
     let mut frames = Vec::with_capacity(count as usize);
     for i in 0..count {
         if i > 0 {
             game.step(None)?;
         }
-        let actors = config.cast(&game, scene, None);
+        let actors = config.cast(&game, scene, None)?;
         let overlay = hud::draw(&game, scene, None, true);
         let frame = Frame {
             light: lighting(&game, scene),
@@ -141,12 +156,12 @@ fn profile(config: &Launch, mut game: Session<'_>, land: Mesh, count: u32) -> Re
         };
         if i == 0 {
             for _ in 0..WARMUP {
-                stage.measure(&frame)?;
+                stage.measure_posed(&frame, actors.skin())?;
             }
         }
-        let gpu = stage.measure(&frame)?;
+        let gpu = stage.measure_posed(&frame, actors.skin())?;
         frames.push(json!({"tick":game.tick(),"gpu":intervals(gpu),
-            "actor_triangles":actors.data.len()/120,"overlay_triangles":overlay.data.len()/120}));
+            "actor_triangles":actors.triangles(),"overlay_triangles":overlay.data.len()/120}));
     }
     Ok(
         json!({"version":1,"mode":"synchronous_offscreen","warmup":WARMUP,
@@ -163,23 +178,26 @@ fn capture(
     actors: &actors::Cast,
     overlay: &Mesh,
 ) -> Result<(Vec<u8>, Value)> {
-    let mut stage = Stage::offscreen_sampled(
+    let mut stage = dress(Stage::offscreen_sampled(
         scene.size,
         world(land, scene),
         options(config),
         sampling(scene),
+    )?)?;
+    let pixels = stage.capture_posed(
+        &Frame {
+            light: lighting(game, scene),
+            actors: &actors.data,
+            overlay: &overlay.data,
+        },
+        actors.skin(),
     )?;
-    let pixels = stage.capture(&Frame {
-        light: lighting(game, scene),
-        actors: &actors.data,
-        overlay: &overlay.data,
-    })?;
     Ok((pixels, finish(&mut stage, config)?))
 }
 
 fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
     let scene = &config.scene;
-    let actors = config.cast(game, scene, None);
+    let actors = config.cast(game, scene, None)?;
     let overlay = hud::draw(game, scene, None, true);
     ensure!(overlay.data.is_empty(), "Coverage requires a clean capture");
     let mut result = report(game, scene, land, &actors)?;
@@ -223,7 +241,7 @@ pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Valu
     }
     if let Mode::Shot(_, path) = &config.mode {
         let scene = &config.scene;
-        let actors = config.cast(&game, scene, None);
+        let actors = config.cast(&game, scene, None)?;
         let overlay = hud::draw(&game, scene, None, true);
         let (pixels, graphics) = capture(config, &game, scene, &land, &actors, &overlay)?;
         let mut result = report(&game, scene, &land, &actors)?;

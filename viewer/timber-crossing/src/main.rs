@@ -15,8 +15,12 @@ mod mesh;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
+#[path = "../../src/parts.rs"]
+mod parts;
 mod party;
 mod project;
+#[path = "../../src/rig_data.rs"]
+mod rig_data;
 mod scene;
 mod session;
 mod storyboard;
@@ -496,7 +500,7 @@ fn report(
     let at = |p| lens.screen(session::metres(p, scene::origin(game)), scene.size);
     let mut report = json!({"version":1,"session":game.report()?,"origin":scene::origin(game),"camera":lens.report(),
         "size":scene.size,"scene":scene,"players_px":game.world.state.players.map(at),"fox_px":at(game.world.state.creature),
-        "world_triangles":world.data.len()/120,"actor_triangles":actors.data.len()/120});
+        "world_triangles":world.data.len()/120,"actor_triangles":actors.triangles()});
     if actors.poses.iter().any(Option::is_some) {
         report["poses"] = json!(actors.poses);
     }
@@ -558,7 +562,7 @@ fn execute(args: &[String]) -> Result<Value> {
     let game = Session::open(&config.source, tick, config.resume, config.host)?;
     let world = field::landscape(&config.scene, &game)?;
     if let Mode::Probe(_) = config.mode {
-        let actors = config.cast(&game, &config.scene, None);
+        let actors = config.cast(&game, &config.scene, None)?;
         let mut result = report(&game, &config.scene, &world, &actors)?;
         let overlay = hud::draw(&game, &config.scene, None, true);
         result["overlay_triangles"] = json!(overlay.data.len() / 120);

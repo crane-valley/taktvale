@@ -2,6 +2,7 @@ mod bellback;
 mod form;
 #[path = "../parts.rs"]
 mod parts;
+mod timber;
 #[path = "../vector.rs"]
 mod vector;
 mod warden;
@@ -129,6 +130,7 @@ fn main() -> Result<()> {
             let mut draft = form::Draft::default();
             match model.as_str() {
                 "warden" => warden::design(&mut draft),
+                "crossing" => timber::design(&mut draft),
                 "bellback" => bellback::design(&mut draft),
                 _ => bail!("Unknown model"),
             }
@@ -141,7 +143,7 @@ fn main() -> Result<()> {
         }
         [op, source] if op == "inspect" => report(&input(Path::new(source), 16 << 20)?),
         _ => bail!(
-            "Expected draft warden|bellback NEW_JSON, pack EXPORT NEW_ASSET, or inspect ASSET"
+            "Expected draft warden|bellback|crossing NEW_JSON, pack EXPORT NEW_ASSET, or inspect ASSET"
         ),
     }
 }

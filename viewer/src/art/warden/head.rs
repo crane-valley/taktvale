@@ -27,8 +27,8 @@ pub(super) fn mask(m: &mut Form) {
         let front = V(0.39 * s, 0., -0.92);
         m.oval(p, [side * 0.042, Y * 0.074, front * 0.018], 12, INK);
         m.oval(
-            p + front * 0.009,
-            [side * 0.03, Y * 0.061, front * 0.018],
+            p + front * 0.011,
+            [side * 0.034, Y * 0.064, front * 0.019],
             18,
             Paint(0xffc56a, 3, 0),
         );
@@ -257,13 +257,21 @@ pub(super) fn hat(m: &mut Form) {
     m.ring(Y * 0.312, X * 0.118, Z * 0.118, 0.009, 20, BRASS);
     m.ball(Y * 0.35, V(0.067, 0.049, 0.067), 12, BRASS);
     m.jewel(Y * 0.41, X * 0.039, Y * 0.058, Z * 0.042, JADE);
+    crest(m);
     let knot = V(-0.139, 0.274, 0.036);
-    plume(m, knot, knot + V(-0.292, 0.208, 0.366), 0.067, LINEN);
+    plume(
+        m,
+        knot + Z * 0.024,
+        knot + V(-0.185, 0.285, 0.433),
+        0.064,
+        INK,
+    );
+    plume(m, knot, knot + V(-0.348, 0.249, 0.437), 0.078, LINEN);
     plume(
         m,
         knot - X * 0.023,
-        knot + V(-0.358, 0.115, 0.228),
-        0.052,
+        knot + V(-0.381, 0.146, 0.249),
+        0.068,
         JADE,
     );
     for i in 0..3 {
@@ -288,4 +296,47 @@ pub(super) fn hat(m: &mut Form) {
         );
         m.bend(start, |q| ((p.1 - q.1) / 0.365).powi(2));
     }
+}
+
+fn crest(m: &mut Form) {
+    let o = V(0., 0.242, -0.333);
+    let up = (Y + Z * 0.38).unit();
+    let out = up.cross(X);
+    for s in [-1., 1.] {
+        let x = X * s;
+        for (i, end) in [
+            V(0.205, 0.396, -0.211),
+            V(0.288, 0.33, -0.266),
+            V(0.316, 0.254, -0.314),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = |t: f32| {
+                curve(
+                    o + x * 0.012 - Y * (0.014 * i as f32),
+                    o + x * 0.152 - Y * (0.042 + 0.011 * i as f32) - Z * 0.064,
+                    V(s * end.0, end.1, end.2),
+                    t,
+                )
+            };
+            m.rings(
+                8,
+                9,
+                |j, a| {
+                    let t = j as f32 / 8.;
+                    let along = (path(t + 0.002) - path(t - 0.002)).unit();
+                    let axis = out.cross(along);
+                    let r = (0.23 * (1. - t) + 0.02 + (PI * t).sin().max(0.)) * 0.026;
+                    path(t) + axis * (a.cos() * r) + out * (a.sin() * r * 0.43)
+                },
+                if i == 1 { LINEN } else { BRASS },
+                true,
+            );
+        }
+    }
+    m.oval(o, [X * 0.086, up * 0.089, out * 0.041], 14, INK);
+    m.ring(o + out * 0.023, X * 0.077, up * 0.077, 0.012, 18, EDGE);
+    m.jewel(o + out * 0.041, X * 0.046, up * 0.073, out * 0.018, BRASS);
+    m.jewel(o + out * 0.055, X * 0.025, up * 0.042, out * 0.016, GEM);
 }

@@ -65,7 +65,7 @@ pub fn run(config: &Launch, job: &Request) -> Result<Value> {
             camera: shot.camera,
             ..scene
         };
-        let cast = config.cast(&game, &view, None);
+        let cast = config.cast(&game, &view, None)?;
         let data = report(&game, &view, &land, &cast)?;
         let mut frame = serde_json::to_value(shot)?;
         for key in [

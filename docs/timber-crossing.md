@@ -10,6 +10,11 @@ The optional [native player](#play-and-photograph-a-take) lets you
 take over any seat, watch the fox find a new route and save the result
 for the same command-line tools.
 
+![A forester waves beside a campfire while a fox explores the log pile](screenshots/timber-crossing.jpg)
+
+[Retake the campfire portrait](#direct-a-campfire-scene) or inspect the
+[forester and fox models](character-art.md#timber-crossing).
+
 ## Create a mission
 
 Start from the [offline kit](#make-an-offline-kit) or build the
@@ -579,6 +584,9 @@ project as `Watch`. Choose a new directory when using `init`.
 & $Player shot 172 wave.png --plan Camp/plan.json --scene Camp/portrait.json --acting Camp/acting.json --clean --samples 4
 ```
 
+Add `--size 4k` to the `shot` command to reproduce the opening image
+before it was scaled to 1280 × 720 for this guide.
+
 The [cue sheet](../viewer/timber-crossing/watch/acting.json) controls
 presentation. Each peer can use a different sheet and camera. Supply
 `--acting` explicitly when playing or inspecting a guide or a take.
@@ -789,8 +797,10 @@ which rows to accept.
 `profile FIRST COUNT` measures 1–240 consecutive boundaries within
 the selected plan or take. Four unreported warm-up frames repeat the
 first view. Each measured frame waits for its own submission. Inspect
-`frames[].gpu` for sun, lamp, scene, overlay, resolve and total nanoseconds
-and `session.replay` for the last measured boundary. Sampling changes
+`frames[].gpu` for pose, sun, lamp, scene, overlay, resolve and total
+nanoseconds. The total includes `pose_ns` for the animated parts.
+`actor_triangles` counts both posed parts and generated details. Check
+`session.replay` for the last measured boundary. Sampling changes
 the GPU work. These intervals exclude readback, display and CPU work
 and cannot predict a frame rate in a window.
 

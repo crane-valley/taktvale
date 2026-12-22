@@ -46,10 +46,48 @@ pub(super) fn shin(m: &mut Form) {
         14,
         PITCH,
     );
+    // Three shingled plates follow the round knee as a single rigid piece.
+    for layer in 0..3 {
+        let h = layer as f32;
+        let plate = |u: f32, v: f32| {
+            let a = (u - 0.5) * 3.94;
+            let lip = (PI * u).sin().max(0.);
+            let t = 0.51 + 0.419 * h + v * (0.434 + 0.196 * lip);
+            let r = 0.465 + 0.022 * v + 0.013 * h;
+            V(
+                a.sin() * t.sin() * r,
+                -r * t.cos(),
+                -0.91 * a.cos() * t.sin() * r,
+            )
+        };
+        m.sheet(
+            [14, 4],
+            plate,
+            if layer % 2 == 0 { JADE_BLUE } else { VERDIGRIS },
+        );
+        cord(
+            m,
+            |t| plate(t, 1.),
+            0.022,
+            14,
+            if layer == 2 { EDGE } else { BRASS },
+        );
+    }
     let knee = -Z * 0.396;
     band(m, knee + Z * 0.067, knee - Z * 0.068, 0.271, BRASS);
     m.ring(knee - Z * 0.071, X * 0.215, Y * 0.215, 0.023, 16, EDGE);
     m.ball(knee - Z * 0.079, V(0.178, 0.178, 0.064), 12, RED);
+    for i in 0..8 {
+        let a = i as f32 * TAU / 8.;
+        let u = X * a.sin() + Y * a.cos();
+        m.jewel(
+            knee + u * 0.284 - Z * 0.042,
+            u * 0.084,
+            u.cross(Z) * 0.064,
+            Z * 0.047,
+            if i % 2 == 0 { EDGE } else { BRASS },
+        );
+    }
     m.jewel(knee - Z * 0.15, X * 0.097, Y * 0.139, Z * 0.039, GEM);
     m.lathe(
         p,
