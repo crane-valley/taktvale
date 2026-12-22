@@ -17,6 +17,103 @@ pub struct Position {
     local: [u32; 3],
 }
 
+/// Signed displacement in 1/4096 m units. Only the translated point must fit
+/// the world, so an axis can be wider than the absolute coordinate range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Displacement(pub [i64; 3]);
+
+/// Signed position relative to a simulation anchor, in the same grid units.
+/// Individual simulations may impose tighter limits than the integer range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalPosition(pub [i32; 3]);
+
+/// Fixed origin for a bounded simulation. A camera move leaves it intact.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldAnchor {
+    origin: Position,
+}
+
+impl WorldAnchor {
+    pub fn new(origin: Position) -> Self {
+        Self { origin }
+    }
+
+    pub fn world_position(self, local: LocalPosition) -> Result<Position, Error> {
+        self.origin
+            .checked_offset(Displacement(local.0.map(i64::from)))
+    }
+
+    /// Returns None when any axis lies outside the signed local range.
+    pub fn local_position(self, world: Position) -> Option<LocalPosition> {
+        let [x, y, z] = world.delta_from(self.origin).0;
+        Some(LocalPosition([
+            x.try_into().ok()?,
+            y.try_into().ok()?,
+            z.try_into().ok()?,
+        ]))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WorldTick(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LocalTick(pub u32);
+
+/// One uninterrupted sequence of input ticks at the world rate. Each input
+/// advances the boundary by one. A pause has no corresponding local update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TickSpan {
+    first_world: WorldTick,
+    first_local: LocalTick,
+    end_local: LocalTick,
+}
+
+impl TickSpan {
+    /// Map a nonempty half-open interval. The final state boundary must fit
+    /// both clocks, including the transition after the last input.
+    pub fn new(first_world: WorldTick, inputs: std::ops::Range<LocalTick>) -> Option<Self> {
+        if inputs.is_empty() {
+            return None;
+        }
+        let first_local = inputs.start;
+        let end_local = inputs.end;
+        first_world
+            .0
+            .checked_add(u64::from(end_local.0 - first_local.0))?;
+        Some(Self {
+            first_world,
+            first_local,
+            end_local,
+        })
+    }
+
+    /// World boundary after the last input, excluded from this span.
+    pub fn end_world(self) -> WorldTick {
+        WorldTick(self.first_world.0 + u64::from(self.end_local.0 - self.first_local.0))
+    }
+
+    /// Continue with the next local input, allowing a gap in world time.
+    pub fn resume_at(self, first_world: WorldTick, end_local: LocalTick) -> Option<Self> {
+        if first_world < self.end_world() {
+            return None;
+        }
+        Self::new(first_world, self.end_local..end_local)
+    }
+
+    pub fn world_tick(self, local: LocalTick) -> Option<WorldTick> {
+        (self.first_local..self.end_local)
+            .contains(&local)
+            .then(|| WorldTick(self.first_world.0 + u64::from(local.0 - self.first_local.0)))
+    }
+
+    pub fn local_tick(self, world: WorldTick) -> Option<LocalTick> {
+        let offset = u32::try_from(world.0.checked_sub(self.first_world.0)?).ok()?;
+        let local = LocalTick(self.first_local.0.checked_add(offset)?);
+        (local < self.end_local).then_some(local)
+    }
+}
+
 impl Position {
     pub fn new(point: Point) -> Result<Self, Error> {
         if point.iter().any(|a| !(-LIMIT..LIMIT).contains(a)) {
@@ -28,9 +125,46 @@ impl Position {
         })
     }
 
+    /// Validate a stored region and its nonnegative remainders. Moving across
+    /// a region boundary is an explicit offset operation, never a decode side effect.
+    pub fn from_parts(region: [i32; 3], local: [u32; 3]) -> Result<Self, Error> {
+        if local.iter().any(|&v| i64::from(v) >= REGION) {
+            return Err(Error::RegionOverflow);
+        }
+        Ok(Self { region, local })
+    }
+
     pub fn world(self) -> Point {
         std::array::from_fn(|i| i64::from(self.region[i]) * REGION + i64::from(self.local[i]))
     }
+
+    /// Signed displacement from an origin in lattice units. Subtract here before
+    /// narrowing the result for a camera or a bounded simulation.
+    pub fn delta_from(self, origin: Self) -> Displacement {
+        let point = self.world();
+        let base = origin.world();
+        Displacement(std::array::from_fn(|i| point[i] - base[i]))
+    }
+
+    /// Apply an arbitrary displacement without wrapping or clipping at either limit.
+    pub fn checked_offset(self, delta: Displacement) -> Result<Self, Error> {
+        let mut point = self.world();
+        for (value, step) in point.iter_mut().zip(delta.0) {
+            *value = value.checked_add(step).ok_or(Error::RegionOverflow)?;
+        }
+        Self::new(point)
+    }
+
+    /// Exact squared distance in lattice units. Each axis spans less than 2^50
+    /// units, so even the three-axis diagonal fits in 102 bits.
+    pub fn distance_squared(self, other: Self) -> u128 {
+        self.delta_from(other)
+            .0
+            .into_iter()
+            .map(|d| u128::from(d.unsigned_abs()).pow(2))
+            .sum()
+    }
+
     pub fn region(self) -> [i32; 3] {
         self.region
     }
