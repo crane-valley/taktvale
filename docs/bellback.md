@@ -95,6 +95,10 @@ and wall-clock tests need their own evidence.
 
 ## Sampling and arbitration
 
+[Edit a recorded attack](../tools/strikes/README.md) in JSON or Blender.
+Check the first accepted zone at two adjacent weapon heights, then replay
+the same four input lanes in an expedition.
+
 Every `path` row is one tick, encoded as
 `[window, side, height, forward]`. Windows start at 1, increase by at most
 one per sample and stop at 8. The first sample is at `start + windup`.

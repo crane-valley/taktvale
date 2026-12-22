@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Blade study · Taktvale</title>
+<style>
+:root{color-scheme:dark;--page:#101719;--panel:#182225;--text:#f4f0df;--line:#344447;--soft:#a6bcbf;--old:#ffae75;--edit:#76dfc3}
+*{box-sizing:border-box}
+body{background:var(--page);color:var(--text);margin:0;font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:30px clamp(16px,4vw,52px)}
+header,nav,.between,.key{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,.between{justify-content:space-between}
+header,footer{padding:12px 0;border-bottom:1px solid var(--line)}
+nav{font-size:13px}a{color:var(--edit);text-underline-offset:3px}
+.brand{font-size:12px;text-transform:uppercase;letter-spacing:.2em;font-weight:750}
+h1{font:normal clamp(32px,4vw,48px)/1.1 Georgia,serif;margin:25px 0 8px}
+h2{font-size:19px;font-weight:600;margin:0}
+p{margin:6px 0;max-width:80ch}
+.muted,footer{color:var(--soft)}
+.panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+article,.controls{background:var(--panel);padding:17px 20px;border-radius:12px;border:1px solid var(--line)}
+.controls{margin-top:14px}
+.old{color:var(--old)}.edit{color:var(--edit)}
+svg{display:block;width:100%;overflow:visible}
+svg text{font:13px system-ui;fill:var(--soft)}
+.grid{stroke:var(--line);fill:none}.axis{stroke:#688088}
+path.old,path.edit{stroke:currentColor;fill:none;stroke-width:2.8;stroke-linejoin:round}
+path.old{stroke-dasharray:5 4;stroke-width:4}
+circle{cursor:pointer;fill:currentColor;stroke:var(--panel);stroke-width:1.6}
+circle.active{fill:var(--panel);stroke:currentColor;stroke-width:3}
+input{width:100%;accent-color:var(--edit);margin:20px 0 6px;cursor:pointer}
+label,output{font-size:17px;font-weight:600}output{color:var(--edit)}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+th{font-weight:500;color:var(--soft)}
+.scroll{overflow-x:auto}
+footer{font-size:13px;border:none}
+button{font:inherit;background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:5px;cursor:pointer;min-width:32px;padding:3px 6px}
+button:hover{color:var(--text);border-color:var(--text)}button.on{background:var(--edit);color:var(--page)}
+#changes{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:14px;font-size:13px}
+#changes[hidden]{display:none}#changes span{margin-right:5px}.contact{margin-top:22px}
+@media(max-width:720px){.panels{grid-template-columns:1fr}article,.controls{padding:13px}.key{gap:9px}.between{gap:6px}header{gap:8px}}
+</style>
+<main>
+<header><span class="brand">Taktvale / Blade study</span>
+<nav><a href="before.json">Original save</a><a href="after.json">Edited save</a><a href="guide.json">New guide</a><a href="report.json">Report</a></nav></header>
+<div class="between"><h1 id="name">Attack path</h1>
+<div class="key"><span class="old">┄ Original</span><span class="edit">━ Edited</span></div></div>
+<p id="summary" class="muted"></p>
+<section class="panels">
+<article><h2>Front view</h2><p class="muted">Height above the feet · m</p>
+<svg id="front" viewBox="0 0 440 300" role="img" aria-label="Blade height by lateral position"></svg></article>
+<article><h2>Overhead view</h2><p class="muted">Forward reach · m</p>
+<svg id="top" viewBox="0 0 440 300" role="img" aria-label="Blade reach by lateral position"></svg></article>
+</section>
+<section class="controls">
+<div class="between"><label for="step">Active sample <output id="sample"></output></label><span id="time" class="muted"></span></div>
+<input id="step" type="range" min="0" value="0">
+<div class="scroll"><table>
+<thead><tr><th>Track</th><th>Window</th><th>Side (m)</th><th>Height (m)</th><th>Reach (m)</th><th>Hits</th><th>HP removed</th></tr></thead>
+<tbody id="measures"></tbody></table></div>
+<div id="changes"><span>Changed samples</span></div>
+</section>
+<section class="contact"><h2 id="contact"></h2><p id="end" class="muted"></p>
+<div class="panels">
+<article><h2 class="old">Original</h2><div id="before"></div></article>
+<article><h2 class="edit">Edited</h2><div id="after"></div></article>
+</div></section>
+<footer>Each active sample lasts one tick at 60 Hz. Positions are relative to the fighter. Lines connect discrete tests.
+Hit counts and HP removed in the table cover the selected attack across all four seats over the shared inputs.
+The contact comparison includes all attacks. A new guide can choose different inputs.</footer>
+</main>
+<script id="data" type="application/json">__STRIKE_DATA__</script>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const data = JSON.parse(el('data').textContent)
+const cmp = data.comparison
+const paths = [data.before_path, data.path]
+const count = Math.max(...paths.map(path => path.length))
+const first = cmp.first_changed_hits
+const slider = el('step')
+slider.max = count - 1
+el('name').textContent = data.track.attack === 'heavy' ? 'Heavy attack' : 'Light attack'
+el('summary').textContent = data.changed_samples.length + ' of ' + count + ' samples changed · ' +
+    cmp.common_inputs + ' of ' + cmp.source_inputs + ' recorded inputs compared · ' +
+    cmp.changed_hit_inputs + ' inputs with different hits'
+el('contact').textContent = first ? 'First hit change at input ' + first.input +
+    ' · boundary ' + first.boundary : 'No hit changed over the shared inputs'
+el('end').textContent = 'Both recordings use the same four command lanes through boundary ' + cmp.common_inputs + '.'
+function label(id) { return id === 4 ? 'Guardian' : 'P' + (id + 1) }
+function add(parent, type, text, cls) {
+    const o = document.createElement(type)
+    if (cls) o.className = cls
+    o.textContent = text
+    parent.append(o)
+    return o
+}
+for (const name of ['before', 'after']) {
+    const panel = el(name), state = cmp[name]
+    if (first) {
+        const strikes = first[name].strikes
+        if (!strikes.length) add(panel, 'p', 'No hit accepted on this input.')
+        for (const hit of strikes) {
+            add(panel, 'p', label(hit.attacker) + ' → ' + label(hit.target) + ' · ' + hit.zone +
+                ' · ' + hit.damage + ' damage before HP cap · sample ' + hit.sample)
+        }
+    }
+    add(panel, 'p', 'At boundary ' + state.boundary + ' · ' + state.stage +
+        ' · ' + state.guardian_hp + ' guardian HP' + (state.finished ? '' : ' · unfinished'), 'muted')
+}
+function svg(parent, name, attrs) {
+    const obj = document.createElementNS('http://www.w3.org/2000/svg', name)
+    for (const [k,v] of Object.entries(attrs)) obj.setAttribute(k, v)
+    parent.append(obj)
+    return obj
+}
+const points = paths.flat()
+const grid = Math.max(...points.map(p => Math.max(Math.abs(p[1]),p[2],p[3])/4096)) > 4 ? 1 : 0.5
+const extent = Math.max(1,Math.ceil(Math.max(...points.map(p => Math.abs(p[1]))) / 4096 / grid) * grid)
+const height = Math.max(1,Math.ceil(Math.max(...points.map(p => Math.max(p[2],p[3]))) / 4096 / grid) * grid)
+const scale = Math.min(185/extent,236/height)
+const x = metres => 220 + scale * metres
+const y = metres => 257 - scale * metres
+function draw(id, component, selected) {
+    const chart = el(id)
+    chart.replaceChildren()
+    for (let a = -extent; a <= extent; a += grid) {
+        svg(chart,'path',{d:'M'+x(a)+' '+y(0)+'V'+y(height),class: a ? 'grid' : 'axis'})
+        if (scale * grid >= 33 || Number.isInteger(a)) {
+            svg(chart,'text',{x:x(a),y:277,'text-anchor':'middle'}).textContent = a
+        }
+    }
+    for (let b = 0; b <= height; b += grid) {
+        svg(chart,'path',{d:'M'+x(-extent)+' '+y(b)+'H'+x(extent),class:b ? 'grid' : 'axis'})
+        svg(chart,'text',{x:x(-extent)-8,y:y(b)+4,'text-anchor':'end'}).textContent = b
+    }
+    svg(chart,'text',{x:220,y:298,'text-anchor':'middle'}).textContent = 'Side (m)  ·  right →'
+    const position = p => [x(p[1]/4096),y(p[component]/4096)]
+    paths.forEach((path,k) => {
+        const cls = k ? 'edit' : 'old'
+        svg(chart,'path',{class:cls,d:'M'+path.map(position).join(' L')})
+    })
+    for (const active of [false,true]) {
+        paths.forEach((path,k) => path.forEach((p,i) => {
+            if ((i === selected) !== active) return
+            const [cx,cy] = position(p)
+            const cls = (k ? 'edit' : 'old') + (active ? ' active' : '')
+            const point = svg(chart,'circle',{cx,cy,r:(active ? 11 : 6)-(k ? 3 : 0),class:cls})
+            svg(point,'title',{}).textContent = (k ? 'Edited' : 'Original') + ' sample ' + i
+            point.onclick = () => show(i)
+        }))
+    }
+}
+const buttons = []
+for (const i of data.changed_samples) {
+    const button = add(el('changes'), 'button', String(i))
+    button.onclick = () => show(i)
+    buttons.push([i,button])
+}
+el('changes').hidden = !buttons.length
+function show(i) {
+    slider.value = i
+    el('sample').textContent = i + ' / ' + (count - 1)
+    el('time').textContent = (i * 1000/60).toFixed(1) + ' ms from active start' +
+        (i < data.times.length ? ' · source time ' + data.times[i] : ' · removed')
+    el('measures').replaceChildren()
+    paths.forEach((path,k) => {
+        const a = path[i]
+        const stats = (k ? cmp.after : cmp.before).selected_attack.by_sample[i]
+        const tr = add(el('measures'),'tr','')
+        add(tr,'td',k ? 'Edited' : 'Original', k ? 'edit' : 'old')
+        if (!a) { add(tr,'td','No sample').colSpan = 6; return }
+        add(tr,'td',a[0])
+        for (const n of a.slice(1)) add(tr,'td',(n/4096).toFixed(4))
+        add(tr,'td',stats.hits)
+        add(tr,'td',stats.hp_removed)
+    })
+    for (const [index,button] of buttons) {
+        button.className = index === i ? 'on' : ''
+        button.setAttribute('aria-pressed',String(index === i))
+    }
+    draw('front',2,i)
+    draw('top',3,i)
+}
+slider.oninput = () => show(Number(slider.value))
+show(data.changed_samples[0] ?? 0)
+</script>
+</html>
