@@ -10,6 +10,7 @@ pub mod survey;
 mod survival;
 pub use survival::{Fire, MAX_RADIUS, Survival};
 pub mod lobby;
+pub mod ownership;
 #[cfg(test)]
 mod tests;
 pub mod transport;

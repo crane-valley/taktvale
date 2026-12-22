@@ -22,8 +22,13 @@ cover one room at a time.
 [Placed expedition checkpoints](world-checkpoint.md) now preserve one
 Emberford anchor and the input intervals before, during and after a hunt.
 The four original input lanes replay on the same local clocks after a
-restart. This covers a fixed placement and a paused valley. Partition
-ownership and transfers remain open.
+restart. This covers a fixed placement and a paused valley.
+
+[Timber Crossing ownership](crossing-ownership.md) now checks five
+residents, loads and collision support on a separate cell grid. Two
+carriers change owner together under one writer. Tests delay a page,
+reverse collection order, interrupt publication and retry. Transfers
+between independent authorities and long-running partitions remain open.
 
 [Source conventions](../tools/assets/SPACE.md) now survive the asset
 graph and affect cook keys. A bounded rig round trip tests transforms,

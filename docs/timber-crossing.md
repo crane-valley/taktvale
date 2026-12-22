@@ -312,6 +312,10 @@ and four guests then resumed the host take, confirming 644 guest
 receipts over 161 turns. All five final files matched the uninterrupted
 Windows take byte for byte. Both systems ran on one PC.
 
+[Cross an ownership boundary](crossing-ownership.md) with the two
+loads at 58. Use the guide or a saved take, vary the worker schedule
+and retry the same transfer after a restart.
+
 ## Keep the camp warm
 
 The [Hearth plan](../action/examples/crossing-hearth.json) uses the

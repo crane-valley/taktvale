@@ -343,6 +343,10 @@ impl Take {
         Ok(take)
     }
 
+    pub(in crate::crossing) fn into_recording(self) -> (Mission, Vec<[Action; 4]>) {
+        (self.mission, self.inputs)
+    }
+
     pub fn mission(&self) -> &Mission {
         &self.mission
     }
