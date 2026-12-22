@@ -69,7 +69,8 @@ impl Device {
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
         let eye = mesh.creek_initial_eye;
         let ready = startup::run(
-            threads,
+            startup::Task::Stream,
+            threads.saturating_sub(1),
             || {
                 let start = Instant::now();
                 let mut stream = stream::Native::new(look.lean, &site)?;
@@ -84,8 +85,8 @@ impl Device {
             },
             |workers| Self::upload(window, size, mesh, validation, &site, look.lean, workers),
         )?;
-        let (stream, detail, build, prefetch) = ready.stream;
-        let (backend, mut info, texture_bytes) = ready.device;
+        let (stream, detail, build, prefetch) = ready.prepared;
+        let (backend, mut info, texture_bytes) = ready.owner;
         info["stream_load"] = json!({
             "parallel":ready.parallel, "wait_ns":ready.wait_ns,
             "build_ns":build.as_nanos(), "prefetch_ns":prefetch.as_nanos(), "detail":detail,
@@ -150,34 +151,49 @@ impl Device {
         lean: bool,
         workers: usize,
     ) -> Result<(forest::Creek, Value, u64)> {
-        let mut upload = forest::Upload::new(Options {
-            validation,
-            ..Default::default()
-        })?;
+        let start = Instant::now();
+        let mut texture_bytes = 0;
+        let mut device_ns = 0;
+        let ready = startup::run(
+            startup::Task::Environment,
+            workers,
+            || Ok((maps::sky_data(site)?, maps::ambient_data(site))),
+            |available| {
+                let open = || {
+                    let device = Instant::now();
+                    let upload = forest::Upload::new(Options {
+                        validation,
+                        ..Default::default()
+                    })?;
+                    device_ns = device.elapsed().as_nanos();
+                    Ok(upload)
+                };
+                maps::materials(&site.pack, lean, available, open, |upload, m| {
+                    texture_bytes += m.planes.iter().map(|p| p.len() as u64).sum::<u64>();
+                    upload
+                        .material(forest::Material {
+                            key: m.key,
+                            side: m.side,
+                            mips: m.mips,
+                            layers: m.layers,
+                            maps: m.planes,
+                            flags: m.flags,
+                        })
+                        .with_context(|| format!("Uploading {}", m.key))
+                })
+            },
+        )?;
+        let material_ns = start.elapsed().as_nanos() - device_ns - ready.wait_ns;
+        let (mut upload, loading) = ready.owner;
+        let (sky, ambient) = ready.prepared;
+        if loading.early_ground {
+            upload.order_materials_by_key();
+        }
         upload.enable_history(mesh.creek_temporal);
         upload.enable_indirect(mesh.creek_indirect);
         upload.split_particle_samples(mesh.creek_split_particles);
         // Lean reduced transfer time but regressed at the frame tail in the paired walks.
         upload.reserve_streaming_meshes(mesh.creek_streaming && !lean);
-        let mut texture_bytes = 0;
-        let material_start = Instant::now();
-        let loading = maps::materials(&site.pack, lean, workers, |m| {
-            let planes = m.planes;
-            texture_bytes += planes.iter().map(|p| p.len() as u64).sum::<u64>();
-            upload
-                .material(forest::Material {
-                    key: m.key,
-                    side: m.side,
-                    mips: m.mips,
-                    layers: m.layers,
-                    maps: planes,
-                    flags: m.flags,
-                })
-                .with_context(|| format!("Uploading {}", m.key))
-        })?;
-        let material_ns = material_start.elapsed().as_nanos();
-        let sky = maps::sky_data(site)?;
-        let ambient = maps::ambient_data(site);
         texture_bytes += sky.data.len() as u64;
         let backend = if let Some(w) = window {
             upload.window(w, size, lean, image(&sky), image(&ambient))?
@@ -189,6 +205,10 @@ impl Device {
             "workers":loading.workers,
             "read_prepare_upload_ns":material_ns,
             "peak_reserved_bytes":loading.peak,
+            "early_ground":loading.early_ground,
+            "device_open_ns":device_ns,
+            "environment_parallel":ready.parallel,
+            "environment_wait_ns":ready.wait_ns,
         });
         Ok((backend, info, texture_bytes))
     }

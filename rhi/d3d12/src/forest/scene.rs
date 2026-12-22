@@ -171,8 +171,14 @@ pub struct Submission {
     pub graph: Option<Value>,
 }
 
+#[derive(Default)]
+struct UploadResources {
+    assets: Assets,
+    staging: transfer::MaterialStaging,
+}
+
 pub struct Upload {
-    inner: Lifetime<Assets>,
+    inner: Lifetime<UploadResources>,
     bytes: usize,
     aborted: bool,
     temporal: bool,
@@ -190,7 +196,7 @@ impl Upload {
             inner: Lifetime {
                 platform,
                 queue: ManuallyDrop::new(queue),
-                resources: ManuallyDrop::new(Assets::default()),
+                resources: ManuallyDrop::new(UploadResources::default()),
             },
             bytes: 0,
             aborted: false,
@@ -220,6 +226,11 @@ impl Upload {
         self.temporal = on;
     }
 
+    /// Restore deterministic descriptor slots after out-of-order transfers.
+    pub fn order_materials_by_key(&mut self) {
+        self.inner.resources.assets.order_by_key();
+    }
+
     pub fn material(&mut self, input: Material<'_>) -> Result<()> {
         ensure!(!self.aborted, "Discard the failed forest upload");
         // A later texture may fail after copies for earlier planes were
@@ -227,9 +238,13 @@ impl Upload {
         self.aborted = true;
         let size = input.maps.iter().map(|m| m.len()).sum::<usize>();
         let state = &mut self.inner;
-        state
-            .resources
-            .material(&state.platform.device, state.queue.active()?, input)?;
+        let resources = &mut *state.resources;
+        resources.assets.material(
+            &state.platform.device,
+            state.queue.active()?,
+            input,
+            &mut resources.staging,
+        )?;
         self.bytes += size;
         // Bound the staging peak during the initial load. No frame has started.
         if self.bytes >= 48 << 20 {
@@ -244,7 +259,11 @@ impl Upload {
         let state = &mut self.inner;
         let i = state.queue.index();
         state.queue.submit()?;
-        state.queue.retire(&state.platform, i)?;
+        state
+            .queue
+            .retire(&state.platform, i)?
+            .context("Missing forest upload fence")?;
+        state.resources.staging.retire();
         self.bytes = 0;
         Ok(())
     }
@@ -280,10 +299,14 @@ impl Upload {
     ) -> Result<Creek> {
         ensure!(!self.aborted, "Discard the failed forest upload");
         let state = &mut self.inner;
-        state
-            .resources
-            .environment(&state.platform.device, state.queue.active()?, sky, ambient)?;
+        state.resources.assets.environment(
+            &state.platform.device,
+            state.queue.active()?,
+            sky,
+            ambient,
+        )?;
         self.flush()?;
+        let staging = std::mem::take(&mut self.inner.resources.staging).stats;
         let platform = self.inner.platform.clone();
         let device = &platform.device;
         let queue = Queue::new(device)?;
@@ -295,7 +318,7 @@ impl Upload {
         let surface = window
             .map(|w| Surface::new(&platform, &queue, w, size))
             .transpose()?;
-        let assets = std::mem::take(&mut *self.inner.resources);
+        let assets = std::mem::take(&mut self.inner.resources.assets);
         let start = Instant::now();
         let variant = Variant {
             full: !lean,
@@ -328,6 +351,7 @@ impl Upload {
             slots,
             pipeline_us,
             pipeline_cache,
+            staging,
             pages: Pages::new(&platform, lean, self.streaming)?,
             packets: Default::default(),
             commands,
@@ -361,6 +385,7 @@ struct State {
     lean: bool,
     pipeline_us: u64,
     pipeline_cache: library::Report,
+    staging: transfer::StagingStats,
     pages: Pages,
     packets: [draw::Packets; 5],
     commands: Option<draw::Indirect>,
@@ -382,6 +407,11 @@ impl Creek {
             "adapter":self.0.platform.describe()?,
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
             "pipeline_cache":s.pipeline_cache.info(),
+            "material_staging":{
+                "copies":s.staging.copies,
+                "reused":s.staging.reused,
+                "peak_retained_bytes":s.staging.peak_retained_bytes,
+            },
             "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some())
                 +usize::from(s.programs[Pass::Embers as usize].remaining_samples.is_some()),
             "mesh_upload_arena_bytes":s.pages.arena_bytes(),
