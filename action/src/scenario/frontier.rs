@@ -38,12 +38,22 @@ pub fn schema() -> Value {
     let span = shape(
         json!({"slot":integer(0,3),"tick":integer(0,limit-1),"ticks":integer(1,limit),"input":input_schema()}),
     );
-    shape(
-        json!({"format":{"const":1},"rules":{"enum":[1,2]},"land":land,"spawn":list(point,4,4),
+    let mut mission = shape(
+        json!({"format":{"enum":[1,2]},"rules":{"enum":[1,2]},"land":land,"spawn":list(point,4,4),
         "costs":shape(json!({"gear":cost,"fire":cost})),"chill_ticks":integer(15,600),
         "boss":hunt["properties"]["boss"],"weapons":hunt["properties"]["weapons"],"routes":list(list(name,0,MAX_TASKS),4,4),
         "ticks":integer(1,limit),"controls":list(span,0,MAX_SPANS)}),
-    )
+    );
+    let amount = integer(0, 99);
+    mission["properties"]["deployment"] = shape(
+        json!({"dispatch":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "supplies":shape(json!({"timber":amount,"stone":amount,"berries":amount}))}),
+    );
+    mission["oneOf"] = json!([
+        {"properties":{"format":{"const":1}},"not":{"required":["deployment"]}},
+        {"properties":{"format":{"const":2}},"required":["deployment"]}
+    ]);
+    mission
 }
 pub fn brief_schema() -> Value {
     let limit = i64::from(MAX_TICKS);

@@ -1,4 +1,5 @@
 //! Emberford links a streamed wildlife world, a shared camp and a single hunt.
+pub mod campaign;
 pub mod compose;
 pub mod contact;
 pub mod crew;
@@ -147,6 +148,11 @@ impl Game {
         let routes = (0..4)
             .map(|i| guide::Route::plan(&mission, i, &mut budget))
             .collect::<Result<Vec<_>>>()?;
+        let pack = mission
+            .deployment
+            .as_ref()
+            .map(|order| order.supplies)
+            .unwrap_or_default();
         let state = State {
             tick: 0,
             stage: Stage::Explore,
@@ -156,7 +162,12 @@ impl Game {
                 job: 0,
                 corner: 0,
             }),
-            camp: Camp::default(),
+            camp: Camp {
+                timber: pack.timber,
+                stone: pack.stone,
+                berries: pack.berries,
+                ..Camp::default()
+            },
             renew: vec![0; mission.land.sites.len()],
             progress: Progress::default(),
         };

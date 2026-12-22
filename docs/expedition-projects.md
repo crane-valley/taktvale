@@ -11,6 +11,10 @@ Linux supports the CPU commands. Only the Windows x64 client needs a GPU
 for live play and photography. A project uses the existing four seats,
 survival rules, terrain and encounter model.
 
+To carry supplies and rewards between several missions, start with
+[The Beacon Road](expedition-campaigns.md). It uses a separate mission
+template for each destination.
+
 ## Rehearse and capture
 
 Use a new directory name for every output. These examples put the player

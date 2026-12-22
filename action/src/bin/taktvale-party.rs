@@ -1,4 +1,6 @@
 //! Local co-op harness, dedicated host and recording inspector.
+#[path = "party/campaign.rs"]
+mod campaign;
 #[path = "party/crossing.rs"]
 mod crossing;
 #[path = "party/frontier.rs"]
@@ -253,6 +255,7 @@ fn replay(path: &Path, tick: Option<&str>) -> Result<Value> {
 fn run(args: &[String]) -> Result<Value> {
     match args{
         [op,rest @ ..] if op=="frontier"=>frontier::run(rest),
+        [op,rest @ ..] if op=="campaign"=>campaign::run(rest),
         [op,rest @ ..] if op=="crossing"=>crossing::run(rest),
         [op,rest @ ..] if op=="route"=>route::run(rest),
         [op,rest @ ..] if op=="wilds"=>wilds::run(rest),
@@ -266,7 +269,7 @@ fn run(args: &[String]) -> Result<Value> {
         }
         [op,port,slot,src @ ..] if op=="bot"=>bot(port.parse()?,slot.parse()?,source(src)?),
         [op,file,tail @ ..] if op=="replay"&&tail.len()<=1=>replay(Path::new(file),tail.first().map(String::as_str)),
-        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], crossing PLAN OPERATION or wilds PLAN OPERATION".into())
+        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], crossing PLAN OPERATION, wilds PLAN OPERATION or campaign help".into())
     }
 }
 
@@ -275,12 +278,18 @@ fn main() -> Result<ExitCode> {
     match run(&args) {
         Ok(result) => {
             println!("{result}");
-            Ok(ExitCode::SUCCESS)
+            Ok(
+                if args.first().is_some_and(|a| a == "campaign") && result["ok"] == false {
+                    ExitCode::from(3)
+                } else {
+                    ExitCode::SUCCESS
+                },
+            )
         }
         Err(e)
-            if args
-                .first()
-                .is_some_and(|op| matches!(op.as_str(), "route" | "crossing" | "wilds")) =>
+            if args.first().is_some_and(|op| {
+                matches!(op.as_str(), "route" | "crossing" | "wilds" | "campaign")
+            }) =>
         {
             let message = e.to_string().chars().take(1024).collect::<String>();
             println!(
