@@ -77,7 +77,90 @@ fn invalid_ranges_roles_and_schedules_fail_closed() {
         &["run", "--host", "guest"],
         &["run", "--delivery"],
         &["run", "trailing"],
+        &["run", "--storage-metres", "1"],
+        &["inspect", "unused", "--storage-metres", "3"],
+        &[
+            "save",
+            "0",
+            "unused",
+            "--storage-metres",
+            "1",
+            "--storage-metres",
+            "2",
+        ],
     ] {
         invoke(args, false);
     }
+}
+
+#[test]
+fn a_partitioned_transfer_can_be_seen_without_the_plan() {
+    let root = std::env::temp_dir().join(format!("transfer views {}", std::process::id()));
+    let dir = root.to_str().unwrap();
+    assert!(!root.exists());
+    let saved = invoke(&["save", "57", dir, "--storage-metres", "1"], true);
+    let observe = |data: &Value, who: &str, size: &str, radius: &str, ok: bool| {
+        let output = Command::new(env!("CARGO_BIN_EXE_taktvale-party"))
+            .args([
+                "crossing",
+                dir,
+                "watch",
+                data["storage"]["index_sha256"].as_str().unwrap(),
+                who,
+                size,
+                radius,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), ok);
+        let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(view["ok"], ok);
+        view
+    };
+    let tip = saved["state"]["tip"].as_str().unwrap();
+    let step = [
+        "advance",
+        tip,
+        "58",
+        dir,
+        "--storage-metres",
+        "1",
+        "--host",
+        "dedicated",
+        "--workers",
+        "1",
+    ];
+    let moved = invoke(&step, true);
+    let retry = invoke(&step, true);
+    assert_eq!(retry["state"], moved["state"]);
+    assert_eq!(retry["replayed_commit"], true);
+    assert_eq!(retry["storage"]["written_pages"], 0);
+    assert_eq!(
+        retry["storage"]["index_sha256"],
+        moved["storage"]["index_sha256"]
+    );
+    observe(&saved, "1", "2", "0", false);
+    let result = observe(&moved, "1", "2", "0", true);
+    assert_eq!(result["centre"], serde_json::json!([-31999999, 31999999]));
+    assert_eq!(result["read_pages"], 1);
+    assert_eq!(
+        result["residents"][0],
+        moved["state"]["owners"]["residents"][0]
+    );
+    assert_eq!(result["residents"].as_array().unwrap().len(), 1);
+    for (id, size, radius) in [
+        ("6", "1", "0"),
+        ("0", "1", "0"),
+        ("1", "3", "0"),
+        ("4", "8", "9"),
+    ] {
+        observe(&moved, id, size, radius, false);
+    }
+    invoke(&["inspect", dir], false);
+    invoke(&["inspect", dir, "--storage-metres", "2"], false);
+    assert_eq!(
+        invoke(&["resume", dir, "--storage-metres", "1"], true)["state"],
+        invoke(&["run"], true)["state"]
+    );
+    std::fs::remove_dir_all(&root).unwrap();
 }

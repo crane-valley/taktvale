@@ -1,6 +1,8 @@
-//! Publish simulation state, ownership and retry identity in the same file.
+//! Publish simulation state, ownership and retry identity at a single commit point.
+pub(crate) mod regions;
 use super::*;
 use crate::publication::Files;
+use regions::Regions;
 
 const SLOT: &str = "owners.json";
 const MAX_RECORD: u64 = 64 * 1024;
@@ -23,8 +25,15 @@ impl Session<'_, '_> {
         Ok(bytes)
     }
 
-    fn recover(&mut self, files: &Files) -> io::Result<Option<Parent>> {
-        let bytes = files.read(SLOT, MAX_RECORD)?;
+    fn recover(
+        &mut self,
+        files: &Files,
+        regions: Option<&mut Regions>,
+    ) -> io::Result<Option<Parent>> {
+        let bytes = match regions {
+            Some(archive) => archive.read(files)?,
+            None => files.read(SLOT, MAX_RECORD)?,
+        };
         let data: Value = serde_json::from_slice(&bytes)?;
         if data["state"]["source"] != hex(&self.trial.identity) {
             return Err(invalid("Ownership source changed"));
@@ -47,8 +56,16 @@ impl Session<'_, '_> {
         Ok(previous)
     }
 
-    fn publish(&self, files: &Files, previous: Option<Parent>) -> io::Result<()> {
+    fn publish(
+        &self,
+        files: &Files,
+        previous: Option<Parent>,
+        regions: Option<&mut Regions>,
+    ) -> io::Result<()> {
         let bytes = self.record(&previous)?;
+        if let Some(archive) = regions {
+            return archive.publish(files, &bytes, self.owners.members());
+        }
         files.publish(SLOT, &bytes)?;
         if files.read(SLOT, MAX_RECORD)? != bytes {
             return Err(invalid("Published ownership record changed"));
@@ -66,7 +83,12 @@ impl Session<'_, '_> {
         self.advance(stop, trace)
     }
 
-    pub(super) fn execute(&mut self, op: Operation<'_>, host: Host) -> io::Result<Value> {
+    pub(super) fn execute(
+        &mut self,
+        op: Operation<'_>,
+        host: Host,
+        mut regions: Option<Regions>,
+    ) -> io::Result<Value> {
         let mut output = json!({"ok":true,"version":FORMAT});
         match op {
             Operation::Run => {
@@ -87,11 +109,11 @@ impl Session<'_, '_> {
             Operation::Create { dir, stop } => {
                 self.generate(host, stop, false)?;
                 let files = Files::acquire(dir, true)?;
-                self.publish(&files, None)?;
+                self.publish(&files, None, regions.as_mut())?;
             }
             Operation::Advance { dir, tip, stop } => {
                 let files = Files::acquire(dir, false)?;
-                let prior = self.recover(&files)?;
+                let prior = self.recover(&files, regions.as_mut())?;
                 let boundary = self.live.tick();
                 let retry = stop == boundary && prior.is_some_and(|p| p.tip == tip);
                 if !retry {
@@ -105,18 +127,22 @@ impl Session<'_, '_> {
                             boundary,
                             tip: tip.into(),
                         }),
+                        regions.as_mut(),
                     )?;
                 }
                 output["replayed_commit"] = json!(retry);
             }
             Operation::Inspect(dir) | Operation::Resume(dir) => {
                 let files = Files::acquire(dir, false)?;
-                output["previous"] = json!(self.recover(&files)?);
+                output["previous"] = json!(self.recover(&files, regions.as_mut())?);
                 if matches!(op, Operation::Resume(_)) {
                     output["resumed_at"] = json!(self.live.tick());
                     self.generate(host, self.end(), false)?;
                 }
             }
+        }
+        if let Some(archive) = regions {
+            output["storage"] = archive.summary()?;
         }
         output["state"] = self.snapshot()?;
         if let Some(traffic) = self.live.traffic() {

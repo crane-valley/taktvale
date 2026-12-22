@@ -1,5 +1,7 @@
 use super::*;
 
+mod regions;
+
 const PLACEMENT: &[u8] = include_bytes!("../../../examples/cedar-ownership.json");
 
 #[test]
@@ -189,13 +191,18 @@ fn pause_owner_commit() -> io::Result<()> {
     let dir = Path::new(&path);
     let stage = env::var("TV_OWNER_TEST_STAGE").unwrap();
     let trial = Trial::read(CEDAR.as_bytes(), PLACEMENT)?;
-    let report = trial.run(Operation::Inspect(dir), Schedule::default())?;
+    let run = |op| {
+        if stage.contains(':') {
+            trial.partitioned(op, Schedule::default(), 1)
+        } else {
+            trial.run(op, Schedule::default())
+        }
+    };
+    let report = run(Operation::Inspect(dir))?;
     let tip = report["state"]["tip"].as_str().unwrap();
-    crate::publication::faults::install("owners.json", &stage, Some(dir.join("paused")));
-    trial.run(
-        Operation::Advance { dir, tip, stop: 58 },
-        Schedule::default(),
-    )?;
+    let (file, point) = stage.split_once(':').unwrap_or(("owners.json", &stage));
+    crate::publication::faults::install(file, point, Some(dir.join("paused")));
+    run(Operation::Advance { dir, tip, stop: 58 })?;
     panic!("Writer should stop at the requested publication point")
 }
 
@@ -219,9 +226,15 @@ fn stop_writer(trial: &Trial, dir: &Path, stage: &str) -> io::Result<()> {
         }
         thread::sleep(Duration::from_millis(5));
     }
-    let locked = trial
-        .run(Operation::Inspect(dir), Schedule::default())
-        .is_err();
+    let locked = if stage.contains(':') {
+        trial
+            .partitioned(Operation::Inspect(dir), Schedule::default(), 1)
+            .is_err()
+    } else {
+        trial
+            .run(Operation::Inspect(dir), Schedule::default())
+            .is_err()
+    };
     child.kill()?;
     child.wait()?;
     assert!(locked);

@@ -13,6 +13,10 @@ use std::{
 };
 
 pub(crate) struct Files {
+    reader: Reader,
+}
+
+pub(crate) struct Reader {
     root: PathBuf,
     lock: File,
 }
@@ -77,7 +81,7 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     sync_dir(parent(path))
 }
 pub(crate) fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if parent(path).canonicalize()? == root.root {
+    if parent(path).canonicalize()? == root.reader.root {
         return Err(invalid("Export outside the world directory"));
     }
     let mut file = File::create_new(path)?;
@@ -88,20 +92,39 @@ pub(crate) fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> 
     sync_parent(path)
 }
 
+fn directory(root: &Path) -> io::Result<PathBuf> {
+    let meta = fs::symlink_metadata(root)?;
+    if !meta.is_dir() || linked(&meta) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Expected a private world directory",
+        ));
+    }
+    root.canonicalize()
+}
+
+impl Reader {
+    pub fn shared(root: &Path) -> io::Result<Self> {
+        let root = directory(root)?;
+        let path = root.join("writer.lock");
+        regular(&path)?;
+        let lock = File::open(path)?;
+        lock.try_lock_shared()?;
+        Ok(Self { root, lock })
+    }
+
+    pub fn read(&self, name: &str, limit: u64) -> io::Result<Vec<u8>> {
+        read(&self.root.join(name), limit)
+    }
+}
+
 impl Files {
     pub fn acquire(root: &Path, new: bool) -> io::Result<Self> {
         if new {
             fs::create_dir(root)?;
             sync_parent(root)?;
         }
-        let meta = fs::symlink_metadata(root)?;
-        if !meta.is_dir() || linked(&meta) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Expected a private world directory",
-            ));
-        }
-        let root = root.canonicalize()?;
+        let root = directory(root)?;
         let path = root.join("writer.lock");
         if !new {
             regular(&path)?;
@@ -112,21 +135,26 @@ impl Files {
             .create_new(new)
             .open(path)?;
         lock.try_lock()?;
-        Ok(Self { root, lock })
+        Ok(Self {
+            reader: Reader { root, lock },
+        })
+    }
+    pub fn reader(&self) -> &Reader {
+        &self.reader
     }
     pub fn read(&self, name: &str, limit: u64) -> io::Result<Vec<u8>> {
-        read(&self.root.join(name), limit)
+        self.reader.read(name, limit)
     }
     pub fn replace_open(&self, name: &str, bytes: &[u8]) -> io::Result<File> {
         self.publish(name, bytes)?;
         OpenOptions::new()
             .read(true)
             .write(true)
-            .open(self.root.join(name))
+            .open(self.reader.root.join(name))
     }
     pub fn publish(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        let path = self.root.join(name);
-        let temp = self.root.join("staging.tmp");
+        let path = self.reader.root.join(name);
+        let temp = self.reader.root.join("staging.tmp");
         exists(&path)?;
         if exists(&temp)? {
             fs::remove_file(&temp)?;
@@ -150,11 +178,11 @@ impl Files {
         fs::rename(temp, path)?;
         #[cfg(test)]
         faults::point(name, "replaced")?;
-        sync_dir(&self.root)
+        sync_dir(&self.reader.root)
     }
 }
 
-impl Drop for Files {
+impl Drop for Reader {
     fn drop(&mut self) {
         let _ = self.lock.unlock();
     }

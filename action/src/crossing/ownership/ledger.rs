@@ -1,7 +1,8 @@
 //! A carrier and its bundle share one resident row and one generation.
 use super::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Bundle {
     pub log: u32,
     pub first: u16,

@@ -100,9 +100,10 @@ covers the small, single-threaded recording and cross-platform restores.
 group transfers, process interruption and retry with the original inputs.
 [Batched path queries](navigation.md#route-a-group) exercise concurrent
 searches and a [mid-search edit](navigation.md#interrupt-an-active-route)
-under the same worker budget. Test independent job completion times,
-storage and visual streaming, paced long runs and graphics contention
-separately. Local loopback tests cannot cover physical LAN, relay, host
+under the same worker budget. [Resident pages](crossing-storage.md)
+separate the storage grid from ownership and local observer queries.
+Test independent job completion times, visual streaming, paced long runs
+and graphics contention separately. Local loopback tests cannot cover physical LAN, relay, host
 invitation or cross-machine failures.
 
 ## Check the build boundary

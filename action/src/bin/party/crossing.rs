@@ -22,6 +22,20 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
     let [path, op, tail @ ..] = args else {
         return Err("Expected crossing PLAN OPERATION".into());
     };
+    if op == "watch" {
+        let [index, entity, metres, radius] = tail else {
+            return Err(
+                "Expected crossing DIR watch INDEX_SHA256 ENTITY VIEW_METRES RADIUS".into(),
+            );
+        };
+        return Ok(taktvale_action::crossing::ownership::watch(
+            Path::new(path),
+            index,
+            entity.parse()?,
+            metres.parse()?,
+            radius.parse()?,
+        )?);
+    }
     if op == "owners" {
         return ownership::run(path, tail);
     }
