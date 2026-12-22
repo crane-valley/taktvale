@@ -286,14 +286,14 @@ mod tests {
             assert!(range(s, n, d, end).is_err());
         }
         let tape = play(&mission(&[])?)?.save();
-        let a = plan(&tape, 0, ["963", "2", "1"], "contact")?;
+        let a = plan(&tape, 0, ["964", "2", "1"], "contact")?;
         let mut rows = Vec::new();
         a.walk(&tape, |_, _, row| {
             rows.push(row);
             Ok(())
         })?;
         assert_ne!(rows[0]["hp"], rows[1]["hp"]);
-        let b = plan(&tape, 0, ["964", "1", "1"], "contact")?;
+        let b = plan(&tape, 0, ["965", "1", "1"], "contact")?;
         b.walk(&tape, |_, _, row| {
             assert_eq!(row, rows[1]);
             Ok(())

@@ -201,7 +201,7 @@ fn moves_the_same_fight_with_the_den_and_observes_real_outcomes() {
         assert_eq!(guide.progress.entered, Some(anchor - 1));
         assert_eq!(cues[0].first_start, Some(anchor + 38));
         let impact = cues[0].first_hit.unwrap();
-        assert_eq!((impact.swing_tick, impact.tick), (anchor + 38, anchor + 62));
+        assert_eq!((impact.swing_tick, impact.tick), (anchor + 38, anchor + 63));
         assert_eq!((impact.zone, impact.damage), (hunt::Zone::Crown, 42));
         assert_eq!(cues[1].first_start, Some(anchor + 49));
         assert_eq!(cues[2].first_start, Some(anchor + 60));

@@ -125,7 +125,7 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     );
     ensure!(
         trip["stage"] == "won"
-            && trip["tick"] == 3791
+            && trip["tick"] == 3518
             && trip["rewards"] == json!([1, 1, 1, 1])
             && trip["survey"]["settlement"]["delivered"] == true,
         "Expected the expedition to return with one seal"
@@ -137,7 +137,7 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             .is_some_and(|views| views.len() == 8
                 && views
                     .iter()
-                    .any(|v| v["shot"]["name"] == "contact" && v["boundary"] == 964)),
+                    .any(|v| v["shot"]["name"] == "contact" && v["boundary"] == 965)),
         "Expedition contact missing"
     );
     let world = out.join("saved expedition");

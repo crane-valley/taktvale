@@ -138,7 +138,7 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && trail["shots"]
                 .as_array()
                 .is_some_and(|list| list.len() == 9 && list.iter().all(|s| s["status"] == "ready"))
-            && home["boundary"] == 1623
+            && home["boundary"] == 1624
             && home["expedition"]["camp"]["delivered"] == true
             && home["trace"] == trail["take"]["trace"]
             && fire["boundary"] == 495
@@ -159,9 +159,9 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         "Missing first timber pickup"
     );
     for (clip, anchor) in [
-        ("strike.json", 964),
+        ("strike.json", 965),
         ("forage.json", 137),
-        ("arrival.json", 1623),
+        ("arrival.json", 1624),
     ] {
         let plan = journey(&["--brief", "cold-signal.json", "clip-plan", clip])?;
         let index = plan["anchor_index"]
@@ -226,7 +226,7 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && delayed["end"]["stage"] == "won",
         "Installed trail takeover diverged"
     );
-    for (shot, boundary, slot) in [("attack", 964, 0), ("recoil", 1020, 3)] {
+    for (shot, boundary, slot) in [("attack", 965, 0), ("recoil", 1020, 3)] {
         let clip = inspect(
             "fighters.json",
             &[
@@ -349,15 +349,15 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         plan == query(&["--save", "original.json", "plan"])?
             && hit == query(&["--brief", "cold-signal.json", "inspect", "flare"])?
             && hit["take"] == plan["take"]
-            && hit["boundary"] == 964
-            && hit["fight"]["boss"]["hp"] == 428
+            && hit["boundary"] == 965
+            && hit["fight"]["boss"]["hp"] == 483
             && hit["checks"][0]["candidate"]["damage"] == 42
             && hit["checks"][0]["result"] == "hit"
             && hit["impacts"][0]["kind"] == "crown"
             && hit["pose"]["vertices"].as_u64().is_some_and(|v| v > 0),
         "Installed rendering inputs diverged"
     );
-    for (plan, hp, tick) in [("commit", 76, 1623), ("evade", 100, 1645)] {
+    for (plan, hp, tick) in [("commit", 76, 1624), ("evade", 100, 1635)] {
         let script = format!("{plan}.json");
         let path = out.join(format!("{plan} replay.json"));
         let path = path.to_str().context("Expected Unicode output path")?;

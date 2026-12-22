@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Compound collision · Taktvale</title>
+<style>
+:root{color-scheme:dark;--ink:#f3f4ed;--muted:#a9b7bf;--line:#33444e;--surface:#111f29;--peach:#ffa673;--mint:#6ae1c1;--blue:#8abbdf}
+*{box-sizing:border-box}
+body{margin:0;background:#0b141d;color:var(--ink);font:15px/1.48 "Segoe UI",sans-serif}
+main{max-width:1460px;margin:auto;padding:30px clamp(16px,3.5vw,55px)}
+header,.tools,.deck,.note,.legend,.nav{display:flex;align-items:center;gap:15px;flex-wrap:wrap;justify-content:space-between}
+header{padding-bottom:16px;border-bottom:1px solid var(--line)}
+.mark,.meta,dt,h2,.chart-label,#count,.tag{font:600 12px/1.5 ui-monospace,"Cascadia Mono",monospace;letter-spacing:1.1px;text-transform:uppercase}
+.mark{color:var(--mint);display:flex;align-items:center;gap:11px}
+.mark:before{content:"";width:19px;height:12px;border:2px solid currentColor;border-radius:15px;transform:rotate(-30deg)}
+.meta,#count,dt{color:var(--muted)}
+h1{font-size:clamp(30px,4vw,47px);font-weight:550;letter-spacing:-1.6px;line-height:1.1;margin:0;overflow-wrap:anywhere}
+.nav{margin:29px 0 21px;align-items:flex-end}
+h2{color:var(--muted);margin:0 0 8px}
+button,select{border:1px solid #435866;font-size:14px;font-weight:600;color:var(--ink);padding:9px 14px;background:var(--surface);border-radius:5px;cursor:pointer;max-width:100%;font-family:inherit}
+button[aria-pressed=true]{background:#bceadd;border-color:#bceadd;color:#092922}
+.controls{display:flex;gap:5px;flex-wrap:wrap}
+.tools{justify-content:flex-start;gap:20px}
+.tools>div{min-width:0}
+.deck{align-items:stretch;gap:12px}
+article{position:relative;flex:1 1 350px;background:var(--surface);border-radius:8px;border:1px solid var(--line);min-width:0;overflow:hidden}
+article .note{margin:19px 20px 8px}
+.chart-label{letter-spacing:1.4px}
+.tag{color:var(--mint);text-align:right}
+.tag[data-hot=true]{color:var(--peach)}
+svg{display:block;width:100%;height:auto}
+.legend{justify-content:flex-start;gap:12px 23px;color:var(--muted);font-size:14px;padding:16px 0}
+.legend i{display:inline-block;width:12px;height:12px;vertical-align:middle;margin-right:7px;border-radius:50%;border:1px solid var(--blue);background:#8abbdf44}
+.legend span:nth-child(2) i{border-color:var(--peach);background:#ffa67377}
+.legend span:nth-child(3) i{border-color:var(--mint);background:#6ae1c177}
+.legend span:last-child i{border:1px dashed #c1cdd3;background:transparent}
+dl{display:grid;grid-template-columns:1fr 1fr 1fr 1.6fr;gap:12px;margin:6px 0 0;padding:22px 0;border-block:1px solid var(--line)}
+dt{margin:0 0 6px}
+dd{margin:0;font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#parts,#detail{font-size:15px;overflow-wrap:anywhere}
+#detail{color:var(--muted);min-height:1.5em;margin:13px 0}
+footer{color:var(--muted);font-size:13px}
+@media(max-width:730px){dl{grid-template-columns:1fr 1fr}main{padding-top:16px}article .note{margin:10px 12px}.deck{display:grid;grid-template-columns:100%}.tag,.meta,h2,dt,.mark,.chart-label{font-size:11px}.nav{margin-top:20px}button,select{font-size:14px;padding:8px 12px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="mark">Taktvale &nbsp; / &nbsp; Collision study</div><div class="meta" id="count"></div></header>
+<div class="nav">
+<h1 id="name"></h1>
+<div class="tools">
+<div><h2><label for="walk">Traveler path</label></h2><select id="walk"></select></div>
+<div><h2>Projection</h2><div class="controls">
+<button id="front">Front</button><button id="side">Side</button><button id="top">Top</button>
+</div></div>
+</div></div>
+<div class="deck">
+<article><div class="note"><span class="chart-label">01 &nbsp; Starting pose</span><span class="tag" id="one"></span></div>
+<svg id="before" role="img" aria-label="Body shapes and the starting capsule" viewBox="0 0 620 370"></svg></article>
+<article><div class="note"><span class="chart-label">02 &nbsp; After movement</span><span class="tag" id="two"></span></div>
+<svg id="after" role="img" aria-label="Result of one collision test" viewBox="0 0 620 370"></svg></article>
+</div>
+<div class="legend"><span><i></i>Blocking shape</span><span><i></i>Contact</span><span><i></i>Traveler</span><span><i></i>Requested position</span></div>
+<dl>
+<div><dt>Requested</dt><dd id="requested"></dd></div>
+<div><dt>Applied</dt><dd id="applied"></dd></div>
+<div><dt>Push out</dt><dd id="push"></dd></div>
+<div><dt>Contact shapes</dt><dd id="parts"></dd></div>
+</dl>
+<p id="detail" aria-live="polite"></p>
+<footer>Frozen pose · Orthographic projection · Grid spacing 1 m. Projected silhouettes can overlap at different depths. Colors follow the 3D test. This page does not change the recording.</footer>
+</main>
+<script id="data" type="application/json">@DATA@</script>
+<script>
+"use strict";
+const get=id=>document.getElementById(id);
+const data=JSON.parse(get("data").textContent);
+const walk=get("walk"), shapes=data.shapes.filter(s=>s.channels.movement==="block");
+const label=id=>id.replace(/[-_]/g," ").replace(/\b\w/g,s=>s.toUpperCase());
+const distance=v=>(Math.hypot(...v)/4096).toFixed(3)+" m";
+get("name").textContent=label(data.model);
+document.title=label(data.model)+" · Collision study";
+get("count").textContent=shapes.length+" blockers   /   "+data.regions+" regions";
+for(const {id} of data.walks)walk.add(new Option(label(id),id));
+if(data.walks.some(w=>w.id==="under-pressure"&&w.travel.initial.length))walk.value="under-pressure";
+else if(data.walks.some(w=>w.id==="under-belly"))walk.value="under-belly";
+const views={front:[0,1],side:[2,1],top:[0,2]};
+let plane=data.model==="bellback"?"side":"front";
+const elem=(svg,name,atts,txt)=>{
+    const e=document.createElementNS("http://www.w3.org/2000/svg",name);
+    for(const [k,v] of Object.entries(atts))e.setAttribute(k,v);
+    if(txt!=null)e.textContent=txt;
+    svg.append(e);return e;
+};
+function hull(points){
+    const p=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    const turn=([a,b],[c,d],[x,y])=>(c-a)*(y-b)-(d-b)*(x-a);
+    const half=seq=>{
+        const h=[];
+        for(const v of seq){
+            while(h.length>1&&turn(h.at(-2),h.at(-1),v)<=0)h.pop();
+            h.push(v);
+        }
+        h.pop();return h;
+    };
+    return half(p).concat(half(p.reverse()));
+}
+function draw(){
+    const {walk:actor,travel:t}=data.walks[walk.selectedIndex];
+    const origin=actor.feet;
+    const target=origin.map((x,i)=>x+actor.delta[i]);
+    const [x,y]=views[plane];
+    const active=t.initial.map(k=>k.shape), stops=t.stops.flatMap(s=>s.blockers.map(k=>k.shape));
+    const involved=Array.from(new Set([...active,...stops]));
+    const message="Inspect a shape to see its name, bone and material.";
+    get("detail").textContent=message;
+    for(const id of Object.keys(views))get(id).setAttribute("aria-pressed",plane===id);
+    const dims=[origin,target,t.feet,...shapes.flatMap(s=>[s.bounds.min,s.bounds.max])];
+    function bounds(i){
+        const d=dims.map(p=>(p[i]-origin[i])/4096);
+        const path=[origin,target,t.feet].map(p=>(p[i]-origin[i])/4096);
+        const rim=actor.radius/4096;
+        d.push(Math.min(...path)-(i===1?0:rim),Math.max(...path)+(i===1?actor.height/4096:rim));
+        return [Math.min(...d,-actor.radius/4096),Math.max(...d,(i===1?actor.height:actor.radius)/4096)];
+    }
+    const [l,r]=bounds(x),[bottom,top]=bounds(y);
+    const scale=Math.min(530/(r-l+.95),278/(top-bottom+1.10));
+    const mx=(l+r)*.5, my=(bottom+top)*.5;
+    const px=u=>310+(u-mx)*scale,py=v=>180-(v-my)*scale;
+    const project=p=>[px((p[x]-origin[x])/4096),py((p[y]-origin[y])/4096)];
+    function volume(svg,p,rad,color,alpha,dashed=false){
+        const style={fill:color,"fill-opacity":alpha,stroke:color,"stroke-width":1.7,"stroke-dasharray":dashed?"6 5":"none"};
+        const [[a,b],[c,d]=[a,b]]=p;
+        if(p.length>2)return elem(svg,"polygon",{...style,points:hull(p).map(v=>v.join(",")).join(" ")});
+        if(Math.hypot(a-c,b-d)<.001)return elem(svg,"circle",{...style,cx:a,cy:b,r:rad});
+        const length=Math.hypot(a-c,b-d);
+        return elem(svg,"rect",{...style,x:-rad,y:-rad,width:length+rad*2,height:2*rad,rx:rad,
+            transform:"translate("+a+" "+b+") rotate("+Math.atan2(d-b,c-a)*180/Math.PI+")"});
+    }
+    for(const before of [true,false]){
+        const svg=get(before?"before":"after");
+        svg.replaceChildren();
+        const danger=before?active:t.trapped?active:stops;
+        const color="#6ae1c1";
+        const show=get(before?"one":"two");
+        show.textContent=before?(active.length?"Overlap":"Clear"):t.trapped?"Trapped":stops.length?"Stopped":active.length?"Separated":"Clear";
+        show.dataset.hot=!!danger.length;
+        const line=(x1,y1,x2,y2,stroke,width=1)=>elem(svg,"line",{x1,y1,x2,y2,stroke,"stroke-width":width});
+        if(scale>=8){
+            for(let j=Math.floor(mx-312/scale);j<=mx+312/scale;j++)line(px(j),8,px(j),339,"#213643");
+            for(let j=Math.floor(my-184/scale);j<=my+184/scale;j++)line(16,py(j),604,py(j),"#213643");
+        }
+        if(y===1)line(16,py(0),604,py(0),"#667d8a",1.4);
+        const ordered=shapes.slice().sort((a,b)=>Number(danger.includes(a.key.shape))-Number(danger.includes(b.key.shape)));
+        for(const s of ordered){
+            const hot=danger.includes(s.key.shape);
+            const mark=volume(svg,s.hull.map(project),s.radius*scale/4096,hot?"#ffa673":"#8abbdf",hot ? .32 : .13);
+            const title=s.key.shape+"  ·  Bone "+s.bone+"  ·  Part "+s.part+"  ·  Material "+s.material;
+            elem(mark,"title",{},title);
+            mark.onpointerenter=()=>{get("detail").textContent=title;};
+            mark.onpointerleave=()=>{get("detail").textContent=message;};
+        }
+        const capsule=(p,c,fill,dash)=>{
+            const a=p.slice(),b=p.slice();a[1]+=actor.radius;b[1]+=actor.height-actor.radius;
+            const v=volume(svg,[project(a),project(b)],actor.radius*scale/4096,c,fill,dash);
+            v.style.pointerEvents="none";v.style.strokeWidth=dash?"1.6px":"2.6px";
+        };
+        if(actor.delta.some(Number)){
+            const cursor=origin.slice();
+            if(!before)t.push.forEach((value,i)=>{cursor[i]+=value;});
+            const points=[project(cursor)];
+            for(const i of [0,2,1]){
+                cursor[i]+=(before?actor.delta:t.applied)[i];
+                points.push(project(cursor));
+            }
+            elem(svg,"polyline",{points:points.map(v=>v.join(",")).join(" "),fill:"none",
+                stroke:before?"#c1cdd3":"#6ae1c1","stroke-dasharray":before?"4 5":"none","stroke-width":2});
+        }
+        if(actor.delta.some(Number)||!before&&active.length)capsule(target,"#c1cdd3",.04,true);
+        capsule(before?origin:t.feet,color,.54,false);
+        const axis="XYZ";
+        elem(svg,"text",{x:24,y:357,fill:"#9db2bf","font-size":13,"font-family":"monospace"},axis[x]+" →    "+axis[y]+" ↑");
+        if(scale>=8){
+            line(592-scale,351,592,351,"#cedce2",2);
+            for(const u of [592-scale,592])line(u,347,u,355,"#cedce2",2);
+            elem(svg,"text",{x:582-scale,y:355,fill:"#bfced8","text-anchor":"end","font-size":13},"1 m");
+        }
+    }
+    get("requested").textContent=distance(actor.delta);
+    get("applied").textContent=distance(t.applied);
+    get("push").textContent=distance(t.push);
+    get("parts").textContent=involved.length?involved.join(" · "):"None";
+}
+for(const view of Object.keys(views))get(view).onclick=()=>{plane=view;draw()};
+walk.onchange=draw;
+draw();
+</script>
+</body>
+</html>

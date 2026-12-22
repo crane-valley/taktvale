@@ -15,12 +15,12 @@ required to print a profile, sample a point or inspect a recorded wake.
 ```sh
 taktvale-3d wind profile > coast.json
 taktvale-3d --wind coast.json wind probe 120 -2.5 1.4 0
-taktvale-3d --wind combat frontier gusts 964
-taktvale-3d --wind combat frontier gusts-save session.json 964
+taktvale-3d --wind combat frontier gusts 965
+taktvale-3d --wind combat frontier gusts-save session.json 965
 taktvale-3d --wind coast.json wind check
 taktvale-3d --wind gale --light dusk wind study new-study
 taktvale-3d --wind gale --light dusk wind frames 150 new-frames
-taktvale-3d --wind coast.json --clean frontier frame 964 new-shot
+taktvale-3d --wind coast.json --clean frontier frame 965 new-shot
 ```
 
 `breeze` is the default. `gale` changes direction and strengthens
@@ -105,8 +105,8 @@ worlds and simultaneous distant GPU views remain
 
 ## What a hit changes
 
-The first sample strike lands on input 963 in
-[Emberford](emberford.md). Inspect boundary 964, after that input.
+The first sample strike lands on input 964 in
+[Emberford](emberford.md). Inspect boundary 965, after that input.
 `gusts` runs the supplied mission or the default expedition.
 `gusts-save` verifies a save and follows only its accepted inputs.
 The JSON contains the state and trace, active sources in scene metres,

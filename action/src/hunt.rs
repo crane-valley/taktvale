@@ -1,6 +1,7 @@
 //! Four cooperative seats and a path-sampled opponent in a bounded 3D arena.
 mod control;
 mod data;
+pub mod guardian;
 mod strike;
 mod transcript;
 use crate::space3::{Body, Input, METRE, Point, Solid, Space};
@@ -209,6 +210,7 @@ pub struct Hunt {
     script: Script,
     space: Space,
     state: State,
+    guardian: Option<std::sync::Arc<guardian::Obstacle>>,
 }
 
 fn difference(a: Point, b: Point) -> Aim {
@@ -284,6 +286,7 @@ impl Hunt {
             script,
             space,
             state,
+            guardian: None,
         })
     }
     fn start_boss(script: &Script, tick: u32) -> Boss {

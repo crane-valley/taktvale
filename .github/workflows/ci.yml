@@ -44,8 +44,11 @@ jobs:
       - name: Check the merge diff and select verification depth
         id: scope
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- action .github/workflows/ci.yml toolchain.lock .gitattributes; then
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- action physics/compound .github/workflows/ci.yml toolchain.lock .gitattributes; then
             echo 'action=true' >> "$GITHUB_OUTPUT"
+            echo 'compound=true' >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet --no-renames HEAD^1 HEAD -- tools/collision-lab; then
+            echo 'compound=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
             [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
@@ -144,6 +147,16 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
           cargo test --locked --release
+
+      - name: Check compound collision and replay fixtures
+        if: steps.scope.outputs.compound == 'true'
+        run: |
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/action/target"
+          for manifest in physics/compound/Cargo.toml tools/collision-lab/Cargo.toml; do
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+            cargo test --locked --manifest-path "$manifest"
+          done
 
       - name: Build and unpack the Linux archive
         if: steps.scope.outputs.package == 'true'

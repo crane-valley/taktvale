@@ -88,7 +88,7 @@ work without a GPU or a window.
 - Check the supplied look. Increase the number of cinders in the
   hearth, check the single changed field and undo the edit.
 - Recompute the entire expedition from the installed mission, check the
-  supplied recording, the eight cameras and the hit at boundary 964.
+  supplied recording, the eight cameras and the hit at boundary 965.
   Open a stored world, advance to 3,710, then run the final 81 ticks with
   four independent clients on trusted loopback. Check a 40-turn gap,
   four confirmations, an idempotent append and a byte-identical export.
@@ -98,7 +98,7 @@ work without a GPU or a window.
 - Run 155 settlement inputs in the CLI, check 75 committed operations
   and compare the state at tick 775 with a save opened by the store tool.
 - Regenerate all 3,600 party turns. Compare their trace with the installed
-  party replay and inspect the 42-damage hit at turn 62 with and without
+  party replay and inspect the 42-damage hit at turn 86 with and without
   a recording in the player.
 - Check the [garden trajectory](lotus-crossing.md) from the installed
   scene against all 397 inputs.

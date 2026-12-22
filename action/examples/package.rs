@@ -127,7 +127,9 @@ fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
     fs::create_dir(&licenses)?;
     for package in metadata["packages"].as_array().ok_or("Missing packages")? {
         if package["source"].is_null() {
-            if package["name"] != env!("CARGO_PKG_NAME") {
+            if package["name"] != env!("CARGO_PKG_NAME")
+                && !(package["name"] == "taktvale-compound" && package["license"] == "Apache-2.0")
+            {
                 return Err("Review new workspace dependencies".into());
             }
             continue;

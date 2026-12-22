@@ -115,23 +115,24 @@ mod tests {
     fn scan_follows_the_supplied_prefix_and_rejects_partial_ranges() -> Result<()> {
         let spec = setup(None)?;
         let mut tape = Timeline::new(spec.clone())?;
-        for _ in 0..143 {
+        for _ in 0..119 {
             tape.commit(tape.hunt().scripted())?;
         }
-        let result = report(62, 81, spec.clone(), None)?;
-        assert_eq!(result, report(62, 81, spec.clone(), Some(&tape))?);
+        let result = report(63, 56, spec.clone(), None)?;
+        assert_eq!(result, report(63, 56, spec.clone(), Some(&tape))?);
         assert_eq!(result["trace"], tape.digest());
         let frames = &result["frames"];
-        assert_eq!(frames[0]["hits"][0]["check"]["candidate"]["damage"], 42);
-        assert!(frames[0]["anchors"]["blade1"].is_array());
+        assert_eq!(frames[0]["hits"][0]["check"]["candidate"]["damage"], 13);
+        assert!(frames[0]["anchors"]["blade2"].is_array());
         assert!(frames[0]["anchors"]["hit1"].is_array());
-        assert_eq!(frames[1]["hits"].as_array().unwrap().len(), 1);
-        assert_eq!(frames[1]["hits"][0]["check"]["candidate"]["attacker"], 1);
+        assert!(frames[1]["hits"].as_array().unwrap().is_empty());
+        assert_eq!(frames[0]["hits"][0]["check"]["candidate"]["attacker"], 1);
+        assert_eq!(frames[23]["hits"][0]["check"]["candidate"]["damage"], 42);
         assert!(frames[3]["anchors"]["hit1"].is_null());
         assert!(frames[1]["already_hit"].as_u64().unwrap() > 0);
-        assert!(frames[56]["anchors"]["hazard1"].is_array());
-        assert!(frames[80]["anchors"]["hit2"].is_array());
-        for (start, len) in [(0, 0), (0, 121), (143, 1), (142, 2), (u32::MAX, 2)] {
+        assert!(frames[55]["anchors"]["hazard1"].is_array());
+        assert!(frames[23]["anchors"]["hit2"].is_array());
+        for (start, len) in [(0, 0), (0, 121), (119, 1), (118, 2), (u32::MAX, 2)] {
             assert!(report(start, len, spec.clone(), Some(&tape)).is_err());
         }
         Ok(())

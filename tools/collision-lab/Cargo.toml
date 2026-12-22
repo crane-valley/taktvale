@@ -1,0 +1,17 @@
+[package]
+name = "taktvale-collision-lab"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+taktvale-compound = {path = "../../physics/compound"}
+taktvale-action = {path = "../../action"}
+serde_json = "=1.0.157"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+overflow-checks = true

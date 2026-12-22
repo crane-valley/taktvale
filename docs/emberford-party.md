@@ -8,7 +8,7 @@ Build `taktvale-party` in `action` with `cargo build --locked --release --bin ta
 
 ```sh
 taktvale-party frontier lab player 2 duo
-taktvale-party frontier lab dedicated 4 crew --gap 3 901 3425
+taktvale-party frontier lab dedicated 4 crew --gap 3 901 3152
 taktvale-party frontier lab player 3 retry --paced --gap 2 1010 2011 --resume crew/left.json
 taktvale-3d --light dusk frontier review crew/save.json field-notes
 ```

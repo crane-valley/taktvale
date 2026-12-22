@@ -1130,6 +1130,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "taktvale-compound",
 ]
 
 [[package]]
@@ -1144,6 +1145,14 @@ dependencies = [
  "taktvale-action",
  "taktvale-d3d12",
  "winit",
+]
+
+[[package]]
+name = "taktvale-compound"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

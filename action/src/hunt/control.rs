@@ -1,15 +1,27 @@
 use super::*;
 
 impl Hunt {
-    fn nearest(state: &State) -> Option<Point> {
+    fn nearest(&self, state: &State) -> Option<Point> {
         let from = state.boss.at;
+        let crown = self.zones(state.boss, state.tick).crown.at;
         state
             .members
             .iter()
             .enumerate()
             .filter(|(_, p)| p.hp > 0)
             .map(|(slot, p)| (slot, p.body.feet().world()))
-            .min_by_key(|(slot, at)| (length2(difference(from, *at)), *slot))
+            .min_by_key(|(slot, at)| {
+                let center = length2(difference(from, *at));
+                // Pushing a fighter out of the jaw puts them farther from the
+                // body centre. Include the current head to avoid turning away
+                // from the very player touching it on the next step.
+                let distance = if self.script.rules == 2 {
+                    center.min(length2(difference(crown, *at)))
+                } else {
+                    center
+                };
+                (distance, *slot)
+            })
             .map(|(_, at)| at)
     }
     pub(super) fn advance_boss(&self, state: &mut State) {
@@ -21,7 +33,7 @@ impl Hunt {
             state.boss.cast = None;
             state.boss.next = tick + u32::from(self.script.boss.approach);
         }
-        let Some(target) = Self::nearest(state) else {
+        let Some(target) = self.nearest(state) else {
             return;
         };
         let boss = &mut state.boss;
@@ -44,11 +56,14 @@ impl Hunt {
         }
     }
     pub(super) fn advance_team(
-        &self,
+        &mut self,
         s: &mut State,
         orders: Orders,
         e: &mut Events,
     ) -> Result<(), Error> {
+        if self.script.rules == 2 {
+            self.prepare_guardian(s.boss, s.tick)?;
+        }
         for (slot, m) in s.members.iter_mut().enumerate() {
             let t = s.tick;
             if m.hp == 0 {
@@ -112,11 +127,16 @@ impl Hunt {
                 m.stamina = (m.stamina + 1).min(100)
             }
             let takeoff = input.jump && m.body.support().is_some();
-            m.body = self
+            let intended = self
                 .space
                 .advance(m.body, input)
                 .map_err(|_| Error::Motion)?
                 .0;
+            m.body = if let Some(obstacle) = &self.guardian {
+                self.move_against_guardian(&obstacle.world, m.body, intended)?
+            } else {
+                intended
+            };
             if takeoff && m.body.support().is_none() && m.body.vertical() > 0 {
                 e.starts[slot] = Some(Button::Jump);
             }
@@ -143,7 +163,13 @@ impl Hunt {
                 n.signum() as i8
             }
         };
-        let moving = distance > 14200;
+        // A planted guardian can hold a frontal fighter outside the old
+        // centre-distance threshold while its crown is still in reach.
+        let at_face = self.script.rules == 2 && s.boss.cast.is_some() && {
+            let head = self.zones(s.boss, s.tick).crown;
+            length2(difference(m.body.feet().world(), head.at)) <= (METRE * 9 / 4).pow(2)
+        };
+        let moving = distance > 14200 && !at_face;
         let mut c = Command {
             x: if moving { travel(d[0]) } else { 0 },
             z: if moving { travel(d[1]) } else { 0 },

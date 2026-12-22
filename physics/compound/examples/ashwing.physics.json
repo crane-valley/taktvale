@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "model": "ashwing",
+  "materials": [
+    {"id":"hide","friction_permille":620,"restitution_permille":135},
+    {"id":"scale","friction_permille":280,"restitution_permille":90},
+    {"id":"ivory","friction_permille":490,"restitution_permille":70}
+  ],
+  "parts": [
+    {"id":"belly","damage_permille":1000},
+    {"id":"head","damage_permille":2000},
+    {"id":"horn","damage_permille":1500,"break_hp":110},
+    {"id":"legs","damage_permille":750},
+    {"id":"membrane","damage_permille":900,"break_hp":160},
+    {"id":"tail","damage_permille":1200,"break_hp":200}
+  ],
+  "bodies": [
+    {
+      "id": "trunk",
+      "bone": "trunk",
+      "mass": {"grams":840000,"center":[0,0,0],"inertia_g_cm2":[5880000000,7560000000,6300000000]},
+      "shapes": [
+        {"id":"abdomen","part":"belly","material":"hide","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"geometry":{"kind":"convex","points":[[-6554,-5120,-9011],[6554,-5120,-9011],[-5652,-5120,9216],[5652,-5120,9216],[-8192,2130,-9830],[8192,2130,-9830],[-7578,2130,10650],[7578,2130,10650]]}},
+        {"id":"spine","part":"belly","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,2253,0],"rotation":[1,0,0,1],"geometry":{"kind":"capsule","radius":3400,"half_length":7864}}
+      ]
+    },
+    {
+      "id": "neck",
+      "bone": "neck",
+      "mass": {"grams":80000,"center":[0,0,0],"inertia_g_cm2":[560000000,720000000,600000000]},
+      "shapes": [
+        {"id":"throat","part":"belly","material":"hide","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"rotation":[3,0,0,2],"geometry":{"kind":"capsule","radius":3400,"half_length":4096}}
+      ]
+    },
+    {
+      "id": "skull",
+      "bone": "skull",
+      "mass": {"grams":109000,"center":[0,0,0],"inertia_g_cm2":[763000000,981000000,817500000]},
+      "shapes": [
+        {"id":"brow","part":"head","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"geometry":{"kind":"sphere","radius":4301}},
+        {"id":"snout","part":"head","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,-1597,4219],"geometry":{"kind":"box","half_extents":[2703,1966,3072]}},
+        {"id":"crown","part":"horn","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,5530,0],"rotation":[1,0,0,5],"geometry":{"kind":"capsule","radius":860,"half_length":2744}}
+      ]
+    },
+    {
+      "id": "back-left",
+      "bone": "back-left",
+      "mass": {"grams":62000,"center":[0,0,0],"inertia_g_cm2":[434000000,558000000,465000000]},
+      "shapes": [
+        {"id":"back-left-shin","part":"legs","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"geometry":{"kind":"capsule","radius":1761,"half_length":5079}},
+        {"id":"back-left-foot","part":"legs","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,-6308,573],"geometry":{"kind":"box","half_extents":[2212,1065,2990]}}
+      ]
+    },
+    {
+      "id": "front-left",
+      "bone": "front-left",
+      "mass": {"grams":62000,"center":[0,0,0],"inertia_g_cm2":[434000000,558000000,465000000]},
+      "shapes": [
+        {"id":"front-left-shin","part":"legs","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"geometry":{"kind":"capsule","radius":1761,"half_length":5079}},
+        {"id":"front-left-foot","part":"legs","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,-6308,573],"geometry":{"kind":"box","half_extents":[2212,1065,2990]}}
+      ]
+    },
+    {
+      "id": "back-right",
+      "bone": "back-right",
+      "mass": {"grams":62000,"center":[0,0,0],"inertia_g_cm2":[434000000,558000000,465000000]},
+      "shapes": [
+        {"id":"back-right-shin","part":"legs","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"geometry":{"kind":"capsule","radius":1761,"half_length":5079}},
+        {"id":"back-right-foot","part":"legs","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,-6308,573],"geometry":{"kind":"box","half_extents":[2212,1065,2990]}}
+      ]
+    },
+    {
+      "id": "front-right",
+      "bone": "front-right",
+      "mass": {"grams":62000,"center":[0,0,0],"inertia_g_cm2":[434000000,558000000,465000000]},
+      "shapes": [
+        {"id":"front-right-shin","part":"legs","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,0,0],"geometry":{"kind":"capsule","radius":1761,"half_length":5079}},
+        {"id":"front-right-foot","part":"legs","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[0,-6308,573],"geometry":{"kind":"box","half_extents":[2212,1065,2990]}}
+      ]
+    },
+    {
+      "id": "wing-left",
+      "bone": "wing-left",
+      "mass": {"grams":24000,"center":[0,0,0],"inertia_g_cm2":[168000000,216000000,180000000]},
+      "shapes": [
+        {"id":"wing-left-spar","part":"membrane","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[-9011,0,0],"rotation":[0,0,1,1],"geometry":{"kind":"capsule","radius":778,"half_length":9011}},
+        {"id":"wing-left-web","part":"membrane","material":"hide","channels":{"damage":"block","cloth":"overlap","ragdoll":"overlap"},"center":[0,0,0],"geometry":{"kind":"convex","points":[[0,287,0],[-18022,287,0],[-5243,-246,-13312],[0,-287,0],[-18022,-287,0],[-5243,-819,-13312]]}}
+      ]
+    },
+    {
+      "id": "wing-right",
+      "bone": "wing-right",
+      "mass": {"grams":24000,"center":[0,0,0],"inertia_g_cm2":[168000000,216000000,180000000]},
+      "shapes": [
+        {"id":"wing-right-spar","part":"membrane","material":"ivory","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block"},"center":[9011,0,0],"rotation":[0,0,1,1],"geometry":{"kind":"capsule","radius":778,"half_length":9011}},
+        {"id":"wing-right-web","part":"membrane","material":"hide","channels":{"damage":"block","cloth":"overlap","ragdoll":"overlap"},"center":[0,0,0],"geometry":{"kind":"convex","points":[[0,287,0],[18022,287,0],[5243,-246,-13312],[0,-287,0],[18022,-287,0],[5243,-819,-13312]]}}
+      ]
+    },
+    {
+      "id": "tail-0",
+      "bone": "tail-0",
+      "mass": {"grams":56000,"center":[0,0,0],"inertia_g_cm2":[392000000,504000000,420000000]},
+      "shapes": [
+        {"id":"tail-0-hull","part":"tail","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block","attack":"overlap"},"center":[0,0,0],"rotation":[1,0,0,1],"geometry":{"kind":"capsule","radius":2417,"half_length":5530}}
+      ]
+    },
+    {
+      "id": "tail-1",
+      "bone": "tail-1",
+      "mass": {"grams":18500,"center":[0,0,0],"inertia_g_cm2":[129500000,166500000,138750000]},
+      "shapes": [
+        {"id":"tail-1-hull","part":"tail","material":"scale","channels":{"movement":"block","damage":"block","cloth":"block","ragdoll":"block","attack":"overlap"},"center":[0,0,0],"rotation":[1,0,0,1],"geometry":{"kind":"capsule","radius":1360,"half_length":5530}}
+      ]
+    }
+  ],
+  "joints": [
+    {"parent":"trunk","child":"neck","parent_anchor":[0,655,8806],"child_anchor":[0,1884,-4424],"lower_deg":[-60,-55,-20],"upper_deg":[50,55,20]},
+    {"parent":"neck","child":"skull","parent_anchor":[0,-2621,4178],"child_anchor":[0,1188,-2867],"lower_deg":[-30,-50,-20],"upper_deg":[35,50,20]},
+    {"parent":"trunk","child":"back-left","parent_anchor":[-6656,-2048,-7168],"child_anchor":[0,5939,0],"lower_deg":[-65,-12,-65],"upper_deg":[65,12,65]},
+    {"parent":"trunk","child":"front-left","parent_anchor":[-6656,-2048,7168],"child_anchor":[0,5939,0],"lower_deg":[-65,-12,-65],"upper_deg":[65,12,65]},
+    {"parent":"trunk","child":"back-right","parent_anchor":[6656,-2048,-7168],"child_anchor":[0,5939,0],"lower_deg":[-65,-12,-65],"upper_deg":[65,12,65]},
+    {"parent":"trunk","child":"front-right","parent_anchor":[6656,-2048,7168],"child_anchor":[0,5939,0],"lower_deg":[-65,-12,-65],"upper_deg":[65,12,65]},
+    {"parent":"trunk","child":"wing-left","parent_anchor":[-6144,2560,3277],"child_anchor":[0,0,0],"lower_deg":[-60,-50,-75],"upper_deg":[60,50,75]},
+    {"parent":"trunk","child":"wing-right","parent_anchor":[6144,2560,3277],"child_anchor":[0,0,0],"lower_deg":[-60,-50,-75],"upper_deg":[60,50,75]},
+    {"parent":"trunk","child":"tail-0","parent_anchor":[0,-1024,-8806],"child_anchor":[0,0,5530],"lower_deg":[-32,-65,-25],"upper_deg":[32,65,25]},
+    {"parent":"tail-0","child":"tail-1","parent_anchor":[0,0,-5530],"child_anchor":[0,0,5529],"lower_deg":[-32,-65,-25],"upper_deg":[32,65,25]}
+  ]
+}

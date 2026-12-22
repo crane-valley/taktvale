@@ -107,10 +107,10 @@ check. Run `taktvale-3d hunt smoke` for a shorter independent surface test.
 ## Diagnose and branch a recording
 
 ```sh
-taktvale-3d hunt capture 142 group
-taktvale-3d hunt capture 142 repeated --replay group/prefix.tvh
+taktvale-3d hunt capture 86 group
+taktvale-3d hunt capture 86 repeated --replay group/prefix.tvh
 taktvale-3d hunt compare group repeated
-taktvale-party replay group/prefix.tvh 142
+taktvale-party replay group/prefix.tvh 86
 taktvale-3d hunt resume group/prefix.tvh --record another.tvh
 ```
 
@@ -118,10 +118,10 @@ taktvale-3d hunt resume group/prefix.tvh --record another.tvh
 through the selected tick and a manifest with scene and transcript hashes,
 the submitted orders, state on both sides of the tick, events, camera
 transforms, adapter, shader and executable fingerprints. Use `--seat N`
-to change the view. At tick 142 the shell takes two hits of 13, from
-slots 0 and 2. Earlier damage numbers float briefly after each hit.
+to change the view. At tick 86 slot 0 hits the crown for 42 and slot 3
+hits the shell for 21. Earlier damage numbers float briefly after each hit.
 The replay command shows the exact hit windows and rejected probes.
-`resume` starts local control on tick 143, retaining the preceding turns.
+`resume` starts local control on tick 87, retaining the preceding turns.
 It requires a nonempty, incomplete recording.
 
 `compare` replays both prefixes and checks the manifests, PNG contents,
@@ -131,6 +131,8 @@ camera transforms, seat and event history before comparing images. Use
 cannot establish a matching encounter.
 
 ## Local checks
+
+These historical checks use rules 1. The current [movement fixture](bellback-collision.md) uses rules 2.
 
 Four separate native player processes on each of Windows x64 and Linux
 x86-64 ran the sample to 3,600 turns with hidden presentation. All eight

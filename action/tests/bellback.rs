@@ -7,8 +7,16 @@ fn sample() -> Script {
 
 #[test]
 fn four_slots_replay_every_tick_with_the_same_ledger() {
-    let mut h = Hunt::new(sample()).unwrap();
-    let mut mirror = Hunt::new(sample()).unwrap();
+    for rules in [1, 2] {
+        replay_with_ledger(rules);
+    }
+}
+
+fn replay_with_ledger(rules: u8) {
+    let mut script = sample();
+    script.rules = rules;
+    let mut h = Hunt::new(script.clone()).unwrap();
+    let mut mirror = Hunt::new(script).unwrap();
     let mut transcript = Transcript::new(&h);
     let mut hits = BTreeSet::new();
     let mut awards = BTreeSet::new();
@@ -59,26 +67,49 @@ fn four_slots_replay_every_tick_with_the_same_ledger() {
         }
     }
     let s = transcript.summary();
-    assert_eq!(
-        (
-            s.first_contact,
-            s.first_incoming,
-            s.first_group,
-            s.first_defeat
-        ),
-        (Some(62), Some(118), Some(142), Some(2620))
-    );
+    if rules == 1 {
+        assert_eq!(
+            (
+                s.first_contact,
+                s.first_incoming,
+                s.first_group,
+                s.first_defeat
+            ),
+            (Some(62), Some(118), Some(142), Some(2620))
+        );
+        assert_eq!(s.returns, s.down);
+        assert!(rejects.iter().all(|n| *n > 0), "{rejects:?}");
+        assert_eq!(
+            transcript.digest(),
+            "3ca8240eda0ae3ebb10103beae6c43c8b78b9233c83b4c9877abc3ab4fdebdfc"
+        );
+    } else {
+        assert_eq!(
+            (
+                s.first_contact,
+                s.first_incoming,
+                s.first_group,
+                s.first_defeat
+            ),
+            (Some(63), Some(118), Some(86), Some(2259))
+        );
+        assert_eq!(
+            transcript.digest(),
+            "f3074edf0730bee5f9e63dcd70bf6560f5839e4344d6c0e502fa9a0299c77ff3"
+        );
+        assert_eq!(s.dodges, 5);
+    }
     assert_eq!(s.awards, [1; 4]);
     assert_eq!(
         (s.departures, s.rejoins, h.state().members[2].generation),
         (1, 1, 2)
     );
-    assert!(two_windows && rejects.iter().all(|n| *n > 0), "{rejects:?}");
-    assert!(s.down > 0 && s.returns == s.down && s.crown_hits > 0);
-    assert_eq!(
-        transcript.digest(),
-        "3ca8240eda0ae3ebb10103beae6c43c8b78b9233c83b4c9877abc3ab4fdebdfc"
+    assert!(
+        two_windows && rejects[0] > 0 && rejects[2] > 0,
+        "{rejects:?}"
     );
+    let still_down = h.state().members.iter().filter(|p| p.hp == 0).count() as u32;
+    assert!(s.returns > 0 && s.returns + still_down == s.down && s.crown_hits > 0);
     let old = *h.state();
     assert_eq!(h.step(Orders::default()), Err(Error::Finished));
     assert_eq!(h.state(), &old);

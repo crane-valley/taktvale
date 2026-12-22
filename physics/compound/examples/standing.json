@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "pose": {
+    "version": 1,
+    "model": "ashwing",
+    "bones": [
+      {"id":"trunk","position":[0,15360,0]},
+      {"id":"neck","position":[0,14131,13230]},
+      {"id":"skull","position":[0,10322,20275]},
+      {"id":"back-left","position":[-6656,7373,-7168]},
+      {"id":"front-left","position":[-6656,7373,7168]},
+      {"id":"back-right","position":[6656,7373,-7168]},
+      {"id":"front-right","position":[6656,7373,7168]},
+      {"id":"wing-left","position":[-6144,17920,3277]},
+      {"id":"wing-right","position":[6144,17920,3277]},
+      {"id":"tail-0","position":[0,14336,-14336]},
+      {"id":"tail-1","position":[0,14336,-25395]}
+    ],
+    "broken_parts": [],
+    "disabled_shapes": []
+  },
+  "probes": [
+    {"id":"wing-arrow","probe":{"channel":"damage","a":[12288,32768,-2458],"b":[12288,32768,-2458],"radius":16,"delta":[0,-24576,0]}},
+    {"id":"wing-traveler","probe":{"channel":"movement","a":[12288,32768,-2458],"b":[12288,32768,-2458],"radius":16,"delta":[0,-24576,0]}},
+    {"id":"wing-cloak","probe":{"channel":"cloth","a":[12288,32768,-2458],"b":[12288,32768,-2458],"radius":16,"delta":[0,-24576,0]}},
+    {"id":"headshot","probe":{"channel":"damage","a":[0,10240,40960],"b":[0,10240,40960],"radius":8,"delta":[0,0,-20480]}},
+    {"id":"horn-strike","probe":{"channel":"damage","a":[-8192,17203,20480],"b":[-8192,17203,20480],"radius":64,"delta":[16384,0,0]}},
+    {"id":"tail-whip","probe":{"channel":"attack","a":[-20480,14336,-24576],"b":[-20480,14336,-24576],"radius":280,"delta":[40960,0,0]}}
+  ],
+  "rays": [
+    {"id":"ridge-shot","ray":{"channel":"damage","from":[0,10240,8388608],"to":[0,10240,-8388608]}},
+    {"id":"wing-shot","ray":{"channel":"damage","from":[12288,819200,-2458],"to":[12288,0,-2458]}}
+  ],
+  "walks": [
+    {"id":"under-belly","walk":{"feet":[-20480,0,0],"radius":1536,"height":7168,"delta":[40960,0,0],"escape":16384}},
+    {"id":"between-legs","walk":{"feet":[0,0,-16384],"radius":1536,"height":7168,"delta":[0,0,28672],"escape":16384}},
+    {"id":"into-leg","walk":{"feet":[-20480,0,7168],"radius":1536,"height":7168,"delta":[40960,0,0],"escape":16384}},
+    {"id":"into-mouth","walk":{"feet":[0,0,32768],"radius":1536,"height":7168,"delta":[0,0,-16384],"escape":16384}},
+    {"id":"under-pressure","walk":{"feet":[0,0,0],"radius":1536,"height":7168,"delta":[0,0,0],"escape":16384}},
+    {"id":"no-escape","walk":{"feet":[0,0,0],"radius":1536,"height":7168,"delta":[0,0,0],"escape":512}}
+  ]
+}

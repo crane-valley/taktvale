@@ -57,7 +57,9 @@ pub struct Brief {
 
 pub fn example() -> Result<Brief, &'static str> {
     let mut mission = Mission::read(super::SAMPLE.as_bytes())?;
-    mission.boss.health = 470;
+    // A traveler held in front of the face lands more crown strikes.
+    // Keep Cold Signal alive through the crash and its recovery shot.
+    mission.boss.health = 525;
     let sheet = Sheet::read(include_bytes!("../../examples/emberford-cues.json"))?;
     Ok(Brief { mission, sheet })
 }

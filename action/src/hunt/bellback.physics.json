@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "model": "bellback",
+  "materials": [
+    {"id":"plate","friction_permille":360,"restitution_permille":90},
+    {"id":"hide","friction_permille":600,"restitution_permille":40}
+  ],
+  "parts": [
+    {"id":"shell","damage_permille":1000},
+    {"id":"head","damage_permille":2000}
+  ],
+  "bodies": [
+    {
+      "id":"body","bone":"shell",
+      "mass":{"grams":520000,"center":[0,0,0],"inertia_g_cm2":[6150000000,7840000000,6150000000]},
+      "shapes":[
+        {
+          "id":"carapace","part":"shell","material":"plate",
+          "channels":{"movement":"block","cloth":"block","damage":"block","ragdoll":"block"},
+          "rotation":[0,0,1,1],
+          "geometry":{"kind":"capsule","radius":5430,"half_length":2260}
+        },
+        {
+          "id":"chest","part":"shell","material":"hide",
+          "channels":{"movement":"block","cloth":"block","damage":"block","ragdoll":"block"},
+          "center":[0,-630,2340],
+          "geometry":{"kind":"sphere","radius":4730}
+        }
+      ]
+    },
+    {
+      "id":"head","bone":"crown",
+      "mass":{"grams":71000,"center":[0,0,0],"inertia_g_cm2":[242000000,279000000,243000000]},
+      "shapes":[
+        {
+          "id":"face-clearance","part":"head","material":"plate",
+          "channels":{"movement":"block"},
+          "center":[0,-1200,3910],"rotation":[0,0,1,1],
+          "geometry":{"kind":"capsule","radius":3510,"half_length":2050}
+        },
+        {
+          "id":"skull","part":"head","material":"plate",
+          "channels":{"movement":"block","cloth":"block","damage":"block","ragdoll":"block"},
+          "center":[0,120,-430],
+          "geometry":{"kind":"sphere","radius":3640}
+        },
+        {
+          "id":"muzzle","part":"head","material":"hide",
+          "channels":{"movement":"block","cloth":"block","damage":"block","ragdoll":"block"},
+          "center":[0,-370,2450],"rotation":[0,0,1,1],
+          "geometry":{"kind":"capsule","radius":1830,"half_length":1380}
+        },
+        {
+          "id":"chin","part":"head","material":"hide",
+          "channels":{"movement":"block","cloth":"block","damage":"block","ragdoll":"block"},
+          "center":[0,-1520,2770],"rotation":[0,0,1,1],
+          "geometry":{"kind":"capsule","radius":1160,"half_length":1170}
+        }
+      ]
+    }
+  ]
+}

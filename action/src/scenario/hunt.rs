@@ -32,7 +32,7 @@ pub fn schema() -> Value {
         json!({"x":int(-1,1),"z":int(-1,1),"button":{"enum":["wait","light","heavy","dodge","jump"]}}),
     );
     shape(
-        json!({"format":{"const":1},"rules":{"const":1},"content":{"const":1},
+        json!({"format":{"const":1},"rules":{"enum":[1,2]},"content":{"const":1},
         "repeat":{"type":"boolean"},"ticks":int(1,t),"boss":boss,
         "weapons":shape(json!({"light":weapon,"heavy":weapon})),
         "overrides":array(shape(span),0,MAX_EDITS),"offline":offline}),

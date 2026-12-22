@@ -110,7 +110,7 @@ fn host_and_three_guests_repeat_a_delayed_gather_from_departure() -> Result<()> 
     assert_eq!(changed.marks.at(crate::take::Event::Forge), Some(402));
     assert_eq!(point(&changed, true)?.tick, 0);
     let mut before = Playback::new(&changed)?;
-    for boundary in [160, 1357] {
+    for boundary in [160, 1358] {
         before.seek(&changed, boundary)?;
         let prefix = Take::scan(before.trip.save(), true)?;
         assert_eq!(point(&prefix, true)?, prefix.tape);

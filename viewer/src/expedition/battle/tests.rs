@@ -2,7 +2,7 @@ use super::*;
 use std::{thread, time::Instant};
 use taktvale_action::party::Host;
 
-const SAMPLE_DIGEST: &str = "3ca8240eda0ae3ebb10103beae6c43c8b78b9233c83b4c9877abc3ab4fdebdfc";
+const SAMPLE_DIGEST: &str = "f3074edf0730bee5f9e63dcd70bf6560f5839e4344d6c0e502fa9a0299c77ff3";
 
 #[test]
 fn timebase_and_views_are_not_combat_inputs() -> Result<()> {
@@ -82,7 +82,7 @@ fn replay_prefix() -> Result<Timeline> {
 fn resume_restores_poses_and_recent_impacts_before_manual_control() -> Result<()> {
     let mut game = Battle::new(setup(None)?)?;
     game.demo = true;
-    for _ in 0..143 {
+    for _ in 0..87 {
         game.step()?;
     }
     let stride = game.stride;
@@ -91,7 +91,7 @@ fn resume_restores_poses_and_recent_impacts_before_manual_control() -> Result<()
     assert!(impacts >= 2);
     let mut resumed = Battle::new(setup(None)?)?;
     resumed.load(game.timeline, true)?;
-    assert_eq!(resumed.tick(), 143);
+    assert_eq!(resumed.tick(), 87);
     assert_eq!(resumed.effects.len(), impacts);
     assert_eq!(resumed.stride, stride);
     let restored = resumed.bodies(Mode::Colour);
@@ -120,7 +120,7 @@ fn rendering_windups_strikes_recovery_and_defeat_preserves_history() -> Result<(
         game.step()?;
         if !matches!(
             game.display_tick(),
-            0 | 38 | 62 | 63 | 90 | 118 | 142 | 208 | 355 | 600 | 2620 | 3599
+            0 | 53 | 63 | 64 | 86 | 90 | 118 | 208 | 355 | 600 | 2259 | 3599
         ) {
             continue;
         }
@@ -262,7 +262,7 @@ fn inspect_each_spark_against_the_reported_overlap() -> Result<()> {
             observed += 1;
         }
         assert!(sparks.next().is_none());
-        if tick == 63 {
+        if tick == 64 {
             assert!(checks.iter().any(|c| c.result == Decision::AlreadyHit));
         }
         if !checks.is_empty() || !game.effects.is_empty() {

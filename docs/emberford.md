@@ -6,7 +6,7 @@ Four travelers gather supplies, forge equipment, light a hearth, face a creature
 
 ## Direct a fight and the return trip
 
-**Cold Signal** is a shorter guide through Emberford. It uses 470
+**Cold Signal** is a shorter guide through Emberford. It uses 525
 health for the guardian and [four cues](../action/examples/emberford-cues.json).
 The normal mission still uses 2,600 health. Each cue replaces one
 seat's input for an interval measured from the first input in a
@@ -37,9 +37,9 @@ Get-Content -Raw trip.json | taktvale frontier resume
 | Seat 0 starts the heavy attack | 939 | 987 |
 | Seat 1 starts dodging | 950 | 998 |
 | Seat 2 jumps | 961 | 1,009 |
-| First crown hit, 42 damage | 963 | 1,011 |
-| First input on the return trip | 1,357 | 1,405 |
-| Seal delivered | 1,622 | 1,718 |
+| First crown hit, 42 damage | 964 | 1,012 |
+| First input on the return trip | 1,358 | 1,406 |
+| Seal delivered | 1,623 | 1,719 |
 
 Use the unwrapped `save.mission` with `frontier play` and
 [party hosts](emberford-party.md) or `save` with
@@ -110,7 +110,7 @@ $diff.first
 
 An intentional difference returns exit 3. Inspect `first.mission` for the changed field. Check `first.input`, `first.events` and `first.party` independently. Party comparisons include expedition and encounter state at each boundary. A change at input tick T can first affect boundary T + 1. Wildlife contributes to the final state digests. Its individual animals are outside the first-field comparison. The result also includes digests of the inputs and events. Reordering disjoint control spans has no effect after normalization.
 
-In this edit, the first input changes from wait to heavy at tick 997. Stamina first differs at boundary 999 under `/battle/members/2/stamina`. The first event difference is a shell hit at 1,008.
+In this edit, the first input changes from wait to heavy at tick 997. Stamina first differs at boundary 999 under `/battle/members/2/stamina`. The first event difference is at 998. Inspect the two commands and the stamina change as well as the strikes.
 
 Shift the river and move resources on the edited map. Save the mission object itself.
 
@@ -128,7 +128,7 @@ Read `progress` for milestone ticks, `remaining` for the next goal and missing t
 ## Check a contact and resume in another process
 
 ```powershell
-$hit = taktvale frontier inspect 963 --sample | ConvertFrom-Json
+$hit = taktvale frontier inspect 964 --sample | ConvertFrom-Json
 $hit.events.combat.strikes
 $hit.contacts
 $save = (taktvale frontier checkpoint 1263 --sample | ConvertFrom-Json).save
@@ -136,7 +136,7 @@ $save | ConvertTo-Json -Depth 32 -Compress > approach.json
 Get-Content -Raw approach.json | taktvale frontier resume
 ```
 
-The sample enters the encounter on tick 900. The first combat input is 901. At expedition tick 963, the first heavy sample of the swing that started on encounter tick 38 deals 42 damage to the crown. Inspect the previous and following inputs to check the attack window. `before.game` and `after.game` include the valley positions where the party will return. During the fight use `before.battle` and `after.battle` for the local arena positions.
+The sample enters the encounter on tick 900. The first combat input is 901. At expedition tick 964, slot 1 hits the shell for 13. In Cold Signal, slot 0 hits the crown for 42 on the same input. Inspect the previous and following inputs to check the attack window. `before.game` and `after.game` include the valley positions where the party will return. During the fight use `before.battle` and `after.battle` for the local arena positions.
 
 A checkpoint at T contains all admitted inputs **before** T. Store the returned `save` object. Its four text lanes use one character per traveler per tick. Each represents one of nine directions including idle and one of seven buttons. Replay rebuilds the world, including dormant wildlife, from the initial mission. It checks the mission digest, transcript and boundary state before continuing with the remaining script. Verification takes time proportional to the prefix. These are local replay files. For a recoverable local server, seed an [expedition directory](emberford-recovery.md) with this file. The separate [settlement host](settlement-storage.md) tests receipt delivery and idempotent requests.
 
@@ -147,14 +147,14 @@ of the displayed pose. The command reads the saved controls, including
 manual changes and party input. For example, use the checkpoint above.
 
 ```powershell
-$why = Get-Content -Raw approach.json | taktvale frontier explain 964 | ConvertFrom-Json
+$why = Get-Content -Raw approach.json | taktvale frontier explain 965 | ConvertFrom-Json
 $why.contacts
 $why.nearby
-$cost = Get-Content -Raw approach.json | taktvale frontier profile 964 | ConvertFrom-Json
+$cost = Get-Content -Raw approach.json | taktvale frontier profile 965 | ConvertFrom-Json
 $cost.timing
 ```
 
-Boundary 964 shows the result of input 963, or fight tick 62. Each
+Boundary 965 shows the result of input 964, or fight tick 63. Each
 `contacts` entry includes the engine's candidate, animation sample,
 zone, two spheres and squared distance test. Positions and radii use
 4096 units per metre. The candidate's `start` is a fight tick.
@@ -246,7 +246,7 @@ can also open a recorded scene and export a local comparison.
 
 ## Authoring rules
 
-- Set `format` and `rules` to 1. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.
+- Set `format` to 1. Use `rules` 2 for [compound movement](bellback-collision.md) and 1 to reproduce the original traversal. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.
 - Place spawns, hills, props and sites in whole meters on the X,Z plane. Runtime positions use 4,096 units per meter. Heights are signed centimeters. The river winds around `river_z` and repeats every 192 m. `half_width` controls the banks. Hills add or subtract elevation. The den has a flat approach around a 30 m square combat area. Lattice samples interpolate on fixed triangle diagonals. Crossing water halves walking speed and quadruples exposure.
 - Put up to 96 solid pine trees, maples, boulders or lanterns in `land.props`. Players sweep X then Z against their footprints with a 38 cm body radius. Players can overlap. Keep spawn points clear. Leave the den and its perimeter free of props. Use up to 48 sites with distinct names of 1 to 24 lowercase ASCII letters, digits or hyphens. Keep sites four meters apart and three meters from props. Include one forge, hearth, den and beacon. Put other sites and props at least 19 m from the den on one axis.
 - Give each traveler a route of up to 32 named sites. A deterministic four-neighbor A* search plans around props with separate approaches for the four seats and a shared 32,768 expansion budget. A post is a waypoint. At other destinations the traveler attempts the local interaction until it succeeds. A route can wait on a missing resource or teammate. An empty route leaves the traveler idle in the valley. During the encounter, the existing [combat controllers](bellback.md) take over. Customize `boss` and `weapons` using the same timings and path samples as the encounter.
@@ -256,6 +256,10 @@ can also open a recorded scene and export a local comparison.
 - During the fight the valley clock stops. The encounter has its own tick, four participant rewards and one shared seal on defeat. After 100 further ticks the party returns to its previous positions. The first successful delivery at the beacon consumes the seal and ends the expedition.
 
 ## Local evidence
+
+Under rules 2 the normal mission defeats the guardian on input 3,151,
+returns on 3,251 and delivers on 3,517. The following measurements use
+rules 1. Select that version to reproduce the older outcomes.
 
 | Input | Result |
 | --- | --- |
