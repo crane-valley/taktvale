@@ -16,6 +16,8 @@ use taktvale_d3d12::{
     stage::{Frame, Lighting, Pose, SHADER_MANIFEST, Sampling, Settings, Shading, Stage, World},
 };
 
+pub(crate) mod compare;
+mod keys;
 mod reference;
 mod story;
 pub(crate) mod window;
@@ -175,9 +177,16 @@ fn finish(stage: &mut Stage) -> Result<Value> {
     Ok(json!({"device":stage.info()?,"warnings":warnings,"shader":manifest["artifact_identity"]}))
 }
 
-pub(super) fn shot(game: &Session, t: u32, image: &Image, path: &Path) -> Result<Value> {
+pub(super) fn shot(
+    game: &Session,
+    t: u32,
+    image: &Image,
+    overlay: &[u8],
+    path: &Path,
+) -> Result<Value> {
     let mut stage = open(game, Validation::Off)?;
-    let view = frame(&game.scene, t, image);
+    let mut view = frame(&game.scene, t, image);
+    view.overlay = overlay;
     let pixels = if image.batch.vertices == 0 {
         stage.capture(&view)?
     } else {

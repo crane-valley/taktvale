@@ -2,8 +2,11 @@
 mod accents;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod arena;
+mod branch;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod hud;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
@@ -176,13 +179,16 @@ fn run(args: &[String]) -> Result<Value> {
     let args_ok = match op {
         "plan" | "smoke" => args.is_empty(),
         "watch" => args.len() <= 1,
+        "play" => matches!(args.len(), 1 | 2),
+        "compare" => args.len() == 3,
+        "play-smoke" => args.len() == 1,
         "inspect" | "verify" | "album" => args.len() == 1,
-        "shot" | "zones" => args.len() == 2,
+        "shot" | "zones" | "hud" | "branch" => args.len() == 2,
         _ => false,
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | watch [FRAME] | smoke"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | branch PLAN NEW_SAVE | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | smoke | play-smoke NEW_SAVE"
     );
     let scene = match scene {
         None => Scene::read(scene::DEFAULT.as_bytes())?,
@@ -199,9 +205,24 @@ fn run(args: &[String]) -> Result<Value> {
     if op == "plan" {
         return Ok(game.plan());
     }
+    if op == "compare" {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        return display::compare::write(game, &args[0], &args[1], Path::new(&args[2]));
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        bail!("Image comparison requires Windows x64 with D3D12");
+    }
+    if op == "branch" {
+        return branch::run(&game.take, &args[0], Path::new(&args[1]));
+    }
     let mut playback = Playback::new(&game.take)?;
     if op == "album" {
         return render_album(&game, &mut playback, Path::new(&args[0]));
+    }
+    if matches!(op, "play" | "play-smoke") {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        return display::window::takeover(&game, playback, args, op == "play-smoke");
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        bail!("Live play requires Windows x64 with D3D12");
     }
     if matches!(op, "watch" | "smoke") {
         #[cfg(all(windows, target_arch = "x86_64"))]
@@ -213,20 +234,31 @@ fn run(args: &[String]) -> Result<Value> {
     playback.seek(&game.take, t)?;
     let image = if op == "zones" {
         game.build(&playback, camera, game.scene.size, Mode::Contact, true)?
+    } else if op == "hud" {
+        game.build(&playback, camera, game.scene.size, Mode::Colour, true)?
     } else {
         game.prepare(&playback, camera, game.scene.size)?
     };
     let mut report = game.describe(&playback, &image);
     report["version"] = json!(1);
-    report["view"] = json!(if op == "zones" { "zones" } else { "colour" });
+    report["view"] = json!(if matches!(op, "zones" | "hud") {
+        op
+    } else {
+        "colour"
+    });
     report["take"] = game.take.identity();
     report["scene"] = json!(game.scene);
     report["weather"] = json!(game.weather);
     match op {
         "inspect" => {}
         #[cfg(all(windows, target_arch = "x86_64"))]
-        "shot" | "zones" => {
-            report["render"] = display::shot(&game, t, &image, Path::new(&args[1]))?
+        "shot" | "zones" | "hud" => {
+            let overlay = if op == "hud" {
+                hud::draw(&playback, game.scene.seat, game.scene.size, false, true)
+            } else {
+                Mesh::default()
+            };
+            report["render"] = display::shot(&game, t, &image, &overlay.data, Path::new(&args[1]))?
         }
         #[cfg(all(windows, target_arch = "x86_64"))]
         "verify" => report["verification"] = display::verify(&game, t, &image)?,

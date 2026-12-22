@@ -1,0 +1,171 @@
+use super::Playback;
+use taktvale_action::hunt::Pattern;
+use taktvale_bellback::{
+    battle::models::TINT,
+    math::{V, Y},
+    mesh::Mesh,
+};
+#[path = "../../src/expedition/shell/panel.rs"]
+mod panel;
+use panel::Panel;
+
+const INK: u32 = 0x131c2b;
+const GOLD: u32 = 0xffc757;
+const CREAM: u32 = 0xfff4d2;
+const JADE: u32 = 0x7edac2;
+const RED: u32 = 0xfa7154;
+
+fn bar(p: &mut Panel, r: [f32; 4], amount: f32, colour: u32) {
+    p.rect(r, 0x627382, 0.55);
+    let [x, y, w, h] = r;
+    if amount > 0. {
+        p.rect([x, y, w * amount.min(1.), h], colour, 1.);
+    }
+}
+
+fn gem(p: &mut Panel, x: f32, y: f32, r: f32, c: u32) {
+    p.quad(
+        [[x, y - r], [x + r * 0.72, y], [x, y + r], [x - r * 0.72, y]],
+        c,
+        1.,
+    );
+    p.face(
+        [[x, y - r + 2.], [x, y + 2.], [x - r * 0.52, y]],
+        CREAM,
+        0.86,
+    );
+}
+
+pub fn draw(play: &Playback, seat: usize, size: [u32; 2], paused: bool, hints: bool) -> Mesh {
+    let game = play.trip.game();
+    let hunt = game.hunt();
+    let fight = hunt.state();
+    let [width, height] = size.map(|i| i as f32);
+    let scale = (width / 1280.).min(height / 720.);
+    let (w, h) = (width / scale, height / scale);
+    let mut p = Panel {
+        mesh: Mesh::default(),
+        scale,
+    };
+
+    let x = w * 0.5 - 188.;
+    p.plaque(x, 20., 376., 60.);
+    gem(&mut p, x + 23., 43., 12., GOLD);
+    p.text(x + 45., 34., 16., "BELLBACK", CREAM);
+    let hp = format!("{} HP", fight.boss.hp);
+    p.text(x + 355. - hp.len() as f32 * 14.7, 35., 15., &hp, GOLD);
+    bar(
+        &mut p,
+        [x + 19., 60., 338., 6.],
+        fight.boss.hp as f32 / game.mission().boss.health as f32,
+        RED,
+    );
+    if fight.boss.hp == 0 {
+        p.plaque(x + 97., 86., 182., 32.);
+        p.text(x + 121., 96., 12., "SEAL SECURED", GOLD);
+    } else if let Some(cast) = fight.boss.cast {
+        let attack = hunt.pattern(cast.index);
+        let elapsed = fight.tick.saturating_sub(1).saturating_sub(cast.start);
+        let name = match attack.kind {
+            Pattern::Sweep => "SWEEP",
+            Pattern::Crash => "CRASH",
+            Pattern::Ripple => "RIPPLE",
+        };
+        if elapsed < u32::from(attack.windup) + u32::from(attack.active) {
+            let active = elapsed >= u32::from(attack.windup);
+            let c = if active { RED } else { GOLD };
+            p.plaque(x + 93., 86., 190., 32.);
+            p.text(x + 108., 96., 12., name, c);
+            bar(
+                &mut p,
+                [x + 190., 99., 75., 6.],
+                elapsed as f32 / attack.windup as f32,
+                c,
+            );
+        }
+    }
+    p.plaque(22., 20., 159., 100.);
+    for (slot, member) in fight.members.iter().enumerate() {
+        let row = 37. + slot as f32 * 20.;
+        if seat == slot {
+            gem(&mut p, 37., row + 3., 6., GOLD)
+        }
+        p.text(50., row - 3., 11., &format!("P{}", slot + 1), TINT[slot]);
+        bar(
+            &mut p,
+            [82., row, 83., 5.],
+            member.hp as f32 / 100.,
+            TINT[slot],
+        );
+    }
+    let hero = &fight.members[seat];
+    p.plaque(22., h - 95., 294., 72.);
+    gem(&mut p, 44., h - 73., 10., TINT[seat]);
+    p.text(
+        62.,
+        h - 80.,
+        14.,
+        &format!("P{}    {} HP", seat + 1, hero.hp),
+        CREAM,
+    );
+    let label = if hero.hp == 0 {
+        "DOWN"
+    } else if fight.tick < hero.dodge_until {
+        "DODGE"
+    } else if let Some(s) = hero.swing {
+        if s.heavy { "HEAVY" } else { "LIGHT" }
+    } else {
+        "READY"
+    };
+    p.text(242., h - 79., 12., label, GOLD);
+    bar(
+        &mut p,
+        [39., h - 54., 260., 7.],
+        hero.hp as f32 / 100.,
+        JADE,
+    );
+    bar(
+        &mut p,
+        [39., h - 42., 260., 5.],
+        hero.stamina as f32 / 100.,
+        GOLD,
+    );
+
+    let state = if game.finished() || game.state().stage == taktvale_action::frontier::Stage::Return
+    {
+        "END"
+    } else if paused {
+        "PAUSE"
+    } else {
+        "PLAY"
+    };
+    p.plaque(w - 210., 20., 188., 40.);
+    p.text(w - 194., 34., 12., state, if paused { GOLD } else { JADE });
+    p.text(w - 117., 34., 12., &format!("T{}", play.boundary()), CREAM);
+    if hints {
+        let x = w - 474.;
+        p.plaque(x, h - 95., 452., 72.);
+        p.text(
+            x + 21.,
+            h - 80.,
+            12.,
+            "WASD MOVE   J LIGHT   K HEAVY",
+            CREAM,
+        );
+        p.text(
+            x + 21.,
+            h - 60.,
+            12.,
+            "SHIFT DODGE   SPACE JUMP   TAB PAUSE",
+            GOLD,
+        );
+        p.text(
+            x + 21.,
+            h - 40.,
+            11.,
+            "ESC SAVE AND EXIT   H HIDE KEYS",
+            JADE,
+        );
+    }
+    p.mesh
+}

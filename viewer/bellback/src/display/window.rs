@@ -1,7 +1,9 @@
 //! Play the expedition journal without advancing on paint events.
-use super::{Playback, Session, attach, finish, frame, ground, pose, sample, world};
+use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, pose, sample, world};
 use crate::{
     Camera, Mode,
+    branch::{self, Control},
+    hud,
     pacing::{self, Pacer, Wake},
     ticks::Clock,
 };
@@ -30,6 +32,9 @@ struct Player<'a> {
     last: u32,
     camera: Camera,
     paused: bool,
+    control: Option<Control>,
+    keys: Keys,
+    hints: bool,
     active: bool,
     marks: bool,
     zones: bool,
@@ -70,6 +75,9 @@ impl<'a> Player<'a> {
             last,
             camera,
             paused: start.is_some(),
+            control: None,
+            keys: Keys::default(),
+            hints: true,
             active: false,
             marks: session.scene.indicators,
             zones: false,
@@ -90,6 +98,65 @@ impl<'a> Player<'a> {
         })
     }
 
+    fn done(&self) -> bool {
+        if self.control.is_some() {
+            !Control::active(&self.tape)
+        } else {
+            self.tape.boundary() == self.last
+        }
+    }
+    fn take(&mut self) -> Result<()> {
+        self.control = Some(Control::begin(&self.tape, self.session.scene.seat)?);
+        self.paused = true;
+        self.marks = true;
+        self.pacer.invalidate();
+        Ok(())
+    }
+
+    fn input(&mut self, code: KeyCode, pressed: bool) -> Result<()> {
+        if self.control.is_some() {
+            if self.keys.handle(code, pressed) {
+                if pressed && self.paused && !self.done() {
+                    self.paused = false;
+                    self.clock.reset();
+                    self.pacer.invalidate();
+                }
+                return Ok(());
+            }
+            if !pressed {
+                return Ok(());
+            }
+            match code {
+                KeyCode::KeyH => self.hints = !self.hints,
+                KeyCode::Tab if !self.done() => {
+                    self.paused = !self.paused;
+                    self.release();
+                }
+                KeyCode::KeyV | KeyCode::F3 | KeyCode::Home => return self.key(code),
+                _ => return Ok(()),
+            }
+            self.pacer.invalidate();
+        } else if pressed {
+            self.key(code)?;
+        }
+        Ok(())
+    }
+
+    fn advance(&mut self, steps: u32) -> Result<()> {
+        if let Some(control) = &mut self.control {
+            for _ in 0..steps {
+                if !Control::active(&self.tape) {
+                    break;
+                }
+                control.turn(&mut self.tape, Some(self.keys.next(self.camera.azimuth)))?;
+            }
+        } else {
+            let t = (self.tape.boundary() + steps).min(self.last);
+            self.tape.seek(&self.session.take, t)?;
+        }
+        Ok(())
+    }
+
     fn state(&self) -> pacing::Playback {
         pacing::Playback {
             fps: Some(if self.smoke {
@@ -97,8 +164,7 @@ impl<'a> Player<'a> {
             } else {
                 self.session.scene.fps
             }),
-            paused: !self.smoke
-                && (!self.active || self.paused || self.tape.boundary() == self.last),
+            paused: !self.smoke && (!self.active || self.paused || self.done()),
         }
     }
 
@@ -113,6 +179,7 @@ impl<'a> Player<'a> {
 
     fn release(&mut self) {
         self.clock.reset();
+        self.keys = Keys::default();
         self.drag = false;
         self.cursor = None;
     }
@@ -247,9 +314,9 @@ impl<'a> Player<'a> {
                 event: k,
                 is_synthetic: false,
                 ..
-            } if self.active && k.state.is_pressed() && !k.repeat => match k.physical_key {
-                PhysicalKey::Code(KeyCode::Escape) => event.exit(),
-                PhysicalKey::Code(key) => self.key(key)?,
+            } if self.active && !k.repeat => match k.physical_key {
+                PhysicalKey::Code(KeyCode::Escape) if k.state.is_pressed() => event.exit(),
+                PhysicalKey::Code(key) => self.input(key, k.state.is_pressed())?,
                 _ => {}
             },
             WindowEvent::MouseInput {
@@ -285,6 +352,24 @@ impl<'a> Player<'a> {
     }
 
     fn smoke_step(&mut self) -> Result<()> {
+        if self.control.is_some() {
+            // Short tap before the next paint, a held attack and a release on focus loss.
+            match self.frames {
+                0 => {
+                    self.input(KeyCode::ShiftLeft, true)?;
+                    self.input(KeyCode::ShiftLeft, false)?;
+                }
+                1 => self.input(KeyCode::KeyW, true)?,
+                2 => self.input(KeyCode::KeyJ, true)?,
+                3 => {
+                    self.release();
+                    self.input(KeyCode::F3, true)?;
+                }
+                4 => self.input(KeyCode::F3, true)?,
+                _ => {}
+            }
+            return self.advance(6);
+        }
         match self.frames {
             1 => self.seek(self.session.take.marks.contact.unwrap_or(self.last))?,
             2 => {
@@ -317,8 +402,7 @@ impl<'a> Player<'a> {
             self.smoke_step()?;
         } else if !state.paused {
             let steps = self.clock.turns(now, 60);
-            let t = (self.tape.boundary() + steps).min(self.last);
-            self.tape.seek(&self.session.take, t)?;
+            self.advance(steps)?;
         }
         self.pacer.began(now, state);
         let mode = if self.zones {
@@ -330,8 +414,17 @@ impl<'a> Player<'a> {
             .session
             .build(&self.tape, self.camera, self.size, mode, self.marks)?;
         let t = self.tape.boundary();
+        let live = self.control.is_some();
+        let overlay = self
+            .control
+            .as_ref()
+            .map(|c| hud::draw(&self.tape, c.seat, self.size, self.paused, self.hints));
+        let ended = self.done();
         let view = self.view.as_mut().context("Missing window")?;
-        let draw = frame(&self.session.scene, t, &image);
+        let mut draw = frame(&self.session.scene, t, &image);
+        if let Some(mesh) = &overlay {
+            draw.overlay = &mesh.data;
+        }
         let status = if self.zones {
             view.stage.present(&draw)?
         } else {
@@ -345,14 +438,20 @@ impl<'a> Player<'a> {
         if !self.smoke {
             let hp = self.tape.trip.game().hunt().state().boss.hp;
             let title = if self.zones { "Zones" } else { "Bellback" };
-            let status = if t == self.last {
+            let status = if ended {
                 "End"
             } else if self.paused {
                 "Paused"
+            } else if live {
+                "Play"
             } else {
                 "Watch"
             };
-            view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {hp} HP   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
+            if live {
+                view.window.set_title(&format!("Taktvale  /  {title}  ·  {status} {t}  ·  {hp} HP  ·  Tab pause   H keys   Esc save and exit"));
+            } else {
+                view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {hp} HP   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
+            }
         }
         self.frames += 1;
         if self.smoke && self.frames == 6 {
@@ -416,6 +515,49 @@ impl ApplicationHandler for Player<'_> {
     }
 }
 
+pub(crate) fn takeover(
+    game: &Session,
+    play: Playback,
+    args: &[String],
+    smoke: bool,
+) -> Result<Value> {
+    use std::fs::File;
+    use taktvale_action::frontier::Stage as Phase;
+    let (out, where_from) = args.split_last().context("Expected a new save path")?;
+    let resume = game.take.tape.tick.to_string();
+    let start = where_from
+        .first()
+        .map(String::as_str)
+        .or_else(|| (game.take.stage == Phase::Encounter).then_some(resume.as_str()));
+    let mut player = Player::new(game, play, start, smoke)?;
+    player.take()?;
+    let events = EventLoop::new()?;
+    let mut file = File::create_new(out).context("Choose a fresh expedition save")?;
+    let run = events.run_app(&mut player);
+    let control = player
+        .control
+        .as_mut()
+        .context("Expected a controlled seat")?;
+    let left_at = player.tape.boundary();
+    if player.tape.trip.game().state().stage == Phase::Return {
+        control.complete(&mut player.tape)?;
+    }
+    let (mut report, data) = control.result(&game.take, &player.tape)?;
+    branch::write(&mut file, &data)?;
+    run?;
+    if let Some(error) = player.error {
+        return Err(error);
+    }
+    if smoke {
+        ensure!(player.frames == 6, "Play smoke test interrupted");
+    }
+    let view = player.view.as_mut().context("Window did not open")?;
+    report["display"] = json!({"renderer":finish(&mut view.stage)?,"frames":player.frames,
+        "occluded":player.occluded,"size":player.size,"camera":player.camera,
+        "last_boundary":left_at,"smoke":smoke});
+    Ok(report)
+}
+
 pub(crate) fn watch(
     game: &Session,
     play: Playback,
@@ -448,6 +590,45 @@ pub(crate) fn watch(
 mod tests {
     use super::*;
     use crate::{Book, Scene, Source, Take, Weather, scene};
+    #[test]
+    fn live_keys_keep_the_prefix_and_cannot_seek_over_new_commands() -> Result<()> {
+        let game = Session {
+            take: Take::load(&Source::Sample)?,
+            scene: Scene::read(scene::DEFAULT.as_bytes())?,
+            book: Book::new()?,
+            weather: Weather::read("calm")?,
+        };
+        let mut player = Player::new(&game, Playback::new(&game.take)?, Some("draw"), false)?;
+        player.take()?;
+        player.active = true;
+        assert!(player.state().paused);
+        player.input(KeyCode::KeyJ, true)?;
+        assert!(!player.state().paused);
+        player.advance(2)?;
+        for key in [KeyCode::KeyR, KeyCode::ArrowLeft, KeyCode::Digit1] {
+            player.input(key, true)?;
+            assert_eq!(player.tape.boundary(), 950);
+        }
+        player.input(KeyCode::Tab, true)?;
+        assert!(player.state().paused);
+        player.input(KeyCode::Tab, true)?;
+        player.advance(1)?;
+        let save = player.tape.trip.save();
+        assert_eq!(
+            save.at(948).unwrap()[0].button,
+            taktvale_action::frontier::Button::Light
+        );
+        assert_eq!(
+            save.at(950).unwrap()[0],
+            taktvale_action::frontier::Input::default()
+        );
+        let control = player.control.as_ref().unwrap();
+        let (record, _) = control.result(&game.take, &player.tape)?;
+        assert_eq!(record["manual"]["inputs"], 3);
+        assert_eq!(record["end"]["stage"], "encounter");
+        Ok(())
+    }
+
     #[test]
     fn inspection_holds_still_and_only_advances_by_requested_steps() -> Result<()> {
         let game = Session {

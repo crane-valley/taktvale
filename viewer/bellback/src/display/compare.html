@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Lake court · Fork at {{start}}</title>
+<style>
+:root{color-scheme:dark;--gold:#ffc067;--jade:#88e3cf;--line:#39484a}
+body{margin:0;background:#10181a;color:#fff3dd;font:1rem/1.5 "Segoe UI",sans-serif}
+main{width:min(94%,1920px);margin:2rem auto}
+h1,h2{font:normal 2.4rem/1.2 Georgia,serif;margin:0}
+h2{text-transform:capitalize;font-size:1.66rem}
+header,.bar,footer{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
+header{padding:.86rem 0}
+header span{margin-left:auto}
+.bar{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:1rem}
+p,.bar,dt{color:#aabfc2}
+.bar b,label,a{color:var(--jade)}
+input{accent-color:var(--jade)}
+label{cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.4rem}
+img{width:100%;border-radius:.35rem;display:block}
+img+img{display:none}
+input:checked~.grid img:first-child{display:none}
+input:checked~.grid img+img{display:block}
+strong{color:var(--gold);margin-right:.6rem}
+dl{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+dd{font:normal 1.55rem/1.6 Consolas,monospace;margin:0}
+dt{text-transform:uppercase;font-size:.8rem;letter-spacing:.11rem}
+footer{padding-top:.82rem;border-top:1px solid var(--line)}
+main>footer{margin-top:2rem}
+a{text-underline-offset:.2em}
+a:hover{color:var(--gold)}
+@media(max-width:930px){.grid{grid-template-columns:1fr}header{gap:.5rem}}
+</style>
+<main>
+<div class="bar"><h1>Bellback · Lake court</h1><b>Boundary {{boundary}} · Shared camera</b></div>
+<p>{{summary}}</p>
+<input type="checkbox" id="zones"><label for="zones">Compare contact volumes</label>
+<div class="grid">{{cards}}</div>
+<p>HP and contact results are shown at the fixed boundary. Damage and accepted dodges cover inputs {{start}} through {{end}} exclusive. The final column shows the expedition outcome and its last boundary.</p>
+<footer><a href="report.json">Full comparison</a><a href="source.json">Source recording</a><a href="scene.json">Scene</a><a href="wind.json">Wind</a></footer>
+</main>
+</html>

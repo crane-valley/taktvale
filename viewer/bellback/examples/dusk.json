@@ -10,11 +10,11 @@
   "sparks": 58,
   "camera": {
     "focus": "pair",
-    "azimuth": 34,
-    "elevation": 16,
-    "distance": 8.5,
-    "height": 1.65,
-    "fov": 43
+    "azimuth": 32,
+    "elevation": 14,
+    "distance": 10.9,
+    "height": 2.2,
+    "fov": 45
   },
   "lighting": {
     "toward_sun": [-0.68, 0.47, -0.48],

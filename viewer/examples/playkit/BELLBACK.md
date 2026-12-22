@@ -6,15 +6,54 @@ compiled shaders, mission and four-seat recording. It works offline.
 
 | Open | What happens |
 | --- | --- |
+| `Play.cmd` | Take over one traveler with three autonomous teammates. |
+| `Counter.cmd` | Make two runs with different attacks. Open the new Counter folder and compare the results in `index.html`. |
 | `Start.cmd` | Compile the local brief and watch the encounter from entry. |
 | `First Contact.cmd` | Pause on the first hit against the guardian. |
 | `Watch Original.cmd` | Replay the included expedition save. |
 | `Contact Zones.cmd` | Write the collision view for the first hit to a new PNG. |
 | `Album.cmd` | Photograph the named shots. Open `index.html` in the new Album folder. |
 
-The camera follows the encounter portion of the journey. The trip starts
-earlier and continues after the fight. Use a full expedition player to
-control the travelers.
+## Play a seat
+
+Play starts paused at the fight. Move with WASD relative to the camera.
+Hold J for light attacks or K for heavy attacks. Press Shift to dodge
+or Space to jump. A movement or action key starts play. Tab pauses
+or resumes. Drag to orbit, scroll to zoom, V toggles combat markers,
+F3 toggles contacts and H hides the key guide. Home restores the
+scene camera. Choose another traveler with `seat` in `dusk.json`
+(0 through 3). The three remaining travelers decide each turn from
+the new game state.
+
+Escape or closing the window saves the four actual input streams to
+a fresh `MyRun-*.json`. Closing during combat keeps a resumable prefix.
+Once the fight switches to the return trip, the party completes that
+trip on its own when the window closes. Use the full expedition player
+for manual exploration and delivery.
+
+From PowerShell inside the kit, use your file name in place of `MyRun.json`.
+Omit a frame to resume at the end of a partial encounter. Supply a named
+shot or boundary to take a different action from that point.
+
+```powershell
+.\taktvale-bellback.exe --save MyRun.json --scene dusk.json watch
+.\taktvale-bellback.exe --save MyRun.json --scene dusk.json play Next.json
+.\taktvale-bellback.exe --save original.json --scene dusk.json play draw SecondTry.json
+```
+
+## Compare the counterattack
+
+Counter uses the original journal and the two small input plans in this
+folder. P4 starts a heavy attack in `commit.json` and a light attack in
+`evade.json`. Both plans request a dodge at the same moment. Look at the
+weapon recovery, incoming hit and final party result. Open the report or
+use the following commands to generate one new replay and inspect it.
+
+```powershell
+.\taktvale-bellback.exe --save original.json branch evade.json Quick.json
+.\taktvale-bellback.exe --save Quick.json watch 1020
+.\taktvale-bellback.exe --save original.json --scene dusk.json compare commit.json evade.json Pair
+```
 
 ## Check a hit
 
@@ -25,7 +64,7 @@ from 470 to 428 HP. The album has a checkbox to view the same pose as
 collision geometry. It also lists the outcome and distances for each
 candidate the game tested.
 
-Space or Tab pauses and resumes playback. At the end, Space starts over.
+In watch mode, Space or Tab pauses and resumes playback. At the end, Space starts over.
 Use 1 through 6 for the included cuts, drag to orbit, scroll to zoom, Home
 to restore the default camera and R to replay from entry. Escape closes
 the window. Playback defaults to 30 frames per second. The simulation

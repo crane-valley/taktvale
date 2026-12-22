@@ -3,7 +3,12 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 5] = [
+const LAUNCH: [(&str, &str); 7] = [
+    ("Play", "play MyRun-%RANDOM%-%RANDOM%.json"),
+    (
+        "Counter",
+        "compare commit.json evade.json Counter-%RANDOM%-%RANDOM%",
+    ),
     ("Start", "watch"),
     ("First Contact", "watch flare"),
     ("Album", "album Album-%RANDOM%-%RANDOM%"),
@@ -12,7 +17,7 @@ const LAUNCH: [(&str, &str); 5] = [
 ];
 
 fn script(label: &str, args: &str) -> String {
-    let source = if label == "Watch Original" {
+    let source = if matches!(label, "Watch Original" | "Counter") {
         "--save original.json"
     } else {
         "--brief cold-signal.json"
@@ -37,10 +42,12 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         .map_err(|e| anyhow::anyhow!("Invalid installed brief: {}", json!(e)))?
         .save;
     fs::write(stage.join("original.json"), serde_json::to_vec(&tape)?)?;
-    fs::copy(
-        root.join("viewer/bellback/examples/dusk.json"),
-        stage.join("dusk.json"),
-    )?;
+    for name in ["dusk.json", "commit.json", "evade.json"] {
+        fs::copy(
+            root.join("viewer/bellback/examples").join(name),
+            stage.join(name),
+        )?;
+    }
     fs::copy(
         root.join("viewer/examples/playkit/BELLBACK.md"),
         stage.join("START-HERE.md"),
@@ -54,7 +61,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     )
 }
 
-pub(super) fn exercise(dir: &Path) -> Result<()> {
+pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     let query = |args: &[&str]| -> Result<Value> {
         let data = run(payload::client(dir, EXE)
             .args(["--scene", "dusk.json"])
@@ -76,6 +83,23 @@ pub(super) fn exercise(dir: &Path) -> Result<()> {
             && hit["pose"]["vertices"].as_u64().is_some_and(|v| v > 0),
         "Installed rendering inputs diverged"
     );
+    for (plan, hp, tick) in [("commit", 76, 1623), ("evade", 100, 1645)] {
+        let script = format!("{plan}.json");
+        let path = out.join(format!("{plan} replay.json"));
+        let path = path.to_str().context("Expected Unicode output path")?;
+        let report = query(&["--save", "original.json", "branch", &script, path])?;
+        let event = query(&["--save", path, "inspect", "1020"])?;
+        ensure!(
+            report["end"]["boundary"] == tick
+                && report["end"]["stage"] == "won"
+                && report["end"]["rewards"] == json!([1, 1, 1, 1])
+                && report["anchor"]["boundary"] == 1020
+                && report["anchor"]["branch"]["hp"] == hp
+                && event["fight"]["members"][3]["hp"] == hp
+                && event["take"]["trace"] == report["end"]["trace"],
+            "Installed branch {plan} diverged"
+        );
+    }
     Ok(())
 }
 
@@ -102,7 +126,7 @@ mod tests {
             assert!(text.contains(".\\taktvale-bellback.exe --scene dusk.json "));
             assert_eq!(
                 text.contains("--save original.json"),
-                name == "Watch Original"
+                matches!(name, "Watch Original" | "Counter")
             );
         }
     }
