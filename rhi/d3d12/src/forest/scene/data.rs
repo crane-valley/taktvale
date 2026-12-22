@@ -437,7 +437,7 @@ pub(super) struct SlotData {
     capacity: usize,
 }
 
-fn arena(d: &ID3D12Device, capacity: usize) -> Result<ID3D12Resource> {
+pub(super) fn arena(d: &ID3D12Device, capacity: usize) -> Result<ID3D12Resource> {
     buffer(
         d,
         capacity as u64,
@@ -447,7 +447,7 @@ fn arena(d: &ID3D12Device, capacity: usize) -> Result<ID3D12Resource> {
     )
 }
 
-fn fill(resource: &ID3D12Resource, data: &[u8]) -> Result<()> {
+pub(super) fn fill(resource: &ID3D12Resource, data: &[u8]) -> Result<()> {
     let mut out: *mut c_void = ptr::null_mut();
     // SAFETY: The slot's previous fence completed before mapping. This is an
     // upload buffer dedicated to this slot, with a checked copy length.

@@ -69,6 +69,7 @@ impl Device {
             ..Default::default()
         })?;
         upload.enable_history(mesh.creek_temporal);
+        upload.enable_indirect(mesh.creek_indirect);
         // Lean reduced transfer time but regressed at the frame tail in the paired walks.
         upload.reserve_streaming_meshes(mesh.creek_streaming && !look.lean);
         let mut texture_bytes = 0;
@@ -116,6 +117,9 @@ impl Device {
             "compiler":{"name":"offline-dxc","shader_model":"6_0","output":"DXIL",
                 "toolchain":shader["toolchain"],"artifact":shader["artifact_identity"]},
         });
+        if mesh.creek_indirect {
+            renderer["draws"] = json!("indirect-v1");
+        }
         if mesh.creek_temporal {
             renderer["temporal"] = json!("wind-v1");
         }

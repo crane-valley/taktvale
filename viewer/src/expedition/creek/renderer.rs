@@ -15,12 +15,27 @@ use winit::window::Window;
 
 pub(super) struct Selection {
     pub temporal: Option<bool>,
+    pub indirect: Option<bool>,
     #[cfg(not(fir_creek_standalone))]
     pub reference: backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub native: Option<taktvale_d3d12::Validation>,
 }
 impl Selection {
+    pub fn with_draws(mut self, indirect: Option<bool>) -> Result<Self> {
+        if indirect == Some(true) {
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            ensure!(
+                self.native.is_some(),
+                "Indirect draws require --backend native"
+            );
+            #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+            anyhow::bail!("Indirect draws require native D3D12");
+        }
+        self.indirect = indirect;
+        Ok(self)
+    }
+
     pub fn with_history(mut self, enabled: Option<bool>) -> Result<Self> {
         if enabled == Some(true) {
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
@@ -56,6 +71,7 @@ impl Selection {
                     #[cfg(not(fir_creek_standalone))]
                     reference: Default::default(),
                     native: Some(mode),
+                    indirect: None,
                     temporal: None,
                 });
             }
@@ -72,6 +88,7 @@ impl Selection {
             );
             Ok(Self {
                 reference: backend::Selection::parse(name, dxc)?,
+                indirect: None,
                 temporal: None,
                 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
                 native: None,
