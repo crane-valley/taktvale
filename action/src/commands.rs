@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 enum Field {
     Text(&'static str),
     Number(&'static str, u32, u32),
+    Coordinate(&'static str),
     Original,
     Document(&'static str),
 }
@@ -14,7 +15,7 @@ use Field::*;
 impl Field {
     fn name(self) -> &'static str {
         match self {
-            Text(name) | Number(name, ..) | Document(name) => name,
+            Text(name) | Number(name, ..) | Coordinate(name) | Document(name) => name,
             Original => "original",
         }
     }
@@ -22,7 +23,11 @@ impl Field {
     fn schema(self, root: &mut Value) -> Value {
         match self {
             Text("variant") => json!({"type":"string","enum":["hearth","frostbank","cedar"]}),
+            Text("first_tick") => {
+                json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","default":"0","description":"Unsigned 64-bit decimal first input tick. The final boundary must fit."})
+            }
             Text(_) => json!({"type":"string"}),
+            Coordinate(_) => scenario::room3::coordinate(),
             Number(_, min, max) => json!({"type":"integer","minimum":min,"maximum":max}),
             Original => json!({"type":"boolean","default":false}),
             Document(name @ ("scenario" | "pair")) => {
@@ -326,6 +331,16 @@ const COMMANDS: &[Command] = &[
         &[],
     ),
     command(
+        "frontier evade",
+        "Try a dodge at each possible input for a recorded hit. Return the fewest verified button changes among these trials and a replay prefix through that attack for slot 0 to 3.",
+        &[
+            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Number("slot", 0, 3),
+            Document("expedition"),
+        ],
+        &[],
+    ),
+    command(
         "frontier profile",
         "Explain a recorded combat boundary with up to 17 measured inspection steps.",
         &[
@@ -441,6 +456,18 @@ const COMMANDS: &[Command] = &[
         "Read the editable Lantern Tor 3D scene and route.",
         &[],
         &[],
+    ),
+    command(
+        "room3 place",
+        "Place a 3D room at an absolute spawn in 1/4096 m units. Check the full route and return the scene, clock and outcome.",
+        &[
+            Coordinate("x"),
+            Coordinate("y"),
+            Coordinate("z"),
+            Text("first_tick"),
+            Document("scene"),
+        ],
+        &["first_tick", "scene"],
     ),
     command(
         "room3 run",
@@ -600,7 +627,12 @@ impl Command {
                 continue;
             };
             match (field, value) {
+                (Text("first_tick"), Value::String(s)) => {
+                    scenario::room3::first_tick(&s)?;
+                    args.push(s);
+                }
                 (Text(_), Value::String(s)) => args.push(s),
+                (Coordinate(_), Value::Number(n)) if n.is_i64() => args.push(n.to_string()),
                 (Number(..), Value::Number(n)) if n.is_u64() => args.push(n.to_string()),
                 (Original, Value::Bool(true)) => args.push("--original".into()),
                 (Original, Value::Bool(false)) => (),

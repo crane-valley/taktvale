@@ -34,7 +34,7 @@ pub fn traveler(feet: Point) -> Walk {
 }
 
 // This cache is derived entirely from committed or proposed pose inputs.
-// It is never serialized or used to reconstruct a previous boundary.
+// It is never serialized. Branches share the frozen pose until one moves.
 pub(super) struct Obstacle {
     key: (Aim, Zones),
     pub(super) world: World,
@@ -83,7 +83,7 @@ impl Hunt {
         world
             .place("guardian", rig, &Self::obstacle_pose(key))
             .map_err(|_| Error::Motion)?;
-        self.guardian = Some(Obstacle { key, world });
+        self.guardian = Some(std::sync::Arc::new(Obstacle { key, world }));
         Ok(())
     }
 
@@ -159,6 +159,27 @@ mod tests {
         let p = h.state.members[0].body;
         assert_eq!(p.feet().world(), [271, 1248, lip]);
         assert_eq!(p.vertical(), 608);
+    }
+
+    #[test]
+    fn a_forked_hunt_keeps_the_original_frozen_pose() {
+        let mut original = lowered();
+        let mut boss = original.state.boss;
+        original
+            .prepare_guardian(boss, original.state.tick)
+            .unwrap();
+        let mut branch = original.clone();
+        let old = original.guardian.as_ref().unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            old,
+            branch.guardian.as_ref().unwrap()
+        ));
+        boss.at[0] += 10 * METRE;
+        branch.prepare_guardian(boss, branch.state.tick).unwrap();
+        let moved = branch.guardian.as_ref().unwrap();
+        let probe = traveler([0, 0, 12000]).capsule().unwrap();
+        assert!(moved.world.probe(probe).unwrap().contacts.is_empty());
+        assert!(!old.world.probe(probe).unwrap().contacts.is_empty());
     }
 
     #[test]

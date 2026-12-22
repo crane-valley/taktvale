@@ -12,6 +12,14 @@ Since this snapshot the [wind probe](wind.md#probe-a-long-running-world)
 has gained an integer clock and a world-space diagnostic. The finding
 below describes the earlier behavior used to reproduce the issue.
 
+[Room placement](lantern-tor.md#place-a-room-in-the-world) now connects
+an absolute spawn and a continuous world tick interval to a version 1
+scene. The [anchor tests](../action/tests/world_anchor.rs) check relative
+motion near the limits and a separate combat pause. Two traversal scenes
+retain their local cameras and artwork under a uniform shift. These checks
+cover one room at a time. Saving world ownership, running two views at
+once and handing off between partitions remain open.
+
 ## Rules and storage
 
 | Status | Evidence | Consequence |

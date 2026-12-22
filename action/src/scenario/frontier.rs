@@ -246,6 +246,15 @@ fn request(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
         [s] if s == "compare" && !sample => {
             return compare(&crate::read_input(input, (MAX_BYTES * 2 + 4096) as u64)?);
         }
+        [s, b, player] if !sample && s == "evade" => {
+            let boundary = b.parse().map_err(|_| Fault::new("invalid_boundary"))?;
+            let slot = player.parse().map_err(|_| Fault::new("invalid_slot"))?;
+            let data = crate::read_input(input, MAX_SAVE as u64)?;
+            let report = Save::read(&data)
+                .and_then(|save| save.evade(boundary, slot))
+                .map_err(Fault::new)?;
+            return Ok((0, json!(report)));
+        }
         [s, b] if !sample && (s == "explain" || s == "profile") => {
             let boundary = b
                 .parse::<u32>()

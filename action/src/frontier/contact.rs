@@ -1,4 +1,5 @@
 //! Reconstruct the decisions on the input immediately before a saved boundary.
+pub mod evasion;
 use super::*;
 use hunt::{ADVERSARY, Check, Decision, Hit, PLAYERS, Zone};
 use std::time::Instant;

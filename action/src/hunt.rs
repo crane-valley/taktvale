@@ -205,11 +205,12 @@ pub struct Check {
     pub threshold_squared: i64,
     pub result: Decision,
 }
+#[derive(Clone)]
 pub struct Hunt {
     script: Script,
     space: Space,
     state: State,
-    guardian: Option<guardian::Obstacle>,
+    guardian: Option<std::sync::Arc<guardian::Obstacle>>,
 }
 
 fn difference(a: Point, b: Point) -> Aim {

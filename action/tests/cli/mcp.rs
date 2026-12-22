@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 65);
+    assert_eq!(tools.len(), 67);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -148,6 +148,14 @@ fn handshake_discovery_and_framing_recover_after_errors() {
             !matches!(name, "taktvale_save" | "taktvale_windup_apply")
         );
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        if name == "taktvale_room3_place" {
+            let schema = &tool["inputSchema"];
+            assert_eq!(schema["required"], json!(["x", "y", "z"]));
+            let axis = &schema["properties"]["x"];
+            assert_eq!(axis["minimum"], -(1_i64 << 49));
+            assert_eq!(axis["maximum"], (1_i64 << 49) - 1);
+            assert_eq!(schema["properties"]["first_tick"]["type"], "string");
+        }
         if name == "taktvale_frontier_compose" {
             let brief = &tool["inputSchema"]["properties"]["expedition_brief"];
             let item = &brief["properties"]["sheet"]["properties"]["cues"]["items"];
@@ -493,6 +501,53 @@ fn room3_uses_the_same_bounded_read_only_routes() {
             c.call(&format!("room3_{op}"), json!({})),
             invoke(&["room3", op], &[], 0)
         );
+    }
+    assert_eq!(
+        c.call(
+            "room3_place",
+            json!({"x":-1,"y":0,"z":1,"first_tick":"4294967294"})
+        ),
+        invoke(
+            &["room3", "place", "-1", "0", "1", "4294967294", "--sample"],
+            &[],
+            0
+        )
+    );
+    let placed = c.call("room3_place", json!({"x":-1,"y":0,"z":1,"scene":scene}));
+    assert_eq!(
+        placed,
+        invoke(
+            &["room3", "place", "-1", "0", "1"],
+            scene.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(
+        placed["world"]["translation_units"],
+        json!([20479, 0, -32767])
+    );
+    assert_eq!(placed["world"]["end_tick"], "306");
+    for (args, code) in [
+        (json!({"x":0,"y":0}), "missing_argument"),
+        (json!({"x":0.5,"y":0,"z":0}), "invalid_argument"),
+        (
+            json!({"x":0,"y":0,"z":0,"first_tick":123}),
+            "invalid_argument",
+        ),
+        (
+            json!({"x":0,"y":0,"z":0,"first_tick":"--sample","scene":scene}),
+            "invalid_world_tick",
+        ),
+        (
+            json!({"x":0,"y":0,"z":0,"first_tick":"18446744073709551615"}),
+            "tick_overflow",
+        ),
+        (
+            json!({"x":0,"y":0,"z":0,"file":"outside"}),
+            "unknown_argument",
+        ),
+    ] {
+        assert_eq!(c.call("room3_place", args)["error"]["code"], code);
     }
     assert_eq!(
         c.call("room3_run", json!({})),
@@ -1345,4 +1400,74 @@ fn expedition_cues_compile_through_read_only_tools_and_check_the_actual_attack()
         "invalid_expedition_brief"
     );
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn a_verified_escape_is_identical_over_the_cli_and_mcp() {
+    let mut c = Client::ready(&[], None);
+    let mut sample = invoke(&["frontier", "sample"], &[], 0)["mission"].clone();
+    sample["rules"] = json!(1);
+    let save = invoke(
+        &["--read-only", "frontier", "checkpoint", "1045"],
+        sample.to_string().as_bytes(),
+        0,
+    )["save"]
+        .clone();
+    let argument =
+        |boundary: u32, slot: u8| json!({"expedition":save,"slot":slot,"boundary":boundary});
+    let pages = c.call("frontier_evade", argument(1020, 3));
+    let (_, data) = reassemble(&mut c, pages);
+    let report: Value = serde_json::from_str(&data).unwrap();
+    let recorded = save.to_string();
+    assert_eq!(
+        report,
+        invoke(
+            &["--read-only", "frontier", "evade", "1020", "3"],
+            recorded.as_bytes(),
+            0
+        )
+    );
+    assert_eq!(report["original"]["hp_removed"], 24);
+    let selected = report["selected"].as_u64().unwrap() as usize;
+    assert_eq!(report["trials"][selected]["outcome"], "evaded");
+    assert_eq!(report["save"]["tick"], 1045);
+    let branch = c.call(
+        "frontier_explain",
+        json!({"expedition":report["save"],"boundary":1020}),
+    );
+    assert!(
+        branch["contacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["check"]["candidate"]["target"] == 3 && r["check"]["result"] == "dodged")
+    );
+    for (boundary, slot, code) in [
+        (0, 3, "invalid_boundary"),
+        (1020, 4, "invalid_slot"),
+        (901, 3, "not_a_combat_input"),
+        (1021, 3, "not_a_received_hit"),
+    ] {
+        let a = c.call("frontier_evade", argument(boundary, slot));
+        assert_eq!(a["error"]["code"], code);
+        assert_eq!(
+            a,
+            invoke(
+                &[
+                    "frontier",
+                    "evade",
+                    &boundary.to_string(),
+                    &slot.to_string()
+                ],
+                recorded.as_bytes(),
+                2
+            )
+        );
+    }
+    let mut invalid = argument(1020, 3);
+    invalid["expedition"]["trace"] = json!("0".repeat(64));
+    assert_eq!(
+        c.call("frontier_evade", invalid)["error"]["code"],
+        "replay_diverged"
+    );
 }

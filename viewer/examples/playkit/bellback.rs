@@ -3,7 +3,7 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 24] = [
+const LAUNCH: [(&str, &str); 25] = [
     ("Journey", "watch"),
     ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
     ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
@@ -21,6 +21,7 @@ const LAUNCH: [(&str, &str); 24] = [
     ),
     ("Attack", "clip attack.json Attack-%RANDOM%-%RANDOM%"),
     ("Recoil", "clip recoil.json Recoil-%RANDOM%-%RANDOM%"),
+    ("Escape", "evade recoil 3 Escape-%RANDOM%-%RANDOM%"),
     ("Guardian", "watch gather-force"),
     ("Sweep", "clip sweep.json Sweep-%RANDOM%-%RANDOM%"),
     ("Slam", "clip slam.json Slam-%RANDOM%-%RANDOM%"),
@@ -49,14 +50,17 @@ fn script(label: &str, args: &str) -> String {
             "Journey" | "Field Album" | "Harvest Study" | "Motion" | "Gather"
         ) {
         "trail.json"
-    } else if matches!(label, "Attack" | "Recoil") {
+    } else if matches!(label, "Attack" | "Recoil" | "Escape") {
         "fighters.json"
     } else if matches!(label, "Guardian" | "Sweep" | "Slam") {
         "guardian.json"
     } else {
         "dusk.json"
     };
-    let source = if matches!(label, "Watch Original" | "Counter" | "Harvest Study") {
+    let source = if matches!(
+        label,
+        "Watch Original" | "Counter" | "Harvest Study" | "Escape"
+    ) {
         "--save original.json"
     } else {
         "--brief cold-signal.json"
@@ -273,6 +277,61 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             "Installed {shot} gesture diverged"
         );
     }
+    let cases = out.join("dodge study");
+    let escape = inspect(
+        "fighters.json",
+        &[
+            "--save",
+            "original.json",
+            "evade",
+            "recoil",
+            "3",
+            cases.to_str().context("Expected Unicode output path")?,
+        ],
+    )?;
+    let branch = cases.join("branch.json");
+    let checked = query(&[
+        "--save",
+        branch.to_str().context("Expected Unicode output path")?,
+        "explain",
+        "1020",
+    ])?;
+    let replay = inspect(
+        cases
+            .join("scene.json")
+            .to_str()
+            .context("Expected Unicode output path")?,
+        &[
+            "--wind",
+            cases
+                .join("wind.json")
+                .to_str()
+                .context("Expected Unicode output path")?,
+            "--save",
+            branch.to_str().context("Expected Unicode output path")?,
+            "inspect",
+            "1020",
+        ],
+    )?;
+    ensure!(
+        escape["boundary"] == 1020
+            && escape["slot"] == 3
+            && replay["fighter_pose"]["slot"] == 3
+            && replay["fight"]["members"][3]["hp"] == 100
+            && replay["trace"] == checked["trace"]
+            && escape["selected"].is_u64()
+            && escape["save"]["trace"] == checked["end_trace"]
+            && checked["contacts"]
+                .as_array()
+                .is_some_and(|hits| hits
+                    .iter()
+                    .any(|c| c["check"]["candidate"]["target"] == 3
+                        && c["check"]["result"] == "dodged"))
+            && cases.join("index.html").is_file()
+            && fs::read(cases.join("original.json"))? == fs::read(dir.join("original.json"))?
+            && serde_json::from_slice::<Value>(&fs::read(cases.join("report.json"))?)? == escape,
+        "Installed escape replay diverged"
+    );
     let plan = query(&["--brief", "cold-signal.json", "plan"])?;
     let hit = query(&["--save", "original.json", "inspect", "flare"])?;
     let seed_path = out.join("court entry.json");
@@ -364,7 +423,7 @@ mod tests {
                         | "Hike Partner"
                 ) {
                     ".\\taktvale-bellback.exe --scene trail.json "
-                } else if matches!(name, "Attack" | "Recoil") {
+                } else if matches!(name, "Attack" | "Recoil" | "Escape") {
                     ".\\taktvale-bellback.exe --scene fighters.json "
                 } else if matches!(name, "Guardian" | "Sweep" | "Slam") {
                     ".\\taktvale-bellback.exe --scene guardian.json "
@@ -374,7 +433,10 @@ mod tests {
             ));
             assert_eq!(
                 text.contains("--save original.json"),
-                matches!(name, "Watch Original" | "Counter" | "Harvest Study")
+                matches!(
+                    name,
+                    "Watch Original" | "Counter" | "Harvest Study" | "Escape"
+                )
             );
         }
     }

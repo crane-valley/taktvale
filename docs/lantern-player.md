@@ -27,13 +27,17 @@ wings and sparks use the replay tick. The carved trim, suspended lights
 and vines are decorative. Use contact mode to see the exact boxes.
 
 The bundled island keeps flower stems away from the paved route and
-ground-level solid footprints. User rooms keep their own layout and
-plain collision boxes. Only the Lantern Tor layout accepts the island
-[mesh archive](mesh-streaming.md).
-The following examples assume the executable is on your path. Append a scene
-file to `play`, `record` or `capture` to replace the bundled example. Lantern Tor and Lotus Crossing each use artwork specific to their
-layout. A custom layout shows the actual boxes in a simpler style. This is a single-room viewer with a 320 m far plane.
-Distant geometry outside that range can be clipped.
+ground-level solid footprints. Append a scene file to `play`, `record` or
+`capture` to replace the bundled example. The following commands assume
+the executable is on your path.
+
+A [uniform translation](lantern-tor.md#place-a-room-in-the-world) of
+Lantern Tor or Lotus Crossing keeps its artwork, matching
+[mesh archive](mesh-streaming.md) and camera coordinates. The viewer
+subtracts the integer shift before converting positions to metres. Route
+edits keep the same art. Move an individual beacon or change a collider
+and the viewer draws the actual boxes instead. The far plane remains
+320 m in this single-room view.
 
 | Key | Action |
 | --- | --- |
@@ -94,6 +98,33 @@ Require identical image dimensions and opaque alpha. Changes above the limits
 need investigation. A match on the sample does not qualify an untested adapter.
 Keep the rules trace independent of captures. Include a deliberately changed
 view as a negative control.
+
+A new capture of a shifted built-in layout records `translated_art` and
+the exact shift in `origin`. The reader checks the layout against the
+named scene. Earlier captures of shifted rooms without this field still
+use their original box view and rounded origin. The normal `compare`
+command requires the same absolute scene in both captures.
+
+Use `compare --translated` for a strict test with different absolute
+spawns. For example, run these commands in a new folder with PowerShell 7
+and both executables on the path.
+
+```powershell
+$result = taktvale --read-only room3 place -1 4096 4096000000 --sample | ConvertFrom-Json
+$result.scene | ConvertTo-Json -Depth 12 -Compress | Set-Content -Encoding utf8NoBOM placed.json
+taktvale-3d --quality lean capture 134 source
+taktvale-3d --quality lean capture 134 shifted placed.json
+taktvale-3d compare --translated source shifted
+```
+
+The command first verifies each capture against its own replay. It
+requires one nonzero translation of the same layout and route. The shift
+must also carry the view origin. It checks every input, including those
+after the shot, for equal relative positions, vertical speed, support,
+contacts, returns and pickups. It then applies the usual strict camera,
+presentation, binary, adapter and pixel checks. The JSON report gives
+both layout IDs, the shift, capture tick, input count and image errors.
+Run the comparison on the CPU after capture. It does not need a new render.
 
 ## Recorded run
 

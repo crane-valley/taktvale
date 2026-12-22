@@ -15,6 +15,7 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Motion.cmd` | Film the first hit. Open `index.html` in the new Motion folder to step through it. |
 | `Attack.cmd` | Film the first traveler who strikes the guardian. Open the new Attack folder. |
 | `Recoil.cmd` | Film the first traveler who takes a hit. Open the new Recoil folder. |
+| `Escape.cmd` | Test P4's dodge timing. Open `index.html` in the new Escape folder. |
 | `Guardian.cmd` | Pause just before the guardian sweeps. |
 | `Sweep.cmd` | Film the head turn and bell swing. Open the new Sweep folder. |
 | `Slam.cmd` | Film the rising front legs and landing. Open the new Slam folder. |
@@ -278,6 +279,29 @@ on the left and a dodge on the right follow the same request at 1016.
 Expand the distance check to see why the weapon was in reach. The
 next input on the left shows A because this sweep already hit P4.
 The JSON report includes both decisions and the surrounding inputs.
+
+## Find a way out of the sweep
+
+Double-click Escape to test the timing of P4's dodge in the original fight.
+In the new folder, open `index.html`. Choose a cell to see which button
+was blocked or why the sweep still landed. The suggested change keeps the
+other three players' controls. An accepted dodge must protect P4 through
+the whole attack without taking another hit.
+
+From PowerShell, use a new folder name. The player prints the full result
+as JSON. The recording of the successful branch stops at the close of the
+attack. Watch the same numeric boundary in both recordings. The hurt
+marker itself can disappear when the dodge works.
+
+```powershell
+.\taktvale-bellback.exe --save original.json --scene fighters.json evade recoil 3 Dodge
+.\taktvale-bellback.exe --save Dodge/original.json --scene Dodge/scene.json --wind Dodge/wind.json watch 1020
+.\taktvale-bellback.exe --save Dodge/branch.json --scene Dodge/scene.json --wind Dodge/wind.json watch 1020
+```
+
+Omit the directory to read the JSON result without writing files.
+When no trial succeeds, the new folder contains the trial data and
+the source recording. It has no `branch.json`.
 
 ## Check a hit
 

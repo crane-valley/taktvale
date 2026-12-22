@@ -332,11 +332,14 @@ fn main() -> Result<()> {
             None,
         ),
         [op, a, b] if op == "compare" => capture::compare(Path::new(a), Path::new(b), false),
+        [op, flag, a, b] if op == "compare" && flag == "--translated" => {
+            capture::compare_translated(Path::new(a), Path::new(b))
+        }
         [op, flag, a, b] if op == "compare" && flag == "--portable" => {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable] DIR DIR or smoke [SCENE]"
+            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable|--translated] DIR DIR or smoke [SCENE]"
         ),
     }
 }

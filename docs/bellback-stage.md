@@ -546,6 +546,29 @@ Compare the [recorded contacts](emberford.md#explain-a-recorded-decision)
 at 1020 and 1021. Look for the previous strike when a sweep still
 overlaps the same player.
 
+Use `evade FRAME SLOT [NEW_DIR]` for a CPU search of one recorded hit.
+Try it on the heavy branch from the two plans above.
+
+```sh
+taktvale-bellback --save Long.json --scene examples/fighters.json evade 1020 3 Study
+taktvale-bellback --save Study/branch.json --scene Study/scene.json --wind Study/wind.json inspect 1020
+```
+
+The [search](emberford.md#find-a-dodge-in-a-recording) keeps all four
+movement tracks and the other three players' buttons. The heavy branch
+already asks for a dodge at 1016. Changing the heavy press at 954 to
+light lets that request succeed. The verified branch stops after the
+sweep. It leaves the rest of the expedition open.
+
+Without a directory the player prints just the JSON result. With a fresh
+directory it also writes `index.html`, `report.json`, `original.json`,
+`scene.json`, `wind.json` and, if a candidate succeeds, `branch.json`.
+Choose a cell in the offline timing grid to see why an input failed.
+For both saves pass the **numeric boundary** to `inspect`, `shot` or
+`watch`. The exported camera uses the chosen seat and orbit settings.
+It follows each take independently. An event such as the original hit
+may disappear in the new recording.
+
 `compare` uses the native Windows renderer. Both plans must share a source,
 seat, reference boundary, start and duration. Court recordings must still
 contain the reference boundary in combat. A trail that stops earlier

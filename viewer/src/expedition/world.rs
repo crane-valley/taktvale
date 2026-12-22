@@ -13,36 +13,74 @@ pub struct Stage {
     pub original: bool,
 }
 
+/// Compare the entire layout at the requested spawn. Routes can change
+/// independently, just as they do for the bundled layouts at the origin.
+pub(super) fn art_origin(room: &Room, sample: &str) -> Option<Point> {
+    let source = Room::read(sample.as_bytes()).ok()?;
+    if source.scene().solids.len() != room.scene().solids.len()
+        || source.scene().beacons.len() != room.scene().beacons.len()
+    {
+        return None;
+    }
+    let spawn = room.initial().body.feet();
+    let shift = spawn.delta_from(source.initial().body.feet()).0;
+    let candidate = if shift == [0; 3] {
+        source
+    } else {
+        source.relocated(spawn).ok()?
+    };
+    (candidate.layout_id() == room.layout_id()).then_some(shift)
+}
+
 impl Stage {
     pub fn build(room: &Room) -> anyhow::Result<Self> {
-        if crate::lotus::matches(room) {
+        Self::resolve(room, true)
+    }
+    pub fn translated_art(&self) -> Option<&'static str> {
+        if self.origin == [0; 3] {
+            None
+        } else if self.original {
+            Some("lantern_tor")
+        } else if self.geometry.pond.is_some() {
+            Some("lotus_crossing")
+        } else {
+            None
+        }
+    }
+    // Older captures of shifted rooms used generic boxes. Preserve their
+    // origin and camera contract when checking a previously recorded view.
+    pub fn resolve(room: &Room, allow_translation: bool) -> anyhow::Result<Self> {
+        let allowed = |p: &Point| allow_translation || *p == [0; 3];
+        if let Some(origin) = crate::lotus::origin(room).filter(allowed) {
             let geometry = crate::stream::load(crate::stream::Scene::Lotus)?
                 .unwrap_or_else(|| crate::lotus::build(Mesh::default()));
             return Ok(Self {
-                origin: [0; 3],
+                origin,
                 focus: V(0., 1., 0.),
                 geometry,
                 original: false,
             });
         }
+        let anchor = art_origin(room, SAMPLE).filter(allowed);
         let mesh = crate::stream::load(crate::stream::Scene::Tor)?.unwrap_or_default();
         if mesh.archive.is_some() {
             anyhow::ensure!(
-                room.layout_id() == Room::read(SAMPLE.as_bytes())?.layout_id(),
+                anchor.is_some(),
                 "Only the bundled traversal layout can use this archive"
             );
         }
-        Ok(Self::generate(room, mesh))
+        Ok(Self::generate(room, mesh, anchor))
     }
     pub fn compile(mesh: Mesh) -> Mesh {
-        Self::generate(&Room::read(SAMPLE.as_bytes()).unwrap(), mesh).geometry
+        Self::generate(&Room::read(SAMPLE.as_bytes()).unwrap(), mesh, Some([0; 3])).geometry
     }
-    fn generate(room: &Room, mut m: Mesh) -> Self {
-        let origin = room
-            .scene()
-            .spawn
-            .map(|n| (n + REGION / 2).div_euclid(REGION) * REGION);
-        let original = room.layout_id() == Room::read(SAMPLE.as_bytes()).unwrap().layout_id();
+    fn generate(room: &Room, mut m: Mesh, anchor: Option<Point>) -> Self {
+        let origin = anchor.unwrap_or_else(|| {
+            room.scene()
+                .spawn
+                .map(|n| (n + REGION / 2).div_euclid(REGION) * REGION)
+        });
+        let original = anchor.is_some();
         let focus = if original {
             V(0., 0.7, 0.)
         } else {
@@ -248,4 +286,55 @@ fn garden(m: &mut Mesh, rng: &mut Noise, footprints: &[(V, V)]) {
         m.halo(symbol + Z * 0.01, X, Y, 0.37, 0xffe197, GLOW);
     }
     m.halo(V(4., 3.68, -10.93), X, Y, 0.64, 0xffd279, GLOW);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taktvale_action::space3::{Displacement, LIMIT};
+
+    #[test]
+    fn only_rigid_translations_and_route_edits_keep_the_sample_art() {
+        for sample in [SAMPLE, include_str!("../../scenes/lotus.json")] {
+            let base = Room::read(sample.as_bytes()).unwrap();
+            let at = base.initial().body.feet();
+            let offset = Displacement([LIMIT - 3 * REGION - 1, -LIMIT + 3 * REGION, -REGION + 1]);
+            let shifted = base.relocated(at.checked_offset(offset).unwrap()).unwrap();
+            assert_eq!(art_origin(&shifted, sample), Some(offset.0));
+            let mut scene = shifted.scene().clone();
+            scene.route[0].jump = !scene.route[0].jump;
+            assert_eq!(
+                art_origin(&Room::new(scene.clone()).unwrap(), sample),
+                Some(offset.0)
+            );
+            for n in 0..3 {
+                let mut edited = scene.clone();
+                match n {
+                    0 => edited.return_y -= 1,
+                    1 => edited.beacons[0].at[2] -= 1,
+                    _ => edited.solids[0].min[0] -= 1,
+                };
+                assert_eq!(art_origin(&Room::new(edited).unwrap(), sample), None);
+            }
+        }
+    }
+
+    #[test]
+    fn shifted_capture_uses_its_recorded_art_convention() -> anyhow::Result<()> {
+        let base = Room::read(SAMPLE.as_bytes())?;
+        let offset = Displacement([4096000000, -1, -4096000001]);
+        let placed = base.relocated(base.initial().body.feet().checked_offset(offset).unwrap())?;
+        let current = Stage::build(&placed)?;
+        assert_eq!(current.translated_art(), Some("lantern_tor"));
+        assert_eq!(current.origin, offset.0);
+        assert_eq!(
+            metres(placed.scene().spawn, current.origin),
+            metres(base.scene().spawn, [0; 3])
+        );
+        let legacy = Stage::resolve(&placed, false)?;
+        assert_eq!(legacy.translated_art(), None);
+        assert_ne!(legacy.origin, current.origin);
+        assert_eq!(legacy.focus, metres(placed.scene().spawn, legacy.origin));
+        Ok(())
+    }
 }
