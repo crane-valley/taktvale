@@ -96,6 +96,40 @@ impl<'a> Live<'a> {
         Ok(())
     }
 
+    pub(in crate::crossing) fn lobby_scope(&self) -> io::Result<([u8; 32], [u8; 32])> {
+        self.ready()?;
+        if self.link.is_some() || self.tick() >= self.end() {
+            return Err(invalid(
+                "A crossing lobby needs an offline prefix with turns remaining",
+            ));
+        }
+        Ok((self.record.game.mission.identity(), self.record.digest()))
+    }
+
+    pub(in crate::crossing) fn party_turn(
+        &mut self,
+        actions: [Action; 4],
+        expected: Option<[u8; 32]>,
+    ) -> io::Result<[u8; 32]> {
+        // Do not expose a partial or divergent turn as a restart point.
+        // Rebuild the verified prefix only on this terminal path.
+        let count = self.inputs.len();
+        let failure = match self.step(actions) {
+            Ok(turn) if expected.is_none_or(|digest| digest == turn.digest) => {
+                return Ok(turn.digest);
+            }
+            Ok(_) => invalid("Crossing guest disagrees with the host trace"),
+            Err(e) => e,
+        };
+        self.active = false;
+        let mut restored = Self::new(self.record.game.mission)?;
+        for &accepted in &self.inputs[..count] {
+            restored.step(accepted)?;
+        }
+        *self = restored;
+        Err(failure)
+    }
+
     pub fn traffic(&self) -> Option<transport::Traffic> {
         self.link.as_ref().map(transport::Loopback::traffic)
     }

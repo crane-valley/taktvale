@@ -65,12 +65,12 @@ struct Peer {
     guest: TcpStream,
 }
 
-fn configure_peer(socket: &TcpStream) -> io::Result<()> {
+pub(super) fn configure_peer(socket: &TcpStream) -> io::Result<()> {
     configure(socket)?;
     socket.set_write_timeout(Some(TURN_BUDGET))
 }
 
-fn accept_before(listener: &TcpListener, end: Instant) -> io::Result<TcpStream> {
+pub(super) fn accept_before(listener: &TcpListener, end: Instant) -> io::Result<TcpStream> {
     loop {
         match listener.accept() {
             Ok((stream, peer)) if peer.ip().is_loopback() => return Ok(stream),
@@ -113,12 +113,12 @@ fn peers(scope: Scope, order: &[usize]) -> io::Result<[Option<Peer>; SEATS]> {
     Ok(peers)
 }
 
-fn submission(tick: u32, seat: usize, code: u8) -> [u8; INPUT_BYTES] {
+pub(super) fn submission(tick: u32, seat: usize, code: u8) -> [u8; INPUT_BYTES] {
     let [a, b, c, d] = tick.to_le_bytes();
     [a, b, c, d, seat as u8, code]
 }
 
-fn receive(
+pub(super) fn receive(
     slots: &mut [Option<u8>; SEATS],
     tick: u32,
     seat: usize,
@@ -141,7 +141,7 @@ fn receive(
     Ok(())
 }
 
-fn update(tick: u32, codes: [u8; SEATS], digest: [u8; 32]) -> [u8; UPDATE_BYTES] {
+pub(super) fn update(tick: u32, codes: [u8; SEATS], digest: [u8; 32]) -> [u8; UPDATE_BYTES] {
     let mut bytes = [0; UPDATE_BYTES];
     bytes[..4].copy_from_slice(&tick.to_le_bytes());
     bytes[4..8].copy_from_slice(&codes);
