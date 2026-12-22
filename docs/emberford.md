@@ -4,6 +4,92 @@ Four travelers gather supplies, forge equipment, light a hearth, face a creature
 
 [Play in 3D or capture a report](emberford-player.md) from the same mission or checkpoint. A report can include both exploration and combat.
 
+## Direct a fight and the return trip
+
+**Cold Signal** is a shorter guide through Emberford. It uses 470
+health for the guardian and [four cues](../action/examples/emberford-cues.json).
+The normal mission still uses 2,600 health. Each cue replaces one
+seat's input for an interval measured from the first input in a
+stage. Move the den, change the route or retime the boss, then
+compile the brief again. The compiler discovers when the party
+actually enters the fight and when it returns to the valley.
+
+```powershell
+$brief = (taktvale frontier brief | ConvertFrom-Json).expedition_brief
+$base = $brief | ConvertTo-Json -Depth 32 -Compress | taktvale frontier compose | ConvertFrom-Json
+$den = $brief.mission.land.sites | Where-Object id -eq crater
+$den.at[0] = 91
+$changed = $brief | ConvertTo-Json -Depth 32 -Compress | taktvale frontier compose | ConvertFrom-Json
+$base.resolved[0]
+$changed.resolved[0]
+if (!$changed.won) { $changed.error; throw "Review the cues and the route" }
+$changed.save.mission | ConvertTo-Json -Depth 32 -Compress | Out-File -NoClobber -Encoding utf8NoBOM guide.json
+$changed.save | ConvertTo-Json -Depth 32 -Compress | Out-File -NoClobber -Encoding utf8NoBOM trip.json
+$hit = $changed.resolved[0].first_hit.tick
+Get-Content -Raw guide.json | taktvale frontier inspect $hit
+Get-Content -Raw trip.json | taktvale frontier resume
+```
+
+| Expedition input or event | Original den [85, 14] | Moved den [91, 14] |
+| --- | ---: | ---: |
+| Party enters | 900 | 948 |
+| First encounter input | 901 | 949 |
+| Seat 0 starts the heavy attack | 939 | 987 |
+| Seat 1 starts dodging | 950 | 998 |
+| Seat 2 jumps | 961 | 1,009 |
+| First crown hit, 42 damage | 963 | 1,011 |
+| First input on the return trip | 1,357 | 1,405 |
+| Seal delivered | 1,622 | 1,718 |
+
+Use the unwrapped `save.mission` with `frontier play` and
+[party hosts](emberford-party.md) or `save` with
+[replay and review](emberford-player.md). The
+[play kit](play-kit.md) includes the brief, guide and recording
+and separate play and watch shortcuts. Once compiled, the guide
+uses ordinary absolute controls. If a human delays the party during
+play, those inputs stay on the compiled ticks. A recording keeps
+the exact mission and inputs that produced it. A new brief cannot
+replace the mission inside an old save.
+
+### Write and check a cue
+
+The `frontier brief` response includes the input schema and size
+limits. Its `expedition_brief` contains the original mission and
+a version 1 `sheet`. The first cue is
+
+```json
+{"stage":"encounter","offset":38,"slot":0,"ticks":1,"input":{"x":0,"z":0,"button":"heavy"}}
+```
+
+- Use `encounter` or `return`, zero-based seats 0–3, a nonnegative
+  offset and a positive duration. The first input follows the event
+  that changes stage. An interval may end exactly on that stage's
+  final boundary. The encounter includes the post-defeat celebration.
+- Use `wait` with any valid axis input for either stage. The encounter
+  also accepts `light`, `heavy`, `jump` and `dodge`. The return accepts
+  `use` and `eat`. A button is requested on every tick of its interval.
+- The original `mission.controls` still apply. The combined limit is
+  1,024 spans. Same-seat overlaps, even with identical input, are
+  invalid. The request limit is 266,240 bytes. The compact sheet and
+  each compact mission, including the generated one, must each fit
+  in 131,072 bytes.
+- `resolved` follows input order. Each row reports its zero-based
+  cue number, stage, seat, anchor and absolute starting tick.
+  `first_start` reports the first observed swing, dodge or takeoff
+  in the interval. Busy players may never start it. `first_hit`
+  follows a swing started in this interval, even after the cue ends.
+  Its `tick` and `swing_tick` use the expedition clock. The
+  `frontier inspect` combat event's `start` uses the fight clock.
+  For interactions check `first_receipt`, including refusals.
+  Missing or inapplicable observations are null.
+- Read `compiled` separately from `won`. A generated save is returned
+  only after the ordinary guide reproduces the command lanes, tick,
+  trace and state of the trial. Exit 0 means victory, 3 means frozen
+  and 5 means incomplete. A stage never reached produces exit 5 with
+  `cue_unreached` and no save. A cue that overshoots the time budget
+  or extends past its stage produces exit 2. Check `error.cue`,
+  `error.tick`, `error.boundary` and progress when present.
+
 ## Change a mission and find the first difference
 
 Build the [action CLI](development.md) and put `taktvale` on the path. The examples use PowerShell 7.

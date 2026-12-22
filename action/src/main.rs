@@ -168,7 +168,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
                     "operations": commands::operations(),
                     "session":scenario::session::description(),
                     "crossing":{"version":1,"schema":"crossing schema","sample":"crossing sample","take_version":1},
-                    "frontier":{"version":1,"schema":"frontier schema","sample":"frontier sample"},
+                    "frontier":{"version":1,"schema":"frontier schema","sample":"frontier sample","brief":"frontier brief","compose":"frontier compose"},
                     "wilds":{"version":1,"schema":"wilds schema","sample":"wilds sample"},
                     "camp":{"version":1,"schema":"camp schema","sample":"camp sample"},
                     "hunt":{"version":1,"schema":"hunt schema","sample":"hunt sample"},
@@ -243,7 +243,7 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | crossing (sample [hearth|frostbank|cedar] | brief | compose | schema | run [--sample] | audit [--sample | take] | survey TICK [--sample] | survey take TICK | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare | record TICK [--sample] | extend | playback TICK | retake) | frontier (sample | schema | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare) | wilds (sample | schema | run [--sample] | query) | camp (sample | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | crossing (sample [hearth|frostbank|cedar] | brief | compose | schema | run [--sample] | audit [--sample | take] | survey TICK [--sample] | survey take TICK | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare | record TICK [--sample] | extend | playback TICK | retake) | frontier (sample | brief | compose | schema | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare) | wilds (sample | schema | run [--sample] | query) | camp (sample | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     (code, result)
