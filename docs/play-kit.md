@@ -15,6 +15,10 @@ The standalone [Ridgewater kit](ridgewater-kit.md) takes photographs of
 wildlife from a recording. Give an agent an ordered set of animal behaviors,
 then inspect or change the camera plan and verify a retake.
 
+The [Beacon Road kit](beacon-road.md) links four-seat expeditions in
+one playable campaign. Compare routes at camp, take over from the guide
+and leave a checkpoint for a player or a coding agent.
+
 ## Blade workshop
 
 Build a self-contained [attack lesson](../viewer/examples/playkit/WORKSHOP.md)

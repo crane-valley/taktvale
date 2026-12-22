@@ -1,4 +1,5 @@
 //! Play the expedition journal without advancing on paint events.
+pub(crate) mod road;
 use super::link::{Link, Notice};
 use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, layers, sample, world};
 use crate::{
@@ -27,8 +28,8 @@ struct View {
     window: Arc<Window>,
 }
 
-struct Player<'a> {
-    session: &'a Session,
+struct Player<S> {
+    session: S,
     tape: Playback,
     first: u32,
     last: u32,
@@ -54,13 +55,8 @@ struct Player<'a> {
     error: Option<anyhow::Error>,
 }
 
-impl<'a> Player<'a> {
-    fn new(
-        session: &'a Session,
-        mut tape: Playback,
-        start: Option<&str>,
-        smoke: bool,
-    ) -> Result<Self> {
+impl<S: std::ops::Deref<Target = Session>> Player<S> {
+    fn new(session: S, mut tape: Playback, start: Option<&str>, smoke: bool) -> Result<Self> {
         let (first, last) = if session.scene.expedition {
             (0, session.take.local().tick)
         } else {
@@ -79,7 +75,6 @@ impl<'a> Player<'a> {
         };
         tape.seek(&session.take, at)?;
         Ok(Self {
-            session,
             tape,
             first,
             last,
@@ -107,6 +102,7 @@ impl<'a> Player<'a> {
             smoke,
             view: None,
             error: None,
+            session,
         })
     }
 
@@ -315,7 +311,7 @@ impl<'a> Player<'a> {
         let stage = Stage::window_sampled(
             window.clone(),
             self.size,
-            world(&ground(self.session)?, scene),
+            world(&ground(&self.session)?, scene),
             Options {
                 validation,
                 ..Options::default()
@@ -323,7 +319,7 @@ impl<'a> Player<'a> {
             sample(scene),
         )?;
         self.view = Some(View {
-            stage: attach(self.session, stage)?,
+            stage: attach(&self.session, stage)?,
             window,
         });
         if let Some(link) = &mut self.link {
@@ -481,6 +477,38 @@ impl<'a> Player<'a> {
             self.advance(steps)?;
         }
         self.pacer.began(now, state);
+        self.paint()?;
+        if self.smoke && self.frames == 6 && self.link.is_none() {
+            event.exit();
+        }
+        Ok(())
+    }
+
+    fn present(
+        &mut self,
+        t: u32,
+        image: &crate::Image,
+        overlay: Option<&crate::Mesh>,
+    ) -> Result<()> {
+        let view = self.view.as_mut().context("Missing window")?;
+        let mut draw = frame(&self.session.scene, t, image);
+        if let Some(mesh) = overlay {
+            draw.overlay = &mesh.data;
+        }
+        let status = if self.zones || image.batch.vertices == 0 {
+            view.stage.present(&draw)?
+        } else {
+            view.stage.present_posed(&draw, layers(image))?
+        };
+        match status {
+            Presentation::Submitted => {}
+            Presentation::Occluded => self.occluded += 1,
+            Presentation::Suspended => anyhow::bail!("Visible stage suspended"),
+        }
+        self.frames += 1;
+        Ok(())
+    }
+    fn paint(&mut self) -> Result<()> {
         let mode = if self.zones {
             Mode::Contact
         } else {
@@ -512,22 +540,9 @@ impl<'a> Player<'a> {
             )
         });
         let ended = self.done();
-        let view = self.view.as_mut().context("Missing window")?;
-        let mut draw = frame(&self.session.scene, t, &image);
-        if let Some(mesh) = &overlay {
-            draw.overlay = &mesh.data;
-        }
-        let status = if self.zones {
-            view.stage.present(&draw)?
-        } else {
-            view.stage.present_posed(&draw, layers(&image))?
-        };
-        match status {
-            Presentation::Submitted => {}
-            Presentation::Occluded => self.occluded += 1,
-            Presentation::Suspended => anyhow::bail!("Visible stage suspended"),
-        }
+        self.present(t, &image, overlay.as_ref())?;
         if !self.smoke {
+            let view = self.view.as_ref().unwrap();
             let label = super::story::summary(&self.tape);
             let title = if self.zones {
                 "Zones"
@@ -564,10 +579,6 @@ impl<'a> Player<'a> {
                 view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
             }
         }
-        self.frames += 1;
-        if self.smoke && self.frames == 6 && self.link.is_none() {
-            event.exit();
-        }
         Ok(())
     }
     fn schedule(&mut self, event: &ActiveEventLoop) -> Result<()> {
@@ -602,7 +613,7 @@ impl<'a> Player<'a> {
     }
 }
 
-impl ApplicationHandler<Notice> for Player<'_> {
+impl<S: std::ops::Deref<Target = Session>> ApplicationHandler<Notice> for Player<S> {
     fn user_event(&mut self, event: &ActiveEventLoop, notice: Notice) {
         if event.exiting() {
             return;

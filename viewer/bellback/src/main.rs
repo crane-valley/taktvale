@@ -17,6 +17,7 @@ mod motion;
 mod pacing;
 mod party;
 mod project;
+mod road;
 mod scene;
 mod take;
 #[cfg(test)]
@@ -314,6 +315,11 @@ fn run(args: &[String]) -> Result<Value> {
     {
         return project::run(rest);
     }
+    if let [task, rest @ ..] = args
+        && task == "road"
+    {
+        return road::run(rest);
+    }
     if args == ["scene"] {
         return Ok(serde_json::to_value(Scene::read(
             scene::DEFAULT.as_bytes(),
@@ -569,7 +575,11 @@ fn main() -> std::process::ExitCode {
     match run(&args) {
         Ok(value) => {
             println!("{value}");
-            if args.first().is_some_and(|s| s == "project") && value["ok"] == false {
+            if args
+                .first()
+                .is_some_and(|s| matches!(s.as_str(), "project" | "road"))
+                && value["ok"] == false
+            {
                 std::process::ExitCode::from(3)
             } else {
                 std::process::ExitCode::SUCCESS

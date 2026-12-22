@@ -8,6 +8,7 @@ use taktvale_bellback::{
 #[path = "../../src/expedition/shell/panel.rs"]
 mod panel;
 use panel::Panel;
+pub(crate) mod road;
 mod trail;
 
 const INK: u32 = 0x131c2b;

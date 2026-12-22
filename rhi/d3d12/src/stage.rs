@@ -441,12 +441,6 @@ impl Stage {
             matches!(r.shading, Shading::Valley { .. }) && r.targets.lamp.is_none(),
             "Expected a valley stage without a cached lamp"
         );
-        ensure!(
-            !vertices.is_empty()
-                && vertices.len() <= 128 << 20
-                && vertices.len().is_multiple_of(3 * STRIDE as usize),
-            "Expected a nonempty valley triangle list within 128 MiB"
-        );
         self.upload_world(vertices)?;
         let r = &mut self.0.resources;
         r.shading = Shading::Valley { origin_m };
@@ -454,7 +448,24 @@ impl Stage {
         Ok(())
     }
 
+    /// Replace an expedition landscape without changing the camera targets,
+    /// static rig or surface. A cached lamp requires rebuilding the stage.
+    pub fn replace_painted(&mut self, vertices: &[u8]) -> Result<()> {
+        let r = &self.0.resources;
+        ensure!(
+            matches!(r.shading, Shading::Painted) && r.targets.lamp.is_none(),
+            "Expected a painted stage without a cached lamp"
+        );
+        self.upload_world(vertices)
+    }
+
     fn upload_world(&mut self, world: &[u8]) -> Result<()> {
+        ensure!(
+            !world.is_empty()
+                && world.len() <= 128 << 20
+                && world.len().is_multiple_of(3 * STRIDE as usize),
+            "Expected a nonempty world triangle list within 128 MiB"
+        );
         let Lifetime {
             platform,
             queue,
