@@ -32,6 +32,8 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_crossing_sample`, `taktvale_crossing_schema` | Read the [Timber Crossing](timber-crossing.md) plan and limits. |
 | `taktvale_crossing_run`, `taktvale_crossing_inspect` | Supply an optional `crossing` and add `tick` for inspection. See claims, contacts and the creature's decision. |
 | `taktvale_crossing_checkpoint`, `taktvale_crossing_resume` | Use a boundary `tick` with an optional `crossing`. Return the entire `save` object as `crossing_save` to verify and finish the recording. |
+| `taktvale_crossing_record`, `taktvale_crossing_playback` | Record to `tick` with an optional `crossing`. Pass the entire [take](timber-crossing.md#record-and-replay-a-take) as `crossing_take` with `tick` to inspect it. |
+| `taktvale_crossing_extend`, `taktvale_crossing_retake` | Supply `crossing_extension` with a `take` and four-seat `steps`, or `crossing_edit` with a `take` and edited `crossing`. Check the input digest and first changed outcome. |
 | `taktvale_crossing_compare` | Supply `crossings.expected` and `crossings.observed`. Check plan identity and the first differing turn. |
 | `taktvale_frontier_sample`, `taktvale_frontier_schema` | Get the [Emberford mission](emberford.md), map and controller schemas and resource limits. |
 | `taktvale_frontier_run`, `taktvale_frontier_inspect` | Supply an optional `mission` and add `tick` for inspection. Check the next goal, material shortfalls and combat contacts. |

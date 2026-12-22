@@ -49,6 +49,66 @@ leave the simulated turns unchanged. Comparison exits 3 for any plan
 or turn difference. Run and resume exit 5 if felling, building or
 arrival is missing at the end. Invalid requests exit 2.
 
+## Record and replay a take
+
+A take stores the normalized plan, one row of four accepted actions per
+turn and a checkpoint at the final recorded boundary. This lets an
+agent replay a human detour after editing the terrain or a recipe.
+The original plan and take remain separate inputs. The tools work in
+read-only mode and return the new recording inline.
+
+1. Call `taktvale_crossing_record` with `{"tick":7}`. For a custom plan
+   add `crossing`. Use zero for an empty take or 180 for the whole
+   sample.
+2. Pass the returned `take` and `"steps":[["wait",null,null,null]]`
+   inside `crossing_extension` to `taktvale_crossing_extend`. Seat 1
+   waits while seat 2 fells the tree. Each row lists seats 1–4.
+   A null follows that seat's authored order. An explicit action,
+   including `wait`, replaces it for that turn. Append 1–128 rows at
+   once, within the plan's duration. The recorded rows contain only
+   resolved actions.
+3. Pass the new take as `crossing_take` with `tick: 7` to
+   `taktvale_crossing_playback`. Check the world in `view`, the
+   prefix in `replay` and seat 2's claim in `next.frame.commands`.
+   At boundary 8, `next` is null. The entire take must validate even
+   when inspecting its first turn.
+4. To test the recipe, start with the 180-turn take. Copy its plan,
+   set `cost` to 6 and clear `orders` in the copy. Pass the original
+   take and edited `crossing` inside `crossing_edit` to
+   `taktvale_crossing_retake`. The first difference remains at 33.
+   The input digest stays the same because the recorded commands
+   override the new guide for the entire take.
+
+| CLI operation | Standard input |
+| --- | --- |
+| `crossing record TICK [--sample]` | Plan, or omit with `--sample` |
+| `crossing extend` | Object containing `take` and `steps` |
+| `crossing playback TICK` | The `take` value alone |
+| `crossing retake` | Object containing `take` and the edited `crossing` |
+
+All four operations exit zero for a valid result, including a partial
+recording or a changed outcome. Check `replay.complete` and
+`replay.success` separately. Take format 1 allows 384 KiB.
+Extensions and edits allow 516 KiB. Keep the original take intact.
+The loader checks the schema, replays its commands, compares the
+entire checkpoint and restores any pending search. A retake rejects a
+plan shorter than the recording. The comparison covers the recorded
+prefix only. It compares initial state and turn outcomes, including
+AI decisions and resulting state. Check `same_plan` for changes
+outside those observations. The trace digest includes plan identity.
+The input digest covers the length and four decoded actions per turn
+independently of the plan.
+
+To check a nonempty suffix over TCP, write only the returned `take`
+value to a new file. For a recording of at least 36 turns, try
+`taktvale-party crossing take.json playback player 12` and
+`taktvale-party crossing take.json playback dedicated 35`.
+Each peer stays connected for the suffix and checks the host's reply.
+The lab compares each committed turn to a separate offline replay and
+checks the final checkpoint. A failed delivery closes the session.
+Restart from a verified take. A take with manual overrides needs
+its recorded inputs, so use playback even if it contains a checkpoint.
+
 ## How the recording works
 
 A turn is 1/60 second. Boundaries count completed turns. Positions
@@ -150,6 +210,15 @@ cargo test --frozen --release --manifest-path action/Cargo.toml --lib crossing::
 cargo test --frozen --release --manifest-path action/Cargo.toml --test crossing
 cargo test --frozen --release --manifest-path action/Cargo.toml --test cli mcp::
 ```
+
+For a take that replaced seat 1's action at turn 7 with `wait`,
+seat 2 felled the tree. The compact 180-turn recording occupied 7,034
+bytes. Windows and Linux produced byte-identical JSON for 15 commands
+including six boundary inspections, an edited recipe and both host
+roles. The player host checked 504 guest replies from boundary 12.
+The dedicated host checked 580 from boundary 35. Windows also
+replayed takes made on Linux at boundaries 8, 35 and 180, matching
+the input and trace digests both offline and with dedicated guests.
 
 The tests inject write failures after a partial write, flush, verification
 and replacement. The first three recover the prior save, the last

@@ -53,6 +53,9 @@ slices and checkpoint replay on a single layer of square cells. Use
 `taktvale-party route` to reproduce the tile-border detour.
 [Timber Crossing](timber-crossing.md) connects these queries to a
 walking creature, four recorded seats and changes to collision geometry.
+[Accepted inputs](timber-crossing.md#record-and-replay-a-take) can
+override individual seats. Verify the same inputs against edited plans
+and recheck a suffix through a player host or dedicated loopback.
 
 Give a request a stable sequence number, entity generation, start and
 goal, navigation revision and eligible tick. Reserve a bounded number
