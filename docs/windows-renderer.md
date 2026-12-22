@@ -221,7 +221,10 @@ count simulation, rendered and generated frames separately.
 Prepare persistent instance, material, bounds, page and draw records
 from the start. Compare the CPU's visible page list with compute
 culling and [ExecuteIndirect](https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing).
-Use the existing vegetation indirect draw as a small test. Log missing
+The first [ordered command trial](forest-timing.md#ordered-indirect-draws)
+checks page and instance bindings from a CPU-built argument buffer.
+It keeps the direct path as the control. Test compute-generated commands
+separately using the existing vegetation indirect draw. Log missing
 or duplicate draws, residency, overflow and fallback detail. Evaluate
 mesh shaders and [work graphs](https://microsoft.github.io/DirectX-Specs/d3d/WorkGraphs.html)
 only after that control. Then profile dense geometry and indirect

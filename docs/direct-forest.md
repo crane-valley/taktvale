@@ -416,6 +416,11 @@ The native player can skip the planar reflection when no water surface
 can reach the final image. Use the [visibility checks and traces](forest-timing.md#native-reflection-visibility)
 to distinguish the requested look from the passes submitted on a frame.
 
+On native D3D12, add `--draws indirect` for a
+[command batching experiment](forest-timing.md#ordered-indirect-draws).
+Normal runs still use direct draws. The experiment needs the same
+shaders and pack and does not change the culling rules.
+
 The trace covers particle simulation, near and far sun shadows, local
 shadows, ground bounce, reflection, main HDR color, particles, scattering
 and post-processing. Local shadow maps are cached. Color resolves after

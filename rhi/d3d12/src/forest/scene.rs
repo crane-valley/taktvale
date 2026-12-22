@@ -172,6 +172,7 @@ pub struct Upload {
     aborted: bool,
     temporal: bool,
     streaming: bool,
+    use_indirect: bool,
 }
 
 impl Upload {
@@ -189,12 +190,18 @@ impl Upload {
             aborted: false,
             temporal: false,
             streaming: false,
+            use_indirect: false,
         })
     }
 
     /// Hint that the camera visits new parts of the scene after warmup.
     pub fn reserve_streaming_meshes(&mut self, on: bool) {
         self.streaming = on;
+    }
+
+    /// Select CPU-built ExecuteIndirect batches before opening the scene.
+    pub fn enable_indirect(&mut self, on: bool) {
+        self.use_indirect = on;
     }
 
     pub fn enable_history(&mut self, on: bool) {
@@ -283,6 +290,10 @@ impl Upload {
             .temporal
             .then(|| Pipeline::new(device, Pass::Accumulate, format, 2))
             .transpose()?;
+        let commands = self
+            .use_indirect
+            .then(|| draw::Indirect::new(device))
+            .transpose()?;
         let pipeline_us = start.elapsed().as_micros() as u64;
         let slots = (0..IN_FLIGHT)
             .map(|_| SlotData::new(device))
@@ -302,6 +313,7 @@ impl Upload {
             pipeline_us,
             pages: Pages::new(&platform, lean, self.streaming)?,
             packets: Default::default(),
+            commands,
             probe: None,
             trace_next: false,
             trace_exit: None,
@@ -333,6 +345,7 @@ struct State {
     pipeline_us: u64,
     pages: Pages,
     packets: [draw::Packets; 5],
+    commands: Option<draw::Indirect>,
     probe: Option<draw::Probe>,
     trace_next: bool,
     trace_exit: Option<audit::Exit>,
@@ -360,6 +373,9 @@ impl Creek {
     pub fn stats(&self) -> Value {
         let mut stats = self.0.resources.pages.stats();
         stats["image_bytes"] = json!(self.0.resources.assets.bytes);
+        if let Some(commands) = &self.0.resources.commands {
+            stats["indirect"] = commands.stats();
+        }
         stats
     }
     pub fn reset_history(&mut self) {
@@ -474,6 +490,13 @@ impl Creek {
         );
         ensure!(s.pending.len() < 4096, "Drain pending GPU timestamps");
         ensure!(s.probe.is_none(), "Unretired draw queries");
+        if s.commands.is_some() {
+            let graph = std::mem::take(&mut s.trace_next);
+            ensure!(
+                !options.measure_draws && !graph,
+                "Command graph and per-draw counters require direct draws"
+            );
+        }
         if options.measure_draws {
             ensure!(
                 options.wait && s.surface.is_none() && s.targets.lights_ready,

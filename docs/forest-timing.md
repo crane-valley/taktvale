@@ -202,6 +202,78 @@ from 8.853 to 8.670 ms. Lean walk went from 3.295 to 3.287 ms and its
 CPU frame p99 from 4.531 to 4.400 ms. These measurements bound the
 observed differences in this run on one adapter.
 
+## Ordered indirect draws
+
+Use the [dedicated Windows player](direct-forest.md#dedicated-player)
+or a combined viewer built with `native-forest`. Use the same executable,
+settings and pack in each pair. Run correctness checks with validation
+on and start fresh processes without it for timing.
+
+```powershell
+$D = @('creek','--backend','native','--size','hd')
+& $App @D --validation debug --tick 146 --draws direct shot $Pack crossing one
+& $App @D --validation debug --tick 146 --draws indirect shot $Pack crossing batched
+& $App creek --backend native --validation debug retake $Pack batched again
+& $Compare images one batched
+& $App @D --draws direct trace $Pack queued 80 crossing > direct.json
+& $App @D --draws indirect trace $Pack queued 80 crossing > batches.json
+& $App --quality lean @D --draws indirect trace $Pack serial 96 walk > serial.json
+```
+
+`--draws indirect` keeps the existing CPU visibility list. It walks each
+view in submission order. A run of at least four packets with the same
+material and shader class uses one
+[ExecuteIndirect](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-executeindirect).
+Shorter runs use the usual indexed calls. The
+[command signature](https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing)
+sets vertex slot 0, the index view and the indexed draw. Instance slot 1
+and root arguments survive the call. Each record carries both full page
+addresses and the original first instance. The 52 bytes of arguments
+have four bytes of tail padding. One upload buffer per in-flight slot
+grows from 64 KiB and can only be replaced after the slot fence. The
+trial rejects more than 131,072 packets in a view or more than 131,072
+encoded records across the frame.
+
+Find `renderer.draws = "indirect-v1"` in the recording. A retake restores
+that mode unless given `--draws direct`. Legacy recordings default to
+direct. Use direct draws for `workload` and `graph` so each indexed draw
+can be observed. Pass timestamps work with either mode. In a trace,
+`direct.meshes.indirect` describes the last recorded frame. For each view,
+`indexed` counts source packets, `draw_indexed` counts individual calls
+and `execute_indirect` counts groups. A cold local shadow uses one stream
+for all twelve faces. Call counts include all faces, upload bytes count
+the stream once and capacity includes every slot.
+
+### Short comparison
+
+Windows x64, RTX 4070 Ti, driver 621.47, 1280 × 720, 4× MSAA, offline
+DXIL, original pack. At `crossing` tick 146, both modes and the automatic
+retake produced identical PNGs with the debug layer enabled. Of 402
+regular indexed draws, 172 became 27 grouped calls and 230 remained
+individual. The resulting 257 calls need 9,632 argument bytes. Cold
+local shadow faces add 348 calls for 528 indexed draws and 1,064 bytes.
+An earlier prototype grouped even singletons and required 216 calls
+and 22,512 bytes for the regular views. 154 of those calls processed
+one record apiece.
+
+Each timing row gives the median of three process percentiles per
+mode, in milliseconds, direct → indirect. The queued order was IDDIDI
+and the serial order DIIDDI, with I for indirect. Camera samples,
+ticks, submitted triangle counts, scene, look, pack, shader and binary
+matched within each series. All rows had GPU timestamps. Frame time
+includes CPU work and any queue backpressure or explicit wait.
+
+| Route | CPU encode p50 / p95 | GPU p50 / p95 | Frame p50 / p95 / p99 |
+| --- | --- | --- | --- |
+| Full fixed, 80 queued | 1.277 / 2.350 → 1.807 / 2.609 | 5.693 / 5.748 → 5.728 / 5.774 | 5.641 / 6.384 / 6.943 → 5.671 / 6.808 / 7.541 |
+| Lean walk, 96 serial | 0.836 / 1.744 → 0.806 / 1.831 | 2.277 / 2.736 → 2.288 / 2.773 | 3.556 / 5.345 / 8.758 → 3.460 / 4.461 / 5.065 |
+
+The tails here are single-frame maxima within short processes. One
+direct Lean frame took 20.594 ms. CPU results varied between processes
+and the GPU median rose slightly in both series. Leave direct submission
+as the default. Revisit the tradeoff with GPU culling and larger groups
+before enabling it in a kit. These measurements exclude presentation.
+
 ## Streaming on the direct queue
 
 The native [D3D12 player](direct-forest.md) adds `direct.streaming` to

@@ -158,6 +158,22 @@ fn row(dir: &Path, item: &Evidence, size: [u32; 2]) -> Result<Vec<u8>> {
     capture::read_pixels(&path, &json!(item.pixels), size)
 }
 impl Report {
+    fn indirect(&self) -> Result<bool> {
+        let Some(mode) = self.renderer.as_ref().and_then(|r| r.get("draws")) else {
+            return Ok(false);
+        };
+        ensure!(
+            mode == "indirect-v1"
+                && self
+                    .renderer
+                    .as_ref()
+                    .and_then(|r| r.get("implementation"))
+                    .is_some_and(|v| v == "taktvale-d3d12"),
+            "Invalid indirect renderer record"
+        );
+        Ok(true)
+    }
+
     fn history(&self) -> Result<bool> {
         let Some(mode) = self.renderer.as_ref().and_then(|r| r.get("temporal")) else {
             return Ok(false);
@@ -224,6 +240,7 @@ impl Report {
             "Invalid source record"
         );
         ensure!(look::verify(dir, &report.look)?, "Missing look");
+        report.indirect()?;
         report.plan.check_history(report.history()?)?;
         same_schedule(&report.frames, &report.plan.schedule(&scene, report.size)?)?;
         let mut images = 0;
@@ -265,6 +282,11 @@ pub fn retake(
     backend: Selection,
 ) -> Result<()> {
     let (before, original) = Report::read(from)?;
+    let backend = if backend.indirect.is_none() && before.indirect()? {
+        backend.with_draws(Some(true))?
+    } else {
+        backend
+    };
     let backend = if backend.temporal.is_none() && before.history()? {
         backend.with_history(Some(true))?
     } else {
@@ -420,6 +442,37 @@ mod tests {
         let mut moved = jobs(17, 7, 3).unwrap();
         moved[0].file = "../bad.png".to_string();
         assert!(same_schedule(&frames, &moved).is_err());
+    }
+    #[test]
+    fn indirect_retake_requires_a_known_native_mode() -> Result<()> {
+        let mut r = Report {
+            version: 1,
+            size: [1280, 720],
+            plan: Plan::Album { tick: 0 },
+            scene_sha256: String::new(),
+            directory_sha256: String::new(),
+            binary: String::new(),
+            shader: String::new(),
+            adapter: String::new(),
+            renderer: None,
+            look: Value::Null,
+            frames: vec![],
+        };
+        assert!(!r.indirect()?);
+        r.renderer = Some(json!({"implementation":"taktvale-d3d12"}));
+        assert!(!r.indirect()?);
+        r.renderer = Some(json!({"implementation":"taktvale-d3d12","draws":"indirect-v1"}));
+        assert!(r.indirect()?);
+        for invalid in [
+            json!({"draws":"indirect-v1"}),
+            json!({"implementation":"wgpu","draws":"indirect-v1"}),
+            json!({"implementation":"taktvale-d3d12","draws":"indirect-v2"}),
+            json!({"implementation":"taktvale-d3d12","draws":null}),
+        ] {
+            r.renderer = Some(invalid);
+            assert!(r.indirect().is_err());
+        }
+        Ok(())
     }
     #[test]
     fn report_samples_the_recorded_endpoints_including_a_one_frame_clip() {

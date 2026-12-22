@@ -1,6 +1,8 @@
 use super::*;
+mod indirect;
 use audit::Recording;
 use graph::*;
+pub(super) use indirect::Indirect;
 use std::cell::RefCell;
 use tables::{Handle, Source};
 use targets::{EMBER_DEPTH, MAIN_DEPTH, MIRROR_DEPTH};
@@ -182,6 +184,7 @@ struct ContextState<'a> {
     tables: &'a Tables,
     assets: &'a Assets,
     draws: &'a [Packets; 5],
+    batches: Option<(&'a Indirect, usize)>,
     probe: Option<&'a Probe>,
     trace: Option<(&'a Trace, &'a Frame<'a>)>,
     gi: usize,
@@ -341,38 +344,51 @@ impl ContextState<'_> {
         // ranges. The lifetime of the referenced buffers covers this submission.
         unsafe {
             list.IASetVertexBuffers(1, Some(&[inst]));
+            let mut bind = |material: usize, class: SurfaceClass| {
+                let handle = if pass == Pass::Shadow {
+                    self.tables.shadow[material]
+                } else {
+                    self.tables.model[material][self.gi]
+                };
+                let material = &self.assets.sets[material];
+                let variant = match (pass, class) {
+                    (Pass::Shadow, _) if material.solid => Pass::SolidShadow,
+                    (Pass::Scene, SurfaceClass::Plants) => Pass::Plants,
+                    (Pass::Reflection, SurfaceClass::Plants) => Pass::PlantsMirror,
+                    (Pass::Scene, SurfaceClass::Terrain) => Pass::Terrain,
+                    (Pass::Reflection, SurfaceClass::Terrain) => Pass::TerrainMirror,
+                    _ => pass,
+                };
+                let p = match current {
+                    Some((previous, pipeline)) if previous == variant => pipeline,
+                    _ => {
+                        let pipeline = self.graphics(list, variant, view);
+                        current = Some((variant, pipeline));
+                        pipeline
+                    }
+                };
+                let flags = address(&material.flags);
+                list.SetGraphicsRootConstantBufferView(
+                    p.bindings.material.expect("Model flags"),
+                    flags,
+                );
+                self.bind_graphics::<DIAGNOSTIC>(list, p, view, handle);
+            };
+            let mut cursor = self
+                .batches
+                .map(|(commands, slot)| commands.cursor(slot, view));
             let mut last = None;
-            for draw in self.draws[view.min(4)].bins.iter().flatten() {
+            let mut packets = self.draws[view.min(4)].bins.iter().flatten().enumerate();
+            while let Some((index, draw)) = packets.next() {
                 if last != Some((draw.material, draw.class)) {
-                    let handle = if pass == Pass::Shadow {
-                        self.tables.shadow[draw.material]
-                    } else {
-                        self.tables.model[draw.material][self.gi]
-                    };
-                    let material = &self.assets.sets[draw.material];
-                    let variant = match (pass, draw.class) {
-                        (Pass::Shadow, _) if material.solid => Pass::SolidShadow,
-                        (Pass::Scene, SurfaceClass::Plants) => Pass::Plants,
-                        (Pass::Reflection, SurfaceClass::Plants) => Pass::PlantsMirror,
-                        (Pass::Scene, SurfaceClass::Terrain) => Pass::Terrain,
-                        (Pass::Reflection, SurfaceClass::Terrain) => Pass::TerrainMirror,
-                        _ => pass,
-                    };
-                    let p = match current {
-                        Some((previous, pipeline)) if previous == variant => pipeline,
-                        _ => {
-                            let pipeline = self.graphics(list, variant, view);
-                            current = Some((variant, pipeline));
-                            pipeline
-                        }
-                    };
-                    let flags = address(&material.flags);
-                    list.SetGraphicsRootConstantBufferView(
-                        p.bindings.material.expect("Model flags"),
-                        flags,
-                    );
-                    self.bind_graphics::<DIAGNOSTIC>(list, p, view, handle);
+                    bind(draw.material, draw.class);
                     last = Some((draw.material, draw.class));
+                }
+                if let Some(count) = cursor.as_mut().and_then(|c| c.execute(index, list)) {
+                    // The head was consumed above. Advance through the rest of this run.
+                    let tail = packets.nth(count - 2);
+                    debug_assert!(tail.is_some());
+                    continue;
                 }
                 if DIAGNOSTIC && let Some((trace, frame)) = self.trace {
                     trace.indexed(
@@ -693,6 +709,9 @@ pub(super) fn record(
     s.pages.start_slot(i);
     let previous = trace.map(|_| s.pages.logical_pages());
     packets(d, slot, s, frame)?;
+    if let Some(commands) = &mut s.commands {
+        commands.upload(d, i, &s.packets, frame.reflect, !s.targets.lights_ready)?;
+    }
     if let (Some(trace), Some(previous)) = (trace, previous) {
         trace.pages(&previous, s.pages.logical_pages(), &s.pages.work);
     }
@@ -704,6 +723,7 @@ pub(super) fn record(
         tables: &s.tables,
         assets: &s.assets,
         draws: &s.packets,
+        batches: s.commands.as_ref().map(|commands| (commands, i)),
         probe: s.probe.as_ref(),
         trace: trace.map(|t| (t, frame)),
         gi,

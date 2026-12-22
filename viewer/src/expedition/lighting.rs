@@ -290,7 +290,7 @@ fn creek_retake_source(args: &[String]) -> Option<&String> {
         && pairs.iter().all(|pair| {
             matches!(
                 pair[0].as_str(),
-                "--scene" | "--backend" | "--validation" | "--dxc" | "--temporal"
+                "--scene" | "--backend" | "--validation" | "--dxc" | "--temporal" | "--draws"
             )
         }))
     .then_some(source)
@@ -386,6 +386,8 @@ mod tests {
             "",
             "--scene other.json",
             "--temporal off",
+            "--draws direct",
+            "--draws indirect --backend native --temporal wind",
             "--backend native --validation debug --scene other.json --temporal wind",
             "--dxc compiler.dll --backend dx12",
         ] {
