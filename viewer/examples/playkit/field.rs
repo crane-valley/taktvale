@@ -6,6 +6,9 @@ use taktvale_action::frontier::{Journal, Mission, Save};
 const LOOK: &str = "looks/valley";
 const MISSION: &str = "scenes/emberford.json";
 const JOURNEY: &str = "scenes/emberford.run.json";
+const BRIEF: &str = "scenes/cold-signal.brief.json";
+const GUIDE: &str = "scenes/cold-signal.json";
+const RECORDING: &str = "scenes/cold-signal.run.json";
 const TRAIL: &str = "scenes/ridgewater.json";
 const PLANS: [(&str, &[&str]); 2] = [
     ("cameras/emberford.json", &["frontier", "shots", MISSION]),
@@ -29,6 +32,21 @@ pub(super) fn install(stage: &Path) -> Result<()> {
     fs::create_dir(stage.join("looks"))?;
     run(client(stage, "taktvale-3d").args(["--light", "dusk", "look", "export", LOOK]))?;
     fs::write(stage.join(JOURNEY), serde_json::to_vec(&play(stage)?)?)?;
+    let draft = expect_json(client(stage, "taktvale").args(["frontier", "brief"]))?;
+    fs::write(
+        stage.join(BRIEF),
+        serde_json::to_vec_pretty(&draft["expedition_brief"])?,
+    )?;
+    let guide = expect_json(
+        client(stage, "taktvale")
+            .args(["frontier", "compose"])
+            .stdin(fs::File::open(stage.join(BRIEF))?),
+    )?;
+    fs::write(
+        stage.join(GUIDE),
+        serde_json::to_vec(&guide["save"]["mission"])?,
+    )?;
+    fs::write(stage.join(RECORDING), serde_json::to_vec(&guide["save"])?)?;
     for (path, args) in PLANS {
         let bytes = run(client(stage, "taktvale-3d").args(args))?;
         fs::write(stage.join(path), bytes)?;
@@ -86,6 +104,17 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     ensure!(
         inventory(&undo)? == inventory(&dir.join(LOOK))?,
         "Restoring the emitter changed unrelated files"
+    );
+    let guide = cli(&["frontier", "compose"], BRIEF)?;
+    let guided = cli(&["frontier", "run"], GUIDE)?;
+    let tape = Save::read(&fs::read(dir.join(RECORDING))?).map_err(anyhow::Error::msg)?;
+    ensure!(
+        guide["won"] == true
+            && guide["resolved"][0]["first_hit"]["damage"] == 42
+            && guide["save"] == json!(tape)
+            && guided["rewards"] == json!([1, 1, 1, 1])
+            && tape.verify().map_err(anyhow::Error::msg)?.game().report() == guided,
+        "Packaged stage cues and replay disagree"
     );
     let trip = cli(&["frontier", "run"], MISSION)?;
     let recorded = fs::read(dir.join(JOURNEY))?;

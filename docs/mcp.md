@@ -39,6 +39,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_crossing_extend`, `taktvale_crossing_retake` | Supply `crossing_extension` with a `take` and four-seat `steps`, or `crossing_edit` with a `take` and edited `crossing`. Check the input digest and first changed outcome. |
 | `taktvale_crossing_compare` | Supply `crossings.expected` and `crossings.observed`. Check plan identity and the first differing turn. |
 | `taktvale_frontier_sample`, `taktvale_frontier_schema` | Get the [Emberford mission](emberford.md), map and controller schemas and resource limits. |
+| `taktvale_frontier_brief`, `taktvale_frontier_compose` | Start with the [Cold Signal brief](emberford.md#direct-a-fight-and-the-return-trip). Send `expedition_brief` with `mission` and `sheet`. Check `resolved`, `compiled` and `won`. Pass `save.mission` to a new expedition or `save` as `expedition` for resume. |
 | `taktvale_frontier_run`, `taktvale_frontier_inspect` | Supply an optional `mission` and add `tick` for inspection. Check the next goal, material shortfalls and combat contacts. |
 | `taktvale_frontier_checkpoint`, `taktvale_frontier_resume` | Supply a boundary `tick` and optional `mission`. Pass the returned `save` object as `expedition` to verify the inputs and finish the route. |
 | `taktvale_frontier_compare` | Supply `missions.expected` and `missions.observed`. Locate the first changed field, input, event and party boundary. |

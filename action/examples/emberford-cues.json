@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "cues": [
+    {"stage":"encounter","offset":38,"slot":0,"ticks":1,"input":{"x":0,"z":0,"button":"heavy"}},
+    {"stage":"encounter","offset":49,"slot":1,"ticks":1,"input":{"x":1,"z":0,"button":"dodge"}},
+    {"stage":"encounter","offset":60,"slot":2,"ticks":1,"input":{"x":0,"z":1,"button":"jump"}},
+    {"stage":"return","offset":0,"slot":1,"ticks":12,"input":{"x":0,"z":0,"button":"wait"}}
+  ]
+}

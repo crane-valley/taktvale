@@ -172,6 +172,9 @@ pub struct Events {
     pub departed: Vec<u8>,
     pub joined: Vec<u8>,
     pub dodges: Vec<u8>,
+    /// Accepted inputs before hit resolution. Keep historical event bytes unchanged.
+    #[serde(skip)]
+    pub starts: [Option<Button>; PLAYERS],
     pub strikes: Vec<Hit>,
     pub down: Vec<u8>,
     pub stood: Vec<u8>,

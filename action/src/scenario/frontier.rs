@@ -14,6 +14,10 @@ fn shape(keys: Value) -> Value {
     let required = keys.as_object().unwrap().keys().collect::<Vec<_>>();
     json!({"type":"object","properties":keys,"required":required,"additionalProperties":false})
 }
+fn input_schema() -> Value {
+    shape(json!({"x":integer(-1,1),"z":integer(-1,1),
+        "button":{"enum":["wait","use","eat","light","heavy","dodge","jump"]}}))
+}
 pub fn schema() -> Value {
     let point = list(integer(-262144, 262207), 2, 2);
     let name = json!({"type":"string","pattern":"^[a-z0-9-]{1,24}$"});
@@ -30,10 +34,8 @@ pub fn schema() -> Value {
     let cost = list(integer(0, 99), 2, 2);
     let limit = i64::from(MAX_TICKS);
     let hunt = super::hunt::schema();
-    let input = shape(json!({"x":integer(-1,1),"z":integer(-1,1),
-        "button":{"enum":["wait","use","eat","light","heavy","dodge","jump"]}}));
     let span = shape(
-        json!({"slot":integer(0,3),"tick":integer(0,limit-1),"ticks":integer(1,limit),"input":input}),
+        json!({"slot":integer(0,3),"tick":integer(0,limit-1),"ticks":integer(1,limit),"input":input_schema()}),
     );
     shape(
         json!({"format":{"const":1},"rules":{"const":1},"land":land,"spawn":list(point,4,4),
@@ -42,6 +44,43 @@ pub fn schema() -> Value {
         "ticks":integer(1,limit),"controls":list(span,0,MAX_SPANS)}),
     )
 }
+pub fn brief_schema() -> Value {
+    let limit = i64::from(MAX_TICKS);
+    let cue = shape(json!({
+        "stage":{"enum":["encounter","return"]},
+        "offset":integer(0,limit-1), "slot":integer(0,3),
+        "ticks":integer(1,limit), "input":input_schema()
+    }));
+    let sheet = shape(json!({"version":{"const":1}, "cues":list(cue,0,compose::MAX_CUES)}));
+    shape(json!({"mission":schema(), "sheet":sheet}))
+}
+
+fn compile_guide(input: impl Read) -> Result<(u8, Value), Fault> {
+    let bytes = crate::read_input(input, compose::MAX_BRIEF as u64)?;
+    let brief: compose::Brief = decode(&bytes, "invalid_expedition_brief")?;
+    if serde_json::to_vec(&brief.sheet).unwrap().len() > compose::MAX_BYTES {
+        return Err(Fault::at("input_limit", "sheet"));
+    }
+    match compose::compose(brief.mission, &brief.sheet) {
+        Ok(result) => {
+            let mut report = json!(&result);
+            report["version"] = json!(1);
+            report["compiled"] = json!(true);
+            report["won"] = json!(result.stage == Stage::Won);
+            Ok((outcome(result.stage), report))
+        }
+        Err(e) if e.code == "navigation_budget" => Err(Fault::new(e.code)),
+        Err(e) => {
+            let code = match e.code {
+                "composition_diverged" => 1,
+                "cue_unreached" => 5,
+                _ => 2,
+            };
+            Ok((code, json!({"version":1,"compiled":false,"error":e})))
+        }
+    }
+}
+
 pub fn save_schema() -> Value {
     let id = json!({"type":"string","pattern":"^[a-f0-9]{64}$"});
     let lane = json!({"type":"string","pattern":"^[0-9A-Za-z-]*$","maxLength":MAX_TICKS});
@@ -51,7 +90,10 @@ pub fn save_schema() -> Value {
     )
 }
 fn exit(g: &Game) -> u8 {
-    match g.state().stage {
+    outcome(g.state().stage)
+}
+fn outcome(stage: Stage) -> u8 {
+    match stage {
         Stage::Won => 0,
         Stage::Frozen => 3,
         _ => 5,
@@ -178,6 +220,15 @@ fn request(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
         args.pop();
     }
     let at = match &args[1..] {
+        [s] if s == "brief" && !sample => {
+            let brief = compose::example().map_err(Fault::new)?;
+            return Ok((
+                0,
+                json!({"expedition_brief":brief,"brief_schema":brief_schema(),
+                "max_brief_bytes":compose::MAX_BRIEF,"max_sheet_bytes":compose::MAX_BYTES}),
+            ));
+        }
+        [s] if s == "compose" && !sample => return compile_guide(input),
         [s] if s == "schema" && !sample => {
             return Ok((
                 0,
