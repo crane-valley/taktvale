@@ -93,12 +93,20 @@ The full file SHA-256 was
 The [mesh-compressed variant](mesh-compression.md) of this same library
 was byte-identical on both systems at 442,818,532 bytes with file SHA-256
 `e98ce2fc349c256037174533014d5570525a6108cc5a25fc3d5b945e25040ea0`.
-The play kit builder accepts either exact file.
+The play kit builder accepts these files and the following two exact
+[outline](#compare-distant-fir-shapes) variants. The other two experimental
+modes are local comparison inputs only.
+
+| Outline file | Bytes | Full SHA-256 |
+| --- | ---: | --- |
+| Raw | 540,555,209 | `84fe527d696fc59b6918bf3c76496af1a6737ecbc15512d54363ac7194145097` |
+| Mesh-compressed | 442,820,734 | `f61929250e95cb7426228ae8b83d625c517dcf115577f3c5444ae19df9babb3f` |
+
 The shorter check path in the CLI reports `pack`, the SHA-256 of the
 directory that includes every region digest. Check the observed result
 on other toolchains before assuming byte equality.
 
-| Contents | Count | Payload bytes |
+| Default raw contents | Count | Payload bytes |
 | --- | ---: | ---: |
 | Surface sets with mip chains | 40 | 369,098,112 |
 | Sky probes with mip chains | 2 | 22,369,624 |
@@ -124,6 +132,30 @@ to hold the executable and rendering conditions fixed. Run the same
 `creek` command twice, changing only the pack and output path. Preserve
 the inputs and frame schedules. Use the reported peak coordinates and
 optional heatmaps to locate changes in the original images.
+
+### Compare distant fir shapes
+
+Append one of the following modes to `cook CACHE NEW_PACK` or
+`cook-compressed CACHE NEW_PACK`. The option affects the most distant mesh
+of `fir-0`, `fir-1` and `fir-2`. All four modes bake the same textures.
+
+| Mode | Use |
+| --- | --- |
+| `sheets` (default) | Reproduce the four full rectangles with two triangles each. |
+| `outline` | Trim transparent areas from twelve connected strips per rectangle. |
+| `bands` | Keep the same subdivision as `outline` at full width to test how extra vertices change wind deformation. |
+| `branches` | Repeat the middle mesh in the last slot as a high-cost visual reference. |
+
+For example, run this from `viewer` with a verified source cache.
+
+```sh
+cargo run --release --frozen --no-default-features --example forest_pack -- cook "$HOME/fir-creek-cache" "$HOME/outline.tvf" outline
+```
+
+Open the resulting file with the same player and scene as the original.
+See the [matched captures and timings](forest-canopy.md#distant-fir-outlines)
+before choosing a variant. Keep the reference pack available when editing
+a scene. A different pack changes the capture identity.
 
 ### Local canopy and trunk trials
 

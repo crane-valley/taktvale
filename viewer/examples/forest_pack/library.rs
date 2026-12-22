@@ -1,5 +1,5 @@
 use crate::{
-    distant,
+    distant::{self, Crowns},
     gltf::Model,
     material::Skin,
     mesh::{self, Part},
@@ -80,6 +80,7 @@ fn tree(
     name: &str,
     v: usize,
     skins: &BTreeMap<String, Skin>,
+    crowns: Crowns,
     out: &mut Writer,
 ) -> Result<()> {
     let key = format!("{name}-{v}");
@@ -122,9 +123,14 @@ fn tree(
     mesh::save(out, &key, &parts)?;
     mesh::save(out, &key, &reduced)?;
     let far = format!("{name}-far-{v}");
-    let (sheets, atlas) = distant::bake(&far, &reduced, skins);
+    let (sheets, atlas) = distant::bake(&far, &reduced, skins, crowns);
     atlas.write(out, &far)?;
-    mesh::save(out, &key, &[sheets])
+    // The reference changes only the last mesh page. All views retain the same atlas.
+    if crowns == Crowns::Branches {
+        mesh::save(out, &key, &reduced)
+    } else {
+        mesh::save(out, &key, &[sheets])
+    }
 }
 fn static_model(src: &Model, name: &str, v: usize, out: &mut Writer) -> Result<()> {
     let key = format!("{name}-{v}");
@@ -151,7 +157,7 @@ fn static_model(src: &Model, name: &str, v: usize, out: &mut Writer) -> Result<(
     }
     Ok(())
 }
-pub fn bake(src: &Sources, out: &mut Writer) -> Result<()> {
+pub fn bake(src: &Sources, out: &mut Writer, firs: Crowns) -> Result<()> {
     let mut sprays = None;
     for (id, name, count) in MODELS {
         eprintln!("Packing {id}");
@@ -162,7 +168,8 @@ pub fn bake(src: &Sources, out: &mut Writer) -> Result<()> {
         }
         for v in 0..count {
             if matches!(name, "fir" | "young" | "sapling") {
-                tree(&gltf, name, v, &skins, out)
+                let crowns = if name == "fir" { firs } else { Crowns::Sheets };
+                tree(&gltf, name, v, &skins, crowns, out)
                     .with_context(|| format!("Processing {name}-{v}"))?;
             } else {
                 static_model(&gltf, name, v, out)

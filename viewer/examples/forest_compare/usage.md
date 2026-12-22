@@ -84,6 +84,17 @@ each renderer target size against its own clip before allowing the
 size difference. All other renderer evidence must agree apart from
 the recognized subject temporal key.
 
+To measure a mesh change against a more detailed pack, keep temporal
+rendering off on both sides and select `pack-stability`. Use the same
+double-resolution reference clip for every candidate.
+
+    cargo run --frozen --release --no-default-features --example forest_compare -- pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H]
+
+This variant requires different pack directory digests. It reports the
+subject digest under `provenance.base` and the reference digest under
+`provenance.other`. The camera, renderer and image checks still apply.
+The metrics now include differences in assets as well as sampling.
+
 The optional ROI uses subject pixel coordinates from the top left.
 An omitted ROI uses the complete subject frame. The reference is
 box averaged in linear light over the corresponding 2 × 2 source

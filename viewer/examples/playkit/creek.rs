@@ -9,7 +9,7 @@ pub(super) struct Library {
     digest: &'static str,
 }
 
-const LIBRARIES: [Library; 2] = [
+const LIBRARIES: [Library; 4] = [
     Library {
         bytes: 540_542_528,
         digest: "b359a80a04db5ecd42e587828d23e5ec1d4af96bf3c4ca985ccfbbad5b9a3860",
@@ -17,6 +17,14 @@ const LIBRARIES: [Library; 2] = [
     Library {
         bytes: 442_818_532,
         digest: "e98ce2fc349c256037174533014d5570525a6108cc5a25fc3d5b945e25040ea0",
+    },
+    Library {
+        bytes: 540_555_209,
+        digest: "84fe527d696fc59b6918bf3c76496af1a6737ecbc15512d54363ac7194145097",
+    },
+    Library {
+        bytes: 442_820_734,
+        digest: "f61929250e95cb7426228ae8b83d625c517dcf115577f3c5444ae19df9babb3f",
     },
 ];
 const SCENE: &str = "scene.json";
@@ -278,7 +286,9 @@ mod tests {
     #[test]
     fn pin_the_library_and_credit_its_sources() {
         let guide = include_str!("../../../docs/forest-pack.md");
+        let mut sizes = std::collections::BTreeSet::new();
         for pin in LIBRARIES {
+            assert!(sizes.insert(pin.bytes));
             assert!(guide.contains(pin.digest));
             let manifest = manifest(Backend::Native, pin);
             assert_eq!(manifest["bytes"], pin.bytes);
