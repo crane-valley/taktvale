@@ -83,11 +83,25 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         project["trace_sha256"] == RELAY_TRACE,
         "Unexpected Frostbank starter"
     );
+    let survey: Value = serde_json::from_slice(&run(payload::client(stage, EXE)
+        .args([
+            "survey",
+            "186",
+            "--project",
+            "Frostbank",
+            "--svg",
+            "Frostbank.svg",
+        ])
+        .env_remove("TAKTVALE_DXC"))?)?;
+    ensure!(
+        survey["trace_sha256"] == RELAY_TRACE && survey["success"] == true,
+        "Unexpected Frostbank route"
+    );
     for (name, args) in SHORTCUTS {
         fs::write(stage.join(format!("{name}.cmd")), script(args))?;
     }
     Ok(
-        json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12","hearth":{"plan":"hearth.json","scene":"dusk.json"},"project":project}),
+        json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12","hearth":{"plan":"hearth.json","scene":"dusk.json"},"project":project,"survey":survey["svg"]}),
     )
 }
 
@@ -112,6 +126,22 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && fs::read(project.join("plan.schema.json"))?
                 == fs::read(dir.join("Frostbank/plan.schema.json"))?,
         "Installed project differs from a fresh guide"
+    );
+    let preview = out.join("fresh route.svg");
+    let survey = query(&[
+        "survey",
+        "186",
+        "--project",
+        folder,
+        "--svg",
+        preview.to_str().context("Expected Unicode map path")?,
+    ])?;
+    ensure!(
+        survey["trace_sha256"] == audit["trace_sha256"]
+            && survey["survey"]["first_arrival_boundary"]
+                == audit["audit"]["first_arrival_boundary"]
+            && fs::read(&preview)? == fs::read(dir.join("Frostbank.svg"))?,
+        "Installed survey differs from a fresh guide"
     );
     let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
     let full = demo(&["probe", "180"])?;

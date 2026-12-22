@@ -185,3 +185,152 @@ fn scene_edits_leave_accepted_inputs_alone_and_sources_are_exclusive() {
     }
     lab.run(&["audit", "--plan", "Cold night/plan.json"], 0);
 }
+
+#[test]
+fn survey_draws_only_the_accepted_prefix_and_binds_the_svg_to_its_report() {
+    use sha2::{Digest, Sha256};
+    let lab = Scratch::new("survey");
+    lab.starter();
+    let probe = lab.run(
+        &[
+            "probe",
+            "107",
+            "--project",
+            "Cold night",
+            "--save",
+            "prefix.json",
+        ],
+        0,
+    );
+    let report = lab.run(
+        &[
+            "survey",
+            "107",
+            "--take",
+            "prefix.json",
+            "--scene",
+            "Cold night/scene.json",
+            "--svg",
+            "map one.svg",
+        ],
+        0,
+    );
+    assert_eq!(report["survey"]["available"], 107);
+    assert_eq!(report["survey"]["turns_left"], 79);
+    assert_eq!(report["survey"]["source"], "take");
+    assert_eq!(report["survey"]["title"], "Frostbank Relay");
+    assert_eq!(
+        report["trace_sha256"],
+        probe["session"]["replay"]["trace_sha256"]
+    );
+    assert_eq!(report["survey"]["first_arrival_boundary"], Value::Null);
+    assert_eq!(report["complete"], false);
+    let map = lab.0.join("map one.svg");
+    let svg = fs::read_to_string(&map).unwrap();
+    assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>\n"));
+    assert!(svg.contains("Frostbank Relay at boundary 107 of 186"));
+    assert!(svg.contains(&report["trace_sha256"].as_str().unwrap()[..16]));
+    for marker in [
+        "fox", "seat-1", "seat-2", "seat-3", "seat-4", "goal", "heat", "tend",
+    ] {
+        assert!(svg.contains(&format!("id=\"{marker}\"")));
+    }
+    assert!(!svg.contains("<script") && !svg.contains("href="));
+    assert_eq!(
+        report["svg"]["sha256"],
+        format!("{:x}", Sha256::digest(svg.as_bytes()))
+    );
+    assert_eq!(report["svg"]["bytes"], svg.len());
+    let again = lab.run(
+        &[
+            "survey",
+            "107",
+            "--take",
+            "prefix.json",
+            "--scene",
+            "Cold night/scene.json",
+            "--svg",
+            "next.svg",
+        ],
+        0,
+    );
+    assert_eq!(again["svg"]["sha256"], report["svg"]["sha256"]);
+    let guide = lab.run(&["survey", "107", "--project", "Cold night"], 0);
+    assert_eq!(guide["trace_sha256"], report["trace_sha256"]);
+    assert_eq!(guide["survey"]["fox"], report["survey"]["fox"]);
+    assert!(guide.get("svg").is_none());
+    for args in [
+        &[
+            "survey",
+            "108",
+            "--take",
+            "prefix.json",
+            "--svg",
+            "never.svg",
+        ][..],
+        &["survey", "1", "--svg", "map one.svg"],
+        &["survey", "2", "--svg", "never.svg", "--svg", "foo.svg"],
+        &["survey", "2", "--svg", "never.png"],
+        &["survey", "2", "--svg", "missing/never.svg"],
+        &["survey", "2", "--svg", "never.svg", "--save", "never.json"],
+        &["survey", "2", "--svg", "never.svg", "--focus", "fox"],
+        &["survey", "2", "--svg", "never.svg", "--host", "offline"],
+        &["survey", "2", "--svg", "never.svg", "--debug"],
+        &["probe", "2", "--svg", "never.svg"],
+    ] {
+        lab.run(args, 2);
+    }
+    let mut scene = read(&lab.path("scene.json"));
+    scene["title"] = json!("<script/>");
+    fs::write(lab.path("scene.json"), serde_json::to_vec(&scene).unwrap()).unwrap();
+    lab.run(
+        &[
+            "survey",
+            "2",
+            "--project",
+            "Cold night",
+            "--svg",
+            "never.svg",
+        ],
+        2,
+    );
+    for name in ["never.svg", "never.png", "never.json", "foo.svg"] {
+        assert!(!lab.0.join(name).exists());
+    }
+    assert_eq!(fs::read_to_string(&map).unwrap(), svg);
+}
+
+#[test]
+fn survey_is_diagnostic_even_after_a_lost_goal() {
+    let lab = Scratch::new("loss");
+    lab.starter();
+    let path = lab.path("plan.json");
+    let mut plan = read(&path);
+    plan["orders"][7]["tick"] = json!(135);
+    fs::write(path, serde_json::to_vec(&plan).unwrap()).unwrap();
+    let late = lab.run(&["audit", "--project", "Cold night"], 5);
+    let report = lab.run(
+        &[
+            "survey",
+            "186",
+            "--project",
+            "Cold night",
+            "--svg",
+            "lost.svg",
+        ],
+        0,
+    );
+    assert_eq!(report["complete"], true);
+    assert_eq!(report["success"], false);
+    assert_eq!(report["trace_sha256"], late["trace_sha256"]);
+    assert_eq!(
+        report["survey"]["seats"][1]["first_exposure"]["boundary"],
+        135
+    );
+    let svg = fs::read_to_string(lab.0.join("lost.svg")).unwrap();
+    assert!(svg.contains("UNMET GOALS") && svg.contains("B135"));
+    let original = lab.run(&["survey", "0"], 0);
+    assert_eq!(original["survey"]["survival"], Value::Null);
+    let hearth = lab.run(&["survey", "0", "--hearth"], 0);
+    assert!(hearth["survey"]["survival"].is_object());
+}

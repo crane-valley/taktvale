@@ -127,6 +127,10 @@ const WARDROBES: [Wardrobe; 4] = [
     },
 ];
 
+pub(super) fn coat_colors() -> [u32; 4] {
+    std::array::from_fn(|i| WARDROBES[i].coat)
+}
+
 fn hat(f: &mut Figure<'_>, style: usize, h: V, w: &Wardrobe) {
     match style {
         0 => {
