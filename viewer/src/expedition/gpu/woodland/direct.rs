@@ -18,6 +18,7 @@ use taktvale_d3d12::{
 };
 use winit::window::Window;
 
+mod startup;
 mod telemetry;
 mod workload;
 
@@ -64,46 +65,30 @@ impl Device {
             "Native and reference shader sources differ"
         );
         let look = lighting::get();
-        let mut upload = forest::Upload::new(Options {
-            validation,
-            ..Default::default()
-        })?;
-        upload.enable_history(mesh.creek_temporal);
-        upload.enable_indirect(mesh.creek_indirect);
-        upload.split_particle_samples(mesh.creek_split_particles);
-        // Lean reduced transfer time but regressed at the frame tail in the paired walks.
-        upload.reserve_streaming_meshes(mesh.creek_streaming && !look.lean);
-        let mut texture_bytes = 0;
-        let material_start = Instant::now();
-        let loading = maps::materials(&site.pack, look.lean, |m| {
-            let planes = m.planes;
-            texture_bytes += planes.iter().map(|p| p.len() as u64).sum::<u64>();
-            upload
-                .material(forest::Material {
-                    key: m.key,
-                    side: m.side,
-                    mips: m.mips,
-                    layers: m.layers,
-                    maps: planes,
-                    flags: m.flags,
-                })
-                .with_context(|| format!("Uploading {}", m.key))
-        })?;
-        let material_ns = material_start.elapsed().as_nanos();
-        let sky = maps::sky_data(&site)?;
-        let ambient = maps::ambient_data(&site);
-        texture_bytes += sky.data.len() as u64;
         let live = window.is_some();
-        let backend = if let Some(w) = window {
-            upload.window(w, size, look.lean, image(&sky), image(&ambient))?
-        } else {
-            upload.offscreen(size, look.lean, image(&sky), image(&ambient))?
-        };
-        let mut info = backend.info()?;
-        info["material_load"] = json!({
-            "workers":loading.workers,
-            "read_prepare_upload_ns":material_ns,
-            "peak_reserved_bytes":loading.peak,
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let eye = mesh.creek_initial_eye;
+        let ready = startup::run(
+            threads,
+            || {
+                let start = Instant::now();
+                let mut stream = stream::Native::new(look.lean, &site)?;
+                let prepared = Instant::now();
+                let detail = stream.preload(&site, eye)?;
+                Ok((
+                    stream,
+                    detail,
+                    prepared.duration_since(start),
+                    prepared.elapsed(),
+                ))
+            },
+            |workers| Self::upload(window, size, mesh, validation, &site, look.lean, workers),
+        )?;
+        let (stream, detail, build, prefetch) = ready.stream;
+        let (backend, mut info, texture_bytes) = ready.device;
+        info["stream_load"] = json!({
+            "parallel":ready.parallel, "wait_ns":ready.wait_ns,
+            "build_ns":build.as_nanos(), "prefetch_ns":prefetch.as_nanos(), "detail":detail,
         });
         let a = &info["adapter"];
         ensure!(
@@ -135,7 +120,6 @@ impl Device {
             post: look.finish(),
             reflections: look.specular(),
         };
-        let stream = stream::Native::new(look.lean, &site)?;
         let run = RefCell::new(Run {
             backend,
             stream,
@@ -154,6 +138,58 @@ impl Device {
             window: live,
             texture_bytes,
         })
+    }
+
+    fn upload(
+        window: Option<Arc<Window>>,
+        size: [u32; 2],
+        mesh: &Mesh,
+        validation: Validation,
+        site: &Site,
+        lean: bool,
+        workers: usize,
+    ) -> Result<(forest::Creek, Value, u64)> {
+        let mut upload = forest::Upload::new(Options {
+            validation,
+            ..Default::default()
+        })?;
+        upload.enable_history(mesh.creek_temporal);
+        upload.enable_indirect(mesh.creek_indirect);
+        upload.split_particle_samples(mesh.creek_split_particles);
+        // Lean reduced transfer time but regressed at the frame tail in the paired walks.
+        upload.reserve_streaming_meshes(mesh.creek_streaming && !lean);
+        let mut texture_bytes = 0;
+        let material_start = Instant::now();
+        let loading = maps::materials(&site.pack, lean, workers, |m| {
+            let planes = m.planes;
+            texture_bytes += planes.iter().map(|p| p.len() as u64).sum::<u64>();
+            upload
+                .material(forest::Material {
+                    key: m.key,
+                    side: m.side,
+                    mips: m.mips,
+                    layers: m.layers,
+                    maps: planes,
+                    flags: m.flags,
+                })
+                .with_context(|| format!("Uploading {}", m.key))
+        })?;
+        let material_ns = material_start.elapsed().as_nanos();
+        let sky = maps::sky_data(site)?;
+        let ambient = maps::ambient_data(site);
+        texture_bytes += sky.data.len() as u64;
+        let backend = if let Some(w) = window {
+            upload.window(w, size, lean, image(&sky), image(&ambient))?
+        } else {
+            upload.offscreen(size, lean, image(&sky), image(&ambient))?
+        };
+        let mut info = backend.info()?;
+        info["material_load"] = json!({
+            "workers":loading.workers,
+            "read_prepare_upload_ns":material_ns,
+            "peak_reserved_bytes":loading.peak,
+        });
+        Ok((backend, info, texture_bytes))
     }
 
     pub fn reset_history(&self) {

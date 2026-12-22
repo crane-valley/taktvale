@@ -34,6 +34,8 @@ pub struct Mesh {
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_streaming: bool,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub creek_initial_eye: V,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_indirect: bool,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_split_particles: bool,

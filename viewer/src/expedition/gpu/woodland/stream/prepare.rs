@@ -54,6 +54,26 @@ struct ScanPose {
     limit_squared: f32,
 }
 
+impl ScanPose {
+    fn distance(&self, eye: V) -> Option<f32> {
+        let dx = self.pos[0] - eye.0;
+        let dz = self.pos[1] - eye.2;
+        (dx * dx + dz * dz <= self.limit_squared).then(|| dx.hypot(dz))
+    }
+}
+
+impl Selection {
+    fn detail(&self, reach: f32) -> usize {
+        if reach < self.high {
+            0
+        } else if reach < self.medium {
+            1
+        } else {
+            2
+        }
+    }
+}
+
 struct PoseBounds {
     centre: V,
     radius: f32,
@@ -147,6 +167,27 @@ fn append_copy(batch: &mut Vec<(usize, f32)>, bytes: &[[u8; INSTANCE_BYTES]], ds
 }
 
 impl<S: Storage> Core<S> {
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub(super) fn preload(&mut self, site: &Arc<Site>, eye: V) -> Result<()> {
+        let prepared = PreparedSite::new(site, self.lean);
+        for ((name, _), model) in site.props.iter().zip(&prepared.models) {
+            let sel = selection(name, self.lean);
+            // The first settled frame requires level zero only inside its exact
+            // detail radius. Leave the wider streaming margin for later frames.
+            if site.pack.index.models[name].levels.len() > 1
+                && sel.high > 0.
+                && model.scan.iter().zip(&model.poses).any(|(hot, bounds)| {
+                    hot.distance(eye)
+                        .is_some_and(|d| sel.detail(d / bounds.divisor) == 0)
+                })
+            {
+                self.resident.request(site, name, 1, true, true)?;
+            }
+        }
+        self.prepared = Some(prepared);
+        Ok(())
+    }
+
     pub(super) fn prepare(
         &mut self,
         site: &Arc<Site>,
@@ -208,30 +249,19 @@ impl<S: Storage> Core<S> {
             // still need a synchronous load or another attempt on a full channel.
             let mut top_resident = false;
             for (placement, hot) in model.scan.iter().enumerate() {
-                let dx = hot.pos[0] - view.main.eye.0;
-                let dz = hot.pos[1] - view.main.eye.2;
-                if dx * dx + dz * dz > hot.limit_squared {
+                let Some(distance) = hot.distance(view.main.eye) else {
                     continue;
-                }
+                };
                 let pose = placements[placement];
                 let bounds = &model.poses[placement];
                 let scale = bounds.scale;
-                let divisor = bounds.divisor;
-                let distance = dx.hypot(dz);
-                let reach = distance / divisor;
+                let reach = distance / bounds.divisor;
                 if reach > sel.end {
                     continue;
                 }
                 let c = bounds.centre;
                 let r = bounds.radius;
-                let detail = if reach < sel.high {
-                    0
-                } else if reach < sel.medium {
-                    1
-                } else {
-                    2
-                };
-                let mut main = detail.min(last);
+                let mut main = sel.detail(reach).min(last);
                 if last > 0
                     && sel.high > 0.
                     && reach < sel.high + 2.8 / scale.max(0.4)
@@ -350,6 +380,23 @@ mod tests {
             assert!(batch.is_empty());
             assert_eq!(actual, expected);
         }
+    }
+
+    #[test]
+    fn initial_detail_uses_the_settled_boundary_not_the_streaming_margin() {
+        let scan = ScanPose {
+            pos: [2., 5.],
+            limit_squared: 100.,
+        };
+        let fir = selection("fir-0", false);
+        let lean = selection("fir-0", true);
+        let distance = scan.distance(V(2., 90., 10.5)).unwrap();
+        assert_eq!(distance, 5.5);
+        assert_eq!(fir.detail(distance / 0.5), 1);
+        assert_eq!(fir.detail(distance / 0.6), 0);
+        assert_eq!(lean.detail(distance / 0.6), 1);
+        assert_eq!(selection("sapling-0", true).detail(0.), 1);
+        assert!(scan.distance(V(11., 0., 10.)).is_none());
     }
 
     #[test]

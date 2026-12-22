@@ -71,7 +71,7 @@ impl Player {
         let mut camera = Camera::new(View::Free);
         let first = site.view("walk", 0)?;
         set_pose(&mut camera, first)?;
-        let mut mesh = geometry(&site, backend, true);
+        let mut mesh = geometry(&site, backend, true, first);
         mesh.creek_timestamps = display.profile.is_some_and(|r| r.timestamps);
         Ok(Self {
             display,
