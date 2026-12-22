@@ -1,4 +1,7 @@
 //! Use the expedition wire format and clock. No frame or camera can commit an input.
+mod drill;
+pub(crate) use drill::Drill;
+
 use super::{
     Playback, Take,
     branch::{self, Orders},
@@ -69,7 +72,6 @@ impl Cancel {
     fn stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
     }
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
     pub fn request(&self) {
         self.stopped.store(true, Ordering::Release);
     }
@@ -178,13 +180,23 @@ impl Job {
     pub fn run(self, stop: &Cancel, observer: &mut impl Observer) -> Result<Value> {
         let log = self.prefix.restore()?;
         let mut file = File::create_new(&self.output).context("Choose a fresh party save")?;
-        let mut peer = match Peer::open(log, self.role) {
+        let peer = match Peer::open(log, self.role) {
             Ok(p) => p,
             Err(e) => {
                 branch::write(&mut file, &serde_json::to_vec(&self.prefix)?)?;
                 return Err(e);
             }
         };
+        self.connected(stop, observer, file, peer)
+    }
+
+    fn connected(
+        self,
+        stop: &Cancel,
+        observer: &mut impl Observer,
+        mut file: File,
+        mut peer: Peer,
+    ) -> Result<Value> {
         let mut record = Record::default();
         let outcome = self.play(&mut peer, stop, observer, &mut record);
         // The worker owns the last admitted row, even when painting falls behind.

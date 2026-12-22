@@ -1,6 +1,7 @@
 //! The board previews a verified depot. An outing reserves nothing until
 //! the player returns with a replayable delivery.
 mod files;
+mod party;
 #[cfg(test)]
 mod tests;
 
@@ -95,14 +96,7 @@ impl<'a> Road<'a> {
         self.held = Some(save);
         Ok(())
     }
-    pub fn departure(&self) -> Result<(Take, Playback)> {
-        self.departure_with(Playback::new)
-    }
-
-    pub fn departure_with(
-        &self,
-        playback: impl FnOnce(&Take) -> Result<Playback>,
-    ) -> Result<(Take, Playback)> {
+    fn ticket(&self) -> Result<Take> {
         let save = match &self.held {
             Some(s) => s.clone(),
             None => self
@@ -111,7 +105,17 @@ impl<'a> Road<'a> {
                 .and_then(|w| w.save())
                 .map_err(anyhow::Error::msg)?,
         };
-        let take = Take::from_recording(Recording::Placed(save), true)?;
+        Take::from_recording(Recording::Placed(save), true)
+    }
+    pub fn departure(&self) -> Result<(Take, Playback)> {
+        self.departure_with(Playback::new)
+    }
+
+    pub fn departure_with(
+        &self,
+        playback: impl FnOnce(&Take) -> Result<Playback>,
+    ) -> Result<(Take, Playback)> {
+        let take = self.ticket()?;
         let mut tape = playback(&take)?;
         tape.seek(&take, take.local().tick)?;
         Ok((take, tape))
@@ -124,12 +128,29 @@ impl<'a> Road<'a> {
         control: &Control,
     ) -> Result<()> {
         let (report, data) = control.result(take, tape)?;
-        let save = WorldSave::read(&data).map_err(anyhow::Error::msg)?;
-        if !tape.trip.game().finished() {
+        let game = tape.trip.game();
+        self.accept(
+            directory,
+            take,
+            &report,
+            &data,
+            game.finished().then_some(game.state().stage),
+        )
+    }
+    fn accept(
+        &mut self,
+        directory: &Path,
+        take: &Take,
+        report: &Value,
+        data: &[u8],
+        outcome: Option<Stage>,
+    ) -> Result<()> {
+        let save = WorldSave::read(data).map_err(anyhow::Error::msg)?;
+        let Some(stage) = outcome else {
             return self.hold(save);
-        }
+        };
         let id = self.id().context("Missing chapter")?.to_owned();
-        self.failed = tape.trip.game().state().stage != Stage::Won;
+        self.failed = stage != Stage::Won;
         if !self.failed {
             self.progress.claim(&id, save).map_err(anyhow::Error::msg)?;
             (self.status, self.index) = Self::choices(&self.progress);
@@ -139,8 +160,8 @@ impl<'a> Road<'a> {
         let leg = directory.join(format!("attempt-{:02}-{id}", self.attempt));
         std::fs::create_dir(&leg)?;
         files::write(&leg, "start.json", &serde_json::to_vec(&take.recording)?)?;
-        files::write(&leg, "save.json", &data)?;
-        files::write(&leg, "report.json", &serde_json::to_vec(&report)?)?;
+        files::write(&leg, "save.json", data)?;
+        files::write(&leg, "report.json", &serde_json::to_vec(report)?)?;
         files::write(&leg, "progress.json", &self.progress.encode())
     }
     pub fn report(&self) -> Value {
@@ -220,7 +241,7 @@ fn practice(mut road: Road<'_>, tour: &Tour<'_>, seat: usize, out: &Path) -> Res
 
 pub fn run(args: &[String]) -> Result<Value> {
     let [op, project, tail @ ..] = args else {
-        bail!("road inspect|preview|play|practice|tour PROJECT ...")
+        bail!("road inspect|preview|play|practice|tour|host|join|drill PROJECT ...")
     };
     let mut rest = tail;
     let mut route = None;
@@ -229,10 +250,25 @@ pub fn run(args: &[String]) -> Result<Value> {
         route = Some(path.as_str());
         rest = tail;
     }
+    let connection = match op.as_str() {
+        "host" | "join" => {
+            let [chapter, port, number, tail @ ..] = rest else {
+                bail!("Expected chapter, port, seat count or slot and new journey folder")
+            };
+            rest = tail;
+            Some((chapter, party::Connection::Socket { op, port, number }))
+        }
+        "drill" => {
+            let (chapter, tail) = rest.split_first().context("Expected a chapter")?;
+            rest = tail;
+            Some((chapter, party::Connection::Drill))
+        }
+        _ => None,
+    };
     let mut output = None;
     match op.as_str() {
         "inspect" => {}
-        "play" | "practice" | "tour" | "preview" => {
+        "play" | "practice" | "tour" | "preview" | "host" | "join" | "drill" => {
             let (dir, tail) = rest.split_first().context("Expected a new output path")?;
             ensure!(!dir.starts_with("--"), "Expected a new output path");
             output = Some(Path::new(dir));
@@ -245,14 +281,20 @@ pub fn run(args: &[String]) -> Result<Value> {
         match flag.as_str() {
             "--from" if from.is_none() => from = Some(Path::new(arg)),
             "--resume" if resume.is_none() => resume = Some(Path::new(arg)),
-            "--select" if select.is_none() && route.is_none() => select = Some(arg.as_str()),
+            "--select" if select.is_none() && route.is_none() && connection.is_none() => {
+                select = Some(arg.as_str())
+            }
             "--stop" if stop.is_none() && route.is_some() => stop = Some(arg.parse()?),
             "--scene" if scene.is_none() => scene = Some(arg.as_str()),
+            _ if connection.is_some() => break,
             _ => bail!("Unexpected road option {flag}"),
         }
         rest = tail;
     }
-    ensure!(rest.is_empty(), "Incomplete road option");
+    ensure!(
+        rest.is_empty() || connection.is_some(),
+        "Incomplete road option"
+    );
     let scene = match scene {
         Some(path) => Scene::read(&crate::bytes(path, 16384)?)?,
         None => Scene::read(include_bytes!("../examples/trail.json"))?,
@@ -266,6 +308,9 @@ pub fn run(args: &[String]) -> Result<Value> {
     let Some(output) = output else {
         return Ok(road.report());
     };
+    if let Some((chapter, connection)) = connection {
+        return connection.run(road, chapter, scene, output, rest);
+    }
     let tour = route.map(|legs| Tour::read(legs, stop)).transpose()?;
     if op == "practice" {
         return practice(road, tour.as_ref().unwrap(), scene.seat, output);
