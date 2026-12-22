@@ -4,7 +4,8 @@ A traveler leaves a herd behind. Other parts of the valley keep moving.
 Return to the herd in another process and compare every animal with an
 uninterrupted [Ridgewater](ridgewater.md) route. The headless party
 tool uses disk space for sleeping herds. A regular `wilds run` still
-keeps every visited herd in memory.
+keeps every visited herd in memory. Use [local observer streams](wildlife-observers.md)
+to follow different travelers in other processes during an advance.
 
 ## Leave and come back
 

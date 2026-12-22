@@ -2,6 +2,7 @@
 pub mod feed;
 mod herd;
 mod hike;
+pub mod network;
 pub mod sleep;
 pub use hike::Hike;
 mod view;
@@ -91,6 +92,14 @@ fn neighbours([x, z]: Coord, r: i32) -> impl Iterator<Item = Coord> {
         .filter(move |&c| within(c, r))
 }
 impl Plan {
+    fn prepare(&mut self) -> Result<Sha256> {
+        self.check()?;
+        self.paths.sort_unstable_by_key(|p| p.slot);
+        let mut digest = Sha256::new();
+        digest.update(b"taktvale-wilds-1");
+        digest.update(serde_json::to_vec(self).unwrap());
+        Ok(digest)
+    }
     pub fn read(bytes: &[u8]) -> Result<Self> {
         if bytes.len() > MAX_INPUT {
             return Err("input_limit");
@@ -262,11 +271,7 @@ pub struct World {
 
 impl World {
     pub fn new(mut plan: Plan) -> Result<Self> {
-        plan.check()?;
-        plan.paths.sort_unstable_by_key(|p| p.slot);
-        let mut changes = Sha256::new();
-        changes.update(b"taktvale-wilds-1");
-        changes.update(serde_json::to_vec(&plan).unwrap());
+        let changes = plan.prepare()?;
         let mut w = Self {
             id: changes.clone().finalize().into(),
             seed: plan.seed,
