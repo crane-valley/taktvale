@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "title": "Cinder Bend",
+  "anchor": {
+    "region": [-2, 0, 4],
+    "local": [0, 0, 0]
+  },
+  "first_tick": "9007199254740990",
+  "goals": {
+    "finish_by": 1800,
+    "min_hero_hp": 1,
+    "shots": ["harvest", "smithy", "hearth", "first-hit", "ripples", "last-stand", "home"]
+  }
+}

@@ -10,6 +10,10 @@ keeps its own setting and controls.
 
 ![Travelers in red and blue attack the antlered guardian on the lake court](screenshots/bellback.jpg)
 
+To build a new journey, start with [Cinder Bend](expedition-projects.md).
+The player can create an editable project, check the four routes and
+goals, then export a map, a starting checkpoint and the full replay.
+
 ## Make a take
 
 In `viewer/bellback`, use the pinned toolchain. Windows builds need

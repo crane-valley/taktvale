@@ -15,6 +15,7 @@ mod motion;
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
 mod party;
+mod project;
 mod scene;
 mod take;
 #[cfg(test)]
@@ -235,13 +236,7 @@ impl Session {
     }
 
     fn plan(&self) -> Value {
-        let shots=self.scene.shots.iter().map(|s|{
-            let at=s.resolve(&self.take.marks);
-            let mut info = json!({"id":s.id,"event":s.event,"shift":s.shift,"boundary":at,
-                "status": if at.is_some() {"ready"} else if self.take.marks.at(s.event).is_none() {"missing_event"} else if self.scene.expedition{"outside_recording"}else{"outside_encounter"}});
-            if let Some(t) = at { self.take.describe_boundary(&mut info,t); }
-            info
-        }).collect::<Vec<_>>();
+        let shots = shot_list(&self.take, &self.scene);
         json!({"version":1,"take":self.take.identity(),"scene":self.scene,
             "wind":self.weather,"shots":shots})
     }
@@ -266,16 +261,48 @@ fn resolve_view(take: &Take, scene: &Scene, id: &str) -> Result<(u32, Camera)> {
     Ok((t, shot.view(&take.marks)))
 }
 
+fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
+    scene
+        .shots
+        .iter()
+        .map(|shot| {
+            let at = shot.resolve(&take.marks);
+            let status = if at.is_some() {
+                "ready"
+            } else if take.marks.at(shot.event).is_none() {
+                "missing_event"
+            } else if scene.expedition {
+                "outside_recording"
+            } else {
+                "outside_encounter"
+            };
+            let mut row = json!({"id":shot.id, "event":shot.event, "shift":shot.shift,
+            "boundary":at, "status":status});
+            if let Some(t) = at {
+                take.describe_boundary(&mut row, t);
+            }
+            row
+        })
+        .collect()
+}
+
 fn run(args: &[String]) -> Result<Value> {
+    if let [task, rest @ ..] = args
+        && task == "project"
+    {
+        return project::run(rest);
+    }
     if args == ["scene"] {
         return Ok(serde_json::to_value(Scene::read(
             scene::DEFAULT.as_bytes(),
         )?)?);
     }
     let (mut source, mut scene, mut wind) = (None, None, None);
+    let mut project = None;
     let mut rest = args;
     while let [flag, value, tail @ ..] = rest {
         match flag.as_str() {
+            "--project" if project.is_none() => project = Some(value.as_str()),
             "--save" if source.is_none() => source = Some(Source::Recording(value.clone())),
             "--brief" if source.is_none() => source = Some(Source::Brief(value.clone())),
             "--scene" if scene.is_none() => scene = Some(value.as_str()),
@@ -302,25 +329,34 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify, or [--project DIR], or [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+    );
+    ensure!(
+        project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
+        "A project supplies its own mission, scene and wind"
     );
     if op == "clip-check" {
         ensure!(
-            source.is_none() && scene.is_none() && wind.is_none(),
+            project.is_none() && source.is_none() && scene.is_none() && wind.is_none(),
             "clip-check reads all inputs from the capture directory"
         );
         return clip::check(Path::new(&args[0]));
     }
-    let scene = match scene {
-        None => Scene::read(scene::DEFAULT.as_bytes())?,
-        Some(file) => Scene::read(&bytes(file, 16384)?)?,
-    };
-    let weather = Weather::read(wind.unwrap_or("breeze"))?;
-    let source = source.unwrap_or(Source::Sample);
-    let take = if scene.expedition {
-        Take::expedition(&source)?
+    let (take, scene, weather) = if let Some(dir) = project {
+        project::open(Path::new(dir))?
     } else {
-        Take::load(&source)?
+        let scene = match scene {
+            None => Scene::read(scene::DEFAULT.as_bytes())?,
+            Some(file) => Scene::read(&bytes(file, 16384)?)?,
+        };
+        let weather = Weather::read(wind.unwrap_or("breeze"))?;
+        let source = source.unwrap_or(Source::Sample);
+        let take = if scene.expedition {
+            Take::expedition(&source)?
+        } else {
+            Take::load(&source)?
+        };
+        (take, scene, weather)
     };
     if matches!(op, "explain" | "evade") {
         let (boundary, camera) = resolve_view(&take, &scene, &args[0])?;
@@ -511,10 +547,18 @@ fn main() -> std::process::ExitCode {
     match run(&args) {
         Ok(value) => {
             println!("{value}");
-            std::process::ExitCode::SUCCESS
+            if args.first().is_some_and(|s| s == "project") && value["ok"] == false {
+                std::process::ExitCode::from(3)
+            } else {
+                std::process::ExitCode::SUCCESS
+            }
         }
         Err(e) => {
-            eprintln!("{}", json!({"version":1,"error":format!("{e:#}")}));
+            let mut reply = json!({"version":1,"error":format!("{e:#}")});
+            if let Some(issue) = e.downcast_ref::<project::Problem>() {
+                reply["problem"] = json!(issue.0);
+            }
+            eprintln!("{reply}");
             std::process::ExitCode::from(2)
         }
     }

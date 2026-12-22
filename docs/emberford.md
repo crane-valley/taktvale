@@ -4,6 +4,11 @@ Four travelers gather supplies, forge equipment, light a hearth, face a creature
 
 [Play in 3D or capture a report](emberford-player.md) from the same mission or checkpoint. A report can include both exploration and combat.
 
+Start with [Cinder Bend](expedition-projects.md) to design another
+expedition. Change its routes, camera shots, wind, events and success
+criteria in JSON. A single command rehearses the party and checks the
+result without opening a window.
+
 ## Direct a fight and the return trip
 
 **Cold Signal** is a shorter guide through Emberford. It uses 525

@@ -75,7 +75,7 @@ impl Cancel {
     }
 }
 
-fn point(take: &Take, resume: bool) -> Result<Recording> {
+pub(super) fn point(take: &Take, resume: bool) -> Result<Recording> {
     let at = take
         .opening(resume)
         .context("Expected a recorded encounter")?;
