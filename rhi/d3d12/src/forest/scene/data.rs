@@ -46,6 +46,7 @@ impl Assets {
         d: &ID3D12Device,
         slot: &mut Slot,
         input: Material<'_>,
+        staging: &mut transfer::MaterialStaging,
     ) -> Result<()> {
         let Material {
             key,
@@ -66,16 +67,18 @@ impl Assets {
                 && matches!(layers, 1 | 4),
             "Invalid BC mip or layer count"
         );
-        let mut make = |format, bytes: &[u8]| -> Result<Texture> {
+        let mut make = |format, bytes: &[u8], side, mips, layers| -> Result<Texture> {
             let mut desc = Texture::image(format, [side, side]);
             desc.DepthOrArraySize = layers as u16;
             desc.MipLevels = mips as u16;
-            Texture::sampled(d, slot, desc, bytes)
+            Texture::sampled_with(d, slot, desc, |texture, slot| {
+                staging.upload(d, slot, &texture.raw, layers * mips, bytes)
+            })
         };
         // The successful colour upload validates the full mip-chain length.
         // Both BC3 and BC5 use sixteen bytes per block.
-        let base = make(DXGI_FORMAT_BC3_UNORM_SRGB, colour)?;
-        let arm = make(DXGI_FORMAT_BC3_UNORM, packed)?;
+        let base = make(DXGI_FORMAT_BC3_UNORM_SRGB, colour, side, mips, layers)?;
+        let arm = make(DXGI_FORMAT_BC3_UNORM, packed, side, mips, layers)?;
         let material = self.sets.len() as u8;
         let (normal_source, bump) = if flat_normal(normal, colour.len(), layers) {
             self.flat_maps += 1;
@@ -93,18 +96,13 @@ impl Assets {
             } else {
                 self.flat_source = Some(material);
                 self.normal_bytes_saved -= FLAT.len() as u64;
-                (
-                    material,
-                    Texture::sampled(
-                        d,
-                        slot,
-                        Texture::image(DXGI_FORMAT_BC5_UNORM, [4, 4]),
-                        &FLAT,
-                    )?,
-                )
+                (material, make(DXGI_FORMAT_BC5_UNORM, &FLAT, 4, 1, 1)?)
             }
         } else {
-            (material, make(DXGI_FORMAT_BC5_UNORM, normal)?)
+            (
+                material,
+                make(DXGI_FORMAT_BC5_UNORM, normal, side, mips, layers)?,
+            )
         };
         let maps = [base, bump, arm];
         let solid = f32::from_le_bytes(flags[..4].try_into().unwrap()) == 0.;
@@ -120,6 +118,23 @@ impl Assets {
         });
         Ok(())
     }
+    pub fn order_by_key(&mut self) {
+        let mut names = self.by_name.iter_mut().collect::<Vec<_>>();
+        names.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        let mut slot = [0u8; 256];
+        let mut previous = self.sets.drain(..).map(Some).collect::<Vec<_>>();
+        for (next, (_, index)) in names.into_iter().enumerate() {
+            slot[*index] = next as u8;
+            self.sets
+                .push(previous[*index].take().expect("Unique material slot"));
+            *index = next;
+        }
+        for surface in &mut self.sets {
+            surface.normal_source = slot[usize::from(surface.normal_source)];
+        }
+        self.flat_source = self.flat_source.map(|source| slot[usize::from(source)]);
+    }
+
     pub fn environment(
         &mut self,
         d: &ID3D12Device,

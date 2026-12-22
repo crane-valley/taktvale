@@ -618,33 +618,64 @@ also checks a changed first view and eviction.
 
 ### Material preparation before the first frame
 
-The native renderer can read the next materials while hashing earlier
-ones and sending verified planes to the device. The TVF cursor stays
-locked for each seek and read. Each worker verifies its own byte vector
-against the original SHA-256 digest before the GPU owner can use it.
-Single-layer materials borrow the three contiguous mip chains from this
-vector. The four ground layers still need repacking. Uploads and errors
-reach the owner in directory key order. A failed upload stops admission
-and joins the workers.
+When a worker is available, the caller schedules a material read
+before opening the D3D12 device. The caller records the copies.
+Sky probe verification and ambient field generation can also overlap
+device setup. The CPU budget reserves the caller, then one thread for
+geometry, then one for the environment if at least one material worker
+would remain. Up to five workers read materials. A failed thread start
+returns its budget to the remaining work. With no material worker,
+device creation precedes serial reads.
 
-Read `direct.setup.material_load` in a native trace. The loader requests
-up to five workers after reserving one logical CPU for the caller and
-one for geometry if that worker started. It uses fewer when parallelism
-or thread creation is limited and falls back to serial loading when
-`workers` is zero. At most one material per worker plus the
-current upload can be outstanding. `peak_reserved_bytes` tracks the
-largest sum of estimated CPU payload sizes in this window. Each
-reservation covers a whole input region and, for ground, the packed
-output planes. The window is limited to 96 MiB. A material that would
-exceed that on its own runs alone. Allocator overhead, OS caches,
-thread stacks, GPU staging and driver memory are outside this count.
+The TVF cursor stays locked for each seek and read. Each worker
+verifies its own byte vector against the original SHA-256 digest.
+Single-layer materials borrow the three mip chains in that vector.
+The four ground layers need repacking. When they fit the prefetch
+window, a worker prepares them first. After verification the device
+owner records copies of that array and releases the CPU reservation.
+The loader reports read errors in directory order. Failure to open
+the device or upload a material stops admission and joins the workers.
 
-`read_prepare_upload_ns` covers the material loop, including any
-mid-loop upload waits. Use `setup_ns.renderer` for the larger interval
-that also includes device setup, sky data, the final upload flush and
-pipeline creation. Both intervals precede the warmup frame.
+Before descriptor creation the renderer restores directory order and
+remaps the shared normal sources along with the material keys. Batch
+order can change without changing draw IDs, descriptors or the pack.
+Without a suitable ground plan the loader follows directory order.
+
+Read `direct.setup.material_load` in a native trace.
+
+- `workers` counts material workers. `early_ground` reports whether
+  ground was scheduled ahead. The pending window includes that result
+  and holds at most one material per worker plus the current upload.
+- `peak_reserved_bytes` covers input regions and the packed ground
+  output. Ground reserves one scratch layer until the worker returns.
+  The window is limited to 96 MiB. A material that exceeds this on
+  its own runs alone. Environment images, thread stacks, OS caches,
+  allocator overhead, staging buffers and driver memory are separate.
+- `device_open_ns` measures opening the device and upload queue.
+  `read_prepare_upload_ns` measures the material loop on the caller,
+  including intermediate fence waits and excluding device creation.
+  Work that overlaps device creation does not add to this interval.
+- `environment_parallel` reports whether a worker started.
+  `environment_wait_ns` measures the join or serial preparation.
+  `setup_ns.renderer` also includes the final upload flush and
+  pipeline creation. All of these precede the warmup frame.
+
+Read `direct.setup.material_staging` for `copies`, `reused` and
+`peak_retained_bytes`. Only the current startup upload can reuse these
+buffers. A successful [fence wait](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management)
+makes a batch eligible. A failed signal or wait leaves it under the
+existing queue lifetime guard. The next upload must match the exact
+[copy footprint size](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-getcopyablefootprints),
+including padding. Each copy uses the new texture's layout. Idle
+buffers are capped at 8 MiB each and 32 MiB total, charged in 64 KiB
+units. This cap excludes the active batch. The last flush releases the
+pool before pipeline creation. Mesh, wind, sky, ambient and readback
+buffers keep their own lifetimes.
+
 See [constant normal maps](forest-canopy.md) for the distinction between
 source bytes, bytes sent to textures and memory reported by DXGI.
+
+#### Original worker comparison
 
 Compare dedicated Windows x64 release builds at `1592e0b` and with
 this change on an i5-13500 and RTX 4070 Ti (621.47). Use
@@ -677,7 +708,77 @@ cargo test --frozen --release compare_materials_to_the_reference_mip_walk -- --i
 
 The test checks both presets against the reference mip visitor,
 including all three plane digests and the order of material metadata.
-It also exercises upload cancellation and two bad region digests.
+It also checks device creation failure, upload cancellation and the
+first reported error when several entries have bad checksums.
+On Windows with Graphics Tools, run the WARP tests from `rhi/d3d12`.
+
+```text
+cargo test --frozen --release --features forest --lib forest::scene::normal_tests -- --ignored --test-threads=1
+```
+
+#### Overlap and staging comparison
+
+We compared a Windows x64 release build of `eef9c1f` with two alternatives
+on the same i5-13500 and RTX 4070 Ti (621.47). Both start the layered
+read and the environment early and reuse retired staging buffers.
+Keeping the verified array in CPU memory until its directory position
+reserves about 64 MiB of the 96 MiB window in Full. Transferring it
+first frees that space for the remaining reads and requires restoring
+descriptor slots before building the tables.
+
+Use `--quality full creek --backend native --size hd trace PACK queued 16 walk`
+with the Fir Creek scene and effects, then repeat in Lean. Start a
+fresh process for each observation. Rotate the launch order in groups of three.
+Each process uses the same TVF, shader artifact, adapter and camera.
+Leave OS and driver caches intact. Report medians of
+`setup_ns.before_warmup + warmup.cpu_ns.frame` through GPU completion,
+and sampled peak process working set. This interval excludes process
+launch and presentation. Wins compare early transfer with the original
+within a group.
+
+Use a low-priority launcher. The default rows allow Windows to assign
+all 20 logical CPUs. The constrained rows allow only logical CPUs
+12–19. Both cases use five material workers. Start each group with
+the same primed pipeline library for its preset. We observed compiler
+activity during one constrained launch. All runs are included.
+
+| CPU affinity | Preset | Groups | Original ms | Keep on CPU ms | Transfer first ms | Peak working set MiB, original → transfer first | Wins |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | Full | 6 | 653.8 | 568.1 | 501.6 | 427.9 → 392.2 | 6 / 6 |
+| Default | Lean | 6 | 546.9 | 456.8 | 455.7 | 249.8 → 255.1 | 6 / 6 |
+| 8 logical CPUs | Full | 6 | 1393.7 | 988.4 | 1052.4 | 422.8 → 390.0 | 6 / 6 |
+| 8 logical CPUs | Lean | 6 | 1019.0 | 802.2 | 776.4 | 250.5 → 254.1 | 6 / 6 |
+
+We chose to transfer the array first. This gave the shortest Full
+median under default scheduling and the lowest Full peak working set
+in both configurations. Keeping it on the CPU produced a shorter Full
+median with restricted affinity but lost to the original in two of
+those six groups. The default Lean medians for the two alternatives were
+within 1.2 ms. Early transfer used about 5 MiB more than the original
+in that case.
+
+In the default runs, early transfer reused buffers for 45 of 103
+copies in Full and 18 of 103 in Lean. Median time in the material
+loop went from 271.5 to 173.9 ms in Full and 172.6 to 125.4 ms in
+Lean. These timings measure scheduling and reuse together.
+
+Two additional Full pairs started with empty application pipeline
+libraries. Early transfer took 581 and 480 ms, versus 635 and 615 ms
+for the original. Pipeline creation in the selected build took
+107 ms in one run and 4 ms in the other. This small check leaves
+OS and driver caches intact.
+
+We also compared pixels in separate 1280 × 720 captures. Both
+alternatives matched the reference digest and every decoded pixel
+for Full and Lean stills at tick 146 and for three consecutive frames
+with temporal wind and split particles. That gives ten matching pairs.
+
+An earlier instrumented trial on `86f256b` compared the same early
+reads with one or two outstanding upload batches, without buffer reuse.
+The Full medians in two four-pair runs were 557 → 556 ms and
+514 → 521 ms. We kept the 48 MiB submission threshold and
+wait for each batch before reusing any buffer. Retest on lower-core
+CPUs, other GPUs and cold storage before generalizing these results.
 
 ### First-frame mesh batches
 

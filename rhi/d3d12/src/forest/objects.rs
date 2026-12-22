@@ -112,8 +112,19 @@ impl Texture {
         desc: D3D12_RESOURCE_DESC,
         bytes: &[u8],
     ) -> Result<Self> {
+        Self::sampled_with(device, slot, desc, |texture, slot| {
+            texture.upload(device, slot, bytes)
+        })
+    }
+    #[cfg(any(feature = "forest", feature = "compat-probe"))]
+    pub fn sampled_with(
+        device: &ID3D12Device,
+        slot: &mut Slot,
+        desc: D3D12_RESOURCE_DESC,
+        copy: impl FnOnce(&Self, &mut Slot) -> Result<()>,
+    ) -> Result<Self> {
         let texture = Self::new(device, desc, D3D12_RESOURCE_STATE_COPY_DEST, None)?;
-        texture.upload(device, slot, bytes)?;
+        copy(&texture, slot)?;
         transition(
             &slot.list,
             &texture.raw,

@@ -87,7 +87,7 @@ fn layer_mips(
     Ok(())
 }
 
-fn material_plans(pack: &Pack, lean: bool) -> Result<impl Iterator<Item = Plan<'_>>> {
+fn material_plans(pack: &Pack, lean: bool) -> Result<impl Iterator<Item = Plan<'_>> + Clone> {
     let materials = &pack.index.materials;
     ensure!(
         materials.values().map(|m| m.region.length).sum::<u64>() <= SURFACE_BUDGET,

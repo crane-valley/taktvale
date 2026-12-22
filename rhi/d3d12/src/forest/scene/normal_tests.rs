@@ -28,6 +28,15 @@ fn upload_surfaces() -> Result<Upload> {
         ("shared", &white, &neutral[..80]),
         ("control", &white, &control[..]),
     ] {
+        if key == "shared" {
+            let stats = &upload.inner.resources.staging.stats;
+            assert_eq!(
+                (stats.copies, stats.reused, stats.peak_retained_bytes),
+                (6, 0, 0)
+            );
+            upload.flush()?;
+            upload.inner.queue.start()?;
+        }
         upload.material(Material {
             key,
             side: 8,
@@ -45,6 +54,11 @@ fn upload_surfaces() -> Result<Upload> {
         maps: [&neutral; 3],
         flags: [0; 16],
     })?;
+    // Five full-size single-layer planes were retired by the first
+    // flush. The constant and array footprints must not alias them.
+    let stats = &upload.inner.resources.staging.stats;
+    assert_eq!((stats.copies, stats.reused), (14, 5));
+    assert_eq!(stats.peak_retained_bytes, 6 * 65536);
     Ok(upload)
 }
 
@@ -54,7 +68,7 @@ fn shared_flat_normals_preserve_layers_distinct_mips_and_source_bytes() -> Resul
     let mut upload = upload_surfaces()?;
     upload.flush()?;
     assert_eq!(upload.inner.platform.check_messages()?, 0);
-    let assets = &upload.inner.resources;
+    let assets = &upload.inner.resources.assets;
     assert_eq!(assets.bytes, 8 * 3 * 80);
     assert_eq!(assets.flat_maps, 2);
     assert_eq!(assets.normal_bytes_saved, 2 * 80 - 16);
@@ -79,6 +93,33 @@ fn shared_flat_normals_preserve_layers_distinct_mips_and_source_bytes() -> Resul
     Ok(())
 }
 
+#[test]
+#[ignore = "run with Windows Graphics Tools on the software adapter"]
+fn failed_material_cannot_submit_a_partially_reused_batch() -> Result<()> {
+    let mut upload = upload_surfaces()?;
+    upload.flush()?;
+    upload.inner.queue.start()?;
+    let before = upload.inner.resources.staging.stats.reused;
+    let bytes = rgb565(0xf800);
+    let error = upload
+        .material(Material {
+            key: "short",
+            side: 8,
+            mips: 2,
+            layers: 1,
+            maps: [&bytes, &bytes, &bytes[..79]],
+            flags: [0; 16],
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("80 packed bytes"));
+    assert_eq!(upload.inner.resources.staging.stats.reused, before + 1);
+    let error = tests::offscreen(upload)
+        .err()
+        .context("Submitted a failed upload")?;
+    assert_eq!(error.to_string(), "Discard the failed forest upload");
+    Ok(())
+}
+
 fn triangle() -> Arc<Vec<u8>> {
     let mut page = vec![];
     // The UV scale forces minification to the final mip in the centre.
@@ -95,7 +136,14 @@ fn triangle() -> Arc<Vec<u8>> {
 #[test]
 #[ignore = "run with Windows Graphics Tools on the software adapter"]
 fn bound_shared_normal_matches_an_equivalent_full_mip_chain() -> Result<()> {
-    let mut creek = tests::offscreen(upload_surfaces()?)?;
+    let mut upload = upload_surfaces()?;
+    upload.order_materials_by_key();
+    let assets = &upload.inner.resources.assets;
+    assert_eq!(assets.by_name["control"], 0);
+    assert_eq!(assets.by_name["owner"], 2);
+    assert_eq!(assets.by_name["shared"], 3);
+    assert_eq!(assets.sets[3].normal_source, 2);
+    let mut creek = tests::offscreen(upload)?;
     let page = triangle();
     let instances: Vec<u8> = [
         1., 0., 0., 0., 0., 1., 0., 3., 0., 0., 1., 0., 1., 1., 1., 2.,

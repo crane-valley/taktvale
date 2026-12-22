@@ -94,27 +94,20 @@ const MAX_WORKERS: usize = 5;
 pub(in super::super) struct LoadStats {
     pub workers: usize,
     pub peak: u64,
+    pub early_ground: bool,
 }
 
-pub(in super::super) fn materials(
+pub(in super::super) fn materials<T>(
     pack: &Pack,
     lean: bool,
     available: usize,
-    upload: impl FnMut(Material<'_>) -> Result<()>,
-) -> Result<LoadStats> {
-    load(pack, lean, available.min(MAX_WORKERS), upload)
-}
-
-fn load(
-    pack: &Pack,
-    lean: bool,
-    workers: usize,
-    mut upload: impl FnMut(Material<'_>) -> Result<()>,
-) -> Result<LoadStats> {
+    open: impl FnOnce() -> Result<T>,
+    mut upload: impl FnMut(&mut T, Material<'_>) -> Result<()>,
+) -> Result<(T, LoadStats)> {
     let plans = material_plans(pack, lean)?;
-    let stats = prefetch(plans, workers, &mut upload)?;
+    let ready = prefetch(plans, available.min(MAX_WORKERS), open, &mut upload)?;
     check_bindings(pack)?;
-    Ok(stats)
+    Ok(ready)
 }
 
 fn fits(reserved: u64, bytes: u64) -> bool {
@@ -123,13 +116,20 @@ fn fits(reserved: u64, bytes: u64) -> bool {
     reserved == 0 || bytes <= PREFETCH_BYTES.saturating_sub(reserved)
 }
 
+// The four ground layers share a repack. Oversized jobs still run alone
+// at their directory position.
+fn ahead<'a>(mut plans: impl Iterator<Item = Plan<'a>>) -> Option<Plan<'a>> {
+    plans.find(|plan| plan.layers() > 1 && peak_bytes(*plan) <= PREFETCH_BYTES)
+}
+
 type Job<'a> = (Plan<'a>, mpsc::SyncSender<Result<Prepared<'a>>>);
 
-fn prefetch<'a>(
-    plans: impl Iterator<Item = Plan<'a>>,
+fn prefetch<'a, T>(
+    plans: impl Iterator<Item = Plan<'a>> + Clone,
     requested: usize,
-    upload: &mut impl FnMut(Material<'_>) -> Result<()>,
-) -> Result<LoadStats> {
+    open: impl FnOnce() -> Result<T>,
+    upload: &mut impl FnMut(&mut T, Material<'_>) -> Result<()>,
+) -> Result<(T, LoadStats)> {
     let (send, recv) = mpsc::sync_channel::<Job<'a>>(requested + 1);
     let waiting = Mutex::new(recv);
     let cancel = AtomicBool::new(false);
@@ -159,35 +159,72 @@ fn prefetch<'a>(
                 workers += 1;
             }
             if workers == 0 {
+                let mut owner = open()?;
                 let mut peak = 0;
                 for plan in plans {
                     peak = peak.max(peak_bytes(plan));
-                    upload(Prepared::new(plan)?.material())?;
+                    upload(&mut owner, Prepared::new(plan)?.material())?;
                 }
-                return Ok(LoadStats { workers, peak });
+                return Ok((
+                    owner,
+                    LoadStats {
+                        workers,
+                        peak,
+                        early_ground: false,
+                    },
+                ));
             }
+            let issue = |plan| {
+                let (done, result) = mpsc::sync_channel(1);
+                send.send((plan, done))
+                    .map_err(|_| anyhow::anyhow!("Material workers stopped"))?;
+                Ok::<_, anyhow::Error>(result)
+            };
+            let priority = ahead(plans.clone());
             let mut plans = plans.peekable();
-            let mut reserved = 0;
-            let mut peak = 0;
+            let first = priority.or_else(|| plans.peek().copied());
+            let result = first.map(issue).transpose()?;
+            let mut owner = open()?;
+            let mut reserved = first.map_or(0, peak_bytes);
+            let mut peak = reserved;
+            let mut ground_error = None;
+            if let Some(result) = result {
+                if priority.is_some() {
+                    // Transfer the verified array first, freeing its CPU budget.
+                    // A failed check must still wait for earlier directory entries.
+                    match result.recv().context("Ground worker stopped")? {
+                        Ok(ready) => upload(&mut owner, ready.material())?,
+                        Err(error) => ground_error = Some(error),
+                    }
+                    reserved = 0;
+                } else {
+                    plans.next();
+                    pending.push_back((reserved, result));
+                }
+            }
             loop {
                 while pending.len() < workers + 1 {
                     let Some(&next) = plans.peek() else { break };
+                    if priority.is_some() && next.layers() > 1 {
+                        if ground_error.is_some() {
+                            break;
+                        }
+                        plans.next();
+                        continue;
+                    }
                     let bytes = peak_bytes(next);
                     if !fits(reserved, bytes) {
                         break;
                     }
-                    let (done, result) = mpsc::sync_channel(1);
-                    send.send((plans.next().expect("Peeked material"), done))
-                        .map_err(|_| anyhow::anyhow!("Material workers stopped"))?;
-                    pending.push_back((bytes, result));
+                    pending.push_back((bytes, issue(plans.next().expect("Peeked material"))?));
                     reserved += bytes;
                     peak = peak.max(reserved);
                 }
                 let Some((bytes, result)) = pending.pop_front() else {
                     break;
                 };
-                // Results and errors reach the GPU owner in original plan order.
                 upload(
+                    &mut owner,
                     result
                         .recv()
                         .context("Material worker stopped")??
@@ -195,8 +232,18 @@ fn prefetch<'a>(
                 )?;
                 reserved -= bytes;
             }
+            if let Some(error) = ground_error {
+                return Err(error);
+            }
             debug_assert_eq!(reserved, 0);
-            Ok(LoadStats { workers, peak })
+            Ok((
+                owner,
+                LoadStats {
+                    workers,
+                    peak,
+                    early_ground: priority.is_some(),
+                },
+            ))
         })();
         cancel.store(true, Ordering::Release);
         drop(pending);
@@ -211,6 +258,32 @@ mod tests {
     use anyhow::bail;
     use sha2::{Digest, Sha256};
     use std::path::PathBuf;
+
+    fn load(
+        pack: &Pack,
+        lean: bool,
+        workers: usize,
+        mut upload: impl FnMut(Material<'_>) -> Result<()>,
+    ) -> Result<LoadStats> {
+        materials(pack, lean, workers, || Ok(()), |_, m| upload(m)).map(|(_, stats)| stats)
+    }
+
+    #[test]
+    fn the_owner_stays_local_even_without_work() -> Result<()> {
+        let thread = thread::current().id();
+        for workers in [0, 1, MAX_WORKERS] {
+            let (owner, stats) = prefetch(
+                std::iter::empty(),
+                workers,
+                || Ok(std::rc::Rc::new(thread::current().id())),
+                &mut |_, _| unreachable!(),
+            )?;
+            assert_eq!(*owner, thread);
+            assert_eq!(stats.peak, 0);
+            assert!(!stats.early_ground);
+        }
+        Ok(())
+    }
 
     #[test]
     fn separate_chains_skip_their_own_top_mip() {
@@ -266,14 +339,34 @@ mod tests {
                     ));
                     Ok(())
                 })?;
+                if report.early_ground {
+                    let slot = expected.iter().position(|m| m.2 == 4).unwrap();
+                    assert_eq!(actual[0].2, 4);
+                    actual[..=slot].rotate_left(1);
+                }
                 assert_eq!(actual, expected);
                 assert_eq!(report.workers, workers);
+                assert_eq!(
+                    report.early_ground,
+                    workers > 0 && ahead(material_plans(&pack, lean)?).is_some()
+                );
                 if workers == 0 {
                     single = report.peak;
                 }
                 assert!(report.peak <= single.max(PREFETCH_BYTES));
             }
         }
+        let error = materials(
+            &pack,
+            false,
+            MAX_WORKERS,
+            || bail!("device failed"),
+            |_: &mut (), _| unreachable!(),
+        )
+        .err()
+        .context("Unexpected device success")?;
+        assert_eq!(error.to_string(), "device failed");
+
         let mut calls = 0;
         let error = load(&pack, false, MAX_WORKERS, |_| {
             calls += 1;
@@ -285,6 +378,15 @@ mod tests {
         assert_eq!(error.to_string(), "stop uploader");
 
         let mut invalid = Pack::open(&path)?;
+        // Corrupt the early read as well as two earlier directory entries.
+        // Its completion time must not change which error reaches the owner.
+        invalid
+            .index
+            .materials
+            .get_mut("trail")
+            .context("Missing ground")?
+            .region
+            .digest = "0".repeat(64);
         let keys = material_plans(&invalid, true)?
             .take(3)
             .map(|plan| plan.key.to_owned())

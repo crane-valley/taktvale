@@ -2,6 +2,10 @@
 //! queue submission, and resource lifetime through the completion fence.
 
 mod layout;
+#[cfg(feature = "forest")]
+mod staging;
+#[cfg(feature = "forest")]
+pub(crate) use staging::{MaterialStaging, StagingStats};
 
 use std::{ffi::c_void, mem::ManuallyDrop, ptr};
 
@@ -19,12 +23,7 @@ pub(crate) fn upload(
     count: u32,
     packed: &[u8],
 ) -> Result<ID3D12Resource> {
-    let mut upload = TextureUpload::new(device, dest, first, count, packed.len())?;
-    // SAFETY: This staging allocation has never been submitted.
-    unsafe {
-        upload.record(list, packed)?;
-    }
-    Ok(upload.buffer)
+    TextureUpload::new(device, dest, first, count, packed.len())?.record_once(list, packed)
 }
 
 pub(crate) struct TextureUpload {
@@ -46,6 +45,17 @@ impl TextureUpload {
         count: u32,
         bytes: usize,
     ) -> Result<Self> {
+        Self::with_buffer(device, dest, first, count, bytes, |_| None)
+    }
+
+    fn with_buffer(
+        device: &ID3D12Device,
+        dest: &ID3D12Resource,
+        first: u32,
+        count: u32,
+        bytes: usize,
+        take: impl FnOnce(u64) -> Option<ID3D12Resource>,
+    ) -> Result<Self> {
         let layout = Layout::query(device, dest, first, count)?;
         ensure!(
             bytes == layout.packed_bytes(),
@@ -53,17 +63,31 @@ impl TextureUpload {
             layout.packed_bytes(),
             bytes
         );
-        let buffer = staging_buffer(
-            device,
-            &layout,
-            D3D12_HEAP_TYPE_UPLOAD,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-        )?;
+        let buffer = match take(layout.staging_bytes()) {
+            Some(buffer) => buffer,
+            None => staging_buffer(
+                device,
+                &layout,
+                D3D12_HEAP_TYPE_UPLOAD,
+                D3D12_RESOURCE_STATE_GENERIC_READ,
+            )?,
+        };
         Ok(Self {
             dest: dest.clone(),
             layout,
             buffer,
         })
+    }
+
+    fn record_once(
+        mut self,
+        list: &ID3D12GraphicsCommandList,
+        packed: &[u8],
+    ) -> Result<ID3D12Resource> {
+        // SAFETY: Both callers supply a fresh allocation or remove one from
+        // the same device's retired batch. The caller holds it until completion.
+        unsafe { self.record(list, packed)? };
+        Ok(self.buffer)
     }
 
     /// # Safety

@@ -1,45 +1,55 @@
-//! Prepare CPU geometry while the calling thread owns device and texture uploads.
+//! Run independent CPU work alongside startup on the device owner.
 use anyhow::{Result, anyhow};
 use std::{thread, time::Instant};
 
 pub(super) struct Ready<G, S> {
-    pub device: G,
-    pub stream: S,
+    pub owner: G,
+    pub prepared: S,
     pub parallel: bool,
     pub wait_ns: u128,
 }
 
-// Reserve the calling thread and any stream worker before scheduling materials.
+pub(super) enum Task {
+    Stream,
+    Environment,
+}
+
 pub(super) fn run<G, S: Send>(
-    threads: usize,
+    task: Task,
+    available: usize,
     prepare: impl Fn() -> Result<S> + Sync,
     upload: impl FnOnce(usize) -> Result<G>,
 ) -> Result<Ready<G, S>> {
     thread::scope(|scope| {
-        let worker = if threads > 1 {
+        // Leave at least one material worker to overlap reads with device creation.
+        let (name, reserve) = match task {
+            Task::Stream => ("stream", 0),
+            Task::Environment => ("environment", 1),
+        };
+        let worker = if available > reserve {
             thread::Builder::new()
-                .name("fir-creek-stream".into())
+                .name(format!("fir-creek-{name}"))
                 .spawn_scoped(scope, &prepare)
                 .ok()
         } else {
             None
         };
         let parallel = worker.is_some();
-        let device = upload(threads.saturating_sub(1 + usize::from(parallel)));
+        let device = upload(available - usize::from(parallel));
         let wait = Instant::now();
         // Join even on upload failure. Preserve the device error in that case.
-        let (device, stream) = if let Some(worker) = worker {
-            let stream = worker.join();
+        let (owner, prepared) = if let Some(worker) = worker {
+            let result = worker.join();
             (
                 device?,
-                stream.map_err(|_| anyhow!("Forest stream preparation panicked"))??,
+                result.map_err(|_| anyhow!("Forest {name} preparation panicked"))??,
             )
         } else {
             (device?, prepare()?)
         };
         Ok(Ready {
-            device,
-            stream,
+            owner,
+            prepared,
             parallel,
             wait_ns: wait.elapsed().as_nanos(),
         })
@@ -61,18 +71,18 @@ mod tests {
             assert!(uploaded.load(Ordering::Relaxed));
             Ok(7)
         };
-        let result = run(1, prepared, |workers| {
+        let result = run(Task::Stream, 0, prepared, |workers| {
             assert_eq!(workers, 0);
             Err::<(), _>(anyhow!("upload failed"))
         });
         assert_eq!(result.err().unwrap().to_string(), "upload failed");
-        let ready = run(1, prepared, |workers| {
+        let ready = run(Task::Stream, 0, prepared, |workers| {
             assert_eq!(workers, 0);
             uploaded.store(true, Ordering::Relaxed);
             Ok(5)
         })?;
         assert!(!ready.parallel);
-        assert_eq!((ready.device, ready.stream), (5, 7));
+        assert_eq!((ready.owner, ready.prepared), (5, 7));
         Ok(())
     }
 
@@ -81,7 +91,8 @@ mod tests {
         let owner = thread::current().id();
         let budget = Cell::new(0);
         let ready = run(
-            4,
+            Task::Stream,
+            3,
             || Ok(thread::current().id()),
             |workers| {
                 assert_eq!(thread::current().id(), owner);
@@ -90,8 +101,25 @@ mod tests {
             },
         )?;
         assert!(ready.parallel);
-        assert_ne!(ready.stream, owner);
+        assert_ne!(ready.prepared, owner);
         assert_eq!(budget.get(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn environment_preserves_the_last_material_worker() -> Result<()> {
+        let owner = thread::current().id();
+        for available in 0..=3 {
+            let ready = run(
+                Task::Environment,
+                available,
+                || Ok(thread::current().id()),
+                Ok,
+            )?;
+            assert_eq!(ready.parallel, available > 1);
+            assert_eq!(ready.prepared == owner, !ready.parallel);
+            assert_eq!(ready.owner + usize::from(ready.parallel), available);
+        }
         Ok(())
     }
 
@@ -102,13 +130,13 @@ mod tests {
             completed.store(true, Ordering::Relaxed);
             Err::<(), _>(anyhow!("bad mesh"))
         };
-        let result = run(2, prepare, |workers| {
+        let result = run(Task::Stream, 1, prepare, |workers| {
             assert_eq!(workers, 0);
             Err::<(), _>(anyhow!("device failed"))
         });
         assert_eq!(result.err().unwrap().to_string(), "device failed");
         assert!(completed.load(Ordering::Relaxed));
-        let result = run(2, prepare, |_| Ok(()));
+        let result = run(Task::Stream, 1, prepare, |_| Ok(()));
         assert_eq!(result.err().unwrap().to_string(), "bad mesh");
     }
 }
