@@ -630,6 +630,7 @@ fn warp_retires_valley_districts_and_preserves_the_previous_scene_on_bad_input()
     }
     stage.replace_valley(&b, [20, -40])?;
     assert_eq!(stage.capture(&view)?, after);
+    assert!(stage.replace_painted(&a).is_err());
     for _ in 0..=IN_FLIGHT {
         stage.replace_valley(&b, [20, -40])?;
         stage.replace_valley(&a, [-20, 0])?;
@@ -637,10 +638,24 @@ fn warp_retires_valley_districts_and_preserves_the_previous_scene_on_bad_input()
     assert_eq!(stage.capture(&view)?, before);
     assert_eq!(stage.finish()?, 0);
     drop(stage);
+    let mut trail = open(&a, Shading::Painted, 0)?;
+    let camp = trail.capture(&view)?;
+    assert!(trail.replace_valley(&b, [0, 0]).is_err());
+    for bad in [&[][..], &b[1..]] {
+        assert!(trail.replace_painted(bad).is_err());
+        assert_eq!(trail.capture(&view)?, camp);
+    }
+    trail.replace_painted(&b)?;
+    assert_ne!(trail.capture(&view)?, camp);
+    trail.replace_painted(&a)?;
+    assert_eq!(trail.capture(&view)?, camp);
+    assert_eq!(trail.finish()?, 0);
+    drop(trail);
     for (shading, side) in [(Shading::Linear, 0), (start, 128)] {
         let mut fixed = open(&a, shading, side)?;
         let original = fixed.capture(&view)?;
         assert!(fixed.replace_valley(&b, [20, -40]).is_err());
+        assert!(fixed.replace_painted(&b).is_err());
         assert_eq!(fixed.capture(&view)?, original);
         assert_eq!(fixed.finish()?, 0);
     }

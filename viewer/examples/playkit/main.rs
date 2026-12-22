@@ -6,6 +6,7 @@ mod field;
 mod notices;
 mod payload;
 mod ridgewater;
+mod road;
 mod workshop;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -32,7 +33,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -116,12 +117,14 @@ fn programs(
     let field_camera = [("viewer/ridgewater", &["taktvale-ridgewater"][..])];
     let timber = [("viewer/timber-crossing", &["taktvale-crossing"][..])];
     let bellback = [("viewer/bellback", &["taktvale-bellback"][..])];
+    let road = [bellback[0], ("action", &["taktvale-party"][..])];
     let workshop = [bellback[0], ("tools/strikes", &["taktvale-strike"][..])];
     let tools = match woodland {
         Some(creek::Backend::Native) => &native_creek[..],
         Some(creek::Backend::Reference) => &creek[..],
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
         None if matches!(product, Product::Crossing) => &timber[..],
+        None if matches!(product, Product::Road) => &road[..],
         None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
         None => &PROGRAMS[..],
@@ -137,6 +140,8 @@ fn programs(
             &["--bin", "taktvale-fir-creek"]
         } else if woodland.is_some() {
             &["--bin", "taktvale-3d"]
+        } else if folder == "action" && matches!(product, Product::Road) {
+            &["--bin", "taktvale-party"]
         } else {
             &["--bins"]
         };
@@ -238,6 +243,7 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 
 enum Product {
     Bellback,
+    Road,
     Workshop,
     Crossing,
     Ridgewater,
@@ -250,6 +256,7 @@ impl Product {
         matches!(
             self,
             Self::Bellback
+                | Self::Road
                 | Self::Workshop
                 | Self::Crossing
                 | Self::Ridgewater
@@ -262,6 +269,7 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
     if let [flag, dir] = args
         && (flag == "--timber-crossing"
             || flag == "--ridgewater"
+            || flag == "--beacon-road"
             || flag == "--bellback"
             || flag == "--bellback-workshop")
     {
@@ -271,7 +279,9 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         );
         return Ok((
             Path::new(dir),
-            if flag == "--bellback" {
+            if flag == "--beacon-road" {
+                Product::Road
+            } else if flag == "--bellback" {
                 Product::Bellback
             } else if flag == "--bellback-workshop" {
                 Product::Workshop
@@ -312,7 +322,11 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     }
     .context("Missing project root")?;
     let (mesh, studio, woodland) = match &product {
-        Product::Ridgewater | Product::Crossing | Product::Bellback | Product::Workshop => {
+        Product::Ridgewater
+        | Product::Crossing
+        | Product::Bellback
+        | Product::Workshop
+        | Product::Road => {
             ensure!(cfg!(windows), "Build the stage kit on Windows x64");
             ensure!(
                 env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
@@ -348,6 +362,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let bellback = workshop || matches!(product, Product::Bellback);
     let crossing = matches!(product, Product::Crossing);
     let camera = matches!(product, Product::Ridgewater);
+    let road = matches!(product, Product::Road);
     match product {
         Product::Bellback | Product::Workshop => {
             manifest["bellback"] = bellback::install(root, &stage)?;
@@ -355,6 +370,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
                 manifest["workshop"] = workshop::install(root, &stage, out)?;
             }
         }
+        Product::Road => manifest["beacon_road"] = road::install(root, &stage)?,
         Product::Ridgewater => manifest["ridgewater"] = ridgewater::install(root, &stage)?,
         Product::Crossing => manifest["timber_crossing"] = crossing::install(root, &stage)?,
         Product::Valley(assets, _) => {
@@ -384,7 +400,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if workshop {
+    let label = if road {
+        "beacon-road"
+    } else if workshop {
         "bellback-workshop"
     } else if bellback {
         "bellback"
@@ -413,7 +431,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    if bellback {
+    if road {
+        road::exercise(&installed, out)?;
+    } else if bellback {
         bellback::exercise(&installed, out)?;
         if workshop {
             workshop::exercise(&installed, out)?;
@@ -450,7 +470,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --beacon-road, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

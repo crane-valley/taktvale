@@ -240,8 +240,9 @@ fn separate_flex_weights_preserve_anchors_and_the_rest_of_the_rig() -> Result<()
             let active = game.prepare(&play, game.scene.camera, game.scene.size)?;
             let mut changed = false;
             assert_eq!(reference.batch.poses.len(), active.batch.poses.len());
-            let old = reference.batch.poses.chunks_exact(112);
-            let new = active.batch.poses.chunks_exact(112);
+            assert!(active.batch.poses.len().is_multiple_of(112));
+            let old = reference.batch.poses.as_chunks::<112>().0.iter();
+            let new = active.batch.poses.as_chunks::<112>().0;
             for ((a, b), draw) in old.zip(new).zip(&active.models.draws) {
                 if a != b {
                     changed = true;
@@ -290,9 +291,9 @@ fn dust_follows_support_edges_and_reconstructs_without_render_history() -> Resul
         assert!(a.particles.len() <= PLAYERS * 26 * 6 * 40);
         assert!(a.particles.len().is_multiple_of(6 * 40));
         let mut previous = f32::INFINITY;
-        for quad in a.particles.chunks_exact(6 * 40) {
+        for quad in a.particles.as_chunks::<{ 6 * 40 }>().0 {
             let mut center = V::default();
-            for vertex in quad.chunks_exact(40) {
+            for vertex in quad.as_chunks::<40>().0 {
                 let read =
                     |n: usize| f32::from_le_bytes(vertex[n * 4..n * 4 + 4].try_into().unwrap());
                 assert!((0..10).all(|i| read(i).is_finite()));

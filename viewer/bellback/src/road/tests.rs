@@ -1,0 +1,130 @@
+use super::*;
+use std::{env, fs, path::PathBuf};
+use taktvale_action::frontier::campaign::{Manifest, sample};
+
+struct Sandbox(PathBuf);
+impl Sandbox {
+    fn new(name: &str) -> Result<Self> {
+        let path = env::temp_dir().join(format!("beacon road {name} {}", std::process::id()));
+        fs::create_dir(&path)?;
+        let dir = Self(path);
+        files::write(&dir.0, "campaign.json", sample::MANIFEST)?;
+        let guide = Manifest::read(sample::MANIFEST).unwrap();
+        for (name, mission) in guide.files().zip(sample::templates().unwrap()) {
+            files::write(&dir.0, &name, &serde_json::to_vec(&mission)?)?;
+        }
+        Ok(dir)
+    }
+}
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_held_expedition_rejoins_the_same_world_and_completed_route() -> Result<()> {
+    let s = Sandbox::new("hold")?;
+    let (book, _) = files::load(&s.0)?;
+    let open = || Road::new(Progress::new(&book));
+    let cut = s.0.join("cut");
+    let later = s.0.join("continue");
+    let direct = s.0.join("unbroken");
+    let mid = practice(open(), &Tour::read("spark,quarry", Some(1000))?, 0, &cut)?;
+    assert_eq!(mid["board"]["held_at"], 1000);
+    assert_eq!(mid["rewards"], json!([1, 1, 1, 1]));
+    let mut held = files::open(&book, None, Some(&cut))?;
+    assert!(!held.cycle(true));
+    assert!(held.select("ford").is_err());
+    assert_eq!(held.departure()?.1.boundary(), 1000);
+    assert!(Tour::read("quarry", Some(1000))?.target(0, 1000).is_err());
+    let a = practice(held, &Tour::read("quarry,crown", None)?, 3, &later)?;
+    let b = practice(open(), &Tour::read("spark,quarry,crown", None)?, 1, &direct)?;
+    assert_eq!(a["complete"], true);
+    assert_eq!(a["head"], b["head"]);
+    assert_eq!(
+        fs::read(later.join("progress.json"))?,
+        fs::read(direct.join("progress.json"))?
+    );
+    assert_eq!(
+        fs::read(cut.join("active.json"))?,
+        fs::read(later.join("attempt-01-quarry/start.json"))?
+    );
+    assert!(files::open(&book, None, Some(&later))?.choice().is_none());
+    let bytes = fs::read(cut.join("active.json"))?;
+    fs::write(cut.join("active.json"), &bytes[..bytes.len() - 2])?;
+    assert!(files::open(&book, None, Some(&cut)).is_err());
+    fs::write(cut.join("active.json"), &bytes)?;
+    let mut marker: Value = serde_json::from_slice(&fs::read(cut.join("resume.json"))?)?;
+    marker["selected"] = json!("ford");
+    fs::write(cut.join("resume.json"), serde_json::to_vec(&marker)?)?;
+    assert!(files::open(&book, None, Some(&cut)).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_choice_and_the_supply_shortfall_survive_quit_without_starting() -> Result<()> {
+    let s = Sandbox::new("choose")?;
+    let mut guide: Value = serde_json::from_slice(sample::MANIFEST)?;
+    guide["chapters"][1]["fare"]["berries"] = json!(30);
+    fs::write(s.0.join("campaign.json"), serde_json::to_vec(&guide)?)?;
+    let (book, _) = files::load(&s.0)?;
+    let out = s.0.join("out");
+    practice(
+        Road::new(Progress::new(&book)),
+        &Tour::read("spark", None)?,
+        0,
+        &out,
+    )?;
+    let mut camp = files::open(
+        &book,
+        Some(&out.join("attempt-01-spark/progress.json")),
+        None,
+    )?;
+    assert_eq!(camp.id(), Some("quarry"));
+    assert!(camp.cycle(false));
+    assert_eq!(camp.id(), Some("ford"));
+    assert_eq!(camp.choice().unwrap()["ready"], false);
+    assert!(camp.departure().is_err());
+    let paused = s.0.join("pause");
+    fs::create_dir(&paused)?;
+    camp.close(&paused)?;
+    assert!(camp.close(&paused).is_err());
+    let mut restored = files::open(&book, None, Some(&paused))?;
+    assert_eq!(restored.report(), camp.report());
+    assert!(restored.cycle(true));
+    assert!(restored.departure().is_ok());
+    assert!(files::open(&book, Some(&out.join("progress.json")), Some(&paused)).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_failed_trip_can_retry_without_charging_the_depot_or_erasing_evidence() -> Result<()> {
+    let s = Sandbox::new("retry")?;
+    let first = s.0.join("mission-spark.json");
+    let mut mission: Value = serde_json::from_slice(&fs::read(&first)?)?;
+    mission["ticks"] = json!(2);
+    mission["controls"] = json!([]);
+    fs::write(first, serde_json::to_vec(&mission)?)?;
+    let (book, _) = files::load(&s.0)?;
+    let mut road = Road::new(Progress::new(&book));
+    let original = road.progress.encode();
+    for n in 1..=2 {
+        let (take, mut tape) = road.departure()?;
+        let mut control = Control::begin(&tape, 0, true)?;
+        control.turn(&mut tape, Some(Default::default()))?;
+        control.turn(&mut tape, None)?;
+        assert!(tape.trip.game().finished());
+        road.store(&s.0, &take, &tape, &control)?;
+        assert!(road.failed);
+        assert_eq!(road.progress.encode(), original);
+        assert_eq!(road.id(), Some("spark"));
+        let attempt = s.0.join(format!("attempt-{n:02}-spark"));
+        let report: Value = serde_json::from_slice(&fs::read(attempt.join("report.json"))?)?;
+        assert_eq!(report["manual"]["inputs"], 1);
+        assert_eq!(fs::read(attempt.join("progress.json"))?, original);
+        let terminal = WorldSave::read(&fs::read(attempt.join("save.json"))?).unwrap();
+        assert!(road.hold(terminal).is_err());
+    }
+    Ok(())
+}

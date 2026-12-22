@@ -6,6 +6,9 @@ Both routes end at the northern crown. The second expedition depends on
 the first one's cargo. Each expedition has its own terrain, supplies,
 encounter and return path.
 
+[Play the campaign](beacon-road.md) on Windows or use its headless
+practice command to hold a chapter and resume from the same input.
+
 ## Rehearse both routes
 
 Build the headless tool from the repository root with the pinned toolchain.
