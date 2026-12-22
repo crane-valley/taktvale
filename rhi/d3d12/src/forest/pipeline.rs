@@ -1,4 +1,4 @@
-use super::shader;
+use super::{library::Cache, shader};
 use crate::objects::model_input;
 use anyhow::{Context, Result, ensure};
 use std::mem::ManuallyDrop;
@@ -141,6 +141,7 @@ impl Pipeline {
             output,
             TileFilter::unbiased(tile_anisotropy),
             false,
+            &mut Cache::bypass("disabled"),
         )
     }
 
@@ -150,6 +151,7 @@ impl Pipeline {
         output: DXGI_FORMAT,
         tile: TileFilter,
         split_particles: bool,
+        cache: &mut Cache,
     ) -> Result<Self> {
         ensure!(
             (1..=16).contains(&tile.anisotropy),
@@ -177,12 +179,13 @@ impl Pipeline {
                     assert!(MSAA == 4);
                 }
                 remaining_samples = Some(
-                    graphics(device, &root, draw, 0b1100).context("Second particle sample pair")?,
+                    graphics(device, &root, draw, 0b1100, cache)
+                        .context("Second particle sample pair")?,
                 );
-                graphics(device, &root, draw, 0b0011)
+                graphics(device, &root, draw, 0b0011, cache)
             }
-            Some(draw) => graphics(device, &root, draw, u32::MAX),
-            None => simulate(device, &root),
+            Some(draw) => graphics(device, &root, draw, u32::MAX, cache),
+            None => simulate(device, &root, cache),
         }
         .with_context(|| format!("{pass:?} pipeline state"))?;
         Ok(Self {
@@ -239,6 +242,7 @@ fn graphics(
     root: &ID3D12RootSignature,
     draw: Draw,
     sample_mask: u32,
+    cache: &mut Cache,
 ) -> windows::core::Result<ID3D12PipelineState> {
     let stencil = D3D12_DEPTH_STENCILOP_DESC {
         StencilFailOp: D3D12_STENCIL_OP_KEEP,
@@ -309,9 +313,16 @@ fn graphics(
         },
         ..Default::default()
     };
-    // SAFETY: The live root signature, input descriptors, and static bytecode
-    // remain valid through the synchronous call.
-    let state = unsafe { device.CreateGraphicsPipelineState(&desc) };
+    let state = cache.state(|entry| {
+        // SAFETY: The root, inputs, bytecode and any library name remain valid
+        // through both synchronous paths using the same descriptor.
+        unsafe {
+            match entry {
+                Some((library, name)) => library.LoadGraphicsPipeline(name, &desc),
+                None => device.CreateGraphicsPipelineState(&desc),
+            }
+        }
+    });
     drop(ManuallyDrop::into_inner(desc.pRootSignature));
     state
 }
@@ -319,15 +330,23 @@ fn graphics(
 fn simulate(
     device: &ID3D12Device,
     root: &ID3D12RootSignature,
+    cache: &mut Cache,
 ) -> windows::core::Result<ID3D12PipelineState> {
     let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
         pRootSignature: ManuallyDrop::new(Some(root.clone())),
         CS: bytecode("simulate_effects"),
         ..Default::default()
     };
-    // SAFETY: The live root signature and static bytecode remain valid through
-    // the synchronous call.
-    let state = unsafe { device.CreateComputePipelineState(&desc) };
+    let state = cache.state(|entry| {
+        // SAFETY: The root, bytecode and any library name remain valid
+        // through both synchronous paths using the same descriptor.
+        unsafe {
+            match entry {
+                Some((library, name)) => library.LoadComputePipeline(name, &desc),
+                None => device.CreateComputePipelineState(&desc),
+            }
+        }
+    });
     drop(ManuallyDrop::into_inner(desc.pRootSignature));
     state
 }

@@ -2,6 +2,7 @@
 use crate::objects;
 pub use crate::queue::RetireCpu;
 pub use objects::MeshUploadCpu;
+mod library;
 mod pipeline;
 mod scene;
 mod shadow;
@@ -70,13 +71,25 @@ fn program_index(pass: Pass, view: usize, count: usize) -> usize {
     }
 }
 
-fn pipelines(
-    device: &ID3D12Device,
+#[derive(Clone, Copy)]
+struct Variant {
     full: bool,
     temporal: bool,
     split_particles: bool,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
-) -> Result<Vec<Pipeline>> {
+}
+
+fn pipelines(
+    device: &ID3D12Device,
+    variant: Variant,
+    cache: &mut library::Cache,
+) -> Result<(Vec<Pipeline>, Option<Pipeline>)> {
+    let Variant {
+        full,
+        temporal,
+        split_particles,
+        format,
+    } = variant;
     let mut programs = Vec::with_capacity(PROGRAMS.len() + SUN_CUTOUTS.len());
     for pass in PROGRAMS {
         anyhow::ensure!(
@@ -95,6 +108,7 @@ fn pipelines(
             format,
             TileFilter::unbiased(if full { 8 } else { 2 }),
             split_particles,
+            cache,
         )?);
     }
     if full {
@@ -105,15 +119,39 @@ fn pipelines(
                 format,
                 filter,
                 false,
+                cache,
             )?);
         }
     }
-    Ok(programs)
+    let accumulate = temporal
+        .then(|| {
+            Pipeline::for_scene(
+                device,
+                Pass::Accumulate,
+                format,
+                TileFilter::unbiased(2),
+                false,
+                cache,
+            )
+        })
+        .transpose()?;
+    Ok((programs, accumulate))
 }
 
 pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {
     let start = Instant::now();
-    let programs = pipelines(&platform.device, true, false, false, OUTPUT).inspect_err(|_| {
+    let variant = Variant {
+        full: true,
+        temporal: false,
+        split_particles: false,
+        format: OUTPUT,
+    };
+    let (programs, _) = pipelines(
+        &platform.device,
+        variant,
+        &mut library::Cache::bypass("disabled"),
+    )
+    .inspect_err(|_| {
         if let Err(e) = platform.check_messages() {
             eprintln!("{e:#}");
         }

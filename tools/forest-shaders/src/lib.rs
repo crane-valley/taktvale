@@ -34,6 +34,7 @@ fn derived(name: &str, bytes: &[u8]) -> Value {
 pub struct Artifacts {
     pub entries: Vec<String>,
     pub digest: String,
+    pub bytecode_key: [u8; 32],
 }
 
 fn run_dxc(command: &mut Command) -> Result<Output> {
