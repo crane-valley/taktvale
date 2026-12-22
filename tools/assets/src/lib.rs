@@ -2,6 +2,7 @@
 pub mod cook;
 pub mod impact;
 pub mod range;
+pub mod space;
 mod store;
 pub use store::{Status, Store};
 
@@ -158,6 +159,11 @@ struct Settings {
     scale: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     flip_v: Option<bool>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "space::present"
+    )]
+    space: Option<space::Convention>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -199,7 +205,28 @@ impl Description {
 
     fn validate(&self) -> Result<()> {
         canonical_uuid(&self.id).context("id")?;
-        ensure!(self.version == 1, "version must be 1");
+        match self.version {
+            1 => ensure!(
+                self.settings.space.is_none(),
+                "settings.space requires version 2"
+            ),
+            2 => {
+                ensure!(
+                    matches!(self.kind, AssetType::Mesh | AssetType::Scene),
+                    "Version 2 requires a mesh or scene"
+                );
+                ensure!(
+                    self.settings.scale.is_none(),
+                    "Use payload units instead of settings.scale"
+                );
+                self.settings
+                    .space
+                    .as_ref()
+                    .context("Version 2 requires settings.space")?
+                    .validate()?;
+            }
+            _ => anyhow::bail!("Unsupported description version"),
+        }
         ensure!(
             self.dependencies.len() <= MAX_DEPENDENCIES,
             "Too many dependencies"

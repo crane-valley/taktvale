@@ -1,0 +1,19 @@
+{
+  "flip_v": true,
+  "space": {
+    "producer": "fixture-1",
+    "exporter": "evaluated-1",
+    "authored": {
+      "axes": ["+x", "+z", "-y"],
+      "front": "+y",
+      "metres_per_unit": [1, 1],
+      "seconds_per_unit": [1, 24]
+    },
+    "payload": {
+      "axes": ["+x", "+z", "-y"],
+      "front": "+y",
+      "metres_per_unit": [1, 1],
+      "seconds_per_unit": [1, 24]
+    }
+  }
+}

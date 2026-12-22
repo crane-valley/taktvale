@@ -358,3 +358,42 @@ fn recipe_file_and_library_have_the_same_key() -> Result<()> {
     assert!(Recipe::open(&path).is_err());
     Ok(())
 }
+
+#[test]
+fn every_space_input_participates_in_the_key() -> Result<()> {
+    let tree = Fixture::new()?;
+    let profile: Value = serde_json::from_str(include_str!("../examples/space-settings.json"))?;
+    let mut doc = document(A, "mesh", b"tool", &[], profile);
+    doc["version"] = json!(2);
+    let tool = identity(b"sample");
+    let key = |d: Value| -> Result<CookKey> {
+        tree.put("source.json", d)?;
+        tree.open()?.cook_key(A, &recipe(&tool, &[]))
+    };
+    let original = key(doc.clone())?;
+    for (pointer, value) in [
+        ("/settings/space/producer", json!("source-2")),
+        ("/settings/space/exporter", json!("export-2")),
+        ("/settings/space/authored/axes/0", json!("-x")),
+        ("/settings/space/payload/axes/0", json!("-x")),
+        ("/settings/space/authored/front", json!("-y")),
+        ("/settings/space/payload/front", json!("-y")),
+        (
+            "/settings/space/authored/seconds_per_unit",
+            json!([1001, 30000]),
+        ),
+        (
+            "/settings/space/payload/seconds_per_unit",
+            json!([1001, 30000]),
+        ),
+        ("/settings/space/authored/metres_per_unit", json!([1, 100])),
+        ("/settings/space/payload/metres_per_unit", json!([1, 100])),
+        ("/settings/flip_v", json!(false)),
+    ] {
+        let mut changed = doc.clone();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        assert_ne!(key(changed)?, original, "{pointer}");
+    }
+    assert_eq!(key(doc)?, original);
+    Ok(())
+}

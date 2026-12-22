@@ -31,10 +31,18 @@ empty record, for example an agreed UTF-8 `{}` with no newline.
 The header ends with the number of assets in the closure. For each asset
 in ascending UUID order, the key encodes the canonical UUID, description
 version, type, source identity, settings and immediate dependency edges.
-Settings include their count and appear by field name. Numbers use their
-validated binary64 value. A missing or null setting is omitted. An explicitly
-provided setting stays explicit, including an explicit false or scale of
-one. Cookers may establish semantic defaults in a future key version.
+Settings include their count and appear by field name. Scale uses its
+validated binary64 value. Omit `flip_v` and `scale` when missing or null.
+Keep explicit values, even false and a scale of one. Cookers may establish semantic defaults in a future key version.
+
+A [version 2 description](SPACE.md) includes `space`. Encode its name,
+then `producer` and `exporter` as text, followed by `authored` and `payload`
+in that order. For each frame encode the three signed axes in array order
+and `front` as four text fields. Append the numerator and denominator
+of `metres_per_unit`, followed by those of `seconds_per_unit`, as four
+tagged u32 values. There are no nested field names in this fixed sequence.
+The existing description version tag separates this extension from the
+original settings. Recipe and cook key versions remain at 1.
 
 Edges include their count and appear in ascending dependency UUID order.
 Each carries the dependency UUID and its role from the recipe. Require one
@@ -44,8 +52,8 @@ source bytes, a role or the selected target changes the input stream.
 Both the root and dependency UUIDs participate, so byte-identical assets with
 different logical identities do not implicitly share a product.
 
-Use separate roots for common and client products. Version 1 descriptions
-do not classify edges by target, so the trial includes the full closure
+Use separate roots for common and client products. Neither description
+version assigns edges to targets. The trial includes the full closure
 and leaves unrelated valid graphs outside the key. Declare shader assets
 with type `shader`. A shader anywhere in the selected closure fails key
 derivation. A future shader recipe needs stage,

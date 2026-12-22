@@ -51,6 +51,12 @@ copies that payload once. The second revalidates the cache and reports
 zero transferred bytes. Replace `$store` in the last command with an
 empty, existing directory to check offline reuse.
 
+## Check coordinates and units
+
+Use [space-info and space-probe](SPACE.md) to check source and exported
+units, hierarchical transforms, contact markers and reflected surfaces.
+Start with the JSON fixture or export the optional Blender scene.
+
 ## Verify selected byte ranges
 
 Use [a range layout](examples/fir-creek-ranges.json) to give an agent a
@@ -187,9 +193,10 @@ dependency array index. Serialization omits absent settings. The
 graph checks every description for duplicate logical IDs, missing
 dependencies, cycles and conflicting lengths for a single digest
 before materialization.
-The optional settings are a numeric `scale` from 0.0001 through 10,000 and a boolean
-`flip_v`. No settings execute commands or select a path, URL, or
-backend. There are no importers in this tool.
+Version 1 allows a numeric `scale` from 0.0001 through 10,000 and a boolean
+`flip_v`. Both are optional. Version 2 supports meshes and scenes with
+explicit `settings.space`, optional `flip_v` and no numeric `scale`.
+Settings cannot execute commands or choose a path, URL or backend.
 
 The source identity contains `algorithm` set to `blake3-256`,
 `digest` with 64 lowercase hexadecimal characters, and `bytes`
@@ -238,5 +245,5 @@ and [hard links](https://doc.rust-lang.org/std/fs/fn.hard_link.html).
 Keep sources stable during registration. Each object is published
 independently. A failed graph request may leave verified objects in
 cache. Avoid deleting or rewriting them while clients are using them.
-The trial omits importers, compression, distribution, remote providers
+The trial omits general DCC importers, distribution, remote providers
 and garbage collection. See the [Windows and Linux checks](../../docs/virtual-assets.md#local-acceptance).

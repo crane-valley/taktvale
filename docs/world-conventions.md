@@ -158,6 +158,9 @@ dependencies. Existing source checks and trace algorithms keep their IDs.
 
 ## Transforms and content
 
+Try [the evaluated rig](../tools/assets/SPACE.md) to exercise a subset
+of these rules with the asset CLI and optional Blender readback.
+
 Use active right-handed rotations. Positive π/2 about +Y maps −Z to −X.
 Write matrices acting on column vectors. Local TRS is `T × R × S` and
 `world = parent × local`. A point has homogeneous w = 1, a vector w = 0.
