@@ -536,6 +536,76 @@ repeat. A 180-frame window tour with a 60 FPS limit produced 180 valid
 GPU rows and 59.99 frame starts per second. The serial, debug, GPU
 validation and CPU-only controls also kept row and byte counts consistent.
 
+### Initial camera and mesh preparation
+
+In native Fir Creek, one [scoped worker](https://doc.rust-lang.org/std/thread/struct.Builder.html#method.spawn_scoped)
+builds the terrain, water receivers, shelter and pinned model pages while
+the calling thread creates the device, uploads materials and prepares the
+pipelines. Only the caller touches the graphics device. With a single
+available thread or a failed spawn, geometry follows device setup on the
+caller. Both paths finish preparation before drawing. An upload failure
+still joins any worker and preserves the upload error.
+
+Preparation caches placement data and requests the fine pages needed by
+the first camera. It uses the same horizontal distance, scale and quality
+thresholds as a settled frame, before frustum culling. A clip starts at
+its recorded tick. A warm command graph starts at its warmup tick. The
+wider streaming margin stays inactive until later frames to avoid extra reads.
+This path keeps the regular validation, [page budgets](fir-creek.md#compare-rendering-choices)
+and eviction rules. The first draw checks the actual eye again and can
+fetch missing pages if the camera moved. GPU transfers still happen on
+first use.
+
+Read `direct.setup.stream_load` in a native trace.
+
+| Field | Interpretation |
+| --- | --- |
+| `parallel`, `wait_ns` | Whether the worker started, and the caller's time joining it after device setup. With serial preparation this time includes all geometry work. |
+| `build_ns` | Wall time building static geometry and loading pinned pages. |
+| `prefetch_ns` | Wall time preparing placement records, selecting detail and loading it into the CPU cache. |
+| `detail.pages`, `detail.read_bytes`, `detail.mesh_bytes` | Extra fine pages, their stored TVF bytes and their resident bytes. These exclude pinned geometry and GPU uploads. |
+
+These intervals can overlap the material loop. Measure time through the
+first completed offscreen frame with `setup_ns.before_warmup` plus
+`warmup.cpu_ns.frame`. Check `direct.streaming.warmup.accepted_bytes`
+for additional CPU page loads during that frame.
+
+Compare dedicated Windows x64 release builds at `d742617` and `ade14a6`
+on an i5-13500 and RTX 4070 Ti (621.47). From the repository root,
+run the [dedicated player](direct-forest.md#dedicated-player) as follows.
+Repeat with `--quality lean`.
+
+```powershell
+& $Fir --quality full --effects viewer/effects/fir-creek.json creek --backend native --scene viewer/scenes/fir-creek.json --size hd trace $Pack queued 16 walk
+```
+
+Use the same compressed TVF (SHA-256
+`e98ce2fc349c256037174533014d5570525a6108cc5a25fc3d5b945e25040ea0`).
+Alternate process order across six pairs per preset. All times below
+are medians in milliseconds, with every run included.
+
+| Preset | Through first frame, before → after | Faster pairs | Build | Prefetch | Caller wait | Fine pages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 864.6 → 683.1 | 5/6 | 186.1 | 31.5 | 0.011 | 10 |
+| Lean | 653.4 → 542.8 | 6/6 | 100.1 | 19.5 | 0.010 | 6 |
+
+In the slower Full pair, the new build spent 523 ms creating pipelines
+and 0.012 ms joining the worker. Its other five pipeline times were
+9.56–10.15 ms. All pairs matched first-frame triangle counts and GPU
+mesh upload bytes, with zero additional CPU page loads on the new
+build. Material reservations stayed within 96 MiB. Temporary material
+data can now coexist with CPU geometry.
+
+These runs reused files without clearing OS or driver caches and
+exclude process launch and presentation. Measure again on smaller
+CPUs and slower disks where material and mesh reads can compete.
+
+Set `TAKTVALE_TEST_FIR_CREEK_PACK` and run
+`cargo test --frozen --release initial_detail_matches_a_settled_frame_and_is_reused -- --ignored`
+from `viewer/fir-creek` on Windows. Run once per pack encoding. The CPU
+test compares the page set and draw data against demand loading and
+also checks a changed first view and eviction.
+
 ### Material preparation before the first frame
 
 The native renderer can read the next materials while hashing earlier
@@ -548,9 +618,10 @@ reach the owner in directory key order. A failed upload stops admission
 and joins the workers.
 
 Read `direct.setup.material_load` in a native trace. The loader requests
-up to five workers, leaving at least one logical CPU for the caller. It uses fewer
-when parallelism or thread creation is limited and falls back to serial
-loading when `workers` is zero. At most one material per worker plus the
+up to five workers after reserving one logical CPU for the caller and
+one for geometry if that worker started. It uses fewer when parallelism
+or thread creation is limited and falls back to serial loading when
+`workers` is zero. At most one material per worker plus the
 current upload can be outstanding. `peak_reserved_bytes` tracks the
 largest sum of estimated CPU payload sizes in this window. Each
 reservation covers a whole input region and, for ground, the packed
