@@ -416,7 +416,9 @@ draws. Cutouts retain the original alpha test. For the near sun map
 only, the player can read an extra index range for pinned branch cards.
 It leaves the pack and the other views in the original triangle order.
 See [native shadow measurements](forest-timing.md#native-shadow-casters)
-for the memory budget and image checks.
+for the memory budget and image checks. The Full player uses a
+[dedicated near sun filter](forest-canopy.md#near-sun-cutouts) for
+cutouts. The far cascade and local lights keep their own settings.
 
 The native player can skip the planar reflection when no water surface
 can reach the final image. Use the [visibility checks and traces](forest-timing.md#native-reflection-visibility)

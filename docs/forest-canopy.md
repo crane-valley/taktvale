@@ -135,3 +135,100 @@ agreed at each tick. Point sampling changed 615,226 far depth texels
 and 50,873 final pixels. Higher anisotropy had a small depth advantage
 at a substantial GPU cost. Keep the current filter. The experimental
 sampler switches and depth dumps were local probes only.
+
+## Near sun cutouts
+
+The native Full player uses 2× anisotropy with a −0.125 mip bias
+for the alpha test in the near sun map. The slight bias favors a
+finer mip to keep more of the branch silhouettes. It is independent
+of rasterizer depth bias. The far sun still uses unbiased 2× sampling.
+Local lights and color draws keep their 8× setting. Lean keeps its
+original 2× sampling throughout. Geometry, the shared wind field,
+shadow resolution and receiver filtering are unchanged.
+
+Only the cutout tile at sampler register 2 gets the bias. The
+[program selection](../rhi/d3d12/src/forest.rs) uses the two sun
+views in camera order. The extra root signature and pipeline are
+created at setup. Full without history now creates 22 pipelines.
+There is no additional per-frame allocation or texture. The isolated
+[branch test](direct-queue.md) still accepts the reference anisotropy
+without the bias.
+
+### Cutout filter controls
+
+A local trial kept the depth projection and changed the near sun
+[static sampler](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_static_sampler_desc)
+on Full. The material alpha cutoff stayed at 0.48. The maximum
+[anisotropy](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_filter)
+does not specify the actual number of samples taken.
+
+At the crossing on tick 146, compare each 2,048² near D32 value
+with its four corresponding samples from an 8× anisotropic 4,096²
+render. Mean absolute normalized depth error was 0.005028 with the
+original 8× sampler, 0.005026 with 4× and 0.005047 with 2×. A −0.125
+mip bias at 2× reduced it to 0.004991. Trilinear filtering with
+a −0.75 bias reached 0.004983, but changed many more final pixels.
+
+For a second check, capture ten 720p frames each at the crossing
+from tick 140 and on the walk from 460, and twelve in the canopy
+from 290. Use stride 1, gale, no history. Compare each frame with
+a 1440p capture at the same tick using the original filter and larger
+shadow maps. See the [stability metrics](../viewer/examples/forest_compare/usage.md#compare-temporal-stability-against-a-spatial-reference).
+The reference can itself alias. The larger maps also change other
+shadows. Neither check establishes ground truth.
+
+| Filter | Crossing temporal error | Walk temporal error | Canopy temporal error | Crossing pixels over 24 |
+| --- | ---: | ---: | ---: | ---: |
+| 8× | 0.009085 | 0.017251 | 0.032250 | 0 |
+| 2× with −0.125 | 0.009092 | 0.017237 | 0.032250 | 4,812 |
+| Trilinear with −0.75 | 0.009138 | 0.017231 | 0.032302 | 23,497 |
+
+Temporal error is the mean absolute first difference of signed
+linear luminance error. The final column compares the 9,216,000
+crossing pixels directly to the original 720p frames. A pixel
+counts if any RGB channel differs by more than 24 codes.
+
+### Release check
+
+Compare `c4be1a1` and this change on an RTX 4070 Ti (621.47)
+and i5-13500 with the same uncompressed pack. From the
+[native player](direct-forest.md) run these commands for the two
+builds, reversing the starting order for each successive pair.
+Leave validation, history, indirect draws and capture instrumentation
+off during timing.
+
+```powershell
+& $App --quality full creek --size 1080 trace $Pack queued 150 crossing
+& $App --quality full creek --size 1080 trace $Pack queued 180 walk
+```
+
+Four pairs per camera. Check tick, camera, pack, shaders and look.
+Exclude both rows when either side uploaded meshes or used fallback
+instances, or any submitted triangle count differed. No crossing
+rows were excluded. Of 720 walk pairs, 46 had uploads, 18 used
+fallback instances and 2 had different counts, for 62 excluded pairs
+after overlap. Counts do not prove identical page or draw order.
+The table gives nearest-rank p50 / p95 / p99 in milliseconds.
+
+| Camera | Rows per build | Near sun | GPU total | CPU frame |
+| --- | ---: | --- | --- | --- |
+| Crossing | 600 | 1.070 / 1.135 / 1.293 → 1.038 / 1.095 / 1.262 | 7.672 / 8.135 / 8.338 → 7.679 / 8.098 / 8.339 | 7.683 / 8.290 / 8.772 → 7.679 / 8.535 / 11.602 |
+| Walk | 658 | 1.007 / 1.019 / 1.178 → 0.975 / 1.013 / 1.197 | 6.831 / 7.235 / 7.610 → 6.836 / 7.242 / 7.498 | 6.813 / 8.037 / 13.588 → 6.818 / 7.601 / 8.135 |
+
+Near medians fell in each of the eight pairs. Total GPU medians
+were essentially flat. Frame tails were variable, with a regression
+at the crossing. The first pipeline setup took 546 → 569 ms, then
+8.8–13.8 ms across both builds. Driver cache state was uncontrolled.
+Recheck full frame cost and setup on other adapters. A separate trial
+sending only clip position and UV to the shadow pixel stage showed
+mixed results across the two views, so the player keeps the original
+vertex program.
+
+The release builds also captured 720p gale clips with stride 1.
+During the ten-frame daytime walk from 460, mean absolute RGB change
+was 0.154 codes. From crossing tick 300 at dusk over eight frames,
+the mean was 0.040 with 677 of 7,372,800 pixels over 24 and a peak of
+142. Local shadow boundaries can move despite the small mean. All
+5,529,600 pixels matched in the six-frame Lean canopy clip from
+290 with split particle blending. The optional filter settings and
+depth readback used to select the bias stayed in the local probe.

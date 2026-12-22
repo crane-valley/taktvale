@@ -7,7 +7,7 @@ mod scene;
 mod shadow;
 use crate::{platform::Platform, surface::OUTPUT};
 use anyhow::{Context, Result};
-use pipeline::{Pass, Pipeline};
+use pipeline::{Pass, Pipeline, TileFilter};
 pub use scene::{
     Creek, DrawStats, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions,
     Submission, Upload,
@@ -50,6 +50,26 @@ const PROGRAMS: [Pass; 20] = {
     ]
 };
 
+// Same order as the two sun cameras in the frame. A small bias keeps
+// branch coverage closer to the higher resolution depth reference.
+const SUN_CUTOUTS: [(&str, TileFilter); 2] = [
+    (
+        "NearShadow",
+        TileFilter {
+            anisotropy: 2,
+            mip_bias: -0.125,
+        },
+    ),
+    ("FarShadow", TileFilter::unbiased(2)),
+];
+
+fn program_index(pass: Pass, view: usize, count: usize) -> usize {
+    match (pass, view) {
+        (Pass::Shadow, 2 | 3) if count > PROGRAMS.len() => PROGRAMS.len() + (view - 2),
+        _ => pass as usize,
+    }
+}
+
 fn pipelines(
     device: &ID3D12Device,
     full: bool,
@@ -57,7 +77,7 @@ fn pipelines(
     split_particles: bool,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
 ) -> Result<Vec<Pipeline>> {
-    let mut programs = Vec::with_capacity(PROGRAMS.len() + 1);
+    let mut programs = Vec::with_capacity(PROGRAMS.len() + SUN_CUTOUTS.len());
     for pass in PROGRAMS {
         anyhow::ensure!(
             pass as usize == programs.len(),
@@ -73,12 +93,20 @@ fn pipelines(
             device,
             pass,
             format,
-            if full { 8 } else { 2 },
+            TileFilter::unbiased(if full { 8 } else { 2 }),
             split_particles,
         )?);
     }
     if full {
-        programs.push(Pipeline::new(device, Pass::Shadow, format, 2)?);
+        for (_, filter) in SUN_CUTOUTS {
+            programs.push(Pipeline::for_scene(
+                device,
+                Pass::Shadow,
+                format,
+                filter,
+                false,
+            )?);
+        }
     }
     Ok(programs)
 }
@@ -96,7 +124,7 @@ pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {
         let pass = PROGRAMS
             .get(i)
             .map(|k| format!("{k:?}"))
-            .unwrap_or_else(|| "FarShadow".into());
+            .unwrap_or_else(|| SUN_CUTOUTS[i - PROGRAMS.len()].0.into());
         let b = &p.bindings;
         // SAFETY: GetCachedBlob returns a COM-owned opaque driver blob. Query
         // its length only. The driver may decline to return a cached blob.
@@ -122,4 +150,26 @@ pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {
         json!({"pipelines":entries,"create_us":create_us,"warnings":warnings,
         "source_sha256":manifest["combined_source"]["sha256"],"artifact_identity":manifest["artifact_identity"]}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_full_sun_cutouts_use_dedicated_programs() {
+        let lean = PROGRAMS.len();
+        let full = lean + SUN_CUTOUTS.len();
+        for pass in PROGRAMS {
+            for view in 0..16 {
+                assert_eq!(program_index(pass, view, lean), pass as usize);
+                let index = program_index(pass, view, full);
+                match (pass, view) {
+                    (Pass::Shadow, 2) => assert_eq!(SUN_CUTOUTS[index - lean].0, "NearShadow"),
+                    (Pass::Shadow, 3) => assert_eq!(SUN_CUTOUTS[index - lean].0, "FarShadow"),
+                    _ => assert_eq!(index, pass as usize),
+                }
+            }
+        }
+    }
 }

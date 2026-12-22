@@ -1,4 +1,4 @@
-use super::Pass;
+use super::{Pass, TileFilter};
 use anyhow::{Context, Result};
 use std::slice;
 use windows::Win32::Graphics::{Direct3D::ID3DBlob, Direct3D12::*};
@@ -163,14 +163,14 @@ fn table(ranges: &[D3D12_DESCRIPTOR_RANGE]) -> D3D12_ROOT_PARAMETER {
     }
 }
 
-fn sampler(register: u32, tile_anisotropy: u32) -> D3D12_STATIC_SAMPLER_DESC {
+fn sampler(register: u32, tile: TileFilter) -> D3D12_STATIC_SAMPLER_DESC {
     let clamp = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     let wrap = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     let linear = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     let comparison = D3D12_COMPARISON_FUNC_LESS_EQUAL;
     let (filter, address, compare) = match register {
         2 => (
-            if tile_anisotropy > 1 {
+            if tile.anisotropy > 1 {
                 D3D12_FILTER_ANISOTROPIC
             } else {
                 linear
@@ -196,8 +196,8 @@ fn sampler(register: u32, tile_anisotropy: u32) -> D3D12_STATIC_SAMPLER_DESC {
         AddressU: address,
         AddressV: address,
         AddressW: clamp,
-        MipLODBias: 0.0,
-        MaxAnisotropy: if register == 2 { tile_anisotropy } else { 1 },
+        MipLODBias: if register == 2 { tile.mip_bias } else { 0.0 },
+        MaxAnisotropy: if register == 2 { tile.anisotropy } else { 1 },
         ComparisonFunc: compare,
         BorderColor: D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK,
         MinLOD: 0.0,
@@ -220,13 +220,13 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
     }
 }
 
-fn serialize(bindings: &Bindings, tile_anisotropy: u32, input_layout: bool) -> Result<ID3DBlob> {
+fn serialize(bindings: &Bindings, tile: TileFilter, input_layout: bool) -> Result<ID3DBlob> {
     let srv_ranges = ranges(bindings.srvs, D3D12_DESCRIPTOR_RANGE_TYPE_SRV);
     let uav_ranges = ranges(bindings.uavs, D3D12_DESCRIPTOR_RANGE_TYPE_UAV);
     let samplers: Vec<_> = bindings
         .samplers
         .iter()
-        .map(|&reg| sampler(reg, tile_anisotropy))
+        .map(|&reg| sampler(reg, tile))
         .collect();
 
     let mut params = Vec::with_capacity(4);
@@ -286,10 +286,10 @@ fn serialize(bindings: &Bindings, tile_anisotropy: u32, input_layout: bool) -> R
 pub(super) fn create(
     device: &ID3D12Device,
     bindings: &Bindings,
-    tile_anisotropy: u32,
+    tile: TileFilter,
     input_layout: bool,
 ) -> Result<ID3D12RootSignature> {
-    let signature = serialize(bindings, tile_anisotropy, input_layout)?;
+    let signature = serialize(bindings, tile, input_layout)?;
     // SAFETY: The serialized blob remains alive while the device consumes it.
     unsafe { device.CreateRootSignature(0, blob_bytes(&signature)) }
         .context("create forest root signature")
@@ -298,6 +298,26 @@ pub(super) fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_cutout_tile_uses_the_near_sun_bias() {
+        let tile = crate::forest::SUN_CUTOUTS[0].1;
+        let cutout = sampler(2, tile);
+        assert!(cutout.Filter == D3D12_FILTER_ANISOTROPIC);
+        assert_eq!(cutout.MaxAnisotropy, 2);
+        assert_eq!(cutout.MipLODBias, -0.125);
+        for register in [4, 6, 26] {
+            let other = sampler(register, tile);
+            assert_eq!(other.MaxAnisotropy, 1);
+            assert_eq!(other.MipLODBias, 0.0);
+        }
+        let far = sampler(2, crate::forest::SUN_CUTOUTS[1].1);
+        assert_eq!(far.MaxAnisotropy, 2);
+        assert_eq!(far.MipLODBias, 0.0);
+        let material = sampler(2, TileFilter::unbiased(8));
+        assert_eq!(material.MaxAnisotropy, 8);
+        assert_eq!(material.MipLODBias, 0.0);
+    }
 
     #[test]
     fn depth_only_shares_the_cutout_table_but_omits_the_pixel_shader() {
@@ -326,13 +346,13 @@ mod tests {
             assert_eq!(b.previous, (pass != Pass::TrackTerrain).then_some(2));
             assert_eq!(b.srv_table, if b.previous.is_some() { 3 } else { 2 });
             assert_eq!(b.srvs.split_last(), Some((&r(0, 30), mirror.srvs)));
-            serialize(&b, 8, true)?;
+            serialize(&b, TileFilter::unbiased(8), true)?;
         }
         let post = Bindings::for_pass(Pass::Accumulate);
         assert_eq!(post.camera_register, r(2, 2));
         assert_eq!(post.srv_table, 1);
         assert_eq!(post.srvs, &[r(1, 4), r(1, 5), r(2, 1), r(2, 3)]);
-        serialize(&post, 2, false)?;
+        serialize(&post, TileFilter::unbiased(2), false)?;
         Ok(())
     }
 }
