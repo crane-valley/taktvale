@@ -3,8 +3,15 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 12] = [
+const LAUNCH: [(&str, &str); 16] = [
     ("Journey", "watch"),
+    ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
+    ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
+    ("Hike Join", "join 4259 1 Trek-Guest-%RANDOM%-%RANDOM%.json"),
+    (
+        "Hike Partner",
+        "join 4259 1 Trek-Partner-%RANDOM%-%RANDOM%.json --guide",
+    ),
     ("Field Album", "album Trail-%RANDOM%-%RANDOM%"),
     ("Play", "play MyRun-%RANDOM%-%RANDOM%.json"),
     ("Host", "host 4258 2 Host-%RANDOM%-%RANDOM%.json"),
@@ -25,7 +32,7 @@ const LAUNCH: [(&str, &str); 12] = [
 ];
 
 fn script(label: &str, args: &str) -> String {
-    let scene = if matches!(label, "Journey" | "Field Album") {
+    let scene = if label.starts_with("Hike") || matches!(label, "Journey" | "Field Album") {
         "trail.json"
     } else {
         "dusk.json"
@@ -55,7 +62,13 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         .map_err(|e| anyhow::anyhow!("Invalid installed brief: {}", json!(e)))?
         .save;
     fs::write(stage.join("original.json"), serde_json::to_vec(&tape)?)?;
-    for name in ["dusk.json", "trail.json", "commit.json", "evade.json"] {
+    for name in [
+        "dusk.json",
+        "trail.json",
+        "commit.json",
+        "evade.json",
+        "harvest.json",
+    ] {
         fs::copy(
             root.join("viewer/bellback/examples").join(name),
             stage.join(name),
@@ -100,6 +113,26 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && fire["expedition"]["camp"]["fire"] == true
             && fire["impacts"] == json!([]),
         "Installed expedition inputs diverged"
+    );
+    let start_path = out.join("trail entry.json");
+    let start = start_path
+        .to_str()
+        .context("Expected Unicode output path")?;
+    let late_path = out.join("delayed gather.json");
+    let late = late_path.to_str().context("Expected Unicode output path")?;
+    let departure = journey(&["--brief", "cold-signal.json", "entry", start])?;
+    let delayed = journey(&["--save", "original.json", "branch", "harvest.json", late])?;
+    let actual = journey(&["--save", late, "inspect", "smithy"])?;
+    ensure!(
+        departure["entry"] == 0
+            && journey(&["--save", start, "inspect", "trailhead"])?["trace"] == departure["trace"]
+            && delayed["first_changed_input"] == 136
+            && delayed["manual"]["interactions"]["gathered"] == 1
+            && actual["boundary"] == 402
+            && actual["expedition"]["camp"]["gear"] == true
+            && delayed["end"]["trace"] == actual["take"]["trace"]
+            && delayed["end"]["stage"] == "won",
+        "Installed trail takeover diverged"
     );
     let plan = query(&["--brief", "cold-signal.json", "plan"])?;
     let hit = query(&["--save", "original.json", "inspect", "flare"])?;
@@ -166,11 +199,16 @@ mod tests {
         for (name, args) in LAUNCH {
             let text = script(name, args);
             assert!(text.contains("DisableDelayedExpansion"));
-            assert!(text.contains(if matches!(name, "Journey" | "Field Album") {
-                ".\\taktvale-bellback.exe --scene trail.json "
-            } else {
-                ".\\taktvale-bellback.exe --scene dusk.json "
-            }));
+            assert!(text.contains(
+                if matches!(
+                    name,
+                    "Journey" | "Field Album" | "Hike" | "Hike Join" | "Hike Host" | "Hike Partner"
+                ) {
+                    ".\\taktvale-bellback.exe --scene trail.json "
+                } else {
+                    ".\\taktvale-bellback.exe --scene dusk.json "
+                }
+            ));
             assert_eq!(
                 text.contains("--save original.json"),
                 matches!(name, "Watch Original" | "Counter")

@@ -82,10 +82,9 @@ taktvale-bellback --scene Trail/scene.json --save Trail/save.json --wind Trail/w
 
 The kit includes these files. In a source tree, use
 `--scene examples/trail.json` from `viewer/bellback` and omit the brief
-or save option for the built-in party. Linux supports `plan` and
-`inspect`. Windows adds the window, stills, pose readback and album.
-The trail scene currently supports replay. Select the lake scene for
-live court control and party windows.
+or save option for the built-in party. Linux supports planning,
+inspection, input plans and headless parties. Windows adds the window,
+stills, pose readback and album.
 
 | Event | Recorded boundary |
 | --- | --- |
@@ -124,9 +123,52 @@ block travel. The solar map tracks the party in whole texels and the
 closest local emitter supplies the stage light. A different camera may
 still need a new angle for scenery or other party members.
 
+## Play the whole expedition
+
+Use `--scene trail.json` for all four roles, including the headless
+ones. The [kit controls](../viewer/examples/playkit/BELLBACK.md#walk-the-trail)
+cover travel and combat. A solo player begins paused. G toggles a
+single seat between keyboard control and the mission script. Other
+seats recalculate their commands from the current state. The host
+and guests continue exchanging the same world-space inputs across
+both transitions. Each active window follows its own seat. An
+event-focused cut hands the orbit to that traveler on takeover.
+
+```sh
+taktvale-bellback --scene trail.json play 136 Gather.json
+taktvale-bellback --scene trail.json --save Gather.json play Continued.json
+taktvale-bellback --scene trail.json controls hearth PlayerView.png
+taktvale-bellback --scene trail.json branch harvest.json Later.json
+taktvale-bellback --scene trail.json --save Later.json inspect smithy
+taktvale-bellback --scene trail.json host 4259 2 Lead.json --orders harvest.json --fast
+taktvale-bellback --scene trail.json join 4259 1 Guest.json --guide
+```
+
+Run the last two lines in separate terminals on the same trusted
+computer. Use a fresh path per command. The [party protocol](#connect-the-court)
+applies, with these differences.
+
+- `entry` exports boundary zero. `play`, `host` and `join` resume an
+  unfinished save at its last admitted boundary. With a brief, the
+  default party or a finished recording they start at departure.
+  Combat ending leaves the seat under the same control on the road.
+- `branch` and `--orders` also accept travel events and `use` and
+  `eat` buttons. The [harvest plan](../viewer/bellback/examples/harvest.json)
+  waits on inputs 136 through 159 and gathers on 160. Check
+  `manual.interactions`, the camp at boundary 137 and the later forge
+  at 402 instead of 378. P2 still gathers on 136. The party delivers
+  at 1623 in both histories.
+- `controls FRAME NEW.png` previews the solo controls, markers, route
+  arrow and orbit without opening a window. `hud` shows the replay view.
+  The keyboard stops outward travel 15 m beyond the rectangle of
+  sites and spawns. Authored orders and saves are replayed verbatim.
+  Keep their tracked traveler inside the 16 m margin for photography.
+- `play-smoke [FRAME] NEW_SAVE` exercises one keyboard action and
+  hands off to the guide for up to 35 more turns in six hidden paints.
+
 ## Take over a seat
 
-`play NEW_SAVE` controls the scene's zero-based seat from entry. When
+On the lake, `play NEW_SAVE` controls the scene's zero-based seat from entry. When
 a journal ends during the encounter, resume at its last boundary.
 `play FRAME NEW_SAVE` takes over an earlier cut. All four input streams
 before the cut stay intact. From the cut, the three other travelers use
@@ -215,10 +257,10 @@ stream, overriding the scene seat. Green marks indicate the last
 turn's connected seats. A connected seat can still use the guide.
 G switches local control and the mission script. The other play
 controls apply except pause. Focus loss releases held input and stops
-repeated draws. The host continues at 60 turns per second. The party
-returns to camp on the script after combat.
+repeated draws. The host continues at 60 turns per second. In the lake scene the
+party returns to camp on the script after combat.
 
-**Starting point.** A brief, the sample or a completed recording starts
+**Court starting point.** A brief, the sample or a completed recording starts
 at the original encounter entry. Use `--save` with an unfinished combat
 recording to resume at its end. A joining guest can have an earlier
 matching prefix. It replays missing commands and checks the host stamp

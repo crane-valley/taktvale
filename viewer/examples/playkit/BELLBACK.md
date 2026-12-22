@@ -6,6 +6,10 @@ compiled shaders, mission and four-seat recording. It works offline.
 
 | Open | What happens |
 | --- | --- |
+| `Hike.cmd` | Lead P1 through gathering, the fight and the return journey. |
+| `Hike Host.cmd` | Start a two-seat expedition as P1. Run Hike Partner or Hike Join next. |
+| `Hike Partner.cmd` | Connect the guided P2 without a second window. |
+| `Hike Join.cmd` | Play P2 in a second window. |
 | `Journey.cmd` | Watch the party from the trailhead through the fight to the handoff. |
 | `Field Album.cmd` | Record the journey. Open `index.html` in the new Trail folder. |
 | `Play.cmd` | Take over one traveler with three autonomous teammates. |
@@ -46,6 +50,41 @@ to show the resource before collection. To inspect a failed attempt,
 change one shot to event `end` with shift 0 and focus `player`. Even a
 save that stopped before the fight has a last recorded boundary.
 
+## Walk the trail
+
+Open **Hike**. Press G to start with the guide. Press G again when
+you want to take over. You can also start directly with WASD. Drag
+to turn the camera and follow the yellow arrow to the next waypoint.
+The trip takes about 27 seconds with the guide. Press Tab to pause
+solo play while you look around.
+
+- Press E within reach of a site to gather, craft, light a fire,
+  assemble the party or deliver the seal. Hold E to retry. Everyone
+  draws from the same supplies. Press Q once to eat berries.
+- In the court, use J or K to attack, Shift to dodge and Space to jump.
+  The trip continues after the battle. Turn back toward the beacon.
+- Press Escape to save. Use your `Trek-*.json` name below. If the
+  journal is unfinished, the next run starts from its last turn.
+  A completed journal starts from departure. Specify a frame to
+  start there instead. Always supply a new output name.
+
+```powershell
+.\taktvale-bellback.exe --scene trail.json --save Trek-123-456.json play Resume.json
+.\taktvale-bellback.exe --scene trail.json --brief cold-signal.json play 136 Gather.json
+.\taktvale-bellback.exe --scene trail.json --save original.json controls 136 Prompt.png
+.\taktvale-bellback.exe --scene trail.json --save original.json branch harvest.json Delayed.json
+.\taktvale-bellback.exe --scene trail.json --save Delayed.json inspect smithy
+```
+
+The last two commands hold P1 back for 24 turns before gathering
+and inspect the new forge time. They work without a window or GPU.
+
+For a local party open **Hike Host**, then **Hike Partner**. Use
+**Hike Join** in place of Partner for a second window. This pair
+uses port 4259. The [party rules](#start-a-local-party) below apply
+throughout the expedition. Use the same `--scene trail.json` and
+unfinished `--save` for both processes to continue the trip together.
+
 ## Play a seat
 
 Play starts paused at the fight. Move with WASD relative to the camera.
@@ -60,8 +99,8 @@ the new game state.
 Escape or closing the window saves the four actual input streams to
 a fresh `MyRun-*.json`. Closing during combat keeps a resumable prefix.
 Once the fight switches to the return trip, the party completes that
-trip on its own when the window closes. Use the full expedition player
-for manual exploration and delivery.
+trip on its own when the window closes. Use Hike to control exploration
+and delivery.
 
 From PowerShell inside the kit, use your file name in place of `MyRun.json`.
 Omit a frame to resume at the end of a partial encounter. Supply a named
@@ -83,7 +122,7 @@ takes keyboard input. G hands that seat to the guide or takes it back.
 A green mark beside a party member means its process is connected,
 including a guest running the guide.
 
-Both launchers use the same editable brief and loopback port 4258.
+The court launchers use the same editable brief and loopback port 4258.
 Keep that port local. This sample has no account checks or encryption.
 The host waits up to two minutes for players. Switching windows or
 pressing Tab does not pause a party. Press Escape to leave. A departing

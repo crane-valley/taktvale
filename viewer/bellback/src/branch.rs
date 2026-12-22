@@ -1,4 +1,4 @@
-//! One seat can take over any recorded combat boundary. Recompute the other
+//! One seat can take over a recorded boundary. Recompute the other
 //! three commands from the new state, including on every tick of a held key.
 use super::{Playback, Take, bytes, digest, take::Event};
 use anyhow::{Context, Result, ensure};
@@ -9,6 +9,29 @@ use taktvale_action::{
     frontier::{Button, Input, Save, Stage},
     hunt,
 };
+
+/// The fixed trail mesh ends 32 m beyond the route. Reserve space for the
+/// camera and one full movement step. Never rewrite a recorded or scripted row.
+pub fn steer(
+    game: &taktvale_action::frontier::Game,
+    seat: usize,
+    mut input: Input,
+) -> Result<Input> {
+    if matches!(game.state().stage, Stage::Explore | Stage::Return)
+        && (input.x != 0 || input.z != 0)
+    {
+        use taktvale_action::frontier::M;
+        let [lo, hi] = taktvale_bellback::journey::extents(game.mission())?;
+        let at = game.state().team[seat].at;
+        for (i, axis) in [&mut input.x, &mut input.z].into_iter().enumerate() {
+            if (*axis < 0 && at[i] <= (lo[i] - 15) * M) || (*axis > 0 && at[i] >= (hi[i] + 15) * M)
+            {
+                *axis = 0;
+            }
+        }
+    }
+    Ok(input)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,7 +76,12 @@ impl Script {
         Ok((anchor, start))
     }
 
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
     fn parse(data: &[u8]) -> Result<Self> {
+        Self::read(data, false)
+    }
+
+    fn read(data: &[u8], expedition: bool) -> Result<Self> {
         ensure!(data.len() <= 16384, "The input plan exceeds 16 KiB");
         let s: Self = serde_json::from_slice(data)?;
         ensure!(
@@ -69,8 +97,8 @@ impl Script {
             ensure!(
                 (1..=3600).contains(&step.ticks)
                     && step.input.valid()
-                    && !matches!(step.input.button, Button::Use | Button::Eat),
-                "Invalid combat input span"
+                    && (expedition || !matches!(step.input.button, Button::Use | Button::Eat)),
+                "Invalid input span for this stage"
             );
             n += step.ticks;
         }
@@ -86,15 +114,15 @@ pub struct Orders {
 }
 impl Orders {
     pub fn read(take: &Take, seat: usize, data: &[u8]) -> Result<Self> {
-        let script = Script::parse(data)?;
+        let script = Script::read(data, take.marks.route.is_some())?;
         ensure!(
             script.seat == seat && matches!(script.finish, Finish::Party),
             "Expected a party plan for this seat with finish set to party"
         );
         let (_, first) = script.resolve(take)?;
         ensure!(
-            take.marks.contains(first),
-            "Plan starts outside the recorded encounter"
+            take.marks.visible(first) && first < take.tape.mission.ticks,
+            "Plan starts outside the recorded stage"
         );
         let moves = script
             .steps
@@ -110,49 +138,101 @@ impl Orders {
     }
 }
 
+#[derive(Default, serde::Serialize)]
+struct Actions {
+    gathered: u32,
+    forged: u32,
+    built: u32,
+    ate: u32,
+    reached: u32,
+    delivered: u32,
+    other: u32,
+    blocked: u32,
+}
+
+impl Actions {
+    fn record(&mut self, play: &Playback, seat: usize) {
+        use taktvale_action::frontier::Effect;
+        self.blocked += u32::from(play.activity.blocked[seat].is_some());
+        for a in play
+            .activity
+            .actions
+            .iter()
+            .filter(|a| a.slot as usize == seat)
+        {
+            let count = match a.effect {
+                Effect::Gathered => &mut self.gathered,
+                Effect::Forged => &mut self.forged,
+                Effect::Built => &mut self.built,
+                Effect::Ate => &mut self.ate,
+                Effect::Reached => &mut self.reached,
+                Effect::Delivered => &mut self.delivered,
+                _ => &mut self.other,
+            };
+            *count += 1;
+        }
+    }
+}
+
 pub(crate) struct Control {
     pub start: u32,
     pub seat: usize,
     prefix_trace: String,
     controlled: u32,
+    expedition: bool,
+    interactions: Actions,
     seen: [u32; 4],
     dealt: u32,
     received: u32,
 }
 
 impl Control {
-    pub fn begin(play: &Playback, seat: usize) -> Result<Self> {
+    pub fn begin(play: &Playback, seat: usize, expedition: bool) -> Result<Self> {
         ensure!(
-            seat < 4 && Self::active(play),
-            "Expected an active encounter boundary"
+            seat < 4
+                && !play.trip.game().finished()
+                && (expedition || play.trip.game().state().stage == Stage::Encounter),
+            "Choose an active boundary of this stage"
         );
         Ok(Self {
             start: play.boundary(),
             seat,
             prefix_trace: play.trip.game().trace(),
             controlled: 0,
+            expedition,
+            interactions: Actions::default(),
             seen: [0; 4],
             dealt: 0,
             received: 0,
         })
     }
-    pub fn active(play: &Playback) -> bool {
+    pub fn active(&self, play: &Playback) -> bool {
         let game = play.trip.game();
-        game.state().stage == Stage::Encounter && !game.finished()
+        (self.expedition || game.state().stage == Stage::Encounter) && !game.finished()
     }
     pub fn turn(&mut self, play: &mut Playback, input: Option<Input>) -> Result<()> {
         ensure!(
-            Self::active(play),
-            "Encounter ended at boundary {}",
+            self.active(play),
+            "Control ended at boundary {}",
             play.boundary()
         );
-        let mut row = play.trip.game().agents();
+        let game = play.trip.game();
+        let combat = game.state().stage == Stage::Encounter;
+        let mut row = if self.expedition {
+            game.scripted()
+        } else {
+            game.agents()
+        };
         if let Some(intent) = input {
             row[self.seat] = intent;
         }
         play.advance(row)?;
         if input.is_some() {
             self.controlled += 1;
+            if !combat {
+                self.interactions.record(play, self.seat);
+                return Ok(());
+            }
             let e = play.events.as_ref().context("Missing combat events")?;
             match e.starts[self.seat] {
                 Some(hunt::Button::Light) => self.seen[0] += 1,
@@ -174,7 +254,7 @@ impl Control {
     }
 
     pub fn complete(&mut self, play: &mut Playback) -> Result<()> {
-        while Self::active(play) {
+        while self.active(play) {
             self.turn(play, None)?;
         }
         while !play.trip.game().finished() {
@@ -214,7 +294,7 @@ impl Control {
         let game = verified.game();
         let end = game.state();
         let fight = game.hunt().state();
-        let report = json!({
+        let mut report = json!({
             "version":1,"original_trace":original.tape.trace,"source":save.source,
             "start":self.start,"prefix_trace":self.prefix_trace,"first_changed_input":first_difference,
             "compared_inputs":shared,"seat":self.seat,
@@ -227,6 +307,9 @@ impl Control {
                 "progress":end.progress,"state":save.state,"trace":save.trace},
             "save_sha256":digest(&data)
         });
+        if self.expedition {
+            report["manual"]["interactions"] = json!(self.interactions);
+        }
         Ok((report, data))
     }
 }
@@ -244,18 +327,23 @@ fn at(save: &Save, target: u32, seat: usize) -> Result<Value> {
     }
     let mut trip = Journal::new(save.mission.clone()).map_err(anyhow::Error::msg)?;
     let mut checks = Vec::new();
+    let mut actions = Vec::new();
     for step in 0..target {
         let row = save.at(step).map_err(anyhow::Error::msg)?;
         if step + 1 == target {
-            (_, checks) = trip.inspect(row).map_err(anyhow::Error::msg)?;
+            let (activity, strikes) = trip.inspect(row).map_err(anyhow::Error::msg)?;
+            checks = strikes;
+            actions = activity.actions;
         } else {
             trip.step(row).map_err(anyhow::Error::msg)?;
         }
     }
     let hunt = trip.game().hunt().state();
+    let state = trip.game().state();
     Ok(
         json!({"stage":trip.game().state().stage,"guardian_hp":hunt.boss.hp,
         "hp":hunt.members[seat].hp,"checks":checks,
+        "traveler":state.team[seat],"actions":actions,"camp":state.camp,
         "evading_until":hunt.members[seat].dodge_until,"hunt_boundary":hunt.tick}),
     )
 }
@@ -264,7 +352,7 @@ fn simulate(take: &Take, script: Script) -> Result<(Value, Vec<u8>)> {
     let (anchor, start) = script.resolve(take)?;
     let mut play = Playback::new(take)?;
     play.seek(take, start)?;
-    let mut control = Control::begin(&play, script.seat)?;
+    let mut control = Control::begin(&play, script.seat, take.marks.route.is_some())?;
     for step in script.steps {
         for _ in 0..step.ticks {
             control.turn(&mut play, Some(step.input))?;
@@ -281,7 +369,10 @@ fn simulate(take: &Take, script: Script) -> Result<(Value, Vec<u8>)> {
 }
 
 pub(crate) fn run(take: &Take, script: &str, output: &Path) -> Result<Value> {
-    let (report, data) = simulate(take, Script::parse(&bytes(script, 16384)?)?)?;
+    let (report, data) = simulate(
+        take,
+        Script::read(&bytes(script, 16384)?, take.marks.route.is_some())?,
+    )?;
     write(&mut File::create_new(output)?, &data)?;
     Ok(report)
 }
@@ -296,6 +387,75 @@ mod tests {
 
     const EVADE: &str = include_str!("../examples/evade.json");
     const COMMIT: &str = include_str!("../examples/commit.json");
+
+    #[test]
+    fn wait_at_driftwood_then_use_it_and_hand_back_the_trip() -> Result<()> {
+        let take = Take::expedition(&Source::Sample)?;
+        let data = include_bytes!("../examples/harvest.json");
+        assert!(Script::parse(data).is_err());
+        let (report, bytes) = simulate(&take, Script::read(data, true)?)?;
+        assert_eq!(report["first_changed_input"], 136);
+        assert_eq!(report["anchor"]["original"]["camp"]["timber"], 2);
+        assert_eq!(report["anchor"]["branch"]["camp"]["timber"], 0);
+        assert_eq!(report["anchor"]["branch"]["actions"][0]["slot"], 1);
+        assert_eq!(report["manual"]["interactions"]["gathered"], 1);
+        let changed = Take::scan(Save::read(&bytes).map_err(anyhow::Error::msg)?, true)?;
+        assert_eq!(changed.marks.at(Event::Forge), Some(402));
+        assert_eq!(changed.marks.at(Event::Delivery), Some(1623));
+        assert_eq!(changed.opening(true), Some(0));
+        assert_eq!(changed.stage, Stage::Won);
+        let mut prefix = Playback::new(&changed)?;
+        prefix.seek(&changed, 160)?;
+        let resumed = Take::scan(prefix.trip.save(), true)?;
+        assert_eq!(resumed.opening(true), Some(160));
+        let mut control = Control::begin(&prefix, 0, true)?;
+        control.turn(
+            &mut prefix,
+            Some(Input {
+                button: Button::Use,
+                ..Default::default()
+            }),
+        )?;
+        control.complete(&mut prefix)?;
+        assert_eq!(prefix.trip.save(), changed.tape);
+        assert!(control.turn(&mut prefix, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn walking_away_from_the_route_stops_at_the_render_margin_and_can_turn_back() -> Result<()> {
+        let take = Take::expedition(&Source::Sample)?;
+        let mut play = Playback::new(&take)?;
+        let west = Input {
+            x: -1,
+            ..Default::default()
+        };
+        let east = Input {
+            x: 1,
+            ..Default::default()
+        };
+        for _ in 0..320 {
+            let bounded = steer(play.trip.game(), 0, west)?;
+            play.advance([
+                bounded,
+                Input::default(),
+                Input::default(),
+                Input::default(),
+            ])?;
+            taktvale_bellback::journey::Trip::new(play.trip.game(), 0)?.visible()?;
+            if bounded.x == 0 {
+                assert_eq!(steer(play.trip.game(), 0, east)?, east);
+                let along = Input {
+                    x: -1,
+                    z: 1,
+                    button: Button::Eat,
+                };
+                assert_eq!(steer(play.trip.game(), 0, along)?, Input { x: 0, ..along });
+                return Ok(());
+            }
+        }
+        anyhow::bail!("Expected to reach the west edge")
+    }
 
     #[test]
     fn one_earlier_button_changes_the_same_incoming_strike() -> Result<()> {
@@ -343,12 +503,12 @@ mod tests {
         assert!(paused.marks.hurt.is_none());
         let mut play = Playback::new(&paused)?;
         play.seek(&paused, 1027)?;
-        let mut c = Control::begin(&play, 3)?;
+        let mut c = Control::begin(&play, 3, false)?;
         c.complete(&mut play)?;
         let (_, resumed) = c.result(&paused, &play)?;
         let (_, direct) = simulate(&take, Script::parse(EVADE.as_bytes())?)?;
         assert_eq!(direct, resumed);
-        assert!(Control::begin(&play, 0).is_err());
+        assert!(Control::begin(&play, 0, false).is_err());
         let (report, early) = simulate(&take, Script::parse(plan.replace("61", "1").as_bytes())?)?;
         assert!(early.len() < short.len());
         assert_eq!(report["anchor"]["branch"], Value::Null);

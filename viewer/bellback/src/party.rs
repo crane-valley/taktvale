@@ -49,11 +49,12 @@ pub struct Job {
     output: String,
     until: Option<u32>,
     fast: bool,
+    expedition: bool,
 }
 
 pub trait Observer {
     fn ready(&mut self, _log: &Log) {}
-    fn command(&mut self, _t: u32) -> Option<Input> {
+    fn command(&mut self, _t: u32, _stage: Stage) -> Option<Input> {
         None
     }
     fn committed(&mut self, _log: &Log, _turn: Turn) {}
@@ -75,11 +76,9 @@ impl Cancel {
 }
 
 fn point(take: &Take, resume: bool) -> Result<Save> {
-    let at = if resume && take.stage == Stage::Encounter {
-        take.tape.tick
-    } else {
-        take.marks.entry.context("Expected a recorded encounter")?
-    };
+    let at = take
+        .opening(resume)
+        .context("Expected a recorded encounter")?;
     let mut tape = Playback::new(take)?;
     tape.seek(take, at)?;
     ensure!(
@@ -153,6 +152,7 @@ impl Job {
             prefix,
             until,
             fast,
+            expedition: take.marks.route.is_some(),
         })
     }
     pub fn headless(&self) -> bool {
@@ -164,6 +164,10 @@ impl Job {
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub fn smoke(&self) -> bool {
         matches!(self.mode, Mode::Smoke)
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub fn departure(&self) -> bool {
+        self.expedition && self.prefix.tick == 0
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub fn boundary(&self) -> u32 {
@@ -244,11 +248,15 @@ impl Job {
             if stop.stopped() {
                 break;
             }
-            let input = if peer.log().game().state().stage == Stage::Encounter {
+            let stage = peer.log().game().state().stage;
+            let input = if self.expedition || stage == Stage::Encounter {
                 match &self.mode {
                     Mode::Guide => None,
                     Mode::Plan(plan) => plan.input(tick),
-                    Mode::Live | Mode::Smoke => observer.command(tick),
+                    Mode::Live | Mode::Smoke => observer
+                        .command(tick, stage)
+                        .map(|input| branch::steer(peer.log().game(), self.seat(), input))
+                        .transpose()?,
                 }
             } else {
                 None

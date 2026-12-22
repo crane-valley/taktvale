@@ -175,6 +175,7 @@ pub struct Take {
     pub tape: Save,
     pub marks: Marks,
     pub stage: Stage,
+    resume: bool,
 }
 
 fn guide(source: &Source) -> Result<Save> {
@@ -212,7 +213,9 @@ impl Take {
     pub fn expedition(source: &Source) -> Result<Self> {
         let tape = guide(source)?;
         taktvale_bellback::journey::extents(&tape.mission)?;
-        Self::scan(tape, true)
+        let mut take = Self::scan(tape, true)?;
+        take.resume &= matches!(source, Source::Recording(_));
+        Ok(take)
     }
 
     pub(super) fn index(tape: Save) -> Result<Self> {
@@ -249,7 +252,23 @@ impl Take {
             tape,
             marks,
             stage: trip.game().state().stage,
+            resume: !trip.game().finished(),
         })
+    }
+
+    pub fn opening(&self, resume: bool) -> Option<u32> {
+        if self.marks.route.is_some() {
+            return Some(if resume && self.resume {
+                self.tape.tick
+            } else {
+                0
+            });
+        }
+        if resume && self.stage == Stage::Encounter {
+            Some(self.tape.tick)
+        } else {
+            self.marks.entry
+        }
     }
 
     pub fn identity(&self) -> Value {
