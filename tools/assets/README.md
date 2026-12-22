@@ -140,6 +140,28 @@ $json = @{
 `payloads_verified: false`. Materialize and verify the inputs separately
 before using any product. No command runs a cooker.
 
+## Identify affected products
+
+Run `taktvale-assets cook-impact OLD_DESCRIPTIONS OLD_PLAN NEW_DESCRIPTIONS NEW_PLAN`
+to list the products to rebuild and explain each change. Use absolute paths
+and keep both plans outside the description directories. See the
+[cook impact contract](COOK-IMPACT.md) for the JSON format and its limits.
+
+Continue the cook key example with the same graph on both sides.
+Changing only the derived format should list `world.data` under `rebuild`
+with a `recipe_changed` reason for `format_version`.
+
+```powershell
+$before = Join-Path $work 'old-plan.json'
+$after = Join-Path $work 'new-plan.json'
+$slot = @{ name = 'world.data'; root = $id2; recipe = (Get-Content -Raw -LiteralPath $recipe | ConvertFrom-Json) }
+$plan = @{ version = 1; products = @($slot) }
+[IO.File]::WriteAllText($before, ($plan | ConvertTo-Json -Depth 12))
+$slot.recipe.format_version = 2
+[IO.File]::WriteAllText($after, ($plan | ConvertTo-Json -Depth 12))
+& $exe cook-impact $descriptions $before $descriptions $after
+```
+
 ## Description and storage contract
 
 Each description is a single UTF-8 JSON file in the supplied directory.
