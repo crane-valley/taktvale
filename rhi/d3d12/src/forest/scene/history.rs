@@ -6,6 +6,7 @@ use super::{CAMERA_BYTES, CAMERA_STEP};
 pub(super) struct History {
     previous: Option<[u8; CAMERA_BYTES]>,
     pub next: usize,
+    pub accepted: bool,
 }
 
 fn read(bytes: &[u8], offset: usize) -> f32 {
@@ -39,6 +40,7 @@ fn compatible(now: &[u8], old: &[u8]) -> bool {
 impl History {
     pub fn reset(&mut self) {
         self.previous = None;
+        self.accepted = false;
     }
 
     pub fn prepare(&mut self, camera: &mut [u8]) {
@@ -51,7 +53,8 @@ impl History {
         tail[..64].copy_from_slice(&source[..64]);
         tail[64..76].copy_from_slice(&source[64..76]);
         tail[76..80].copy_from_slice(&source[112..116]);
-        tail[12..16].copy_from_slice(&f32::from(prev.is_some()).to_le_bytes());
+        self.accepted = prev.is_some();
+        tail[12..16].copy_from_slice(&f32::from(self.accepted).to_le_bytes());
         self.previous = Some(now.try_into().unwrap());
     }
 }
@@ -89,6 +92,7 @@ mod tests {
             let before = cam;
             state.prepare(&mut cam);
             assert_eq!(cam[..CAMERA_BYTES], before[..CAMERA_BYTES]);
+            assert_eq!(state.accepted, read(&cam, CAMERA_BYTES + 12) == 1.);
             (read(&cam, CAMERA_BYTES + 12), read(&cam, CAMERA_BYTES))
         };
         assert_eq!(test(0., 2., 1., None), (0., 2.));
@@ -101,6 +105,7 @@ mod tests {
         assert_eq!(test(1.03, 4., -1., Some(96)).0, 0.);
         assert_eq!(test(1.04, 4., -1., Some(120)).0, 0.);
         state.reset();
+        assert!(!state.accepted);
         let mut cam = view(1.05, 4., -1.);
         cam[120] = 1;
         state.prepare(&mut cam);

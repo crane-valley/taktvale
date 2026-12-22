@@ -141,6 +141,10 @@ existing Windows installation with a working graphics driver.
 
 ## Work without a window
 
+[Compare two observers](distant-views.md) with separate origins and
+motion history. Plan the shots and verify the saved images without a
+graphics device. Use the dedicated Windows player to make the captures.
+
 ```sh
 taktvale-3d creek profile
 taktvale-3d creek --scene scenes/fir-creek.json validate

@@ -17,14 +17,24 @@ an absolute spawn and a continuous world tick interval to a version 1
 scene. The [anchor tests](../action/tests/world_anchor.rs) check relative
 motion near the limits and a separate combat pause. Two traversal scenes
 retain their local cameras and artwork under a uniform shift. These checks
-cover one room at a time. Saving world ownership, running two views at
-once and handing off between partitions remain open.
+cover one room at a time.
 
 [Placed expedition checkpoints](world-checkpoint.md) now preserve one
 Emberford anchor and the input intervals before, during and after a hunt.
 The four original input lanes replay on the same local clocks after a
 restart. This covers a fixed placement and a paused valley. Partition
 ownership and transfers remain open.
+
+[Source conventions](../tools/assets/SPACE.md) now survive the asset
+graph and affect cook keys. A bounded rig round trip tests transforms,
+skinning and markers. [Weapon tracks](../tools/strikes/README.md)
+use evaluated samples to generate replayable combat edits.
+
+[Two Fir Creek views](distant-views.md) now cross different region
+boundaries, change observer origins and compare isolated and paired
+D3D12 captures. Each view retains a fixed GPU site and its own history.
+Listener-relative sound, shared world resources and live transfers
+across GPU origins remain open.
 
 ## Rules and storage
 

@@ -105,3 +105,44 @@ fn the_player_dependency_tree_excludes_comparison_and_gameplay_packages() {
         );
     }
 }
+
+#[test]
+fn resolve_both_observers_and_reject_invalid_plans_without_opening_a_pack() {
+    let temp = std::env::temp_dir().join(format!("fir-views-{}", std::process::id()));
+    std::fs::create_dir(&temp).unwrap();
+    let plan = temp.join("plan.json");
+    let path = plan.to_str().unwrap();
+    let source = command(&["creek", "view-plan"], true);
+    std::fs::write(&plan, &source).unwrap();
+    let parsed: Value = serde_json::from_str(&source).unwrap();
+    let resolved: Value =
+        serde_json::from_str(&command(&["creek", "view-check", path], true)).unwrap();
+    assert_eq!(parsed, resolved["plan"]);
+    for v in resolved["frames"].as_array().unwrap() {
+        assert_ne!(v[0]["eye_region"], v[1]["eye_region"]);
+        assert_eq!(v[1]["resolved"], v[2]["reference"]);
+        assert_eq!(v[1]["resolved"], v[3]["resolved"]);
+    }
+    let out = temp.join("captures");
+    let capture = out.to_str().unwrap();
+    let bad = source.replacen('{', r#"{"version":1,"#, 1);
+    std::fs::write(&plan, bad).unwrap();
+    let error = command(&["creek", "views", "missing.tvf", path, capture], false);
+    assert!(error.contains("duplicate field"), "{error}");
+    let error = command(
+        &[
+            "creek",
+            "--temporal",
+            "off",
+            "views",
+            "missing.tvf",
+            path,
+            capture,
+        ],
+        false,
+    );
+    assert!(error.contains("history"), "{error}");
+    assert!(!out.exists());
+    std::fs::remove_file(plan).unwrap();
+    std::fs::remove_dir(temp).unwrap();
+}
