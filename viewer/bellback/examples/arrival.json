@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "home",
+  "anchor": "event",
+  "fps": 30,
+  "frames_before": 35,
+  "frames_after": 0,
+  "arc_degrees": 58,
+  "distance_change_m": -2
+}

@@ -3,7 +3,7 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 17] = [
+const LAUNCH: [(&str, &str); 18] = [
     ("Journey", "watch"),
     ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
     ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
@@ -13,6 +13,7 @@ const LAUNCH: [(&str, &str); 17] = [
         "join 4259 1 Trek-Partner-%RANDOM%-%RANDOM%.json --guide",
     ),
     ("Field Album", "album Trail-%RANDOM%-%RANDOM%"),
+    ("Motion", "clip strike.json Motion-%RANDOM%-%RANDOM%"),
     (
         "Harvest Study",
         "compare gather.json harvest.json Harvest-%RANDOM%-%RANDOM%",
@@ -37,8 +38,10 @@ const LAUNCH: [(&str, &str); 17] = [
 
 fn script(label: &str, args: &str) -> String {
     let scene = if label.starts_with("Hike")
-        || matches!(label, "Journey" | "Field Album" | "Harvest Study")
-    {
+        || matches!(
+            label,
+            "Journey" | "Field Album" | "Harvest Study" | "Motion"
+        ) {
         "trail.json"
     } else {
         "dusk.json"
@@ -75,6 +78,9 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "evade.json",
         "harvest.json",
         "gather.json",
+        "strike.json",
+        "forage.json",
+        "arrival.json",
     ] {
         fs::copy(
             root.join("viewer/bellback/examples").join(name),
@@ -121,6 +127,23 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && fire["impacts"] == json!([]),
         "Installed expedition inputs diverged"
     );
+    for (clip, anchor) in [
+        ("strike.json", 964),
+        ("forage.json", 137),
+        ("arrival.json", 1623),
+    ] {
+        let plan = journey(&["--brief", "cold-signal.json", "clip-plan", clip])?;
+        let index = plan["anchor_index"]
+            .as_u64()
+            .context("Missing clip marker")? as usize;
+        ensure!(
+            plan["frames"][index]["boundary"] == anchor
+                && plan["event_boundary"] == anchor
+                && plan["frames"][index]["offset_ticks"] == 0
+                && plan["take"] == trail["take"],
+            "Motion recipe {clip} drifted"
+        );
+    }
     let start_path = out.join("trail entry.json");
     let start = start_path
         .to_str()
@@ -243,6 +266,7 @@ mod tests {
                     "Journey"
                         | "Field Album"
                         | "Harvest Study"
+                        | "Motion"
                         | "Hike"
                         | "Hike Join"
                         | "Hike Host"

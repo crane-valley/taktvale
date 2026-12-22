@@ -123,6 +123,74 @@ block travel. The solar map tracks the party in whole texels and the
 closest local emitter supplies the stage light. A different camera may
 still need a new angle for scenery or other party members.
 
+## Capture an event in motion
+
+Give the player a shot name and a short window around the action. It
+finds the moment in the supplied journal, even after a decision moves
+the action to a different tick. No running game, editor or screen
+recorder is needed. These commands use the files in the kit.
+
+```sh
+taktvale-bellback --scene trail.json --save original.json clip-plan strike.json
+taktvale-bellback --scene trail.json --save original.json clip strike.json Impact
+taktvale-bellback clip-check Impact
+taktvale-bellback --scene Impact/scene.json --save Impact/save.json --wind Impact/wind.json clip Impact/clip.json Retake
+```
+
+Use [strike](../viewer/bellback/examples/strike.json) for the first
+contact, [forage](../viewer/bellback/examples/forage.json) for the
+first pickup or [arrival](../viewer/bellback/examples/arrival.json)
+for a handoff at the last boundary. The standalone court uses its own
+shot names. For example, change `first-hit` to `flare` for the dusk
+scene. A clip uses one camera and one continuous stretch of road or
+combat. Use separate clips across a court transition.
+
+| Version 1 field | Meaning |
+| --- | --- |
+| `shot` | ID in the current scene. Reuses the orbit and the recorded subject of an event view. |
+| `anchor` | `event` puts the recorded event under the marker. `shot` includes the still's signed shift. |
+| `fps` | Positive integer divisor of 60. Independent of the display cap. |
+| `frames_before`, `frames_after` | Number of images on each side. The anchor contributes one more. Either side may be zero. |
+| `arc_degrees` | Signed total change in azimuth, up to 180 degrees either way. |
+| `distance_change_m` | Signed total change in requested radius, up to 12 m either way. Negative moves closer. |
+
+Supply every field including `"version": 1`. The 2 KiB request can
+select 2 to 240 images over at most 600 ticks and 165,888,000 total
+output pixels. The camera eases around the anchor while keeping its
+authored orbit at that instant. Existing subject framing and terrain
+clearance still apply. A stationary orbit uses two zero changes.
+
+On Windows or Linux, `clip-plan` checks the recording and prints the
+event and still boundaries, anchor index, subject, input hashes and
+per-image camera, tick, state and trace. A missing event, an invalid
+orbit or a window past either end fails before rendering. For example,
+the included harvest still is at 133. The successful gather is at 137,
+so the forage clip centers the action on boundary 137. A 30 fps clip
+shows every other boundary. Playback still applies every input.
+
+On Windows x64, `clip` uses one offscreen D3D12 stage. Choose a new
+directory. Open `index.html` to play once, step, jump to the anchor or
+open an original PNG. Browser playback is approximate. Use individual
+frames for precise timing. The directory includes the normalized inputs,
+`plan.json`, numbered PNGs and a final `report.json` with renderer details,
+GPU timings and file digests. An interrupted run leaves evidence in place.
+Retry with a fresh directory.
+
+`clip-check` takes just the directory. It replays the bundled inputs
+without a GPU, rebuilds the schedule and checks the plan, page, PNG
+headers, order and file hashes against the capture. It rejects an
+incomplete set or extra numbered suffix. It does not authenticate the
+producer, re-render pixels or validate GPU timings.
+
+For an optional silent video, use an external [image sequence encoder](https://ffmpeg.org/ffmpeg-formats.html#image2-1)
+after a successful check. For the supplied 54-frame strike request
+with even image dimensions, the following command writes an MP4.
+Use the actual `fps` and `checked_frames` after editing the request.
+
+```sh
+ffmpeg -nostdin -n -framerate 30 -start_number 0 -start_number_range 1 -i Impact/frame-%04d.png -frames:v 54 -c:v libx264 -threads 1 -preset veryfast -crf 16 -pix_fmt yuv420p -movflags +faststart Impact.mp4
+```
+
 ## Play the whole expedition
 
 Use `--scene trail.json` for all four roles, including the headless

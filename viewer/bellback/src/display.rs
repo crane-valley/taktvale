@@ -16,6 +16,7 @@ use taktvale_d3d12::{
     stage::{Frame, Lighting, Pose, SHADER_MANIFEST, Sampling, Settings, Shading, Stage, World},
 };
 
+pub(crate) mod clip;
 pub(crate) mod compare;
 mod keys;
 mod link;
@@ -31,12 +32,24 @@ fn publish(path: &Path, data: &[u8]) -> Result<()> {
 }
 
 fn save(path: &Path, size: [u32; 2], pixels: &[u8]) -> Result<String> {
+    save_png(path, size, pixels, None)
+}
+
+fn save_png(
+    path: &Path,
+    size: [u32; 2],
+    pixels: &[u8],
+    compression: Option<png::Compression>,
+) -> Result<String> {
     let mut data = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut data, size[0], size[1]);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        if let Some(level) = compression {
+            encoder.set_compression(level);
+        }
         let mut writer = encoder.write_header()?;
         writer.write_image_data(pixels)?;
         writer.finish()?;

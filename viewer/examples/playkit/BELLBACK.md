@@ -12,6 +12,7 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Hike Join.cmd` | Play P2 in a second window. |
 | `Journey.cmd` | Watch the party from the trailhead through the fight to the handoff. |
 | `Field Album.cmd` | Record the journey. Open `index.html` in the new Trail folder. |
+| `Motion.cmd` | Film the first hit. Open `index.html` in the new Motion folder to step through it. |
 | `Play.cmd` | Take over one traveler with three autonomous teammates. |
 | `Host.cmd` | Open the two-seat lobby as P1. Run Partner or Join next. |
 | `Partner.cmd` | Follow the guide as P2 in a second process without rendering a second window. |
@@ -50,6 +51,31 @@ measured from that action. The harvest shot looks back a few inputs
 to show the resource before collection. To inspect a failed attempt,
 change one shot to event `end` with shift 0 and focus `player`. Even a
 save that stopped before the fight has a last recorded boundary.
+
+## Film a short action
+
+Motion follows `strike.json`. Drag the slider, use Previous or Next to
+step one image, or press Anchor to see the hit. Play all runs once.
+Click the image to open it at full size. The sequence works offline.
+
+To film a pickup or a delivery, start with `forage.json` or
+`arrival.json`. Test a change with `clip-plan` before capturing.
+Choose a new output folder for every take.
+
+```powershell
+.\taktvale-bellback.exe --scene trail.json --brief cold-signal.json clip-plan forage.json
+.\taktvale-bellback.exe --scene trail.json --brief cold-signal.json clip forage.json Pickup
+.\taktvale-bellback.exe clip-check Pickup
+.\taktvale-bellback.exe --scene Pickup/scene.json --save Pickup/save.json --wind Pickup/wind.json clip Pickup/clip.json Again
+```
+
+Set `anchor` to `event` for the action itself, or `shot` to apply the
+shift in the scene. The two frame counts exclude the anchor. Use 30 fps
+for an image every two ticks. Set both `arc_degrees` and
+`distance_change_m` to zero to keep a fixed orbit. Actions near the
+start or end need shorter clips. The check reads the full recording,
+rebuilds the camera schedule and verifies the PNG hashes without
+opening a window. Keep the whole directory to reproduce the take.
 
 ## Walk the trail
 

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>@SHOT@ · Taktvale replay</title>
+<style>
+:root{color-scheme:dark;--ink:#f4eee0;--dim:#bebcb3;--light:#ffbd70;--line:#41443d}
+*{box-sizing:border-box}body{margin:0;background:#141818;color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1280px;width:94vw;margin:auto;padding:24px 0}
+header,footer,.deck,.actions,.strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding-bottom:14px}header b,.tag,.flag{text-transform:uppercase;letter-spacing:.15em;font-size:.72rem;color:var(--light)}
+h1{margin:.1em 0;text-transform:capitalize;font:500 clamp(1.75rem,3vw,2.6rem) Georgia,serif;overflow-wrap:anywhere}
+.tag{color:var(--dim)}.flag{padding:.4rem .65rem;border:1px solid #7c684b;border-radius:3px}
+.stage{background:#0c0e0e;border:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);place-items:center}#open{max-width:100%}
+img{display:block;max-width:100%;max-height:clamp(230px, 100vh - 328px, 72vh)}
+.strip,.deck{margin:14px 0}.strip,output{font:500 .9rem ui-monospace,monospace}
+.strip{color:var(--dim)}output{color:var(--light)}
+.track{position:relative;display:flex;padding:6px 0}
+.track:before{content:"";position:absolute;inset:-1px auto -1px calc(8px + (100% - 16px) * @MARK@ / @LAST@);border-left:2px solid var(--light);pointer-events:none}
+input{width:100%;margin:0;accent-color:var(--light);cursor:pointer}
+button{border:1px solid #555d57;background:#202927;padding:10px 15px;border-radius:5px;color:var(--ink);font:600 .9rem system-ui;cursor:pointer}
+button:enabled:hover{border-color:var(--light)}button:disabled{opacity:.55;cursor:default}
+#play{color:#281e10;background:var(--light);min-width:104px}
+:focus-visible{outline:3px solid white;outline-offset:3px}
+footer{margin-top:18px;border-top:1px solid var(--line);padding-top:14px;font-size:.85rem;color:var(--dim)}
+a{color:var(--ink);text-underline-offset:3px}a:hover{color:var(--light)}
+[hidden]{display:none}
+@media(max-width:560px){.actions{gap:6px}.deck .actions{display:grid;grid-template-columns:1fr 1fr;width:100%}#pin{grid-area:1 / 2}button{padding:9px}.deck{align-items:start;flex-direction:column}.flag{font-size:.68rem}}
+</style>
+<main>
+<header>
+<div><b>Taktvale &nbsp; / &nbsp; Motion study</b><h1>@TITLE@</h1></div>
+<span class="flag">@EVENT@ &nbsp; / &nbsp; @ANCHOR@ @AT@</span>
+</header>
+<div class="stage"><a id="open" href="@HERO@"><img id="frame" src="@HERO@" alt="Recorded view of @SHOT@ at boundary @AT@"></a></div>
+<div class="strip"><span>@FPS@ fps &nbsp; / &nbsp; @TICKS@ ticks per step</span><output id="read" aria-live="off">Boundary @AT@</output></div>
+<section id="controls" aria-label="Replay" hidden>
+<div class="track"><input id="scrub" type="range" aria-label="Frame" min="0" max="@LAST@" value="@MARK@"></div>
+<div class="deck">
+<div class="actions"><button id="play">Play all</button><button id="prev">Previous</button><button id="next">Next</button><button id="pin">Anchor</button></div>
+<span id="counter" class="tag"></span>
+</div>
+</section>
+<footer>
+<nav class="actions" aria-label="Key frames"><a href="@FIRST@">First</a><a href="@HERO@">Anchor</a><a href="@FINAL@">Last</a></nav>
+<nav class="actions" aria-label="Recording files"><a href="clip.json">Request</a><a href="plan.json">Plan</a><a href="report.json">Capture</a><a href="save.json">Journal</a></nav>
+</footer>
+</main>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const last = @LAST@, anchor = @MARK@, at = @AT@, ticks = @TICKS@;
+const frame = get("frame"), play = get("play"), scrub = get("scrub");
+let current = anchor, start = 0, pending = 0;
+function show(index) {
+  current = Math.max(0, Math.min(index, last));
+  const delta = (current - anchor) * ticks;
+  const file = "frame-" + String(current).padStart(4, "0") + ".png";
+  get("open").href = file;
+  if (frame.getAttribute("src") !== file) frame.src = file;
+  frame.alt = "Recorded view of @SHOT@ at boundary " + (at + delta);
+  scrub.value = current;
+  get("counter").textContent = "Frame " + (current + 1) + " / " + (last + 1);
+  get("read").textContent = "Boundary " + (at + delta) + " · " + (delta === 0 ? "anchor" : (delta > 0 ? "+" : "") + delta + " ticks");
+  get("prev").disabled = current === 0;
+  get("next").disabled = current === last;
+}
+function stop() {
+  cancelAnimationFrame(pending);
+  pending = 0;
+  play.textContent = "Play all";
+}
+function tick(now) {
+  const index = Math.floor((now - start) * @FPS@ / 1000);
+  if (index !== current) show(index);
+  if (index >= last) stop();
+  else pending = requestAnimationFrame(tick);
+}
+function seek(index) { stop(); show(index); }
+play.onclick = () => {
+  if (pending) { stop(); return; }
+  show(0);
+  play.textContent = "Stop";
+  start = performance.now();
+  pending = requestAnimationFrame(tick);
+};
+scrub.oninput = () => seek(Number(scrub.value));
+get("prev").onclick = () => seek(current - 1);
+get("next").onclick = () => seek(current + 1);
+get("pin").onclick = () => seek(anchor);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+frame.onerror = () => { stop(); get("read").textContent = "Frame unavailable. Run clip-check."; };
+get("controls").hidden = false;
+show(anchor);
+</script>
+</html>
