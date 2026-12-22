@@ -263,3 +263,40 @@ fn ignored_requests_do_not_claim_starts_or_another_swings_damage() {
         assert_eq!((problem.code, problem.cue), ("cue_button", Some(0)));
     }
 }
+
+#[test]
+fn accepts_an_attack_even_if_the_same_tick_knocks_the_attacker_down() {
+    let mut m = mission();
+    m.ticks = 905;
+    m.boss.approach = 1;
+    m.boss.moves[0] = hunt::Move {
+        kind: hunt::Pattern::Crash,
+        windup: 1,
+        active: 2,
+        recovery: 30,
+        reach: 40_000,
+        radius: 3_000,
+        damage: 100,
+    };
+    let mut cues: Vec<_> = (0..4)
+        .map(|slot| cue(CueStage::Encounter, 0, slot, 3, Input::default()))
+        .collect();
+    cues.push(cue(
+        CueStage::Encounter,
+        3,
+        0,
+        1,
+        Input {
+            button: Button::Heavy,
+            ..Input::default()
+        },
+    ));
+    let run = compose(m, &sheet(cues)).unwrap();
+    let journal = run.save.verify().unwrap();
+    let player = journal.game().hunt().state().members[0];
+    assert_eq!(player.hp, 0);
+    assert_eq!(player.stamina, 100 - run.save.mission.weapons.heavy.cost);
+    assert!(player.swing.is_none());
+    assert_eq!(run.resolved[4].first_hit, None);
+    assert_eq!(run.resolved[4].first_start, Some(904));
+}

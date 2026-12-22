@@ -75,8 +75,9 @@ a version 1 `sheet`. The first cue is
   in 131,072 bytes.
 - `resolved` follows input order. Each row reports its zero-based
   cue number, stage, seat, anchor and absolute starting tick.
-  `first_start` reports the first observed swing, dodge or takeoff
-  in the interval. Busy players may never start it. `first_hit`
+  `first_start` reports the first accepted swing, dodge or takeoff
+  in the interval, even if a lethal hit interrupts it on that tick.
+  Busy players may never start it. `first_hit`
   follows a swing started in this interval, even after the cue ends.
   Its `tick` and `swing_tick` use the expedition clock. The
   `frontier inspect` combat event's `start` uses the fight clock.

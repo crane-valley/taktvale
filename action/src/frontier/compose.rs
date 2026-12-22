@@ -247,36 +247,23 @@ fn observe(
     events: &Events,
     slots: &[[Option<Slot>; 4]],
     resolved: &mut [ResolvedCue],
-    grounded: [bool; 4],
 ) {
     let tick = game.state().tick - 1;
-    let fight = game.hunt().state();
     for (i, slot) in slots[tick as usize].iter().enumerate() {
         let Some(Slot::Relative(index)) = slot else {
             continue;
         };
         let cue = &mut resolved[*index];
-        let member = fight.members[i];
-        let started = match cue.button {
-            Button::Dodge => events
-                .combat
-                .as_ref()
-                .is_some_and(|c| c.dodges.contains(&cue.slot)),
-            Button::Light | Button::Heavy => member.swing.is_some_and(|s| {
-                s.start + 1 == fight.tick && s.heavy == (cue.button == Button::Heavy)
-            }),
-            Button::Jump => {
-                grounded[i] && member.body.support().is_none() && member.body.vertical() > 0
-            }
-            Button::Eat | Button::Use => {
-                if let Some(r) = events.actions.iter().find(|r| r.slot == cue.slot) {
-                    cue.first_receipt.get_or_insert(r.effect);
-                }
-                false
-            }
-            Button::Wait => false,
-        };
-        if started {
+        if matches!(cue.button, Button::Use | Button::Eat)
+            && let Some(r) = events.actions.iter().find(|r| r.slot == cue.slot)
+        {
+            cue.first_receipt.get_or_insert(r.effect);
+        }
+        if events
+            .combat
+            .as_ref()
+            .is_some_and(|c| c.starts[i].is_some())
+        {
             cue.first_start.get_or_insert(tick);
         }
     }
@@ -366,16 +353,10 @@ pub fn compose(mission: Mission, sheet: &Sheet) -> Result<Composition, Problem> 
     let trial = trial.save();
     let mut replay = Journal::new(compiled).map_err(Problem::new)?;
     while !replay.game().finished() {
-        let grounded = replay
-            .game()
-            .hunt()
-            .state()
-            .members
-            .map(|m| m.body.support().is_some());
         let events = replay
             .step(replay.game().scripted())
             .map_err(|code| Problem::new(code).in_game(replay.game()))?;
-        observe(replay.game(), &events, &slots, &mut resolved, grounded);
+        observe(replay.game(), &events, &slots, &mut resolved);
     }
     let save = replay.save();
     if (save.tick, &save.lanes, &save.trace, &save.state)

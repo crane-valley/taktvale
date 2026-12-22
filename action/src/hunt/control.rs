@@ -84,6 +84,7 @@ impl Hunt {
                         m.stamina -= DODGE_COST;
                         m.dodge_until = t + DODGE_TICKS;
                         m.dodge_ready = t + 40;
+                        e.starts[slot] = Some(Button::Dodge);
                         e.dodges.push(slot as u8);
                     }
                     Button::Light | Button::Heavy => {
@@ -91,6 +92,7 @@ impl Hunt {
                         let cost = self.weapon(heavy).cost;
                         if m.stamina >= cost {
                             m.stamina -= cost;
+                            e.starts[slot] = Some(command.button);
                             m.swing = Some(Swing {
                                 start: t,
                                 heavy,
@@ -109,11 +111,15 @@ impl Hunt {
             if t >= m.dodge_until && m.swing.is_none() && t.is_multiple_of(2) {
                 m.stamina = (m.stamina + 1).min(100)
             }
+            let takeoff = input.jump && m.body.support().is_some();
             m.body = self
                 .space
                 .advance(m.body, input)
                 .map_err(|_| Error::Motion)?
                 .0;
+            if takeoff && m.body.support().is_none() && m.body.vertical() > 0 {
+                e.starts[slot] = Some(Button::Jump);
+            }
         }
         Ok(())
     }
