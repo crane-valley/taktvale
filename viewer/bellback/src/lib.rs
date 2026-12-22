@@ -2,6 +2,8 @@
 
 #[path = "../../src/expedition/actor_pose.rs"]
 mod actors;
+#[path = "../../src/expedition/wilds/land/basin.rs"]
+pub mod basin;
 pub mod battle;
 pub mod journey;
 #[path = "../../src/expedition/math.rs"]
@@ -10,6 +12,7 @@ pub mod journey;
     reason = "The viewer still uses internal camera intersection helpers"
 )]
 pub mod math;
+pub mod meadow;
 pub mod mesh;
 #[path = "../../src/expedition/particles/source.rs"]
 pub mod particles;

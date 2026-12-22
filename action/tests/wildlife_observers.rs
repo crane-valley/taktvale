@@ -96,6 +96,8 @@ fn submit_two_observer_histories_recover_one_baseline_and_resume_from_disk() {
             "2148008960",
             "--forget-after",
             "6",
+            "--record",
+            "Hart Watch.rwv",
         ],
         true,
     );
@@ -112,6 +114,27 @@ fn submit_two_observer_histories_recover_one_baseline_and_resume_from_disk() {
         assert_eq!(client["samples"].as_array().unwrap().len(), 36);
         assert_eq!(client["samples"][35]["tick"], 205);
     }
+    let data = fs::read(clients.0.join("Hart Watch.rwv")).unwrap();
+    assert_eq!(tour["recorded_bytes"], data.len());
+    use taktvale_action::wilds::network::record::{self, Recording};
+    let received = Recording::read(&data).unwrap();
+    received.verify().unwrap();
+    let info = received.summary();
+    assert_eq!(info["history_sha256"], tour["history_sha256"]);
+    assert_eq!(info["source"], "received");
+    assert_eq!(info["publication"]["start_tip"], tip);
+    assert_eq!(info["publication"]["stop_tip"], saved["tip"]);
+    assert_eq!(info["full"], 5);
+    let baseline =
+        Recording::read(&record::reference(received.plan().clone(), 0, 0, 205).unwrap()).unwrap();
+    assert_eq!(baseline.summary()["full"], 4);
+    assert_eq!(baseline.views(), received.views());
+    assert_eq!(baseline.summary()["history_sha256"], info["history_sha256"]);
+    clients.call(
+        &["follow", tip, &port, "0", "--record", "Hart Watch.rwv"],
+        false,
+    );
+    assert_eq!(fs::read(clients.0.join("Hart Watch.rwv")).unwrap(), data);
     assert_eq!(tour["traffic"]["requests"], 1);
     assert_eq!(other["traffic"]["requests"], 0);
     let mut oracle = World::new(Plan::read(SAMPLE.as_bytes()).unwrap()).unwrap();
@@ -169,7 +192,18 @@ fn reject_wrong_pins_and_slots_without_changing_the_saved_world() {
     );
     let mut stream = lab.spawn(&["broadcast", tip, "27", "Camp", "0", "0"]);
     let port = stream.port();
-    lab.call(&["follow", &"0".repeat(64), &port, "0"], false);
+    lab.call(
+        &[
+            "follow",
+            &"0".repeat(64),
+            &port,
+            "0",
+            "--record",
+            "invalid.rwv",
+        ],
+        false,
+    );
+    assert!(!lab.0.join("invalid.rwv").exists());
     stream.finish(false);
     assert_eq!(lab.call(&["inspect", "Camp"], true)["tip"], tip);
     let mut stream = lab.spawn(&["broadcast", tip, "27", "Camp", "0", "0"]);

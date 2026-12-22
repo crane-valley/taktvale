@@ -1,4 +1,6 @@
+mod basin;
 mod flora;
+use basin::{Site, fade};
 mod ruins;
 mod survey;
 use crate::{
@@ -21,16 +23,6 @@ pub(crate) struct Chart<'a> {
     pub(crate) land: Option<&'a taktvale_action::frontier::Land>,
     origin: Coord,
     seed: u32,
-}
-#[derive(Clone, Copy)]
-struct Site {
-    y: f32,
-    trail: f32,
-    bank: f32,
-}
-fn fade(x: f32) -> f32 {
-    let t = x.clamp(0., 1.);
-    t * t * (3. - 2. * t)
 }
 fn dye(a: u32, b: u32, u: f32) -> V {
     V::rgb(a).blend(V::rgb(b), u.clamp(0., 1.))
@@ -94,48 +86,13 @@ impl<'a> Chart<'a> {
                 bank: s.shore_cm as f32 / 100.,
             };
         }
-        let a = f64::from(x + self.origin[0]);
-        let b = f64::from(z + self.origin[1]);
-        let bend = 3.5 * (a * 0.043).sin() + 2.2 * (a * 0.097 + 0.8).sin();
-        let channel = (b - 1.5 - bend + 96.).rem_euclid(192.) - 96.;
-        let width = 5.8 + 1.3 * (a * 0.122).cos() + 1.5 * (a * 0.069 - 0.41).sin();
-        let shore = (channel.abs() - width) as f32;
-        let trail = (channel - 12. - (a * 0.158 - 0.4).sin()).abs() as f32;
-        let across = (channel.abs() as f32 - 11.).max(0.);
-        let wave = (0.45 * (a * 0.132 + b * 0.076).sin()
-            + 0.37 * (b * 0.224 - a * 0.041).sin()
-            + 0.083 * (b * 0.688 + a * 0.515).cos()
-            + 0.043 * (a * 0.371 - b * 0.89).sin()) as f32;
-        let ridges = (0.51
-            + 0.28 * (a * 0.067 - b * 0.031).cos()
-            + 0.26 * (b * 0.111 + a * 0.042).cos()
-            + 0.075 * (b * 0.175 - a * 0.32).cos()) as f32;
-        let edge = fade((shore + 1.8) / 4.);
-        let path = 1. - fade((trail - 0.68) / 1.4);
-        let rise = fade(across / 44.) * (4.8 + 16.8 * ridges);
-        let y = -0.32 + edge * (0.98 + 0.53 * wave) + rise - 0.07 * path;
-        Site {
-            y,
-            trail,
-            bank: shore,
-        }
+        basin::valley(x + self.origin[0], z + self.origin[1])
     }
     pub(crate) fn ground(self, x: f32, z: f32) -> f32 {
-        let (i, j) = (x.floor() as i32, z.floor() as i32);
-        let (u, v) = (x - i as f32, z - j as f32);
-        let h = |a, b| self.site(i + a, j + b).y;
-        if u + v <= 1. {
-            h(0, 0) * (1. - u - v) + h(1, 0) * u + h(0, 1) * v
-        } else {
-            h(1, 1) * (u + v - 1.) + h(0, 1) * (1. - u) + h(1, 0) * (1. - v)
-        }
+        basin::interpolate(x, z, |i, j| self.site(i, j).y)
     }
     fn hash(self, x: i32, z: i32) -> u32 {
-        let a = (x + self.origin[0]) as u32;
-        let b = (z + self.origin[1]) as u32;
-        let mut key = a.wrapping_mul(0xb5297a4d) ^ b.wrapping_mul(0x68e31da4) ^ self.seed;
-        key = (key ^ (key >> 15)).wrapping_mul(0x1b56c4e9);
-        key ^ (key >> 17)
+        basin::hash(x + self.origin[0], z + self.origin[1], self.seed)
     }
     fn ground_page(self, key: Coord) -> Mesh {
         let [left, top] = key.map(|v| v * STEP);

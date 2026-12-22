@@ -11,7 +11,8 @@ an integer difference from that origin.
 [Timber Crossing](timber-crossing.md#play-and-photograph-a-take)
 uses this path for an interactive window, a bounded hidden window
 check, single-frame captures and short pass profiles from the same
-accepted actions.
+accepted actions. The [Ridgewater field camera](ridgewater-camera.md)
+uses the same stage with a separate valley shader.
 
 ## Inputs
 
@@ -26,9 +27,10 @@ accepted actions.
 2. Supply `Frame` with the visible actors, overlay and `Lighting`.
    Each list is independent and may be empty. Each triangle has three
    consecutive 40-byte vertices. A vertex uses ten little-endian
-   floats for position, normal, linear RGB and material. Use 2 for
-   water, 3 for unlit, 4 for foliage and 6 for metal. Other values
-   receive diffuse light. Overlay positions are in output pixels
+   floats for position, normal, RGB and material. The default linear
+   mode uses 2 for water, 3 for unlit, 4 for foliage and 6 for metal.
+   Reserve 20 for sky, 25 for sparks and 27 for the horizontal mountain
+   backdrop. Overlay positions are in output pixels
    from the upper left. The last component gives straight opacity.
 3. Supply four world-to-clip rows and three orthographic sun rows
    with depth in [0, 1]. Use a unit vector pointing toward the sun,
@@ -44,11 +46,29 @@ accepted actions.
 The first upload moves at most 128 MiB to a resident default buffer.
 Each retired slot can [share a single upload](https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources)
 between an aligned 256-byte [root constant buffer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-descriptors-directly-in-the-root-signature),
+an additional 256 bytes for valley ground contacts when enabled,
 actor triangles and the overlay, up to 32 MiB total. One map writes
 the used prefix. Each of the three slots owns its buffer until the
 corresponding fence completes. A presentation failure ends the session.
 The window path waits for slot reuse, resize and shutdown. Offscreen
 readback also waits for its own submission.
+
+## Valley photographs
+
+`Shading::Valley` takes the integer district origin in metres. The two
+spare ambient lanes carry its phase modulo 1024. The shader folds the
+material coordinates at matching tile edges. Terrain, moss, stone and
+ripples follow the world as the local origin changes. Mountain vertices
+use the eye's XZ position and stay out of both shadow maps. As in the
+painted encounter, this palette squares authored tints before lighting
+and applies a display curve. Material 14 weathers stone, 18 lights
+lanterns, 40 draws the bank, 41 shades the river and 42 shades petals.
+
+Use `Stage::set_ground_contacts` before a valley draw to replace the
+current list. Each record contains local XYZ and radius in metres. An
+empty slice clears all contacts. Up to sixteen fade the light on nearby
+ground and plants. Only the strongest shade at a point applies. This
+is local ambient darkening independent of sun visibility.
 
 ## Local shadows
 
@@ -142,7 +162,7 @@ cargo tree --frozen --manifest-path $Rhi --features stage
 cargo test --frozen --release --manifest-path $Rhi --features stage -- stage:: --include-ignored --test-threads=1
 ```
 
-The build compiles eight HLSL entry points with the selected
+The build compiles the [listed HLSL entry points](../tools/forest-shaders/src/stage.rs) with the selected
 [DXC](https://github.com/microsoft/DirectXShaderCompiler) before
 launch. `stage::SHADER_MANIFEST` identifies the SDK, flags, build
 inputs, source and DXIL. It carries a BLAKE3-256 identity for the

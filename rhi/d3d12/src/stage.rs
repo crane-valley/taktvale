@@ -58,7 +58,13 @@ pub struct Lighting {
 }
 
 impl Lighting {
-    fn pack(&self, [w, h]: [u32; 2], shadow: u32, lamp_side: u32) -> Result<[u8; 256]> {
+    fn pack(
+        &self,
+        [w, h]: [u32; 2],
+        shadow: u32,
+        lamp_side: u32,
+        shading: Shading,
+    ) -> Result<[u8; 256]> {
         let vector = |[x, y, z]: [f32; 3], v| [x, y, z, v];
         let sun_length = self.toward_sun.iter().map(|v| v * v).sum::<f32>();
         ensure!(
@@ -88,6 +94,7 @@ impl Lighting {
         } else {
             1. / lamp_side as f32
         };
+        let [east, south] = shading.phase();
         let rows = [
             self.clip[0],
             self.clip[1],
@@ -99,8 +106,8 @@ impl Lighting {
             vector(self.eye, self.seconds),
             vector(self.toward_sun, self.normal_bias),
             vector(self.sunlight, self.depth_bias),
-            vector(self.sky, 0.),
-            vector(self.ground, 0.),
+            vector(self.sky, east),
+            vector(self.ground, south),
             vector(self.mist, self.fog_density),
             vector(self.lamp, attenuation),
             vector(self.emission, lamp_width),
@@ -135,6 +142,19 @@ pub enum Shading {
     #[default]
     Linear,
     Painted,
+    /// Integer metre offsets for the district's repeating surface textures.
+    Valley {
+        origin_m: [i32; 2],
+    },
+}
+
+impl Shading {
+    fn phase(self) -> [f32; 2] {
+        match self {
+            Self::Valley { origin_m } => origin_m.map(|m| m.rem_euclid(1024) as f32),
+            _ => [0.; 2],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -269,6 +289,8 @@ impl Targets {
 
 struct Resources {
     pipeline: Pipeline,
+    shading: Shading,
+    contacts: Option<[u8; 256]>,
     targets: Targets,
     output: Output,
     world: Option<(ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW)>,
@@ -368,6 +390,8 @@ impl Stage {
             )
         };
         let resources = Resources {
+            shading,
+            contacts: matches!(shading, Shading::Valley { .. }).then_some([0; 256]),
             pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0, shading)?,
             targets: Targets::new(device, size, shadow, lamp_shadow, sampling, background)?,
             output,
@@ -445,6 +469,29 @@ impl Stage {
         }
         Ok(info)
     }
+    /// Replace up to sixteen local (x, y, z, radius) ground occluders in metres.
+    /// Each valley frame copies this list into its own upload slot. An empty
+    /// list clears the effect. Failed edits leave the previous list intact.
+    pub fn set_ground_contacts(&mut self, points: &[[f32; 4]]) -> Result<()> {
+        let contacts = self
+            .0
+            .resources
+            .contacts
+            .as_mut()
+            .context("Ground contacts require a valley stage")?;
+        ensure!(points.len() <= 16, "Too many ground contacts");
+        let mut block = [0; 256];
+        for (&[x, y, z, r], dst) in points.iter().zip(block.as_chunks_mut::<16>().0) {
+            ensure!(
+                [x, y, z].iter().all(|v| v.is_finite()) && (0.01..=4.).contains(&r),
+                "Invalid ground contact"
+            );
+            dst.copy_from_slice([x, y, z, 1. / (r * r)].map(f32::to_le_bytes).as_flattened());
+        }
+        *contacts = block;
+        Ok(())
+    }
+
     pub fn timings(&self) -> Option<Timings> {
         self.0.resources.timings
     }
@@ -557,7 +604,9 @@ impl Stage {
             Output::Capture(photo) => (&photo.colour.raw, photo.rtv.cpu(0), false),
         };
         let lamp_side = r.targets.lamp.as_ref().map_or(0, |l| l.side);
-        let globals = frame.light.pack(r.size, r.targets.side, lamp_side)?;
+        let globals = frame
+            .light
+            .pack(r.size, r.targets.side, lamp_side, r.shading)?;
         let i = queue.index();
         retire(
             queue,
@@ -577,8 +626,13 @@ impl Stage {
                     .prepare(&platform.device, i, pose)?,
             )
         };
-        let bindings =
-            r.uploads[i].write(&platform.device, &globals, frame.actors, frame.overlay)?;
+        let bindings = r.uploads[i].write(
+            &platform.device,
+            &globals,
+            r.contacts.as_ref(),
+            frame.actors,
+            frame.overlay,
+        )?;
         // A failed submit or signal can leave a live command list without a
         // fence value. Do not touch that slot or its mapped storage again.
         r.usable = false;

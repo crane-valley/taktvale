@@ -26,17 +26,23 @@ pub(super) struct Bindings {
 }
 
 struct Layout {
+    actors_at: usize,
     hud_at: usize,
     bytes: usize,
 }
 
 impl Layout {
-    fn new(actors: usize, hud: usize) -> Result<Self> {
+    fn new(actors: usize, hud: usize, contacts: bool) -> Result<Self> {
         ensure!(
             actors.is_multiple_of(TRIANGLE_BYTES) && hud.is_multiple_of(TRIANGLE_BYTES),
             "Stage upload requires complete 40-byte vertex triangles"
         );
-        let hud_at = GLOBALS_BYTES
+        let actors_at = if contacts {
+            2 * GLOBALS_BYTES
+        } else {
+            GLOBALS_BYTES
+        };
+        let hud_at = actors_at
             .checked_add(actors)
             .context("Stage actor upload overflow")?;
         let bytes = hud_at
@@ -46,7 +52,11 @@ impl Layout {
             bytes <= MAX_CAPACITY,
             "Stage upload exceeds 32 MiB per slot"
         );
-        Ok(Self { hud_at, bytes })
+        Ok(Self {
+            actors_at,
+            hud_at,
+            bytes,
+        })
     }
 
     fn capacity(&self) -> usize {
@@ -69,7 +79,7 @@ impl Layout {
         };
         Ok(Bindings {
             globals: base,
-            actors: view(GLOBALS_BYTES, self.hud_at),
+            actors: view(self.actors_at, self.hud_at),
             hud: view(self.hud_at, self.bytes),
         })
     }
@@ -82,10 +92,11 @@ impl Upload {
         &mut self,
         device: &ID3D12Device,
         globals: &[u8; GLOBALS_BYTES],
+        contacts: Option<&[u8; GLOBALS_BYTES]>,
         actors: &[u8],
         hud: &[u8],
     ) -> Result<Bindings> {
-        let layout = Layout::new(actors.len(), hud.len())?;
+        let layout = Layout::new(actors.len(), hud.len(), contacts.is_some())?;
         if self.capacity < layout.bytes {
             let capacity = layout.capacity();
             self.resource = Some(buffer(
@@ -102,7 +113,8 @@ impl Upload {
             .as_ref()
             .context("Missing stage upload buffer")?;
         let bindings = layout.bindings(crate::objects::address(resource))?;
-        crate::objects::write_frame(resource, &[globals, actors, hud])?;
+        let ground: &[u8] = contacts.map_or(&[], |block| block);
+        crate::objects::write_frame(resource, &[globals, ground, actors, hud])?;
         Ok(bindings)
     }
 }
@@ -114,34 +126,41 @@ mod tests {
     #[test]
     fn layout_rejects_incomplete_triangles_and_overflow() {
         for (actors, hud) in [(40, 0), (0, 119), (80, 120), (120, 121)] {
-            assert!(Layout::new(actors, hud).is_err());
+            assert!(Layout::new(actors, hud, false).is_err());
         }
         let huge = usize::MAX - usize::MAX % TRIANGLE_BYTES;
-        assert!(Layout::new(huge, 0).is_err());
-        assert!(Layout::new(0, huge).is_err());
+        assert!(Layout::new(huge, 0, false).is_err());
+        assert!(Layout::new(0, huge, false).is_err());
         let max_vertices = (MAX_CAPACITY - GLOBALS_BYTES) / TRIANGLE_BYTES * TRIANGLE_BYTES;
-        let full = Layout::new(max_vertices - TRIANGLE_BYTES, TRIANGLE_BYTES).unwrap();
+        let full = Layout::new(max_vertices - TRIANGLE_BYTES, TRIANGLE_BYTES, false).unwrap();
         assert_eq!(full.bytes, GLOBALS_BYTES + max_vertices);
         assert_eq!(full.capacity(), MAX_CAPACITY);
-        assert!(Layout::new(max_vertices, TRIANGLE_BYTES).is_err());
+        assert!(Layout::new(max_vertices, 0, true).is_err());
+        assert!(Layout::new(max_vertices, TRIANGLE_BYTES, false).is_err());
     }
 
     #[test]
     fn growth_and_views_cover_only_the_written_vertex_ranges() {
-        let small = Layout::new(0, 0).unwrap();
+        let small = Layout::new(0, 0, false).unwrap();
         assert_eq!(small.bytes, GLOBALS_BYTES);
         assert_eq!(small.capacity(), MIN_CAPACITY);
         let empty = small.bindings(0x1000).unwrap();
         assert_eq!(empty.globals, 0x1000);
         assert!(empty.actors.is_none() && empty.hud.is_none());
 
-        let hud_only = Layout::new(0, TRIANGLE_BYTES)
+        let valley = Layout::new(TRIANGLE_BYTES, TRIANGLE_BYTES, true)
+            .unwrap()
+            .bindings(0x1100)
+            .unwrap();
+        assert_eq!(valley.actors.unwrap().BufferLocation, 0x1300);
+        assert_eq!(valley.hud.unwrap().BufferLocation, 0x1300 + 120);
+        let hud_only = Layout::new(0, TRIANGLE_BYTES, false)
             .unwrap()
             .bindings(0x1000)
             .unwrap();
         assert!(hud_only.actors.is_none());
         assert_eq!(hud_only.hud.unwrap().BufferLocation, 0x1100);
-        let layout = Layout::new(TRIANGLE_BYTES, 2 * TRIANGLE_BYTES).unwrap();
+        let layout = Layout::new(TRIANGLE_BYTES, 2 * TRIANGLE_BYTES, false).unwrap();
         let packed = layout.bindings(0x1000).unwrap();
         let (actors, hud) = (packed.actors.unwrap(), packed.hud.unwrap());
         assert_eq!(
@@ -163,7 +182,7 @@ mod tests {
         let over_min =
             (MIN_CAPACITY - GLOBALS_BYTES) / TRIANGLE_BYTES * TRIANGLE_BYTES + TRIANGLE_BYTES;
         assert_eq!(
-            Layout::new(over_min, 0).unwrap().capacity(),
+            Layout::new(over_min, 0, false).unwrap().capacity(),
             MIN_CAPACITY * 2
         );
     }

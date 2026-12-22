@@ -36,6 +36,7 @@ fn main() {
         "src/wilds/network.rs",
         "src/wilds/network/server.rs",
         "src/wilds/network/client.rs",
+        "src/wilds/network/record.rs",
         "src/wilds/sleep.rs",
         "src/wilds/sleep/cache.rs",
         "src/wilds/sleep/pack.rs",

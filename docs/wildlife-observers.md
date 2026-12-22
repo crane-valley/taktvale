@@ -10,7 +10,7 @@ no path to the host's save.
 ## Find a hart and recover its trail
 
 Use PowerShell 7 from the repository root. This starts a host on a free
-loopback port, follows the first traveler and deliberately discards the
+loopback port, records the first traveler and deliberately discards the
 local baseline after boundary 6. Keep the save in a fresh private
 directory. No GPU or editor is needed.
 
@@ -34,7 +34,7 @@ try {
     $Ready = $Server.StandardOutput.ReadLine() | ConvertFrom-Json
     if ($Ready.event -cne 'listening') { throw 'No lobby' }
     $Track = & $Party wilds $Plan follow $Start.tip $Ready.port 0 `
-        --track 2148008960 --forget-after 6 | ConvertFrom-Json
+        --track 2148008960 --forget-after 6 --record field.rwv | ConvertFrom-Json
     $End = $Server.StandardOutput.ReadLine() | ConvertFrom-Json
     $Check = & $Party wilds $Plan check $Valley | ConvertFrom-Json
     if (!$Track.ok -or !$End.ok -or !$Check.checked -or
@@ -56,6 +56,12 @@ Each sample uses the plan's integer X and Z coordinates in units of
 1/4096 m. A missing subject gives `visible: null` even though it may
 still be active for another traveler. Visibility here means membership in
 the local interest set, including actors behind the camera or an obstacle.
+The optional `--record` flag needs a new file. It stores only the confirmed
+packets once the host announces publication, together with the slot and
+the whole plan. Photograph `field.rwv` directly with the
+[native field camera](ridgewater-camera.md) on Windows. Inspect and
+verify it without a GPU on either host platform.
+
 Keep the subject ID when asking the [trail camera](ridgewater-trail.md)
 to plan photographs from the same world. With the reference player on
 the path, make a second observation using the original plan.

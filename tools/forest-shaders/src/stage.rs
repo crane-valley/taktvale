@@ -10,7 +10,7 @@ use std::{
 };
 
 const FLAGS: &[&str] = &["-HV", "2021", "-Ges", "-WX", "-O3"];
-const ENTRIES: [(&str, &str); 10] = [
+const ENTRIES: [(&str, &str); 11] = [
     ("sun_vs", "vs_6_0"),
     ("lamp_vs", "vs_6_0"),
     ("scene_vs", "vs_6_0"),
@@ -21,6 +21,7 @@ const ENTRIES: [(&str, &str); 10] = [
     ("resolve_ps", "ps_6_0"),
     ("articulate", "cs_6_0"),
     ("painted_ps", "ps_6_0"),
+    ("valley_ps", "ps_6_0"),
 ];
 
 pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8]) -> Result<()> {

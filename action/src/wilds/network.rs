@@ -1,6 +1,7 @@
 //! Bounded, read-only observer streams on trusted loopback connections.
 //! Only a completed group of receipts lets the host publish its next save.
 mod client;
+pub mod record;
 mod server;
 #[cfg(test)]
 mod tests;

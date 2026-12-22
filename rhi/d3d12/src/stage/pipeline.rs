@@ -1,7 +1,7 @@
 //! Pipeline state for the native procedural stage.
 use super::{
     HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS,
-    Sampling,
+    Sampling, VALLEY_PS,
 };
 use anyhow::{Context, Result, ensure};
 use std::{mem::ManuallyDrop, slice};
@@ -47,6 +47,7 @@ impl Pipeline {
         let scene_pass = match shading {
             super::Shading::Linear => Pass::Scene,
             super::Shading::Painted => Pass::Painted,
+            super::Shading::Valley { .. } => Pass::Valley,
         };
         let scene = graphics(device, &root, scene_pass, colour, sampling.count())?;
         let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
@@ -186,6 +187,7 @@ enum Pass {
     Lamp,
     Scene,
     Painted,
+    Valley,
     Overlay,
     Resolve,
 }
@@ -197,6 +199,7 @@ impl Pass {
             Self::Lamp => (LAMP_VS, None),
             Self::Scene => (SCENE_VS, Some(SCENE_PS)),
             Self::Painted => (SCENE_VS, Some(PAINTED_PS)),
+            Self::Valley => (SCENE_VS, Some(VALLEY_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
             Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
         }

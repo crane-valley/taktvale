@@ -76,7 +76,7 @@ impl Actor {
         bytes
     }
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     id: [u8; 32],
     slot: u8,

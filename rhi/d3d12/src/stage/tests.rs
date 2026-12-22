@@ -27,7 +27,7 @@ pub(super) fn light() -> Lighting {
 
 #[test]
 fn hlsl_uniform_layout_and_cooked_entry_points() {
-    let data = light().pack([1024, 512], 2048, 0).unwrap();
+    let data = light().pack([1024, 512], 2048, 0, Shading::Linear).unwrap();
     let read =
         |index: usize| f32::from_le_bytes(data[4 * index..4 * index + 4].try_into().unwrap());
     assert_eq!(
@@ -37,21 +37,21 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     assert_eq!([read(60), read(61), read(62)], [1024., 512., 2048.]);
     let mut invalid = light();
     invalid.lamp_radius = 0.;
-    assert!(invalid.pack([1, 1], 512, 0).is_ok());
+    assert!(invalid.pack([1, 1], 512, 0, Shading::Linear).is_ok());
     invalid.emission = [1.; 3];
-    assert!(invalid.pack([1, 1], 512, 0).is_err());
+    assert!(invalid.pack([1, 1], 512, 0, Shading::Linear).is_err());
     invalid.lamp_radius = f32::MAX;
-    assert!(invalid.pack([1, 1], 512, 256).is_err());
+    assert!(invalid.pack([1, 1], 512, 256, Shading::Linear).is_err());
     invalid = light();
     invalid.seconds = f32::NAN;
-    assert!(invalid.pack([1, 1], 512, 0).is_err());
+    assert!(invalid.pack([1, 1], 512, 0, Shading::Linear).is_err());
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 10);
+    assert_eq!(entries.len(), 11);
     for (entry, code) in entries.iter().zip([
         SUN_VS, LAMP_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS, ARTICULATE,
-        PAINTED_PS,
+        PAINTED_PS, VALLEY_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
@@ -505,5 +505,64 @@ fn warp_filters_a_straight_edge_at_maximum_resolution() -> Result<()> {
     assert_eq!(stage.finish()?, 0);
     println!("Filtered edge {a} to {b}, longest flat run {longest}");
     assert!(longest < 8);
+    Ok(())
+}
+
+#[test]
+fn valley_materials_use_integer_chart_phase_in_the_unused_lighting_lanes() {
+    let pack = |origin_m| {
+        let bytes = light()
+            .pack([1024, 512], 2048, 0, Shading::Valley { origin_m })
+            .unwrap();
+        let lane = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+        [lane(172), lane(188)]
+    };
+    assert_eq!(pack([-20, 4096]), [1004., 0.]);
+    assert_eq!(pack([i32::MAX, i32::MIN]), [1023., 0.]);
+    assert_eq!(pack([0, 20]), pack([1024, 1044]));
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_replaces_a_valley_contact_after_actor_upload() -> Result<()> {
+    let mut stage = Stage::offscreen_sampled(
+        [65, 65],
+        World {
+            vertices: &[],
+            shadow: 512,
+            lamp_shadow: 0,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+        Settings {
+            sampling: Sampling::Four,
+            shading: Shading::Valley { origin_m: [-20, 0] },
+        },
+    )?;
+    let turf = quad([0., 0., 0.5], 0.95, [0.57, 0.67, 0.32], 40.);
+    let frame = Frame {
+        light: light(),
+        actors: &turf,
+        overlay: &[],
+    };
+    let bare = stage.capture(&frame)?;
+    stage.set_ground_contacts(&[[0., 0., 0.5, 0.34]])?;
+    let shaded = stage.capture(&frame)?;
+    let green = |pixels: &[u8], x: usize| pixels[(32 * 65 + x) * 4 + 1];
+    assert!(green(&bare, 32) > green(&shaded, 32) + 12);
+    assert_eq!(green(&bare, 14), green(&shaded, 14));
+    assert!(stage.set_ground_contacts(&[[0.; 4]; 17]).is_err());
+    assert!(
+        stage
+            .set_ground_contacts(&[[0., 0., 0., f32::NAN]])
+            .is_err()
+    );
+    assert_eq!(shaded, stage.capture(&frame)?);
+    stage.set_ground_contacts(&[])?;
+    assert_eq!(bare, stage.capture(&frame)?);
+    assert_eq!(stage.finish()?, 0);
     Ok(())
 }

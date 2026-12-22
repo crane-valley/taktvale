@@ -4,6 +4,11 @@ Follow a moving animal, compare light on the same terrain or record a walk for s
 
 ![A traveller in a red cloak meets two deer beside a riverside stone arch](screenshots/ridgewater.jpg)
 
+For an album from a traveler's received views, use the
+[Windows field camera](ridgewater-camera.md). It shares the terrain and
+animal poses with this trail. It can retake a recorded observation offline
+and check the selected body position in a frame on either host platform.
+
 ## Make a report without opening a window
 
 Use the release `taktvale-3d` executable. From `viewer`, build it with `cargo build --locked --release --no-default-features --bin taktvale-3d`. Put it on the path for these PowerShell 7 examples. The commands that draw images need a compatible Vulkan device. Planning and comparison can run without one. No editor or display server is needed for the following commands.
