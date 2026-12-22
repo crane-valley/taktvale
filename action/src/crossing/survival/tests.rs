@@ -12,6 +12,7 @@ fn unheated_sample_keeps_its_digest_and_rejects_unavailable_actions() -> io::Res
     let m = Mission::read(SAMPLE.as_bytes())?;
     let mut live = Live::new(&m)?;
     assert!(live.step([Action::Tend; 4]).is_err());
+    assert!(live.step([Action::Haul; 4]).is_err());
     assert_eq!(live.tick(), 0);
     live.guide_to(m.ticks())?;
     let r = live.summary()?;
@@ -26,7 +27,8 @@ fn unheated_sample_keeps_its_digest_and_rejects_unavailable_actions() -> io::Res
     assert!(r["state"].get("fire").is_none());
     assert_eq!([Action::Build as u8, Action::Tend as u8], [6, 7]);
     assert_eq!(Action::decode(7)?, Action::Tend);
-    assert!(Action::decode(8).is_err());
+    assert_eq!(Action::decode(8)?, Action::Haul);
+    assert!(Action::decode(9).is_err());
     Ok(())
 }
 

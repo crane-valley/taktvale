@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "world": 89,
+  "ticks": 248,
+  "origin": {
+    "x": -1,
+    "z": 0
+  },
+  "extent": [2, 2],
+  "players": [
+    [14336, 0, 22528],
+    [-12800, 0, 24576],
+    [-3328, 0, 20992],
+    [-13568, 0, 19456]
+  ],
+  "start": [2048, 0, 14336],
+  "goal": [-2048, 0, 47104],
+  "budget": {
+    "per_tick": 6,
+    "expansions": 256,
+    "discovered": 384,
+    "frontier": 128
+  },
+  "tree": {
+    "id": 110,
+    "min": [9984, 0, 21248],
+    "max": [11648, 14336, 23808]
+  },
+  "log": {
+    "id": 111,
+    "min": [-7168, 0, 31744],
+    "max": [7168, 3584, 33792]
+  },
+  "shelter": {
+    "id": 114,
+    "min": [-17408, 0, 29696],
+    "max": [-7168, 10240, 38912]
+  },
+  "timber": 8,
+  "cost": 6,
+  "hauling": {
+    "depot": [-6144, 0, 12288]
+  },
+  "survival": {
+    "hearth": [1024, 0, 24576],
+    "radius": 7680,
+    "cold_from": 106,
+    "pulse_ticks": 10,
+    "fuel_ticks": 80,
+    "warmth_max": 4
+  },
+  "orders": [
+    {
+      "seat": 1,
+      "tick": 8,
+      "action": "fell"
+    },
+    {
+      "seat": 1,
+      "tick": 9,
+      "action": "west",
+      "count": 22
+    },
+    {
+      "seat": 3,
+      "tick": 26,
+      "action": "south",
+      "count": 14
+    },
+    {
+      "seat": 1,
+      "tick": 31,
+      "action": "south",
+      "count": 10
+    },
+    {
+      "seat": 1,
+      "tick": 41,
+      "action": "haul"
+    },
+    {
+      "seat": 3,
+      "tick": 41,
+      "action": "haul"
+    },
+    {
+      "seat": 1,
+      "tick": 42,
+      "action": "north",
+      "count": 24
+    },
+    {
+      "seat": 3,
+      "tick": 42,
+      "action": "north",
+      "count": 24
+    },
+    {
+      "seat": 4,
+      "tick": 54,
+      "action": "east",
+      "count": 22
+    },
+    {
+      "seat": 1,
+      "tick": 66,
+      "action": "west",
+      "count": 20
+    },
+    {
+      "seat": 3,
+      "tick": 66,
+      "action": "west",
+      "count": 12
+    },
+    {
+      "seat": 3,
+      "tick": 78,
+      "action": "haul"
+    },
+    {
+      "seat": 3,
+      "tick": 79,
+      "action": "east",
+      "count": 22
+    },
+    {
+      "seat": 1,
+      "tick": 86,
+      "action": "haul"
+    },
+    {
+      "seat": 2,
+      "tick": 86,
+      "action": "build"
+    },
+    {
+      "seat": 1,
+      "tick": 87,
+      "action": "south",
+      "count": 10
+    },
+    {
+      "seat": 2,
+      "tick": 87,
+      "action": "east",
+      "count": 22
+    },
+    {
+      "seat": 4,
+      "tick": 89,
+      "action": "south",
+      "count": 6
+    },
+    {
+      "seat": 4,
+      "tick": 96,
+      "action": "tend"
+    },
+    {
+      "seat": 3,
+      "tick": 101,
+      "action": "south",
+      "count": 6
+    },
+    {
+      "seat": 3,
+      "tick": 178,
+      "action": "tend"
+    }
+  ]
+}

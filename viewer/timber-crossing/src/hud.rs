@@ -166,10 +166,25 @@ pub fn with_party(
         1.,
     );
     p.plaque(w - 318., 24., 294., 78.);
+    let delivery = state.hauling.and_then(|stock| {
+        if let Some(n) = seat
+            && stock.carried[usize::from(n - 1)] > 0
+        {
+            Some("UNLOAD AT DEPOT")
+        } else if stock.at_log > 0 {
+            Some("LOAD AT THE LOG")
+        } else if stock.carried.iter().any(|&count| count > 0) {
+            Some("UNLOAD AT DEPOT")
+        } else {
+            None
+        }
+    });
     let next = if game.done() && success && state.fire.is_some() {
         "CAMP IS SAFE"
     } else if !felled {
         "FELL THE FIR"
+    } else if !built && state.hauling.is_some() && state.supplies.timber < game.world.price {
+        delivery.unwrap_or("NOT ENOUGH WOOD")
     } else if !built {
         "BUILD A SHELTER"
     } else if lost {
@@ -178,7 +193,7 @@ pub fn with_party(
         if state.supplies.timber > 0 {
             "TEND THE FIRE"
         } else {
-            "OUT OF WOOD"
+            delivery.unwrap_or("OUT OF WOOD")
         }
     } else if !state.arrived {
         "GUIDE THE FOX"
@@ -239,6 +254,28 @@ pub fn with_party(
             }
         }
     }
+    if let Some(stock) = state.hauling {
+        let x = 24.;
+        p.plaque(x, 112., 320., 84.);
+        p.text(
+            x + 20.,
+            128.,
+            11.,
+            &format!("LOG {}  /  DEPOT {}", stock.at_log, state.supplies.timber),
+            CREAM,
+        );
+        for (i, carried) in stock.carried.iter().enumerate() {
+            let n = i as u8 + 1;
+            let colour = if seat == Some(n) { GOLD } else { MINT };
+            p.text(
+                x + 20. + i as f32 * 72.,
+                160.,
+                11.,
+                &format!("P{n} {carried}"),
+                colour,
+            );
+        }
+    }
     let y = h - 64.;
     p.plaque(24., y, 276., 40.);
     if let Some(message) = seat.and_then(|n| game.notice(n)) {
@@ -288,8 +325,33 @@ pub fn with_party(
             "SPACE PAUSE    N STEP    V VIEW    P ROUTE    H HUD"
         }
     };
+    let active_seat = party.map_or(seat.is_some(), |p| !p.waiting);
+    let help = if state.hauling.is_some() && !game.done() && active_seat {
+        let move_key = if paused && party.is_none() {
+            "STEP"
+        } else {
+            "MOVE"
+        };
+        let fire = if state.fire.is_some() {
+            "   T TEND"
+        } else {
+            ""
+        };
+        let space = if party.is_some() {
+            "ASSIST"
+        } else if paused {
+            "PLAY"
+        } else {
+            "PAUSE"
+        };
+        std::borrow::Cow::Owned(format!(
+            "WASD {move_key}   F FELL   G HAUL   B BUILD{fire}   SPACE {space}"
+        ))
+    } else {
+        std::borrow::Cow::Borrowed(help)
+    };
     let span = help.len() as f32 * 11. + 29.;
     p.plaque(w - span - 24., y, span, 40.);
-    p.text(w - span - 7., y + 14., 11., help, MINT);
+    p.text(w - span - 7., y + 14., 11., &help, MINT);
     p.mesh
 }

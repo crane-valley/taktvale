@@ -19,6 +19,13 @@ Keep an untouched copy if you plan to edit the JSON files.
 - **Frostbank.svg** shows the original routes and the final camp.
   Open it in a browser without starting a game. Regenerate a new
   map after editing the project with the command below.
+- **Cedar Run.cmd** opens a new hauling mission. After felling,
+  pick up a bundle with G at the log. Use G again at the teal
+  depot. Watch the two carriers deliver eight units in time to
+  build and light the fire. Press Esc to save a new `Cedar-*.json`.
+- **Cedar.svg** shows the guide with both bundles in transit.
+  **Carry Photo.cmd** takes a close-up of that moment with 4× MSAA
+  and writes a new `Timber-*.png`.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new
@@ -63,6 +70,7 @@ same computer, a free port and a trusted local environment.
 | 1–4, 0 | Control one seat, return to the guide or recording |
 | W A S D | Go north, west, south, east in world space |
 | F, B | Fell the tree, build the shelter with shared timber |
+| G | Pick up or deliver timber in a hauling mission |
 | T | Tend a cold fire in a plan with survival rules |
 | V, Home | Cycle focus, restore the initial camera |
 | Drag left button, wheel | Orbit, zoom |
@@ -73,7 +81,7 @@ An action key advances one turn while paused. During play, hold a
 direction to keep moving. An idle selected seat waits. Other seats
 follow their orders. The default display cap is 30 FPS. Playback runs
 at 15 turns per second for the original clearing, 10 for Hearth and
-8 for Frostbank. Playback pauses when the window loses focus.
+8 for Frostbank and Cedar Run. Playback pauses when the window loses focus.
 
 ## Start your own mission
 
@@ -94,6 +102,12 @@ ships in `Frostbank`. Change `plan.json` for rules and orders,
 only the recorded turns of a take. Exit code 5 means the recording
 is incomplete or the team missed a goal. Read `complete` and
 `audit.exposures` for details. Use a fresh output name each time.
+
+To start from Cedar Run, use `init Camp --cedar` and open
+`Camp\README.md`. Run `survey 58 --project Camp --svg loads.svg`
+to see who carries the timber. The Pick and Drop columns show range.
+Load is the amount in each forester's hands. Select the depot for
+a close-up with `shot 79 yard.png --project Camp --focus depot --distance 3.6`.
 
 Open `route.svg` in a browser for a map of the guide, including
 the fox, the four seats and the range of each interaction. For a

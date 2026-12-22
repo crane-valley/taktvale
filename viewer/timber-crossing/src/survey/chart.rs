@@ -229,10 +229,20 @@ pub(super) fn draw(svg: &mut String, s: &Survey, colors: &[String; 4]) -> Result
         )?;
         occupied.push((x, y));
     }
+    if let Some(rule) = m.hauling {
+        let (x, y) = p.project(rule.depot);
+        let r = p.distance(m.reach);
+        occupied.push((x, y));
+        write!(
+            svg,
+            r##"<circle id="drop-range" cx="{x:.3}" cy="{y:.3}" r="{r:.3}" stroke="#126c83" stroke-width="1.8" stroke-dasharray="6 4" fill="none"/>"##
+        )?;
+    }
     let felled = state.supplies.felled_by.is_some();
     let built = state.supplies.built_by.is_some();
     p.feature(svg, m.tree, "#386851", !felled, m.reach)?;
-    p.feature(svg, m.log, "url(#logs)", felled, 0)?;
+    let load_range = if m.hauling.is_some() { m.reach } else { 0 };
+    p.feature(svg, m.log, "url(#logs)", felled, load_range)?;
     p.feature(svg, m.shelter, "#52938d", built, m.reach)?;
     for solid in [m.tree, m.log, m.shelter] {
         let (a, b) = p.project(solid.min);
@@ -255,6 +265,16 @@ pub(super) fn draw(svg: &mut String, s: &Survey, colors: &[String; 4]) -> Result
         write!(
             svg,
             r##"<g transform="translate({x:.2} {y:.2})"><circle r="11" fill="#663c25" stroke="#fff8dd" stroke-width="2"/><path d="M0 -8Q9 3 3 6Q-9 10 -5 -4L-3 0Z" fill="#ffbe43"/></g>"##
+        )?;
+    }
+    if let Some(rule) = m.hauling {
+        let (x, y) = p.project(rule.depot);
+        let mark = "M-12 -11H12V10H-12ZM0 -7V5M-6 -1L0 5L6 -1";
+        write!(
+            svg,
+            r##"<g fill="#126c83" stroke="#fffbe1" stroke-width="2">
+<path id="depot" transform="translate({x:.2} {y:.2})" d="{mark}"/>
+<path transform="translate(206 162)" d="{mark}"/></g><text class="note" x="227" y="168">Depot</text>"##
         )?;
     }
     let (x, y) = p.project(m.goal);

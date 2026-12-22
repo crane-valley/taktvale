@@ -9,6 +9,8 @@ use crate::{
 use std::f32::consts::TAU;
 use taktvale_action::space3::Solid;
 
+pub(super) mod freight;
+
 pub fn place(game: &Session<'_>, solid: Solid) -> (V, V) {
     let c = metres(centre(solid), origin(game));
     (V(c.0, 0., c.2), metres(solid.max, solid.min))
@@ -50,6 +52,7 @@ pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
     let mut mesh = Mesh::default();
     let world = &game.world;
     let state = &world.state;
+    let hauling = world.hauling.zip(state.hauling);
     let t = game.tick();
     let seconds = t as f32 / 60.;
     let root = origin(game);
@@ -59,6 +62,10 @@ pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
     if state.supplies.felled_by.is_some() {
         let (p, sz) = place(game, world.log);
         structures::log(&mut mesh, p, sz);
+        if let Some((_, stock)) = hauling {
+            let shelter = place(game, world.shelter).0;
+            freight::cache(&mut mesh, p, sz, shelter, stock.at_log);
+        }
         let (p, sz) = place(game, world.tree);
         let r = sz.0.min(sz.2).min(0.42) * 0.53;
         mesh.taper(p, p + Y * 0.15, [r * 1.25, r], 9, 0x704028, WOOD);
@@ -115,10 +122,21 @@ pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
             }
         }
     }
+    if let Some((rule, _)) = hauling {
+        freight::depot(&mut mesh, metres(rule.depot, root), state.supplies.timber);
+    }
     for (i, m) in game.workers.iter().enumerate() {
         let here = metres(state.players[i], root);
-        let (work, build) = m.work(t);
-        figures::worker(&mut mesh, i as u8 + 1, here, m.yaw, m.gait(t), work, build);
+        let carried = hauling.map_or(0, |(_, stock)| stock.carried[i]);
+        figures::worker(
+            &mut mesh,
+            i as u8 + 1,
+            here,
+            m.yaw,
+            m.gait(t),
+            m.work(t),
+            carried,
+        );
         if seat == Some(i as u8 + 1) {
             for k in 0..20 {
                 let a = (k as f32) * TAU / 20.;

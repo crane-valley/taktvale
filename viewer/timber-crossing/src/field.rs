@@ -459,8 +459,14 @@ pub fn landscape(scene: &Scene, game: &Session<'_>) -> Result<Mesh> {
         let at = metres(p, root);
         V(at.0, 0., at.2)
     });
-    let clear = [game.world.tree, game.world.log, game.world.shelter]
-        .map(|solid| [metres(solid.min, root), metres(solid.max, root)]);
+    let mut clear = [game.world.tree, game.world.log, game.world.shelter]
+        .map(|solid| [metres(solid.min, root), metres(solid.max, root)])
+        .to_vec();
+    if let Some(rule) = game.world.hauling {
+        let c = metres(rule.depot, root);
+        let half = V(0.625, 0., 0.475);
+        clear.push([c - half, c + half]);
+    }
     let goal = metres(game.world.goal, root);
     let mut rng = Noise::seed(scene.forest_seed);
     let phase = rng.between(0., TAU);

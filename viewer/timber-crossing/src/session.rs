@@ -185,12 +185,20 @@ impl<'a> Session<'a> {
                 Outcome::TooFar => Some("MOVE CLOSER"),
                 Outcome::Claimed => Some("ALREADY DONE"),
                 Outcome::MissingTimber => Some("NEED TIMBER"),
+                Outcome::NoLog => Some("FELL THE TREE FIRST"),
+                Outcome::EmptyLog => Some("NO WOOD AT THE LOG"),
+                Outcome::PickedUp { .. } => Some("CARRY TO THE DEPOT"),
+                Outcome::Deposited { .. } => Some("WOOD DELIVERED"),
                 Outcome::AlreadyLit => Some("FIRE ALREADY LIT"),
                 Outcome::NeedsShelter => Some("BUILD SHELTER FIRST"),
                 Outcome::Tended { .. } => Some("FIRE LIT"),
                 Outcome::Occupied => Some("SPACE BLOCKED"),
                 Outcome::Committed { .. } => Some(if command.action == Action::Fell {
-                    "TIMBER STORED"
+                    if after.hauling.is_some() {
+                        "WOOD AT THE LOG"
+                    } else {
+                        "TIMBER STORED"
+                    }
                 } else {
                     "SHELTER BUILT"
                 }),
@@ -204,6 +212,13 @@ impl<'a> Session<'a> {
                 && let Some(rule) = self.world.survival
             {
                 self.workers[i].face(metres(rule.hearth, after.players[i]));
+            }
+            if matches!(command.outcome, Outcome::PickedUp { .. }) {
+                self.workers[i].face(metres(centre(self.world.log), after.players[i]));
+            } else if matches!(command.outcome, Outcome::Deposited { .. })
+                && let Some(rule) = self.world.hauling
+            {
+                self.workers[i].face(metres(rule.depot, after.players[i]));
             }
             if !matches!(command.action, Action::Fell | Action::Build)
                 || matches!(command.outcome, Outcome::TooFar)

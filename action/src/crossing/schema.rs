@@ -1,5 +1,5 @@
 //! Machine-readable input shapes shared by the action tools and native kit.
-use super::{MAX_EXTENSION, MAX_ORDERS, MAX_RADIUS, MAX_TICKS};
+use super::{Action, MAX_EXTENSION, MAX_ORDERS, MAX_RADIUS, MAX_TICKS};
 use crate::{
     navigation::{MAX_EXPANSIONS_PER_TICK, MAX_SEARCH_NODES, TILE_SIZE},
     space3::LIMIT,
@@ -27,7 +27,7 @@ pub fn schema() -> Value {
     );
     let mut order = shape(
         json!({"tick":integer(0,(MAX_TICKS-1).into()),"seat":integer(1,4),
-        "action":{"type":"string","enum":["wait","west","east","north","south","fell","build","tend"]}}),
+        "action":{"type":"string","enum":Action::ALL}}),
     );
     order["properties"]["count"] = json!({"type":"integer","minimum":1,"maximum":128,"default":1});
     let mut plan = shape(json!({
@@ -47,6 +47,11 @@ pub fn schema() -> Value {
         "Optional campfire. The tend action requires survival rules. Use a clear floor point, a radius in world units and a cold_from tick before the end."
     );
     plan["properties"]["survival"] = rules;
+    let mut hauling = shape(json!({"depot":point}));
+    hauling["description"] = json!(
+        "Optional timber hauling. Use haul once by the fallen log to load up to four units and again by the depot to deliver them. Place the depot on clear ground."
+    );
+    plan["properties"]["hauling"] = hauling;
     plan
 }
 
@@ -57,14 +62,15 @@ pub fn save_schema() -> Value {
 }
 
 pub fn take_schema() -> Value {
-    let actions = json!({"enum":["wait","west","east","north","south","fell","build","tend"]});
+    let actions = json!({"enum":Action::ALL});
     shape(json!({"version":{"const":1},"crossing":schema(),
         "inputs":{"type":"array","maxItems":MAX_TICKS,"items":fixed(actions,4)},
         "checkpoint":{"type":"object","description":"Use the complete verified checkpoint."}}))
 }
 
 pub fn extension_schema() -> Value {
-    let action = json!({"enum":[null,"wait","west","east","north","south","fell","build","tend"]});
+    let options: Vec<_> = std::iter::once(None).chain(Action::ALL.map(Some)).collect();
+    let action = json!({"enum":options});
     shape(
         json!({"take":take_schema(),"steps":{"type":"array","minItems":1,
         "maxItems":MAX_EXTENSION,"items":fixed(action,4)}}),

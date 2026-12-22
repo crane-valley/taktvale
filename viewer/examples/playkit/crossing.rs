@@ -8,7 +8,16 @@ const TRACE: &str = "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a9
 const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
 const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0";
 const RELAY_TRACE: &str = "1a66f434e034f3c8af709865c06de00b28d39a994830c491067ce49738140847";
-const SHORTCUTS: [(&str, &str); 8] = [
+const CEDAR_TRACE: &str = "57435b54c4ca3609c9cd7e8d162c8aff89c224f8ab4dbe2c9e90a02b458b41dd";
+const SHORTCUTS: [(&str, &str); 10] = [
+    (
+        "Cedar Run",
+        "play --project Cedar --host player --save Cedar-%RANDOM%-%RANDOM%.json",
+    ),
+    (
+        "Carry Photo",
+        "shot 58 Timber-%RANDOM%-%RANDOM%.png --project Cedar --focus 1 --distance 2.7 --samples 4 --clean",
+    ),
     (
         "Frostbank",
         "play --project Frostbank --host player --save Relay-%RANDOM%-%RANDOM%.json",
@@ -54,6 +63,39 @@ fn script(args: &str) -> String {
     )
 }
 
+fn starter(
+    stage: &Path,
+    name: &str,
+    preset: &[&str],
+    trace: &str,
+    boundary: u32,
+) -> Result<(Value, Value)> {
+    let data = run(payload::client(stage, EXE)
+        .args(["init", name])
+        .args(preset)
+        .env_remove("TAKTVALE_DXC"))?;
+    let project: Value = serde_json::from_slice(&data)?;
+    ensure!(
+        project["trace_sha256"] == trace,
+        "Unexpected {name} starter"
+    );
+    let survey: Value = serde_json::from_slice(&run(payload::client(stage, EXE)
+        .args([
+            "survey",
+            &boundary.to_string(),
+            "--project",
+            name,
+            "--svg",
+            &format!("{name}.svg"),
+        ])
+        .env_remove("TAKTVALE_DXC"))?)?;
+    ensure!(
+        survey["plan_sha256"] == project["plan_sha256"] && survey["survey"]["boundary"] == boundary,
+        "Unexpected {name} survey"
+    );
+    Ok((project, survey))
+}
+
 pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     fs::copy(
         root.join("viewer/timber-crossing/scene.json"),
@@ -75,34 +117,26 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         stage.join("START-HERE.md"),
         include_str!("TIMBER-CROSSING.md"),
     )?;
-    let starter = run(payload::client(stage, EXE)
-        .args(["init", "Frostbank"])
-        .env_remove("TAKTVALE_DXC"))?;
-    let project: Value = serde_json::from_slice(&starter)?;
-    ensure!(
-        project["trace_sha256"] == RELAY_TRACE,
-        "Unexpected Frostbank starter"
-    );
-    let survey: Value = serde_json::from_slice(&run(payload::client(stage, EXE)
-        .args([
-            "survey",
-            "186",
-            "--project",
-            "Frostbank",
-            "--svg",
-            "Frostbank.svg",
-        ])
-        .env_remove("TAKTVALE_DXC"))?)?;
+    let (project, survey) = starter(stage, "Frostbank", &[], RELAY_TRACE, 186)?;
     ensure!(
         survey["trace_sha256"] == RELAY_TRACE && survey["success"] == true,
         "Unexpected Frostbank route"
     );
+    let (cedar, loads) = starter(stage, "Cedar", &["--cedar"], CEDAR_TRACE, 58)?;
+    ensure!(
+        loads["state"]["hauling"]["carried"] == json!([4, 0, 4, 0])
+            && loads["state"]["supplies"]["timber"] == 0,
+        "Unexpected Cedar Run loads"
+    );
     for (name, args) in SHORTCUTS {
         fs::write(stage.join(format!("{name}.cmd")), script(args))?;
     }
-    Ok(
-        json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12","hearth":{"plan":"hearth.json","scene":"dusk.json"},"project":project,"survey":survey["svg"]}),
-    )
+    Ok(json!({
+        "version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12",
+        "hearth":{"plan":"hearth.json","scene":"dusk.json"},
+        "project":project,"survey":survey["svg"],
+        "cedar":{"project":cedar,"survey":loads["svg"]}
+    }))
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
@@ -142,6 +176,26 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
                 == audit["audit"]["first_arrival_boundary"]
             && fs::read(&preview)? == fs::read(dir.join("Frostbank.svg"))?,
         "Installed survey differs from a fresh guide"
+    );
+    let cedar = query(&["audit", "--project", "Cedar"])?;
+    let loads = query(&["probe", "58", "--project", "Cedar"])?;
+    let map = out.join("timber route.svg");
+    let survey = query(&[
+        "survey",
+        "58",
+        "--cedar",
+        "--svg",
+        map.to_str().context("Expected Unicode haul path")?,
+    ])?;
+    ensure!(
+        cedar == query(&["audit", "--cedar"])?
+            && cedar["trace_sha256"] == CEDAR_TRACE
+            && cedar["success"] == true
+            && loads["depot_px"].is_array()
+            && loads["session"]["replay"]["state"]["hauling"]["carried"] == json!([4, 0, 4, 0])
+            && loads["session"]["replay"]["trace_sha256"] == survey["trace_sha256"]
+            && fs::read(map)? == fs::read(dir.join("Cedar.svg"))?,
+        "Installed hauling project differs from the guide"
     );
     let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
     let full = demo(&["probe", "180"])?;

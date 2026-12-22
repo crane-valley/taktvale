@@ -51,6 +51,10 @@ fn label(outcome: &Outcome) -> &'static str {
         Outcome::TooFar => "too_far",
         Outcome::Claimed => "claimed",
         Outcome::MissingTimber => "missing_timber",
+        Outcome::NoLog => "no_log",
+        Outcome::EmptyLog => "empty_log",
+        Outcome::PickedUp { .. } => "picked_up",
+        Outcome::Deposited { .. } => "deposited",
         Outcome::Occupied => "occupied",
         Outcome::NeedsShelter => "needs_shelter",
         Outcome::AlreadyLit => "already_lit",
@@ -121,8 +125,9 @@ impl History {
         for command in &frame.commands {
             self.command(tick, command, timber);
             // A later seat on the same turn sees the earlier seat's edit.
-            if let Outcome::Committed { timber: left, .. } | Outcome::Tended { timber: left, .. } =
-                command.outcome
+            if let Outcome::Committed { timber: left, .. }
+            | Outcome::Deposited { timber: left, .. }
+            | Outcome::Tended { timber: left, .. } = command.outcome
             {
                 timber = left;
             }

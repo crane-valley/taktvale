@@ -178,6 +178,7 @@ impl App<'_> {
             KeyF => Some(Action::Fell),
             KeyB => Some(Action::Build),
             KeyT if self.game.world.survival.is_some() => Some(Action::Tend),
+            KeyG if self.game.world.hauling.is_some() => Some(Action::Haul),
             _ => None,
         };
         if let Some(online) = &mut self.online {
@@ -244,7 +245,8 @@ impl App<'_> {
                     Camp => Fox,
                     Fox => Shelter,
                     Shelter if self.game.world.survival.is_some() => Hearth,
-                    Shelter | Hearth => Tree,
+                    Shelter | Hearth if self.game.world.hauling.is_some() => Depot,
+                    Shelter | Hearth | Depot => Tree,
                     Tree => Seat1,
                     Seat1 => Seat2,
                     Seat2 => Seat3,

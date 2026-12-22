@@ -46,7 +46,7 @@ impl Input {
         if self.seat.is_none() {
             return;
         }
-        if matches!(action, Action::Build | Action::Fell | Action::Tend) {
+        if action.one_shot() {
             if pressed {
                 self.command = Some(action);
             }

@@ -1,3 +1,4 @@
+use crate::actors::freight;
 use crate::mesh::{CLOTH, GOLD, Mesh, STONE, WOOD};
 use crate::vector::{V, X, Y, Z};
 
@@ -289,7 +290,42 @@ fn tool(f: &mut Figure<'_>, at: V, progress: f32, lift: f32, build: bool, trim: 
     }
 }
 
-pub fn worker(mesh: &mut Mesh, seat: u8, feet: V, yaw: f32, gait: f32, work: f32, build: bool) {
+fn lashings(f: &mut Figure<'_>, load: V, pieces: &[V]) {
+    // Tangents to the packed logs keep each strap snug even on a partial load.
+    let normals = RIM.map(|d| V(0., d.0, d.2));
+    let radius = normals.map(|n| 0.041 + pieces.iter().map(|p| n.dot(*p)).fold(0., f32::max));
+    let corners: [V; 8] = std::array::from_fn(|i| {
+        let tangent = normals[(i + 2) % 8];
+        load + normals[i] * radius[i] + tangent * (radius[(i + 1) % 8] / D - radius[i])
+    });
+    for sign in [-1., 1.] {
+        let offset = X * (0.102 * sign);
+        for (i, n) in normals.into_iter().enumerate() {
+            let a = corners[(i + 7) % 8] + offset;
+            let b = corners[i] + offset;
+            for (r, lift, color) in [(0.012, 0., LEATHER), (0.005, 0.0015, BRASS)] {
+                let width = X * r;
+                let d = n * lift;
+                f.quad(
+                    [a + d - width, a + d + width, b + d + width, b + d - width],
+                    n,
+                    color,
+                    CLOTH,
+                );
+            }
+        }
+    }
+}
+
+pub fn worker(
+    mesh: &mut Mesh,
+    seat: u8,
+    feet: V,
+    yaw: f32,
+    gait: f32,
+    (work, build): (f32, bool),
+    carried: u16,
+) {
     let style = usize::from(seat.clamp(1, 4) - 1);
     let w = &WARDROBES[style];
     let mut f = Figure {
@@ -300,6 +336,8 @@ pub fn worker(mesh: &mut Mesh, seat: u8, feet: V, yaw: f32, gait: f32, work: f32
     let stride = gait.clamp(-1., 1.);
     let work = work.clamp(0., 1.);
     let bob = stride.abs() * 0.015;
+    let carrying = carried != 0;
+    let load = V(0., 0.410 + bob, 0.241 + 0.014 * stride.abs());
     let lift = (work * 4.).min(1.);
     let strike = ((work - 0.26) / 0.74).clamp(0., 1.);
     let strike = strike * strike * (3. - 2. * strike);
@@ -361,7 +399,9 @@ pub fn worker(mesh: &mut Mesh, seat: u8, feet: V, yaw: f32, gait: f32, work: f32
         f.taper(strap_a, strap_b, [0.014, 0.014], 0x875033, CLOTH);
         let shoulder = V(s * 0.119, 0.534 + bob, 0.006);
         let idle = V(s * 0.159, 0.337 + bob, 0.019 - d * 0.092);
-        let hand = if s > 0. {
+        let hand = if carrying {
+            load + V(s * 0.145, -0.046, 0.028)
+        } else if s > 0. {
             let backswing = V(0.198, 0.626 + bob, -0.128);
             let contact = V(0.166, 0.394 + bob, 0.239);
             idle.blend(backswing.blend(contact, strike), lift)
@@ -374,8 +414,25 @@ pub fn worker(mesh: &mut Mesh, seat: u8, feet: V, yaw: f32, gait: f32, work: f32
         let cuff = hand.blend(elbow, 0.27);
         f.taper(cuff, hand, [0.040, 0.033], w.trim, CLOTH);
         f.round(hand, V(0.035, 0.038, 0.034), w.skin, CLOTH);
-        if s > 0. {
+        if s > 0. && !carrying {
             tool(&mut f, hand, strike, lift, build, w.trim);
+        }
+    }
+    if carrying {
+        let axis = X.offset(yaw);
+        let billets = [
+            V(0., 0., 0.),
+            V(0., 0., 0.066),
+            V(0., 0.055, 0.033),
+            V(0., 0.055, -0.033),
+        ];
+        let pieces = &billets[..usize::from(carried).min(billets.len())];
+        for (i, &offset) in pieces.iter().enumerate() {
+            let centre = f.point(load + offset);
+            freight::billet(f.mesh, centre, axis, 0.38 + 0.012 * i as f32, 0.039);
+        }
+        if pieces.len() > 1 {
+            lashings(&mut f, load, pieces);
         }
     }
 
