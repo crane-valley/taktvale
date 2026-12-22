@@ -16,6 +16,7 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Host.cmd` | Open the two-seat lobby as P1. Run Partner or Join next. |
 | `Partner.cmd` | Follow the guide as P2 in a second process without rendering a second window. |
 | `Join.cmd` | Open a second game window as P2 instead of using Partner. |
+| `Harvest Study.cmd` | Compare two pickups in a new Harvest folder. Open its `index.html`. |
 | `Counter.cmd` | Make two runs with different attacks. Open the new Counter folder and compare the results in `index.html`. |
 | `Start.cmd` | Compile the local brief and watch the encounter from entry. |
 | `First Contact.cmd` | Pause on the first hit against the guardian. |
@@ -84,6 +85,39 @@ For a local party open **Hike Host**, then **Hike Partner**. Use
 uses port 4259. The [party rules](#start-a-local-party) below apply
 throughout the expedition. Use the same `--scene trail.json` and
 unfinished `--save` for both processes to continue the trip together.
+
+## Change one decision
+
+Use **Harvest Study** to compare two choices at the same moment.
+P1 gathers the wood now or 24 turns later. The gear is ready later
+in the second run. The first gathering and the final delivery still
+happen at the same times. Check **Only differences** to see who made
+the first pickup in each run.
+
+To make your own study, choose the same recording on each line.
+This extracts one seat's actual inputs. The seat number starts at
+zero. The first input is one step before the recorded gather event.
+
+```powershell
+.\taktvale-bellback.exe --scene trail.json --save original.json extract 0 gather -1 25 Before.json
+Copy-Item -LiteralPath Before.json -Destination After.json
+```
+
+Edit the `steps` in After.json. Keep the same total duration and
+the same start. Use world-space directions from −1 to 1. Try moving
+the first `use` later or spend a turn on `eat`. The other three
+travelers follow the mission. Compare their actions as well.
+
+```powershell
+.\taktvale-bellback.exe --scene trail.json --save original.json diff Before.json After.json
+.\taktvale-bellback.exe --scene trail.json --save original.json compare Before.json After.json MyStudy
+```
+
+Open `MyStudy/index.html`. Use `report.json` for the first differences
+and both journals to retake a shot. A dash in the timeline means that
+a milestone or its timing difference was unavailable. If either trip
+stops before the selected event, the pictures show the last boundary
+that both recordings contain.
 
 ## Play a seat
 

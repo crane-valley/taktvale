@@ -2,7 +2,7 @@
 //! three commands from the new state, including on every tick of a held key.
 use super::{Playback, Take, bytes, digest, take::Event};
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs::File, io::Write, path::Path};
 use taktvale_action::{
@@ -33,28 +33,28 @@ pub fn steer(
     Ok(input)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Anchor {
     event: Event,
     shift: i32,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
     ticks: u32,
     input: Input,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Finish {
     Pause,
     Party,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Script {
     version: u8,
@@ -76,7 +76,7 @@ impl Script {
         Ok((anchor, start))
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(test)]
     fn parse(data: &[u8]) -> Result<Self> {
         Self::read(data, false)
     }
@@ -377,7 +377,8 @@ pub(crate) fn run(take: &Take, script: &str, output: &Path) -> Result<Value> {
     Ok(report)
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+mod extract;
+pub use extract::extract;
 pub mod pair;
 
 #[cfg(test)]

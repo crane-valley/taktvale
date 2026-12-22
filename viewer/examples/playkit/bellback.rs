@@ -3,7 +3,7 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 16] = [
+const LAUNCH: [(&str, &str); 17] = [
     ("Journey", "watch"),
     ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
     ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
@@ -13,6 +13,10 @@ const LAUNCH: [(&str, &str); 16] = [
         "join 4259 1 Trek-Partner-%RANDOM%-%RANDOM%.json --guide",
     ),
     ("Field Album", "album Trail-%RANDOM%-%RANDOM%"),
+    (
+        "Harvest Study",
+        "compare gather.json harvest.json Harvest-%RANDOM%-%RANDOM%",
+    ),
     ("Play", "play MyRun-%RANDOM%-%RANDOM%.json"),
     ("Host", "host 4258 2 Host-%RANDOM%-%RANDOM%.json"),
     ("Join", "join 4258 1 Guest-%RANDOM%-%RANDOM%.json"),
@@ -32,12 +36,14 @@ const LAUNCH: [(&str, &str); 16] = [
 ];
 
 fn script(label: &str, args: &str) -> String {
-    let scene = if label.starts_with("Hike") || matches!(label, "Journey" | "Field Album") {
+    let scene = if label.starts_with("Hike")
+        || matches!(label, "Journey" | "Field Album" | "Harvest Study")
+    {
         "trail.json"
     } else {
         "dusk.json"
     };
-    let source = if matches!(label, "Watch Original" | "Counter") {
+    let source = if matches!(label, "Watch Original" | "Counter" | "Harvest Study") {
         "--save original.json"
     } else {
         "--brief cold-signal.json"
@@ -68,6 +74,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "commit.json",
         "evade.json",
         "harvest.json",
+        "gather.json",
     ] {
         fs::copy(
             root.join("viewer/bellback/examples").join(name),
@@ -123,6 +130,37 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     let departure = journey(&["--brief", "cold-signal.json", "entry", start])?;
     let delayed = journey(&["--save", "original.json", "branch", "harvest.json", late])?;
     let actual = journey(&["--save", late, "inspect", "smithy"])?;
+    let sample_path = out.join("source pickup.json");
+    let sample = sample_path
+        .to_str()
+        .context("Expected Unicode output path")?;
+    let extract = journey(&[
+        "--save",
+        "original.json",
+        "extract",
+        "0",
+        "gather",
+        "-1",
+        "25",
+        sample,
+    ])?;
+    ensure!(
+        extract["from"] == 136
+            && extract["steps"] == 3
+            && serde_json::from_slice::<Value>(&fs::read(sample)?)?
+                == serde_json::from_slice::<Value>(&fs::read(dir.join("gather.json"))?)?,
+        "Installed extraction diverged"
+    );
+    let diff = journey(&["--save", "original.json", "diff", sample, "harvest.json"])?;
+    ensure!(
+        diff["left"]["report"]["end"]["trace"] == trail["take"]["trace"]
+            && diff["right"]["report"] == delayed
+            && diff["inputs"]["after"]["different_by_seat"] == json!([148, 0, 0, 0])
+            && diff["milestones"].as_array().is_some_and(|rows| rows
+                .iter()
+                .any(|r| r["event"] == "forge" && r["delta"] == 24)),
+        "Installed decision comparison diverged"
+    );
     ensure!(
         departure["entry"] == 0
             && journey(&["--save", start, "inspect", "trailhead"])?["trace"] == departure["trace"]
@@ -202,7 +240,13 @@ mod tests {
             assert!(text.contains(
                 if matches!(
                     name,
-                    "Journey" | "Field Album" | "Hike" | "Hike Join" | "Hike Host" | "Hike Partner"
+                    "Journey"
+                        | "Field Album"
+                        | "Harvest Study"
+                        | "Hike"
+                        | "Hike Join"
+                        | "Hike Host"
+                        | "Hike Partner"
                 ) {
                     ".\\taktvale-bellback.exe --scene trail.json "
                 } else {
@@ -211,7 +255,7 @@ mod tests {
             ));
             assert_eq!(
                 text.contains("--save original.json"),
-                matches!(name, "Watch Original" | "Counter")
+                matches!(name, "Watch Original" | "Counter" | "Harvest Study")
             );
         }
     }

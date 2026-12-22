@@ -1,3 +1,4 @@
+//! Compare admitted commands and milestone times on a single source clock.
 use super::*;
 
 pub struct Variant {
@@ -12,20 +13,15 @@ pub struct Variant {
 }
 impl Variant {
     pub fn new(base: &Take, plan: Vec<u8>) -> Result<Self> {
-        let script = Script::parse(&plan)?;
+        let trail = base.marks.route.is_some();
+        let script = Script::read(&plan, trail)?;
         let seat = script.seat;
-        let at = base
-            .marks
-            .at(script.from.event)
-            .context("Missing original event")?;
-        let start = at
-            .checked_add_signed(script.from.shift)
-            .context("Invalid shift")?;
+        let (at, start) = script.resolve(base)?;
         let turns = script.steps.iter().map(|s| s.ticks).sum();
         let (report, data) = simulate(base, script)?;
-        let take = Take::index(Save::read(&data).map_err(anyhow::Error::msg)?)?;
+        let take = Take::scan(Save::read(&data).map_err(anyhow::Error::msg)?, trail)?;
         ensure!(
-            take.marks.contains(at),
+            trail || take.marks.contains(at),
             "The result does not include the comparison boundary"
         );
         Ok(Self {
@@ -46,13 +42,24 @@ impl Variant {
                 && self.at == other.at
                 && self.turns == other.turns
                 && self.report["original_trace"] == other.report["original_trace"]
+                && self.report["source"] == other.report["source"]
                 && self.report["prefix_trace"] == other.report["prefix_trace"],
             "Use the same source, seat, event boundary, start and span length"
         );
+        let end = self.start + self.turns;
+        let mut result = self.rows(other, self.start, end)?;
+        let overlap = self.take.tape.tick.min(other.take.tape.tick);
+        result["after"] = self.rows(other, end, overlap)?;
+        result["unpaired"] = json!([
+            self.take.tape.tick - overlap,
+            other.take.tape.tick - overlap
+        ]);
+        Ok(result)
+    }
+    fn rows(&self, other: &Self, start: u32, end: u32) -> Result<Value> {
         let mut counts = [0u32; 4];
         let mut first = None;
-        let end = self.start + self.turns;
-        for t in self.start..end {
+        for t in start..end {
             let a = self.take.tape.at(t).map_err(anyhow::Error::msg)?;
             let b = other.take.tape.at(t).map_err(anyhow::Error::msg)?;
             for (seat, count) in counts.iter_mut().enumerate() {
@@ -64,9 +71,60 @@ impl Variant {
                 }
             }
         }
-        Ok(
-            json!({"from":self.start,"until_exclusive":end,"different_by_seat":counts,"first":first}),
-        )
+        Ok(json!({"from":start,"until_exclusive":end,"different_by_seat":counts,"first":first}))
+    }
+}
+
+pub struct Pair {
+    pub left: Variant,
+    pub right: Variant,
+    pub boundary: u32,
+    pub inputs: Value,
+    pub milestones: Value,
+}
+
+impl Pair {
+    pub fn read(base: &Take, a: &str, b: &str) -> Result<Self> {
+        Self::new(base, bytes(a, 16384)?, bytes(b, 16384)?)
+    }
+    fn new(base: &Take, a: Vec<u8>, b: Vec<u8>) -> Result<Self> {
+        let left = Variant::new(base, a)?;
+        let right = Variant::new(base, b)?;
+        let inputs = left.compare(&right)?;
+        let boundary = left.at.min(left.take.tape.tick).min(right.take.tape.tick);
+        use Event::*;
+        let mut milestones = Vec::new();
+        for event in [
+            Gather, Forge, Fire, Rally, Entry, Contact, Hurt, Defeat, Return, Delivery, Freeze, End,
+        ] {
+            let source = base.marks.at(event);
+            let a = left.take.marks.at(event);
+            let b = right.take.marks.at(event);
+            if source.is_none() && a.is_none() && b.is_none() {
+                continue;
+            }
+            let subject = |t: &Take| t.marks.route.as_ref()?.subject(event);
+            let delta = a.zip(b).map(|(l, r)| i64::from(r) - i64::from(l));
+            let mut row = json!({"event":event,"source":source,"left":a,"right":b,"delta":delta});
+            if event.action() {
+                row["subjects"] = json!({"source":subject(base),"left":subject(&left.take),"right":subject(&right.take)});
+            }
+            milestones.push(row);
+        }
+        Ok(Self {
+            left,
+            right,
+            boundary,
+            inputs,
+            milestones: Value::Array(milestones),
+        })
+    }
+
+    pub fn report(&self, source: &Take) -> Value {
+        let details = |s: &Variant| json!({"plan_sha256":digest(&s.plan),"save_bytes":s.data.len(),"report":s.report});
+        json!({"version":1,"take":source.identity(),"seat":self.left.seat,"anchor":self.left.at,
+        "boundary":self.boundary,"inputs":self.inputs,"milestones":self.milestones,
+        "left":details(&self.left),"right":details(&self.right)})
     }
 }
 
@@ -74,6 +132,59 @@ impl Variant {
 mod tests {
     use super::*;
     use crate::Source;
+
+    #[test]
+    fn shared_clock_records_a_handoff_even_when_the_first_gather_time_is_identical() -> Result<()> {
+        let base = Take::expedition(&Source::Sample)?;
+        let left = include_bytes!("../../examples/gather.json");
+        let right = include_bytes!("../../examples/harvest.json");
+        let pair = Pair::new(&base, left.to_vec(), right.to_vec())?;
+        assert_eq!(pair.left.take.tape, base.tape);
+        let value = pair.report(&base);
+        assert_eq!(value["anchor"], 137);
+        assert_eq!(value["inputs"]["different_by_seat"], json!([25, 0, 0, 0]));
+        assert_eq!(value["inputs"]["after"]["first"]["input"], 161);
+        assert_eq!(value["inputs"]["unpaired"], json!([0, 0]));
+        let milestones = pair.milestones.as_array().unwrap();
+        let find = |k: &str| milestones.iter().find(|m| m["event"] == k).unwrap();
+        assert_eq!(find("gather")["delta"], 0);
+        assert_eq!(find("gather")["subjects"]["left"]["slot"], 0);
+        assert_eq!(find("gather")["subjects"]["right"]["slot"], 1);
+        assert_eq!(find("forge")["delta"], 24);
+        assert_eq!(find("delivery")["delta"], 0);
+        Ok(())
+    }
+
+    #[test]
+    fn keep_an_early_stop_as_a_shorter_recording_without_inventing_the_missing_input() -> Result<()>
+    {
+        let take = Take::expedition(&Source::Sample)?;
+        let script = |finish: &str| {
+            serde_json::to_vec(&json!({
+                "version":1,"seat":0,"from":{"event":"fire","shift":-10},
+                "steps":[{"ticks":1,"input":{"x":0,"z":0,"button":"wait"}}],
+                "finish":finish
+            }))
+            .unwrap()
+        };
+        let pair = Pair::new(&take, script("party"), script("pause"))?;
+        assert_eq!(pair.boundary, 457);
+        assert_eq!(pair.left.at, 466);
+        assert_eq!(pair.right.report["anchor"]["branch"], Value::Null);
+        assert_eq!(pair.inputs["after"]["until_exclusive"], 457);
+        assert_eq!(pair.inputs["unpaired"][0], pair.left.take.tape.tick - 457);
+        assert_eq!(pair.inputs["unpaired"][1], 0);
+        let fire = pair
+            .milestones
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["event"] == "fire")
+            .unwrap();
+        assert_eq!(fire["right"], Value::Null);
+        assert_eq!(fire["delta"], Value::Null);
+        Ok(())
+    }
 
     #[test]
     fn compare_a_fixed_boundary_even_if_the_two_outcomes_move_the_event() -> Result<()> {
