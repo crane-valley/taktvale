@@ -32,6 +32,16 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             let graph = Graph::open(Path::new(directory))?;
             Ok(json!({"ok": true, "ids": graph.ids().collect::<Vec<_>>()}))
         }
+        [op, directory, id] if op == "space-info" => {
+            Graph::open(Path::new(directory))?.inspect_space(utf8(id, "UUID")?, None)
+        }
+        [op, root, directory, id, x, y, z] if op == "space-probe" => {
+            let units = |value: &OsStr| -> Result<i64> { Ok(utf8(value, "anchor")?.parse()?) };
+            let anchor = [units(x)?, units(y)?, units(z)?];
+            let graph = Graph::open(Path::new(directory))?;
+            let store = Store::open(Path::new(root))?;
+            graph.inspect_space(utf8(id, "UUID")?, Some((&store, anchor)))
+        }
         [op, directory, id, recipe] if op == "cook-key" => {
             let graph = Graph::open(Path::new(directory))?;
             let root = utf8(id, "UUID")?;
@@ -83,6 +93,7 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
         }
         _ => anyhow::bail!(concat!(
             "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | ",
+            "space-info DESCRIPTIONS UUID | space-probe STORE DESCRIPTIONS UUID X Y Z | ",
             "cook-key DESCRIPTIONS UUID RECIPE | cook-impact OLD_DESCRIPTIONS OLD_PLAN NEW_DESCRIPTIONS NEW_PLAN | ",
             "materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | ",
             "hash-range SOURCE OFFSET BYTES | plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID... | ",

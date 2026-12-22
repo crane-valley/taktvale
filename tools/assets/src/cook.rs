@@ -66,7 +66,7 @@ pub struct Tool {
     pub build: Identity,
 }
 
-/// The version 1 description lists dependencies as a set. The trusted cook
+/// Both description versions list dependencies as a set. The trusted cook
 /// recipe supplies the semantic role of each edge in the selected closure.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -322,7 +322,11 @@ impl Encoding {
         });
         self.identity(asset.source());
         let settings = &asset.settings;
-        self.u32(u32::from(settings.flip_v.is_some()) + u32::from(settings.scale.is_some()));
+        self.u32(
+            u32::from(settings.flip_v.is_some())
+                + u32::from(settings.scale.is_some())
+                + u32::from(settings.space.is_some()),
+        );
         if let Some(flip_v) = settings.flip_v {
             self.text("flip_v");
             self.flag(flip_v);
@@ -330,6 +334,24 @@ impl Encoding {
         if let Some(scale) = settings.scale {
             self.text("scale");
             self.number(scale);
+        }
+        if let Some(space) = &settings.space {
+            self.text("space");
+            self.text(&space.producer);
+            self.text(&space.exporter);
+            for frame in [&space.authored, &space.payload] {
+                for axis in frame.axes {
+                    self.text(axis.name());
+                }
+                self.text(frame.front.name());
+                for part in frame
+                    .metres_per_unit
+                    .into_iter()
+                    .chain(frame.seconds_per_unit)
+                {
+                    self.u32(part);
+                }
+            }
         }
     }
 }

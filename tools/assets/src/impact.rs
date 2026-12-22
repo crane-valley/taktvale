@@ -353,11 +353,13 @@ fn recipe_fields(recipe: &Recipe) -> Result<[Field; 9]> {
     ])
 }
 
-fn asset_fields(asset: &Description) -> [Field; 4] {
+fn asset_fields(asset: &Description) -> [Field; 6] {
     [
+        ("version", json!(asset.version)),
         ("type", json!(asset.kind)),
         ("source", json!(asset.source)),
         ("settings.scale", json!(asset.settings.scale)),
         ("settings.flip_v", json!(asset.settings.flip_v)),
+        ("settings.space", json!(asset.settings.space)),
     ]
 }

@@ -738,3 +738,38 @@ fn command_reports_impact_and_fails_without_a_partial_result() -> Result<()> {
     assert!(report.get("rebuild").is_none());
     Ok(())
 }
+
+#[test]
+fn a_space_edit_invalidates_geometry_and_collision_with_a_reversible_cause() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let root = asset(A, "scene", "scene", &[B]);
+    let mut mesh = asset(B, "mesh", "arm", &[]);
+    mesh["version"] = json!(2);
+    mesh["settings"] = serde_json::from_str(include_str!("../examples/space-settings.json"))?;
+    let untouched = asset(C, "mesh", "box", &[]);
+    let products = [
+        slot("collision", A, &[(A, B, "rig")]),
+        client(slot("geometry", B, &[])),
+        slot("standalone", C, &[]),
+    ];
+    let assets = [root, mesh, untouched];
+    fixture.write("old", &assets, &products)?;
+    let mut edited = assets.clone();
+    edited[1]["settings"]["space"]["payload"]["metres_per_unit"] = json!([1, 100]);
+    fixture.write("new", &edited, &products)?;
+    let r = fixture.analyze()?;
+    assert_eq!(r["rebuild"], json!(["collision", "geometry"]));
+    for name in ["collision", "geometry"] {
+        let p = product(&r, name);
+        assert_ne!(p["before"], p["after"]);
+        let reasons = p["reasons"].as_array().unwrap();
+        assert_eq!(reasons.len(), 1);
+        assert_eq!(reasons[0]["asset"], B);
+        assert_eq!(reasons[0]["field"], "settings.space");
+        assert_eq!(reasons[0]["before"], assets[1]["settings"]["space"]);
+        assert_eq!(reasons[0]["after"], edited[1]["settings"]["space"]);
+    }
+    fixture.write("new", &assets, &products)?;
+    assert_eq!(fixture.analyze()?["rebuild"], json!([]));
+    Ok(())
+}

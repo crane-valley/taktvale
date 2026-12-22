@@ -96,6 +96,13 @@ The CLI verifies complete raw objects, including on cache hits. It can
 also [index and fetch selected ranges](#local-range-checks) from local
 files. Remote delivery remains open.
 
+Use a [version 2 mesh or scene description](../tools/assets/SPACE.md) to
+separate the authoring frame from the exported payload. Inspect either
+convention offline. The optional evaluated fixture checks transforms,
+mirrors, joints and integer markers before placing a playable room.
+An edit to either frame changes the declared key for each dependent
+product. Existing descriptions and range manifests stay at version 1.
+
 ### Windows and Linux replay
 
 Use clean directories on each platform. With the CLI example as a

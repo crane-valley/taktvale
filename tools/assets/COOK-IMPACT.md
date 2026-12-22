@@ -127,9 +127,10 @@ before `asset_removed`.
 
 Recipe fields are `target.platform`, `target.profile`, `product`,
 `format_version`, `importer.version`, `importer.build`, `cooker.version`,
-`cooker.build` and `configuration`. Asset fields are `type`, `source`,
-`settings.scale` and `settings.flip_v`. A null setting is one that the
-description omits.
+`cooker.build` and `configuration`. Asset fields are `version`, `type`, `source`,
+`settings.scale`, `settings.flip_v` and `settings.space`. The [space
+declaration](SPACE.md) appears as a single named object. A null setting
+in the report means the description omits it.
 
 `asset_added` and `asset_removed` describe membership in the product's
 dependency closure. The asset may exist in both description directories.
