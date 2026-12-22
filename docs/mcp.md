@@ -52,6 +52,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_hunt_run`, `taktvale_hunt_profile` | Omit `encounter` for the example. Profile compares two traces and lists up to 16 slow ticks. |
 | `taktvale_hunt_inspect` | Supply `tick` and optionally `encounter`. Check animation samples, candidates, accepted strikes and rewards. |
 | `taktvale_room3_sample`, `taktvale_room3_schema` | Get the [Lantern Tor](lantern-tor.md) scene and field limits. |
+| `taktvale_room3_place` | [Translate and replay a room](lantern-tor.md#place-a-room-in-the-world). Set absolute integer spawn `x`, `y`, `z` in 1/4096 m. Optional `first_tick` is an unsigned decimal string, default `"0"`. Omit `scene` for Lantern Tor. |
 | `taktvale_room3_run`, `taktvale_room3_inspect` | Optional `scene` defaults to Lantern Tor. Inspect requires a zero-based `tick`. |
 | `taktvale_room3_compare` | Pass two scenes under `scenes.expected` and `scenes.observed`. |
 | `taktvale_playtest` | Optional `scenario` and `limit`. See [search bounds](playtest.md). |

@@ -51,8 +51,10 @@ tick 278 is missing, the first wall contact is at tick 304 and the
 traveller returns once. The fourth light stays dark. A failed objective
 returns code 3 from `room3 run`. Inspect at tick 304 and turn the jump
 back on to recover the original trajectory. Route edits keep the
-garden. Changing the layout, including beacon positions, selects
-the generic box view. A mismatched scenery archive is rejected.
+garden. [Move the entire layout](lantern-tor.md#place-a-room-in-the-world)
+to keep the same garden at a different spawn. Changing a beacon relative
+to the bridge selects the generic box view. A mismatched scenery archive
+is rejected.
 
 ## Stream the garden
 

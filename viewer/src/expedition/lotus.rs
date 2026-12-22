@@ -10,9 +10,8 @@ use taktvale_action::room3::Room;
 const ROOM: &str = include_str!("../../scenes/lotus.json");
 pub const LEVEL: f32 = 0.;
 
-pub fn matches(room: &Room) -> bool {
-    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    *ID.get_or_init(|| Room::read(ROOM.as_bytes()).unwrap().layout_id()) == room.layout_id()
+pub fn origin(room: &Room) -> Option<taktvale_action::space3::Point> {
+    crate::world::art_origin(room, ROOM)
 }
 
 pub fn build(mut m: Mesh) -> Mesh {

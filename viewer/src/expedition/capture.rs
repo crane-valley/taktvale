@@ -9,7 +9,9 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+mod placement;
 mod shared;
+pub use placement::compare_translated;
 pub(crate) use shared::{close, digest, errors, png_at, read_pixels};
 use std::{
     fs::{self, File},
@@ -89,6 +91,9 @@ pub fn save(room: &Room, tick: u32, path: &Path, plan: Option<Plan>) -> Result<(
         "characters":crate::rig::identity(),
         "adapter":{"name":info.name,"driver":info.driver,"version":info.driver_info,"backend":format!("{:?}",info.backend)},
     });
+    if let Some(art) = stage.translated_art() {
+        manifest["translated_art"] = json!(art);
+    }
     if let Some(p) = plan {
         p.attach(&mut manifest, &anchors);
     }
@@ -174,7 +179,12 @@ fn load(path: &Path) -> Result<Value> {
         v["layout"] == room.layout_id() && v["frame"] == play.record(),
         "Capture disagrees with replay"
     );
-    let stage = Stage::build(&room)?;
+    let art = v.get("translated_art");
+    let stage = Stage::resolve(&room, art.is_some())?;
+    ensure!(
+        art == stage.translated_art().map(Value::from).as_ref(),
+        "Inconsistent translated artwork"
+    );
     ensure!(v["origin"] == json!(stage.origin), "Inconsistent origin");
     let plan = Plan::load(&v)?;
     let anchors = anchors(&stage, &play);
@@ -201,6 +211,27 @@ pub fn compare_frames(
     portable: bool,
     cameras: &[(&str, View)],
 ) -> Result<()> {
+    ensure!(
+        left["translated_art"] == right["translated_art"],
+        "Incompatible traversal artwork"
+    );
+    finish(measure(a, b, left, right, portable, cameras)?)
+}
+
+fn finish(report: Value) -> Result<()> {
+    println!("{report}");
+    ensure!(report["pass"] == true, "Capture error exceeded tolerance");
+    Ok(())
+}
+
+fn measure(
+    a: &Path,
+    b: &Path,
+    left: &Value,
+    right: &Value,
+    portable: bool,
+    cameras: &[(&str, View)],
+) -> Result<Value> {
     ensure!(
         close(&left["cameras"], &right["cameras"]),
         "Different cameras"
@@ -251,12 +282,7 @@ pub fn compare_frames(
             ok &= pass;
         }
     }
-    println!(
-        "{}",
-        json!({"version":1,"portable":portable,"pass":ok,"images":results})
-    );
-    ensure!(ok, "Capture error exceeded tolerance");
-    Ok(())
+    Ok(json!({"version":1,"portable":portable,"pass":ok,"images":results}))
 }
 
 #[cfg(test)]
