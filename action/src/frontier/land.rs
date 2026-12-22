@@ -8,6 +8,8 @@ pub const MAX_SITES: usize = 48;
 pub const MAX_PROPS: usize = 96;
 pub const MAX_HILLS: usize = 16;
 pub const BODY_CM: i32 = 38;
+pub(super) const MIN_HEIGHT_CM: i32 = -55;
+pub(super) const MAX_HEIGHT_CM: i32 = 3850;
 pub const ARENA: i32 = 16;
 pub type Cell = [i32; 2];
 
@@ -198,7 +200,11 @@ impl Land {
         }
         let d = span(at, self.landmark(Kind::Den));
         Surface {
-            height_cm: mix(105, y.clamp(-55, 3850), ease(d - ARENA, 9)),
+            height_cm: mix(
+                105,
+                y.clamp(MIN_HEIGHT_CM, MAX_HEIGHT_CM),
+                ease(d - ARENA, 9),
+            ),
             shore_cm: mix(3000, bank, ease(d - ARENA, 7)),
             trail_cm: path,
         }

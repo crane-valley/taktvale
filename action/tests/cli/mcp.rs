@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 67);
+    assert_eq!(tools.len(), 70);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1215,6 +1215,89 @@ fn saved_contact_reports_and_refusals_match_the_cli() {
         )["error"]["code"],
         "replay_diverged"
     );
+}
+
+#[test]
+fn world_checkpoints_match_the_read_only_cli_across_combat_and_return() {
+    let mut c = Client::ready(&[], None);
+    let mut call = |name: &str, args: Value| {
+        let data = c.call(name, args);
+        if data["page"].is_object() {
+            serde_json::from_str(&reassemble(&mut c, data).1).unwrap()
+        } else {
+            data
+        }
+    };
+    let cli = |args: &[&str], input: &[u8], code| {
+        let mut command = vec!["--read-only", "frontier", "world"];
+        command.extend_from_slice(args);
+        invoke(&command, input, code)
+    };
+    let schema = call("frontier_world_schema", json!({}));
+    assert_eq!(schema, cli(&["schema"], &[], 0));
+    assert_eq!(
+        schema["world_save_schema"]["properties"]["first_tick"]["type"],
+        "string"
+    );
+    let start = call("frontier_world_checkpoint", json!({}));
+    assert_eq!(start, cli(&["checkpoint", "--sample"], &[], 0));
+    assert_eq!(start["world_save"]["spans"], json!([]));
+    let old = invoke(&["frontier", "checkpoint", "901", "--sample"], &[], 0);
+    let placement = json!({
+        "anchor":start["world_save"]["anchor"],
+        "first_tick":start["world_save"]["first_tick"],
+        "expedition":old["save"]
+    });
+    let placed = call("frontier_world_checkpoint", json!({"placement":placement}));
+    assert_eq!(
+        placed,
+        cli(&["checkpoint"], placement.to_string().as_bytes(), 0)
+    );
+    let save = &placed["world_save"];
+    assert_eq!(save["expedition"], old["save"]);
+    assert_eq!(save["world_tick"], "9007199254741891");
+    let mid = call(
+        "frontier_world_resume",
+        json!({"world_save":save,"boundary":1801}),
+    );
+    assert_eq!(
+        mid,
+        cli(&["resume", "1801"], save.to_string().as_bytes(), 0)
+    );
+    assert_eq!(mid["restored"], 901);
+    assert_eq!(mid["clocks"], json!({"wildlife":901,"encounter":900}));
+    assert_eq!(mid["valley_positions"], placed["valley_positions"]);
+    let resume = &mid["world_save"];
+    let end = call("frontier_world_resume", json!({"world_save":resume}));
+    assert_eq!(end, cli(&["resume"], resume.to_string().as_bytes(), 0));
+    assert_eq!(end["stage"], "won");
+    assert_eq!(end["clocks"], json!({"wildlife":1167,"encounter":2351}));
+    assert_eq!(end["world_save"]["world_tick"], "9007199254744508");
+    assert_eq!(end["world_save"]["expedition"]["mission"]["rules"], 2);
+    assert_eq!(end["world_save"]["spans"][2]["first_local"], 901);
+    assert_eq!(
+        end["world_save"]["spans"][2]["first_world"],
+        "9007199254744242"
+    );
+    let direct = cli(&["resume"], start["world_save"].to_string().as_bytes(), 0);
+    assert_eq!(end["world_save"], direct["world_save"]);
+    let held = cli(&["resume", "901"], save.to_string().as_bytes(), 0);
+    assert_eq!(held["world_save"], *save);
+    let backwards = call(
+        "frontier_world_resume",
+        json!({"world_save":save,"boundary":900}),
+    );
+    assert_eq!(
+        backwards,
+        cli(&["resume", "900"], save.to_string().as_bytes(), 2)
+    );
+    assert_eq!(backwards["error"]["code"], "invalid_boundary");
+    let mut corrupt = save.clone();
+    corrupt["anchor"]["region"][1] = json!(111);
+    let denied = call("frontier_world_resume", json!({"world_save":corrupt}));
+    assert_eq!(denied, cli(&["resume"], corrupt.to_string().as_bytes(), 2));
+    assert_eq!(denied["error"]["code"], "world_save_digest");
+    assert!(denied.get("world_save").is_none());
 }
 
 #[test]

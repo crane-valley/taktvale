@@ -38,6 +38,10 @@ impl WorldAnchor {
         Self { origin }
     }
 
+    pub fn origin(self) -> Position {
+        self.origin
+    }
+
     pub fn world_position(self, local: LocalPosition) -> Result<Position, Error> {
         self.origin
             .checked_offset(Displacement(local.0.map(i64::from)))
@@ -86,6 +90,14 @@ impl TickSpan {
             first_local,
             end_local,
         })
+    }
+
+    pub fn first_world(self) -> WorldTick {
+        self.first_world
+    }
+
+    pub fn local_inputs(self) -> std::ops::Range<LocalTick> {
+        self.first_local..self.end_local
     }
 
     /// World boundary after the last input, excluded from this span.
