@@ -1,6 +1,6 @@
 //! Play the expedition journal without advancing on paint events.
 use super::link::{Link, Notice};
-use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, pose, sample, world};
+use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, layers, sample, world};
 use crate::{
     Camera, Mode,
     branch::Control,
@@ -520,7 +520,7 @@ impl<'a> Player<'a> {
         let status = if self.zones {
             view.stage.present(&draw)?
         } else {
-            view.stage.present_posed(&draw, pose(&image))?
+            view.stage.present_posed(&draw, layers(&image))?
         };
         match status {
             Presentation::Submitted => {}

@@ -142,7 +142,8 @@ pub(super) struct Trail(Vec<Sample>);
 
 impl Trail {
     pub fn update(&mut self, h: &Hunt, member: &Member, tick: u32) {
-        self.0.retain(|s| tick.saturating_sub(s.tick) < 6);
+        self.0
+            .retain(|s| tick.saturating_sub(s.tick) < 6 + u32::from(super::models::MAX_HITSTOP));
         if member.hp == 0 {
             self.0.clear();
             return;
@@ -175,7 +176,12 @@ impl Trail {
         let blade = tip.tip - tip.pivot;
         let sweep = rest
             .last()
-            .filter(|a| a.tick + 1 == tip.tick && a.swing == tip.swing && a.window == tip.window)
+            .filter(|a| {
+                a.tick + 1 == tip.tick
+                    && a.swing == tip.swing
+                    && a.window == tip.window
+                    && tick - a.tick < 6
+            })
             .map_or(blade, |a| tip.tip - a.tip);
         let speed = if tip.heavy { 10.4 } else { 7.9 };
         let dir = if sweep.length() > 0.01 {
@@ -193,17 +199,23 @@ impl Trail {
         ))
     }
 
-    pub fn draw(&self, m: &mut Mesh, tick: u32, tint: u32) {
+    pub fn draw(&self, m: &mut Mesh, tick: u32, tint: u32, anchor: Option<V>) {
         let gold = V::rgb(0xffe597);
         let base = V::rgb(tint);
         let tone = base.blend(gold, 0.22);
+        let samples = &self.0[self.0.partition_point(|s| s.tick < tick.saturating_sub(5))
+            ..self.0.partition_point(|s| s.tick <= tick)];
+        let delta = match (anchor, samples.last()) {
+            (Some(now), Some(tip)) if tip.tick == tick => now - tip.tip,
+            _ => V::default(),
+        };
         let point = |s: Sample| {
             let heat = 1. - (tick - s.tick) as f32 / 6.;
             let inward = (s.pivot - s.tip).unit();
             let w = heat * heat;
-            (s.tip, inward, w)
+            (s.tip + delta, inward, w)
         };
-        for ab in self.0.windows(2) {
+        for ab in samples.windows(2) {
             let a = ab[0];
             let b = ab[1];
             if a.tick + 1 != b.tick || a.swing != b.swing || a.window != b.window {
@@ -230,8 +242,8 @@ impl Trail {
                 }
             }
         }
-        if let Some(last) = self.0.last().filter(|s| s.tick == tick) {
-            let p = last.tip;
+        if let Some(last) = samples.last().filter(|s| s.tick == tick) {
+            let p = last.tip + delta;
             for d in [X, Y, -X, -Y] {
                 blade(m, p, d * 0.151, d.cross(Z) * 0.024, gold * 1.47);
                 blade(m, p, d * 0.151, Z * 0.024, gold * 1.47);

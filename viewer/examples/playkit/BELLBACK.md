@@ -86,6 +86,25 @@ The `fighter_pose` points are in metres. Use `checks` to see the
 collision volumes. A camera with `focus` set to `event` can also
 follow an accepted `swing`, `dodge` or `jump`.
 
+## Try hitstop and landing dust
+
+Open a copy of `dusk.json`. Its `impact` controls work independently.
+Set `hitstop_ticks` to 0 through 4. Three holds the attack pose for up
+to 50 ms after contact. A miss plays straight through. Set
+`mantle_percent`, `plume_percent` or `dust_percent` to a whole number
+from 0 to 100. Zero switches off that effect.
+
+```powershell
+.\taktvale-bellback.exe --save original.json --scene dusk.json watch 968
+.\taktvale-bellback.exe --save original.json --scene dusk.json inspect 1008
+```
+
+Use the first command with your copy to compare the sword at 968 or
+the guardian's head at 1023. Look under `impact_motion` for the dust
+six ticks after the landing. For a close-up, add the `impact` object to
+`fighters.json` and film the same attack. Damage and input timing stay
+the same.
+
 ## Direct a guardian attack
 
 Open Guardian and press Space to watch the swing. In `guardian.json`,

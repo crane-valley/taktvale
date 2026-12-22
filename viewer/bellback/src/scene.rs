@@ -187,6 +187,8 @@ pub struct Scene {
     pub guardian_motion: Option<crate::motion::Score>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fighter_motion: Option<taktvale_bellback::battle::kinetics::Style>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact: Option<crate::impact::Style>,
     pub camera: Camera,
     pub lighting: Light,
     pub shots: Vec<Shot>,
@@ -230,7 +232,13 @@ impl Scene {
                 "Fighter motion percentages must be in 0..=100"
             );
         }
-        if scene.guardian_motion.is_some() || scene.fighter_motion.is_some() {
+        if let Some(style) = scene.impact {
+            style.check()?;
+        }
+        if scene.guardian_motion.is_some()
+            || scene.fighter_motion.is_some()
+            || scene.impact.is_some()
+        {
             ensure!(
                 serde_json::to_vec_pretty(&scene)?.len() <= 16384,
                 "Expanded motion scene exceeds the exported 16 KiB scene budget"

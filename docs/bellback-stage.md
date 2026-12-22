@@ -250,17 +250,63 @@ and `explain` for actual damage.
 A strike loads the hips, plants the lead foot, turns the shoulders
 and follows through. The first and last samples of the authored weapon
 path guide the windup and recovery. During an active input the blade
-still ends at the simulated sample. A hit stores its direction at
-contact. A sweep uses the tangent of the moving hazard, a crash drives
-down and a ripple pushes outward. Knees absorb the drop before the
-head and cape settle. Recent hits soften into the next swing. The
-reaction itself leaves the foot targets in place. It cannot move a
-collider, cancel a move or reduce the recovery time.
+ends at the simulated sample unless an impact delays the visible swing.
+A hit stores its direction at contact. A sweep uses the tangent of the
+moving hazard, a crash drives down and a ripple pushes outward. Knees
+absorb the drop before the head and cape settle. Recent hits soften
+into the next swing. The reaction itself leaves the foot targets in
+place. It cannot move a collider, cancel a move or reduce the recovery
+time.
 
 Cold Signal records the first strike at boundary 965 and the first
 injury at 1020. Inspect `brace` four inputs after the injury. Compare
 the same frame at different reaction strengths. A different movie
 can put another traveler in either role or finish before the shot.
+
+## Time a hit and a landing
+
+The [dusk scene](../viewer/bellback/examples/dusk.json) adds a short
+pause to a connecting attack. The mantle trails the turn, the lighter
+plume springs back sooner, and a landing kicks up grains and a soft
+cloud that drifts with the wind. Add the following object to a scene
+to try the same response in another recording.
+
+```json
+{
+  "impact": {
+    "hitstop_ticks": 3,
+    "mantle_percent": 100,
+    "plume_percent": 100,
+    "dust_percent": 100
+  }
+}
+```
+
+Supply all four integers. Set a control to zero to disable it or omit
+`impact` to disable the group. Each percentage ranges from 0 to 100.
+`hitstop_ticks` accepts 0 to 4 extra samples at 60 Hz. Three gives a
+50 ms hold on a heavy hit or the first hit of a guardian attack. Light
+attacks use half the setting, rounded up. A short attack window limits
+the hold so the pose can catch up by the next damage window or the
+end of the attack. A miss has no hold. Sparks, wind, other actors and
+the game clock keep advancing. Use `zones` or `checks` for the live
+collision samples.
+
+Inspect the supplied take at the end of a heavy hold, six ticks after
+a landing, and during the guardian's sweep.
+
+```sh
+taktvale-bellback --save original.json --scene dusk.json inspect 968
+taktvale-bellback --save original.json --scene dusk.json inspect 1008
+taktvale-bellback --save original.json --scene dusk.json inspect 1023
+```
+
+In the court, `inspect` reports `impact_motion` with each traveler's
+swing delay, mantle and plume offsets in metres, and any active landing.
+`clip-plan` exposes `swing_lag_ticks` by slot and `guardian_lag_ticks`
+per frame. Use a 60 fps clip to see each step of the hold. Compare the
+same boundaries with one control at zero. The visible pose can change
+while the recorded `state` and `trace` stay identical.
 
 ## Animate the guardian
 
@@ -734,6 +780,7 @@ The version 1 document has a 16 KiB ceiling. Unknown keys are errors.
 | `lighting` | Sun direction toward the light with positive Y and length 0.5–2. RGB sunlight, sky and ground 0–5, mist 0–1 and fog density 0–0.01. |
 | `camera` | Aim at `court`, `guardian`, `player` or `pair`. Azimuth ±360°, elevation 0–85°, distance 1–40 m, focus height 0.25–7 m, vertical field of view 20–86°. Pair expands the radius with separation. |
 | `fighter_motion` | Optional [fighter controls](#follow-a-fighter-through-a-hit) for attack and reaction strength. |
+| `impact` | Optional [hitstop, mantle, plume and landing dust](#time-a-hit-and-a-landing) in the court. |
 | `guardian_motion` | Optional [attack tracks](#animate-the-guardian) for `sweep`, `crash` and `ripple`. |
 | `shots` | 1–16 entries. Unique lowercase IDs start with a letter and allow digits and hyphens up to 28 characters. Each has an event, signed boundary shift within ±3600 and a camera. |
 

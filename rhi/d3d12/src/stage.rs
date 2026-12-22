@@ -137,6 +137,24 @@ pub struct Frame<'a> {
     pub overlay: &'a [u8],
 }
 
+/// Optional world-space particles are sampled after opaque geometry and before the HUD.
+/// Supply back-to-front triangles on a painted stage. Each 40-byte vertex stores
+/// position, signed quad coordinates and noise phase, linear RGB and opacity.
+#[derive(Clone, Copy, Default)]
+pub struct Layers<'a> {
+    pub pose: Pose<'a>,
+    pub particles: &'a [u8],
+}
+
+impl<'a> From<Pose<'a>> for Layers<'a> {
+    fn from(pose: Pose<'a>) -> Self {
+        Self {
+            pose,
+            particles: &[],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shading {
     #[default]
@@ -583,12 +601,16 @@ impl Stage {
         self.present_posed(frame, Pose::default())
     }
 
-    pub fn present_posed(&mut self, frame: &Frame<'_>, pose: Pose<'_>) -> Result<Presentation> {
+    pub fn present_posed<'a>(
+        &mut self,
+        frame: &Frame<'_>,
+        layers: impl Into<Layers<'a>>,
+    ) -> Result<Presentation> {
         ensure!(
             matches!(self.0.resources.output, Output::Display(_)),
             "Expected a window stage"
         );
-        self.render(frame, pose, false)
+        self.render(frame, layers.into(), false)
     }
 
     /// Render a synchronous offscreen sample without copying colour back to the CPU.
@@ -596,12 +618,16 @@ impl Stage {
         self.measure_posed(frame, Pose::default())
     }
 
-    pub fn measure_posed(&mut self, frame: &Frame<'_>, pose: Pose<'_>) -> Result<Timings> {
+    pub fn measure_posed<'a>(
+        &mut self,
+        frame: &Frame<'_>,
+        layers: impl Into<Layers<'a>>,
+    ) -> Result<Timings> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, pose, false)?;
+        self.render(frame, layers.into(), false)?;
         self.timings().context("Missing stage sample timings")
     }
 
@@ -610,12 +636,16 @@ impl Stage {
         self.capture_posed(frame, Pose::default())
     }
 
-    pub fn capture_posed(&mut self, frame: &Frame<'_>, pose: Pose<'_>) -> Result<Vec<u8>> {
+    pub fn capture_posed<'a>(
+        &mut self,
+        frame: &Frame<'_>,
+        layers: impl Into<Layers<'a>>,
+    ) -> Result<Vec<u8>> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, pose, true)?;
+        self.render(frame, layers.into(), true)?;
         let Output::Capture(photo) = &mut self.0.resources.output else {
             unreachable!()
         };
@@ -627,7 +657,7 @@ impl Stage {
     fn render(
         &mut self,
         frame: &Frame<'_>,
-        pose: Pose<'_>,
+        Layers { pose, particles }: Layers<'_>,
         readback: bool,
     ) -> Result<Presentation> {
         let Lifetime {
@@ -637,6 +667,10 @@ impl Stage {
         } = &mut self.0;
         let r = &mut **r;
         ensure!(r.usable, "Stage session interrupted");
+        ensure!(
+            particles.is_empty() || r.pipeline.particles.is_some(),
+            "Particles require a painted stage"
+        );
         let (resource, rtv, window) = match &r.output {
             Output::Display(display) => {
                 let Some(buffer) = display.current()? else {
@@ -674,6 +708,7 @@ impl Stage {
             &globals,
             r.contacts.as_ref(),
             frame.actors,
+            particles,
             frame.overlay,
         )?;
         // A failed submit or signal can leave a live command list without a
@@ -891,6 +926,14 @@ impl Resources {
             list.ClearRenderTargetView(rtv, &[r, g, b, 1.], None);
         }
         world();
+        if let Some(view) = &bindings.particles {
+            // SAFETY: The painted PSO keeps the same targets, depth test and root
+            // signature. Its depth write mask is zero and the slot owns the vertices.
+            unsafe {
+                list.SetPipelineState(pipeline.particles.as_ref().expect("Particle pipeline"));
+            }
+            draw(list, view);
+        }
         if let Some(map) = local {
             map.finish(list);
         }

@@ -48,10 +48,20 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 11);
+    assert_eq!(entries.len(), 12);
     for (entry, code) in entries.iter().zip([
-        SUN_VS, LAMP_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS, ARTICULATE,
-        PAINTED_PS, VALLEY_PS,
+        SUN_VS,
+        LAMP_VS,
+        SCENE_VS,
+        SCENE_PS,
+        HUD_VS,
+        HUD_PS,
+        RESOLVE_VS,
+        RESOLVE_PS,
+        ARTICULATE,
+        PAINTED_PS,
+        VALLEY_PS,
+        PARTICLE_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
@@ -633,6 +643,67 @@ fn warp_retires_valley_districts_and_preserves_the_previous_scene_on_bad_input()
         assert!(fixed.replace_valley(&b, [20, -40]).is_err());
         assert_eq!(fixed.capture(&view)?, original);
         assert_eq!(fixed.finish()?, 0);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn painted_particles_use_scene_depth_preserve_alpha_and_leave_the_hud_in_front() -> Result<()> {
+    let actor = quad([0.375, 0., 0.2], 0.14, [0., 1., 0.], 5.);
+    let hud = quad([32., 32., 0.], 5., [0., 1., 0.], 1.);
+    let red = quad([0., 0., 0.4], 0.8, [1., 0., 0.], 0.5);
+    let blue = quad([0., 0., 0.6], 0.8, [0., 0., 1.], 0.5);
+    fn layers(particles: &[u8]) -> Layers<'_> {
+        Layers {
+            pose: Pose::default(),
+            particles,
+        }
+    }
+    let pixel = |b: &[u8], x: usize| -> [u8; 4] {
+        let i = (32 * 65 + x) * 4;
+        b[i..i + 4].try_into().unwrap()
+    };
+    for sampling in [Sampling::Single, Sampling::Four] {
+        let mut frame = Frame {
+            light: light(),
+            actors: &actor,
+            overlay: &[],
+        };
+        let mut stage = Stage::offscreen_sampled(
+            [65, 65],
+            World {
+                vertices: &[],
+                shadow: 512,
+                lamp_shadow: 0,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+            Settings {
+                sampling,
+                shading: Shading::Painted,
+            },
+        )?;
+        let empty = stage.capture(&frame)?;
+        assert!(stage.capture_posed(&frame, layers(&red[..119])).is_err());
+        let one = stage.capture_posed(&frame, layers(&red))?;
+        assert_ne!(pixel(&one, 32), pixel(&empty, 32));
+        assert_eq!(pixel(&one, 44), pixel(&empty, 44));
+        // Submit the nearer quad first to expose an accidental depth write.
+        let both = [red.as_slice(), blue.as_slice()].concat();
+        let pair = stage.capture_posed(&frame, layers(&both))?;
+        let [r, _, b, a] = pixel(&pair, 32);
+        assert!(r > 0 && b > 0 && r < pixel(&one, 32)[0]);
+        assert_eq!(a, 255);
+        frame.overlay = &hud;
+        let top = stage.capture_posed(&frame, layers(&red))?;
+        assert_eq!(pixel(&top, 32), [0, 255, 0, 255]);
+        frame.overlay = &[];
+        assert_eq!(stage.capture(&frame)?, empty);
+        assert_eq!(stage.finish()?, 0);
     }
     Ok(())
 }

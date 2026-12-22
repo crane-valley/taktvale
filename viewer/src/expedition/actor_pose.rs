@@ -72,6 +72,8 @@ pub struct Effort {
     pub lead: V,
     pub brace: V,
     pub drag: V,
+    pub mantle: V,
+    pub plume: V,
     pub relax_blade: f32,
 }
 
@@ -120,7 +122,8 @@ fn perform(m: &mut Mesh, pose: &Walker, action: Option<&Reach>, effort: &Effort)
         back * (0.061 + flight)
             + Y * (0.32 * flight + lower * 0.57)
             + right * (0.117 * sway)
-            + effort.drag,
+            + effort.drag
+            + effort.mantle,
     ));
     let head = hip + up * 0.677 + front * 0.031;
     let mut head_lean = 0.057 + 0.037 * breath + 0.25 * lower;
@@ -133,7 +136,9 @@ fn perform(m: &mut Mesh, pose: &Walker, action: Option<&Reach>, effort: &Effort)
     m.draws.push(Draw::new("mask", head, face, shades));
     m.draws
         .push(Draw::new("hat", head - Y * 0.006, face, shades).flex(
-            right * (0.067 * sway) - front * (0.053 * gait + 0.013 * breath) + effort.drag * 0.45,
+            right * (0.067 * sway) - front * (0.053 * gait + 0.013 * breath)
+                + effort.drag * 0.45
+                + effort.plume,
         ));
     for side in [-1., 1.] {
         let phase = sway * side;

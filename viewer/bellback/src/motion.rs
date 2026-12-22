@@ -110,14 +110,17 @@ impl Score {
         Ok(())
     }
 
-    pub fn sample(&self, game: &Game) -> Option<Sample> {
+    pub fn sample(&self, game: &Game, lag: u8) -> Option<Sample> {
         let h = game.hunt();
         let state = h.state();
         if game.state().stage != Stage::Encounter || state.boss.hp == 0 {
             return None;
         }
         let cast = state.boss.cast?;
-        let age = state.tick.checked_sub(cast.start + 1)?;
+        let age = state
+            .tick
+            .checked_sub(cast.start + 1)?
+            .checked_sub(u32::from(lag))?;
         self.pose(h.pattern(cast.index), cast.start, age)
     }
 

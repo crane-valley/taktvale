@@ -1,7 +1,7 @@
 //! Use the source camera for both outcomes, including when the tracked player moves.
 mod contact;
 use super::{
-    Playback, Session, Stage, Validation, finish, frame, open, pose, publish, save, timing,
+    Playback, Session, Stage, Validation, finish, frame, layers, open, publish, save, timing,
 };
 use crate::{
     Mode,
@@ -128,7 +128,7 @@ impl Review<'_> {
         let image = build(Mode::Colour)?;
         let pixels = self
             .stage
-            .capture_posed(&frame(scene, self.boundary, &image), pose(&image))?;
+            .capture_posed(&frame(scene, self.boundary, &image), layers(&image))?;
         let gpu = timing(&self.stage);
         let photo = format!("{name}.png");
         let png = save(&self.dir.join(&photo), scene.size, &pixels)?;
