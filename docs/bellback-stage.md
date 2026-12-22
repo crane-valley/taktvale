@@ -373,6 +373,8 @@ event boundary in both histories, or null for a shorter branch.
 taktvale-bellback branch examples/commit.json Long.json
 taktvale-bellback branch examples/evade.json Short.json
 taktvale-bellback --save Short.json inspect 1020
+taktvale-bellback --save Long.json explain 1020
+taktvale-bellback --save Short.json explain 1020
 taktvale-bellback compare examples/commit.json examples/evade.json Pair
 ```
 
@@ -389,6 +391,14 @@ same sweep hits P4 or meets an active dodge.
 | Heavy | 42 / 24 | 76 | 1623 | One per seat |
 | Light | 13 / 0 | 100 | 1645 | One per seat |
 
+`explain FRAME` accepts a shot ID such as `flare` or a boundary. It
+runs on the CPU. Read `defence[3].last_attempt` for P4. Recovery from
+the heavy attack blocks the request until input 1027. In the light
+branch, protection starts at 1016 and ends just before 1032.
+Compare the [recorded contacts](emberford.md#explain-a-recorded-decision)
+at 1020 and 1021. Look for the previous strike when a sweep still
+overlaps the same player.
+
 `compare` uses the native Windows renderer. Both plans must share a source,
 seat, reference boundary, start and duration. Court recordings must still
 contain the reference boundary in combat. A trail that stops earlier
@@ -398,6 +408,10 @@ tracks the selected seat once, then both outcomes reuse that lens.
 Open `Pair/index.html` or
 inspect `Pair/report.json`. The report includes input differences by
 seat so an agent can detect changes in the other players' responses.
+When combat checks exist, each side also records a `contact` explanation.
+The page shows tests involving the selected seat. The outlined box
+marks the input behind the displayed pose. The strip covers incoming
+checks only. Expand a distance check for the squared values.
 Retake the pair with `--save Pair/source.json --scene Pair/scene.json
 --wind Pair/wind.json compare Pair/left.plan.json Pair/right.plan.json NewPair`.
 

@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 63);
+    assert_eq!(tools.len(), 65);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1103,6 +1103,62 @@ fn seat_overrides_and_retake_match_the_file_free_cli() {
         "invalid_crossing_edit"
     );
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn saved_contact_reports_and_refusals_match_the_cli() {
+    let mut c = Client::ready(&[], None);
+    let checkpoint = invoke(&["frontier", "checkpoint", "1030", "--sample"], &[], 0);
+    let mut save = checkpoint["save"].clone();
+    let bytes = save.to_string();
+    let args = json!({"expedition":save, "boundary":1020});
+    let report = c.call("frontier_explain", args.clone());
+    assert_eq!(
+        report,
+        invoke(&["frontier", "explain", "1020"], bytes.as_bytes(), 0)
+    );
+    assert_eq!(report["end_trace"], save["trace"]);
+    assert_eq!(report["input"], 1019);
+    let mut timed = c.call("frontier_profile", args);
+    assert_eq!(
+        timed
+            .as_object_mut()
+            .unwrap()
+            .remove("timing")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        17
+    );
+    assert_eq!(timed, report);
+    for (boundary, expected) in [
+        (0, "invalid_boundary"),
+        (901, "not_a_combat_input"),
+        (1031, "invalid_boundary"),
+    ] {
+        let denied = c.call(
+            "frontier_explain",
+            json!({"expedition":save,"boundary":boundary}),
+        );
+        assert_eq!(denied["error"]["code"], expected);
+        assert_eq!(
+            denied,
+            invoke(
+                &["frontier", "explain", &boundary.to_string()],
+                bytes.as_bytes(),
+                2
+            )
+        );
+    }
+    save["state"] = json!("0".repeat(64));
+    assert_eq!(
+        c.call(
+            "frontier_profile",
+            json!({"expedition":save, "boundary":1020})
+        )["error"]["code"],
+        "replay_diverged"
+    );
 }
 
 #[test]

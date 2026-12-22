@@ -50,6 +50,26 @@ fn story_uses_real_combat_boundaries_and_records_reproducible_poses() -> Result<
 }
 
 #[test]
+fn contacts_use_the_same_shot_and_recorded_input_as_the_pose() -> Result<()> {
+    let run_at = |command: &str, at: &str| run(&[command, at].map(String::from));
+    let contact = run_at("explain", "flare")?;
+    assert_eq!(contact, run_at("explain", "964")?);
+    let pose = run_at("inspect", "flare")?;
+    assert_eq!(pose["last_input"], contact["input"]);
+    assert_eq!(pose["trace"], contact["trace"]);
+    assert_eq!(pose["state"], contact["state"]);
+    assert_eq!(pose["checks"][0], contact["contacts"][0]["check"]);
+    assert_eq!(pose["take"]["trace"], contact["end_trace"]);
+    assert_eq!(contact["fight_tick"], 62);
+    assert_eq!(contact["contacts"][0]["hp_removed"], 42);
+    assert!(contact.get("timing").is_none());
+    assert!(run_at("explain", "901").is_err());
+    assert!(run_at("explain", "1800").is_err());
+    assert!(run_at("explain", "missing").is_err());
+    Ok(())
+}
+
+#[test]
 fn an_interrupted_take_cannot_request_a_future_event_or_mask_a_changed_lane() -> Result<()> {
     let take = Take::load(&Source::Sample)?;
     let mut play = Playback::new(&take)?;
