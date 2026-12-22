@@ -89,6 +89,8 @@ fn main() {
         "src/crossing/ownership/pages.rs",
         "src/crossing/ownership/report.rs",
         "src/crossing/ownership/store.rs",
+        "src/crossing/ownership/store/regions.rs",
+        "src/crossing/ownership/store/regions/watch.rs",
         "src/bin/party/ownership.rs",
         "examples/cedar-ownership.json",
         "src/crossing/transport.rs",

@@ -10,6 +10,7 @@ mod report;
 pub use ledger::{Bundle, Resident, Stock};
 pub use report::{Handoff, Inventory, LocationIndex, MAX_HANDOFF, PLACEMENT};
 mod store;
+pub use store::regions::watch;
 #[cfg(test)]
 mod tests;
 pub use crate::jobs::Delivery;
@@ -212,9 +213,35 @@ impl Trial {
     }
 
     pub fn run(&self, operation: Operation<'_>, schedule: Schedule) -> io::Result<Value> {
+        self.execute_with(operation, schedule, None)
+    }
+
+    /// Save the simulation and occupied storage cells under one generation.
+    pub fn partitioned(
+        &self,
+        operation: Operation<'_>,
+        schedule: Schedule,
+        metres: u8,
+    ) -> io::Result<Value> {
+        if matches!(operation, Operation::Run | Operation::Trace { .. }) {
+            return Err(invalid("Storage requires a checkpoint operation"));
+        }
+        self.execute_with(
+            operation,
+            schedule,
+            Some(store::regions::Regions::new(metres)?),
+        )
+    }
+
+    fn execute_with(
+        &self,
+        operation: Operation<'_>,
+        schedule: Schedule,
+        regions: Option<store::regions::Regions>,
+    ) -> io::Result<Value> {
         let mut cache = Cache::new(self.grid, schedule.workers, schedule.delivery)?;
         let mut session = Session::start(self, &mut cache)?;
-        let response = session.execute(operation, schedule.host)?;
+        let response = session.execute(operation, schedule.host, regions)?;
         cache.finish(response)
     }
 }

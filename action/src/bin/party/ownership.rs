@@ -23,7 +23,7 @@ pub(super) fn run(path: &str, args: &[String]) -> Result<Value> {
     const OPERATIONS: &str = "Expected run | trace FIRST COUNT | save STOP NEW_DIR | \
         advance TIP STOP DIR | inspect DIR | resume DIR";
     const OPTIONS: &str = "Use --workers 0..4, --delivery direct|reverse|late \
-        or --host offline|player|dedicated";
+        --host offline|player|dedicated or --storage-metres 1|2|4|8|16|32|64";
     let action = match (op.as_str(), params) {
         ("run", []) => Operation::Run,
         ("trace", [first, count]) => Operation::Trace {
@@ -44,6 +44,7 @@ pub(super) fn run(path: &str, args: &[String]) -> Result<Value> {
         _ => return Err(OPERATIONS.into()),
     };
     let mut schedule = Schedule::default();
+    let mut storage = None;
     let mut seen = std::collections::BTreeSet::new();
     for pair in options.chunks(2) {
         let [flag, arg] = pair else {
@@ -54,6 +55,7 @@ pub(super) fn run(path: &str, args: &[String]) -> Result<Value> {
         }
         match (flag.as_str(), arg.as_str()) {
             ("--workers", n) => schedule.workers = n.parse()?,
+            ("--storage-metres", n) => storage = Some(n.parse()?),
             ("--delivery", "direct") => schedule.delivery = Delivery::Direct,
             ("--delivery", "reverse") => schedule.delivery = Delivery::Reverse,
             ("--delivery", "late") => schedule.delivery = Delivery::Late,
@@ -64,5 +66,8 @@ pub(super) fn run(path: &str, args: &[String]) -> Result<Value> {
         }
     }
     let trial = Trial::read(&load(path, MAX_TAKE_BYTES)?, &load(config, MAX_CONFIG)?)?;
-    Ok(trial.run(action, schedule)?)
+    Ok(match storage {
+        Some(metres) => trial.partitioned(action, schedule, metres)?,
+        None => trial.run(action, schedule)?,
+    })
 }

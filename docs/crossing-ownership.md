@@ -159,6 +159,13 @@ counts only newly simulated turns. Player and dedicated loopback
 check the existing crossing digests with three and four guests
 respectively. The authority checks the ownership record locally.
 
+## Storage and neighbourhoods
+
+[Save occupied regions separately](crossing-storage.md) to read a
+neighbourhood through the same transfer. Use distinct widths for
+ownership, persistence and observation. The default commands above
+continue to use one ownership file.
+
 ## Pages and recovery
 
 The [page builder](../action/src/crossing/ownership/pages.rs) translates

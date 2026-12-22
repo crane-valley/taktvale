@@ -27,7 +27,9 @@ restart. This covers a fixed placement and a paused valley.
 [Timber Crossing ownership](crossing-ownership.md) now checks five
 residents, loads and collision support on a separate cell grid. Two
 carriers change owner together under one writer. Tests delay a page,
-reverse collection order, interrupt publication and retry. Transfers
+reverse collection order, interrupt publication and retry.
+[Resident pages](crossing-storage.md) add a separate storage grid,
+partial reads and a shared commit point for the full group. Transfers
 between independent authorities and long-running partitions remain open.
 
 [Source conventions](../tools/assets/SPACE.md) now survive the asset
