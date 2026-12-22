@@ -9,6 +9,9 @@ expedition. Change its routes, camera shots, wind, events and success
 criteria in JSON. A single command rehearses the party and checks the
 result without opening a window.
 
+Chain missions into [The Beacon Road](expedition-campaigns.md). A party
+can bring home supplies, choose its next route and resume on another host.
+
 ## Direct a fight and the return trip
 
 **Cold Signal** is a shorter guide through Emberford. It uses 525
@@ -253,7 +256,7 @@ can also open a recorded scene and export a local comparison.
 
 ## Authoring rules
 
-- Set `format` to 1. Use `rules` 2 for [compound movement](bellback-collision.md) and 1 to reproduce the original traversal. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.
+- Set `format` to 1 for standalone missions and campaign templates. A [campaign departure](expedition-campaigns.md#source-and-save-contract) generates format 2 with a dispatch and initial supplies. Use `rules` 2 for [compound movement](bellback-collision.md) and 1 to reproduce the original traversal. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.
 - Place spawns, hills, props and sites in whole meters on the X,Z plane. Runtime positions use 4,096 units per meter. Heights are signed centimeters. The river winds around `river_z` and repeats every 192 m. `half_width` controls the banks. Hills add or subtract elevation. The den has a flat approach around a 30 m square combat area. Lattice samples interpolate on fixed triangle diagonals. Crossing water halves walking speed and quadruples exposure.
 - Put up to 96 solid pine trees, maples, boulders or lanterns in `land.props`. Players sweep X then Z against their footprints with a 38 cm body radius. Players can overlap. Keep spawn points clear. Leave the den and its perimeter free of props. Use up to 48 sites with distinct names of 1 to 24 lowercase ASCII letters, digits or hyphens. Keep sites four meters apart and three meters from props. Include one forge, hearth, den and beacon. Put other sites and props at least 19 m from the den on one axis.
 - Give each traveler a route of up to 32 named sites. A deterministic four-neighbor A* search plans around props with separate approaches for the four seats and a shared 32,768 expansion budget. A post is a waypoint. At other destinations the traveler attempts the local interaction until it succeeds. A route can wait on a missing resource or teammate. An empty route leaves the traveler idle in the valley. During the encounter, the existing [combat controllers](bellback.md) take over. Customize `boss` and `weapons` using the same timings and path samples as the encounter.

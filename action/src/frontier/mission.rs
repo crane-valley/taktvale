@@ -6,10 +6,41 @@ pub const MAX_BYTES: usize = 131072;
 pub const MAX_SPANS: usize = 1024;
 pub const MAX_TASKS: usize = 32;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Supplies {
+    pub timber: u8,
+    pub stone: u8,
+    pub berries: u8,
+}
+
+impl Supplies {
+    pub fn fits(self) -> bool {
+        self.timber <= 99 && self.stone <= 99 && self.berries <= 99
+    }
+
+    pub fn from_camp(camp: Camp) -> Self {
+        Self {
+            timber: camp.timber,
+            stone: camp.stone,
+            berries: camp.berries,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deployment {
+    pub dispatch: String,
+    pub supplies: Supplies,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mission {
     pub format: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<Deployment>,
     pub rules: u8,
     pub land: Land,
     pub spawn: [Cell; 4],
@@ -117,8 +148,23 @@ impl Mission {
         .map_err(|e| e.code())
     }
     pub(super) fn prepare(&mut self) -> Result<()> {
-        if self.format != 1 || !matches!(self.rules, 1 | 2) {
+        if !matches!(self.rules, 1 | 2) {
             return Err("mission_version");
+        }
+        match (self.format, &self.deployment) {
+            (1, None) => {}
+            (2, Some(order)) => {
+                if !order.supplies.fits()
+                    || order.dispatch.len() != 64
+                    || !order
+                        .dispatch
+                        .bytes()
+                        .all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+                {
+                    return Err("invalid_deployment");
+                }
+            }
+            _ => return Err("mission_version"),
         }
         self.land.check()?;
         if !(1..=MAX_TICKS).contains(&self.ticks)

@@ -17,6 +17,10 @@ Use a new report directory for every run. To resume after host process loss, [cr
 
 Inspect `report.json` for the run, receipts, bytes transferred, per-seat fallback counts, guest bindings, recovered ticks, host timings and replay status. The lab checks the departure, control mask of every turn, handoff count, catch-up length, reciprocal payload totals, terminal receipts and exact save against an independent offline continuation. It also reads and replays the written file. Check `run.stage` and `run.remaining` to distinguish mission success from a successful test of failure. Keep `start.json`, `save.json` and the optional `left.json` to reproduce any view. All three use the same save type as the seed. [Placed parties](placed-hosts.md) keep a world checkpoint in each file. Use its embedded `expedition` for local-only tools.
 
+Pass a [campaign departure](expedition-campaigns.md#play-or-host-a-leg)
+through `--resume` to take supplies into a leg. Return the final placed
+save to the same campaign history to settle the delivery.
+
 ## Play with a local host
 
 Start the first command and run the second in another terminal. The player host controls slot 0. Choose a free local port. For additional guests increase the seat count and join slots 2 and 3.

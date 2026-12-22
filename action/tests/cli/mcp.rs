@@ -165,9 +165,17 @@ fn handshake_discovery_and_framing_recover_after_errors() {
             );
             assert_eq!(item["properties"]["slot"]["maximum"], 3);
             assert_eq!(item["additionalProperties"], false);
+            let mission = &brief["properties"]["mission"];
+            assert_eq!(mission["properties"]["format"]["enum"], json!([1, 2]));
             assert_eq!(
-                brief["properties"]["mission"]["properties"]["format"]["const"],
-                1
+                mission["oneOf"][0]["not"]["required"],
+                json!(["deployment"])
+            );
+            assert_eq!(mission["oneOf"][1]["required"], json!(["deployment"]));
+            assert_eq!(
+                mission["properties"]["deployment"]["properties"]["supplies"]["properties"]["stone"]
+                    ["maximum"],
+                99
             );
         }
         if name == "taktvale_crossing_compare" {

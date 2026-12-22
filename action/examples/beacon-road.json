@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "title": "The Beacon Road",
+  "first_tick": "9007199254739991",
+  "depot": { "timber": 0, "stone": 0, "berries": 0 },
+  "chapters": [
+    {
+      "id": "spark",
+      "title": "A spark in the reed beds",
+      "anchor": {
+        "region": [-19, 0, 23],
+        "local": [196608, 0, 127]
+      },
+      "travel_ticks": 0,
+      "fare": { "timber": 0, "stone": 0, "berries": 0 },
+      "pack": { "timber": 0, "stone": 0, "berries": 0 },
+      "bounty": { "timber": 2, "stone": 2, "berries": 1 },
+      "next": ["ford", "quarry"]
+    },
+    {
+      "id": "ford",
+      "title": "Cross the drowned ford",
+      "anchor": {
+        "region": [20134, 0, 245],
+        "local": [196608, 0, 127]
+      },
+      "travel_ticks": 780,
+      "fare": { "timber": 0, "stone": 0, "berries": 1 },
+      "pack": { "timber": 2, "stone": 0, "berries": 0 },
+      "bounty": { "timber": 4, "stone": 0, "berries": 1 },
+      "next": ["crown"]
+    },
+    {
+      "id": "quarry",
+      "title": "Open the high quarry",
+      "anchor": {
+        "region": [-30116, 0, 515],
+        "local": [196608, 0, 127]
+      },
+      "travel_ticks": 1260,
+      "fare": { "timber": 0, "stone": 0, "berries": 1 },
+      "pack": { "timber": 0, "stone": 2, "berries": 0 },
+      "bounty": { "timber": 0, "stone": 4, "berries": 1 },
+      "next": ["crown"]
+    },
+    {
+      "id": "crown",
+      "title": "Light the northern crown",
+      "anchor": {
+        "region": [88778, 0, -93880],
+        "local": [196608, 0, 127]
+      },
+      "travel_ticks": 2520,
+      "fare": { "timber": 0, "stone": 0, "berries": 0 },
+      "pack": { "timber": 2, "stone": 2, "berries": 2 },
+      "bounty": { "timber": 3, "stone": 3, "berries": 5 },
+      "next": []
+    }
+  ]
+}
