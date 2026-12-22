@@ -35,6 +35,8 @@ pub struct Mesh {
     pub creek_streaming: bool,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_indirect: bool,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub creek_split_particles: bool,
     #[cfg(not(fir_creek_standalone))]
     pub build: Option<Box<crate::stream::Build>>,
     #[cfg(not(fir_creek_standalone))]
