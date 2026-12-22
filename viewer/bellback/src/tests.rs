@@ -102,3 +102,145 @@ fn bound_output_names_sizes_offsets_and_argument_sources() -> Result<()> {
     assert!(run(&["inspect", "not-a-shot"].map(String::from)).is_err());
     Ok(())
 }
+
+fn road() -> Result<Session> {
+    Ok(Session {
+        scene: Scene::read(include_bytes!("../examples/trail.json"))?,
+        weather: Weather::read("breeze")?,
+        take: Take::expedition(&Source::Sample)?,
+        book: Book::new()?,
+    })
+}
+#[test]
+fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> {
+    let course = road()?;
+    let isolated = Take::load(&Source::Sample)?;
+    assert_eq!(isolated.tape, course.take.tape);
+    assert!(isolated.marks.at(Event::Gather).is_none());
+    let marks = &course.take.marks;
+    for (at, when) in [
+        (0, Event::Departure),
+        (137, Event::Gather),
+        (378, Event::Forge),
+        (466, Event::Fire),
+        (635, Event::Rally),
+        (901, Event::Entry),
+        (964, Event::Contact),
+        (1257, Event::Defeat),
+        (1357, Event::Return),
+        (1623, Event::Delivery),
+        (1623, Event::End),
+    ] {
+        assert_eq!(marks.at(when), Some(at));
+    }
+    assert!(marks.at(Event::Freeze).is_none());
+    let mut play = Playback::new(&course.take)?;
+    let mut frames = Vec::new();
+    for shot in &course.scene.shots {
+        let (t, camera) = course.camera(&shot.id)?;
+        play.seek(&course.take, t)?;
+        let view = course.prepare(&play, camera, course.scene.size)?;
+        let record = course.describe(&play, &view);
+        assert!(view.batch.vertices > 0);
+        assert!(record["expedition"]["stage"].is_string());
+        if shot.id == "hearth" {
+            assert_eq!(view.seat, 2);
+            assert_eq!(record["impacts"], json!([]));
+            assert!(
+                record["expedition"]["emitters"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| f["kind"] == "hearth")
+            );
+        }
+        assert_eq!(record["expedition"]["party"].as_array().unwrap().len(), 4);
+        frames.push((t, camera, record, digest(&view.models.data)));
+    }
+    assert_eq!(play.trip.save(), course.take.tape);
+    assert!(play.seek(&course.take, 1624).is_err());
+    for (t, camera, record, mesh) in frames.into_iter().rev() {
+        play.seek(&course.take, t)?;
+        let image = course.prepare(&play, camera, course.scene.size)?;
+        assert_eq!(record, course.describe(&play, &image));
+        assert_eq!(mesh, digest(&image.models.data));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_tour_can_stop_before_an_encounter_or_before_its_first_input() -> Result<()> {
+    let game = road()?;
+    for till in [0, 346, 466] {
+        let mut play = Playback::new(&game.take)?;
+        play.seek(&game.take, till)?;
+        let partial = Take::scan(play.trip.save(), true)?;
+        assert_eq!(partial.marks.at(Event::End), Some(till));
+        assert_eq!(partial.marks.at(Event::Entry), None);
+        assert!(
+            game.scene
+                .shots
+                .iter()
+                .filter(|shot| shot.event == Event::Contact)
+                .all(|shot| shot.resolve(&partial.marks).is_none())
+        );
+        assert!(!partial.marks.visible(till + 1));
+        assert!(!partial.marks.contains(till));
+        play.seek(&partial, till)?;
+        assert!(
+            game.prepare(&play, game.scene.camera, game.scene.size)
+                .is_ok()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn delivery_and_freeze_are_alternative_endings() -> Result<()> {
+    use taktvale_action::frontier::{Input, Journal, Stage};
+    let mut mission = road()?.take.tape.mission;
+    mission.chill_ticks = 15;
+    let mut run = Journal::new(mission).map_err(anyhow::Error::msg)?;
+    while !run.game().finished() {
+        run.step([Input::default(); 4])
+            .map_err(anyhow::Error::msg)?;
+    }
+    let partial = Take::scan(run.save(), true)?;
+    assert_eq!(partial.stage, Stage::Frozen);
+    assert_eq!(partial.marks.at(Event::Freeze), Some(partial.tape.tick));
+    assert!(partial.marks.at(Event::Delivery).is_none());
+    assert!(partial.marks.at(Event::Entry).is_none());
+    let mut tape = Playback::new(&partial)?;
+    tape.seek(&partial, partial.tape.tick)?;
+    assert_eq!(tape.activity.frozen, Some(0));
+    assert_eq!(tape.trip.game().state().team[0].warmth, 0);
+    Ok(())
+}
+
+#[test]
+fn expedition_only_focus_needs_a_recorded_action() -> Result<()> {
+    let source: Value = serde_json::from_str(include_str!("../examples/trail.json"))?;
+    for (where_, value) in [
+        ("/expedition", json!(false)),
+        ("/camera/focus", json!("event")),
+        ("/shots/0/camera/focus", json!("event")),
+    ] {
+        let mut scene = source.clone();
+        *scene.pointer_mut(where_).unwrap() = value;
+        assert!(
+            Scene::read(&serde_json::to_vec(&scene)?).is_err(),
+            "{where_}"
+        );
+    }
+    let mut scene = source;
+    scene["shots"][0]["shift"] = json!(-1);
+    let scene = Scene::read(&serde_json::to_vec(&scene)?)?;
+    let mut session = road()?;
+    session.scene = scene;
+    assert_eq!(session.plan()["shots"][0]["status"], "outside_recording");
+    assert!(session.camera("trailhead").is_err());
+    let mut too_wide = session.take.tape.mission;
+    too_wide.spawn[1][0] = too_wide.spawn[0][0] + 161;
+    assert!(taktvale_bellback::journey::extents(&too_wide).is_err());
+    Ok(())
+}

@@ -12,6 +12,9 @@ pub const DEFAULT: &str = include_str!("../examples/dusk.json");
 pub enum Focus {
     Court,
     Guardian,
+    Event,
+    #[serde(skip)]
+    Action(super::take::Moment),
     Player,
     Pair,
 }
@@ -46,12 +49,34 @@ impl Camera {
         let (pivot, distance) = match self.focus {
             Focus::Court => (V::default(), self.distance),
             Focus::Guardian => (boss, self.distance),
-            Focus::Player => (hero, self.distance),
+            Focus::Player | Focus::Event | Focus::Action(_) => (hero, self.distance),
             Focus::Pair => (
                 boss.blend(hero, 0.36),
                 self.distance.max(4.5 + (hero - boss).length() * 0.75),
             ),
         };
+        self.orbit(pivot, distance, size)
+    }
+
+    pub fn road(self, trip: &taktvale_bellback::journey::Trip<'_>, size: [u32; 2]) -> Lens {
+        let center = trip.feet();
+        let next = trip.destination().unwrap_or(center);
+        let v = next - center;
+        let pivot = match self.focus {
+            Focus::Player | Focus::Event => center,
+            Focus::Action(a) => trip.subject(a.site),
+            Focus::Pair => center + v * (1.6 / v.length().max(4.)),
+            Focus::Court => V::default(),
+            Focus::Guardian => next,
+        };
+        let mut lens = self.orbit(pivot, self.distance, size);
+        let from = pivot + Y * self.height;
+        let reach = trip.clearance(from, lens.eye - from);
+        lens.eye = from - lens.forward * reach;
+        lens
+    }
+
+    fn orbit(self, pivot: V, distance: f32, size: [u32; 2]) -> Lens {
         let (s, c) = self.elevation.to_radians().sin_cos();
         let forward = -V(0., s, c).offset(self.azimuth.to_radians());
         let eye = pivot + Y * self.height - forward * distance;
@@ -89,11 +114,21 @@ pub struct Shot {
 }
 
 impl Shot {
+    pub fn view(&self, marks: &Marks) -> Camera {
+        let mut camera = self.camera;
+        if matches!(camera.focus, Focus::Event)
+            && let Some(a) = marks.route.as_ref().and_then(|r| r.subject(self.event))
+        {
+            camera.focus = Focus::Action(a);
+        }
+        camera
+    }
+
     pub fn resolve(&self, marks: &Marks) -> Option<u32> {
         marks
             .at(self.event)?
             .checked_add_signed(self.shift)
-            .filter(|&t| marks.contains(t))
+            .filter(|&t| marks.visible(t))
     }
 }
 
@@ -101,6 +136,8 @@ impl Shot {
 #[serde(deny_unknown_fields)]
 pub struct Scene {
     pub format: u8,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub expedition: bool,
     pub size: [u32; 2],
     pub fps: u16,
     pub samples: u32,
@@ -112,6 +149,10 @@ pub struct Scene {
     pub camera: Camera,
     pub lighting: Light,
     pub shots: Vec<Shot>,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl Scene {
@@ -150,6 +191,10 @@ impl Scene {
         );
         scene.camera.check()?;
         ensure!(
+            !matches!(scene.camera.focus, Focus::Event),
+            "Event focus needs a named action shot"
+        );
+        ensure!(
             (1..=16).contains(&scene.shots.len()),
             "Use one to sixteen shots"
         );
@@ -170,6 +215,14 @@ impl Scene {
                 "Shot offset exceeds a minute"
             );
             shot.camera.check()?;
+            ensure!(
+                scene.expedition || !shot.event.trail(),
+                "Travel shots require an expedition scene"
+            );
+            ensure!(
+                !matches!(shot.camera.focus, Focus::Event) || shot.event.action(),
+                "Use event focus on a gather, forge, fire, rally or delivery shot"
+            );
         }
         Ok(scene)
     }

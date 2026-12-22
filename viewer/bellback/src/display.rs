@@ -69,15 +69,19 @@ fn attach(game: &Session, stage: Stage) -> Result<Stage> {
     stage.with_rig(&game.book.bytes, &game.book.spans().collect::<Vec<_>>())
 }
 
-fn ground() -> Mesh {
-    let mut mesh = arena::court();
+fn ground(game: &Session) -> Result<Mesh> {
+    let mut mesh = if game.scene.expedition {
+        arena::expedition(&game.take.tape.mission)?
+    } else {
+        arena::court()
+    };
     mesh.sky();
-    mesh
+    Ok(mesh)
 }
 
 fn open(game: &Session, validation: Validation) -> Result<Stage> {
     let scene = &game.scene;
-    let environment = ground();
+    let environment = ground(game)?;
     let stage = Stage::offscreen_sampled(
         scene.size,
         world(&environment, scene),
@@ -107,14 +111,21 @@ fn light(scene: &Scene, t: u32, image: &Image) -> Lighting {
     let sun = triple(scene.lighting.toward_sun).unit();
     let side = (-sun).cross(if sun.1 > 0.985 { Z } else { Y }).unit();
     let vertical = side.cross(-sun);
-    // Lock the light projection to the court even when a cut changes the lens.
-    let span = 46.;
+    // Move the field projection by whole shadow texels. Keep the court fixed.
+    let span = if image.focus.is_some() { 60. } else { 46. };
+    let center = image.focus.unwrap_or_default();
+    let res = scene.shadow_size as f32;
     let base = |axis: V| {
         let [x, y, z] = (axis * (2. / span)).array();
-        [x, y, z, 0.]
+        let shift = (center.dot(axis) * res / span).round();
+        [x, y, z, -2. * shift / res]
     };
     let depth = -sun * (1. / 256.);
-    let shadow = [base(side), base(vertical), [depth.0, depth.1, depth.2, 0.5]];
+    let shadow = [
+        base(side),
+        base(vertical),
+        [depth.0, depth.1, depth.2, 0.5 - depth.dot(center)],
+    ];
     let mut light = scene.lighting;
     if image.batch.vertices == 0 {
         for row in [&mut light.sunlight, &mut light.sky, &mut light.ground] {
@@ -238,16 +249,21 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
     list.sort_by_key(|&(t, i, _)| (t, i));
     let mut stage = open(game, Validation::Off)?;
     fs::create_dir(dir)?;
-    let mut album = story::Album::default();
+    let mut album = story::Album::new(game.scene.expedition);
     for shot in &game.scene.shots {
         if shot.resolve(&game.take.marks).is_none() {
             album.skip(&shot.id, game.take.marks.at(shot.event).is_none());
         }
     }
-    let mut gallery = String::from("# Bellback · Lake court\n\n");
+    let mut gallery = String::from(if game.scene.expedition {
+        "# Emberford · The trail\n\n"
+    } else {
+        "# Bellback · Lake court\n\n"
+    });
     for (t, i, shot) in list {
         playback.seek(&game.take, t)?;
-        let image = game.prepare(playback, shot.camera, game.scene.size)?;
+        let camera = shot.view(&game.take.marks);
+        let image = game.prepare(playback, camera, game.scene.size)?;
         let pixels = stage.capture_posed(&frame(&game.scene, t, &image), pose(&image))?;
         let name = format!("shot-{}.png", shot.id);
         let png = save(&dir.join(&name), game.scene.size, &pixels)?;
@@ -259,7 +275,7 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
         if !playback.checks.is_empty() {
             let zones = game.build(
                 playback,
-                shot.camera,
+                camera,
                 game.scene.size,
                 crate::Mode::Contact,
                 true,
@@ -269,10 +285,16 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
             let digest = save(&dir.join(&filename), game.scene.size, &diagnostic)?;
             s["zones"] = json!({"file":filename,"png_sha256":digest,"gpu":timing(&stage)});
         }
-        album.push(shot, playback);
-        let hp = playback.trip.game().hunt().state().boss.hp;
+        let subject = game
+            .take
+            .marks
+            .route
+            .as_ref()
+            .and_then(|r| r.subject(shot.event));
+        album.push(shot, playback, subject);
+        let status = story::summary(playback);
         gallery.push_str(&format!(
-            "## {}\n\nBoundary {t} · Guardian health {hp}\n\n![{}]({name})\n\n",
+            "## {}\n\nBoundary {t} · {status}\n\n![{}]({name})\n\n",
             shot.id, shot.id
         ));
     }
@@ -291,7 +313,8 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
         &serde_json::to_vec_pretty(&game.weather)?,
     )?;
     publish(&dir.join("STORY.md"), gallery.as_bytes())?;
-    publish(&dir.join("index.html"), album.html().as_bytes())?;
+    let html = album.html();
+    publish(&dir.join("index.html"), html.as_bytes())?;
     publish(
         &dir.join("report.json"),
         &serde_json::to_vec_pretty(&report)?,

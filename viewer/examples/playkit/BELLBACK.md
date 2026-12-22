@@ -1,11 +1,13 @@
-# Bellback at the lake court
+# Emberford and the lake court
 
 Unzip the entire Taktvale folder on a Windows x64 PC with a Direct3D 12
-GPU. Use a folder you can write to. This kit includes the encounter,
+GPU. Use a folder you can write to. This kit includes the round trip,
 compiled shaders, mission and four-seat recording. It works offline.
 
 | Open | What happens |
 | --- | --- |
+| `Journey.cmd` | Watch the party from the trailhead through the fight to the handoff. |
+| `Field Album.cmd` | Record the journey. Open `index.html` in the new Trail folder. |
 | `Play.cmd` | Take over one traveler with three autonomous teammates. |
 | `Host.cmd` | Open the two-seat lobby as P1. Run Partner or Join next. |
 | `Partner.cmd` | Follow the guide as P2 in a second process without rendering a second window. |
@@ -13,9 +15,36 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Counter.cmd` | Make two runs with different attacks. Open the new Counter folder and compare the results in `index.html`. |
 | `Start.cmd` | Compile the local brief and watch the encounter from entry. |
 | `First Contact.cmd` | Pause on the first hit against the guardian. |
-| `Watch Original.cmd` | Replay the included expedition save. |
+| `Watch Original.cmd` | Review the fight from the included expedition save. |
 | `Contact Zones.cmd` | Write the collision view for the first hit to a new PNG. |
 | `Album.cmd` | Photograph the named shots. Open `index.html` in the new Album folder. |
+
+## Follow an expedition
+
+Journey uses the party and terrain from `cold-signal.json`. Edit
+`trail.json` to change the lighting, camera and evidence you want back.
+Press 1 through 9 to cut to a named moment, Space to pause or resume
+and the arrows to inspect individual steps. Drag to look around. The
+travel panel shows the next site, supplies, team warmth and camp.
+F3 shows collision footprints on the road and hit volumes in battle.
+V toggles the route marker. Use Escape to exit.
+
+From PowerShell in the extracted folder, check the cut list, photograph
+the camp or inspect a new recording. Use fresh output paths.
+
+```powershell
+.\taktvale-bellback.exe --brief cold-signal.json --scene trail.json plan
+.\taktvale-bellback.exe --brief cold-signal.json --scene trail.json hud hearth Camp.png
+.\taktvale-bellback.exe --save original.json --scene trail.json album MyJournal
+.\taktvale-bellback.exe --save MyJournal/save.json --scene MyJournal/scene.json --wind MyJournal/wind.json shot home Delivery.png
+```
+
+Set a shot's camera focus to `event` to follow whoever gathered,
+forged, lit the fire, rallied or delivered first. A signed shift is
+measured from that action. The harvest shot looks back a few inputs
+to show the resource before collection. To inspect a failed attempt,
+change one shot to event `end` with shift 0 and focus `player`. Even a
+save that stopped before the fight has a last recorded boundary.
 
 ## Play a seat
 

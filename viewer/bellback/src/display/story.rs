@@ -1,8 +1,9 @@
 //! Local, script-free evidence. Only checked identifiers and typed game data
 //! enter the markup. The JSON retains every candidate, including rejected ones.
 use super::Playback;
-use crate::scene::Shot;
+use crate::{scene::Shot, take::Moment};
 use std::fmt::Write;
+use taktvale_action::frontier::Stage;
 use taktvale_action::hunt::{ADVERSARY, Check, Decision};
 
 #[derive(Default)]
@@ -11,6 +12,7 @@ pub(super) struct Album {
     tabs: String,
     missing: String,
     count: u32,
+    expedition: bool,
 }
 fn seat(slot: u8) -> String {
     if slot == ADVERSARY {
@@ -34,28 +36,66 @@ fn check(out: &mut String, c: &Check) {
         seat(candidate.attacker),seat(candidate.target),candidate.zone).unwrap();
 }
 
+pub(super) fn summary(play: &Playback) -> String {
+    let g = play.trip.game();
+    let camp = g.state().camp;
+    match g.state().stage {
+        Stage::Won => "Seal delivered".into(),
+        Stage::Frozen => "Expedition frozen".into(),
+        Stage::Encounter => format!("Guardian {} HP", g.hunt().state().boss.hp),
+        Stage::Return => "Take the seal to the beacon".into(),
+        Stage::Explore if camp.fire => "Hearth alight".into(),
+        Stage::Explore if camp.gear => "Gear forged".into(),
+        Stage::Explore => format!(
+            "Timber {} · Stone {} · Berries {}",
+            camp.timber, camp.stone, camp.berries
+        ),
+    }
+}
+
 impl Album {
+    pub(super) fn new(expedition: bool) -> Self {
+        Self {
+            expedition,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn skip(&mut self, id: &str, missing: bool) {
         let cause = if missing {
             "No recorded event"
+        } else if self.expedition {
+            "Outside the recording"
         } else {
             "Outside the encounter"
         };
         write!(self.missing, "<li>{id} · {cause}</li>").unwrap();
     }
-    pub(super) fn push(&mut self, shot: &Shot, play: &Playback) {
+    pub(super) fn push(&mut self, shot: &Shot, play: &Playback, subject: Option<Moment>) {
         self.count += 1;
         let id = &shot.id;
         let t = play.boundary();
         let number = self.count;
-        let hp = play.trip.game().hunt().state().boss.hp;
+        let status = summary(play);
+        let caption = subject
+            .map(|a| {
+                let place = &play.trip.game().mission().land.sites[a.site];
+                format!(
+                    "<p>Action at {at} · P{seat} · {kind:?} · {name}</p>",
+                    at = a.boundary,
+                    seat = a.slot + 1,
+                    kind = place.kind,
+                    name = place.id
+                )
+            })
+            .unwrap_or_default();
         write!(
             self.tabs,
             r##"<a href="#frame-{id}"><b>{number:02}</b> {id}</a>"##
         )
         .unwrap();
         let out = &mut self.frames;
-        write!(out,r#"<section id="frame-{id}"><header><h2><b>{number:02}</b> {id}</h2><p>Boundary <strong>{t}</strong> · Guardian <strong>{hp} HP</strong></p></header>"#).unwrap();
+        write!(out,r#"<section id="frame-{id}"><header><h2><b>{number:02}</b> {id}</h2><p>Boundary <strong>{t}</strong> · <strong>{status}</strong></p></header>{caption}"#).unwrap();
         if !play.checks.is_empty() {
             write!(out,r#"<input type="checkbox" id="show-{id}"><label for="show-{id}">Show contact volumes</label>"#).unwrap();
         }
@@ -83,6 +123,22 @@ impl Album {
     }
     pub(super) fn html(&self) -> String {
         include_str!("story.html")
+            .replace(
+                "{{title}}",
+                if self.expedition {
+                    "Emberford · The trail"
+                } else {
+                    "Bellback · Lake court"
+                },
+            )
+            .replace(
+                "{{subtitle}}",
+                if self.expedition {
+                    "Expedition replay"
+                } else {
+                    "Combat replay"
+                },
+            )
             .replace("{{links}}", &self.tabs)
             .replace("{{frames}}", &self.frames)
             .replace("{{missing}}", &self.missing)
@@ -101,7 +157,7 @@ mod tests {
         let mut album = Album::default();
         for shot in &scene.shots {
             play.seek(&take, shot.resolve(&take.marks).unwrap())?;
-            album.push(shot, &play);
+            album.push(shot, &play, None);
         }
         album.skip("lost", true);
         let html = album.html();

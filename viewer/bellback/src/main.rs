@@ -27,6 +27,7 @@ use std::{fs::File, io::Read, path::Path};
 use take::{Playback, Take};
 use taktvale_bellback::{
     battle::Mode,
+    journey::Trip,
     math::{Lens, V},
     mesh::Mesh,
     rig::{Batch, Book},
@@ -59,10 +60,12 @@ struct Session {
     book: Book,
 }
 struct Image {
+    seat: usize,
     models: Mesh,
     batch: Batch,
     wind: Volume,
     lens: Lens,
+    focus: Option<V>,
 }
 
 impl Session {
@@ -79,13 +82,40 @@ impl Session {
         indicators: bool,
     ) -> Result<Image> {
         let hunt = playback.trip.game().hunt();
-        let seat = self.scene.seat;
-        let mut models = playback.models.compose(hunt, seat, mode, indicators);
+        let seat = match camera.focus {
+            scene::Focus::Action(a)
+                if playback.trip.game().state().stage
+                    != taktvale_action::frontier::Stage::Encounter =>
+            {
+                a.slot as usize
+            }
+            _ => self.scene.seat,
+        };
+        let trip = self
+            .scene
+            .expedition
+            .then(|| Trip::new(playback.trip.game(), seat))
+            .transpose()?;
+        let mut models = if trip.as_ref().is_some_and(|r| !r.fighting()) {
+            Mesh::default()
+        } else {
+            playback.models.compose(hunt, seat, mode, indicators)
+        };
+        let mut lens = camera.lens(hunt.state(), seat, size);
+        let mut focus = None;
+        if let Some(t) = &trip {
+            t.visible()?;
+            if !t.fighting() {
+                lens = camera.road(t, size);
+                focus = Some(t.feet());
+            }
+            t.populate(&mut models, lens, mode, indicators)?;
+        }
         let mut wind = Volume::default();
         wind.refresh(
             self.weather,
             playback.boundary() as f32 / 60.,
-            V::default(),
+            focus.unwrap_or_default(),
             &models.gusts,
         );
         if mode == Mode::Colour {
@@ -95,11 +125,13 @@ impl Session {
                 playback.boundary(),
                 self.scene.leaves,
                 self.scene.sparks,
+                trip.as_ref(),
             );
         }
         let batch = self.book.batch(&models, &wind)?;
-        let lens = camera.lens(hunt.state(), seat, size);
         Ok(Image {
+            seat,
+            focus,
             models,
             batch,
             wind,
@@ -114,27 +146,44 @@ impl Session {
         if let Some(e) = &playback.events {
             events["starts"] = json!(e.starts);
         }
-        json!({
+        let mut record = json!({
             "boundary":t, "last_input":t.checked_sub(1),
             "state":trip.digest(),"trace":trip.trace(),
             "fight":trip.hunt().state(),
             "events":events,"checks":playback.checks,
             "camera":image.lens.record(),
-            "impacts":image.models.sources.iter().map(|source|json!({"kind":source.kind,"age":source.elapsed,"point_m":source.at.array(),
+            "impacts":image.models.sources.iter().filter(|source| source.kind.hit()).map(|source|json!({"kind":source.kind,"age":source.elapsed,"point_m":source.at.array(),
                 "screen_uv":image.lens.project(source.at),"axis":source.axis.array()})).collect::<Vec<_>>(),
             "pose":{"joints":image.models.draws.len(),"vertices":image.batch.vertices,
                 "joint_bytes":image.batch.poses.len(),"tile_bytes":image.batch.tiles.len(),
                 "auxiliary_vertices":image.models.count(),"book_sha256":digest(&self.book.bytes),
                 "joint_sha256":digest(&image.batch.poses),"tiles_sha256":digest(&image.batch.tiles)},
             "wind":image.wind.record(),
-        })
+        });
+        if self.scene.expedition {
+            let seat = image.seat;
+            let site = trip.next_site(seat).map(|i| &trip.mission().land.sites[i]);
+            let s = trip.state();
+            record["expedition"] = json!({
+                "stage":s.stage, "end":trip.finished(), "seat":seat,
+                "progress":s.progress,"camp":s.camp,"party":s.team,
+                "destination":site, "waypoint":trip.next_point(seat),
+                "activity":playback.activity.actions,"blocked":playback.activity.blocked,
+                "returned":playback.activity.returned,"frozen":playback.activity.frozen,
+                "terrain_focus_m":image.focus.map(V::array),
+                "emitters":image.models.sources.iter().filter(|source| !source.kind.hit()).map(|source|json!({
+                    "kind":source.kind,"age":source.elapsed,"point_m":source.at.array(),"screen_uv":image.lens.project(source.at)
+                })).collect::<Vec<_>>()
+            });
+        }
+        record
     }
 
     fn plan(&self) -> Value {
         let shots=self.scene.shots.iter().map(|s|{
             let at=s.resolve(&self.take.marks);
             json!({"id":s.id,"event":s.event,"shift":s.shift,"boundary":at,
-                "status": if at.is_some() {"ready"} else if self.take.marks.at(s.event).is_none() {"missing_event"} else {"outside_encounter"}})
+                "status": if at.is_some() {"ready"} else if self.take.marks.at(s.event).is_none() {"missing_event"} else if self.scene.expedition{"outside_recording"}else{"outside_encounter"}})
         }).collect::<Vec<_>>();
         json!({"version":1,"take":self.take.identity(),"scene":self.scene,
             "wind":self.weather,"shots":shots})
@@ -152,8 +201,8 @@ impl Session {
             .context("Unknown shot or boundary")?;
         let t = shot
             .resolve(&self.take.marks)
-            .context("Shot not in the recorded encounter. Run plan to see available shots")?;
-        Ok((t, shot.camera))
+            .context("Shot not in the recorded view. Run plan to see available shots")?;
+        Ok((t, shot.view(&self.take.marks)))
     }
 }
 
@@ -198,7 +247,16 @@ fn run(args: &[String]) -> Result<Value> {
         Some(file) => Scene::read(&bytes(file, 16384)?)?,
     };
     let weather = Weather::read(wind.unwrap_or("breeze"))?;
-    let take = Take::load(&source.unwrap_or(Source::Sample))?;
+    let source = source.unwrap_or(Source::Sample);
+    let take = if scene.expedition {
+        ensure!(
+            !matches!(op, "play" | "play-smoke" | "host" | "join"),
+            "This expedition scene is for replay. Use a court scene for live control"
+        );
+        Take::expedition(&source)?
+    } else {
+        Take::load(&source)?
+    };
     if op == "entry" {
         return party::entry(&take, &args[0]);
     }
@@ -282,14 +340,7 @@ fn run(args: &[String]) -> Result<Value> {
         #[cfg(all(windows, target_arch = "x86_64"))]
         "shot" | "zones" | "hud" => {
             let overlay = if op == "hud" {
-                hud::draw(
-                    &playback,
-                    game.scene.seat,
-                    game.scene.size,
-                    false,
-                    true,
-                    None,
-                )
+                hud::draw(&playback, image.seat, game.scene.size, false, true, None)
             } else {
                 Mesh::default()
             };

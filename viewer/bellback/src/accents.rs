@@ -1,6 +1,7 @@
 //! Reconstruct small world-space details at any boundary, including reverse seeks.
 use std::f32::consts::TAU;
 use taktvale_bellback::{
+    journey::Trip,
     math::{V, X, Y, Z},
     mesh::{Mesh, Noise, PLANT},
     particles::{Source, Trigger},
@@ -9,23 +10,40 @@ use taktvale_bellback::{
 
 const EMBER: f32 = 25.;
 
-pub fn paint(mesh: &mut Mesh, air: &Volume, boundary: u32, leaves: u16, sparks: u16) {
+pub fn paint(
+    mesh: &mut Mesh,
+    air: &Volume,
+    boundary: u32,
+    leaves: u16,
+    sparks: u16,
+    trip: Option<&Trip<'_>>,
+) {
     for i in 0..mesh.sources.len() {
         let hit = mesh.sources[i];
         if hit.kind.hit() && sparks > 0 {
             burst(mesh, air, hit, sparks);
+        } else if Trigger::Fire.accepts(hit.kind) {
+            fire(mesh, air, hit, sparks.min(36));
         }
     }
     let mut rng = Noise::seed(0x9d9e_bbc1);
     let now = boundary as f32 / 60.;
+    let road = trip.filter(|t| !t.fighting());
     for _ in 0..leaves {
         let period = rng.between(5., 11.);
         let fall = (now / period + rng.next()).fract();
-        let seed = V(
+        let mut seed = V(
             rng.between(-15., 15.),
             (1. - fall) * 8.,
             rng.between(-15., 15.),
         );
+        if let Some(t) = road {
+            let p = t.feet();
+            let wrap = |v: f32, x: f32| x + (v - x + 15.).rem_euclid(30.) - 15.;
+            seed.0 = wrap(seed.0, p.0);
+            seed.2 = wrap(seed.2, p.2);
+            seed.1 += t.ground(seed.0, seed.2);
+        }
         let phase = fall * TAU * 3. + rng.between(0., TAU);
         let drift = air.velocity(seed);
         let delta = V(
@@ -36,7 +54,7 @@ pub fn paint(mesh: &mut Mesh, air: &Volume, boundary: u32, leaves: u16, sparks: 
         let p = seed + delta + drift * (0.23 + fall * 0.5);
         let tint = rng.choice(&[0xce2508, 0xfc7708, 0xffbe21, 0xe7460c, 0xffd674]);
         let scale = rng.between(0.064, 0.155) * ((1. - fall) * 12.).min(fall * 9.).min(1.);
-        if p.1 < 0.18 || scale < 0.005 {
+        if (road.is_none() && p.1 < 0.18) || scale < 0.005 {
             continue;
         }
         let dir = V(0.88, (phase * 1.6).sin(), 0.).offset(phase).unit() * scale;
@@ -48,6 +66,50 @@ pub fn paint(mesh: &mut Mesh, air: &Volume, boundary: u32, leaves: u16, sparks: 
             mesh.tri([base, p + d * 0.66, ridge], Y, tint, PLANT);
             mesh.tri([p - d * 0.12, d + p + dir * 0.41, ridge], Y, tint, PLANT);
             mesh.tri([p, ridge, p + dir * 1.18], Y, tint, PLANT);
+        }
+    }
+}
+
+fn fire(m: &mut Mesh, air: &Volume, f: Source, count: u16) {
+    let t = f.elapsed as f32 / 60.;
+    let drift = air.velocity(f.at);
+    let mut rng = Noise::seed(0x97b6_10ce ^ f.key);
+    let scale = f.scale;
+    for index in 0..(9 + count) {
+        let phase = rng.between(0., TAU);
+        let angle = index as f32 * 2.4 + phase * 0.1;
+        let radial = X * angle.cos() + Z * angle.sin();
+        if index < 9 {
+            let v = (t * rng.between(6., 10.) + phase).sin();
+            let width = 0.145 + 0.048 * v;
+            let base = f.at + radial * (0.18 * scale);
+            let tip = base + (Y * (0.5 + 0.26 * v) + drift * 0.082 - radial * 0.14) * scale;
+            let core = base.blend(tip, 0.46) + radial * (0.04 * scale);
+            m.taper(
+                base,
+                core,
+                [width * scale, 0.11 * scale],
+                5,
+                0xff7306,
+                EMBER,
+            );
+            m.taper(core, tip, [0.11 * scale, 0.], 5, 0xd62502, EMBER);
+        } else {
+            let period = rng.between(0.43, 1.6);
+            let age = (t + phase).rem_euclid(period);
+            if age > t {
+                continue;
+            }
+            let u = age / period;
+            let v = drift * 0.38
+                + radial * (0.28 + 0.26 * (age * 3.4 + phase).sin())
+                + Y * (1.7 - u * 0.54);
+            let a = f.at + (radial * 0.13 + v * age) * scale;
+            let high = a + Y * (scale * 0.054);
+            let w = 0.018 * scale * (1. - u);
+            for d in [X, Z] {
+                m.tri([a - d * w, high, a + d * w], Y, 0xff6809, EMBER);
+            }
         }
     }
 }

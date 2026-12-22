@@ -60,12 +60,18 @@ impl<'a> Player<'a> {
         start: Option<&str>,
         smoke: bool,
     ) -> Result<Self> {
-        let first = session
-            .take
-            .marks
-            .entry
-            .context("The expedition has no encounter")?;
-        let last = session.take.marks.last.context("No last boundary")?;
+        let (first, last) = if session.scene.expedition {
+            (0, session.take.tape.tick)
+        } else {
+            (
+                session
+                    .take
+                    .marks
+                    .entry
+                    .context("The expedition has no encounter")?,
+                session.take.marks.last.context("No last boundary")?,
+            )
+        };
         let (at, camera) = match start {
             Some(id) => session.camera(id)?,
             None => (first, session.scene.camera),
@@ -238,6 +244,7 @@ impl<'a> Player<'a> {
                 self.paused = false;
             }
             KeyV => self.marks = !self.marks,
+            KeyH => self.hints = !self.hints,
             F3 => self.zones = !self.zones,
             Home => self.camera = self.session.scene.camera,
             _ => {
@@ -250,7 +257,7 @@ impl<'a> Player<'a> {
                 let Some(at) = shot.resolve(&self.session.take.marks) else {
                     return Ok(());
                 };
-                self.camera = shot.camera;
+                self.camera = shot.view(&self.session.take.marks);
                 self.seek(at)?;
             }
         }
@@ -287,7 +294,7 @@ impl<'a> Player<'a> {
         let stage = Stage::window_sampled(
             window.clone(),
             self.size,
-            world(&ground(), scene),
+            world(&ground(self.session)?, scene),
             Options {
                 validation,
                 ..Options::default()
@@ -445,10 +452,12 @@ impl<'a> Player<'a> {
         let t = self.tape.boundary();
         let live = self.control.is_some();
         let party = self.link.as_ref().map(Link::status);
-        let overlay = (live || party.is_some()).then(|| {
+        let overland = self.session.scene.expedition
+            && self.tape.trip.game().state().stage != taktvale_action::frontier::Stage::Encounter;
+        let overlay = (live || party.is_some() || overland).then(|| {
             hud::draw(
                 &self.tape,
-                self.session.scene.seat,
+                image.seat,
                 self.size,
                 self.paused,
                 self.hints,
@@ -472,8 +481,14 @@ impl<'a> Player<'a> {
             Presentation::Suspended => anyhow::bail!("Visible stage suspended"),
         }
         if !self.smoke {
-            let hp = self.tape.trip.game().hunt().state().boss.hp;
-            let title = if self.zones { "Zones" } else { "Bellback" };
+            let label = super::story::summary(&self.tape);
+            let title = if self.zones {
+                "Zones"
+            } else if self.session.scene.expedition {
+                "Emberford"
+            } else {
+                "Bellback"
+            };
             let status = if ended {
                 "End"
             } else if self.paused {
@@ -493,11 +508,11 @@ impl<'a> Player<'a> {
                 } else {
                     "Play"
                 };
-                view.window.set_title(&format!("Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {hp} HP  ·  G toggle guide   H keys   Esc leave",self.session.scene.seat+1));
+                view.window.set_title(&format!("Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {label}  ·  G toggle guide   H keys   Esc leave",self.session.scene.seat+1));
             } else if live {
-                view.window.set_title(&format!("Taktvale  /  {title}  ·  {status} {t}  ·  {hp} HP  ·  Tab pause   H keys   Esc save and exit"));
+                view.window.set_title(&format!("Taktvale  /  {title}  ·  {status} {t}  ·  {label}  ·  Tab pause   H keys   Esc save and exit"));
             } else {
-                view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {hp} HP   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
+                view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
             }
         }
         self.frames += 1;
