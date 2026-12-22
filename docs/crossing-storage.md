@@ -8,8 +8,10 @@ Here the save groups residents by 1 m squares. A reader can request a
 2 m square around the first forester without loading the simulation.
 
 This is an opt-in storage format for the headless party tool. A full
-restart still needs the original plan or take and its placement. Both
-storage modes reconstruct the same authoritative state and retry receipt.
+restart still needs the original plan or take and its placement. The
+[portable player save](timber-field-saves.md) carries both and the
+scene with its region files. Both storage modes reconstruct the same
+authoritative state and retry receipt.
 
 ## Save and observe
 

@@ -6,6 +6,9 @@ use std::{
     process::Command,
 };
 
+#[path = "project/world.rs"]
+mod world;
+
 struct Scratch(PathBuf);
 
 impl Scratch {

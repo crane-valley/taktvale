@@ -23,6 +23,13 @@ Keep an untouched copy if you plan to edit the JSON files.
   pick up a bundle with G at the log. Use G again at the teal
   depot. Watch the two carriers deliver eight units in time to
   build and light the fire. Press Esc to save a new `Cedar-*.json`.
+- **Resume Cedar.cmd** starts at turn 58 with both bundles in transit.
+  You control the first carrier. To follow the guide while paused,
+  tap W eight times, A twenty times, then G to deliver at the teal
+  depot. Press 0 to return control to the guide. Esc saves a new
+  `Delivery-*.json` and leaves `Cedar58` intact.
+- **Team Photo.cmd** photographs all four foresters at that save.
+  Change `TeamCamera.json` to reframe the picture.
 - **Cedar.svg** shows the guide with both bundles in transit.
   **Carry Photo.cmd** takes a close-up of that moment with 4× MSAA
   and writes a new `Timber-*.png`.
@@ -147,6 +154,26 @@ timber. Try a copy of `Placement.json` with `cell_metres` set to 2.
 The grid determines which transfers the map shows. It has no effect on
 gameplay. Use `--take FILE --scene Cedar/scene.json` in place of
 `--project Cedar` to inspect a saved game. Only recorded inputs count.
+
+## Keep a second route
+
+Choose **Resume Cedar.cmd**. Take at least one turn, then press Esc.
+In PowerShell, replace `Delivery-123-456.json` with the actual file
+name. Pick a new destination for each branch.
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+$Camp = & $Player world inspect Cedar58 | ConvertFrom-Json
+& $Player world watch Cedar58 $Camp.storage.index_sha256 1 2 0
+& $Player world fork $Camp.state.tip Cedar58 Delivery-123-456.json MyCamp
+& $Player play --world MyCamp
+```
+
+Only the inputs after turn 58 may differ. A change to the mission
+or to earlier inputs needs a separate `world save`. Use
+`play --world MyCamp --resume --save More.json` to keep going if
+there are turns left. To move a save, close it first and copy its
+whole folder. Keep `Cedar58` unchanged as the starting point.
 
 ## Direct a team
 

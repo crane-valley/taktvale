@@ -318,6 +318,11 @@ The map marks both foresters and the receiving cell. Use
 `handoff 0 --project Camp` to locate the first loaded transfer after
 changing a route. These commands run on the CPU.
 
+[Save both carriers](timber-field-saves.md) with `world save 58 Camp58 --cedar`.
+Use `play --world Camp58 --resume --seat 1 --save mine.json` to
+take over, or export just the accepted inputs. A separate branch
+can keep your choices alongside the original guide.
+
 [Cross an ownership boundary](crossing-ownership.md) with the two
 loads at 58. Use the guide or a saved take, vary the worker schedule
 and retry the same transfer after a restart.

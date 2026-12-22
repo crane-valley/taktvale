@@ -43,6 +43,23 @@ ends just after input 57, so it has no next transfer. Change the grid
 with `--placement FILE` to inspect a different partition of the same
 recorded movement. Use `placement` to print the default settings.
 
+## Save the whole camp
+
+Choose a new name and run these from the same project directory.
+The camp includes this scene, a frozen guide and a placement. Later
+edits to the project leave the save unchanged.
+
+```powershell
+$Saved = & $Player world save 58 ../MyCamp --project . | ConvertFrom-Json
+& $Player world watch ../MyCamp $Saved.storage.index_sha256 1 2 0
+& $Player play --world ../MyCamp --resume --seat 1 --save carry.json
+```
+
+Play at least one turn before exiting. Use
+`world fork $Saved.state.tip ../MyCamp carry.json ../NewTrail` to
+keep both histories. Use `world export ../NewTrail accepted.json` to
+give an agent the accepted turns alone.
+
 ## Make a change
 
 In `plan.json`, move seat 2's build one turn earlier, from tick 86

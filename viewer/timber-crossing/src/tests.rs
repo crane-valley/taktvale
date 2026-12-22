@@ -456,3 +456,36 @@ fn each_seat_dresses_one_worker_and_one_pair_of_boots() -> Result<()> {
     assert_eq!(colours.len(), 4);
     Ok(())
 }
+
+#[test]
+fn take_over_a_world_before_delivery_and_resume_with_each_host() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("world-session-{}", std::process::id()));
+    let root = dir.to_str().unwrap();
+    let argv = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let saved = execute(&argv(&["world", "save", "58", root, "--cedar"]))?;
+    let reference = execute(&args("probe 90 --cedar"))?;
+    for host in ["offline", "player", "dedicated"] {
+        let config = Launch::parse(&argv(&[
+            "play", "--world", root, "--resume", "--seat", "1", "--host", host,
+        ]))?;
+        let mut game = Session::open(&config.source, config.start, config.resume, config.host)?;
+        assert_eq!(game.tick(), 58);
+        assert_eq!(game.report()?["replay"], saved["state"]["crossing"]);
+        assert_eq!(config.seat, Some(1));
+        while game.tick() < 90 {
+            game.step(None)?;
+        }
+        assert_eq!(game.report()?["replay"], reference["session"]["replay"]);
+    }
+    for endpoint in ["host 37841 2", "join 37841 3"] {
+        let mut cmd = args(endpoint);
+        cmd.extend(argv(&["--world", root]));
+        assert!(Launch::parse(&cmd).is_err());
+        cmd.push("--resume".to_owned());
+        let config = Launch::parse(&cmd)?;
+        assert_eq!(config.start, 58);
+        assert!(config.party.is_some());
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
