@@ -6,7 +6,12 @@ use std::path::Path;
 const EXE: &str = "taktvale-crossing";
 const TRACE: &str = "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907";
 const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
-const SHORTCUTS: [(&str, &str); 3] = [
+const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0";
+const SHORTCUTS: [(&str, &str); 4] = [
+    (
+        "Hearth",
+        "play --scene dusk.json --plan hearth.json --host player --save Hearth-%RANDOM%-%RANDOM%.json",
+    ),
     (
         "Start",
         "play --scene scene.json --plan crossing.json --host player",
@@ -41,6 +46,14 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         root.join("action/examples/timber-crossing.json"),
         stage.join("crossing.json"),
     )?;
+    fs::copy(
+        root.join("viewer/timber-crossing/dusk.json"),
+        stage.join("dusk.json"),
+    )?;
+    fs::copy(
+        root.join("action/examples/crossing-hearth.json"),
+        stage.join("hearth.json"),
+    )?;
     fs::write(
         stage.join("START-HERE.md"),
         include_str!("TIMBER-CROSSING.md"),
@@ -48,7 +61,9 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     for (name, args) in SHORTCUTS {
         fs::write(stage.join(format!("{name}.cmd")), script(args))?;
     }
-    Ok(json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12"}))
+    Ok(
+        json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12","hearth":{"plan":"hearth.json","scene":"dusk.json"}}),
+    )
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
@@ -63,6 +78,20 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         full["session"]["replay"]["trace_sha256"] == TRACE
             && full["session"]["replay"]["success"] == true,
         "Unexpected sample replay"
+    );
+    let hearth = query(&[
+        "probe",
+        "180",
+        "--scene",
+        "dusk.json",
+        "--plan",
+        "hearth.json",
+    ])?;
+    ensure!(
+        hearth["session"]["replay"]["trace_sha256"] == HEARTH_TRACE
+            && hearth["session"]["replay"]["success"] == true
+            && hearth["hearth_px"].is_array(),
+        "Unexpected hearth replay"
     );
     let image = out.join("installed route.png");
     let picture = demo(&[

@@ -96,6 +96,25 @@ pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
             }
         }
     }
+    if let (Some(rule), Some(fire)) = (world.survival, state.fire) {
+        let centre = metres(rule.hearth, root);
+        crate::hearth::draw(&mut mesh, centre, t, fire.lit(t));
+        if show_path {
+            let radius = rule.radius as f32 / taktvale_action::space3::METRE as f32;
+            for j in 0..48 {
+                let a = j as f32 * TAU / 48.;
+                let p = centre + Y * 0.026 + Z.offset(a) * radius;
+                let dx = X.offset(a) * (radius * 0.037);
+                let dz = Z.offset(a) * (radius * 0.008).min(0.02);
+                mesh.quad(
+                    [p - dx - dz, p + dx - dz, p + dx + dz, p - dx + dz],
+                    Y,
+                    if fire.lit(t) { 0xffbc60 } else { 0xd1b7a4 },
+                    GLOW,
+                );
+            }
+        }
+    }
     for (i, m) in game.workers.iter().enumerate() {
         let here = metres(state.players[i], root);
         let (work, build) = m.work(t);

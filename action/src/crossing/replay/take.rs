@@ -23,6 +23,8 @@ pub struct CrossingView {
     pub shelter: Solid,
     pub goal: Point,
     pub price: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub survival: Option<Survival>,
 }
 
 pub struct Live<'a> {
@@ -121,6 +123,7 @@ impl<'a> Live<'a> {
             shelter: plan.shelter,
             goal: plan.goal,
             price: plan.cost,
+            survival: plan.survival,
         })
     }
 
@@ -134,6 +137,7 @@ impl<'a> Live<'a> {
         if self.tick() >= self.end() {
             return Err(invalid("Crossing has ended"));
         }
+        self.record.game.mission.validate_inputs(actions)?;
         // A host may commit before a guest loses the reply. Do not let
         // callers export or continue that partially delivered turn.
         self.active = false;
@@ -225,6 +229,11 @@ impl Take {
         )?;
         if checked.ticks() + steps.len() as u32 > checked.mission.ticks() {
             return Err(invalid("Extension ends beyond plan"));
+        }
+        for step in &steps {
+            checked
+                .mission
+                .validate_inputs(step.map(|a| a.unwrap_or_default()))?;
         }
         Ok((checked, steps))
     }

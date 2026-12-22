@@ -1,6 +1,8 @@
 //! Four recorded seats share an integer collision and navigation revision.
 mod plan;
 mod replay;
+mod survival;
+pub use survival::{Fire, MAX_RADIUS, Survival};
 #[cfg(test)]
 mod tests;
 pub mod transport;
@@ -10,7 +12,7 @@ use crate::{
     party::invalid,
     space3::{self, Axis, Body, Contact, METRE, Point, Solid, Space},
 };
-pub use plan::{Action, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE};
+pub use plan::{Action, HEARTH, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE};
 pub use replay::{
     MAX_TRANSFER, Record, Store, Turn, compare, resume,
     take::{
@@ -44,6 +46,12 @@ pub enum Outcome {
     Claimed,
     MissingTimber,
     Occupied,
+    NeedsShelter,
+    AlreadyLit,
+    Tended {
+        timber: u16,
+        burn_until: u32,
+    },
     Committed {
         replaced: Option<u32>,
         solid: u32,
@@ -85,6 +93,19 @@ pub struct State {
     pub waypoint: u32,
     pub pending: Option<navigation::Checkpoint>,
     pub arrived: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire: Option<Fire>,
+}
+
+impl State {
+    pub fn goals_met(&self) -> bool {
+        self.arrived
+            && self.supplies.felled_by.is_some()
+            && self.supplies.built_by.is_some()
+            && self.fire.is_none_or(|fire| {
+                fire.tended_by.is_some() && fire.exposed_at.iter().all(Option::is_none)
+            })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -192,6 +213,7 @@ struct Game<'a> {
     nav: Nav,
     space: Space,
     supplies: Supplies,
+    fire: Option<Fire>,
     players: [Body; 4],
     creature: Body,
     route: Route,
@@ -238,6 +260,7 @@ impl<'a> Game<'a> {
             nav,
             space,
             supplies: Supplies::default(),
+            fire: plan.survival.map(Fire::new),
             players,
             creature,
             route,
@@ -250,6 +273,7 @@ impl<'a> Game<'a> {
             tick: self.tick,
             terrain: self.nav.stamp(),
             supplies: self.supplies,
+            fire: self.fire,
             players: self.players.map(|b| b.feet().world()),
             creature,
             request: self.route.id,
@@ -358,6 +382,7 @@ impl<'a> Game<'a> {
         if tick >= self.mission.ticks() {
             return Err(invalid("Crossing has ended"));
         }
+        self.mission.validate_inputs(inputs)?;
         let mut commands = Vec::new();
         for (index, action) in inputs.into_iter().enumerate() {
             let outcome = match action {
@@ -368,12 +393,29 @@ impl<'a> Game<'a> {
                 Action::South => self.travel(index, Axis::Z, 1)?,
                 Action::Fell => self.claim(index, true)?,
                 Action::Build => self.claim(index, false)?,
+                Action::Tend => self
+                    .fire
+                    .as_mut()
+                    .ok_or_else(|| invalid("Missing crossing fire"))?
+                    .tend(
+                        self.mission
+                            .plan
+                            .survival
+                            .ok_or_else(|| invalid("Missing survival rules"))?,
+                        &mut self.supplies,
+                        tick,
+                        index as u8 + 1,
+                        self.players[index].feet().world(),
+                    ),
             };
             commands.push(Intent {
                 seat: index as u8 + 1,
                 action,
                 outcome,
             });
+        }
+        if let (Some(fire), Some(rule)) = (&mut self.fire, self.mission.plan.survival) {
+            fire.pulse(rule, tick, &self.players);
         }
         let ai = self
             .route

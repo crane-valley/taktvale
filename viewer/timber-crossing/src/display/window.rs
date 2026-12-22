@@ -127,6 +127,7 @@ impl App<'_> {
             KeyD => Some(Action::East),
             KeyF => Some(Action::Fell),
             KeyB => Some(Action::Build),
+            KeyT if self.game.world.survival.is_some() => Some(Action::Tend),
             _ => None,
         };
         if let Some(a) = action {
@@ -175,7 +176,8 @@ impl App<'_> {
                 self.scene.camera.focus = match self.scene.camera.focus {
                     Camp => Fox,
                     Fox => Shelter,
-                    Shelter => Tree,
+                    Shelter if self.game.world.survival.is_some() => Hearth,
+                    Shelter | Hearth => Tree,
                     Tree => Seat1,
                     Seat1 => Seat2,
                     Seat2 => Seat3,

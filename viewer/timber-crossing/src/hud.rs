@@ -93,7 +93,10 @@ pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -
     let state = &game.world.state;
     let built = state.supplies.built_by.is_some();
     let felled = state.supplies.felled_by.is_some();
-    let success = state.arrived && felled && built;
+    let success = game.mission_complete() && state.goals_met();
+    let lost = state
+        .fire
+        .is_some_and(|f| f.exposed_at.iter().any(Option::is_some));
     p.plaque(24., 24., 320., 78.);
     let (x, y) = (63., 63.);
     p.quad(
@@ -108,7 +111,9 @@ pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -
     }
     p.rect([x - 1.5, y + 5., 3., 9.], INK, 1.);
     p.text(101., 42., 14., "TIMBER CROSSING", CREAM);
-    let status = if game.done() {
+    let status = if game.done() && !game.mission_complete() {
+        "TAKE END"
+    } else if game.done() {
         if success { "COMPLETE" } else { "STOPPED" }
     } else if paused {
         "PAUSED"
@@ -135,26 +140,79 @@ pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -
         1.,
     );
     p.plaque(w - 318., 24., 294., 78.);
-    let next = if !felled {
+    let next = if game.done() && success && state.fire.is_some() {
+        "CAMP IS SAFE"
+    } else if !felled {
         "FELL THE FIR"
     } else if !built {
         "BUILD A SHELTER"
+    } else if lost {
+        "COLD EXPOSURE"
+    } else if state.fire.is_some_and(|f| !f.lit(state.tick)) {
+        if state.supplies.timber > 0 {
+            "TEND THE FIRE"
+        } else {
+            "OUT OF WOOD"
+        }
     } else if !state.arrived {
         "GUIDE THE FOX"
     } else {
         "FOX AT HOME"
     };
     p.text(w - 296., 42., 13., next, CREAM);
-    p.text(
-        w - 296.,
-        72.,
-        11.,
-        &format!(
+    let price = if built && state.fire.is_some() {
+        format!("WOOD {}  /  TEND 1", state.supplies.timber)
+    } else {
+        format!(
             "WOOD {}  /  COST {}",
             state.supplies.timber, game.world.price
-        ),
-        if built { MINT } else { GOLD },
-    );
+        )
+    };
+    p.text(w - 296., 72., 11., &price, if built { MINT } else { GOLD });
+    if let (Some(rule), Some(fire)) = (game.world.survival, state.fire) {
+        let x = w - 318.;
+        p.plaque(x, 112., 294., 102.);
+        let left = fire.burn_until.saturating_sub(state.tick);
+        let note = if game.mission_complete() {
+            if lost {
+                String::from("EXPOSED")
+            } else {
+                String::from("FINAL WARMTH")
+            }
+        } else if state.tick < rule.cold_from {
+            format!("COLD IN {}", rule.cold_from - state.tick)
+        } else if left > 0 {
+            format!("FIRE {left} TICKS")
+        } else {
+            String::from("FIRE OUT")
+        };
+        p.text(
+            x + 22.,
+            128.,
+            11.,
+            &note,
+            if lost { 0xff9566 } else { GOLD },
+        );
+        if !game.done() {
+            p.text(x + 201., 128., 10., "WARMTH", MINT);
+        }
+        for i in 0..4 {
+            let px = x + 22. + i as f32 * 65.;
+            let amount = f32::from(fire.warmth[i]) / f32::from(rule.warmth_max);
+            let color = if fire.exposed_at[i].is_some() {
+                0xff9566
+            } else if amount <= 0.5 {
+                GOLD
+            } else {
+                MINT
+            };
+            p.text(px, 156., 11., &format!("P{}", i + 1), color);
+            p.rect([px, 180., 48., 7.], 0x496566, 1.);
+            if amount > 0. {
+                p.rect([px, 180., 48. * amount, 7.], color, 1.);
+            }
+        }
+    }
     let y = h - 64.;
     p.plaque(24., y, 276., 40.);
     if let Some(message) = seat.and_then(|n| game.notice(n)) {
@@ -169,6 +227,12 @@ pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -
     p.text(44., y + 14., 11., &format!("{slot} / 1-4 SELECT"), CREAM);
     let help = if game.done() {
         "R RESTART    ESC EXIT"
+    } else if seat.is_some() && game.world.survival.is_some() {
+        if paused {
+            "WASD STEP   F FELL   B BUILD   T TEND   SPACE PLAY"
+        } else {
+            "WASD MOVE   F FELL   B BUILD   T TEND   SPACE PAUSE"
+        }
     } else if seat.is_some() {
         if paused {
             "WASD STEP    F FELL    B BUILD    SPACE PLAY"

@@ -29,17 +29,27 @@ pub fn schema() -> Value {
     );
     let mut order = shape(
         json!({"tick":integer(0,(MAX_TICKS-1).into()),"seat":integer(1,4),
-        "action":{"type":"string","enum":["wait","west","east","north","south","fell","build"]}}),
+        "action":{"type":"string","enum":["wait","west","east","north","south","fell","build","tend"]}}),
     );
     order["properties"]["count"] = json!({"type":"integer","minimum":1,"maximum":128,"default":1});
-    shape(json!({
+    let mut plan = shape(json!({
         "version":{"const":1},"world":{"type":"integer","minimum":1,"maximum":u64::MAX},
         "ticks":integer(1,MAX_TICKS.into()),"origin":shape(json!({"x":tile,"z":tile})),
         "extent":fixed(integer(1,8),2),"players":fixed(point.clone(),4),"start":point,"goal":point,
         "budget":budget,"tree":solid,"log":solid,"shelter":solid,
         "timber":integer(1,u16::MAX.into()),"cost":integer(1,u16::MAX.into()),
         "orders":{"type":"array","maxItems":MAX_ORDERS,"items":order}
-    }))
+    }));
+    let mut rules = shape(json!({
+        "hearth":point,"radius":integer(1,MAX_RADIUS),
+        "cold_from":integer(0,(MAX_TICKS-1).into()),"pulse_ticks":integer(1,MAX_TICKS.into()),
+        "fuel_ticks":integer(1,MAX_TICKS.into()),"warmth_max":integer(1,u8::MAX.into())
+    }));
+    rules["description"] = json!(
+        "Optional campfire. The tend action requires survival rules. Use a clear floor point, a radius in world units and a cold_from tick before the end."
+    );
+    plan["properties"]["survival"] = rules;
+    plan
 }
 
 pub fn save_schema() -> Value {
@@ -49,14 +59,14 @@ pub fn save_schema() -> Value {
 }
 
 pub fn take_schema() -> Value {
-    let actions = json!({"enum":["wait","west","east","north","south","fell","build"]});
+    let actions = json!({"enum":["wait","west","east","north","south","fell","build","tend"]});
     shape(json!({"version":{"const":1},"crossing":schema(),
         "inputs":{"type":"array","maxItems":MAX_TICKS,"items":fixed(actions,4)},
         "checkpoint":{"type":"object","description":"Use the complete verified checkpoint."}}))
 }
 
 pub fn extension_schema() -> Value {
-    let action = json!({"enum":[null,"wait","west","east","north","south","fell","build"]});
+    let action = json!({"enum":[null,"wait","west","east","north","south","fell","build","tend"]});
     shape(
         json!({"take":take_schema(),"steps":{"type":"array","minItems":1,
         "maxItems":MAX_EXTENSION,"items":fixed(action,4)}}),
@@ -90,6 +100,12 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
             "take_schema":take_schema(),"max_take_bytes":MAX_TAKE_BYTES,"max_edit_bytes":MAX_EDIT_BYTES,"max_extension":MAX_EXTENSION,
             "max_bytes":MAX_BYTES,"max_save_bytes":MAX_TRANSFER,"max_pair_bytes":MAX_PAIR_BYTES,
             "hz":60,"units_per_metre":METRE,"tile_size":TILE_SIZE,"travel_per_tick":MAX_GROUNDED_TRAVEL}),
+            ));
+        }
+        [op, variant] if op == "sample" && variant == "hearth" && !sample => {
+            return Ok((
+                0,
+                json!({"crossing":serde_json::from_str::<Value>(HEARTH).unwrap()}),
             ));
         }
         [op] if op == "sample" && !sample => {

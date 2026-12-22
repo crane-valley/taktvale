@@ -4,6 +4,7 @@ use crate::navigation::{Budget, TILE_SIZE, TileId, TileSeed};
 use std::collections::BTreeSet;
 
 pub const SAMPLE: &str = include_str!("../../examples/timber-crossing.json");
+pub const HEARTH: &str = include_str!("../../examples/crossing-hearth.json");
 pub const MAX_TICKS: u32 = 4096;
 pub const MAX_BYTES: usize = 128 << 10;
 pub const MAX_ORDERS: usize = 512;
@@ -21,12 +22,13 @@ pub enum Action {
     South,
     Fell,
     Build,
+    Tend,
 }
 
 impl Action {
     pub(super) fn decode(value: u8) -> io::Result<Self> {
         use Action::*;
-        [Wait, West, East, North, South, Fell, Build]
+        [Wait, West, East, North, South, Fell, Build, Tend]
             .get(value as usize)
             .copied()
             .ok_or_else(|| invalid("Unknown crossing command"))
@@ -64,6 +66,8 @@ pub(super) struct Plan {
     pub shelter: Solid,
     pub timber: u16,
     pub cost: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survival: Option<Survival>,
     orders: Vec<Order>,
 }
 
@@ -115,7 +119,7 @@ fn schedule(ticks: u32, orders: &[Order]) -> io::Result<Vec<[Action; 4]>> {
         if !(1..=4).contains(&o.seat)
             || !(1..=128).contains(&o.count)
             || end > ticks
-            || o.count != 1 && matches!(o.action, Action::Fell | Action::Build)
+            || o.count != 1 && matches!(o.action, Action::Fell | Action::Build | Action::Tend)
         {
             return Err(invalid("Invalid order interval or seat"));
         }
@@ -205,8 +209,13 @@ impl Mission {
                 ));
             }
         }
-        Space::new(vec![floor, plan.tree, plan.log, plan.shelter])
+        let combined = Space::new(vec![floor, plan.tree, plan.log, plan.shelter])
             .map_err(|_| invalid("Invalid crossing box"))?;
+        if let Some(rule) = plan.survival {
+            rule.validate(plan.ticks, floor, &combined)?;
+        } else if plan.orders.iter().any(|o| o.action == Action::Tend) {
+            return Err(invalid("Tend requires crossing survival rules"));
+        }
         if (0..3)
             .all(|i| plan.shelter.min[i] < plan.log.max[i] && plan.log.min[i] < plan.shelter.max[i])
         {
@@ -224,6 +233,16 @@ impl Mission {
         Ok(data)
     }
 
+    pub(super) fn validate_inputs(&self, inputs: [Action; 4]) -> io::Result<()> {
+        if self.plan.survival.is_none() && inputs.contains(&Action::Tend) {
+            return Err(invalid("Tend requires crossing survival rules"));
+        }
+        Ok(())
+    }
+
+    pub fn survival(&self) -> Option<Survival> {
+        self.plan.survival
+    }
     pub fn ticks(&self) -> u32 {
         self.plan.ticks
     }

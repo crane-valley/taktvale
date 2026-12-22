@@ -6,6 +6,7 @@ mod controls;
 mod display;
 mod field;
 mod figures;
+mod hearth;
 mod hud;
 mod mesh;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -28,9 +29,9 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use taktvale_action::crossing::{Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
+use taktvale_action::crossing::{HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
 
-const USAGE: &str = "taktvale-crossing (sample | scene | probe TICK | shot TICK NEW.png | play | smoke) [--plan PLAN.json | --take TAKE.json | --practice] [--scene SCENE.json] [--focus camp|fox|tree|shelter|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | scene | probe TICK | shot TICK NEW.png | play | smoke) [--plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120]";
 
 fn input(path: &str, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -103,6 +104,9 @@ impl Launch {
                         MAX_TAKE_BYTES,
                     )?)?)))
                 }
+                "--hearth" if source.is_none() => {
+                    source = Some(Source::Plan(Box::new(Mission::read(HEARTH.as_bytes())?)));
+                }
                 "--practice" if source.is_none() => {
                     let mut m: Value = serde_json::from_str(SAMPLE)?;
                     m["ticks"] = json!(1800);
@@ -143,6 +147,7 @@ impl Launch {
                         Some("camp") => Focus::Camp,
                         Some("fox") => Focus::Fox,
                         Some("shelter") => Focus::Shelter,
+                        Some("hearth") => Focus::Hearth,
                         Some("tree") => Focus::Tree,
                         Some("1") => Focus::Seat1,
                         Some("2") => Focus::Seat2,
@@ -208,6 +213,10 @@ impl Launch {
         if let Some(f) = focus {
             scene.camera.focus = f;
         }
+        ensure!(
+            scene.camera.focus != Focus::Hearth || source.mission().survival().is_some(),
+            "Hearth focus requires survival rules"
+        );
         if window && seen.contains("--practice") {
             seat.get_or_insert(1);
         }
@@ -300,17 +309,21 @@ fn report(
 ) -> Result<Value> {
     let lens = scene.lens(game, scene.size);
     let at = |p| lens.screen(session::metres(p, scene::origin(game)), scene.size);
-    Ok(
-        json!({"version":1,"session":game.report()?,"origin":scene::origin(game),"camera":lens.report(),
+    let mut report = json!({"version":1,"session":game.report()?,"origin":scene::origin(game),"camera":lens.report(),
         "size":scene.size,"scene":scene,"players_px":game.world.state.players.map(at),"fox_px":at(game.world.state.creature),
-        "world_triangles":world.data.len()/120,"actor_triangles":actors.data.len()/120}),
-    )
+        "world_triangles":world.data.len()/120,"actor_triangles":actors.data.len()/120});
+    if let Some(rule) = game.world.survival {
+        report["hearth_px"] = json!(at(rule.hearth));
+        report["survival"] = json!(rule);
+    }
+    Ok(report)
 }
 
 fn execute(args: &[String]) -> Result<Value> {
     if args.len() == 1 {
         match args[0].as_str() {
             "sample" => return Ok(serde_json::from_str(SAMPLE)?),
+            "hearth" => return Ok(serde_json::from_str(HEARTH)?),
             "scene" => return Ok(serde_json::from_str(scene::DEFAULT)?),
             "--help" | "-h" => return Ok(json!({"usage":USAGE})),
             _ => {}

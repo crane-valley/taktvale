@@ -54,9 +54,7 @@ impl<'a> Record<'a> {
     pub fn summary(&self) -> Value {
         let state = self.state();
         let complete = self.tick() == self.game.mission.ticks();
-        let success = state.arrived
-            && state.supplies.felled_by.is_some()
-            && state.supplies.built_by.is_some();
+        let success = state.goals_met();
         json!({"version":VERSION,"plan_sha256":hex(&self.game.mission.id),"trace_sha256":hex(&self.digest),
            "state":state,"solids":self.game.space.solids(),"complete":complete,"success":complete&&success})
     }

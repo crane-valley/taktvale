@@ -7,12 +7,18 @@ Keep an untouched copy if you plan to edit the JSON files.
 - **Start.cmd** opens the guided crossing on pause. Press Space to play.
   Press P to see the last planned route. A local player host checks three
   simulated guests on loopback. No other computer joins this session.
+- **Hearth.cmd** starts a second guide at dusk. Keep all four foresters
+  warm until the fox gets home and the last cold pulse passes. Press P
+  for the warmth radius. Press T near the pit after construction to
+  spend one spare timber when the fire is out. The guide lights it
+  twice. Exit with Esc to write a new `Hearth-*.json` here.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new
   `Take-*.json` here. This exercise uses the built-in clearing.
 - **Photo.cmd** captures the route at tick 74 in a new `Route-*.png`.
-  This command and Start use `crossing.json`. All three use `scene.json`.
+  This command and Start use `crossing.json`. Hearth uses `hearth.json`
+  and `dusk.json`. The other three use `scene.json`.
 
 ## Controls
 
@@ -22,15 +28,16 @@ Keep an untouched copy if you plan to edit the JSON files.
 | 1–4, 0 | Control one seat, return to the guide or recording |
 | W A S D | Go north, west, south, east in world space |
 | F, B | Fell the tree, build the shelter with shared timber |
+| T | Tend a cold fire in a plan with survival rules |
 | V, Home | Cycle focus, restore the initial camera |
 | Drag left button, wheel | Orbit, zoom |
-| H, P | Toggle the overlay, toggle the planned route |
+| H, P | Toggle the overlay, toggle the route and warmth radius |
 | R, Esc | Discard this attempt and restart, exit |
 
 An action key advances one turn while paused. During play, hold a
 direction to keep moving. An idle selected seat waits. Other seats
 follow their orders. The default display cap is 30 FPS. Playback runs
-at 15 turns per second so you can watch the decisions. Playback pauses
+at 15 turns per second for the original clearing and 10 for Hearth. Playback pauses
 when the window loses focus.
 
 ## Edit, record and inspect
@@ -46,6 +53,13 @@ to see why the shelter cannot be built with five timber.
 .\taktvale-crossing.exe shot 154 fox.png --plan crossing.json --focus fox --distance 3.2 --size 1080 --clean
 .\taktvale-crossing.exe probe 180 --plan crossing.json
 ```
+
+To try the second lighting use
+`shot 70 glow.png --plan hearth.json --scene dusk.json --focus hearth --distance 4.8`.
+Try changing `survival.fuel_ticks` from 60 to 30 in a copy of `hearth.json`.
+Use `probe 180 --plan FILE.json` to inspect `session.replay.state.fire`.
+The four warmth bars recover near a lit fire. A first fall to zero
+leaves a permanent tick in `exposed_at` and fails the team goal.
 
 Normal exit saves the current attempt if requested. After a display
 error, check the error message for a recovered take. A take includes the
