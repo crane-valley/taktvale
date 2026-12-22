@@ -248,3 +248,150 @@ fn expedition_only_focus_needs_a_recorded_action() -> Result<()> {
     assert!(taktvale_bellback::journey::extents(&too_wide).is_err());
     Ok(())
 }
+
+#[test]
+fn pickups_follow_confirmed_turns_through_seeks_and_partial_saves() -> Result<()> {
+    let mut game = road()?;
+    let mut play = Playback::new(&game.take)?;
+    let (_, cam) = game.camera("harvest")?;
+    let mut poses = Vec::new();
+    for t in [0, 133, 137, 145, 154, 166, 964] {
+        play.seek(&game.take, t)?;
+        let image = game.prepare(&play, cam, game.scene.size)?;
+        let detail = game.describe(&play, &image);
+        let actions = detail["expedition"]["pickups"].as_array().unwrap();
+        let seat = actions.iter().find(|entry| entry["slot"] == 0);
+        match t {
+            133 => {
+                let a = seat.unwrap();
+                assert_eq!(a["phase"], "approach");
+                assert!(a["item_m"].is_null() && a["acquired"].is_null());
+            }
+            137 | 145 | 154 => {
+                let a = seat.unwrap();
+                assert_eq!(a["acquired"], 137);
+                assert_eq!(a["kind"], "timber");
+                assert_eq!(a["phase"], if t < 150 { "lift" } else { "stow" });
+                assert!(a["glove_uv"].is_array() && a["item_m"].is_array());
+            }
+            _ => assert!(seat.is_none()),
+        }
+        let input = play.trip.save();
+        let partial = Take::scan(input.clone(), true)?;
+        let mut resumed = Playback::new(&partial)?;
+        resumed.seek(&partial, t)?;
+        let again = game.prepare(&resumed, cam, game.scene.size)?;
+        assert_eq!(image.batch.poses, again.batch.poses);
+        assert_eq!(digest(&image.models.data), digest(&again.models.data));
+        let old = game.scene.pickup.take();
+        let idle = game.prepare(&play, cam, game.scene.size)?;
+        game.scene.pickup = old;
+        assert_eq!(image.batch.poses == idle.batch.poses, actions.is_empty());
+        assert_eq!(play.trip.save(), input);
+        poses.push((t, digest(&image.batch.poses), digest(&image.models.data)));
+    }
+    for (tick, joints, mesh) in poses.into_iter().rev() {
+        play.seek(&game.take, tick)?;
+        let view = game.prepare(&play, cam, game.scene.size)?;
+        assert_eq!(digest(&view.batch.poses), joints);
+        assert_eq!(digest(&view.models.data), mesh);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_contested_pickup_only_gives_the_successful_traveler_a_parcel() -> Result<()> {
+    use taktvale_action::frontier::{Button, Effect, Input, Journal};
+    let mut game = road()?;
+    let mut mission = game.take.tape.mission.clone();
+    mission.spawn[0] = [2, 14];
+    mission.spawn[1] = [4, 14];
+    mission.routes[1][0] = mission.routes[0][0].clone();
+    let mut journal = Journal::new(mission).map_err(anyhow::Error::msg)?;
+    let mut cmd = [Input::default(); 4];
+    cmd[0].button = Button::Use;
+    cmd[1].button = Button::Use;
+    let event = journal.step(cmd).map_err(anyhow::Error::msg)?;
+    assert_eq!(event.actions[0].effect, Effect::Gathered);
+    assert_eq!(event.actions[1].effect, Effect::Regrowing);
+    game.take = Take::scan(journal.save(), true)?;
+    let mut play = Playback::new(&game.take)?;
+    play.seek(&game.take, 1)?;
+    let image = game.prepare(&play, game.scene.camera, game.scene.size)?;
+    let values = json!(image.gestures);
+    assert_eq!(values.as_array().unwrap().len(), 1);
+    assert_eq!(values[0]["slot"], 0);
+    assert_eq!(values[0]["acquired"], 1);
+    assert!(values[0]["item_m"].is_array());
+    assert!(
+        game.build(
+            &play,
+            game.scene.camera,
+            game.scene.size,
+            Mode::Contact,
+            true
+        )?
+        .gestures
+        .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn pickup_timing_is_bounded_and_requires_a_trail_scene() -> Result<()> {
+    let mut scene = json!(road()?.scene);
+    let source = scene["pickup"].clone();
+    for (param, value) in [
+        ("lift_ticks", json!(0)),
+        ("stow_ticks", json!(49)),
+        ("crouch_m", json!(0.5)),
+        ("approach_m", json!(1)),
+        ("scale", json!(99)),
+    ] {
+        scene["pickup"] = source.clone();
+        scene["pickup"][param] = value;
+        assert!(Scene::read(&serde_json::to_vec(&scene)?).is_err());
+    }
+    let mut court = json!(Scene::read(scene::DEFAULT.as_bytes())?);
+    court["pickup"] = source;
+    assert!(Scene::read(&serde_json::to_vec(&court)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn gear_sources_track_each_success_independently_of_the_camera_seat() -> Result<()> {
+    use taktvale_action::frontier::Effect;
+    let game = road()?;
+    let mut play = Playback::new(&game.take)?;
+    let mut counts = [0; 4];
+    for tick in 1..game.take.marks.entry.unwrap() {
+        play.seek(&game.take, tick)?;
+        for receipt in play
+            .activity
+            .actions
+            .iter()
+            .filter(|a| a.effect == Effect::Gathered)
+        {
+            let site = receipt.site.unwrap();
+            let slot = usize::from(receipt.slot);
+            counts[slot] += 1;
+            let image = game.prepare(&play, game.scene.camera, game.scene.size)?;
+            let hand = image.gestures.iter().find(|g| g.slot == slot).unwrap();
+            assert_eq!(hand.site, site);
+            assert_eq!(hand.kind, game.take.tape.mission.land.sites[site].kind);
+            assert_eq!(hand.acquired, Some(tick));
+            let p = hand.item_m.unwrap();
+            assert!(p.into_iter().all(f32::is_finite));
+            let distance = hand
+                .glove_m
+                .into_iter()
+                .zip(p)
+                .map(|(a, b)| (a - b) * (a - b))
+                .sum::<f32>()
+                .sqrt();
+            assert!((0.10..0.13).contains(&distance));
+        }
+    }
+    assert_eq!(counts, [1, 1, 1, 2]);
+    Ok(())
+}

@@ -476,6 +476,16 @@ fn court(m: &mut Mesh, p: V, age: u32, active: bool) {
 }
 impl Trip<'_> {
     pub(super) fn sites(&self, m: &mut Mesh, focus: V, markers: bool) {
+        self.place_sites(m, focus, markers, |m, p| resource(m, p, Kind::Timber, true));
+    }
+
+    pub(super) fn place_sites(
+        &self,
+        m: &mut Mesh,
+        focus: V,
+        markers: bool,
+        logs: fn(&mut Mesh, V),
+    ) {
         let g = self.game();
         let time = self.at() as f32 / 60.;
         let camp = g.state().camp;
@@ -508,6 +518,7 @@ impl Trip<'_> {
                 Kind::Post => banner(m, p, X, 1.2),
                 Kind::Beacon => beacon(m, p, camp.delivered, time),
                 Kind::Den => court(m, p, g.hunt().state().tick, self.fighting()),
+                Kind::Timber if d < 14. && g.state().renew[i] <= g.wildlife().tick() => logs(m, p),
                 kind => resource(m, p, kind, g.state().renew[i] <= g.wildlife().tick()),
             }
             if !self.fighting() && markers && Some(i) == g.next_site(self.slot) && d < 30. {

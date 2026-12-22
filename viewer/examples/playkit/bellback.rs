@@ -3,7 +3,7 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 18] = [
+const LAUNCH: [(&str, &str); 19] = [
     ("Journey", "watch"),
     ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
     ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
@@ -14,6 +14,7 @@ const LAUNCH: [(&str, &str); 18] = [
     ),
     ("Field Album", "album Trail-%RANDOM%-%RANDOM%"),
     ("Motion", "clip strike.json Motion-%RANDOM%-%RANDOM%"),
+    ("Gather", "clip forage.json Pickup-%RANDOM%-%RANDOM%"),
     (
         "Harvest Study",
         "compare gather.json harvest.json Harvest-%RANDOM%-%RANDOM%",
@@ -40,7 +41,7 @@ fn script(label: &str, args: &str) -> String {
     let scene = if label.starts_with("Hike")
         || matches!(
             label,
-            "Journey" | "Field Album" | "Harvest Study" | "Motion"
+            "Journey" | "Field Album" | "Harvest Study" | "Motion" | "Gather"
         ) {
         "trail.json"
     } else {
@@ -126,6 +127,17 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && fire["expedition"]["camp"]["fire"] == true
             && fire["impacts"] == json!([]),
         "Installed expedition inputs diverged"
+    );
+    let pickup = journey(&["--save", "original.json", "inspect", "137"])?;
+    ensure!(
+        pickup["expedition"]["pickups"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|a| a["slot"] == 0
+                && a["kind"] == "timber"
+                && a["acquired"] == 137
+                && a["phase"] == "lift"
+                && a["item_m"].is_array())),
+        "Missing first timber pickup"
     );
     for (clip, anchor) in [
         ("strike.json", 964),
@@ -267,6 +279,7 @@ mod tests {
                         | "Field Album"
                         | "Harvest Study"
                         | "Motion"
+                        | "Gather"
                         | "Hike"
                         | "Hike Join"
                         | "Hike Host"

@@ -520,6 +520,20 @@ pub(crate) fn populate(
     seconds: f32,
     observer: u64,
 ) {
+    populate_with(m, chart, actors, eye, seconds, observer, |mesh, _, pose| {
+        traveller(mesh, pose)
+    });
+}
+
+pub(crate) fn populate_with(
+    m: &mut Mesh,
+    chart: Chart,
+    actors: &[Actor],
+    eye: V,
+    seconds: f32,
+    observer: u64,
+    mut visit: impl FnMut(&mut Mesh, u64, &Walker),
+) {
     let mut near = actors
         .iter()
         .map(|&a| {
@@ -544,10 +558,18 @@ pub(crate) fn populate(
             beasts += 1;
             beasts <= 32
         };
-        draw(m, chart, a, at, seconds, dist, detailed);
+        draw(m, chart, a, at, seconds, (dist, detailed), &mut visit);
     }
 }
-fn draw(m: &mut Mesh, chart: Chart, a: Actor, at: V, seconds: f32, dist: f32, detailed: bool) {
+fn draw(
+    m: &mut Mesh,
+    chart: Chart,
+    a: Actor,
+    at: V,
+    seconds: f32,
+    (dist, detailed): (f32, bool),
+    visit: &mut impl FnMut(&mut Mesh, u64, &Walker),
+) {
     let [x, z] = a.body.heading;
     let front = V(x as f32, 0., z as f32).unit();
     let moving = a.body.motion != Motion::Rest;
@@ -583,8 +605,9 @@ fn draw(m: &mut Mesh, chart: Chart, a: Actor, at: V, seconds: f32, dist: f32, de
             );
             return;
         }
-        traveller(
+        visit(
             m,
+            a.body.id,
             &Walker {
                 feet: at,
                 time: seconds,

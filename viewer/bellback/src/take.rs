@@ -280,6 +280,7 @@ impl Take {
 pub struct Playback {
     pub trip: Journal,
     pub models: Encounter,
+    pub pickups: taktvale_bellback::journey::pickup::Pickups,
     pub checks: Vec<Check>,
     pub events: Option<hunt::Events>,
     pub activity: frontier::Events,
@@ -290,6 +291,7 @@ impl Playback {
         Ok(Self {
             trip: Journal::new(take.tape.mission.clone()).map_err(|e| anyhow!(e))?,
             models: Encounter::default(),
+            pickups: Default::default(),
             checks: Vec::new(),
             events: None,
             activity: frontier::Events::default(),
@@ -307,6 +309,7 @@ impl Playback {
             self.models
                 .advance(&before, self.trip.game().hunt(), &checks);
         }
+        self.pickups.advance(self.trip.game(), &events);
         self.events = events.combat.take();
         self.activity = events;
         self.checks = checks;

@@ -9,6 +9,7 @@ use taktvale_action::{
 mod fauna;
 #[path = "../../src/expedition/frontier/field.rs"]
 mod field;
+pub mod pickup;
 
 mod land {
     use super::*;
@@ -223,6 +224,19 @@ impl<'a> Trip<'a> {
         Ok(())
     }
     pub fn populate(&self, m: &mut Mesh, lens: Lens, mode: Mode, indicators: bool) -> Result<()> {
+        self.populate_animated(m, lens, mode, indicators, None)
+            .map(|_| ())
+    }
+
+    pub fn populate_animated(
+        &self,
+        m: &mut Mesh,
+        lens: Lens,
+        mode: Mode,
+        indicators: bool,
+        gathering: Option<(&pickup::Pickups, pickup::Style)>,
+    ) -> Result<Vec<pickup::Gesture>> {
+        let mut gestures = Vec::new();
         let focus = self.feet();
         if mode == Mode::Contact {
             if !self.fighting() {
@@ -251,27 +265,45 @@ impl<'a> Trip<'a> {
                     }
                 }
             }
-            return Ok(());
+            return Ok(gestures);
         }
         if !self.fighting() {
             let view =
                 View::sample(self.game.wildlife(), self.slot as u8).map_err(anyhow::Error::msg)?;
-            fauna::populate(
-                m,
-                self.chart,
-                view.actors(),
-                lens.eye,
-                self.game.wildlife().tick() as f32 / 60.,
-                self.slot as u64 + 1,
-            );
+            let seconds = self.game.wildlife().tick() as f32 / 60.;
+            let player = self.slot as u64 + 1;
+            if let Some((history, style)) = gathering {
+                style.check()?;
+                let mut motion = pickup::Performance {
+                    style,
+                    history,
+                    lens,
+                    gestures: &mut gestures,
+                };
+                fauna::populate_with(
+                    m,
+                    self.chart,
+                    view.actors(),
+                    lens.eye,
+                    seconds,
+                    player,
+                    |m, id, walker| motion.dress(self, m, id, walker),
+                );
+            } else {
+                fauna::populate(m, self.chart, view.actors(), lens.eye, seconds, player);
+            }
             ensure!(!m.draws.is_empty(), "Missing the selected traveler");
         }
-        self.sites(m, focus, indicators);
+        if gathering.is_some() {
+            self.place_sites(m, focus, indicators, pickup::stack);
+        } else {
+            self.sites(m, focus, indicators);
+        }
         m.lights.sort_by(|a, b| {
             let d = |p: V| (p - focus).length();
             d(a.at).total_cmp(&d(b.at))
         });
-        Ok(())
+        Ok(gestures)
     }
 }
 

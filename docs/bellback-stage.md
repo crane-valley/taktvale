@@ -123,6 +123,52 @@ block travel. The solar map tracks the party in whole texels and the
 closest local emitter supplies the stage light. A different camera may
 still need a new angle for scenery or other party members.
 
+## Animate a pickup
+
+The trail scene gives each traveler a free hand for gathering. A traveler
+leans toward an available resource on their route as they approach it.
+The hand closes on a small bundle of timber, pieces of stone or berries
+only after a successful pickup. A second traveler who loses a claim to
+the same site does not receive a duplicate. The arm reaches toward the
+work site while keeping the glove within reach of the shoulder. The
+blade stays in the other hand.
+
+Edit the optional `pickup` object in the expedition scene to change the
+timing. Omit it for the earlier walk and the original timber model.
+The court scene does not accept pickup settings.
+
+| Field | Unit | Range | Trail value |
+| --- | --- | --- | --- |
+| `approach_m` | Distance to the next available resource in metres | 1.5 to 3.5 | 2.45 |
+| `crouch_m` | Maximum additional hip drop in metres | 0 to 0.32 | 0.24 |
+| `lift_ticks` | Ticks from gathering to raising the item | 4 to 48 | 13 |
+| `stow_ticks` | Ticks to put it away and return to the walking pose | 4 to 48 | 16 |
+
+Use `inspect` to check the pose on either host platform. Use `clip` on
+Windows x64 for a sequence. These commands use an extracted kit.
+
+```sh
+taktvale-bellback --scene trail.json --save original.json inspect harvest
+taktvale-bellback --scene trail.json --save original.json inspect 137
+taktvale-bellback --scene trail.json --save original.json inspect 154
+taktvale-bellback --scene trail.json --save original.json clip forage.json Pickup
+taktvale-bellback clip-check Pickup
+```
+
+Look up the zero-based `slot` in `expedition.pickups`. Each visible
+gesture reports its phase, site, kind, pose weight, glove coordinates
+in metres and projected UV. `acquired` is the successful boundary and
+`item_m` is the position of a visible item. Both are null during
+approach. The item recedes as the traveler stows it. In the sample,
+slot 0 approaches at 133, lifts driftwood at 137 and has a free hand
+again by 166. More than one seat can gather in the same tick.
+
+Only the current objective and receipts from completed turns drive the
+motion. Replaying a prefix reconstructs it for live play, a joined
+session or a photograph. A new pickup on the same seat supersedes
+the previous one. The pose and parcel are visual feedback. Editing
+them leaves movement, collection range, inventory and the journal intact.
+
 ## Capture an event in motion
 
 Give the player a shot name and a short window around the action. It

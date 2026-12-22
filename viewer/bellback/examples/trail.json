@@ -9,6 +9,12 @@
   "indicators": false,
   "leaves": 192,
   "sparks": 58,
+  "pickup": {
+    "approach_m": 2.45,
+    "crouch_m": 0.24,
+    "lift_ticks": 13,
+    "stow_ticks": 16
+  },
   "camera": {
     "focus": "pair",
     "azimuth": -92,
@@ -45,10 +51,10 @@
       "shift": -4,
       "camera": {
         "focus": "event",
-        "azimuth": 65,
-        "elevation": 12,
-        "distance": 5.45,
-        "height": 1.07,
+        "azimuth": 82,
+        "elevation": 6,
+        "distance": 4.02,
+        "height": 1.03,
         "fov": 45
       }
     },

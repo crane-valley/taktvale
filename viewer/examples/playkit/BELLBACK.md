@@ -13,6 +13,7 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Journey.cmd` | Watch the party from the trailhead through the fight to the handoff. |
 | `Field Album.cmd` | Record the journey. Open `index.html` in the new Trail folder. |
 | `Motion.cmd` | Film the first hit. Open `index.html` in the new Motion folder to step through it. |
+| `Gather.cmd` | Film the pickup. Open `index.html` in the new Pickup folder. |
 | `Play.cmd` | Take over one traveler with three autonomous teammates. |
 | `Host.cmd` | Open the two-seat lobby as P1. Run Partner or Join next. |
 | `Partner.cmd` | Follow the guide as P2 in a second process without rendering a second window. |
@@ -57,6 +58,13 @@ save that stopped before the fight has a last recorded boundary.
 Motion follows `strike.json`. Drag the slider, use Previous or Next to
 step one image, or press Anchor to see the hit. Play all runs once.
 Click the image to open it at full size. The sequence works offline.
+
+Gather follows the first successful pickup in the edited brief.
+In `trail.json`, edit `pickup` to change how close the traveler comes
+before reaching (1.5 to 3.5 m), how far they crouch (0 to 0.32 m)
+and how many ticks they take to lift and stow an item (4 to 48 each).
+Omitting that object restores the previous walking pose. Only a
+successful gather puts an item in the free hand.
 
 To film a pickup or a delivery, start with `forage.json` or
 `arrival.json`. Test a change with `clip-plan` before capturing.
