@@ -5,6 +5,8 @@ mod crossing;
 mod frontier;
 #[path = "party/route.rs"]
 mod route;
+#[path = "party/wilds.rs"]
+mod wilds;
 use serde_json::{Value, json};
 use std::{
     env,
@@ -253,6 +255,7 @@ fn run(args: &[String]) -> Result<Value> {
         [op,rest @ ..] if op=="frontier"=>frontier::run(rest),
         [op,rest @ ..] if op=="crossing"=>crossing::run(rest),
         [op,rest @ ..] if op=="route"=>route::run(rest),
+        [op,rest @ ..] if op=="wilds"=>wilds::run(rest),
         [op,mode,seats,out,tail @ ..] if op=="lab"=>{
             let hosted=match mode.as_str(){"player"=>true,"dedicated"=>false,_=>return Err("Expected player or dedicated".into())};
             let (paced,src)=if tail.first().is_some_and(|s|s=="--paced"){(true,&tail[1..])}else{(false,tail)};
@@ -263,7 +266,7 @@ fn run(args: &[String]) -> Result<Value> {
         }
         [op,port,slot,src @ ..] if op=="bot"=>bot(port.parse()?,slot.parse()?,source(src)?),
         [op,file,tail @ ..] if op=="replay"&&tail.len()<=1=>replay(Path::new(file),tail.first().map(String::as_str)),
-        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], or crossing PLAN OPERATION".into())
+        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], crossing PLAN OPERATION or wilds PLAN OPERATION".into())
     }
 }
 
@@ -277,7 +280,7 @@ fn main() -> Result<ExitCode> {
         Err(e)
             if args
                 .first()
-                .is_some_and(|op| matches!(op.as_str(), "route" | "crossing")) =>
+                .is_some_and(|op| matches!(op.as_str(), "route" | "crossing" | "wilds")) =>
         {
             let message = e.to_string().chars().take(1024).collect::<String>();
             println!(

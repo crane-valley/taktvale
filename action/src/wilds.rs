@@ -2,6 +2,7 @@
 pub mod feed;
 mod herd;
 mod hike;
+pub mod sleep;
 pub use hike::Hike;
 mod view;
 
@@ -216,7 +217,8 @@ struct Herd {
     residents: u32,
     watchers: u32,
 }
-#[derive(Default, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Counts {
     pub loads: u32,
     pub sleeps: u32,
@@ -226,6 +228,24 @@ pub struct Counts {
     pub animal_steps: u64,
     pub flee_steps: u64,
 }
+trait Dormant {
+    type Error;
+    fn park(&mut self, key: Coord, animals: Vec<Body>) -> std::result::Result<(), Self::Error>;
+    fn wake(&mut self, key: Coord) -> std::result::Result<Option<Vec<Body>>, Self::Error>;
+}
+
+impl Dormant for BTreeMap<Coord, Vec<Body>> {
+    type Error = std::convert::Infallible;
+
+    fn park(&mut self, key: Coord, animals: Vec<Body>) -> std::result::Result<(), Self::Error> {
+        self.insert(key, animals);
+        Ok(())
+    }
+    fn wake(&mut self, key: Coord) -> std::result::Result<Option<Vec<Body>>, Self::Error> {
+        Ok(self.remove(&key))
+    }
+}
+
 pub struct World {
     id: [u8; 32],
     seed: u32,
@@ -309,6 +329,11 @@ impl World {
         }
     }
     fn refresh(&mut self) {
+        let mut parked = std::mem::take(&mut self.sleeping);
+        let Ok(()) = self.refresh_with(&mut parked);
+        self.sleeping = parked;
+    }
+    fn refresh_with<S: Dormant>(&mut self, parked: &mut S) -> std::result::Result<(), S::Error> {
         let mut needed = BTreeMap::new();
         for (i, p) in self.players.iter().enumerate() {
             let home = region(p.at);
@@ -334,11 +359,11 @@ impl World {
             } else {
                 self.note(k, 1);
                 self.stats.sleeps += 1;
-                self.sleeping.insert(k, h.animals);
+                parked.park(k, h.animals)?;
             }
         }
         for (k, (watchers, residents)) in needed {
-            let animals = if let Some(parked) = self.sleeping.remove(&k) {
+            let animals = if let Some(parked) = parked.wake(k)? {
                 self.note(k, 2);
                 self.stats.wakes += 1;
                 parked
@@ -357,6 +382,7 @@ impl World {
             );
         }
         self.stats.active_peak = self.stats.active_peak.max(self.active.len());
+        Ok(())
     }
     pub(crate) fn walk_party(&mut self, steps: [[i16; 2]; 4]) -> Result<()> {
         if self.tick >= self.limit || self.players.len() != steps.len() {
@@ -378,7 +404,7 @@ impl World {
         }
         self.advance()
     }
-    pub fn advance(&mut self) -> Result<()> {
+    fn move_travellers(&mut self) -> Result<bool> {
         if self.tick >= self.limit {
             return Err("end_of_route");
         }
@@ -387,15 +413,23 @@ impl World {
         for p in &mut self.players {
             moved += u32::from(p.step());
         }
-        if moved != 0 {
-            self.stats.crossings += moved;
+        self.stats.crossings += moved;
+        Ok(moved != 0)
+    }
+
+    pub fn advance(&mut self) -> Result<()> {
+        if self.move_travellers()? {
             self.refresh();
         }
+        self.step_animals();
+        Ok(())
+    }
+
+    fn step_animals(&mut self) {
         for (&k, h) in &mut self.active {
             self.stats.animal_steps += h.animals.len() as u64;
             self.stats.flee_steps += herd::advance(k, h, &self.players, self.seed, self.tick);
         }
-        Ok(())
     }
     pub fn advance_to(&mut self, t: u32) -> Result<()> {
         if !(self.tick..=self.limit).contains(&t) {
@@ -409,7 +443,7 @@ impl World {
     pub fn schedule(&self) -> String {
         format!("{:x}", self.changes.clone().finalize())
     }
-    pub fn digest(&self) -> String {
+    fn hash_travellers(&self) -> Sha256 {
         let mut h = self.changes.clone();
         h.update(self.tick.to_le_bytes());
         for p in &self.players {
@@ -418,19 +452,26 @@ impl World {
             }
             view::hash_body(&mut h, &p.avatar);
         }
+        h
+    }
+    fn hash_group(h: &mut Sha256, k: Coord, animals: &[Body], mode: u8) {
+        h.update([mode]);
+        for v in k {
+            h.update(v.to_le_bytes());
+        }
+        for a in animals {
+            view::hash_body(h, a);
+        }
+    }
+    pub fn digest(&self) -> String {
+        let mut h = self.hash_travellers();
         for (&k, animals, mode) in self
             .active
             .iter()
             .map(|(k, h)| (k, &h.animals, 1u8))
             .chain(self.sleeping.iter().map(|(k, v)| (k, v, 0u8)))
         {
-            h.update([mode]);
-            for v in k {
-                h.update(v.to_le_bytes());
-            }
-            for a in animals {
-                view::hash_body(&mut h, a);
-            }
+            Self::hash_group(&mut h, k, animals, mode);
         }
         format!("{:x}", h.finalize())
     }

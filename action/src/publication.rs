@@ -116,6 +116,16 @@ impl Reader {
     pub fn read(&self, name: &str, limit: u64) -> io::Result<Vec<u8>> {
         read(&self.root.join(name), limit)
     }
+
+    pub fn open_exact(&self, name: &str, length: u64) -> io::Result<File> {
+        let path = self.root.join(name);
+        regular(&path)?;
+        let file = File::open(path)?;
+        if file.metadata()?.len() != length {
+            return Err(invalid("Unexpected world file length"));
+        }
+        Ok(file)
+    }
 }
 
 impl Files {
