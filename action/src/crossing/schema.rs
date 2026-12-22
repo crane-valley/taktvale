@@ -100,3 +100,17 @@ pub fn extension_schema() -> Value {
 pub fn retake_schema() -> Value {
     shape(json!({"take":take_schema(),"crossing":schema()}))
 }
+
+pub fn placement_schema() -> Value {
+    let region = integer(i32::MIN.into(), i32::MAX.into());
+    let local = integer(0, crate::space3::REGION - 1);
+    shape(json!({"version":{"const":1},
+        "anchor":shape(json!({"region":fixed(region,3),"local":fixed(local,3)})),
+        "first_tick":{"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","description":"Decimal u64. Reserve the complete mission clock."},
+        "cell_metres":{"enum":[1,2,4,8,16]}
+    }))
+}
+
+pub fn handoff_schema() -> Value {
+    shape(json!({"placement":placement_schema(),"recording":{"oneOf":[schema(),take_schema()]}}))
+}

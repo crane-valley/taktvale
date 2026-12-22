@@ -6,6 +6,71 @@ step, transfer both loads, then replay the rest of [Cedar Run](timber-crossing.m
 on a different host. The shelter should still cost six units and the
 fire should consume the other two.
 
+## Find a transfer
+
+A single read-only query covers one input and indexes all transfers in
+the supplied recording. Start at input 0, then jump to `index.first_loaded`.
+The field is null when nobody crosses with timber. The Cedar Run guide has
+13 transfers. Two of them occur together at input 57 with loads from log 111.
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+$Index = (& $Player handoff 0 --cedar | ConvertFrom-Json).index
+if ($null -eq $Index.first_loaded) { throw 'No load in transit' }
+$InputNumber = $Index.first_loaded
+$Move = & $Player handoff $InputNumber --cedar --svg Transfer.svg | ConvertFrom-Json
+$Move.after.residents | Where-Object bundle | Select-Object entity, cell, generation, bundle
+& $Player shot $Move.after.boundary Transfer.png --cedar --focus 1 --clean
+```
+
+Use new file names. Only the last command needs the GPU. In the map,
+the green cells receive residents, the orange line marks the crossed
+edge and the rings mark the new positions. The minus and plus rows
+show each resident before and after the input. The stock counts refer
+to the resulting boundary. The trace and transfer tip in the footer
+are prefixes of the full values in JSON.
+
+Use `--project DIR`, `--plan FILE` or `--take FILE` instead of `--cedar`
+to investigate an edit or recorded play. Add `--scene FILE` to name a
+standalone plan or take. Run `placement` to print the default grid
+and pass `--placement FILE` to change it. Grid changes affect the
+transfer history. They leave the recorded movement trace unchanged.
+The map and the ownership replay must agree on that trace before the
+player writes a file.
+
+### CLI and MCP
+
+```sh
+taktvale --read-only crossing handoff 0 --sample
+taktvale --read-only crossing handoff 57 --sample
+taktvale --read-only crossing handoff 57 < investigation.json
+```
+
+For the last command build an object with two members. Set `placement`
+to the object from `crossing schema` and `recording` to a complete plan
+or a verified take. In the same response, `handoff_fields` names the
+schemas for each member. Check `max_handoff_bytes` for the combined
+size limit. Send the object as `crossing_handoff` with a
+numeric `tick` to [the MCP tool](mcp.md#tool-arguments)
+`taktvale_crossing_handoff`. Omit the object for Cedar Run. These two
+interfaces accept JSON only and return no files.
+
+- `input` is a zero-based input number. `end` is the number of recorded
+  inputs. The final boundary cannot serve as an input. A take ending
+  at boundary 58 can show input 57 but cannot reveal input 67.
+- `before` and `after` include all five residents, their bundle ranges,
+  timber totals, the decimal world clock and the transfer tip.
+  `moved` lists residents that changed cells. It can be empty.
+  `actions` and `commands` distinguish the buttons pressed from the
+  accepted and rejected interactions.
+- `index.first`, `first_loaded`, `previous` and `next` are input numbers
+  or null. Previous and next exclude the selected input. The counts
+  cover the whole supplied recording and count each resident separately.
+  `source` identifies that recording and placement. `crossing_trace` covers just the
+  prefix through the resulting boundary.
+- A query replays the supplied inputs. Use the party tool below for a
+  consecutive window, persistence or scheduling experiments.
+
 ## Reproduce the handoff
 
 Use the source build from the repository root. The player can supply

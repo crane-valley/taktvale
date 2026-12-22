@@ -312,6 +312,12 @@ and four guests then resumed the host take, confirming 644 guest
 receipts over 161 turns. All five final files matched the uninterrupted
 Windows take byte for byte. Both systems ran on one PC.
 
+[Map a cell transfer](crossing-ownership.md#find-a-transfer) with
+`handoff 57 --take trail.json --scene Camp/scene.json --svg transfer.svg`.
+The map marks both foresters and the receiving cell. Use
+`handoff 0 --project Camp` to locate the first loaded transfer after
+changing a route. These commands run on the CPU.
+
 [Cross an ownership boundary](crossing-ownership.md) with the two
 loads at 58. Use the guide or a saved take, vary the worker schedule
 and retry the same transfer after a restart.

@@ -146,6 +146,29 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
             && loads["state"]["supplies"]["timber"] == 0,
         "Unexpected Cedar Run loads"
     );
+    fs::copy(
+        root.join("action/examples/cedar-ownership.json"),
+        stage.join("Placement.json"),
+    )?;
+    let transfer: Value = serde_json::from_slice(&run(payload::client(stage, EXE)
+        .args([
+            "handoff",
+            "57",
+            "--project",
+            "Cedar",
+            "--placement",
+            "Placement.json",
+            "--svg",
+            "Handoff.svg",
+        ])
+        .env_remove("TAKTVALE_DXC"))?)?;
+    ensure!(
+        transfer["index"]["first_loaded"] == 57
+            && transfer["moved"] == json!([1, 3])
+            && transfer["after"]["carried"] == 8
+            && transfer["crossing_trace"] == loads["trace_sha256"],
+        "Unexpected Cedar Run transfer"
+    );
     run(payload::client(stage, EXE)
         .args(["brief", "Tasks.json"])
         .env_remove("TAKTVALE_DXC"))?;
@@ -164,7 +187,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12",
         "hearth":{"plan":"hearth.json","scene":"dusk.json"},
         "project":project,"survey":survey["svg"],
-        "cedar":{"project":cedar,"survey":loads["svg"]},
+        "cedar":{"project":cedar,"survey":loads["svg"],"placement":"Placement.json","handoff":transfer["svg"]},
         "composition":{"brief":"Tasks.json","plan":"Team.json","trace_sha256":COMPOSED_TRACE},
         "watch":{"project":watch,"survey":circle["svg"],"acting":"Watch/acting.json","portrait":"Watch/portrait.json","shots":"Watch/shots.json"}
     }))
@@ -227,6 +250,27 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && loads["session"]["replay"]["trace_sha256"] == survey["trace_sha256"]
             && fs::read(map)? == fs::read(dir.join("Cedar.svg"))?,
         "Installed hauling project differs from the guide"
+    );
+    let handoff = out.join("loaded transfer.svg");
+    let receipt = query(&[
+        "handoff",
+        "57",
+        "--svg",
+        handoff.to_str().context("Expected Unicode transfer path")?,
+    ])?;
+    let installed = query(&[
+        "handoff",
+        "57",
+        "--project",
+        "Cedar",
+        "--placement",
+        "Placement.json",
+    ])?;
+    ensure!(
+        installed["after"] == receipt["after"]
+            && installed["crossing_trace"] == survey["trace_sha256"]
+            && fs::read(handoff)? == fs::read(dir.join("Handoff.svg"))?,
+        "Installed transfer differs from the built-in guide"
     );
     let built = query(&["compose", "Tasks.json"])?;
     let replay = query(&["audit", "--plan", "Team.json"])?;

@@ -1,16 +1,22 @@
 //! Script-free route sheet. The same survey produces JSON with or without an SVG.
 mod chart;
+mod transfer;
 use crate::{publish, scene::Title};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fmt::Write, path::Path};
 use taktvale_action::crossing::survey::Survey;
+pub(super) use transfer::handoff;
 
 pub(super) fn report(survey: Survey, title: Title, path: Option<&Path>) -> Result<Value> {
     let drawing = path.map(|_| sheet(&survey, title)).transpose()?;
     let mut result = survey.into_report()?;
     result["survey"]["title"] = json!(title);
+    with_map(result, path, drawing)
+}
+
+fn with_map(mut result: Value, path: Option<&Path>, drawing: Option<String>) -> Result<Value> {
     if let (Some(path), Some(svg)) = (path, drawing) {
         let hash = format!("{:x}", Sha256::digest(svg.as_bytes()));
         publish(path, svg.as_bytes())?;
@@ -70,7 +76,7 @@ text{{font-family:'DejaVu Sans',Arial,sans-serif;fill:#183c35;font-size:18px}}
 "##
     );
     let colors = crate::figures::coat_colors().map(|c| format!("#{c:06x}"));
-    chart::draw(&mut svg, s, &colors)?;
+    chart::draw(&mut svg, s, &colors, None)?;
     sidebar(&mut svg, s, &colors)?;
     write!(
         svg,

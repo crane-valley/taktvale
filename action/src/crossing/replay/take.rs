@@ -44,7 +44,7 @@ pub struct Take {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Document {
+pub(in crate::crossing) struct Document {
     version: u16,
     crossing: plan::Plan,
     inputs: Vec<[Action; 4]>,
@@ -311,7 +311,7 @@ impl Take {
         Ok((checked, Mission::validate(crossing, plan)?))
     }
 
-    fn validate(doc: Document, mut raw: Value) -> io::Result<Self> {
+    pub(in crate::crossing) fn validate(doc: Document, mut raw: Value) -> io::Result<Self> {
         if doc.version != FORMAT
             || doc.inputs.len() > MAX_TICKS as usize
             || doc.inputs.len() != doc.checkpoint.state.tick as usize

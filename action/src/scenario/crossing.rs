@@ -3,7 +3,7 @@ use super::Fault;
 use serde_json::{Value, json};
 use std::io::Read;
 pub use taktvale_action::crossing::schema::{
-    brief_schema, extension_schema, retake_schema, save_schema, schema, take_schema,
+    brief_schema, extension_schema, handoff_schema, retake_schema, save_schema, schema, take_schema,
 };
 use taktvale_action::{
     crossing::*,
@@ -47,10 +47,31 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
                 .map(report)
                 .map_err(|_| Fault::new("invalid_crossing_brief"));
         }
+        [op, t] if op == "handoff" => {
+            let tick: u32 = t.parse().map_err(|_| Fault::new("invalid_tick"))?;
+            let trial = if sample {
+                ownership::Trial::read(CEDAR.as_bytes(), ownership::PLACEMENT)
+            } else {
+                let data = crate::read_input(input, ownership::MAX_HANDOFF as u64)?;
+                ownership::Trial::read_handoff(&data)
+            }
+            .map_err(|_| Fault::new("invalid_crossing_handoff"))?;
+            if tick >= trial.available() {
+                return Err(Fault::new("invalid_tick"));
+            }
+            let report = trial
+                .handoff(tick)
+                .map_err(|_| Fault::new("crossing_replay"))?;
+            return Ok((0, json!(report)));
+        }
         [op] if op == "schema" && !sample => {
             return Ok((
                 0,
                 json!({"version":1,"schema":schema(),"save_schema":save_schema(),
+            "placement_schema":taktvale_action::crossing::schema::placement_schema(),
+            "handoff_fields":{"placement":"placement_schema","recording":["schema","take_schema"]},
+            "max_handoff_bytes":ownership::MAX_HANDOFF,
+            "placement":serde_json::from_slice::<Value>(ownership::PLACEMENT).unwrap(),
             "take_schema":take_schema(),"max_take_bytes":MAX_TAKE_BYTES,"max_edit_bytes":MAX_EDIT_BYTES,"max_extension":MAX_EXTENSION,
             "max_bytes":MAX_BYTES,"max_save_bytes":MAX_TRANSFER,"max_pair_bytes":MAX_PAIR_BYTES,
             "hz":60,"units_per_metre":METRE,"tile_size":TILE_SIZE,"travel_per_tick":MAX_GROUNDED_TRAVEL,"carry_limit":CARRY_LIMIT}),

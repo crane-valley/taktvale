@@ -26,6 +26,9 @@ Keep an untouched copy if you plan to edit the JSON files.
 - **Cedar.svg** shows the guide with both bundles in transit.
   **Carry Photo.cmd** takes a close-up of that moment with 4× MSAA
   and writes a new `Timber-*.png`.
+- **Handoff.svg** shows the same two foresters crossing into the
+  depot cell. The highlighted rows show the previous and new cell
+  coordinates, generations and timber IDs.
 - **Watch Team.cmd** plays a guide generated from seven assignments
   in `Tasks.json`. To change the jobs, follow the instructions below.
 - **Hollow Watch.cmd** opens a campfire scene on pause at turn 110.
@@ -127,6 +130,23 @@ the fox, the four seats and the range of each interaction. For a
 recording use `survey N --take trial.json --scene Outpost/scene.json`
 with N at or before the end of the take. Add `--svg NEW.svg` to save
 a new map. The JSON and map require no window or GPU.
+
+## Follow the timber
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+$Index = (& $Player handoff 0 --project Cedar --placement Placement.json | ConvertFrom-Json).index
+if ($null -ne $Index.first_loaded) {
+    & $Player handoff $Index.first_loaded --project Cedar --placement Placement.json --svg transfer.svg
+}
+```
+
+The guide has two loaded crossings at input 57. Open `transfer.svg`
+and check that the two highlighted rows retain all eight units of
+timber. Try a copy of `Placement.json` with `cell_metres` set to 2.
+The grid determines which transfers the map shows. It has no effect on
+gameplay. Use `--take FILE --scene Cedar/scene.json` in place of
+`--project Cedar` to inspect a saved game. Only recorded inputs count.
 
 ## Direct a team
 

@@ -26,6 +26,23 @@ Select a seat with 1–4, move with WASD and tap G once near the fallen log
 to pick up wood. Tap G while carrying near the depot to unload. The F, B
 and T keys fell, build and tend. Press V to cycle camera targets.
 
+## Follow a bundle across a cell boundary
+
+```powershell
+$Events = (& $Player handoff 0 --project . | ConvertFrom-Json).index
+if ($null -ne $Events.first_loaded) {
+    & $Player handoff $Events.first_loaded --project . --svg route-transfer.svg
+}
+& $Player handoff 57 --take in-transit.json --scene scene.json --svg take-transfer.svg
+```
+
+Open the maps and compare the green rows. At input 57 the first and
+third foresters step north together carrying units 0 to 3 and 4 to 7
+of log 111. The guide shows the next transfer at input 67. The take
+ends just after input 57, so it has no next transfer. Change the grid
+with `--placement FILE` to inspect a different partition of the same
+recorded movement. Use `placement` to print the default settings.
+
 ## Make a change
 
 In `plan.json`, move seat 2's build one turn earlier, from tick 86
