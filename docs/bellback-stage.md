@@ -63,6 +63,73 @@ squared distances, thresholds and decisions. The page rounds centres and
 radii to metres for display. A hit also depends on dodge and attack-window
 rules. Use the checks when a rendered blade or flash hides a hit point.
 
+## Take over a seat
+
+`play NEW_SAVE` controls the scene's zero-based seat from entry. When
+a journal ends during the encounter, resume at its last boundary.
+`play FRAME NEW_SAVE` takes over an earlier cut. All four input streams
+before the cut stay intact. From the cut, the three other travelers use
+the party policy on the actual state. A paused start lets you orient
+the camera. Use the [controls](../viewer/examples/playkit/BELLBACK.md#play-a-seat)
+or `hud FRAME NEW.png` to check the game view without opening a window.
+
+The game records world-space commands. WASD rotates with the camera in
+45-degree increments. A tap latches for a turn. Holding J or K keeps
+asking for attacks. Jump and dodge trigger on key-down. Releasing focus
+clears the latch and held keys. A normal close during combat saves the
+current prefix. After the crew leaves the arena, closing completes the
+return trip with the party policy. Keep the output path private and
+new. The window reserves the path at launch and verifies the recording
+before writing on exit. Crashes or power loss can leave an empty or
+partial output. `play-smoke NEW_SAVE` exercises six hidden paints and
+a short fixed input sequence with the debug layer.
+
+## Try a different decision
+
+The CPU command `branch PLAN NEW_SAVE` replays a verified prefix,
+takes over one seat and verifies the resulting journal. It works
+on Windows and Linux. A version 1 plan is at most 16 KiB. Set `seat`
+to 0–3 and `from` to an event in the **source** recording and a
+signed `shift` of up to 3600 boundaries. The resolved boundary is the
+first input index to replace. Supply 1–128 `steps` with positive
+`ticks` totalling at most 3600. Each step repeats a world-space
+`input` with `x` and `z` in −1, 0, 1 and `button` from
+`wait`, `light`, `heavy`, `dodge` or `jump`. An overrun fails the
+plan. Set `finish` to `pause` to retain the prefix or `party` to let
+all four agents finish. The report splits accepted actions and damage
+during manual control from final receipts. The anchor shows the original
+event boundary in both histories, or null for a shorter branch.
+`first_changed_input` covers overlapping rows only.
+
+```sh
+taktvale-bellback branch examples/commit.json Long.json
+taktvale-bellback branch examples/evade.json Short.json
+taktvale-bellback --save Short.json inspect 1020
+taktvale-bellback compare examples/commit.json examples/evade.json Pair
+```
+
+The two [heavy](../viewer/bellback/examples/commit.json) and
+[light](../viewer/bellback/examples/evade.json) plans differ in the
+very first button. Both start at input 954 and run through 1026. Both
+request a dodge on 1016. Across the four seats only one of these 292
+commands differs. P4 is still recovering from the heavy attack on 1016.
+In the other history the light attack has finished. At boundary 1020 the
+same sweep hits P4 or meets an active dodge.
+
+| Choice | Damage dealt / taken in the span | P4 HP on 1020 | Delivery boundary | Rewards |
+| --- | --- | --- | --- | --- |
+| Heavy | 42 / 24 | 76 | 1623 | One per seat |
+| Light | 13 / 0 | 100 | 1645 | One per seat |
+
+`compare` uses the native Windows renderer. Both plans must share a source,
+seat, reference boundary, start and duration, and still contain the
+reference boundary in combat. The original camera tracks the selected
+seat once, then both outcomes reuse that lens. Open `Pair/index.html` or
+inspect `Pair/report.json`. The report includes input differences by
+seat so an agent can detect changes in the other players' responses.
+Retake the pair with `--save Pair/source.json --scene Pair/scene.json
+--wind Pair/wind.json compare Pair/left.plan.json Pair/right.plan.json NewPair`.
+
 ## Edit a scene
 
 The version 1 document has a 16 KiB ceiling. Unknown keys are errors.

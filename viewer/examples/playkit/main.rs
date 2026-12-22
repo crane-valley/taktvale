@@ -382,7 +382,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         "Archive did not preserve the staged files"
     );
     if bellback {
-        bellback::exercise(&installed)?;
+        bellback::exercise(&installed, out)?;
     } else if crossing {
         crossing::exercise(&installed, out)?;
     } else if let Some(backend) = woodland {

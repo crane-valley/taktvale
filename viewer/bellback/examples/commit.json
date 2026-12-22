@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "seat": 3,
+  "from": { "event": "hurt", "shift": -66 },
+  "steps": [
+    { "ticks": 1, "input": { "x": 0, "z": 0, "button": "heavy" } },
+    { "ticks": 61, "input": { "x": 0, "z": 0, "button": "wait" } },
+    { "ticks": 1, "input": { "x": 0, "z": 0, "button": "dodge" } },
+    { "ticks": 10, "input": { "x": 0, "z": 0, "button": "wait" } }
+  ],
+  "finish": "party"
+}
