@@ -3,42 +3,17 @@ mod batch;
 #[cfg(not(fir_creek_standalone))]
 pub mod gpu;
 mod recipe;
+mod source;
 #[cfg(test)]
 mod tests;
 
-use crate::{
-    capture,
-    math::{V, Y},
-};
+use crate::{capture, math::V};
 use anyhow::{Result, bail, ensure};
 pub(crate) use batch::Batch;
 pub(crate) use recipe::{Recipe, fallback};
-pub use recipe::{Trigger, get, select};
+pub use recipe::{get, select};
 use serde_json::json;
-
-pub const CONTACT_TICKS: u32 = 35;
-
-#[derive(Clone, Copy, Debug)]
-pub struct Source {
-    pub at: V,
-    pub scale: f32,
-    pub kind: Trigger,
-    pub axis: V,
-    pub key: u32,
-    pub elapsed: u32,
-}
-impl Source {
-    pub fn fire(at: V, scale: f32, kind: Trigger, key: u32, elapsed: u32) -> Self {
-        Self {
-            at,
-            scale,
-            kind,
-            key,
-            elapsed,
-            axis: Y,
-        }
-    }
-}
+pub use source::{CONTACT_TICKS, Source, Trigger};
 
 pub fn run(args: &[String]) -> Result<()> {
     let r = get();

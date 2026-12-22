@@ -1,7 +1,6 @@
-use super::{Battle, aim, beast, streak, units};
+use super::{Mode, aim, beast, streak, units};
 use crate::{
     actors::{self, Walker},
-    gpu::Mode,
     math::*,
     mesh::*,
 };
@@ -21,28 +20,7 @@ pub struct Effect {
     pub colour: u32,
     pub(super) contact: streak::Contact,
 }
-impl Battle {
-    pub(super) fn highlight(&mut self, checks: &[Check]) {
-        let tick = self.display_tick();
-        let h = self.timeline.hunt();
-        update(h, tick, checks, &mut self.effects, &mut self.trails);
-    }
-    pub(super) fn bodies(&self, mode: Mode) -> Mesh {
-        self.compose(mode, true)
-    }
-    pub(super) fn compose(&self, mode: Mode, markers: bool) -> Mesh {
-        Team {
-            hunt: self.timeline.hunt(),
-            stride: self.stride,
-            trails: &self.trails,
-            effects: &self.effects,
-            slot: self.slot,
-        }
-        .compose(mode, markers)
-    }
-}
-
-fn update(
+pub(super) fn update(
     h: &Hunt,
     tick: u32,
     checks: &[Check],
@@ -84,7 +62,7 @@ fn update(
 }
 
 #[derive(Default)]
-pub(crate) struct Encounter {
+pub struct Encounter {
     stride: [f32; 4],
     trails: [streak::Trail; 4],
     effects: Vec<Effect>,
@@ -123,15 +101,15 @@ pub(super) fn stride(old: f32, step: f32) -> f32 {
         0.
     }
 }
-struct Team<'a> {
-    hunt: &'a Hunt,
-    stride: [f32; 4],
-    trails: &'a [streak::Trail; 4],
-    effects: &'a [Effect],
-    slot: usize,
+pub(super) struct Team<'a> {
+    pub(super) hunt: &'a Hunt,
+    pub(super) stride: [f32; 4],
+    pub(super) trails: &'a [streak::Trail; 4],
+    pub(super) effects: &'a [Effect],
+    pub(super) slot: usize,
 }
 impl Team<'_> {
-    fn compose(&self, mode: Mode, markers: bool) -> Mesh {
+    pub(super) fn compose(&self, mode: Mode, markers: bool) -> Mesh {
         let mut m = Mesh::default();
         let h = self.hunt;
         let tick = h.state().tick.saturating_sub(1);

@@ -18,6 +18,8 @@ use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
 mod lamp;
 mod pipeline;
+mod rig;
+pub use rig::Pose;
 mod sampling;
 use sampling::Multisample;
 pub use sampling::Sampling;
@@ -128,6 +130,28 @@ pub struct Frame<'a> {
     pub overlay: &'a [u8],
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    #[default]
+    Linear,
+    Painted,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settings {
+    pub sampling: Sampling,
+    pub shading: Shading,
+}
+
+impl From<Sampling> for Settings {
+    fn from(sampling: Sampling) -> Self {
+        Self {
+            sampling,
+            ..Self::default()
+        }
+    }
+}
+
 pub struct World<'a> {
     pub vertices: &'a [u8],
     pub shadow: u32,
@@ -141,6 +165,7 @@ pub struct World<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Timings {
     pub submission: u64,
+    pub pose_ns: u64,
     pub shadow_ns: u64,
     pub lamp_ns: u64,
     pub scene_ns: u64,
@@ -248,6 +273,8 @@ struct Resources {
     output: Output,
     world: Option<(ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW)>,
     uploads: [Upload; IN_FLIGHT],
+    rig: Option<rig::Rig>,
+    posed: [bool; IN_FLIGHT],
     size: [u32; 2],
     background: [f32; 3],
     timings: Option<Timings>,
@@ -271,9 +298,15 @@ impl Stage {
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
-        sampling: Sampling,
+        settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Self::open(Some(Box::new(window)), size, scene, options, sampling)
+        Self::open(
+            Some(Box::new(window)),
+            size,
+            scene,
+            options,
+            settings.into(),
+        )
     }
 
     pub fn offscreen(size: [u32; 2], scene: World<'_>, options: Options) -> Result<Self> {
@@ -284,9 +317,9 @@ impl Stage {
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
-        sampling: Sampling,
+        settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Self::open(None, size, scene, options, sampling)
+        Self::open(None, size, scene, options, settings.into())
     }
 
     fn open(
@@ -294,8 +327,9 @@ impl Stage {
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
-        sampling: Sampling,
+        settings: Settings,
     ) -> Result<Self> {
+        let Settings { sampling, shading } = settings;
         let World {
             vertices: world,
             shadow,
@@ -334,12 +368,14 @@ impl Stage {
             )
         };
         let resources = Resources {
-            pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0)?,
+            pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0, shading)?,
             targets: Targets::new(device, size, shadow, lamp_shadow, sampling, background)?,
             output,
             background,
             world: None,
             uploads: std::array::from_fn(|_| Upload::default()),
+            rig: None,
+            posed: [false; IN_FLIGHT],
             size,
             timings: None,
             usable: true,
@@ -363,8 +399,37 @@ impl Stage {
         Ok(stage)
     }
 
+    /// Attach immutable packed parts once. Each span gives the first index
+    /// in words and the triangle-list index count after that part's points.
+    pub fn with_rig(mut self, book: &[u8], spans: &[(u32, u32)]) -> Result<Self> {
+        let inner = &mut self.0;
+        ensure!(
+            inner.resources.usable && inner.resources.rig.is_none(),
+            "Stage cannot accept a rig"
+        );
+        let i = inner.queue.index();
+        let r = &mut *inner.resources;
+        retire(
+            &mut inner.queue,
+            &inner.platform,
+            i,
+            &mut r.timings,
+            r.targets.sampling,
+            r.posed[i],
+        )?;
+        r.rig = Some(rig::Rig::new(
+            &inner.platform.device,
+            inner.queue.start()?,
+            book,
+            spans,
+        )?);
+        inner.queue.submit()?;
+        Ok(self)
+    }
+
     pub fn info(&self) -> Result<Value> {
         let mut info = self.0.platform.describe()?;
+        info["stage_rig"] = self.0.resources.rig.is_some().into();
         info["stage_samples"] = self.0.resources.targets.sampling.count().into();
         info["lamp_shadow_size"] = self
             .0
@@ -425,30 +490,42 @@ impl Stage {
     }
 
     pub fn present(&mut self, frame: &Frame<'_>) -> Result<Presentation> {
+        self.present_posed(frame, Pose::default())
+    }
+
+    pub fn present_posed(&mut self, frame: &Frame<'_>, pose: Pose<'_>) -> Result<Presentation> {
         ensure!(
             matches!(self.0.resources.output, Output::Display(_)),
             "Expected a window stage"
         );
-        self.render(frame, false)
+        self.render(frame, pose, false)
     }
 
     /// Render a synchronous offscreen sample without copying colour back to the CPU.
     pub fn measure(&mut self, frame: &Frame<'_>) -> Result<Timings> {
+        self.measure_posed(frame, Pose::default())
+    }
+
+    pub fn measure_posed(&mut self, frame: &Frame<'_>, pose: Pose<'_>) -> Result<Timings> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, false)?;
+        self.render(frame, pose, false)?;
         self.timings().context("Missing stage sample timings")
     }
 
     /// Returns tightly packed RGBA8 sRGB pixels in top-to-bottom order.
     pub fn capture(&mut self, frame: &Frame<'_>) -> Result<Vec<u8>> {
+        self.capture_posed(frame, Pose::default())
+    }
+
+    pub fn capture_posed(&mut self, frame: &Frame<'_>, pose: Pose<'_>) -> Result<Vec<u8>> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, true)?;
+        self.render(frame, pose, true)?;
         let Output::Capture(photo) = &mut self.0.resources.output else {
             unreachable!()
         };
@@ -457,7 +534,12 @@ impl Stage {
         unsafe { read.packed() }
     }
 
-    fn render(&mut self, frame: &Frame<'_>, readback: bool) -> Result<Presentation> {
+    fn render(
+        &mut self,
+        frame: &Frame<'_>,
+        pose: Pose<'_>,
+        readback: bool,
+    ) -> Result<Presentation> {
         let Lifetime {
             platform,
             queue,
@@ -477,7 +559,24 @@ impl Stage {
         let lamp_side = r.targets.lamp.as_ref().map_or(0, |l| l.side);
         let globals = frame.light.pack(r.size, r.targets.side, lamp_side)?;
         let i = queue.index();
-        retire(queue, platform, i, &mut r.timings, r.targets.sampling)?;
+        retire(
+            queue,
+            platform,
+            i,
+            &mut r.timings,
+            r.targets.sampling,
+            r.posed[i],
+        )?;
+        let work = if pose.joints.is_empty() && pose.tiles.is_empty() {
+            None
+        } else {
+            Some(
+                r.rig
+                    .as_mut()
+                    .context("Stage requires a character book")?
+                    .prepare(&platform.device, i, pose)?,
+            )
+        };
         let bindings =
             r.uploads[i].write(&platform.device, &globals, frame.actors, frame.overlay)?;
         // A failed submit or signal can leave a live command list without a
@@ -492,7 +591,15 @@ impl Stage {
                 D3D12_RESOURCE_STATE_RENDER_TARGET,
             );
         }
-        r.draw(slot, &bindings, rtv, &frame.light);
+        r.posed[i] = work.is_some();
+        let posed = work.map(|w| {
+            slot.stamps.mark(&slot.list);
+            r.rig
+                .as_ref()
+                .expect("Prepared character rig")
+                .dispatch(slot, w)
+        });
+        r.draw(slot, &bindings, posed.as_ref(), rtv, &frame.light);
         if window {
             transition(
                 &slot.list,
@@ -527,7 +634,14 @@ impl Stage {
                     );
                 }
                 let expected = queue.submit()?;
-                retire(queue, platform, i, &mut r.timings, r.targets.sampling)?;
+                retire(
+                    queue,
+                    platform,
+                    i,
+                    &mut r.timings,
+                    r.targets.sampling,
+                    r.posed[i],
+                )?;
                 ensure!(
                     r.timings.is_some_and(|t| t.submission == expected),
                     "Stage submission did not retire"
@@ -548,7 +662,8 @@ impl Stage {
         queue.idle(platform)?;
         let sampling = resources.targets.sampling;
         for i in 0..IN_FLIGHT {
-            retire(queue, platform, i, &mut resources.timings, sampling)?;
+            let posed = resources.posed[i];
+            retire(queue, platform, i, &mut resources.timings, sampling, posed)?;
         }
         platform.check_messages()
     }
@@ -560,6 +675,7 @@ fn retire(
     index: usize,
     timings: &mut Option<Timings>,
     sampling: Sampling,
+    posed: bool,
 ) -> Result<()> {
     if let Some((submission, values)) = queue.retire(platform, index)?
         && !values.is_empty()
@@ -571,6 +687,12 @@ fn retire(
         } else {
             (0, &values[..])
         };
+        let (pose_ns, passes) = if posed {
+            let (&pose, rest) = passes.split_first().context("Missing pose timestamp")?;
+            (pose, rest)
+        } else {
+            (0, passes)
+        };
         let (shadow_ns, lamp_ns, scene_ns, overlay_ns) = match *passes {
             [shadow, scene, hud] => (shadow, 0, scene, hud),
             [shadow, lamp, scene, hud] => (shadow, lamp, scene, hud),
@@ -578,6 +700,7 @@ fn retire(
         };
         *timings = Some(Timings {
             submission,
+            pose_ns,
             shadow_ns,
             lamp_ns,
             scene_ns,
@@ -602,6 +725,7 @@ impl Resources {
         &self,
         slot: &mut Slot,
         bindings: &Bindings,
+        posed: Option<&D3D12_VERTEX_BUFFER_VIEW>,
         rtv: D3D12_CPU_DESCRIPTOR_HANDLE,
         light: &Lighting,
     ) {
@@ -616,6 +740,9 @@ impl Resources {
                 draw(list, view);
             }
             if let Some(view) = &bindings.actors {
+                draw(list, view);
+            }
+            if let Some(view) = posed {
                 draw(list, view);
             }
         };
@@ -647,7 +774,7 @@ impl Resources {
                 pipeline.lamp.as_ref().expect("Lamp pipeline"),
                 light,
                 self.world.as_ref().map(|(_, v)| v),
-                bindings.actors.as_ref(),
+                [bindings.actors.as_ref(), posed],
             );
             slot.stamps.mark(list);
         }

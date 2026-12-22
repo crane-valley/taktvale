@@ -1,6 +1,7 @@
 //! Pipeline state for the native procedural stage.
 use super::{
-    HUD_PS, HUD_VS, LAMP_VS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS, Sampling,
+    HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS,
+    Sampling,
 };
 use anyhow::{Context, Result, ensure};
 use std::{mem::ManuallyDrop, slice};
@@ -27,6 +28,7 @@ impl Pipeline {
         format: DXGI_FORMAT,
         sampling: Sampling,
         lamp: bool,
+        shading: super::Shading,
     ) -> Result<Self> {
         ensure!(
             matches!(
@@ -42,7 +44,11 @@ impl Pipeline {
             PHOTO
         };
         let depth = graphics(device, &root, Pass::Sun, format, 1)?;
-        let scene = graphics(device, &root, Pass::Scene, colour, sampling.count())?;
+        let scene_pass = match shading {
+            super::Shading::Linear => Pass::Scene,
+            super::Shading::Painted => Pass::Painted,
+        };
+        let scene = graphics(device, &root, scene_pass, colour, sampling.count())?;
         let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
         let resolve = (sampling == Sampling::Four)
             .then(|| graphics(device, &root, Pass::Resolve, format, 1))
@@ -126,13 +132,20 @@ fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
         pStaticSamplers: &compare,
         Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
     };
+    signature(device, &desc)
+}
+
+pub(super) fn signature(
+    device: &ID3D12Device,
+    desc: &D3D12_ROOT_SIGNATURE_DESC,
+) -> Result<ID3D12RootSignature> {
     let mut signature = None;
     let mut diagnostics = None;
     // SAFETY: Both output pointers and the descriptors they depend on remain
     // live for this synchronous call.
     unsafe {
         D3D12SerializeRootSignature(
-            &desc,
+            desc,
             D3D_ROOT_SIGNATURE_VERSION_1_0,
             &mut signature,
             Some(&mut diagnostics),
@@ -172,6 +185,7 @@ enum Pass {
     Sun,
     Lamp,
     Scene,
+    Painted,
     Overlay,
     Resolve,
 }
@@ -182,13 +196,14 @@ impl Pass {
             Self::Sun => (SUN_VS, None),
             Self::Lamp => (LAMP_VS, None),
             Self::Scene => (SCENE_VS, Some(SCENE_PS)),
+            Self::Painted => (SCENE_VS, Some(PAINTED_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
             Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
         }
     }
 }
 
-fn bytecode(bytes: &'static [u8]) -> D3D12_SHADER_BYTECODE {
+pub(super) fn bytecode(bytes: &'static [u8]) -> D3D12_SHADER_BYTECODE {
     D3D12_SHADER_BYTECODE {
         pShaderBytecode: bytes.as_ptr().cast(),
         BytecodeLength: bytes.len(),

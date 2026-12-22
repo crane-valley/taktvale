@@ -1,5 +1,5 @@
-use crate::{math::*, mesh::Mesh, parts};
-use anyhow::{Context, Result, ensure};
+use crate::mesh::Mesh;
+use anyhow::{Result, ensure};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -10,157 +10,11 @@ use wgpu::{
     *,
 };
 
-pub const SOURCE: &str = include_str!("rig.wgsl");
-const WARDEN: &[u8] = include_bytes!("../../art/warden.tvr");
-const BELLBACK: &[u8] = include_bytes!("../../art/bellback.tvr");
-const TILE: u32 = 128;
-const RECORD: usize = 112;
+mod core;
+pub use core::Draw;
+use core::{BELLBACK, Batch, Book, SOURCE, WARDEN};
+
 const STRIDE: u64 = 40;
-
-pub struct Draw {
-    part: &'static str,
-    at: V,
-    basis: [V; 3],
-    bend: V,
-    colours: [u32; 4],
-}
-
-impl Draw {
-    pub fn new(part: &'static str, at: V, basis: [V; 3], colours: [u32; 3]) -> Self {
-        Self {
-            part,
-            at,
-            basis,
-            bend: V::default(),
-            colours: [0xffffff, colours[0], colours[1], colours[2]],
-        }
-    }
-    pub fn flex(mut self, v: V) -> Self {
-        self.bend = v;
-        self
-    }
-
-    pub(crate) fn translate(&mut self, delta: V) {
-        self.at = self.at + delta;
-    }
-    pub fn resize_about(&mut self, origin: V, scale: f32) {
-        self.at = origin + (self.at - origin) * scale;
-        self.basis = self.basis.map(|axis| axis * scale);
-        self.bend = self.bend * scale;
-    }
-
-    fn flow(&self, air: &crate::wind::Volume) -> V {
-        let role = match self.part {
-            "mantle" => 0.032,
-            "mask" => 0.0058,
-            "hat" => 0.019,
-            _ => return self.bend,
-        };
-        let scale = self.basis[1].length();
-        let side = self.basis[0].unit();
-        let back = self.basis[2].unit();
-        let v = air.velocity(self.at);
-        let cross = v.dot(side);
-        let along = v.dot(back);
-        let lift = v.dot(Y);
-        let movement = if self.part == "mantle" {
-            side * cross
-                + Y * (lift + 0.36 * cross.abs() + 0.26 * along.abs())
-                + back * (along.max(-1.) + 0.29 * cross.abs())
-        } else {
-            side * cross + Y * lift + back * along
-        };
-        self.bend + movement * (role * scale / (1. + 0.003 * v.dot(v)).sqrt())
-    }
-
-    pub fn name(&self) -> &'static str {
-        self.part
-    }
-    pub fn point(&self, local: V) -> V {
-        self.at + self.basis[0] * local.0 + self.basis[1] * local.1 + self.basis[2] * local.2
-    }
-}
-
-#[derive(Default)]
-struct Book {
-    bytes: Vec<u8>,
-    ranges: BTreeMap<&'static str, (u32, u32)>,
-}
-impl Book {
-    fn add(&mut self, data: &'static [u8]) -> Result<()> {
-        for p in parts::unpack(data)? {
-            let base = (self.bytes.len() / 4) as u32;
-            self.bytes.extend_from_slice(p.points.as_flattened());
-            let first = (self.bytes.len() / 4) as u32;
-            for &pair in p.indices {
-                let address = base + 4 * u32::from(u16::from_le_bytes(pair));
-                self.bytes.extend(address.to_le_bytes());
-            }
-            ensure!(
-                self.ranges
-                    .insert(p.name, (first, p.indices.len() as u32))
-                    .is_none(),
-                "Duplicate part"
-            );
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Batch {
-    poses: Vec<u8>,
-    tiles: Vec<u8>,
-    vertices: u32,
-}
-impl Batch {
-    fn build(
-        ranges: &BTreeMap<&'static str, (u32, u32)>,
-        m: &Mesh,
-        air: &crate::wind::Volume,
-    ) -> Result<Self> {
-        let mut batch = Self {
-            vertices: m.count(),
-            ..Self::default()
-        };
-        for (i, p) in m.draws.iter().enumerate() {
-            let &(first, count) = ranges
-                .get(p.part)
-                .with_context(|| format!("Missing character part {}", p.part))?;
-            for n in [first, batch.vertices, count, (batch.tiles.len() / 4) as u32] {
-                batch.poses.extend(n.to_le_bytes());
-            }
-            let mut vector = |v: V, w: f32| {
-                for x in [v.0, v.1, v.2, w] {
-                    batch.poses.extend(x.to_le_bytes());
-                }
-            };
-            vector(p.at, 0.);
-            for axis in p.basis {
-                let length = axis.dot(axis);
-                ensure!(
-                    length > 1e-9 && length.is_finite(),
-                    "Degenerate pose in {}",
-                    p.part
-                );
-                vector(axis, 1. / length);
-            }
-            vector(p.flow(air), 0.);
-            for v in p.colours {
-                batch.poses.extend(v.to_le_bytes());
-            }
-            for _ in 0..count.div_ceil(TILE) {
-                batch.tiles.extend((i as u32).to_le_bytes());
-            }
-            batch.vertices = batch
-                .vertices
-                .checked_add(count)
-                .context("Too many character vertices")?;
-        }
-        debug_assert_eq!(batch.poses.len(), RECORD * m.draws.len());
-        Ok(batch)
-    }
-}
 
 #[derive(Default)]
 struct Storage(RefCell<Option<Buffer>>);
@@ -244,9 +98,7 @@ pub struct Studio {
 
 impl Studio {
     pub fn new(device: &Device) -> Result<Self> {
-        let mut source = Book::default();
-        source.add(WARDEN)?;
-        source.add(BELLBACK)?;
+        let source = Book::new()?;
         let book = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Character library"),
             contents: &source.bytes,
@@ -276,7 +128,7 @@ impl Studio {
     }
 
     pub fn count(&self, m: &Mesh) -> u32 {
-        m.count() + m.draws.iter().map(|d| self.ranges[d.part].1).sum::<u32>()
+        m.count() + m.draws.iter().map(|d| self.ranges[d.name()].1).sum::<u32>()
     }
     pub fn memory(&self) -> serde_json::Value {
         serde_json::json!({"source_bytes":self.book.size(),"pose_bytes":self.poses.bytes(),
@@ -292,7 +144,7 @@ impl Studio {
         m: &Mesh,
         air: &crate::wind::Volume,
     ) -> Result<Geometry> {
-        let batch = Batch::build(&self.ranges, m, air)?;
+        let batch = Batch::build(&self.ranges, m, air, m.count())?;
         let count = batch.vertices;
         let size = u64::from(count) * STRIDE;
         let need = size.max(120);
@@ -364,8 +216,12 @@ pub fn identity() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    use super::core::{RECORD, TILE};
     use super::*;
-    use crate::actors::{Walker, traveller};
+    use crate::{
+        actors::{Walker, traveller},
+        math::*,
+    };
 
     #[test]
     fn a_new_prefix_or_a_new_buffer_requires_an_upload() {
@@ -389,7 +245,7 @@ mod tests {
         for pose in 0..4 {
             let mut mesh = Mesh::default();
             crate::battle::beast::study(pose, &mut mesh);
-            let batch = Batch::build(&source.ranges, &mesh, &Default::default())?;
+            let batch = Batch::build(&source.ranges, &mesh, &Default::default(), mesh.count())?;
             assert_eq!(batch.poses.len(), 29 * RECORD);
             assert!(batch.vertices > mesh.count());
         }
@@ -423,7 +279,7 @@ mod tests {
                 blade_tip: Some(tip),
             };
             traveller(&mut m, &pose);
-            let blade = m.draws.iter().find(|d| d.part == "sabre").unwrap();
+            let blade = m.draws.iter().find(|d| d.name() == "sabre").unwrap();
             assert!((blade.point(Y) - tip).length() < 0.00001);
             let mut wind = crate::wind::Volume::default();
             wind.refresh(crate::wind::Weather::read("gale")?, 0.5, V::default(), &[]);
@@ -435,7 +291,7 @@ mod tests {
             }
             affected.sort_unstable();
             assert_eq!(affected, ["hat", "mantle", "mask"]);
-            let batch = Batch::build(&book.ranges, &m, &wind)?;
+            let batch = Batch::build(&book.ranges, &m, &wind, m.count())?;
             assert_eq!(batch.poses.len(), 18 * RECORD);
             let mut expected = 9;
             let mut tile = 0;

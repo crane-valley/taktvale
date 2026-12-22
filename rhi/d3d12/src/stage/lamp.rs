@@ -96,7 +96,7 @@ impl Lamp {
     fn faces(
         &self,
         list: &ID3D12GraphicsCommandList,
-        mesh: Option<&D3D12_VERTEX_BUFFER_VIEW>,
+        meshes: [Option<&D3D12_VERTEX_BUFFER_VIEW>; 2],
         clear: bool,
     ) {
         for face in 0..6 {
@@ -110,7 +110,7 @@ impl Lamp {
                     list.ClearDepthStencilView(depth, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
                 }
             }
-            if let Some(view) = mesh {
+            for view in meshes.into_iter().flatten() {
                 draw(list, view);
             }
         }
@@ -122,7 +122,7 @@ impl Lamp {
         pso: &ID3D12PipelineState,
         light: &Lighting,
         land: Option<&D3D12_VERTEX_BUFFER_VIEW>,
-        actors: Option<&D3D12_VERTEX_BUFFER_VIEW>,
+        actors: [Option<&D3D12_VERTEX_BUFFER_VIEW>; 2],
     ) {
         objects::viewport(list, [self.side; 2]);
         // SAFETY: The lamp PSO is depth-only and shares the stage root.
@@ -139,13 +139,13 @@ impl Lamp {
                 self.transfer(list, false);
                 self.copies.set(self.copies.get() + 1);
             } else {
-                self.faces(list, Some(view), true);
+                self.faces(list, [Some(view), None], true);
                 self.transfer(list, true);
                 self.pose.set(Some(pose));
                 self.updates.set(self.updates.get() + 1);
             }
         }
-        if actors.is_some() || land.is_none() {
+        if actors.iter().any(Option::is_some) || land.is_none() {
             self.faces(list, actors, land.is_none());
         }
         transition(

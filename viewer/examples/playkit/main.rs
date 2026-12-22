@@ -1,4 +1,5 @@
 //! Prepare and exercise a native kit from a trusted source tree and local Cargo cache.
+mod bellback;
 mod creek;
 mod crossing;
 mod field;
@@ -29,7 +30,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --bellback NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -96,7 +97,7 @@ fn programs(
     stage: &Path,
     studio: bool,
     woodland: Option<creek::Backend>,
-    crossing: bool,
+    product: &Product,
 ) -> Result<Value> {
     let rustc = String::from_utf8(run(Command::new("rustc").arg("-Vv"))?)?;
     ensure!(
@@ -111,10 +112,12 @@ fn programs(
     let creek = [("viewer", &["taktvale-3d"][..])];
     let native_creek = [("viewer/fir-creek", &["taktvale-fir-creek"][..])];
     let timber = [("viewer/timber-crossing", &["taktvale-crossing"][..])];
+    let bellback = [("viewer/bellback", &["taktvale-bellback"][..])];
     let tools = match woodland {
         Some(creek::Backend::Native) => &native_creek[..],
         Some(creek::Backend::Reference) => &creek[..],
-        None if crossing => &timber[..],
+        None if matches!(product, Product::Crossing) => &timber[..],
+        None if matches!(product, Product::Bellback) => &bellback[..],
         None => &PROGRAMS[..],
     };
     for &(folder, names) in tools {
@@ -185,12 +188,7 @@ fn programs(
                 .cloned(),
         );
     }
-    let licenses = notices::install(
-        root,
-        stage,
-        &packages,
-        crossing || woodland == Some(creek::Backend::Native),
-    )?;
+    let licenses = notices::install(root, stage, &packages, product.native())?;
     Ok(
         json!({"format":1,"target":TARGET,"rustc":rustc,"rustflags":FLAGS,"packages":licenses,"studio_ui":studio}),
     )
@@ -233,20 +231,37 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 }
 
 enum Product {
+    Bellback,
     Crossing,
     Valley(Assets, bool),
     Forest(PathBuf, creek::Backend),
 }
 
+impl Product {
+    fn native(&self) -> bool {
+        matches!(
+            self,
+            Self::Bellback | Self::Crossing | Self::Forest(_, creek::Backend::Native)
+        )
+    }
+}
+
 fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
     if let [flag, dir] = args
-        && flag == "--timber-crossing"
+        && (flag == "--timber-crossing" || flag == "--bellback")
     {
         ensure!(
             !dir.is_empty() && !dir.to_string_lossy().starts_with("--"),
             "Provide a new directory"
         );
-        return Ok((Path::new(dir), Product::Crossing));
+        return Ok((
+            Path::new(dir),
+            if flag == "--bellback" {
+                Product::Bellback
+            } else {
+                Product::Crossing
+            },
+        ));
     }
     if let [flag, pack, dir] = args
         && let Some(backend) = creek::Backend::flag(flag)
@@ -270,17 +285,15 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = match env!("CARGO_PKG_NAME") {
         "taktvale-viewer" => manifest.parent(),
-        "taktvale-fir-creek" | "taktvale-crossing" => manifest.parent().and_then(Path::parent),
+        "taktvale-fir-creek" | "taktvale-crossing" | "taktvale-bellback" => {
+            manifest.parent().and_then(Path::parent)
+        }
         _ => None,
     }
     .context("Missing project root")?;
-    let crossing = matches!(product, Product::Crossing);
     let (mesh, studio, woodland) = match &product {
-        Product::Crossing => {
-            ensure!(
-                cfg!(windows),
-                "Build the Timber Crossing kit on Windows x64"
-            );
+        Product::Crossing | Product::Bellback => {
+            ensure!(cfg!(windows), "Build the stage kit on Windows x64");
             ensure!(
                 env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
                 "Set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe"
@@ -303,14 +316,18 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let stage = out.join("Taktvale");
     fs::create_dir(out).context("Provide a new, private output directory")?;
     fs::create_dir(&stage)?;
-    let mut manifest = programs(root, &stage, studio, woodland, crossing)?;
+    let mut manifest = programs(root, &stage, studio, woodland, &product)?;
     let fonts = manifest["packages"]
         .as_object()
         .context("Missing package list")?
         .keys()
         .any(|id| id.starts_with("ab_glyph-"));
     ensure!(fonts == studio, "Unexpected editor dependency selection");
+    let native = product.native();
+    let bellback = matches!(product, Product::Bellback);
+    let crossing = matches!(product, Product::Crossing);
     match product {
+        Product::Bellback => manifest["bellback"] = bellback::install(root, &stage)?,
         Product::Crossing => manifest["timber_crossing"] = crossing::install(root, &stage)?,
         Product::Valley(assets, _) => {
             manifest["mesh"] = payload::install(root, &stage, assets, studio)?
@@ -320,7 +337,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         }
     }
     let files = inventory(&stage)?;
-    if crossing || woodland == Some(creek::Backend::Native) {
+    if native {
         ensure!(
             !files.keys().any(|name| {
                 let basename = name.rsplit('/').next().unwrap_or(name);
@@ -339,7 +356,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if crossing {
+    let label = if bellback {
+        "bellback"
+    } else if crossing {
         "timber-crossing"
     } else {
         woodland.map_or("play", creek::Backend::label)
@@ -362,7 +381,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    if crossing {
+    if bellback {
+        bellback::exercise(&installed)?;
+    } else if crossing {
         crossing::exercise(&installed, out)?;
     } else if let Some(backend) = woodland {
         creek::exercise(&installed, out, backend)?;
@@ -392,7 +413,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --bellback or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

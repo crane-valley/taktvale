@@ -1,6 +1,6 @@
 use super::batch::{JOBS, SLOTS, STRIDE, Span};
 use super::*;
-use crate::math::X;
+use crate::math::{X, Y};
 #[test]
 fn recipe_round_trip_and_one_line_tuning() -> Result<()> {
     let r = Recipe::read(recipe::SAMPLE)?;

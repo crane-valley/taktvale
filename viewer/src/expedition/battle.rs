@@ -5,6 +5,7 @@ mod cues;
 pub(crate) mod models;
 mod numbers;
 mod online;
+mod space;
 mod still;
 mod streak;
 mod tells;
@@ -21,18 +22,13 @@ use anyhow::{Result, bail, ensure};
 use online::{Message, Net, Role};
 use std::{fs::File, io::Read, path::Path, time::Duration};
 use taktvale_action::{
-    hunt::{Aim, Button, Command, MAX_BYTES, Orders, SAMPLE, Script},
+    hunt::{Button, Check, Command, MAX_BYTES, Orders, SAMPLE, Script},
     party::Timeline,
-    space3::Point,
 };
 use winit::keyboard::KeyCode as Key;
 
-fn units(p: Point) -> V {
-    metres(p, [0; 3])
-}
-fn aim(d: Aim) -> V {
-    V(d[0] as f32, 0., d[1] as f32).unit()
-}
+use space::{aim, units};
+
 fn setup(file: Option<&str>) -> Result<Script> {
     if let Some(path) = file {
         let mut data = vec![];
@@ -587,4 +583,25 @@ pub fn run(args: &[String]) -> Result<()> {
         bail!("Party connection ended: {reason}")
     }
     Ok(())
+}
+
+impl Battle {
+    pub(super) fn highlight(&mut self, checks: &[Check]) {
+        let tick = self.display_tick();
+        let h = self.timeline.hunt();
+        models::update(h, tick, checks, &mut self.effects, &mut self.trails);
+    }
+    pub(super) fn bodies(&self, mode: Mode) -> Mesh {
+        self.compose(mode, true)
+    }
+    pub(super) fn compose(&self, mode: Mode, markers: bool) -> Mesh {
+        models::Team {
+            hunt: self.timeline.hunt(),
+            stride: self.stride,
+            trails: &self.trails,
+            effects: &self.effects,
+            slot: self.slot,
+        }
+        .compose(mode, markers)
+    }
 }

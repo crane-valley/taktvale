@@ -335,14 +335,8 @@ pub fn configure(args: &[String]) -> Result<&[String]> {
     Ok(rest)
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Lamp {
-    pub at: V,
-    pub radius: f32,
-    pub tint: V,
-    pub intensity: f32,
-    pub spread: f32,
-}
+pub use crate::mesh::Lamp;
+
 pub fn extend(
     look: Look,
     globals: &mut Vec<u8>,
