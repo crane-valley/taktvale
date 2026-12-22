@@ -81,6 +81,18 @@ impl Session {
         mode: Mode,
         indicators: bool,
     ) -> Result<Image> {
+        self.compose(playback, camera, size, mode, indicators, None)
+    }
+
+    fn compose(
+        &self,
+        playback: &Playback,
+        camera: Camera,
+        size: [u32; 2],
+        mode: Mode,
+        indicators: bool,
+        fixed: Option<Lens>,
+    ) -> Result<Image> {
         let hunt = playback.trip.game().hunt();
         let seat = match camera.subject {
             Some(a)
@@ -101,12 +113,14 @@ impl Session {
         } else {
             playback.models.compose(hunt, seat, mode, indicators)
         };
-        let mut lens = camera.lens(hunt.state(), seat, size);
+        let lens = fixed.unwrap_or_else(|| match &trip {
+            Some(t) if !t.fighting() => camera.road(t, size),
+            _ => camera.lens(hunt.state(), seat, size),
+        });
         let mut focus = None;
         if let Some(t) = &trip {
             t.visible()?;
             if !t.fighting() {
-                lens = camera.road(t, size);
                 focus = Some(t.feet());
             }
             t.populate(&mut models, lens, mode, indicators)?;
@@ -233,13 +247,15 @@ fn run(args: &[String]) -> Result<Value> {
         "entry" => args.len() == 1,
         "host" | "join" => args.len() >= 3,
         "compare" => args.len() == 3,
+        "diff" => args.len() == 2,
+        "extract" => args.len() == 5,
         "inspect" | "verify" | "album" => args.len() == 1,
         "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
         _ => false,
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | branch PLAN NEW_SAVE | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     let scene = match scene {
         None => Scene::read(scene::DEFAULT.as_bytes())?,
@@ -252,6 +268,19 @@ fn run(args: &[String]) -> Result<Value> {
     } else {
         Take::load(&source)?
     };
+    if op == "extract" {
+        return branch::extract(
+            &take,
+            args[0].parse()?,
+            serde_json::from_value(json!(args[1]))?,
+            args[2].parse()?,
+            args[3].parse()?,
+            Path::new(&args[4]),
+        );
+    }
+    if op == "diff" {
+        return Ok(branch::pair::Pair::read(&take, &args[0], &args[1])?.report(&take));
+    }
     if op == "entry" {
         return party::entry(&take, &args[0]);
     }

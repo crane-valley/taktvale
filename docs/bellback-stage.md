@@ -187,6 +187,57 @@ before writing on exit. Crashes or power loss can leave an empty or
 partial output. `play-smoke NEW_SAVE` exercises six hidden paints and
 a short fixed input sequence with the debug layer.
 
+## Extract and compare recorded choices
+
+An agent can start from actual controls on Windows or Linux. In
+`viewer/bellback`, extract 25 inputs starting one turn before the
+party's first successful gather. Keep this control sample and edit
+a copy or use the included delayed pickup.
+
+```sh
+taktvale-bellback --scene examples/trail.json extract 0 gather -1 25 Before.json
+taktvale-bellback --scene examples/trail.json diff Before.json examples/harvest.json
+taktvale-bellback --scene examples/trail.json compare Before.json examples/harvest.json Study
+```
+
+The first two commands need no GPU. The last adds the Windows gallery.
+Use the same `--save` or `--brief` on each command to study another
+recording. The first argument after `extract` is the zero-based seat.
+The event names a **boundary**. Add the signed offset to get the first
+**input**. The input at 136 produces the observation at 137. A
+negative shift from `end` can capture the last inputs of an interrupted
+trip. The interval must be present in the recording. The limits on
+offsets, steps, duration and file size below apply to extraction too.
+Use a shorter window if the input changes too often.
+
+The new plan repeats consecutive equal commands and finishes with
+`party`. The tool reads the plan back through the party order parser
+and checks every selected command before writing. Only one seat is
+copied. In a multiplayer recording, other travelers or later commands
+can differ once the guide takes over. Check each branch's
+`first_changed_input` and end trace against the source.
+
+Both comparisons report the first differing input and counts by seat
+during the plan, then the same statistics under `inputs.after` for the
+shared remainder. `inputs.unpaired` gives each recording's unmatched
+tail length. No idle or missing actions are inferred. Milestone
+`delta` is right minus left in boundaries. A missing observation has
+no delta. Check `subjects` for a change in who acted or where.
+
+| First observation | Original pickup | Delayed pickup |
+| --- | --- | --- |
+| Gather | P1 timber at 137 | P2 stone at 137 |
+| P1 timber | 137 | 161 |
+| Forge | 378 | 402 |
+| Fire | 466 | 466 |
+| Delivery | 1623 | 1623 |
+
+The [original pickup](../viewer/bellback/examples/gather.json)
+reproduces the built-in guide. P2 gathers stone at 137 on both
+sides. All 25 selected commands differ for P1, followed by 148
+more under the guide. No other seat changes its inputs. The same
+delivery time hides a 24-turn delay in gear preparation.
+
 ## Try a different decision
 
 The CPU command `branch PLAN NEW_SAVE` replays a verified prefix,
@@ -225,9 +276,12 @@ same sweep hits P4 or meets an active dodge.
 | Light | 13 / 0 | 100 | 1645 | One per seat |
 
 `compare` uses the native Windows renderer. Both plans must share a source,
-seat, reference boundary, start and duration, and still contain the
-reference boundary in combat. The original camera tracks the selected
-seat once, then both outcomes reuse that lens. Open `Pair/index.html` or
+seat, reference boundary, start and duration. Court recordings must still
+contain the reference boundary in combat. A trail that stops earlier
+uses the last common boundary for both views. The report keeps the source
+`anchor` separate from the displayed `boundary`. The original camera
+tracks the selected seat once, then both outcomes reuse that lens.
+Open `Pair/index.html` or
 inspect `Pair/report.json`. The report includes input differences by
 seat so an agent can detect changes in the other players' responses.
 Retake the pair with `--save Pair/source.json --scene Pair/scene.json

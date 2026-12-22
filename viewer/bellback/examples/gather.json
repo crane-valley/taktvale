@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "seat": 0,
+  "from": { "event": "gather", "shift": -1 },
+  "steps": [
+    { "ticks": 1, "input": { "x": 0, "z": 0, "button": "use" } },
+    { "ticks": 8, "input": { "x": 0, "z": -1, "button": "wait" } },
+    { "ticks": 16, "input": { "x": 1, "z": 0, "button": "wait" } }
+  ],
+  "finish": "party"
+}

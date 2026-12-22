@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'">
-<title>Lake court · Fork at {{start}}</title>
+<title>{{setting}} · Fork at {{start}}</title>
 <style>
 :root{color-scheme:dark;--gold:#ffc067;--jade:#88e3cf;--line:#39484a}
 body{margin:0;background:#10181a;color:#fff3dd;font:1rem/1.5 "Segoe UI",sans-serif}
@@ -31,14 +31,31 @@ footer{padding-top:.82rem;border-top:1px solid var(--line)}
 main>footer{margin-top:2rem}
 a{text-underline-offset:.2em}
 a:hover{color:var(--gold)}
+section{max-width:65rem;margin:2.6rem auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:.48rem .6rem;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left;text-transform:capitalize}
+thead{color:#aabfc2}
+tr.changed{background:#203036;color:var(--gold)}
+small{color:var(--jade)}
+#changed:checked~table .same{display:none}
+@media(max-width:520px){th,td{padding:.42rem .14rem;font-size:.83rem}small{display:block}}
 @media(max-width:930px){.grid{grid-template-columns:1fr}header{gap:.5rem}}
 </style>
 <main>
-<div class="bar"><h1>Bellback · Lake court</h1><b>Boundary {{boundary}} · Shared camera</b></div>
+<div class="bar"><h1>{{setting}}</h1><b>Boundary {{boundary}} · Shared camera</b></div>
 <p>{{summary}}</p>
-<input type="checkbox" id="zones"><label for="zones">Compare contact volumes</label>
+{{note}}
+<input type="checkbox" id="zones"><label for="zones">Show collision shapes</label>
 <div class="grid">{{cards}}</div>
-<p>HP and contact results are shown at the fixed boundary. Damage and accepted dodges cover inputs {{start}} through {{end}} exclusive. The final column shows the expedition outcome and its last boundary.</p>
+<p>Interactions, supplies, warmth and HP reflect the shared boundary. Damage and dodges cover inputs {{start}} through {{end}} exclusive. Each end value is the last recorded boundary.</p>
+<section>
+<h2>When the routes diverge</h2>
+<p>Numbers show the first recorded boundary for each event. The player marks who acted first. A positive shift means the right party took longer. A dash means there is no recorded event or comparison.</p>
+<input type="checkbox" id="changed"><label for="changed">Only differences between left and right</label>
+<table><thead><tr><th>Event</th><th>Source</th><th>Left</th><th>Right</th><th>Shift</th></tr></thead>
+<tbody>{{milestones}}</tbody></table>
+</section>
 <footer><a href="report.json">Full comparison</a><a href="source.json">Source recording</a><a href="scene.json">Scene</a><a href="wind.json">Wind</a></footer>
 </main>
 </html>
