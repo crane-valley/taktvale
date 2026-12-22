@@ -11,7 +11,15 @@ const RELAY_TRACE: &str = "1a66f434e034f3c8af709865c06de00b28d39a994830c491067ce
 const CEDAR_TRACE: &str = "57435b54c4ca3609c9cd7e8d162c8aff89c224f8ab4dbe2c9e90a02b458b41dd";
 const COMPOSED_TRACE: &str = "822b1c4cc60bb86c3ba9f04772af16b25d8c858a8cda48da54891cd37aa159f9";
 const WATCH_TRACE: &str = "fe3443cd20c10ec6886b8edb6996182365d9adf67afbf720b65a11f2ab7ad087";
-const SHORTCUTS: [(&str, &str); 14] = [
+const SHORTCUTS: [(&str, &str); 16] = [
+    (
+        "Resume Cedar",
+        "play --world Cedar58 --resume --seat 1 --save Delivery-%RANDOM%-%RANDOM%.json",
+    ),
+    (
+        "Team Photo",
+        "shot 58 Team-%RANDOM%-%RANDOM%.png --world Cedar58 --scene TeamCamera.json --samples 4 --clean",
+    ),
     (
         "Storyboard",
         "storyboard --project Watch --acting Watch/acting.json --shots Watch/shots.json --samples 4 --out Storyboard-%RANDOM%-%RANDOM%",
@@ -169,6 +177,35 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
             && transfer["crossing_trace"] == loads["trace_sha256"],
         "Unexpected Cedar Run transfer"
     );
+    let camp: Value = serde_json::from_slice(&run(payload::client(stage, EXE)
+        .args([
+            "world",
+            "save",
+            "58",
+            "Cedar58",
+            "--project",
+            "Cedar",
+            "--placement",
+            "Placement.json",
+            "--storage-metres",
+            "1",
+        ])
+        .env_remove("TAKTVALE_DXC"))?)?;
+    ensure!(
+        camp["state"]["crossing"]["trace_sha256"] == loads["trace_sha256"]
+            && camp["state"]["tip"] == transfer["after"]["tip"]
+            && camp["storage"]["index_sha256"].is_string(),
+        "Packaged world differs from the handoff"
+    );
+    let mut camera: Value = serde_json::from_slice(&fs::read(stage.join("Cedar/scene.json"))?)?;
+    camera["camera"]["azimuth"] = json!(161);
+    camera["camera"]["elevation"] = json!(24);
+    camera["camera"]["distance"] = json!(5.55);
+    camera["camera"]["target_offset"] = json!([-1.05, 0.54, -0.07]);
+    fs::write(
+        stage.join("TeamCamera.json"),
+        serde_json::to_vec_pretty(&camera)?,
+    )?;
     run(payload::client(stage, EXE)
         .args(["brief", "Tasks.json"])
         .env_remove("TAKTVALE_DXC"))?;
@@ -187,7 +224,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12",
         "hearth":{"plan":"hearth.json","scene":"dusk.json"},
         "project":project,"survey":survey["svg"],
-        "cedar":{"project":cedar,"survey":loads["svg"],"placement":"Placement.json","handoff":transfer["svg"]},
+        "cedar":{"project":cedar,"survey":loads["svg"],"placement":"Placement.json","handoff":transfer["svg"],"world":"Cedar58","receipt":camp["storage"],"camera":"TeamCamera.json"},
         "composition":{"brief":"Tasks.json","plan":"Team.json","trace_sha256":COMPOSED_TRACE},
         "watch":{"project":watch,"survey":circle["svg"],"acting":"Watch/acting.json","portrait":"Watch/portrait.json","shots":"Watch/shots.json"}
     }))
@@ -271,6 +308,33 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && installed["crossing_trace"] == survey["trace_sha256"]
             && fs::read(handoff)? == fs::read(dir.join("Handoff.svg"))?,
         "Installed transfer differs from the built-in guide"
+    );
+    let camp = query(&["world", "inspect", "Cedar58"])?;
+    let index = camp["storage"]["index_sha256"]
+        .as_str()
+        .context("Missing world receipt")?;
+    let near = query(&["world", "watch", "Cedar58", index, "1", "2", "0"])?;
+    let team = query(&[
+        "probe",
+        "58",
+        "--world",
+        "Cedar58",
+        "--scene",
+        "TeamCamera.json",
+    ])?;
+    let file = out.join("cedar start.json");
+    let path = file.to_str().context("Expected Unicode recording path")?;
+    query(&["world", "export", "Cedar58", path])?;
+    ensure!(
+        camp["state"]["tip"] == installed["after"]["tip"]
+            && near["boundary"] == 58
+            && near["read_pages"] == 1
+            && team["session"]["replay"] == loads["session"]["replay"]
+            && team == query(&["probe", "58", "--take", path, "--scene", "TeamCamera.json"])?
+            && team["players_px"]
+                .as_array()
+                .is_some_and(|px| px.len() == 4 && px.iter().all(Value::is_array)),
+        "Installed world, observer or camera mismatch"
     );
     let built = query(&["compose", "Tasks.json"])?;
     let replay = query(&["audit", "--plan", "Team.json"])?;

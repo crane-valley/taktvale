@@ -1,11 +1,11 @@
 //! A receipt for one input. Map geometry comes from the accepted route after that input.
 use super::{chart, with_map};
-use crate::{Source, input, scene::Title};
+use crate::{Source, scene::Title};
 use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::{fmt::Write, path::Path};
 use taktvale_action::crossing::{
-    ownership::{Handoff, MAX_CONFIG, PLACEMENT, Trial},
+    ownership::{Handoff, PLACEMENT, Trial},
     survey::Survey,
 };
 
@@ -13,11 +13,10 @@ pub(crate) fn handoff(
     source: Source,
     tick: u32,
     title: Title,
-    placement: Option<&Path>,
+    placement: Option<&[u8]>,
     dest: Option<&Path>,
 ) -> Result<Value> {
-    let config = placement.map(|p| input(p, MAX_CONFIG)).transpose()?;
-    let cfg = config.as_deref().unwrap_or(PLACEMENT);
+    let cfg = placement.unwrap_or(PLACEMENT);
     let map = dest
         .map(|_| match &source {
             Source::Plan(p) => p.survey(tick + 1),

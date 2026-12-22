@@ -30,6 +30,7 @@ mod survey;
 mod tests;
 #[path = "../../src/vector.rs"]
 mod vector;
+mod world;
 
 use anyhow::{Context, Result, bail, ensure};
 use scene::{Focus, Scene};
@@ -44,7 +45,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | world save BOUNDARY NEW_DIR [--placement FILE.json] [--storage-metres N] | world inspect DIR | world advance TIP STOP DIR | world watch DIR INDEX ENTITY METRES RADIUS | world export DIR NEW.json | world fork TIP DIR TAKE.json NEW_DIR | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --world DIR | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -59,7 +60,8 @@ fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
 enum Mode {
     Audit,
     Survey(u32, Option<PathBuf>),
-    Handoff(u32, Option<PathBuf>, Option<PathBuf>),
+    Handoff(u32, Option<Vec<u8>>, Option<PathBuf>),
+    Store(world::Save),
     Storyboard(storyboard::Request),
     Probe(u32),
     Profile(u32, u32),
@@ -101,6 +103,12 @@ impl Launch {
                 Mode::Play
             }
             Some("audit") => Mode::Audit,
+            Some("world") if args.next() == Some("save") => Mode::Store(world::Save {
+                boundary: next(&mut args)?.parse()?,
+                dir: PathBuf::from(next(&mut args)?),
+                placement: None,
+                metres: 1,
+            }),
             Some("handoff") => Mode::Handoff(next(&mut args)?.parse()?, None, None),
             Some("storyboard") => Mode::Storyboard(storyboard::Request::default()),
             Some("survey") => Mode::Survey(next(&mut args)?.parse()?, None),
@@ -114,6 +122,7 @@ impl Launch {
         };
         let mut scene = Scene::read(scene::DEFAULT.as_bytes())?;
         let mut source = None;
+        let mut world_root = None;
         let mut host = Host::Offline;
         let mut start = None;
         let mut stop = None;
@@ -144,6 +153,22 @@ impl Launch {
                         MAX_BYTES,
                     )?)?)))
                 }
+                "--world"
+                    if source.is_none()
+                        && !matches!(mode, Mode::Store(_))
+                        && !seen.contains("--placement") =>
+                {
+                    let root = PathBuf::from(next(&mut args)?);
+                    let loaded = world::open(&root)?;
+                    world_root = Some(root.clone());
+                    if !seen.contains("--scene") {
+                        scene = world::scene(&root)?;
+                    }
+                    if let Mode::Handoff(_, placement, _) = &mut mode {
+                        *placement = Some(loaded.placement);
+                    }
+                    source = Some(Source::Recording(Box::new(loaded.take)));
+                }
                 "--take" if source.is_none() => {
                     source = Some(Source::Recording(Box::new(Take::read(&input(
                         next(&mut args)?,
@@ -170,11 +195,24 @@ impl Launch {
                     };
                     *output = Some(PathBuf::from(next(&mut args)?));
                 }
-                "--placement" => {
-                    let Mode::Handoff(_, file, _) = &mut mode else {
-                        bail!("Use --placement with handoff");
+                "--placement" if !seen.contains("--world") => {
+                    let (Mode::Handoff(_, file, _)
+                    | Mode::Store(world::Save {
+                        placement: file, ..
+                    })) = &mut mode
+                    else {
+                        bail!("Use --placement with handoff or world save");
                     };
-                    *file = Some(PathBuf::from(next(&mut args)?));
+                    *file = Some(input(
+                        next(&mut args)?,
+                        taktvale_action::crossing::ownership::MAX_CONFIG,
+                    )?);
+                }
+                "--storage-metres" => {
+                    let Mode::Store(save) = &mut mode else {
+                        bail!("Use --storage-metres with world save");
+                    };
+                    save.metres = next(&mut args)?.parse()?;
                 }
                 "--cedar" if source.is_none() => {
                     source = Some(Source::Plan(Box::new(Mission::read(CEDAR.as_bytes())?)));
@@ -249,7 +287,7 @@ impl Launch {
                 _ => bail!(USAGE),
             }
         }
-        let default_cedar = matches!(mode, Mode::Handoff(..)) && source.is_none();
+        let default_cedar = matches!(mode, Mode::Handoff(..) | Mode::Store(_)) && source.is_none();
         let source = if let Some(s) = source {
             s
         } else if default_cedar {
@@ -260,13 +298,33 @@ impl Launch {
         if (default_cedar || seen.contains("--cedar")) && !seen.contains("--scene") {
             scene = Scene::read(include_bytes!("../cedar.json"))?;
         }
+        if let Mode::Store(request) = &mode {
+            ensure!(
+                seen.iter().all(|&s| matches!(
+                    s,
+                    "--project"
+                        | "--plan"
+                        | "--take"
+                        | "--cedar"
+                        | "--hearth"
+                        | "--scene"
+                        | "--placement"
+                        | "--storage-metres"
+                )),
+                "World save accepts one recording, scene, placement and storage width"
+            );
+            ensure!(
+                request.boundary <= source.limit(),
+                "World save exceeds recording"
+            );
+        }
         if mode == Mode::Audit {
             ensure!(
                 seen.iter().all(|&s| matches!(
                     s,
-                    "--project" | "--plan" | "--take" | "--hearth" | "--cedar"
+                    "--project" | "--plan" | "--take" | "--hearth" | "--cedar" | "--world"
                 )),
-                "Audit accepts a project, plan, take or built-in guide"
+                "Audit accepts a project, plan, take, saved world or built-in guide"
             );
         }
         if let Mode::Survey(tick, ref path) | Mode::Handoff(tick, _, ref path) = mode {
@@ -276,6 +334,7 @@ impl Launch {
                     "--project"
                         | "--plan"
                         | "--take"
+                        | "--world"
                         | "--hearth"
                         | "--cedar"
                         | "--scene"
@@ -337,7 +396,7 @@ impl Launch {
         );
         ensure!(
             !resume || (matches!(source, Source::Recording(_)) && start.is_none()),
-            "Use --resume with a take and no start tick"
+            "Use --resume with a take or a world and no start tick"
         );
         ensure!(
             mode != Mode::Smoke || (size.is_none() && fps.is_none() && background_fps.is_none()),
@@ -425,6 +484,17 @@ impl Launch {
         } else {
             None
         };
+        if let Some(root) = &world_root {
+            let output = match &mode {
+                Mode::Handoff(_, _, out) | Mode::Survey(_, out) => out.as_ref(),
+                Mode::Shot(_, path) => Some(path),
+                Mode::Storyboard(job) => job.output.as_ref(),
+                _ => save.as_ref(),
+            };
+            if let Some(path) = output {
+                world::outside(root, path)?;
+            }
+        }
         if let Some(dest) = &save {
             fresh(dest, "json")?;
         }
@@ -532,6 +602,12 @@ fn report(
 }
 
 fn execute(args: &[String]) -> Result<Value> {
+    if let [op, command, tail @ ..] = args
+        && op == "world"
+        && command != "save"
+    {
+        return world::command(command, tail);
+    }
     if let [command, extra @ ..] = args
         && matches!(command.as_str(), "brief" | "brief-schema" | "compose")
     {
@@ -560,6 +636,9 @@ fn execute(args: &[String]) -> Result<Value> {
         }
     }
     let config = Launch::parse(args)?;
+    if let Mode::Store(save) = config.mode {
+        return save.run(config.source, config.scene);
+    }
     if let Mode::Storyboard(ref job) = config.mode {
         return storyboard::run(&config, job);
     }
