@@ -7,8 +7,9 @@ use super::{
 };
 use taktvale_action::{
     frontier::{
-        MAX_BYTES, MAX_SAVE, Mission, SAMPLE, Save,
-        crew::{Guest, Host, Log},
+        MAX_BYTES, Mission, SAMPLE,
+        crew::{Guest, Host, Log, Recording},
+        world::MAX_WORLD_SAVE,
     },
     party::LOBBY_BUDGET,
 };
@@ -23,6 +24,24 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+fn recording(path: &Path) -> Result<Recording> {
+    Ok(Recording::read(&read(path, MAX_WORLD_SAVE)?)?)
+}
+
+fn world(log: &Log) -> Result<Value> {
+    Ok(match log.world() {
+        Some(placed) => placed.save()?.summary(),
+        None => Value::Null,
+    })
+}
+
+fn report(mut value: Value, log: &Log) -> Result<Value> {
+    if log.world().is_some() {
+        value["world"] = world(log)?;
+    }
+    Ok(value)
+}
+
 fn source(args: &[String]) -> Result<Log> {
     match args {
         [] => Ok(Log::new(Mission::read(SAMPLE.as_bytes())?)?),
@@ -30,19 +49,16 @@ fn source(args: &[String]) -> Result<Log> {
             Path::new(path),
             MAX_BYTES,
         )?)?)?),
-        [flag, path] if flag == "--resume" => Ok(Log::restore(&Save::read(&read(
-            Path::new(path),
-            MAX_SAVE,
-        )?)?)?),
+        [flag, path] if flag == "--resume" => Ok(recording(Path::new(path))?.restore()?),
         _ => Err("Use --mission FILE or --resume SAVE".into()),
     }
 }
-fn persist(path: &Path, save: &Save) -> Result<()> {
+fn persist(path: &Path, save: &Recording) -> Result<()> {
     let mut f = File::create_new(path)?;
     use std::io::Write;
     f.write_all(&serde_json::to_vec(save)?)?;
     f.sync_all()?;
-    if Save::read(&read(path, MAX_SAVE)?)?.verify()?.save() != *save {
+    if recording(path)?.restore()?.recording()? != *save {
         return Err("Recording diverged".into());
     }
     Ok(())
@@ -69,12 +85,14 @@ fn bot(port: u16, slot: u8, args: &[String]) -> Result<Value> {
     while !client.log().done() && Some(client.log().boundary()) != limit {
         client.advance(None)?;
     }
-    let save = client.log().save();
+    let captured = client.log().recording()?;
+    let save = captured.local();
     let result = json!({"slot":slot,"binding":client.binding(),"tick":save.tick,"trace":save.trace,
         "state":save.state,"traffic":client.traffic(),"finished":client.log().done()});
+    let result = report(result, client.log())?;
     drop(client);
     if let Some(path) = output {
-        persist(path, &save)?;
+        persist(path, &captured)?;
     }
     Ok(result)
 }
@@ -130,6 +148,7 @@ impl Guests {
             || row["state"] != log.game().digest()
             || row["tick"] != log.boundary()
             || row["finished"] != log.done()
+            || row["world"] != world(log)?
             || row["traffic"]["receipts"] != u32::from(log.done())
         {
             return Err("Expedition guest diverged".into());
@@ -149,7 +168,8 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
     } = session;
     let stored = log.stored();
     let mut host = Host::bind(log, port, seats, hosted)?;
-    let initial = host.log().save();
+    let start_record = host.log().recording()?;
+    let initial = start_record.local();
     if gap.is_some_and(|g| {
         g.slot >= 4
             || host.invited() & (1 << g.slot) == 0
@@ -161,21 +181,18 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
     }
     // Reject unreachable test boundaries before launching any guest.
     let offline = if lab {
-        let mut sim = initial.verify()?;
-        while !sim.game().finished() {
-            sim.step(sim.game().scripted())?;
-        }
-        if gap.is_some_and(|g| g.back >= sim.game().state().tick) {
+        let end = start_record.scripted_end()?;
+        if gap.is_some_and(|g| g.back >= end.local().tick) {
             return Err("Rejoin must precede completion".into());
         }
-        Some(sim.save())
+        Some(end)
     } else {
         None
     };
     fs::create_dir(output)?;
     let seed = output.join("start.json");
     let prefix = output.join("left.json");
-    persist(&seed, &initial)?;
+    persist(&seed, &start_record)?;
     let mut children = Guests::default();
     if lab {
         for i in 0..seats {
@@ -254,7 +271,7 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
         }
     }
     let elapsed = start.elapsed();
-    let end = host.log().save();
+    let end = host.log().recording()?;
     let network = host.traffic();
     persist(&output.join("save.json"), &end)?;
     if let Some(reference) = offline {
@@ -284,10 +301,13 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
     let timing = json!({"ticks":costs.len(),"paced":paced,"elapsed_ms":elapsed.as_millis(),
         "p50_ns":q(50),"p95_ns":q(95),"p99_ns":q(99),"max_ns":q(100),"late":paced.then_some(late),"started_after_deadline":paced.then_some(late_start),
         "over_60hz":slow_turns,"worst_late":worst.into_iter().map(|s|s.1).collect::<Vec<_>>()});
-    let report = json!({"version":1,"mode":if hosted{"player"}else{"dedicated"},"lab":lab,"seats":seats,
+    let report = report(
+        json!({"version":1,"mode":if hosted{"player"}else{"dedicated"},"lab":lab,"seats":seats,
         "stored":stored,"start":initial.tick,"run":host.log().game().report(),"timing":timing,
         "traffic":network,"guests":guests,"replayed":true,"offline_match":lab.then_some(true),
-        "build":{"source":env!("ACTION_SOURCE"),"rustc":env!("ACTION_RUSTC"),"target":env!("ACTION_TARGET"),"profile":env!("ACTION_PROFILE")}});
+        "build":{"source":env!("ACTION_SOURCE"),"rustc":env!("ACTION_RUSTC"),"target":env!("ACTION_TARGET"),"profile":env!("ACTION_PROFILE")}}),
+        host.log(),
+    )?;
     write_new(&output.join("report.json"), &report)?;
     Ok(report)
 }

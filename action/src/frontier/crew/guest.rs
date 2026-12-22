@@ -61,6 +61,7 @@ impl Guest {
         if log.done() || port == 0 || slot >= 4 {
             return Err(invalid("Expected valid port, seat and active mission"));
         }
+        log.require_turn()?;
         let mut stream = TcpStream::connect_timeout(&address(port).into(), TIMEOUT)?;
         configure(&stream)?;
         stream.write_all(&log.hello(slot))?;
@@ -126,6 +127,7 @@ impl Guest {
         if self.log.done() {
             return Err(invalid("Expedition complete"));
         }
+        self.log.require_turn()?;
         let input = local.unwrap_or_else(|| self.log.game().scripted()[self.slot]);
         let tick = self.log.boundary();
         self.stream

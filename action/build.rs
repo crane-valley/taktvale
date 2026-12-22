@@ -10,6 +10,7 @@ fn main() {
         "src/lib.rs",
         "src/frontier.rs",
         "src/frontier/crew.rs",
+        "src/frontier/crew/recording.rs",
         "src/frontier/crew/store.rs",
         "src/frontier/crew/host.rs",
         "src/frontier/crew/guest.rs",

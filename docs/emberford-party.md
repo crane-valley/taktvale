@@ -15,7 +15,7 @@ taktvale-3d --light dusk frontier review crew/save.json field-notes
 
 Use a new report directory for every run. To resume after host process loss, [create an expedition directory](emberford-recovery.md) once and use `--world DIR` as the last option on `lab`, `serve` or the 3D `host`. Keep that directory private and store all reports and guest recordings outside it. Replace the sample with `--mission FILE` or start from a verified `--resume SAVE` as the last option. Supply a [mission JSON file](../action/examples/emberford.json) or the unwrapped `save` object from a checkpoint. With `--gap SLOT LEAVE BACK`, the selected client saves its prefix and exits before input LEAVE. A fresh process opens that prefix at BACK. Choose an invited seat and two increasing boundaries strictly inside the remaining run. In the example the guest leaves just after entering the den and returns just after the defeat.
 
-Inspect `report.json` for the run, receipts, bytes transferred, per-seat fallback counts, guest bindings, recovered ticks, host timings and replay status. The lab checks the departure, control mask of every turn, handoff count, catch-up length, reciprocal payload totals, terminal receipts and exact save against an independent offline continuation. It also reads and replays the written file. Check `run.stage` and `run.remaining` to distinguish mission success from a successful test of failure. Keep `start.json`, `save.json` and the optional `left.json` to reproduce any view. All three are standard expedition saves.
+Inspect `report.json` for the run, receipts, bytes transferred, per-seat fallback counts, guest bindings, recovered ticks, host timings and replay status. The lab checks the departure, control mask of every turn, handoff count, catch-up length, reciprocal payload totals, terminal receipts and exact save against an independent offline continuation. It also reads and replays the written file. Check `run.stage` and `run.remaining` to distinguish mission success from a successful test of failure. Keep `start.json`, `save.json` and the optional `left.json` to reproduce any view. All three use the same save type as the seed. [Placed parties](placed-hosts.md) keep a world checkpoint in each file. Use its embedded `expedition` for local-only tools.
 
 ## Play with a local host
 
@@ -54,14 +54,14 @@ All integers are little endian. TCP transports a single ordered stream per guest
 
 | Message | Bytes | Contents |
 | --- | ---: | --- |
-| Request | 73 | `TVF1`, seat, SHA-256 of the normalized mission, u32 boundary, SHA-256 of the first three bytes of each earlier packed turn |
+| Request | 73 | `TVF1`, seat, mission identity, u32 boundary, SHA-256 of the first three bytes of each earlier packed turn |
 | Refusal | 1 | Status 2 |
 | Accept | 41 + 4 per missing input tick | Status 1, u32 seat generation, u32 boundary, state stamp, missing turns |
 | Input | 9 | u32 generation, u32 tick, one control code in 0 through 62 |
 | Commit | 8 or 40 | u32 tick, four six-bit commands, four bits for participating seats, four zero bits, plus a stamp at every 60th boundary and the end |
 | Final receipt | 32 | Guest's terminal stamp |
 
-The stamp covers the boundary, transcript and logical state including wildlife. Every guest checks its own command and slot before accepting a turn. The transient ownership bits stay out of saves. A restored host reconstructs earlier turns with a zero ownership mask. A client with a different mission, incorrect history, stale binding, wrong tick or invalid controls cannot use that input for the requested seat. These checks detect accidental differences. They do not identify a user or protect a session from a malicious local process.
+For an ordinary save the mission identity is SHA-256 of the normalized mission. The stamp covers the boundary, transcript and logical state including wildlife. [World checkpoints](placed-hosts.md#data-contract) also bind both values to the anchor and first tick. Every guest checks its own command and slot before accepting a turn. The transient ownership bits stay out of saves. A restored host reconstructs earlier turns with a zero ownership mask. A client with a different mission, incorrect history, stale binding, wrong tick or invalid controls cannot use that input for the requested seat. These checks detect accidental differences. They do not identify a user or protect a session from a malicious local process.
 
 ## Local measurements
 

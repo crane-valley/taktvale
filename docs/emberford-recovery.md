@@ -4,6 +4,8 @@ A local [Emberford party](emberford-party.md) can keep its progress across host 
 
 ## Try it without a window
 
+For a fixed origin and a 64-bit clock, [start from a world checkpoint](placed-hosts.md). Keep using the full checkpoint for each guest, append and export. The example below uses a plain expedition save.
+
 Build `taktvale-party` from `action` with `cargo build --locked --release --bin taktvale-party`. Use an empty workspace and put the executable on the path.
 
 ```sh
@@ -35,14 +37,14 @@ The second append reports zero in `committed`. The last command is optional. It 
 | `inspect DIR` | Lock the world and replay the selected prefix. Print the current boundary, stage, objectives, travelers, resources, wildlife counts and state digest. |
 | `advance DIR BOUNDARY` | Test a scripted continuation and commit it in one batch. Use an absolute boundary. A past or unreachable target fails before publishing. |
 | `append DIR SAVE` | Verify an entire player recording against the same mission and all prior inputs. Commit only the new suffix in one batch. Reject shorter or conflicting recordings. |
-| `export DIR NEW_FILE` | Write a standard expedition save outside the directory and verify it by replay. Keep this portable copy for transfer and backups. |
+| `export DIR NEW_FILE` | Write the seed's save type outside the directory and verify it by replay. Keep this portable copy for transfer and backups. |
 
 Use new paths. Keep report directories, guest recordings, mission files and backups outside the private world directory. Leave the internal files to the host. A locked, incomplete, corrupt or incompatible world fails to open. If the seed or committed history is damaged, restore your last known good export into a fresh directory.
 
 ## Restart a live local host
 
 1. Create a world once with `taktvale-party frontier create trail`.
-2. Run `taktvale-3d frontier host 4252 2 --world trail` and join with `taktvale-3d frontier join 4252 1` in another terminal. For a dedicated host use `taktvale-party frontier serve 4253 2 run-a --world trail` and join slots 0 and 1 on that port. Use the same mission on all clients.
+2. Run `taktvale-3d frontier host 4252 2 --world trail` and join with `taktvale-3d frontier join 4252 1` in another terminal. For a dedicated host use `taktvale-party frontier serve 4253 2 run-a --world trail` and join slots 0 and 1 on that port. Use the same mission on all clients. For a placed directory also supply a matching `--resume` world checkpoint to each guest.
 3. If the host stops, wait for its process to exit. Inspect the directory. For an unfinished trip, restart with the same `--world trail` and a fresh report path for a dedicated host. All invited clients need to connect again. Each can supply its own matching `--resume SAVE` or start at the beginning of the mission. The host supplies missing turns.
 4. If the expedition ended before the final reply arrived, export the completed save. A finished world cannot start a new lobby. Inspect or replay the result directly.
 

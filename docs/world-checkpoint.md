@@ -104,8 +104,10 @@ who controls the document can recompute the digest. Verification also
 replays every admitted input, compares the local transcript and state,
 and checks the exact ordered spans before returning a resumable journal.
 
-This format covers one fixed placement. It leaves local saves, network
-messages and the [host recovery log](emberford-recovery.md) unchanged.
+This format covers one fixed placement. [Placed parties](placed-hosts.md)
+use the checkpoint directly in the host log and bind their network
+identity to the anchor and first tick. Plain local saves and parties
+keep their previous representation.
 It does not transfer ownership between regions or provide atomic file
 replacement. The [round-trip tests](../action/tests/world_checkpoint.rs)
 exercise replay, manual controls, limits and rejection cases. Formal

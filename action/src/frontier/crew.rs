@@ -1,6 +1,7 @@
 //! Trusted local parties. Every machine commits the same four commands.
 mod guest;
 mod host;
+mod recording;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -10,6 +11,8 @@ use crate::party::{
 };
 pub use guest::Guest;
 pub use host::Host;
+use recording::Timeline;
+pub use recording::{Placement, Recording};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -84,7 +87,7 @@ pub fn admit(binding: u32, tick: u32, bytes: [u8; 9]) -> io::Result<Input> {
 }
 
 pub struct Log {
-    journal: Journal,
+    journal: Timeline,
     id: [u8; 32],
     rows: Vec<[u8; 4]>,
     disk: Option<store::Writer>,
@@ -97,8 +100,12 @@ impl Log {
         Self::from_journal(save.verify().map_err(invalid)?)
     }
     fn from_journal(journal: Journal) -> io::Result<Self> {
-        let save = journal.save();
-        let id = Sha256::digest(serde_json::to_vec(&save.mission)?).into();
+        Self::from_timeline(Timeline::Local(journal))
+    }
+    fn from_timeline(journal: Timeline) -> io::Result<Self> {
+        let save = journal.local().save();
+        let local = Sha256::digest(serde_json::to_vec(&save.mission)?).into();
+        let id = journal.placement().map_or(local, |p| p.mission(local));
         let mut rows = Vec::with_capacity(save.mission.ticks as usize);
         for tick in 0..save.tick {
             rows.push(
@@ -119,8 +126,26 @@ impl Log {
     pub fn game(&self) -> &Game {
         self.journal.game()
     }
+    /// Local projection for existing simulation clients. Persist with recording().
     pub fn save(&self) -> Save {
-        self.journal.save()
+        self.journal.local().save()
+    }
+    pub fn recording(&self) -> io::Result<Recording> {
+        self.ready()?;
+        self.journal.recording()
+    }
+    pub fn world(&self) -> Option<&super::world::WorldJournal> {
+        self.journal.world()
+    }
+    pub fn placement(&self) -> Option<Placement> {
+        self.journal.placement()
+    }
+    fn require_turn(&self) -> io::Result<()> {
+        self.ready()?;
+        if self.world().is_some_and(|w| w.world_tick().0 == u64::MAX) {
+            return Err(invalid("world_tick_overflow"));
+        }
+        Ok(())
     }
     pub fn boundary(&self) -> u32 {
         self.game().state().tick
@@ -156,7 +181,7 @@ impl Log {
     fn commit(&mut self, turn: Turn) -> io::Result<[u8; 4]> {
         self.ready()?;
         let bytes = turn.encode()?;
-        self.journal.step(turn.commands).map_err(invalid)?;
+        self.journal.step(turn.commands)?;
         self.rows.push(bytes);
         if let Some(disk) = &mut self.disk
             && let Err(error) = disk.publish(self.journal.game(), &self.rows)
@@ -167,7 +192,7 @@ impl Log {
             for &row in &self.rows {
                 prior.step(Turn::decode(row)?.commands).map_err(invalid)?;
             }
-            self.journal = prior;
+            self.journal = Timeline::at(prior, self.placement())?;
             return Err(error);
         }
         Ok(bytes)
@@ -176,7 +201,8 @@ impl Log {
         self.done() || self.boundary().is_multiple_of(60)
     }
     pub fn stamp(&self) -> [u8; 32] {
-        stamp(self.game())
+        self.placement()
+            .map_or_else(|| stamp(self.game()), |p| p.stamp(self.game()))
     }
 }
 

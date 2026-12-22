@@ -320,7 +320,7 @@ impl Child {
 }
 #[test]
 fn process_loss_brackets_the_commit_and_guest_reply() {
-    for (file, stage, published, sent) in [
+    let cases = [
         (TAPE, "partial", false, false),
         (TAPE, "replaced", false, false),
         ("turn", "partial", false, false),
@@ -329,10 +329,22 @@ fn process_loss_brackets_the_commit_and_guest_reply() {
         ("turn", "selected", true, false),
         ("turn", "flushed", true, false),
         ("host", "sent", true, true),
-    ] {
+    ];
+    for (anchored, &(file, stage, published, sent)) in cases.iter().map(|c| (false, c)).chain(
+        cases
+            .iter()
+            .filter(|(_, stage, _, _)| matches!(*stage, "verified" | "selected" | "sent"))
+            .map(|c| (true, c)),
+    ) {
         let tmp = Scratch::new();
         let root = tmp.dir();
-        let before = tmp.create(255).save();
+        let before = if anchored {
+            let mut log = placed(-1, (1_u64 << 53) - 256).persist(&root).unwrap();
+            log.advance_to(255).unwrap();
+            log.recording().unwrap()
+        } else {
+            tmp.create(255).recording().unwrap()
+        };
         let mut child = Child(
             Command::new(env::current_exe().unwrap())
                 .args(["--exact", "frontier::crew::store::tests::paused_host"])
@@ -352,19 +364,19 @@ fn process_loss_brackets_the_commit_and_guest_reply() {
         let mut stream = TcpStream::connect(address(port)).unwrap();
         configure(&stream).unwrap();
         stream
-            .write_all(&Log::restore(&before).unwrap().hello(1))
+            .write_all(&before.restore().unwrap().hello(1))
             .unwrap();
         let acceptance = take::<ACCEPT>(&mut stream).unwrap();
         assert_eq!(acceptance[0], READY);
         let binding = u32::from_le_bytes(acceptance[1..5].try_into().unwrap());
         // Send a non-scripted input and wait for the instrumented child to stop.
-        let msg = submission(binding, before.tick, manual()).unwrap();
+        let msg = submission(binding, before.local().tick, manual()).unwrap();
         stream.write_all(&msg).unwrap();
         child.until(|| root.join("paused").exists().then_some(()));
         assert!(Log::open(&root).is_err());
         stream.set_nonblocking(true).unwrap();
         let mut packet = [0; 8];
-        let mut expected = Log::restore(&before).unwrap();
+        let mut expected = before.restore().unwrap();
         let turn = altered(&expected);
         if published {
             expected.commit(turn).unwrap();
@@ -386,19 +398,149 @@ fn process_loss_brackets_the_commit_and_guest_reply() {
         drop(child);
         drop(stream);
         let mut host = Host::bind(tmp.open(), 0, 2, true).unwrap();
-        assert_eq!(host.log().save(), expected.save());
+        assert_eq!(
+            host.log().recording().unwrap(),
+            expected.recording().unwrap()
+        );
         let port = host.port().unwrap();
         let other = thread::spawn(move || {
-            let mut g = Guest::connect(Log::restore(&before).unwrap(), port, 1).unwrap();
+            let mut g = Guest::connect(before.restore().unwrap(), port, 1).unwrap();
             assert_eq!(g.traffic().catchup, u64::from(published));
             g.advance(None).unwrap();
-            g.log().save()
+            g.log().recording().unwrap()
         });
         host.wait(Duration::from_secs(6)).unwrap();
         host.advance(None).unwrap();
         let confirmed = other.join().unwrap();
-        assert_eq!(confirmed, host.log().save());
+        assert_eq!(confirmed, host.log().recording().unwrap());
         drop(host);
-        assert_eq!(tmp.open().save(), confirmed);
+        assert_eq!(tmp.open().recording().unwrap(), confirmed);
+    }
+}
+
+fn placed(x: i64, first: u64) -> Log {
+    use crate::space3::{Position, WorldAnchor, WorldTick};
+    let placement = Placement {
+        anchor: WorldAnchor::new(Position::new([x, -1, -4_096_000_000]).unwrap()),
+        first_tick: WorldTick(first),
+    };
+    Log::from_timeline(Timeline::at(Journal::new(sample()).unwrap(), Some(placement)).unwrap())
+        .unwrap()
+}
+
+#[test]
+fn placed_prefix_and_selected_tail_must_belong_to_the_same_world() {
+    let tmp = Scratch::new();
+    let first = (1_u64 << 53) - 1;
+    let mut original = placed(-1, first);
+    original.advance_to(7).unwrap();
+    let start = original.recording().unwrap();
+    let mut log = original.persist(&tmp.dir()).unwrap();
+    let bytes = fs::read(tmp.dir().join(BASE)).unwrap();
+    assert_eq!(bytes, serde_json::to_vec(&start).unwrap());
+    assert!(Save::read(&bytes).is_err());
+    let mut tail = start.restore().unwrap();
+    let order = altered(&tail);
+    tail.commit(order).unwrap();
+    let longer = tail.recording().unwrap();
+    for mut other in [seed(), placed(0, first), placed(-1, first + 1)] {
+        other.advance_to(7).unwrap();
+        other.commit(order).unwrap();
+        assert!(log.append_recording(&other.recording().unwrap()).is_err());
+        assert!(other.append_recording(&longer).is_err());
+    }
+    assert!(log.append(longer.local()).is_err());
+    assert_eq!(log.recording().unwrap(), start);
+    log.append_recording(&longer).unwrap();
+    log.append_recording(&longer).unwrap();
+    assert!(log.append_recording(&start).is_err());
+    drop(log);
+    let disk = tmp.open();
+    assert_eq!(disk.recording().unwrap(), longer);
+    let export = tmp.0.join("world.json");
+    disk.export(&export).unwrap();
+    assert_eq!(
+        fs::read(export).unwrap(),
+        serde_json::to_vec(&longer).unwrap()
+    );
+    drop(disk);
+
+    let mut other = placed(0, first);
+    other.advance_to(7).unwrap();
+    fs::write(
+        tmp.dir().join(BASE),
+        serde_json::to_vec(&other.recording().unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert!(Log::open(&tmp.dir()).is_err());
+    fs::write(tmp.dir().join(BASE), bytes).unwrap();
+    assert_eq!(tmp.open().recording().unwrap(), longer);
+}
+
+#[test]
+fn a_rejected_world_tick_never_advances_the_selected_prefix() {
+    let tmp = Scratch::new();
+    let mut log = placed(7, u64::MAX - 1).persist(&tmp.dir()).unwrap();
+    let start = log.recording().unwrap();
+    assert!(log.advance_to(2).is_err());
+    assert_eq!(log.recording().unwrap(), start);
+    assert!(start.scripted_end().is_err());
+    let mut host = Host::bind(log, 0, 2, true).unwrap();
+    host.advance(None).unwrap();
+    let end = host.log().recording().unwrap();
+    assert_eq!(host.log().world().unwrap().world_tick().0, u64::MAX);
+    assert!(host.advance(None).is_err());
+    assert!(host.poll().is_err());
+    assert_eq!(
+        Guest::connect(end.restore().unwrap(), host.port().unwrap(), 1)
+            .err()
+            .unwrap()
+            .to_string(),
+        "world_tick_overflow"
+    );
+    assert_eq!(host.log().recording().unwrap(), end);
+    drop(host);
+    let mut disk = tmp.open();
+    assert_eq!(disk.recording().unwrap(), end);
+    disk.export(&tmp.0.join("last.json")).unwrap();
+    assert!(disk.advance_to(2).is_err());
+    assert!(disk.commit(altered(&disk)).is_err());
+    assert_eq!(disk.boundary(), 1);
+    assert!(Host::bind(disk, 0, 2, true).is_err());
+}
+
+#[test]
+fn uncertain_writes_keep_the_anchor_and_recover_the_selected_clock() {
+    for stage in ["partial", "rows", "verified", "selected", "flushed"] {
+        let tmp = Scratch::new();
+        let mut seed = placed(-4_096_000_000, (1_u64 << 32) - 900);
+        seed.advance_to(900).unwrap();
+        let mut disk = seed.persist(&tmp.dir()).unwrap();
+        let before = disk.recording().unwrap();
+        let mut expected = before.restore().unwrap();
+        let turn = Turn {
+            commands: disk.game().scripted(),
+            players: 15,
+        };
+        if matches!(stage, "selected" | "flushed") {
+            expected.commit(turn).unwrap();
+        }
+        faults::install("turn", stage, None);
+        assert_eq!(
+            disk.commit(turn).unwrap_err().kind(),
+            ErrorKind::StorageFull
+        );
+        assert!(disk.recording().is_err());
+        assert_eq!(disk.world().unwrap().world_tick().0, 1_u64 << 32);
+        assert_eq!(disk.placement(), expected.placement());
+        assert_eq!(&disk.save(), before.local());
+        assert!(disk.append_recording(&before).is_err());
+        drop(disk);
+        let recovered = tmp.open();
+        assert_eq!(
+            recovered.recording().unwrap(),
+            expected.recording().unwrap()
+        );
+        assert_eq!(recovered.stamp(), expected.stamp());
     }
 }
