@@ -4,6 +4,7 @@ pub mod contact;
 pub mod crew;
 mod guide;
 mod journal;
+pub mod world;
 pub use journal::*;
 mod field;
 mod land;

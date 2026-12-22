@@ -63,6 +63,8 @@ impl Field {
                  "properties":{"expected":{"$ref":"#/$defs/crossing"},"observed":{"$ref":"#/$defs/crossing"}}})
             }
             Document("expedition") => scenario::frontier::save_schema(),
+            Document("placement") => scenario::frontier::world::placement_schema(),
+            Document("world_save") => scenario::frontier::world::world_save_schema(),
             Document("mission") => scenario::frontier::schema(),
             Document("expedition_brief") => scenario::frontier::brief_schema(),
             Document("missions") => {
@@ -356,6 +358,27 @@ const COMMANDS: &[Command] = &[
         &[],
     ),
     command(
+        "frontier world schema",
+        "Discover anchored expedition placement and world checkpoint formats.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier world checkpoint",
+        "Anchor a verified expedition and record its clock spans. Omit placement for the sample.",
+        &[Document("placement")],
+        &["placement"],
+    ),
+    command(
+        "frontier world resume",
+        "Verify a world save and advance to a local expedition boundary or finish the route.",
+        &[
+            Document("world_save"),
+            Number("boundary", 0, taktvale_action::frontier::MAX_TICKS),
+        ],
+        &["boundary"],
+    ),
+    command(
         "frontier compare",
         "Locate first changed controls, events and state in two expeditions.",
         &[Document("missions")],
@@ -620,6 +643,7 @@ impl Command {
                         | "plan"
                         | "world"
                         | "mission"
+                        | "placement"
                         | "crossing"
                 ) {
                     args.push("--sample".into());

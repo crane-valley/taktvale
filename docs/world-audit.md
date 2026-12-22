@@ -20,6 +20,12 @@ retain their local cameras and artwork under a uniform shift. These checks
 cover one room at a time. Saving world ownership, running two views at
 once and handing off between partitions remain open.
 
+[Placed expedition checkpoints](world-checkpoint.md) now preserve one
+Emberford anchor and the input intervals before, during and after a hunt.
+The four original input lanes replay on the same local clocks after a
+restart. This covers a fixed placement and a paused valley. Partition
+ownership and transfers remain open.
+
 ## Rules and storage
 
 | Status | Evidence | Consequence |

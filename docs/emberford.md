@@ -127,6 +127,8 @@ Read `progress` for milestone ticks, `remaining` for the next goal and missing t
 
 ## Check a contact and resume in another process
 
+To keep an expedition’s fixed XYZ anchor and the times when wildlife pauses for combat, [save a placed expedition](world-checkpoint.md).
+
 ```powershell
 $hit = taktvale frontier inspect 964 --sample | ConvertFrom-Json
 $hit.events.combat.strikes
