@@ -130,6 +130,131 @@ seat so an agent can detect changes in the other players' responses.
 Retake the pair with `--save Pair/source.json --scene Pair/scene.json
 --wind Pair/wind.json compare Pair/left.plan.json Pair/right.plan.json NewPair`.
 
+## Connect the court
+
+Use one trusted computer. All network roles reuse the [expedition
+protocol](emberford-party.md#frames-on-the-wire), the same mission and
+the same admitted input prefix. No listening address other than IPv4
+loopback is available. The protocol has no authentication or encryption.
+Keep the port local.
+
+Start a player host, wait for the listening event and join in another
+terminal. The first example opens one Windows x64 window. The second
+process needs no desktop. Omit `--guide` there for a second game window.
+The kit includes Host, Partner and Join launchers for this pair.
+
+```sh
+taktvale-bellback host 4258 2 Host.json
+taktvale-bellback join 4258 1 Partner.json --guide
+```
+
+The player host occupies slot 0. The host count is 2 to 4 including
+that player. The slot selects both the camera subject and the input
+stream, overriding the scene seat. Green marks indicate the last
+turn's connected seats. A connected seat can still use the guide.
+G switches local control and the mission script. The other play
+controls apply except pause. Focus loss releases held input and stops
+repeated draws. The host continues at 60 turns per second. The party
+returns to camp on the script after combat.
+
+**Starting point.** A brief, the sample or a completed recording starts
+at the original encounter entry. Use `--save` with an unfinished combat
+recording to resume at its end. A joining guest can have an earlier
+matching prefix. It replays missing commands and checks the host stamp
+before offering its first input. Leave with Escape. The host uses
+the script for an absent guest after detecting the loss. Rejoin the free
+slot with the earlier save or the same brief. This example does not
+elect a replacement host.
+
+**Recording.** Give each process a fresh output name. The worker keeps the
+admitted commands and writes a standard expedition save on exit. A late
+paint can leave `display.last_applied` behind the saved boundary on manual
+exit. Read `stop`, `end`, `traffic` and `save_sha256` in the terminal JSON.
+If the connection fails, inspect stderr and the retained prefix. Even
+a refused connection can leave its input prefix at the requested path.
+The file is reserved at startup. An abrupt process kill can leave an
+empty or incomplete file. Use the [durable host](emberford-recovery.md)
+for recovery from a host process crash.
+
+### Drive separate processes from plans
+
+Launch these commands in separate terminals. The host prints its port
+on stderr as JSON. Use port 0 on the host to select a free port, then
+read `port` before joining. The host waits for all invited slots. Only a
+headless host accepts `--fast`. Omit it for a paced session.
+
+```sh
+taktvale-bellback host 4259 4 Leader.json --guide --fast
+taktvale-bellback join 4259 1 Two.json --guide
+taktvale-bellback join 4259 2 Three.json --guide
+taktvale-bellback join 4259 3 Four.json --orders examples/evade.json
+taktvale-bellback --save Leader.json inspect 1020
+```
+
+Each `--orders` file uses the [branch format](#try-a-different-decision)
+with the assigned slot and `finish` set to `party`. Resolve the event
+against that client's reference recording once. Use the plan during
+its absolute input interval in the encounter and the mission script
+elsewhere. A shifted attack by another participant does not move that
+interval. Inputs prior to joining are never resubmitted. `submitted`
+counts explicit seat commands, including wait inputs. Look at the
+recording for accepted moves and damage. A plan starting after the
+last live combat input can submit zero commands.
+
+To stop early, append `--until BOUNDARY` after the driver option and
+before `--fast`. Use the same boundary for all peers to save a consistent
+prefix. A guest can use an earlier limit to test departure. A host
+stopping early closes the connection. A guest still waiting for commands
+then reports an error. Inspect `end.finished` before checking rewards.
+
+### Use a dedicated host
+
+Write the court entry for the [headless server](emberford-party.md#use-a-dedicated-server).
+The server owns no player slot. Launch both guests after the server starts.
+
+```sh
+taktvale-bellback entry Entry.json
+taktvale-party frontier serve 4260 2 Session --resume Entry.json
+taktvale-bellback join 4260 0 Red.json --guide
+taktvale-bellback join 4260 1 Blue.json --guide
+```
+
+Pass the same `--brief` or `--save` before the operation on each
+Bellback command for a custom mission. The standalone kit does not
+include the server executable. Use the `action` crate for the host.
+
+### Check a window
+
+After building the Windows player, run
+`cargo test --locked --release --test party -- --ignored` from
+`viewer/bellback`. This requires a desktop session and the D3D12 debug
+layer. The hidden guest catches up before its first dodge, switches
+to its script and compares the saved inputs with the host. To test
+either window role manually from a harness, use `--smoke` in place
+of `--guide` with a paced host. The hidden window draws at most six
+480 × 270 frames at 30 fps. It continues processing the session until
+completion or the requested limit.
+
+### Local observations
+
+The supplied four-process orders example reached boundary 1645 on
+Windows x64 and Linux x64. The host received three receipts. Repeating
+with a Linux dedicated host, three Linux guests and one Windows guest
+running the P4 plan produced four receipts and zero fallback turns.
+All three sessions saved the same bytes on all participants and hosts,
+with one reward per member. The dedicated run used one physical computer
+with local guest networking. This leaves physical LAN, relay, untrusted
+peers and long-duration play untested.
+
+A Windows guest waited about two minutes after requesting shutdown on
+a cloned socket while the original socket was receiving its first turn.
+The [Winsock timeout rules](https://learn.microsoft.com/en-us/windows/win32/winsock/sol-socket-socket-options)
+recommend closing a socket after a blocking receive timeout. A window
+guest now uses cancellable nonblocking reads, keeps partial messages and
+backs off during lobby waits. The headless loop still uses blocking reads.
+Check scheduling and power
+on other machines before generalizing the polling intervals.
+
 ## Edit a scene
 
 The version 1 document has a 16 KiB ceiling. Unknown keys are errors.

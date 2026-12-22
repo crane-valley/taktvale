@@ -18,6 +18,7 @@ use taktvale_d3d12::{
 
 pub(crate) mod compare;
 mod keys;
+mod link;
 mod reference;
 mod story;
 pub(crate) mod window;

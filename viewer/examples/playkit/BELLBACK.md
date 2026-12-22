@@ -7,6 +7,9 @@ compiled shaders, mission and four-seat recording. It works offline.
 | Open | What happens |
 | --- | --- |
 | `Play.cmd` | Take over one traveler with three autonomous teammates. |
+| `Host.cmd` | Open the two-seat lobby as P1. Run Partner or Join next. |
+| `Partner.cmd` | Follow the guide as P2 in a second process without rendering a second window. |
+| `Join.cmd` | Open a second game window as P2 instead of using Partner. |
 | `Counter.cmd` | Make two runs with different attacks. Open the new Counter folder and compare the results in `index.html`. |
 | `Start.cmd` | Compile the local brief and watch the encounter from entry. |
 | `First Contact.cmd` | Pause on the first hit against the guardian. |
@@ -39,6 +42,34 @@ shot or boundary to take a different action from that point.
 .\taktvale-bellback.exe --save MyRun.json --scene dusk.json watch
 .\taktvale-bellback.exe --save MyRun.json --scene dusk.json play Next.json
 .\taktvale-bellback.exe --save original.json --scene dusk.json play draw SecondTry.json
+```
+
+## Start a local party
+
+On one trusted computer, open **Host** first. When the court opens, run
+**Partner** and return to the first window. P2 plays from a separate
+process and P3 and P4 follow the mission. You can open **Join** in place
+of Partner to drive P2 from another window. Only the focused window
+takes keyboard input. G hands that seat to the guide or takes it back.
+A green mark beside a party member means its process is connected,
+including a guest running the guide.
+
+Both launchers use the same editable brief and loopback port 4258.
+Keep that port local. This sample has no account checks or encryption.
+The host waits up to two minutes for players. Switching windows or
+pressing Tab does not pause a party. Press Escape to leave. A departing
+guest can return with Join while the host is still playing. Its script
+covers the gap. Wait until the green mark disappears before returning.
+If the host leaves early, a guest can see a connection error.
+
+Use a fresh path for each participant. Host and guest recordings keep
+the last inputs available to each process on exit. Open a recording
+with the watch command above. To continue together, pass the same
+unfinished encounter save to both processes. Use one line per terminal.
+
+```powershell
+.\taktvale-bellback.exe --save MidFight.json --scene dusk.json host 4258 2 NextHost.json
+.\taktvale-bellback.exe --save MidFight.json --scene dusk.json join 4258 1 NextGuest.json --guide
 ```
 
 ## Compare the counterattack

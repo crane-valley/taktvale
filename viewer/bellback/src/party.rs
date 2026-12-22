@@ -1,0 +1,340 @@
+//! Use the expedition wire format and clock. No frame or camera can commit an input.
+use super::{
+    Playback, Take,
+    branch::{self, Orders},
+    bytes, digest,
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    fs::File,
+    io::{self, Write},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+use taktvale_action::{
+    frontier::{
+        Input, Save, Stage,
+        crew::{Guest, Host, Log, Traffic, Turn},
+    },
+    party::LOBBY_BUDGET,
+};
+
+#[derive(Clone, Copy)]
+enum Role {
+    Host { port: u16, seats: u8 },
+    Join { port: u16, slot: u8 },
+}
+impl Role {
+    fn seat(self) -> usize {
+        match self {
+            Self::Host { .. } => 0,
+            Self::Join { slot, .. } => slot as usize,
+        }
+    }
+}
+
+enum Mode {
+    Live,
+    Smoke,
+    Guide,
+    Plan(Orders),
+}
+
+pub struct Job {
+    role: Role,
+    mode: Mode,
+    prefix: Save,
+    output: String,
+    until: Option<u32>,
+    fast: bool,
+}
+
+pub trait Observer {
+    fn ready(&mut self, _log: &Log) {}
+    fn command(&mut self, _t: u32) -> Option<Input> {
+        None
+    }
+    fn committed(&mut self, _log: &Log, _turn: Turn) {}
+}
+impl Observer for () {}
+
+#[derive(Default)]
+pub struct Cancel {
+    stopped: AtomicBool,
+}
+impl Cancel {
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub fn request(&self) {
+        self.stopped.store(true, Ordering::Release);
+    }
+}
+
+fn point(take: &Take, resume: bool) -> Result<Save> {
+    let at = if resume && take.stage == Stage::Encounter {
+        take.tape.tick
+    } else {
+        take.marks.entry.context("Expected a recorded encounter")?
+    };
+    let mut tape = Playback::new(take)?;
+    tape.seek(take, at)?;
+    ensure!(
+        !tape.trip.game().finished(),
+        "No turns remain at this boundary"
+    );
+    Ok(tape.trip.save())
+}
+
+pub fn entry(take: &Take, path: &str) -> Result<Value> {
+    let save = point(take, false)?;
+    let data = serde_json::to_vec(&save)?;
+    branch::write(&mut File::create_new(path)?, &data)?;
+    Ok(
+        json!({"version":1,"entry":save.tick,"source":save.source,"trace":save.trace,
+        "state":save.state,"save_sha256":digest(&data)}),
+    )
+}
+
+impl Job {
+    pub fn parse(take: &Take, op: &str, args: &[String]) -> Result<Self> {
+        let [port, n, output, tail @ ..] = args else {
+            bail!("Expected port, seats or slot, and new save")
+        };
+        let port = port.parse::<u16>()?;
+        let n = n.parse::<u8>()?;
+        let role = match op {
+            "host" if (2..=4).contains(&n) => Role::Host { port, seats: n },
+            "join" if port != 0 && n < 4 => Role::Join { port, slot: n },
+            _ => bail!("Host 2 to 4 seats or join slot 0 to 3 on a nonzero port"),
+        };
+        let prefix = point(take, true)?;
+        let (mode, tail) = match tail {
+            [flag, t @ ..] if flag == "--guide" => (Mode::Guide, t),
+            [flag, t @ ..] if flag == "--smoke" => (Mode::Smoke, t),
+            [flag, path, t @ ..] if flag == "--orders" => (
+                Mode::Plan(Orders::read(take, role.seat(), &bytes(path, 16384)?)?),
+                t,
+            ),
+            _ => (Mode::Live, tail),
+        };
+        let (until, tail) = match tail {
+            [flag, stop, t @ ..] if flag == "--until" => {
+                let t_stop = stop.parse::<u32>()?;
+                ensure!(
+                    prefix.tick < t_stop && t_stop <= prefix.mission.ticks,
+                    "Expected a later boundary within the mission"
+                );
+                (Some(t_stop), t)
+            }
+            _ => (None, tail),
+        };
+        let fast = tail == ["--fast"];
+        ensure!(
+            tail.is_empty()
+                || (fast
+                    && matches!(role, Role::Host { .. })
+                    && matches!(mode, Mode::Plan(_) | Mode::Guide)),
+            "Only a headless host accepts --fast. Check option order"
+        );
+        ensure!(
+            !output.is_empty()
+                && !output.starts_with("--")
+                && !std::path::Path::new(output).try_exists()?,
+            "Choose a new save for this seat"
+        );
+        Ok(Self {
+            role,
+            mode,
+            output: output.clone(),
+            prefix,
+            until,
+            fast,
+        })
+    }
+    pub fn headless(&self) -> bool {
+        matches!(self.mode, Mode::Guide | Mode::Plan(_))
+    }
+    pub fn seat(&self) -> usize {
+        self.role.seat()
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub fn smoke(&self) -> bool {
+        matches!(self.mode, Mode::Smoke)
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub fn boundary(&self) -> u32 {
+        self.prefix.tick
+    }
+
+    pub fn run(self, stop: &Cancel, observer: &mut impl Observer) -> Result<Value> {
+        let log = Log::restore(&self.prefix)?;
+        let mut file = File::create_new(&self.output).context("Choose a fresh party save")?;
+        let mut peer = match Peer::open(log, self.role) {
+            Ok(p) => p,
+            Err(e) => {
+                branch::write(&mut file, &serde_json::to_vec(&self.prefix)?)?;
+                return Err(e);
+            }
+        };
+        let mut record = Record::default();
+        let outcome = self.play(&mut peer, stop, observer, &mut record);
+        // The worker owns the last admitted row, even when painting falls behind.
+        let log = peer.log();
+        let save = log.save();
+        let data = serde_json::to_vec(&save)?;
+        branch::write(&mut file, &data)?;
+        outcome?;
+        let verified = Save::read(&data)
+            .map_err(anyhow::Error::msg)?
+            .verify()
+            .map_err(anyhow::Error::msg)?;
+        ensure!(
+            verified.save() == save,
+            "The local party save did not replay"
+        );
+        let game = verified.game();
+        let fight = game.hunt().state();
+        let why = if log.done() {
+            "finished"
+        } else if self.until == Some(save.tick) {
+            "limit"
+        } else {
+            "closed"
+        };
+        Ok(json!({
+            "version":1,"role":if matches!(self.role,Role::Host{..}){"host"}else{"join"},
+            "seat":self.seat(),"prefix":self.prefix.tick,"joined":record.joined,
+            "driver":match self.mode {Mode::Guide=>"guide",Mode::Plan(_)=>"orders",Mode::Live=>"live",Mode::Smoke=>"smoke"},
+            "fast_host":self.fast, "submitted":record.submitted,"players":record.players,
+            "stop":why,"traffic":peer.traffic(),"source":save.source,"save_sha256":digest(&data),
+            "end":{"boundary":save.tick,"stage":game.state().stage,"finished":log.done(),
+                "state":save.state,"trace":save.trace,"hp":fight.members.map(|m|m.hp),
+                "guardian_hp":fight.boss.hp,"rewards":fight.members.map(|m|m.rewards)}
+        }))
+    }
+
+    fn play(
+        &self,
+        peer: &mut Peer,
+        stop: &Cancel,
+        observer: &mut impl Observer,
+        record: &mut Record,
+    ) -> Result<()> {
+        if !peer.wait(stop)? {
+            return Ok(());
+        }
+        let first = peer.log().boundary();
+        ensure!(
+            self.until.is_none_or(|end| first < end),
+            "Joined at or past the requested stop"
+        );
+        record.joined = Some(first);
+        observer.ready(peer.log());
+        let start = Instant::now();
+        while !peer.log().done() && self.until != Some(peer.log().boundary()) {
+            let tick = peer.log().boundary();
+            if !self.fast && matches!(peer, Peer::Host(_)) {
+                let due = Duration::from_nanos(u64::from(tick - first) * 1_000_000_000 / 60);
+                thread::sleep(due.saturating_sub(start.elapsed()));
+            }
+            if stop.stopped() {
+                break;
+            }
+            let input = if peer.log().game().state().stage == Stage::Encounter {
+                match &self.mode {
+                    Mode::Guide => None,
+                    Mode::Plan(plan) => plan.input(tick),
+                    Mode::Live | Mode::Smoke => observer.command(tick),
+                }
+            } else {
+                None
+            };
+            let turn = match peer.advance(input, (!self.headless()).then_some(&stop.stopped)) {
+                Ok(turn) => turn,
+                Err(_) if stop.stopped() => break,
+                Err(e) => return Err(e.into()),
+            };
+            if let Some(command) = input {
+                ensure!(turn.commands[self.seat()] == command, "Lost local command");
+                record.submitted += 1;
+            }
+            record.players = turn.players;
+            observer.committed(peer.log(), turn);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Record {
+    joined: Option<u32>,
+    submitted: u32,
+    players: u8,
+}
+
+enum Peer {
+    Host(Host),
+    Join(Guest),
+}
+impl Peer {
+    fn open(log: Log, role: Role) -> Result<Self> {
+        Ok(match role {
+            Role::Host { port, seats } => Self::Host(Host::bind(log, port, seats, true)?),
+            Role::Join { port, slot } => Self::Join(Guest::connect(log, port, slot)?),
+        })
+    }
+    fn wait(&mut self, stop: &Cancel) -> Result<bool> {
+        if let Self::Host(host) = self {
+            writeln!(
+                io::stderr().lock(),
+                "{}",
+                json!({"event":"listening","version":1,
+                    "port":host.port()?,"boundary":host.log().boundary()})
+            )?;
+            let lobby = Instant::now();
+            while !host.ready() {
+                if stop.stopped() {
+                    return Ok(false);
+                }
+                match host.wait(Duration::from_millis(50)) {
+                    Ok(()) => break,
+                    Err(e)
+                        if e.kind() == io::ErrorKind::TimedOut
+                            && lobby.elapsed() < LOBBY_BUDGET =>
+                    {
+                        continue;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        Ok(!stop.stopped())
+    }
+    fn log(&self) -> &Log {
+        match self {
+            Self::Host(p) => p.log(),
+            Self::Join(p) => p.log(),
+        }
+    }
+    fn traffic(&self) -> Traffic {
+        match self {
+            Self::Host(p) => p.traffic(),
+            Self::Join(p) => p.traffic(),
+        }
+    }
+    fn advance(&mut self, command: Option<Input>, stop: Option<&AtomicBool>) -> io::Result<Turn> {
+        match self {
+            Self::Host(p) => p.advance(command),
+            Self::Join(p) => match stop {
+                Some(cancel) => p.advance_cancellable(command, cancel),
+                None => p.advance(command),
+            },
+        }
+    }
+}
+#[cfg(test)]
+mod tests;

@@ -10,6 +10,7 @@ mod hud;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
+mod party;
 mod scene;
 mod take;
 #[cfg(test)]
@@ -180,6 +181,8 @@ fn run(args: &[String]) -> Result<Value> {
         "plan" | "smoke" => args.is_empty(),
         "watch" => args.len() <= 1,
         "play" => matches!(args.len(), 1 | 2),
+        "entry" => args.len() == 1,
+        "host" | "join" => args.len() >= 3,
         "compare" => args.len() == 3,
         "play-smoke" => args.len() == 1,
         "inspect" | "verify" | "album" => args.len() == 1,
@@ -188,7 +191,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | branch PLAN NEW_SAVE | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | smoke | play-smoke NEW_SAVE"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | branch PLAN NEW_SAVE | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | smoke | play-smoke NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     let scene = match scene {
         None => Scene::read(scene::DEFAULT.as_bytes())?,
@@ -196,6 +199,31 @@ fn run(args: &[String]) -> Result<Value> {
     };
     let weather = Weather::read(wind.unwrap_or("breeze"))?;
     let take = Take::load(&source.unwrap_or(Source::Sample))?;
+    if op == "entry" {
+        return party::entry(&take, &args[0]);
+    }
+    if matches!(op, "host" | "join") {
+        let job = party::Job::parse(&take, op, args)?;
+        if job.headless() {
+            return job.run(&party::Cancel::default(), &mut ());
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            let mut scene = scene;
+            scene.seat = job.seat();
+            return display::window::party(
+                &Session {
+                    take,
+                    scene,
+                    weather,
+                    book: Book::new()?,
+                },
+                job,
+            );
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        bail!("Use --guide or --orders for a headless party");
+    }
     let game = Session {
         take,
         scene,
@@ -254,7 +282,14 @@ fn run(args: &[String]) -> Result<Value> {
         #[cfg(all(windows, target_arch = "x86_64"))]
         "shot" | "zones" | "hud" => {
             let overlay = if op == "hud" {
-                hud::draw(&playback, game.scene.seat, game.scene.size, false, true)
+                hud::draw(
+                    &playback,
+                    game.scene.seat,
+                    game.scene.size,
+                    false,
+                    true,
+                    None,
+                )
             } else {
                 Mesh::default()
             };
