@@ -1,5 +1,6 @@
 //! Optional observation of the forest recorder. Resource keys are logical names, not GPU handles.
 use super::{
+    audit::{Audit, Exit},
     graph::*,
     tables::{Handle, Source},
     *,
@@ -39,6 +40,7 @@ pub(super) struct Trace {
 #[derive(Default)]
 struct Capture {
     graph: Graph,
+    audit: Audit,
     ids: BTreeMap<Key, (Id, Shape)>,
     error: Option<String>,
 }
@@ -72,12 +74,73 @@ impl Capture {
         self.resource(key, texture_shape(texture.desc), import, layout)
     }
     fn attachment(&mut self, key: Key, a: &targets::Attachment, defined: bool) -> Result<Id> {
-        self.texture(
+        let id = self.texture(
             key,
             &a.texture,
             defined.then_some("previous_successful_submission"),
             a.graph_layout(),
-        )
+        )?;
+        self.audit.track(id, key, &a.texture.raw, a.state)?;
+        Ok(id)
+    }
+
+    fn views(&mut self, t: &Targets) -> Result<()> {
+        use targets::{EMBER_DEPTH, MAIN_DEPTH, MIRROR_DEPTH};
+        let mut add = |handle, key: Key, region, usage| {
+            let id = self
+                .ids
+                .get(&key)
+                .context("Missing target view resource")?
+                .0;
+            self.audit.view(handle, (id, region, usage))
+        };
+        for (source, start, count) in [(Source::Sun, 0, 2), (Source::Local, 2, 12)] {
+            for face in 0..count {
+                add(
+                    t.dsv.cpu(start + face),
+                    source.into(),
+                    Region::layer(face as u16),
+                    CLEAR_DEPTH,
+                )?;
+            }
+        }
+        add(
+            t.dsv.cpu(MAIN_DEPTH),
+            Source::Depth.into(),
+            Region::Whole,
+            CLEAR_DEPTH,
+        )?;
+        add(
+            t.dsv.cpu(EMBER_DEPTH),
+            Source::Depth.into(),
+            Region::Whole,
+            DEPTH_TEST,
+        )?;
+        add(
+            t.dsv.cpu(MIRROR_DEPTH),
+            Key::ReflectionDepth,
+            Region::Whole,
+            CLEAR_DEPTH,
+        )?;
+        let mut colour =
+            |target: &targets::Colour, key: Key| add(target.rtv, key, Region::Whole, CLEAR_COLOUR);
+        for (i, bounce) in t.bounce.iter().enumerate() {
+            colour(bounce, Source::Bounce(i as u8).into())?;
+        }
+        colour(&t.msaa, Key::Msaa)?;
+        colour(&t.reflection, Source::Reflection.into())?;
+        colour(&t.glow, Source::Glow.into())?;
+        colour(&t.film, Source::Film.into())?;
+        if let Some(history) = &t.history {
+            for (i, prev) in history.colour.iter().enumerate() {
+                colour(prev, Source::HistoryColour(i as u8).into())?;
+            }
+            colour(&history.motion, Source::Motion.into())?;
+        }
+        if let Some(output) = &t.output {
+            colour(output, Key::Offscreen)?;
+        }
+        Ok(())
     }
 
     fn buffer(
@@ -141,9 +204,12 @@ impl Capture {
 }
 
 impl Trace {
-    pub fn new(t: &Targets, frame: &Frame<'_>, i: usize, next: usize) -> Self {
+    pub fn new(t: &Targets, frame: &Frame<'_>, i: usize, next: usize, prior: Option<Exit>) -> Self {
         let trace = Self {
-            inner: RefCell::new(Capture::default()),
+            inner: RefCell::new(Capture {
+                audit: Audit::new(t.lights_ready, t.history.is_some(), prior),
+                ..Default::default()
+            }),
             temporal: t.history.is_some(),
             slot: i as u8,
             jobs: frame.jobs.len() as u64,
@@ -185,13 +251,20 @@ impl Trace {
             if let Some(output) = &t.output {
                 c.attachment(Key::Offscreen, &output.image, false)?;
             }
-            c.resource(
+            c.views(t)?;
+            let sprites = c.resource(
                 Source::Sprites.into(),
                 Shape::Buffer {
                     bytes: u64::from(MAX_SPRITES) * SPRITE_BYTES,
                 },
                 None,
                 Some(Layout::Common),
+            )?;
+            c.audit.track(
+                sprites,
+                Source::Sprites.into(),
+                &t.sprites,
+                D3D12_RESOURCE_STATE_COMMON,
             )?;
             let upload = Some(("validated_frame_upload", Layout::Input));
             c.buffer(
@@ -218,7 +291,22 @@ impl Trace {
     }
 
     pub fn pass(&self, name: &'static str) {
-        self.capture(|c| c.graph.pass(name));
+        self.capture(|c| {
+            c.audit.pass(c.graph.pass_count());
+            c.graph.pass(name)
+        });
+    }
+
+    pub fn inspect(&self, f: impl FnOnce(&mut Audit) -> Result<()>) {
+        self.capture(|c| f(&mut c.audit));
+    }
+
+    pub fn draw(&self) {
+        self.inspect(Audit::draw);
+    }
+
+    pub fn dispatch(&self, sprites: &ID3D12Resource) {
+        self.inspect(|a| a.dispatch(sprites, self.sprites));
     }
 
     pub fn access(&self, key: impl Into<Key>, range: Region, usage: Usage) {
@@ -233,16 +321,19 @@ impl Trace {
         });
     }
 
-    pub fn back_buffer(&self, buffer: &ID3D12Resource) {
+    pub fn back_buffer(&self, buffer: &ID3D12Resource, rtv: D3D12_CPU_DESCRIPTOR_HANDLE) {
         self.capture(|c| {
             // SAFETY: The currently selected back buffer stays alive through submission.
             let desc = unsafe { buffer.GetDesc() };
-            c.resource(
+            let id = c.resource(
                 Key::BackBuffer,
                 texture_shape(desc),
                 None,
                 Some(Layout::Present),
             )?;
+            c.audit
+                .track(id, Key::BackBuffer, buffer, D3D12_RESOURCE_STATE_PRESENT)?;
+            c.audit.view(rtv, (id, Region::Whole, CLEAR_COLOUR))?;
             c.use_resource(Key::BackBuffer, Region::Whole, CLEAR_COLOUR)
         });
     }
@@ -255,6 +346,7 @@ impl Trace {
         compute: bool,
     ) {
         self.capture(|c| {
+            c.audit.bind(compute);
             let p = &pipeline.bindings;
             let sources = table
                 .sources(p.srvs)
@@ -328,6 +420,12 @@ impl Trace {
                     _ => SHADER,
                 };
                 c.use_resource(key, range, usage)?;
+                if !matches!(
+                    source,
+                    Source::Sky | Source::Ambient | Source::Material(..) | Source::Jobs(_)
+                ) {
+                    c.audit.shader_read((c.ids[&key].0, range, usage))?;
+                }
             }
             Ok(())
         });
@@ -381,12 +479,33 @@ impl Trace {
         });
     }
 
-    pub fn report(self) -> Value {
-        let Capture { graph, error, .. } = self.inner.into_inner();
-        let result = error.map_or_else(|| graph.report(), |e| Err(anyhow::anyhow!(e)));
-        result.unwrap_or_else(
-            |error| json!({"version":1,"valid":false,"queue":"direct","error":error.to_string()}),
-        )
+    pub fn report(self, exit: &mut Option<Exit>) -> Value {
+        let Capture {
+            graph,
+            audit,
+            error,
+            ..
+        } = self.inner.into_inner();
+        let mut failure = error;
+        let mut report = graph.report().unwrap_or_else(|e| {
+            failure.get_or_insert_with(|| e.to_string());
+            graph.labels()
+        });
+        if failure.is_none() {
+            match audit.finish(&graph) {
+                Ok((checks, next)) => {
+                    report["barriers"] = checks;
+                    *exit = Some(next);
+                    return report;
+                }
+                Err(e) => failure = Some(e.to_string()),
+            }
+        }
+        *exit = None;
+        report["valid"] = json!(false);
+        report["error"] = json!(failure);
+        report["barriers"] = audit.partial();
+        report
     }
 }
 
@@ -406,6 +525,94 @@ fn texture_shape(desc: D3D12_RESOURCE_DESC) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "run with Windows Graphics Tools on the software adapter"]
+    fn an_unobserved_barrier_breaks_the_recorded_chain_but_the_list_is_valid() -> Result<()> {
+        let platform = Platform::open(Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        })?;
+        let queue = Queue::new(&platform.device)?;
+        let dest = D3D12_RESOURCE_STATE_COPY_DEST;
+        let texture = Texture::new(
+            &platform.device,
+            Texture::image(DXGI_FORMAT_R8G8B8A8_UNORM, [4, 4]),
+            dest,
+            None,
+        )?;
+        let mut run = Lifetime {
+            platform,
+            queue: ManuallyDrop::new(queue),
+            resources: ManuallyDrop::new(texture),
+        };
+        for skip in [false, true] {
+            let trace = Trace {
+                inner: RefCell::new(Capture::default()),
+                temporal: false,
+                slot: 0,
+                jobs: 0,
+                sprites: 0,
+            };
+            let raw = &run.resources.raw;
+            trace.inspect(|a| a.track(0, Source::Wind.into(), raw, dest));
+            let index = run.queue.index();
+            let slot = run.queue.start()?;
+            let commands = audit::Recording::new(&slot.list, Some(&trace));
+            if skip {
+                // Omit only the observer callback, keeping the submitted WARP list valid.
+                crate::resource::transition(&slot.list, raw, dest, SAMPLED);
+            } else {
+                commands.transition(raw, dest, SAMPLED);
+            }
+            commands.transition(raw, SAMPLED, SAMPLED);
+            commands.transition(raw, SAMPLED, dest);
+            run.queue.submit()?;
+            run.queue.retire(&run.platform, index)?;
+            if skip {
+                let mut next = None;
+                let invalid = trace.report(&mut next);
+                assert_eq!(invalid["valid"], false);
+                assert!(invalid["error"].as_str().unwrap().contains("starts at"));
+                assert_eq!(invalid["barriers"]["partial"], true);
+                assert_eq!(invalid["barriers"]["states"][0]["name"], "Srv(Wind)");
+                assert!(next.is_none());
+            } else {
+                let capture = trace.inner.borrow();
+                assert!(capture.error.is_none());
+                assert_eq!(capture.audit.barrier_count(), 2);
+            }
+        }
+        assert_eq!(run.platform.check_messages()?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn an_invalid_partial_graph_keeps_labels_and_the_first_failure() -> Result<()> {
+        let trace = Trace {
+            inner: RefCell::new(Capture::default()),
+            temporal: false,
+            slot: 0,
+            jobs: 0,
+            sprites: 0,
+        };
+        let mut c = trace.inner.borrow_mut();
+        c.buffer(Key::Readback, 4, None)?;
+        drop(c);
+        trace.pass("previous");
+        trace.access(Key::Readback, Region::Whole, COPY_FROM);
+        trace.inspect(|_| anyhow::bail!("first failure"));
+        trace.inspect(|_| anyhow::bail!("second failure"));
+        let mut exit = Some(Exit::new());
+        let report = trace.report(&mut exit);
+        assert_eq!(report["valid"], false);
+        assert_eq!(report["error"], "first failure");
+        assert_eq!(report["passes"][0]["name"], "previous");
+        assert_eq!(report["resources"][0]["name"], "Readback");
+        assert_eq!(report["barriers"]["partial"], true);
+        assert!(exit.is_none());
+        Ok(())
+    }
 
     #[test]
     fn graph_mesh_copies_match_page_accounting_and_initialize_only_new_pages() -> Result<()> {

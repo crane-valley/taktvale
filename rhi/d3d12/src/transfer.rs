@@ -34,6 +34,11 @@ pub(crate) struct TextureUpload {
 }
 
 impl TextureUpload {
+    #[cfg(feature = "forest")]
+    pub(crate) fn destination(&self) -> &ID3D12Resource {
+        &self.dest
+    }
+
     pub(crate) fn new(
         device: &ID3D12Device,
         dest: &ID3D12Resource,

@@ -276,10 +276,11 @@ impl Device {
         prior: Option<&Frame<'_>>,
         subject: &Frame<'_>,
         omit: Option<Omit>,
-    ) -> Result<(Value, Vec<u8>)> {
+    ) -> Result<(Value, Option<Vec<u8>>)> {
         let mut run = self.run.borrow_mut();
         if let Some(frame) = prior {
-            run.draw(
+            run.backend.trace_next_frame();
+            let warmup = run.draw(
                 &self.settings,
                 frame,
                 true,
@@ -289,6 +290,15 @@ impl Device {
                     ..Default::default()
                 },
             )?;
+            let mut audit = warmup.graph.context("Missing warmup graph")?;
+            if audit["valid"] == true && audit["barriers"]["seed"] != "creation" {
+                audit["valid"] = json!(false);
+                audit["error"] = json!("Warmup must begin with newly created targets");
+            }
+            if audit["valid"] != true {
+                audit["phase"] = json!("warmup");
+                return Ok((audit, None));
+            }
         }
         run.backend.trace_next_frame();
         let frame = run.draw(
@@ -301,9 +311,18 @@ impl Device {
                 ..Default::default()
             },
         )?;
-        let graph = frame.graph.context("Missing D3D12 command graph")?;
+        let mut graph = frame.graph.context("Missing D3D12 command graph")?;
+        let expected = if prior.is_some() {
+            "previous_submission"
+        } else {
+            "creation"
+        };
+        if graph["valid"] == true && graph["barriers"]["seed"] != expected {
+            graph["valid"] = json!(false);
+            graph["error"] = json!(format!("Expected {expected} target states"));
+        }
         let pixels = frame.pixels.context("Missing D3D12 readback")?;
-        Ok((graph, pixels))
+        Ok((graph, Some(pixels)))
     }
 
     pub fn pixels(&self, frame: &Frame<'_>) -> Result<Vec<u8>> {

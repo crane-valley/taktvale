@@ -132,10 +132,12 @@ pub(super) fn inspect(
             valid = graph["valid"] == true;
             report["command"] = json!("graph");
             report["omit"] = json!(omit);
-            if let Some(path) = png {
-                capture::png_at(path, &pixels, size)?;
+            if let Some(pixels) = pixels {
+                if let Some(path) = png {
+                    capture::png_at(path, &pixels, size)?;
+                }
+                report["pixels_sha256"] = json!(capture::digest(&pixels));
             }
-            report["pixels_sha256"] = json!(capture::digest(&pixels));
             report["graph"] = graph;
         }
     }

@@ -1,4 +1,5 @@
 //! One shared forest workload, recorded directly into the D3D12 direct queue.
+mod audit;
 mod counters;
 mod data;
 mod draw;
@@ -16,7 +17,7 @@ use crate::{
     IN_FLIGHT, Options, Presentation,
     platform::Platform,
     queue::{Lifetime, Queue, RetireCpu, Slot},
-    resource::{buffer, transition},
+    resource::buffer,
     surface::{self, Surface},
     transfer,
 };
@@ -303,6 +304,7 @@ impl Upload {
             packets: Default::default(),
             probe: None,
             trace_next: false,
+            trace_exit: None,
             rows: [None; IN_FLIGHT],
             pending: vec![],
             readbacks: std::array::from_fn(|_| None),
@@ -333,6 +335,7 @@ struct State {
     packets: [draw::Packets; 5],
     probe: Option<draw::Probe>,
     trace_next: bool,
+    trace_exit: Option<audit::Exit>,
     slots: Vec<SlotData>,
     rows: [Option<usize>; IN_FLIGHT],
     pending: Vec<MeasuredFrame>,
@@ -394,6 +397,7 @@ impl Creek {
             let tables = Tables::new(&platform.device, &s.assets, &s.slots, &targets)?;
             s.tables = tables;
             s.targets = targets;
+            s.trace_exit = None;
         }
         Ok(())
     }
@@ -479,8 +483,9 @@ impl Creek {
         }
         let i = queue.index();
         let slot = queue.start()?;
+        let prior = s.trace_exit.take();
         let trace = std::mem::take(&mut s.trace_next)
-            .then(|| trace::Trace::new(&s.targets, frame, i, s.history.next));
+            .then(|| trace::Trace::new(&s.targets, frame, i, s.history.next, prior));
         let readback = draw::record(s, &platform.device, slot, i, frame, options, trace.as_ref())?;
         // A failed wait can leave this copy in flight while another slot starts.
         s.readbacks[i] = readback;
@@ -518,7 +523,7 @@ impl Creek {
         };
         Ok(Submission {
             indexed,
-            graph: trace.map(trace::Trace::report),
+            graph: trace.map(|trace| trace.report(&mut self.0.resources.trace_exit)),
             encoded,
             submitted,
             presented,

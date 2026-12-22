@@ -1,4 +1,5 @@
 use super::*;
+use audit::Recording;
 use graph::*;
 use std::cell::RefCell;
 use tables::{Handle, Source};
@@ -6,7 +7,6 @@ use targets::{EMBER_DEPTH, MAIN_DEPTH, MIRROR_DEPTH};
 use trace::{Key, Trace};
 
 type List = ID3D12GraphicsCommandList;
-type Rtv = D3D12_CPU_DESCRIPTOR_HANDLE;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum SurfaceClass {
@@ -248,27 +248,11 @@ fn mark(slot: &mut Slot, enabled: bool) {
     }
 }
 
-fn bind(list: &List, rtv: Option<Rtv>, dsv: Option<Rtv>) {
-    // SAFETY: The handles belong to persistent heaps and each attachment is
-    // transitioned into its pass state before binding.
-    unsafe {
-        list.OMSetRenderTargets(
-            u32::from(rtv.is_some()),
-            rtv.as_ref().map(std::ptr::from_ref),
-            false,
-            dsv.as_ref().map(std::ptr::from_ref),
-        );
-    }
-}
-
-fn clear(list: &List, depth: Rtv) {
-    // SAFETY: All writable depth views here are D32 with no stencil plane.
-    unsafe {
-        list.ClearDepthStencilView(depth, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
-    }
-}
-
 impl ContextState<'_> {
+    fn commands<'a>(&'a self, list: &'a List) -> Recording<'a> {
+        Recording::new(list, self.trace.map(|(trace, _)| trace))
+    }
+
     fn trace_pass(&self, name: &'static str, uses: &[(Key, Region, Usage)]) {
         if let Some((trace, _)) = self.trace {
             trace.pass(name);
@@ -291,6 +275,12 @@ impl ContextState<'_> {
         } else {
             &self.programs[pass as usize]
         };
+        if let Some((trace, _)) = self.trace {
+            trace.inspect(|a| {
+                a.invalidate_shader();
+                Ok(())
+            });
+        }
         // SAFETY: The root signature was built from this program's binding
         // map. Each frame-local camera starts on a 256-byte boundary.
         unsafe {
@@ -305,15 +295,30 @@ impl ContextState<'_> {
         }
         p
     }
-    fn triangle(&self, list: &List, pass: Pass, view: usize, table: Handle) {
-        let p = self.graphics(list, pass, view);
-        if let Some((trace, _)) = self.trace {
-            trace.bind(self.assets, table, p, view, false);
-        }
+    fn bind_graphics<const OBSERVE: bool>(
+        &self,
+        list: &List,
+        p: &Pipeline,
+        view: usize,
+        table: Handle,
+    ) {
         // SAFETY: The descriptor table is immutable for this target set.
-        // All fullscreen stages generate positions from the vertex index.
         unsafe {
             list.SetGraphicsRootDescriptorTable(p.bindings.srv_table, table.raw);
+        }
+        if OBSERVE && let Some((trace, _)) = self.trace {
+            trace.bind(self.assets, table, p, view, false);
+        }
+    }
+
+    fn triangle(&self, list: &List, pass: Pass, view: usize, table: Handle) {
+        let p = self.graphics(list, pass, view);
+        self.bind_graphics::<true>(list, p, view, table);
+        // SAFETY: All fullscreen stages generate positions from the vertex index.
+        unsafe {
+            if let Some((trace, _)) = self.trace {
+                trace.draw();
+            }
             list.DrawInstanced(3, 1, 0, 0);
         }
     }
@@ -366,10 +371,7 @@ impl ContextState<'_> {
                         p.bindings.material.expect("Model flags"),
                         flags,
                     );
-                    if DIAGNOSTIC && let Some((trace, _)) = self.trace {
-                        trace.bind(self.assets, handle, p, view, false);
-                    }
-                    list.SetGraphicsRootDescriptorTable(p.bindings.srv_table, handle.raw);
+                    self.bind_graphics::<DIAGNOSTIC>(list, p, view, handle);
                     last = Some((draw.material, draw.class));
                 }
                 if DIAGNOSTIC && let Some((trace, frame)) = self.trace {
@@ -383,6 +385,9 @@ impl ContextState<'_> {
                 if let Some(probe) = self.probe {
                     probe.order.borrow_mut().push((view, draw.source));
                     probe.gpu.begin(list);
+                }
+                if DIAGNOSTIC && let Some((trace, _)) = self.trace {
+                    trace.draw();
                 }
                 list.DrawIndexedInstanced(
                     draw.ib.SizeInBytes / 4,
@@ -401,13 +406,11 @@ impl ContextState<'_> {
         let p = &self.programs[Pass::SimulateEffects as usize];
         if let Some((trace, _)) = self.trace {
             trace.pass("simulate_particles");
-            trace.bind(self.assets, self.tables.simulate[i], p, 0, true);
-            trace.sprites();
         }
+        let table = self.tables.simulate[i];
         // Buffers decay to COMMON across ExecuteCommandLists calls. The
         // UAV-to-SRV transition orders compute writes before sprite reads.
-        transition(
-            list,
+        self.commands(list).transition(
             &t.sprites,
             D3D12_RESOURCE_STATE_COMMON,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -418,22 +421,27 @@ impl ContextState<'_> {
             list.SetPipelineState(&p.state);
             list.SetComputeRootSignature(&p.root);
             list.SetComputeRootConstantBufferView(p.bindings.camera.unwrap(), self.camera(0));
-            list.SetComputeRootDescriptorTable(p.bindings.srv_table, self.tables.simulate[i].raw);
+            list.SetComputeRootDescriptorTable(p.bindings.srv_table, table.raw);
             list.SetComputeRootDescriptorTable(
                 p.bindings.uav_table.unwrap(),
                 self.tables.particle_output,
             );
+            if let Some((trace, _)) = self.trace {
+                trace.bind(self.assets, table, p, 0, true);
+                trace.sprites();
+                trace.dispatch(&t.sprites);
+            }
             list.Dispatch(jobs, 1, 1);
         }
-        transition(
-            list,
+        self.commands(list).transition(
             &t.sprites,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
         );
     }
     fn shadows(&self, slot: &mut Slot, t: &mut Targets, stamps: bool) {
-        t.sun.set(&slot.list, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        t.sun
+            .set(self.commands(&slot.list), D3D12_RESOURCE_STATE_DEPTH_WRITE);
         viewport(&slot.list, [t.shadow_side; 2]);
         for k in 0..2 {
             self.trace_pass(
@@ -441,12 +449,12 @@ impl ContextState<'_> {
                 &[(Source::Sun.into(), Region::layer(k as u16), CLEAR_DEPTH)],
             );
             let depth = t.dsv.cpu(k);
-            bind(&slot.list, None, Some(depth));
-            clear(&slot.list, depth);
+            self.commands(&slot.list).targets(&[], Some(depth));
+            self.commands(&slot.list).clear_depth(depth);
             self.geometry(&slot.list, Pass::Shadow, 2 + k as usize);
             mark(slot, stamps);
         }
-        t.sun.set(&slot.list, SAMPLED);
+        t.sun.set(self.commands(&slot.list), SAMPLED);
         if !t.lights_ready {
             viewport(&slot.list, [t.shadow_side / 4; 2]);
             for face in 0..12 {
@@ -459,11 +467,11 @@ impl ContextState<'_> {
                     )],
                 );
                 let depth = t.dsv.cpu(2 + face);
-                bind(&slot.list, None, Some(depth));
-                clear(&slot.list, depth);
+                self.commands(&slot.list).targets(&[], Some(depth));
+                self.commands(&slot.list).clear_depth(depth);
                 self.geometry(&slot.list, Pass::Shadow, 4 + face as usize);
             }
-            t.local.set(&slot.list, SAMPLED);
+            t.local.set(self.commands(&slot.list), SAMPLED);
             t.lights_ready = true;
         }
         mark(slot, stamps);
@@ -480,10 +488,10 @@ impl ContextState<'_> {
                 &[(Source::Bounce(i as u8).into(), Region::Whole, CLEAR_COLOUR)],
             );
             let target = &mut t.bounce[i];
-            target.begin(list);
-            bind(list, Some(target.rtv), None);
+            target.begin(self.commands(list));
+            self.commands(list).targets(&[target.rtv], None);
             self.triangle(list, pass, 0, self.tables.light[i]);
-            target.sample(list);
+            target.sample(self.commands(list));
         }
     }
     fn reflect(&self, list: &List, t: &mut Targets) {
@@ -495,17 +503,19 @@ impl ContextState<'_> {
                 (Key::ReflectionDepth, Region::Whole, CLEAR_DEPTH),
             ],
         );
-        t.reflection.begin(list);
+        t.reflection.begin(self.commands(list));
         let depth = t.dsv.cpu(MIRROR_DEPTH);
-        bind(list, Some(t.reflection.rtv), Some(depth));
-        clear(list, depth);
+        self.commands(list)
+            .targets(&[t.reflection.rtv], Some(depth));
+        self.commands(list).clear_depth(depth);
         self.geometry(list, Pass::Reflection, 1);
         self.triangle(list, Pass::ReflectionSky, 1, self.tables.sky);
-        t.reflection.sample(list);
+        t.reflection.sample(self.commands(list));
     }
     fn main(&self, list: &List, t: &mut Targets) {
         viewport(list, t.size);
-        t.depth.set(list, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        t.depth
+            .set(self.commands(list), D3D12_RESOURCE_STATE_DEPTH_WRITE);
         self.trace_pass(
             "main",
             &[
@@ -513,7 +523,7 @@ impl ContextState<'_> {
                 (Source::Depth.into(), Region::Whole, CLEAR_DEPTH),
             ],
         );
-        t.msaa.begin(list);
+        t.msaa.begin(self.commands(list));
         let depth = t.dsv.cpu(MAIN_DEPTH);
         if let Some(history) = &mut t.history {
             let motion = &mut history.motion;
@@ -521,30 +531,28 @@ impl ContextState<'_> {
             if let Some((trace, _)) = self.trace {
                 trace.access(Source::Motion, Region::Whole, CLEAR_COLOUR);
             }
-            motion.begin(list);
-            // SAFETY: Full-size 4x MSAA targets are in render-target state.
-            unsafe {
-                list.OMSetRenderTargets(2, Some(targets.as_ptr()), false, Some(&depth));
-            }
+            motion.begin(self.commands(list));
+            self.commands(list).targets(&targets, Some(depth));
         } else {
-            bind(list, Some(t.msaa.rtv), Some(depth));
+            self.commands(list).targets(&[t.msaa.rtv], Some(depth));
         }
-        clear(list, depth);
+        self.commands(list).clear_depth(depth);
         self.geometry(list, Pass::Scene, 0);
         if let Some(history) = &mut t.history {
             let motion = &mut history.motion;
-            bind(list, Some(t.msaa.rtv), Some(depth));
-            motion.sample(list);
+            self.commands(list).targets(&[t.msaa.rtv], Some(depth));
+            motion.sample(self.commands(list));
         }
         self.triangle(list, Pass::Sky, 0, self.tables.sky);
     }
     fn resolve(&self, list: &List, t: &mut Targets, sprites: u32) {
         t.depth.set(
-            list,
+            self.commands(list),
             D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
         );
         if sprites > 0 {
-            bind(list, Some(t.msaa.rtv), Some(t.dsv.cpu(EMBER_DEPTH)));
+            self.commands(list)
+                .targets(&[t.msaa.rtv], Some(t.dsv.cpu(EMBER_DEPTH)));
             let p = self.graphics(list, Pass::Embers, 0);
             self.trace_pass(
                 "draw_particles",
@@ -553,13 +561,13 @@ impl ContextState<'_> {
                     (Source::Depth.into(), Region::Whole, DEPTH_TEST),
                 ],
             );
-            if let Some((trace, _)) = self.trace {
-                trace.bind(self.assets, self.tables.fire, p, 0, false);
-            }
+            self.bind_graphics::<true>(list, p, 0, self.tables.fire);
             // SAFETY: DSV is read-only while the pixel shader samples its
             // depth. The compute stage initialized each admitted sprite.
             unsafe {
-                list.SetGraphicsRootDescriptorTable(p.bindings.srv_table, self.tables.fire.raw);
+                if let Some((trace, _)) = self.trace {
+                    trace.draw();
+                }
                 list.DrawInstanced(6, sprites, 0, 0);
             }
         }
@@ -570,19 +578,20 @@ impl ContextState<'_> {
                 (Source::Hdr.into(), Region::Whole, RESOLVE_TO),
             ],
         );
-        t.msaa.image.set(list, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
-        t.hdr.set(list, D3D12_RESOURCE_STATE_RESOLVE_DEST);
-        // SAFETY: Equal extents, typed RGBA16F, four samples into one.
-        unsafe {
-            list.ResolveSubresource(&t.hdr.texture.raw, 0, &t.msaa.image.texture.raw, 0, HDR);
-        }
-        t.hdr.set(list, SAMPLED);
+        t.msaa
+            .image
+            .set(self.commands(list), D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+        t.hdr
+            .set(self.commands(list), D3D12_RESOURCE_STATE_RESOLVE_DEST);
+        self.commands(list)
+            .resolve(&t.hdr.texture.raw, &t.msaa.image.texture.raw);
+        t.hdr.set(self.commands(list), SAMPLED);
     }
     fn history(&self, list: &List, output: &mut targets::Colour, table: Handle) {
-        output.begin(list);
-        bind(list, Some(output.rtv), None);
+        output.begin(self.commands(list));
+        self.commands(list).targets(&[output.rtv], None);
         self.triangle(list, Pass::Accumulate, 0, table);
-        output.sample(list);
+        output.sample(self.commands(list));
     }
     fn scatter(&self, list: &List, t: &mut Targets) {
         viewport(list, t.half);
@@ -590,10 +599,10 @@ impl ContextState<'_> {
             "scatter",
             &[(Source::Glow.into(), Region::Whole, CLEAR_COLOUR)],
         );
-        t.glow.begin(list);
-        bind(list, Some(t.glow.rtv), None);
+        t.glow.begin(self.commands(list));
+        self.commands(list).targets(&[t.glow.rtv], None);
         self.triangle(list, Pass::Scatter, 0, self.post.scatter);
-        t.glow.sample(list);
+        t.glow.sample(self.commands(list));
     }
     fn finish(
         &self,
@@ -608,10 +617,10 @@ impl ContextState<'_> {
                 "film",
                 &[(Source::Film.into(), Region::Whole, CLEAR_COLOUR)],
             );
-            t.film.begin(list);
-            bind(list, Some(t.film.rtv), None);
+            t.film.begin(self.commands(list));
+            self.commands(list).targets(&[t.film.rtv], None);
             self.triangle(list, Pass::Film, 0, self.post.develop);
-            t.film.sample(list);
+            t.film.sample(self.commands(list));
         }
         let back = if let Some(surface) = surface {
             Some(surface.current()?.context("Surface suspended")?)
@@ -621,10 +630,9 @@ impl ContextState<'_> {
         self.trace_pass(if lens { "focus" } else { "finish" }, &[]);
         let output = if let Some(b) = back {
             if let Some((trace, _)) = self.trace {
-                trace.back_buffer(&b.resource);
+                trace.back_buffer(&b.resource, b.rtv);
             }
-            transition(
-                list,
+            self.commands(list).transition(
                 &b.resource,
                 D3D12_RESOURCE_STATE_PRESENT,
                 D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -635,10 +643,10 @@ impl ContextState<'_> {
             if let Some((trace, _)) = self.trace {
                 trace.access(Key::Offscreen, Region::Whole, CLEAR_COLOUR);
             }
-            dest.begin(list);
+            dest.begin(self.commands(list));
             dest.rtv
         };
-        bind(list, Some(output), None);
+        self.commands(list).targets(&[output], None);
         if lens {
             self.triangle(list, Pass::Focus, 0, self.tables.focus);
         } else {
@@ -649,12 +657,12 @@ impl ContextState<'_> {
                 "prepare_present",
                 &[(Key::BackBuffer, Region::Whole, PRESENT)],
             );
-            transition(
-                list,
+            self.commands(list).transition(
                 &b.resource,
                 D3D12_RESOURCE_STATE_RENDER_TARGET,
                 D3D12_RESOURCE_STATE_PRESENT,
             );
+            self.commands(list).present(&b.resource);
         }
         Ok(())
     }
@@ -769,16 +777,9 @@ pub(super) fn record(
             );
         }
         let output = t.output.as_mut().context("Missing offscreen output")?;
-        output
-            .image
-            .set(&slot.list, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        Ok(Some(transfer::readback(
-            d,
-            &slot.list,
-            &output.image.texture.raw,
-            0,
-            1,
-        )?))
+        let commands = ctx.commands(&slot.list);
+        output.image.set(commands, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        Ok(Some(commands.readback(d, &output.image.texture.raw)?))
     } else {
         Ok(None)
     }

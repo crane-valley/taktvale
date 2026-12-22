@@ -144,10 +144,12 @@ completion on every relevant queue.
 ### Render graph and shaders
 
 [Inspect the native forest graph](direct-forest.md#inspect-a-command-graph)
-to see range dependencies in a recorded frame. The observer validates
-the declared uses in submission order. The recorder still emits its own
-barriers. Compare the two through an independent transition trace before
-using generated barriers for execution.
+to see range dependencies in a recorded frame. [Target transition
+checks](direct-forest.md#verify-target-transitions) compare observed
+legacy barriers with the states required at each tracked command.
+The recorder still emits its own barriers. Extend coverage to physical
+page ranges and compare a generated schedule against the observed
+intervals before using it for execution.
 
 Describe passes with explicit reads and writes. Track synchronization
 scope, access, layout and subresource range independently. Compute

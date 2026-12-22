@@ -80,7 +80,7 @@ enum Mode {
 pub(super) struct Usage {
     scope: &'static str,
     access: &'static str,
-    layout: Layout,
+    pub(super) layout: Layout,
     mode: Mode,
 }
 
@@ -345,6 +345,39 @@ impl Graph {
         self.use_count += 1;
         pass.uses.push(access);
         Ok(())
+    }
+
+    pub fn pass_count(&self) -> usize {
+        self.passes.len()
+    }
+
+    pub fn initial(&self, id: Id) -> Option<Layout> {
+        self.resources.get(id)?.initial_layout
+    }
+
+    pub fn declarations(&self) -> impl Iterator<Item = (Id, Id, Region, Usage)> + '_ {
+        self.passes.iter().enumerate().flat_map(|(p, pass)| {
+            pass.uses
+                .iter()
+                .map(move |u| (p, u.resource, u.region, u.usage))
+        })
+    }
+
+    pub fn labels(&self) -> Value {
+        let labels = |id: Id, name: &str| json!({"id":id,"name":name});
+        let passes: Vec<_> = self
+            .passes
+            .iter()
+            .enumerate()
+            .map(|(i, p)| labels(i, p.name))
+            .collect();
+        let resources: Vec<_> = self
+            .resources
+            .iter()
+            .enumerate()
+            .map(|(i, r)| labels(i, &r.name))
+            .collect();
+        json!({"version":1,"queue":"direct","passes":passes,"resources":resources})
     }
 
     pub fn report(&self) -> Result<Value> {

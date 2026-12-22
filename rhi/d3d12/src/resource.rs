@@ -77,6 +77,16 @@ pub(crate) fn transition(
     before: D3D12_RESOURCE_STATES,
     after: D3D12_RESOURCE_STATES,
 ) {
+    observe_transition(list, res, before, after, |_, _, _, _| {});
+}
+
+pub(crate) fn observe_transition(
+    list: &ID3D12GraphicsCommandList,
+    res: &ID3D12Resource,
+    before: D3D12_RESOURCE_STATES,
+    after: D3D12_RESOURCE_STATES,
+    observe: impl FnOnce(&ID3D12Resource, u32, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES),
+) {
     if before == after {
         return;
     }
@@ -97,6 +107,12 @@ pub(crate) fn transition(
     unsafe {
         list.ResourceBarrier(std::slice::from_ref(&barrier));
         let transition = &mut *barrier.Anonymous.Transition;
-        ManuallyDrop::drop(&mut transition.pResource);
+        let raw = ManuallyDrop::take(&mut transition.pResource).expect("Transition resource");
+        observe(
+            &raw,
+            transition.Subresource,
+            transition.StateBefore,
+            transition.StateAfter,
+        );
     }
 }
