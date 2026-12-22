@@ -170,6 +170,30 @@ impl Room {
         })
     }
 
+    /// Translate the entire layout so its spawn is at the requested world position.
+    /// This constructs a fresh room before play. The route and rules stay local to
+    /// the layout, and all authored points must fit in the destination world.
+    pub fn relocated(&self, spawn: Position) -> Result<Self, Reject> {
+        let delta = spawn.delta_from(self.spawn.feet());
+        let translate = |point| {
+            Position::new(point)?
+                .checked_offset(delta)
+                .map(Position::world)
+        };
+        let mut scene = self.scene.clone();
+        let [x, _, z] = scene.spawn;
+        scene.return_y = translate([x, scene.return_y, z])?[1];
+        scene.spawn = spawn.world();
+        for solid in &mut scene.solids {
+            solid.min = translate(solid.min)?;
+            solid.max = translate(solid.max)?;
+        }
+        for beacon in &mut scene.beacons {
+            beacon.at = translate(beacon.at)?;
+        }
+        Self::new(scene)
+    }
+
     pub fn scene(&self) -> &Scene {
         &self.scene
     }
