@@ -1,13 +1,14 @@
 //! Render only confirmed poses. A change in camera district replaces the
 //! static mesh. Consecutive shots in the same district share one stage.
 use crate::{
+    album::{image_name, notes},
     camera::{Frame, Script, vector},
     create, digest,
     terrain::Chart,
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
-use std::{fmt::Write, fs, path::Path};
+use std::{fs, path::Path};
 use taktvale_action::wilds::network::record::Recording;
 use taktvale_bellback::{
     math::{Lens, V, Y, Z},
@@ -142,6 +143,7 @@ pub(super) fn photograph(
     script: &Script,
     dir: &Path,
     debug: bool,
+    assignment: Option<(&crate::Brief, &[u8])>,
 ) -> Result<Value> {
     ensure!(!dir.try_exists()?, "Choose a new directory");
     let art = Book::new()?;
@@ -156,14 +158,6 @@ pub(super) fn photograph(
         &serde_json::to_vec_pretty(script)?,
     )?;
     let summary = film.summary();
-    let mut report = format!(
-        "# Ridgewater field notes\n\nTraveler {} · {} × {} · {} views\n\n[Camera](camera.json) · [Observation](route.rwv) · [Manifest](manifest.json)\n\nView history `{}`\n",
-        film.slot() + 1,
-        script.size[0],
-        script.size[1],
-        script.cues.len(),
-        summary["history_sha256"].as_str().unwrap()
-    );
     for (i, cue) in script.cues.iter().enumerate() {
         let image = script.frame(film, cue, &art)?;
         if current.as_ref().is_none_or(|r| r.chart != image.chart) {
@@ -196,24 +190,9 @@ pub(super) fn photograph(
         district.stage.set_ground_contacts(&contacts)?;
         let pixels = district.stage.capture_posed(&view, pose)?;
         let timing = district.stage.timings().unwrap();
-        let name = format!("view-{:02}-{:05}.png", i + 1, cue.tick);
+        let name = image_name(i, cue.tick);
         let png = save(&dir.join(&name), script.size, &pixels)?;
         let mut row = image.report;
-        let who = &row["subject"];
-        let kind = who["kind"].as_str().unwrap();
-        let motion = who["motion"].as_str().unwrap();
-        writeln!(
-            report,
-            "\n## View {} · tick {}\n\n{} {} · {} · XZ `{}`\n\n![{} at tick {}]({name})",
-            i + 1,
-            cue.tick,
-            kind,
-            cue.subject,
-            motion,
-            who["at"],
-            kind,
-            cue.tick
-        )?;
         row["png_sha256"] = png.into();
         row["rgba_sha256"] = digest(&pixels).into();
         row["file"] = name.into();
@@ -223,15 +202,27 @@ pub(super) fn photograph(
         rows.push(row);
     }
     passes.push(current.unwrap().finish()?);
-    create(&dir.join("REPORT.md"), report.as_bytes())?;
-    let manifest = json!({"version":1,"record":summary,"sha256":digest(data),"camera":script,"frames":rows,
+    create(
+        &dir.join("REPORT.md"),
+        notes::markdown(film, script, &rows)?.as_bytes(),
+    )?;
+    create(
+        &dir.join("index.html"),
+        notes::folio(film, script, &rows)?.as_bytes(),
+    )?;
+    let mut manifest = json!({"version":2,"record":summary,"sha256":digest(data),"camera":script,"frames":rows,
         "debug":debug,"shader":shader["artifact_identity"],"passes":passes,
         "executable_sha256":digest(&fs::read(std::env::current_exe()?)?)});
+    if let Some((brief, source)) = assignment {
+        manifest["assignment"] = brief.check(film, script, &rows)?;
+        manifest["brief_sha256"] = digest(source).into();
+        create(&dir.join("brief.json"), source)?;
+    }
     create(
         &dir.join("manifest.json"),
         &serde_json::to_vec_pretty(&manifest)?,
     )?;
     Ok(
-        json!({"ok":true,"record":summary,"passes":passes.len(),"frames":rows.len(),"report":"REPORT.md"}),
+        json!({"ok":true,"record":summary,"passes":passes.len(),"frames":rows.len(),"report":"REPORT.md","album":"index.html"}),
     )
 }

@@ -1,0 +1,28 @@
+* { box-sizing: border-box }
+:root { color-scheme: dark; background: #0c1717; color: #f3efdd; font: 16px/1.5 "Segoe UI", system-ui, sans-serif }
+body { width: min(93%, 1440px); margin: 0 auto; padding: 34px 0 64px }
+header, footer { border-top: 1px solid #55706a }
+.mast, .details, figcaption { display: flex; align-items: baseline; gap: 14px }
+.mast, .details { justify-content: space-between; flex-wrap: wrap; padding-top: 14px }
+.mast, .no { letter-spacing: .18em; text-transform: uppercase; font-size: 13px; color: #dcb77c }
+h1 { font: 400 clamp(3rem, 9vw, 7.5rem)/1 Georgia, serif; margin: .34em 0 .05em; letter-spacing: -.05em }
+.details, footer, .time, small { color: #afc6bf; font-size: 14px; font-variant-numeric: tabular-nums }
+main { display: grid; gap: clamp(1rem, 2vw, 2rem); margin: 1.75rem 0 2.75rem }
+figure { margin: 0; min-width: 0 }
+a { color: inherit; text-underline-offset: .2em }
+figure a, img { display: block }
+img { width: 100%; height: auto; background: #1e302f }
+figcaption { padding: .75rem .1rem }
+strong { font: 400 clamp(1.28rem, 1.75vw, 1.75rem)/1.2 Georgia, serif; text-transform: capitalize }
+small { display: block; font-size: 13px }
+.time { text-align: right; margin-left: auto }
+footer { padding-top: 1rem }
+@media (min-width: 880px) {
+  main { grid-template-columns: 1fr 1fr }
+  figure:only-child, figure:last-child:nth-child(odd) { grid-column: 1 / -1 }
+}
+@media print {
+  :root { background: white; color: black }
+  figure { break-inside: avoid }
+  .details, .no, small, .time { color: #394441 }
+}

@@ -11,6 +11,10 @@ opt-in Windows forest player with its pinned CC0 library. Use the
 dedicated `--fir-creek PACK NEW_DIRECTORY` mode by itself. Compact,
 detailed and studio builds skip this feature and its data.
 
+The standalone [Ridgewater kit](ridgewater-kit.md) takes photographs of
+wildlife from a recording. Give an agent an ordered set of animal behaviors,
+then inspect or change the camera plan and verify a retake.
+
 ## Blade workshop
 
 Build a self-contained [attack lesson](../viewer/examples/playkit/WORKSHOP.md)

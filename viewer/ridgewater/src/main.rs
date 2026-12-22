@@ -13,7 +13,9 @@ use taktvale_action::wilds::{
 };
 use taktvale_bellback::{math, mesh};
 
+mod album;
 mod camera;
+use camera::brief::Brief;
 #[path = "../../src/expedition/blade.rs"]
 mod grove;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -21,6 +23,10 @@ mod photo;
 mod terrain;
 
 fn bytes(path: &str, limit: usize) -> Result<Vec<u8>> {
+    read_limited(Path::new(path), limit)
+}
+
+fn read_limited(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(path)?
         .take(limit as u64 + 1)
@@ -41,6 +47,31 @@ fn digest(data: &[u8]) -> String {
 }
 
 fn run(args: &[String]) -> Result<Value> {
+    match args {
+        [op] if op == "--help" || op == "help" => {
+            return Ok(json!({
+                "ok":true,"tool":"taktvale-ridgewater","photography":cfg!(all(windows,target_arch="x86_64")),
+                "observation":["reference PLAN SLOT START STOP NEW_FILE","inspect FILE","verify FILE","scout FILE TICK"],
+                "planning":["compose FILE BRIEF","track FILE ID TICKS_CSV","check FILE SCRIPT [BRIEF]"],
+                "capture":["shoot FILE BRIEF NEW_DIRECTORY [--debug]","photo FILE SCRIPT NEW_DIRECTORY [--debug]"],
+                "review":["audit ALBUM [BRIEF]","compare ORIGINAL RETAKE"],
+                "brief":serde_json::from_str::<Value>(include_str!("../examples/river-bank.json"))?,
+                "kinds":["hart","hare","boar","traveller"],"motions":["rest","walk","flee"],
+                "limits":{"shots":[1,8],"radius_m":[1,37],"min_gap_ticks":[1,36000],"optional_brief_fields":["subject"],"optional_shot_fields":["from","through"]}
+            }));
+        }
+        [op, dir, rest @ ..] if op == "audit" && rest.len() <= 1 => {
+            let brief = rest
+                .first()
+                .map(|path| Brief::read(&bytes(path, 4096)?))
+                .transpose()?;
+            return album::audit(Path::new(dir), brief.as_ref());
+        }
+        [op, left, right] if op == "compare" => {
+            return album::compare(Path::new(left), Path::new(right));
+        }
+        _ => {}
+    }
     if let [op, route, slot, start, stop, file] = args
         && op == "reference"
     {
@@ -54,7 +85,7 @@ fn run(args: &[String]) -> Result<Value> {
     }
     let [op, path, rest @ ..] = args else {
         bail!(
-            "Expected reference PLAN SLOT START STOP NEW_FILE, inspect FILE, verify FILE, scout FILE TICK, track FILE ID TICKS, check FILE SCRIPT or photo FILE SCRIPT NEW_DIRECTORY [--debug]"
+            "Expected reference PLAN SLOT START STOP NEW_FILE, inspect FILE, verify FILE, scout FILE TICK, compose FILE BRIEF, track FILE ID TICKS, check FILE SCRIPT [BRIEF], shoot FILE BRIEF NEW_DIRECTORY [--debug], photo FILE SCRIPT NEW_DIRECTORY [--debug], audit ALBUM [BRIEF] or compare ORIGINAL RETAKE"
         );
     };
     let data = bytes(path, record::MAX_BYTES)?;
@@ -76,13 +107,42 @@ fn run(args: &[String]) -> Result<Value> {
             id.parse()?,
             ticks,
         )?)?),
-        ("check", [script]) => {
+        ("compose", [path]) => Ok(serde_json::to_value(
+            Brief::read(&bytes(path, 4096)?)?.compose(&film)?,
+        )?),
+        ("check", [script, rest @ ..]) if rest.len() <= 1 => {
             let shots = camera::Script::read(&film, &bytes(script, 16 * 1024)?)?;
-            shots.inspect(&film)
+            let mut report = shots.inspect(&film)?;
+            if let [path] = rest {
+                let brief = Brief::read(&bytes(path, 4096)?)?;
+                report["assignment"] =
+                    brief.check(&film, &shots, report["frames"].as_array().unwrap())?;
+            }
+            Ok(report)
+        }
+        ("shoot", [path, dir, flags @ ..]) if flags.is_empty() || flags == ["--debug"] => {
+            let source = bytes(path, 4096)?;
+            let brief = Brief::read(&source)?;
+            let script = brief.compose(&film)?;
+            photograph(
+                &film,
+                &data,
+                &script,
+                Path::new(dir),
+                !flags.is_empty(),
+                Some((&brief, &source)),
+            )
         }
         ("photo", [script, dir, flags @ ..]) if flags.is_empty() || flags == ["--debug"] => {
             let script = camera::Script::read(&film, &bytes(script, 16 * 1024)?)?;
-            photograph(&film, &data, &script, Path::new(dir), !flags.is_empty())
+            photograph(
+                &film,
+                &data,
+                &script,
+                Path::new(dir),
+                !flags.is_empty(),
+                None,
+            )
         }
         _ => bail!("Unknown operation or arguments"),
     }
@@ -92,7 +152,14 @@ fn run(args: &[String]) -> Result<Value> {
 use photo::photograph;
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
-fn photograph(_: &Recording, _: &[u8], _: &camera::Script, _: &Path, _: bool) -> Result<Value> {
+fn photograph(
+    _: &Recording,
+    _: &[u8],
+    _: &camera::Script,
+    _: &Path,
+    _: bool,
+    _: Option<(&Brief, &[u8])>,
+) -> Result<Value> {
     bail!("Photography requires Windows x64 and D3D12")
 }
 

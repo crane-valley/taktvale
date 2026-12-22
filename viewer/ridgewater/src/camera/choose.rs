@@ -115,10 +115,22 @@ fn angle(chart: Chart, view: &View, subject: Actor, previous: Option<V>) -> Resu
 }
 
 pub fn track(film: &Recording, id: u64, ticks: &str) -> Result<Script> {
+    follow(
+        film,
+        id,
+        ticks.split(',').map(|t| t.parse().map_err(Into::into)),
+    )
+}
+
+pub(super) fn follow(
+    film: &Recording,
+    id: u64,
+    ticks: impl Iterator<Item = Result<u32>>,
+) -> Result<Script> {
     let mut cues = Vec::new();
     let mut last = None;
-    for t in ticks.split(',') {
-        let tick = t.parse()?;
+    for tick in ticks {
+        let tick = tick?;
         ensure!(
             cues.len() < 8 && cues.last().is_none_or(|c: &Cue| c.tick < tick),
             "Choose one to eight increasing ticks"

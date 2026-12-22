@@ -179,6 +179,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
                             name,
                             "taktvale-fir-creek"
                                 | "taktvale-crossing"
+                                | "taktvale-ridgewater"
                                 | "taktvale-bellback"
                                 | "taktvale-d3d12"
                                 | "taktvale-forest-shaders"

@@ -9,6 +9,10 @@ The command-line tool can also make a reference recording from the original
 route. This is useful for preparing shots before a trip and for comparing
 what the host sent. Reference and received files carry different provenance.
 
+Use the [Ridgewater field kit](ridgewater-kit.md) to start with an
+assignment such as finding the same animal resting, walking and fleeing.
+The kit includes a recording and a complete camera plan.
+
 ## Make a field report
 
 Run these commands from the project root in PowerShell 7. Use a new output
@@ -32,9 +36,9 @@ $Plan = 'action/examples/ridgewater.json'
 & $Camera photo sample.rwv dusk.json Album
 ```
 
-Open `Album/REPORT.md` to see the hart at rest, walking and then fleeing.
+Open `Album/index.html` or `Album/REPORT.md` to see the hart at rest, walking and then fleeing.
 The album includes the original observation, a normalized camera plan,
-PNG files and a manifest. A complete run writes `manifest.json` last.
+PNG files, a local contact sheet and a manifest. A complete run writes `manifest.json` last.
 On a failed write or capture, keep the incomplete directory for diagnosis
 and use a fresh path on retry. No files are overwritten.
 
@@ -75,6 +79,12 @@ if ($Before.tick -ne $After.tick -or
     ($Before.subject | ConvertTo-Json) -cne ($After.subject | ConvertTo-Json) -or
     $Before.rgba_sha256 -ceq $After.rgba_sha256) { throw 'Check the retake' }
 ```
+
+For a full comparison, run `& $Camera compare Album Wide`. It checks the
+recordings, geometry reports and decoded images first. Look for one matching
+shot, from view four to view one, and a single `fov_y` change. The
+[assignment guide](ridgewater-kit.md#read-the-evidence) describes what
+the tool can establish.
 
 Keep the subject ID and tick to compare a costume, light or camera edit.
 Use `inspect` to find available boundaries and `scout` to find subjects

@@ -136,3 +136,68 @@ fn reject_wrong_route_missing_subject_and_invalid_cameras_before_output() {
     fs::write(trip.0.join("damaged.rwv"), packet).unwrap();
     trip.run(&["verify", "damaged.rwv"], 2);
 }
+
+fn assignment() -> Value {
+    serde_json::from_str(include_str!("../examples/river-bank.json")).unwrap()
+}
+#[test]
+fn compose_and_check_the_assignment_without_an_actor_id() {
+    let trip = Trip::new("dusk brief");
+    trip.record();
+    trip.write("brief.json", &assignment());
+    let camera = trip.run(&["compose", "trip.rwv", "brief.json"], 0);
+    let direct = trip.run(
+        &["track", "trip.rwv", "2148008960", "0,12,36,108,138,205"],
+        0,
+    );
+    assert_eq!(camera, direct);
+    trip.write("camera.json", &camera);
+    let check = trip.run(&["check", "trip.rwv", "camera.json", "brief.json"], 0);
+    let result = &check["assignment"];
+    assert_eq!(result["subject"], 2148008960u64);
+    assert_eq!(result["matched"][3], json!({"tick":108,"motion":"flee"}));
+    let mut offscreen = camera.clone();
+    offscreen["cues"][1]["aim_m"] = json!([0, 3.95, 0]);
+    offscreen["cues"][1]["fov_y"] = json!(12);
+    trip.write("other.json", &offscreen);
+    let outside = trip.run(&["check", "trip.rwv", "other.json", "brief.json"], 2);
+    assert!(outside["error"].as_str().unwrap().contains("/shots/1"));
+    let mut replacement = camera;
+    replacement["cues"][2]["subject"] = json!(1);
+    replacement["cues"][2]["eye_m"] = json!([1, 7, 1]);
+    trip.write("other.json", &replacement);
+    let changed = trip.run(&["check", "trip.rwv", "other.json", "brief.json"], 2);
+    assert!(changed["error"].as_str().unwrap().contains("/shots/2"));
+}
+#[test]
+fn diagnose_unsatisfied_and_invalid_assignments() {
+    let trip = Trip::new("bad brief");
+    trip.record();
+    let mut short = assignment();
+    short["shots"][5]["from"] = json!(206);
+    trip.write("brief.json", &short);
+    let error = trip.run(&["compose", "trip.rwv", "brief.json"], 2);
+    assert!(error["error"].as_str().unwrap().contains("prefix 5 of 6"));
+    for (key, new) in [
+        ("version", json!(2)),
+        ("unknown", json!("hart")),
+        ("radius_m", json!(0)),
+        ("radius_m", json!(38)),
+        ("kind", json!("badger")),
+        ("subject", json!(1)),
+        ("min_gap_ticks", json!(0)),
+        ("min_gap_ticks", json!(500)),
+        ("shots", json!([])),
+        ("shots", json!([{"motion":"walk","from":25,"through":24}])),
+        ("shots", json!([{"motion":"walk","through":36001}])),
+        ("shots", json!([{"motion":"walk","through":0,"from":0}])),
+        ("shots", json!([{"motion":"fly"}])),
+        ("shots", json!([{"motion":"walk","until":60}])),
+        ("shots", json!([["rest", null, null]])),
+    ] {
+        let mut next = assignment();
+        next[key] = new;
+        trip.write("brief.json", &next);
+        trip.run(&["compose", "trip.rwv", "brief.json"], 2);
+    }
+}

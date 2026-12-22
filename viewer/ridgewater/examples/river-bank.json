@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "kind": "hart",
+  "radius_m": 37,
+  "min_gap_ticks": 12,
+  "shots": [
+    { "motion": "rest" },
+    { "motion": "walk" },
+    { "motion": "walk", "from": 35 },
+    { "motion": "flee", "from": 105 },
+    { "motion": "flee", "from": 135 },
+    { "motion": "flee", "from": 205 }
+  ]
+}
