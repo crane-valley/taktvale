@@ -91,7 +91,7 @@ mod tests {
         ] {
             scene.route[2].jump = jump;
             let room = Room::new(scene.clone())?;
-            assert!(crate::lotus::matches(&room));
+            assert_eq!(crate::lotus::origin(&room), Some([0; 3]));
             let mut play = Play::new(&room);
             let mut trace = initial(&play)?;
             let mut returns = 0;
@@ -106,7 +106,7 @@ mod tests {
             assert_eq!(format!("{:x}", trace.finalize()), digest);
         }
         scene.beacons[0].at[0] += 1;
-        assert!(!crate::lotus::matches(&Room::new(scene)?));
+        assert_eq!(crate::lotus::origin(&Room::new(scene)?), None);
         Ok(())
     }
 }

@@ -43,6 +43,46 @@ A tick inspection returns the two states, input, ordered contacts, touched
 boxes and goal events without requiring later goals to succeed. Invalid
 scenes, out-of-range ticks and overflows return 2.
 
+## Place a room in the world
+
+Set the **absolute spawn** with `room3 place X Y Z [FIRST_TICK]`. Give
+three signed integers in units of 1/4096 m. Supply the room on stdin or use
+`--sample`. This PowerShell example moves the spawn to (1000 km, 0, −1000 km)
+and starts the third input at world tick 2³².
+
+```powershell
+$placed = taktvale --read-only room3 place 4096000000 0 -4096000000 4294967294 --sample | ConvertFrom-Json
+$scene = $placed.scene | ConvertTo-Json -Depth 12 -Compress
+$scene | taktvale --read-only room3 run
+$scene | taktvale --read-only room3 inspect 134
+$feet = $placed.world.final_feet
+taktvale-3d --wind gale wind world-probe $placed.world.end_tick @feet
+```
+
+All 306 inputs keep their local tick numbers. Expect the same step at 28,
+wall at 134 and three pickups. The optional [wind diagnostic](wind.md#probe-a-long-running-world)
+samples the final feet at world boundary `"4294967600"`. Only the last command
+uses the viewer binary. To capture the placed room, save `$scene` as UTF-8
+without a BOM and pass it to the [player](lantern-player.md#play-and-record).
+
+The response includes the source layout ID, the translated scene and its
+ordinary `run` report. Subtract `world.translation_units` from absolute
+points to compare them with the source. The layout and trajectory hashes
+still include absolute positions. Place the room back at the original
+spawn to recover the source hashes. The scene stays at version 1.
+
+The optional world clock defaults to zero. Use canonical unsigned decimal
+strings for `world.first_tick` (inclusive) and `world.end_tick` (exclusive)
+to preserve the full 64 bits. The interval covers one continuous run.
+Store it separately if you need it again. Replaying the scene alone starts
+the local clock at zero.
+
+Placement checks all solids, beacons, the return plane, the compact scene
+size, the clock interval and the entire route before returning a scene.
+A bad layout, an overflowing movement or an unrepresentable final boundary
+returns 2. A valid placement returns 0 even if `run.complete` is false.
+Replaying that missed objective with `room3 run` returns 3.
+
 ## Motion contract
 
 Use right-handed XYZ coordinates with Y up. The input to a room uses absolute

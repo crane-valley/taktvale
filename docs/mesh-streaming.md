@@ -71,8 +71,10 @@ memory while building the file.
 An opt-in local archive replaces static presentation geometry for one
 bundled scene. The archive stores a complete base mesh and a table of
 independently addressable detail levels. No archive data enters the host,
-colliders or recorded commands. A hand-edited traversal layout keeps
-using its own solid boxes and cannot use the bundled traversal archives.
+colliders or recorded commands. A uniform shift of the entire island or
+garden keeps the matching archive in local coordinates. A traversal
+layout with different relative geometry uses its own solid boxes and
+cannot use the bundled traversal archives.
 The scene tags are 1 for the encounter, 2 for the island, 3 for the
 [settlement](alder-player.md#stream-the-meadow) and 4 for the
 [garden](lotus-crossing.md). Older readers reject tag 4. Existing tags

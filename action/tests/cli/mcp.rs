@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 65);
+    assert_eq!(tools.len(), 66);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -148,6 +148,14 @@ fn handshake_discovery_and_framing_recover_after_errors() {
             !matches!(name, "taktvale_save" | "taktvale_windup_apply")
         );
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        if name == "taktvale_room3_place" {
+            let schema = &tool["inputSchema"];
+            assert_eq!(schema["required"], json!(["x", "y", "z"]));
+            let axis = &schema["properties"]["x"];
+            assert_eq!(axis["minimum"], -(1_i64 << 49));
+            assert_eq!(axis["maximum"], (1_i64 << 49) - 1);
+            assert_eq!(schema["properties"]["first_tick"]["type"], "string");
+        }
         if name == "taktvale_frontier_compose" {
             let brief = &tool["inputSchema"]["properties"]["expedition_brief"];
             let item = &brief["properties"]["sheet"]["properties"]["cues"]["items"];
@@ -493,6 +501,53 @@ fn room3_uses_the_same_bounded_read_only_routes() {
             c.call(&format!("room3_{op}"), json!({})),
             invoke(&["room3", op], &[], 0)
         );
+    }
+    assert_eq!(
+        c.call(
+            "room3_place",
+            json!({"x":-1,"y":0,"z":1,"first_tick":"4294967294"})
+        ),
+        invoke(
+            &["room3", "place", "-1", "0", "1", "4294967294", "--sample"],
+            &[],
+            0
+        )
+    );
+    let placed = c.call("room3_place", json!({"x":-1,"y":0,"z":1,"scene":scene}));
+    assert_eq!(
+        placed,
+        invoke(
+            &["room3", "place", "-1", "0", "1"],
+            scene.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(
+        placed["world"]["translation_units"],
+        json!([20479, 0, -32767])
+    );
+    assert_eq!(placed["world"]["end_tick"], "306");
+    for (args, code) in [
+        (json!({"x":0,"y":0}), "missing_argument"),
+        (json!({"x":0.5,"y":0,"z":0}), "invalid_argument"),
+        (
+            json!({"x":0,"y":0,"z":0,"first_tick":123}),
+            "invalid_argument",
+        ),
+        (
+            json!({"x":0,"y":0,"z":0,"first_tick":"--sample","scene":scene}),
+            "invalid_world_tick",
+        ),
+        (
+            json!({"x":0,"y":0,"z":0,"first_tick":"18446744073709551615"}),
+            "tick_overflow",
+        ),
+        (
+            json!({"x":0,"y":0,"z":0,"file":"outside"}),
+            "unknown_argument",
+        ),
+    ] {
+        assert_eq!(c.call("room3_place", args)["error"]["code"], code);
     }
     assert_eq!(
         c.call("room3_run", json!({})),

@@ -71,6 +71,15 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
             [op] if op == "compare" && !sample => {
                 return room3::compare(&read_input(input, 2 * MAX_BYTES)?);
             }
+            [op, x, y, z, tail @ ..] if op == "place" && tail.len() <= 1 => {
+                let target = room3::destination([x, y, z])?;
+                let start = room3::first_tick(tail.first().map_or("0", String::as_str))?;
+                return if sample {
+                    room3::place(SAMPLE.as_bytes(), target, start)
+                } else {
+                    room3::place(&read_input(input, MAX_BYTES)?, target, start)
+                };
+            }
             [op] if op == "run" => None,
             [op, tick] if op == "inspect" => {
                 Some(tick.parse().map_err(|_| Fault::new("invalid_tick"))?)
@@ -243,7 +252,7 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     });
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
-            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | crossing (sample [hearth|frostbank|cedar] | brief | compose | schema | run [--sample] | audit [--sample | take] | survey TICK [--sample] | survey take TICK | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare | record TICK [--sample] | extend | playback TICK | retake) | frontier (sample | brief | compose | schema | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare) | wilds (sample | schema | run [--sample] | query) | camp (sample | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
+            "taktvale mcp [--allow-save ID | --allow-apply ID] | taktvale [--read-only] sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | crossing (sample [hearth|frostbank|cedar] | brief | compose | schema | run [--sample] | audit [--sample | take] | survey TICK [--sample] | survey take TICK | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare | record TICK [--sample] | extend | playback TICK | retake) | frontier (sample | brief | compose | schema | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare) | wilds (sample | schema | run [--sample] | query) | camp (sample | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | place X Y Z [FIRST_TICK] [--sample] | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"
         );
     }
     (code, result)
@@ -252,7 +261,8 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
 fn main() -> ExitCode {
     let args = std::env::args_os()
         .skip(1)
-        .take(6)
+        // Retain one argument beyond the longest invocation to reject trailing input.
+        .take(9)
         .map(|s| s.into_string().map_err(|_| Fault::new("usage")))
         .collect::<Result<Vec<_>, _>>();
     if let Ok(args) = &args
