@@ -329,7 +329,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify, or [--project DIR], or [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),

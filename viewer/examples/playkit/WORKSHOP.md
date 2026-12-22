@@ -76,3 +76,57 @@ input. If no height works, read the error before choosing another sample.
 A new contact can change later hits by any player using this weapon.
 Use the result recording for a comparison on the same commands. Use
 its `guide.json` to start a fresh mission with the edited weapon.
+
+## Change the route outcome with a single blade sample
+
+Start with the Cinder Bend reference. Red and blue both hit at
+boundary 917. At the lower of two adjacent blade heights, red hits
+the shell for 21 damage and blue hits it for 13. Raise red's blade
+by one integer unit (1/4096 m). Red now hits the crown for 42.
+Blue's 13 damage is unchanged. Keep the attack window, the four
+routes, cameras and goals.
+
+Run from the extracted Taktvale folder with PowerShell 7 and fresh
+output names. These checks use the CPU.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$tool = '.\taktvale-strike.exe'
+$game = '.\taktvale-bellback.exe'
+& $tool edge heavy Edge 'Cinder Bend/Reference/save.json' | Out-Null
+$held = & $tool bake Edge/outside Lower | ConvertFrom-Json -Depth 100
+$slow = & $game project weapon 'Cinder Bend/Source' Lower Miss | ConvertFrom-Json -Depth 100
+$fix = & $tool aim 917 0 crown Repair Miss/save.json | ConvertFrom-Json -Depth 100
+$fast = & $game project weapon Miss Repair/result Adjusted | ConvertFrom-Json -Depth 100
+& $game project verify Adjusted | Out-Null
+$held.comparison.after | Select-Object boundary, stage, guardian_hp
+$slow.take.expedition_end
+$fix.proposal | Select-Object sample, by
+$fast.take.expedition_end
+```
+
+The fixed recording in `Lower/after.json` stops at boundary 1663 with
+14 guardian HP left. The new guide in `Miss` continues choosing
+commands and delivers at 1701. The correction from 3388 to 3389 at
+sample 1 restores delivery at 1663. To repeat an edit, give the tool
+the new project's `save.json` and choose fresh output directories.
+
+Compare `Miss/index.html`, `Adjusted/index.html` and the two blade paths
+in `Repair/result/index.html`. Use the player to review the same moment
+or play with the edited weapon.
+
+```powershell
+foreach ($take in 'Miss','Adjusted') {
+    $frame = & $game --project $take inspect first-hit | ConvertFrom-Json -Depth 100
+    $frame.checks | Where-Object result -eq hit | ForEach-Object {
+        $_.candidate | Select-Object attacker, zone, damage
+    }
+    & $game --project $take hud 1663 "$take-Delivery.png" | Out-Null
+}
+& $game --project Adjusted play MyTrip.json
+```
+
+The report on stdout includes `weapon.fixed_inputs` for the controlled
+comparison. Each new project also has its own independent, reproducible
+`report.json` for the guide. Both use exact decimal world clocks.

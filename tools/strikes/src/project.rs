@@ -10,7 +10,11 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-use taktvale_action::frontier::{MAX_SAVE, Save, compose};
+use taktvale_action::frontier::{
+    Journal, compose,
+    crew::{Placement, Recording},
+    world::MAX_WORLD_SAVE,
+};
 use taktvale_assets::{Description, Graph, Store};
 
 const CONFIG: usize = 16 * 1024;
@@ -37,8 +41,47 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-fn save(path: &Path) -> Result<Save> {
-    Save::read(&read(path, MAX_SAVE)?).map_err(Error::msg)
+#[derive(Clone)]
+pub struct Original {
+    tape: Recording,
+    placement: Option<Placement>,
+}
+
+impl Original {
+    fn checked(tape: Recording) -> Result<Self> {
+        let placement = match &tape {
+            Recording::Local(plain) => {
+                plain.verify().map_err(Error::msg)?;
+                None
+            }
+            Recording::Placed(world) => {
+                let log = world.verify().map_err(Error::msg)?;
+                Some(Placement {
+                    anchor: log.anchor(),
+                    first_tick: log.first_tick(),
+                })
+            }
+        };
+        Ok(Self { tape, placement })
+    }
+
+    fn read(path: &Path) -> Result<Self> {
+        Self::checked(Recording::read(&read(path, MAX_WORLD_SAVE)?)?)
+    }
+
+    fn clocks(&self, report: &mut Value, after: Option<&Recording>, boundary: Option<u32>) {
+        if let (Recording::Placed(before), Some(place)) = (&self.tape, self.placement) {
+            let mut stamps = json!({"before":before.summary()});
+            if let Some(Recording::Placed(v)) = after {
+                stamps["after"] = v.summary();
+            }
+            // Every reported contact belongs to the verified shared input prefix.
+            if let Some(t) = boundary {
+                stamps["world_tick"] = json!((place.first_tick.0 + u64::from(t)).to_string());
+            }
+            report["world"] = stamps;
+        }
+    }
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -58,21 +101,21 @@ fn directory(path: &Path) -> Result<()> {
     fs::create_dir(path).with_context(|| format!("Choose a new directory: {}", path.display()))
 }
 
-pub fn recording(original: Option<&Path>) -> Result<Save> {
-    let before = if let Some(file) = original {
-        save(file)?
-    } else {
-        let b = compose::example().map_err(Error::msg)?;
-        compose::compose(b.mission, &b.sheet)
-            .map_err(|e| anyhow!("Guide failed: {}", json!(e)))?
-            .save
-    };
-    before.verify().map_err(Error::msg)?;
-    Ok(before)
+pub fn recording(original: Option<&Path>) -> Result<Original> {
+    if let Some(file) = original {
+        return Original::read(file);
+    }
+    let b = compose::example().map_err(Error::msg)?;
+    let save = compose::compose(b.mission, &b.sheet)
+        .map_err(|e| anyhow!("Guide failed: {}", json!(e)))?
+        .save;
+    Original::checked(Recording::Local(save))
 }
 
-pub fn edge(attack: Attack, out: &Path, before: Save) -> Result<Value> {
-    let edge = crate::edge::find(&before, attack)?;
+pub fn edge(attack: Attack, out: &Path, before: Original) -> Result<Value> {
+    let edge = crate::edge::find(before.tape.local(), attack)?;
+    let mut result = json!({"ok":true,"version":1,"attack":attack,"edge":edge});
+    before.clocks(&mut result, None, Some(edge.boundary));
     directory(out)?;
     init(
         attack,
@@ -86,7 +129,6 @@ pub fn edge(attack: Attack, out: &Path, before: Save) -> Result<Value> {
         before,
         Some((edge.sample, edge.outside_by)),
     )?;
-    let result = json!({"ok":true,"version":1,"attack":attack,"edge":edge});
     pretty(&out.join("edge.json"), &result)?;
     Ok(result)
 }
@@ -94,10 +136,10 @@ pub fn edge(attack: Attack, out: &Path, before: Save) -> Result<Value> {
 pub fn init(
     attack: Attack,
     out: &Path,
-    mut before: Save,
+    before: Original,
     edit: Option<(usize, i64)>,
 ) -> Result<Value> {
-    let weapon = attack.weapon(&mut before.mission.weapons);
+    let weapon = attack.current(&before.tape.local().mission.weapons);
     let mut track = attack.init(weapon);
     if let Some((sample, by)) = edit {
         track.shift_height(sample, by);
@@ -109,9 +151,14 @@ pub fn init(
     directory(&author)?;
     write(&author.join("motion.json"), &motion)?;
     pretty(&author.join("settings.json"), &path::settings())?;
-    write(&out.join("original.json"), &serde_json::to_vec(&before)?)?;
+    write(
+        &out.join("original.json"),
+        &serde_json::to_vec(&before.tape)?,
+    )?;
     pretty(&out.join("strike.json"), &track)?;
-    Ok(json!({"ok":true,"version":1,"track":track,"samples":count,"source_inputs":before.tick}))
+    let mut result = json!({"ok":true,"version":1,"track":track,"samples":count,"source_inputs":before.tape.local().tick});
+    before.clocks(&mut result, None, None);
+    Ok(result)
 }
 
 fn inspect(source: &Path, out: &Path, track: &Track) -> Result<Value> {
@@ -147,10 +194,10 @@ pub fn bake(project: &Path, out: &Path, source: Option<&Path>) -> Result<Value> 
         "Use named fields in strike.json"
     );
     track.validate()?;
-    let mut original = save(&project.join("original.json"))?;
+    let original = Original::read(&project.join("original.json"))?;
     let original_path = track
         .attack
-        .weapon(&mut original.mission.weapons)
+        .current(&original.tape.local().mission.weapons)
         .path
         .clone();
     let default = project.join("source");
@@ -163,11 +210,15 @@ pub fn bake(project: &Path, out: &Path, source: Option<&Path>) -> Result<Value> 
         .collect::<Vec<_>>();
     let mut report = json!({"ok":true,"version":1,"asset":provenance,"track":track,"times":baked.times,
         "measured_units":baked.samples,"before_path":original_path,"path":baked.path,"changed_samples":changed});
-    let comparison = replay::compare(&original, track.attack, baked.path)?;
-    let variant = comparison.after;
+    let comparison = replay::compare(original.tape.local(), track.attack, baked.path)?;
+    let variant = Recording::capture(comparison.after, original.placement)?;
+    let first = comparison.report["first_changed_hits"]["boundary"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok());
     report["comparison"] = comparison.report;
+    original.clocks(&mut report, Some(&variant), first);
     let guide = compose::Brief {
-        mission: variant.mission.clone(),
+        mission: variant.local().mission.clone(),
         sheet: compose::Sheet {
             version: 1,
             cues: vec![],
@@ -180,10 +231,18 @@ pub fn bake(project: &Path, out: &Path, source: Option<&Path>) -> Result<Value> 
     );
     let encoded = serde_json::to_vec(&variant)?;
     ensure!(
-        Save::read(&encoded).map_err(Error::msg)? == variant,
+        Recording::read(&encoded)? == variant,
         "Variant did not round-trip"
     );
-    write(&out.join("before.json"), &serde_json::to_vec(&original)?)?;
+    if original.placement.is_some() {
+        let start = Journal::new(guide.mission).map_err(Error::msg)?;
+        let entry = Recording::capture(start, original.placement)?;
+        write(&out.join("start.json"), &serde_json::to_vec(&entry)?)?;
+    }
+    write(
+        &out.join("before.json"),
+        &serde_json::to_vec(&original.tape)?,
+    )?;
     write(&out.join("after.json"), &encoded)?;
     write(&out.join("guide.json"), &briefing)?;
     let encoded = serde_json::to_string(&report)?;
@@ -198,13 +257,14 @@ pub fn bake(project: &Path, out: &Path, source: Option<&Path>) -> Result<Value> 
 }
 
 pub fn aim(
-    before: Save,
+    before: Original,
     input: u32,
     slot: u8,
     zone: taktvale_action::hunt::Zone,
     out: &Path,
 ) -> Result<Value> {
-    let pick = crate::aim::propose(&before, slot, input, zone)?;
+    let source = before.tape.local();
+    let pick = crate::aim::propose(source, slot, input, zone)?;
     directory(out)?;
     let project = out.join("project");
     let baked = out.join("result");
@@ -215,16 +275,22 @@ pub fn aim(
         Some((pick.sample, pick.by)),
     )?;
     let report = bake(&project, &baked, None)?;
-    let after = save(&baked.join("after.json"))?;
-    let corrected = crate::aim::confirm(&pick, &before, &after)?;
-    let result = json!({
+    let edited = Original::read(&baked.join("after.json"))?;
+    ensure!(
+        before.placement == edited.placement,
+        "Placement changed during correction"
+    );
+    let after = edited.tape.local();
+    let corrected = crate::aim::confirm(&pick, source, after)?;
+    let mut result = json!({
         "version":1,"ok":true,"proposal":pick,"confirmed":corrected,
         "first_changed_hits":report["comparison"]["first_changed_hits"],
-        "source_inputs":before.tick,"common_inputs":after.tick,
-        "source_trace":before.trace,"result_trace":after.trace,
+        "source_inputs":source.tick,"common_inputs":after.tick,
+        "source_trace":source.trace,"result_trace":after.trace,
         "project":"project/strike.json","recording":"result/after.json",
         "comparison":"result/index.html"
     });
+    before.clocks(&mut result, Some(&edited.tape), Some(pick.boundary));
     pretty(&out.join("aim.json"), &result)?;
     Ok(result)
 }

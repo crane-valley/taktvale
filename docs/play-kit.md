@@ -32,8 +32,11 @@ a low blade path, an editable repair and both recordings. The build
 finds the height boundary from the installed guide, bakes the miss
 and solves it from the resulting save. After unpacking, the test
 checks both hits with the player, reproduces the solution and compares
-the two recordings, brief, report and path viewer byte for byte. It
-also verifies that the installation did not change.
+the two recordings, brief, report and path viewer byte for byte. The
+[Cinder Bend exercise](expedition-projects.md#apply-a-weapon-edit)
+uses the extracted tools to lower a blade, rebuild the guide, correct
+the hit and verify the resulting project. The builder also verifies
+that the installation did not change.
 
 The usual `--bellback` kit keeps its original selection of binaries.
 The extra authoring tool runs in its own process. No external editor
