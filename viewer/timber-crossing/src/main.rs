@@ -14,6 +14,7 @@ mod mesh;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
+mod party;
 mod scene;
 mod session;
 mod structures;
@@ -33,7 +34,7 @@ use std::{
 };
 use taktvale_action::crossing::{HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | scene | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke) [--plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | scene | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: &str, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -57,6 +58,7 @@ enum Mode {
 struct Launch {
     scene: Scene,
     mode: Mode,
+    party: Option<party::Room>,
     source: Source,
     host: Host,
     start: u32,
@@ -73,7 +75,16 @@ impl Launch {
         let next = |args: &mut dyn Iterator<Item = &str>| -> Result<String> {
             Ok(args.next().context(USAGE)?.to_string())
         };
-        let mode = match args.next() {
+        let mut endpoint = None;
+        let mut mode = match args.next() {
+            Some(op @ ("host" | "join")) => {
+                endpoint = Some(party::Endpoint::parse(
+                    op,
+                    &next(&mut args)?,
+                    &next(&mut args)?,
+                )?);
+                Mode::Play
+            }
             Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
             Some("coverage") => Mode::Coverage(next(&mut args)?.parse()?),
             Some("profile") => Mode::Profile(next(&mut args)?.parse()?, next(&mut args)?.parse()?),
@@ -86,6 +97,8 @@ impl Launch {
         let mut source = None;
         let mut host = Host::Offline;
         let mut start = None;
+        let mut stop = None;
+        let mut background_fps = None;
         let mut seat: Option<u8> = None;
         let mut save = None;
         let (mut resume, mut debug, mut warp, mut path, mut clean) =
@@ -131,6 +144,16 @@ impl Launch {
                         _ => bail!("Choose player, dedicated or offline"),
                     }
                 }
+                "--stop" if matches!(endpoint, Some(party::Endpoint::Host { .. })) => {
+                    stop = Some(next(&mut args)?.parse::<u32>()?)
+                }
+                "--background-fps" if endpoint.is_some() => {
+                    let rate = next(&mut args)?.parse::<u16>()?;
+                    ensure!((1..=10).contains(&rate), "Background FPS outside 1..10");
+                    background_fps = Some(rate);
+                }
+                "--guide" if endpoint.is_some() => {}
+                "--smoke" if endpoint.is_some() => mode = Mode::Smoke,
                 "--start" => start = Some(next(&mut args)?.parse::<u32>()?),
                 "--seat" => seat = Some(next(&mut args)?.parse()?),
                 "--save" => save = Some(PathBuf::from(next(&mut args)?)),
@@ -207,7 +230,7 @@ impl Launch {
             "Use --resume with a take and no start tick"
         );
         ensure!(
-            mode != Mode::Smoke || (size.is_none() && fps.is_none()),
+            mode != Mode::Smoke || (size.is_none() && fps.is_none() && background_fps.is_none()),
             "Smoke uses fixed dimensions and FPS"
         );
         if let Some(d) = distance {
@@ -250,6 +273,17 @@ impl Launch {
             scene.camera.focus != Focus::Hearth || source.mission().survival().is_some(),
             "Hearth focus requires survival rules"
         );
+        if let Some(peer) = &endpoint {
+            ensure!(
+                !seen.contains("--host") && seat.is_none(),
+                "Each local party process owns its seat"
+            );
+            ensure!(
+                !matches!(source, Source::Recording(_)) || resume,
+                "Local parties use --resume with an accepted take"
+            );
+            seat = Some(peer.seat());
+        }
         if window && seen.contains("--practice") {
             seat.get_or_insert(1);
         }
@@ -263,6 +297,27 @@ impl Launch {
             start.unwrap_or(0)
         };
         ensure!(start <= source.limit(), "Start exceeds recording");
+        let party = if let Some(endpoint) = endpoint {
+            let end = source.mission().ticks();
+            ensure!(
+                start < end && stop.is_none_or(|stop| start < stop && stop <= end),
+                "Choose a nonempty party interval within the plan"
+            );
+            if matches!(endpoint, party::Endpoint::Host { .. }) {
+                ensure!(
+                    scene.turns_per_second <= 30,
+                    "A local party host accepts up to 30 turns per second"
+                );
+            }
+            Some(party::Room {
+                endpoint,
+                stop,
+                guide: seen.contains("--guide"),
+                background_fps,
+            })
+        } else {
+            None
+        };
         if let Some(dest) = &save {
             fresh(dest, "json")?;
         }
@@ -272,6 +327,7 @@ impl Launch {
         Ok(Self {
             scene,
             mode,
+            party,
             source,
             host,
             start,
@@ -316,20 +372,24 @@ fn finish_session(config: &Launch, game: &Session<'_>, result: Result<Value>) ->
     }
     // A failed display can still have a complete accepted prefix.
     // Live::capture rejects a turn interrupted in the host protocol.
-    let save = game
-        .take()
-        .and_then(|take| publish(path, &serde_json::to_vec(&take)?));
+    finish_take(path, game.tick(), game.take(), result)
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn finish_take(
+    path: &Path,
+    tick: u32,
+    take: Result<Value>,
+    result: Result<Value>,
+) -> Result<Value> {
+    let save = take.and_then(|take| publish(path, &serde_json::to_vec(&take)?));
     match (result, save) {
         (Ok(mut value), Ok(())) => {
             value["saved"] = json!(path);
             Ok(value)
         }
         (Ok(_), Err(e)) => Err(e),
-        (Err(e), Ok(())) => bail!(
-            "{e}. Saved through tick {} in {}",
-            game.tick(),
-            path.display()
-        ),
+        (Err(e), Ok(())) => bail!("{e}. Saved through tick {} in {}", tick, path.display()),
         (Err(e), Err(save)) => bail!("{e}. Could not save the take: {save}"),
     }
 }
@@ -386,7 +446,7 @@ fn execute(args: &[String]) -> Result<Value> {
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (config.seat, config.debug, config.warp);
+        let _ = (config.seat, config.debug, config.warp, config.party);
         bail!("Rendering requires Windows x64. Use probe for CPU inspection.")
     }
 }

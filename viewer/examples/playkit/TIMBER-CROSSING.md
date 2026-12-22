@@ -21,10 +21,31 @@ Keep an untouched copy if you plan to edit the JSON files.
   Leave `samples` at 1 in the scene files for lighter interactive play.
   Set it to 4 to smooth outlines in play on compatible hardware.
 
-Hearth and Hearth Photo use `hearth.json` and `dusk.json`. Start and Photo
+All Hearth shortcuts use `hearth.json` and `dusk.json`. Start and Photo
 use `crossing.json` and `scene.json`. Practice uses `scene.json`.
 
-## Controls
+## Play together on this PC
+
+Open **Host Hearth.cmd** and **Join Hearth.cmd** within 30 seconds.
+These are two local processes on loopback port 37831. The host owns
+the red forester (1) and the guest owns the purple forester (4).
+The guide supplies seats 2 and 3. Resize or tile the windows to
+watch both views. Each camera and overlay is independent.
+
+Play starts when both processes are ready. Both start with assistance.
+An idle assisted seat follows its orders. Press Space to switch your
+seat to manual control. Now an idle seat waits. Try switching the
+guest to manual after tick 60 and pressing T when the fire goes out.
+Restore the fire before the cold timer runs out.
+
+The background window releases held controls and follows live turns
+at up to 5 FPS. Minimize it to stop drawing. Network turns continue. You cannot pause, step, restart or switch
+seats in a party. After the final turn, close each window with Esc
+to save a separate recording. Leaving early can end both sessions.
+Use the `Host-*.json` take for a restart. Both shortcuts require the
+same computer, a free port and a trusted local environment.
+
+## Single-window controls
 
 | Key | Effect |
 | --- | --- |

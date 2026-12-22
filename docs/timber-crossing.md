@@ -203,7 +203,7 @@ $Dusk = 'viewer/timber-crossing/dusk.json'
 & $Player shot 154 fox.png --focus fox --distance 3.2 --size 1080 --clean
 ```
 
-The window starts paused. Space plays, N advances one turn and 1–4
+A single-window session starts paused. Space plays, N advances one turn and 1–4
 select a seat. Press 0 to follow the input again. Try F with seat 1
 and B with seat 4 in practice. See the [controls and recording
 instructions](../viewer/examples/playkit/TIMBER-CROSSING.md). The
@@ -253,6 +253,81 @@ seat at a time. These roles do not accept remote users.
   reports the uncompressed RGBA digest and includes the latest GPU
   timings. `--debug` requests the D3D12 debug layer. `--warp` selects
   software rendering.
+
+### Connect two views on one PC
+
+Use the [local party protocol](#join-a-local-party) from two Windows
+processes. Run the following lines in separate terminals within 30
+seconds. Use a free loopback port. The kit provides **Host Hearth.cmd**
+and **Join Hearth.cmd** for this example.
+
+```powershell
+& $Player host 37831 4 --hearth --scene $Dusk --guide --background-fps 5 --save host.json
+& $Player join 37831 4 --hearth --scene $Dusk --guide --background-fps 5 --save guest.json
+```
+
+The player host owns seat 1. Invite guest seats with a comma-separated
+list after the port, for example `2,3,4`. A host using port 0 reports
+its assigned port in the `listening` line. To use a headless host,
+replace the first command with the following in a shell which has
+`taktvale-party` on the path.
+
+```sh
+taktvale-party crossing action/examples/crossing-hearth.json serve dedicated 37831 4 --rate 10 --save host.json
+```
+
+This runs at up to ten turns per second. The dedicated process
+can also invite seat 1. Match the plan and starting boundary in every
+process. Set `--stop N` on the host to stop early. To resume, use
+`--take host.json --resume` on every graphical peer with new output
+paths and the same port and seat arguments.
+
+Play starts when all invited seats are present. The host scene sets
+the pace, up to 30 turns per second. Space toggles local assistance.
+With `--guide`, a turn without manual input follows the authored plan.
+With manual control, idle turns send a wait. Held actions clear on focus
+loss. Each seat has its own camera. Pause, restart, stepping and seat
+switching stay with single-window play.
+
+By default a background window receives every row and repaints on
+connection or completion. For side-by-side viewing, the two shortcuts
+above opt into `--background-fps 5`. This setting accepts 1–10 and
+never exceeds the foreground cap. It repaints on a changed view only.
+Minimized, suspended and occluded windows do not schedule paints.
+
+Close each window after the run to write its requested take. A
+connection error after play starts can also produce a verified prefix,
+including the initial boundary when no new row was accepted. Use the host's
+take to restart if the peers finished on different boundaries. A
+failure to join does not produce a take. Use a trusted PC only.
+
+### Check a party without manual input
+
+Add `--smoke` to both commands for hidden 480 × 270 windows. They
+close after the agreed interval. This differs from the original
+ten-frame `smoke` command. The display can skip paints while the
+worker verifies every turn. Inspect `party`, `session.replay` and
+`display.frames`. The first two cover confirmed input. The last
+counts actual submissions.
+
+```powershell
+cargo test --manifest-path viewer/timber-crossing/Cargo.toml --frozen --release --test party_windows -- --ignored
+```
+
+The [Windows test](../viewer/timber-crossing/tests/party_windows.rs)
+uses the debug layer, a single-sample host and a four-sample guest.
+The guest waits instead of adding fuel at 98. Both save at 104,
+reopen the host take and finish at 134. The test compares the take
+bytes, input digest and trace against an offline run. Set
+`TAKTVALE_CROSSING_WARP=1` to select software rendering.
+
+An additional Windows check ran from 92 to 134 with the two
+[orders](#join-a-local-party) for seat 4. A native host with three
+headless guests checked 126 receipts. A dedicated host with four
+guests, including one native view, checked 168. All processes wrote
+the same take. The native view in the unpaced run submitted two
+frames while applying all 42 rows. Rendering time never selects
+which rows to accept.
 
 ### Compare edge coverage
 

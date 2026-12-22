@@ -2,16 +2,25 @@ use super::{finish, lighting, options, world};
 use crate::{
     Launch, Mode, actors,
     controls::{Clock, Input},
-    finish_session, hud,
+    finish_session, finish_take, hud,
     mesh::Mesh,
     pacing::{Pacer, Playback, Wake},
+    party::{
+        Endpoint,
+        worker::{self, Controls, Notice, Outcome},
+    },
     report,
     scene::{Focus, Scene},
     session::Session,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Instant};
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    sync::{Arc, atomic::Ordering, mpsc},
+    thread,
+    time::Instant,
+};
 use taktvale_action::crossing::Action;
 use taktvale_d3d12::{
     Presentation,
@@ -21,7 +30,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
@@ -31,7 +40,24 @@ struct View {
     stage: Stage,
 }
 
+struct EndSignal {
+    wake: EventLoopProxy<Notice>,
+    success: bool,
+}
+impl Drop for EndSignal {
+    fn drop(&mut self) {
+        let _ = self.wake.send_event(Notice::Stopped(self.success));
+    }
+}
+
+struct Online {
+    controls: Arc<Controls>,
+    signal: Option<mpsc::Sender<()>>,
+    badge: hud::PartyBadge,
+    ended: bool,
+}
 struct App<'a> {
+    online: Option<Online>,
     config: &'a Launch,
     game: Session<'a>,
     land: Mesh,
@@ -53,10 +79,23 @@ impl App<'_> {
     fn smoke(&self) -> bool {
         self.config.mode == Mode::Smoke
     }
+    fn background_fps(&self) -> Option<u16> {
+        self.config.party.as_ref().and_then(|p| p.background_fps)
+    }
     fn playback(&self) -> Playback {
+        let fps = if self.active {
+            self.scene.fps
+        } else {
+            self.scene
+                .fps
+                .min(self.background_fps().unwrap_or(self.scene.fps))
+        };
         Playback {
-            fps: Some(self.scene.fps),
-            paused: !self.smoke() && (!self.active || self.paused || self.game.done()),
+            fps: Some(fps),
+            // Party updates explicitly invalidate the view. Do not draw at
+            // the FPS cap while waiting for a seat or the next accepted row.
+            paused: self.online.is_some()
+                || (!self.smoke() && (!self.active || self.paused || self.game.done())),
         }
     }
     fn wake(&self, now: Instant) -> Wake {
@@ -100,6 +139,13 @@ impl App<'_> {
             super::sampling(&self.scene),
         )?;
         self.view = Some(View { window, stage });
+        if let Some(online) = &mut self.online
+            && let Some(signal) = online.signal.take()
+        {
+            signal
+                .send(())
+                .context("Party worker stopped before launch")?;
+        }
         Ok(())
     }
     fn idle(&mut self) {
@@ -107,6 +153,9 @@ impl App<'_> {
         self.release();
     }
     fn release(&mut self) {
+        if let Some(online) = &self.online {
+            online.controls.release();
+        }
         self.clock.reset();
         self.input.select(self.input.seat);
         self.drag = false;
@@ -131,6 +180,23 @@ impl App<'_> {
             KeyT if self.game.world.survival.is_some() => Some(Action::Tend),
             _ => None,
         };
+        if let Some(online) = &mut self.online {
+            if let Some(a) = action {
+                if !online.badge.waiting && !self.game.done() {
+                    online.controls.key(a, down);
+                }
+                return Ok(());
+            }
+            match key {
+                Space if down => {
+                    online.badge.guide = online.controls.toggle();
+                    self.pacer.invalidate();
+                    return Ok(());
+                }
+                Digit0 | Digit1 | Digit2 | Digit3 | Digit4 | Space | KeyN | KeyR => return Ok(()),
+                _ => {}
+            }
+        }
         if let Some(a) = action {
             self.input.key(a, down);
             if down && self.paused && self.input.seat.is_some() {
@@ -298,7 +364,7 @@ impl App<'_> {
             return Ok(());
         }
         self.pacer.began(now, playback);
-        if self.smoke() {
+        if self.smoke() && self.online.is_none() {
             self.smoke_resize()?;
             self.step()?;
         } else if !playback.paused {
@@ -307,7 +373,13 @@ impl App<'_> {
             }
         }
         let actors = actors::draw(&self.game, self.input.seat, self.scene.path);
-        let overlay = hud::draw(&self.game, &self.scene, self.input.seat, playback.paused);
+        let overlay = hud::with_party(
+            &self.game,
+            &self.scene,
+            self.input.seat,
+            playback.paused,
+            self.online.as_ref().map(|peer| peer.badge),
+        );
         let status = self
             .view
             .as_mut()
@@ -324,7 +396,7 @@ impl App<'_> {
             Presentation::Suspended => anyhow::bail!("Visible stage suspended"),
         }
         self.frames += 1;
-        if self.smoke() && self.frames == 10 {
+        if self.smoke() && self.online.as_ref().map_or(self.frames == 10, |p| p.ended) {
             event.exit();
         }
         Ok(())
@@ -362,7 +434,50 @@ impl App<'_> {
     }
 }
 
-impl ApplicationHandler for App<'_> {
+impl ApplicationHandler<Notice> for App<'_> {
+    fn user_event(&mut self, event: &ActiveEventLoop, notice: Notice) {
+        if event.exiting() {
+            return;
+        }
+        let Some(peer) = &mut self.online else { return };
+        match notice {
+            Notice::Listening(port) => {
+                peer.badge.port = port;
+                if let Some(view) = &self.view {
+                    view.window
+                        .set_title(&format!("Taktvale   /   Timber Crossing   /   Host {port}"));
+                }
+            }
+            Notice::Connected(end) => {
+                self.game.end = end;
+                peer.badge.waiting = false;
+            }
+            Notice::Accepted(tick, row) => {
+                if tick != self.game.tick() {
+                    self.stop(event, anyhow::anyhow!("Party turn out of order"));
+                    return;
+                }
+                if let Err(e) = self.game.apply(row) {
+                    self.stop(event, e);
+                    return;
+                }
+            }
+            Notice::Stopped(ok) => {
+                peer.ended = true;
+                if !ok {
+                    event.exit();
+                    return;
+                }
+            }
+        }
+        if self.active
+            || self.smoke()
+            || self.background_fps().is_some()
+            || !matches!(notice, Notice::Accepted(..))
+        {
+            self.pacer.invalidate();
+        }
+    }
     fn resumed(&mut self, event: &ActiveEventLoop) {
         if let Err(e) = self.start(event) {
             self.stop(event, e);
@@ -386,6 +501,11 @@ impl ApplicationHandler for App<'_> {
         if let Err(e) = self.schedule(event) {
             self.stop(event, e);
         }
+        // On Windows winit can still enter the wait after this callback.
+        // No more peer messages arrive after the final hidden frame.
+        if event.exiting() {
+            event.set_control_flow(ControlFlow::Poll);
+        }
     }
 }
 
@@ -393,6 +513,23 @@ fn create<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> App<'a> {
     let mut input = Input::default();
     input.select(config.seat);
     App {
+        online: config.party.as_ref().map(|room| {
+            let (host, port) = match room.endpoint {
+                Endpoint::Host { port, .. } => (true, port),
+                Endpoint::Join { port, .. } => (false, port),
+            };
+            Online {
+                controls: Arc::new(Controls::new(room)),
+                signal: None,
+                ended: false,
+                badge: hud::PartyBadge {
+                    host,
+                    port,
+                    waiting: true,
+                    guide: room.guide,
+                },
+            }
+        }),
         config,
         game,
         land,
@@ -411,31 +548,174 @@ fn create<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> App<'a> {
     }
 }
 
+fn drive<'a>(config: &'a Launch, app: &mut App<'a>, completed: &mut Option<Outcome>) -> Result<()> {
+    let events = EventLoop::<Notice>::with_user_event().build()?;
+    if let Some(room) = &config.party {
+        let online = app.online.as_mut().context("Missing party controls")?;
+        let (signal, start) = mpsc::channel();
+        online.signal = Some(signal);
+        let controls = online.controls.clone();
+        let wake = events.create_proxy();
+        thread::scope(|scope| -> Result<()> {
+            let input = controls.clone();
+            let task = scope.spawn(move || {
+                // Publish the listening port only after the window and GPU
+                // are ready, so their startup cannot exhaust a turn deadline.
+                let mut end = EndSignal {
+                    wake,
+                    success: false,
+                };
+                start.recv().context("Party display could not start")?;
+                let result = worker::run(config, room, &input, |note| {
+                    let _ = end.wake.send_event(note);
+                });
+                end.success = result.as_ref().is_ok_and(|run| run.status.is_ok());
+                result
+            });
+            // Unblock a worker waiting for startup even if the display
+            // unwinds before it can signal. Never reuse a panicked event loop.
+            let status = catch_unwind(AssertUnwindSafe(|| events.run_app(app)));
+            if let Some(p) = &mut app.online {
+                p.signal.take();
+            }
+            controls.cancel.store(true, Ordering::Relaxed);
+            task.thread().unpark();
+            let worker = task.join();
+            let status = status.unwrap_or_else(|payload| resume_unwind(payload));
+            let ended = worker.map_err(|_| anyhow::anyhow!("Party worker stopped unexpectedly"))?;
+            match ended {
+                Ok(outcome) => *completed = Some(outcome),
+                Err(e) if app.error.is_none() => return Err(e),
+                Err(_) => {}
+            }
+            status?;
+            Ok(())
+        })?;
+    } else {
+        events.run_app(app)?;
+    }
+    if let Some(e) = app.error.take() {
+        return Err(e);
+    }
+    if app.smoke() {
+        if app.online.is_some() {
+            ensure!(app.frames > 0, "No party frame was submitted");
+        } else {
+            ensure!(app.frames == 10, "Incomplete smoke check");
+        }
+    }
+    Ok(())
+}
+
+fn final_report(app: &mut App<'_>) -> Result<Value> {
+    let actors = actors::draw(&app.game, app.input.seat, app.scene.path);
+    let mut result = report(&app.game, &app.scene, &app.land, &actors)?;
+    result["graphics"] = finish(
+        &mut app.view.as_mut().context("Missing display")?.stage,
+        app.config,
+    )?;
+    result["display"] = json!({"frames":app.frames,"occluded":app.occluded,
+        "fps_cap":app.scene.fps,"seat":app.input.seat,"camera":app.scene.camera});
+    Ok(result)
+}
+
 pub(super) fn play<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Value> {
     let mut app = create(config, game, land);
-    let session = (|| {
-        EventLoop::new()?.run_app(&mut app)?;
-        if let Some(e) = app.error.take() {
-            return Err(e);
+    let mut completed = None;
+    let status = drive(config, &mut app, &mut completed);
+    let Some(Outcome {
+        status: network,
+        report: party,
+        take,
+    }) = completed
+    else {
+        let session = status.and_then(|_| final_report(&mut app));
+        return finish_session(config, &app.game, session);
+    };
+    let count = take["inputs"]
+        .as_array()
+        .context("Missing completed input history")?
+        .len() as u32;
+    let result = (|| {
+        status?;
+        network?;
+        // Closing a window can race the last posted input. The worker owns
+        // the accepted row, including a host turn whose receipt was lost.
+        app.game.end = party["end"].as_u64().context("Missing party stop tick")? as u32;
+        for i in app.game.tick()..count {
+            let row = serde_json::from_value(take["inputs"][i as usize].clone())?;
+            app.game.apply(row)?;
         }
-        ensure!(!app.smoke() || app.frames == 10, "Incomplete smoke check");
-        let actors = actors::draw(&app.game, app.input.seat, app.scene.path);
-        let mut result = report(&app.game, &app.scene, &app.land, &actors)?;
-        result["graphics"] = finish(
-            &mut app.view.as_mut().context("Missing display")?.stage,
-            config,
-        )?;
-        result["display"] = json!({"frames":app.frames,"occluded":app.occluded,
-            "fps_cap":app.scene.fps,"seat":app.input.seat,"camera":app.scene.camera});
+        let mut result = final_report(&mut app)?;
+        ensure!(
+            result["session"]["replay"] == party["replay"],
+            "Display diverged from the party"
+        );
+        result["party"] = party;
         Ok(result)
     })();
-    finish_session(config, &app.game, session)
+    if let Some(path) = &config.save {
+        finish_take(path, count, Ok(take), result)
+    } else {
+        result
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+    #[test]
+    fn a_party_only_repaints_when_its_view_changes() -> Result<()> {
+        let config = Launch::parse(&[
+            "join".to_owned(),
+            "3616".to_owned(),
+            "4".to_owned(),
+            "--hearth".to_owned(),
+        ])?;
+        let game = Session::open(&config.source, 0, false, config.host)?;
+        let mut app = create(&config, game, Mesh::default());
+        let now = Instant::now();
+        app.pacer.began(now, app.playback());
+        let later = now + Duration::from_secs(1);
+        assert_eq!(app.wake(later), Wake::Idle);
+        app.pacer.invalidate();
+        assert_eq!(app.wake(later), Wake::Draw);
+        app.pacer.began(later, app.playback());
+        app.active = false;
+        app.release();
+        assert_eq!(app.wake(later + Duration::from_secs(1)), Wake::Idle);
+        assert_eq!(app.input.seat, Some(4));
+        Ok(())
+    }
+
+    #[test]
+    fn a_second_view_caps_dirty_paints_and_idles_between_inputs() -> Result<()> {
+        let args = "host 0 2 --background-fps 5"
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let config = Launch::parse(&args)?;
+        let game = Session::open(&config.source, 0, false, config.host)?;
+        let mut app = create(&config, game, Mesh::default());
+        let now = Instant::now();
+        app.active = false;
+        assert_eq!(app.playback().fps, Some(5));
+        app.pacer.began(now, app.playback());
+        assert_eq!(app.wake(now + Duration::from_secs(1)), Wake::Idle);
+        app.pacer.invalidate();
+        assert_eq!(
+            app.wake(now + Duration::from_millis(33)),
+            Wake::At(now + Duration::from_millis(200))
+        );
+        app.pacer.occluded = true;
+        assert_eq!(app.wake(now + Duration::from_secs(2)), Wake::Idle);
+        app.pacer.occluded = false;
+        app.active = true;
+        assert_eq!(app.playback().fps, Some(30));
+        Ok(())
+    }
+
     #[test]
     fn inactive_windows_paint_once_on_open_and_resize() -> Result<()> {
         let config = Launch::parse(&["play".to_owned()])?;

@@ -60,13 +60,14 @@ impl Input {
     }
     pub fn next(&mut self) -> Option<(u8, Action)> {
         let seat = self.seat?;
-        let action = self
-            .command
+        Some((seat, self.command().unwrap_or(Action::Wait)))
+    }
+
+    pub fn command(&mut self) -> Option<Action> {
+        self.command
             .take()
             .or_else(|| self.tap.take())
             .or_else(|| self.held.last().copied())
-            .unwrap_or(Action::Wait);
-        Some((seat, action))
     }
 }
 
