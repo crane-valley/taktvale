@@ -32,7 +32,11 @@ mod land {
         pub fn ground(self, x: f32, z: f32) -> f32 {
             let (i, j) = (x.floor() as i32, z.floor() as i32);
             let (u, v) = (x - i as f32, z - j as f32);
-            let land = self.land.expect("Expedition chart");
+            let Some(land) = self.land else {
+                return crate::basin::interpolate(x, z, |i, j| {
+                    crate::basin::valley(self.origin[0] + i, self.origin[1] + j).y
+                });
+            };
             let h = |a, b| {
                 land.surface([self.origin[0] + i + a, self.origin[1] + j + b])
                     .height_cm as f32
@@ -48,6 +52,19 @@ mod land {
     }
 }
 use land::Chart;
+
+/// Draw a single verified observer snapshot with the same characters as the expedition.
+pub fn wildlife(m: &mut Mesh, origin: Cell, view: &View, eye: V, observer: u64) {
+    let chart = Chart { land: None, origin };
+    fauna::populate(
+        m,
+        chart,
+        view.actors(),
+        eye,
+        view.tick() as f32 / 60.,
+        observer,
+    );
+}
 
 /// First entry into a trunk, crown or roof along the camera arm.
 /// An actor already under a shelter must still be able to look out.

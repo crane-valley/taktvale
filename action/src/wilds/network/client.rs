@@ -40,6 +40,22 @@ fn subject(view: &View, id: u64) -> Value {
 /// The client reconstructs each view from wire bytes. It never runs the
 /// movement plan or opens the host's checkpoint.
 pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<Value> {
+    Ok(receive(plan, config, |_| {})?.report)
+}
+
+pub(super) struct Completed {
+    pub report: Value,
+    pub start: u32,
+    pub stop: u32,
+    pub tip: String,
+    pub history: String,
+}
+
+pub(super) fn receive(
+    plan: Plan,
+    config: Follow<'_>,
+    mut accept: impl FnMut(&[u8]),
+) -> io::Result<Completed> {
     if !valid_tip(config.tip) || config.port == 0 || config.track == Some(0) {
         return Err(invalid(
             "Expected a saved wildlife tip, port and positive subject ID",
@@ -75,10 +91,10 @@ pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<Value> {
     loop {
         let end = Instant::now() + TIMEOUT;
         let bytes = packet(&mut socket, &mut buffer, end)?;
-        let frame = match rx.apply(bytes) {
+        let (frame, accepted) = match rx.apply(bytes) {
             Ok(frame) => {
                 history.totals.packet(bytes.len(), frame.full);
-                frame
+                (frame, bytes)
             }
             Err("need_full") => {
                 history.totals.packet(bytes.len(), false);
@@ -90,7 +106,7 @@ pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<Value> {
                     return Err(invalid("Expected a full repair"));
                 }
                 history.totals.packet(repair.len(), true);
-                frame
+                (frame, repair)
             }
             Err(message) => return Err(invalid(message)),
         };
@@ -101,6 +117,7 @@ pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<Value> {
         let sum = frame.checksum;
         write_before(&mut socket, &receipt(tick, Some(sum)), end)?;
         history.accept(view, sum);
+        accept(accepted);
         if let Some(id) = config.track {
             samples.push(subject(view, id));
         }
@@ -118,9 +135,16 @@ pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<Value> {
         return Err(invalid("Missing published tip"));
     }
     history.totals.host_bytes += FINISH as u64;
-    Ok(
-        json!({"ok":true,"version":1,"slot":config.slot,"from":start,"stop":stop,"tip":tip,
-        "history_sha256":history.digest(),"traffic":history.totals,
-        "final_actors":rx.view().unwrap().actors().len(),"subject":config.track,"samples":samples}),
-    )
+    let digest = history.digest();
+    Ok(Completed {
+        start,
+        stop,
+        tip: tip.to_owned(),
+        report: json!({
+            "ok":true,"version":1,"slot":config.slot,"from":start,"stop":stop,"tip":tip,
+            "history_sha256":digest,"traffic":history.totals,
+            "final_actors":rx.view().unwrap().actors().len(),"subject":config.track,"samples":samples
+        }),
+        history: digest,
+    })
 }

@@ -4,7 +4,7 @@
 ))]
 fn main() {
     if let Err(error) = build() {
-        panic!("compile Taktvale D3D12 shaders: {error}");
+        panic!("compile Taktvale D3D12 shaders: {error:?}");
     }
 }
 

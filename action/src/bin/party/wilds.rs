@@ -47,6 +47,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
                 track: None,
                 forget_after: None,
             };
+            let mut output = None;
             for pair in tail.chunks(2) {
                 match pair {
                     [flag, id] if flag == "--track" && config.track.is_none() => {
@@ -55,8 +56,28 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
                     [flag, t] if flag == "--forget-after" && config.forget_after.is_none() => {
                         config.forget_after = Some(t.parse()?)
                     }
-                    _ => return Err("Expected --track ID or --forget-after TICK".into()),
+                    [flag, name] if flag == "--record" && output.is_none() && !name.is_empty() => {
+                        let path = Path::new(name);
+                        if path.try_exists()? {
+                            return Err("Choose a new recording file".into());
+                        }
+                        output = Some(path);
+                    }
+                    _ => {
+                        return Err(
+                            "Expected --track ID, --forget-after TICK or --record NEW_FILE".into(),
+                        );
+                    }
                 }
+            }
+            if let Some(path) = output {
+                use std::io::Write;
+                let (mut report, data) = network::record::follow(plan, config)?;
+                let mut file = File::create_new(path)?;
+                file.write_all(&data)?;
+                file.sync_all()?;
+                report["recorded_bytes"] = data.len().into();
+                return Ok(report);
             }
             return Ok(network::follow(plan, config)?);
         }
@@ -78,7 +99,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             return Err(concat!(
                 "Use wilds PLAN save TICK NEW_DIR, advance TIP STOP DIR, inspect DIR, ",
                 "check DIR, region X Z DIR, broadcast TIP STOP DIR PORT SLOTS ",
-                "or follow TIP PORT SLOT [--track ID] [--forget-after TICK]"
+                "or follow TIP PORT SLOT [--track ID] [--forget-after TICK] [--record NEW_FILE]"
             )
             .into());
         }

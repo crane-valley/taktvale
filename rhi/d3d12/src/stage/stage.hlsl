@@ -11,6 +11,7 @@ cbuffer Frame : register(b0) {
     float4 lamp;
     float4 emission;
     float4 output_size;
+    float4 ground_contacts[16];
 };
 Texture2D<float> occlusion : register(t0);
 TextureCube<float> lamp_depth : register(t1);
@@ -39,7 +40,7 @@ float3 project_sun(float3 position) {
 }
 
 float4 sun_vs(Vertex vertex) : SV_Position {
-    if (vertex.material == 20 || vertex.material == 25) return float4(0, 0, -1, 1);
+    if (vertex.material == 20 || vertex.material == 25 || vertex.material == 27) return float4(0, 0, -1, 1);
     return float4(project_sun(vertex.position), 1);
 }
 
@@ -51,7 +52,7 @@ float lamp_z(float forward) {
 
 float4 lamp_vs(Vertex vertex) : SV_Position {
     // Emissive geometry includes the flame and the source inside a lantern.
-    if (vertex.material == 3 || vertex.material == 20 || vertex.material == 25) return float4(0, 0, -1, 1);
+    if (vertex.material == 3 || vertex.material == 20 || vertex.material == 25 || vertex.material == 27) return float4(0, 0, -1, 1);
     float3 p = vertex.position - lamp.xyz;
     float3 q;
     switch (face) {
@@ -67,9 +68,14 @@ float4 lamp_vs(Vertex vertex) : SV_Position {
 
 Surface scene_vs(Vertex vertex) {
     float4 p = float4(vertex.position, 1);
+    // The range follows the view horizontally, never the local chart origin.
+    if (vertex.material == 27) {
+        p.xyz *= float3(1.38,1.28,1.38);
+        p.xz += eye_time.xz;
+    }
     Surface surface;
     surface.clip = float4(dot(clip_x,p), dot(clip_y,p), dot(clip_z,p), dot(clip_w,p));
-    surface.world = vertex.position;
+    surface.world = p.xyz;
     if (vertex.material == 20) {
         // Reconstruct a perspective ray from the scaled projection rows.
         surface.clip = float4(p.xy, 1, 1);
@@ -78,7 +84,7 @@ Surface scene_vs(Vertex vertex) {
         surface.world = clip_w.xyz + p.x * dx + p.y * dy;
     }
     surface.colour = vertex.colour;
-    surface.normal = vertex.normal;
+    surface.normal = vertex.material == 27 ? vertex.normal / float3(1.38,1.28,1.38) : vertex.normal;
     surface.material = vertex.material;
     return surface;
 }
@@ -272,9 +278,75 @@ float3 river(float3 p, float3 tint, float3 v, float3 light, float3 sun, float ra
     return colour + (0.21 * water_glints(p) + 0.32 * streak + 0.52 * sparkle) * sun;
 }
 
-float4 illuminate(Surface surface, bool painted) {
+float3 valley_point(float3 p) {
+    // Fold the metre chart across matching boundaries of the 1024 m tile.
+    p.xz = abs(frac((p.xz + float2(sky.w,ground.w)) / 1024.0 + 0.25) * 1024.0 - 512.0);
+    return p;
+}
+
+float3 weathered(float3 p, float3 n, float3 base, float dist) {
+    float2 q = p.xz + float2(0.73,0.53) * p.y;
+    float cloud = veil(q * 1.8);
+    float lichen = saturate(0.61 * cloud + 0.39 * veil(q * 14.6 + cloud) + n.y * 0.14
+        + 0.22 * (1 - smoothstep(0.12,1.05,p.y)));
+    float3 mortar = stone(base * float3(0.69,0.64,0.70),p,dist);
+    float3 moss = float3(0.098,0.155,0.037) * (0.3 + veil(q * 33.4) + 0.4 * cloud);
+    return lerp(mortar,moss,smoothstep(0.62,0.79,lichen));
+}
+
+float3 creek(float3 p, float3 dye, float3 v, float3 light, float3 sun, float dist) {
+    float2 q = p.xz - float2(0.44,0.05) * eye_time.w;
+    float swell = veil(q * float2(1.1,2.85));
+    float wave = veil(q * float2(5.7,14.7) + 1.9 * swell);
+    float ripple = sin(49 * q.y + wave * 4 + 15 * swell);
+    float detail = 1 - smoothstep(7.0,34.0,dist);
+    float3 n = unit(float3(0.088*(swell-0.5),1,0.17*(wave-0.5)+0.032*ripple*detail));
+    float3 ray = reflect(-v,n);
+    float glare = saturate(dot(ray,light));
+    float3 hills = sky.rgb * lerp(float3(0.064,0.14,0.18),float3(0.33,0.38,0.47),swell);
+    float3 air = mist.rgb * 0.33 + sunlight.rgb * 0.14 * pow(glare, 11);
+    float horizon = smoothstep(0.05,0.30,ray.y + 0.13*(swell-0.5));
+    float3 reflection = lerp(hills,air,horizon);
+    float3 water = dye * (sky.rgb + 0.55*sun) * float3(0.32,0.37,0.32);
+    water *= 0.73 + 0.33*wave + 0.18*swell;
+    float fresnel = 1 - saturate(dot(n,v));
+    float3 colour = lerp(water, reflection,0.196 + 0.61*pow(fresnel,2));
+    float sparkle = 0.18 * pow(glare,276) + 1.80 * pow(glare,1210);
+    return colour + sun * (sparkle + 0.038 * water_glints(p));
+}
+
+float ground_light(float3 p) {
+    float occlusion = 0;
+    [loop] for (int i=0; i<16; ++i) {
+        float4 foot = ground_contacts[i];
+        if (foot.w == 0) break;
+        float3 delta = (p - foot.xyz) * float3(1,2.5,1);
+        float amount = saturate(1 - dot(delta,delta)*foot.w);
+        occlusion = max(occlusion,amount*amount);
+    }
+    return 1 - 0.69*occlusion;
+}
+
+float3 valley_air(float3 c, float3 ray, float dist, float2 xy) {
+    float sunward = saturate(dot(ray,direction.xyz));
+    float scatter = pow(sunward,8);
+    float3 amber = sunlight.rgb * scatter;
+    float haze = max(0,dist-3.7);
+    float fog = 1 - exp2(-mist.w * (haze * haze + 11.7*haze));
+    float3 air = mist.rgb + 0.35 * amber;
+    float3 tint = lerp(c,air,fog * 0.926);
+    tint += amber * (0.026 + 0.104 * smoothstep(7.5,51.0,dist)) + sunlight.rgb * 0.22 * pow(sunward,56);
+    float2 edge = xy / output_size.xy - 0.5;
+    return tint * (1.025 - 0.89 * dot(edge,edge));
+}
+
+float4 illuminate(Surface surface, bool painted, bool valley) {
     if (surface.material == 20) {
-        float3 background = sunset(unit(surface.world));
+        float3 ray = unit(surface.world);
+        float3 background = sunset(ray);
+        if (valley) {
+            background = valley_air(background,ray,0,surface.clip.xy);
+        }
         return float4(painted ? develop(background) : background, 1);
     }
     float3 view = eye_time.xyz - surface.world;
@@ -283,6 +355,19 @@ float4 illuminate(Surface surface, bool painted) {
     float3 light = direction.xyz;
     float facing = dot(n,light);
     float m = surface.material;
+    if (valley && m == 27) {
+        float3 tint = surface.colour * surface.colour;
+        float high = smoothstep(-5.0,36.0,surface.world.y);
+        float3 air = lerp(mist.rgb, mist.rgb * float3(0.71,0.77,0.92), high);
+        float sunward = saturate(dot(-v,light));
+        air += sunlight.rgb * pow(sunward,6) * 0.24;
+        float3 q = surface.world;
+        q.xz -= eye_time.xz;
+        float3 shell = stone(tint, q * 0.135, 0);
+        float3 cliff = shell * (sky.rgb + sunlight.rgb * saturate(0.19 + facing) * 0.69);
+        float3 peaks = lerp(cliff,air,0.81 - 0.43*high);
+        return float4(develop(valley_air(peaks,-v,0,surface.clip.xy)),1);
+    }
     // Both sides cast depth, so offset a thin leaf toward its sunlit side.
     float shadow = coverage(surface.world, m == 4 && facing < 0 ? -n : n);
     float hemi = saturate(n.y * 0.5 + 0.5);
@@ -299,13 +384,16 @@ float4 illuminate(Surface surface, bool painted) {
     }
     float3 base = surface.colour;
     float dist = length(view);
+    float3 texture_pos = valley ? valley_point(surface.world) : surface.world;
     if (painted) {
-        if (m == 0) base = stone(base, surface.world, dist);
+        if (valley && m < 19 && m != 6 && m != 8) base *= base;
+        if (m == 0) base = stone(base, texture_pos, dist);
+        if (valley && m == 14) base = weathered(texture_pos,n,base,dist);
         if (m == 6 || m == 8 || m >= 19) base *= base;
         if (m == 40) {
             float rock = 1.0 - smoothstep(0.48, 0.82, n.y);
-            float3 slope = stone(base * float3(1.02, 1.12, 1.36), surface.world, dist);
-            base = lerp(meadow(base, surface.world, dist), slope, rock);
+            float3 slope = stone(base * float3(1.02, 1.12, 1.36), texture_pos, dist);
+            base = lerp(meadow(base, texture_pos, dist), slope, rock);
         }
     }
     float rim = 1 - saturate(dot(n,v));
@@ -326,7 +414,8 @@ float4 illuminate(Surface surface, bool painted) {
         colour += environment * (0.04 + 0.14 * lacquer) * (0.2 + rim * rim);
         colour += indirect * base * rim * rim * ((m == 23 || m == 8) ? 0.95 : 0.20);
     } else if (painted && m == 41) {
-        colour = river(surface.world, base, v, light, sun, dist);
+        colour = valley ? creek(texture_pos, base, v, light, sun, dist)
+                        : river(surface.world, base, v, light, sun, dist);
     } else if (m == 2) {
         colour = lerp(colour, sky.rgb, 0.18 + 0.32 * rim);
         float shine = water_glints(surface.world);
@@ -346,12 +435,29 @@ float4 illuminate(Surface surface, bool painted) {
         if (m == 5) colour = 1.65 * base * base;
         if (m == 6) colour += sun * shadow * pow(spec,56.0) * lerp(base,1,0.55);
         if (m == 0) {
-            float patina = 0.019 + 0.074 * veil(surface.world.xz * 0.49);
+            float patina = 0.019 + 0.074 * veil(texture_pos.xz * 0.49);
             colour += highlight * patina * pow(spec,32.0);
         }
         if (m == 7) {
-            float2 grain_uv = float2(surface.world.x+surface.world.z,surface.world.y);
+            float2 grain_uv = float2(texture_pos.x+texture_pos.z,texture_pos.y);
             colour *= 0.80 + 0.31 * veil(grain_uv * float2(15,1.25));
+        }
+        if (valley) {
+            float back = saturate(dot(light,-v));
+            float edge = rim * rim * saturate(0.46 + facing);
+            if (m == 22 || m == 23) {
+                float3 scatter = base + float3(0.74,0.45,0.26);
+                colour += (0.036 * back + 0.82 * edge * back * back) * sun * scatter;
+            }
+            if (m == 4 || m == 11 || m == 42) {
+                float scatter = 0.018 + saturate(-facing) * 0.19 + 0.78 * pow(back,6);
+                colour += base * sun * scatter * float3(0.88,0.68,0.53);
+                if (m == 42) colour += (0.26 * sky.rgb + 0.094) * base;
+            }
+            if (m == 18) colour = 5.8 * base;
+            if (m == 40 || m == 41 || m == 4 || m == 42 || m == 0)
+                colour *= ground_light(surface.world);
+            return float4(develop(valley_air(colour,-v,dist,surface.clip.xy)),1);
         }
         float haze = max(0, dist-12.0);
         float fog = 1.0 - exp2(-mist.w * haze * haze);
@@ -367,11 +473,15 @@ float4 illuminate(Surface surface, bool painted) {
 }
 
 float4 scene_ps(Surface surface) : SV_Target {
-    return illuminate(surface, false);
+    return illuminate(surface, false, false);
 }
 
 float4 painted_ps(Surface surface) : SV_Target {
-    return illuminate(surface, true);
+    return illuminate(surface, true, false);
+}
+
+float4 valley_ps(Surface surface) : SV_Target {
+    return illuminate(surface, true, true);
 }
 
 struct Overlay {
