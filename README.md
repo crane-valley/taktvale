@@ -14,6 +14,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 | Sample | What you can try in the research builds |
 | --- | --- |
+| [Timber Crossing](docs/timber-crossing.md) | [Create a four-player mission](docs/timber-crossing.md#create-a-mission) from JSON. Guide a fox past a fallen tree, build shelter and keep a fire burning. Replay the team’s actions and find the first turn someone went cold, even if everyone recovered. |
 | [Fir Creek](docs/fir-creek.md) | Walk from a sunlit stream to a woodland camp, compose a close-up and retake it after a JSON edit. This separate sample uses an optional [CC0 forest pack](docs/forest-pack.md). Run the [dedicated Direct3D 12 player](docs/direct-forest.md#dedicated-player) on Windows x64 or use the [Vulkan reference kit](docs/fir-creek.md#windows-field-kit). |
 | [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md) and [host a party](docs/emberford-party.md). [Recover a host](docs/emberford-recovery.md) and continue on another computer. |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |

@@ -120,7 +120,7 @@ impl App<'_> {
         }
         let [w, h] = self.scene.size;
         let attributes = Window::default_attributes()
-            .with_title("Taktvale   /   Timber Crossing")
+            .with_title(format!("Taktvale   /   {}", self.scene.title.as_str()))
             .with_inner_size(PhysicalSize::new(w, h))
             .with_min_inner_size(PhysicalSize::new(320, 180))
             .with_active(!self.smoke())
@@ -444,8 +444,10 @@ impl ApplicationHandler<Notice> for App<'_> {
             Notice::Listening(port) => {
                 peer.badge.port = port;
                 if let Some(view) = &self.view {
-                    view.window
-                        .set_title(&format!("Taktvale   /   Timber Crossing   /   Host {port}"));
+                    view.window.set_title(&format!(
+                        "Taktvale   /   {}   /   Host {port}",
+                        self.scene.title.as_str()
+                    ));
                 }
             }
             Notice::Connected(end) => {

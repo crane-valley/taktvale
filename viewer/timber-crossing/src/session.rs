@@ -74,6 +74,7 @@ pub struct Session<'a> {
     start: u32,
     pub end: u32,
     pub world: CrossingView,
+    pub trail_start: Point,
     pub workers: [Motion; 4],
     pub animal: Motion,
     pub route: Vec<Point>,
@@ -96,6 +97,7 @@ impl<'a> Session<'a> {
         let mut game = Self {
             source,
             start,
+            trail_start: world.state.creature,
             world,
             workers,
             animal,

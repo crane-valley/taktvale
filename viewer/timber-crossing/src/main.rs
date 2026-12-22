@@ -15,6 +15,7 @@ mod mesh;
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
 mod party;
+mod project;
 mod scene;
 mod session;
 mod structures;
@@ -34,9 +35,9 @@ use std::{
 };
 use taktvale_action::crossing::{HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | scene | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | scene | schema | init NEW_DIRECTORY | audit | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
-fn input(path: &str, limit: usize) -> Result<Vec<u8>> {
+fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(path)?
         .take(limit as u64 + 1)
@@ -47,6 +48,7 @@ fn input(path: &str, limit: usize) -> Result<Vec<u8>> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
+    Audit,
     Probe(u32),
     Profile(u32, u32),
     Coverage(u32),
@@ -85,6 +87,7 @@ impl Launch {
                 )?);
                 Mode::Play
             }
+            Some("audit") => Mode::Audit,
             Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
             Some("coverage") => Mode::Coverage(next(&mut args)?.parse()?),
             Some("profile") => Mode::Profile(next(&mut args)?.parse()?, next(&mut args)?.parse()?),
@@ -112,15 +115,21 @@ impl Launch {
         while let Some(flag) = args.next() {
             ensure!(seen.insert(flag), "Repeated option {flag}");
             match flag {
+                "--project" if source.is_none() && !seen.contains("--scene") => {
+                    let root = PathBuf::from(next(&mut args)?);
+                    let mission = Mission::read(&input(root.join("plan.json"), MAX_BYTES)?)?;
+                    scene = Scene::read(&input(root.join("scene.json"), 16384)?)?;
+                    source = Some(Source::Plan(Box::new(mission)));
+                }
                 "--plan" if source.is_none() => {
                     source = Some(Source::Plan(Box::new(Mission::read(&input(
-                        &next(&mut args)?,
+                        next(&mut args)?,
                         MAX_BYTES,
                     )?)?)))
                 }
                 "--take" if source.is_none() => {
                     source = Some(Source::Recording(Box::new(Take::read(&input(
-                        &next(&mut args)?,
+                        next(&mut args)?,
                         MAX_TAKE_BYTES,
                     )?)?)))
                 }
@@ -135,7 +144,9 @@ impl Launch {
                         &m,
                     )?)?)));
                 }
-                "--scene" => scene = Scene::read(&input(&next(&mut args)?, 16384)?)?,
+                "--scene" if !seen.contains("--project") => {
+                    scene = Scene::read(&input(next(&mut args)?, 16384)?)?
+                }
                 "--host" => {
                     host = match args.next() {
                         Some("player") => Host::Player,
@@ -195,6 +206,13 @@ impl Launch {
         } else {
             Source::Plan(Box::new(Mission::read(SAMPLE.as_bytes())?))
         };
+        if mode == Mode::Audit {
+            ensure!(
+                seen.iter()
+                    .all(|&s| matches!(s, "--project" | "--plan" | "--take" | "--hearth")),
+                "Audit accepts a project, plan, take or the Hearth guide"
+            );
+        }
         if let Mode::Profile(first, count) = mode {
             ensure!(
                 (1..=240).contains(&count),
@@ -413,16 +431,28 @@ fn report(
 }
 
 fn execute(args: &[String]) -> Result<Value> {
+    if let [command, dest] = args
+        && command == "init"
+    {
+        return project::create(Path::new(dest));
+    }
     if args.len() == 1 {
         match args[0].as_str() {
             "sample" => return Ok(serde_json::from_str(SAMPLE)?),
             "hearth" => return Ok(serde_json::from_str(HEARTH)?),
+            "schema" => return Ok(taktvale_action::crossing::schema::schema()),
             "scene" => return Ok(serde_json::from_str(scene::DEFAULT)?),
             "--help" | "-h" => return Ok(json!({"usage":USAGE})),
             _ => {}
         }
     }
     let config = Launch::parse(args)?;
+    if config.mode == Mode::Audit {
+        return Ok(match &config.source {
+            Source::Plan(mission) => mission.audit()?,
+            Source::Recording(take) => take.audit()?,
+        });
+    }
     let tick = match config.mode {
         Mode::Probe(t) | Mode::Shot(t, _) | Mode::Profile(t, _) | Mode::Coverage(t) => t,
         _ => config.start,
@@ -453,7 +483,12 @@ fn execute(args: &[String]) -> Result<Value> {
 
 fn main() {
     match execute(&std::env::args().skip(1).collect::<Vec<_>>()) {
-        Ok(v) => println!("{v}"),
+        Ok(v) => {
+            println!("{v}");
+            if v.get("audit").is_some() && v["success"] != true {
+                std::process::exit(5);
+            }
+        }
         Err(e) => {
             println!("{}", json!({"version":1,"ok":false,"error":e.to_string()}));
             std::process::exit(2);

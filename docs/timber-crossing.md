@@ -10,6 +10,86 @@ The optional [native player](#play-and-photograph-a-take) lets you
 take over any seat, watch the fox find a new route and save the result
 for the same command-line tools.
 
+## Create a mission
+
+Start from the [offline kit](#make-an-offline-kit) or build the
+[native player](#play-and-photograph-a-take). In a writable kit
+folder, choose new paths for the project and any recordings.
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+& $Player init Outpost
+& $Player audit --project Outpost
+& $Player probe 108 --project Outpost --save first.json
+& $Player audit --take first.json
+& $Player shot 70 light.png --project Outpost --clean --samples 4
+& $Player play --project Outpost --host player --save evening.json
+```
+
+`init` requires a new directory under an existing parent. It
+checks the guide before writing [the plan](../action/examples/frostbank-relay.json),
+[a scene](../viewer/timber-crossing/frostbank.json), a JSON Schema
+for the plan and [a short walkthrough](../viewer/timber-crossing/PROJECT.md).
+A write failure may leave a partial directory. Keep your edits and
+use a different name for a fresh copy. `schema` prints the same plan
+schema. Only `plan.json` and `scene.json` affect the player.
+`--project DIR` reads both files. Use `--plan` and `--scene` separately
+to mix sources or use `--take` and `--scene` to revisit a recording.
+A take includes its own plan.
+
+### Diagnose a guide or take
+
+Try giving an agent this task.
+
+> Create a project. Delay the last fuel delivery until turn 135.
+> Explain the result even if everyone is warm at the end.
+> Find the latest delivery that still succeeds. Show me the
+> relevant turn and the changed JSON.
+
+1. Set the last order's `tick` to 135. Run `audit --project Outpost`.
+   This reads the scene and runs the guide without generating
+   geometry or opening a GPU. Use `audit --plan FILE` for the
+   simulation alone. Look at `complete`, `success` and `audit.unmet`.
+2. Find the first zero on each seat in `audit.exposures`. The
+   pulse on turn 134 leaves a loss at boundary 135, before the
+   late delivery. Inspect that state with `probe 135 --project Outpost`.
+   The report includes the feet, warmth range test, fire state,
+   remaining timber, last attempt and last accepted fuel. Raising
+   `cost` from 5 to 6 on the original plan instead produces a
+   `missing_timber` attempt on turn 106 and the same later loss.
+3. With cost 5, test the two adjacent turns. A delivery on 134
+   counts before the pulse. On 135 it is too late. A successful
+   trace describes only the specified inputs.
+4. Compare a saved take with `audit --take FILE`. Only the accepted
+   rows count. The 108-turn take above is incomplete even if the
+   guide succeeds. Check `audit.checked` against `audit.end`.
+   A partial recording can have no outstanding goals yet.
+
+Both audits keep the normal replay digests. `audit.commands` groups
+non-idle inputs by seat, action and result, with counts and inclusive
+first and last turn indices. Inspect the actual turn to see a contact.
+`last_route_issue` reports the last limited or unreachable search,
+even if the fox later finds a path. `first_arrival_boundary` is the
+first state with arrival recorded. An unsuccessful attempt or a
+search limit alone does not imply mission failure.
+
+For a missing arrival, read `audit.travel`. It gives the goal, signed
+X and Z displacement from the fox to the goal, and turns left in
+the mission. Each turn moves on at most one axis by at most 384
+units. `minimum_moves` adds the two absolute distances divided by
+384, rounding each up separately. `first_too_late_boundary` marks
+the first observed state where even this optimistic count exceeds
+the remaining turns. A null value leaves arrival uncertain until
+it is observed. Obstacles and path searches can cost extra turns.
+
+The player and development CLI return 0 for a successful audit, 5
+for a valid incomplete or unsuccessful run and 2 for an invalid
+request. `probe` remains usable on a failed run. The development
+CLI accepts plan JSON on standard input for `crossing audit`, or a
+whole take for `crossing audit take`. Ask `crossing sample frostbank`
+for the starter under `crossing`. The [MCP tools](mcp.md#tool-arguments)
+exchange the same JSON without reading the project directory.
+
 ## Keep the camp warm
 
 The [Hearth plan](../action/examples/crossing-hearth.json) uses the
@@ -237,6 +317,13 @@ seat at a time. These roles do not accept remote users.
   plan with survival rules. The report
   includes the resolved scene. The reported pixel coordinates are
   projections of ground positions and do not test visibility.
+- `title` sets the window and overlay label. Use 1–16 ASCII letters,
+  digits, spaces or `-+./`, with no leading or trailing space.
+  The default is Timber Crossing. The HUD displays upper case.
+  The dirt path follows the initial start-to-goal direction. A
+  `firebreak` radius of 0–3 metres clears a patch of grass at
+  the fire in a survival plan. The default is 0. The path and the
+  clearing affect scenery only.
 - `lamp_shadow_size` is the width in pixels of each of the six
   [local shadow faces](native-stage.md#local-shadows). Use 0 (the
   default when omitted), 128, 256 or 512. The dusk scene uses 256.
@@ -462,7 +549,10 @@ cargo run --frozen --release --manifest-path $Project --example playkit -- --tim
 The packager builds the dedicated executable with a static CRT, copies
 the JSON files and notices, checks the archive inventory and exercises
 the installed player from a path with spaces. The final ZIP and checksum
-appear in `dist` only after the checks pass.
+appear in `dist` only after the checks pass. The packager uses
+`init` to create the bundled Frostbank project. It checks that
+the installed player can create a separate project with the same
+schema, audit result and expected trace.
 
 The local Windows check used an RTX 4070 Ti. A ten-turn player
 intervention at 480 × 270 survived a 513 × 297 resize and zero-size

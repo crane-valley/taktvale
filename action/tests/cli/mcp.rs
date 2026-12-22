@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 55);
+    assert_eq!(tools.len(), 57);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -640,6 +640,56 @@ fn inspect_a_wildlife_region_and_reject_a_conflicting_revision() {
         c.call("wilds_query", json!({"query":q,"file":"extra"}))["error"]["code"],
         "unknown_argument"
     );
+}
+
+#[test]
+fn audit_a_guide_and_a_recorded_prefix_without_files() {
+    let root = Root::new("mission-audits");
+    let mut c = root.client(&[]);
+    let ok = c.call("crossing_audit", json!({}));
+    assert_eq!(
+        ok,
+        invoke(&["--read-only", "crossing", "audit", "--sample"], &[], 0)
+    );
+    assert_eq!(ok["success"], true);
+    let example = c.call("crossing_sample", json!({"variant":"frostbank"}));
+    assert_eq!(
+        example,
+        invoke(&["crossing", "sample", "frostbank"], &[], 0)
+    );
+    let mut plan = example["crossing"].clone();
+    plan["orders"][7]["tick"] = json!(135);
+    let failed = c.call("crossing_audit", json!({"crossing":plan}));
+    assert_eq!(
+        failed,
+        invoke(&["crossing", "audit"], plan.to_string().as_bytes(), 5)
+    );
+    assert_eq!(failed["complete"], true);
+    assert_eq!(failed["audit"]["exposures"][0]["tick"], 134);
+    let mut take = c.call("crossing_record", json!({"crossing":plan,"tick":110}))["take"].clone();
+    let prefix = c.call("crossing_audit_take", json!({"crossing_take":take}));
+    assert_eq!(
+        prefix,
+        invoke(
+            &["crossing", "audit", "take"],
+            take.to_string().as_bytes(),
+            5
+        )
+    );
+    assert_eq!(prefix["complete"], false);
+    assert_eq!(prefix["audit"]["source"], "take");
+    assert_eq!(prefix["audit"]["checked"], 110);
+    assert_eq!(prefix["audit"]["exposures"], json!([]));
+    take["inputs"][8][0] = json!("wait");
+    assert_eq!(
+        c.call("crossing_audit_take", json!({"crossing_take":take}))["error"]["code"],
+        "invalid_crossing_take"
+    );
+    assert_eq!(
+        c.call("crossing_audit", json!({"file":"a.json"}))["error"]["code"],
+        "unknown_argument"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
 }
 
 #[test]

@@ -2,80 +2,14 @@
 use super::Fault;
 use serde_json::{Value, json};
 use std::io::Read;
+pub use taktvale_action::crossing::schema::{
+    extension_schema, retake_schema, save_schema, schema, take_schema,
+};
 use taktvale_action::{
     crossing::*,
-    navigation::{MAX_EXPANSIONS_PER_TICK, MAX_SEARCH_NODES, TILE_SIZE},
-    space3::{LIMIT, MAX_GROUNDED_TRAVEL, METRE},
+    navigation::TILE_SIZE,
+    space3::{MAX_GROUNDED_TRAVEL, METRE},
 };
-
-fn integer(lo: i64, hi: i64) -> Value {
-    json!({"type":"integer","minimum":lo,"maximum":hi})
-}
-fn fixed(item: Value, n: usize) -> Value {
-    json!({"type":"array","items":item,"minItems":n,"maxItems":n})
-}
-fn shape(properties: Value) -> Value {
-    let keys = properties.as_object().unwrap().keys().collect::<Vec<_>>();
-    json!({"type":"object","properties":properties,"required":keys,"additionalProperties":false})
-}
-
-pub fn schema() -> Value {
-    let point = fixed(integer(-LIMIT, LIMIT - 1), 3);
-    let tile = integer(-LIMIT / TILE_SIZE, LIMIT / TILE_SIZE - 2);
-    let solid = shape(json!({"id":integer(2,u32::MAX.into()),"min":point,"max":point}));
-    let nodes = integer(1, MAX_SEARCH_NODES.into());
-    let budget = shape(
-        json!({"per_tick":integer(1,MAX_EXPANSIONS_PER_TICK.into()),"expansions":nodes,"discovered":nodes,"frontier":nodes}),
-    );
-    let mut order = shape(
-        json!({"tick":integer(0,(MAX_TICKS-1).into()),"seat":integer(1,4),
-        "action":{"type":"string","enum":["wait","west","east","north","south","fell","build","tend"]}}),
-    );
-    order["properties"]["count"] = json!({"type":"integer","minimum":1,"maximum":128,"default":1});
-    let mut plan = shape(json!({
-        "version":{"const":1},"world":{"type":"integer","minimum":1,"maximum":u64::MAX},
-        "ticks":integer(1,MAX_TICKS.into()),"origin":shape(json!({"x":tile,"z":tile})),
-        "extent":fixed(integer(1,8),2),"players":fixed(point.clone(),4),"start":point,"goal":point,
-        "budget":budget,"tree":solid,"log":solid,"shelter":solid,
-        "timber":integer(1,u16::MAX.into()),"cost":integer(1,u16::MAX.into()),
-        "orders":{"type":"array","maxItems":MAX_ORDERS,"items":order}
-    }));
-    let mut rules = shape(json!({
-        "hearth":point,"radius":integer(1,MAX_RADIUS),
-        "cold_from":integer(0,(MAX_TICKS-1).into()),"pulse_ticks":integer(1,MAX_TICKS.into()),
-        "fuel_ticks":integer(1,MAX_TICKS.into()),"warmth_max":integer(1,u8::MAX.into())
-    }));
-    rules["description"] = json!(
-        "Optional campfire. The tend action requires survival rules. Use a clear floor point, a radius in world units and a cold_from tick before the end."
-    );
-    plan["properties"]["survival"] = rules;
-    plan
-}
-
-pub fn save_schema() -> Value {
-    shape(
-        json!({"crossing":schema(),"checkpoint":{"type":"object","description":"Return the checkpoint unchanged."}}),
-    )
-}
-
-pub fn take_schema() -> Value {
-    let actions = json!({"enum":["wait","west","east","north","south","fell","build","tend"]});
-    shape(json!({"version":{"const":1},"crossing":schema(),
-        "inputs":{"type":"array","maxItems":MAX_TICKS,"items":fixed(actions,4)},
-        "checkpoint":{"type":"object","description":"Use the complete verified checkpoint."}}))
-}
-
-pub fn extension_schema() -> Value {
-    let action = json!({"enum":[null,"wait","west","east","north","south","fell","build","tend"]});
-    shape(
-        json!({"take":take_schema(),"steps":{"type":"array","minItems":1,
-        "maxItems":MAX_EXTENSION,"items":fixed(action,4)}}),
-    )
-}
-
-pub fn retake_schema() -> Value {
-    shape(json!({"take":take_schema(),"crossing":schema()}))
-}
 
 fn exported(live: &Live<'_>) -> Result<Value, Fault> {
     let err = |_: std::io::Error| Fault::new("crossing_replay");
@@ -102,10 +36,15 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
             "hz":60,"units_per_metre":METRE,"tile_size":TILE_SIZE,"travel_per_tick":MAX_GROUNDED_TRAVEL}),
             ));
         }
-        [op, variant] if op == "sample" && variant == "hearth" && !sample => {
+        [op, variant] if op == "sample" && !sample => {
+            let doc = match variant.as_str() {
+                "hearth" => HEARTH,
+                "frostbank" => FROSTBANK,
+                _ => return Err(Fault::new("usage")),
+            };
             return Ok((
                 0,
-                json!({"crossing":serde_json::from_str::<Value>(HEARTH).unwrap()}),
+                json!({"crossing":serde_json::from_str::<Value>(doc).unwrap()}),
             ));
         }
         [op] if op == "sample" && !sample => {
@@ -168,7 +107,15 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
                 .map(report)
                 .map_err(|_| Fault::new("invalid_crossing_save"));
         }
-        [op] if op == "run" => None,
+        [op, kind] if op == "audit" && kind == "take" && !sample => {
+            let bytes = crate::read_input(input, MAX_TAKE_BYTES as u64)?;
+            let take = Take::read(&bytes).map_err(|_| Fault::new("invalid_crossing_take"))?;
+            return take
+                .audit()
+                .map(report)
+                .map_err(|_| Fault::new("crossing_replay"));
+        }
+        [op] if matches!(op.as_str(), "run" | "audit") => None,
         [op, t] if matches!(op.as_str(), "inspect" | "checkpoint" | "record") => Some((
             op.as_str(),
             t.parse::<u32>().map_err(|_| Fault::new("invalid_tick"))?,
@@ -182,6 +129,9 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
     };
     let mission = Mission::read(&bytes).map_err(|_| Fault::new("invalid_crossing"))?;
     let replay_error = |_: std::io::Error| Fault::new("crossing_replay");
+    if args[1] == "audit" {
+        return mission.audit().map(report).map_err(replay_error);
+    }
     if let Some(("record", boundary)) = at {
         if boundary > mission.ticks() {
             return Err(Fault::new("invalid_tick"));

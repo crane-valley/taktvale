@@ -12,6 +12,10 @@ Keep an untouched copy if you plan to edit the JSON files.
   for the warmth radius. Press T near the pit after construction to
   spend one spare timber when the fire is out. The guide lights it
   twice. Exit with Esc to write a new `Hearth-*.json` here.
+- **Frostbank.cmd** opens a new project at the river bend. Pass the
+  work from one seat to the next. Fell on turn 8, build on 24 and
+  keep everyone warm by lighting the fire on 30 and 106. Exit with
+  Esc to save a new `Relay-*.json` in this folder.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new
@@ -65,8 +69,27 @@ same computer, a free port and a trusted local environment.
 An action key advances one turn while paused. During play, hold a
 direction to keep moving. An idle selected seat waits. Other seats
 follow their orders. The default display cap is 30 FPS. Playback runs
-at 15 turns per second for the original clearing and 10 for Hearth. Playback pauses
-when the window loses focus.
+at 15 turns per second for the original clearing, 10 for Hearth and
+8 for Frostbank. Playback pauses when the window loses focus.
+
+## Start your own mission
+
+In PowerShell, open the extracted Taktvale folder. Choose a directory
+that does not exist. These commands require no build or editor.
+
+```powershell
+.\taktvale-crossing.exe init Outpost
+.\taktvale-crossing.exe audit --project Outpost
+.\taktvale-crossing.exe play --project Outpost --save trial.json
+.\taktvale-crossing.exe audit --take trial.json
+```
+
+Open `Outpost\README.md` for an editing exercise. The same guide
+ships in `Frostbank`. Change `plan.json` for rules and orders,
+`scene.json` for the view and name. Audit checks a whole guide or
+only the recorded turns of a take. Exit code 5 means the recording
+is incomplete or the team missed a goal. Read `complete` and
+`audit.exposures` for details. Use a fresh output name each time.
 
 ## Edit, record and inspect
 

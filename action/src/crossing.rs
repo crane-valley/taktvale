@@ -1,6 +1,8 @@
 //! Four recorded seats share an integer collision and navigation revision.
+mod audit;
 mod plan;
 mod replay;
+pub mod schema;
 mod survival;
 pub use survival::{Fire, MAX_RADIUS, Survival};
 pub mod lobby;
@@ -13,7 +15,9 @@ use crate::{
     party::invalid,
     space3::{self, Axis, Body, Contact, METRE, Point, Solid, Space},
 };
-pub use plan::{Action, HEARTH, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE};
+pub use plan::{
+    Action, FROSTBANK, HEARTH, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE,
+};
 pub use replay::{
     MAX_TRANSFER, Record, Store, Turn, compare, resume,
     take::{
@@ -99,13 +103,24 @@ pub struct State {
 }
 
 impl State {
+    fn unmet_goals(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("fell", self.supplies.felled_by.is_some()),
+            ("build", self.supplies.built_by.is_some()),
+            ("arrival", self.arrived),
+            ("tend", self.fire.is_none_or(|f| f.tended_by.is_some())),
+            (
+                "warmth",
+                self.fire
+                    .is_none_or(|f| f.exposed_at.iter().all(Option::is_none)),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, met)| (!met).then_some(name))
+    }
+
     pub fn goals_met(&self) -> bool {
-        self.arrived
-            && self.supplies.felled_by.is_some()
-            && self.supplies.built_by.is_some()
-            && self.fire.is_none_or(|fire| {
-                fire.tended_by.is_some() && fire.exposed_at.iter().all(Option::is_none)
-            })
+        self.unmet_goals().next().is_none()
     }
 }
 

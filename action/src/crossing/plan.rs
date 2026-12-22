@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 pub const SAMPLE: &str = include_str!("../../examples/timber-crossing.json");
 pub const HEARTH: &str = include_str!("../../examples/crossing-hearth.json");
+pub const FROSTBANK: &str = include_str!("../../examples/frostbank-relay.json");
 pub const MAX_TICKS: u32 = 4096;
 pub const MAX_BYTES: usize = 128 << 10;
 pub const MAX_ORDERS: usize = 512;

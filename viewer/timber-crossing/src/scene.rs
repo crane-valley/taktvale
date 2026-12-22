@@ -9,6 +9,46 @@ use taktvale_action::space3::Point;
 
 pub const DEFAULT: &str = include_str!("../scene.json");
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Title([u8; 16]);
+impl TryFrom<String> for Title {
+    type Error = &'static str;
+    fn try_from(text: String) -> std::result::Result<Self, Self::Error> {
+        if text.is_empty()
+            || text.len() > 16
+            || text.trim() != text
+            || !text
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b" -+./".contains(&c))
+        {
+            return Err(
+                "Choose 1 to 16 ASCII letters, digits, spaces or -+./ without surrounding spaces",
+            );
+        }
+        let mut bytes = [0; 16];
+        bytes[..text.len()].copy_from_slice(text.as_bytes());
+        Ok(Self(bytes))
+    }
+}
+impl From<Title> for String {
+    fn from(title: Title) -> Self {
+        title.as_str().to_owned()
+    }
+}
+impl Title {
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0)
+            .expect("ASCII scene title")
+            .trim_end_matches('\0')
+    }
+}
+impl Default for Title {
+    fn default() -> Self {
+        Self(*b"Timber Crossing\0")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Focus {
@@ -49,6 +89,10 @@ pub struct Light {
 #[serde(deny_unknown_fields)]
 pub struct Scene {
     pub version: u32,
+    #[serde(default)]
+    pub title: Title,
+    #[serde(default)]
+    pub firebreak: f32,
     pub camera: Camera,
     pub lighting: Light,
     pub forest_seed: u32,
@@ -93,6 +137,10 @@ impl Scene {
         let c = scene.camera;
         let l = scene.lighting;
         ensure!(scene.version == 1, "Unsupported scene version");
+        ensure!(
+            (0.0..=3.0).contains(&scene.firebreak),
+            "Firebreak radius outside 0 to 3 metres"
+        );
         ensure!(
             (320..=4096).contains(&scene.size[0])
                 && (180..=4096).contains(&scene.size[1])

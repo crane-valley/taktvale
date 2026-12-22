@@ -7,7 +7,12 @@ const EXE: &str = "taktvale-crossing";
 const TRACE: &str = "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907";
 const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
 const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0";
-const SHORTCUTS: [(&str, &str); 7] = [
+const RELAY_TRACE: &str = "1a66f434e034f3c8af709865c06de00b28d39a994830c491067ce49738140847";
+const SHORTCUTS: [(&str, &str); 8] = [
+    (
+        "Frostbank",
+        "play --project Frostbank --host player --save Relay-%RANDOM%-%RANDOM%.json",
+    ),
     (
         "Host Hearth",
         "host 37831 4 --scene dusk.json --plan hearth.json --guide --background-fps 5 --save Host-%RANDOM%-%RANDOM%.json",
@@ -70,11 +75,19 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         stage.join("START-HERE.md"),
         include_str!("TIMBER-CROSSING.md"),
     )?;
+    let starter = run(payload::client(stage, EXE)
+        .args(["init", "Frostbank"])
+        .env_remove("TAKTVALE_DXC"))?;
+    let project: Value = serde_json::from_slice(&starter)?;
+    ensure!(
+        project["trace_sha256"] == RELAY_TRACE,
+        "Unexpected Frostbank starter"
+    );
     for (name, args) in SHORTCUTS {
         fs::write(stage.join(format!("{name}.cmd")), script(args))?;
     }
     Ok(
-        json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12","hearth":{"plan":"hearth.json","scene":"dusk.json"}}),
+        json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12","hearth":{"plan":"hearth.json","scene":"dusk.json"},"project":project}),
     )
 }
 
@@ -84,6 +97,22 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         let data = run(cmd.args(args).env_remove("TAKTVALE_DXC"))?;
         Ok(serde_json::from_slice(&data)?)
     };
+    let project = out.join("my relay");
+    let folder = project.to_str().context("Expected Unicode project path")?;
+    let fresh = query(&["init", folder])?;
+    let audit = query(&["audit", "--project", folder])?;
+    ensure!(
+        audit == query(&["audit", "--project", "Frostbank"])?
+            && audit["trace_sha256"] == RELAY_TRACE
+            && audit["success"] == true
+            && audit["audit"]["checked"] == 186
+            && fresh["files"]
+                .as_array()
+                .is_some_and(|files| files.len() == 4)
+            && fs::read(project.join("plan.schema.json"))?
+                == fs::read(dir.join("Frostbank/plan.schema.json"))?,
+        "Installed project differs from a fresh guide"
+    );
     let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
     let full = demo(&["probe", "180"])?;
     ensure!(

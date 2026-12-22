@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "world": 87,
+  "ticks": 186,
+  "origin": {
+    "x": -1,
+    "z": 0
+  },
+  "extent": [2, 2],
+  "players": [
+    [14336, 0, 22528],
+    [-12800, 0, 24576],
+    [0, 0, 20992],
+    [-13568, 0, 19456]
+  ],
+  "start": [2048, 0, 14336],
+  "goal": [-2048, 0, 47104],
+  "budget": {
+    "per_tick": 6,
+    "expansions": 256,
+    "discovered": 384,
+    "frontier": 128
+  },
+  "tree": {
+    "id": 110,
+    "min": [9984, 0, 21248],
+    "max": [11648, 14336, 23808]
+  },
+  "log": {
+    "id": 111,
+    "min": [-7168, 0, 31744],
+    "max": [7168, 3584, 33792]
+  },
+  "shelter": {
+    "id": 114,
+    "min": [-17408, 0, 29696],
+    "max": [-7168, 10240, 38912]
+  },
+  "timber": 7,
+  "cost": 5,
+  "survival": {
+    "hearth": [1024, 0, 24576],
+    "radius": 7680,
+    "cold_from": 44,
+    "pulse_ticks": 10,
+    "fuel_ticks": 70,
+    "warmth_max": 4
+  },
+  "orders": [
+    {
+      "seat": 1,
+      "tick": 8,
+      "action": "fell"
+    },
+    {
+      "seat": 1,
+      "tick": 11,
+      "action": "west",
+      "count": 26
+    },
+    {
+      "seat": 4,
+      "tick": 12,
+      "action": "east",
+      "count": 22
+    },
+    {
+      "seat": 2,
+      "tick": 24,
+      "action": "build"
+    },
+    {
+      "seat": 2,
+      "tick": 26,
+      "action": "east",
+      "count": 22
+    },
+    {
+      "seat": 3,
+      "tick": 30,
+      "action": "tend"
+    },
+    {
+      "seat": 4,
+      "tick": 34,
+      "action": "south",
+      "count": 6
+    },
+    {
+      "seat": 4,
+      "tick": 106,
+      "action": "tend"
+    }
+  ]
+}
