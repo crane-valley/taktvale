@@ -1,3 +1,4 @@
+use crate::rig_data::{Batch, Book};
 use crate::{
     Launch,
     acting::Pose,
@@ -9,7 +10,9 @@ use crate::{
     structures,
     vector::{V, X, Y, Z},
 };
+use anyhow::{Result, anyhow};
 use std::f32::consts::TAU;
+use std::sync::LazyLock;
 use taktvale_action::space3::Solid;
 
 pub(super) mod freight;
@@ -51,19 +54,43 @@ fn motes(mesh: &mut Mesh, c: V, time: f32) {
     }
 }
 
+// The stage's plain pass expects linear colours, while workshop pigments are sRGB.
+pub(super) fn book() -> Result<&'static Book> {
+    static BOOK: LazyLock<Result<Book>> = LazyLock::new(|| {
+        let mut book = Book::default();
+        book.add_with(include_bytes!("../../art/crossing.tvr"), |point| {
+            for value in &mut point[12..15] {
+                *value = crate::mesh::linear_code(*value);
+            }
+        })?;
+        Ok(book)
+    });
+    BOOK.as_ref()
+        .map_err(|e| anyhow!("Load Crossing models: {e:#}"))
+}
+
 pub struct Cast {
     pub data: Vec<u8>,
+    pub batch: Batch,
     pub poses: [Option<Pose>; 4],
 }
 
+impl Cast {
+    pub fn triangles(&self) -> usize {
+        self.data.len() / 120 + self.batch.vertices as usize / 3
+    }
+}
+
 impl Launch {
-    pub fn cast(&self, game: &Session<'_>, scene: &Scene, seat: Option<u8>) -> Cast {
+    pub fn cast(&self, game: &Session<'_>, scene: &Scene, seat: Option<u8>) -> Result<Cast> {
         let poses = self.acting.sample(game, scene);
         let mesh = posed(game, seat, scene.path, &poses);
-        Cast {
+        let batch = Batch::assemble(&book()?.ranges, mesh.joints.into_iter(), 0)?;
+        Ok(Cast {
             data: mesh.data,
+            batch,
             poses,
-        }
+        })
     }
 }
 

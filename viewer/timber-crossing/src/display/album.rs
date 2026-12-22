@@ -22,12 +22,12 @@ impl<'a> Album<'a> {
     pub fn open(root: &'a Path, config: &Launch, land: &Mesh, count: usize) -> Result<Self> {
         let scene = &config.scene;
         fs::create_dir(root).context("Choose a new storyboard folder under an existing parent")?;
-        let stage = Stage::offscreen_sampled(
+        let stage = super::dress(Stage::offscreen_sampled(
             scene.size,
             world(land, scene),
             options(config),
             sampling(scene),
-        )?;
+        )?)?;
         Ok(Self {
             root,
             stage,
@@ -43,11 +43,14 @@ impl<'a> Album<'a> {
         actors: &Cast,
         shot: &mut Value,
     ) -> Result<()> {
-        let pixels = self.stage.capture(&Frame {
-            light: lighting(game, scene),
-            actors: &actors.data,
-            overlay: &[],
-        })?;
+        let pixels = self.stage.capture_posed(
+            &Frame {
+                light: lighting(game, scene),
+                actors: &actors.data,
+                overlay: &[],
+            },
+            actors.skin(),
+        )?;
         let name = format!("frame-{:02}.png", self.next + 1);
         shot["thumbnail_px"] = json!(self.proof.add(self.next, &pixels)?);
         shot["image"] = json!(name);

@@ -144,7 +144,19 @@ fn camera_and_animated_meshes_rebuild_at_every_edit_boundary() -> Result<()> {
         }
         let seek = Session::open(&config.source, tick, false, Host::Offline)?;
         let assets = actors::draw(&live, None, true);
-        assert_eq!(assets.data, actors::draw(&seek, None, true).data, "{tick}");
+        let restored = actors::draw(&seek, None, true);
+        assert_eq!(assets.data, restored.data, "{tick}");
+        assert_eq!(assets.joints, restored.joints, "{tick}");
+        let pose = config.cast(&live, &scene, None)?;
+        let resampled = config.cast(&seek, &scene, None)?;
+        assert_eq!(pose.batch.poses, resampled.batch.poses, "{tick}");
+        assert_eq!(pose.batch.tiles, resampled.batch.tiles, "{tick}");
+        assert_eq!(pose.triangles(), resampled.triangles());
+        assert!(pose.triangles() > assets.data.len() / 120);
+        assert_eq!(
+            pose.batch.poses.len(),
+            assets.joints.len() * rig_data::RECORD
+        );
         assert!(!assets.data.is_empty() && assets.data.len().is_multiple_of(120));
         assert!(
             assets
@@ -382,5 +394,65 @@ fn carried_geometry_is_bounded_and_finite_even_with_large_stocks() -> Result<()>
     game.world.state.hauling.as_mut().unwrap().at_log = u16::MAX;
     game.world.state.supplies.timber = u16::MAX;
     assert_eq!(piles, draw(&game));
+    Ok(())
+}
+
+#[test]
+fn workshop_palettes_and_flex_weights_survive_the_stage_upload() -> Result<()> {
+    let source = parts::unpack(include_bytes!("../../art/crossing.tvr"))?;
+    let book = actors::book()?;
+    let mut cursor = 0;
+    for part in source {
+        let mut min = u8::MAX;
+        let mut max = 0;
+        for input in part.points {
+            let vertex = &book.bytes[cursor..cursor + 16];
+            assert_eq!(&vertex[..12], &input[..12]);
+            assert_eq!(vertex[15], 0);
+            for i in 12..15 {
+                assert_eq!(vertex[i], mesh::linear_code(input[i]));
+            }
+            min = min.min(vertex[11]);
+            max = max.max(vertex[11]);
+            cursor += 16;
+        }
+        assert_eq!(
+            book.ranges[part.name],
+            ((cursor / 4) as u32, part.indices.len() as u32)
+        );
+        cursor += part.indices.len() * 4;
+        match part.name {
+            "ear_l" | "ear_r" | "fox_tail" => {
+                assert!(min < 16 && max > 224, "{}", part.name);
+            }
+            _ => assert_eq!(max, 0, "{}", part.name),
+        }
+    }
+    assert_eq!(cursor, book.bytes.len());
+    assert_eq!(mesh::linear_tint(0x0080ff), 0x0037ff);
+    Ok(())
+}
+
+#[test]
+fn each_seat_dresses_one_worker_and_one_pair_of_boots() -> Result<()> {
+    let config = Launch::parse(&args("play"))?;
+    let game = Session::open(&config.source, 0, false, Host::Offline)?;
+    let scene = actors::draw(&game, None, false);
+    let count = |name: &str| scene.joints.iter().filter(|j| j.part == name).count();
+    for id in [
+        "ranger", "cap", "hood", "straw", "ear_l", "ear_r", "fox_head", "fox_body", "fox_tail",
+    ] {
+        assert_eq!(count(id), 1, "{id}");
+    }
+    assert_eq!(count("boot"), 8);
+    assert_eq!(count("coat"), 4);
+    assert_eq!(count("face"), 4);
+    let colours = scene
+        .joints
+        .iter()
+        .filter(|p| p.part == "coat")
+        .map(|p| p.colours[1])
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(colours.len(), 4);
     Ok(())
 }

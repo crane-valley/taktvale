@@ -37,6 +37,31 @@ pub(super) fn body(m: &mut Form) {
         }
         cord(m, |t| point(t, 0.), 0.039, 8, EDGE);
         cord(m, |t| point(0.5, t), 0.029, 12, BRASS);
+        for layer in 0..2 {
+            let top = 0.65 + 0.165 * layer as f32;
+            let scallop = |u: f32, v: f32| {
+                let w = u * 0.94 + 0.03;
+                let fall = (PI * u).sin().max(0.);
+                let h = top + 0.063 * v - (1. - v) * (0.052 + 0.104 * fall);
+                point(w, h) + (d + Y * 0.75) * (0.016 + 0.038 * fall * (1. - v))
+            };
+            m.sheet(
+                [10, 4],
+                scallop,
+                if (layer + k) % 2 == 0 {
+                    JADE_BLUE
+                } else {
+                    VERDIGRIS
+                },
+            );
+            cord(
+                m,
+                |t| scallop(t, 0.),
+                0.019,
+                10,
+                if layer == 0 { SEAFOAM } else { EDGE },
+            );
+        }
         let guard = point(0.5, 0.106) + d * 0.023;
         let axis = Y - d * 0.069;
         m.jewel(guard, side * 0.285, axis * 0.336, d * 0.107, BRASS);
@@ -184,11 +209,11 @@ pub(super) fn bell(m: &mut Form) {
             let (r, y) = [
                 (0.27, 1.29),
                 (0.87, 1.324),
-                (0.954, 1.394),
+                (1.03, 1.394),
                 (0.63, 1.481),
                 (0.194, 1.701),
             ][i];
-            V(t.cos() * r, y + 0.059 * r * r * (t * 4.).cos(), t.sin() * r)
+            V(t.cos() * r, y + 0.117 * r * r * (t * 4.).cos(), t.sin() * r)
         },
         JADE_BLUE,
         true,
@@ -198,9 +223,9 @@ pub(super) fn bell(m: &mut Form) {
         |t| {
             let a = t * TAU;
             V(
-                a.cos() * 0.938,
-                1.401 + 0.052 * (a * 4.).cos(),
-                a.sin() * 0.938,
+                a.cos() * 1.022,
+                1.401 + 0.124 * (a * 4.).cos(),
+                a.sin() * 1.022,
             )
         },
         0.037,
@@ -218,6 +243,39 @@ pub(super) fn bell(m: &mut Form) {
         24,
         BRASS,
     );
+    for dir in [X, -X, Z, -Z] {
+        let tip = dir * 1.018 + Y * 1.507;
+        let side = Y.cross(dir);
+        m.spine(
+            &[
+                (tip - dir * 0.34 + Y * 0.011, 0.054),
+                (tip, 0.085),
+                (tip + dir * 0.118 + Y * 0.083, 0.061),
+                (tip + dir * 0.177 + Y * 0.25, 0.008),
+            ],
+            10,
+            BRASS,
+        );
+        let start = m.mark();
+        let knot = tip - Y * 0.225;
+        m.line(tip, knot, 0.015, RED);
+        m.ring(knot + Y * 0.052, side * 0.05, Y * 0.061, 0.016, 12, EDGE);
+        m.lathe(
+            knot,
+            &[
+                (-0.217, 0.139, 0.139),
+                (-0.176, 0.143, 0.143),
+                (-0.136, 0.103, 0.103),
+                (-0.04, 0.088, 0.088),
+                (0., 0.034, 0.034),
+            ],
+            12,
+            BRASS,
+        );
+        m.ring(knot - Y * 0.192, X * 0.138, Z * 0.138, 0.017, 12, EDGE);
+        m.jewel(knot - Y * 0.247, Y * 0.07, side * 0.044, dir * 0.044, GEM);
+        m.bend(start, |p| ((tip.1 - p.1) / 0.625).powi(2));
+    }
     m.ring(Y * 1.921, X * 0.248, Y * 0.253, 0.056, 20, BRASS);
     m.jewel(Y * 1.94, X * 0.109, Y * 0.181, Z * 0.109, GEM);
 }
@@ -232,11 +290,27 @@ pub(super) fn flag(m: &mut Form) {
     let point = |t: f32, v: f32| {
         let across = 0.32 * t + 0.15 * (t * 3.4 * PI - 1.2 * v).sin();
         let hem = 0.497 * t - 0.25 * v.sin() + 0.269 * (t * PI * 1.8).sin();
-        let h = 0.847 * v * (1. - 0.79 * t);
-        tip + V(across - 0.31 * v, hem - h - 0.124, 2.237 * t)
+        let h = 0.892 * v * (1. - 0.577 * t);
+        let notch = 0.405 * (1. - (2. * v - 1.).abs()) * t.powi(6);
+        tip + V(
+            across - 0.31 * v + 0.50 * t,
+            hem - h - 0.124,
+            2.237 * t - notch,
+        )
     };
     m.sheet([24, 8], point, Paint(0xbd3525, 23, 0));
     for s in [-1., 1.] {
+        for (x, w, h, paint) in [(0.52, 0.072, 0.30, LINEN), (0.698, 0.041, 0.224, EDGE)] {
+            m.sheet(
+                [6, 2],
+                |u, v| {
+                    let d = u * 2. - 1.;
+                    point(x + w * d, 0.5 + h * (2. * v - 1.) * (1. - 0.98 * d.abs()))
+                        + X * (s * 0.018)
+                },
+                paint,
+            );
+        }
         for (width, height, offset, finish) in
             [(0.117, 0.357, 0.012, LINEN), (0.078, 0.252, 0.021, BRASS)]
         {

@@ -22,6 +22,7 @@ taktvale-art inspect viewer/art/warden.tvr
 taktvale-3d study warden my-study
 taktvale-art inspect viewer/art/bellback.tvr
 taktvale-3d study bellback guardian-study
+taktvale-art inspect viewer/art/crossing.tvr
 ```
 
 Use the binaries in the release directory. For an art rebuild, choose
@@ -83,9 +84,11 @@ simulate cloth collisions or support arbitrary skeletons.
 The original model comes from the [draft](../viewer/src/art/warden.rs).
 The first checked export used Blender 5.3.1. Reopening the editable file
 and exporting it again gave the same packed bytes. Windows and Linux
-also packed the same corner file identically. The asset has 16,848
-unique vertices, 23,682 triangles and 412,056 bytes. A fully placed
-warden uses 27,790 triangles including the second set of limbs.
+also packed the same corner file identically. The crested hat, triple
+plume and embroidered mantle share the original attachment points.
+The current warden has 18,412 unique vertices, 26,014 triangles and
+451,072 bytes. A fully placed warden uses 30,122 triangles including
+the second set of limbs.
 Different DCC versions can change triangulation or normals. Compare
 the compiled file on both machines when testing rendering.
 
@@ -94,8 +97,11 @@ the compiled file on both machines when testing rendering.
 Use `taktvale-art draft bellback scratch/bellback.json` to create the
 [guardian](../viewer/src/art/bellback.rs). Use the same Blender bridge
 and packer as for the warden. The source asset has 11 unique parts,
-32,947 vertices and 49,164 triangles. The packed file occupies 822,500
-bytes. Its digest starts with `d66dfb2c5ee9489e`. The studio views cover
+43,739 vertices and 66,446 triangles. The packed file occupies 1,098,864
+bytes. Its digest starts with `ef421ff5d4a097f5`. The deployed guardian
+uses 107,398 triangles across the original 29 placements. The flared
+mane moves with the cheeks, the beard follows the jaw and the smaller
+bells follow the orientation of the main bell. The studio views cover
 a three-quarter view, a close view of the mask, the moving rear legs
 and the raised front claws.
 
@@ -108,6 +114,29 @@ and use the display tick. No model data is sent to other players.
 The studio uses four fixed examples for inspecting changes. Use an
 encounter capture for the state of a particular attack.
 
+## Timber Crossing
+
+Run `taktvale-art draft crossing scratch/crossing.json` and use the Blender
+and pack commands above with the same basename. The [draft](../viewer/src/art/timber.rs)
+includes one shared face, coat and boot, four hats, and a fox with
+independent ears and tail. The packed [model](../viewer/art/crossing.tvr)
+contains 12 parts, 20,078 vertices and 30,204 triangles, including all
+hat variants. It occupies 502,868 bytes.
+
+In the local frame, positive Z points forward. Slots 1, 2 and 3 tint
+the coat, hair and skin. The stage converts the packed pigments and
+seat colours to linear values for its plain pass. The four seats wear
+the ranger hat, cap, straw hat and hood in order. Keep the face clear
+of the animated eyes, brows and mouth. Those features, arms, legs,
+hands, tools and carried logs are generated from the live pose. Their
+geometry is absent from the rest parts in the workshop.
+
+The scene keeps one GPU copy of the packed parts. Each frame supplies
+25 placements for four workers and a fox. The same posed geometry
+casts shadows and appears in captures, albums and interactive play.
+`actor_triangles` includes the generated details and all placements.
+The profiler includes `pose_ns` in `total_ns`.
+
 ## Interchange
 
 The work file has an eight-byte `TVPART01` signature and a little-endian
@@ -115,8 +144,9 @@ u32 part count. Each part has a 24-byte zero-padded ASCII name and a
 u32 triangle count. Each triangle has three corners in order. A corner
 stores seven little-endian binary32 values for position, unit normal
 and bend weight, then five bytes for the surface, palette slot and
-three colour channels. Local axes use metres, Y up and forward along
-negative Z. The bridge converts to and from the Z-up editing convention.
+three colour channels. Local axes use metres with Y up. The warden and guardian face negative
+Z. Timber Crossing characters face positive Z. The bridge converts to
+and from the Z-up editing convention.
 
 ## Compiled asset
 
@@ -138,7 +168,7 @@ preserves corners with different normals, weights or finishes.
 ## Warden measurements
 
 The [wind study](wind.md) uses the warden with digest prefix
-`5ff5051607ccc290`. The new export adds bend weights to the locks on
+`5ff5051607ccc290`. That export added bend weights to the locks on
 the mask. Repacking the same corners on Windows and Linux changed
 only 756 weight bytes relative to the earlier model. The facial
 features, the hair roots and the sabre remain rigid.
@@ -169,11 +199,12 @@ encounter digest. Check one-tick windups and the minimum two-tick active
 interval separately. The foreleg lift reaches one at the start of the
 crash and falls back to zero by the end of its active interval.
 
-On the same Windows GPU a new 360-frame release run with both models
-peaked at 193,701 moving triangles. The default, lean and 24 MiB mesh
+The earlier guardian (`d66dfb2c5ee9489e`) and warden before the crest
+change peaked at 193,701 moving triangles in a 360-frame release run
+on the same Windows GPU. The default, lean and 24 MiB mesh
 archive runs had median frame times of 2.18, 1.46 and 1.90 ms. The
 corresponding 99th percentiles were 2.70, 1.90 and 2.43 ms. The three
-traces matched the warden run. The new shared part table took 1,670,872
+traces matched the warden run. That shared part table took 1,670,872
 bytes. Timings include other work on the rendering thread and vary with
 the machine. The numbers do not isolate the cost of a single model.
 

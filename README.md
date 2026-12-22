@@ -14,6 +14,10 @@ Taktvale is a game engine research project for cooperative action games and pers
 | :---: | :---: |
 | [![A fallen trunk spans the stream below a campsite among sunlit firs](docs/screenshots/fir-creek.jpg)](docs/fir-creek.md) | [![Lanterns float among lotus flowers below a red arched bridge at dusk](docs/screenshots/lotus-crossing.jpg)](docs/lotus-crossing.md) |
 
+| [Bellback](docs/bellback-stage.md) | [Timber Crossing](docs/timber-crossing.md) |
+| :---: | :---: |
+| [![Travelers in red and blue attack the antlered guardian on the lake court](docs/screenshots/bellback.jpg)](docs/bellback-stage.md) | [![A forester waves beside a campfire while a fox explores the log pile](docs/screenshots/timber-crossing.jpg)](docs/timber-crossing.md) |
+
 | [Ridgewater](docs/ridgewater-trail.md) | [Alder Reach](docs/alder-player.md) |
 | :---: | :---: |
 | [![A traveller in a red cloak meets two deer beside a riverside stone arch](docs/screenshots/ridgewater.jpg)](docs/ridgewater-trail.md) | [![Four builders gather around a cooking fire below the windmill at the harvest fair](docs/screenshots/alder-reach.jpg)](docs/alder-player.md) |
