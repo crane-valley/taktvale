@@ -1,5 +1,8 @@
 # Play Bellback at Reed Hollow
 
+For a [Direct3D 12 replay of the Emberford encounter](bellback-stage.md),
+use the separate lake court kit.
+
 Build the [native 3D player](lantern-player.md#play-and-record) once from
 `viewer` with a Vulkan driver. Run it in a directory where you can create
 files. All examples assume the binary is on your path.

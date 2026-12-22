@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Bellback · Lake court</title>
+<style>
+:root{color-scheme:dark;--gold:#f5b55f;--teal:#95e0cf;--line:#39484a}
+*{box-sizing:border-box}
+body{margin:0;background:#10181a;color:#fbf0d9;font:1rem/1.5 "Segoe UI",sans-serif}
+main{width:min(94%,1280px);margin:0 auto 3rem}
+header,nav,footer{display:flex;align-items:baseline;justify-content:space-between;gap:.65rem 1.2rem;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1,h2{font:normal clamp(1.55rem,3.4vw,2.8rem)/1.1 Georgia,serif}
+h2{font-size:1.8rem;text-transform:capitalize}
+main>header{padding:1.5rem 0 1rem}
+a{color:inherit;text-underline-offset:.2em}
+a:hover,label:hover{color:var(--teal)}
+b,small{font:500 .86rem/1.6 Consolas,monospace;letter-spacing:.04em;color:var(--gold)}
+nav{justify-content:flex-start;border-block:1px solid var(--line);padding:.72rem 0}
+nav a{text-decoration:none;text-transform:capitalize}
+b{margin-right:.35rem}
+section{margin:1.7rem 0 3.4rem;scroll-margin-top:1rem}
+section header{margin-bottom:.9rem}
+.pictures{position:relative}
+img{width:100%;display:block;border-radius:.4rem}
+img+img{display:none}
+input:checked~.pictures img:first-child{display:none}
+input:checked~.pictures img+img{display:block}
+input{accent-color:var(--teal);margin:0 .44rem 1rem 0}
+label{cursor:pointer}
+p,footer{color:#a8bbbc}
+strong,label,footer a{color:var(--teal)}
+ul{padding:0;margin:0;list-style:none}
+li{padding:.6rem 0;border-bottom:1px solid var(--line)}
+li strong{margin-right:.8em}
+small{display:block}
+footer{justify-content:flex-start;border-top:1px solid var(--line);padding-top:1rem}
+</style>
+<main>
+<header><h1>Bellback · Lake court</h1><p>Taktvale &nbsp; / &nbsp; Combat replay</p></header>
+<nav aria-label="Shots">{{links}}</nav>
+{{frames}}
+<ul>{{missing}}</ul>
+<footer><a href="report.json">Frame data</a><a href="save.json">Journal</a><a href="scene.json">Scene</a><a href="wind.json">Wind</a></footer>
+</main>
+</html>

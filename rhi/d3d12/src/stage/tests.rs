@@ -1,6 +1,6 @@
 use super::*;
 
-fn light() -> Lighting {
+pub(super) fn light() -> Lighting {
     Lighting {
         clip: [
             [1., 0., 0., 0.],
@@ -48,9 +48,10 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 8);
+    assert_eq!(entries.len(), 10);
     for (entry, code) in entries.iter().zip([
-        SUN_VS, LAMP_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS,
+        SUN_VS, LAMP_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS, ARTICULATE,
+        PAINTED_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());

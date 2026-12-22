@@ -4,13 +4,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[repr(u8)]
-pub enum Mode {
-    Colour = 0,
-    Depth = 1,
-    Contact = 2,
-}
+pub use crate::mesh::Mode;
 
 pub struct Frame<'a> {
     pub lens: Lens,

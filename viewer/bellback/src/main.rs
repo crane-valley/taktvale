@@ -1,0 +1,258 @@
+//! An event-driven combat camera for verified Emberford trips.
+mod accents;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod arena;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod display;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/expedition/shell/pacing.rs"]
+mod pacing;
+mod scene;
+mod take;
+#[cfg(test)]
+mod tests;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/expedition/shell/ticks.rs"]
+mod ticks;
+
+use anyhow::{Context, Result, bail, ensure};
+use scene::{Camera, Scene};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{fs::File, io::Read, path::Path};
+use take::{Playback, Take};
+use taktvale_bellback::{
+    battle::Mode,
+    math::{Lens, V},
+    mesh::Mesh,
+    rig::{Batch, Book},
+    wind::{Volume, Weather},
+};
+
+fn bytes(file: &str, limit: usize) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    File::open(file)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut data)?;
+    ensure!(data.len() <= limit, "File exceeds {limit} bytes");
+    Ok(data)
+}
+
+fn digest(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+
+enum Source {
+    Sample,
+    Recording(String),
+    Brief(String),
+}
+
+struct Session {
+    take: Take,
+    scene: Scene,
+    weather: Weather,
+    book: Book,
+}
+struct Image {
+    models: Mesh,
+    batch: Batch,
+    wind: Volume,
+    lens: Lens,
+}
+
+impl Session {
+    fn prepare(&self, playback: &Playback, camera: Camera, size: [u32; 2]) -> Result<Image> {
+        self.build(playback, camera, size, Mode::Colour, self.scene.indicators)
+    }
+
+    fn build(
+        &self,
+        playback: &Playback,
+        camera: Camera,
+        size: [u32; 2],
+        mode: Mode,
+        indicators: bool,
+    ) -> Result<Image> {
+        let hunt = playback.trip.game().hunt();
+        let seat = self.scene.seat;
+        let mut models = playback.models.compose(hunt, seat, mode, indicators);
+        let mut wind = Volume::default();
+        wind.refresh(
+            self.weather,
+            playback.boundary() as f32 / 60.,
+            V::default(),
+            &models.gusts,
+        );
+        if mode == Mode::Colour {
+            accents::paint(
+                &mut models,
+                &wind,
+                playback.boundary(),
+                self.scene.leaves,
+                self.scene.sparks,
+            );
+        }
+        let batch = self.book.batch(&models, &wind)?;
+        let lens = camera.lens(hunt.state(), seat, size);
+        Ok(Image {
+            models,
+            batch,
+            wind,
+            lens,
+        })
+    }
+
+    fn describe(&self, playback: &Playback, image: &Image) -> Value {
+        let trip = playback.trip.game();
+        let t = playback.boundary();
+        let mut events = json!(playback.events);
+        if let Some(e) = &playback.events {
+            events["starts"] = json!(e.starts);
+        }
+        json!({
+            "boundary":t, "last_input":t.checked_sub(1),
+            "state":trip.digest(),"trace":trip.trace(),
+            "fight":trip.hunt().state(),
+            "events":events,"checks":playback.checks,
+            "camera":image.lens.record(),
+            "impacts":image.models.sources.iter().map(|source|json!({"kind":source.kind,"age":source.elapsed,"point_m":source.at.array(),
+                "screen_uv":image.lens.project(source.at),"axis":source.axis.array()})).collect::<Vec<_>>(),
+            "pose":{"joints":image.models.draws.len(),"vertices":image.batch.vertices,
+                "joint_bytes":image.batch.poses.len(),"tile_bytes":image.batch.tiles.len(),
+                "auxiliary_vertices":image.models.count(),"book_sha256":digest(&self.book.bytes),
+                "joint_sha256":digest(&image.batch.poses),"tiles_sha256":digest(&image.batch.tiles)},
+            "wind":image.wind.record(),
+        })
+    }
+
+    fn plan(&self) -> Value {
+        let shots=self.scene.shots.iter().map(|s|{
+            let at=s.resolve(&self.take.marks);
+            json!({"id":s.id,"event":s.event,"shift":s.shift,"boundary":at,
+                "status": if at.is_some() {"ready"} else if self.take.marks.at(s.event).is_none() {"missing_event"} else {"outside_encounter"}})
+        }).collect::<Vec<_>>();
+        json!({"version":1,"take":self.take.identity(),"scene":self.scene,
+            "wind":self.weather,"shots":shots})
+    }
+
+    fn camera(&self, id: &str) -> Result<(u32, Camera)> {
+        if let Ok(t) = id.parse::<u32>() {
+            return Ok((t, self.scene.camera));
+        }
+        let shot = self
+            .scene
+            .shots
+            .iter()
+            .find(|s| s.id == id)
+            .context("Unknown shot or boundary")?;
+        let t = shot
+            .resolve(&self.take.marks)
+            .context("Shot not in the recorded encounter. Run plan to see available shots")?;
+        Ok((t, shot.camera))
+    }
+}
+
+fn run(args: &[String]) -> Result<Value> {
+    if args == ["scene"] {
+        return Ok(serde_json::to_value(Scene::read(
+            scene::DEFAULT.as_bytes(),
+        )?)?);
+    }
+    let (mut source, mut scene, mut wind) = (None, None, None);
+    let mut rest = args;
+    while let [flag, value, tail @ ..] = rest {
+        match flag.as_str() {
+            "--save" if source.is_none() => source = Some(Source::Recording(value.clone())),
+            "--brief" if source.is_none() => source = Some(Source::Brief(value.clone())),
+            "--scene" if scene.is_none() => scene = Some(value.as_str()),
+            "--wind" if wind.is_none() => wind = Some(value.as_str()),
+            _ => break,
+        }
+        rest = tail;
+    }
+    let op = rest.first().context("Missing command")?.as_str();
+    let args = &rest[1..];
+    let args_ok = match op {
+        "plan" | "smoke" => args.is_empty(),
+        "watch" => args.len() <= 1,
+        "inspect" | "verify" | "album" => args.len() == 1,
+        "shot" | "zones" => args.len() == 2,
+        _ => false,
+    };
+    ensure!(
+        args_ok,
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | watch [FRAME] | smoke"
+    );
+    let scene = match scene {
+        None => Scene::read(scene::DEFAULT.as_bytes())?,
+        Some(file) => Scene::read(&bytes(file, 16384)?)?,
+    };
+    let weather = Weather::read(wind.unwrap_or("breeze"))?;
+    let take = Take::load(&source.unwrap_or(Source::Sample))?;
+    let game = Session {
+        take,
+        scene,
+        weather,
+        book: Book::new()?,
+    };
+    if op == "plan" {
+        return Ok(game.plan());
+    }
+    let mut playback = Playback::new(&game.take)?;
+    if op == "album" {
+        return render_album(&game, &mut playback, Path::new(&args[0]));
+    }
+    if matches!(op, "watch" | "smoke") {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        return display::window::watch(&game, playback, args.first(), op == "smoke");
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        bail!("Window playback requires Windows x64 with D3D12");
+    }
+    let (t, camera) = game.camera(&args[0])?;
+    playback.seek(&game.take, t)?;
+    let image = if op == "zones" {
+        game.build(&playback, camera, game.scene.size, Mode::Contact, true)?
+    } else {
+        game.prepare(&playback, camera, game.scene.size)?
+    };
+    let mut report = game.describe(&playback, &image);
+    report["version"] = json!(1);
+    report["view"] = json!(if op == "zones" { "zones" } else { "colour" });
+    report["take"] = game.take.identity();
+    report["scene"] = json!(game.scene);
+    report["weather"] = json!(game.weather);
+    match op {
+        "inspect" => {}
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        "shot" | "zones" => {
+            report["render"] = display::shot(&game, t, &image, Path::new(&args[1]))?
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        "verify" => report["verification"] = display::verify(&game, t, &image)?,
+        _ => bail!("Rendering requires Windows x64 with D3D12"),
+    }
+    Ok(report)
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+use display::render_album;
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn render_album(_game: &Session, _playback: &mut Playback, _path: &Path) -> Result<Value> {
+    bail!("Rendering requires Windows x64 with D3D12")
+}
+
+fn main() -> std::process::ExitCode {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    match run(&args) {
+        Ok(value) => {
+            println!("{value}");
+            std::process::ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{}", json!({"version":1,"error":format!("{e:#}")}));
+            std::process::ExitCode::from(2)
+        }
+    }
+}
