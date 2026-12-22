@@ -1,4 +1,5 @@
 //! A bounded, deterministic ground navigation prototype for the portable server.
+pub mod jobs;
 mod search;
 
 pub use search::{

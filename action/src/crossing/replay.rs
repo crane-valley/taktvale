@@ -71,7 +71,15 @@ impl<'a> Record<'a> {
     }
 
     fn commit(&mut self, commands: [Action; 4]) -> io::Result<Turn> {
-        let frame = self.game.step(commands)?;
+        self.commit_with(commands, None)
+    }
+
+    fn commit_with(
+        &mut self,
+        commands: [Action; 4],
+        schedule: Option<navigation::jobs::Schedule<'_>>,
+    ) -> io::Result<Turn> {
+        let frame = self.game.step_with(commands, schedule)?;
         let mut hash = Sha256::new();
         hash.update(self.digest);
         hash.update(serde_json::to_vec(&frame)?);

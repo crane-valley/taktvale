@@ -134,6 +134,7 @@ pub enum RestoreError {
 
 type Priority = (u64, u32, Node);
 
+#[derive(Clone)]
 struct Record {
     cost: u32,
     predecessor: Option<Node>,
@@ -228,6 +229,23 @@ impl Nav {
 }
 
 impl Search {
+    // Keep speculative work small. A larger frontier stays on the authority.
+    pub(super) fn fork_pending(&self) -> Option<Self> {
+        const MAX_RECORDS: usize = 512;
+        if self.records.len() > MAX_RECORDS || self.status != SearchStatus::Pending {
+            return None;
+        }
+        Some(Self {
+            request: self.request,
+            goal: self.goal,
+            frontier: self.frontier.clone(),
+            records: self.records.clone(),
+            status: SearchStatus::Pending,
+            expanded: self.expanded,
+            slices: self.slices,
+        })
+    }
+
     pub fn status(&self) -> &SearchStatus {
         &self.status
     }

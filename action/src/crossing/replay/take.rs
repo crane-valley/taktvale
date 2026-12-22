@@ -170,6 +170,14 @@ impl<'a> Live<'a> {
     }
 
     pub fn step(&mut self, actions: [Action; 4]) -> io::Result<Turn> {
+        self.step_with(actions, None)
+    }
+
+    pub(in crate::crossing) fn step_with(
+        &mut self,
+        actions: [Action; 4],
+        schedule: Option<navigation::jobs::Schedule<'_>>,
+    ) -> io::Result<Turn> {
         self.ready()?;
         if self.tick() >= self.end() {
             return Err(invalid("Crossing has ended"));
@@ -187,14 +195,14 @@ impl<'a> Live<'a> {
                 }
                 let [a, b, c, d] = bytes.map(Action::decode);
                 let commands = [a?, b?, c?, d?];
-                let turn = self.record.commit(commands)?;
+                let turn = self.record.commit_with(commands, schedule)?;
                 let digest = turn.digest;
                 applied = Some((commands, turn));
                 Ok(digest)
             })?;
             applied.ok_or_else(|| invalid("Missing crossing turn"))?
         } else {
-            (actions, self.record.commit(actions)?)
+            (actions, self.record.commit_with(actions, schedule)?)
         };
         self.inputs.push(accepted);
         self.active = true;

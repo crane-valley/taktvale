@@ -344,3 +344,60 @@ fn missing_destination_support_cannot_commit_part_of_a_group() -> io::Result<()>
     session.cache.admit(&valid, next.members())?;
     Ok(())
 }
+
+#[test]
+fn cutting_a_tree_rejects_an_in_flight_path_and_restores_the_same_frontier() -> io::Result<()> {
+    let mut plan: Value = serde_json::from_str(CEDAR)?;
+    plan["budget"]["per_tick"] = json!(1);
+    let trial = Trial::read(&serde_json::to_vec(&plan)?, PLACEMENT)?;
+    let mut control = Record::new(&trial.mission)?;
+    let mut live = Live::new(&trial.mission)?;
+    let mut cache = Cache::new(trial.grid, 2, Delivery::Direct)?;
+    for &input in &trial.inputs {
+        let expected = control.advance()?;
+        let actual = cache.step(&mut live, input)?;
+        assert_eq!(actual, expected, "input {}", expected.frame.tick);
+        if actual.frame.tick == 8 {
+            assert_eq!(actual.frame.after.supplies.felled_by, Some(1));
+            assert_eq!(actual.frame.ai, Decision::Searching);
+        }
+    }
+    let results = cache.finish(json!({}))?;
+    let counts = &results["navigation"];
+    assert!(counts["superseded"].as_u64().unwrap() >= 1);
+    assert!(counts["applied"].as_u64().unwrap() > 0);
+    let scratch = Scratch::new()?;
+    let dir = &scratch.0.join("fork");
+    let host = Schedule {
+        workers: 2,
+        delivery: Delivery::Reverse,
+        host: Host::Player,
+    };
+    let saved = trial.run(Operation::Create { dir, stop: 8 }, host)?;
+    let reference = trial.run(Operation::Run, Schedule::default())?;
+    for (delivery, workers) in [
+        (Delivery::Direct, 1),
+        (Delivery::Reverse, 4),
+        (Delivery::Late, 2),
+    ] {
+        let other = Schedule {
+            delivery,
+            workers,
+            host: Host::Dedicated,
+        };
+        let replay = trial.run(Operation::Resume(dir), other)?;
+        assert_eq!(replay["state"], reference["state"]);
+        let work = &replay["navigation"];
+        assert_eq!(work["expansions"], reference["navigation"]["expansions"]);
+        assert_eq!(work["slices"], reference["navigation"]["slices"]);
+        if delivery == Delivery::Late {
+            assert!(work["expired"].as_u64().unwrap() > 0);
+            assert_eq!(work["applied"], 0);
+        }
+    }
+    assert_eq!(
+        trial.run(Operation::Inspect(dir), host)?["state"],
+        saved["state"]
+    );
+    Ok(())
+}

@@ -98,9 +98,12 @@ supported CPUs. [Timber Crossing](timber-crossing.md#verification)
 covers the small, single-threaded recording and cross-platform restores.
 [Ownership cells](crossing-ownership.md) add collision page workers,
 group transfers, process interruption and retry with the original inputs.
-Navigation worker scheduling, storage and visual streaming, paced long
-runs and graphics contention remain open. Local loopback tests cannot cover physical LAN, relay,
-host invitation or cross-machine failures.
+[Batched path queries](navigation.md#route-a-group) exercise concurrent
+searches and a [mid-search edit](navigation.md#interrupt-an-active-route)
+under the same worker budget. Test independent job completion times,
+storage and visual streaming, paced long runs and graphics contention
+separately. Local loopback tests cannot cover physical LAN, relay, host
+invitation or cross-machine failures.
 
 ## Check the build boundary
 

@@ -103,7 +103,10 @@ position and support before admitting the group. Only occupied pages
 survive a step. At most five are resident after admission. The original
 mission still drives movement and pathfinding with its full local geometry.
 
-- `--workers 0` runs inline. Values 1–4 use a bounded set of worker threads.
+- `--workers 0` runs inline. Values 1–4 share a bounded set of worker
+  threads between collision pages and [path slices](navigation.md#route-a-group).
+  Inspect `pages.counts` and `navigation` separately. The latter reports
+  the actual search work for the creature across the full replayed prefix.
 - `--delivery direct` collects jobs in request order. `reverse` collects
   each batch in reverse order. Admission checks residents in stable
   order regardless of the collection schedule.

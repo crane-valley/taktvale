@@ -9,9 +9,9 @@ mod pages;
 mod store;
 #[cfg(test)]
 mod tests;
+pub use crate::jobs::Delivery;
 use ledger::Ledger;
 use pages::Cache;
-pub use pages::Delivery;
 
 pub const MAX_CONFIG: usize = 1024;
 const FORMAT: u16 = 1;
@@ -249,7 +249,9 @@ impl<'a, 'b> Session<'a, 'b> {
         let mut rows = vec![];
         while self.live.tick() < stop {
             let tick = self.live.tick();
-            let turn = self.live.step(self.trial.inputs[tick as usize])?;
+            let turn = self
+                .cache
+                .step(&mut self.live, self.trial.inputs[tick as usize])?;
             let view = self.live.view()?;
             let next = self
                 .owners

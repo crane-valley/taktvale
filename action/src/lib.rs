@@ -4,6 +4,7 @@ pub mod camp;
 pub mod crossing;
 pub mod frontier;
 pub mod hunt;
+mod jobs;
 pub mod navigation;
 pub mod party;
 pub mod prediction;

@@ -190,12 +190,17 @@ impl Route {
         space: &Space,
         body: &mut Body,
         tick: u32,
+        batch: Option<navigation::jobs::Batch<'_>>,
     ) -> io::Result<Decision> {
         let searching = self.search.next_tick().is_some();
-        let status = self
-            .search
-            .advance(nav, u64::from(tick))
-            .map_err(|_| invalid("Unexpected crossing search tick"))?;
+        let status = if let Some(batch) = batch {
+            batch.apply(nav, std::slice::from_mut(&mut self.search))?;
+            self.search.status()
+        } else {
+            self.search
+                .advance(nav, u64::from(tick))
+                .map_err(|_| invalid("Unexpected crossing search tick"))?
+        };
         let path = match status {
             SearchStatus::Pending => return Ok(Decision::Searching),
             SearchStatus::Unreachable => return Ok(Decision::Unreachable),
@@ -429,11 +434,28 @@ impl<'a> Game<'a> {
     }
 
     fn step(&mut self, inputs: [Action; 4]) -> io::Result<Frame> {
+        self.step_with(inputs, None)
+    }
+
+    fn step_with(
+        &mut self,
+        inputs: [Action; 4],
+        schedule: Option<navigation::jobs::Schedule<'_>>,
+    ) -> io::Result<Frame> {
         let tick = self.tick;
         if tick >= self.mission.ticks() {
             return Err(invalid("Crossing has ended"));
         }
         self.mission.validate_inputs(inputs)?;
+        let batch = schedule
+            .map(|jobs| {
+                jobs.prepare(
+                    &self.nav,
+                    u64::from(tick),
+                    std::slice::from_ref(&self.route.search),
+                )
+            })
+            .transpose()?;
         let mut commands = Vec::new();
         for (index, action) in inputs.into_iter().enumerate() {
             let outcome = match action {
@@ -485,7 +507,7 @@ impl<'a> Game<'a> {
         }
         let ai = self
             .route
-            .steer(&self.nav, &self.space, &mut self.creature, tick)?;
+            .steer(&self.nav, &self.space, &mut self.creature, tick, batch)?;
         self.tick += 1;
         Ok(Frame {
             tick,

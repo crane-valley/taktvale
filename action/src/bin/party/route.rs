@@ -1,4 +1,6 @@
 //! Headless queries against a selected prefix of ordered terrain edits.
+#[path = "routes.rs"]
+mod routes;
 use super::{Result, write_new};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -58,6 +60,10 @@ struct Plan {
 }
 
 fn read<T: DeserializeOwned>(file: &str, limit: u64) -> Result<T> {
+    Ok(serde_json::from_slice(&document(file, limit)?)?)
+}
+
+fn document(file: &str, limit: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     File::open(file)?.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
@@ -66,12 +72,12 @@ fn read<T: DeserializeOwned>(file: &str, limit: u64) -> Result<T> {
     if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
         return Err("Expected a navigation JSON object".into());
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
 }
 
 pub(super) fn run(args: &[String]) -> Result<Value> {
     let [file, stage, mode @ ..] = args else {
-        return Err("Expected route PLAN STAGE [save SLICES NEW_FILE | resume FILE]".into());
+        return Err("Expected route PLAN STAGE [save SLICES NEW_FILE | resume FILE | group FILE WORKERS MODE]".into());
     };
     let stage: usize = stage.parse()?;
     let plan: Plan = read(file, 128 * 1024)?;
@@ -112,6 +118,14 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
         eligible_tick: 0,
         budget: plan.budget,
     };
+    if let [op, path, count, delivery] = mode
+        && op == "group"
+    {
+        let mut result = routes::run(&nav, request, path, count.parse()?, delivery)?;
+        result["stage"] = json!(stage);
+        result["updates"] = json!(updates);
+        return Ok(result);
+    }
     let mut save = None;
     let mut search = match mode {
         [op, path] if op == "resume" => {
@@ -131,7 +145,10 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             save = Some((u64::from(slices), path));
             nav.begin(request).map_err(|e| format!("Begin: {e:?}"))?
         }
-        _ => return Err("Expected save SLICES NEW_FILE or resume FILE".into()),
+        _ => return Err(
+            "Expected save SLICES NEW_FILE, resume FILE or group FILE WORKERS direct|reverse|late"
+                .into(),
+        ),
     };
     let mut ticks = search.next_tick().ok_or("Expected a pending route")?;
     while let Some(tick) = search.next_tick() {
@@ -154,7 +171,12 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
         "version":1,"ok":true,"stage":stage,"request":request,"updates":updates,"ticks":ticks,
         "expanded":search.expanded()
     });
-    match search.status() {
+    describe(&mut result, search.status())?;
+    Ok(result)
+}
+
+fn describe(result: &mut Value, status: &SearchStatus) -> Result<()> {
+    match status {
         SearchStatus::Found(path) => {
             result["status"] = json!("found");
             result["steps"] = json!(path.steps);
@@ -170,5 +192,5 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             return Err("The navigation version changed during the query".into());
         }
     }
-    Ok(result)
+    Ok(())
 }
