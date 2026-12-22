@@ -11,7 +11,7 @@ use std::{
     thread,
 };
 use taktvale_action::frontier::{
-    Input, Save,
+    Input, Save, Stage,
     crew::{Log, Turn, stamp},
 };
 use winit::{event_loop::EventLoopProxy, keyboard::KeyCode};
@@ -34,11 +34,11 @@ struct Drive {
     once: bool,
 }
 impl Drive {
-    fn next(&mut self) -> Option<Input> {
+    fn next(&mut self, stage: Stage) -> Option<Input> {
         if self.guide {
             return None;
         }
-        let input = self.keys.next(self.angle);
+        let input = self.keys.command(self.angle, stage);
         if self.once {
             self.guide = true;
         }
@@ -54,8 +54,8 @@ impl Observer for Feed {
     fn ready(&mut self, log: &Log) {
         let _ = self.events.send_event(Notice::Sync(Box::new(log.save())));
     }
-    fn command(&mut self, _tick: u32) -> Option<Input> {
-        self.drive.lock().unwrap().next()
+    fn command(&mut self, _tick: u32, stage: Stage) -> Option<Input> {
+        self.drive.lock().unwrap().next(stage)
     }
     fn committed(&mut self, log: &Log, turn: Turn) {
         let _ = self.events.send_event(Notice::Row {
@@ -94,8 +94,13 @@ impl Link {
         };
         self.orbit(angle);
         if job.smoke() {
-            self.key(KeyCode::ShiftLeft, true);
-            self.key(KeyCode::ShiftLeft, false);
+            let key = if job.departure() {
+                KeyCode::KeyW
+            } else {
+                KeyCode::ShiftLeft
+            };
+            self.key(key, true);
+            self.key(key, false);
             self.drive.lock().unwrap().once = true;
         }
         let cancel = Arc::clone(&self.cancel);
@@ -212,9 +217,9 @@ mod tests {
         d.keys.handle(KeyCode::ShiftLeft, true);
         d.keys.handle(KeyCode::ShiftLeft, false);
         assert_eq!(
-            d.next().unwrap().button,
+            d.next(Stage::Encounter).unwrap().button,
             taktvale_action::frontier::Button::Dodge
         );
-        assert_eq!(d.next(), None);
+        assert_eq!(d.next(Stage::Encounter), None);
     }
 }

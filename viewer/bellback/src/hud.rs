@@ -45,14 +45,33 @@ pub struct Party {
     pub ended: bool,
 }
 
+#[derive(Clone, Copy)]
+pub enum Driver {
+    Replay,
+    Solo { guide: bool },
+    Party(Party),
+}
+
+impl Driver {
+    fn handoff(self) -> &'static str {
+        let guide = match self {
+            Self::Solo { guide } => guide,
+            Self::Party(party) => party.guide,
+            Self::Replay => return "",
+        };
+        if guide { "G TAKE CONTROL" } else { "G GUIDE" }
+    }
+}
+
 pub fn draw(
     play: &Playback,
     seat: usize,
     size: [u32; 2],
     paused: bool,
     hints: bool,
-    party: Option<Party>,
+    status: (Driver, f32),
 ) -> Mesh {
+    let (driver, _) = status;
     let game = play.trip.game();
     let [width, height] = size.map(|i| i as f32);
     let scale = (width / 1280.).min(height / 720.);
@@ -63,7 +82,7 @@ pub fn draw(
     };
 
     if game.state().stage != Stage::Encounter {
-        return trail::draw(p, game, seat, [w, h], paused, hints, party);
+        return trail::draw(p, game, seat, [w, h], paused, hints, status);
     }
     let hunt = game.hunt();
     let fight = hunt.state();
@@ -107,7 +126,7 @@ pub fn draw(
     p.plaque(22., 20., 159., 100.);
     for (slot, member) in fight.members.iter().enumerate() {
         let row = 37. + slot as f32 * 20.;
-        if party.is_some_and(|s| s.players & (1 << slot) != 0) {
+        if matches!(driver, Driver::Party(s) if s.players & (1 << slot) != 0) {
             p.rect([72., row, 4., 5.], JADE, 1.);
         }
         if seat == slot {
@@ -154,69 +173,63 @@ pub fn draw(
         GOLD,
     );
 
-    let state = if let Some(s) = party {
-        if s.ended || game.finished() {
-            "END"
-        } else if s.waiting {
-            "LOBBY"
-        } else if s.guide {
-            "GUIDE"
-        } else {
-            "LIVE"
-        }
-    } else if game.finished() || game.state().stage == taktvale_action::frontier::Stage::Return {
-        "END"
-    } else if paused {
-        "PAUSE"
-    } else {
-        "PLAY"
+    let state = match driver {
+        Driver::Party(s) if s.ended || game.finished() => "END",
+        Driver::Party(s) if s.waiting => "LOBBY",
+        Driver::Party(s) if s.guide => "GUIDE",
+        Driver::Party(_) => "LIVE",
+        _ if game.finished() => "END",
+        _ if paused => "PAUSE",
+        Driver::Solo { guide: true } => "GUIDE",
+        Driver::Solo { guide: false } => "PLAY",
+        Driver::Replay => "REPLAY",
     };
     p.plaque(w - 210., 20., 188., 40.);
     p.text(w - 194., 34., 12., state, if paused { GOLD } else { JADE });
     p.text(w - 117., 34., 12., &format!("T{}", play.boundary()), CREAM);
-    if let Some(s) = party {
+    if let Driver::Party(s) = driver {
         p.plaque(w - 210., 68., 188., 32.);
         let msg = if s.waiting {
             "WAITING FOR PARTY".to_owned()
         } else if s.ended {
-            "SESSION SAVED".to_owned()
+            "SESSION ENDED".to_owned()
         } else {
-            format!(
-                "{} LINKED   G {}",
-                s.players.count_ones(),
-                if s.guide { "PLAY" } else { "GUIDE" }
-            )
+            format!("{} LINKED", s.players.count_ones())
         };
         p.text(w - 194., 80., 10., &msg, GOLD);
     }
     if hints {
         let x = w - 474.;
-        p.plaque(x, h - 95., 452., 72.);
-        p.text(
-            x + 21.,
-            h - 80.,
-            12.,
-            "WASD MOVE   J LIGHT   K HEAVY",
-            CREAM,
-        );
-        p.text(
-            x + 21.,
-            h - 60.,
-            12.,
-            if party.is_some() {
-                "SHIFT DODGE   SPACE JUMP   G GUIDE"
-            } else {
-                "SHIFT DODGE   SPACE JUMP   TAB PAUSE"
-            },
-            GOLD,
-        );
-        p.text(
-            x + 21.,
-            h - 40.,
-            11.,
-            "ESC SAVE AND EXIT   H HIDE KEYS",
-            JADE,
-        );
+        match driver {
+            Driver::Replay => {
+                p.plaque(x, h - 54., 452., 32.);
+                p.text(
+                    x + 21.,
+                    h - 42.,
+                    11.,
+                    "TAB PLAY / PAUSE   LEFT / RIGHT STEP",
+                    CREAM,
+                );
+            }
+            Driver::Solo { .. } | Driver::Party(_) => {
+                p.plaque(x, h - 95., 452., 72.);
+                p.text(
+                    x + 21.,
+                    h - 80.,
+                    12.,
+                    "WASD MOVE   J LIGHT   K HEAVY",
+                    CREAM,
+                );
+                let movement = if matches!(driver, Driver::Solo { .. }) {
+                    "SHIFT DODGE  SPACE JUMP  TAB PAUSE"
+                } else {
+                    "SHIFT DODGE   SPACE JUMP"
+                };
+                p.text(x + 21., h - 60., 12., movement, GOLD);
+                let keys = format!("{}   H HELP   ESC SAVE", driver.handoff());
+                p.text(x + 21., h - 40., 10., &keys, JADE);
+            }
+        }
     }
     p.mesh
 }

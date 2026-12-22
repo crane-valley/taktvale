@@ -31,6 +31,13 @@ pub struct Camera {
 }
 
 impl Camera {
+    pub fn controlled(mut self) -> Self {
+        if self.subject.take().is_some() {
+            self.focus = Focus::Player;
+        }
+        self
+    }
+
     fn check(self) -> Result<()> {
         ensure!(
             (-360.0..=360.).contains(&self.azimuth)

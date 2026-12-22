@@ -13,6 +13,7 @@ fn job(role: Role, mode: Mode, prefix: Save) -> Job {
         output: String::new(),
         until: None,
         fast: true,
+        expedition: false,
     }
 }
 fn open_host(take: &Take, seats: u8) -> Result<(Job, Peer, u16)> {
@@ -89,26 +90,63 @@ impl Observer for Mirror {
 #[test]
 fn four_independent_seats_follow_one_changed_attack_and_agree_on_every_checkpoint() -> Result<()> {
     let take = sample()?;
-    let (cfg, mut host, port) = open_host(&take, 4)?;
     let plans = Orders::read(&take, 3, include_bytes!("../../examples/evade.json"))?;
-    thread::scope(|scope| -> Result<()> {
+    let save = exercise_party(&take, 3, plans, 73)?;
+    assert_eq!(save.at(954).unwrap()[3].button, Button::Light);
+    assert_eq!(save.at(1016).unwrap()[3].button, Button::Dodge);
+    Ok(())
+}
+
+#[test]
+fn host_and_three_guests_repeat_a_delayed_gather_from_departure() -> Result<()> {
+    let take = Take::expedition(&Source::Sample)?;
+    let orders = include_bytes!("../../examples/harvest.json");
+    let plan = Orders::read(&take, 0, orders)?;
+    let save = exercise_party(&take, 0, plan, 25)?;
+    assert_eq!(save.at(136).unwrap()[0].button, Button::Wait);
+    assert_eq!(save.at(160).unwrap()[0].button, Button::Use);
+    let changed = Take::scan(save, true)?;
+    assert_eq!(changed.stage, Stage::Won);
+    assert_eq!(changed.marks.at(crate::take::Event::Forge), Some(402));
+    assert_eq!(point(&changed, true)?.tick, 0);
+    let mut before = Playback::new(&changed)?;
+    for boundary in [160, 1357] {
+        before.seek(&changed, boundary)?;
+        let prefix = Take::scan(before.trip.save(), true)?;
+        assert_eq!(point(&prefix, true)?, prefix.tape);
+        assert_eq!(point(&prefix, false)?.tick, 0);
+    }
+    Ok(())
+}
+
+fn exercise_party(take: &Take, slot_with_plan: u8, plans: Orders, expected: u32) -> Result<Save> {
+    let (mut cfg, mut host, port) = open_host(take, 4)?;
+    cfg.expedition = take.marks.route.is_some();
+    thread::scope(|scope| -> Result<Save> {
         let mut workers = Vec::new();
         let mut plans = Some(plans);
+        if slot_with_plan == 0 {
+            cfg.mode = Mode::Plan(plans.take().unwrap());
+        }
         for slot in 1..4 {
             let role = Role::Join { port, slot };
-            let mode = if slot == 3 {
+            let mode = if slot == slot_with_plan {
                 Mode::Plan(plans.take().unwrap())
             } else {
                 Mode::Guide
             };
-            let guest = job(role, mode, cfg.prefix.clone());
-            let mut mirror = Mirror(Playback::new(&take)?);
+            let mut guest = job(role, mode, cfg.prefix.clone());
+            guest.expedition = cfg.expedition;
+            let mut mirror = Mirror(Playback::new(take)?);
             workers.push(scope.spawn(move || -> Result<_> {
                 let mut link = Peer::open(Log::restore(&guest.prefix)?, guest.role)?;
                 let mut record = Record::default();
                 guest.play(&mut link, &Cancel::default(), &mut mirror, &mut record)?;
                 assert_eq!(mirror.0.trip.save(), link.log().save());
-                assert_eq!(record.submitted, if slot == 3 { 73 } else { 0 });
+                assert_eq!(
+                    record.submitted,
+                    if slot == slot_with_plan { expected } else { 0 }
+                );
                 assert_eq!(link.traffic().receipts, 1);
                 Ok(link.log().save())
             }));
@@ -117,19 +155,21 @@ fn four_independent_seats_follow_one_changed_attack_and_agree_on_every_checkpoin
         cfg.play(
             &mut host,
             &Cancel::default(),
-            &mut Mirror(Playback::new(&take)?),
+            &mut Mirror(Playback::new(take)?),
             &mut record,
         )?;
         assert_eq!(record.players, 15);
         assert_eq!(host.traffic().receipts, 3);
         assert_eq!(host.traffic().lost, 0);
         let save = host.log().save();
-        assert_eq!(save.at(954).unwrap()[3].button, Button::Light);
-        assert_eq!(save.at(1016).unwrap()[3].button, Button::Dodge);
+        assert_eq!(
+            record.submitted,
+            if slot_with_plan == 0 { expected } else { 0 }
+        );
         for t in workers {
             assert_eq!(t.join().unwrap()?, save);
         }
-        Ok(())
+        Ok(save)
     })
 }
 

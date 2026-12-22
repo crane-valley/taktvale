@@ -229,18 +229,17 @@ fn run(args: &[String]) -> Result<Value> {
     let args_ok = match op {
         "plan" | "smoke" => args.is_empty(),
         "watch" => args.len() <= 1,
-        "play" => matches!(args.len(), 1 | 2),
+        "play" | "play-smoke" => matches!(args.len(), 1 | 2),
         "entry" => args.len() == 1,
         "host" | "join" => args.len() >= 3,
         "compare" => args.len() == 3,
-        "play-smoke" => args.len() == 1,
         "inspect" | "verify" | "album" => args.len() == 1,
-        "shot" | "zones" | "hud" | "branch" => args.len() == 2,
+        "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
         _ => false,
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | branch PLAN NEW_SAVE | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | smoke | play-smoke NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | branch PLAN NEW_SAVE | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     let scene = match scene {
         None => Scene::read(scene::DEFAULT.as_bytes())?,
@@ -249,10 +248,6 @@ fn run(args: &[String]) -> Result<Value> {
     let weather = Weather::read(wind.unwrap_or("breeze"))?;
     let source = source.unwrap_or(Source::Sample);
     let take = if scene.expedition {
-        ensure!(
-            !matches!(op, "play" | "play-smoke" | "host" | "join"),
-            "This expedition scene is for replay. Use a court scene for live control"
-        );
         Take::expedition(&source)?
     } else {
         Take::load(&source)?
@@ -316,18 +311,21 @@ fn run(args: &[String]) -> Result<Value> {
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         bail!("Window playback requires Windows x64 with D3D12");
     }
-    let (t, camera) = game.camera(&args[0])?;
+    let (t, mut camera) = game.camera(&args[0])?;
+    if op == "controls" {
+        camera = camera.controlled();
+    }
     playback.seek(&game.take, t)?;
     let image = if op == "zones" {
         game.build(&playback, camera, game.scene.size, Mode::Contact, true)?
-    } else if op == "hud" {
+    } else if matches!(op, "hud" | "controls") {
         game.build(&playback, camera, game.scene.size, Mode::Colour, true)?
     } else {
         game.prepare(&playback, camera, game.scene.size)?
     };
     let mut report = game.describe(&playback, &image);
     report["version"] = json!(1);
-    report["view"] = json!(if matches!(op, "zones" | "hud") {
+    report["view"] = json!(if matches!(op, "zones" | "hud" | "controls") {
         op
     } else {
         "colour"
@@ -338,9 +336,21 @@ fn run(args: &[String]) -> Result<Value> {
     match op {
         "inspect" => {}
         #[cfg(all(windows, target_arch = "x86_64"))]
-        "shot" | "zones" | "hud" => {
-            let overlay = if op == "hud" {
-                hud::draw(&playback, image.seat, game.scene.size, false, true, None)
+        "shot" | "zones" | "hud" | "controls" => {
+            let overlay = if matches!(op, "hud" | "controls") {
+                let driver = if op == "controls" {
+                    hud::Driver::Solo { guide: false }
+                } else {
+                    hud::Driver::Replay
+                };
+                hud::draw(
+                    &playback,
+                    image.seat,
+                    game.scene.size,
+                    false,
+                    true,
+                    (driver, camera.azimuth),
+                )
             } else {
                 Mesh::default()
             };
