@@ -1,0 +1,59 @@
+# Timber Crossing
+
+Help four foresters guide a fox across a clearing. This portable Windows x64
+demo uses Direct3D 12. Extract the whole archive to a writable folder.
+Keep an untouched copy if you plan to edit the JSON files.
+
+- **Start.cmd** opens the guided crossing on pause. Press Space to play.
+  Press P to see the last planned route. A local player host checks three
+  simulated guests on loopback. No other computer joins this session.
+- **Practice.cmd** gives you the red forester and no scripted orders.
+  Try F to fell the fir, 4 to select the purple forester, then B to build.
+  Press Space to watch the fox detour. Exit with Esc to write a new
+  `Take-*.json` here. This exercise uses the built-in clearing.
+- **Photo.cmd** captures the route at tick 74 in a new `Route-*.png`.
+  This command and Start use `crossing.json`. All three use `scene.json`.
+
+## Controls
+
+| Key | Effect |
+| --- | --- |
+| Space, N | Play or pause, step one turn |
+| 1–4, 0 | Control one seat, return to the guide or recording |
+| W A S D | Go north, west, south, east in world space |
+| F, B | Fell the tree, build the shelter with shared timber |
+| V, Home | Cycle focus, restore the initial camera |
+| Drag left button, wheel | Orbit, zoom |
+| H, P | Toggle the overlay, toggle the planned route |
+| R, Esc | Discard this attempt and restart, exit |
+
+An action key advances one turn while paused. During play, hold a
+direction to keep moving. An idle selected seat waits. Other seats
+follow their orders. The default display cap is 30 FPS. Playback runs
+at 15 turns per second so you can watch the decisions. Playback pauses
+when the window loses focus.
+
+## Edit, record and inspect
+
+Run these commands in the extracted Taktvale folder. Choose new output
+names each time. Change `cost` in a copy of the plan from 3 to 6
+to see why the shelter cannot be built with five timber.
+
+```powershell
+.\taktvale-crossing.exe probe 35 --plan crossing.json --save search.json
+.\taktvale-crossing.exe play --take search.json --resume --save continued.json
+.\taktvale-crossing.exe shot 35 search.png --take search.json --scene scene.json --path
+.\taktvale-crossing.exe shot 154 fox.png --plan crossing.json --focus fox --distance 3.2 --size 1080 --clean
+.\taktvale-crossing.exe probe 180 --plan crossing.json
+```
+
+Normal exit saves the current attempt if requested. After a display
+error, check the error message for a recovered take. A take includes the
+plan and all accepted actions. Replay it from the beginning with
+`play --take FILE.json`. Use `--resume` for the remaining authored
+turns, or `--start N --seat 2` to take over a recorded turn.
+
+This is a small replay and editing exercise. The path overlay can
+include previously visited waypoints. The scenery and animated poses
+illustrate the rules. Use the integer state and solids in the JSON
+report to check positions, decisions and collisions.

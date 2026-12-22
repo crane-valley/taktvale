@@ -1,0 +1,191 @@
+use super::*;
+use crate::session::metres;
+
+fn args(words: &str) -> Vec<String> {
+    words.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn reject_ambiguous_or_ineffective_output_options() {
+    for bad in [
+        "play --seat 0",
+        "play --seat 5",
+        "smoke --fps 121",
+        "play --fps 0",
+        "play --fps 30 --fps 60",
+        "probe 0 --host offline",
+        "probe 0 --host player",
+        "play --distance NaN",
+        "play --distance 1.5",
+        "probe 0 --size 720",
+        "smoke --size 1080",
+        "smoke --fps 20",
+        "probe 0 --seat 2",
+        "probe 0 --warp",
+        "probe 0 --debug",
+        "probe 0 --resume",
+        "shot 0 bad.json",
+        "play --practice --practice",
+        "play --start 181",
+        "play --resume",
+        "play --focus seat3",
+        "play --save bad.png",
+        "play --practice --take unused",
+    ] {
+        assert!(Launch::parse(&args(bad)).is_err(), "{bad}");
+    }
+    assert!(execute(&args("probe 181")).is_err());
+}
+
+#[test]
+fn validate_scene_before_building_meshes() -> Result<()> {
+    let scene: Value = serde_json::from_str(scene::DEFAULT)?;
+    for (path, value) in [
+        ("/version", json!(2)),
+        ("/camera", json!([])),
+        ("/camera/distance", json!(0)),
+        ("/camera/elevation", json!(90)),
+        ("/camera/azimuth", json!(361)),
+        ("/camera/vertical_fov", json!(100)),
+        ("/lighting/sun_direction", json!([0, 0, 0])),
+        ("/lighting/mist", json!([0, 1, 1.1])),
+        ("/lighting/sunlight", json!([-1, 0, 0])),
+        ("/lighting/density", json!(-0.1)),
+        ("/size", json!([1920, 0])),
+        ("/size", json!([4097, 2160])),
+        ("/shadow_size", json!(256)),
+        ("/turns_per_second", json!(0)),
+        ("/fps", json!(999)),
+    ] {
+        let mut bad = scene.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(Scene::read(&serde_json::to_vec(&bad)?).is_err(), "{path}");
+    }
+    let mut bad = scene;
+    bad["unknown"] = Value::Null;
+    assert!(Scene::read(&serde_json::to_vec(&bad)?).is_err());
+    assert!(Scene::read(&[b' '; 16385]).is_err());
+    Ok(())
+}
+
+#[test]
+fn camera_and_animated_meshes_rebuild_at_every_edit_boundary() -> Result<()> {
+    let config = Launch::parse(&args("play --path"))?;
+    let scene = config.scene;
+    let mut live = Session::open(&config.source, 0, false, Host::Offline)?;
+    for tick in [0, 7, 8, 12, 33, 34, 35, 65, 110, 180] {
+        while live.tick() < tick {
+            live.step(None)?;
+        }
+        let seek = Session::open(&config.source, tick, false, Host::Offline)?;
+        let assets = actors::draw(&live, None, true);
+        assert_eq!(assets.data, actors::draw(&seek, None, true).data, "{tick}");
+        assert!(!assets.data.is_empty() && assets.data.len().is_multiple_of(120));
+        assert!(
+            assets
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|b| f32::from_le_bytes(*b).is_finite())
+        );
+        assert_eq!(live.take()?, seek.take()?);
+        let mut follow = scene;
+        follow.camera.focus = Focus::Fox;
+        follow.camera.target_offset = [0.; 3];
+        let p = metres(seek.world.state.creature, scene::origin(&seek));
+        let pixel = follow
+            .lens(&seek, scene.size)
+            .screen(p, scene.size)
+            .unwrap();
+        assert!((pixel[0] - 640.).abs() < 0.01 && (pixel[1] - 360.).abs() < 0.01);
+        assert!(!hud::draw(&seek, &scene, Some(1), true).data.is_empty());
+        follow.overlay = false;
+        assert!(hud::draw(&seek, &follow, None, true).data.is_empty());
+    }
+    assert_eq!(
+        live.report()?["replay"]["trace_sha256"],
+        "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907"
+    );
+    Ok(())
+}
+
+#[test]
+fn practice_can_complete_without_an_authored_order() -> Result<()> {
+    let launch = Launch::parse(&args("play --practice"))?;
+    let mut game = Session::open(&launch.source, 0, false, Host::Offline)?;
+    assert_eq!(launch.seat, Some(1));
+    use taktvale_action::crossing::Action;
+    for _ in 0..8 {
+        game.step(None)?;
+    }
+    assert!(game.world.state.supplies.felled_by.is_none());
+    game.step(Some((1, Action::Fell)))?;
+    game.step(Some((4, Action::Build)))?;
+    assert_eq!(game.world.state.supplies.felled_by, Some(1));
+    assert_eq!(game.world.state.supplies.built_by, Some(4));
+    assert_eq!(game.notice(1), Some("TIMBER STORED"));
+    assert_eq!(game.notice(4), Some("SHELTER BUILT"));
+    while !game.world.state.arrived && !game.done() {
+        game.step(None)?;
+    }
+    assert!(game.world.state.arrived);
+    let recorded = Source::Recording(Box::new(Take::read(&serde_json::to_vec(&game.take()?)?)?));
+    let replay = Session::open(&recorded, recorded.limit(), false, Host::Offline)?;
+    assert_eq!(game.take()?, replay.take()?);
+    Ok(())
+}
+
+#[test]
+fn publication_never_replaces_an_existing_file() -> Result<()> {
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("crossing-{}-{id}.json", std::process::id()));
+    fresh(&path, "json")?;
+    publish(&path, b"first")?;
+    assert!(fresh(&path, "json").is_err());
+    assert!(publish(&path, b"second").is_err());
+    assert_eq!(std::fs::read(&path)?, b"first");
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn recover_only_accepted_play_after_a_display_error() -> Result<()> {
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("crossing-error-{}-{id}.json", std::process::id()));
+    let open = |mode: &str| {
+        Launch::parse(&[
+            mode.into(),
+            "--save".into(),
+            path.to_string_lossy().into_owned(),
+        ])
+    };
+    let launch = open("play")?;
+    let mut game = Session::open(&launch.source, 0, false, launch.host)?;
+    let failure = || Err(anyhow::anyhow!("Device lost"));
+    assert!(finish_session(&launch, &game, failure()).is_err());
+    assert!(!path.exists());
+    game.step(None)?;
+    let smoke = open("smoke")?;
+    assert!(finish_session(&smoke, &game, failure()).is_err());
+    assert!(!path.exists());
+    let error = finish_session(&launch, &game, failure())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Device lost") && error.contains("Saved through tick 1"));
+    let take = Take::read(&std::fs::read(&path)?)?;
+    assert_eq!(take.ticks(), 1);
+    game.step(None)?;
+    let error = finish_session(&launch, &game, failure())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Device lost") && error.contains("Could not save"));
+    assert_eq!(Take::read(&std::fs::read(&path)?)?.ticks(), 1);
+    std::fs::remove_file(path)?;
+    Ok(())
+}

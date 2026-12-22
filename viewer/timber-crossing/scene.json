@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "camera": {
+    "focus": "camp",
+    "target_offset": [0.0, 0.87, 0.0],
+    "azimuth": 31.0,
+    "elevation": 37.0,
+    "distance": 10.1,
+    "vertical_fov": 39.0
+  },
+  "lighting": {
+    "sun_direction": [0.48, 0.73, 0.36],
+    "sunlight": [1.30, 1.08, 0.75],
+    "sky": [0.48, 0.58, 0.68],
+    "ground": [0.34, 0.27, 0.22],
+    "mist": [0.56, 0.72, 0.75],
+    "density": 0.00028
+  },
+  "forest_seed": 4217,
+  "shadow_size": 1024,
+  "size": [1280, 720],
+  "fps": 30,
+  "turns_per_second": 15,
+  "overlay": true,
+  "path": false
+}

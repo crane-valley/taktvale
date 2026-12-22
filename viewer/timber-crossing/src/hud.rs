@@ -1,0 +1,189 @@
+use crate::{
+    mesh::Mesh,
+    scene::Scene,
+    session::Session,
+    vector::{V, Y},
+};
+#[path = "../../src/expedition/strokes.rs"]
+mod strokes;
+use strokes::{grid, outline};
+
+const INK: u32 = 0x102929;
+const CREAM: u32 = 0xfff3d3;
+const GOLD: u32 = 0xf8c773;
+const MINT: u32 = 0xa4e6bf;
+
+struct Panel {
+    mesh: Mesh,
+    scale: f32,
+}
+
+impl Panel {
+    fn face(&mut self, points: [[f32; 2]; 3], colour: u32, alpha: f32) {
+        let c = V::rgb(colour);
+        for [x, y] in points {
+            self.mesh
+                .vertex(V(x * self.scale, y * self.scale, 0.), Y, c, alpha);
+        }
+    }
+    fn quad(&mut self, [a, b, c, d]: [[f32; 2]; 4], colour: u32, alpha: f32) {
+        self.face([a, b, c], colour, alpha);
+        self.face([a, c, d], colour, alpha);
+    }
+    fn rect(&mut self, [x, y, w, h]: [f32; 4], c: u32, a: f32) {
+        self.quad([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, a);
+    }
+    fn plaque(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.rect([x + 7., y, w - 14., h], INK, 0.90);
+        for (p, d) in [(x + 7., -7.), (x + w - 7., 7.)] {
+            self.quad(
+                [[p, y], [p + d, y + 7.], [p + d, y + h - 7.], [p, y + h]],
+                INK,
+                0.90,
+            );
+        }
+    }
+    fn line(&mut self, [x, y]: [f32; 2], [u, v]: [f32; 2], width: f32, c: u32) {
+        let (dx, dy) = (u - x, v - y);
+        let t = width * 0.5 / dx.hypot(dy).max(0.0001);
+        let (a, b) = (dx * t, dy * t);
+        let (x, y, u, v) = (x - a * 0.64, y - b * 0.64, u + a * 0.64, v + b * 0.64);
+        self.quad(
+            [
+                [x - b, y + a],
+                [x + b, y - a],
+                [u + b, v - a],
+                [u - b, v + a],
+            ],
+            c,
+            1.,
+        );
+    }
+    fn text(&mut self, x: f32, y: f32, h: f32, label: &str, c: u32) {
+        let unit = h / 12.;
+        for (i, ch) in label.chars().enumerate() {
+            for path in outline(ch).split_ascii_whitespace() {
+                let mut last = None;
+                for pair in path.as_bytes().as_chunks::<2>().0 {
+                    let point = [
+                        x + (i as f32 * 11.7 + grid(pair[0])) * unit,
+                        y + grid(pair[1]) * unit,
+                    ];
+                    if let Some(p) = last {
+                        self.line(p, point, (h * 0.126).max(1.3), c);
+                    }
+                    last = Some(point)
+                }
+            }
+        }
+    }
+}
+
+pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -> Mesh {
+    if !scene.overlay {
+        return Mesh::default();
+    }
+    let [width, height] = scene.size.map(|v| v as f32);
+    let scale = (width / 1280.).min(height / 720.);
+    let mut p = Panel {
+        mesh: Mesh::default(),
+        scale,
+    };
+    let (w, h) = (width / scale, height / scale);
+    let state = &game.world.state;
+    let built = state.supplies.built_by.is_some();
+    let felled = state.supplies.felled_by.is_some();
+    let success = state.arrived && felled && built;
+    p.plaque(24., 24., 320., 78.);
+    let (x, y) = (63., 63.);
+    p.quad(
+        [[x, y - 26.], [x + 22., y], [x, y + 26.], [x - 22., y]],
+        GOLD,
+        1.,
+    );
+    for i in 0..3 {
+        let r = 6. + i as f32 * 2.7;
+        let top = y - 17. + i as f32 * 6.5;
+        p.face([[x, top], [x - r, top + 12.], [x + r, top + 12.]], INK, 1.);
+    }
+    p.rect([x - 1.5, y + 5., 3., 9.], INK, 1.);
+    p.text(101., 42., 14., "TIMBER CROSSING", CREAM);
+    let status = if game.done() {
+        if success { "COMPLETE" } else { "STOPPED" }
+    } else if paused {
+        "PAUSED"
+    } else if seat.is_some() {
+        "PLAY"
+    } else {
+        "GUIDE"
+    };
+    p.text(
+        101.,
+        72.,
+        11.,
+        &format!("{status} / {}-{}", game.tick(), game.end),
+        GOLD,
+    );
+    p.rect(
+        [
+            32.,
+            99.,
+            304. * game.tick() as f32 / game.end.max(1) as f32,
+            3.,
+        ],
+        MINT,
+        1.,
+    );
+    p.plaque(w - 318., 24., 294., 78.);
+    let next = if !felled {
+        "FELL THE FIR"
+    } else if !built {
+        "BUILD A SHELTER"
+    } else if !state.arrived {
+        "GUIDE THE FOX"
+    } else {
+        "FOX AT HOME"
+    };
+    p.text(w - 296., 42., 13., next, CREAM);
+    p.text(
+        w - 296.,
+        72.,
+        11.,
+        &format!(
+            "WOOD {}  /  COST {}",
+            state.supplies.timber, game.world.price
+        ),
+        if built { MINT } else { GOLD },
+    );
+    let y = h - 64.;
+    p.plaque(24., y, 276., 40.);
+    if let Some(message) = seat.and_then(|n| game.notice(n)) {
+        let width = message.len() as f32 * 12. + 36.;
+        let x = (w - width) * 0.5;
+        p.plaque(x, y - 54., width, 38.);
+        p.text(x + 18., y - 41., 12., message, GOLD);
+    }
+    let slot = seat
+        .map(|s| format!("SEAT {s}"))
+        .unwrap_or_else(|| "GUIDED".into());
+    p.text(44., y + 14., 11., &format!("{slot} / 1-4 SELECT"), CREAM);
+    let help = if game.done() {
+        "R RESTART    ESC EXIT"
+    } else if seat.is_some() {
+        if paused {
+            "WASD STEP    F FELL    B BUILD    SPACE PLAY"
+        } else {
+            "WASD MOVE    F FELL    B BUILD    SPACE PAUSE"
+        }
+    } else {
+        if paused {
+            "SPACE PLAY    N STEP    V VIEW    P ROUTE    H HUD"
+        } else {
+            "SPACE PAUSE    N STEP    V VIEW    P ROUTE    H HUD"
+        }
+    };
+    let span = help.len() as f32 * 11. + 29.;
+    p.plaque(w - span - 24., y, span, 40.);
+    p.text(w - span - 7., y + 14., 11., help, MINT);
+    p.mesh
+}

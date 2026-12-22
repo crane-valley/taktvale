@@ -1,0 +1,137 @@
+use super::{fs, payload, run};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::path::Path;
+
+const EXE: &str = "taktvale-crossing";
+const TRACE: &str = "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907";
+const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
+const SHORTCUTS: [(&str, &str); 3] = [
+    (
+        "Start",
+        "play --scene scene.json --plan crossing.json --host player",
+    ),
+    (
+        "Practice",
+        "play --scene scene.json --practice --save Take-%RANDOM%-%RANDOM%.json",
+    ),
+    (
+        "Photo",
+        "shot 74 Route-%RANDOM%-%RANDOM%.png --path --scene scene.json --plan crossing.json",
+    ),
+];
+
+fn script(args: &str) -> String {
+    format!(
+        concat!(
+            "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\" || exit /b 1\r\n",
+            "set \"RANDOM=\"\r\n.\\taktvale-crossing.exe {}\r\n",
+            "if errorlevel 1 (pause & exit /b 1)\r\n"
+        ),
+        args
+    )
+}
+
+pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
+    fs::copy(
+        root.join("viewer/timber-crossing/scene.json"),
+        stage.join("scene.json"),
+    )?;
+    fs::copy(
+        root.join("action/examples/timber-crossing.json"),
+        stage.join("crossing.json"),
+    )?;
+    fs::write(
+        stage.join("START-HERE.md"),
+        include_str!("TIMBER-CROSSING.md"),
+    )?;
+    for (name, args) in SHORTCUTS {
+        fs::write(stage.join(format!("{name}.cmd")), script(args))?;
+    }
+    Ok(json!({"version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12"}))
+}
+
+pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
+    let query = |args: &[&str]| -> Result<Value> {
+        let mut cmd = payload::client(dir, EXE);
+        let data = run(cmd.args(args).env_remove("TAKTVALE_DXC"))?;
+        Ok(serde_json::from_slice(&data)?)
+    };
+    let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
+    let full = demo(&["probe", "180"])?;
+    ensure!(
+        full["session"]["replay"]["trace_sha256"] == TRACE
+            && full["session"]["replay"]["success"] == true,
+        "Unexpected sample replay"
+    );
+    let image = out.join("installed route.png");
+    let picture = demo(&[
+        "shot",
+        "74",
+        image.to_str().context("Expected Unicode image path")?,
+        "--path",
+    ])?;
+    ensure!(
+        picture["graphics"]["warnings"] == 0
+            && picture["session"]["tick"] == 74
+            && picture["session"]["route"]
+                .as_array()
+                .is_some_and(|r| !r.is_empty())
+            && fs::read(image)?.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "Capture failed"
+    );
+    let take = out.join("installed take.json");
+    let path = take.to_str().context("Expected Unicode take path")?;
+    let acted = demo(&["smoke", "--host", "player", "--seat", "1", "--save", path])?;
+    ensure!(
+        acted["graphics"]["warnings"] == 0
+            && acted["display"]["frames"] == 10
+            && acted["session"]["traffic"]["guest_checks"] == 30
+            && acted["session"]["replay"]["state"]["supplies"]["felled_by"] == 2,
+        "Unexpected player take"
+    );
+    let replay = query(&["probe", "10", "--take", path])?;
+    ensure!(
+        acted["session"]["replay"] == replay["session"]["replay"],
+        "Take did not replay"
+    );
+    let resumed = query(&["smoke", "--host", "dedicated", "--take", path, "--resume"])?;
+    ensure!(
+        resumed["session"]["tick"] == 20
+            && resumed["session"]["traffic"]["guest_checks"] == 40
+            && resumed["graphics"]["warnings"] == 0,
+        "Take did not resume"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Product;
+    use super::*;
+    use std::ffi::OsString;
+    fn check(args: &[&str]) -> bool {
+        matches!(
+            super::super::request(&args.iter().map(OsString::from).collect::<Vec<_>>()),
+            Ok((_, Product::Crossing))
+        )
+    }
+    #[test]
+    fn require_an_independent_output_folder() {
+        assert!(check(&["--timber-crossing", "new kit"]));
+        for args in [
+            &["--timber-crossing"][..],
+            &["--timber-crossing", "--studio"],
+            &["--timber-crossing", "wrong", "out"],
+            &["--studio", "--timber-crossing", "out"],
+        ] {
+            assert!(!check(args));
+        }
+        for (_, args) in SHORTCUTS {
+            let launch = script(args);
+            assert!(launch.contains("DisableDelayedExpansion"));
+            assert!(launch.contains(".\\taktvale-crossing.exe "));
+            assert!(!launch.contains("unlimited"));
+        }
+    }
+}
