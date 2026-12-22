@@ -3,6 +3,7 @@
 #[path = "../../src/expedition/actor_pose.rs"]
 mod actors;
 pub mod battle;
+pub mod journey;
 #[path = "../../src/expedition/math.rs"]
 #[allow(
     dead_code,

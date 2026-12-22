@@ -2,6 +2,15 @@
 
 mod architecture;
 mod landscape;
+mod trail;
+
+pub(crate) fn expedition(mission: &taktvale_action::frontier::Mission) -> anyhow::Result<Mesh> {
+    let mut mesh = Mesh::default();
+    trail::landscape(&mut mesh, mission)?;
+    paving(&mut mesh);
+    architecture::arrival(&mut mesh);
+    Ok(mesh)
+}
 
 use std::f32::consts::TAU;
 use taktvale_bellback::{

@@ -238,6 +238,40 @@ float3 stone(float3 base, float3 p, float distance) {
     return base * (0.61+0.51*soft+0.21*marble+detail*pores);
 }
 
+// The trail uses two material tags. Only this terrain carries the meadow
+// and path palette. Keep the variation anchored to the simulation grid.
+float3 meadow(float3 dye, float3 p, float range) {
+    float2 q = float2(p.x + p.z * 0.31, p.z - p.x * 0.31);
+    float drift = veil(q * 0.54);
+    float folds = veil(q * float2(2.6, 3.4) + drift * 0.4);
+    float tuft = veil(q * float2(8.5, 6.2) + folds);
+    float cover = smoothstep(0.31, 0.68, 0.4 * drift + 0.6 * folds);
+    float grass = smoothstep(-0.015, 0.083, dye.g - dye.r);
+    float3 tint = lerp(float3(1.08, 0.84, 0.70), float3(0.77, 1.08, 0.75), grass);
+    float3 blade = lerp(float3(0.71, 0.85, 0.86), float3(1.23, 1.06, 0.84), cover);
+    float detail = 1 - smoothstep(6.0, 27.0, range);
+    float fleck = veil(q * 28.0 + float2(tuft, folds));
+    float soil = 1.06 + 0.22 * folds + detail * (0.40 * (tuft - 0.5) + 0.24 * (fleck - 0.5));
+    return dye * tint * soil * lerp(1, blade, 0.28 + 0.72 * grass);
+}
+
+float3 river(float3 p, float3 tint, float3 v, float3 light, float3 sun, float range) {
+    float2 q = p.xz - float2(0.36, 0.04) * eye_time.w;
+    float swell = veil(q * float2(0.36, 1.3));
+    float eddy = veil(q * float2(1.9, 4.4) + 1.1 * swell);
+    float wave = sin(q.y * 18.0 + q.x * 2.6 + 7.0 * eddy);
+    float detail = 1.0 - smoothstep(10.0, 33.0, range);
+    float3 n = unit(float3(0.07 * (eddy - 0.5), 1, 0.2 * (swell - 0.5) + 0.06 * wave * detail));
+    float glancing = 1.0 - saturate(dot(n, v));
+    float3 wet = lerp(float3(0.012, 0.24, 0.25), tint, 0.44 + 0.32 * eddy);
+    float3 mirror = lerp(sky.rgb, mist.rgb, saturate(glancing + 0.3 * (eddy - 0.5)));
+    float3 water = wet * (0.60 * sky.rgb + 0.52 * sun * saturate(dot(n, light)));
+    float3 colour = lerp(water, mirror, 0.032 + 0.37 * pow(glancing, 4.0));
+    float streak = smoothstep(0.85, 1.0, wave) * smoothstep(0.58, 0.83, eddy) * detail;
+    float sparkle = pow(saturate(dot(n,unit(v + light))), 142.0);
+    return colour + (0.21 * water_glints(p) + 0.32 * streak + 0.52 * sparkle) * sun;
+}
+
 float4 illuminate(Surface surface, bool painted) {
     if (surface.material == 20) {
         float3 background = sunset(unit(surface.world));
@@ -268,6 +302,11 @@ float4 illuminate(Surface surface, bool painted) {
     if (painted) {
         if (m == 0) base = stone(base, surface.world, dist);
         if (m == 6 || m == 8 || m >= 19) base *= base;
+        if (m == 40) {
+            float rock = 1.0 - smoothstep(0.48, 0.82, n.y);
+            float3 slope = stone(base * float3(1.02, 1.12, 1.36), surface.world, dist);
+            base = lerp(meadow(base, surface.world, dist), slope, rock);
+        }
     }
     float rim = 1 - saturate(dot(n,v));
     float spec = saturate(dot(n,unit(v + light)));
@@ -286,6 +325,8 @@ float4 illuminate(Surface surface, bool painted) {
         colour += highlight * (gloss * sheen);
         colour += environment * (0.04 + 0.14 * lacquer) * (0.2 + rim * rim);
         colour += indirect * base * rim * rim * ((m == 23 || m == 8) ? 0.95 : 0.20);
+    } else if (painted && m == 41) {
+        colour = river(surface.world, base, v, light, sun, dist);
     } else if (m == 2) {
         colour = lerp(colour, sky.rgb, 0.18 + 0.32 * rim);
         float shine = water_glints(surface.world);

@@ -46,7 +46,7 @@ expedition input 963 at boundary 964 and hunt boundary 63.
 the guardian, first hurt player, defeat and the last recorded encounter
 boundary. Events apply to the team. An unavailable event yields
 `missing_event`. An offset beyond the fight yields `outside_encounter`.
-Every frame argument accepts a shot ID or an absolute expedition boundary
+In the default scene a frame argument accepts a shot ID or an absolute expedition boundary
 inside the recorded fight. Numeric requests use the default camera.
 `inspect` includes the checks, accepted inputs, strikes, wind, pose hashes
 and contact points. The projected `screen_uv` is normalized from top left
@@ -62,6 +62,67 @@ hurt regions, hazard and accepted contacts. The report keeps integer
 squared distances, thresholds and decisions. The page rounds centres and
 radii to metres for display. A hit also depends on dodge and attack-window
 rules. Use the checks when a rendered blade or flash hides a hit point.
+
+## Photograph the whole expedition
+
+Use the [trail scene](../viewer/bellback/examples/trail.json) with the
+same brief or save. The renderer builds the playable portion of its
+valley from the mission. The approach, court, return and handoff share
+one clock and a single four-lane journal. The original lake scene
+continues to select only the encounter.
+
+```sh
+taktvale-bellback --scene trail.json --brief cold-signal.json plan
+taktvale-bellback --scene trail.json --save original.json inspect hearth
+taktvale-bellback --scene trail.json watch
+taktvale-bellback --scene trail.json hud hearth Camp.png
+taktvale-bellback --scene trail.json album Trail
+taktvale-bellback --scene Trail/scene.json --save Trail/save.json --wind Trail/wind.json shot home Arrival.png
+```
+
+The kit includes these files. In a source tree, use
+`--scene examples/trail.json` from `viewer/bellback` and omit the brief
+or save option for the built-in party. Linux supports `plan` and
+`inspect`. Windows adds the window, stills, pose readback and album.
+The trail scene currently supports replay. Select the lake scene for
+live court control and party windows.
+
+| Event | Recorded boundary |
+| --- | --- |
+| `departure` | 0, including an empty journal |
+| `gather`, `forge`, `fire`, `rally`, `delivery` | First successful gather, forge, hearth build, post visit or seal delivery in receipt order |
+| `return`, `freeze` | First input that sends the party home or ends play in the cold, plus one |
+| `end` | Last recorded boundary, including a stop partway through a task |
+
+Combat events retain their meanings. `last` still names the last
+encounter frame. A missing event stays missing. A shifted cut outside
+the journal is `outside_recording`. The album lists skipped shots and
+requires at least one available cut. A useful failure scene contains
+`end` with zero shift and `player` focus.
+
+Use `"focus": "event"` on one of the five receipt events to track the
+traveler and site of the action, even when the recorded traveler has
+already advanced to a new objective. `take.boundaries.route` records
+the moment, zero-based slot and site index. `inspect` reports the shot
+boundary separately from the moment. Its `expedition` object includes
+the camp, travelers, next site and waypoint, actions, obstacles, fire
+sources and terminal state. Positions in the journal are fixed point
+(4096 units per metre), sites use whole metres, and camera points are
+in metres relative to the den. During a fight use `fight` for player
+positions and `checks` for hits. Outside combat, `pair` leads toward
+the next objective and `guardian` targets it. The orbit shortens against
+terrain, authored props and shelter roofs. F3 shows prop and traveler
+footprints. V toggles the guide marker.
+
+This is a bounded stage. Sites and spawns can span 160 m on each axis.
+The terrain adds 32 m on each side. The tracked traveler must stay
+within 16 m of the site and spawn rectangle. The fixed landscape has
+a budget of 1,500,000 triangle-list vertices. The den uses a paved
+surface over the mission's flat patch. Procedural detail, the outer
+hills, ripples and glints have no simulation effect. Only mission props
+block travel. The solar map tracks the party in whole texels and the
+closest local emitter supplies the stage light. A different camera may
+still need a new angle for scenery or other party members.
 
 ## Take over a seat
 
@@ -263,13 +324,14 @@ The version 1 document has a 16 KiB ceiling. Unknown keys are errors.
 | --- | --- |
 | `size`, `fps` | 320–3840 × 180–2160, window cap 1–240. Default 1280 × 720 at 30 fps. The hunt runs at 60 inputs/s. |
 | `samples`, `shadow_size` | 1 or 4 samples. Square solar map of 512, 1024 or 2048 texels per side. |
+| `expedition` | Optional boolean. Set to true to [follow the entire journal](#photograph-the-whole-expedition). |
 | `seat`, `indicators` | Focus traveler 0–3 and toggle markers. The recording drives all four. |
 | `leaves`, `sparks` | 0–512 wind-blown leaves and 0–128 tapered sparks per accepted strike. Zero disables each detail. |
 | `lighting` | Sun direction toward the light with positive Y and length 0.5–2. RGB sunlight, sky and ground 0–5, mist 0–1 and fog density 0–0.01. |
 | `camera` | Aim at `court`, `guardian`, `player` or `pair`. Azimuth ±360°, elevation 0–85°, distance 1–40 m, focus height 0.25–7 m, vertical field of view 20–86°. Pair expands the radius with separation. |
 | `shots` | 1–16 entries. Unique lowercase IDs start with a letter and allow digits and hyphens up to 28 characters. Each has an event, signed boundary shift within ±3600 and a camera. |
 
-`watch` plays from entry. `watch FRAME` opens paused. The window uses the
+`watch` plays from entry on the lake or departure on the trail. `watch FRAME` opens paused. The window uses the
 same redraw pacer and fractional clock as Timber Crossing. A pause or lost
 focus stops continuous draws. The clock resets on resize, suspension and
 focus changes. `smoke` is a six-frame hidden window check at 30 fps with

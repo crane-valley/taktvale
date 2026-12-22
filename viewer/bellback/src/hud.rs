@@ -1,5 +1,5 @@
 use super::Playback;
-use taktvale_action::hunt::Pattern;
+use taktvale_action::{frontier::Stage, hunt::Pattern};
 use taktvale_bellback::{
     battle::models::TINT,
     math::{V, Y},
@@ -8,6 +8,7 @@ use taktvale_bellback::{
 #[path = "../../src/expedition/shell/panel.rs"]
 mod panel;
 use panel::Panel;
+mod trail;
 
 const INK: u32 = 0x131c2b;
 const GOLD: u32 = 0xffc757;
@@ -53,8 +54,6 @@ pub fn draw(
     party: Option<Party>,
 ) -> Mesh {
     let game = play.trip.game();
-    let hunt = game.hunt();
-    let fight = hunt.state();
     let [width, height] = size.map(|i| i as f32);
     let scale = (width / 1280.).min(height / 720.);
     let (w, h) = (width / scale, height / scale);
@@ -62,6 +61,12 @@ pub fn draw(
         mesh: Mesh::default(),
         scale,
     };
+
+    if game.state().stage != Stage::Encounter {
+        return trail::draw(p, game, seat, [w, h], paused, hints, party);
+    }
+    let hunt = game.hunt();
+    let fight = hunt.state();
 
     let x = w * 0.5 - 188.;
     p.plaque(x, 20., 376., 60.);

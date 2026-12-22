@@ -1,9 +1,11 @@
-//! A native encounter player with the editable mission and the reference journal.
+//! A native trail and court player with the editable mission and reference journal.
 use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 10] = [
+const LAUNCH: [(&str, &str); 12] = [
+    ("Journey", "watch"),
+    ("Field Album", "album Trail-%RANDOM%-%RANDOM%"),
     ("Play", "play MyRun-%RANDOM%-%RANDOM%.json"),
     ("Host", "host 4258 2 Host-%RANDOM%-%RANDOM%.json"),
     ("Join", "join 4258 1 Guest-%RANDOM%-%RANDOM%.json"),
@@ -23,6 +25,11 @@ const LAUNCH: [(&str, &str); 10] = [
 ];
 
 fn script(label: &str, args: &str) -> String {
+    let scene = if matches!(label, "Journey" | "Field Album") {
+        "trail.json"
+    } else {
+        "dusk.json"
+    };
     let source = if matches!(label, "Watch Original" | "Counter") {
         "--save original.json"
     } else {
@@ -31,10 +38,10 @@ fn script(label: &str, args: &str) -> String {
     format!(
         concat!(
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\" || exit /b 1\r\n",
-            "set \"RANDOM=\"\r\n.\\taktvale-bellback.exe --scene dusk.json {} {} >nul\r\n",
+            "set \"RANDOM=\"\r\n.\\taktvale-bellback.exe --scene {} {} {} >nul\r\n",
             "if errorlevel 1 (pause & exit /b 1)\r\n"
         ),
-        source, args
+        scene, source, args
     )
 }
 
@@ -48,7 +55,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         .map_err(|e| anyhow::anyhow!("Invalid installed brief: {}", json!(e)))?
         .save;
     fs::write(stage.join("original.json"), serde_json::to_vec(&tape)?)?;
-    for name in ["dusk.json", "commit.json", "evade.json"] {
+    for name in ["dusk.json", "trail.json", "commit.json", "evade.json"] {
         fs::copy(
             root.join("viewer/bellback/examples").join(name),
             stage.join(name),
@@ -62,19 +69,38 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         fs::write(stage.join(format!("{name}.cmd")), script(name, args))?;
     }
     Ok(
-        json!({"version":1,"scene":"dusk.json","brief":"cold-signal.json",
+        json!({"version":1,"scene":"dusk.json","expedition":"trail.json","brief":"cold-signal.json",
         "save":"original.json","trace":tape.trace,"renderer":"d3d12"}),
     )
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
-    let query = |args: &[&str]| -> Result<Value> {
+    let inspect = |scene: &str, args: &[&str]| -> Result<Value> {
         let data = run(payload::client(dir, EXE)
-            .args(["--scene", "dusk.json"])
+            .args(["--scene", scene])
             .args(args)
             .env_remove("TAKTVALE_DXC"))?;
         Ok(serde_json::from_slice(&data)?)
     };
+    let query = |args: &[&str]| inspect("dusk.json", args);
+    let journey = |args: &[&str]| inspect("trail.json", args);
+    let trail = journey(&["--save", "original.json", "plan"])?;
+    let home = journey(&["--brief", "cold-signal.json", "inspect", "home"])?;
+    let fire = journey(&["--save", "original.json", "inspect", "hearth"])?;
+    ensure!(
+        trail == journey(&["--brief", "cold-signal.json", "plan"])?
+            && trail["shots"]
+                .as_array()
+                .is_some_and(|list| list.len() == 9 && list.iter().all(|s| s["status"] == "ready"))
+            && home["boundary"] == 1623
+            && home["expedition"]["camp"]["delivered"] == true
+            && home["trace"] == trail["take"]["trace"]
+            && fire["boundary"] == 495
+            && fire["expedition"]["stage"] == "explore"
+            && fire["expedition"]["camp"]["fire"] == true
+            && fire["impacts"] == json!([]),
+        "Installed expedition inputs diverged"
+    );
     let plan = query(&["--brief", "cold-signal.json", "plan"])?;
     let hit = query(&["--save", "original.json", "inspect", "flare"])?;
     let seed_path = out.join("court entry.json");
@@ -140,7 +166,11 @@ mod tests {
         for (name, args) in LAUNCH {
             let text = script(name, args);
             assert!(text.contains("DisableDelayedExpansion"));
-            assert!(text.contains(".\\taktvale-bellback.exe --scene dusk.json "));
+            assert!(text.contains(if matches!(name, "Journey" | "Field Album") {
+                ".\\taktvale-bellback.exe --scene trail.json "
+            } else {
+                ".\\taktvale-bellback.exe --scene dusk.json "
+            }));
             assert_eq!(
                 text.contains("--save original.json"),
                 matches!(name, "Watch Original" | "Counter")

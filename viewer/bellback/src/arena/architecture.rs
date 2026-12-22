@@ -195,6 +195,14 @@ fn roof(m: &mut Mesh, base: V, width: f32, depth: f32, rise: f32) {
     }
 }
 
+pub(super) fn arrival(m: &mut Mesh) {
+    gate(m, V(0., -0.02, -15.45));
+    for side in [-1., 1.] {
+        lantern(m, V(6.1 * side, 0., -14.33), 2.15);
+        lantern(m, V(6.1 * side, 0., 14.33), 2.15);
+    }
+}
+
 fn gate(m: &mut Mesh, base: V) {
     for side in [-1., 1.] {
         let p = base + X * (3.56 * side);

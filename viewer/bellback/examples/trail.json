@@ -1,0 +1,147 @@
+{
+  "format": 1,
+  "expedition": true,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 192,
+  "sparks": 58,
+  "camera": {
+    "focus": "pair",
+    "azimuth": -92,
+    "elevation": 19,
+    "distance": 10,
+    "height": 1.64,
+    "fov": 49
+  },
+  "lighting": {
+    "toward_sun": [-0.49, 0.67, -0.62],
+    "sunlight": [2.45, 1.89, 1.41],
+    "sky": [0.31, 0.47, 0.67],
+    "ground": [0.2, 0.14, 0.105],
+    "mist": [0.28, 0.48, 0.65],
+    "density": 0.00016
+  },
+  "shots": [
+    {
+      "id": "trailhead",
+      "event": "departure",
+      "shift": 0,
+      "camera": {
+        "focus": "player",
+        "azimuth": -95,
+        "elevation": 11,
+        "distance": 12,
+        "height": 1.73,
+        "fov": 45
+      }
+    },
+    {
+      "id": "harvest",
+      "event": "gather",
+      "shift": -4,
+      "camera": {
+        "focus": "event",
+        "azimuth": 65,
+        "elevation": 12,
+        "distance": 5.45,
+        "height": 1.07,
+        "fov": 45
+      }
+    },
+    {
+      "id": "smithy",
+      "event": "forge",
+      "shift": 0,
+      "camera": {
+        "focus": "event",
+        "azimuth": -34,
+        "elevation": 13,
+        "distance": 9.8,
+        "height": 1.78,
+        "fov": 45
+      }
+    },
+    {
+      "id": "hearth",
+      "event": "fire",
+      "shift": 29,
+      "camera": {
+        "focus": "event",
+        "azimuth": -32,
+        "elevation": 20,
+        "distance": 11.3,
+        "height": 1.69,
+        "fov": 45
+      }
+    },
+    {
+      "id": "signal",
+      "event": "rally",
+      "shift": 1,
+      "camera": {
+        "focus": "event",
+        "azimuth": -31,
+        "elevation": 13,
+        "distance": 12.2,
+        "height": 1.8,
+        "fov": 45
+      }
+    },
+    {
+      "id": "gate",
+      "event": "entry",
+      "shift": -143,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 71,
+        "elevation": 10,
+        "distance": 11.5,
+        "height": 1.64,
+        "fov": 45
+      }
+    },
+    {
+      "id": "first-hit",
+      "event": "contact",
+      "shift": 0,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 32,
+        "elevation": 14,
+        "distance": 10.9,
+        "height": 2.2,
+        "fov": 45
+      }
+    },
+    {
+      "id": "last-stand",
+      "event": "defeat",
+      "shift": 26,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 22,
+        "elevation": 9,
+        "distance": 11.7,
+        "height": 1.96,
+        "fov": 45
+      }
+    },
+    {
+      "id": "home",
+      "event": "delivery",
+      "shift": 0,
+      "camera": {
+        "focus": "event",
+        "azimuth": 42,
+        "elevation": 18,
+        "distance": 9.65,
+        "height": 2.25,
+        "fov": 45
+      }
+    }
+  ]
+}
