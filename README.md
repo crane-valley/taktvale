@@ -10,6 +10,14 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 ## Try a sample
 
+| [Fir Creek](docs/fir-creek.md) | [Lotus Crossing](docs/lotus-crossing.md) |
+| :---: | :---: |
+| [![A fallen trunk spans the stream below a campsite among sunlit firs](docs/screenshots/fir-creek.jpg)](docs/fir-creek.md) | [![Lanterns float among lotus flowers below a red arched bridge at dusk](docs/screenshots/lotus-crossing.jpg)](docs/lotus-crossing.md) |
+
+| [Ridgewater](docs/ridgewater-trail.md) | [Alder Reach](docs/alder-player.md) |
+| :---: | :---: |
+| [![A traveller in a red cloak meets two deer beside a riverside stone arch](docs/screenshots/ridgewater.jpg)](docs/ridgewater-trail.md) | [![Four builders gather around a cooking fire below the windmill at the harvest fair](docs/screenshots/alder-reach.jpg)](docs/alder-player.md) |
+
 [Build a native play kit](docs/play-kit.md) with six playable worlds, editable scenes, two recordings and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
 
 | Sample | What you can try in the research builds |

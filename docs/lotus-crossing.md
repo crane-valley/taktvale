@@ -5,6 +5,8 @@ turn right and jump from the bank to the small stone and then to the
 last island. Each of the four folded birds lights up as you reach it.
 The paper lamps on the pond change colour when you finish.
 
+![Lanterns float among lotus flowers below a red arched bridge at dusk](screenshots/lotus-crossing.jpg)
+
 Build the [native 3D player](lantern-player.md#play-and-record). Run
 these commands from the viewer directory with the executable on the
 path. Use fresh output paths.

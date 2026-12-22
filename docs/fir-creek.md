@@ -7,6 +7,8 @@ own [scene](../viewer/scenes/fir-creek.json), [fire](../viewer/effects/fir-creek
 lighting and [forest library](forest-pack.md). No change to another
 world's settings is required.
 
+![A fallen trunk spans the stream below a campsite among sunlit firs](screenshots/fir-creek.jpg)
+
 ## Start
 
 Use the [pinned toolchain](development.md) on Windows x64 for the current reference client. Build the

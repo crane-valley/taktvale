@@ -2,6 +2,8 @@
 
 Follow a moving animal, compare light on the same terrain or record a walk for someone else to replay. [Ridgewater](ridgewater.md) owns the paths and herds. The 3D client adds a river valley, hills, seasonal trees, ruins, flowers, lamps, moving water and articulated animals.
 
+![A traveller in a red cloak meets two deer beside a riverside stone arch](screenshots/ridgewater.jpg)
+
 ## Make a report without opening a window
 
 Use the release `taktvale-3d` executable. From `viewer`, build it with `cargo build --locked --release --no-default-features --bin taktvale-3d`. Put it on the path for these PowerShell 7 examples. The commands that draw images need a compatible Vulkan device. Planning and comparison can run without one. No editor or display server is needed for the following commands.
