@@ -75,26 +75,26 @@ fn view_at(film: &Recording, tick: u32) -> Result<&View> {
     film.at(tick)
         .with_context(|| format!("Boundary {tick} is absent. Read inspect for available ticks"))
 }
-fn actor(view: &View, id: u64) -> Result<Actor> {
+pub(crate) fn actor(view: &View, id: u64) -> Result<Actor> {
     view.actors()
         .iter()
         .find(|a| a.body.id == id)
         .copied()
         .with_context(|| format!("Actor {id} absent at tick {}", view.tick()))
 }
-fn distance(a: Actor, b: Actor) -> i64 {
+pub(crate) fn distance(a: Actor, b: Actor) -> i64 {
     a.at.into_iter()
         .zip(b.at)
         .map(|(x, z)| (i64::from(x) - i64::from(z)).pow(2))
         .sum()
 }
-fn position(a: Actor) -> Value {
+pub(crate) fn position(a: Actor) -> Value {
     json!({"id":a.body.id,"at":a.at,"heading":a.body.heading,"motion":a.body.motion,"kind":a.body.kind})
 }
-fn observer_id(film: &Recording) -> u64 {
+pub(crate) fn observer_id(film: &Recording) -> u64 {
     u64::from(film.slot()) + 1
 }
-const NEAR: i64 = (37 * 4096i64).pow(2);
+pub(crate) const NEAR: i64 = (37 * 4096i64).pow(2);
 
 pub fn scout(film: &Recording, tick: u32) -> Result<Value> {
     let v = view_at(film, tick)?;
@@ -133,8 +133,19 @@ pub struct Frame {
     pub report: Value,
 }
 
+fn visible(lens: &Lens, body: V) -> bool {
+    lens.project(body)
+        .is_some_and(|(x, y)| (0.0..=1.).contains(&x) && (0.0..=1.).contains(&y))
+}
 impl Cue {
-    fn camera(&self, film: &Recording) -> Result<(Chart, Lens, Actor, V)> {
+    pub(crate) fn centered(&self, film: &Recording) -> Result<bool> {
+        let (_, lens, subject, feet) = self.camera(film)?;
+        Ok(visible(
+            &lens,
+            feet + Y * choose::dimensions(subject.body.kind).1,
+        ))
+    }
+    pub(crate) fn camera(&self, film: &Recording) -> Result<(Chart, Lens, Actor, V)> {
         let view = view_at(film, self.tick)?;
         let subject = actor(view, self.subject)?;
         let at = actor(view, observer_id(film))?;
@@ -227,9 +238,7 @@ impl Script {
         let batch = art.batch(&models, &wind)?;
         ensure!(batch.vertices > 0, "Missing traveler rig");
         let body = feet + Y * choose::dimensions(subject.body.kind).1;
-        let in_frame = lens
-            .project(body)
-            .is_some_and(|(x, y)| (0.0..=1.).contains(&x) && (0.0..=1.).contains(&y));
+        let in_frame = visible(&lens, body);
         let report = json!({"tick":cue.tick,"subject":position(subject),"observer":observer_id(film),
             "origin_m":chart.origin,"feet_m":feet.array(),
             "framing":{"feet":lens.project(feet),"body":lens.project(body),"inside":in_frame},"delivered":view.actors().len(),

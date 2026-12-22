@@ -70,6 +70,14 @@ empty slice clears all contacts. Up to sixteen fade the light on nearby
 ground and plants. Only the strongest shade at a point applies. This
 is local ambient darkening independent of sun visibility.
 
+The [wildlife viewfinder](ridgewater-viewfinder.md) can replace a valley's
+static triangle list and origin with `Stage::replace_valley`. Supply a
+nonempty list within 128 MiB. Clear the old contact coordinates and provide
+the new ones before drawing. A cached lamp or another shading mode rejects
+replacement. The direct queue orders the upload after earlier draws and
+retains the previous mesh through the upload fence. The rig, swap chain
+and pipelines stay in place.
+
 ## Local shadows
 
 Use a [depth view for each slice](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_tex2d_array_dsv)

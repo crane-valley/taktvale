@@ -47,6 +47,30 @@ exit /b 1
     .replace('\n', "\r\n")
 }
 
+fn player() -> String {
+    r#"@echo off
+setlocal DisableDelayedExpansion
+cd /d "%~dp0" || exit /b 1
+set "RANDOM="
+set "TRIP=Trail-%RANDOM%-%RANDOM%"
+set "MODE="
+if defined TAKTVALE_FINDER_SMOKE set "MODE=--smoke field-trip.json"
+.\taktvale-ridgewater.exe play dusk.rwv three-moments.json "%TRIP%" %MODE% || goto fail
+if not exist "%TRIP%\Album\manifest.json" goto journal
+.\taktvale-ridgewater.exe audit "%TRIP%\Album" || goto fail
+if not defined TAKTVALE_NO_OPEN start "" "%TRIP%\Album\index.html"
+exit /b 0
+:journal
+echo Saved your journal in %TRIP%.
+echo Resume with .\taktvale-ridgewater.exe play %TRIP%\route.rwv %TRIP%\brief.json NewTrip --resume %TRIP%\inputs.json
+if not defined TAKTVALE_NO_OPEN pause
+exit /b 0
+:fail
+if not defined TAKTVALE_NO_OPEN pause
+exit /b 1
+"#.replace('\n',"\r\n")
+}
+
 fn check_take(proof: &Value) -> Result<()> {
     ensure!(
         proof["record"]["history_sha256"] == HISTORY
@@ -65,17 +89,13 @@ pub(super) fn install(root: &Path, dir: &Path) -> Result<Value> {
         root.join("action/examples/ridgewater.json"),
         dir.join("ridgewater.json"),
     )?;
-    fs::copy(
-        root.join("viewer/ridgewater/examples/river-bank.json"),
-        dir.join("river-bank.json"),
-    )?;
-    fs::write(
-        dir.join("three-moments.json"),
-        serde_json::to_vec_pretty(&json!({
-            "version":1,"kind":"hart","min_gap_ticks":1,"radius_m":37,
-            "shots":[{"motion":"rest"},{"motion":"walk"},{"motion":"flee"}]
-        }))?,
-    )?;
+    for name in ["river-bank.json", "three-moments.json", "field-trip.json"] {
+        fs::copy(
+            root.join("viewer/ridgewater/examples").join(name),
+            dir.join(name),
+        )?;
+    }
+    fs::write(dir.join("Play.cmd"), player())?;
     fs::write(dir.join("START-HERE.md"), include_str!("RIDGEWATER.md"))?;
     for (name, args) in LAUNCHERS {
         fs::write(dir.join(format!("{name}.cmd")), launcher(args))?;
@@ -108,6 +128,22 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         dir,
         &["check", "dusk.rwv", "camera.json", "river-bank.json"],
     )?)?;
+    let run = query(
+        dir,
+        &[
+            "practice",
+            "dusk.rwv",
+            "three-moments.json",
+            "field-trip.json",
+        ],
+    )?;
+    ensure!(
+        run["complete"] == true
+            && run["accepted"] == 3
+            && run["attempts"][1]["verdict"] == "early"
+            && run["camera"]["cues"][2]["fov_y"] == 42.,
+        "Installed field journal mismatch"
+    );
     let short = query(dir, &["compose", "dusk.rwv", "three-moments.json"])?;
     ensure!(
         short["cues"].as_array().is_some_and(|r| r
@@ -167,6 +203,11 @@ mod tests {
         assert!(matches!(product, Product::Ridgewater) && product.native());
         assert!(request(&["--ridgewater".into(), "--studio".into()]).is_err());
         assert!(request(&["--ridgewater".into(), "--mesh".into(), "Output".into()]).is_err());
+        assert!(
+            player().contains("play dusk.rwv three-moments.json")
+                && player().contains("--resume")
+                && player().contains("--smoke field-trip.json")
+        );
         for (_, args) in LAUNCHERS {
             let cmd = launcher(args);
             assert!(

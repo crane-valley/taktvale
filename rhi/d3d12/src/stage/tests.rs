@@ -566,3 +566,73 @@ fn warp_replaces_a_valley_contact_after_actor_upload() -> Result<()> {
     assert_eq!(stage.finish()?, 0);
     Ok(())
 }
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_retires_valley_districts_and_preserves_the_previous_scene_on_bad_input() -> Result<()> {
+    let a = quad([0., 0., 0.5], 0.95, [0.57, 0.67, 0.32], 40.);
+    let b = quad([0.23, 0., 0.7], 0.69, [0.94, 0.35, 0.19], 40.);
+    let options = || Options {
+        adapter: crate::Adapter::Warp,
+        validation: crate::Validation::Debug,
+    };
+    let open = |vertices: &[u8], shading, lamp_shadow| {
+        Stage::offscreen_sampled(
+            [65, 65],
+            World {
+                vertices,
+                shadow: 512,
+                lamp_shadow,
+                background: [0.; 3],
+            },
+            options(),
+            Settings {
+                sampling: Sampling::Four,
+                shading,
+            },
+        )
+    };
+    let view = Frame {
+        light: light(),
+        actors: &[],
+        overlay: &[],
+    };
+    let start = Shading::Valley { origin_m: [-20, 0] };
+    let mut stage = open(&a, start, 0)?;
+    let before = stage.capture(&view)?;
+    let mut other = open(
+        &b,
+        Shading::Valley {
+            origin_m: [20, -40],
+        },
+        0,
+    )?;
+    let after = other.capture(&view)?;
+    assert_ne!(before, after);
+    assert_eq!(other.finish()?, 0);
+    drop(other);
+    stage.set_ground_contacts(&[[0., 0., 0.5, 0.34]])?;
+    let contact = stage.capture(&view)?;
+    assert_ne!(before, contact);
+    for bad in [&[][..], &b[1..]] {
+        assert!(stage.replace_valley(bad, [20, -40]).is_err());
+        assert_eq!(stage.capture(&view)?, contact);
+    }
+    stage.replace_valley(&b, [20, -40])?;
+    assert_eq!(stage.capture(&view)?, after);
+    for _ in 0..=IN_FLIGHT {
+        stage.replace_valley(&b, [20, -40])?;
+        stage.replace_valley(&a, [-20, 0])?;
+    }
+    assert_eq!(stage.capture(&view)?, before);
+    assert_eq!(stage.finish()?, 0);
+    drop(stage);
+    for (shading, side) in [(Shading::Linear, 0), (start, 128)] {
+        let mut fixed = open(&a, shading, side)?;
+        let original = fixed.capture(&view)?;
+        assert!(fixed.replace_valley(&b, [20, -40]).is_err());
+        assert_eq!(fixed.capture(&view)?, original);
+        assert_eq!(fixed.finish()?, 0);
+    }
+    Ok(())
+}

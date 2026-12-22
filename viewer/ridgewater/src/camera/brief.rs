@@ -7,19 +7,19 @@ use taktvale_action::wilds::{MAX_STEPS, Motion};
 #[serde(deny_unknown_fields)]
 pub struct Brief {
     version: u8,
-    kind: Kind,
-    subject: Option<u64>,
-    radius_m: u8,
-    min_gap_ticks: u32,
-    shots: Vec<Shot>,
+    pub(crate) kind: Kind,
+    pub(crate) subject: Option<u64>,
+    pub(crate) radius_m: u8,
+    pub(crate) min_gap_ticks: u32,
+    pub(crate) shots: Vec<Shot>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Shot {
-    motion: Motion,
-    from: Option<u32>,
-    through: Option<u32>,
+pub(crate) struct Shot {
+    pub(crate) motion: Motion,
+    pub(crate) from: Option<u32>,
+    pub(crate) through: Option<u32>,
 }
 
 impl Shot {
@@ -120,6 +120,41 @@ impl Brief {
         )
     }
 
+    pub(crate) fn verdict(
+        &self,
+        film: &Recording,
+        taken: &[Cue],
+        cue: &Cue,
+        inside: bool,
+    ) -> Result<Fit> {
+        let Some(shot) = self.shots.get(taken.len()) else {
+            return Ok(Fit::Complete);
+        };
+        let view = view_at(film, cue.tick)?;
+        let who = actor(view, cue.subject)?;
+        Ok(if who.body.kind != self.kind {
+            Fit::Kind
+        } else if self.subject.is_some_and(|id| id != cue.subject)
+            || taken.first().is_some_and(|c| c.subject != cue.subject)
+        {
+            Fit::Subject
+        } else if !self.eligible(actor(view, observer_id(film))?, who) {
+            Fit::Distant
+        } else if !self.due(taken.last().map(|c| c.tick), cue.tick)
+            || shot.from.is_some_and(|start| cue.tick < start)
+        {
+            Fit::Early
+        } else if shot.through.is_some_and(|end| cue.tick > end) {
+            Fit::Late
+        } else if who.body.motion != shot.motion {
+            Fit::Motion
+        } else if !inside {
+            Fit::Outside
+        } else {
+            Fit::Ready
+        })
+    }
+
     pub fn check(&self, film: &Recording, script: &Script, frames: &[Value]) -> Result<Value> {
         ensure!(
             self.shots.len() == script.cues.len() && frames.len() == self.shots.len(),
@@ -127,26 +162,32 @@ impl Brief {
             self.shots.len()
         );
         let subject = script.cues[0].subject;
-        let mut last = None;
         let mut matched = Vec::new();
-        for (i, (cue, shot)) in script.cues.iter().zip(&self.shots).enumerate() {
-            let view = view_at(film, cue.tick)?;
-            let who = actor(view, cue.subject)?;
-            ensure!(
-                cue.subject == subject && self.eligible(actor(view, observer_id(film))?, who),
-                "Subject outside the assignment at /shots/{i}"
-            );
-            ensure!(
-                self.due(last, cue.tick) && shot.matches(cue.tick, who),
-                "Unexpected time or motion at /shots/{i}"
-            );
-            ensure!(
+        for (i, cue) in script.cues.iter().enumerate() {
+            let fit = self.verdict(
+                film,
+                &script.cues[..i],
+                cue,
                 frames[i]["framing"]["inside"] == true,
-                "Body center outside the frame at /shots/{i}"
-            );
-            last = Some(cue.tick);
+            )?;
+            ensure!(fit == Fit::Ready, "Cannot accept /shots/{i} ({fit:?})");
+            let who = actor(view_at(film, cue.tick)?, cue.subject)?;
             matched.push(json!({"tick":cue.tick,"motion":who.body.motion}));
         }
         Ok(json!({"subject":subject,"kind":self.kind,"matched":matched}))
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Fit {
+    Ready,
+    Kind,
+    Subject,
+    Distant,
+    Early,
+    Late,
+    Motion,
+    Outside,
+    Complete,
 }

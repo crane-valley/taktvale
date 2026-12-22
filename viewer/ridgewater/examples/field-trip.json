@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "steps": [
+    "shutter",
+    "shutter",
+    "change",
+    "shutter",
+    "change",
+    "closer",
+    "shutter",
+    "undo",
+    "reset",
+    "wider",
+    "wider",
+    "shutter"
+  ]
+}

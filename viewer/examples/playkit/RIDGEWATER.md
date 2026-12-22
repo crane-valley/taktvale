@@ -2,9 +2,20 @@
 
 Follow one hart from stillness to flight. Extract this whole folder to a new
 private, writable directory. On Windows x64 with D3D12, double-click
-`Start.cmd`. The camera makes six photographs, checks them and opens
-`index.html` in a new album. Choose any image for the full resolution.
-Each run keeps earlier work. The camera exits after the last photograph.
+**Play.cmd**. Keep three shots of one hart. Look for rest, walk, then
+flight. Press Space to take a shot and F for a change of motion. Left and
+Right step through the observations. Press H to see all controls.
+
+Use A and D to orbit, W and S for height, Q and E to zoom, and C to
+reset the lens. Tab cycles subjects. T returns to the animal you picked.
+Backspace lets you reframe the last shot. Press Enter after the final
+shot to print the album. The viewfinder guides disappear in the photos.
+
+Escape saves a journal. The launcher prints the command to resume. Each
+run leaves earlier work intact. The game follows a recorded journey.
+You control the photographer, while the original traveler follows the path.
+
+## Automatic albums
 
 - **Short Trail.cmd** finds the first rest, walk and flight of a single hart.
   Edit `three-moments.json` to ask for another species or action.
@@ -17,7 +28,7 @@ Each run keeps earlier work. The camera exits after the last photograph.
 If the location is read-only or a subject cannot be found, the launcher
 shows the error. Choose a new folder for each command-line capture.
 Set `TAKTVALE_NO_OPEN=1` when automating the launchers to skip opening
-a window or pausing on failure.
+the album or pausing on failure. Play still opens its game window.
 
 ## Work with an agent
 
@@ -26,6 +37,8 @@ Run these commands in this directory in PowerShell 7.
 ```powershell
 $Camera = '.\taktvale-ridgewater.exe'
 & $Camera --help
+& $Camera practice dusk.rwv three-moments.json field-trip.json MyJournal
+& $Camera preview dusk.rwv three-moments.json MyJournal/inputs.json LastFrame.png
 & $Camera inspect dusk.rwv
 & $Camera scout dusk.rwv 108
 & $Camera compose dusk.rwv three-moments.json | Out-File -Encoding utf8NoBOM -NoClobber test.json
