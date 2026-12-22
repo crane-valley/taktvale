@@ -67,6 +67,7 @@ struct Image {
     wind: Volume,
     lens: Lens,
     focus: Option<V>,
+    gestures: Vec<taktvale_bellback::journey::pickup::Gesture>,
 }
 
 impl Session {
@@ -119,12 +120,19 @@ impl Session {
             _ => camera.lens(hunt.state(), seat, size),
         });
         let mut focus = None;
+        let mut gestures = Vec::new();
         if let Some(t) = &trip {
             t.visible()?;
             if !t.fighting() {
                 focus = Some(t.feet());
             }
-            t.populate(&mut models, lens, mode, indicators)?;
+            gestures = t.populate_animated(
+                &mut models,
+                lens,
+                mode,
+                indicators,
+                self.scene.pickup.map(|style| (&playback.pickups, style)),
+            )?;
         }
         let mut wind = Volume::default();
         wind.refresh(
@@ -147,6 +155,7 @@ impl Session {
         Ok(Image {
             seat,
             focus,
+            gestures,
             models,
             batch,
             wind,
@@ -190,6 +199,9 @@ impl Session {
                     "kind":source.kind,"age":source.elapsed,"point_m":source.at.array(),"screen_uv":image.lens.project(source.at)
                 })).collect::<Vec<_>>()
             });
+            if self.scene.pickup.is_some() {
+                record["expedition"]["pickups"] = json!(image.gestures);
+            }
         }
         record
     }

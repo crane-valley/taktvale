@@ -151,6 +151,8 @@ pub struct Scene {
     pub indicators: bool,
     pub leaves: u16,
     pub sparks: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pickup: Option<taktvale_bellback::journey::pickup::Style>,
     pub camera: Camera,
     pub lighting: Light,
     pub shots: Vec<Shot>,
@@ -181,6 +183,10 @@ impl Scene {
             scene.leaves <= 512 && scene.sparks <= 128,
             "Use at most 512 leaves and 128 sparks"
         );
+        if let Some(style) = scene.pickup {
+            ensure!(scene.expedition, "Pickup motion requires an expedition");
+            style.check()?;
+        }
         let light = scene.lighting;
         let [x, y, z] = light.toward_sun;
         ensure!(
