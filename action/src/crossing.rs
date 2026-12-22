@@ -1,5 +1,7 @@
 //! Four recorded seats share an integer collision and navigation revision.
 mod audit;
+mod hauling;
+pub use hauling::{CARRY_LIMIT, Freight, Hauling};
 mod plan;
 mod replay;
 pub mod schema;
@@ -17,7 +19,8 @@ use crate::{
     space3::{self, Axis, Body, Contact, METRE, Point, Solid, Space},
 };
 pub use plan::{
-    Action, FROSTBANK, HEARTH, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE,
+    Action, CEDAR, FROSTBANK, HEARTH, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission,
+    SAMPLE,
 };
 pub use replay::{
     MAX_TRANSFER, Record, Store, Turn, compare, resume,
@@ -51,6 +54,16 @@ pub enum Outcome {
     TooFar,
     Claimed,
     MissingTimber,
+    NoLog,
+    EmptyLog,
+    PickedUp {
+        count: u16,
+        at_log: u16,
+    },
+    Deposited {
+        count: u16,
+        timber: u16,
+    },
     Occupied,
     NeedsShelter,
     AlreadyLit,
@@ -101,6 +114,8 @@ pub struct State {
     pub arrived: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire: Option<Fire>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hauling: Option<Freight>,
 }
 
 impl State {
@@ -231,6 +246,7 @@ struct Game<'a> {
     space: Space,
     supplies: Supplies,
     fire: Option<Fire>,
+    hauling: Option<Freight>,
     players: [Body; 4],
     creature: Body,
     route: Route,
@@ -278,6 +294,7 @@ impl<'a> Game<'a> {
             space,
             supplies: Supplies::default(),
             fire: plan.survival.map(Fire::new),
+            hauling: plan.hauling.map(|_| Freight::default()),
             players,
             creature,
             route,
@@ -291,6 +308,7 @@ impl<'a> Game<'a> {
             terrain: self.nav.stamp(),
             supplies: self.supplies,
             fire: self.fire,
+            hauling: self.hauling,
             players: self.players.map(|b| b.feet().world()),
             creature,
             request: self.route.id,
@@ -329,7 +347,9 @@ impl<'a> Game<'a> {
                 return Ok(Outcome::Claimed);
             }
             supplies.felled_by = Some(seat);
-            supplies.timber = p.timber;
+            if self.hauling.is_none() {
+                supplies.timber = p.timber;
+            }
             (p.tree, p.log)
         } else {
             if supplies.built_by.is_some() {
@@ -384,6 +404,9 @@ impl<'a> Game<'a> {
         self.creature = creature;
         self.route = route;
         self.supplies = supplies;
+        if fell && let Some(stock) = &mut self.hauling {
+            stock.at_log = p.timber;
+        }
         Ok(Outcome::Committed {
             replaced: fell.then_some(p.tree.id),
             solid: created.id,
@@ -410,6 +433,20 @@ impl<'a> Game<'a> {
                 Action::South => self.travel(index, Axis::Z, 1)?,
                 Action::Fell => self.claim(index, true)?,
                 Action::Build => self.claim(index, false)?,
+                Action::Haul => self
+                    .hauling
+                    .as_mut()
+                    .ok_or_else(|| invalid("Missing timber stock"))?
+                    .haul(
+                        self.mission
+                            .plan
+                            .hauling
+                            .ok_or_else(|| invalid("Missing hauling rules"))?,
+                        self.mission.plan.log,
+                        &mut self.supplies,
+                        index,
+                        self.players[index].feet().world(),
+                    ),
                 Action::Tend => self
                     .fire
                     .as_mut()

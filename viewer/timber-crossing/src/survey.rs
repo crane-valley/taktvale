@@ -126,13 +126,17 @@ fn sidebar(svg: &mut String, s: &Survey, colors: &[String; 4]) -> std::fmt::Resu
     }
     let seat = |who: Option<u8>| who.map_or_else(|| "Open".to_owned(), |i| format!("P{i}"));
     let timber = state.supplies.timber;
+    let stock = match state.hauling {
+        Some(load) => format!("Log {} / Depot {timber}", load.at_log),
+        None => format!("{timber} timber left"),
+    };
     let fell = seat(state.supplies.felled_by);
     let built = seat(state.supplies.built_by);
     write!(
         svg,
         r#"<text class="note" x="966" y="337">{goals}</text>
 <text class="title" x="966" y="410">CAMP</text>
-<text class="mono" x="1394" y="410" text-anchor="end">{timber} timber left</text>
+<text class="mono" x="1394" y="410" text-anchor="end">{stock}</text>
 <text class="body" x="966" y="450">Fell (+{})</text><text class="mono" x="1394" y="450" text-anchor="end">{fell}</text>
 <text class="body" x="966" y="485">Build (-{})</text><text class="mono" x="1394" y="485" text-anchor="end">{built}</text>
 "#,
@@ -155,11 +159,31 @@ fn sidebar(svg: &mut String, s: &Survey, colors: &[String; 4]) -> std::fmt::Resu
     svg.push_str(
         r#"<text class="title" x="966" y="607">PARTY</text>
 <text class="axis" x="1394" y="607" text-anchor="end">RANGE AT THIS BOUNDARY</text>
-<g text-anchor="middle">
-<text class="axis" x="1048" y="647">Fell</text><text class="axis" x="1104" y="647">Build</text>
-<text class="axis" x="1160" y="647">Tend</text><text class="axis" x="1216" y="647">Heat</text>
-<text class="axis" x="1291" y="647">Warmth</text><text class="axis" x="1369" y="647">Cold</text>"#,
+<g text-anchor="middle">"#,
     );
+    let hauling = state.hauling.is_some();
+    let (fell, build, tend, heat, warm_x, cold_x) = if hauling {
+        (1022, 1150, 1196, 1237, 1320, 1371)
+    } else {
+        (1048, 1104, 1160, 1216, 1291, 1369)
+    };
+    let (pickup, depot, load) = (1063, 1104, 1278);
+    let warm_label = if hauling { "Warm" } else { "Warmth" };
+    write!(
+        svg,
+        r#"
+<text class="axis" x="{fell}" y="647">Fell</text><text class="axis" x="{build}" y="647">Build</text>
+<text class="axis" x="{tend}" y="647">Tend</text><text class="axis" x="{heat}" y="647">Heat</text>
+<text class="axis" x="{warm_x}" y="647">{warm_label}</text><text class="axis" x="{cold_x}" y="647">Cold</text>"#
+    )?;
+    if hauling {
+        write!(
+            svg,
+            r#"
+<text class="axis" x="{pickup}" y="647">Pick</text><text class="axis" x="{depot}" y="647">Drop</text>
+<text class="axis" x="{load}" y="647">Load</text>"#
+        )?;
+    }
     for (i, seat) in m.seats.iter().enumerate() {
         let y = 678 + i * 41;
         let color = &colors[i];
@@ -169,12 +193,19 @@ fn sidebar(svg: &mut String, s: &Survey, colors: &[String; 4]) -> std::fmt::Resu
             r##"<circle cx="984" cy="{y}" r="14" fill="{color}"/><text class="small" x="984" y="{}" style="fill:#fff;font-weight:bold">{n}</text>"##,
             y + 5
         )?;
+        let freight = hauling.then_some([
+            (pickup, seat.pickup_in_range),
+            (depot, seat.deposit_in_range),
+        ]);
         for (x, inside) in [
-            (1048, Some(seat.fell_in_range)),
-            (1104, Some(seat.build_in_range)),
-            (1160, seat.tend_in_range),
-            (1216, seat.inside_heat_radius),
-        ] {
+            (fell, Some(seat.fell_in_range)),
+            (build, Some(seat.build_in_range)),
+            (tend, seat.tend_in_range),
+            (heat, seat.inside_heat_radius),
+        ]
+        .into_iter()
+        .chain(freight.into_iter().flatten())
+        {
             match inside {
                 Some(value) => {
                     let fill = if value { "#185c4c" } else { "none" };
@@ -187,15 +218,24 @@ fn sidebar(svg: &mut String, s: &Survey, colors: &[String; 4]) -> std::fmt::Resu
             }
         }
         let warmth = match (state.fire, m.survival) {
+            (Some(f), Some(_)) if hauling => f.warmth[i].to_string(),
             (Some(f), Some(r)) => format!("{}/{}", f.warmth[i], r.warmth_max),
             _ => "-".into(),
         };
         let cold = seat
             .first_exposure
             .map_or_else(|| "-".into(), |at| format!("B{}", at.boundary));
+        if let Some(stock) = state.hauling {
+            write!(
+                svg,
+                r#"<text class="small" x="{load}" y="{}">{}</text>"#,
+                y + 5,
+                stock.carried[i]
+            )?;
+        }
         write!(
             svg,
-            r#"<text class="small" x="1291" y="{}">{warmth}</text><text class="small" x="1369" y="{}">{cold}</text>"#,
+            r#"<text class="small" x="{warm_x}" y="{}">{warmth}</text><text class="small" x="{cold_x}" y="{}">{cold}</text>"#,
             y + 5,
             y + 5
         )?;

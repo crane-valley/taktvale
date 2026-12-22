@@ -334,3 +334,73 @@ fn survey_is_diagnostic_even_after_a_lost_goal() {
     let hearth = lab.run(&["survey", "0", "--hearth"], 0);
     assert!(hearth["survey"]["survival"].is_object());
 }
+
+#[test]
+fn create_a_hauling_project_and_locate_a_missed_delivery() {
+    let lab = Scratch::new("cedar");
+    let built = lab.run(&["init", "Cedar Run", "--cedar"], 0);
+    assert_eq!(built["ticks"], 248);
+    let root = lab.0.join("Cedar Run");
+    let path = root.join("plan.json");
+    let mut plan = read(&path);
+    assert_eq!(plan, lab.run(&["cedar"], 0));
+    let audit = ["audit", "--project", "Cedar Run"];
+    let guide = lab.run(&audit, 0);
+    assert_eq!(guide, lab.run(&["audit", "--cedar"], 0));
+    assert_eq!(guide["trace_sha256"], built["trace_sha256"]);
+    assert_eq!(guide["audit"]["first_arrival_boundary"], 240);
+    let shot = lab.run(
+        &[
+            "probe",
+            "58",
+            "--project",
+            "Cedar Run",
+            "--save",
+            "loaded.json",
+        ],
+        0,
+    );
+    assert_eq!(shot["scene"]["title"], "Cedar Run");
+    assert!(shot["depot_px"].is_array());
+    let report = lab.run(
+        &[
+            "survey",
+            "58",
+            "--take",
+            "loaded.json",
+            "--svg",
+            "loaded.svg",
+        ],
+        0,
+    );
+    assert_eq!(report["state"]["hauling"]["carried"], json!([4, 0, 4, 0]));
+    assert_eq!(report["survey"]["hauling"], plan["hauling"]);
+    assert_eq!(report["state"]["supplies"]["timber"], 0);
+    let svg = fs::read_to_string(lab.0.join("loaded.svg")).unwrap();
+    for word in [
+        "id=\"depot\"",
+        "id=\"drop-range\"",
+        "Log 0 / Depot 0",
+        ">Load<",
+    ] {
+        assert!(svg.contains(word));
+    }
+    for order in plan["orders"].as_array_mut().unwrap() {
+        if order["action"] == "build" {
+            order["tick"] = json!(85);
+        }
+    }
+    fs::write(&path, serde_json::to_vec(&plan).unwrap()).unwrap();
+    let failed = lab.run(&audit, 5);
+    assert_eq!(failed["success"], false);
+    assert_eq!(failed["state"]["supplies"]["timber"], 8);
+    assert!(
+        failed["audit"]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["seat"] == 2 && r["result"] == "missing_timber")
+    );
+    lab.run(&["init", "Cedar Run", "--cedar"], 2);
+    assert_eq!(read(&path), plan);
+}

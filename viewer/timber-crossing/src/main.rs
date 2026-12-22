@@ -34,9 +34,11 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use taktvale_action::crossing::{HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
+use taktvale_action::crossing::{
+    CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
+};
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | scene | schema | init NEW_DIRECTORY | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | init NEW_DIRECTORY [--cedar] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -142,6 +144,9 @@ impl Launch {
                     };
                     *output = Some(PathBuf::from(next(&mut args)?));
                 }
+                "--cedar" if source.is_none() => {
+                    source = Some(Source::Plan(Box::new(Mission::read(CEDAR.as_bytes())?)));
+                }
                 "--hearth" if source.is_none() => {
                     source = Some(Source::Plan(Box::new(Mission::read(HEARTH.as_bytes())?)));
                 }
@@ -199,6 +204,7 @@ impl Launch {
                         Some("fox") => Focus::Fox,
                         Some("shelter") => Focus::Shelter,
                         Some("hearth") => Focus::Hearth,
+                        Some("depot") => Focus::Depot,
                         Some("tree") => Focus::Tree,
                         Some("1") => Focus::Seat1,
                         Some("2") => Focus::Seat2,
@@ -215,20 +221,31 @@ impl Launch {
         } else {
             Source::Plan(Box::new(Mission::read(SAMPLE.as_bytes())?))
         };
+        if seen.contains("--cedar") && !seen.contains("--scene") {
+            scene = Scene::read(include_bytes!("../cedar.json"))?;
+        }
         if mode == Mode::Audit {
             ensure!(
-                seen.iter()
-                    .all(|&s| matches!(s, "--project" | "--plan" | "--take" | "--hearth")),
-                "Audit accepts a project, plan, take or the Hearth guide"
+                seen.iter().all(|&s| matches!(
+                    s,
+                    "--project" | "--plan" | "--take" | "--hearth" | "--cedar"
+                )),
+                "Audit accepts a project, plan, take or built-in guide"
             );
         }
         if let Mode::Survey(tick, ref path) = mode {
             ensure!(
                 seen.iter().all(|&s| matches!(
                     s,
-                    "--project" | "--plan" | "--take" | "--hearth" | "--scene" | "--svg"
+                    "--project"
+                        | "--plan"
+                        | "--take"
+                        | "--hearth"
+                        | "--cedar"
+                        | "--scene"
+                        | "--svg"
                 )),
-                "Survey accepts a project, plan, take or the Hearth guide, a scene and optional SVG output"
+                "Survey accepts a project, plan, take or built-in guide, a scene and optional SVG output"
             );
             ensure!(tick <= source.limit(), "Survey exceeds available turns");
             if let Some(path) = path {
@@ -312,6 +329,10 @@ impl Launch {
         ensure!(
             scene.camera.focus != Focus::Hearth || source.mission().survival().is_some(),
             "Hearth focus requires survival rules"
+        );
+        ensure!(
+            scene.camera.focus != Focus::Depot || source.mission().hauling().is_some(),
+            "Depot focus requires hauling rules"
         );
         if let Some(peer) = &endpoint {
             ensure!(
@@ -449,19 +470,28 @@ fn report(
         report["hearth_px"] = json!(at(rule.hearth));
         report["survival"] = json!(rule);
     }
+    if let Some(rule) = game.world.hauling {
+        report["depot_px"] = json!(at(rule.depot));
+        report["hauling"] = json!(rule);
+    }
     Ok(report)
 }
 
 fn execute(args: &[String]) -> Result<Value> {
-    if let [command, dest] = args
+    if let [command, dest, extra @ ..] = args
         && command == "init"
     {
-        return project::create(Path::new(dest));
+        ensure!(
+            extra.is_empty() || extra == ["--cedar"],
+            "Use init NEW_DIRECTORY [--cedar]"
+        );
+        return project::create(Path::new(dest), !extra.is_empty());
     }
     if args.len() == 1 {
         match args[0].as_str() {
             "sample" => return Ok(serde_json::from_str(SAMPLE)?),
             "hearth" => return Ok(serde_json::from_str(HEARTH)?),
+            "cedar" => return Ok(serde_json::from_str(CEDAR)?),
             "schema" => return Ok(taktvale_action::crossing::schema::schema()),
             "scene" => return Ok(serde_json::from_str(scene::DEFAULT)?),
             "--help" | "-h" => return Ok(json!({"usage":USAGE})),

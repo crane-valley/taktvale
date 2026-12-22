@@ -12,7 +12,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use taktvale_action::crossing::{Action, HEARTH, Live, Mission, Outcome, SAMPLE, Take};
+use taktvale_action::crossing::{Action, CEDAR, HEARTH, Live, Mission, Outcome, SAMPLE, Take};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 static TEST_ID: AtomicU64 = AtomicU64::new(0);
@@ -258,6 +258,7 @@ fn rejects_invalid_flags_orders_existing_saves_and_wrong_plan_join() {
         ),
         ("field.json", r#"[{"tick":7,"tick":8,"action":"wait"}]"#),
         ("version.json", r#"[{"tick":7,"action":"tend"}]"#),
+        ("haul.json", r#"[{"tick":7,"action":"haul"}]"#),
         ("outside.json", r#"[{"tick":8,"action":"wait"}]"#),
     ] {
         fs::write(p.0.join(file), contents).unwrap();
@@ -349,4 +350,61 @@ fn host_saves_the_accepted_prefix_when_a_joined_guest_exits() {
     assert!(!p.0.join("guest.json").exists());
     let partial = p.take("partial.json");
     assert_eq!(partial.ticks(), 7);
+}
+
+#[test]
+fn an_interrupted_carrier_can_deliver_on_a_different_host() {
+    let p = Project::new();
+    let mission = Mission::read(CEDAR.as_bytes()).unwrap();
+    let mut live = Live::new(&mission).unwrap();
+    live.guide_to(58).unwrap();
+    p.file("trail.json", &live.capture().unwrap());
+    p.file(
+        "deliver.json",
+        &json!([
+            {"tick":78,"action":"wait"},
+            {"tick":79,"action":"haul"}
+        ]),
+    );
+    live.guide_to(78).unwrap();
+    for action in [Action::Wait, Action::Haul] {
+        live.control([None, None, Some(action), None]).unwrap();
+    }
+    live.guide_to(87).unwrap();
+    let reference = serde_json::to_vec(&live.capture().unwrap()).unwrap();
+    for role in ["player", "dedicated"] {
+        let host_file = format!("{role}-host.json");
+        let guest_file = format!("{role}-guest.json");
+        let mut host = p.spawn(
+            "trail.json",
+            &[
+                "serve", role, "0", "3", "--resume", "--stop", "87", "--save", &host_file,
+            ],
+        );
+        let port = host.listening();
+        let mut worker = p.spawn(
+            "trail.json",
+            &[
+                "join",
+                &port,
+                "3",
+                "--resume",
+                "--orders",
+                "deliver.json",
+                "--save",
+                &guest_file,
+            ],
+        );
+        let guest = worker.finish(true);
+        let server = host.finish(true);
+        assert_eq!(server["replay"], guest["replay"]);
+        assert_eq!(guest["replay"]["state"]["supplies"]["timber"], 2);
+        assert_eq!(
+            guest["replay"]["state"]["hauling"]["carried"],
+            json!([0, 0, 0, 0])
+        );
+        for file in [host_file, guest_file] {
+            assert_eq!(fs::read(p.0.join(file)).unwrap(), reference);
+        }
+    }
 }

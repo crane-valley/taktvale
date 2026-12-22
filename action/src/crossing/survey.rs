@@ -1,5 +1,7 @@
 //! Spatial evidence from a bounded prefix of the authoritative crossing.
-use super::{Action, Live, Mission, REACH, State, Survival, Take, audit::moves, close, survival};
+use super::{
+    Action, Hauling, Live, Mission, REACH, State, Survival, Take, audit::moves, close, survival,
+};
 use crate::{
     navigation::TILE_SIZE,
     party::invalid,
@@ -31,6 +33,10 @@ pub struct Seat {
     pub track: Vec<Fix>,
     pub fell_in_range: bool,
     pub build_in_range: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pickup_in_range: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deposit_in_range: Option<bool>,
     pub tend_in_range: Option<bool>,
     pub inside_heat_radius: Option<bool>,
     pub first_exposure: Option<Fix>,
@@ -53,6 +59,8 @@ pub struct Map {
     pub harvest: u16,
     pub cost: u16,
     pub survival: Option<Survival>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hauling: Option<Hauling>,
     pub lit: Option<bool>,
     pub seats: [Seat; 4],
     pub fox: Vec<Fix>,
@@ -152,6 +160,8 @@ fn survey(
             track: std::mem::take(&mut tracks[i]),
             fell_in_range: close(feet, plan.tree),
             build_in_range: close(feet, plan.shelter),
+            pickup_in_range: plan.hauling.map(|_| close(feet, plan.log)),
+            deposit_in_range: plan.hauling.map(|rule| rule.reaches(feet)),
             tend_in_range: plan
                 .survival
                 .map(|s| survival::within(feet, s.hearth, REACH)),
@@ -177,6 +187,7 @@ fn survey(
         harvest: plan.timber,
         cost: plan.cost,
         survival: plan.survival,
+        hauling: plan.hauling,
         lit: state.fire.map(|f| f.lit(boundary)),
         seats,
         fox,

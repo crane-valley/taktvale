@@ -40,13 +40,14 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
                 json!({"version":1,"schema":schema(),"save_schema":save_schema(),
             "take_schema":take_schema(),"max_take_bytes":MAX_TAKE_BYTES,"max_edit_bytes":MAX_EDIT_BYTES,"max_extension":MAX_EXTENSION,
             "max_bytes":MAX_BYTES,"max_save_bytes":MAX_TRANSFER,"max_pair_bytes":MAX_PAIR_BYTES,
-            "hz":60,"units_per_metre":METRE,"tile_size":TILE_SIZE,"travel_per_tick":MAX_GROUNDED_TRAVEL}),
+            "hz":60,"units_per_metre":METRE,"tile_size":TILE_SIZE,"travel_per_tick":MAX_GROUNDED_TRAVEL,"carry_limit":CARRY_LIMIT}),
             ));
         }
         [op, variant] if op == "sample" && !sample => {
             let doc = match variant.as_str() {
                 "hearth" => HEARTH,
                 "frostbank" => FROSTBANK,
+                "cedar" => CEDAR,
                 _ => return Err(Fault::new("usage")),
             };
             return Ok((

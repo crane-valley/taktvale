@@ -143,6 +143,69 @@ file-free JSON. For long tracks, read all pages before comparing
 positions. The dedicated player adds the scene title and handles
 optional SVG output locally.
 
+## Carry timber to camp
+
+In [Cedar Run](../action/examples/cedar-run.json), send two foresters
+to the fallen log. They must deliver enough timber for a third to
+build before the party can light its fire. In the kit, try **Cedar
+Run.cmd** or make an editable copy of the [project](../viewer/timber-crossing/CEDAR.md).
+These commands run in the extracted folder.
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+& $Player init Camp --cedar
+& $Player audit --project Camp
+& $Player survey 58 --project Camp --svg loads.svg
+& $Player probe 58 --project Camp --save trail.json
+& $Player shot 58 carry.png --take trail.json --scene Camp/scene.json --focus 1 --distance 2.7 --clean --samples 4
+& $Player play --take trail.json --resume --scene Camp/scene.json --save delivery.json
+& $Player audit --take delivery.json
+```
+
+Use `cedar` to print the built-in plan or `--cedar` to run it with
+its [own camera and lighting](../viewer/timber-crossing/cedar.json).
+The development CLI prints it with `taktvale crossing sample cedar`.
+For MCP, call `taktvale_crossing_sample` with `{"variant":"cedar"}`.
+Send the returned plan as `crossing` to the audit and survey tools.
+
+- Add `"hauling":{"depot":[-6144,0,12288]}` to a plan with clear
+  floor at that point. Felling puts the harvest in `state.hauling.at_log`.
+  Without this rule the harvest still goes directly to shared supplies.
+- Tap G or use a one-turn `haul` (code 8). With empty hands, take
+  up to four units within two metres of the log. With a load, deliver
+  the whole bundle within two metres of the depot. An early pickup
+  reports `no_log`, an exhausted pile reports `empty_log` and an
+  out-of-range attempt reports `too_far`. Plans without a depot reject
+  the input. Each transfer increments the supply revision once.
+- `state.hauling.carried` lists the loads in seat order. Only
+  `state.supplies.timber` can pay for building and fuel. The usual
+  goals still apply. A surplus can stay on the ground or in hand.
+- On the map, **Pick** and **Drop** give range and **Load** gives
+  quantity. Check `survey.seats[].pickup_in_range` and
+  `deposit_in_range` alongside the inventory. The 3D view marks
+  the depot in teal. Use `--focus depot` for a closer look.
+
+| Guide tick | Result after the turn |
+| --- | --- |
+| 8 | Seat 1 fells the tree and leaves eight units at the log. |
+| 41 | Seats 1 and 3 take four each. Both still carry them at boundary 58. |
+| 78 | Seat 3 delivers four. The shelter costs six. |
+| 86 | Seat 1 delivers first. Seat 2 builds on the same turn and leaves two. |
+| 96, 178 | Seats 4 and 3 each spend one on fire. The fox arrives at boundary 240 of 248. |
+
+Move the build from tick 86 to 85. The audit now records
+`missing_timber` and returns status 5. Inspect boundaries 86 and
+87 to see why the later delivery cannot rescue the earlier order.
+The built-in successful guide ends with trace
+`57435b54c4ca3609c9cd7e8d162c8aff89c224f8ab4dbe2c9e90a02b458b41dd`.
+
+A loopback check exported boundary 58 on Linux. Two installed Windows
+players resumed it as host and guest (seat 3) through boundary 87.
+Both recordings matched the offline guide. A Linux dedicated host
+and four guests then resumed the host take, confirming 644 guest
+receipts over 161 turns. All five final files matched the uninterrupted
+Windows take byte for byte. Both systems ran on one PC.
+
 ## Keep the camp warm
 
 The [Hearth plan](../action/examples/crossing-hearth.json) uses the
@@ -345,6 +408,8 @@ practice plan has 1,800 turns and no orders. The regular sample has
 `player` and `dedicated` loopback roles. One person controls one
 seat at a time. These roles do not accept remote users.
 
+- `--cedar` loads the [hauling guide](#carry-timber-to-camp) and uses
+  eight turns per second. `probe` and `shot` include `depot_px`.
 - `--hearth` loads the second guide. Run `hearth` by itself for the
   editable plan, or pass your copy with `--plan`. Use the
   [dusk scene](../viewer/timber-crossing/dusk.json) for a cooler light
@@ -607,7 +672,8 @@ appear in `dist` only after the checks pass. The packager uses
 the installed player can create a separate project with the same
 schema, audit result and expected trace. The bundled `Frostbank.svg`
 is a static map of the original guide. Packaging compares its bytes
-with a new survey from the installed player.
+with a new survey from the installed player. The same checks cover
+Cedar Run and the in-transit survey in `Cedar.svg`.
 
 The local Windows check used an RTX 4070 Ti. A ten-turn player
 intervention at 480 × 270 survived a 513 × 297 resize and zero-size
@@ -636,7 +702,8 @@ A grounded sweep moves up to 384 units along one axis per turn.
 Players and the creature collide with the world. Actor separation,
 slopes, jumping and animation are outside this trial.
 
-`fell`, `build` and the optional `tend` each take one turn. The server considers seats in
+`fell`, `build` and the optional `tend` and `haul` actions each take
+one turn. The server considers seats in
 increasing order. It checks reach (2 m in the horizontal plane) and
 available timber before committing. An occupied location or invalidated
 endpoint rejects the edit without spending timber or replacing any

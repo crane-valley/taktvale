@@ -25,6 +25,8 @@ pub struct CrossingView {
     pub price: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub survival: Option<Survival>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hauling: Option<Hauling>,
 }
 
 pub struct Live<'a> {
@@ -158,6 +160,7 @@ impl<'a> Live<'a> {
             goal: plan.goal,
             price: plan.cost,
             survival: plan.survival,
+            hauling: plan.hauling,
         })
     }
 

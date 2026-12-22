@@ -9,6 +9,10 @@ fn args(words: &str) -> Vec<String> {
 fn reject_ambiguous_or_ineffective_output_options() {
     for bad in [
         "probe 35 --focus hearth",
+        "probe 35 --focus depot",
+        "play --practice --cedar",
+        "play --cedar --hearth",
+        "play --cedar --practice",
         "play --practice --hearth",
         "play --hearth --practice",
         "play --seat 0",
@@ -312,5 +316,71 @@ fn lamp_faces_are_optional_and_use_bounded_square_maps() -> Result<()> {
             matches!(side, 0 | 128 | 256 | 512)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn cargo_and_pose_rebuild_from_a_take_before_unloading() -> Result<()> {
+    let config = Launch::parse(&args("play --cedar --focus depot"))?;
+    assert_eq!(config.scene.title.as_str(), "Cedar Run");
+    let mut scene = config.scene;
+    scene.camera.target_offset = [0.; 3];
+    let mut game = Session::open(&config.source, 41, false, Host::Offline)?;
+    game.step(None)?;
+    assert_eq!(game.notice(3), Some("CARRY TO THE DEPOT"));
+    while game.tick() < 58 {
+        game.step(None)?;
+    }
+    let stock = game.world.state.hauling.unwrap();
+    assert_eq!(stock.carried, [4, 0, 4, 0]);
+    let p = metres(game.world.hauling.unwrap().depot, scene::origin(&game));
+    let pixel = scene.lens(&game, scene.size).screen(p, scene.size).unwrap();
+    for (pos, size) in pixel.into_iter().zip(scene.size) {
+        assert!((pos - size as f32 * 0.5).abs() < 0.01);
+    }
+    let take = Source::Recording(Box::new(Take::read(&serde_json::to_vec(&game.take()?)?)?));
+    let mut seek = Session::open(&take, 58, true, Host::Offline)?;
+    for at in [58, 66, 78, 79, 86, 87, 97, 178, 179, 248] {
+        while game.tick() < at {
+            game.step(None)?;
+            seek.step(None)?;
+        }
+        assert_eq!(game.world, seek.world);
+        assert_eq!(
+            actors::draw(&game, None, false).data,
+            actors::draw(&seek, None, false).data
+        );
+        if at == 79 {
+            assert_eq!(seek.notice(3), Some("WOOD DELIVERED"));
+        }
+    }
+    assert!(game.world.state.goals_met());
+    Ok(())
+}
+
+#[test]
+fn carried_geometry_is_bounded_and_finite_even_with_large_stocks() -> Result<()> {
+    let config = Launch::parse(&args("play --cedar"))?;
+    let mut game = Session::open(&config.source, 58, false, Host::Offline)?;
+    let draw = |g: &Session<'_>| actors::draw(g, None, false).data;
+    game.world.state.hauling.as_mut().unwrap().carried = [0; 4];
+    let empty = draw(&game);
+    for load in 1..=4 {
+        game.world.state.hauling.as_mut().unwrap().carried = [load; 4];
+        let held = draw(&game);
+        assert_ne!(empty, held);
+        assert!(
+            held.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|b| f32::from_le_bytes(*b).is_finite())
+        );
+    }
+    game.world.state.hauling.as_mut().unwrap().at_log = 8;
+    game.world.state.supplies.timber = 8;
+    let piles = draw(&game);
+    game.world.state.hauling.as_mut().unwrap().at_log = u16::MAX;
+    game.world.state.supplies.timber = u16::MAX;
+    assert_eq!(piles, draw(&game));
     Ok(())
 }

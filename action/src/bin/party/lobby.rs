@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 use taktvale_action::crossing::{
-    Action, Host, Live, MAX_BYTES, MAX_TAKE_BYTES, MAX_TICKS, Mission, Take,
+    Action, CrossingView, Host, Live, MAX_BYTES, MAX_TAKE_BYTES, MAX_TICKS, Mission, Take,
     lobby::{Lobby, Party},
 };
 
@@ -202,7 +202,7 @@ struct Order {
 
 fn orders(
     path: Option<&Path>,
-    survival: bool,
+    view: &CrossingView,
     start: u32,
     end: u32,
 ) -> Result<BTreeMap<u32, Action>> {
@@ -224,8 +224,11 @@ fn orders(
                 format!("Crossing order tick {} is outside the session", order.tick).into(),
             );
         }
-        if order.action == Action::Tend && !survival {
+        if order.action == Action::Tend && view.survival.is_none() {
             return Err("Tend requires crossing survival rules".into());
+        }
+        if order.action == Action::Haul && view.hauling.is_none() {
+            return Err("Haul requires a crossing depot".into());
         }
         if result.insert(order.tick, order.action).is_some() {
             return Err(format!("Duplicate crossing order at tick {}", order.tick).into());
@@ -300,12 +303,7 @@ pub(super) fn run(path: &str, op: &str, args: &[String]) -> Result<Value> {
             "Crossing stop must be after the starting boundary and within the mission".into(),
         );
     }
-    let commands = orders(
-        options.orders,
-        live.view()?.survival.is_some(),
-        live.tick(),
-        end,
-    )?;
+    let commands = orders(options.orders, &live.view()?, live.tick(), end)?;
     let cancel = AtomicBool::new(false);
     let mut party = match role {
         Role::Serve { host, port, guests } => {

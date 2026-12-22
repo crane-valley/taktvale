@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "title": "Cedar Run",
+  "firebreak": 1.19,
+  "camera": {
+    "focus": "hearth",
+    "target_offset": [-0.25, 0.5, 0],
+    "azimuth": 152,
+    "elevation": 34,
+    "distance": 8.7,
+    "vertical_fov": 41
+  },
+  "lighting": {
+    "sun_direction": [-0.47, 0.51, -0.75],
+    "sunlight": [1.40, 1.01, 0.66],
+    "sky": [0.37, 0.54, 0.58],
+    "ground": [0.19, 0.18, 0.13],
+    "mist": [0.68, 0.81, 0.80],
+    "density": 0.0006
+  },
+  "forest_seed": 241,
+  "shadow_size": 1024,
+  "lamp_shadow_size": 256,
+  "samples": 1,
+  "size": [1280, 720],
+  "fps": 30,
+  "turns_per_second": 8,
+  "overlay": true,
+  "path": false
+}

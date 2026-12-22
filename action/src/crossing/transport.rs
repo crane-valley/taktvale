@@ -11,7 +11,7 @@ use std::{
 
 const SEATS: usize = 4;
 const MAX_TURNS: usize = super::MAX_TICKS as usize;
-const MAX_INPUT: u8 = super::Action::Tend as u8;
+const MAX_INPUT: u8 = super::Action::Haul as u8;
 const JOIN_BYTES: usize = 46;
 const INPUT_BYTES: usize = 6;
 const UPDATE_BYTES: usize = 40;

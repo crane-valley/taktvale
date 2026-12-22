@@ -182,6 +182,8 @@ mod tests {
         keys.key(Action::West, true);
         keys.key(Action::Tend, true);
         assert_eq!(keys.next(), Some(Action::Tend));
+        keys.key(Action::Haul, true);
+        assert_eq!(keys.next(), Some(Action::Haul));
         assert_eq!(keys.next(), Some(Action::West));
         keys.release();
         assert_eq!(keys.next(), None);

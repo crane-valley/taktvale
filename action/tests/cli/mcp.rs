@@ -1145,3 +1145,38 @@ fn survival_runs_inspections_and_first_differences_match_the_cli() {
         "unknown_argument"
     );
 }
+
+#[test]
+fn carry_to_the_depot_using_only_inline_mcp_data() {
+    let root = Root::new("cedar-camp");
+    let mut c = root.client(&[]);
+    let plan = c.call("crossing_sample", json!({"variant":"cedar"}));
+    assert_eq!(plan, invoke(&["crossing", "sample", "cedar"], &[], 0));
+    let guide = &plan["crossing"];
+    let audit = c.call("crossing_audit", json!({"crossing":guide}));
+    assert_eq!(audit["success"], true);
+    let survey = c.call("crossing_survey", json!({"crossing":guide,"tick":41}));
+    assert_eq!(survey["survey"]["seats"][2]["pickup_in_range"], true);
+    let start = c.call("crossing_record", json!({"crossing":guide,"tick":41}));
+    let input = json!({"take":start["take"],"steps":[["haul",null,"haul",null]]});
+    let next = c.call("crossing_extend", json!({"crossing_extension":input}));
+    assert_eq!(
+        next,
+        invoke(&["crossing", "extend"], input.to_string().as_bytes(), 0)
+    );
+    assert_eq!(
+        next["take"]["checkpoint"]["state"]["hauling"]["carried"],
+        json!([4, 0, 4, 0])
+    );
+    let pending = c.call(
+        "crossing_survey_take",
+        json!({"tick":42,"crossing_take":next["take"]}),
+    );
+    assert_eq!(pending["state"]["hauling"]["at_log"], 0);
+    assert_eq!(pending["survey"]["seats"][0]["deposit_in_range"], false);
+    let at = c.call("crossing_checkpoint", json!({"crossing":guide,"tick":58}));
+    assert_eq!(
+        c.call("crossing_resume", json!({"crossing_save":at["save"]}))["trace_sha256"],
+        audit["trace_sha256"]
+    );
+}
