@@ -39,6 +39,7 @@ float3 project_sun(float3 position) {
 }
 
 float4 sun_vs(Vertex vertex) : SV_Position {
+    if (vertex.material == 20 || vertex.material == 25) return float4(0, 0, -1, 1);
     return float4(project_sun(vertex.position), 1);
 }
 
@@ -50,7 +51,7 @@ float lamp_z(float forward) {
 
 float4 lamp_vs(Vertex vertex) : SV_Position {
     // Emissive geometry includes the flame and the source inside a lantern.
-    if (vertex.material == 3) return float4(0, 0, -1, 1);
+    if (vertex.material == 3 || vertex.material == 20 || vertex.material == 25) return float4(0, 0, -1, 1);
     float3 p = vertex.position - lamp.xyz;
     float3 q;
     switch (face) {
@@ -69,6 +70,13 @@ Surface scene_vs(Vertex vertex) {
     Surface surface;
     surface.clip = float4(dot(clip_x,p), dot(clip_y,p), dot(clip_z,p), dot(clip_w,p));
     surface.world = vertex.position;
+    if (vertex.material == 20) {
+        // Reconstruct a perspective ray from the scaled projection rows.
+        surface.clip = float4(p.xy, 1, 1);
+        float3 dx = clip_x.xyz / max(1e-6, dot(clip_x.xyz, clip_x.xyz));
+        float3 dy = clip_y.xyz / max(1e-6, dot(clip_y.xyz, clip_y.xyz));
+        surface.world = clip_w.xyz + p.x * dx + p.y * dy;
+    }
     surface.colour = vertex.colour;
     surface.normal = vertex.normal;
     surface.material = vertex.material;
@@ -178,7 +186,63 @@ float lamp_visibility(float3 to_lamp, float3 normal) {
     return total / 12;
 }
 
-float4 scene_ps(Surface surface) : SV_Target {
+float grain(float2 p) {
+    float3 v = frac(p.xyx * float3(0.1031,0.1030,0.0973));
+    v += dot(v, v.yzx + 33.33);
+    return frac((v.x + v.y) * v.z);
+}
+
+float veil(float2 q) {
+    float2 i = floor(q);
+    float2 w = frac(q);
+    w = w * w * (3.0 - 2.0 * w);
+    return lerp(lerp(grain(i), grain(i + float2(1,0)), w.x),
+                lerp(grain(i + float2(0,1)), grain(i + 1), w.x), w.y);
+}
+
+float3 sunset(float3 d) {
+    float h = saturate(d.y);
+    float glow = saturate(dot(d, direction.xyz));
+    float3 haze = lerp(mist.rgb, float3(1.7, 0.63, 0.24), glow * glow);
+    float3 zenith = sky.rgb * float3(0.075, 0.21, 0.73);
+    float3 clear = lerp(haze, zenith, smoothstep(-0.02, 0.34, h));
+    clear += sunlight.rgb * (0.16 * pow(glow, 9) + 0.34 * pow(glow, 96));
+    float2 q = d.xz * float2(1.25, 2.27) / (h + 0.21);
+    q += float2(0.012, -0.004) * eye_time.w;
+    float2 drift = float2(veil(q), veil(q + 3.15));
+    q += drift * 0.42;
+    float cloud = 0.53 * veil(q) + 0.27 * veil(q * 2.1 + 9)
+                + 0.13 * veil(q * 4.7) + 0.07 * veil(q * 10.4);
+    float scatter = smoothstep(0.50,0.68,cloud) * smoothstep(0.01,0.19,h);
+    float3 silver = lerp(haze, float3(1,0.86,0.73), 0.52);
+    float3 vapor = lerp(silver, sky.rgb * 0.8, smoothstep(0.63,0.89,cloud));
+    float disk = smoothstep(0.99980,0.99990,glow);
+    return lerp(clear + disk * float3(1.4,1.15,0.85), vapor, scatter * 0.84);
+}
+
+float3 develop(float3 c) {
+    c = max(c, 0.0);
+    return saturate(c*(2.15*c+0.126)/(c*(2.02*c+0.97)+0.206));
+}
+
+float3 stone(float3 base, float3 p, float distance) {
+    float2 q = (p.xz + p.y * float2(0.61,0.43));
+    float2 t = float2(q.x+q.y*0.32,q.y-q.x*0.32);
+    float soft = veil(t * float2(0.9,1.5));
+    float marble = veil(t * float2(1.5,4.8) + soft);
+    float grain = veil(q * 20.4);
+    float crack = abs(veil(t * 0.80 + marble * 0.15) - 0.46);
+    float veins = 1 - smoothstep(0.001,0.015,crack);
+    float detail = 1 - smoothstep(7.0,26.0,distance);
+    float pores = (grain-0.5) * 0.34 + (veil(q * 60) - 0.5) * 0.24 - veins*0.25;
+    return base * (0.61+0.51*soft+0.21*marble+detail*pores);
+}
+
+float4 illuminate(Surface surface, bool painted) {
+    if (surface.material == 20) {
+        float3 background = sunset(unit(surface.world));
+        return float4(painted ? develop(background) : background, 1);
+    }
     float3 view = eye_time.xyz - surface.world;
     float3 v = unit(view);
     float3 n = unit(surface.normal);
@@ -200,6 +264,11 @@ float4 scene_ps(Surface surface) : SV_Target {
         nearby *= lamp_visibility(to_lamp, bias_normal);
     }
     float3 base = surface.colour;
+    float dist = length(view);
+    if (painted) {
+        if (m == 0) base = stone(base, surface.world, dist);
+        if (m == 6 || m == 8 || m >= 19) base *= base;
+    }
     float rim = 1 - saturate(dot(n,v));
     float spec = saturate(dot(n,unit(v + light)));
     float3 colour = base * (indirect + sun * saturate(facing) + nearby);
@@ -208,6 +277,15 @@ float4 scene_ps(Surface surface) : SV_Target {
         colour += sun * base * float3(0.85,1,0.46) * saturate(-facing) * 0.63;
     } else if (m == 6) {
         colour += highlight * (0.53 * pow(spec,31.0) + 0.1 * rim * rim) * base;
+    } else if (painted && (m == 19 || m == 21 || m == 22 || m == 23 || m == 24 || m == 8)) {
+        float lacquer = m == 21 ? 1.0 : m == 19 ? 0.44 : 0.0;
+        float gloss = m == 22 ? 0.14 : 0.06 + lacquer;
+        float sheen = pow(spec, 28.0 + 96.0 * lacquer);
+        float3 reflection = reflect(-v,n);
+        float3 environment = lerp(ground.rgb,sky.rgb,smoothstep(-0.12,0.10,reflection.y));
+        colour += highlight * (gloss * sheen);
+        colour += environment * (0.04 + 0.14 * lacquer) * (0.2 + rim * rim);
+        colour += indirect * base * rim * rim * ((m == 23 || m == 8) ? 0.95 : 0.20);
     } else if (m == 2) {
         colour = lerp(colour, sky.rgb, 0.18 + 0.32 * rim);
         float shine = water_glints(surface.world);
@@ -221,8 +299,38 @@ float4 scene_ps(Surface surface) : SV_Target {
     } else {
         colour += sky.rgb * rim * rim * 0.045;
     }
+    if (painted) {
+        if (m == 3) colour = base * (1.75 + rim);
+        if (m == 25) colour = 6.2 * base;
+        if (m == 5) colour = 1.65 * base * base;
+        if (m == 6) colour += sun * shadow * pow(spec,56.0) * lerp(base,1,0.55);
+        if (m == 0) {
+            float patina = 0.019 + 0.074 * veil(surface.world.xz * 0.49);
+            colour += highlight * patina * pow(spec,32.0);
+        }
+        if (m == 7) {
+            float2 grain_uv = float2(surface.world.x+surface.world.z,surface.world.y);
+            colour *= 0.80 + 0.31 * veil(grain_uv * float2(15,1.25));
+        }
+        float haze = max(0, dist-12.0);
+        float fog = 1.0 - exp2(-mist.w * haze * haze);
+        float lobe = saturate(dot(-v,light));
+        float3 haze_tint = lerp(mist.rgb, float3(1.2,0.62,0.28), lobe*lobe);
+        colour = lerp(colour,haze_tint,fog);
+        float2 edge = surface.clip.xy/output_size.xy - 0.5;
+        colour *= 1.05 - 0.70 * dot(edge,edge);
+        return float4(develop(colour),1);
+    }
     colour = lerp(colour, mist.rgb, 1 - exp2(-mist.w * dot(view, view)));
     return float4(saturate(colour), 1);
+}
+
+float4 scene_ps(Surface surface) : SV_Target {
+    return illuminate(surface, false);
+}
+
+float4 painted_ps(Surface surface) : SV_Target {
+    return illuminate(surface, true);
 }
 
 struct Overlay {
@@ -257,4 +365,45 @@ float4 resolve_ps(float4 position : SV_Position) : SV_Target {
     float3 sum = samples.Load(p, 0).rgb + samples.Load(p, 1).rgb
                + samples.Load(p, 2).rgb + samples.Load(p, 3).rgb;
     return float4(sum * 0.25, 1);
+}
+
+// Each group writes up to 128 triangle-list vertices of one rigid part.
+// Addresses in the character book and the four-word header count u32s.
+ByteAddressBuffer book : register(t0, space1);
+ByteAddressBuffer joints : register(t1, space1);
+ByteAddressBuffer tiles : register(t2, space1);
+RWByteAddressBuffer posed : register(u0, space1);
+
+float3 rgb_bytes(uint v) {
+    return float3(v & 255, (v >> 8) & 255, (v >> 16) & 255) / 255.0;
+}
+
+[numthreads(128, 1, 1)]
+void articulate(uint3 block : SV_GroupID, uint lane : SV_GroupIndex) {
+    uint joint = tiles.Load(block.x * 4) * 112;
+    uint4 span = joints.Load4(joint);
+    uint i = (block.x - span.w) * 128 + lane;
+    if (i >= span.z) return;
+    uint address = book.Load(4 * (span.x + i));
+    uint4 packed = book.Load4(address * 4);
+    int3 local = int3(asint(packed.x << 16), asint(packed.x), asint(packed.y << 16)) >> 16;
+    float3 coord = float3(local) / 8192.0;
+    int3 sn = int3(asint(packed.z << 24), asint(packed.z << 16), asint(packed.z << 8)) >> 24;
+    float3 normal = max(float3(sn) / 127.0, -1.0);
+    float weight = float(packed.z >> 24) / 255.0;
+    uint palette = joints.Load(joint + 96 + (packed.y >> 24) * 4);
+    float3 rgb = rgb_bytes(packed.w) * rgb_bytes(palette).zyx;
+    float3 origin = asfloat(joints.Load3(joint + 16));
+    float4 x = asfloat(joints.Load4(joint + 32));
+    float4 y = asfloat(joints.Load4(joint + 48));
+    float4 z = asfloat(joints.Load4(joint + 64));
+    float3 bend = asfloat(joints.Load3(joint + 80));
+    float3 at = origin + (x.xyz * coord.x + y.xyz * coord.y + z.xyz * coord.z) + bend * weight;
+    float3 n = normal * float3(x.w, y.w, z.w);
+    n = normalize(x.xyz * n.x + y.xyz * n.y + z.xyz * n.z);
+    uint dst = (span.y + i) * 40;
+    posed.Store3(dst, asuint(at));
+    posed.Store3(dst + 12, asuint(n));
+    posed.Store3(dst + 24, asuint(rgb));
+    posed.Store(dst + 36, asuint(float((packed.y >> 16) & 255)));
 }

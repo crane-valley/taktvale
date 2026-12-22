@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 61);
+    assert_eq!(tools.len(), 63);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -148,6 +148,20 @@ fn handshake_discovery_and_framing_recover_after_errors() {
             !matches!(name, "taktvale_save" | "taktvale_windup_apply")
         );
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        if name == "taktvale_frontier_compose" {
+            let brief = &tool["inputSchema"]["properties"]["expedition_brief"];
+            let item = &brief["properties"]["sheet"]["properties"]["cues"]["items"];
+            assert_eq!(
+                item["properties"]["stage"]["enum"],
+                json!(["encounter", "return"])
+            );
+            assert_eq!(item["properties"]["slot"]["maximum"], 3);
+            assert_eq!(item["additionalProperties"], false);
+            assert_eq!(
+                brief["properties"]["mission"]["properties"]["format"]["const"],
+                1
+            );
+        }
         if name == "taktvale_crossing_compare" {
             assert_eq!(
                 tool["inputSchema"]["properties"]["crossings"]["properties"]["expected"]["$ref"],
@@ -1217,6 +1231,61 @@ fn compile_team_tasks_read_only_and_replay_the_returned_plan() {
     assert_eq!(
         compose(&mut c, brief)["error"]["code"],
         "invalid_crossing_brief"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn expedition_cues_compile_through_read_only_tools_and_check_the_actual_attack() {
+    let root = Root::new("expedition-cues");
+    let mut c = root.client(&[]);
+    let mut example = c.call("frontier_brief", json!({}));
+    assert_eq!(example, invoke(&["frontier", "brief"], &[], 0));
+    let brief = &mut example["expedition_brief"];
+    let compile = |c: &mut Client, b: &Value, code: i32| {
+        let cli = invoke(
+            &["--read-only", "frontier", "compose"],
+            b.to_string().as_bytes(),
+            code,
+        );
+        let mut mcp = c.call("frontier_compose", json!({"expedition_brief":b}));
+        if mcp["page"].is_object() {
+            mcp = serde_json::from_str(&reassemble(c, mcp).1).unwrap();
+        }
+        assert_eq!(cli, mcp);
+        cli
+    };
+    let result = compile(&mut c, brief, 0);
+    assert_eq!(result["won"], true);
+    assert_eq!(result["resolved"][0]["first_hit"]["tick"], 963);
+    let saved = &result["save"];
+    let resumed = c.call("frontier_resume", json!({"expedition":saved}));
+    assert_eq!(resumed["trace"], saved["trace"]);
+    assert_eq!(resumed["state"], saved["state"]);
+    assert_eq!(resumed["rewards"], json!([1, 1, 1, 1]));
+    let inspect = c.call(
+        "frontier_inspect",
+        json!({"mission":saved["mission"],"tick":963}),
+    );
+    assert_eq!(inspect["events"]["combat"]["strikes"][0]["damage"], 42);
+
+    brief["mission"]["ticks"] = json!(950);
+    let early = compile(&mut c, brief, 2);
+    assert_eq!(early["error"]["code"], "cue_budget");
+    assert!(early.get("save").is_none());
+    brief["mission"]["ticks"] = json!(800);
+    let missed = compile(&mut c, brief, 5);
+    assert_eq!(missed["error"]["code"], "cue_unreached");
+    assert_eq!(missed["error"]["boundary"], 800);
+    brief["sheet"]["cues"] = json!([]);
+    let partial = compile(&mut c, brief, 5);
+    assert_eq!(partial["compiled"], true);
+    assert_eq!(partial["won"], false);
+    assert_eq!(partial["save"]["tick"], 800);
+    brief["sheet"]["unexpected"] = json!(42);
+    assert_eq!(
+        compile(&mut c, brief, 2)["error"]["code"],
+        "invalid_expedition_brief"
     );
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
 }

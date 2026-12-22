@@ -175,6 +175,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> R
                             name,
                             "taktvale-fir-creek"
                                 | "taktvale-crossing"
+                                | "taktvale-bellback"
                                 | "taktvale-d3d12"
                                 | "taktvale-forest-shaders"
                         )

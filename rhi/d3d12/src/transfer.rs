@@ -272,7 +272,7 @@ fn copy(list: &ID3D12GraphicsCommandList, dest: &CopyLocation, source: &CopyLoca
 ///
 /// # Safety
 /// The GPU must have completed writing all bytes in this range.
-#[cfg(feature = "compat-probe")]
+#[cfg(any(feature = "compat-probe", feature = "stage"))]
 pub(crate) unsafe fn packed_buffer(buffer: &ID3D12Resource, len: usize) -> Result<Vec<u8>> {
     let range = D3D12_RANGE { Begin: 0, End: len };
     let mapped = Mapping::new(buffer, range, D3D12_RANGE::default())?;

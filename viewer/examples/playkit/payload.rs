@@ -12,7 +12,7 @@ fn record(data: &[u8]) -> Result<Timeline> {
 }
 
 const STUDIO: &str = "Open-Lotus-Studio";
-const LAUNCH: [(&str, &str, &str); 11] = [
+const LAUNCH: [(&str, &str, &str); 13] = [
     (
         "Play-Emberford",
         "",
@@ -22,6 +22,16 @@ const LAUNCH: [(&str, &str, &str); 11] = [
         "Watch-Emberford",
         "",
         "--look looks/valley frontier replay scenes/emberford.run.json",
+    ),
+    (
+        "Play-Cold-Signal",
+        "",
+        "--look looks/valley frontier play scenes/cold-signal.json",
+    ),
+    (
+        "Watch-Cold-Signal",
+        "",
+        "--look looks/valley frontier replay scenes/cold-signal.run.json",
     ),
     (
         "Explore-Ridgewater",

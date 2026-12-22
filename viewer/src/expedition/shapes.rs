@@ -8,6 +8,10 @@ impl Noise {
     pub fn seed(v: u32) -> Self {
         Self(v)
     }
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "The deterministic sampler never exhausts and returns a value directly"
+    )]
     pub fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
         ((self.0 >> 8) as f32) / 16777216.

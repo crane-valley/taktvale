@@ -59,6 +59,7 @@ impl Field {
             }
             Document("expedition") => scenario::frontier::save_schema(),
             Document("mission") => scenario::frontier::schema(),
+            Document("expedition_brief") => scenario::frontier::brief_schema(),
             Document("missions") => {
                 root["$defs"] = json!({"mission":scenario::frontier::schema()});
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
@@ -277,6 +278,18 @@ const COMMANDS: &[Command] = &[
         "frontier sample",
         "Get the editable Emberford expedition.",
         &[],
+        &[],
+    ),
+    command(
+        "frontier brief",
+        "Get a mission and editable four-seat controls relative to the encounter and return.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier compose",
+        "Resolve stage-relative cues by playing the expedition. Use save.mission as the new guide. A compiled guide may still lose.",
+        &[Document("expedition_brief")],
         &[],
     ),
     command(

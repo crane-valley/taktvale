@@ -1,5 +1,9 @@
 # Taktvale play kit for developers
 
+For a short expedition try **Watch-Cold-Signal**. Four travelers
+build a hearth and take on the guardian. The first player's heavy
+strike lands on the crown. **Play-Cold-Signal** lets you take over.
+
 Try **Watch-Emberford** to see four travelers gather materials, light
 a fire, fight a guardian and return to camp. **Play-Emberford** puts
 you in charge of the first traveler. **Watch-Ridgewater** follows a
@@ -19,6 +23,29 @@ session. The player needs a Vulkan driver. Try the commands below
 from the extracted Taktvale directory. In PowerShell use
 `.\taktvale-3d.exe` for `./taktvale-3d` and adapt the other names
 the same way. The binaries are unsigned local development builds.
+
+## Move the fight and keep the opening attack
+
+Give an agent `scenes/cold-signal.brief.json`. Ask it to move the
+den named `crater` from [85, 14] to [91, 14], keep every cue and
+compare the first strike. Keep the original files for comparison.
+To try it yourself, use PowerShell 7 in the kit folder.
+
+```powershell
+$brief = Get-Content -Raw scenes/cold-signal.brief.json | ConvertFrom-Json
+$den = $brief.mission.land.sites | Where-Object id -eq crater
+$den.at[0] = 91
+$run = $brief | ConvertTo-Json -Compress -Depth 32 | ./taktvale frontier compose | ConvertFrom-Json
+if (!$run.won) { $run.error; throw "Check the cues and route" }
+$run.resolved[0] | ConvertTo-Json
+$run.save | ConvertTo-Json -Compress -Depth 32 | Out-File -NoClobber -Encoding utf8NoBOM ../signal.run.json
+./taktvale-3d --look looks/valley frontier replay ../signal.run.json
+```
+
+The first fight input moves from 901 to 949. The strike still
+starts 38 turns into the fight and deals 42 damage 24 turns later.
+Use `save.mission` to play the generated guide. Recompile the
+brief after moving the den again. The guide contains fixed inputs.
 
 ## Make a game change without opening the editor
 

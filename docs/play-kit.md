@@ -1,7 +1,7 @@
 # Native 3D play kit
 
 Build a local archive for a player or a coding agent. Choose from six
-sample worlds with ten launchers and an optional editor. [Start here](../viewer/examples/playkit/START-HERE.md)
+sample worlds with twelve launchers and an optional editor. [Start here](../viewer/examples/playkit/START-HERE.md)
 covers a first edit, a local four-seat party, illustrated reports,
 controls, camera plans and a settlement save. Unpack the entire archive to a private local
 directory and keep the original scripts and scenes together.
@@ -139,7 +139,9 @@ original pictures on the same device after undo.
 
 ## Expedition kit exercise
 
-The default archives contain ten launchers and no editor font crates.
+The default archives in this earlier exercise contained ten launchers
+and no editor font crates. Current kits add two shortcuts for
+[Cold Signal](emberford.md#direct-a-fight-and-the-return-trip).
 The detailed builds in this table use four terrain archives, the heron
 sculpture and the optional editor launcher. These are local measurements.
 

@@ -4,29 +4,7 @@ use serde::{Deserialize, Serialize, de};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt, fs::File, io::Read, sync::OnceLock};
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Trigger {
-    Fire,
-    Forge,
-    Hearth,
-    Brazier,
-    Steam,
-    Contact,
-    Crown,
-    Shell,
-    Body,
-}
-impl Trigger {
-    pub fn hit(self) -> bool {
-        matches!(self, Self::Contact | Self::Crown | Self::Shell | Self::Body)
-    }
-    pub fn accepts(self, event: Self) -> bool {
-        self == event
-            || self == Self::Fire && matches!(event, Self::Forge | Self::Hearth | Self::Brazier)
-            || self == Self::Contact && event.hit()
-    }
-}
+use super::Trigger;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

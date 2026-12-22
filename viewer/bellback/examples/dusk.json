@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 192,
+  "sparks": 58,
+  "camera": {
+    "focus": "pair",
+    "azimuth": 34,
+    "elevation": 16,
+    "distance": 8.5,
+    "height": 1.65,
+    "fov": 43
+  },
+  "lighting": {
+    "toward_sun": [-0.68, 0.47, -0.48],
+    "sunlight": [2.64, 1.65, 0.91],
+    "sky": [0.29, 0.41, 0.62],
+    "ground": [0.18, 0.12, 0.14],
+    "mist": [0.41, 0.45, 0.62],
+    "density": 0.00027
+  },
+  "shots": [
+    {
+      "id": "assembly",
+      "event": "entry",
+      "shift": 0,
+      "camera": {
+        "focus": "court",
+        "azimuth": 18,
+        "elevation": 20,
+        "distance": 22.2,
+        "height": 1.6,
+        "fov": 43
+      }
+    },
+    {
+      "id": "draw",
+      "event": "swing",
+      "shift": 8,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 50,
+        "elevation": 12,
+        "distance": 9.6,
+        "height": 2.08,
+        "fov": 46
+      }
+    },
+    {
+      "id": "roll",
+      "event": "dodge",
+      "shift": 3,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": -66,
+        "elevation": 10,
+        "distance": 9.8,
+        "height": 2.06,
+        "fov": 45
+      }
+    },
+    {
+      "id": "flare",
+      "event": "contact",
+      "shift": 0,
+      "camera": {
+        "focus": "pair",
+        "azimuth": -35,
+        "elevation": 14,
+        "distance": 9.2,
+        "height": 2.2,
+        "fov": 46
+      }
+    },
+    {
+      "id": "warning",
+      "event": "hurt",
+      "shift": -4,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": -32,
+        "elevation": 25,
+        "distance": 12.2,
+        "height": 1.9,
+        "fov": 48
+      }
+    },
+    {
+      "id": "quiet",
+      "event": "defeat",
+      "shift": 23,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": 24,
+        "elevation": 10,
+        "distance": 11,
+        "height": 2,
+        "fov": 42
+      }
+    }
+  ]
+}
