@@ -55,6 +55,54 @@ second, two logical ticks apart. Use a new directory for each run.
 The scene clock also drives lighting and water. For a controlled
 comparison, keep the tick, lens and light fixed and change only wind.
 
+## Probe a long-running world
+
+`wind probe TICK X Y Z` takes a local unsigned tick through 36000000
+and positions in meters, up to ±1000000 per axis. Supply ticks directly
+for repeatable samples. The field keeps the integer key through the full
+range. Through tick 1000000 it uses the existing short-scene formulas to
+preserve captures. Later probes reduce the wave phases before converting
+to single precision. This fixes neighboring ticks that previously rounded
+to one key. The live players retain their own shorter clocks.
+
+```sh
+taktvale-3d --wind gale wind probe 16777216 -2.5 1.4 0
+taktvale-3d --wind gale wind probe 16777217 -2.5 1.4 0
+taktvale-3d --wind gale wind world-probe 4294967296 -1 0 262144
+taktvale-3d --wind gale wind world-probe 18446744073709551615 -562949953421312 -1 562949953421311
+```
+
+`wind world-probe TICK X_UNITS Y_UNITS Z_UNITS` takes a 64-bit unsigned
+tick and three signed [world coordinates](world-conventions.md#addressing-and-precision).
+Each coordinate counts 1/4096 m and must lie in `[-2^49, 2^49)`. This
+command uses the same volume, quantization and sampler with reduced phases
+from tick zero. It can differ slightly from the short-scene path. The
+Windows forest executable accepts the same arguments after its name.
+
+* The version 1 response returns the requested `tick` as a decimal string,
+  the original `position_units`, the wind profile, velocity and ripple.
+  The field's own `volume.tick` is also a string and remains `"0"` when
+  weather and attacks are silent.
+* On each axis, `volume.anchor_cell × 5120 + offset_m × 4096` recovers the
+  input. At −1 unit the anchor is −1 and the offset is 1.249755859375 m.
+  Volume origin, sample positions and any local gusts use meters relative
+  to that anchor. The procedural halo at a world edge has no simulation
+  addresses and never creates objects.
+* The horizontal 47 m waves repeat on the lattice every 188 cells.
+  For time and vertical phase, quantize the rate in turns per step and
+  multiply by the integer tick or signed cell modulo 2⁶⁴. Convert the
+  bounded phase to radians. This defines a discrete presentation signal.
+  It carries no cross-device promise for floating trigonometry.
+* The CPU test moves the anchor by one cell along each axis and compares
+  all 6727 overlapping voxels at ticks near 2³², 2⁵³ and 2⁶⁴. It also
+  seeks back and checks cache reuse, quiet weather and attack wakes.
+  Equal **sample values** on consecutive steps can be legitimate after
+  quantization. Check the key and the volume when diagnosing a stall.
+
+This is a headless diagnostic for the shared field. Full-size player
+worlds and simultaneous distant GPU views remain
+[separate checks](world-audit.md#acceptance-cases).
+
 ## What a hit changes
 
 The first sample strike lands on input 963 in

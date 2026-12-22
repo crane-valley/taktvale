@@ -96,3 +96,116 @@ fn blades_and_expanding_fronts_stay_local_and_do_not_accumulate() -> Result<()> 
     assert!(!air.refresh(still, 3., p + Y, &[wave]));
     Ok(())
 }
+
+#[test]
+fn probe_keeps_neighboring_ticks_and_repeats_an_exact_seek() -> Result<()> {
+    let w = Weather::read("gale")?;
+    let focus = V(-2.5, 1.4, 0.);
+    let mut air = Volume::default();
+    for t in [0, 120, 964, 1020, 36_000, 108_000, 1_000_000] {
+        air.refresh(w, t as f32 / 60., focus, &[]);
+        assert!(!air.refresh_tick(w, t, focus, &[]));
+        assert_eq!(air.tick(), Some(i64::from(t)));
+    }
+    for t in [1_000_001, 16_777_216, 35_999_999] {
+        assert!(air.refresh_tick(w, t, focus, &[]));
+        let first = air.data.clone();
+        assert!(air.refresh_tick(w, t + 1, focus, &[]));
+        assert_eq!(air.tick(), Some(i64::from(t) + 1));
+        assert_ne!(air.data, first);
+        assert!(air.refresh_tick(w, t, focus, &[]));
+        assert_eq!(air.data, first);
+    }
+    Ok(())
+}
+
+#[test]
+fn world_cell_uses_floor_and_preserves_the_last_unit_on_each_axis() -> Result<()> {
+    const LIMIT: i64 = 1 << 49;
+    let mut air = Volume::default();
+    let w = Weather::read("breeze")?;
+    for q in [
+        -LIMIT,
+        -262145,
+        -5121,
+        -5120,
+        -1,
+        0,
+        1,
+        5119,
+        5120,
+        262144,
+        LIMIT - 1,
+    ] {
+        let frame = WorldFocus::new([q; 3])?;
+        air.refresh_world(w, 17, frame, &[]);
+        let cell = air.record()["anchor_cell"].clone();
+        for (i, offset) in frame.offset().array().into_iter().enumerate() {
+            assert!((0.0..1.25).contains(&offset));
+            assert_eq!(
+                cell[i].as_i64().unwrap() * 5120 + (offset * 4096.) as i64,
+                q
+            );
+        }
+    }
+    for q in [-LIMIT - 1, LIMIT, i64::MIN, i64::MAX] {
+        for i in 0..3 {
+            let mut p = [0; 3];
+            p[i] = q;
+            assert!(WorldFocus::new(p).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn world_weather_keeps_full_ticks_and_shared_voxels_after_a_rebase() -> Result<()> {
+    let mut air = Volume::default();
+    let w = Weather::read("gale")?;
+    let far = (1_i64 << 49) - 1;
+    let p = [far - 5120, -5121, -far];
+    let a = WorldFocus::new(p)?;
+    let b = WorldFocus::new(p.map(|q| q + 5120))?;
+    let same_cell = WorldFocus::new([p[0] - 1, p[1], p[2]])?;
+    for t in [u64::from(u32::MAX), 1_u64 << 53, u64::MAX - 1] {
+        assert!(air.refresh_world(w, t, a, &[]));
+        assert!(!air.refresh_world(w, t, same_cell, &[]));
+        let first = air.data.clone();
+        assert!(air.refresh_world(w, t, b, &[]));
+        assert_ne!(air.data, first);
+        let index = |x: usize, y: usize, z: usize| (z * LAYERS + y) * SIDE + x;
+        for z in 1..SIDE {
+            for y in 1..LAYERS {
+                for x in 1..SIDE {
+                    assert_eq!(first[index(x, y, z)], air.data[index(x - 1, y - 1, z - 1)]);
+                }
+            }
+        }
+        assert!(air.refresh_world(w, t + 1, a, &[]));
+        assert_eq!(air.record()["tick"], (t + 1).to_string());
+        assert_ne!(air.data, first);
+        assert!(air.refresh_world(w, t, a, &[]));
+        assert_eq!(air.data, first);
+    }
+    Ok(())
+}
+
+#[test]
+fn world_and_local_cache_entries_stay_distinct_and_gusts_follow_the_anchor() -> Result<()> {
+    let w = Weather::read("combat")?;
+    let mut air = Volume::default();
+    let tick = 91;
+    let point = WorldFocus::new([-1, 0, 0])?;
+    let at = point.offset();
+    let wake = Gust::jet("blade", at, X, 2., 3.);
+    assert!(air.refresh_tick(w, tick, at, &[wake]));
+    let v = air.velocity(at);
+    assert!(v.0 > 0.);
+    assert!(air.refresh_world(w, u64::from(tick), point, &[wake]));
+    assert_eq!(air.velocity(at), v);
+    assert!(air.refresh_world(w, u64::from(tick), point, &[]));
+    assert_eq!(air.velocity(at), V::default());
+    assert!(!air.refresh_world(w, u64::MAX, point, &[]));
+    assert_eq!(air.record()["tick"], "0");
+    Ok(())
+}
