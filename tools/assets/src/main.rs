@@ -4,6 +4,7 @@ use std::{env, ffi::OsStr, path::Path, process::ExitCode};
 use taktvale_assets::{
     Graph, Identity, Store,
     cook::Recipe,
+    impact,
     range::{self, Manifest},
 };
 
@@ -38,6 +39,11 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             let key = graph.cook_key(root, &recipe)?;
             Ok(json!({"ok":true,"root":root,"key":key.to_string(),"payloads_verified":false}))
         }
+        [op, old_dir, old_plan, new_dir, new_plan] if op == "cook-impact" => {
+            let old = Graph::open(Path::new(old_dir)).context("Old descriptions")?;
+            let new = Graph::open(Path::new(new_dir)).context("New descriptions")?;
+            impact::analyze(&old, Path::new(old_plan), &new, Path::new(new_plan))
+        }
         [op, layout, source, root] if op == "index-ranges" => {
             let store = Store::open(Path::new(root))?;
             let (manifest, status) = range::index(Path::new(layout), Path::new(source), &store)?;
@@ -53,6 +59,15 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             )?;
             Ok(json!({"ok": true, "range": range}))
         }
+        [op, manifest, digest, cache, ids @ ..] if op == "plan-ranges" => {
+            let manifest = Manifest::open(Path::new(manifest), utf8(digest, "manifest digest")?)?;
+            let cache = Store::open(Path::new(cache))?;
+            let ids = ids
+                .iter()
+                .map(|id| utf8(id, "range ID"))
+                .collect::<Result<Vec<_>>>()?;
+            manifest.demand(&cache, &ids)
+        }
         [op, manifest, digest, source, cache, id] if op == "fetch-range" => {
             let manifest = Manifest::open(Path::new(manifest), utf8(digest, "manifest digest")?)?;
             let cache = Store::open(Path::new(cache))?;
@@ -66,9 +81,13 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             let id = utf8(id, "UUID")?;
             Ok(json!({"ok": true, "root": id, "objects": graph.materialize(&store, &cache, id)?}))
         }
-        _ => anyhow::bail!(
-            "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | cook-key DESCRIPTIONS UUID RECIPE | materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | hash-range SOURCE OFFSET BYTES | fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID"
-        ),
+        _ => anyhow::bail!(concat!(
+            "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | ",
+            "cook-key DESCRIPTIONS UUID RECIPE | cook-impact OLD_DESCRIPTIONS OLD_PLAN NEW_DESCRIPTIONS NEW_PLAN | ",
+            "materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | ",
+            "hash-range SOURCE OFFSET BYTES | plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID... | ",
+            "fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID"
+        )),
     }
 }
 

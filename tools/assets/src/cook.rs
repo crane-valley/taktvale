@@ -20,7 +20,7 @@ pub enum Target {
 }
 
 impl Target {
-    fn parts(&self) -> (&'static str, &str) {
+    pub(super) fn parts(&self) -> (&'static str, &str) {
         match self {
             Self::Common { profile } => ("common", profile),
             Self::WindowsX64D3D12 { profile } => ("windows-x64-d3d12", profile),
@@ -42,7 +42,7 @@ pub enum Product {
 }
 
 impl Product {
-    fn name(self, target: &Target) -> Result<&'static str> {
+    pub(super) fn name(self, target: &Target) -> Result<&'static str> {
         Ok(match (self, target) {
             (Self::CommonData, Target::Common { .. }) => "common-data",
             (Self::Collision, Target::Common { .. }) => "collision",
@@ -253,7 +253,7 @@ fn validate_tool(tool: &Tool) -> Result<()> {
     tool.build.validate().context("Tool build")
 }
 
-fn token(value: &str) -> Result<()> {
+pub(super) fn token(value: &str) -> Result<()> {
     ensure!(
         (1..=MAX_TOKEN).contains(&value.len())
             && value.bytes().all(|b| b.is_ascii_lowercase()

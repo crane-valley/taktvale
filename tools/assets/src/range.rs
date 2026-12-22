@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod demand;
 mod index;
 pub use index::index;
 
