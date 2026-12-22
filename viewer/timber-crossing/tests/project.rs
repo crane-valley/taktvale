@@ -404,3 +404,52 @@ fn create_a_hauling_project_and_locate_a_missed_delivery() {
     lab.run(&["init", "Cedar Run", "--cedar"], 2);
     assert_eq!(read(&path), plan);
 }
+
+#[test]
+fn compose_a_brief_review_an_interaction_and_preserve_previous_work() {
+    let lab = Scratch::new("dispatch");
+    let instructions = lab.0.join("team brief.json");
+    let out = lab.0.join("team plan.json");
+    lab.run(&["brief", "team brief.json"], 0);
+    let mut brief = read(&instructions);
+    assert_eq!(brief, lab.run(&["brief"], 0));
+    let schema = lab.run(&["brief-schema"], 0);
+    assert_eq!(schema["properties"]["stages"]["maxItems"], 64);
+    let cmd = ["compose", "team brief.json", "--out", "team plan.json"];
+    let result = lab.run(&cmd, 0);
+    let plan = read(&out);
+    assert_eq!(plan, result["crossing"]);
+    let audit = lab.run(&["audit", "--plan", "team plan.json"], 0);
+    assert_eq!(audit["trace_sha256"], result["trace_sha256"]);
+    let mark = &result["composition"]["stages"][1]["tasks"][0];
+    let tick = mark["boundary"].to_string();
+    let shot = lab.run(
+        &[
+            "probe",
+            &tick,
+            "--plan",
+            "team plan.json",
+            "--focus",
+            mark["focus"].as_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(
+        shot["session"]["replay"]["state"]["hauling"]["carried"][0],
+        4
+    );
+    assert!(shot["players_px"][0].is_array());
+    brief["stages"][1]["tasks"][0]["job"] = json!("deposit");
+    fs::write(&instructions, serde_json::to_vec(&brief).unwrap()).unwrap();
+    lab.run(&cmd, 2);
+    lab.run(&["brief", "team brief.json"], 2);
+    assert_eq!(read(&instructions), brief);
+    assert_eq!(read(&out), plan);
+    let failed = lab.run(&["compose", "team brief.json", "--out", "try.json"], 5);
+    assert_eq!(failed["composition"]["problem"]["code"], "empty_hands");
+    let saved = lab.run(&["audit", "--plan", "try.json"], 5);
+    assert_eq!(failed["trace_sha256"], saved["trace_sha256"]);
+    lab.run(&["compose", "team brief.json", "--out", "try.png"], 2);
+    lab.run(&["compose", "team plan.json", "--out", "invalid.json"], 2);
+    assert!(!lab.0.join("invalid.json").exists());
+}

@@ -38,7 +38,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | init NEW_DIRECTORY [--cedar] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | init NEW_DIRECTORY [--cedar] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -478,6 +478,11 @@ fn report(
 }
 
 fn execute(args: &[String]) -> Result<Value> {
+    if let [command, extra @ ..] = args
+        && matches!(command.as_str(), "brief" | "brief-schema" | "compose")
+    {
+        return project::compose(command, extra);
+    }
     if let [command, dest, extra @ ..] = args
         && command == "init"
     {

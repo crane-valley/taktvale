@@ -3,7 +3,7 @@ use super::Fault;
 use serde_json::{Value, json};
 use std::io::Read;
 pub use taktvale_action::crossing::schema::{
-    extension_schema, retake_schema, save_schema, schema, take_schema,
+    brief_schema, extension_schema, retake_schema, save_schema, schema, take_schema,
 };
 use taktvale_action::{
     crossing::*,
@@ -34,6 +34,19 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
         args.pop();
     }
     let at = match &args[1..] {
+        [op] if op == "brief" && !sample => {
+            let example = compose::example().map_err(|_| Fault::new("crossing_brief"))?;
+            return Ok((
+                0,
+                json!({"crossing_brief":example,"brief_schema":brief_schema(),"max_brief_bytes":compose::MAX_BRIEF}),
+            ));
+        }
+        [op] if op == "compose" && !sample => {
+            let bytes = crate::read_input(input, compose::MAX_BRIEF as u64)?;
+            return compose::compile(&bytes)
+                .map(report)
+                .map_err(|_| Fault::new("invalid_crossing_brief"));
+        }
         [op] if op == "schema" && !sample => {
             return Ok((
                 0,

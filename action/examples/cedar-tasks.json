@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Clear the crossing",
+    "tasks": [{ "seat": 1, "job": "fell" }]
+  },
+  {
+    "name": "Split the harvest",
+    "tasks": [
+      { "seat": 1, "job": "pickup" },
+      { "seat": 3, "job": "pickup" }
+    ]
+  },
+  {
+    "name": "Bring both loads to the depot",
+    "tasks": [
+      { "seat": 1, "job": "deposit" },
+      { "seat": 3, "job": "deposit" }
+    ]
+  },
+  {
+    "name": "Build the shelter",
+    "tasks": [{ "seat": 2, "job": "build" }]
+  },
+  {
+    "name": "Gather by the hearth",
+    "tasks": [
+      { "seat": 1, "job": "warm" },
+      { "seat": 2, "job": "warm" },
+      { "seat": 3, "job": "warm" },
+      { "seat": 4, "job": "warm" }
+    ]
+  },
+  {
+    "name": "Light the fire",
+    "start": 96,
+    "tasks": [{ "seat": 4, "job": "tend" }]
+  },
+  {
+    "name": "Keep watch",
+    "tasks": [{ "seat": 3, "job": "tend" }]
+  }
+]

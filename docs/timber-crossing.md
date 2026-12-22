@@ -38,6 +38,107 @@ schema. Only `plan.json` and `scene.json` affect the player.
 to mix sources or use `--take` and `--scene` to revisit a recording.
 A take includes its own plan.
 
+### Assign jobs and generate a guide
+
+To author a mission without typing movement orders, make a **brief**.
+It holds a crossing plan and a sequence of team tasks. The composer
+walks each worker to the target, presses the action buttons and
+[replays the orders](../action/src/crossing/compose/orders.rs).
+It checks the generated inputs, compares the state at the end of
+the attempt and audits the guide through the last turn. The output
+plan works with the existing player, server and take format.
+
+In the kit, **Watch Team.cmd** plays `Team.json`, generated from
+`Tasks.json`. Start a separate version in a writable directory.
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+& $Player brief assignments.json
+$result = & $Player compose assignments.json --out my-guide.json | ConvertFrom-Json
+$result.composition.stages | Select-Object name, start, end, timber
+$result.composition.problem
+$result.audit.unmet
+& $Player survey 15 --plan my-guide.json --scene Cedar/scene.json --svg pickup.svg
+& $Player shot 44 carry.png --plan my-guide.json --scene Cedar/scene.json --focus 1 --distance 3.2 --samples 4 --clean
+& $Player play --plan my-guide.json --scene Cedar/scene.json --save my-take.json
+```
+
+`brief` with no path prints the example. `brief-schema` prints its
+JSON Schema. `compose` without `--out` returns the same plan in
+`crossing` without writing files. The base plan supplies geometry,
+rules, starts and time. Its orders are replaced in the result only.
+Read `composition.replaced_orders` when reusing a hand-written guide.
+
+In [the example](../action/examples/cedar-tasks.json), change seat 3
+to 4 in both the pickup and deposit stages. Keep seat 3 on the last
+watch. Change the depot in `crossing.hauling.depot` to
+`[-5000,0,13000]` and compose again. A change to just the pickup
+stage sends seat 3 to unload with empty hands.
+
+Each stage has a short `name`, one to four `tasks` and an optional
+earliest turn `start`. Use a different seat (1–4) for each task.
+For example, two workers can carry bundles at once.
+
+```json
+{
+  "name": "Bring both loads to the depot",
+  "tasks": [
+    { "seat": 1, "job": "deposit" },
+    { "seat": 3, "job": "deposit" }
+  ]
+}
+```
+
+| Job | Completion condition |
+| --- | --- |
+| `move` | Reach `xz` within `radius`, both in world units. The default radius is 384. Use zero for an exact stop. |
+| `fell`, `build` | Reach the corresponding solid and commit the edit. |
+| `pickup`, `deposit` | Take a load at the log or deliver the carried bundle. The wrong inventory stops the attempt. |
+| `warm` | Get within the hearth radius, even if the fire is out. |
+| `tend` | Reach the hearth, wait out an existing fire and spend one unit on a new fire. |
+
+Workers on a stage start together. Completed workers wait for their
+teammates. Use separate stages for dependencies. If the team needs
+a specific formation, replace any `warm` task with a destination such
+as `{"seat":1,"job":"move","xz":[6400,21952],"radius":520}`.
+An actor already in place can complete a move without using a turn.
+
+#### Inspect a result
+
+Each entry in `composition.stages` includes start and end boundaries
+and a snapshot of timber. A task records its seat, result, feet and
+completion boundary, plus a `focus` value for `probe` or `shot`.
+A task still pending has no completion boundary. Use the exact
+boundary in `composition.problem` to inspect the first failed stage.
+
+A valid attempt can exit 5. With `--out` the player still saves an
+ordinary plan containing the attempted orders. Remaining turns wait.
+The audit covers this full replay. Check both `composition.problem`
+and `composition.guide_success`. The world can meet its goals even
+if an extra assignment failed. Conversely, every assignment may
+finish after someone has already lost all warmth. Use
+`audit.exposures` and `audit.travel` to locate those losses.
+Malformed input exits 2. Existing outputs are never overwritten.
+
+The [planner](../action/src/crossing/compose/path.rs) searches actual
+single-axis inputs using the player's grounded sweep. It keeps clipped
+steps and drops cached paths after a committed edit. Ties prefer more
+travelled steps and then lexicographic world position. The fox uses
+its own navigation budget. The composer does not search other job
+orders, assign seats or retry failed interactions.
+
+A version 1 brief is limited to 192 KiB and 64 stages. The plan's
+normal bounds still apply. A search expands at most 8,192 positions
+per route and 65,536 across the whole brief. `search_limit` means
+a budget expired. `no_route` means the reachable positions for that
+worker and geometry were exhausted. `order_limit` stops before any
+part of the row would exceed 512 orders.
+
+Use [the MCP calls](mcp.md#tool-arguments) to do this without a kit.
+For the development CLI, `taktvale crossing brief` returns a
+`crossing_brief` and its schema. Pipe just the value of
+`crossing_brief` to `taktvale crossing compose` on standard input.
+
 ### Diagnose a guide or take
 
 Try giving an agent this task.
