@@ -148,7 +148,10 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> R
                 ) || (native
                     && matches!(
                         name,
-                        "taktvale-fir-creek" | "taktvale-d3d12" | "taktvale-forest-shaders"
+                        "taktvale-fir-creek"
+                            | "taktvale-crossing"
+                            | "taktvale-d3d12"
+                            | "taktvale-forest-shaders"
                     )
                     && p["license"] == "Apache-2.0"),
                 "Review local crate {name}"

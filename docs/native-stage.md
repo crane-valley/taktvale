@@ -8,6 +8,10 @@ forest pack or editor requirement. Keep the gameplay state and the
 world origin in the simulation. Build the local triangles after taking
 an integer difference from that origin.
 
+[Timber Crossing](timber-crossing.md#play-and-photograph-a-take)
+uses this path for an interactive window, a bounded hidden window
+check and single-frame captures from the same accepted actions.
+
 ## Inputs
 
 1. Open `Stage::window` with an owned window handle or

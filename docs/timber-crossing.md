@@ -6,6 +6,10 @@ to change geometry, prices, orders and path budgets. The same Rust
 recording drives an offline inspection, a loopback host and a disk
 checkpoint. No renderer, editor, art pack or graphics driver is needed.
 
+The optional [native player](#play-and-photograph-a-take) lets you
+take over any seat, watch the fox find a new route and save the result
+for the same command-line tools.
+
 ## Ask an agent to make a change
 
 Try this task with the [local MCP server](mcp.md).
@@ -108,6 +112,114 @@ The lab compares each committed turn to a separate offline replay and
 checks the final checkpoint. A failed delivery closes the session.
 Restart from a verified take. A take with manual overrides needs
 its recorded inputs, so use playback even if it contains a checkpoint.
+
+## Play and photograph a take
+
+The [standalone player](../viewer/timber-crossing/Cargo.toml) uses the
+[Direct3D 12 stage](native-stage.md) on Windows x64. It reads a plan
+or a take directly. The default is the same built-in sample as the
+development CLI. The [scene](../viewer/timber-crossing/scene.json) is
+separate from the plan. You can change the sun, camera or landscape
+seed without rewriting the accepted turns.
+
+From the repository root, use the pinned compiler and set
+`TAKTVALE_DXC` to the absolute path of the trusted Windows SDK x64
+`dxc.exe`. The shader compiler is only needed at build time.
+
+```powershell
+$Project = 'viewer/timber-crossing/Cargo.toml'
+cargo fetch --locked --manifest-path $Project
+cargo build --frozen --release --manifest-path $Project
+$Target = (cargo metadata --frozen --no-deps --format-version 1 --manifest-path $Project | ConvertFrom-Json).target_directory
+$Player = Join-Path $Target 'release/taktvale-crossing.exe'
+& $Player play --host player --save session.json
+& $Player play --practice --save manual.json
+& $Player shot 74 route.png --path
+& $Player shot 154 fox.png --focus fox --distance 3.2 --size 1080 --clean
+```
+
+The window starts paused. Space plays, N advances one turn and 1–4
+select a seat. Press 0 to follow the input again. Try F with seat 1
+and B with seat 4 in practice. See the [controls and recording
+instructions](../viewer/examples/playkit/TIMBER-CROSSING.md). The
+practice plan has 1,800 turns and no orders. The regular sample has
+180 turns. Both support an offline session or the existing local
+`player` and `dedicated` loopback roles. One person controls one
+seat at a time. These roles do not accept remote users.
+
+- `--take FILE` plays the recorded prefix. Add `--start N` to seek,
+  or use `--resume` to continue at the last checkpoint. The latter
+  returns to the authored plan for subsequent turns. `--seat 1`
+  replaces seat 1's action with live input, including a wait if idle.
+- `--save NEW.json` writes only the current attempt on normal exit.
+  If a display error interrupts play after a turn, the player tries
+  to preserve the accepted prefix and still reports the failure.
+  A failed write can leave an incomplete file. The player refuses
+  to overwrite an existing output. Use the [host save
+  commands](#check-host-traffic-and-recover-a-save) for world recovery.
+- `--scene FILE` reads a strict version 1 object up to 16 KiB.
+  Angles are in degrees, distances in metres and light colours in
+  linear RGB. The accepted size is 320–4096 by 180–4096. Use
+  `--size hd`, `1080` or `4k` for a preset. Use `--focus` with
+  `camp`, `tree`, `shelter`, `fox` or a seat number. The report
+  includes the resolved scene. The reported pixel coordinates are
+  projections of ground positions and do not test visibility.
+- `fps` caps redraws. `turns_per_second` paces playback. Both accept
+  1–120. The defaults are 30 FPS and 15 turns per second. The player
+  advances whole turns, clips a single delay to 1.25 s and excludes
+  time spent minimized, suspended or unfocused. Presentation time
+  never enters the replay.
+- `probe N` builds the presentation and reports JSON without creating
+  a graphics device. It also works on Linux. Add `--save NEW.json`
+  to export the accepted prefix. `shot N NEW.png` renders one frame,
+  reports the uncompressed RGBA digest and includes the latest GPU
+  timings. `--debug` requests the D3D12 debug layer. `--warp` selects
+  software rendering.
+
+### Repeat an intervention
+
+```powershell
+& $Player smoke --debug --host player --seat 1 --save detour.json
+& $Player probe 10 --take detour.json --save copy.json
+& $Player smoke --debug --host dedicated --take detour.json --resume
+& $Player shot 8 felled.png --take detour.json --focus 1 --distance 4.7
+```
+
+The hidden smoke check submits ten frames, resizes and tests
+zero-size suspension. It advances one turn per frame until the end of
+the input. Seat 1 waits throughout the first run. Seat 2 fells the
+tree. Check 30 guest acknowledgements, identical take bytes and 40
+guest acknowledgements on the next ten turns after resuming.
+The `session.replay` object includes the input and trace digests.
+
+The render world uses the log's horizontal centre as its origin.
+Scenery, motion and the optional route overlay are illustrative.
+They add no collision or steering. The log has a slightly thicker
+silhouette for readability. Read the integer solids and decisions
+to inspect the actual rules. The renderer reconstructs motion from
+the accepted prefix, including on a seek. The route can include
+waypoints already visited.
+
+### Make an offline kit
+
+```powershell
+cargo test --frozen --release --manifest-path $Project --all-targets
+cargo run --frozen --release --manifest-path $Project --example playkit -- --timber-crossing "New crossing kit"
+```
+
+The packager builds the dedicated executable with a static CRT, copies
+the JSON files and notices, checks the archive inventory and exercises
+the installed player from a path with spaces. The final ZIP and checksum
+appear in `dist` only after the checks pass.
+
+The local Windows check used an RTX 4070 Ti. A ten-turn player
+intervention at 480 × 270 survived a 513 × 297 resize and zero-size
+suspension with no debug warnings. A Linux probe replayed and
+re-exported those ten turns byte for byte. Windows replayed the Linux
+35- and 180-turn takes byte for byte. Resuming the former on the
+dedicated loopback host produced the same input and trace digests
+at turn 45 as a fresh run. These checks do not exercise physical
+keyboard input, device loss or remote connections.
 
 ## How the recording works
 
