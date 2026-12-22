@@ -1,4 +1,7 @@
-use super::{library::Cache, shader};
+use super::{
+    library::{Cache, States},
+    shader,
+};
 use crate::objects::model_input;
 use anyhow::{Context, Result, ensure};
 use std::mem::ManuallyDrop;
@@ -70,6 +73,13 @@ struct Draw {
 }
 
 impl Pass {
+    pub(super) fn shaders(
+        self,
+        output: DXGI_FORMAT,
+    ) -> Option<(&'static str, Option<&'static str>)> {
+        self.draw(output).map(|draw| (draw.vertex, draw.pixel))
+    }
+
     fn draw(self, output: DXGI_FORMAT) -> Option<Draw> {
         use Pass::*;
         let (vertex, pixel, depth, color, samples) = match self {
@@ -141,7 +151,7 @@ impl Pipeline {
             output,
             TileFilter::unbiased(tile_anisotropy),
             false,
-            &mut Cache::bypass("disabled"),
+            &mut States::Library(&mut Cache::bypass("disabled")),
         )
     }
 
@@ -151,7 +161,7 @@ impl Pipeline {
         output: DXGI_FORMAT,
         tile: TileFilter,
         split_particles: bool,
-        cache: &mut Cache,
+        cache: &mut States<'_>,
     ) -> Result<Self> {
         ensure!(
             (1..=16).contains(&tile.anisotropy),
@@ -242,7 +252,7 @@ fn graphics(
     root: &ID3D12RootSignature,
     draw: Draw,
     sample_mask: u32,
-    cache: &mut Cache,
+    cache: &mut States<'_>,
 ) -> windows::core::Result<ID3D12PipelineState> {
     let stencil = D3D12_DEPTH_STENCILOP_DESC {
         StencilFailOp: D3D12_STENCIL_OP_KEEP,
@@ -330,7 +340,7 @@ fn graphics(
 fn simulate(
     device: &ID3D12Device,
     root: &ID3D12RootSignature,
-    cache: &mut Cache,
+    cache: &mut States<'_>,
 ) -> windows::core::Result<ID3D12PipelineState> {
     let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
         pRootSignature: ManuallyDrop::new(Some(root.clone())),

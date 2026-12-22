@@ -47,12 +47,19 @@ during setup. Use `direct.meshes.default_pool` to check its usage.
 ## Pipeline library
 
 Fir Creek can reuse native graphics and compute pipeline states (PSOs) on the
-same PC. On a miss the renderer creates the requested set normally. If the
-adapter supports caching, a short-lived worker stores those states with
-[`ID3D12PipelineLibrary`](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary).
-The renderer can submit the first frame while that worker serializes and
-replaces the file. Shutdown waits for a pending save, including after a single
-shot. Saving can fail without preventing playback.
+same PC. When a supported library slot is absent, the renderer groups passes
+with the same vertex shader, pixel shader and tile sampler. Each group runs
+on one thread, so a reflection and its matching main pass can reuse driver
+work. Other groups can run at the same time. Every pass still creates its own
+root signature and PSO. Wind history selects its shaders before grouping.
+
+The caller waits for all groups, restores the original pass order and retains
+the creation order within each pass, including both particle sample masks.
+Only a complete set goes to the background writer. It stores the states with
+[`ID3D12PipelineLibrary`](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary)
+while the renderer can submit the first frame. Shutdown waits for a pending
+save, including after a single shot. Saving can fail without preventing
+playback.
 
 Use the same scene, quality and rendering options twice in separate processes.
 The offscreen and windowed outputs have separate libraries.
@@ -69,6 +76,14 @@ The offscreen and windowed outputs have separate libraries.
   or state descriptor), `unsupported`, `unavailable` or `disabled`. Compare
   `hits` with `pipelines`. Full normally loads 22 states and Lean loads 20.
   Split particle blending and wind history each add one.
+- `threads` counts the caller and any temporary threads started to build
+  pipelines. It excludes the background writer. On a miss, the budget is
+  at most six and leaves room for terrain preparation when possible. If a
+  helper cannot start, the existing threads finish the queue. Reading a
+  library, repairing one or bypassing the cache stays serial.
+- Set `TAKTVALE_PIPELINE_THREADS=1` in the player process to compare serial
+  creation with caching still enabled. A positive integer can lower the
+  budget. Zero or unrecognized values leave the automatic budget in place.
 - `pipeline_us` includes opening the library, creating root signatures and
   setting up any indirect commands. `open_us` measures the library open.
   `read_bytes` and `written_bytes` count native payload bytes.
@@ -90,6 +105,8 @@ falls back to ordinary creation. A replacement library includes any earlier
 hits and the newly created states.
 
 ### Startup measurements
+
+#### Reusing a library before parallel creation
 
 The same 22 Full states took a median 49.5 ms from individual cached blobs
 and 49.9 ms from a pipeline library in a six-round prototype. The library
@@ -117,6 +134,50 @@ for pipeline setup. At one already-used path, six interleaved pairs of the
 same binary took 9.5 ms with the library disabled and 9.6 ms enabled.
 Expect little benefit on an already warm driver. Other adapters and driver
 versions need separate measurements.
+
+#### Building an empty library
+
+[NVIDIA](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
+recommends building PSOs on worker threads.
+[AMD](https://gpuopen.com/learn/rdna-performance-guide/) describes contention
+when those threads compile the same shaders. On the PC above, a prototype
+based on `99e793c` measured the following median setup times over six rounds
+per schedule. Four threads took 224.8 ms with one queue item per pass and
+153.4 ms with shader groups. Six grouped threads took 139.0 ms. Starting
+selected expensive passes first took 143.4 ms, so the queue keeps the original
+group order and needs no per-pass priority table.
+
+We tested the release player against `53c1e31` on the same CPU and GPU.
+The one-thread and automatic columns use the same new executable.
+Each of six rounds ran all three configurations in a different order.
+Every process used a new executable path, an empty app cache, the same
+24 DXIL binaries and the same pack (directory digest starting with
+`4fce786aff66`). We ran the 1280 × 720 Full walk above and left OS and
+driver caches intact. The table gives medians.
+
+| Measurement | `53c1e31` | One thread | Automatic (six) |
+| --- | ---: | ---: | ---: |
+| Pipeline setup (ms) | 593.4 | 596.2 | 154.1 |
+| Scene load through first completed offscreen frame (ms) | 1,376.2 | 1,316.1 | 875.4 |
+| Process CPU time (ms) | 1,968.8 | 1,953.1 | 2,125.0 |
+| Sampled peak working set (MiB) | 467.5 | 474.2 | 512.4 |
+
+CPU time and memory cover all 16 frames. The first-frame measure uses
+the same two counters as the library test above. Automatic creation won
+all six rounds on both setup and first-frame time at the cost of more
+CPU time and a larger peak working set.
+
+At one previously used executable path with a fresh app cache each time,
+four interleaved pairs took 10.5 ms for serial setup and 5.5 ms for
+automatic setup. First-frame time varied more than that saving. Its median
+rose from 662.3 to 740.6 ms. Material preparation and upload, which run
+before PSO creation, took 35–69 ms longer in the three slower runs.
+Do not assume an overall startup gain on a warm driver.
+
+To repeat the comparison, set `LOCALAPPDATA` to a fresh directory in each
+test process. Compare the default with `TAKTVALE_PIPELINE_THREADS=1`.
+Check for a `miss` and the expected `threads` count. Recheck the budget
+on other adapters and CPUs.
 
 ## Inspect a command graph
 

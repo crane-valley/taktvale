@@ -2,13 +2,15 @@
 use crate::objects;
 pub use crate::queue::RetireCpu;
 pub use objects::MeshUploadCpu;
+mod batch;
 mod library;
 mod pipeline;
 mod scene;
 mod shadow;
 use crate::{platform::Platform, surface::OUTPUT};
 use anyhow::{Context, Result};
-use pipeline::{Pass, Pipeline, TileFilter};
+use batch::pipelines;
+use pipeline::{Pass, TileFilter};
 pub use scene::{
     Creek, DrawStats, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions,
     Submission, Upload,
@@ -17,7 +19,6 @@ use serde_json::{Value, json};
 pub(crate) use shadow::draw_shadow;
 pub use shadow::{ShadowInput, ShadowOutput};
 use std::time::Instant;
-use windows::Win32::Graphics::Direct3D12::*;
 
 include!(concat!(env!("OUT_DIR"), "/forest_dxil.rs"));
 
@@ -77,65 +78,6 @@ struct Variant {
     temporal: bool,
     split_particles: bool,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
-}
-
-fn pipelines(
-    device: &ID3D12Device,
-    variant: Variant,
-    cache: &mut library::Cache,
-) -> Result<(Vec<Pipeline>, Option<Pipeline>)> {
-    let Variant {
-        full,
-        temporal,
-        split_particles,
-        format,
-    } = variant;
-    let mut programs = Vec::with_capacity(PROGRAMS.len() + SUN_CUTOUTS.len());
-    for pass in PROGRAMS {
-        anyhow::ensure!(
-            pass as usize == programs.len(),
-            "Unexpected pipeline slot for {pass:?}"
-        );
-        let pass = match pass {
-            Pass::Scene if temporal => Pass::TrackProps,
-            Pass::Terrain if temporal => Pass::TrackTerrain,
-            Pass::Plants if temporal => Pass::TrackPlants,
-            _ => pass,
-        };
-        programs.push(Pipeline::for_scene(
-            device,
-            pass,
-            format,
-            TileFilter::unbiased(if full { 8 } else { 2 }),
-            split_particles,
-            cache,
-        )?);
-    }
-    if full {
-        for (_, filter) in SUN_CUTOUTS {
-            programs.push(Pipeline::for_scene(
-                device,
-                Pass::Shadow,
-                format,
-                filter,
-                false,
-                cache,
-            )?);
-        }
-    }
-    let accumulate = temporal
-        .then(|| {
-            Pipeline::for_scene(
-                device,
-                Pass::Accumulate,
-                format,
-                TileFilter::unbiased(2),
-                false,
-                cache,
-            )
-        })
-        .transpose()?;
-    Ok((programs, accumulate))
 }
 
 pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {

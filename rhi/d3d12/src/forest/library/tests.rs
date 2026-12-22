@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Options,
-    forest::{Pass, Pipeline, TileFilter, pipelines},
+    forest::{Pass, TileFilter, pipeline::Pipeline, pipelines},
     surface::OUTPUT,
 };
 use std::{
@@ -169,7 +169,7 @@ fn partial_library_recovers_then_loads_graphics_compute_and_all_sample_masks() -
         setup.format,
         TileFilter::unbiased(8),
         false,
-        &mut first,
+        &mut States::Library(&mut first),
     )?;
     drop(first.finish());
     let mut partial = open()?;
@@ -177,6 +177,7 @@ fn partial_library_recovers_then_loads_graphics_compute_and_all_sample_masks() -
     let _ = pipelines(&platform.device, setup, &mut partial)?;
     let recovery = partial.finish();
     assert_eq!(recovery.hits, 1);
+    assert_eq!(recovery.threads, 1);
     assert_eq!(recovery.source, "rejected");
     drop(recovery);
     let mut complete = open()?;
@@ -185,5 +186,34 @@ fn partial_library_recovers_then_loads_graphics_compute_and_all_sample_masks() -
     assert_eq!(report.source, "hit");
     assert_eq!(report.hits, 24);
     assert_eq!(report.info()["save"], "none");
+    platform.healthy()
+}
+
+#[test]
+#[ignore = "requires a Windows hardware adapter with D3D12 pipeline libraries"]
+fn cold_build_reloads_in_legacy_order_including_both_particle_masks() -> Result<()> {
+    let temp = Scratch::new();
+    let platform = Platform::open(Options::default())?;
+    let setup = variant();
+    let open = || Cache::at(&platform, setup, &temp.0);
+    let mut cold = open()?;
+    assert!(cold.is_miss());
+    let (programs, history) = pipelines(&platform.device, setup, &mut cold)?;
+    assert_eq!(programs.len(), 22);
+    assert!(programs[Pass::Embers as usize].remaining_samples.is_some());
+    assert!(history.is_some());
+    let created = cold.finish();
+    assert_eq!(created.hits, 0);
+    assert!((1..=6).contains(&created.threads));
+    drop(created);
+
+    let mut warm = open()?;
+    assert!(!warm.is_miss());
+    let _ = pipelines(&platform.device, setup, &mut warm)?;
+    let loaded = warm.finish();
+    assert_eq!(loaded.source, "hit");
+    assert_eq!(loaded.hits, 24);
+    assert_eq!(loaded.threads, 1);
+    assert_eq!(loaded.info()["save"], "none");
     platform.healthy()
 }
