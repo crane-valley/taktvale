@@ -163,6 +163,12 @@ local transforms on the left.
   column lengths. A malformed or corrupt
   input returns a nonzero exit code and one error object without a sample.
 
+## Use a marker in combat
+
+[Bake a blade path](../strikes/README.md) to turn an evaluated marker
+into integer samples for a four-seat expedition. Keep the original
+commands, inspect which contacts changed and undo the edit.
+
 ## Place a playable room at a marker
 
 Make `taktvale` available on the path for this step.

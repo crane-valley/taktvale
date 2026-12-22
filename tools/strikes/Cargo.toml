@@ -1,0 +1,16 @@
+[package]
+name = "taktvale-strike"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+anyhow = "=1.0.105"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+taktvale-action = { path = "../../action" }
+taktvale-assets = { path = "../assets" }
