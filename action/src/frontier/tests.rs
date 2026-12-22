@@ -44,9 +44,9 @@ fn one_shared_expedition() {
             Some(377),
             Some(465),
             Some(900),
-            Some(3424),
-            Some(3524),
-            Some(3790)
+            Some(3151),
+            Some(3251),
+            Some(3517)
         )
     );
     assert_eq!(g.state.stage, Stage::Won);
@@ -83,11 +83,11 @@ fn one_shared_expedition() {
     );
     assert_eq!(
         g.trace(),
-        "055c983e4209a61c9b3e0b2acebaae388f181b4419a54a46dd520f6e83e6e86a"
+        "886af01e9d3041c658ac0a953f2fd1eceff8546f69287eaae87d4ff2d7efd457"
     );
     assert_eq!(
         g.digest(),
-        "b170dabdd83dba5dabec5f2d99f9b6b3f3ac0648b6d8e99c27f4d934d5cfcfa0"
+        "576521525ace057fd266f73a4431007771cb6953e6469c7862e1d5d2bd47b84b"
     );
     let done = g.report();
     assert_eq!(g.step(use_all()), Err("expedition_ended"));
@@ -97,6 +97,23 @@ fn one_shared_expedition() {
         copy.step(inputs).unwrap();
     }
     assert_eq!(copy.report(), done);
+}
+
+#[test]
+fn rules_one_still_replays_the_original_expedition() {
+    let mut legacy = mission();
+    legacy.rules = 1;
+    let mut g = Game::new(legacy).unwrap();
+    complete(&mut g);
+    assert_eq!(g.state.progress.delivered, Some(3790));
+    assert_eq!(
+        g.trace(),
+        "055c983e4209a61c9b3e0b2acebaae388f181b4419a54a46dd520f6e83e6e86a"
+    );
+    assert_eq!(
+        g.digest(),
+        "b170dabdd83dba5dabec5f2d99f9b6b3f3ac0648b6d8e99c27f4d934d5cfcfa0"
+    );
 }
 
 #[test]
@@ -173,7 +190,7 @@ fn can_freeze_eat_and_warm_up_and_a_fight_suspends_the_valley() {
     let mut g = Game::new(mission()).unwrap();
     g.advance_to(901).unwrap();
     let before = (g.wildlife.digest(), g.state.team);
-    g.advance_to(3525).unwrap();
+    g.advance_to(3252).unwrap();
     assert_eq!(before, (g.wildlife.digest(), g.state.team));
     assert_eq!(g.state.stage, Stage::Return);
     assert!(g.state.camp.seal);
@@ -347,13 +364,13 @@ fn valley_and_battle_timing_are_editable_without_changing_the_rules() {
     m.boss.moves[0].windup = 84;
     let mut g = Game::new(m.clone()).unwrap();
     complete(&mut g);
-    assert_eq!(g.state.progress.delivered, Some(3844));
+    assert_eq!(g.state.progress.delivered, Some(3510));
     m.land.sites[0].at = [2, 17];
     m.land.props[1].at = [-3, 14];
     m.land.river_z = 9;
     m.land.hills[2].rise_cm = 1845;
     let mut g = Game::new(m).unwrap();
     complete(&mut g);
-    assert_eq!(g.state.progress.delivered, Some(4327));
+    assert_eq!(g.state.progress.delivered, Some(3993));
     assert_eq!(g.state.stage, Stage::Won);
 }

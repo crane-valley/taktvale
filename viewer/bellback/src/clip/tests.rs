@@ -15,7 +15,7 @@ fn trail() -> Result<(Take, Scene)> {
 #[test]
 fn sparse_capture_is_fixed_to_the_exact_event_and_seated_subject() -> Result<()> {
     let (take, scene) = trail()?;
-    for (recipe, at, count) in [(STRIKE, 964, 54), (FORAGE, 137, 36), (ARRIVAL, 1623, 36)] {
+    for (recipe, at, count) in [(STRIKE, 965, 54), (FORAGE, 137, 36), (ARRIVAL, 1624, 36)] {
         let p = Plan::compile(&take, &scene, Weather::default(), recipe)?;
         let r = &p.report;
         assert_eq!(p.views.len(), count);
@@ -93,7 +93,7 @@ fn reject_missing_beats_overflow_and_implicit_cuts() -> Result<()> {
         json!({"frames_before":u32::MAX}),
         json!({"frames_after":240}),
         json!({"fps":1}),
-        json!({"frames_before":32}),
+        json!({"frames_before":33}),
         json!({"shot":"home","frames_after":1}),
         json!({"shot":"trailhead","frames_before":1}),
         json!({"arc_degrees":181}),

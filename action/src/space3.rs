@@ -356,6 +356,18 @@ impl Space {
         })
     }
 
+    /// Apply a second, dynamic obstacle to an already integrated arena move.
+    pub(crate) fn after_obstacle(&self, intended: Body, feet: Point) -> Result<Body, Error> {
+        if feet == intended.feet.world() {
+            return Ok(intended);
+        }
+        let mut body = self.spawn(feet)?;
+        if feet[1] == intended.feet.world()[1] {
+            body.vertical = intended.vertical;
+        }
+        Ok(body)
+    }
+
     /// Sweep one horizontal axis by a signed distance for this tick.
     /// A collision can shorten the move. Both the start and the resulting
     /// pose must be supported in this space. Navigation certifies support

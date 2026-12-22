@@ -536,12 +536,13 @@ fn hunt_explains_the_same_windows_in_both_interfaces() {
     let mut scene = c.call("hunt_sample", json!({}))["encounter"].clone();
     let run = invoke(&["hunt", "run", "--sample"], &[], 0);
     assert_eq!(c.call("hunt_run", json!({"encounter":scene})), run);
-    let shot = c.call("hunt_inspect", json!({"tick":62}));
-    assert_eq!(shot, invoke(&["hunt", "inspect", "62", "--sample"], &[], 0));
-    assert_eq!(shot["checks"][0]["distance_squared"], 47728404);
-    assert_eq!(shot["events"]["strikes"][0]["zone"], "crown");
-    let next = c.call("hunt_inspect", json!({"tick":63}));
-    assert_eq!(next["checks"][0]["result"], "already_hit");
+    let shot = c.call("hunt_inspect", json!({"tick":63}));
+    assert_eq!(shot, invoke(&["hunt", "inspect", "63", "--sample"], &[], 0));
+    assert_eq!(shot["checks"][0]["result"], "miss");
+    assert_eq!(shot["checks"][1]["distance_squared"], 101309940);
+    assert_eq!(shot["events"]["strikes"][0]["zone"], "shell");
+    let next = c.call("hunt_inspect", json!({"tick":64}));
+    assert_eq!(next["checks"][1]["result"], "already_hit");
     let profile = c.call("hunt_profile", json!({}));
     assert_eq!(profile["matches"], true);
     assert_eq!(profile["instrumented_trace"], run["trace"]);
@@ -1313,7 +1314,7 @@ fn expedition_cues_compile_through_read_only_tools_and_check_the_actual_attack()
     };
     let result = compile(&mut c, brief, 0);
     assert_eq!(result["won"], true);
-    assert_eq!(result["resolved"][0]["first_hit"]["tick"], 963);
+    assert_eq!(result["resolved"][0]["first_hit"]["tick"], 964);
     let saved = &result["save"];
     let resumed = c.call("frontier_resume", json!({"expedition":saved}));
     assert_eq!(resumed["trace"], saved["trace"]);
@@ -1321,7 +1322,7 @@ fn expedition_cues_compile_through_read_only_tools_and_check_the_actual_attack()
     assert_eq!(resumed["rewards"], json!([1, 1, 1, 1]));
     let inspect = c.call(
         "frontier_inspect",
-        json!({"mission":saved["mission"],"tick":963}),
+        json!({"mission":saved["mission"],"tick":964}),
     );
     assert_eq!(inspect["events"]["combat"]["strikes"][0]["damage"], 42);
 

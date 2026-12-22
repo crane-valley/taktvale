@@ -12,9 +12,9 @@ executable is on your path. From `action`, try the following.
 
 ```sh
 taktvale hunt run --sample
-taktvale hunt inspect 62 --sample
 taktvale hunt inspect 63 --sample
-taktvale hunt inspect 142 --sample
+taktvale hunt inspect 64 --sample
+taktvale hunt inspect 86 --sample
 taktvale hunt profile < examples/bellback.json
 ```
 
@@ -22,7 +22,7 @@ Use [MCP](mcp.md) or `hunt schema` for the fields. Start with the
 [example](../action/examples/bellback.json) or the `encounter` returned by
 `hunt sample`. Save the object itself as a new JSON file. Use it on stdin
 in place of `--sample`. Increase `weapons.heavy.windup` from 24 to 26 and
-inspect tick 62. The first heavy sample moves to tick 64. Other seats
+inspect tick 77. The first heavy sample moves to tick 79. Other seats
 can still strike in between. Compare the attack start, window and target,
 since comparing total damage alone can conceal a different path.
 
@@ -41,27 +41,32 @@ returns exit 3. All five operations are local and read-only.
 
 ## Simulation contract
 
-This is a separate Phase 5 experiment. Format, combat rules and content each
-start at 1. There is no change to Room, the 2D wire, checkpoints, the 3D
-traversal contract or any proof. Changing paths or timing changes the encounter
-digest. A session must agree on it. Assets, frame rate and time measurements
-have no vote in contact or rewards.
+Use format 1, content 1 and rules 2 for a new encounter. Rules 1 preserve
+existing sessions and recordings. Rules 2 include a versioned
+[compound obstacle](bellback-collision.md) on the host. The script digest
+covers the rules, attack paths and timing. Every participant must agree
+on that digest. Visual assets, frame rate and time measurements have no
+vote in combat. The existing 2D proofs do not cover this 3D extension.
 
 Four controlled capsules share the Phase 4 integer motion and static bounds.
 Use slots 0 through 3 and a single large opponent in slot 4. The floor is
-level. The arena has four walls. Bodies can pass through one another.
+level. The arena has four walls. Players can pass through each other.
+In rules 2 the chest, carapace and head obstruct player movement.
 A tick is 1/60 s. Distances use 4,096 units per metre. Resolve a complete
 command vector or reject the tick before committing state.
 
 1. Apply seat connections. A reconnect increments its connection generation.
    A disconnected seat has neutral input. Its body remains vulnerable and
    retains its previous health, action, participation and reward counter.
-2. Choose the closest standing player by horizontal distance and then slot.
+2. Choose the nearest standing player by horizontal distance, then slot.
+   Rules 1 measure from the body centre. Rules 2 use the shorter distance
+   from the centre or the current crown.
    The creature can walk while looking for a target. Lock its direction and
    ground mark at the beginning of each wind-up. Alternate authored moves.
 3. Step all standing players once. Dodge, attack and jump have separate
    admission rules. A sword swing locks its aim at the start. Capsule motion
-   uses the previously published integer controller.
+   uses the integer controller and, under rules 2, the posed guardian.
+   A turn or lowering of the head can push a stationary fighter.
 4. Sample the authored attack paths after movement. Resolve all overlaps
    against the same living targets before applying aggregate damage. Include
    exact tangency. Do not interpolate between ticks. Select the crown before
@@ -118,16 +123,22 @@ With `repeat`, the next round starts 180 ticks after the killing blow.
 
 ## Disputed contact
 
-At tick 62, slot 0 has been winding up a heavy attack since tick 38. Its
-sample 0 in window 1 lands at [−5700, 5910, 13366]. The crown is at
-[0, 9750, 14068]. The squared distance is 47,728,404 and the squared
-threshold is (3,040 + 3,970)² = 49,140,100. This deals 42 damage.
-At tick 63 the same swing is closer but has spent its first window. Both
-overlaps report `already_hit`. Slot 1 independently hits the shell for 13.
-At tick 142 slots 0 and 2 both hit the shell. The run ends with one reward
-each, despite slot 2 dropping at 520 and returning at 644.
+Under rules 2, slot 1 starts a light swing at tick 53. At tick 63 the
+crown is out of range. Sample 0 hits the shell for 13 damage at a squared
+distance of 101,309,940, within (2,440 + 8,560)² = 121,000,000. At tick
+64 the shell reports `already_hit`. At tick 86 both heavy swings reach
+their second window. Slot 0 hits the crown for 42 and slot 3 hits the
+shell for 21. The opponent falls at tick 2,259. All four travelers earn a
+reward, including slot 2 who leaves on 520 and returns on 644.
+
+With the same defaults and `rules` set to 1, slot 0 still hits the crown
+on tick 62 and the opponent falls on tick 2,620. The regression suite
+checks both complete transcripts.
 
 ## Reproduction evidence
+
+The original measurements below use rules 1. Select that version before
+attempting to reproduce the historical workload.
 
 Change only `ticks` to 108000 and `repeat` to true. Run `hunt profile` and
 retain its JSON report. The trace covers the canonical script, initial state,

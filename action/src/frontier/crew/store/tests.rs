@@ -124,12 +124,12 @@ fn rejected_targets_leave_the_committed_game_unchanged() {
     let tmp = Scratch::new();
     let mut log = tmp.create(901);
     let before = log.save();
-    assert!(log.advance_to(3792).is_err());
+    assert!(log.advance_to(3519).is_err());
     assert_eq!(log.save(), before);
     drop(log);
     let mut log = tmp.open();
     assert_eq!(log.save(), before);
-    log.advance_to(3791).unwrap();
+    log.advance_to(3518).unwrap();
     assert!(log.done());
     let end = log.save();
     drop(log);
@@ -256,7 +256,7 @@ fn interrupted_expedition_transitions_keep_the_rewards_and_clocks() {
     let tmp = Scratch::new();
     drop(tmp.create(0));
     let mut reference = seed();
-    for tick in [377, 465, 900, 963, 3424, 3524, 3790] {
+    for tick in [377, 465, 900, 964, 3151, 3251, 3517] {
         let mut disk = tmp.open();
         disk.advance_to(tick).unwrap();
         reference.advance_to(tick).unwrap();

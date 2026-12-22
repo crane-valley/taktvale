@@ -10,7 +10,7 @@ Build the release executable from `viewer` with `cargo build --locked --release 
 
 ```powershell
 taktvale-3d --light dusk frontier report crossing
-taktvale-3d --light dusk frontier frame 964 blades
+taktvale-3d --light dusk frontier frame 965 blades
 taktvale-3d --light dusk frontier review crossing/save.json repeated
 taktvale-3d frontier compare crossing repeated
 ```
@@ -34,7 +34,7 @@ taktvale-3d --light day frontier album close.json daylight
 
 Append a [mission file](../action/examples/emberford.json) to `report DIR`, `frame BOUNDARY DIR`, `shots` or `album STORY DIR` to replace the sample. Use `review SAVE DIR` and `retake SAVE STORY DIR` to photograph a particular input history. A story fixes times. Generate a fresh plan after changing the timing if a shot must follow an event.
 
-- Boundary 0 is the initial state. Boundary 964 follows input tick 963, the first hit in the sample. Use `taktvale frontier inspect 963 --sample` to check the attack and damage. `frame` uses the selected player's default camera, HUD and guides. Add `--clean` before `frontier` to hide them.
+- Boundary 0 is the initial state. Boundary 965 follows input tick 964, the first hit in the sample. Use `taktvale frontier inspect 964 --sample` to check the attack and damage. `frame` uses the selected player's default camera, HUD and guides. Add `--clean` before `frontier` to hide them.
 - Story version 1 allows 1 to 8 views in nondecreasing boundary order, up to 16 KiB. Choose a height of 720, 1080 or 1440 at 16:9. Toggle `hud` and `guides` independently. Choose distinct shot names of 1 to 32 lowercase ASCII letters, digits or hyphens.
 - Set `eye` and `target` to an anchor plus an offset in meters along X, Y and Z. Y is up. Use `traveler`, `p1` through `p4`, or `site-` followed by a site ID. The encounter adds `guardian`, `crown` and `shell`. Keep the eye above terrain and water, within 42 m of the observed traveler or den. Keep the target within 50 m of the same center. Choose a vertical field of view from 12° to 110° and roll from −180° to 180°. Check the actual image for occlusion by buildings, trees and other actors.
 

@@ -42,7 +42,9 @@ including an interrupted session. Put options before the command. Verify
 the final digests and replay the actual journal before indexing it. The
 clock is the expedition boundary after the last accepted input. The hunt
 has a separate local counter. The first contact in the example follows
-expedition input 963 at boundary 964 and hunt boundary 63.
+expedition input 964 at boundary 965 and hunt boundary 64. The current
+guide uses [compound movement](bellback-collision.md). Loading an older
+recording preserves its original movement and contact times.
 
 <details>
 <summary>Retake the opening image</summary>
@@ -249,7 +251,7 @@ head and cape settle. Recent hits soften into the next swing. The
 reaction itself leaves the foot targets in place. It cannot move a
 collider, cancel a move or reduce the recovery time.
 
-Cold Signal records the first strike at boundary 964 and the first
+Cold Signal records the first strike at boundary 965 and the first
 injury at 1020. Inspect `brace` four inputs after the injury. Compare
 the same frame at different reaction strengths. A different movie
 can put another traveler in either role or finish before the shot.
@@ -416,7 +418,7 @@ applies, with these differences.
   waits on inputs 136 through 159 and gathers on 160. Check
   `manual.interactions`, the camp at boundary 137 and the later forge
   at 402 instead of 378. P2 still gathers on 136. The party delivers
-  at 1623 in both histories.
+  at 1624 in both histories.
 - `controls FRAME NEW.png` previews the solo controls, markers, route
   arrow and orbit without opening a window. `hud` shows the replay view.
   The keyboard stops outward travel 15 m beyond the rectangle of
@@ -489,7 +491,7 @@ no delta. Check `subjects` for a change in who acted or where.
 | P1 timber | 137 | 161 |
 | Forge | 378 | 402 |
 | Fire | 466 | 466 |
-| Delivery | 1623 | 1623 |
+| Delivery | 1624 | 1624 |
 
 The [original pickup](../viewer/bellback/examples/gather.json)
 reproduces the built-in guide. P2 gathers stone at 137 on both
@@ -533,8 +535,8 @@ same sweep hits P4 or meets an active dodge.
 
 | Choice | Damage dealt / taken in the span | P4 HP on 1020 | Delivery boundary | Rewards |
 | --- | --- | --- | --- | --- |
-| Heavy | 42 / 24 | 76 | 1623 | One per seat |
-| Light | 13 / 0 | 100 | 1645 | One per seat |
+| Heavy | 42 / 24 | 76 | 1624 | One per seat |
+| Light | 13 / 0 | 100 | 1635 | One per seat |
 
 `explain FRAME` accepts a shot ID such as `flare` or a boundary. It
 runs on the CPU. Read `defence[3].last_attempt` for P4. Recovery from
@@ -667,7 +669,7 @@ completion or the requested limit.
 
 ### Local observations
 
-The supplied four-process orders example reached boundary 1645 on
+The rules 1 four-process orders example reached boundary 1645 on
 Windows x64 and Linux x64. The host received three receipts. Repeating
 with a Linux dedicated host, three Linux guests and one Windows guest
 running the P4 plan produced four receipts and zero fallback turns.

@@ -38,7 +38,7 @@ pub fn schema() -> Value {
         json!({"slot":integer(0,3),"tick":integer(0,limit-1),"ticks":integer(1,limit),"input":input_schema()}),
     );
     shape(
-        json!({"format":{"const":1},"rules":{"const":1},"land":land,"spawn":list(point,4,4),
+        json!({"format":{"const":1},"rules":{"enum":[1,2]},"land":land,"spawn":list(point,4,4),
         "costs":shape(json!({"gear":cost,"fire":cost})),"chill_ticks":integer(15,600),
         "boss":hunt["properties"]["boss"],"weapons":hunt["properties"]["weapons"],"routes":list(list(name,0,MAX_TASKS),4,4),
         "ticks":integer(1,limit),"controls":list(span,0,MAX_SPANS)}),

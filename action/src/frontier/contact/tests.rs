@@ -176,22 +176,22 @@ fn read_stamina_before_regeneration_and_a_knockout_before_the_next_step() {
 fn read_the_starting_hp_in_strike_order_even_when_multiple_weapons_land() {
     let mut m = sample();
     m.boss.health = 1;
-    let tape = record(m, 964, |_, _| {});
-    let report = tape.explain(964, true).unwrap();
+    let tape = record(m, 965, |_, _| {});
+    let report = tape.explain(965, true).unwrap();
     assert_eq!(report.contacts.iter().map(|c| c.hp_removed).sum::<u32>(), 1);
     let first = report
         .contacts
         .iter()
         .find(|c| c.check.result == Decision::Hit)
         .unwrap();
-    assert_eq!(first.check.candidate.zone, Zone::Crown);
+    assert_eq!(first.check.candidate.zone, Zone::Shell);
     assert!(first.check.candidate.damage > 1);
     assert_eq!(
         first.window.open_input,
-        first.window.start_input + u32::from(tape.mission.weapons.heavy.windup)
+        first.window.start_input + u32::from(tape.mission.weapons.light.windup)
     );
     assert_eq!(first.hp_removed, 1);
-    assert_eq!(report.nearby.last().unwrap().input, 963);
+    assert_eq!(report.nearby.last().unwrap().input, 964);
     assert_eq!(report.end_state, report.state);
 }
 

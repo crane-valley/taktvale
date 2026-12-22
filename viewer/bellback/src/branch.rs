@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(report["manual"]["interactions"]["gathered"], 1);
         let changed = Take::scan(Save::read(&bytes).map_err(anyhow::Error::msg)?, true)?;
         assert_eq!(changed.marks.at(Event::Forge), Some(402));
-        assert_eq!(changed.marks.at(Event::Delivery), Some(1623));
+        assert_eq!(changed.marks.at(Event::Delivery), Some(1624));
         assert_eq!(changed.opening(true), Some(0));
         assert_eq!(changed.stage, Stage::Won);
         let mut prefix = Playback::new(&changed)?;
@@ -478,8 +478,8 @@ mod tests {
         assert_eq!(long["anchor"]["branch"]["checks"][3]["result"], "hit");
         assert_eq!(short["anchor"]["branch"]["hp"], 100);
         assert_eq!(long["anchor"]["branch"]["hp"], 76);
-        assert_eq!(short["end"]["boundary"], 1645);
-        assert_eq!(long["end"]["boundary"], 1623);
+        assert_eq!(short["end"]["boundary"], 1635);
+        assert_eq!(long["end"]["boundary"], 1624);
         for run in [&a, &b] {
             let final_state = run.verify().map_err(anyhow::Error::msg)?;
             assert_eq!(final_state.game().state().stage, Stage::Won);

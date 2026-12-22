@@ -154,7 +154,7 @@ impl Script {
         Ok(spec)
     }
     pub(super) fn prepare(&mut self) -> Result<(), Error> {
-        if (self.format, self.rules, self.content) != (1, 1, 1) {
+        if !matches!((self.format, self.rules, self.content), (1, 1 | 2, 1)) {
             return Err(Error::Version);
         }
         if !(1..=MAX_TICKS).contains(&self.ticks) {

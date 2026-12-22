@@ -768,16 +768,16 @@ mod tests {
             player.tape.trip.game().state().stage,
             taktvale_action::frontier::Stage::Encounter
         );
-        player.advance(1357 - 901)?;
+        player.advance(1358 - 901)?;
         assert_eq!(
             player.tape.trip.game().state().stage,
             taktvale_action::frontier::Stage::Return
         );
         assert!(!player.done());
-        player.advance(1622 - 1357)?;
+        player.advance(1623 - 1358)?;
         assert_eq!(player.tape.trip.save().trace, {
             let mut recorded = Playback::new(&game.take)?;
-            recorded.seek(&game.take, 1622)?;
+            recorded.seek(&game.take, 1623)?;
             recorded.trip.save().trace
         });
         player.input(KeyCode::KeyG, true)?;
@@ -790,7 +790,7 @@ mod tests {
             .as_ref()
             .unwrap()
             .result(&game.take, &player.tape)?;
-        assert_eq!(r["end"]["boundary"], 1623);
+        assert_eq!(r["end"]["boundary"], 1624);
         assert_eq!(r["manual"]["inputs"], 1);
         assert_eq!(r["manual"]["interactions"]["delivered"], 1);
         Ok(())
@@ -851,9 +851,9 @@ mod tests {
         assert_eq!(player.wake(later), Wake::Idle);
         player.key(KeyCode::ArrowLeft)?;
         assert_eq!(player.wake(later), Wake::Draw);
-        assert_eq!(player.tape.boundary(), 963);
-        player.key(KeyCode::ArrowRight)?;
         assert_eq!(player.tape.boundary(), 964);
+        player.key(KeyCode::ArrowRight)?;
+        assert_eq!(player.tape.boundary(), 965);
         player.key(KeyCode::Digit1)?;
         assert_eq!(player.tape.boundary(), player.first);
         player.key(KeyCode::ArrowLeft)?;

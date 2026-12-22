@@ -12,25 +12,25 @@ fn story_uses_real_combat_boundaries_and_records_reproducible_poses() -> Result<
     let marks = &session.take.marks;
     assert_eq!(
         (marks.entry, marks.last, marks.defeat),
-        (Some(901), Some(1356), Some(1257))
+        (Some(901), Some(1357), Some(1258))
     );
     assert_eq!(
         (marks.at(Event::Contact), marks.at(Event::Dodge)),
-        (Some(964), Some(951))
+        (Some(965), Some(951))
     );
     let (t, camera) = session.camera("flare")?;
-    assert_eq!(t, 964);
+    assert_eq!(t, 965);
     let mut play = Playback::new(&session.take)?;
     assert!(play.seek(&session.take, 900).is_err());
-    assert!(play.seek(&session.take, 1357).is_err());
+    assert!(play.seek(&session.take, 1358).is_err());
     play.seek(&session.take, t)?;
     let a = session.prepare(&play, camera, session.scene.size)?;
     let snapshot = session.describe(&play, &a);
-    assert_eq!(snapshot["fight"]["tick"], 63);
-    assert_eq!(snapshot["fight"]["boss"]["hp"], 428);
+    assert_eq!(snapshot["fight"]["tick"], 64);
+    assert_eq!(snapshot["fight"]["boss"]["hp"], 483);
     assert_eq!(snapshot["events"]["strikes"][0]["damage"], 42);
     assert!(a.models.draws.len() > 40 && a.batch.vertices > 1000);
-    play.seek(&session.take, 1356)?;
+    play.seek(&session.take, 1357)?;
     assert_eq!(
         play.trip.game().hunt().state().members.map(|m| m.rewards),
         [1; 4]
@@ -53,14 +53,14 @@ fn story_uses_real_combat_boundaries_and_records_reproducible_poses() -> Result<
 fn contacts_use_the_same_shot_and_recorded_input_as_the_pose() -> Result<()> {
     let run_at = |command: &str, at: &str| run(&[command, at].map(String::from));
     let contact = run_at("explain", "flare")?;
-    assert_eq!(contact, run_at("explain", "964")?);
+    assert_eq!(contact, run_at("explain", "965")?);
     let pose = run_at("inspect", "flare")?;
     assert_eq!(pose["last_input"], contact["input"]);
     assert_eq!(pose["trace"], contact["trace"]);
     assert_eq!(pose["state"], contact["state"]);
     assert_eq!(pose["checks"][0], contact["contacts"][0]["check"]);
     assert_eq!(pose["take"]["trace"], contact["end_trace"]);
-    assert_eq!(contact["fight_tick"], 62);
+    assert_eq!(contact["fight_tick"], 63);
     assert_eq!(contact["contacts"][0]["hp_removed"], 42);
     assert!(contact.get("timing").is_none());
     assert!(run_at("explain", "901").is_err());
@@ -73,10 +73,10 @@ fn contacts_use_the_same_shot_and_recorded_input_as_the_pose() -> Result<()> {
 fn an_interrupted_take_cannot_request_a_future_event_or_mask_a_changed_lane() -> Result<()> {
     let take = Take::load(&Source::Sample)?;
     let mut play = Playback::new(&take)?;
-    play.seek(&take, 963)?;
+    play.seek(&take, 964)?;
     let partial = Take::index(play.trip.save())?;
     let scene = Scene::read(scene::DEFAULT.as_bytes())?;
-    assert_eq!(partial.marks.last, Some(963));
+    assert_eq!(partial.marks.last, Some(964));
     assert!(partial.marks.contact.is_none());
     assert!(
         scene
@@ -145,11 +145,11 @@ fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> 
         (466, Event::Fire),
         (635, Event::Rally),
         (901, Event::Entry),
-        (964, Event::Contact),
-        (1257, Event::Defeat),
-        (1357, Event::Return),
-        (1623, Event::Delivery),
-        (1623, Event::End),
+        (965, Event::Contact),
+        (1258, Event::Defeat),
+        (1358, Event::Return),
+        (1624, Event::Delivery),
+        (1624, Event::End),
     ] {
         assert_eq!(marks.at(when), Some(at));
     }
@@ -182,7 +182,7 @@ fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> 
         frames.push((t, camera, record, digest(&view.models.data)));
     }
     assert_eq!(play.trip.save(), course.take.tape);
-    assert!(play.seek(&course.take, 1624).is_err());
+    assert!(play.seek(&course.take, 1625).is_err());
     for (t, camera, record, mesh) in frames.into_iter().rev() {
         play.seek(&course.take, t)?;
         let image = course.prepare(&play, camera, course.scene.size)?;
@@ -275,7 +275,7 @@ fn pickups_follow_confirmed_turns_through_seeks_and_partial_saves() -> Result<()
     let mut play = Playback::new(&game.take)?;
     let (_, cam) = game.camera("harvest")?;
     let mut poses = Vec::new();
-    for t in [0, 133, 137, 145, 154, 166, 964] {
+    for t in [0, 133, 137, 145, 154, 166, 965] {
         play.seek(&game.take, t)?;
         let image = game.prepare(&play, cam, game.scene.size)?;
         let detail = game.describe(&play, &image);

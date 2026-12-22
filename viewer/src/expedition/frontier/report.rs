@@ -509,7 +509,7 @@ mod tests {
                 source.step(source.scripted()).unwrap();
             }
             assert_eq!(hit, source.state().tick);
-            assert!(hit > 964);
+            assert!(hit > 965);
             trip.seek(hit - 1)?;
             assert_eq!(trip.game().hunt().state().boss.hp, mission.boss.health);
             trip.seek(hit)?;
@@ -540,7 +540,7 @@ mod tests {
     fn a_partial_journal_never_invents_future_milestones() -> Result<()> {
         let m = mission(&[])?;
         let mut prefix = Journal::new(m).unwrap();
-        for at in [0, 54, 901, 950, 964, 1263, 3425, 3525, 3791] {
+        for at in [0, 54, 901, 950, 965, 1263, 3152, 3252, 3518] {
             while prefix.game().state().tick < at {
                 prefix.step(prefix.game().scripted()).unwrap();
             }

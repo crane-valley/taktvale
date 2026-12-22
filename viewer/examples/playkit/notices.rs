@@ -169,7 +169,8 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> R
                 matches!(
                     name,
                     "taktvale-action" | "taktvale-viewer" | "taktvale-history"
-                ) || (name == "taktvale-mesh-codec" && p["license"] == "Apache-2.0")
+                ) || (matches!(name, "taktvale-mesh-codec" | "taktvale-compound")
+                    && p["license"] == "Apache-2.0")
                     || (native
                         && matches!(
                             name,
