@@ -317,6 +317,24 @@ const COMMANDS: &[Command] = &[
         &["mission"],
     ),
     command(
+        "frontier explain",
+        "Explain hit windows, damage and dodge attempts at a recorded expedition boundary.",
+        &[
+            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Document("expedition"),
+        ],
+        &[],
+    ),
+    command(
+        "frontier profile",
+        "Explain a recorded combat boundary with up to 17 measured inspection steps.",
+        &[
+            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Document("expedition"),
+        ],
+        &[],
+    ),
+    command(
         "frontier resume",
         "Verify a complete expedition prefix and finish with scripted controls.",
         &[Document("expedition")],

@@ -238,6 +238,18 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         let path = path.to_str().context("Expected Unicode output path")?;
         let report = query(&["--save", "original.json", "branch", &script, path])?;
         let event = query(&["--save", path, "inspect", "1020"])?;
+        let decision = query(&["--save", path, "explain", "1020"])?;
+        let defence = &decision["defence"][3];
+        ensure!(
+            decision["trace"] == event["trace"]
+                && decision["end_trace"] == report["end"]["trace"]
+                && decision["contacts"][3]["check"] == event["checks"][3]
+                && decision["contacts"][3]["hp_removed"] == 100 - hp
+                && defence["last_attempt"]["input"] == 1016
+                && defence["last_attempt"]["accepted"] == (plan == "evade")
+                && (plan == "evade" || defence["last_attempt"]["blocked"]["reason"] == "swing"),
+            "Installed contact explanation diverged"
+        );
         ensure!(
             report["end"]["boundary"] == tick
                 && report["end"]["stage"] == "won"

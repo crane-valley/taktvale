@@ -219,8 +219,15 @@ use the following commands to generate one new replay and inspect it.
 ```powershell
 .\taktvale-bellback.exe --save original.json branch evade.json Quick.json
 .\taktvale-bellback.exe --save Quick.json watch 1020
+.\taktvale-bellback.exe --save Quick.json explain 1020
 .\taktvale-bellback.exe --save original.json --scene dusk.json compare commit.json evade.json Pair
 ```
+
+In the comparison, look at the outlined input under each image. A hit
+on the left and a dodge on the right follow the same request at 1016.
+Expand the distance check to see why the weapon was in reach. The
+next input on the left shows A because this sweep already hit P4.
+The JSON report includes both decisions and the surrounding inputs.
 
 ## Check a hit
 

@@ -140,6 +140,56 @@ The sample enters the encounter on tick 900. The first combat input is 901. At e
 
 A checkpoint at T contains all admitted inputs **before** T. Store the returned `save` object. Its four text lanes use one character per traveler per tick. Each represents one of nine directions including idle and one of seven buttons. Replay rebuilds the world, including dormant wildlife, from the initial mission. It checks the mission digest, transcript and boundary state before continuing with the remaining script. Verification takes time proportional to the prefix. These are local replay files. For a recoverable local server, seed an [expedition directory](emberford-recovery.md) with this file. The separate [settlement host](settlement-storage.md) tests receipt delivery and idempotent requests.
 
+### Explain a recorded decision
+
+Use an expedition save when a player disputes a hit. Pass the **boundary**
+of the displayed pose. The command reads the saved controls, including
+manual changes and party input. For example, use the checkpoint above.
+
+```powershell
+$why = Get-Content -Raw approach.json | taktvale frontier explain 964 | ConvertFrom-Json
+$why.contacts
+$why.nearby
+$cost = Get-Content -Raw approach.json | taktvale frontier profile 964 | ConvertFrom-Json
+$cost.timing
+```
+
+Boundary 964 shows the result of input 963, or fight tick 62. Each
+`contacts` entry includes the engine's candidate, animation sample,
+zone, two spheres and squared distance test. Positions and radii use
+4096 units per metre. The candidate's `start` is a fight tick.
+`window.start_input` is the expedition input that started the attack.
+The authored window runs from `open_input` through the input before
+`close_exclusive`. Its scheduled end can extend past the recording.
+The zero-based sample counts from the start of the active path and
+continues through successive windows.
+
+Read `check.result` first. Out of range takes precedence. Within reach,
+an earlier strike in the same window takes precedence over protection.
+`earlier_hit` gives the boundary and zone of that strike, if present.
+Only a hit spends HP. `hp_removed` accounts for overkill in strike order.
+For incoming attacks, `defence[slot]` includes the latest dodge attempt
+and the first gate that prevented it. A repeated request can fail while
+a previous dodge still protects the player. The end of protection is
+exclusive. Recovery and cooldown dates describe individual gates.
+
+Both commands verify the whole save, then replay again using inspection
+around the selected input. They require the final state and transcript
+to match the ordinary replay. `state` and `trace` are for the selected
+boundary. `end_state` and `end_trace` are for `verified_end`.
+`nearby` includes up to eight combat inputs on either side, clipped to
+the recording. A quiet combat input can have an empty `contacts` list.
+A missing boundary, a noncombat input or a corrupt suffix fails the
+request. No future input is generated.
+
+`profile` adds a separate `timing` array with at most 17 rows. Each
+`inspect_ns` measures one CPU journal inspection, including the step,
+check collection and journal append. Input decoding, report building,
+GPU work and the ordinary verification pass are outside the interval.
+Treat the samples as local diagnostics. Compare the other fields exactly.
+For the visible poses and the same sweep against two defensive choices,
+see [the counterattack](bellback-stage.md#try-a-different-decision).
+
 ## Authoring rules
 
 - Set `format` and `rules` to 1. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.

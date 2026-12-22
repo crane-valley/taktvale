@@ -1,4 +1,5 @@
 //! Use the source camera for both outcomes, including when the tracked player moves.
+mod contact;
 use super::{
     Playback, Session, Stage, Validation, finish, frame, open, pose, publish, save, timing,
 };
@@ -141,17 +142,33 @@ impl Review<'_> {
         publish(&self.dir.join(&script), &variant.plan)?;
         let shown = variant.seat + 1;
         let (badge, state, stats) = observations(&replay, variant);
+        let report = if replay.events.is_some() && !replay.checks.is_empty() {
+            Some(
+                variant
+                    .take
+                    .tape
+                    .explain(self.boundary, false)
+                    .map_err(anyhow::Error::msg)?,
+            )
+        } else {
+            None
+        };
+        let card = report
+            .as_ref()
+            .map(|r| contact::card(r, variant.seat))
+            .unwrap_or_default();
         let end = &variant.report["end"];
         let status = end["stage"].as_str().unwrap();
         write!(self.cards,r#"<article>
 <header><h2>{name}</h2><div>{badge}</div><span>P{shown} · {state}</span></header>
 <div class="pair"><img src="{photo}" alt="{name} view"><img src="{debug}" alt="{name} contact volumes"></div>
 <dl>{stats}<div><dt>{status} · end</dt><dd>{}</dd></div></dl>
+{card}
 <footer><a href="{script}">Input plan</a><a href="{tape}">Replay</a></footer></article>"#,
         end["boundary"]).unwrap();
         Ok(
             json!({"frame":self.game.describe(&replay,&image),"report":variant.report,
-            "file":photo,"png_sha256":png,"gpu":gpu,"save":tape,"plan":script,
+            "file":photo,"png_sha256":png,"gpu":gpu,"save":tape,"plan":script,"contact":report,
             "zones":{"file":debug,"png_sha256":volume,"gpu":timing(&self.stage)}}),
         )
     }

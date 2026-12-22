@@ -262,13 +262,13 @@ fn run(args: &[String]) -> Result<Value> {
         "compare" => args.len() == 3,
         "diff" => args.len() == 2,
         "extract" => args.len() == 5,
-        "clip-plan" | "clip-check" | "inspect" | "verify" | "album" => args.len() == 1,
+        "clip-plan" | "clip-check" | "inspect" | "explain" | "verify" | "album" => args.len() == 1,
         "clip" | "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
         _ => false,
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     if op == "clip-check" {
         ensure!(
@@ -357,6 +357,19 @@ fn run(args: &[String]) -> Result<Value> {
     };
     if op == "plan" {
         return Ok(game.plan());
+    }
+    if op == "explain" {
+        let (boundary, _) = game.camera(&args[0])?;
+        ensure!(
+            game.take.marks.visible(boundary),
+            "Boundary outside the recorded view"
+        );
+        let report = game
+            .take
+            .tape
+            .explain(boundary, false)
+            .map_err(anyhow::Error::msg)?;
+        return Ok(json!(report));
     }
     if op == "compare" {
         #[cfg(all(windows, target_arch = "x86_64"))]
