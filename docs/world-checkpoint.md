@@ -4,6 +4,8 @@ A [world checkpoint](../action/src/frontier/world.rs) keeps the valley's
 fixed origin, the world clock and the intervals spent exploring and fighting.
 It embeds the entire [expedition save](emberford.md#check-a-contact-and-resume-in-another-process).
 A second process can reconstruct the party from this one document.
+[Regional handoffs](expedition-handoff.md) use it to prepare a crossing,
+verify the destination and resume the confirmed expedition.
 
 ## Stop during combat and resume
 

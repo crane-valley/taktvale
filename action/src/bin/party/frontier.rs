@@ -1,4 +1,6 @@
 //! Headless multiplayer expeditions and independent worker processes.
+#[path = "frontier/regions.rs"]
+mod regions;
 #[path = "frontier/store.rs"]
 mod store;
 use super::{
@@ -362,6 +364,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             store::host(rest)?,
         ),
         [op, port, slot, rest @ ..] if op == "bot" => bot(port.parse()?, slot.parse()?, rest),
+        [op, rest @ ..] if op == "regions" => regions::run(rest),
         _ => store::run(args),
     }
 }

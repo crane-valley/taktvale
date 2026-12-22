@@ -75,6 +75,15 @@ pub fn request(args: &[String], input: impl Read) -> Result<(u8, Value), Fault> 
         [op, flag] if op == "checkpoint" && flag == "--sample" => {
             Ok((0, report(&sample().map_err(Fault::new)?)?))
         }
+        [op, rest @ ..] if op == "handoff" && rest.len() <= 1 => {
+            let saved = WorldSave::read(&read()?).map_err(Fault::new)?;
+            let boundary = rest
+                .first()
+                .map(|s| s.parse::<u32>().map_err(|_| Fault::new("invalid_boundary")))
+                .transpose()?
+                .unwrap_or(saved.expedition().tick);
+            Ok((0, json!(saved.handoff(boundary).map_err(Fault::new)?)))
+        }
         [op, rest @ ..] if op == "resume" && rest.len() <= 1 => {
             let target = rest
                 .first()

@@ -289,7 +289,7 @@ fn main() -> Result<ExitCode> {
         Err(e)
             if args.first().is_some_and(|op| {
                 matches!(op.as_str(), "route" | "crossing" | "wilds" | "campaign")
-            }) =>
+            }) || matches!(args.as_slice(), [group, op, ..] if group == "frontier" && op == "regions") =>
         {
             let message = e.to_string().chars().take(1024).collect::<String>();
             println!(

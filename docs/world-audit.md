@@ -24,6 +24,12 @@ Emberford anchor and the input intervals before, during and after a hunt.
 The four original input lanes replay on the same local clocks after a
 restart. This covers a fixed placement and a paused valley.
 
+[Regional transfers](expedition-handoff.md) now move the shared expedition
+at a confirmed party boundary or a change of clock. A receiving process
+replays the proposed checkpoint before one local coordinator publishes it.
+The original anchor stays fixed. Live transfer between separate servers
+remains open.
+
 [Timber Crossing ownership](crossing-ownership.md) now checks five
 residents, loads and collision support on a separate cell grid. Two
 carriers change owner together under one writer. Tests delay a page,
