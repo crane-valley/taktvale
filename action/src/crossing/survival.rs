@@ -46,7 +46,7 @@ pub struct Fire {
     pub exposed_at: [Option<u32>; 4],
 }
 
-fn within(point: Point, centre: Point, radius: i64) -> bool {
+pub(super) fn within(point: Point, centre: Point, radius: i64) -> bool {
     let dx = point[0] - centre[0];
     let dz = point[2] - centre[2];
     dx.abs() <= radius && dz.abs() <= radius && dx * dx + dz * dz <= radius * radius

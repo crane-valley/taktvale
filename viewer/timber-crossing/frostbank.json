@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "title": "Frostbank Relay",
+  "firebreak": 1.19,
+  "camera": {
+    "focus": "camp",
+    "target_offset": [0.26, 0.25, -1.25],
+    "azimuth": 137,
+    "elevation": 37,
+    "distance": 11.2,
+    "vertical_fov": 43
+  },
+  "lighting": {
+    "sun_direction": [-0.47, 0.51, -0.75],
+    "sunlight": [0.51, 0.58, 0.82],
+    "sky": [0.18, 0.3, 0.44],
+    "ground": [0.12, 0.16, 0.21],
+    "mist": [0.12, 0.21, 0.32],
+    "density": 0.0006
+  },
+  "forest_seed": 3987,
+  "shadow_size": 1024,
+  "lamp_shadow_size": 256,
+  "samples": 1,
+  "size": [1280, 720],
+  "fps": 30,
+  "turns_per_second": 8,
+  "overlay": true,
+  "path": false
+}

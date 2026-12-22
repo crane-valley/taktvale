@@ -62,7 +62,7 @@ impl Panel {
     fn text(&mut self, x: f32, y: f32, h: f32, label: &str, c: u32) {
         let unit = h / 12.;
         for (i, ch) in label.chars().enumerate() {
-            for path in outline(ch).split_ascii_whitespace() {
+            for path in outline(ch.to_ascii_uppercase()).split_ascii_whitespace() {
                 let mut last = None;
                 for pair in path.as_bytes().as_chunks::<2>().0 {
                     let point = [
@@ -128,7 +128,7 @@ pub fn with_party(
         p.face([[x, top], [x - r, top + 12.], [x + r, top + 12.]], INK, 1.);
     }
     p.rect([x - 1.5, y + 5., 3., 9.], INK, 1.);
-    p.text(101., 42., 14., "TIMBER CROSSING", CREAM);
+    p.text(101., 42., 14., scene.title.as_str(), CREAM);
     let status = if game.done() && !game.mission_complete() {
         "TAKE END"
     } else if game.done() {

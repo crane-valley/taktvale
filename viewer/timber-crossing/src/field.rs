@@ -26,6 +26,8 @@ struct Meadow {
     lo: V,
     hi: V,
     goal: V,
+    along: V,
+    clearing: Option<(V, f32)>,
     phase: f32,
 }
 
@@ -37,12 +39,18 @@ impl Meadow {
     }
 
     fn trail(&self, p: V) -> f32 {
-        let dx = p.0 - self.goal.0;
-        let centre = self.goal.2
+        let side = self.along.cross(Y);
+        let dx = (p - self.goal).dot(self.along);
+        let centre = self.goal.dot(side)
             + 0.23 * (dx * 0.66).sin()
             + 0.13 * ((dx * 1.65 + self.phase).sin() - self.phase.sin());
         let width = 0.52 + 0.095 * (dx * 1.05 + self.phase).cos();
-        (p.2 - centre).abs() / width
+        let trail = (p.dot(side) - centre).abs() / width;
+        if let Some((hearth, radius)) = self.clearing {
+            trail.min((p.0 - hearth.0).hypot(p.2 - hearth.2) / radius)
+        } else {
+            trail
+        }
     }
 
     fn paint(&self, p: V) -> V {
@@ -96,6 +104,11 @@ impl Meadow {
                     + X * (extent.0 * (x as f32 + rng.next()) / nx as f32)
                     + Z * (extent.2 * (z as f32 + rng.next()) / nz as f32)
                     + Y * GRASS_LEVEL;
+                if self.clearing.is_some_and(|(fire, radius)| {
+                    (p.0 - fire.0).hypot(p.2 - fire.2) < radius * 0.72
+                }) {
+                    continue;
+                }
                 let trail = self.trail(p);
                 let edge = self.verge(p);
                 if edge < 0.16
@@ -464,7 +477,20 @@ pub fn landscape(scene: &Scene, game: &Session<'_>) -> Result<Mesh> {
         0x286d73,
         WATER,
     );
+    // Use the original endpoints even after a seek or an AI detour.
+    let direction = metres(game.world.goal, game.trail_start);
+    let along = if direction.length() > 0. {
+        direction.unit()
+    } else {
+        X
+    };
     let meadow = Meadow {
+        along,
+        clearing: game
+            .world
+            .survival
+            .filter(|_| scene.firebreak > 0.)
+            .map(|s| (metres(s.hearth, root), scene.firebreak)),
         lo,
         hi,
         goal,
