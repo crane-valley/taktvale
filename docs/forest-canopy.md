@@ -232,3 +232,102 @@ the mean was 0.040 with 677 of 7,372,800 pixels over 24 and a peak of
 5,529,600 pixels matched in the six-frame Lean canopy clip from
 290 with split particle blending. The optional filter settings and
 depth readback used to select the bias stayed in the local probe.
+
+## Distant fir outlines
+
+Use the [optional cook modes](forest-pack.md#compare-distant-fir-shapes)
+to change the last of three mesh levels for the three mature firs.
+The default reproduces the original pack byte for byte on the test PC.
+`outline` trades vertices for fewer pixel shader invocations in the main
+view, reflection and far shadow. Keep it optional while evaluating wind
+motion, other GPUs and more varied lighting.
+
+Each of four projected sheets has 12 horizontal bands. Each edge includes
+the widest footprint of the two adjacent bands with a 12-texel guard in
+both axes. Limit coverage to the original projection. Empty edges take
+the full width. Neighboring bands share two vertices. This encloses the
+nontransparent base texels before motion. Coarse mip levels, anisotropic
+filtering, block compression and the deformed shape can change coverage.
+
+The outline grows each mature distant fir from 16 to 104 vertices and 8 to
+96 triangles. The complete raw archive grows by 12,681 bytes. Comparing
+region digests confirmed that only the three last mesh pages changed
+among 141 pages, 40 materials and two skies across all four modes.
+
+### Matched work and time
+
+Use the Windows x64 native player built from `217e9a8`, Full, default
+scene and wind, 1920 × 1080, validation off, RTX 4070 Ti, driver 621.47.
+For each pack run `creek --size 1080 --tick TICK workload PACK VIEW`.
+Sum `ps_invocations` over the `fir-far-*` draws by view. These
+[pipeline counters](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_query_data_pipeline_statistics)
+measure shader invocations. Measure elapsed time separately without
+the draw counters.
+
+| Camera and tick | Far shadow, millions | Main, millions | Reflection, millions |
+| --- | ---: | ---: | ---: |
+| walk 466 | 54.71 → 38.09 | 5.68 → 2.07 | 1.69 → 0.92 |
+| crossing 146 | 55.52 → 38.50 | 15.24 → 9.33 | 2.47 → 1.63 |
+| canopy 146 | 54.43 → 37.91 | 8.46 → 6.62 | No such draws |
+
+At the crossing the far shadow submitted 5,704 → 68,448 triangles for
+these materials. With `creek --size 1080 trace PACK queued 144 VIEW`,
+alternate three pairs per view and reverse the first pack between views.
+Check each pair with `forest_compare pack-timing`. Pool all 432 samples
+per side per view including streaming. Times below are milliseconds
+for sheets → outline, nearest rank. Offscreen timings exclude presentation.
+
+| View and scope | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| walk, far shadow | 0.675 → 0.627 | 0.730 → 0.643 | 0.739 → 0.653 |
+| walk, GPU total | 6.877 → 6.690 | 7.257 → 6.998 | 7.440 → 7.095 |
+| crossing, far shadow | 0.678 → 0.628 | 0.691 → 0.645 | 0.699 → 0.656 |
+| crossing, GPU total | 7.704 → 7.574 | 7.832 → 7.740 | 7.937 → 7.803 |
+
+Excluding pairs with uploads or fallback instances leaves 384 walk
+samples per side. GPU p50 then goes from 6.877 to 6.717 ms. All six
+steady-state pairs had lower GPU medians. In an earlier two-pair,
+76-frame probe the walk medians were close and one pair regressed.
+These short runs do not establish a frame rate or power saving in play.
+
+### Motion and coverage
+
+Use `--quality full --wind gale creek --size hd clip PACK VIEW FIRST COUNT 1 OUT`.
+Run `forest_compare pack-images` on the matching clips. The wind shader
+samples the height and horizontal distance of each vertex. The original
+sheet interpolates motion from the corners. Both the additional vertices
+and the change in width affect the result. Values are mean absolute RGB
+errors in 8-bit codes relative to sheets. The last column counts outline
+pixels changed by more than 24 codes on any channel.
+
+| View, first tick and count | Bands | Outline | Outline outliers |
+| --- | ---: | ---: | ---: |
+| walk 460 × 8 | 0.1145 | 0.1166 | 6,270 / 7,372,800 |
+| crossing 140 × 8 | 0.3077 | 0.2987 | 11,800 / 7,372,800 |
+| canopy 140 × 6 | 0.1462 | 0.1638 | 8,600 / 5,529,600 |
+
+With `--wind calm` on ticks 140 and 141 the crossing and canopy clips
+had 6 and 10 outline outliers respectively out of 1,843,200 pixels each.
+
+For a separate comparison, capture `branches` at `--size 1440` on the
+same gale schedules. Compare both HD candidates to that one reference
+with [pack-stability](../viewer/examples/forest_compare/usage.md#compare-temporal-stability-against-a-spatial-reference).
+Use full frames, spatial rendering and a linear-light 2 × 2 box filter.
+
+| View | Mean absolute luma error | Mean absolute second difference of signed error |
+| --- | ---: | ---: |
+| walk | 0.011570 → 0.011571 | 0.028466 → 0.028473 |
+| crossing | 0.018310 → 0.018296 | 0.012281 → 0.012254 |
+| canopy | 0.032290 → 0.032292 | 0.049037 → 0.049036 |
+
+The signs vary across views. The reference still uses clustered trunks
+and fitted sprays, and includes the effects of higher sampling density.
+These comparisons cannot establish a general visual improvement.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Native executable | `85454ca02c8fb5f8c81dcdd1ad1843cd5ef0527981ba45273c05655de149ed3e` |
+| Sheets directory | `b237561523f721c710bda2a4491b82d4dacde587ceb08708d4a78d0f98e175cf` |
+| Bands directory | `f4c568083008998f920c3fafbfe25e283ed451732e044740ff51821aba4553f5` |
+| Outline directory | `59214a117aa5bd96322cc635e12affdf1a5a0ca9f3949b43f2afb9e0f8fea241` |
+| Branches directory | `3dfa4497cad0d5c1191a5e44a0cc3a7e8a9c4536bd1573f1f2b45774046563db` |

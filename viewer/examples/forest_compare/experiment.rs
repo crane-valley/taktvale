@@ -18,27 +18,32 @@ pub(crate) struct Inputs<'a> {
 }
 
 impl Subject {
-    pub fn check(self, a: Inputs<'_>, b: Inputs<'_>) -> Result<()> {
-        let same = digest(a.directory)?.eq_ignore_ascii_case(digest(b.directory)?);
+    pub fn directories(self, a: &Value, b: &Value) -> Result<()> {
+        let same = digest(a)?.eq_ignore_ascii_case(digest(b)?);
         match self {
             Self::Renderer => ensure!(same, "Pack directories differ"),
-            Self::Pack => {
-                ensure!(
-                    !same,
-                    "A pack comparison needs two different pack directories"
-                );
-                ensure!(
-                    a.binary == b.binary && a.shader == b.shader && a.look == b.look,
-                    "Pack comparisons require the same binary, shaders and look settings"
-                );
-                for item in [a.binary, a.shader, &a.look["cover_shader"]] {
-                    digest(item)?;
-                }
-                ensure!(
-                    a.renderer == b.renderer && a.renderer.identifies_build(),
-                    "Pack comparisons require matching renderer and compiler details"
-                );
+            Self::Pack => ensure!(
+                !same,
+                "A pack comparison needs two different pack directories"
+            ),
+        }
+        Ok(())
+    }
+
+    pub fn check(self, a: Inputs<'_>, b: Inputs<'_>) -> Result<()> {
+        self.directories(a.directory, b.directory)?;
+        if self == Self::Pack {
+            ensure!(
+                a.binary == b.binary && a.shader == b.shader && a.look == b.look,
+                "Pack comparisons require the same binary, shaders and look settings"
+            );
+            for item in [a.binary, a.shader, &a.look["cover_shader"]] {
+                digest(item)?;
             }
+            ensure!(
+                a.renderer == b.renderer && a.renderer.identifies_build(),
+                "Pack comparisons require matching renderer and compiler details"
+            );
         }
         Ok(())
     }
@@ -141,7 +146,7 @@ mod tests {
     fn separate_identities_replace_the_common_directory_in_pack_reports() {
         let a = json!("a".repeat(64));
         let b = json!("b".repeat(64));
-        for kind in ["images", "timing"] {
+        for kind in ["images", "timing", "stability"] {
             let mut report = json!({
                 "conditions": {"directory_sha256":a,"size":[1,1]},
                 "comparison":kind, "provenance":{"base":{"key":1},"other":{"key":2}}

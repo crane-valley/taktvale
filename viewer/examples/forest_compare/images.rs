@@ -196,15 +196,7 @@ pub(super) fn compare(
     Ok(comparison)
 }
 
-pub(super) fn stability(
-    subject: &Path,
-    reference: &Path,
-    roi: Option<&std::ffi::OsStr>,
-) -> Result<Value> {
-    let subject = directory(subject)?;
-    let reference = directory(reference)?;
-    let a = load(&subject).context("Subject capture")?;
-    let b = load(&reference).context("Reference capture")?;
+fn stability_conditions(mode: Subject, a: &Capture, b: &Capture) -> Result<(Value, u32)> {
     ensure!(
         matches!(a.plan, Plan::Clip { .. })
             && a.plan == b.plan
@@ -218,14 +210,18 @@ pub(super) fn stability(
     );
     ensure!(
         a.scene_sha256 == b.scene_sha256
-            && a.directory_sha256 == b.directory_sha256
             && a.binary == b.binary
             && a.shader == b.shader
             && a.look == b.look,
-        "Scene, pack, executable, shader or look evidence differs"
+        "Scene, executable, shader or look evidence differs"
     );
+    mode.directories(&a.directory_sha256, &b.directory_sha256)?;
     digest(&a.look["cover_shader"]).context("Missing cover shader identity")?;
     let temporal = scenario::stability(&a.renderer, &b.renderer, a.size, b.size)?;
+    ensure!(
+        mode == Subject::Renderer || temporal.is_null(),
+        "Pack stability requires spatial rendering for both clips"
+    );
     let Plan::Clip { stride, .. } = &a.plan else {
         unreachable!()
     };
@@ -233,7 +229,21 @@ pub(super) fn stability(
         temporal.is_null() || *stride <= 4,
         "Temporal clips require a stride of at most four ticks to reuse history"
     );
-    matched_frames(&a, &b)?;
+    matched_frames(a, b)?;
+    Ok((temporal, *stride))
+}
+
+pub(super) fn stability(
+    mode: Subject,
+    subject: &Path,
+    reference: &Path,
+    roi: Option<&std::ffi::OsStr>,
+) -> Result<Value> {
+    let subject = directory(subject)?;
+    let reference = directory(reference)?;
+    let a = load(&subject).context("Subject capture")?;
+    let b = load(&reference).context("Reference capture")?;
+    let (temporal, stride) = stability_conditions(mode, &a, &b)?;
     let roi = Roi::parse(roi, a.size)?;
     let mut result = Metrics::new(roi);
     for (left, right) in a.frames.iter().zip(&b.frames) {
@@ -242,7 +252,7 @@ pub(super) fn stability(
         let right = luminance(&read_frame(&reference, right, b.size)?, b.size[0], roi, 2);
         result.frame(&left, &right);
     }
-    Ok(json!({
+    let mut comparison = json!({
         "version":1,"comparison":"stability","status":"compared",
         "channel_units":"linear_srgb_luminance","pixel_quantile_bin_width":1./4096.,
         "conditions":{"subject_size":a.size,"reference_size":b.size,"roi":roi.coordinates(),
@@ -254,7 +264,14 @@ pub(super) fn stability(
             "subject_temporal":temporal,"reference_temporal":null,
             "reference_filter":"2x2_box_linear_light"},
         "metrics":result.report()
-    }))
+    });
+    mode.label(
+        "stability",
+        &a.directory_sha256,
+        &b.directory_sha256,
+        &mut comparison,
+    );
+    Ok(comparison)
 }
 
 fn matched_frames(a: &Capture, b: &Capture) -> Result<()> {
@@ -603,6 +620,51 @@ fn summarize(histogram: &[u64]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn clip(size: [u32; 2], directory: &str) -> Capture {
+        let frames: Vec<_> = (0..2)
+            .map(|tick| {
+                json!({
+                    "camera":"walk","tick":tick,"file":format!("frame-{tick:04}.png"),
+                    "lens":{"fov":65},"pixels":"e".repeat(64)
+                })
+            })
+            .collect();
+        serde_json::from_value(json!({
+            "version":1,"size":size,"scene_sha256":"c".repeat(64),"directory_sha256":directory.repeat(64),
+            "binary":"d".repeat(64),"shader":"f".repeat(64),"look":{"cover_shader":"a".repeat(64)},
+            "plan":{"kind":"clip","camera":"walk","first":0,"count":2,"stride":1},"frames":frames,
+            "adapter":"device",
+            "renderer":{
+                "implementation":"taktvale-d3d12","compiler":{"name":"offline-dxc","output":"DXIL"},
+                "adapter":{"backend":"D3D12","name":"device","vendor":1,"device":2},
+                "scene_msaa":4,"target":{"kind":"offscreen","format":"Rgba8UnormSrgb",
+                    "srgb":true,"sample_count":1,"size":size}
+            }
+        })).unwrap()
+    }
+
+    #[test]
+    fn pack_stability_isolates_the_archive_change() {
+        let mut a = clip([1280, 720], "a");
+        let mut b = clip([2560, 1440], "A");
+        stability_conditions(Subject::Renderer, &a, &b).unwrap();
+        assert!(stability_conditions(Subject::Pack, &a, &b).is_err());
+        b.directory_sha256 = json!("b".repeat(64));
+        assert!(stability_conditions(Subject::Renderer, &a, &b).is_err());
+        stability_conditions(Subject::Pack, &a, &b).unwrap();
+        a.renderer.renderer["temporal"] = json!("wind-v1");
+        assert!(stability_conditions(Subject::Pack, &a, &b).is_err());
+        let a = clip([1280, 720], "a");
+        b.frames[1].lens["fov"] = json!(67);
+        assert!(stability_conditions(Subject::Pack, &a, &b).is_err());
+        let mut b = clip([2560, 1440], "b");
+        b.frames[1].tick += 1;
+        assert!(stability_conditions(Subject::Pack, &a, &b).is_err());
+        b = clip([2560, 1440], "b");
+        b.shader = json!("e".repeat(64));
+        assert!(stability_conditions(Subject::Pack, &a, &b).is_err());
+    }
+
     #[test]
     fn peak_reports_the_first_largest_rgb_change_in_row_order() {
         let mut p = Peak::default();

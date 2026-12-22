@@ -26,7 +26,7 @@ in place of `cook` in the [packer instructions](forest-pack.md#prepare-the-pack)
 The packer also accepts `compress PACK NEW_PACK`. Both read paths accept
 either version. Supply the new file in place of the old one to the
 [Windows player](fir-creek.md) or the [native kit builder](direct-forest.md).
-The kit builder checks the full file against the two
+The kit builder checks the full file against the
 [release pins](forest-pack.md#local-checks). It records the actual pin
 in `kit.json`. Keep captures and caches keyed by the corresponding
 directory digest.

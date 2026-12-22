@@ -33,8 +33,9 @@ fn main() -> Result<()> {
         [op, source, target] if op == "compress" => {
             write::compress(Path::new(source), Path::new(target))?
         }
-        [op, folder, target] if matches!(op.as_str(), "cook" | "cook-compressed") => {
+        [op, folder, target, options @ ..] if matches!(op.as_str(), "cook" | "cook-compressed") => {
             let src = sources::Sources::new(Path::new(folder))?;
+            let crowns = distant::Crowns::parse(options)?;
             let path = Path::new(target);
             let mut out = if op == "cook-compressed" {
                 write::Writer::compressed(path)?
@@ -43,11 +44,11 @@ fn main() -> Result<()> {
             };
             environment::bake(&src, &mut out)?;
             material::terrain(&src, &mut out)?;
-            library::bake(&src, &mut out)?;
+            library::bake(&src, &mut out, crowns)?;
             out.finish(path)?.summary()
         }
         _ => bail!(
-            "Expected list | fetch CACHE | verify CACHE | cook CACHE NEW_PACK | cook-compressed CACHE NEW_PACK | compress PACK NEW_PACK | check PACK"
+            "Expected list | fetch CACHE | verify CACHE | cook|cook-compressed CACHE NEW_PACK [sheets|bands|outline|branches] | compress PACK NEW_PACK | check PACK"
         ),
     };
     println!("{result}");
