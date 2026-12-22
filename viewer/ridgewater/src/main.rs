@@ -20,7 +20,10 @@ use camera::brief::Brief;
 mod grove;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod photo;
+mod session;
 mod terrain;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod viewfinder;
 
 fn bytes(path: &str, limit: usize) -> Result<Vec<u8>> {
     read_limited(Path::new(path), limit)
@@ -52,12 +55,15 @@ fn run(args: &[String]) -> Result<Value> {
             return Ok(json!({
                 "ok":true,"tool":"taktvale-ridgewater","photography":cfg!(all(windows,target_arch="x86_64")),
                 "observation":["reference PLAN SLOT START STOP NEW_FILE","inspect FILE","verify FILE","scout FILE TICK"],
+                "assignment":["practice FILE BRIEF STEPS [NEW_JOURNAL]","play FILE BRIEF NEW_JOURNAL [--resume STEPS]","preview FILE BRIEF STEPS NEW_PNG"],
+                "example_steps":serde_json::from_str::<Value>(include_str!("../examples/field-trip.json"))?,
+                "actions":["first","last","next","previous","change",{"seek":84},{"subject":2148008960u64},"track","cycle","back","orbit_left","orbit_right","higher","lower","wider","closer","reset","shutter","undo","restart"],
                 "planning":["compose FILE BRIEF","track FILE ID TICKS_CSV","check FILE SCRIPT [BRIEF]"],
                 "capture":["shoot FILE BRIEF NEW_DIRECTORY [--debug]","photo FILE SCRIPT NEW_DIRECTORY [--debug]"],
                 "review":["audit ALBUM [BRIEF]","compare ORIGINAL RETAKE"],
                 "brief":serde_json::from_str::<Value>(include_str!("../examples/river-bank.json"))?,
                 "kinds":["hart","hare","boar","traveller"],"motions":["rest","walk","flee"],
-                "limits":{"shots":[1,8],"radius_m":[1,37],"min_gap_ticks":[1,36000],"optional_brief_fields":["subject"],"optional_shot_fields":["from","through"]}
+                "limits":{"actions":session::LIMIT,"shots":[1,8],"radius_m":[1,37],"min_gap_ticks":[1,36000],"optional_brief_fields":["subject"],"optional_shot_fields":["from","through"]}
             }));
         }
         [op, dir, rest @ ..] if op == "audit" && rest.len() <= 1 => {
@@ -84,9 +90,7 @@ fn run(args: &[String]) -> Result<Value> {
         );
     }
     let [op, path, rest @ ..] = args else {
-        bail!(
-            "Expected reference PLAN SLOT START STOP NEW_FILE, inspect FILE, verify FILE, scout FILE TICK, compose FILE BRIEF, track FILE ID TICKS, check FILE SCRIPT [BRIEF], shoot FILE BRIEF NEW_DIRECTORY [--debug], photo FILE SCRIPT NEW_DIRECTORY [--debug], audit ALBUM [BRIEF] or compare ORIGINAL RETAKE"
-        );
+        bail!("Run taktvale-ridgewater --help for camera, viewfinder and replay commands");
     };
     let data = bytes(path, record::MAX_BYTES)?;
     let film = Recording::read(&data)?;
@@ -101,6 +105,27 @@ fn run(args: &[String]) -> Result<Value> {
                 "verified_against_plan":op=="verify","ticks":ticks}),
             )
         }
+        ("practice", [brief, input, args @ ..]) if args.len() <= 1 => {
+            let mut trip = session::Trip::start(&film, brief)?;
+            trip.replay(&trip.load(input)?)?;
+            if let [path] = args {
+                trip.save(Path::new(path), &data)?;
+            }
+            trip.report()
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        ("play", [brief, journal, flags @ ..]) => {
+            let trip = session::Trip::start(&film, brief)?;
+            viewfinder::play(trip, &data, Path::new(journal), flags)
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        ("preview", [brief, input, path]) => {
+            let mut trip = session::Trip::start(&film, brief)?;
+            trip.replay(&trip.load(input)?)?;
+            viewfinder::preview(&trip, Path::new(path))
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        ("play" | "preview", _) => bail!("The viewfinder requires Windows x64 and D3D12"),
         ("scout", [tick]) => camera::scout(&film, tick.parse()?),
         ("track", [id, ticks]) => Ok(serde_json::to_value(camera::track(
             &film,

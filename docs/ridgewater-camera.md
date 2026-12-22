@@ -11,7 +11,9 @@ what the host sent. Reference and received files carry different provenance.
 
 Use the [Ridgewater field kit](ridgewater-kit.md) to start with an
 assignment such as finding the same animal resting, walking and fleeing.
-The kit includes a recording and a complete camera plan.
+The kit includes a recording and a complete camera plan. The
+[viewfinder](ridgewater-viewfinder.md) lets you choose the moments and
+replay your controls.
 
 ## Make a field report
 

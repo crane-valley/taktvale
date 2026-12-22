@@ -1188,6 +1188,7 @@ dependencies = [
  "taktvale-action",
  "taktvale-bellback",
  "taktvale-d3d12",
+ "winit",
 ]
 
 [[package]]

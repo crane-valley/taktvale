@@ -16,6 +16,7 @@ taktvale-bellback = { path = "../bellback" }
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [[example]]
 name = "playkit"

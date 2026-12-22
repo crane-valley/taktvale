@@ -65,7 +65,7 @@ fn light(script: &Script, image: &Frame, tick: u32) -> Lighting {
     }
 }
 
-fn save(file: &Path, size: [u32; 2], image: &[u8]) -> Result<String> {
+pub(crate) fn save(file: &Path, size: [u32; 2], image: &[u8]) -> Result<String> {
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, size[0], size[1]);
@@ -80,13 +80,19 @@ fn save(file: &Path, size: [u32; 2], image: &[u8]) -> Result<String> {
     Ok(digest(&bytes))
 }
 
-struct District {
+pub(crate) struct District {
     chart: Chart,
-    stage: Stage,
+    pub(crate) stage: Stage,
     vertices: u32,
 }
 impl District {
-    fn open(chart: Chart, script: &Script, art: &Book, debug: bool) -> Result<Self> {
+    pub(crate) fn open(
+        chart: Chart,
+        script: &Script,
+        art: &Book,
+        debug: bool,
+        window: Option<std::sync::Arc<winit::window::Window>>,
+    ) -> Result<Self> {
         let ground = chart.district()?;
         let settings = Settings {
             sampling: if script.samples == 4 {
@@ -109,15 +115,14 @@ impl District {
         } else {
             Validation::Off
         };
-        let stage = Stage::offscreen_sampled(
-            script.size,
-            world,
-            Options {
-                validation,
-                ..Options::default()
-            },
-            settings,
-        )?
+        let options = Options {
+            validation,
+            ..Options::default()
+        };
+        let stage = match window {
+            Some(w) => Stage::window_sampled(w, script.size, world, options, settings)?,
+            None => Stage::offscreen_sampled(script.size, world, options, settings)?,
+        }
         .with_rig(&art.bytes, &art.spans().collect::<Vec<_>>())?;
         Ok(Self {
             stage,
@@ -125,7 +130,48 @@ impl District {
             vertices: ground.count(),
         })
     }
-    fn finish(mut self) -> Result<Value> {
+    pub(crate) fn relocate(&mut self, chart: Chart) -> Result<bool> {
+        if chart == self.chart {
+            return Ok(false);
+        }
+        let ground = chart.district()?;
+        self.stage.replace_valley(&ground.data, chart.origin)?;
+        self.chart = chart;
+        self.vertices = ground.count();
+        Ok(true)
+    }
+    pub(crate) fn draw<'a>(
+        &mut self,
+        script: &Script,
+        image: &'a Frame,
+        tick: u32,
+        overlay: &'a [u8],
+    ) -> Result<(stage::Frame<'a>, Pose<'a>, usize)> {
+        ensure!(image.chart == self.chart, "Field camera origin mismatch");
+        let view = stage::Frame {
+            light: light(script, image, tick),
+            actors: &image.models.data,
+            overlay,
+        };
+        let pose = Pose {
+            joints: &image.batch.poses,
+            tiles: &image.batch.tiles,
+        };
+        let mut feet = image.models.feet.clone();
+        feet.sort_by(|(a, _), (b, _)| {
+            (*a - image.focus)
+                .length()
+                .total_cmp(&(*b - image.focus).length())
+        });
+        let contacts = feet
+            .iter()
+            .take(16)
+            .map(|(p, r)| [p.0, p.1, p.2, r * 1.31])
+            .collect::<Vec<_>>();
+        self.stage.set_ground_contacts(&contacts)?;
+        Ok((view, pose, contacts.len()))
+    }
+    pub(crate) fn finish(&mut self) -> Result<Value> {
         let warnings = self.stage.finish()?;
         ensure!(
             warnings == 0,
@@ -160,34 +206,17 @@ pub(super) fn photograph(
     let summary = film.summary();
     for (i, cue) in script.cues.iter().enumerate() {
         let image = script.frame(film, cue, &art)?;
-        if current.as_ref().is_none_or(|r| r.chart != image.chart) {
-            if let Some(r) = current.take() {
-                passes.push(r.finish()?);
+        let district = match &mut current {
+            Some(district) => {
+                if district.chart != image.chart {
+                    passes.push(district.finish()?);
+                    district.relocate(image.chart)?;
+                }
+                district
             }
-            current = Some(District::open(image.chart, script, &art, debug)?);
-        }
-        let district = current.as_mut().unwrap();
-        let view = stage::Frame {
-            light: light(script, &image, cue.tick),
-            actors: &image.models.data,
-            overlay: &[],
+            None => current.insert(District::open(image.chart, script, &art, debug, None)?),
         };
-        let pose = Pose {
-            joints: &image.batch.poses,
-            tiles: &image.batch.tiles,
-        };
-        let mut feet = image.models.feet.clone();
-        feet.sort_by(|(a, _), (b, _)| {
-            (*a - image.focus)
-                .length()
-                .total_cmp(&(*b - image.focus).length())
-        });
-        let contacts = feet
-            .iter()
-            .take(16)
-            .map(|(p, r)| [p.0, p.1, p.2, r * 1.31])
-            .collect::<Vec<_>>();
-        district.stage.set_ground_contacts(&contacts)?;
+        let (view, pose, contacts) = district.draw(script, &image, cue.tick, &[])?;
         let pixels = district.stage.capture_posed(&view, pose)?;
         let timing = district.stage.timings().unwrap();
         let name = image_name(i, cue.tick);
@@ -196,7 +225,7 @@ pub(super) fn photograph(
         row["png_sha256"] = png.into();
         row["rgba_sha256"] = digest(&pixels).into();
         row["file"] = name.into();
-        row["ground_contacts"] = contacts.len().into();
+        row["ground_contacts"] = contacts.into();
         row["pass"] = passes.len().into();
         row["gpu_ns"] = json!({"pose":timing.pose_ns,"shadow":timing.shadow_ns,"scene":timing.scene_ns,"resolve":timing.resolve_ns});
         rows.push(row);

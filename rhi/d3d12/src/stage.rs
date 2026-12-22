@@ -410,17 +410,60 @@ impl Stage {
             resources: ManuallyDrop::new(resources),
         });
         if !world.is_empty() {
-            let inner = &mut stage.0;
-            let buffer = objects::mesh_buffer(&inner.platform.device, inner.queue.start()?, world)?;
-            let view = D3D12_VERTEX_BUFFER_VIEW {
-                BufferLocation: objects::address(&buffer),
-                SizeInBytes: world.len() as u32,
-                StrideInBytes: STRIDE,
-            };
-            inner.resources.world = Some((buffer, view));
-            inner.queue.submit()?;
+            stage.upload_world(world)?;
         }
         Ok(stage)
+    }
+
+    /// Stream a new valley district on the direct queue. Discard contact
+    /// positions with the old origin. Lamp shadow caches need a fixed world.
+    pub fn replace_valley(&mut self, vertices: &[u8], origin_m: [i32; 2]) -> Result<()> {
+        let r = &self.0.resources;
+        ensure!(
+            matches!(r.shading, Shading::Valley { .. }) && r.targets.lamp.is_none(),
+            "Expected a valley stage without a cached lamp"
+        );
+        ensure!(
+            !vertices.is_empty()
+                && vertices.len() <= 128 << 20
+                && vertices.len().is_multiple_of(3 * STRIDE as usize),
+            "Expected a nonempty valley triangle list within 128 MiB"
+        );
+        self.upload_world(vertices)?;
+        let r = &mut self.0.resources;
+        r.shading = Shading::Valley { origin_m };
+        r.contacts = Some([0; 256]);
+        Ok(())
+    }
+
+    fn upload_world(&mut self, world: &[u8]) -> Result<()> {
+        let Lifetime {
+            platform,
+            queue,
+            resources: r,
+        } = &mut self.0;
+        ensure!(r.usable, "Stage session interrupted");
+        let i = queue.index();
+        let sampling = r.targets.sampling;
+        let posed = r.posed[i];
+        retire(queue, platform, i, &mut r.timings, sampling, posed)?;
+        r.usable = false;
+        let slot = queue.start()?;
+        let buffer = objects::mesh_buffer(&platform.device, slot, world)?;
+        let view = D3D12_VERTEX_BUFFER_VIEW {
+            BufferLocation: objects::address(&buffer),
+            SizeInBytes: world.len() as u32,
+            StrideInBytes: STRIDE,
+        };
+        if let Some((prior, _)) = r.world.replace((buffer, view)) {
+            // The transfer's fence also covers every earlier draw of the
+            // previous buffer on this queue. Keep it alive through that fence.
+            slot.uploads.push(prior);
+        }
+        r.posed[i] = false;
+        queue.submit()?;
+        r.usable = true;
+        Ok(())
     }
 
     /// Attach immutable packed parts once. Each span gives the first index

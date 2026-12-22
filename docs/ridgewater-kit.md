@@ -9,12 +9,15 @@ observation with no editor or server.
 
 Extract the whole Windows x64 archive into a fresh private folder with
 write access. The included [guide](../viewer/examples/playkit/RIDGEWATER.md)
-covers the first shot and a retake. Each launcher checks a new album before
-opening its local `index.html`. Set `TAKTVALE_NO_OPEN=1` in a test harness
-to suppress both opening and pausing. Inspect the exit status.
+covers the first shot and a retake. Play the [viewfinder assignment](ridgewater-viewfinder.md)
+or make an automatic album. Launchers check each new album before opening
+its local `index.html`. Set `TAKTVALE_NO_OPEN=1` in a test harness to skip
+opening the album and pausing. Play still opens its game window unless
+running a hidden test. Inspect the exit status.
 
 | Launcher | Input | Task |
 | --- | --- | --- |
+| Play | `three-moments.json` | Pick your own shots and save a journal. |
 | Start | `river-bank.json` | Follow a hart through six moments on the bank. |
 | Short Trail | `three-moments.json` | Find the first rest, walk and flight of one hart. |
 | Retake | `camera.json` | Apply your lens or lighting changes to the initial six shots. |
@@ -138,11 +141,12 @@ The [packager](../viewer/examples/playkit/ridgewater.rs) builds the standalone
 executable with a static runtime, collects notices, creates a recording from
 the [shared route](../action/examples/ridgewater.json) and prepares the initial
 camera. It extracts and verifies the contents, runs the installed camera with
-the compiler variable removed, captures three frames, retakes one and checks
+the compiler variable removed, rehearses the field assignment, captures
+three frames, retakes one and checks
 the difference. Look for the ZIP and its SHA-256 file in `FieldKit/dist`.
 This exercises a local installation on the build machine. A fresh OS and
 other GPUs require separate testing.
 
 The Windows player needs D3D12 for capture. The source CLI can also
-compose, inspect, check, audit and compare on Linux without a GPU.
+practice, compose, inspect, check, audit and compare on Linux without a GPU.
 The PNG reader is confined to the field tool and adds no server requirement.
