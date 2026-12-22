@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "slam",
+  "anchor": "event",
+  "fps": 30,
+  "frames_before": 39,
+  "frames_after": 12,
+  "arc_degrees": 19,
+  "distance_change_m": 1.1
+}

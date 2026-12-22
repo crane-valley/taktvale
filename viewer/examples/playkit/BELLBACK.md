@@ -13,6 +13,9 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Journey.cmd` | Watch the party from the trailhead through the fight to the handoff. |
 | `Field Album.cmd` | Record the journey. Open `index.html` in the new Trail folder. |
 | `Motion.cmd` | Film the first hit. Open `index.html` in the new Motion folder to step through it. |
+| `Guardian.cmd` | Pause just before the guardian sweeps. |
+| `Sweep.cmd` | Film the head turn and bell swing. Open the new Sweep folder. |
+| `Slam.cmd` | Film the rising front legs and landing. Open the new Slam folder. |
 | `Gather.cmd` | Film the pickup. Open `index.html` in the new Pickup folder. |
 | `Play.cmd` | Take over one traveler with three autonomous teammates. |
 | `Host.cmd` | Open the two-seat lobby as P1. Run Partner or Join next. |
@@ -52,6 +55,28 @@ measured from that action. The harvest shot looks back a few inputs
 to show the resource before collection. To inspect a failed attempt,
 change one shot to event `end` with shift 0 and focus `player`. Even a
 save that stopped before the fight has a last recorded boundary.
+
+## Direct a guardian attack
+
+Open Guardian and press Space to watch the swing. In `guardian.json`,
+edit `guardian_motion.sweep` to change one head turn or the bell swing.
+Run Sweep and open the new folder's `index.html`. Use Anchor to see
+the first active tick, then step back to study the warning. Run Slam
+to examine the `crash` track. The shots follow the recorded attack even
+if you change its windup. These edits affect only the pose.
+
+Use phases `windup`, `active` and `recovery`, in order. Each track
+accepts up to 16 keys. Choose a whole percent from 0 through 100.
+Leave the start of windup and end of recovery free. The end of one
+phase and the start of the next are the same instant. At each key set
+any of `turn_deg` (±30), `pitch_deg` (±18), `jaw_deg` (±24), `bell_deg`
+(±20) and `lift_percent` (±100). Other offsets return to zero at that key.
+Omit the section to compare with the original performance.
+
+```powershell
+.\taktvale-bellback.exe --brief cold-signal.json --scene guardian.json inspect gather-force
+.\taktvale-bellback.exe --brief cold-signal.json --scene guardian.json clip-plan slam.json
+```
 
 ## Film a short action
 

@@ -25,6 +25,11 @@ button:enabled:hover{border-color:var(--light)}button:disabled{opacity:.55;curso
 :focus-visible{outline:3px solid white;outline-offset:3px}
 footer{margin-top:18px;border-top:1px solid var(--line);padding-top:14px;font-size:.85rem;color:var(--dim)}
 a{color:var(--ink);text-underline-offset:3px}a:hover{color:var(--light)}
+#phases{display:flex;height:5px;gap:1px;margin:0 8px;border-radius:2px;overflow:hidden}
+#phases span{flex:1;background:var(--line)}
+#phases .windup{background:var(--light)}#phases .active{background:#ff897c}#phases .recovery{background:#87cbb8}
+#motion .strip{margin:10px 0;gap:4px 22px;font:.84rem/1.45 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#phase{color:var(--ink);text-transform:capitalize}#phase.active{color:#ffa093}#phase.recovery{color:#98ebd1}#phase.windup{color:var(--light)}
 [hidden]{display:none}
 @media(max-width:560px){.actions{gap:6px}.deck .actions{display:grid;grid-template-columns:1fr 1fr;width:100%}#pin{grid-area:1 / 2}button{padding:9px}.deck{align-items:start;flex-direction:column}.flag{font-size:.68rem}}
 </style>
@@ -37,6 +42,10 @@ a{color:var(--ink);text-underline-offset:3px}a:hover{color:var(--light)}
 <div class="strip"><span>@FPS@ fps &nbsp; / &nbsp; @TICKS@ ticks per step</span><output id="read" aria-live="off">Boundary @AT@</output></div>
 <section id="controls" aria-label="Replay" hidden>
 <div class="track"><input id="scrub" type="range" aria-label="Frame" min="0" max="@LAST@" value="@MARK@"></div>
+<div id="motion" hidden>
+<div id="phases" aria-hidden="true"></div>
+<div class="strip"><span id="phase"></span><span id="pose"></span></div>
+</div>
 <div class="deck">
 <div class="actions"><button id="play">Play all</button><button id="prev">Previous</button><button id="next">Next</button><button id="pin">Anchor</button></div>
 <span id="counter" class="tag"></span>
@@ -52,6 +61,15 @@ a{color:var(--ink);text-underline-offset:3px}a:hover{color:var(--light)}
 const get = id => document.getElementById(id);
 const last = @LAST@, anchor = @MARK@, at = @AT@, ticks = @TICKS@;
 const frame = get("frame"), play = get("play"), scrub = get("scrub");
+const poses = @POSES@;
+if (poses) {
+  get("motion").hidden = false;
+  for (const pose of poses) {
+    const mark = document.createElement("span");
+    if (pose) mark.className = pose[1];
+    get("phases").append(mark);
+  }
+}
 let current = anchor, start = 0, pending = 0;
 function show(index) {
   current = Math.max(0, Math.min(index, last));
@@ -61,6 +79,12 @@ function show(index) {
   if (frame.getAttribute("src") !== file) frame.src = file;
   frame.alt = "Recorded view of @SHOT@ at boundary " + (at + delta);
   scrub.value = current;
+  if (poses) {
+    const p = poses[current];
+    get("phase").className = p ? p[1] : "";
+    get("phase").textContent = p ? p[0]+" · "+p[1]+" · Tick "+p[2]+" / "+p[3] : "No keyed pose";
+    get("pose").textContent = p ? "Offsets · Turn "+p[4].toFixed(1)+"° · Pitch "+p[5].toFixed(1)+"° · Jaw "+p[6].toFixed(1)+"° · Bell "+p[7].toFixed(1)+"° · Lift "+p[8].toFixed(1)+"%" : "";
+  }
   get("counter").textContent = "Frame " + (current + 1) + " / " + (last + 1);
   get("read").textContent = "Boundary " + (at + delta) + " · " + (delta === 0 ? "anchor" : (delta > 0 ? "+" : "") + delta + " ticks");
   get("prev").disabled = current === 0;

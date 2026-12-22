@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "sweep",
+  "anchor": "event",
+  "fps": 30,
+  "frames_before": 35,
+  "frames_after": 40,
+  "arc_degrees": -26,
+  "distance_change_m": 0.75
+}

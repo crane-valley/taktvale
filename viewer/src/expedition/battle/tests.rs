@@ -211,7 +211,7 @@ fn live_guardian_tracks_all_crown_positions_and_rests_after_defeat() -> Result<(
         let hunt = game.timeline.hunt();
         let boss = hunt.state().boss;
         let mut mesh = crate::mesh::Mesh::default();
-        beast::draw(&mut mesh, hunt, tick, true);
+        beast::draw(&mut mesh, hunt, tick, true, Default::default());
         assert_eq!(mesh.draws.len(), 29);
         for d in &mesh.draws {
             let p = d.point(V::default());

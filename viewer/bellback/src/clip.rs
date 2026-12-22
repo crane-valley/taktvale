@@ -147,9 +147,13 @@ impl Plan {
                 trip.step(cmd).map_err(anyhow::Error::msg)?;
             }
             views.push((t, camera));
-            frames.push(json!({"index":i,"file":filename(i as usize),"boundary":t,
+            let mut frame = json!({"index":i,"file":filename(i as usize),"boundary":t,
                 "offset_ticks":i64::from(t)-i64::from(at),"camera":camera,
-                "stage":trip.game().state().stage,"state":trip.game().digest(),"trace":trip.game().trace()}));
+                "stage":trip.game().state().stage,"state":trip.game().digest(),"trace":trip.game().trace()});
+            if let Some(score) = &scene.guardian_motion {
+                frame["guardian_motion"] = json!(score.sample(trip.game()));
+            }
+            frames.push(frame);
         }
         let inputs = [
             ("save.json", serde_json::to_vec(&take.tape)?),

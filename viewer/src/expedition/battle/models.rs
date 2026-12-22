@@ -61,6 +61,15 @@ pub(super) fn update(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct GuardianPose {
+    pub turn_deg: f32,
+    pub pitch_deg: f32,
+    pub jaw_deg: f32,
+    pub bell_deg: f32,
+    pub lift_percent: f32,
+}
+
 #[derive(Default)]
 pub struct Encounter {
     stride: [f32; 4],
@@ -84,6 +93,17 @@ impl Encounter {
         );
     }
     pub fn compose(&self, h: &Hunt, slot: usize, mode: Mode, markers: bool) -> Mesh {
+        self.compose_with_pose(h, slot, mode, markers, GuardianPose::default())
+    }
+
+    pub fn compose_with_pose(
+        &self,
+        h: &Hunt,
+        slot: usize,
+        mode: Mode,
+        markers: bool,
+        pose: GuardianPose,
+    ) -> Mesh {
         Team {
             hunt: h,
             slot,
@@ -91,7 +111,7 @@ impl Encounter {
             effects: &self.effects,
             stride: self.stride,
         }
-        .compose(mode, markers)
+        .compose(mode, markers, pose)
     }
 }
 pub(super) fn stride(old: f32, step: f32) -> f32 {
@@ -109,7 +129,7 @@ pub(super) struct Team<'a> {
     pub(super) slot: usize,
 }
 impl Team<'_> {
-    pub(super) fn compose(&self, mode: Mode, markers: bool) -> Mesh {
+    pub(super) fn compose(&self, mode: Mode, markers: bool, pose: GuardianPose) -> Mesh {
         let mut m = Mesh::default();
         let h = self.hunt;
         let tick = h.state().tick.saturating_sub(1);
@@ -143,7 +163,7 @@ impl Team<'_> {
             volume(&mut m, zones.shell, 0x76d4e9);
             volume(&mut m, zones.crown, AMBER);
         } else {
-            beast::draw(&mut m, h, tick, flash(ADVERSARY));
+            beast::draw(&mut m, h, tick, flash(ADVERSARY), pose);
         }
         for (i, member) in state.members.iter().enumerate() {
             let p = units(member.body.feet().world());

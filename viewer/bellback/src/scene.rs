@@ -153,6 +153,8 @@ pub struct Scene {
     pub sparks: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pickup: Option<taktvale_bellback::journey::pickup::Style>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guardian_motion: Option<crate::motion::Score>,
     pub camera: Camera,
     pub lighting: Light,
     pub shots: Vec<Shot>,
@@ -186,6 +188,13 @@ impl Scene {
         if let Some(style) = scene.pickup {
             ensure!(scene.expedition, "Pickup motion requires an expedition");
             style.check()?;
+        }
+        if let Some(score) = &scene.guardian_motion {
+            score.check()?;
+            ensure!(
+                serde_json::to_vec_pretty(&scene)?.len() <= 16384,
+                "Expanded motion scene exceeds the exported 16 KiB scene budget"
+            );
         }
         let light = scene.lighting;
         let [x, y, z] = light.toward_sun;

@@ -1,4 +1,4 @@
-use super::{aim, units};
+use super::{aim, models::GuardianPose, units};
 use crate::{math::*, mesh::*, rig::Draw};
 use std::f32::consts::PI;
 use taktvale_action::hunt::{Hunt, Pattern};
@@ -248,7 +248,7 @@ impl Guardian {
     }
 }
 
-pub fn draw(m: &mut Mesh, hunt: &Hunt, tick: u32, flash: bool) {
+pub fn draw(m: &mut Mesh, hunt: &Hunt, tick: u32, flash: bool, pose: GuardianPose) {
     let boss = hunt.state().boss;
     let t = tick as f32 / 60.;
     let down = boss.hp == 0;
@@ -257,13 +257,23 @@ pub fn draw(m: &mut Mesh, hunt: &Hunt, tick: u32, flash: bool) {
         && !down
     {
         let p = hunt.pattern(c.index);
-        Motion::cue(
+        let mut motion = Motion::cue(
             p.kind,
             tick.saturating_sub(c.start),
             p.windup,
             p.active,
             p.recovery,
-        )
+        );
+        if pose != GuardianPose::default() {
+            motion.turn += pose.turn_deg.to_radians();
+            motion.pitch += pose.pitch_deg.to_radians();
+            motion.ring += pose.bell_deg.to_radians();
+            if pose.jaw_deg != 0. {
+                motion.mouth = (motion.mouth + pose.jaw_deg.to_radians()).clamp(0., 0.95);
+            }
+            motion.rear = (motion.rear + pose.lift_percent / 100.).clamp(0., 1.);
+        }
+        motion
     } else {
         Motion::default()
     };
