@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "cues": [
+    { "seat": 1, "start": 97, "end": 157, "look": "hearth", "face": "smile", "gesture": "warm" },
+    { "seat": 2, "start": 97, "end": 157, "look": "seat1", "face": "rest", "gesture": "warm" },
+    { "seat": 3, "start": 97, "end": 157, "look": "hearth", "face": "worry", "gesture": "warm" },
+    { "seat": 4, "start": 97, "end": 157, "look": "fox", "face": "joy", "gesture": "cheer" },
+    { "seat": 1, "start": 160, "end": 205, "look": "camera", "face": "smile", "gesture": "wave" },
+    { "seat": 2, "start": 164, "end": 201, "look": "camera", "face": "joy", "gesture": "cheer" },
+    { "seat": 3, "start": 160, "end": 201, "look": "fox", "face": "worry" },
+    { "seat": 4, "start": 160, "end": 201, "look": "hearth", "face": "rest", "gesture": "warm" }
+  ]
+}

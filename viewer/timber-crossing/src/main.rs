@@ -1,4 +1,5 @@
 //! Play, inspect and retake the same accepted four-seat recording.
+mod acting;
 mod actors;
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod controls;
@@ -38,7 +39,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | init NEW_DIRECTORY [--cedar] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -63,6 +64,7 @@ enum Mode {
 
 struct Launch {
     scene: Scene,
+    acting: acting::Acting,
     mode: Mode,
     party: Option<party::Room>,
     source: Source,
@@ -109,6 +111,7 @@ impl Launch {
         let mut background_fps = None;
         let mut seat: Option<u8> = None;
         let mut save = None;
+        let mut acting = None;
         let (mut resume, mut debug, mut warp, mut path, mut clean) =
             (false, false, false, false, false);
         let mut focus = None;
@@ -193,6 +196,7 @@ impl Launch {
                         _ => bail!("Choose hd, 1080 or 4k"),
                     })
                 }
+                "--acting" => acting = Some(next(&mut args)?),
                 "--resume" => resume = true,
                 "--debug" => debug = true,
                 "--warp" => warp = true,
@@ -385,8 +389,13 @@ impl Launch {
         if let Mode::Shot(_, dest) = &mode {
             fresh(dest, "png")?;
         }
+        let acting = match acting {
+            Some(path) => acting::Acting::read(&input(path, acting::MAX_BYTES)?, source.mission())?,
+            None => acting::Acting::default(),
+        };
         Ok(Self {
             scene,
+            acting,
             mode,
             party,
             source,
@@ -459,13 +468,16 @@ fn report(
     game: &Session<'_>,
     scene: &Scene,
     world: &mesh::Mesh,
-    actors: &mesh::Mesh,
+    actors: &actors::Cast,
 ) -> Result<Value> {
     let lens = scene.lens(game, scene.size);
     let at = |p| lens.screen(session::metres(p, scene::origin(game)), scene.size);
     let mut report = json!({"version":1,"session":game.report()?,"origin":scene::origin(game),"camera":lens.report(),
         "size":scene.size,"scene":scene,"players_px":game.world.state.players.map(at),"fox_px":at(game.world.state.creature),
         "world_triangles":world.data.len()/120,"actor_triangles":actors.data.len()/120});
+    if actors.poses.iter().any(Option::is_some) {
+        report["poses"] = json!(actors.poses);
+    }
     if let Some(rule) = game.world.survival {
         report["hearth_px"] = json!(at(rule.hearth));
         report["survival"] = json!(rule);
@@ -486,11 +498,7 @@ fn execute(args: &[String]) -> Result<Value> {
     if let [command, dest, extra @ ..] = args
         && command == "init"
     {
-        ensure!(
-            extra.is_empty() || extra == ["--cedar"],
-            "Use init NEW_DIRECTORY [--cedar]"
-        );
-        return project::create(Path::new(dest), !extra.is_empty());
+        return project::create(Path::new(dest), extra);
     }
     if args.len() == 1 {
         match args[0].as_str() {
@@ -498,6 +506,7 @@ fn execute(args: &[String]) -> Result<Value> {
             "hearth" => return Ok(serde_json::from_str(HEARTH)?),
             "cedar" => return Ok(serde_json::from_str(CEDAR)?),
             "schema" => return Ok(taktvale_action::crossing::schema::schema()),
+            "acting-schema" => return Ok(acting::schema()),
             "scene" => return Ok(serde_json::from_str(scene::DEFAULT)?),
             "--help" | "-h" => return Ok(json!({"usage":USAGE})),
             _ => {}
@@ -524,7 +533,7 @@ fn execute(args: &[String]) -> Result<Value> {
     let game = Session::open(&config.source, tick, config.resume, config.host)?;
     let world = field::landscape(&config.scene, &game)?;
     if let Mode::Probe(_) = config.mode {
-        let actors = actors::draw(&game, None, config.scene.path);
+        let actors = config.cast(&game, &config.scene, None);
         let mut result = report(&game, &config.scene, &world, &actors)?;
         let overlay = hud::draw(&game, &config.scene, None, true);
         result["overlay_triangles"] = json!(overlay.data.len() / 120);

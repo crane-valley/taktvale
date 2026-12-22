@@ -1,6 +1,6 @@
 use super::{finish, lighting, options, world};
 use crate::{
-    Launch, Mode, actors,
+    Launch, Mode,
     controls::{Clock, Input},
     finish_session, finish_take, hud,
     mesh::Mesh,
@@ -374,7 +374,7 @@ impl App<'_> {
                 self.step()?;
             }
         }
-        let actors = actors::draw(&self.game, self.input.seat, self.scene.path);
+        let actors = self.config.cast(&self.game, &self.scene, self.input.seat);
         let overlay = hud::with_party(
             &self.game,
             &self.scene,
@@ -612,7 +612,7 @@ fn drive<'a>(config: &'a Launch, app: &mut App<'a>, completed: &mut Option<Outco
 }
 
 fn final_report(app: &mut App<'_>) -> Result<Value> {
-    let actors = actors::draw(&app.game, app.input.seat, app.scene.path);
+    let actors = app.config.cast(&app.game, &app.scene, app.input.seat);
     let mut result = report(&app.game, &app.scene, &app.land, &actors)?;
     result["graphics"] = finish(
         &mut app.view.as_mut().context("Missing display")?.stage,

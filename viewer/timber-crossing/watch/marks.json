@@ -1,0 +1,6 @@
+[
+  { "seat": 1, "job": "move", "xz": [6400, 21952], "radius": 520 },
+  { "seat": 2, "job": "move", "xz": [-3712, 27800], "radius": 520 },
+  { "seat": 3, "job": "move", "xz": [480, 18176], "radius": 520 },
+  { "seat": 4, "job": "move", "xz": [-4800, 22656], "radius": 520 }
+]

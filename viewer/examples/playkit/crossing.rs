@@ -10,7 +10,16 @@ const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee
 const RELAY_TRACE: &str = "1a66f434e034f3c8af709865c06de00b28d39a994830c491067ce49738140847";
 const CEDAR_TRACE: &str = "57435b54c4ca3609c9cd7e8d162c8aff89c224f8ab4dbe2c9e90a02b458b41dd";
 const COMPOSED_TRACE: &str = "822b1c4cc60bb86c3ba9f04772af16b25d8c858a8cda48da54891cd37aa159f9";
-const SHORTCUTS: [(&str, &str); 11] = [
+const WATCH_TRACE: &str = "fe3443cd20c10ec6886b8edb6996182365d9adf67afbf720b65a11f2ab7ad087";
+const SHORTCUTS: [(&str, &str); 13] = [
+    (
+        "Hollow Watch",
+        "play --project Watch --acting Watch/acting.json --start 110 --save Watch-%RANDOM%-%RANDOM%.json",
+    ),
+    (
+        "Wave Photo",
+        "shot 172 Wave-%RANDOM%-%RANDOM%.png --plan Watch/plan.json --scene Watch/portrait.json --acting Watch/acting.json --samples 4 --clean",
+    ),
     (
         "Watch Team",
         "play --plan Team.json --scene Cedar/scene.json --save Team-%RANDOM%-%RANDOM%.json",
@@ -143,6 +152,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         compiled["success"] == true && compiled["trace_sha256"] == COMPOSED_TRACE,
         "Unexpected team guide"
     );
+    let (watch, circle) = starter(stage, "Watch", &["--watch"], WATCH_TRACE, 110)?;
     for (name, args) in SHORTCUTS {
         fs::write(stage.join(format!("{name}.cmd")), script(args))?;
     }
@@ -151,7 +161,8 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "hearth":{"plan":"hearth.json","scene":"dusk.json"},
         "project":project,"survey":survey["svg"],
         "cedar":{"project":cedar,"survey":loads["svg"]},
-        "composition":{"brief":"Tasks.json","plan":"Team.json","trace_sha256":COMPOSED_TRACE}
+        "composition":{"brief":"Tasks.json","plan":"Team.json","trace_sha256":COMPOSED_TRACE},
+        "watch":{"project":watch,"survey":circle["svg"],"acting":"Watch/acting.json","portrait":"Watch/portrait.json"}
     }))
 }
 
@@ -223,6 +234,36 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && built["plan_sha256"] == replay["plan_sha256"]
             && built["trace_sha256"] == replay["trace_sha256"],
         "Installed team assignments did not reproduce the recorded turns"
+    );
+    let watch = query(&["compose", "Watch/tasks.json"])?;
+    let group = query(&[
+        "probe",
+        "110",
+        "--project",
+        "Watch",
+        "--acting",
+        "Watch/acting.json",
+    ])?;
+    let portrait = query(&[
+        "probe",
+        "172",
+        "--plan",
+        "Watch/plan.json",
+        "--scene",
+        "Watch/portrait.json",
+        "--acting",
+        "Watch/acting.json",
+    ])?;
+    let guide = query(&["probe", "172", "--project", "Watch"])?;
+    ensure!(
+        watch["trace_sha256"] == WATCH_TRACE
+            && group["poses"][0]["gesture"] == "warm"
+            && portrait["poses"][0]["gesture"] == "wave"
+            && portrait["poses"][0]["reach"] == 1.0
+            && portrait["poses"][1]["face"] == "joy"
+            && portrait["session"] == guide["session"]
+            && guide.get("poses").is_none(),
+        "Unexpected watch performance"
     );
     let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
     let full = demo(&["probe", "180"])?;

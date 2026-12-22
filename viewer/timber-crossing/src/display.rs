@@ -115,7 +115,7 @@ fn profile(config: &Launch, mut game: Session<'_>, land: Mesh, count: u32) -> Re
         if i > 0 {
             game.step(None)?;
         }
-        let actors = actors::draw(&game, None, scene.path);
+        let actors = config.cast(&game, scene, None);
         let overlay = hud::draw(&game, scene, None, true);
         let frame = Frame {
             light: lighting(&game, scene),
@@ -143,7 +143,7 @@ fn capture(
     game: &Session<'_>,
     scene: &Scene,
     land: &Mesh,
-    actors: &Mesh,
+    actors: &actors::Cast,
     overlay: &Mesh,
 ) -> Result<(Vec<u8>, Value)> {
     let mut stage = Stage::offscreen_sampled(
@@ -162,7 +162,7 @@ fn capture(
 
 fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
     let scene = &config.scene;
-    let actors = actors::draw(game, None, scene.path);
+    let actors = config.cast(game, scene, None);
     let overlay = hud::draw(game, scene, None, true);
     ensure!(overlay.data.is_empty(), "Coverage requires a clean capture");
     let mut result = report(game, scene, land, &actors)?;
@@ -206,7 +206,7 @@ pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Valu
     }
     if let Mode::Shot(_, path) = &config.mode {
         let scene = &config.scene;
-        let actors = actors::draw(&game, None, scene.path);
+        let actors = config.cast(&game, scene, None);
         let overlay = hud::draw(&game, scene, None, true);
         let (pixels, graphics) = capture(config, &game, scene, &land, &actors, &overlay)?;
         let mut result = report(&game, scene, &land, &actors)?;

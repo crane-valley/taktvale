@@ -1,6 +1,9 @@
 use crate::{
+    Launch,
+    acting::Pose,
     figures,
     mesh::{GLOW, Mesh, PLANT, WOOD},
+    scene::Scene,
     scene::origin,
     session::{Session, centre, metres},
     structures,
@@ -48,7 +51,28 @@ fn motes(mesh: &mut Mesh, c: V, time: f32) {
     }
 }
 
+pub struct Cast {
+    pub data: Vec<u8>,
+    pub poses: [Option<Pose>; 4],
+}
+
+impl Launch {
+    pub fn cast(&self, game: &Session<'_>, scene: &Scene, seat: Option<u8>) -> Cast {
+        let poses = self.acting.sample(game, scene);
+        let mesh = posed(game, seat, scene.path, &poses);
+        Cast {
+            data: mesh.data,
+            poses,
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
+    posed(game, seat, show_path, &[None; 4])
+}
+
+fn posed(game: &Session<'_>, seat: Option<u8>, show_path: bool, poses: &[Option<Pose>; 4]) -> Mesh {
     let mut mesh = Mesh::default();
     let world = &game.world;
     let state = &world.state;
@@ -132,7 +156,10 @@ pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
             &mut mesh,
             i as u8 + 1,
             here,
-            m.yaw,
+            poses[i].unwrap_or(Pose {
+                yaw: m.yaw,
+                ..Pose::default()
+            }),
             m.gait(t),
             m.work(t),
             carried,
