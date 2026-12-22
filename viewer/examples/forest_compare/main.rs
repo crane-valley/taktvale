@@ -1,4 +1,5 @@
 mod experiment;
+mod gallery;
 mod images;
 mod scenario;
 mod stability;
@@ -28,7 +29,24 @@ fn main() -> Result<()> {
                 },
                 Path::new(base),
                 Path::new(other),
-                extra.first().map(Path::new),
+                extra
+                    .first()
+                    .map(|path| images::Output::Heatmaps(Path::new(path))),
+            )
+        }
+        [cmd, base, other, dir, labels @ ..] if cmd == "gallery" || cmd == "pack-gallery" => {
+            images::compare(
+                if cmd == "pack-gallery" {
+                    Subject::Pack
+                } else {
+                    Subject::Renderer
+                },
+                Path::new(base),
+                Path::new(other),
+                Some(images::Output::Gallery(
+                    Path::new(dir),
+                    gallery::Labels::parse(labels)?,
+                )),
             )
         }
         [cmd, subject, reference, roi @ ..]
@@ -55,7 +73,7 @@ fn main() -> Result<()> {
             Path::new(other),
         ),
         _ => bail!(
-            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability|pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H]"
+            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | gallery|pack-gallery BASE_DIR OTHER_DIR NEW_DIR [BASE_LABEL OTHER_LABEL] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability|pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H]"
         ),
     }?;
     let mut output = std::io::stdout().lock();

@@ -1,0 +1,167 @@
+* { box-sizing: border-box }
+:root {
+  color-scheme: light;
+  --ink: #1c3028;
+  --fir: #16634c;
+  --rule: #d9ded7;
+  --muted: #58685f;
+  --lime: #d6f390;
+  --paper: #fff;
+  font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: #f5f6f1;
+  color: var(--ink);
+}
+body, h1, h2, p, dl, dd { margin: 0 }
+a { text-decoration: none; color: inherit }
+a:focus-visible, label:focus-visible, .stage:focus-visible {
+  outline: 3px solid #ed8830;
+  outline-offset: -3px;
+}
+header, .brand, .heading, .meta, nav, .row, .modes, .inputs a, dl div,
+.detail h2, .code, .match { display: flex; align-items: center }
+header, main {
+  width: min(100% - 6vw, 1640px);
+  margin: auto;
+}
+header { height: 70px; gap: 24px; border-bottom: 1px solid var(--rule) }
+.brand { font-size: 21px; font-weight: 680; letter-spacing: -.9px; gap: 10px }
+.brand svg { color: var(--fir) }
+.path { border-left: 1px solid #c2ccc2; padding-left: 22px; color: var(--muted) }
+.path span, .meta span { padding-inline: 10px; opacity: .65 }
+.json { margin-left: auto; font-size: 14px; font-weight: 600 }
+.json span { padding-left: 6px }
+.json:hover, .row a:hover, .inputs a:hover { text-decoration: underline }
+.heading { padding: 23px 0 19px; gap: 17px; flex-wrap: wrap }
+h1 { font-size: clamp(28px, 2.3vw, 38px); line-height: 1.15; letter-spacing: -.04em; overflow-wrap: anywhere }
+.meta, footer, dt, .coord { color: var(--muted) }
+nav { margin-left: auto; gap: 13px }
+nav a, nav > span {
+  display: grid; place-items: center; width: 36px; height: 36px;
+  border-radius: 50%; font-size: 20px; border: 1px solid #ccd4cc;
+}
+nav b { min-width: 48px; text-align: center }
+nav > span { opacity: .35 }
+nav b span { font-weight: 400; color: var(--muted) }
+nav a:hover { color: white; background: var(--fir) }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 24vw, 360px); gap: clamp(20px, 2.2vw, 38px) }
+.review, .samples a { min-width: 0 }
+.image, aside { border-radius: 14px; overflow: hidden }
+.image { position: relative; color: white; background: #142520 }
+.image input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.stage { overflow: auto; max-height: 75vh; overscroll-behavior: contain }
+.pair { position: relative; isolation: isolate; overflow: hidden; width: 100%; margin: auto }
+.pair img { display: block; height: auto; width: 100% }
+.pair .other, .pair .diff { position: absolute; inset: 0; visibility: hidden }
+#split:checked ~ .stage .other, #b:checked ~ .stage .other,
+#delta:checked ~ .stage .diff { visibility: visible }
+#split:checked ~ .stage .other { clip-path: inset(0 0 0 50%) }
+#split:checked ~ .stage .pair::after {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
+  background: white; box-shadow: 1px 0 2px #102a2280;
+}
+#zoom:checked ~ .stage .pair { width: var(--width) }
+.pin {
+  position: absolute; pointer-events: none; width: 30px; height: 30px; display: none;
+  border: 2px solid var(--lime); border-radius: 50%; transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px #102a22, inset 0 0 0 1px #102a22;
+}
+#pin:checked ~ .stage .pin { display: block }
+#pin:checked ~ .stage .tag { visibility: hidden }
+.tag {
+  max-width: calc(50% - 22px); overflow-wrap: anywhere;
+  display: none; position: absolute; top: 15px; padding: 3px 10px; font-size: 13px;
+  border: 1px solid #ffffff65; border-radius: 6px; background: #0d221adc; font-weight: 650;
+}
+.left { left: 16px }
+.right { right: 16px }
+#split:checked ~ .stage .tag, #a:checked ~ .stage .left, #b:checked ~ .stage .right { display: block }
+.modes { gap: 4px; flex-wrap: wrap; padding: 11px 15px }
+.modes label {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
+  font-size: 14px; font-weight: 550; color: #d2ded7; border-radius: 7px; cursor: pointer;
+}
+.modes label:hover { background: #2c4339 }
+.modes label:last-child { margin-left: auto }
+.modes b { font-size: .8em; font-weight: 600; border-radius: 3px; border: 1px solid; padding: 0 4px }
+.icon { width: 16px; height: 13px; border: 1px solid; border-radius: 2px; background: linear-gradient(90deg, currentColor 49%, transparent 50%) }
+#split:checked ~ .modes [for=split], #a:checked ~ .modes [for=a],
+#b:checked ~ .modes [for=b], #delta:checked ~ .modes [for=delta],
+#pin:checked ~ .modes [for=pin], #zoom:checked ~ .modes [for=zoom] { background: var(--lime); color: #163225 }
+#split:focus-visible ~ .modes [for=split], #a:focus-visible ~ .modes [for=a],
+#b:focus-visible ~ .modes [for=b], #delta:focus-visible ~ .modes [for=delta],
+#pin:focus-visible ~ .modes [for=pin], #zoom:focus-visible ~ .modes [for=zoom] { outline: 3px solid #ffd0a0; outline-offset: 1px }
+.legend { display: none; padding: 0 18px 15px; font-size: 13px }
+#delta:checked ~ .legend { display: block }
+.legend i { display: inline-block; width: 64px; margin-inline: 6px; height: 8px; background: linear-gradient(90deg, #000, #ff4000 25%, #ff0) }
+.row, .detail h2, dl div { justify-content: space-between; gap: 8px }
+h2 { font-size: 16px; letter-spacing: -.02em; font-weight: 650 }
+.strip { padding: 22px 0 0 }
+.row a, .map { color: var(--fir); font-size: 13px; font-weight: 600 }
+.track { display: flex; gap: 3px; height: 56px; padding-top: 10px; overflow-x: auto }
+.track a {
+  min-width: 12px; flex: 1; display: flex; align-items: end;
+  background: #e5eae3; border-radius: 3px; overflow: hidden;
+}
+.track span { width: 100%; background: #a9c6b6; border-radius: 3px 3px 0 0 }
+.track a:hover { background: #d7e3cf }
+.track a:hover span { background: #598e75 }
+.track a[aria-current=page] { box-shadow: inset 0 0 0 2px var(--fir) }
+.track a[aria-current=page] span { background: var(--fir) }
+aside { background: var(--paper); padding: 22px; border: 1px solid var(--rule); align-self: start }
+aside section { border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 18px }
+dl { margin-top: 11px }
+dl div { padding: 5px 0 }
+dd, strong { font-weight: 650 }
+.detail strong { color: var(--fir) }
+.samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; gap: 10px }
+.crop { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: #edf2ed }
+.crop img { position: absolute; width: var(--img-w); height: auto; top: var(--img-y); left: var(--img-x); image-rendering: pixelated }
+.crop::after {
+  content: ""; width: 11px; height: 11px; box-shadow: 0 0 0 1px #192419; border: 2px solid var(--lime);
+  position: absolute; top: var(--y); left: var(--x); transform: translate(-50%,-50%);
+}
+.code { gap: 5px; margin-top: 7px; font-size: 12px; letter-spacing: -.03em; white-space: nowrap }
+.code b { text-transform: uppercase }
+.code i { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 1px solid #0002 }
+.coord, footer { font-size: 13px }
+.coord { margin-top: 9px }
+.match { flex-direction: column; text-align: center; gap: 6px; padding: 16px }
+.match span { color: var(--fir); font-size: 31px }
+.inputs h2 { margin-bottom: 8px }
+.inputs a { padding: 5px 0; gap: 9px; font-size: 14px }
+.inputs a span { min-width: 0; overflow-wrap: anywhere }
+.inputs b { font-size: 12px; padding: 2px 7px; background: #e8efe9; border-radius: 4px; color: var(--fir) }
+code { font-family: Consolas, monospace; margin-left: auto; font-size: 13px }
+.inputs .map { padding-bottom: 0; margin-top: 6px }
+footer { padding: 22px 0 30px }
+@media(max-width:1000px) {
+  .workspace { grid-template-columns: minmax(0,1fr) }
+  aside { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 32px }
+  aside > h2, dl, .inputs { grid-column: 1 }
+  .detail { grid-column: 2; grid-row: 1 / span 3; border: 0; margin: 0; padding: 0 }
+  .crop { max-width: 180px }
+}
+@media(max-width:680px) {
+  header { height: 56px; gap: 10px }
+  .path, .modes b { display: none }
+  .heading { gap: 6px; padding: 15px 0 }
+  .meta { order: 3; width: 100%; font-size: 13px }
+  nav { gap: 6px }
+  .modes { padding: 8px 6px; gap: 2px }
+  .modes label { font-size: 13px; padding: 8px 6px }
+  .tag { font-size: 11px; padding: 3px 6px }
+  .legend { font-size: 11px }
+  .row h2, .row a { font-size: 13px }
+  aside { display: block; padding: 17px }
+  .detail { border-top: 1px solid var(--rule); margin-top: 16px; padding-top: 16px }
+  .track { height: 42px }
+  .code { flex-wrap: wrap }
+}
+@media(max-width:440px) {
+  .image:has(#pin) .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px }
+  .image:has(#pin) .modes label { margin: 0; justify-content: center; min-height: 40px }
+  .modes { padding: 6px 5px }
+  .modes label { min-height: 40px; padding-inline: 5px }
+  .image:has(#pin) .modes b { display: inline-block }
+}
