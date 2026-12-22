@@ -1,8 +1,9 @@
 //! Resources for immediate D3D12 command recording.
+#[cfg(any(feature = "forest", feature = "compat-probe"))]
+use crate::transfer;
 use crate::{
     queue::Slot,
     resource::{allocate, buffer, transition},
-    transfer,
 };
 use anyhow::{Context, Result, ensure};
 use std::{ffi::c_void, ptr, time::Instant};
@@ -14,6 +15,7 @@ mod page_stage;
 #[cfg(feature = "forest")]
 pub(crate) use page_stage::PageStage;
 
+#[cfg(any(feature = "forest", feature = "compat-probe"))]
 pub(super) const SAMPLED: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0,
 );
@@ -103,6 +105,7 @@ impl Texture {
         let raw = allocate(device, D3D12_HEAP_TYPE_DEFAULT, &desc, state, clear)?;
         Ok(Self { raw, desc })
     }
+    #[cfg(any(feature = "forest", feature = "compat-probe"))]
     pub fn sampled(
         device: &ID3D12Device,
         slot: &mut Slot,
@@ -119,6 +122,7 @@ impl Texture {
         );
         Ok(texture)
     }
+    #[cfg(any(feature = "forest", feature = "compat-probe"))]
     pub fn upload(&self, device: &ID3D12Device, slot: &mut Slot, bytes: &[u8]) -> Result<()> {
         let layers = if self.desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
             1
@@ -131,7 +135,7 @@ impl Texture {
         )?);
         Ok(())
     }
-    #[cfg(feature = "forest")]
+    #[cfg(any(feature = "forest", feature = "stage"))]
     pub fn depth(device: &ID3D12Device, size: [u32; 2], slices: u16, samples: u32) -> Result<Self> {
         let mut desc = Self::image(DXGI_FORMAT_R32_TYPELESS, size);
         desc.DepthOrArraySize = slices;
@@ -152,7 +156,7 @@ impl Texture {
             }),
         )
     }
-    #[cfg(feature = "forest")]
+    #[cfg(any(feature = "forest", feature = "stage"))]
     pub fn dsv(
         &self,
         device: &ID3D12Device,
@@ -231,6 +235,7 @@ impl Texture {
     }
 }
 
+#[cfg(any(feature = "forest", feature = "compat-probe"))]
 pub(super) fn upload_buffer(device: &ID3D12Device, data: &[u8]) -> Result<ID3D12Resource> {
     Ok(upload_parts(device, &[data], None)?.0)
 }
@@ -297,6 +302,18 @@ pub(crate) struct MeshStaging<'a> {
 pub(super) struct MeshDestination<'a> {
     pub resource: &'a ID3D12Resource,
     pub offset: u64,
+}
+
+#[cfg(feature = "stage")]
+pub(super) fn write_frame(resource: &ID3D12Resource, parts: &[&[u8]]) -> Result<()> {
+    let len = upload_size(parts)?;
+    // SAFETY: This slot owns the upload resource for the whole call.
+    let desc = unsafe { resource.GetDesc() };
+    ensure!(
+        desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER && desc.Width >= len as u64,
+        "Stage upload exceeds allocated buffer"
+    );
+    fill_upload(resource, parts, 0, len, None)
 }
 
 fn fill_upload(
@@ -472,6 +489,7 @@ pub(super) fn viewport(list: &ID3D12GraphicsCommandList, [width, height]: [u32; 
     }
 }
 
+#[cfg(any(feature = "forest", feature = "compat-probe"))]
 pub(super) fn model_input() -> [D3D12_INPUT_ELEMENT_DESC; 9] {
     let input = |index, format, offset, instance| D3D12_INPUT_ELEMENT_DESC {
         SemanticName: windows::core::s!("LOC"),

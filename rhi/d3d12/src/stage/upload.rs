@@ -1,0 +1,170 @@
+//! CPU-written globals and dynamic triangle lists for a retired frame slot.
+use crate::resource::buffer;
+use anyhow::{Context, Result, ensure};
+use windows::Win32::Graphics::Direct3D12::{
+    D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, D3D12_HEAP_TYPE_UPLOAD,
+    D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_VERTEX_BUFFER_VIEW,
+    ID3D12Device, ID3D12Resource,
+};
+
+const GLOBALS_BYTES: usize = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT as usize;
+const VERTEX_BYTES: usize = 40;
+const TRIANGLE_BYTES: usize = 3 * VERTEX_BYTES;
+const MIN_CAPACITY: usize = 64 << 10;
+const MAX_CAPACITY: usize = 32 << 20;
+
+#[derive(Default)]
+pub(super) struct Upload {
+    resource: Option<ID3D12Resource>,
+    capacity: usize,
+}
+
+pub(super) struct Bindings {
+    pub globals: u64,
+    pub actors: Option<D3D12_VERTEX_BUFFER_VIEW>,
+    pub hud: Option<D3D12_VERTEX_BUFFER_VIEW>,
+}
+
+struct Layout {
+    hud_at: usize,
+    bytes: usize,
+}
+
+impl Layout {
+    fn new(actors: usize, hud: usize) -> Result<Self> {
+        ensure!(
+            actors.is_multiple_of(TRIANGLE_BYTES) && hud.is_multiple_of(TRIANGLE_BYTES),
+            "Stage upload requires complete 40-byte vertex triangles"
+        );
+        let hud_at = GLOBALS_BYTES
+            .checked_add(actors)
+            .context("Stage actor upload overflow")?;
+        let bytes = hud_at
+            .checked_add(hud)
+            .context("Stage HUD upload overflow")?;
+        ensure!(
+            bytes <= MAX_CAPACITY,
+            "Stage upload exceeds 32 MiB per slot"
+        );
+        Ok(Self { hud_at, bytes })
+    }
+
+    fn capacity(&self) -> usize {
+        self.bytes.max(MIN_CAPACITY).next_power_of_two()
+    }
+
+    fn bindings(&self, base: u64) -> Result<Bindings> {
+        ensure!(
+            base != 0
+                && base.is_multiple_of(GLOBALS_BYTES as u64)
+                && base.checked_add(self.bytes as u64).is_some(),
+            "Invalid stage upload GPU address"
+        );
+        let view = |begin: usize, end: usize| {
+            (begin != end).then(|| D3D12_VERTEX_BUFFER_VIEW {
+                BufferLocation: base + begin as u64,
+                SizeInBytes: (end - begin) as u32,
+                StrideInBytes: VERTEX_BYTES as u32,
+            })
+        };
+        Ok(Bindings {
+            globals: base,
+            actors: view(GLOBALS_BYTES, self.hud_at),
+            hud: view(self.hud_at, self.bytes),
+        })
+    }
+}
+
+impl Upload {
+    /// The slot's previous use must have retired. The slot must retain this
+    /// upload through completion of commands using the returned addresses.
+    pub(super) fn write(
+        &mut self,
+        device: &ID3D12Device,
+        globals: &[u8; GLOBALS_BYTES],
+        actors: &[u8],
+        hud: &[u8],
+    ) -> Result<Bindings> {
+        let layout = Layout::new(actors.len(), hud.len())?;
+        if self.capacity < layout.bytes {
+            let capacity = layout.capacity();
+            self.resource = Some(buffer(
+                device,
+                capacity as u64,
+                D3D12_HEAP_TYPE_UPLOAD,
+                D3D12_RESOURCE_STATE_GENERIC_READ,
+                D3D12_RESOURCE_FLAG_NONE,
+            )?);
+            self.capacity = capacity;
+        }
+        let resource = self
+            .resource
+            .as_ref()
+            .context("Missing stage upload buffer")?;
+        let bindings = layout.bindings(crate::objects::address(resource))?;
+        crate::objects::write_frame(resource, &[globals, actors, hud])?;
+        Ok(bindings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_rejects_incomplete_triangles_and_overflow() {
+        for (actors, hud) in [(40, 0), (0, 119), (80, 120), (120, 121)] {
+            assert!(Layout::new(actors, hud).is_err());
+        }
+        let huge = usize::MAX - usize::MAX % TRIANGLE_BYTES;
+        assert!(Layout::new(huge, 0).is_err());
+        assert!(Layout::new(0, huge).is_err());
+        let max_vertices = (MAX_CAPACITY - GLOBALS_BYTES) / TRIANGLE_BYTES * TRIANGLE_BYTES;
+        let full = Layout::new(max_vertices - TRIANGLE_BYTES, TRIANGLE_BYTES).unwrap();
+        assert_eq!(full.bytes, GLOBALS_BYTES + max_vertices);
+        assert_eq!(full.capacity(), MAX_CAPACITY);
+        assert!(Layout::new(max_vertices, TRIANGLE_BYTES).is_err());
+    }
+
+    #[test]
+    fn growth_and_views_cover_only_the_written_vertex_ranges() {
+        let small = Layout::new(0, 0).unwrap();
+        assert_eq!(small.bytes, GLOBALS_BYTES);
+        assert_eq!(small.capacity(), MIN_CAPACITY);
+        let empty = small.bindings(0x1000).unwrap();
+        assert_eq!(empty.globals, 0x1000);
+        assert!(empty.actors.is_none() && empty.hud.is_none());
+
+        let hud_only = Layout::new(0, TRIANGLE_BYTES)
+            .unwrap()
+            .bindings(0x1000)
+            .unwrap();
+        assert!(hud_only.actors.is_none());
+        assert_eq!(hud_only.hud.unwrap().BufferLocation, 0x1100);
+        let layout = Layout::new(TRIANGLE_BYTES, 2 * TRIANGLE_BYTES).unwrap();
+        let packed = layout.bindings(0x1000).unwrap();
+        let (actors, hud) = (packed.actors.unwrap(), packed.hud.unwrap());
+        assert_eq!(
+            (
+                actors.BufferLocation,
+                actors.SizeInBytes,
+                actors.StrideInBytes
+            ),
+            (0x1100, 120, 40)
+        );
+        assert_eq!(
+            (hud.BufferLocation, hud.SizeInBytes, hud.StrideInBytes),
+            (0x1100 + 120, 240, 40)
+        );
+        assert!(layout.bindings(0).is_err());
+        assert!(layout.bindings(0x1001).is_err());
+        assert!(layout.bindings(u64::MAX - 255).is_err());
+
+        let over_min =
+            (MIN_CAPACITY - GLOBALS_BYTES) / TRIANGLE_BYTES * TRIANGLE_BYTES + TRIANGLE_BYTES;
+        assert_eq!(
+            Layout::new(over_min, 0).unwrap().capacity(),
+            MIN_CAPACITY * 2
+        );
+    }
+}

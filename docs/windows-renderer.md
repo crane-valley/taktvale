@@ -35,6 +35,12 @@ renderer for this sample. The comparison viewer still defaults to Vulkan.
 Keep both controls for the migration review. Track page arrivals, tail
 latency and errors in moving silhouettes across vegetation updates.
 
+The [native stage](native-stage.md) shares the direct queue and
+lifetime rules with the forest. Its procedural pass tests HLSL
+compilation, resident world geometry and frame-local vertices without
+requiring a forest pack. Compare this path against a matching workload
+before drawing conclusions about frame cost.
+
 ### Capture protocol
 
 - Use [Fir Creek](fir-creek.md#reference-checks) with the same pack,

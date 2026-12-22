@@ -1,0 +1,269 @@
+//! Pipeline state for the native procedural stage.
+use super::{HUD_PS, HUD_VS, SCENE_PS, SCENE_VS, SUN_VS};
+use anyhow::{Context, Result, ensure};
+use std::{mem::ManuallyDrop, slice};
+use windows::{
+    Win32::{
+        Foundation::{BOOL, FALSE, TRUE},
+        Graphics::{Direct3D::ID3DBlob, Direct3D12::*, Dxgi::Common::*},
+    },
+    core::{PCSTR, s},
+};
+
+pub(super) struct Pipeline {
+    pub root: ID3D12RootSignature,
+    pub depth: ID3D12PipelineState,
+    pub scene: ID3D12PipelineState,
+    pub overlay: ID3D12PipelineState,
+}
+
+impl Pipeline {
+    pub fn new(device: &ID3D12Device, format: DXGI_FORMAT) -> Result<Self> {
+        ensure!(
+            matches!(
+                format,
+                DXGI_FORMAT_B8G8R8A8_UNORM_SRGB | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+            ),
+            "Unsupported stage sRGB target format {format:?}"
+        );
+        let root = root(device)?;
+        let depth = graphics(device, &root, Pass::Sun, format)?;
+        let scene = graphics(device, &root, Pass::Scene, format)?;
+        let overlay = graphics(device, &root, Pass::Overlay, format)?;
+        Ok(Self {
+            root,
+            depth,
+            scene,
+            overlay,
+        })
+    }
+}
+
+fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
+    let shadow = D3D12_DESCRIPTOR_RANGE {
+        RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+        NumDescriptors: 1,
+        BaseShaderRegister: 0,
+        RegisterSpace: 0,
+        OffsetInDescriptorsFromTableStart: 0,
+    };
+    let parameters = [
+        D3D12_ROOT_PARAMETER {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                Descriptor: D3D12_ROOT_DESCRIPTOR {
+                    ShaderRegister: 0,
+                    RegisterSpace: 0,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        },
+        D3D12_ROOT_PARAMETER {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
+                    NumDescriptorRanges: 1,
+                    pDescriptorRanges: &shadow,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        },
+    ];
+    let desc = D3D12_ROOT_SIGNATURE_DESC {
+        NumParameters: parameters.len() as u32,
+        pParameters: parameters.as_ptr(),
+        Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
+        ..Default::default()
+    };
+    let mut signature = None;
+    let mut diagnostics = None;
+    // SAFETY: Both output pointers and the descriptors they depend on remain
+    // live for this synchronous call.
+    unsafe {
+        D3D12SerializeRootSignature(
+            &desc,
+            D3D_ROOT_SIGNATURE_VERSION_1_0,
+            &mut signature,
+            Some(&mut diagnostics),
+        )
+    }
+    .with_context(|| {
+        diagnostics.as_ref().map_or_else(
+            || "Serialize stage root signature".to_owned(),
+            |blob| {
+                let details = String::from_utf8_lossy(blob_bytes(blob));
+                format!(
+                    "Serialize stage root signature: {}",
+                    details.trim_end_matches('\0')
+                )
+            },
+        )
+    })?;
+    let signature = signature.context("Missing serialized stage root signature")?;
+    // SAFETY: The serialized root signature remains alive until creation returns.
+    unsafe { device.CreateRootSignature(0, blob_bytes(&signature)) }
+        .context("Create stage root signature")
+}
+
+fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
+    // SAFETY: The immutable byte range is owned by the live blob.
+    unsafe {
+        let size = blob.GetBufferSize();
+        if size == 0 {
+            return &[];
+        }
+        slice::from_raw_parts(blob.GetBufferPointer().cast(), size)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pass {
+    Sun,
+    Scene,
+    Overlay,
+}
+
+impl Pass {
+    fn shaders(self) -> (&'static [u8], Option<&'static [u8]>) {
+        match self {
+            Self::Sun => (SUN_VS, None),
+            Self::Scene => (SCENE_VS, Some(SCENE_PS)),
+            Self::Overlay => (HUD_VS, Some(HUD_PS)),
+        }
+    }
+}
+
+fn bytecode(bytes: &'static [u8]) -> D3D12_SHADER_BYTECODE {
+    D3D12_SHADER_BYTECODE {
+        pShaderBytecode: bytes.as_ptr().cast(),
+        BytecodeLength: bytes.len(),
+    }
+}
+
+fn input_layout() -> [D3D12_INPUT_ELEMENT_DESC; 4] {
+    let element = |name: PCSTR, format, offset| D3D12_INPUT_ELEMENT_DESC {
+        SemanticName: name,
+        SemanticIndex: 0,
+        Format: format,
+        InputSlot: 0,
+        AlignedByteOffset: offset,
+        InputSlotClass: D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+        InstanceDataStepRate: 0,
+    };
+    [
+        element(s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
+        element(s!("NORMAL"), DXGI_FORMAT_R32G32B32_FLOAT, 12),
+        element(s!("COLOR"), DXGI_FORMAT_R32G32B32_FLOAT, 24),
+        element(s!("TEXCOORD"), DXGI_FORMAT_R32_FLOAT, 36),
+    ]
+}
+
+fn colour_blend(overlay: bool) -> D3D12_BLEND_DESC {
+    let opaque = D3D12_RENDER_TARGET_BLEND_DESC {
+        BlendEnable: FALSE,
+        LogicOpEnable: FALSE,
+        SrcBlend: D3D12_BLEND_ONE,
+        DestBlend: D3D12_BLEND_ZERO,
+        BlendOp: D3D12_BLEND_OP_ADD,
+        SrcBlendAlpha: D3D12_BLEND_ONE,
+        DestBlendAlpha: D3D12_BLEND_ZERO,
+        BlendOpAlpha: D3D12_BLEND_OP_ADD,
+        LogicOp: D3D12_LOGIC_OP_NOOP,
+        RenderTargetWriteMask: D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8,
+    };
+    let mut targets = [opaque; 8];
+    if overlay {
+        targets[0] = D3D12_RENDER_TARGET_BLEND_DESC {
+            BlendEnable: TRUE,
+            SrcBlend: D3D12_BLEND_SRC_ALPHA,
+            DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
+            SrcBlendAlpha: D3D12_BLEND_ZERO,
+            DestBlendAlpha: D3D12_BLEND_ONE,
+            RenderTargetWriteMask: (D3D12_COLOR_WRITE_ENABLE_RED.0
+                | D3D12_COLOR_WRITE_ENABLE_GREEN.0
+                | D3D12_COLOR_WRITE_ENABLE_BLUE.0) as u8,
+            ..opaque
+        };
+    }
+    D3D12_BLEND_DESC {
+        RenderTarget: targets,
+        ..Default::default()
+    }
+}
+
+fn graphics(
+    device: &ID3D12Device,
+    root: &ID3D12RootSignature,
+    pass: Pass,
+    format: DXGI_FORMAT,
+) -> Result<ID3D12PipelineState> {
+    let (vs, ps) = pass.shaders();
+    let input = input_layout();
+    let shadow = pass == Pass::Sun;
+    let overlay = pass == Pass::Overlay;
+    let mut targets = [DXGI_FORMAT_UNKNOWN; 8];
+    if !shadow {
+        targets[0] = format;
+    }
+    let stencil = D3D12_DEPTH_STENCILOP_DESC {
+        StencilFailOp: D3D12_STENCIL_OP_KEEP,
+        StencilDepthFailOp: D3D12_STENCIL_OP_KEEP,
+        StencilPassOp: D3D12_STENCIL_OP_KEEP,
+        StencilFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+    };
+    let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+        pRootSignature: ManuallyDrop::new(Some(root.clone())),
+        VS: bytecode(vs),
+        PS: ps.map(bytecode).unwrap_or_default(),
+        BlendState: colour_blend(overlay),
+        SampleMask: u32::MAX,
+        RasterizerState: D3D12_RASTERIZER_DESC {
+            FillMode: D3D12_FILL_MODE_SOLID,
+            CullMode: D3D12_CULL_MODE_NONE,
+            FrontCounterClockwise: TRUE,
+            DepthBias: if shadow { 2 } else { 0 },
+            SlopeScaledDepthBias: if shadow { 1.5 } else { 0.0 },
+            DepthClipEnable: TRUE,
+            ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF,
+            ..Default::default()
+        },
+        DepthStencilState: D3D12_DEPTH_STENCIL_DESC {
+            DepthEnable: BOOL::from(!overlay),
+            DepthWriteMask: if overlay {
+                D3D12_DEPTH_WRITE_MASK_ZERO
+            } else {
+                D3D12_DEPTH_WRITE_MASK_ALL
+            },
+            DepthFunc: if overlay {
+                D3D12_COMPARISON_FUNC_ALWAYS
+            } else {
+                D3D12_COMPARISON_FUNC_LESS_EQUAL
+            },
+            FrontFace: stencil,
+            BackFace: stencil,
+            ..Default::default()
+        },
+        InputLayout: D3D12_INPUT_LAYOUT_DESC {
+            pInputElementDescs: input.as_ptr(),
+            NumElements: input.len() as u32,
+        },
+        PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+        NumRenderTargets: u32::from(!shadow),
+        RTVFormats: targets,
+        DSVFormat: if overlay {
+            DXGI_FORMAT_UNKNOWN
+        } else {
+            DXGI_FORMAT_D32_FLOAT
+        },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        ..Default::default()
+    };
+    // SAFETY: DXIL is static and the input descriptors and root signature
+    // remain live until the synchronous PSO creation completes.
+    let state = unsafe { device.CreateGraphicsPipelineState(&desc) };
+    drop(ManuallyDrop::into_inner(desc.pRootSignature));
+    state.with_context(|| format!("Create stage {pass:?} pipeline"))
+}
