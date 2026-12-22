@@ -1,4 +1,7 @@
 //! Inspection and loopback playback of a four-seat crossing.
+#[path = "lobby.rs"]
+mod lobby;
+
 use super::{Path, Result, Value, json};
 use std::{fs::File, io::Read};
 use taktvale_action::crossing::{
@@ -17,6 +20,9 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
     let [path, op, tail @ ..] = args else {
         return Err("Expected crossing PLAN OPERATION".into());
     };
+    if matches!(op.as_str(), "serve" | "join") {
+        return lobby::run(path, op, tail);
+    }
     if op == "playback" {
         let [role, boundary] = tail else {
             return Err("Expected crossing TAKE playback player|dedicated TICK".into());
@@ -68,6 +74,6 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             let traffic=r.lab(hosted)?;
             Ok(json!({"version":1,"role":role,"start":start,"traffic":traffic,"replay":r.summary()}))
         }
-        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR], or crossing TAKE playback player|dedicated TICK".into()),
+        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR], crossing TAKE playback player|dedicated TICK, or crossing PLAN serve|join".into()),
     }
 }

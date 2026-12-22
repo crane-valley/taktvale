@@ -3,8 +3,8 @@
 Four recorded players fell a tree and build a shelter while a creature
 tries to cross a tile border. Edit [the plan](../action/examples/timber-crossing.json)
 to change geometry, prices, orders and path budgets. The same Rust
-recording drives an offline inspection, a loopback host and a disk
-checkpoint. No renderer, editor, art pack or graphics driver is needed.
+recording drives an offline inspection, a loopback host, a disk
+checkpoint and [separate local peers](#join-a-local-party). No renderer, editor, art pack or graphics driver is needed.
 
 The optional [native player](#play-and-photograph-a-take) lets you
 take over any seat, watch the fox find a new route and save the result
@@ -382,6 +382,114 @@ A limited or unreachable search waits for a geometry change.
 | 33 | Seat 3 spends three timber on solid 14. Seat 4 sees the claim. Two timber remain. |
 | 50 | The next 11-step route passes the other side of the log at Z = 22528. |
 | 172 | The creature reaches `[14336,0,14336]`. The recording ends at boundary 180. |
+
+## Join a local party
+
+Run separate processes on one trusted computer. The host binds only
+IPv4 loopback. The guest accepts a port and always connects to the same
+machine. This exercise requires no graphics device or shared memory.
+No authentication, remote transport, late join or automatic reconnection
+is provided.
+
+Build `cargo build --locked --release --manifest-path action/Cargo.toml --bin taktvale-party`.
+Put the resulting executable on your path for these examples. From the
+repository root, start a host in one terminal.
+
+```sh
+taktvale-party crossing action/examples/crossing-hearth.json serve player 0 4 --start 98 --save host.json
+```
+
+The host prints and flushes a JSON line with `event` set to `listening`
+and the chosen `port`. Zero requests a free port. In a second terminal,
+save this array as `late.json`. The guest will wait on the scheduled
+refuel and spend the remaining timber on the last safe turn.
+
+```json
+[
+  {"tick": 98, "action": "wait"},
+  {"tick": 130, "action": "tend"}
+]
+```
+
+Replace PORT with the announced number. Allow up to 30 seconds for all
+guests to arrive. When trying this by hand, prepare the files first.
+
+```sh
+taktvale-party crossing action/examples/crossing-hearth.json join PORT 4 --start 98 --orders late.json --save guest.json
+```
+
+Both commands print a final JSON object. Compare `replay.input_sha256`,
+`replay.trace_sha256` and the two new takes. Check the host's
+`traffic.receipts` for one confirmation per guest per completed turn.
+Use `probe 180 --take host.json` in the player to inspect the result.
+
+- A player host owns seat 1. A dedicated host has no seat. Invite
+  one or more distinct guests with a comma-separated list such as
+  `2,3,4` or `1,2,3,4` after the port. Each guest joins one seat.
+  Unclaimed seats and turns without a local order follow the plan.
+- `--orders FILE` replaces only this process's seat. Supply 1–4096
+  named orders within 128 KiB, one per tick, in the range from the
+  starting boundary up to but excluding the stop. `wait` explicitly
+  suppresses a guided action. A dedicated host accepts no orders.
+- Choose `--start N` to replay N guided turns first. To continue a
+  verified recording, pass the same take in place of the plan and
+  `--resume` in every process. The host can limit the session with
+  `--stop N` or pace it with `--rate N` for 1–30 turns per second.
+  Default runs stop at the mission end and advance as inputs arrive.
+- Use a fresh `.json` path for every `--save`. A failure after play
+  begins exits nonzero and still attempts to save that peer's accepted
+  prefix. Check the resulting file with `Take::read` or the player.
+  The host can be one row ahead after a dropped reply. Restart every
+  process from the verified **host** take. A killed process or failed
+  write can leave no usable file.
+
+### Wire and failure boundaries
+
+The [lobby](../action/src/crossing/lobby/handshake.rs) compares the
+seat, plan identity, tick and cumulative trace before starting. A 73-byte
+hello starts with `TVL1`. The 79-byte welcome echoes it and adds the
+roster, host role and exclusive stop. The listener holds up to eight
+incomplete hellos and releases closed seats before starting. The listener
+closes when the roster is full.
+
+The [turn exchange](../action/src/crossing/lobby.rs) uses little-endian
+fixed fields. A guest sends a tick, zero-based seat and action (6 bytes).
+The host orders actions by seat, commits once and sends the tick, all
+four codes and trace (40 bytes). Each guest checks the tick and its
+action, independently runs the row and verifies the digest before
+sending the tick and digest back (36 bytes). These sizes exclude TCP
+and IP headers. Digests detect disagreement on trusted input.
+
+The host shares one two-second input budget across seats, followed by
+a separate two-second delivery and receipt budget. A fast guest allows
+seven seconds for the previous receipts, pacing and the next row. A
+failed exchange ends the session. A partial or divergent guest turn
+never becomes its restart point. The host retains a committed turn even
+if the final receipt was lost.
+
+### Cross-platform replay check
+
+The test used one host process and one process per invited guest.
+Each session used loopback on one OS. Transfer only a closed take
+between the two sessions.
+
+| Host | Boundaries | Guest seats | Receipts |
+| --- | --- | --- | ---: |
+| Windows x64 player | 0 to 98 | 2, 3, 4 | 294 |
+| Linux x64 dedicated | 98 to 131 | 1, 2, 3, 4 | 132 |
+| Linux x64 dedicated | 131 to 180 | 1, 2, 3, 4 | 196 |
+| Windows x64 player | 131 to 180 | 2, 3, 4 | 147 |
+| Windows x64 player | 0 to 180 | 2, 3, 4 | 540 |
+
+Seat 4 used the two orders above on each run spanning ticks 98 and
+130. Both continuations from 131 and the continuous Windows run
+produced identical take bytes, including after a player `probe` and
+re-export on both systems. The trace ends in
+`6d515b49766464017b437b91d51fa0b4c1d3742d9ca13717a2bb6d9e24df935d`.
+The tests also cover an interrupted input, lost receipt after purchase,
+a divergent reply, delayed submissions and a seat that disconnects
+while others are joining. See the [protocol tests](../action/src/crossing/lobby/tests.rs)
+and [process tests](../action/tests/crossing_party.rs).
 
 ## Check host traffic and recover a save
 

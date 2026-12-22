@@ -3,6 +3,7 @@ mod plan;
 mod replay;
 mod survival;
 pub use survival::{Fire, MAX_RADIUS, Survival};
+pub mod lobby;
 #[cfg(test)]
 mod tests;
 pub mod transport;
