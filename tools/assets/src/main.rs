@@ -59,6 +59,15 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             )?;
             Ok(json!({"ok": true, "range": range}))
         }
+        [op, manifest, digest, cache, ids @ ..] if op == "plan-ranges" => {
+            let manifest = Manifest::open(Path::new(manifest), utf8(digest, "manifest digest")?)?;
+            let cache = Store::open(Path::new(cache))?;
+            let ids = ids
+                .iter()
+                .map(|id| utf8(id, "range ID"))
+                .collect::<Result<Vec<_>>>()?;
+            manifest.demand(&cache, &ids)
+        }
         [op, manifest, digest, source, cache, id] if op == "fetch-range" => {
             let manifest = Manifest::open(Path::new(manifest), utf8(digest, "manifest digest")?)?;
             let cache = Store::open(Path::new(cache))?;
@@ -72,9 +81,13 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             let id = utf8(id, "UUID")?;
             Ok(json!({"ok": true, "root": id, "objects": graph.materialize(&store, &cache, id)?}))
         }
-        _ => anyhow::bail!(
-            "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | cook-key DESCRIPTIONS UUID RECIPE | cook-impact OLD_DESCRIPTIONS OLD_PLAN NEW_DESCRIPTIONS NEW_PLAN | materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | hash-range SOURCE OFFSET BYTES | fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID"
-        ),
+        _ => anyhow::bail!(concat!(
+            "Expected register STORE INPUT | verify STORE DIGEST BYTES | graph DESCRIPTIONS | ",
+            "cook-key DESCRIPTIONS UUID RECIPE | cook-impact OLD_DESCRIPTIONS OLD_PLAN NEW_DESCRIPTIONS NEW_PLAN | ",
+            "materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | ",
+            "hash-range SOURCE OFFSET BYTES | plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID... | ",
+            "fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID"
+        )),
     }
 }
 

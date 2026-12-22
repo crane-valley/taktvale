@@ -63,6 +63,7 @@ manifests and the disposable chunk cache.
 ```text
 taktvale-assets index-ranges LAYOUT SOURCE STORE
 taktvale-assets hash-range SOURCE OFFSET BYTES
+taktvale-assets plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID...
 taktvale-assets fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID
 ```
 
@@ -81,10 +82,14 @@ $built = & $exe index-ranges $layout $Pack $index | ConvertFrom-Json
 $expected = '6c5dc125b484494d0027ab540bf009768187ff4dbc33516464490bcbe5109a3c'
 if (!$built.ok -or $built.manifest.digest -ne $expected) { throw 'Unexpected range manifest' }
 $manifest = Join-Path $index $expected
+& $exe plan-ranges $manifest $expected $chunks fir-0-spray-color-mip-5 fir-0-lod-1
 & $exe fetch-range $manifest $expected $Pack $chunks fir-0-lod-1
+& $exe plan-ranges $manifest $expected $chunks fir-0-spray-color-mip-5 fir-0-lod-1
 & $exe fetch-range $manifest $expected (Join-Path $dir 'offline') $chunks fir-0-lod-1
 ```
 
+The [read-only plan](RANGE-DEMAND.md) lists 913,492 missing bytes before
+the first fetch and 4,096 afterwards. The cache can change between calls.
 The first fetch stages 909,396 bytes and publishes only after a length
 and digest check. The second verifies the cached object and reads zero
 source bytes. To get the exact local filename, join the cache path with
@@ -161,6 +166,12 @@ $slot.recipe.format_version = 2
 [IO.File]::WriteAllText($after, ($plan | ConvertTo-Json -Depth 12))
 & $exe cook-impact $descriptions $before $descriptions $after
 ```
+
+## Compare page layouts
+
+Run the [offline compression experiments](PAGE-TRIAL.md) to compare
+independently decodable blocks and prepare filtered mesh bytes. These
+examples leave the pack and the version 1 raw range contract unchanged.
 
 ## Description and storage contract
 
