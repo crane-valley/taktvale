@@ -11,9 +11,10 @@ use std::{
 };
 
 pub const MAGIC: &[u8; 8] = b"TVFIR001";
-pub const STRIDE: usize = 36;
+pub const COMPRESSED_MAGIC: &[u8; 8] = b"TVFIR002";
+pub const STRIDE: usize = taktvale_mesh_codec::STRIDE;
 pub const MAX_FILE: u64 = 768 << 20;
-/// Model-space grid widths of the two clustered TVFIR001 detail levels.
+/// Model-space grid widths of the two clustered forest detail levels.
 pub fn cluster_cells(family: &str) -> Option<[f32; 2]> {
     let spacing = match family {
         "root" => 0.012,
@@ -92,8 +93,33 @@ impl Group {
 pub struct Page {
     pub groups: Vec<Group>,
     pub region: Region,
+    #[serde(
+        default,
+        deserialize_with = "present_digest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub decoded_digest: Option<String>,
 }
+
+// Omission means raw. An explicit null must not opt a page out of verification.
+fn present_digest<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
 impl Page {
+    pub fn decoded_digest(&self) -> &str {
+        self.decoded_digest
+            .as_deref()
+            .unwrap_or(&self.region.digest)
+    }
+
+    pub fn decoded_bytes(&self) -> u64 {
+        self.groups
+            .iter()
+            .map(|g| u64::from(g.vertices) * STRIDE as u64 + u64::from(g.indices) * 4)
+            .sum()
+    }
+
     pub fn triangles(&self) -> u32 {
         self.groups.iter().map(|g| g.indices / 3).sum()
     }
@@ -136,7 +162,7 @@ pub struct Index {
     pub models: BTreeMap<String, Model>,
 }
 impl Index {
-    fn validate(&self, len: u64) -> Result<()> {
+    fn validate(&self, len: u64, compressed: bool) -> Result<()> {
         ensure!(
             (1..=64).contains(&self.materials.len())
                 && (1..=4).contains(&self.skies.len())
@@ -162,6 +188,7 @@ impl Index {
             );
             regions.push(&v.region);
         }
+        let mut expanded = len;
         for model in self.models.values() {
             ensure!(
                 (1..=3).contains(&model.levels.len())
@@ -182,12 +209,28 @@ impl Index {
                                 && g.indices.is_multiple_of(3)),
                     "Invalid material or draw range"
                 );
+                let decoded = page.decoded_bytes();
                 ensure!(
-                    page.region.length <= 64 << 20
-                        && page.groups.iter().map(|g| g.bytes() as u64).sum::<u64>()
-                            == page.region.length,
+                    decoded <= taktvale_mesh_codec::MAX_PAGE as u64,
                     "Invalid mesh size"
                 );
+                if let Some(digest) = &page.decoded_digest {
+                    ensure!(
+                        compressed
+                            && page.region.length < decoded
+                            && taktvale_mesh_codec::valid_extent(
+                                decoded as usize,
+                                page.region.length as usize
+                            )
+                            && digest.len() == 64
+                            && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+                        "Invalid compressed mesh"
+                    );
+                    expanded += decoded - page.region.length;
+                    ensure!(expanded <= MAX_FILE, "Decoded library exceeds budget");
+                } else {
+                    ensure!(page.region.length == decoded, "Invalid mesh size");
+                }
                 regions.push(&page.region);
             }
         }
@@ -228,7 +271,8 @@ impl Pack {
         file.seek(SeekFrom::End(-(FOOTER as i64)))?;
         let mut end = [0; FOOTER as usize];
         file.read_exact(&mut end)?;
-        ensure!(&end[36..] == MAGIC, "Unknown pack version");
+        let compressed = &end[36..] == COMPRESSED_MAGIC;
+        ensure!(compressed || &end[36..] == MAGIC, "Unknown pack version");
         let n = u32::from_le_bytes(end[0..4].try_into()?) as u64;
         ensure!(
             (1..=1 << 20).contains(&n) && n + FOOTER <= bytes,
@@ -241,7 +285,7 @@ impl Pack {
         let hash = Sha256::digest(&data);
         ensure!(end[4..36] == hash[..], "Pack directory checksum mismatch");
         let index: Index = serde_json::from_slice(&data)?;
-        index.validate(offset)?;
+        index.validate(offset, compressed)?;
         Ok(Self {
             file: std::sync::Mutex::new(file),
             index,
@@ -250,16 +294,24 @@ impl Pack {
         })
     }
     pub fn read(&self, region: &Region) -> Result<Vec<u8>> {
+        self.read_into(region, region.length, Vec::new())
+    }
+
+    fn read_into(&self, region: &Region, capacity: u64, mut data: Vec<u8>) -> Result<Vec<u8>> {
         ensure!(
-            region.length <= MAX_FILE && region.start <= self.bytes.saturating_sub(region.length),
+            region.length <= capacity
+                && capacity <= MAX_FILE
+                && region.length <= self.bytes
+                && region.start <= self.bytes - region.length,
             "Invalid pack range"
         );
+        data.try_reserve_exact((capacity as usize).saturating_sub(data.len()))?;
+        data.resize(region.length as usize, 0);
         let mut file = self
             .file
             .lock()
             .map_err(|_| anyhow::anyhow!("Pack reader failed"))?;
         file.seek(SeekFrom::Start(region.start))?;
-        let mut data = vec![0; region.length as usize];
         file.read_exact(&mut data)?;
         // Reading this range is complete. Hash its private snapshot without
         // holding the archive cursor while another reader seeks and reads.
@@ -272,20 +324,53 @@ impl Pack {
         Ok(data)
     }
     pub fn geometry(&self, page: &Page) -> Result<Vec<u8>> {
-        let data = self.read(&page.region)?;
+        self.geometry_into(page, Vec::new())
+    }
+
+    /// Recycle an unneeded page. Only verified geometry returns to the caller.
+    pub fn geometry_into(&self, page: &Page, buffer: Vec<u8>) -> Result<Vec<u8>> {
+        let size = page.decoded_bytes();
+        ensure!(
+            size <= taktvale_mesh_codec::MAX_PAGE as u64,
+            "Mesh exceeds page budget"
+        );
+        let mut data = self.read_into(&page.region, size, buffer)?;
+        if let Some(digest) = &page.decoded_digest {
+            let stored = data.len();
+            data.resize(size as usize, 0);
+            // Reuse a decoder on each loading thread without serializing
+            // independent frame decompression behind the archive cursor.
+            thread_local! {
+                static DECODER: std::cell::RefCell<Option<taktvale_mesh_codec::Decoder>> = const { std::cell::RefCell::new(None) };
+            }
+            DECODER
+                .with_borrow_mut(|slot| -> Result<()> {
+                    if slot.is_none() {
+                        *slot = Some(taktvale_mesh_codec::Decoder::new()?);
+                    }
+                    slot.as_mut().unwrap().expand(&mut data, stored)
+                })
+                .context("Expand mesh page")?;
+            ensure!(
+                format!("{:x}", Sha256::digest(&data)) == *digest,
+                "Decoded mesh checksum mismatch at {}",
+                page.region.start
+            );
+        }
         page.check(&data)?;
         Ok(data)
     }
     pub fn verify(&self) -> Result<()> {
+        let mut buffer = Vec::new();
         for m in self.index.materials.values() {
-            self.read(&m.region)?;
+            buffer = self.read_into(&m.region, m.region.length, buffer)?;
         }
         for s in self.index.skies.values() {
-            self.read(&s.region)?;
+            buffer = self.read_into(&s.region, s.region.length, buffer)?;
         }
         for m in self.index.models.values() {
             for page in &m.levels {
-                self.geometry(page)?;
+                buffer = self.geometry_into(page, buffer)?;
             }
         }
         Ok(())
@@ -332,6 +417,7 @@ mod tests {
             indices: 3,
         };
         let page = Page {
+            decoded_digest: None,
             region: region(env.region.start + env.region.length, group.bytes() as u64),
             groups: vec![group],
         };
@@ -347,13 +433,45 @@ mod tests {
         index.skies.insert("sky".into(), env);
         index
     }
+
+    #[test]
+    fn compressed_directory_bounds_decoded_payload_before_allocating() -> Result<()> {
+        let mut x = example();
+        let mut end = x.models.remove("m").unwrap().levels[0].region.start;
+        for i in 0..15 {
+            let mut model = example().models.remove("m").unwrap();
+            let page = &mut model.levels[0];
+            page.groups[0].vertices = 1_500_000;
+            page.region = region(end, 16 * 1024);
+            page.decoded_digest = Some("f".repeat(64));
+            end += page.region.length;
+            x.models.insert(format!("mesh{i}"), model);
+            if i < 14 {
+                x.validate(end, true)?;
+            }
+        }
+        assert!(x.validate(end, true).is_err());
+        let mut x = example();
+        let page = &mut x.models.get_mut("m").unwrap().levels[0];
+        page.decoded_digest = Some("c".repeat(64));
+        let start = page.region.start;
+        page.region.length = 24;
+        assert!(x.validate(start + 24, true).is_err());
+        x.models.get_mut("m").unwrap().levels[0].region.length = 48;
+        x.validate(start + 48, true)?;
+        assert!(x.validate(start + 48, false).is_err());
+        let mut entry = serde_json::to_value(&x.models["m"].levels[0])?;
+        entry["decoded_digest"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<Page>(entry).is_err());
+        Ok(())
+    }
     #[test]
     fn bounded_offsets_and_gpu_ranges() {
         let mut x = example();
         let p = &x.models["m"].levels[0];
         let n = p.region.start + p.region.length;
-        x.validate(n).unwrap();
-        assert!(x.validate(n - 1).is_err());
+        x.validate(n, false).unwrap();
+        assert!(x.validate(n - 1, false).is_err());
         let mut b = vec![0; p.region.length as usize];
         p.check(&b).unwrap();
         b[3 * STRIDE] = 3;
@@ -362,12 +480,12 @@ mod tests {
         b[..4].copy_from_slice(&f32::NAN.to_le_bytes());
         assert!(p.check(&b).is_err());
         x.skies.get_mut("sky").unwrap().region.start += 1;
-        assert!(x.validate(n).is_err());
+        assert!(x.validate(n, false).is_err());
         x.skies.get_mut("sky").unwrap().region.start -= 1;
         x.materials.get_mut("a").unwrap().size = u32::MAX;
-        assert!(x.validate(n).is_err());
+        assert!(x.validate(n, false).is_err());
         x.materials.get_mut("a").unwrap().size = 512;
         x.models.get_mut("m").unwrap().levels[0].groups[0].material = "missing".into();
-        assert!(x.validate(n).is_err());
+        assert!(x.validate(n, false).is_err());
     }
 }

@@ -25,6 +25,10 @@ cargo run --release --locked --no-default-features --example forest_pack -- cook
 cargo run --release --locked --no-default-features --example forest_pack -- check "$HOME/fir-creek.tvf"
 ```
 
+The default cook keeps geometry raw. To reduce the size of a local kit,
+use [mesh compression](mesh-compression.md). You can convert an existing
+pack without the source cache or cook compressed pages directly.
+
 These commands also work in PowerShell. After Cargo has populated its
 cache use `--frozen` in place of `--locked` for offline builds.
 Only `fetch` requests artwork. It invokes curl with its startup file
@@ -86,6 +90,10 @@ Two x86-64 release builds, one on Windows and one on Linux on the same
 computer, independently cooked a byte-identical 540,542,528-byte pack.
 The full file SHA-256 was
 `b359a80a04db5ecd42e587828d23e5ec1d4af96bf3c4ca985ccfbbad5b9a3860`.
+The [mesh-compressed variant](mesh-compression.md) of this same library
+was byte-identical on both systems at 442,818,532 bytes with file SHA-256
+`e98ce2fc349c256037174533014d5570525a6108cc5a25fc3d5b945e25040ea0`.
+The play kit builder accepts either exact file.
 The shorter check path in the CLI reports `pack`, the SHA-256 of the
 directory that includes every region digest. Check the observed result
 on other toolchains before assuming byte equality.

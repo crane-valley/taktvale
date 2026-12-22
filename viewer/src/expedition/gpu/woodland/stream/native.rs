@@ -77,7 +77,7 @@ impl Native {
             pending: after.pending.len(),
             worker_pages: after.asynchronous - pages,
             worker_ns: after.worker_ns,
-            accepted_bytes: after.just_read,
+            accepted_bytes: after.accepted_bytes,
             fallback_instances: after.fallbacks - fallbacks,
         };
         Ok(())
@@ -145,6 +145,36 @@ mod tests {
         creek::ground::Geometry,
         forest_pack::{Group, STRIDE},
     };
+
+    #[test]
+    #[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK, CPU only"]
+    fn stored_and_resident_bytes_follow_sync_and_worker_loads() -> Result<()> {
+        use super::super::paging::Resident;
+        use crate::{creek::scene::Scene, forest_pack::Pack};
+        let file = std::env::var("TAKTVALE_TEST_FIR_CREEK_PACK")?;
+        let site = Arc::new(Site::build(
+            Scene::read(None)?,
+            Pack::open(std::path::Path::new(&file))?,
+        )?);
+        let mut resident = Resident::open(Cpu, &site, false)?;
+        resident.begin(0, true)?;
+        for (sync, name) in [(true, "fir-0"), (false, "fir-1")] {
+            let page = &site.pack.index.models[name].levels[0];
+            let before = resident.bytes;
+            assert_eq!(resident.request(&site, name, 1, sync, true)?, sync);
+            if !sync {
+                resident.begin(2, true)?;
+                assert_eq!(resident.asynchronous, 1);
+            }
+            assert_eq!(resident.read_bytes, page.region.length);
+            assert_eq!(resident.accepted_bytes, page.decoded_bytes());
+            assert_eq!(resident.bytes - before, page.decoded_bytes());
+            assert!(resident.bytes <= resident.budget);
+            resident.begin(3, true)?;
+            assert_eq!((resident.read_bytes, resident.accepted_bytes), (0, 0));
+        }
+        Ok(())
+    }
 
     #[test]
     fn native_geometry_preserves_full_pages_and_per_material_ranges() {

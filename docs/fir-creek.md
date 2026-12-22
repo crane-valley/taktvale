@@ -93,11 +93,10 @@ or `Shoot-4K.cmd` to take independent 3840 × 2160 photographs.
 The commands below build the Vulkan reference kit.
 
 To give someone a standalone copy, build the dedicated ZIP on Windows x64.
-Use the original release pack whose full SHA-256 matches the
-[reference cook](forest-pack.md#local-checks). Keep it outside the
-repository. The [kit builder](play-kit.md) accepts this exact library
-for packaging and checks it again after copying. The standard kit
-does not contain the forest.
+Use the raw release pack or its [mesh-compressed version](mesh-compression.md).
+Keep it outside the repository. The [kit builder](play-kit.md) checks the
+length and full SHA-256 against the [release pins](forest-pack.md#local-checks)
+before and after copying. The standard kit does not contain the forest.
 
 From the repository root in PowerShell, use a new destination on a
 trusted local disk. Allow about 2 GB beyond the original pack and

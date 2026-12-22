@@ -109,7 +109,7 @@ impl Workload {
         let identity = json!({
             "directory_sha256":pack.digest,
             "mesh":{"model":"fir-0","level":1,"group":3,"material":group.material,
-                "page_sha256":page.region.digest,"vertex_count":group.vertices,"index_count":group.indices,
+                "page_sha256":page.decoded_digest(),"vertex_count":group.vertices,"index_count":group.indices,
                 "vertex_stride":forest_pack::STRIDE,"vertices_sha256":hash(&geometry[..vertex_bytes]),
                 "indices_sha256":hash(&geometry[vertex_bytes..])},
             "colour":{"format":"Bc3RgbaUnormSrgb","source_material_sha256":surface.region.digest,

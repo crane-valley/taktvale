@@ -17,6 +17,7 @@ fn load<S: Storage>(storage: &S, site: &Site, page: &Page) -> Result<Model<S>> {
 
 struct Delivery<S: Storage> {
     key: u64,
+    stored_bytes: u64,
     model: Model<S>,
     load_ns: u64,
 }
@@ -39,6 +40,7 @@ impl<S: Storage> Worker<S> {
                     let start = Instant::now();
                     let result = load(&storage, &site, page).map(|model| Delivery {
                         key: page.region.start,
+                        stored_bytes: page.region.length,
                         model,
                         load_ns: start.elapsed().as_nanos() as u64,
                     });
@@ -61,7 +63,8 @@ pub(super) struct Resident<S: Storage> {
     pub evictions: u64,
     pub bytes: u64,
     pub peak: u64,
-    pub just_read: u64,
+    pub read_bytes: u64,
+    pub accepted_bytes: u64,
     pub worker_ns: u64,
     pub pinned: u64,
     pub pages: BTreeMap<u64, Model<S>>,
@@ -88,7 +91,8 @@ impl<S: Storage> Resident<S> {
             loads: 0,
             evictions: 0,
             bytes: 0,
-            just_read: 0,
+            read_bytes: 0,
+            accepted_bytes: 0,
             worker_ns: 0,
             peak: 0,
             pinned: 0,
@@ -107,11 +111,11 @@ impl<S: Storage> Resident<S> {
                 if !coarse && selection(name, lean).high == 0. {
                     continue;
                 }
-                available += page.region.length;
+                available += page.decoded_bytes();
                 ensure!(available <= budget, "Forest detail budget exceeded");
                 if coarse {
                     let model = load(&state.storage, site, page)?;
-                    state.insert(page.region.start, model, u64::MAX);
+                    state.insert(page.region.start, page.region.length, model, u64::MAX);
                 }
             }
         }
@@ -129,17 +133,19 @@ impl<S: Storage> Resident<S> {
         state.pinned = state.bytes;
         Ok(state)
     }
-    fn insert(&mut self, key: u64, mut model: Model<S>, tick: u64) {
+    fn insert(&mut self, key: u64, stored_bytes: u64, mut model: Model<S>, tick: u64) {
         model.used = tick;
         self.loads += 1;
-        self.just_read += model.size();
+        self.read_bytes += stored_bytes;
+        self.accepted_bytes += model.size();
         self.bytes += model.size();
         self.peak = self.peak.max(self.bytes);
         self.pages.insert(key, model);
     }
 
     pub fn begin(&mut self, tick: u64, settle: bool) -> Result<()> {
-        self.just_read = 0;
+        self.read_bytes = 0;
+        self.accepted_bytes = 0;
         self.worker_ns = 0;
         self.pages.retain(|_, page| {
             if tick.saturating_sub(page.used) <= 180 {
@@ -153,6 +159,7 @@ impl<S: Storage> Resident<S> {
             let ready = &self.worker.as_ref().context("No forest worker")?.ready;
             let Delivery {
                 key,
+                stored_bytes,
                 model,
                 load_ns,
             } = if settle {
@@ -167,7 +174,7 @@ impl<S: Storage> Resident<S> {
             ensure!(self.pending.remove(&key), "Unexpected forest page");
             self.asynchronous += 1;
             self.worker_ns += load_ns;
-            self.insert(key, model, tick);
+            self.insert(key, stored_bytes, model, tick);
         }
         Ok(())
     }
@@ -190,7 +197,12 @@ impl<S: Storage> Resident<S> {
         }
         if settle {
             if required {
-                self.insert(key, load(&self.storage, site, page)?, tick);
+                self.insert(
+                    key,
+                    page.region.length,
+                    load(&self.storage, site, page)?,
+                    tick,
+                );
             }
             return Ok(required);
         }

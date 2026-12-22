@@ -11,6 +11,15 @@ const MISSING: &[&str] = &[
     "wgpu-core-deps-windows-linux-android-26.0.0",
 ];
 
+const ZSTD_LICENSES: &[(&str, &str, &[&str])] = &[
+    ("zstd-safe-8.4.0", "BSD-3-Clause", &["LICENSE"]),
+    (
+        "zstd-sys-2.2.0+zstd.1.6.0",
+        "BSD-3-Clause AND BSD-2-Clause",
+        &["LICENSE", "LICENSE.BSD-3-CLAUSE", "LICENSE.BSD-2-CLAUSE"],
+    ),
+];
+
 const NATIVE_APACHE: &[(&str, &str, &str)] = &[
     (
         "blake3-1.8.9",
@@ -54,6 +63,13 @@ fn checked_id(name: &str, ver: &str) -> Result<String> {
 }
 
 fn choice(name: &str, expression: &str) -> Result<&'static str> {
+    if let Some(&(_, terms, _)) = ZSTD_LICENSES.iter().find(|&&(id, _, _)| name == id) {
+        ensure!(
+            expression == terms,
+            "Review license for {name}: {expression}"
+        );
+        return Ok(terms);
+    }
     if NATIVE_APACHE
         .iter()
         .any(|&(id, terms, _)| name == id && expression == terms)
@@ -109,6 +125,14 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
                 .any(|n| n.starts_with("LICEN") || n.starts_with("COPYING")),
             "Review missing license for {id}"
         );
+        if let Some(&(_, _, files)) = ZSTD_LICENSES.iter().find(|&&(name, _, _)| name == id) {
+            for &file in files {
+                ensure!(
+                    texts.iter().any(|text| text == file),
+                    "Missing {file} for {id}"
+                );
+            }
+        }
         if terms.contains("Unicode-3.0") {
             ensure!(
                 texts.iter().any(|t| t.contains("UNICODE")),
@@ -145,15 +169,16 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> R
                 matches!(
                     name,
                     "taktvale-action" | "taktvale-viewer" | "taktvale-history"
-                ) || (native
-                    && matches!(
-                        name,
-                        "taktvale-fir-creek"
-                            | "taktvale-crossing"
-                            | "taktvale-d3d12"
-                            | "taktvale-forest-shaders"
-                    )
-                    && p["license"] == "Apache-2.0"),
+                ) || (name == "taktvale-mesh-codec" && p["license"] == "Apache-2.0")
+                    || (native
+                        && matches!(
+                            name,
+                            "taktvale-fir-creek"
+                                | "taktvale-crossing"
+                                | "taktvale-d3d12"
+                                | "taktvale-forest-shaders"
+                        )
+                        && p["license"] == "Apache-2.0"),
                 "Review local crate {name}"
             );
             continue;
@@ -204,6 +229,12 @@ mod tests {
         );
         assert!(choice("hexf-parse-0.2.2", "CC0-1.0").is_err());
         assert!(choice("demo-1.0.0", "MIT AND GPL-3.0").is_err());
+        for &(id, expression, files) in ZSTD_LICENSES {
+            assert_eq!(choice(id, expression).unwrap(), expression);
+            assert!(choice("different-version", expression).is_err());
+            assert!(choice(id, "MIT").is_err());
+            assert!(files.iter().all(|f| companion(f)));
+        }
         for &(id, expression, _) in NATIVE_APACHE {
             assert_eq!(choice(id, expression).unwrap(), "Apache-2.0");
             assert!(choice("different-version", expression).is_err());

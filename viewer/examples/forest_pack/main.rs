@@ -30,16 +30,25 @@ fn main() -> Result<()> {
             pack.verify()?;
             pack.summary()
         }
-        [op, folder, target] if op == "cook" => {
+        [op, source, target] if op == "compress" => {
+            write::compress(Path::new(source), Path::new(target))?
+        }
+        [op, folder, target] if matches!(op.as_str(), "cook" | "cook-compressed") => {
             let src = sources::Sources::new(Path::new(folder))?;
             let path = Path::new(target);
-            let mut out = write::Writer::start(path)?;
+            let mut out = if op == "cook-compressed" {
+                write::Writer::compressed(path)?
+            } else {
+                write::Writer::start(path)?
+            };
             environment::bake(&src, &mut out)?;
             material::terrain(&src, &mut out)?;
             library::bake(&src, &mut out)?;
             out.finish(path)?.summary()
         }
-        _ => bail!("Expected list | fetch CACHE | verify CACHE | cook CACHE NEW_PACK | check PACK"),
+        _ => bail!(
+            "Expected list | fetch CACHE | verify CACHE | cook CACHE NEW_PACK | cook-compressed CACHE NEW_PACK | compress PACK NEW_PACK | check PACK"
+        ),
     };
     println!("{result}");
     Ok(())

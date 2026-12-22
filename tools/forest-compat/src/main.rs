@@ -6,6 +6,8 @@ use capture::digest as hash;
 
 const DIM: u32 = 1024;
 const DEPTH_BYTES: usize = (DIM * DIM * 4) as usize;
+#[cfg(test)]
+mod compression;
 #[path = "../../../viewer/examples/forest_shadow/depth.rs"]
 mod depth;
 mod reports;
@@ -27,6 +29,9 @@ mod capture {
 
 fn execute(args: &[OsString]) -> Result<serde_json::Value> {
     match args {
+        [mode, source, destination] if mode == "compress" => {
+            write::compress(Path::new(source), Path::new(destination))
+        }
         [mode, file] if mode == "cpu" => run(&Pack::open(Path::new(file))?, None),
         [mode, file, normal, opaque, bands] if mode == "shadow-check" => reports::check(
             &Pack::open(Path::new(file))?,
@@ -63,7 +68,7 @@ fn execute(args: &[OsString]) -> Result<serde_json::Value> {
             reference::compare_all(&Pack::open(Path::new(file))?, Path::new(dll))
         }
         _ => bail!(concat!(
-            "Expected cpu PACK | shadow-control (opaque or mip-bands) PACK NEW_TVF | ",
+            "Expected cpu PACK | compress PACK NEW_PACK | shadow-control (opaque or mip-bands) PACK NEW_TVF | ",
             "shadow-check PACK NORMAL_DIR OPAQUE_DIR BANDS_DIR | ",
             "with --features fir-creek, vulkan PACK | ",
             "with --features dx12-reference, (dx12 or compare) PACK ABSOLUTE_DXCOMPILER_DLL | ",

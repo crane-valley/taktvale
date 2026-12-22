@@ -12,6 +12,7 @@ dx12-reference = ["fir-creek", "wgpu/dx12"]
 native-probe = ["dep:taktvale-d3d12"]
 
 [dependencies]
+taktvale-mesh-codec = { path = "../../viewer/mesh-codec" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -21,6 +22,9 @@ wgpu = { version = "=26.0.1", default-features = false, features = ["std", "wgsl
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["compat-probe"], optional = true }
+
+[dev-dependencies]
+zstd-safe = { version = "=8.4.0", default-features = false, features = ["std", "vendored"] }
 
 [lints.rust]
 unsafe_code = "forbid"

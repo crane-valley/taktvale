@@ -145,7 +145,7 @@ pub fn run(pack: &Pack, mut probe: Option<&mut dyn Probe>) -> Result<Value> {
     let verified = check.probe.is_some();
     Ok(
         json!({"version":1,"gpu_checked":verified,"pack":pack.digest,
-        "vertex":{"model":"fir-0","level":1,"material":"sprays","page_sha256":page.region.digest,
+        "vertex":{"model":"fir-0","level":1,"material":"sprays","page_sha256":page.decoded_digest(),
             "vertex_bytes":[draw.vertices.start,draw.vertices.end],"index_bytes":[draw.indices.start,draw.indices.end],
             "target":[fetch::WIDTH,draw.height],"sha256":format!("{:x}",Sha256::digest(&expected))},
         "texture_bytes":check.bytes,"subresources":check.levels,
