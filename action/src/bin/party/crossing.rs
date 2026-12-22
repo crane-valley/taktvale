@@ -1,6 +1,8 @@
 //! Inspection and loopback playback of a four-seat crossing.
 #[path = "lobby.rs"]
 mod lobby;
+#[path = "ownership.rs"]
+mod ownership;
 
 use super::{Path, Result, Value, json};
 use std::{fs::File, io::Read};
@@ -20,6 +22,9 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
     let [path, op, tail @ ..] = args else {
         return Err("Expected crossing PLAN OPERATION".into());
     };
+    if op == "owners" {
+        return ownership::run(path, tail);
+    }
     if matches!(op.as_str(), "serve" | "join") {
         return lobby::run(path, op, tail);
     }
@@ -74,6 +79,6 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             let traffic=r.lab(hosted)?;
             Ok(json!({"version":1,"role":role,"start":start,"traffic":traffic,"replay":r.summary()}))
         }
-        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR], crossing TAKE playback player|dedicated TICK, or crossing PLAN serve|join".into()),
+        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR], crossing TAKE playback player|dedicated TICK, crossing PLAN serve|join, or crossing PLAN_OR_TAKE owners CONFIG COMMAND".into()),
     }
 }
