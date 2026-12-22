@@ -47,6 +47,9 @@ impl Field {
             }
             Document("crossing") => scenario::crossing::schema(),
             Document("crossing_save") => scenario::crossing::save_schema(),
+            Document("crossing_take") => scenario::crossing::take_schema(),
+            Document("crossing_extension") => scenario::crossing::extension_schema(),
+            Document("crossing_edit") => scenario::crossing::retake_schema(),
             Document("crossings") => {
                 root["$defs"] = json!({"crossing":scenario::crossing::schema()});
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
@@ -182,6 +185,36 @@ const COMMANDS: &[Command] = &[
         "crossing resume",
         "Verify the inline save against its plan and finish the crossing.",
         &[Document("crossing_save")],
+        &[],
+    ),
+    command(
+        "crossing record",
+        "Record all four seats up to a boundary. Omit crossing for the sample. Use zero to start empty.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
+            Document("crossing"),
+        ],
+        &["crossing"],
+    ),
+    command(
+        "crossing extend",
+        "Append up to 128 four-seat steps to a verified take. Use null to follow a seat's guide, wait to hold.",
+        &[Document("crossing_extension")],
+        &[],
+    ),
+    command(
+        "crossing playback",
+        "Verify a take. Inspect a boundary and the next recorded turn, if any.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
+            Document("crossing_take"),
+        ],
+        &[],
+    ),
+    command(
+        "crossing retake",
+        "Apply recorded inputs to an edited crossing. Return a new take and the first changed outcome.",
+        &[Document("crossing_edit")],
         &[],
     ),
     command(

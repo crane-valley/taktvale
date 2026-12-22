@@ -1,5 +1,6 @@
 //! Portable traces and single-writer, validated checkpoints for a bounded recording.
 use super::*;
+pub mod take;
 use crate::publication::Files;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -119,17 +120,22 @@ impl<'a> Record<'a> {
         }
         let mut result = Self::new(mission)?;
         result.advance_to(save.state.tick)?;
-        if result.save() != save {
+        result.restore_search(&save)?;
+        Ok(result)
+    }
+
+    fn restore_search(&mut self, save: &Save) -> io::Result<()> {
+        if self.save() != *save {
             return Err(invalid("Checkpoint and replay disagree"));
         }
         if let Some(query) = save.state.pending {
-            result.game.route.search = result
+            self.game.route.search = self
                 .game
                 .nav
                 .restore(query)
                 .map_err(|_| invalid("Stale saved route"))?;
         }
-        Ok(result)
+        Ok(())
     }
 
     /// Send the remaining recorded commands through four bound seats. Only
@@ -290,6 +296,39 @@ fn difference(tick: u32, phase: &str, left: Value, right: Value) -> Value {
     json!({"tick":tick,"phase":phase,"field":field,"before":before,"after":after})
 }
 
+fn frame_difference(x: &Frame, y: &Frame) -> io::Result<Option<Value>> {
+    if x == y {
+        return Ok(None);
+    }
+    // Report command IDs before any downstream differences in the state.
+    let mut delta = if x.commands != y.commands {
+        difference(
+            x.tick,
+            "commands",
+            serde_json::to_value(&x.commands)?,
+            serde_json::to_value(&y.commands)?,
+        )
+    } else if x.ai != y.ai {
+        difference(
+            x.tick,
+            "ai",
+            serde_json::to_value(&x.ai)?,
+            serde_json::to_value(&y.ai)?,
+        )
+    } else {
+        difference(
+            x.tick,
+            "after",
+            serde_json::to_value(&x.after)?,
+            serde_json::to_value(&y.after)?,
+        )
+    };
+    delta["left_seats"] = json!(x.commands.iter().map(|c| c.seat).collect::<Vec<_>>());
+    delta["right_seats"] = json!(y.commands.iter().map(|c| c.seat).collect::<Vec<_>>());
+
+    Ok(Some(delta))
+}
+
 /// Compare the simulated effects of two recordings. Identity still changes
 /// when the authored inputs differ without affecting an observable turn.
 pub fn compare(a: &Mission, b: &Mission) -> io::Result<Value> {
@@ -307,34 +346,7 @@ pub fn compare(a: &Mission, b: &Mission) -> io::Result<Value> {
     while diff.is_none() && left.tick() < a.ticks().min(b.ticks()) {
         let x = left.advance()?.frame;
         let y = right.advance()?.frame;
-        if x != y {
-            // Report command IDs before any downstream differences in the state.
-            let mut delta = if x.commands != y.commands {
-                difference(
-                    x.tick,
-                    "commands",
-                    serde_json::to_value(&x.commands)?,
-                    serde_json::to_value(&y.commands)?,
-                )
-            } else if x.ai != y.ai {
-                difference(
-                    x.tick,
-                    "ai",
-                    serde_json::to_value(&x.ai)?,
-                    serde_json::to_value(&y.ai)?,
-                )
-            } else {
-                difference(
-                    x.tick,
-                    "after",
-                    serde_json::to_value(&x.after)?,
-                    serde_json::to_value(&y.after)?,
-                )
-            };
-            delta["left_seats"] = json!(x.commands.iter().map(|c| c.seat).collect::<Vec<_>>());
-            delta["right_seats"] = json!(y.commands.iter().map(|c| c.seat).collect::<Vec<_>>());
-            diff = Some(delta);
-        }
+        diff = frame_difference(&x, &y)?;
     }
     if diff.is_none() && a.ticks() != b.ticks() {
         diff = Some(

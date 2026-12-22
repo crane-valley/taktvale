@@ -1,7 +1,9 @@
 //! Inspection and loopback playback of a four-seat crossing.
 use super::{Path, Result, Value, json};
 use std::{fs::File, io::Read};
-use taktvale_action::crossing::{MAX_BYTES, Mission, Record, Store, compare};
+use taktvale_action::crossing::{
+    Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, Record, Store, Take, compare,
+};
 
 fn load(path: &str) -> Result<Mission> {
     let mut data = Vec::new();
@@ -15,6 +17,23 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
     let [path, op, tail @ ..] = args else {
         return Err("Expected crossing PLAN OPERATION".into());
     };
+    if op == "playback" {
+        let [role, boundary] = tail else {
+            return Err("Expected crossing TAKE playback player|dedicated TICK".into());
+        };
+        let host = match role.as_str() {
+            "player" => Host::Player,
+            "dedicated" => Host::Dedicated,
+            _ => return Err("Choose player or dedicated".into()),
+        };
+        let mut data = Vec::new();
+        File::open(path)?
+            .take(MAX_TAKE_BYTES as u64 + 1)
+            .read_to_end(&mut data)?;
+        let mut report = Take::read(&data)?.check_host(host, boundary.parse()?)?;
+        report["role"] = json!(role);
+        return Ok(report);
+    }
     let mission = load(path)?;
     let finish = |mut r: Record<'_>| -> Result<Value> {
         r.advance_to(mission.ticks())?;
@@ -49,6 +68,6 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             let traffic=r.lab(hosted)?;
             Ok(json!({"version":1,"role":role,"start":start,"traffic":traffic,"replay":r.summary()}))
         }
-        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR]".into()),
+        _=>Err("Expected crossing PLAN run | trace FIRST COUNT | save STOP NEW_DIR | advance STOP DIR | resume DIR | compare PLAN | lab player|dedicated [DIR], or crossing TAKE playback player|dedicated TICK".into()),
     }
 }
