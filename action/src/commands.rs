@@ -331,6 +331,16 @@ const COMMANDS: &[Command] = &[
         &[],
     ),
     command(
+        "frontier evade",
+        "Try a dodge at each possible input for a recorded hit. Return the fewest verified button changes among these trials and a replay prefix through that attack for slot 0 to 3.",
+        &[
+            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Number("slot", 0, 3),
+            Document("expedition"),
+        ],
+        &[],
+    ),
+    command(
         "frontier profile",
         "Explain a recorded combat boundary with up to 17 measured inspection steps.",
         &[

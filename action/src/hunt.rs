@@ -204,6 +204,7 @@ pub struct Check {
     pub threshold_squared: i64,
     pub result: Decision,
 }
+#[derive(Clone)]
 pub struct Hunt {
     script: Script,
     space: Space,

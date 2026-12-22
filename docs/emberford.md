@@ -190,6 +190,60 @@ Treat the samples as local diagnostics. Compare the other fields exactly.
 For the visible poses and the same sweep against two defensive choices,
 see [the counterattack](bellback-stage.md#try-a-different-decision).
 
+### Find a dodge in a recording
+
+Use `frontier evade BOUNDARY SLOT` on a verified save. The boundary follows
+the hit. Slots 0 through 3 correspond to P1 through P4. This example uses
+the original version 1 movement rules so the input times stay fixed.
+
+```powershell
+$mission = (taktvale frontier sample | ConvertFrom-Json).mission
+$mission.rules = 1
+$tape = ($mission | ConvertTo-Json -Depth 40 -Compress | taktvale --read-only frontier checkpoint 1045 | ConvertFrom-Json).save
+$study = $tape | ConvertTo-Json -Depth 40 -Compress | taktvale --read-only frontier evade 1020 3 | ConvertFrom-Json
+$study.trials | Select-Object plan, edits, outcome, first_damage_input
+if ($null -ne $study.selected) {
+    $study.changes
+    $study.save | ConvertTo-Json -Depth 40 -Compress | taktvale --read-only frontier explain 1020
+}
+```
+
+The original sweep removes 24 HP from P4 at input 1019. Protection lasts
+16 inputs, so try pressing dodge at each input from 1004 through 1019.
+A shorter fight starts at its first combat input. If a swing blocks
+the button, test the following edits at the same dodge input.
+
+| Policy | Buttons to change |
+| --- | --- |
+| `press` | Request the dodge. |
+| `lighten` | Replace the heavy attack that blocked it with a light attack. |
+| `light_once` | If another swing blocks the lighter version, also release attack from the light swing's scheduled end until the dodge. |
+| `hold_fire` | Suppress attack buttons from the blocking swing's start until the dodge. |
+
+The search preserves both movement axes and every other slot's commands.
+All players still respond to the new simulation state. It checks at most
+64 candidates. The slot must actually dodge the same incoming sample and
+take no damage from the proposed edit through the last active input.
+An earlier knockout, a miss or a delayed hit cannot stand in for a
+successful dodge. Each trial records the gate at the proposed input,
+the decision at the original contact and the first damage input if any.
+
+Read `selected` as a zero-based index into `trials`. The winner minimizes
+the number of changed buttons among the tested candidates. Ties follow
+the policy order above and then prefer the latest dodge. `changes` gives
+the exact input indices and button replacements. The ordinary journal
+replays the winner and verifies the resulting `save`. Its last boundary
+is `original.window.close_exclusive`. Pass that save to `frontier resume`
+to explore what scripted teammates do next.
+
+A valid search returns 0 even when no candidate qualifies. A null
+`selected` and `save` leave the source unchanged. Check for a truncated
+recording before drawing conclusions. At boundary 1020 the example still
+needs input evidence through 1044. No extrapolated inputs enter the search.
+A corrupt save, an unknown slot or a boundary without a new incoming hit
+on that slot returns 2. The [offline player](bellback-stage.md#try-a-different-decision)
+can also open a recorded scene and export a local comparison.
+
 ## Authoring rules
 
 - Set `format` and `rules` to 1. The simulation runs at 60 Hz. Use 1 to 36,000 ticks, 1 to 16 animals per region, a radius from 1 to 4,096 and a 32-bit seed. The upper bound on simulated animal steps is `ticks × 4 × 9 × herd`, limited to 12 million. Mission input is capped at 131,072 bytes. Checkpoints allow the mission cap plus four full lanes and 4,096 envelope bytes. Each comparison accepts two bounded missions and 4,096 envelope bytes.

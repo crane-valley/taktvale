@@ -43,6 +43,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_frontier_run`, `taktvale_frontier_inspect` | Supply an optional `mission` and add `tick` for inspection. Check the next goal, material shortfalls and combat contacts. |
 | `taktvale_frontier_checkpoint`, `taktvale_frontier_resume` | Supply a boundary `tick` and optional `mission`. Pass the returned `save` object as `expedition` to verify the inputs and finish the route. |
 | `taktvale_frontier_explain`, `taktvale_frontier_profile` | Pass a recorded `expedition` and the displayed `boundary`. Inspect [attack windows and dodge attempts](emberford.md#explain-a-recorded-decision) on the preceding input. Profile adds up to 17 CPU timings. |
+| `taktvale_frontier_evade` | Send a verified `expedition`, post-hit `boundary` and `slot` (0–3). Read all pages before inspecting the [dodge trials](emberford.md#find-a-dodge-in-a-recording), `selected` index and exact `changes`. Only a verified escape returns a non-null `save`. |
 | `taktvale_frontier_compare` | Supply `missions.expected` and `missions.observed`. Locate the first changed field, input, event and party boundary. |
 | `taktvale_wilds_schema`, `taktvale_wilds_sample` | Get [Ridgewater](ridgewater.md) limits, a world plan and a first region query. |
 | `taktvale_wilds_run`, `taktvale_wilds_query` | Run an optional `world` plan or submit a `query` for one region. Pass the last `revision` as `query.since` for upserts and removals. |
