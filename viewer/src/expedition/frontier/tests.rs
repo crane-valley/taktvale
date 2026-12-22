@@ -107,14 +107,14 @@ fn hidden_playthrough_finishes_at_the_unpadded_boundary() -> Result<()> {
         }
     }
     let log = live.journal.save();
-    assert_eq!(log.tick, 3791);
+    assert_eq!(log.tick, 3518);
     assert_eq!(
         log.state,
-        "b170dabdd83dba5dabec5f2d99f9b6b3f3ac0648b6d8e99c27f4d934d5cfcfa0"
+        "576521525ace057fd266f73a4431007771cb6953e6469c7862e1d5d2bd47b84b"
     );
     assert_eq!(
         log.trace,
-        "055c983e4209a61c9b3e0b2acebaae388f181b4419a54a46dd520f6e83e6e86a"
+        "886af01e9d3041c658ac0a953f2fd1eceff8546f69287eaae87d4ff2d7efd457"
     );
     assert_eq!(live.game().report(), log.verify().unwrap().game().report());
     Ok(())
@@ -124,7 +124,7 @@ fn hidden_playthrough_finishes_at_the_unpadded_boundary() -> Result<()> {
 fn camera_and_rendered_surfaces_match_the_shared_chart() -> Result<()> {
     let mission = mission(&[])?;
     let mut trip = Trip::new(&mission, 0)?;
-    for i in [0, 1, 14, 377, 466, 901, 964, 3425, 3525, 3791] {
+    for i in [0, 1, 14, 377, 466, 901, 965, 3152, 3252, 3518] {
         trip.seek(i)?;
         for j in 0..4 {
             trip.slot = j;
@@ -191,7 +191,7 @@ fn attack_wind_replays_even_if_no_intermediate_frame_was_drawn() -> Result<()> {
             snapshots.push((t, local.gusts, grid.data.clone()));
         }
     }
-    assert_eq!(first, Some(964));
+    assert_eq!(first, Some(965));
     assert_eq!(
         seen.keys().copied().collect::<Vec<_>>(),
         ["blade", "contact", "crash", "ripple", "sweep"]
@@ -247,7 +247,7 @@ fn cooking_and_contact_follow_recorded_birth_times() -> Result<()> {
     use crate::particles::Trigger;
     let mission = mission(&[])?;
     let mut trip = Trip::new(&mission, 0)?;
-    for tick in [465, 466, 504, 505, 963, 964, 965] {
+    for tick in [465, 466, 504, 505, 964, 965, 966] {
         trip.seek(tick)?;
         trip.frame(trip.camera_view(16. / 9.), false, false, |f| {
             let emitters = &f.moving.sources;
@@ -255,13 +255,13 @@ fn cooking_and_contact_follow_recorded_birth_times() -> Result<()> {
             assert_eq!(age(Trigger::Hearth), tick.checked_sub(466));
             assert_eq!(age(Trigger::Steam), tick.checked_sub(505));
             assert_eq!(age(Trigger::Forge), Some(tick + 240));
-            if tick == 964 {
-                let hit = emitters.iter().find(|s| s.kind == Trigger::Crown).unwrap();
+            if tick == 965 {
+                let hit = emitters.iter().find(|s| s.kind == Trigger::Shell).unwrap();
                 let wake = f.moving.gusts.iter().find(|g| g.kind == "contact").unwrap();
                 assert_eq!(hit.elapsed, 0);
                 assert_eq!(hit.at, wake.at);
             }
-            if tick < 964 {
+            if tick < 965 {
                 assert!(!emitters.iter().any(|s| s.kind.hit()));
             }
             Ok(())

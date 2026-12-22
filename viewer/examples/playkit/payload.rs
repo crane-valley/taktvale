@@ -237,24 +237,24 @@ pub fn exercise(dir: &Path, out: &Path, mesh: bool, studio: bool) -> Result<()> 
         "Fair save did not match playback"
     );
     let cues: Value = serde_json::from_slice(&run(
-        client(dir, "taktvale-3d").args(["hunt", "cues", "62", "1"])
+        client(dir, "taktvale-3d").args(["hunt", "cues", "86", "1"])
     )?)?;
     ensure!(
         cues["frames"][0]["hits"][0]["check"]["candidate"]["damage"] == 42,
         "Missing crown hit"
     );
     let replay: Value = serde_json::from_slice(&run(
-        client(dir, "taktvale-party").args(["replay", TAPE, "62"])
+        client(dir, "taktvale-party").args(["replay", TAPE, "86"])
     )?)?;
     let again: Value = serde_json::from_slice(&run(
-        client(dir, "taktvale-3d").args(["hunt", "cues", "62", "1", "--replay", TAPE])
+        client(dir, "taktvale-3d").args(["hunt", "cues", "86", "1", "--replay", TAPE])
     )?)?;
     let tape = record(&fs::read(dir.join("scenes/bellback.json"))?)?;
     ensure!(
         again == cues
             && replay["complete"] == true
             && replay["trace"] == tape.digest()
-            && replay["frame"]["tick"] == 62,
+            && replay["frame"]["tick"] == 86,
         "Recorded party diverged"
     );
     let draft = out.join("test character.json");

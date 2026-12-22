@@ -79,7 +79,7 @@ taktvale-3d --light night frontier clip 470 120 2 hearth campfire
 taktvale-3d --light dusk frontier clip 935 180 1 contact strike
 taktvale-3d frontier clip-check strike
 taktvale-3d --light dusk --effects strike/effects.json --wind strike/wind.json \
-    frontier clip-save strike/save.json 964 1 1 strike/shot.json one-frame
+    frontier clip-save strike/save.json 965 1 1 strike/shot.json one-frame
 taktvale-3d --light night --effects bright.json \
     frontier clip-save campfire/save.json 560 1 1 campfire/shot.json more-cinders
 ```

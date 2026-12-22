@@ -63,7 +63,7 @@ save that stopped before the fight has a last recorded boundary.
 
 Run Attack and Recoil. Open each new folder's `index.html` and step
 through the action. Anchor selects the strike. In the supplied trip
-the red fighter hits at boundary 964 and the purple fighter takes a
+the red fighter hits at boundary 965 and the purple fighter takes a
 hit at 1020. Both clips record 60 frames per second. The camera follows
 whoever performed that action in your save.
 
@@ -308,7 +308,7 @@ the source recording. It has no `branch.json`.
 Open First Contact. Press F3 to see the hit volumes and V to toggle combat
 markers in the colour view. Use the left and right arrows for single
 inputs. The first contact in the original recording takes the guardian
-from 470 to 428 HP. The album has a checkbox to view the same pose as
+from 525 to 483 HP. The album has a checkbox to view the same pose as
 collision geometry. It also lists the outcome and distances for each
 candidate the game tested.
 

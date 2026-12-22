@@ -105,7 +105,7 @@ impl Mission {
     pub fn encounter(&self) -> Result<hunt::Hunt> {
         hunt::Hunt::new(hunt::Script {
             format: 1,
-            rules: 1,
+            rules: self.rules,
             content: 1,
             ticks: self.ticks,
             repeat: false,
@@ -117,7 +117,7 @@ impl Mission {
         .map_err(|e| e.code())
     }
     pub(super) fn prepare(&mut self) -> Result<()> {
-        if self.format != 1 || self.rules != 1 {
+        if self.format != 1 || !matches!(self.rules, 1 | 2) {
             return Err("mission_version");
         }
         self.land.check()?;

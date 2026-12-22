@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "pose": {
+    "version": 1,
+    "model": "ashwing",
+    "bones": [
+      {"id":"trunk","position":[0,15360,0]},
+      {"id":"neck","position":[0,14131,13230]},
+      {"id":"skull","position":[0,10322,20275]},
+      {"id":"back-left","position":[-6656,7373,-7168]},
+      {"id":"front-left","position":[-6656,7373,7168]},
+      {"id":"back-right","position":[6656,7373,-7168]},
+      {"id":"front-right","position":[6656,7373,7168]},
+      {"id":"wing-left","position":[-6144,17920,3277]},
+      {"id":"wing-right","position":[6144,17920,3277]},
+      {"id":"tail-0","position":[0,14336,-14336]},
+      {"id":"tail-1","position":[-4423,14336,-23183],"rotation":[0,1,0,2]}
+    ]
+  },
+  "probes": [
+    {"id":"crossed","probe":{"channel":"attack","a":[0,14336,-25500],"b":[0,14336,-25500],"radius":256}},
+    {"id":"outside","probe":{"channel":"attack","a":[0,14336,-29500],"b":[0,14336,-29500],"radius":256}}
+  ],
+  "end_pose": {
+    "version": 1,
+    "model": "ashwing",
+    "bones": [
+      {"id":"trunk","position":[0,15360,0]},
+      {"id":"neck","position":[0,14131,13230]},
+      {"id":"skull","position":[0,10322,20275]},
+      {"id":"back-left","position":[-6656,7373,-7168]},
+      {"id":"front-left","position":[-6656,7373,7168]},
+      {"id":"back-right","position":[6656,7373,-7168]},
+      {"id":"front-right","position":[6656,7373,7168]},
+      {"id":"wing-left","position":[-6144,17920,3277]},
+      {"id":"wing-right","position":[6144,17920,3277]},
+      {"id":"tail-0","position":[0,14336,-14336]},
+      {"id":"tail-1","position":[4423,14336,-23183],"rotation":[0,-1,0,2]}
+    ]
+  }
+}

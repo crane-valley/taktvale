@@ -46,11 +46,13 @@ With the [pinned Rust toolchain](docs/development.md), run these commands from t
 
 ```sh
 cd action
-cargo run --locked -- hunt inspect 62 --sample
-cargo run --locked -- hunt inspect 63 --sample
+cargo run --locked -- hunt inspect 86 --sample
+cargo run --locked -- hunt inspect 87 --sample
 ```
 
-The first fighter's heavy attack hits the crown for 42 damage on tick 62. The next sample belongs to the same attack window, so the same target cannot take damage again. An agent can inspect both steps with `taktvale_hunt_inspect`.
+The first fighter's heavy attack hits the crown for 42 damage on tick 86. The next sample belongs to the same attack window, so the same target cannot take damage again. An agent can inspect both steps with `taktvale_hunt_inspect`.
+
+[Check movement separately](docs/bellback-collision.md). Replay a recorded approach with the compound obstacle, test clearance under a larger creature and compare contacts across world regions.
 
 For a longer workflow, [find a failing schedule](docs/playtest.md), [reduce and replay it](docs/failures.md), [edit attack timing](docs/windup.md) and [compare the traces](docs/action.md#compare-two-runs). The [agent trials](docs/agent-trials/round-b/README.md) record the observed outcomes and remaining gaps.
 

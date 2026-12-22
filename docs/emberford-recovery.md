@@ -10,12 +10,12 @@ Build `taktvale-party` from `action` with `cargo build --locked --release --bin 
 taktvale-party frontier create river
 taktvale-party frontier advance river 901
 taktvale-party frontier export river den.json
-taktvale-party frontier lab dedicated 4 crew --gap 2 1263 3425 --world river
+taktvale-party frontier lab dedicated 4 crew --gap 2 1263 3152 --world river
 taktvale-party frontier inspect river
 taktvale-party frontier export river signal.json
 ```
 
-The lab makes one report directory and launches four clients. It starts inside the encounter. Seat 2 leaves in the middle of the fight and rejoins after the defeat. Check `crew/report.json` for `stored`, `offline_match`, the catch-up count and four final receipts. Check `run.stage`, `run.progress`, `run.rewards` and `run.survey.settlement` in the inspection output. The sample ends at boundary 3791 with a delivered seal and one reward for each traveler.
+The lab makes one report directory and launches four clients. It starts inside the encounter. Seat 2 leaves in the middle of the fight and rejoins after the defeat. Check `crew/report.json` for `stored`, `offline_match`, the catch-up count and four final receipts. Check `run.stage`, `run.progress`, `run.rewards` and `run.survey.settlement` in the inspection output. The sample ends at boundary 3518 with a delivered seal and one reward for each traveler.
 
 Copy the two JSON exports to another computer. Reproduce the branch there without opening the editor or exposing a port.
 

@@ -119,25 +119,32 @@ fn tick_spans_exclude_the_final_boundary_and_reject_exhaustion() {
 
 #[test]
 fn emberford_resumes_after_combat_and_recovery_without_advancing_wildlife() {
+    check_hunt_clock(1, 3524);
+    check_hunt_clock(2, 3251);
+}
+
+fn check_hunt_clock(rules: u8, returned: u32) {
     use taktvale_action::frontier::{Game, Journal, Mission, SAMPLE, Save, Stage};
 
-    let mission = Mission::read(SAMPLE.as_bytes()).unwrap();
+    let mut mission = Mission::read(SAMPLE.as_bytes()).unwrap();
+    mission.rules = rules;
     let mut reference = Game::new(mission.clone()).unwrap();
     let mut journal = Journal::new(mission).unwrap();
     let first = (1_u64 << 32) - 1801;
-    // Enter and return events are emitted by inputs 900 and 3524.
+    // Entry is on input 900. Combat includes the return input.
+    let duration = returned - 900;
     let travel = TickSpan::new(WorldTick(first), LocalTick(0)..LocalTick(901)).unwrap();
-    let fight = TickSpan::new(travel.end_world(), LocalTick(0)..LocalTick(2624)).unwrap();
+    let fight = TickSpan::new(travel.end_world(), LocalTick(0)..LocalTick(duration)).unwrap();
     let home = travel
         .resume_at(
             fight.end_world(),
-            LocalTick(reference.mission().ticks - 2624),
+            LocalTick(reference.mission().ticks - duration),
         )
         .unwrap();
     let anchor = WorldAnchor::new(position([-LIMIT + 2 * REGION, 0, LIMIT - 2 * REGION]));
     while !reference.finished() {
         let tick = reference.state().tick;
-        if matches!(tick, 900 | 901 | 1801 | 3524 | 3525) {
+        if [900, 901, 1801, returned, returned + 1].contains(&tick) {
             let bytes = serde_json::to_vec(&journal.save()).unwrap();
             journal = Save::read(&bytes).unwrap().verify().unwrap();
             assert_eq!(journal.game().trace(), reference.trace());
@@ -182,7 +189,7 @@ fn emberford_resumes_after_combat_and_recovery_without_advancing_wildlife() {
         );
     }
     assert_eq!(journal.game().state().stage, Stage::Won);
-    assert_eq!(journal.game().hunt().state().tick, 2624);
+    assert_eq!(journal.game().hunt().state().tick, duration);
     assert_eq!(journal.game().digest(), reference.digest());
     assert_eq!(journal.game().trace(), reference.trace());
 }

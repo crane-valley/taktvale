@@ -84,7 +84,7 @@ fn authored_pose_changes_joints_and_preserves_contact_geometry() -> Result<()> {
     assert_eq!(zones.models.data, plain.models.data);
     assert_eq!(zones.batch.poses, plain.batch.poses);
     game.scene.guardian_motion = motion;
-    play.seek(&game.take, 1257)?;
+    play.seek(&game.take, 1258)?;
     assert!(game.prepare(&play, camera, [640, 360])?.motion.is_none());
     play.seek(&game.take, t)?;
     assert_eq!(

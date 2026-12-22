@@ -123,7 +123,7 @@ Use a private local directory and keep the port on loopback.
 ```sh
 ./taktvale-party frontier create ../river --mission scenes/emberford.json
 ./taktvale-party frontier advance ../river 901
-./taktvale-party frontier lab dedicated 4 ../crew --gap 2 1263 3425 --world ../river
+./taktvale-party frontier lab dedicated 4 ../crew --gap 2 1263 3152 --world ../river
 ./taktvale-party frontier inspect ../river
 ./taktvale-party frontier export ../river ../party.json
 ```
@@ -214,10 +214,10 @@ every capture or save. Keep your source files for repeat runs.
 ./taktvale-3d studio inspect scenes/lotus.studio.json
 ./taktvale-3d --light dusk shots 112 cameras/lotus.json ../bridge scenes/lotus.json
 ./taktvale-3d route-bench scenes/lotus.json
-./taktvale-party replay scenes/bellback.tvh 62
-./taktvale-3d hunt cues 62 2
-./taktvale-3d --light dusk hunt shots 62 cameras/impact.json ../contact
-./taktvale-3d --light dusk hunt shots 62 cameras/impact.json ../check --replay ../contact/prefix.tvh
+./taktvale-party replay scenes/bellback.tvh 86
+./taktvale-3d hunt cues 86 2
+./taktvale-3d --light dusk hunt shots 86 cameras/impact.json ../contact
+./taktvale-3d --light dusk hunt shots 86 cameras/impact.json ../check --replay ../contact/prefix.tvh
 ./taktvale-3d hunt compare ../contact ../check
 ./taktvale-3d --light dusk camp shots 155 cameras/camp.json ../harvest scenes/alder-fair.json
 ./taktvale-3d camp new ../home scenes/alder-fair.json
@@ -231,10 +231,10 @@ off the jump at `route[2]` and check the return to spawn. Restore that
 jump and check the original trajectory with `room3 run` on standard
 input or with the benchmark.
 
-Ask a coding agent to explain the 42-damage crown strike on turn 62
-and check the first fighter's duplicate contact on turn 63. The supplied
+Ask a coding agent to explain the 42-damage crown strike on turn 86
+and check the first fighter's duplicate contact on turn 87. The supplied
 party recording comes from the unedited encounter script. Compare
-its turn 62 with the viewer's cue report. Have it
+its turn 86 with the viewer's cue report. Have it
 copy the camera plan, move the eye closer, replay both sets and verify
 that their `prefix.tvh` files match. Compare images only with matching
 plans. To edit settlement orders, copy `scenes/alder-fair.json` and pass

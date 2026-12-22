@@ -102,7 +102,7 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
         snapshot(root, Path::new(path), work, &mut inputs)?;
     }
     if targets.contains(&DUEL) {
-        for path in ["rules/combat", "tests/combat", "action"] {
+        for path in ["rules/combat", "tests/combat", "action", "physics/compound"] {
             snapshot(root, Path::new(path), work, &mut inputs)?;
         }
     }

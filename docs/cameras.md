@@ -52,11 +52,11 @@ append `--scene FILE`. The first tick is zero-based. Supply a count from
 the JSON response to 512 KiB. Query the next range separately.
 
 ```sh
-taktvale-3d hunt cues 62 81
+taktvale-3d hunt cues 63 56
 taktvale-3d shots impact > impact.json
-taktvale-3d --light dusk hunt shots 62 impact.json contact
-taktvale-3d hunt cues 62 1 --replay contact/prefix.tvh
-taktvale-3d --light dusk hunt shots 62 impact.json check --replay contact/prefix.tvh
+taktvale-3d --light dusk hunt shots 86 impact.json contact
+taktvale-3d hunt cues 86 1 --replay contact/prefix.tvh
+taktvale-3d --light dusk hunt shots 86 impact.json check --replay contact/prefix.tvh
 taktvale-3d hunt compare contact check
 ```
 
@@ -82,10 +82,10 @@ The integer checks remain authoritative. Only requested dynamic anchors
 enter the shot manifest. The reader computes them again from replay.
 A missing anchor fails before the output directory is created.
 
-For example, the first fighter hits the crown on tick 62. Its next sample
-on tick 63 is a duplicate, while the second fighter scores a shell hit on
-that same tick. Tick 65 has no `hit1`. Tick 142 has two simultaneous shell
-hits. Set the target to `hit2` to follow the second one.
+For example, the second fighter hits the shell on tick 63. The same
+window reports a duplicate on tick 64. On tick 86 the first fighter
+hits the crown, and the fourth hits the shell. Set the target to
+`hit2` to follow the second impact.
 
 ## Set the camera
 

@@ -29,7 +29,7 @@ fn action_cameras_track_the_recorded_seat_through_handles_and_alternate_inputs()
     for (request, boundary, slot) in [
         (
             include_bytes!("../../examples/attack.json").as_slice(),
-            964,
+            965,
             0,
         ),
         (
@@ -100,6 +100,67 @@ fn authored_body_follows_the_tip_and_eases_into_the_first_active_sample() -> Res
         }
     }
     assert!(counts[0] > 0 && counts[1] > 0);
+    Ok(())
+}
+
+// Project the submitted vertices onto the boss's forward axis for this
+// fixed +Z approach. Disjoint intervals also separate the triangles.
+// The movement rig itself never reads presentation data.
+fn depth_range(book: &Book, image: &crate::Image, name: &str) -> (f32, f32) {
+    let i = image
+        .models
+        .draws
+        .iter()
+        .position(|d| d.name() == name)
+        .unwrap();
+    let draw = &image.models.draws[i];
+    let stride = image.batch.poses.len() / image.models.draws.len();
+    let joint = &image.batch.poses[i * stride..][..stride];
+    let word = |b: &[u8]| u32::from_le_bytes(b[..4].try_into().unwrap());
+    let first = word(joint) as usize * 4;
+    let count = word(&joint[8..]) as usize;
+    // The bend vector follows the index range, origin and three basis columns.
+    let bend = f32::from_bits(word(&joint[5 * 16 + 8..]));
+    let mut range = (f32::INFINITY, f32::NEG_INFINITY);
+    for address in book.bytes[first..first + 4 * count].as_chunks::<4>().0 {
+        let point = &book.bytes[word(address) as usize * 4..][..16];
+        let v = |n: usize| f32::from(i16::from_le_bytes([point[n], point[n + 1]])) / 8192.;
+        let z = draw.point(V(v(0), v(2), v(4))).2 + bend * f32::from(point[11]) / 255.;
+        range = (range.0.min(z), range.1.max(z));
+    }
+    assert!(range.0 <= range.1);
+    range
+}
+
+#[test]
+fn the_front_traveler_stays_clear_of_the_rendered_face() -> Result<()> {
+    let mut game = session()?;
+    game.scene = Scene::read(include_bytes!("../../examples/guardian.json"))?;
+    let authored = game.scene.guardian_motion.take();
+    assert!(authored.is_some());
+    for motion in [None, authored] {
+        game.scene.guardian_motion = motion;
+        let mut play = Playback::new(&game.take)?;
+        let mut worst = (f32::INFINITY, 0);
+        for t in (1046..=1101).chain(1245..=1257) {
+            play.seek(&game.take, t)?;
+            let boss = play.trip.game().hunt().state().boss;
+            assert_eq!(boss.aim, [0, 4096]);
+            let image = game.prepare(&play, game.scene.camera, game.scene.size)?;
+            let part = |id| depth_range(&game.book, &image, id);
+            let front = part("visor").1.max(part("jaw").1);
+            let back = part("mask").0.min(part("hat").0);
+            let gap = back - front;
+            if gap < worst.0 {
+                worst = (gap, t);
+            }
+        }
+        eprintln!(
+            "authored = {}, minimum gap in metres and boundary = {worst:?}",
+            game.scene.guardian_motion.is_some()
+        );
+        assert!(worst.0 > 0.01, "expected a clear gap at {worst:?}");
+    }
     Ok(())
 }
 
