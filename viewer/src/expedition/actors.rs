@@ -3,7 +3,7 @@ use taktvale_action::room3::Room;
 
 #[path = "actor_pose.rs"]
 mod pose;
-pub use pose::{Walker, capsule, traveller};
+pub use pose::{Effort, Walker, capsule, fight, traveller};
 
 pub fn actors(room: &Room, stage: &Stage, play: &Play, mode: Mode) -> Mesh {
     let mut m = Mesh::default();

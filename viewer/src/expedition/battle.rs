@@ -2,6 +2,7 @@ pub(crate) mod arena;
 pub(crate) mod beast;
 mod benchmark;
 mod cues;
+mod kinetics;
 pub(crate) mod models;
 mod numbers;
 mod online;
@@ -602,6 +603,11 @@ impl Battle {
             effects: &self.effects,
             slot: self.slot,
         }
-        .compose(mode, markers, models::GuardianPose::default())
+        .compose(
+            mode,
+            markers,
+            models::GuardianPose::default(),
+            kinetics::Style::default(),
+        )
     }
 }

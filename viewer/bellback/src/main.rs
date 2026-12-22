@@ -6,6 +6,7 @@ mod branch;
 mod clip;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
+mod fighters;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hud;
 mod motion;
@@ -100,8 +101,9 @@ impl Session {
         let hunt = playback.trip.game().hunt();
         let seat = match camera.subject {
             Some(a)
-                if playback.trip.game().state().stage
-                    != taktvale_action::frontier::Stage::Encounter =>
+                if a.site.is_none()
+                    || playback.trip.game().state().stage
+                        != taktvale_action::frontier::Stage::Encounter =>
             {
                 a.slot as usize
             }
@@ -126,6 +128,7 @@ impl Session {
                 mode,
                 indicators,
                 motion.map(|s| s.offset).unwrap_or_default(),
+                self.scene.fighter_motion.unwrap_or_default(),
             )
         };
         let lens = fixed.unwrap_or_else(|| match &trip {
@@ -198,6 +201,11 @@ impl Session {
                 "joint_sha256":digest(&image.batch.poses),"tiles_sha256":digest(&image.batch.tiles)},
             "wind":image.wind.record(),
         });
+        if self.scene.fighter_motion.is_some()
+            && trip.state().stage == taktvale_action::frontier::Stage::Encounter
+        {
+            record["fighter_pose"] = json!(fighters::describe(&image.models.draws, image.seat));
+        }
         if self.scene.guardian_motion.is_some() {
             record["guardian_motion"] = json!(image.motion);
         }

@@ -3,6 +3,8 @@ pub use crate::mesh::Mode;
 #[path = "../../src/expedition/battle/beast.rs"]
 #[allow(dead_code, reason = "The viewer also uses standalone guardian studies")]
 mod beast;
+#[path = "../../src/expedition/battle/kinetics.rs"]
+pub mod kinetics;
 #[path = "../../src/expedition/battle/models.rs"]
 pub mod models;
 #[path = "../../src/expedition/battle/space.rs"]

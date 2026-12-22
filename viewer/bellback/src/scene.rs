@@ -7,6 +7,33 @@ use taktvale_bellback::math::{Lens, V, Y, metres};
 
 pub const DEFAULT: &str = include_str!("../examples/dusk.json");
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Subject {
+    pub boundary: u32,
+    pub slot: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<usize>,
+}
+
+impl Subject {
+    fn at(marks: &Marks, event: Event) -> Option<Self> {
+        if event.fighter() {
+            let (_, slot) = marks.subjects.iter().find(|(kind, _)| *kind == event)?;
+            return Some(Self {
+                boundary: marks.at(event)?,
+                slot: *slot,
+                site: None,
+            });
+        }
+        let action = marks.route.as_ref()?.subject(event)?;
+        Some(Self {
+            boundary: action.boundary,
+            slot: action.slot,
+            site: Some(action.site),
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Focus {
@@ -22,7 +49,7 @@ pub enum Focus {
 pub struct Camera {
     pub focus: Focus,
     #[serde(skip)]
-    pub subject: Option<super::take::Moment>,
+    pub subject: Option<Subject>,
     pub azimuth: f32,
     pub elevation: f32,
     pub distance: f32,
@@ -71,7 +98,10 @@ impl Camera {
         let v = next - center;
         let pivot = match self.focus {
             Focus::Player => center,
-            Focus::Event => self.subject.map_or(center, |a| trip.subject(a.site)),
+            Focus::Event => self
+                .subject
+                .and_then(|a| a.site)
+                .map_or(center, |site| trip.subject(site)),
             Focus::Pair => center + v * (1.6 / v.length().max(4.)),
             Focus::Court => V::default(),
             Focus::Guardian => next,
@@ -124,7 +154,7 @@ impl Shot {
     pub fn view(&self, marks: &Marks) -> Camera {
         let mut camera = self.camera;
         if matches!(camera.focus, Focus::Event) {
-            camera.subject = marks.route.as_ref().and_then(|r| r.subject(self.event));
+            camera.subject = Subject::at(marks, self.event);
         }
         camera
     }
@@ -155,6 +185,8 @@ pub struct Scene {
     pub pickup: Option<taktvale_bellback::journey::pickup::Style>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guardian_motion: Option<crate::motion::Score>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fighter_motion: Option<taktvale_bellback::battle::kinetics::Style>,
     pub camera: Camera,
     pub lighting: Light,
     pub shots: Vec<Shot>,
@@ -191,6 +223,14 @@ impl Scene {
         }
         if let Some(score) = &scene.guardian_motion {
             score.check()?;
+        }
+        if let Some(style) = scene.fighter_motion {
+            ensure!(
+                style.attack_percent <= 100 && style.reaction_percent <= 100,
+                "Fighter motion percentages must be in 0..=100"
+            );
+        }
+        if scene.guardian_motion.is_some() || scene.fighter_motion.is_some() {
             ensure!(
                 serde_json::to_vec_pretty(&scene)?.len() <= 16384,
                 "Expanded motion scene exceeds the exported 16 KiB scene budget"
@@ -240,8 +280,10 @@ impl Scene {
                 "Travel shots require an expedition scene"
             );
             ensure!(
-                !matches!(shot.camera.focus, Focus::Event) || shot.event.action(),
-                "Use event focus on a gather, forge, fire, rally or delivery shot"
+                !matches!(shot.camera.focus, Focus::Event)
+                    || shot.event.action()
+                    || shot.event.fighter(),
+                "Event focus requires a recorded traveler action, strike or injury"
             );
         }
         Ok(scene)

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "attack",
+  "anchor": "event",
+  "fps": 60,
+  "frames_before": 34,
+  "frames_after": 54,
+  "arc_degrees": 38,
+  "distance_change_m": 0.28
+}
