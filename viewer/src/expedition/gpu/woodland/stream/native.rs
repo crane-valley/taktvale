@@ -221,6 +221,7 @@ mod tests {
                 passes: look.passes(),
                 post: look.finish(),
                 reflections: look.specular(),
+                wind_history: false,
             };
             for tick in [0, site.scene.end()] {
                 let lens = site.view("walk", tick)?.lens(16. / 9.)?;

@@ -113,11 +113,13 @@ fn launches(backend: Backend) -> BTreeMap<String, String> {
         );
     }
     if backend == Backend::Native {
-        for (name, history) in [
-            ("Preview.cmd", ""),
-            ("Temporal Preview.cmd", "--temporal wind "),
+        for (name, quality, history) in [
+            ("Preview.cmd", "lean", ""),
+            ("Full Preview.cmd", "full", ""),
+            ("Temporal Preview.cmd", "lean", "--temporal wind "),
         ] {
-            let preview = format!("--quality lean {entry} --size hd --fps 30 {history}play {PACK}");
+            let preview =
+                format!("--quality {quality} {entry} --size hd --fps 30 {history}play {PACK}");
             files.insert(name.into(), payload::launcher("", &preview, false, true));
         }
         let action = format!("{entry} --display {DISPLAY} --temporal wind play {PACK}");
@@ -325,7 +327,11 @@ mod tests {
     fn native_selects_d3d12_for_every_graphical_launcher_and_records_it() {
         let native = launches(Backend::Native);
         let reference = launches(Backend::Reference);
-        assert_eq!(native.len(), 9);
+        assert_eq!(native.len(), 10);
+        assert_eq!(
+            native["Full Preview.cmd"],
+            native["Preview.cmd"].replace("--quality lean", "--quality full")
+        );
         assert_eq!(
             native["Preview.cmd"],
             native["Lean.cmd"].replace("--display display.json", "--size hd --fps 30")

@@ -331,3 +331,114 @@ These comparisons cannot establish a general visual improvement.
 | Bands directory | `f4c568083008998f920c3fafbfe25e283ed451732e044740ff51821aba4553f5` |
 | Outline directory | `59214a117aa5bd96322cc635e12affdf1a5a0ca9f3949b43f2afb9e0f8fea241` |
 | Branches directory | `3dfa4497cad0d5c1191a5e44a0cc3a7e8a9c4536bd1573f1f2b45774046563db` |
+
+## Subpixel detail
+
+Full with standard post processing now checks a pixel against its
+four immediate neighbours after tone mapping, before UI composition.
+This addresses thin moving needles against bright sky. The same
+[shader](../viewer/src/expedition/gpu/woodland/finish.wgsl) also sees
+other high-contrast detail. Each tap uses the centre's occlusion,
+vignette, bloom and shafts. Compare luminance with the local mean,
+normalizing by the local range. Reduce the weight on low contrast
+or a smooth slope. Move at most 32% toward the four-tap mean. The
+pass adds four scene reads where enabled and no render target or
+history allocation.
+
+[Local contrast and subpixel filtering](https://developer.download.nvidia.com/assets/gamedev/files/sdk/11/FXAA_WhitePaper.pdf)
+informed this choice. We can reuse the resolved HDR scene in the
+existing pass. A separate [edge and blend weight pass](https://www.iryoku.com/smaa/)
+would require more intermediate data and synchronization. Its actual
+cost and quality here remain unmeasured.
+
+Skip Lean, debug views, active lens blur and water pixels that go
+through the stream shader. Keep the history path separate. In a
+trial with both filters at 720p in a dusk gale, the edge gradient
+ratio fell from 0.976 to 0.883 in the canopy (six frames from 301).
+The second difference fell from 0.03520 to 0.03335, but that loss of
+fine detail argued against combining them. With the bypass, these
+six frames and seven on the walk from 358 matched the original RGB
+values. The same held for three frames each of Lean canopy from
+130 and Full with optical blur on sprig and embers from 167 and 140
+by day. All used stride one.
+
+### Reproduce the filter comparison
+
+Build the Windows x64 [native player](direct-forest.md) at `8f8d0cb`
+and with the spatial filter. Use the same uncompressed outline pack
+from the table above. On a GeForce RTX 4070 Ti with driver 621.47,
+capture three clips per view, then run
+[build-stability](../viewer/examples/forest_compare/usage.md#compare-builds-against-one-reference).
+For example, in the viewer directory with the pinned toolchain and
+fresh output paths, run the following.
+
+```powershell
+& $Base  --quality full --wind gale creek --size 1080 clip $Pack canopy 293 8 1 old
+& $Other --quality full --wind gale creek --size 1080 clip $Pack canopy 293 8 1 new
+& $Base  --quality full --wind gale creek --size 2160 clip $Pack canopy 293 8 1 reference
+cargo run --frozen --release --no-default-features --example forest_compare -- build-stability old new reference
+cargo run --frozen --release --no-default-features --example forest_compare -- gallery old new review
+```
+
+A CPU trial on saved 720p frames guided the strength. These 1080p
+views use different ticks or subjects. Compare the entire image to
+the same 2×2 linear-light box average of the original 2160p frames.
+The reference can itself alias. Each cell gives original → filtered.
+
+| View, first tick, frames | Mean luma error | Mean second difference | Gradient ratio | Old edges retained | New edges weak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Walk, 295, 9 | .01113 → .01058 | .02770 → .02615 | 1.073 → .992 | 10.88% → 9.55% | 6.46% → 6.69% |
+| Canopy, 293, 8 | .02995 → .02765 | .05788 → .05296 | 1.110 → 1.002 | 32.09% → 29.40% | 20.97% → 21.46% |
+| Moss, 180, 6 | .01039 → .00997 | .00876 → .00840 | 1.031 → .974 | 18.28% → 16.24% | 14.39% → 14.81% |
+
+All three short clips have smaller spatial and temporal errors.
+Newly visible edges more often remain weak. The filter can soften
+a bright fleck or a dark gap. These measures depend on the scene
+and the reference. Inspect motion and the original-size crops in
+the gallery when changing the filter.
+
+### Cost on the same desktop
+
+Alternate three pairs per camera, reversing the order for the middle
+pair. Run `creek --size 1080 trace PACK queued 144 CAMERA` with default
+daytime wind. Pool 432 measured frames per build and camera, including
+streaming. Use nearest ranks in milliseconds. Ticks and lenses
+matched. Three of 864 walk frames differed in submitted triangle counts
+from the corresponding tick of the first walk. All canopy counts
+matched.
+
+| Camera | Post p50 / p95 / p99 | Whole GPU p50 / p95 / p99 | CPU frame p99 |
+| --- | --- | --- | ---: |
+| Canopy | .255 / .264 / .267 → .274 / .282 / .284 | 6.655 / 6.880 / 6.912 → 6.676 / 6.816 / 6.848 | 7.354 → 7.311 |
+| Walk | .348 / .398 / .409 → .379 / .425 / .428 | 6.741 / 7.031 / 7.111 → 6.767 / 7.055 / 7.124 | 7.661 → 7.608 |
+
+The post median rose in all six pairs. The whole GPU median rose by
+0.3–0.4% in the pooled results, with variation between runs. These
+offscreen samples support the cost decision for this GPU only.
+
+| SHA-256 | Base | With spatial filtering |
+| --- | --- | --- |
+| Native executable | `b58d3e24a8cae8cebc9b58da81af6a24689651e9102d3c7f0d97127083fbaeb3` | `8c22ed2e88f0ac986d3b6ad50b20ca3f91c4b63b902021239c833f6509450cc9` |
+| Shader | `cffcbce9f799e6f7deab6284118bd78e704d08c88aefa812ddfdfe6ba3524686` | `77c940f898d8a575d67a57ed6e5b059f104194e55b2a557661ffb0ddd2e4f7a5` |
+
+### Alternatives tested locally
+
+- Rebuild only the BC3 alpha blocks for `sprays` below the top mip.
+  After the existing coverage gain, scale the distance from byte 122
+  by 0.6, 0.8 or 1.4 and round and clamp to a byte. A slope of 0.8
+  reduced the mean second difference on the 720p gale walk from
+  tick 460 over eight frames (.02600 → .02579) but raised it on the
+  canopy from tick 140 over six frames (.04903 → .04998). Neither
+  those slopes nor three curves preserving both endpoints reduced
+  the error on both clips. Keep the existing pack.
+- Extract the first eight bytes of every `sprays` colour block into
+  an extra [BC4 UNORM texture](https://learn.microsoft.com/en-us/windows/win32/direct3d10/d3d10-graphics-programming-guide-resources-block-compression#bc4).
+  [Map red to alpha](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_shader_component_mapping)
+  for cutout shadow draws. The near shadow median fell by about
+  .008 ms on the walk and .009 ms at the crossing over two
+  100-frame pairs each at 1080p. The trial needed 2,796,200 extra
+  payload bytes. In 720p gale clips of five frames each from walk
+  460, crossing 140 and canopy 140, 534 of 13,824,000 pixels changed
+  by more than 24 codes in at least one channel. Matching compressed
+  alpha bits did not guarantee identical final RGB values. Keep the
+  shared colour texture.

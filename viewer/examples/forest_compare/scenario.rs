@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 const STABILITY_TEMPORAL_MODE: &str = "wind-v1";
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub(super) struct ReportRenderer {
     #[serde(default)]
     pub(super) renderer: Value,

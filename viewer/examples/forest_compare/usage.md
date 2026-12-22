@@ -153,3 +153,40 @@ camera and controlled wind to study foliage shimmer. A walking
 clip measures residual changes relative to the matching reference
 in screen coordinates. Keep flames and interface elements outside
 the ROI if the question concerns foliage.
+
+## Compare builds against one reference
+
+Use `build-stability` when a change to an executable or shader can also
+change its high-resolution output. Capture two equal-size clips plus
+one double-size spatial clip from the base executable. Hold the pack,
+scene, camera schedule, wind, quality, rendering mode and hardware
+fixed. Here `$Base` and `$Other` point to native forest players and
+`$Pack` points to one archive. Use fresh directories.
+
+```powershell
+& $Base  --wind gale creek --size hd   clip $Pack canopy 140 8 1 before
+& $Other --wind gale creek --size hd   clip $Pack canopy 140 8 1 after
+& $Base  --wind gale creek --size 1440 clip $Pack canopy 140 8 1 reference
+cargo run --frozen --release --no-default-features --example forest_compare -- build-stability before after reference
+```
+
+An optional fourth argument `X,Y,W,H` selects the same region in both
+subjects. The base and reference must pass ordinary `stability` checks.
+Both subjects can use the same supported temporal mode. The reference
+always has history off. The other build must change the executable
+or shader digest. A native DXIL artifact digest may change with it.
+The compiler identity, toolchain evidence, cover shader, target,
+adapter, settings and inputs must still agree. Use the same machine
+and driver and record the changes between builds separately.
+
+`metrics.base` and `metrics.other` use the same decoded reference pixels
+for each tick. `metrics.other_minus_base` reports signed differences of
+the three error means and the edge ratios. A negative error difference
+means closer agreement with that reference. Missing observations remain
+null. A smaller gradient ratio can also mean lost detail. Check the
+gallery before choosing a filter.
+
+The three provenance records include `frame_hashes_sha256`. This is
+the SHA-256 of the ordered, lowercase, 64-character hexadecimal RGBA
+digests concatenated as ASCII without separators. Compare reference
+identities when evaluating more than one candidate.

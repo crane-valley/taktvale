@@ -15,6 +15,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod builds;
+pub(super) use builds::build_stability;
+
 const THRESHOLD: usize = 24;
 const MAX_FRAMES: usize = 1800;
 const MAX_RGBA_BYTES: u64 = 12 << 30;
@@ -284,6 +287,20 @@ fn stability_conditions(mode: Subject, a: &Capture, b: &Capture) -> Result<(Valu
     Ok((temporal, *stride))
 }
 
+fn stability_report(a: &Capture, b: &Capture, roi: Roi, temporal: Value, stride: u32) -> Value {
+    json!({
+        "version":1,"status":"compared",
+        "channel_units":"linear_srgb_luminance","pixel_quantile_bin_width":1./4096.,
+        "conditions":{"subject_size":a.size,"reference_size":b.size,"roi":roi.coordinates(),
+            "matched_frames":a.frames.len(),"camera":a.frames[0].camera,"stride":stride,
+            "first_tick":a.frames[0].tick,"last_tick":a.frames.last().unwrap().tick,
+            "scene_sha256":a.scene_sha256,"directory_sha256":a.directory_sha256,
+            "look":a.look,"cover_shader":a.look["cover_shader"],
+            "subject_temporal":temporal,"reference_temporal":null,
+            "reference_filter":"2x2_box_linear_light"}
+    })
+}
+
 pub(super) fn stability(
     mode: Subject,
     subject: &Path,
@@ -303,19 +320,14 @@ pub(super) fn stability(
         let right = luminance(&read_frame(&reference, right, b.size)?, b.size[0], roi, 2);
         result.frame(&left, &right);
     }
-    let mut comparison = json!({
-        "version":1,"comparison":"stability","status":"compared",
-        "channel_units":"linear_srgb_luminance","pixel_quantile_bin_width":1./4096.,
-        "conditions":{"subject_size":a.size,"reference_size":b.size,"roi":roi.coordinates(),
-            "matched_frames":a.frames.len(),"camera":a.frames[0].camera,"stride":stride,
-            "look":a.look,"subject_renderer":a.renderer.renderer,"reference_renderer":b.renderer.renderer,
-            "first_tick":a.frames[0].tick,"last_tick":a.frames.last().unwrap().tick,
-            "scene_sha256":a.scene_sha256,"directory_sha256":a.directory_sha256,
-            "binary":a.binary,"shader":a.shader,"cover_shader":a.look["cover_shader"],
-            "subject_temporal":temporal,"reference_temporal":null,
-            "reference_filter":"2x2_box_linear_light"},
-        "metrics":result.report()
-    });
+    let mut comparison = stability_report(&a, &b, roi, temporal, stride);
+    comparison["comparison"] = json!("stability");
+    comparison["metrics"] = result.report();
+    let common = &mut comparison["conditions"];
+    common["subject_renderer"] = a.renderer.renderer;
+    common["reference_renderer"] = b.renderer.renderer;
+    common["binary"] = a.binary;
+    common["shader"] = a.shader;
     mode.label(
         "stability",
         &a.directory_sha256,
@@ -682,7 +694,7 @@ fn summarize(histogram: &[u64]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn clip(size: [u32; 2], directory: &str) -> Capture {
+    pub(super) fn clip(size: [u32; 2], directory: &str) -> Capture {
         let frames: Vec<_> = (0..2)
             .map(|tick| {
                 json!({
