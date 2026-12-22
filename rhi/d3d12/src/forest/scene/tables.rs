@@ -25,6 +25,7 @@ impl Handle {
 struct Tag {
     pass: Pass,
     material: u8,
+    normal_source: u8,
     gi: u8,
     slot: u8,
 }
@@ -71,7 +72,8 @@ impl Tag {
             (2, 3) => Source::Motion,
             (0, 27) => Source::Jobs(self.slot),
             (0, 29) => Source::Sprites,
-            (1, i @ 0..=2) => Source::Material(self.material, i as u8),
+            (1, 1) => Source::Material(self.normal_source, 1),
+            (1, i @ (0 | 2)) => Source::Material(self.material, i as u8),
             (1, 4) if self.pass == Pass::Focus => Source::Film,
             (1, 4) if self.pass == Pass::Accumulate => Source::Hdr,
             (1, 4) => Source::HistoryColour(self.slot),
@@ -149,6 +151,7 @@ impl Tables {
             let tag = Tag {
                 pass,
                 material: material as u8,
+                normal_source: assets.sets[material].normal_source,
                 gi: gi as u8,
                 slot: slot as u8,
             };
@@ -274,10 +277,30 @@ mod graph_bindings_tests {
             tag: Tag {
                 pass,
                 material: 3,
+                normal_source: 3,
                 gi: 2,
                 slot,
             },
         }
+    }
+
+    #[test]
+    fn only_the_normal_channel_uses_the_shared_resource() {
+        let mut foliage = handle(Pass::TrackPlants, 0);
+        foliage.tag.normal_source = 1;
+        let used: Vec<_> = foliage
+            .sources(Bindings::for_pass(Pass::Reflection).srvs)
+            .unwrap()
+            .filter(|s| matches!(s, Source::Material(..)))
+            .collect();
+        assert_eq!(
+            used,
+            [
+                Source::Material(3, 0),
+                Source::Material(1, 1),
+                Source::Material(3, 2)
+            ]
+        );
     }
 
     #[test]

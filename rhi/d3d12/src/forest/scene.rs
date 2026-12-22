@@ -5,6 +5,8 @@ mod data;
 mod draw;
 mod graph;
 mod history;
+#[cfg(test)]
+mod normal_tests;
 mod tables;
 mod targets;
 mod trace;
@@ -372,7 +374,10 @@ impl Creek {
     }
     pub fn stats(&self) -> Value {
         let mut stats = self.0.resources.pages.stats();
-        stats["image_bytes"] = json!(self.0.resources.assets.bytes);
+        let assets = &self.0.resources.assets;
+        stats["image_bytes"] = json!(assets.bytes);
+        stats["image_upload_bytes"] = json!(assets.bytes - assets.normal_bytes_saved);
+        stats["flat_normal_maps"] = json!(assets.flat_maps);
         if let Some(commands) = &self.0.resources.commands {
             stats["indirect"] = commands.stats();
         }

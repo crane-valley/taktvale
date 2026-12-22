@@ -558,6 +558,8 @@ thread stacks, GPU staging and driver memory are outside this count.
 mid-loop upload waits. Use `setup_ns.renderer` for the larger interval
 that also includes device setup, sky data, the final upload flush and
 pipeline creation. Both intervals precede the warmup frame.
+See [constant normal maps](forest-canopy.md) for the distinction between
+source bytes, bytes sent to textures and memory reported by DXGI.
 
 Compare dedicated Windows x64 release builds at `1592e0b` and with
 this change on an i5-13500 and RTX 4070 Ti (621.47). Use
