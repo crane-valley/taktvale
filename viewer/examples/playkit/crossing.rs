@@ -7,7 +7,15 @@ const EXE: &str = "taktvale-crossing";
 const TRACE: &str = "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907";
 const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
 const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0";
-const SHORTCUTS: [(&str, &str); 5] = [
+const SHORTCUTS: [(&str, &str); 7] = [
+    (
+        "Host Hearth",
+        "host 37831 4 --scene dusk.json --plan hearth.json --guide --background-fps 5 --save Host-%RANDOM%-%RANDOM%.json",
+    ),
+    (
+        "Join Hearth",
+        "join 37831 4 --scene dusk.json --plan hearth.json --guide --background-fps 5 --save Guest-%RANDOM%-%RANDOM%.json",
+    ),
     (
         "Hearth Photo",
         "shot 70 Glow-%RANDOM%-%RANDOM%.png --scene dusk.json --plan hearth.json --focus hearth --distance 4.8 --clean --samples 4",

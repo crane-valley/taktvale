@@ -79,7 +79,25 @@ impl Panel {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct PartyBadge {
+    pub port: u16,
+    pub host: bool,
+    pub waiting: bool,
+    pub guide: bool,
+}
+
 pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -> Mesh {
+    with_party(game, scene, seat, paused, None)
+}
+
+pub fn with_party(
+    game: &Session<'_>,
+    scene: &Scene,
+    seat: Option<u8>,
+    paused: bool,
+    party: Option<PartyBadge>,
+) -> Mesh {
     if !scene.overlay {
         return Mesh::default();
     }
@@ -115,6 +133,14 @@ pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -
         "TAKE END"
     } else if game.done() {
         if success { "COMPLETE" } else { "STOPPED" }
+    } else if let Some(badge) = party {
+        if badge.waiting {
+            "LOBBY"
+        } else if badge.guide {
+            "ASSIST"
+        } else {
+            "LIVE"
+        }
     } else if paused {
         "PAUSED"
     } else if seat.is_some() {
@@ -224,8 +250,24 @@ pub fn draw(game: &Session<'_>, scene: &Scene, seat: Option<u8>, paused: bool) -
     let slot = seat
         .map(|s| format!("SEAT {s}"))
         .unwrap_or_else(|| "GUIDED".into());
-    p.text(44., y + 14., 11., &format!("{slot} / 1-4 SELECT"), CREAM);
-    let help = if game.done() {
+    let label = if let Some(badge) = party {
+        let role = if badge.host { "HOST" } else { "GUEST" };
+        format!("{slot} / {role} {}", badge.port)
+    } else {
+        format!("{slot} / 1-4 SELECT")
+    };
+    p.text(44., y + 14., 11., &label, CREAM);
+    let help = if let Some(badge) = party {
+        if badge.waiting {
+            "WAITING FOR PARTY    ESC LEAVE"
+        } else if game.done() {
+            "V VIEW    P ROUTE    ESC EXIT"
+        } else if game.world.survival.is_some() {
+            "WASD MOVE   F FELL   B BUILD   T TEND   SPACE ASSIST"
+        } else {
+            "WASD MOVE   F FELL   B BUILD   SPACE ASSIST"
+        }
+    } else if game.done() {
         "R RESTART    ESC EXIT"
     } else if seat.is_some() && game.world.survival.is_some() {
         if paused {

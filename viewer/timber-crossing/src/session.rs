@@ -145,6 +145,11 @@ impl<'a> Session<'a> {
             ensure!((1..=4).contains(&seat), "Choose seat 1 to 4");
             commands[usize::from(seat - 1)] = action;
         }
+        self.apply(commands)
+    }
+
+    pub fn apply(&mut self, commands: [Action; 4]) -> Result<()> {
+        ensure!(!self.done(), "Recording ended");
         let turn = self.live.step(commands)?;
         let after = self.live.view()?;
         self.animate(&turn, &after.state);
