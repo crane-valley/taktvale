@@ -34,7 +34,7 @@ fn sample_moves_follow_the_recorded_first_active_input() -> Result<()> {
                 .guardian_motion
                 .as_ref()
                 .unwrap()
-                .sample(playback.trip.game());
+                .sample(playback.trip.game(), 0);
             let frame = &plan.report["frames"][i];
             assert_eq!(frame["guardian_motion"], json!(motion));
             assert_eq!(frame["trace"], playback.trip.game().trace());
@@ -115,7 +115,7 @@ fn retimed_actions_move_shots_and_a_short_recording_cannot_predict_an_attack() -
         .guardian_motion
         .as_ref()
         .unwrap()
-        .sample(play.trip.game())
+        .sample(play.trip.game(), 0)
         .unwrap();
     assert_eq!(
         (wave.pattern, wave.phase, wave.phase_tick),

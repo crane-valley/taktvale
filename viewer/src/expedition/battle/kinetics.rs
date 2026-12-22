@@ -73,6 +73,7 @@ pub(super) fn perform(
     style: Style,
     h: &Hunt,
     slot: usize,
+    swing_tick: u32,
     effects: &[Effect],
     pose: &mut Walker,
 ) -> Effort {
@@ -83,7 +84,7 @@ pub(super) fn perform(
         strike(
             h,
             m,
-            tick,
+            swing_tick,
             pose,
             &mut out,
             f32::from(style.attack_percent.min(100)) * 0.01,

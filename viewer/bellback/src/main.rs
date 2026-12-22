@@ -10,6 +10,7 @@ mod evasion;
 mod fighters;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hud;
+mod impact;
 mod motion;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]
@@ -67,6 +68,7 @@ struct Session {
 struct Image {
     seat: usize,
     models: Mesh,
+    particles: Vec<u8>,
     batch: Batch,
     wind: Volume,
     lens: Lens,
@@ -116,21 +118,30 @@ impl Session {
             .expedition
             .then(|| Trip::new(playback.trip.game(), seat))
             .transpose()?;
+        let impact = self.scene.impact.filter(|_| {
+            mode == Mode::Colour
+                && playback.trip.game().state().stage == taktvale_action::frontier::Stage::Encounter
+        });
+        let guardian_lag = playback.impact.guardian_lag(impact.unwrap_or_default());
         let motion = self
             .scene
             .guardian_motion
             .as_ref()
-            .and_then(|score| score.sample(playback.trip.game()));
+            .and_then(|score| score.sample(playback.trip.game(), guardian_lag));
         let mut models = if trip.as_ref().is_some_and(|r| !r.fighting()) {
             Mesh::default()
         } else {
-            playback.models.compose_with_pose(
+            playback.models.present(
                 hunt,
                 seat,
                 mode,
                 indicators,
-                motion.map(|s| s.offset).unwrap_or_default(),
-                self.scene.fighter_motion.unwrap_or_default(),
+                taktvale_bellback::battle::models::Presentation {
+                    guardian: motion.map(|s| s.offset).unwrap_or_default(),
+                    guardian_lag,
+                    style: self.scene.fighter_motion.unwrap_or_default(),
+                    fighters: playback.impact.sample(impact.unwrap_or_default()),
+                },
             )
         };
         let lens = fixed.unwrap_or_else(|| match &trip {
@@ -159,6 +170,9 @@ impl Session {
             focus.unwrap_or_default(),
             &models.gusts,
         );
+        let particles = impact.map_or_else(Vec::new, |style| {
+            playback.impact.paint(style, &mut models, &wind, lens)
+        });
         if mode == Mode::Colour {
             accents::paint(
                 &mut models,
@@ -176,6 +190,7 @@ impl Session {
             gestures,
             motion,
             models,
+            particles,
             batch,
             wind,
             lens,
@@ -207,6 +222,13 @@ impl Session {
             && trip.state().stage == taktvale_action::frontier::Stage::Encounter
         {
             record["fighter_pose"] = json!(fighters::describe(&image.models.draws, image.seat));
+        }
+        if let Some(style) = self.scene.impact
+            && trip.state().stage == taktvale_action::frontier::Stage::Encounter
+            && !image.models.draws.is_empty()
+        {
+            record["impact_motion"] = playback.impact.describe(style);
+            record["pose"]["particle_vertices"] = json!(image.particles.len() / 40);
         }
         if self.scene.guardian_motion.is_some() {
             record["guardian_motion"] = json!(image.motion);

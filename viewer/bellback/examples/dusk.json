@@ -8,6 +8,12 @@
   "indicators": false,
   "leaves": 192,
   "sparks": 58,
+  "impact": {
+    "hitstop_ticks": 3,
+    "mantle_percent": 100,
+    "plume_percent": 100,
+    "dust_percent": 100
+  },
   "camera": {
     "focus": "pair",
     "azimuth": 32,

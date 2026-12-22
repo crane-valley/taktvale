@@ -1,7 +1,7 @@
 //! Pipeline state for the native procedural stage.
 use super::{
-    HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS,
-    Sampling, VALLEY_PS,
+    HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS,
+    SCENE_VS, SUN_VS, Sampling, VALLEY_PS,
 };
 use anyhow::{Context, Result, ensure};
 use std::{mem::ManuallyDrop, slice};
@@ -18,6 +18,7 @@ pub(super) struct Pipeline {
     pub depth: ID3D12PipelineState,
     pub lamp: Option<ID3D12PipelineState>,
     pub scene: ID3D12PipelineState,
+    pub particles: Option<ID3D12PipelineState>,
     pub overlay: ID3D12PipelineState,
     pub resolve: Option<ID3D12PipelineState>,
 }
@@ -50,6 +51,9 @@ impl Pipeline {
             super::Shading::Valley { .. } => Pass::Valley,
         };
         let scene = graphics(device, &root, scene_pass, colour, sampling.count())?;
+        let particles = (shading == super::Shading::Painted)
+            .then(|| graphics(device, &root, Pass::Particles, colour, sampling.count()))
+            .transpose()?;
         let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
         let resolve = (sampling == Sampling::Four)
             .then(|| graphics(device, &root, Pass::Resolve, format, 1))
@@ -62,6 +66,7 @@ impl Pipeline {
             depth,
             lamp,
             scene,
+            particles,
             overlay,
             resolve,
         })
@@ -188,6 +193,7 @@ enum Pass {
     Scene,
     Painted,
     Valley,
+    Particles,
     Overlay,
     Resolve,
 }
@@ -200,6 +206,7 @@ impl Pass {
             Self::Scene => (SCENE_VS, Some(SCENE_PS)),
             Self::Painted => (SCENE_VS, Some(PAINTED_PS)),
             Self::Valley => (SCENE_VS, Some(VALLEY_PS)),
+            Self::Particles => (SCENE_VS, Some(PARTICLE_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
             Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
         }
@@ -231,7 +238,7 @@ fn input_layout() -> [D3D12_INPUT_ELEMENT_DESC; 4] {
     ]
 }
 
-fn colour_blend(overlay: bool) -> D3D12_BLEND_DESC {
+fn colour_blend(translucent: bool) -> D3D12_BLEND_DESC {
     let opaque = D3D12_RENDER_TARGET_BLEND_DESC {
         BlendEnable: FALSE,
         LogicOpEnable: FALSE,
@@ -245,7 +252,7 @@ fn colour_blend(overlay: bool) -> D3D12_BLEND_DESC {
         RenderTargetWriteMask: D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8,
     };
     let mut targets = [opaque; 8];
-    if overlay {
+    if translucent {
         targets[0] = D3D12_RENDER_TARGET_BLEND_DESC {
             BlendEnable: TRUE,
             SrcBlend: D3D12_BLEND_SRC_ALPHA,
@@ -290,7 +297,7 @@ fn graphics(
         pRootSignature: ManuallyDrop::new(Some(root.clone())),
         VS: bytecode(vs),
         PS: ps.map(bytecode).unwrap_or_default(),
-        BlendState: colour_blend(overlay),
+        BlendState: colour_blend(overlay || pass == Pass::Particles),
         SampleMask: u32::MAX,
         RasterizerState: D3D12_RASTERIZER_DESC {
             FillMode: D3D12_FILL_MODE_SOLID,
@@ -304,7 +311,7 @@ fn graphics(
         },
         DepthStencilState: D3D12_DEPTH_STENCIL_DESC {
             DepthEnable: BOOL::from(!no_depth),
-            DepthWriteMask: if no_depth {
+            DepthWriteMask: if no_depth || pass == Pass::Particles {
                 D3D12_DEPTH_WRITE_MASK_ZERO
             } else {
                 D3D12_DEPTH_WRITE_MASK_ALL

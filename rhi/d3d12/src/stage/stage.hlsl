@@ -484,6 +484,20 @@ float4 valley_ps(Surface surface) : SV_Target {
     return illuminate(surface, true, true);
 }
 
+// Normal.xy holds the signed quad coordinates. The third component is a
+// per-puff noise phase so the grain follows the moving particle.
+float4 particle_ps(Surface surface) : SV_Target {
+    float2 p = surface.normal.xy;
+    float2 q = p * 2.7 + surface.normal.z;
+    float grain = veil(q) * 0.65 + veil(q * 2.3) * 0.35;
+    float radial = saturate(1.0 - dot(p,p));
+    float alpha = radial * smoothstep(0.0, 0.62, radial + (grain - 0.5) * 0.75);
+    float shade = coverage(surface.world, float3(0,1,0));
+    float3 light = sky.rgb * 0.76 + ground.rgb * 0.44 + sunlight.rgb * (0.16 + 0.32 * shade);
+    float3 tint = surface.colour * light * (0.81 + 0.18 * p.y + 0.26 * grain);
+    return float4(develop(tint), saturate(surface.material) * alpha);
+}
+
 struct Overlay {
     float4 clip : SV_Position;
     centroid float4 colour : COLOR;

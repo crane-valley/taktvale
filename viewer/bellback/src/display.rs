@@ -13,7 +13,9 @@ use taktvale_bellback::{
 };
 use taktvale_d3d12::{
     Options, Validation,
-    stage::{Frame, Lighting, Pose, SHADER_MANIFEST, Sampling, Settings, Shading, Stage, World},
+    stage::{
+        Frame, Layers, Lighting, Pose, SHADER_MANIFEST, Sampling, Settings, Shading, Stage, World,
+    },
 };
 
 pub(crate) mod clip;
@@ -179,10 +181,13 @@ fn frame<'a>(scene: &Scene, t: u32, image: &'a Image) -> Frame<'a> {
     }
 }
 
-fn pose(image: &Image) -> Pose<'_> {
-    Pose {
-        joints: &image.batch.poses,
-        tiles: &image.batch.tiles,
+fn layers(image: &Image) -> Layers<'_> {
+    Layers {
+        pose: Pose {
+            joints: &image.batch.poses,
+            tiles: &image.batch.tiles,
+        },
+        particles: &image.particles,
     }
 }
 
@@ -212,11 +217,7 @@ pub(super) fn shot(
     let mut stage = open(game, Validation::Off)?;
     let mut view = frame(&game.scene, t, image);
     view.overlay = overlay;
-    let pixels = if image.batch.vertices == 0 {
-        stage.capture(&view)?
-    } else {
-        stage.capture_posed(&view, pose(image))?
-    };
+    let pixels = stage.capture_posed(&view, layers(image))?;
     let driver = finish(&mut stage)?;
     let png = save(path, game.scene.size, &pixels)?;
     Ok(json!({"renderer":driver,"gpu":timing(&stage),"png_sha256":png}))
@@ -224,15 +225,21 @@ pub(super) fn shot(
 
 pub(super) fn verify(game: &Session, t: u32, image: &Image) -> Result<Value> {
     let mut stage = open(game, Validation::Debug)?;
-    let vertices = stage.read_pose(pose(image))?;
+    let vertices = stage.read_pose(layers(image).pose)?;
     let compared = reference::compare(&game.book, &image.batch, &vertices)?;
     let mut view = frame(&game.scene, t, image);
-    let direct = stage.capture_posed(&view, pose(image))?;
+    let direct = stage.capture_posed(&view, layers(image))?;
     let gpu = timing(&stage);
     let mut triangles = image.models.data.clone();
     triangles.extend_from_slice(&vertices);
     view.actors = &triangles;
-    let replay = stage.capture(&view)?;
+    let replay = stage.capture_posed(
+        &view,
+        Layers {
+            pose: Pose::default(),
+            ..layers(image)
+        },
+    )?;
     let driver = finish(&mut stage)?;
     let changed = direct
         .as_chunks::<4>()
@@ -277,7 +284,7 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
         playback.seek(&game.take, t)?;
         let camera = shot.view(&game.take.marks);
         let image = game.prepare(playback, camera, game.scene.size)?;
-        let pixels = stage.capture_posed(&frame(&game.scene, t, &image), pose(&image))?;
+        let pixels = stage.capture_posed(&frame(&game.scene, t, &image), layers(&image))?;
         let name = format!("shot-{}.png", shot.id);
         let png = save(&dir.join(&name), game.scene.size, &pixels)?;
         let s = &mut report["shots"][i];

@@ -603,11 +603,6 @@ impl Battle {
             effects: &self.effects,
             slot: self.slot,
         }
-        .compose(
-            mode,
-            markers,
-            models::GuardianPose::default(),
-            kinetics::Style::default(),
-        )
+        .compose(mode, markers, models::Presentation::default())
     }
 }

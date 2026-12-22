@@ -72,6 +72,23 @@ pub struct GuardianPose {
     pub lift_percent: f32,
 }
 
+pub const MAX_HITSTOP: u8 = 4;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Response {
+    pub lag: u8,
+    pub mantle: V,
+    pub plume: V,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Presentation {
+    pub guardian: GuardianPose,
+    pub guardian_lag: u8,
+    pub style: kinetics::Style,
+    pub fighters: [Response; 4],
+}
+
 #[derive(Default)]
 pub struct Encounter {
     stride: [f32; 4],
@@ -114,6 +131,27 @@ impl Encounter {
         pose: GuardianPose,
         style: kinetics::Style,
     ) -> Mesh {
+        self.present(
+            h,
+            slot,
+            mode,
+            markers,
+            Presentation {
+                guardian: pose,
+                style,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn present(
+        &self,
+        h: &Hunt,
+        slot: usize,
+        mode: Mode,
+        markers: bool,
+        motion: Presentation,
+    ) -> Mesh {
         Team {
             hunt: h,
             slot,
@@ -121,7 +159,7 @@ impl Encounter {
             effects: &self.effects,
             stride: self.stride,
         }
-        .compose(mode, markers, pose, style)
+        .compose(mode, markers, motion)
     }
 }
 pub(super) fn stride(old: f32, step: f32) -> f32 {
@@ -139,13 +177,7 @@ pub(super) struct Team<'a> {
     pub(super) slot: usize,
 }
 impl Team<'_> {
-    pub(super) fn compose(
-        &self,
-        mode: Mode,
-        markers: bool,
-        pose: GuardianPose,
-        style: kinetics::Style,
-    ) -> Mesh {
+    pub(super) fn compose(&self, mode: Mode, markers: bool, motion: Presentation) -> Mesh {
         let mut m = Mesh::default();
         let h = self.hunt;
         let tick = h.state().tick.saturating_sub(1);
@@ -179,7 +211,9 @@ impl Team<'_> {
             volume(&mut m, zones.shell, 0x76d4e9);
             volume(&mut m, zones.crown, AMBER);
         } else {
-            beast::draw(&mut m, h, tick, flash(ADVERSARY), pose);
+            let guardian_tick =
+                tick.saturating_sub(u32::from(motion.guardian_lag.min(MAX_HITSTOP)));
+            beast::draw(&mut m, h, guardian_tick, flash(ADVERSARY), motion.guardian);
         }
         for (i, member) in state.members.iter().enumerate() {
             let p = units(member.body.feet().world());
@@ -195,11 +229,19 @@ impl Team<'_> {
             } else {
                 COATS[i]
             };
+            let response = motion.fighters[i];
+            // Contact views, footwork, reactions and the shared wind field stay on the live clock.
+            let swing_tick = match member.swing {
+                Some(a) if !debug => tick
+                    .saturating_sub(u32::from(response.lag.min(MAX_HITSTOP)))
+                    .max(a.start),
+                _ => tick,
+            };
             let mut swing = 0.;
             let mut blade_tip = None;
             if let Some(a) = member.swing {
                 let w = h.weapon(a.heavy);
-                let age = tick.saturating_sub(a.start);
+                let age = swing_tick.saturating_sub(a.start);
                 let stretch = (age as f32 / w.windup as f32).min(1.);
                 let f = aim(a.aim);
                 let side = f.cross(Y);
@@ -212,7 +254,7 @@ impl Team<'_> {
                 if age < u32::from(w.windup) {
                     swing = 0.94 * stretch;
                     blade_tip = Some(first.blend(ready, stretch));
-                } else if let Some(path) = h.blade(member, tick) {
+                } else if let Some(path) = h.blade(member, swing_tick) {
                     let tip = units(path.volume.at);
                     swing = 1.;
                     blade_tip = Some(tip);
@@ -222,7 +264,7 @@ impl Team<'_> {
                     }
                 } else {
                     let t0 = a.start + u32::from(w.windup) + w.path.len() as u32;
-                    let release = ((tick - t0) as f32 / w.recovery as f32).min(1.);
+                    let release = ((swing_tick - t0) as f32 / w.recovery as f32).min(1.);
                     let last = h.blade(member, t0 - 1).unwrap();
                     swing = 1. - release;
                     blade_tip = Some(units(last.volume.at).blend(first, release));
@@ -233,7 +275,7 @@ impl Team<'_> {
             } else {
                 let mut body = Walker {
                     feet: p,
-                    time: tick as f32 / 60.,
+                    time: swing_tick as f32 / 60.,
                     lower: if hp == 0 {
                         0.405
                     } else if dodge {
@@ -248,7 +290,10 @@ impl Team<'_> {
                     swing,
                     blade_tip,
                 };
-                let effort = kinetics::perform(style, h, i, self.effects, &mut body);
+                let mut effort =
+                    kinetics::perform(motion.style, h, i, swing_tick, self.effects, &mut body);
+                effort.mantle = response.mantle;
+                effort.plume = response.plume;
                 actors::fight(&mut m, &body, &effort);
             }
             if markers || debug {
@@ -277,7 +322,12 @@ impl Team<'_> {
                 }
             }
             if !debug {
-                self.trails[i].draw(&mut m, tick, tint);
+                self.trails[i].draw(
+                    &mut m,
+                    swing_tick,
+                    tint,
+                    if swing_tick == tick { None } else { blade_tip },
+                );
                 if dodge {
                     streak::dodge(&mut m, p, tick, tint);
                 }

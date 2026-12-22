@@ -1,5 +1,5 @@
 //! Reuse one stage and walk forward through the journal, including unsampled ticks.
-use super::{finish, frame, open, pose, publish, save_png, timing};
+use super::{finish, frame, layers, open, publish, save_png, timing};
 use crate::{
     Playback, Session,
     clip::{Plan, filename},
@@ -83,7 +83,7 @@ pub(crate) fn write(game: &Session, plan: &Plan, dir: &Path) -> Result<Value> {
             expected["guardian_motion"] == json!(image.motion),
             "Motion changed at boundary {t}"
         );
-        let pixels = stage.capture_posed(&frame(&game.scene, t, &image), pose(&image))?;
+        let pixels = stage.capture_posed(&frame(&game.scene, t, &image), layers(&image))?;
         let file = filename(i);
         // Keep the anchor byte-comparable with a single shot of the same view.
         let compression = (expected["offset_ticks"] != 0).then_some(png::Compression::Fast);

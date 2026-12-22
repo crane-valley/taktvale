@@ -381,6 +381,7 @@ pub struct Playback {
     pub trip: Journal,
     pub placement: Option<Placement>,
     pub models: Encounter,
+    pub impact: crate::impact::Track,
     pub pickups: taktvale_bellback::journey::pickup::Pickups,
     pub checks: Vec<Check>,
     pub events: Option<hunt::Events>,
@@ -393,6 +394,7 @@ impl Playback {
             placement: take.placement,
             trip: Journal::new(take.local().mission.clone()).map_err(|e| anyhow!(e))?,
             models: Encounter::default(),
+            impact: Default::default(),
             pickups: Default::default(),
             checks: Vec::new(),
             events: None,
@@ -425,8 +427,9 @@ impl Playback {
         let before = *self.trip.game().hunt().state();
         let (mut events, checks) = self.trip.inspect(commands).map_err(|e| anyhow!(e))?;
         if events.combat.is_some() {
-            self.models
-                .advance(&before, self.trip.game().hunt(), &checks);
+            let hunt = self.trip.game().hunt();
+            self.models.advance(&before, hunt, &checks);
+            self.impact.advance(&before, hunt, &checks);
         }
         self.pickups.advance(self.trip.game(), &events);
         self.events = events.combat.take();

@@ -1,9 +1,8 @@
 //! Short, evenly sampled windows around verified recording boundaries.
-use crate::{Camera, Scene, Take, Weather, digest};
+use crate::{Camera, Playback, Scene, Take, Weather, digest};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use taktvale_action::frontier::Journal;
 
 mod receipt;
 pub(crate) use receipt::check;
@@ -135,23 +134,26 @@ impl Plan {
         let base = shot.view(marks);
         let mut views = Vec::with_capacity((span + 1) as usize);
         let mut frames = Vec::with_capacity(views.capacity());
-        let mut trip = Journal::new(take.local().mission.clone()).map_err(anyhow::Error::msg)?;
+        let mut playback = Playback::new(take)?;
         for i in 0..=span {
             let t = start + i * step;
             let camera = request.view(base, i, span)?;
-            while trip.game().state().tick < t {
-                let cmd = take
-                    .local()
-                    .at(trip.game().state().tick)
-                    .map_err(anyhow::Error::msg)?;
-                trip.step(cmd).map_err(anyhow::Error::msg)?;
-            }
+            playback.seek(take, t)?;
+            let trip = &playback.trip;
             views.push((t, camera));
             let mut frame = json!({"index":i,"file":filename(i as usize),"boundary":t,
                 "offset_ticks":i64::from(t)-i64::from(at),"camera":camera,
                 "stage":trip.game().state().stage,"state":trip.game().digest(),"trace":trip.game().trace()});
+            let impact = scene.impact.filter(|_| {
+                trip.game().state().stage == taktvale_action::frontier::Stage::Encounter
+            });
+            let guardian_lag = playback.impact.guardian_lag(impact.unwrap_or_default());
+            if let Some(style) = impact {
+                frame["guardian_lag_ticks"] = json!(guardian_lag);
+                frame["swing_lag_ticks"] = json!(playback.impact.sample(style).map(|p| p.lag));
+            }
             if let Some(score) = &scene.guardian_motion {
-                frame["guardian_motion"] = json!(score.sample(trip.game()));
+                frame["guardian_motion"] = json!(score.sample(trip.game(), guardian_lag));
             }
             take.describe_boundary(&mut frame, t);
             frames.push(frame);
