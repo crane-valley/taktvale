@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 51);
+    assert_eq!(tools.len(), 55);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -246,12 +246,7 @@ fn actions_match_the_cli_including_incomplete_and_failed_results() {
     );
 }
 
-#[test]
-fn reassembles_pages_and_refuses_replaced_snapshots() {
-    let mut c = Client::ready(&[], None);
-    let mut case = sample();
-    case["ticks"] = json!(64);
-    let mut result = c.call("run", json!({"scenario":case}));
+fn reassemble(c: &mut Client, mut result: Value) -> (Value, String) {
     let revision = result["page"]["revision"].clone();
     let mut data = String::new();
     loop {
@@ -272,6 +267,16 @@ fn reassembles_pages_and_refuses_replaced_snapshots() {
     }
     assert!(data.len() > 16384);
     assert_eq!(revision, format!("{:x}", Sha256::digest(data.as_bytes())));
+    (revision, data)
+}
+
+#[test]
+fn reassembles_pages_and_refuses_replaced_snapshots() {
+    let mut c = Client::ready(&[], None);
+    let mut case = sample();
+    case["ticks"] = json!(64);
+    let result = c.call("run", json!({"scenario":case}));
+    let (revision, data) = reassemble(&mut c, result);
     assert_eq!(
         data,
         invoke(&["run"], case.to_string().as_bytes(), 0).to_string()
@@ -721,6 +726,131 @@ fn crossing_tools_are_file_free_and_agree_with_cli() {
     assert_eq!(
         c.call("crossing_run", json!({"crossing":null}))["error"]["code"],
         "invalid_crossing"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn maximum_turn_and_order_counts_round_trip_through_mcp_pages() {
+    use taktvale_action::crossing::{MAX_ORDERS, MAX_TICKS};
+    let mut c = Client::ready(&[], None);
+    let mut plan = c.call("crossing_sample", json!({}))["crossing"].take();
+    plan["ticks"] = json!(MAX_TICKS);
+    let count = MAX_TICKS as usize * 4 / MAX_ORDERS;
+    plan["orders"] = Value::Array(
+        (0..MAX_ORDERS)
+            .map(|i| {
+                json!({"seat":1+i%4,"tick":i/4*count,
+        "action":"north","count":count})
+            })
+            .collect(),
+    );
+    let pages = c.call("crossing_record", json!({"crossing":plan,"tick":MAX_TICKS}));
+    let (_, data) = reassemble(&mut c, pages);
+    assert!(data.len() > 128 * 1024);
+    let mut parsed: Value = serde_json::from_str(&data).unwrap();
+    let take = parsed["take"].take();
+    assert_eq!(take["inputs"].as_array().unwrap().len(), MAX_TICKS as usize);
+    let result = c.call(
+        "crossing_playback",
+        json!({"crossing_take":take,"tick":MAX_TICKS}),
+    );
+    assert_eq!(result["replay"], parsed["replay"]);
+    let pages = c.call(
+        "crossing_retake",
+        json!({"crossing_edit":{"take":take,"crossing":plan}}),
+    );
+    let (_, data) = reassemble(&mut c, pages);
+    let again: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(again["take"], take);
+    assert_eq!(again["comparison"]["same_replay"], true);
+}
+
+#[test]
+fn seat_overrides_and_retake_match_the_file_free_cli() {
+    let root = Root::new("seat-take");
+    let mut c = root.client(&[]);
+    let start = c.call("crossing_record", json!({"tick":7}));
+    assert_eq!(
+        start,
+        invoke(&["crossing", "record", "7", "--sample"], &[], 0)
+    );
+    let edit =
+        json!({"take":start["take"],"steps":[["wait",null,null,null],[null,null,null,null]]});
+    let next = c.call("crossing_extend", json!({"crossing_extension":edit}));
+    assert_eq!(
+        next,
+        invoke(
+            &["--read-only", "crossing", "extend"],
+            edit.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(next["replay"]["state"]["supplies"]["felled_by"], 2);
+    let take = &next["take"];
+    assert_eq!(take["inputs"][7], json!(["wait", "fell", "wait", "wait"]));
+    for tick in [0, 7, 9] {
+        let frame = c.call(
+            "crossing_playback",
+            json!({"crossing_take":take,"tick":tick}),
+        );
+        assert_eq!(
+            frame,
+            invoke(
+                &["crossing", "playback", &tick.to_string()],
+                take.to_string().as_bytes(),
+                0
+            )
+        );
+        assert_eq!(frame["view"]["state"]["tick"], tick);
+        assert_eq!(frame["next"].is_null(), tick == 9);
+    }
+    assert_eq!(
+        c.call("crossing_playback", json!({"crossing_take":take,"tick":10}))["error"]["code"],
+        "invalid_tick"
+    );
+    let recorded = c.call(
+        "crossing_record",
+        json!({"tick":180,"crossing":take["crossing"]}),
+    );
+    let mut edited = take["crossing"].clone();
+    edited["cost"] = json!(6);
+    edited["orders"] = json!([]);
+    let pair = json!({"take":recorded["take"],"crossing":edited});
+    let changed = c.call("crossing_retake", json!({"crossing_edit":pair}));
+    assert_eq!(
+        changed,
+        invoke(&["crossing", "retake"], pair.to_string().as_bytes(), 0)
+    );
+    assert_eq!(changed["comparison"]["first_difference"]["tick"], 33);
+    assert_eq!(changed["replay"]["success"], false);
+    assert_eq!(changed["take"]["inputs"], recorded["take"]["inputs"]);
+    assert_eq!(
+        changed["replay"]["input_sha256"],
+        recorded["replay"]["input_sha256"]
+    );
+    let mut invalid = take.clone();
+    invalid["inputs"][7][0] = json!("fell");
+    assert_eq!(
+        c.call(
+            "crossing_playback",
+            json!({"crossing_take":invalid,"tick":0})
+        )["error"]["code"],
+        "invalid_crossing_take"
+    );
+    assert_eq!(
+        c.call(
+            "crossing_extend",
+            json!({"crossing_extension":{"take":take,"steps":[]}})
+        )["error"]["code"],
+        "invalid_crossing_extension"
+    );
+    assert_eq!(
+        c.call(
+            "crossing_retake",
+            json!({"crossing_edit":{"take":invalid,"crossing":edited}})
+        )["error"]["code"],
+        "invalid_crossing_edit"
     );
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
 }

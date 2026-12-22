@@ -11,7 +11,12 @@ use crate::{
     space3::{self, Axis, Body, Contact, METRE, Point, Solid, Space},
 };
 pub use plan::{Action, MAX_BYTES, MAX_ORDERS, MAX_PAIR_BYTES, MAX_TICKS, Mission, SAMPLE};
-pub use replay::{MAX_TRANSFER, Record, Store, Turn, compare, resume};
+pub use replay::{
+    MAX_TRANSFER, Record, Store, Turn, compare, resume,
+    take::{
+        CrossingView, Host, Live, MAX_EDIT_BYTES, MAX_EXTENSION, MAX_TAKE_BYTES, Overrides, Take,
+    },
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io;
