@@ -82,8 +82,8 @@ impl Session {
         indicators: bool,
     ) -> Result<Image> {
         let hunt = playback.trip.game().hunt();
-        let seat = match camera.focus {
-            scene::Focus::Action(a)
+        let seat = match camera.subject {
+            Some(a)
                 if playback.trip.game().state().stage
                     != taktvale_action::frontier::Stage::Encounter =>
             {

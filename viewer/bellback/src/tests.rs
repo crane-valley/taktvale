@@ -138,6 +138,10 @@ fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> 
     let mut frames = Vec::new();
     for shot in &course.scene.shots {
         let (t, camera) = course.camera(&shot.id)?;
+        assert_eq!(
+            serde_json::to_value(camera)?,
+            serde_json::to_value(shot.camera)?
+        );
         play.seek(&course.take, t)?;
         let view = course.prepare(&play, camera, course.scene.size)?;
         let record = course.describe(&play, &view);

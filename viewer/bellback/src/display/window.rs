@@ -407,7 +407,12 @@ impl<'a> Player<'a> {
             return self.advance(6);
         }
         match self.frames {
-            1 => self.seek(self.session.take.marks.contact.unwrap_or(self.last))?,
+            1 => {
+                if self.session.scene.expedition {
+                    self.key(KeyCode::Digit4)?;
+                }
+                self.seek(self.session.take.marks.contact.unwrap_or(self.last))?;
+            }
             2 => {
                 self.resize([513, 297])?;
                 self.key(KeyCode::ArrowLeft)?;

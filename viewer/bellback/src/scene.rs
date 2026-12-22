@@ -13,8 +13,6 @@ pub enum Focus {
     Court,
     Guardian,
     Event,
-    #[serde(skip)]
-    Action(super::take::Moment),
     Player,
     Pair,
 }
@@ -23,6 +21,8 @@ pub enum Focus {
 #[serde(deny_unknown_fields)]
 pub struct Camera {
     pub focus: Focus,
+    #[serde(skip)]
+    pub subject: Option<super::take::Moment>,
     pub azimuth: f32,
     pub elevation: f32,
     pub distance: f32,
@@ -49,7 +49,7 @@ impl Camera {
         let (pivot, distance) = match self.focus {
             Focus::Court => (V::default(), self.distance),
             Focus::Guardian => (boss, self.distance),
-            Focus::Player | Focus::Event | Focus::Action(_) => (hero, self.distance),
+            Focus::Player | Focus::Event => (hero, self.distance),
             Focus::Pair => (
                 boss.blend(hero, 0.36),
                 self.distance.max(4.5 + (hero - boss).length() * 0.75),
@@ -63,8 +63,8 @@ impl Camera {
         let next = trip.destination().unwrap_or(center);
         let v = next - center;
         let pivot = match self.focus {
-            Focus::Player | Focus::Event => center,
-            Focus::Action(a) => trip.subject(a.site),
+            Focus::Player => center,
+            Focus::Event => self.subject.map_or(center, |a| trip.subject(a.site)),
             Focus::Pair => center + v * (1.6 / v.length().max(4.)),
             Focus::Court => V::default(),
             Focus::Guardian => next,
@@ -116,10 +116,8 @@ pub struct Shot {
 impl Shot {
     pub fn view(&self, marks: &Marks) -> Camera {
         let mut camera = self.camera;
-        if matches!(camera.focus, Focus::Event)
-            && let Some(a) = marks.route.as_ref().and_then(|r| r.subject(self.event))
-        {
-            camera.focus = Focus::Action(a);
+        if matches!(camera.focus, Focus::Event) {
+            camera.subject = marks.route.as_ref().and_then(|r| r.subject(self.event));
         }
         camera
     }
