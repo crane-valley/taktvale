@@ -296,3 +296,21 @@ fn recover_only_accepted_play_after_a_display_error() -> Result<()> {
     std::fs::remove_file(path)?;
     Ok(())
 }
+
+#[test]
+fn lamp_faces_are_optional_and_use_bounded_square_maps() -> Result<()> {
+    let mut scene: Value = serde_json::from_str(scene::DEFAULT)?;
+    scene.as_object_mut().unwrap().remove("lamp_shadow_size");
+    assert_eq!(
+        Scene::read(&serde_json::to_vec(&scene)?)?.lamp_shadow_size,
+        0
+    );
+    for side in [0, 1, 128, 192, 256, 512, 1024] {
+        scene["lamp_shadow_size"] = json!(side);
+        assert_eq!(
+            Scene::read(&serde_json::to_vec(&scene)?).is_ok(),
+            matches!(side, 0 | 128 | 256 | 512)
+        );
+    }
+    Ok(())
+}

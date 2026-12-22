@@ -10,8 +10,9 @@ use std::{
 };
 
 const FLAGS: &[&str] = &["-HV", "2021", "-Ges", "-WX", "-O3"];
-const ENTRIES: [(&str, &str); 7] = [
+const ENTRIES: [(&str, &str); 8] = [
     ("sun_vs", "vs_6_0"),
+    ("lamp_vs", "vs_6_0"),
     ("scene_vs", "vs_6_0"),
     ("scene_ps", "ps_6_0"),
     ("hud_vs", "vs_6_0"),

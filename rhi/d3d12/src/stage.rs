@@ -16,6 +16,7 @@ use serde_json::Value;
 use std::mem::ManuallyDrop;
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
+mod lamp;
 mod pipeline;
 mod sampling;
 use sampling::Multisample;
@@ -24,6 +25,7 @@ pub use sampling::Sampling;
 mod tests;
 mod upload;
 
+use lamp::Lamp;
 use pipeline::Pipeline;
 use upload::{Bindings, Upload};
 
@@ -54,7 +56,7 @@ pub struct Lighting {
 }
 
 impl Lighting {
-    fn pack(&self, [w, h]: [u32; 2], shadow: u32) -> Result<[u8; 256]> {
+    fn pack(&self, [w, h]: [u32; 2], shadow: u32, lamp_side: u32) -> Result<[u8; 256]> {
         let vector = |[x, y, z]: [f32; 3], v| [x, y, z, v];
         let sun_length = self.toward_sun.iter().map(|v| v * v).sum::<f32>();
         ensure!(
@@ -72,7 +74,17 @@ impl Lighting {
                 self.lamp_radius.is_finite() && self.lamp_radius > 0.,
                 "Invalid active lamp radius"
             );
-            self.lamp_radius.recip().powi(2)
+            let falloff = self.lamp_radius.recip().powi(2);
+            ensure!(
+                falloff.is_normal(),
+                "Lamp falloff is outside the supported range"
+            );
+            falloff
+        };
+        let lamp_width = if lamp_side == 0 || attenuation == 0. {
+            0.
+        } else {
+            1. / lamp_side as f32
         };
         let rows = [
             self.clip[0],
@@ -89,8 +101,17 @@ impl Lighting {
             vector(self.ground, 0.),
             vector(self.mist, self.fog_density),
             vector(self.lamp, attenuation),
-            vector(self.emission, 0.),
-            [w as f32, h as f32, shadow as f32, 0.],
+            vector(self.emission, lamp_width),
+            [
+                w as f32,
+                h as f32,
+                shadow as f32,
+                if lamp_width > 0. {
+                    self.lamp_radius
+                } else {
+                    0.
+                },
+            ],
         ];
         let mut bytes = [0; 256];
         for (value, dst) in rows.into_iter().flatten().zip(bytes.as_chunks_mut::<4>().0) {
@@ -110,6 +131,8 @@ pub struct Frame<'a> {
 pub struct World<'a> {
     pub vertices: &'a [u8],
     pub shadow: u32,
+    /// Cube face width for the local light. Zero omits the map and its pipeline.
+    pub lamp_shadow: u32,
     pub background: [f32; 3],
 }
 
@@ -119,6 +142,7 @@ pub struct World<'a> {
 pub struct Timings {
     pub submission: u64,
     pub shadow_ns: u64,
+    pub lamp_ns: u64,
     pub scene_ns: u64,
     pub overlay_ns: u64,
     pub resolve_ns: u64,
@@ -170,6 +194,7 @@ struct Targets {
     sampling: Sampling,
     msaa: Option<Multisample>,
     sun: Texture,
+    lamp: Option<Lamp>,
     dsv: Heap,
     srv: Heap,
     side: u32,
@@ -180,29 +205,36 @@ impl Targets {
         device: &ID3D12Device,
         size: [u32; 2],
         side: u32,
+        lamp_side: u32,
         sampling: Sampling,
         background: [f32; 3],
     ) -> Result<Self> {
         let depth = Texture::depth(device, size, 1, sampling.count())?;
         let msaa = Multisample::new(device, size, sampling, background)?;
         let sun = Texture::depth(device, [side; 2], 1, 1)?;
+        let lamp = (lamp_side > 0)
+            .then(|| Lamp::new(device, lamp_side))
+            .transpose()?;
         let dsv = Heap::new(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 2)?;
         let srv = Heap::new(
             device,
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-            1 + u32::from(msaa.is_some()),
+            3 + u32::from(msaa.is_some()),
         )?;
         if let Some(target) = &msaa {
-            target.colour.srv(device, srv.cpu(1), false);
+            target.colour.srv(device, srv.cpu(3), false);
         }
         depth.dsv(device, dsv.cpu(0), 0, false);
         sun.dsv(device, dsv.cpu(1), 0, false);
         sun.srv(device, srv.cpu(0), false);
+        lamp::bind(device, srv.cpu(1), None);
+        lamp::bind(device, srv.cpu(2), lamp.as_ref());
         Ok(Self {
             depth,
             msaa,
             sampling,
             sun,
+            lamp,
             dsv,
             srv,
             side,
@@ -267,6 +299,7 @@ impl Stage {
         let World {
             vertices: world,
             shadow,
+            lamp_shadow,
             background,
         } = scene;
         ensure!(
@@ -280,6 +313,10 @@ impl Stage {
         ensure!(
             world.len() <= 128 << 20 && world.len().is_multiple_of(3 * STRIDE as usize),
             "Expected up to 128 MiB of world triangles"
+        );
+        ensure!(
+            matches!(lamp_shadow, 0 | 128 | 256 | 512),
+            "Expected 0, 128, 256 or 512 for the lamp shadow"
         );
         let platform = Platform::open(options)?;
         let device = &platform.device;
@@ -297,8 +334,8 @@ impl Stage {
             )
         };
         let resources = Resources {
-            pipeline: Pipeline::new(device, format, sampling)?,
-            targets: Targets::new(device, size, shadow, sampling, background)?,
+            pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0)?,
+            targets: Targets::new(device, size, shadow, lamp_shadow, sampling, background)?,
             output,
             background,
             world: None,
@@ -329,6 +366,18 @@ impl Stage {
     pub fn info(&self) -> Result<Value> {
         let mut info = self.0.platform.describe()?;
         info["stage_samples"] = self.0.resources.targets.sampling.count().into();
+        info["lamp_shadow_size"] = self
+            .0
+            .resources
+            .targets
+            .lamp
+            .as_ref()
+            .map_or(0, |l| l.side)
+            .into();
+        if let Some(map) = &self.0.resources.targets.lamp {
+            info["lamp_rebuilds"] = map.updates.get().into();
+            info["lamp_reuses"] = map.copies.get().into();
+        }
         Ok(info)
     }
     pub fn timings(&self) -> Option<Timings> {
@@ -366,7 +415,7 @@ impl Stage {
             if let Some(target) = &msaa {
                 target
                     .colour
-                    .srv(&platform.device, r.targets.srv.cpu(1), false);
+                    .srv(&platform.device, r.targets.srv.cpu(3), false);
             }
             r.targets.msaa = msaa;
             r.targets.depth = depth;
@@ -425,9 +474,10 @@ impl Stage {
             }
             Output::Capture(photo) => (&photo.colour.raw, photo.rtv.cpu(0), false),
         };
-        let globals = frame.light.pack(r.size, r.targets.side)?;
+        let lamp_side = r.targets.lamp.as_ref().map_or(0, |l| l.side);
+        let globals = frame.light.pack(r.size, r.targets.side, lamp_side)?;
         let i = queue.index();
-        retire(queue, platform, i, &mut r.timings)?;
+        retire(queue, platform, i, &mut r.timings, r.targets.sampling)?;
         let bindings =
             r.uploads[i].write(&platform.device, &globals, frame.actors, frame.overlay)?;
         // A failed submit or signal can leave a live command list without a
@@ -442,7 +492,7 @@ impl Stage {
                 D3D12_RESOURCE_STATE_RENDER_TARGET,
             );
         }
-        r.draw(slot, &bindings, rtv);
+        r.draw(slot, &bindings, rtv, &frame.light);
         if window {
             transition(
                 &slot.list,
@@ -477,7 +527,7 @@ impl Stage {
                     );
                 }
                 let expected = queue.submit()?;
-                retire(queue, platform, i, &mut r.timings)?;
+                retire(queue, platform, i, &mut r.timings, r.targets.sampling)?;
                 ensure!(
                     r.timings.is_some_and(|t| t.submission == expected),
                     "Stage submission did not retire"
@@ -496,8 +546,9 @@ impl Stage {
             resources,
         } = &mut self.0;
         queue.idle(platform)?;
+        let sampling = resources.targets.sampling;
         for i in 0..IN_FLIGHT {
-            retire(queue, platform, i, &mut resources.timings)?;
+            retire(queue, platform, i, &mut resources.timings, sampling)?;
         }
         platform.check_messages()
     }
@@ -508,19 +559,27 @@ fn retire(
     platform: &Platform,
     index: usize,
     timings: &mut Option<Timings>,
+    sampling: Sampling,
 ) -> Result<()> {
     if let Some((submission, values)) = queue.retire(platform, index)?
         && !values.is_empty()
         && timings.is_none_or(|t| t.submission < submission)
     {
-        let (shadow_ns, scene_ns, overlay_ns, resolve_ns) = match values[..] {
-            [shadow, scene, hud] => (shadow, scene, hud, 0),
-            [shadow, scene, hud, resolve] => (shadow, scene, hud, resolve),
+        let (resolve_ns, passes) = if sampling == Sampling::Four {
+            let (&resolve, passes) = values.split_last().context("Missing resolve timestamp")?;
+            (resolve, passes)
+        } else {
+            (0, &values[..])
+        };
+        let (shadow_ns, lamp_ns, scene_ns, overlay_ns) = match *passes {
+            [shadow, scene, hud] => (shadow, 0, scene, hud),
+            [shadow, lamp, scene, hud] => (shadow, lamp, scene, hud),
             _ => anyhow::bail!("Incomplete stage timestamps"),
         };
         *timings = Some(Timings {
             submission,
             shadow_ns,
+            lamp_ns,
             scene_ns,
             overlay_ns,
             resolve_ns,
@@ -539,7 +598,13 @@ fn draw(list: &ID3D12GraphicsCommandList, view: &D3D12_VERTEX_BUFFER_VIEW) {
 }
 
 impl Resources {
-    fn draw(&self, slot: &mut Slot, bindings: &Bindings, rtv: D3D12_CPU_DESCRIPTOR_HANDLE) {
+    fn draw(
+        &self,
+        slot: &mut Slot,
+        bindings: &Bindings,
+        rtv: D3D12_CPU_DESCRIPTOR_HANDLE,
+        light: &Lighting,
+    ) {
         let [r, g, b] = self.background;
         let list = &slot.list;
         let targets = &self.targets;
@@ -575,18 +640,36 @@ impl Resources {
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
         );
         slot.stamps.mark(list);
+        let local = targets.lamp.as_ref().filter(|_| light.emission != [0.; 3]);
+        if let Some(map) = local {
+            map.render(
+                list,
+                pipeline.lamp.as_ref().expect("Lamp pipeline"),
+                light,
+                self.world.as_ref().map(|(_, v)| v),
+                bindings.actors.as_ref(),
+            );
+            slot.stamps.mark(list);
+        }
         objects::viewport(list, self.size);
-        // SAFETY: The retained descriptor heap maps t0 to the single-sampled
-        // sun depth. Both output views match the viewport and scene PSO.
+        // SAFETY: The tables map t0 to the sun and t1 to the rendered cube
+        // or a null view. Both output views match the viewport and scene PSO.
         unsafe {
             list.SetDescriptorHeaps(&[Some(targets.srv.raw.clone())]);
             list.SetGraphicsRootDescriptorTable(1, targets.srv.gpu(0));
+            list.SetGraphicsRootDescriptorTable(
+                2,
+                targets.srv.gpu(if local.is_some() { 2 } else { 1 }),
+            );
             list.SetPipelineState(&pipeline.scene);
             list.OMSetRenderTargets(1, Some(&rtv), false, Some(&depth));
             list.ClearDepthStencilView(depth, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
             list.ClearRenderTargetView(rtv, &[r, g, b, 1.], None);
         }
         world();
+        if let Some(map) = local {
+            map.finish(list);
+        }
         slot.stamps.mark(list);
         if let Some(view) = &bindings.hud {
             // SAFETY: The overlay pixel shader uses no textures and its PSO
@@ -607,7 +690,7 @@ impl Resources {
         if let Some(msaa) = &targets.msaa {
             msaa.resolve(
                 list,
-                targets.srv.gpu(1),
+                targets.srv.gpu(3),
                 pipeline.resolve.as_ref().expect("Stage resolve pipeline"),
                 destination,
             );

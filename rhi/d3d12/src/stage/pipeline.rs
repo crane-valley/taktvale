@@ -1,5 +1,7 @@
 //! Pipeline state for the native procedural stage.
-use super::{HUD_PS, HUD_VS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS, Sampling};
+use super::{
+    HUD_PS, HUD_VS, LAMP_VS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS, Sampling,
+};
 use anyhow::{Context, Result, ensure};
 use std::{mem::ManuallyDrop, slice};
 use windows::{
@@ -13,13 +15,19 @@ use windows::{
 pub(super) struct Pipeline {
     pub root: ID3D12RootSignature,
     pub depth: ID3D12PipelineState,
+    pub lamp: Option<ID3D12PipelineState>,
     pub scene: ID3D12PipelineState,
     pub overlay: ID3D12PipelineState,
     pub resolve: Option<ID3D12PipelineState>,
 }
 
 impl Pipeline {
-    pub fn new(device: &ID3D12Device, format: DXGI_FORMAT, sampling: Sampling) -> Result<Self> {
+    pub fn new(
+        device: &ID3D12Device,
+        format: DXGI_FORMAT,
+        sampling: Sampling,
+        lamp: bool,
+    ) -> Result<Self> {
         ensure!(
             matches!(
                 format,
@@ -39,9 +47,13 @@ impl Pipeline {
         let resolve = (sampling == Sampling::Four)
             .then(|| graphics(device, &root, Pass::Resolve, format, 1))
             .transpose()?;
+        let lamp = lamp
+            .then(|| graphics(device, &root, Pass::Lamp, format, 1))
+            .transpose()?;
         Ok(Self {
             root,
             depth,
+            lamp,
             scene,
             overlay,
             resolve,
@@ -57,6 +69,31 @@ fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
         RegisterSpace: 0,
         OffsetInDescriptorsFromTableStart: 0,
     };
+    let local = D3D12_DESCRIPTOR_RANGE {
+        BaseShaderRegister: 1,
+        ..shadow
+    };
+    let texture = |range: &D3D12_DESCRIPTOR_RANGE| D3D12_ROOT_PARAMETER {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+        Anonymous: D3D12_ROOT_PARAMETER_0 {
+            DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
+                NumDescriptorRanges: 1,
+                pDescriptorRanges: range,
+            },
+        },
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+    };
+    let compare = D3D12_STATIC_SAMPLER_DESC {
+        Filter: D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT,
+        AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+        AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+        AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+        MaxAnisotropy: 1,
+        ComparisonFunc: D3D12_COMPARISON_FUNC_LESS_EQUAL,
+        BorderColor: D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE,
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        ..Default::default()
+    };
     let parameters = [
         D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
@@ -68,22 +105,26 @@ fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
         },
+        texture(&shadow),
+        texture(&local),
         D3D12_ROOT_PARAMETER {
-            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
             Anonymous: D3D12_ROOT_PARAMETER_0 {
-                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
-                    NumDescriptorRanges: 1,
-                    pDescriptorRanges: &shadow,
+                Constants: D3D12_ROOT_CONSTANTS {
+                    ShaderRegister: 1,
+                    RegisterSpace: 0,
+                    Num32BitValues: 1,
                 },
             },
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
         },
     ];
     let desc = D3D12_ROOT_SIGNATURE_DESC {
         NumParameters: parameters.len() as u32,
         pParameters: parameters.as_ptr(),
+        NumStaticSamplers: 1,
+        pStaticSamplers: &compare,
         Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
-        ..Default::default()
     };
     let mut signature = None;
     let mut diagnostics = None;
@@ -129,6 +170,7 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pass {
     Sun,
+    Lamp,
     Scene,
     Overlay,
     Resolve,
@@ -138,6 +180,7 @@ impl Pass {
     fn shaders(self) -> (&'static [u8], Option<&'static [u8]>) {
         match self {
             Self::Sun => (SUN_VS, None),
+            Self::Lamp => (LAMP_VS, None),
             Self::Scene => (SCENE_VS, Some(SCENE_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
             Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
@@ -212,7 +255,7 @@ fn graphics(
 ) -> Result<ID3D12PipelineState> {
     let (vs, ps) = pass.shaders();
     let input = input_layout();
-    let shadow = pass == Pass::Sun;
+    let shadow = matches!(pass, Pass::Sun | Pass::Lamp);
     let overlay = pass == Pass::Overlay;
     let no_depth = overlay || pass == Pass::Resolve;
     let mut targets = [DXGI_FORMAT_UNKNOWN; 8];

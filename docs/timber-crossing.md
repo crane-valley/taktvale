@@ -237,6 +237,10 @@ seat at a time. These roles do not accept remote users.
   plan with survival rules. The report
   includes the resolved scene. The reported pixel coordinates are
   projections of ground positions and do not test visibility.
+- `lamp_shadow_size` is the width in pixels of each of the six
+  [local shadow faces](native-stage.md#local-shadows). Use 0 (the
+  default when omitted), 128, 256 or 512. The dusk scene uses 256.
+  The lamp moves from the shelter to the fire while it is burning.
 - `samples` selects one sample per pixel (the default when omitted)
   or 4× MSAA. `--samples 1` or `--samples 4` overrides the scene in
   either flag order. Camera, accepted inputs and saves are unchanged.
@@ -342,7 +346,7 @@ which rows to accept.
 `profile FIRST COUNT` measures 1–240 consecutive boundaries within
 the selected plan or take. Four unreported warm-up frames repeat the
 first view. Each measured frame waits for its own submission. Inspect
-`frames[].gpu` for shadow, scene, overlay, resolve and total nanoseconds
+`frames[].gpu` for sun, lamp, scene, overlay, resolve and total nanoseconds
 and `session.replay` for the last measured boundary. Sampling changes
 the GPU work. These intervals exclude readback, display and CPU work
 and cannot predict a frame rate in a window.
@@ -357,7 +361,8 @@ linear Rec. 709 luminance differs from any orthogonal neighbour by
 at least 0.04. Code errors use the nearest sRGB byte per channel.
 An empty subset has a count of zero and null errors.
 
-On one Windows x64 system with an RTX 4070 Ti these were the mean
+Before adding local shadows and the new water (revision `de340d6`),
+one Windows x64 system with an RTX 4070 Ti gave these mean
 absolute channel errors, in sRGB codes. The reference is a spatial
 comparison. It cannot establish motion stability or preferred style.
 
@@ -374,6 +379,54 @@ samples per setting, total GPU p50/p95 rose from 0.173/0.199 ms to
 0.245/0.274 ms. The median resolve took 0.007 ms. Even the unchanged
 sun pass varied across these short runs. Keep the lighter default and
 choose four samples for captures or interactive quality checks.
+
+### Check a fire shadow
+
+Copy `dusk.json` and change only `lamp_shadow_size` to 0. Run the
+same close camera with both scene paths. At boundary 70, look for
+shadows from the foresters, log and grass. Check the light at the
+door while the fire is out at 98. `graphics.device.lamp_rebuilds` and
+`lamp_reuses` include warm-up frames. An unlit frame does neither.
+
+```powershell
+& $Player profile 90 12 --hearth --scene $Dusk --focus hearth --distance 4.8 --clean --debug
+& $Player profile 60 24 --hearth --scene $Dusk --focus hearth --distance 4.8 --clean --samples 1
+```
+
+On the same GPU, the first run rebuilt the static cache three times
+and reused it thirteen times, including four warm-ups. A hidden
+window test across both changes of light and two resizes reported
+three rebuilds and seven reuses with one and four samples. The debug
+layer reported no warnings.
+
+At 720p the timing runs used the second command with one and four
+samples. For each setting use face widths 0, 256, 256, 0, 0, 256
+and swap 0 with 256 in that sequence for four samples. Each row summarizes 72
+frames after warm-up with the same actions and camera, in milliseconds.
+Small jobs are sensitive to clock changes. Even the unchanged sun
+interval varied between runs. In a preliminary session with the same
+camera and no lamp shadows the one-sample median was 0.293 ms. Use
+paired results from a single session for tuning.
+
+| Samples | Face | Lamp depth p50 | Lit scene p50 | GPU total p50 | p95 | p99 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 0 | 0.074 | 0.182 | 0.210 | 0.218 |
+| 1 | 256 | 0.020 | 0.101 | 0.229 | 0.254 | 0.275 |
+| 4 | 0 | 0 | 0.121 | 0.250 | 0.274 | 0.305 |
+| 4 | 256 | 0.020 | 0.138 | 0.290 | 0.342 | 0.398 |
+
+A preliminary single-sample trial rendered 111,576 immutable triangles
+and about 13,000 actor triangles per face. Redrawing both sets cost
+0.062 ms median for the six 256-pixel faces (24 frames). Restoring the
+static depth and drawing the current actors cost 0.020 ms (28 frames)
+with the same single filtered lookup. The table uses the final disk
+filter, which adds work to the lit scene. Choose 0 in an older or
+lighter scene and 256 at dusk to preserve shadows near the fire.
+
+Repeating `coverage` with the updated water and dusk light gave 5.828
+and 2.502 codes across 52,599 Hearth edge pixels at one and four
+samples. The fox view gave 4.982 and 2.142 across 151,108 edge pixels.
+The sets of edges differ from the earlier exercise.
 
 ### Repeat an intervention
 
