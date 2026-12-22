@@ -48,6 +48,44 @@ A comparison reports differences. It does not certify visual parity,
 performance improvement, host identity, or that two pass labels measure the
 same GPU work across implementations.
 
+## Review images offline
+
+Create a new directory for a short review. These commands run from
+`viewer`. Both optional labels must be present together. Each accepts
+1–24 letters, digits, internal spaces or `-+()._/`.
+
+    cargo run --frozen --release --no-default-features --example forest_compare -- gallery BASE_DIR OTHER_DIR NEW_DIR
+    cargo run --frozen --release --no-default-features --example forest_compare -- pack-gallery BASE_DIR OTHER_DIR NEW_DIR "Full sheets" "Crown outline"
+
+The first form accepts the same inputs as `images`. The second applies
+the [two-pack checks](#compare-two-cooked-packs). Choose inputs with
+matching camera and tick schedules. A gallery accepts up to 120 frames
+and 110,592,000 pixels per side. This fits a 12-camera 4K album or a
+53-frame 1080p clip. For longer runs, use `images` or `pack-images`
+to find the interval of interest and capture just that interval.
+
+Check the exit status before opening `index.html`. The first page
+shows the earliest frame with the highest mean RGB error. Navigate
+with the arrows or select a bar. Each bar shows mean absolute error
+relative to the largest frame mean in this run. Split displays the
+left half of A and the right half of B. Switch between A, B and
+Difference without changing frame. The map shows the largest channel
+difference per pixel, scaled by eight in red and two in green with
+each channel capped at 255. Use 1:1 to see the original CSS pixel
+dimensions and scroll. Locate marks the first pixel with the largest
+channel difference. The two nearest-neighbor crops use the same
+49 × 49 source region and shift inward at image edges.
+
+The tool checks each decoded image and writes fresh PNGs from verified
+pixels. Labels only appear as text. The page uses local HTML and CSS
+with no scripts, network requests, engine or running server. Keep
+the whole directory together. Read `gallery.pages` in `comparison.json`
+for each frame's HTML, base, other and difference files in capture order.
+The JSON indices start at zero. The displayed frame numbers start at
+one. The JSON includes device, build and
+asset evidence. Inspect it before sharing the folder. Failed runs can
+leave an incomplete directory.
+
 ## Compare two cooked packs
 
 Use the same executable to capture or trace both packs. Keep the camera,

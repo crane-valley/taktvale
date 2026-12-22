@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'self' 'unsafe-inline' file:; base-uri 'none'; form-action 'none'">
+<title>{name} · Tick {tick} · Fir Creek</title>
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="28" viewBox="0 0 36 30" fill="currentColor" aria-hidden="true">
+      <path d="M0 4h8l10 17 6-10h7L20 29h-5zM12 4h12l-6 10zM26 1h10l-4 7H22z"/>
+    </svg>Taktvale
+  </div>
+  <span class="path">Fir Creek <span>/</span> {kind} comparison</span>
+  <a class="json" href="comparison.json">View JSON <span aria-hidden="true">↗</span></a>
+</header>
+<main>
+  <div class="heading">
+    <h1>{name}</h1><div class="meta">Tick {tick}<span>·</span>{width} × {height}</div>
+    <nav aria-label="Frames">{previous}<b>{index} <span>/ {total}</span></b>{next}</nav>
+  </div>
+  <div class="workspace">
+    <section class="review" aria-label="Frame comparison">
+      <div class="image">
+        <input type="radio" name="layer" id="split" checked>
+        <input type="radio" name="layer" id="a">
+        <input type="radio" name="layer" id="b">
+        <input type="radio" name="layer" id="delta">
+        {pin}
+        <input type="checkbox" id="zoom">
+        <div class="stage" tabindex="0" aria-label="Matched frame. Scroll to pan at full size.">
+          <div class="pair" style="--width:{width}px">
+            <img class="base" width="{width}" height="{height}" src="a-{frame}.png" alt="{name}, base">
+            <img class="other" width="{width}" height="{height}" src="b-{frame}.png" alt="{name}, other">
+            <img class="diff" width="{width}" height="{height}" src="delta-{frame}.png" alt="Amplified absolute difference">
+            <span class="tag left">A · {base_label}</span><span class="tag right">B · {other_label}</span>
+            {marker}
+          </div>
+        </div>
+        <div class="modes">
+          <label for="split"><span class="icon" aria-hidden="true"></span>Split</label>
+          <label for="a">Base <b>A</b></label>
+          <label for="b">Other <b>B</b></label>
+          <label for="delta">Difference</label>
+          {toggle}
+          <label for="zoom" title="Show at original pixel dimensions">1:1</label>
+        </div>
+        <p class="legend">Maximum channel difference <i></i> 0 to 128+ codes</p>
+      </div>
+      <section class="strip" aria-label="Frame selection">
+        <div class="row"><h2>Mean RGB error by frame</h2>
+          <a href="index.html" title="First frame with the highest mean error">Highest · Frame {maximum} ↗</a>
+        </div>
+        <div class="track">{chart}</div>
+      </section>
+    </section>
+    <aside>
+      <h2>Frame measurements</h2>
+      <dl>
+        <div><dt>Mean absolute error</dt><dd>{mean:.5}</dd></div>
+        <div><dt>99th percentile</dt><dd>{p99}</dd></div>
+        <div><dt>Changed pixels</dt><dd>{changed:.3}%</dd></div>
+        <div><dt>Pixels over 24</dt><dd>{outliers}</dd></div>
+      </dl>
+      <section class="detail" aria-label="Peak pixel">{detail}</section>
+      <section class="inputs">
+        <h2>{evidence}</h2>
+        <a href="a-{frame}.png"><b>A</b> <span>{base_label}</span> <code>{first}</code> ↗</a>
+        <a href="b-{frame}.png"><b>B</b> <span>{other_label}</span> <code>{second}</code> ↗</a>
+        <a class="map" href="delta-{frame}.png">Open difference map ↗</a>
+      </section>
+    </aside>
+  </div>
+  <footer>Errors use 8-bit RGB codes. Pixel counts use the largest absolute difference across the three channels. IDs show the first 12 digits of each SHA-256.</footer>
+</main>
+</body>
+</html>

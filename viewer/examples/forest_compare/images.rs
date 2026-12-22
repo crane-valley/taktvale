@@ -1,4 +1,5 @@
 use crate::experiment::{Inputs, Subject};
+use crate::gallery;
 use crate::scenario::{self, ReportRenderer};
 use crate::stability::{Metrics, Roi, luminance};
 use crate::{
@@ -61,11 +62,17 @@ struct Capture {
     frames: Vec<Frame>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Output<'a> {
+    Heatmaps(&'a Path),
+    Gallery(&'a Path, gallery::Labels<'a>),
+}
+
 pub(super) fn compare(
     subject: Subject,
     base: &Path,
     other: &Path,
-    heatmaps: Option<&Path>,
+    files: Option<Output<'_>>,
 ) -> Result<Value> {
     let base = directory(base)?;
     let other = directory(other)?;
@@ -93,9 +100,14 @@ pub(super) fn compare(
     subject.check(inputs(&a), inputs(&b))?;
     let scenario = scenario::compare(&a.renderer, &b.renderer, a.size, false)?;
     matched_frames(&a, &b)?;
-    let output = heatmaps
-        .map(|path| output_directory(path, &base, &other))
-        .transpose()?;
+    let (output, labels) = match files {
+        None => (None, None),
+        Some(Output::Heatmaps(path)) => (Some(output_directory(path, &base, &other)?), None),
+        Some(Output::Gallery(path, labels)) => {
+            gallery::check_size(a.size, a.frames.len())?;
+            (Some(output_directory(path, &base, &other)?), Some(labels))
+        }
+    };
     let is_clip = matches!(a.plan, Plan::Clip { .. });
     let [width, height] = a.size;
     let pixel_count = width as usize * height as usize;
@@ -155,7 +167,33 @@ pub(super) fn compare(
         }
         rows.push(json!({"file":a_frame.file,"tick":a_frame.tick,"camera":a_frame.camera,"metrics":summary,"peak_pixel":peak.report(a.size[0])}));
         if let (Some(dir), Some(pixels)) = (&output, &heatmap) {
-            write_heatmap(&dir.join(&a_frame.file), a.size, pixels)?;
+            if labels.is_some() {
+                write_png(
+                    &dir.join(format!("a-{i:04}.png")),
+                    a.size,
+                    &left,
+                    png::ColorType::Rgba,
+                )?;
+                write_png(
+                    &dir.join(format!("b-{i:04}.png")),
+                    a.size,
+                    &right,
+                    png::ColorType::Rgba,
+                )?;
+                write_png(
+                    &dir.join(format!("delta-{i:04}.png")),
+                    a.size,
+                    pixels,
+                    png::ColorType::Rgb,
+                )?;
+            } else {
+                write_png(
+                    &dir.join(&a_frame.file),
+                    a.size,
+                    pixels,
+                    png::ColorType::Rgb,
+                )?;
+            }
         }
     }
     let temporal = if is_clip && a.frames.len() > 1 {
@@ -187,11 +225,24 @@ pub(super) fn compare(
         &mut comparison,
     );
     if let Some(path) = output {
+        if let Some(labels) = labels {
+            comparison["gallery"] = gallery::manifest(a.frames.len(), worst.unwrap().0, labels);
+        }
         let mut report = BufWriter::new(fs::File::create_new(path.join("comparison.json"))?);
         serde_json::to_writer_pretty(&mut report, &comparison)?;
         use std::io::Write;
         writeln!(report)?;
         report.flush()?;
+        if let Some(labels) = labels {
+            gallery::publish(
+                &path,
+                &comparison,
+                a.size,
+                worst.unwrap().0,
+                subject,
+                labels,
+            )?;
+        }
     }
     Ok(comparison)
 }
@@ -502,15 +553,15 @@ fn output_directory(path: &Path, base: &Path, other: &Path) -> Result<PathBuf> {
     let name = abs
         .file_name()
         .and_then(|name| name.to_str())
-        .context("Expected a new heatmap directory name")?;
+        .context("Expected a new comparison directory name")?;
     ensure!(
         name.len() <= 120 && local_name(name),
-        "Unsafe heatmap directory name"
+        "Unsafe comparison directory name"
     );
     let parent = directory(abs.parent().context("Missing output parent")?)?;
     ensure!(
         !parent.starts_with(base) && !parent.starts_with(other),
-        "Heatmap directory must be outside both captures"
+        "Comparison directory must be outside both captures"
     );
     let output = parent.join(name);
     fs::create_dir(&output)
@@ -518,12 +569,23 @@ fn output_directory(path: &Path, base: &Path, other: &Path) -> Result<PathBuf> {
     Ok(output)
 }
 
-fn write_heatmap(path: &Path, [width, height]: [u32; 2], pixels: &[u8]) -> Result<()> {
-    let mut encoder = png::Encoder::new(BufWriter::new(fs::File::create_new(path)?), width, height);
-    encoder.set_color(png::ColorType::Rgb);
+fn write_png(
+    path: &Path,
+    [width, height]: [u32; 2],
+    pixels: &[u8],
+    color: png::ColorType,
+) -> Result<()> {
+    use std::io::Write;
+    let mut file = BufWriter::new(fs::File::create_new(path)?);
+    let mut encoder = png::Encoder::new(&mut file, width, height);
+    encoder.set_color(color);
+    if color == png::ColorType::Rgba {
+        encoder.set_compression(png::Compression::Fast);
+    }
     let mut writer = encoder.write_header()?;
     writer.write_image_data(pixels)?;
     writer.finish()?;
+    file.flush()?;
     Ok(())
 }
 
