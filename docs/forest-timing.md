@@ -581,17 +581,27 @@ Repeat with `--quality lean`.
 
 Use the same compressed TVF (SHA-256
 `e98ce2fc349c256037174533014d5570525a6108cc5a25fc3d5b945e25040ea0`).
-Alternate process order across six pairs per preset. All times below
-are medians in milliseconds, with every run included.
+Alternate process order across six pairs per preset. Times are medians
+in milliseconds, including every pair in each series.
 
-| Preset | Through first frame, before → after | Faster pairs | Build | Prefetch | Caller wait | Fine pages |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Full | 864.6 → 683.1 | 5/6 | 186.1 | 31.5 | 0.011 | 10 |
-| Lean | 653.4 → 542.8 | 6/6 | 100.1 | 19.5 | 0.010 | 6 |
+Use the repeat series for comparison. In the initial series, GPU polling
+processes remained active after their readers stopped, adding background
+work over time. For the repeat, stop those processes, use one-shot GPU
+queries between runs and verify that each exits before launching the
+player. Both series used the same binaries, files and order.
 
-In the slower Full pair, the new build spent 523 ms creating pipelines
-and 0.012 ms joining the worker. Its other five pipeline times were
-9.56–10.15 ms. All pairs matched first-frame triangle counts and GPU
+| Series | Preset | Through first frame, before → after | Faster pairs | Build | Prefetch | Caller wait | Fine pages |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Repeat | Full | 832.9 → 638.0 | 6/6 | 183.8 | 43.1 | 0.010 | 10 |
+| Repeat | Lean | 645.3 → 541.0 | 6/6 | 100.2 | 20.0 | 0.011 | 6 |
+| Initial | Full | 864.6 → 683.1 | 5/6 | 186.1 | 31.5 | 0.011 | 10 |
+| Initial | Lean | 653.4 → 542.8 | 6/6 | 100.1 | 19.5 | 0.010 | 6 |
+
+In the slower Full pair of the initial series, the new build spent
+523 ms creating pipelines and 0.012 ms joining the worker. Its pipeline
+times ranged from 9.02 to 9.96 ms in the Full repeat. Pipeline variation
+also affects the total, so the two series cannot isolate the cost of
+polling. All pairs matched first-frame triangle counts and GPU
 mesh upload bytes, with zero additional CPU page loads on the new
 build. Material reservations stayed within 96 MiB. Temporary material
 data can now coexist with CPU geometry.
