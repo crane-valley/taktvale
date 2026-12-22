@@ -11,6 +11,35 @@ opt-in Windows forest player with its pinned CC0 library. Use the
 dedicated `--fir-creek PACK NEW_DIRECTORY` mode by itself. Compact,
 detailed and studio builds skip this feature and its data.
 
+## Blade workshop
+
+Build a self-contained [attack lesson](../viewer/examples/playkit/WORKSHOP.md)
+on Windows x64 with the pinned toolchain and the DXC setup from the
+[dedicated player](bellback-stage.md). Start from the repository
+root with PowerShell 7.
+
+```powershell
+cargo fetch --locked --manifest-path tools/strikes/Cargo.toml --target x86_64-pc-windows-msvc
+cargo fetch --locked --manifest-path viewer/bellback/Cargo.toml --target x86_64-pc-windows-msvc
+$kit = Join-Path $HOME ("blade-" + [guid]::NewGuid())
+cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --bellback-workshop $kit
+if ($LASTEXITCODE) { throw 'Kit failed' }
+Get-ChildItem -LiteralPath "$kit/dist"
+```
+
+This option adds the [offline strike tool](../tools/strikes/README.md),
+a low blade path, an editable repair and both recordings. The build
+finds the height boundary from the installed guide, bakes the miss
+and solves it from the resulting save. After unpacking, the test
+checks both hits with the player, reproduces the solution and compares
+the two recordings, brief, report and path viewer byte for byte. It
+also verifies that the installation did not change.
+
+The usual `--bellback` kit keeps its original selection of binaries.
+The extra authoring tool runs in its own process. No external editor
+or graphics device is needed for the repair or inspection commands.
+Open the recordings on a supported D3D12 machine.
+
 ## Build and verify
 
 Use the [pinned toolchain](development.md) on the target machine. The two

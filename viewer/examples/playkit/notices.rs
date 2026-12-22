@@ -155,7 +155,7 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
     Ok(())
 }
 
-pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> Result<Value> {
+pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product) -> Result<Value> {
     for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
         fs::copy(root.join(name), stage.join(name))?;
     }
@@ -171,7 +171,10 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], native: bool) -> R
                     "taktvale-action" | "taktvale-viewer" | "taktvale-history"
                 ) || (matches!(name, "taktvale-mesh-codec" | "taktvale-compound")
                     && p["license"] == "Apache-2.0")
-                    || (native
+                    || (matches!(product, Product::Workshop)
+                        && matches!(name, "taktvale-assets" | "taktvale-strike")
+                        && p["license"] == "Apache-2.0")
+                    || (product.native()
                         && matches!(
                             name,
                             "taktvale-fir-creek"

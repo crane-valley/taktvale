@@ -5,6 +5,7 @@ mod crossing;
 mod field;
 mod notices;
 mod payload;
+mod workshop;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -30,7 +31,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --bellback NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -113,10 +114,12 @@ fn programs(
     let native_creek = [("viewer/fir-creek", &["taktvale-fir-creek"][..])];
     let timber = [("viewer/timber-crossing", &["taktvale-crossing"][..])];
     let bellback = [("viewer/bellback", &["taktvale-bellback"][..])];
+    let workshop = [bellback[0], ("tools/strikes", &["taktvale-strike"][..])];
     let tools = match woodland {
         Some(creek::Backend::Native) => &native_creek[..],
         Some(creek::Backend::Reference) => &creek[..],
         None if matches!(product, Product::Crossing) => &timber[..],
+        None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
         None => &PROGRAMS[..],
     };
@@ -188,7 +191,7 @@ fn programs(
                 .cloned(),
         );
     }
-    let licenses = notices::install(root, stage, &packages, product.native())?;
+    let licenses = notices::install(root, stage, &packages, product)?;
     Ok(
         json!({"format":1,"target":TARGET,"rustc":rustc,"rustflags":FLAGS,"packages":licenses,"studio_ui":studio}),
     )
@@ -232,6 +235,7 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 
 enum Product {
     Bellback,
+    Workshop,
     Crossing,
     Valley(Assets, bool),
     Forest(PathBuf, creek::Backend),
@@ -241,14 +245,17 @@ impl Product {
     fn native(&self) -> bool {
         matches!(
             self,
-            Self::Bellback | Self::Crossing | Self::Forest(_, creek::Backend::Native)
+            Self::Bellback
+                | Self::Workshop
+                | Self::Crossing
+                | Self::Forest(_, creek::Backend::Native)
         )
     }
 }
 
 fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
     if let [flag, dir] = args
-        && (flag == "--timber-crossing" || flag == "--bellback")
+        && (flag == "--timber-crossing" || flag == "--bellback" || flag == "--bellback-workshop")
     {
         ensure!(
             !dir.is_empty() && !dir.to_string_lossy().starts_with("--"),
@@ -258,6 +265,8 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
             Path::new(dir),
             if flag == "--bellback" {
                 Product::Bellback
+            } else if flag == "--bellback-workshop" {
+                Product::Workshop
             } else {
                 Product::Crossing
             },
@@ -292,7 +301,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     }
     .context("Missing project root")?;
     let (mesh, studio, woodland) = match &product {
-        Product::Crossing | Product::Bellback => {
+        Product::Crossing | Product::Bellback | Product::Workshop => {
             ensure!(cfg!(windows), "Build the stage kit on Windows x64");
             ensure!(
                 env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
@@ -324,10 +333,16 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         .any(|id| id.starts_with("ab_glyph-"));
     ensure!(fonts == studio, "Unexpected editor dependency selection");
     let native = product.native();
-    let bellback = matches!(product, Product::Bellback);
+    let workshop = matches!(product, Product::Workshop);
+    let bellback = workshop || matches!(product, Product::Bellback);
     let crossing = matches!(product, Product::Crossing);
     match product {
-        Product::Bellback => manifest["bellback"] = bellback::install(root, &stage)?,
+        Product::Bellback | Product::Workshop => {
+            manifest["bellback"] = bellback::install(root, &stage)?;
+            if workshop {
+                manifest["workshop"] = workshop::install(root, &stage, out)?;
+            }
+        }
         Product::Crossing => manifest["timber_crossing"] = crossing::install(root, &stage)?,
         Product::Valley(assets, _) => {
             manifest["mesh"] = payload::install(root, &stage, assets, studio)?
@@ -356,7 +371,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if bellback {
+    let label = if workshop {
+        "bellback-workshop"
+    } else if bellback {
         "bellback"
     } else if crossing {
         "timber-crossing"
@@ -383,6 +400,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     );
     if bellback {
         bellback::exercise(&installed, out)?;
+        if workshop {
+            workshop::exercise(&installed, out)?;
+        }
     } else if crossing {
         crossing::exercise(&installed, out)?;
     } else if let Some(backend) = woodland {
@@ -413,7 +433,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --bellback or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --bellback, --bellback-workshop or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

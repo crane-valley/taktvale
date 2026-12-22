@@ -360,3 +360,141 @@ fn changing_windows_and_duration_keeps_the_recorded_rules_and_commands() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn repair_an_observed_miss_and_confirm_the_unmodified_lanes() -> Result<()> {
+    let l = Lab::new()?;
+    let study = l.run(&["edge", "heavy", "edge"], true)?;
+    let edge = &study["edge"];
+    let at = edge["boundary"].as_u64().unwrap();
+    let boundary = at.to_string();
+    let slot = edge["original"]["candidate"]["attacker"].to_string();
+    let zone = edge["original"]["candidate"]["zone"].as_str().unwrap();
+    l.run(&["bake", "edge/outside", "miss"], true)?;
+    l.run(&["bake", "edge/inside", "touch"], true)?;
+    let before = fs::read(l.0.join("miss/after.json"))?;
+    let fixed = l.run(
+        &["aim", &boundary, &slot, zone, "fixed", "miss/after.json"],
+        true,
+    )?;
+    assert_eq!(fixed, read(l.0.join("fixed/aim.json"))?);
+    let proposal = &fixed["proposal"];
+    assert_eq!(proposal["before"], edge["outside"]);
+    assert_eq!(
+        proposal["by"],
+        -edge["outside_by"].as_i64().unwrap().signum()
+    );
+    assert_eq!(fixed["confirmed"], edge["inside"]);
+    assert_eq!(fixed["first_changed_hits"]["boundary"], at);
+    assert_eq!(proposal["sample"], edge["sample"]);
+    assert!(proposal["legal_choices"].as_u64().unwrap() > 0);
+    assert_eq!(
+        l.save("fixed/result/after.json")?,
+        l.save("touch/after.json")?
+    );
+    assert_eq!(fs::read(l.0.join("miss/after.json"))?, before);
+    assert_eq!(fs::read(l.0.join("fixed/result/before.json"))?, before);
+    l.run(&["bake", "fixed/project", "repeat"], true)?;
+    assert_eq!(
+        l.save("fixed/result/after.json")?,
+        l.save("repeat/after.json")?
+    );
+    let unchanged = l.run(
+        &[
+            "aim",
+            &boundary,
+            &slot,
+            zone,
+            "unchanged",
+            "touch/after.json",
+        ],
+        true,
+    )?;
+    assert_eq!(unchanged["proposal"]["by"], 0);
+    assert_eq!(unchanged["first_changed_hits"], Value::Null);
+    assert_eq!(
+        l.save("unchanged/result/after.json")?,
+        l.save("touch/after.json")?
+    );
+    l.run(
+        &["aim", &boundary, &slot, zone, "fixed", "miss/after.json"],
+        false,
+    )?;
+    assert_eq!(fixed, read(l.0.join("fixed/aim.json"))?);
+    if zone == "crown" {
+        let hidden = l.run(
+            &[
+                "aim",
+                &boundary,
+                &slot,
+                "shell",
+                "hidden",
+                "touch/after.json",
+            ],
+            false,
+        )?;
+        assert!(hidden["error"].as_str().unwrap().contains("priority"));
+        assert!(!l.0.join("hidden").exists());
+    }
+    let consumed = l.run(
+        &[
+            "aim",
+            &(at + 1).to_string(),
+            &slot,
+            zone,
+            "spent",
+            "touch/after.json",
+        ],
+        false,
+    )?;
+    assert!(
+        consumed["error"].as_str().unwrap().contains("already hit"),
+        "{consumed}"
+    );
+    assert!(!l.0.join("spent").exists());
+    Ok(())
+}
+
+#[test]
+fn invalid_or_unrecorded_aims_create_no_study() -> Result<()> {
+    let l = Lab::short("light")?;
+    for (boundary, slot, zone) in [
+        ("0", "0", "crown"),
+        ("1", "4", "crown"),
+        ("1", "0", "body"),
+        ("1", "0", "shell"),
+        ("4294967295", "1", "crown"),
+    ] {
+        l.run(
+            &["aim", boundary, slot, zone, "reject", "entry.json"],
+            false,
+        )?;
+        assert!(!l.0.join("reject").exists());
+    }
+    edit(l.0.join("entry.json"), |s| s["trace"] = json!("bad"))?;
+    let bad = l.run(&["aim", "1", "1", "crown", "bad", "entry.json"], false)?;
+    assert!(bad["error"].as_str().unwrap().contains("diverged"));
+    assert!(!l.0.join("bad").exists());
+    Ok(())
+}
+
+#[test]
+fn reach_cannot_be_repaired_by_a_height_or_by_reusing_a_spent_window() -> Result<()> {
+    let l = Lab::new()?;
+    let result = l.run(&["aim", "979", "3", "crown", "lateral"], false)?;
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .contains("Horizontal separation"),
+        "{result}"
+    );
+    assert!(!l.0.join("lateral").exists());
+    let current = l.run(&["aim", "979", "3", "shell", "keep"], true)?;
+    assert_eq!(current["proposal"]["by"], 0);
+    assert!(current["proposal"]["protected_checks"].as_u64().unwrap() >= 3);
+    assert_eq!(current["result_trace"], current["source_trace"]);
+    let spent = l.run(&["aim", "980", "3", "crown", "spent"], false)?;
+    assert!(spent["error"].as_str().unwrap().contains("already hit"));
+    Ok(())
+}

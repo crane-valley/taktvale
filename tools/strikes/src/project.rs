@@ -196,3 +196,35 @@ pub fn bake(project: &Path, out: &Path, source: Option<&Path>) -> Result<Value> 
     write(&out.join("report.json"), encoded.as_bytes())?;
     Ok(report)
 }
+
+pub fn aim(
+    before: Save,
+    input: u32,
+    slot: u8,
+    zone: taktvale_action::hunt::Zone,
+    out: &Path,
+) -> Result<Value> {
+    let pick = crate::aim::propose(&before, slot, input, zone)?;
+    directory(out)?;
+    let project = out.join("project");
+    let baked = out.join("result");
+    init(
+        pick.attack,
+        &project,
+        before.clone(),
+        Some((pick.sample, pick.by)),
+    )?;
+    let report = bake(&project, &baked, None)?;
+    let after = save(&baked.join("after.json"))?;
+    let corrected = crate::aim::confirm(&pick, &before, &after)?;
+    let result = json!({
+        "version":1,"ok":true,"proposal":pick,"confirmed":corrected,
+        "first_changed_hits":report["comparison"]["first_changed_hits"],
+        "source_inputs":before.tick,"common_inputs":after.tick,
+        "source_trace":before.trace,"result_trace":after.trace,
+        "project":"project/strike.json","recording":"result/after.json",
+        "comparison":"result/index.html"
+    });
+    pretty(&out.join("aim.json"), &result)?;
+    Ok(result)
+}

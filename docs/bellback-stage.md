@@ -23,6 +23,8 @@ cargo run --release --locked --example playkit -- --bellback NEW_DIRECTORY
 ```
 
 Use the [kit guide](../viewer/examples/playkit/BELLBACK.md) on Windows.
+For a ready-to-edit attack and its repair, build the optional
+[blade workshop](play-kit.md#blade-workshop).
 The builder tests the extracted brief against the original recording without
 a graphics device. To exercise a GPU separately, run the following commands
 in a writable folder with the executable on the path.

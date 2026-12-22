@@ -74,6 +74,54 @@ inside result. Require identical bytes. For another recording, use the
 measured sample and the signed offsets from `edge.json`. A change in
 the opposite direction may be necessary.
 
+## Repair a missed zone
+
+`aim BOUNDARY SLOT crown|shell NEW_STUDY [SAVE]` targets a check in a
+recorded swing. Supply the boundary **after** the input, as in
+[`frontier explain`](../../docs/emberford.md#explain-a-recorded-decision).
+Slots run from 0 to 3. Omit the save for the built-in Cold Signal run.
+
+After the contact boundary example above, try the lower recording.
+
+```powershell
+$fix = & $strike aim 965 0 crown "$lab/repair" "$lab/outside/after.json" |
+    ConvertFrom-Json -Depth 60
+if ($LASTEXITCODE -or !$fix.ok) { throw $fix.error }
+$fix.proposal | Select-Object attack, sample, height, touching_by, protected_checks, legal_choices, by
+$fix.confirmed.candidate
+```
+
+For the rules 2 example, the original height of 3,388 changes by +1.
+The result matches the inside recording. Read `aim.json` for the
+proposal and observed hit. Edit `project/strike.json` and bake into a
+new directory to explore other choices. The generated `result` folder
+is a complete bake. The [Windows workshop](../../docs/play-kit.md#blade-workshop)
+includes the lesson and the native player.
+
+The solver varies just the active sample's height. It holds the
+rightward offset, reach, radius, windows, damage and inputs fixed.
+For each check, subtract the squared horizontal separation from the
+squared sum of radii. A negative result means no height can touch.
+Otherwise the integer square root bounds the vertical separation on
+both sides. `touching_by` reports that inclusive range of **changes**
+for the requested zone before applying other constraints.
+
+Intersect it with the legal heights and the intervals for earlier
+contacts by this weapon and sample. Exclude intervals where previous
+misses would change. Protect checks by other players on this input
+and preserve crown priority when targeting the shell. Choose the least
+absolute change among `legal_choices` with the lower height first on a
+tie. An existing hit needs zero change. The final replay checks ordered
+decisions and game events before the input, the other attacks on that
+input and the requested strike. Earlier measured distances can change.
+
+A spent window cannot hit twice. A crown hit can suppress the shell
+check entirely. Select an observed check with an unused window. The
+solver reports an error if no eligible sample or legal correction
+exists. A hit may remove less than its nominal damage. Later actions
+and rewards can change. Only use results with a successful exit and
+a complete `aim.json`.
+
 ## Make and undo an edit
 
 `init light|heavy NEW_PROJECT [SAVE]` starts from Cold Signal by default.
@@ -247,5 +295,7 @@ cargo test --locked --manifest-path tools/strikes/Cargo.toml
 The tests exercise the CLI, vertical equality and limits, replays,
 different source axes and rates, fractional root movement, invalid
 clips and restoration. The contact test reads both saves back through
-the expedition's own explanation command. Blender and GPU checks are
-separate.
+the expedition's own explanation command. For the automatic repair,
+compare legal heights with direct enumeration on synthetic contacts,
+bake the proposal, rewind the source and compare replay decisions.
+Blender and GPU checks are separate.
