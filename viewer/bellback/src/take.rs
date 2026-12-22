@@ -26,6 +26,9 @@ pub enum Event {
     Dodge,
     Jump,
     Contact,
+    Sweep,
+    Crash,
+    Ripple,
     Hurt,
     Defeat,
     Last,
@@ -111,6 +114,8 @@ pub struct Marks {
     pub hurt: Option<u32>,
     pub defeat: Option<u32>,
     pub last: Option<u32>,
+    #[serde(skip)]
+    pub attacks: [Option<u32>; 3],
 }
 
 impl Marks {
@@ -130,16 +135,33 @@ impl Marks {
             Event::Dodge => self.dodge,
             Event::Jump => self.jump,
             Event::Contact => self.contact,
+            Event::Sweep => self.attacks[0],
+            Event::Crash => self.attacks[1],
+            Event::Ripple => self.attacks[2],
             Event::Hurt => self.hurt,
             Event::Defeat => self.defeat,
             Event::Last => self.last,
         }
     }
 
-    fn observe(&mut self, t: u32, fight: Option<hunt::Events>) {
+    fn observe(&mut self, t: u32, h: &hunt::Hunt, fight: Option<hunt::Events>) {
         self.entry.get_or_insert(t);
         self.last = Some(t);
         let Some(e) = fight else { return };
+        let state = h.state();
+        if let Some(cast) = state.boss.cast
+            && (state.boss.hp > 0 || e.defeat)
+        {
+            let action = h.pattern(cast.index);
+            if state.tick == cast.start + u32::from(action.windup) + 1 {
+                let lane = match action.kind {
+                    hunt::Pattern::Sweep => 0,
+                    hunt::Pattern::Crash => 1,
+                    hunt::Pattern::Ripple => 2,
+                };
+                self.attacks[lane].get_or_insert(t);
+            }
+        }
         for start in e.starts.into_iter().flatten() {
             let event = match start {
                 hunt::Button::Light | hunt::Button::Heavy => &mut self.swing,
@@ -244,7 +266,7 @@ impl Take {
                 }
             }
             if trip.game().state().stage == Stage::Encounter {
-                marks.observe(input + 1, events.combat);
+                marks.observe(input + 1, trip.game().hunt(), events.combat);
             }
         }
         ensure!(trip.save() == tape, "Expedition replay diverged");

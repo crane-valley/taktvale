@@ -169,6 +169,66 @@ session or a photograph. A new pickup on the same seat supersedes
 the previous one. The pose and parcel are visual feedback. Editing
 them leaves movement, collection range, inventory and the journal intact.
 
+## Animate the guardian
+
+Use [guardian.json](../viewer/bellback/examples/guardian.json) to stage the
+same fight from six angles. Turn the head into the swing, delay the bell or
+raise the front feet. Only the displayed pose and its shadow change. The
+journal still owns the attack clock, range, invulnerability and damage.
+
+```sh
+taktvale-bellback --brief cold-signal.json --scene guardian.json plan
+taktvale-bellback --brief cold-signal.json --scene guardian.json inspect gather-force
+taktvale-bellback --brief cold-signal.json --scene guardian.json clip-plan sweep.json
+taktvale-bellback --brief cold-signal.json --scene guardian.json clip slam.json Slam
+```
+
+A shot with event `sweep`, `crash` or `ripple` targets the boundary after the
+first active input of that attack type in the recording. No player needs
+to be in range. A fight cut short before activation has no such event.
+Cold Signal reaches the sweep at 1020 and the crash at 1230. The guardian
+falls before the ripple. Use [sweep.json](../viewer/bellback/examples/sweep.json)
+and [slam.json](../viewer/bellback/examples/slam.json) for the first two.
+Anchor follows the event, even when you edit the windup in the brief.
+
+To try one change, replace the scene's `guardian_motion` with this object.
+The head turns during windup and swings back as the attack becomes active.
+The same keys apply on each repetition.
+
+```json
+{
+  "sweep": [
+    { "phase": "windup", "percent": 75, "turn_deg": 18, "bell_deg": -12 },
+    { "phase": "active", "percent": 0, "turn_deg": -5, "jaw_deg": 16 },
+    { "phase": "recovery", "percent": 20, "bell_deg": 8 }
+  ]
+}
+```
+
+Each track holds up to 16 keys. Include at least one key across all tracks.
+Use integer percentages from 0 to 100 in strictly increasing time order.
+The end of one phase is the start of the next. Give that instant one key.
+Windup 0 and recovery 100 are reserved for the original pose. Offsets ease
+between keys with zero slope at each end. Each key defaults omitted offsets
+to zero. Omit the whole field to keep the original motion.
+
+| Integer offset | Range | Change |
+| --- | --- | --- |
+| `turn_deg` | ±30 | Head yaw |
+| `pitch_deg` | ±18 | Head tilt |
+| `jaw_deg` | ±24 | Mouth opening, limited to 0–0.95 radians |
+| `bell_deg` | ±20 | Bell swing |
+| `lift_percent` | ±100 | Front leg lift, limited to the rig's full range |
+
+While a track applies, `inspect` and the frames in `clip-plan` include
+`guardian_motion`. Its `start` is the local hunt input. `phase_tick` counts
+from zero within `phase`, and `phase_ticks` gives the duration. `offset`
+holds the interpolated adjustments before the rig limits. The clip page
+shows the phases and offsets as you step. For a controlled comparison,
+remove `guardian_motion` from a copy and keep the save, wind, camera and
+clip request fixed. Compare the frames at equal boundaries and check that
+`state` and `trace` agree. Use `explain` to check what the game decided.
+
 ## Capture an event in motion
 
 Give the player a shot name and a short window around the action. It
@@ -553,6 +613,7 @@ The version 1 document has a 16 KiB ceiling. Unknown keys are errors.
 | `leaves`, `sparks` | 0–512 wind-blown leaves and 0–128 tapered sparks per accepted strike. Zero disables each detail. |
 | `lighting` | Sun direction toward the light with positive Y and length 0.5–2. RGB sunlight, sky and ground 0–5, mist 0–1 and fog density 0–0.01. |
 | `camera` | Aim at `court`, `guardian`, `player` or `pair`. Azimuth ±360°, elevation 0–85°, distance 1–40 m, focus height 0.25–7 m, vertical field of view 20–86°. Pair expands the radius with separation. |
+| `guardian_motion` | Optional [attack tracks](#animate-the-guardian) for `sweep`, `crash` and `ripple`. |
 | `shots` | 1–16 entries. Unique lowercase IDs start with a letter and allow digits and hyphens up to 28 characters. Each has an event, signed boundary shift within ±3600 and a camera. |
 
 `watch` plays from entry on the lake or departure on the trail. `watch FRAME` opens paused. The window uses the

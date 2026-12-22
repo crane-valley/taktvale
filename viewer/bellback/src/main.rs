@@ -8,6 +8,7 @@ mod clip;
 mod display;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hud;
+mod motion;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
@@ -68,6 +69,7 @@ struct Image {
     lens: Lens,
     focus: Option<V>,
     gestures: Vec<taktvale_bellback::journey::pickup::Gesture>,
+    motion: Option<motion::Sample>,
 }
 
 impl Session {
@@ -110,10 +112,21 @@ impl Session {
             .expedition
             .then(|| Trip::new(playback.trip.game(), seat))
             .transpose()?;
+        let motion = self
+            .scene
+            .guardian_motion
+            .as_ref()
+            .and_then(|score| score.sample(playback.trip.game()));
         let mut models = if trip.as_ref().is_some_and(|r| !r.fighting()) {
             Mesh::default()
         } else {
-            playback.models.compose(hunt, seat, mode, indicators)
+            playback.models.compose_with_pose(
+                hunt,
+                seat,
+                mode,
+                indicators,
+                motion.map(|s| s.offset).unwrap_or_default(),
+            )
         };
         let lens = fixed.unwrap_or_else(|| match &trip {
             Some(t) if !t.fighting() => camera.road(t, size),
@@ -156,6 +169,7 @@ impl Session {
             seat,
             focus,
             gestures,
+            motion,
             models,
             batch,
             wind,
@@ -184,6 +198,9 @@ impl Session {
                 "joint_sha256":digest(&image.batch.poses),"tiles_sha256":digest(&image.batch.tiles)},
             "wind":image.wind.record(),
         });
+        if self.scene.guardian_motion.is_some() {
+            record["guardian_motion"] = json!(image.motion);
+        }
         if self.scene.expedition {
             let seat = image.seat;
             let site = trip.next_site(seat).map(|i| &trip.mission().land.sites[i]);

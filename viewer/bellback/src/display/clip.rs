@@ -15,7 +15,36 @@ fn page(plan: &Plan) -> String {
     let mark = p["anchor_index"].as_u64().unwrap() as usize;
     let last = plan.views.len() - 1;
     let shot = p["clip"]["shot"].as_str().unwrap();
+    let motion = if p["frames"][0].get("guardian_motion").is_some() {
+        let keys: Vec<_> = p["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                let g = &s["guardian_motion"];
+                if g.is_null() {
+                    return Value::Null;
+                }
+                let pose = &g["offset"];
+                json!([
+                    g["pattern"],
+                    g["phase"],
+                    g["phase_tick"],
+                    g["phase_ticks"],
+                    pose["turn_deg"],
+                    pose["pitch_deg"],
+                    pose["jaw_deg"],
+                    pose["bell_deg"],
+                    pose["lift_percent"]
+                ])
+            })
+            .collect();
+        Value::Array(keys)
+    } else {
+        Value::Null
+    };
     include_str!("clip.html")
+        .replace("@POSES@", &motion.to_string().replace('<', "\\u003c"))
         .replace("@TITLE@", &shot.replace('-', " "))
         .replace("@SHOT@", shot)
         .replace("@ANCHOR@", p["clip"]["anchor"].as_str().unwrap())
@@ -50,6 +79,10 @@ pub(crate) fn write(game: &Session, plan: &Plan, dir: &Path) -> Result<Value> {
             "Rendered playback diverged at boundary {t}"
         );
         let image = game.prepare(&play, camera, game.scene.size)?;
+        ensure!(
+            expected["guardian_motion"] == json!(image.motion),
+            "Motion changed at boundary {t}"
+        );
         let pixels = stage.capture_posed(&frame(&game.scene, t, &image), pose(&image))?;
         let file = filename(i);
         // Keep the anchor byte-comparable with a single shot of the same view.
@@ -59,6 +92,7 @@ pub(crate) fn write(game: &Session, plan: &Plan, dir: &Path) -> Result<Value> {
     }
     let renderer = finish(&mut stage)?;
     let page = page(plan);
+    ensure!(page.len() <= 65536, "Clip preview exceeds 64 KiB");
     publish(&dir.join("index.html"), page.as_bytes())?;
     let report = json!({"version":1,"plan_sha256":digest(&schedule),"page_sha256":digest(page.as_bytes()),
         "renderer":renderer,"frames":frames});

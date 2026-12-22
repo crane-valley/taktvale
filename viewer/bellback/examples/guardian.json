@@ -1,0 +1,287 @@
+{
+  "format": 1,
+  "size": [
+    1280,
+    720
+  ],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 128,
+  "sparks": 44,
+  "camera": {
+    "focus": "guardian",
+    "azimuth": 30,
+    "elevation": 9,
+    "distance": 9.4,
+    "height": 2.56,
+    "fov": 43
+  },
+  "lighting": {
+    "toward_sun": [
+      -0.68,
+      0.47,
+      -0.48
+    ],
+    "sunlight": [
+      2.64,
+      1.65,
+      0.91
+    ],
+    "sky": [
+      0.29,
+      0.41,
+      0.62
+    ],
+    "ground": [
+      0.18,
+      0.12,
+      0.14
+    ],
+    "mist": [
+      0.41,
+      0.45,
+      0.62
+    ],
+    "density": 0.00027
+  },
+  "shots": [
+    {
+      "id": "gather-force",
+      "event": "sweep",
+      "shift": -12,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": 42,
+        "elevation": 8,
+        "distance": 9.75,
+        "height": 2.17,
+        "fov": 45
+      }
+    },
+    {
+      "id": "sweep",
+      "event": "sweep",
+      "shift": 0,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": 34,
+        "elevation": 12,
+        "distance": 10.65,
+        "height": 2.1,
+        "fov": 44
+      }
+    },
+    {
+      "id": "follow",
+      "event": "sweep",
+      "shift": 19,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": -35,
+        "elevation": 9,
+        "distance": 10.3,
+        "height": 2.12,
+        "fov": 44
+      }
+    },
+    {
+      "id": "rise",
+      "event": "crash",
+      "shift": -19,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": -45,
+        "elevation": 12,
+        "distance": 10.5,
+        "height": 2.25,
+        "fov": 45
+      }
+    },
+    {
+      "id": "slam",
+      "event": "crash",
+      "shift": 0,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": -43,
+        "elevation": 11,
+        "distance": 10.6,
+        "height": 2.13,
+        "fov": 43
+      }
+    },
+    {
+      "id": "impact",
+      "event": "crash",
+      "shift": 8,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": 40,
+        "elevation": 15,
+        "distance": 10.55,
+        "height": 2.05,
+        "fov": 45
+      }
+    }
+  ],
+  "guardian_motion": {
+    "sweep": [
+      {
+        "phase": "windup",
+        "percent": 21,
+        "turn_deg": -16,
+        "pitch_deg": 8,
+        "jaw_deg": 9,
+        "bell_deg": 5,
+        "lift_percent": 12
+      },
+      {
+        "phase": "windup",
+        "percent": 53,
+        "turn_deg": -8,
+        "pitch_deg": -9,
+        "jaw_deg": -7,
+        "bell_deg": -8,
+        "lift_percent": 20
+      },
+      {
+        "phase": "windup",
+        "percent": 84,
+        "turn_deg": 22,
+        "pitch_deg": 12,
+        "jaw_deg": 16,
+        "bell_deg": -16,
+        "lift_percent": 73
+      },
+      {
+        "phase": "active",
+        "percent": 0,
+        "turn_deg": 14,
+        "pitch_deg": 9,
+        "jaw_deg": 20,
+        "bell_deg": -9,
+        "lift_percent": 55
+      },
+      {
+        "phase": "active",
+        "percent": 40,
+        "turn_deg": -11,
+        "pitch_deg": -9,
+        "jaw_deg": 7,
+        "bell_deg": 15
+      },
+      {
+        "phase": "active",
+        "percent": 85,
+        "turn_deg": -19,
+        "pitch_deg": -1,
+        "jaw_deg": 10,
+        "bell_deg": 9
+      },
+      {
+        "phase": "recovery",
+        "percent": 16,
+        "turn_deg": -7,
+        "pitch_deg": 9,
+        "jaw_deg": 4,
+        "bell_deg": -10
+      },
+      {
+        "phase": "recovery",
+        "percent": 51,
+        "turn_deg": 5,
+        "pitch_deg": 3,
+        "bell_deg": 4
+      }
+    ],
+    "crash": [
+      {
+        "phase": "windup",
+        "percent": 37,
+        "turn_deg": 12,
+        "pitch_deg": -12,
+        "jaw_deg": -6,
+        "bell_deg": -15,
+        "lift_percent": -18
+      },
+      {
+        "phase": "windup",
+        "percent": 70,
+        "turn_deg": -8,
+        "pitch_deg": 10,
+        "jaw_deg": 13,
+        "bell_deg": 9,
+        "lift_percent": 9
+      },
+      {
+        "phase": "active",
+        "percent": 0,
+        "pitch_deg": 15,
+        "jaw_deg": 17,
+        "bell_deg": 7
+      },
+      {
+        "phase": "active",
+        "percent": 56,
+        "pitch_deg": -11,
+        "jaw_deg": 6,
+        "bell_deg": 13,
+        "lift_percent": -44
+      },
+      {
+        "phase": "recovery",
+        "percent": 13,
+        "turn_deg": -11,
+        "pitch_deg": 5,
+        "jaw_deg": 12,
+        "bell_deg": -15
+      },
+      {
+        "phase": "recovery",
+        "percent": 64,
+        "turn_deg": 4,
+        "bell_deg": 4
+      }
+    ],
+    "ripple": [
+      {
+        "phase": "windup",
+        "percent": 47,
+        "turn_deg": 8,
+        "pitch_deg": -12,
+        "bell_deg": -9
+      },
+      {
+        "phase": "active",
+        "percent": 0,
+        "pitch_deg": 11,
+        "jaw_deg": 18,
+        "bell_deg": 8,
+        "lift_percent": 55
+      },
+      {
+        "phase": "active",
+        "percent": 29,
+        "pitch_deg": -8,
+        "jaw_deg": 7,
+        "bell_deg": -15
+      },
+      {
+        "phase": "active",
+        "percent": 79,
+        "pitch_deg": 5,
+        "jaw_deg": 4,
+        "bell_deg": 13
+      },
+      {
+        "phase": "recovery",
+        "percent": 26,
+        "pitch_deg": -6,
+        "bell_deg": -7
+      }
+    ]
+  }
+}

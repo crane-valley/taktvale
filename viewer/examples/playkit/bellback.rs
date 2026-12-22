@@ -3,7 +3,7 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 19] = [
+const LAUNCH: [(&str, &str); 22] = [
     ("Journey", "watch"),
     ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
     ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
@@ -19,6 +19,9 @@ const LAUNCH: [(&str, &str); 19] = [
         "Harvest Study",
         "compare gather.json harvest.json Harvest-%RANDOM%-%RANDOM%",
     ),
+    ("Guardian", "watch gather-force"),
+    ("Sweep", "clip sweep.json Sweep-%RANDOM%-%RANDOM%"),
+    ("Slam", "clip slam.json Slam-%RANDOM%-%RANDOM%"),
     ("Play", "play MyRun-%RANDOM%-%RANDOM%.json"),
     ("Host", "host 4258 2 Host-%RANDOM%-%RANDOM%.json"),
     ("Join", "join 4258 1 Guest-%RANDOM%-%RANDOM%.json"),
@@ -44,6 +47,8 @@ fn script(label: &str, args: &str) -> String {
             "Journey" | "Field Album" | "Harvest Study" | "Motion" | "Gather"
         ) {
         "trail.json"
+    } else if matches!(label, "Guardian" | "Sweep" | "Slam") {
+        "guardian.json"
     } else {
         "dusk.json"
     };
@@ -74,6 +79,9 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     fs::write(stage.join("original.json"), serde_json::to_vec(&tape)?)?;
     for name in [
         "dusk.json",
+        "guardian.json",
+        "sweep.json",
+        "slam.json",
         "trail.json",
         "commit.json",
         "evade.json",
@@ -207,6 +215,30 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && delayed["end"]["stage"] == "won",
         "Installed trail takeover diverged"
     );
+    for (shot, boundary, count) in [("sweep", 1020, 76), ("slam", 1230, 52)] {
+        let recipe = format!("{shot}.json");
+        let clip = inspect(
+            "guardian.json",
+            &["--brief", "cold-signal.json", "clip-plan", &recipe],
+        )?;
+        let pose = inspect(
+            "guardian.json",
+            &["--save", "original.json", "inspect", shot],
+        )?;
+        let plain = query(&["--save", "original.json", "inspect", &boundary.to_string()])?;
+        let i = clip["anchor_index"].as_u64().context("Missing anchor")? as usize;
+        ensure!(
+            clip["anchor_boundary"] == boundary
+                && clip["frame_count"] == count
+                && clip["frames"][i]["guardian_motion"] == pose["guardian_motion"]
+                && pose["guardian_motion"]["phase"] == "active"
+                && pose["guardian_motion"]["phase_tick"] == 0
+                && pose["checks"] == plain["checks"]
+                && pose["trace"] == plain["trace"]
+                && pose["pose"]["joint_sha256"] != plain["pose"]["joint_sha256"],
+            "Installed {shot} gesture diverged"
+        );
+    }
     let plan = query(&["--brief", "cold-signal.json", "plan"])?;
     let hit = query(&["--save", "original.json", "inspect", "flare"])?;
     let seed_path = out.join("court entry.json");
@@ -298,6 +330,8 @@ mod tests {
                         | "Hike Partner"
                 ) {
                     ".\\taktvale-bellback.exe --scene trail.json "
+                } else if matches!(name, "Guardian" | "Sweep" | "Slam") {
+                    ".\\taktvale-bellback.exe --scene guardian.json "
                 } else {
                     ".\\taktvale-bellback.exe --scene dusk.json "
                 }
