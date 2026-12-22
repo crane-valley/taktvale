@@ -270,13 +270,8 @@ impl ContextState<'_> {
     fn graphics(&self, list: &List, pass: Pass, view: usize) -> &Pipeline {
         let p = if pass == Pass::Accumulate {
             self.accumulate.expect("History pass requires a pipeline")
-        } else if pass == Pass::Shadow
-            && view == 3
-            && self.programs.len() > super::super::PROGRAMS.len()
-        {
-            &self.programs[super::super::PROGRAMS.len()]
         } else {
-            &self.programs[pass as usize]
+            &self.programs[crate::forest::program_index(pass, view, self.programs.len())]
         };
         if let Some((trace, _)) = self.trace {
             trace.inspect(|a| {

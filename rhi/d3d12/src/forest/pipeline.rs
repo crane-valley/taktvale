@@ -113,6 +113,21 @@ impl Pass {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TileFilter {
+    pub(super) anisotropy: u32,
+    pub(super) mip_bias: f32,
+}
+
+impl TileFilter {
+    pub(super) const fn unbiased(anisotropy: u32) -> Self {
+        Self {
+            anisotropy,
+            mip_bias: 0.0,
+        }
+    }
+}
+
 impl Pipeline {
     pub(crate) fn new(
         device: &ID3D12Device,
@@ -120,18 +135,24 @@ impl Pipeline {
         output: DXGI_FORMAT,
         tile_anisotropy: u32,
     ) -> Result<Self> {
-        Self::for_scene(device, pass, output, tile_anisotropy, false)
+        Self::for_scene(
+            device,
+            pass,
+            output,
+            TileFilter::unbiased(tile_anisotropy),
+            false,
+        )
     }
 
-    pub(crate) fn for_scene(
+    pub(super) fn for_scene(
         device: &ID3D12Device,
         pass: Pass,
         output: DXGI_FORMAT,
-        tile_anisotropy: u32,
+        tile: TileFilter,
         split_particles: bool,
     ) -> Result<Self> {
         ensure!(
-            (1..=16).contains(&tile_anisotropy),
+            (1..=16).contains(&tile.anisotropy),
             "Invalid forest tile anisotropy"
         );
         ensure!(
@@ -143,7 +164,7 @@ impl Pipeline {
         let root = layout::create(
             device,
             &bindings,
-            tile_anisotropy,
+            tile,
             draw.is_some_and(|draw| matches!(draw.vertex, "model" | "moving_model")),
         )
         .with_context(|| format!("{pass:?} root signature"))?;
