@@ -398,6 +398,8 @@ their completion fences. An evicted page stays alive until a later
 fence on the same queue covers its last use.
 
 The device uploads BC3 and BC5 surfaces, sky mips and the ambient map.
+It [shares one immutable BC5 block](forest-canopy.md) for verified
+single-layer normal maps with the same constant encoding at every mip.
 Pipelines and descriptor tables are built outside the steady draw loop.
 Each material binds a table for its pass and bounce level. The main and
 reflected views select specialized terrain, plant or general material

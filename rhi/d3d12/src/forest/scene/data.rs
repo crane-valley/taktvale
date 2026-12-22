@@ -10,6 +10,7 @@ use std::{
 
 pub(super) struct SurfaceMaps {
     pub maps: [Texture; 3],
+    pub normal_source: u8,
     pub layered: bool,
     pub solid: bool,
     pub flags: ID3D12Resource,
@@ -22,6 +23,21 @@ pub(super) struct Assets {
     pub sky: Option<Texture>,
     pub ambient: Option<Texture>,
     pub bytes: u64,
+    pub flat_maps: u32,
+    pub normal_bytes_saved: u64,
+    flat_source: Option<u8>,
+}
+
+// Both BC5 channels decode to 128/255 at every texel. A repeating
+// nonuniform block is insufficient because its footprint depends on scale.
+const FLAT: [u8; 16] = [128, 128, 0, 0, 0, 0, 0, 0, 128, 128, 0, 0, 0, 0, 0, 0];
+
+fn flat_normal(normal: &[u8], expected: usize, layers: u32) -> bool {
+    layers == 1
+        && normal.len() == expected
+        && normal.len().is_multiple_of(16)
+        && normal.starts_with(&FLAT)
+        && normal[16..] == normal[..normal.len() - 16]
 }
 
 impl Assets {
@@ -56,16 +72,47 @@ impl Assets {
             desc.MipLevels = mips as u16;
             Texture::sampled(d, slot, desc, bytes)
         };
-        let maps = [
-            make(DXGI_FORMAT_BC3_UNORM_SRGB, colour)?,
-            make(DXGI_FORMAT_BC5_UNORM, normal)?,
-            make(DXGI_FORMAT_BC3_UNORM, packed)?,
-        ];
+        // The successful colour upload validates the full mip-chain length.
+        // Both BC3 and BC5 use sixteen bytes per block.
+        let base = make(DXGI_FORMAT_BC3_UNORM_SRGB, colour)?;
+        let arm = make(DXGI_FORMAT_BC3_UNORM, packed)?;
+        let material = self.sets.len() as u8;
+        let (normal_source, bump) = if flat_normal(normal, colour.len(), layers) {
+            self.flat_maps += 1;
+            self.normal_bytes_saved += normal.len() as u64;
+            if let Some(owner) = self.flat_source {
+                // These textures remain read-only until the entire scene retires.
+                let source = &self.sets[usize::from(owner)].maps[1];
+                (
+                    owner,
+                    Texture {
+                        raw: source.raw.clone(),
+                        desc: source.desc,
+                    },
+                )
+            } else {
+                self.flat_source = Some(material);
+                self.normal_bytes_saved -= FLAT.len() as u64;
+                (
+                    material,
+                    Texture::sampled(
+                        d,
+                        slot,
+                        Texture::image(DXGI_FORMAT_BC5_UNORM, [4, 4]),
+                        &FLAT,
+                    )?,
+                )
+            }
+        } else {
+            (material, make(DXGI_FORMAT_BC5_UNORM, normal)?)
+        };
+        let maps = [base, bump, arm];
         let solid = f32::from_le_bytes(flags[..4].try_into().unwrap()) == 0.;
         let flags = upload_buffer(d, &flags)?;
         self.bytes += input.maps.iter().map(|p| p.len() as u64).sum::<u64>();
         self.by_name.insert(key.to_owned(), self.sets.len());
         self.sets.push(SurfaceMaps {
+            normal_source,
             maps,
             flags,
             layered: layers == 4,
@@ -549,6 +596,24 @@ impl SlotData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flat_requires_a_complete_constant_single_layer_chain() {
+        let mut bytes = FLAT.repeat(5);
+        assert!(flat_normal(&bytes, 80, 1));
+        assert!(flat_normal(&FLAT, 16, 1));
+        assert!(!flat_normal(&[], 0, 1));
+        assert!(!flat_normal(&bytes[..17], 17, 1));
+        assert!(!flat_normal(&bytes, 64, 1));
+        assert!(!flat_normal(&bytes[..64], 80, 1));
+        assert!(!flat_normal(&bytes, 80, 4));
+        bytes[79] = 1;
+        assert!(!flat_normal(&bytes, 80, 1));
+        let mut varied = FLAT;
+        varied[8] = 255;
+        varied[11] = 13;
+        assert!(!flat_normal(&varied.repeat(5), 80, 1));
+    }
+
     #[test]
     fn first_upload_groups_distinct_aligned_pages_in_draw_order() {
         let a = Arc::new(vec![1u8; 4]);
