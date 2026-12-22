@@ -620,6 +620,87 @@ does not change the plan, the network messages or the replay digest.
   accepted turns, so looking at the camera depends on the current
   view. Use `audit` or `survey` without presentation cues.
 
+### Choose and capture a storyboard
+
+Run `storyboard` without `--out` on either OS to locate events, evaluate
+the cameras and inspect poses without opening a window or graphics
+device. Supply a project, plan, take or built-in guide. For a task
+brief use `--tasks` to compile and photograph the attempted inputs in
+one process. This also locates the first assignment that stopped the
+composer, including a task that produced no controller input.
+
+```powershell
+$board = & $Player storyboard --tasks Camp/tasks.json --scene Camp/scene.json | ConvertFrom-Json -Depth 64
+$board.events
+$board.problem
+$board.shots | Select-Object title, tick, camera
+& $Player storyboard --project Camp --acting Camp/acting.json --shots Camp/shots.json --out Album --samples 4
+```
+
+An observation exits 0 even when a job or mission failed. Inspect
+`outcome` for `assignment_failed`, `missed_goals`, `partial` or
+`complete`. Check `through`, `end`, `unmet` and the full replay digest.
+An early take only offers events from the accepted prefix. A rejected
+action can precede a successful finish. A task issue belongs to the
+brief and cannot be recovered from the compiled plan alone.
+
+Without `--shots` the player suggests views for the opening, the
+first occurrence of each available event and the last available
+boundary. A command on turn 8 first appears in the state at boundary
+9. Locations use the event seat when relevant. Adjust the camera
+if scenery hides a subject. Projected pixels can fall outside the
+frame and give no occlusion guarantee.
+
+For editorial control, supply a [shot list](../viewer/timber-crossing/watch/shots.json).
+This example takes a close-up ten turns after the fire first catches
+and a wide shot at a fixed boundary.
+
+```json
+{
+  "version": 1,
+  "shots": [
+    {
+      "title": "First watch",
+      "on": "light",
+      "offset": 10,
+      "camera": {
+        "focus": "seat1",
+        "target_offset": [0, 0.5, 0],
+        "azimuth": 132,
+        "elevation": 22,
+        "distance": 3.6,
+        "vertical_fov": 36
+      }
+    },
+    { "title": "Across the clearing", "tick": 172 }
+  ]
+}
+```
+
+- The file accepts 1 to 12 shots in 16 KiB. Use a title of 1 to 96
+  UTF-8 bytes with no control characters or surrounding whitespace.
+  Omit unused fields. Use either `tick` or `on` with an optional
+  signed turn `offset`. The player sorts by boundary and preserves
+  the listed order at ties.
+- Events are `opening`, `fell`, `pickup`, `deposit`, `build`, `light`,
+  `arrival`, `rejected` (first refused tool or interaction), `exposure`,
+  `too_late` (the travel lower bound exceeds the remaining turns),
+  `problem` (task brief only) and `closing`.
+- A missing event or out-of-range shot fails before capture. Without a
+  camera, fixed shots inherit the scene camera and event shots use the
+  suggested view. Use the complete scene camera shape for an override.
+  Camera-facing actors follow each shot. Use `--path` to add the route.
+- On Windows x64, give `--out` a new directory with an existing parent.
+  The exporter shares one offscreen D3D12 stage across all views.
+  Shots are clean 1280 × 720 frames at the scene sample count or
+  `--samples 1|4`. The exporter writes numbered PNGs, an `overview.png`
+  contact sheet for chat and a `board.json` with the per-shot replay
+  digests, state, poses, cameras and RGBA hashes. The offline gallery
+  `index.html` shows shared timber and per-seat load and warmth
+  (seats 1 through 4 when those rules apply). A failed job includes
+  the stage and boundary. The gallery is written last. If interrupted, earlier captures may
+  remain in the folder. Retry in a fresh directory.
+
 ### Connect two views on one PC
 
 Use the [local party protocol](#join-a-local-party) from two Windows

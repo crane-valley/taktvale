@@ -43,7 +43,7 @@ pub fn compose(command: &str, args: &[String]) -> Result<Value> {
     }
 }
 
-fn plan_bytes(plan: &Value) -> Result<Vec<u8>> {
+pub(super) fn plan_bytes(plan: &Value) -> Result<Vec<u8>> {
     let bytes = serde_json::to_vec_pretty(plan)?;
     Ok(if bytes.len() > MAX_BYTES {
         serde_json::to_vec(plan)?
@@ -87,6 +87,7 @@ fn watch(files: &mut Files) -> Result<Vec<u8>> {
             serde_json::to_vec_pretty(&acting::schema())?,
         ),
         ("portrait.json", portrait),
+        ("shots.json", include_bytes!("../watch/shots.json").to_vec()),
     ]);
     Ok(plan)
 }

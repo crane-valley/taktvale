@@ -19,6 +19,7 @@ mod party;
 mod project;
 mod scene;
 mod session;
+mod storyboard;
 mod structures;
 mod survey;
 #[cfg(test)]
@@ -39,7 +40,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -54,6 +55,7 @@ fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
 enum Mode {
     Audit,
     Survey(u32, Option<PathBuf>),
+    Storyboard(storyboard::Request),
     Probe(u32),
     Profile(u32, u32),
     Coverage(u32),
@@ -94,6 +96,7 @@ impl Launch {
                 Mode::Play
             }
             Some("audit") => Mode::Audit,
+            Some("storyboard") => Mode::Storyboard(storyboard::Request::default()),
             Some("survey") => Mode::Survey(next(&mut args)?.parse()?, None),
             Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
             Some("coverage") => Mode::Coverage(next(&mut args)?.parse()?),
@@ -140,6 +143,20 @@ impl Launch {
                         next(&mut args)?,
                         MAX_TAKE_BYTES,
                     )?)?)))
+                }
+                "--out" | "--shots" | "--tasks" => {
+                    let Mode::Storyboard(request) = &mut mode else {
+                        bail!("Use {flag} with storyboard");
+                    };
+                    let file = PathBuf::from(next(&mut args)?);
+                    match flag {
+                        "--out" => request.output = Some(file),
+                        "--shots" => request.shots = Some(file),
+                        _ => {
+                            ensure!(source.is_none(), "Choose a single storyboard source");
+                            source = Some(request.compose(&file)?);
+                        }
+                    }
                 }
                 "--svg" => {
                     let Mode::Survey(_, output) = &mut mode else {
@@ -256,6 +273,18 @@ impl Launch {
                 fresh(path, "svg")?;
             }
         }
+        if let Mode::Storyboard(ref job) = mode {
+            ensure!(
+                job.output.is_some() || (!debug && !warp),
+                "Storyboard preview does not use the GPU"
+            );
+            ensure!(
+                size.is_none() && focus.is_none() && distance.is_none(),
+                "Storyboards use 1280x720 and per-shot cameras"
+            );
+            scene.size = [1280, 720];
+            scene.overlay = false;
+        }
         if let Mode::Profile(first, count) = mode {
             ensure!(
                 (1..=240).contains(&count),
@@ -330,14 +359,7 @@ impl Launch {
         if let Some(f) = focus {
             scene.camera.focus = f;
         }
-        ensure!(
-            scene.camera.focus != Focus::Hearth || source.mission().survival().is_some(),
-            "Hearth focus requires survival rules"
-        );
-        ensure!(
-            scene.camera.focus != Focus::Depot || source.mission().hauling().is_some(),
-            "Depot focus requires hauling rules"
-        );
+        scene.camera.validate_target(source.mission())?;
         if let Some(peer) = &endpoint {
             ensure!(
                 !seen.contains("--host") && seat.is_none(),
@@ -513,6 +535,9 @@ fn execute(args: &[String]) -> Result<Value> {
         }
     }
     let config = Launch::parse(args)?;
+    if let Mode::Storyboard(ref job) = config.mode {
+        return storyboard::run(&config, job);
+    }
     if config.mode == Mode::Audit {
         return Ok(match &config.source {
             Source::Plan(mission) => mission.audit()?,

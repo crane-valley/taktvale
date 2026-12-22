@@ -11,7 +11,11 @@ const RELAY_TRACE: &str = "1a66f434e034f3c8af709865c06de00b28d39a994830c491067ce
 const CEDAR_TRACE: &str = "57435b54c4ca3609c9cd7e8d162c8aff89c224f8ab4dbe2c9e90a02b458b41dd";
 const COMPOSED_TRACE: &str = "822b1c4cc60bb86c3ba9f04772af16b25d8c858a8cda48da54891cd37aa159f9";
 const WATCH_TRACE: &str = "fe3443cd20c10ec6886b8edb6996182365d9adf67afbf720b65a11f2ab7ad087";
-const SHORTCUTS: [(&str, &str); 13] = [
+const SHORTCUTS: [(&str, &str); 14] = [
+    (
+        "Storyboard",
+        "storyboard --project Watch --acting Watch/acting.json --shots Watch/shots.json --samples 4 --out Storyboard-%RANDOM%-%RANDOM%",
+    ),
     (
         "Hollow Watch",
         "play --project Watch --acting Watch/acting.json --start 110 --save Watch-%RANDOM%-%RANDOM%.json",
@@ -162,7 +166,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "project":project,"survey":survey["svg"],
         "cedar":{"project":cedar,"survey":loads["svg"]},
         "composition":{"brief":"Tasks.json","plan":"Team.json","trace_sha256":COMPOSED_TRACE},
-        "watch":{"project":watch,"survey":circle["svg"],"acting":"Watch/acting.json","portrait":"Watch/portrait.json"}
+        "watch":{"project":watch,"survey":circle["svg"],"acting":"Watch/acting.json","portrait":"Watch/portrait.json","shots":"Watch/shots.json"}
     }))
 }
 
@@ -264,6 +268,25 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && portrait["session"] == guide["session"]
             && guide.get("poses").is_none(),
         "Unexpected watch performance"
+    );
+    let cuts = query(&[
+        "storyboard",
+        "--project",
+        "Watch",
+        "--acting",
+        "Watch/acting.json",
+        "--shots",
+        "Watch/shots.json",
+    ])?;
+    ensure!(
+        cuts["trace_sha256"] == WATCH_TRACE
+            && cuts["outcome"] == "complete"
+            && cuts["shots"][3]["tick"] == 110
+            && cuts["shots"][3]["poses"] == group["poses"]
+            && cuts["shots"][4]["tick"] == 172
+            && cuts["shots"][4]["poses"] == portrait["poses"]
+            && cuts["shots"][5]["state"]["arrived"] == true,
+        "Unexpected camp storyboard"
     );
     let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
     let full = demo(&["probe", "180"])?;

@@ -563,3 +563,215 @@ fn retake_the_same_turns_with_a_different_performance() {
     );
     assert!(!lab.0.join("bad.json").exists());
 }
+
+#[test]
+fn storyboard_tracks_accepted_events_and_stops_at_the_end_of_a_take() {
+    let lab = Scratch::new("storyboard");
+    let plan = lab.run(&["init", "Camp", "--watch"], 0);
+    let composed = lab.run(
+        &[
+            "storyboard",
+            "--tasks",
+            "Camp/tasks.json",
+            "--scene",
+            "Camp/scene.json",
+        ],
+        0,
+    );
+    let general = lab.run(&["storyboard", "--project", "Camp"], 0);
+    assert_eq!(composed["source"], "tasks");
+    assert_eq!(composed["outcome"], "complete");
+    assert_eq!(composed["rendered"], false);
+    assert_eq!(composed["plan_sha256"], plan["plan_sha256"]);
+    assert_eq!(composed["trace_sha256"], plan["trace_sha256"]);
+    assert_eq!(composed["shots"], general["shots"]);
+    assert_eq!(composed["events"]["pickup"]["boundary"], 9);
+    assert_eq!(composed["events"]["light"]["boundary"], 100);
+    assert_eq!(composed["events"]["arrival"]["boundary"], 208);
+    let directed = lab.run(
+        &[
+            "storyboard",
+            "--project",
+            "Camp",
+            "--shots",
+            "Camp/shots.json",
+            "--acting",
+            "Camp/acting.json",
+        ],
+        0,
+    );
+    let frames = directed["shots"].as_array().unwrap();
+    assert_eq!(
+        frames
+            .iter()
+            .map(|s| s["tick"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [5, 44, 68, 110, 172, 208]
+    );
+    assert_eq!(frames[3]["camera"], directed["scene"]["camera"]);
+    assert_eq!(frames[4]["poses"][0]["gesture"], "wave");
+    let same = lab.run(
+        &[
+            "probe",
+            "172",
+            "--plan",
+            "Camp/plan.json",
+            "--scene",
+            "Camp/portrait.json",
+            "--acting",
+            "Camp/acting.json",
+        ],
+        0,
+    );
+    assert_eq!(frames[4]["camera"], same["scene"]["camera"]);
+    assert_eq!(frames[4]["poses"], same["poses"]);
+    assert_eq!(
+        frames[4]["trace_sha256"],
+        same["session"]["replay"]["trace_sha256"]
+    );
+    let probe = lab.run(
+        &["probe", "110", "--project", "Camp", "--save", "Half.json"],
+        0,
+    );
+    let early = lab.run(
+        &[
+            "storyboard",
+            "--take",
+            "Half.json",
+            "--scene",
+            "Camp/scene.json",
+            "--acting",
+            "Camp/acting.json",
+        ],
+        0,
+    );
+    assert_eq!(early["outcome"], "partial");
+    assert_eq!(early["through"], 110);
+    assert!(early["events"].get("arrival").is_none());
+    let last = early["shots"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["tick"], 110);
+    assert_eq!(last["poses"][0]["gesture"], "warm");
+    assert_eq!(
+        last["trace_sha256"],
+        probe["session"]["replay"]["trace_sha256"]
+    );
+    assert_eq!(last["state"], probe["session"]["replay"]["state"]);
+    let list = lab.0.join("cuts.json");
+    let cuts = json!({"version":1,"shots":[
+        {"title":"Fire","on":"light","offset":10},
+        {"title":"Carry","on":"pickup","offset":6},
+        {"title":"Wide","tick":110},
+        {"title":"First spark","on":"light","offset":-1}
+    ]});
+    fs::write(list, serde_json::to_vec(&cuts).unwrap()).unwrap();
+    let requested = lab.run(
+        &["storyboard", "--take", "Half.json", "--shots", "cuts.json"],
+        0,
+    );
+    assert_eq!(requested["shots"][0]["tick"], 15);
+    assert_eq!(
+        requested["shots"][0]["state"]["hauling"]["carried"],
+        json!([4, 0, 4, 0])
+    );
+    assert_eq!(requested["shots"][1]["tick"], 99);
+    assert_eq!(requested["shots"][2]["title"], "Fire");
+    assert_eq!(requested["shots"][3]["title"], "Wide");
+    lab.run(
+        &["probe", "0", "--project", "Camp", "--save", "Opening.json"],
+        0,
+    );
+    let empty = lab.run(&["storyboard", "--take", "Opening.json"], 0);
+    assert_eq!(empty["shots"].as_array().unwrap().len(), 1);
+    assert_eq!(empty["shots"][0]["tick"], 0);
+}
+
+#[test]
+fn storyboard_locates_a_stopped_job_and_a_recovered_error() {
+    let lab = Scratch::new("stopped");
+    let known = lab.run(&["storyboard"], 0);
+    assert_eq!(known["events"]["rejected"]["boundary"], 2);
+    assert_eq!(known["events"]["rejected"]["reason"], "missing_timber");
+    assert_eq!(known["outcome"], "complete");
+    let mut brief = lab.run(&["brief"], 0);
+    brief["stages"][1]["tasks"][0]["job"] = json!("deposit");
+    fs::write(
+        lab.0.join("wrong.json"),
+        serde_json::to_vec(&brief).unwrap(),
+    )
+    .unwrap();
+    let failed = lab.run(&["compose", "wrong.json"], 5);
+    let board = lab.run(&["storyboard", "--tasks", "wrong.json"], 0);
+    assert_eq!(board["outcome"], "assignment_failed");
+    assert_eq!(board["problem"], failed["composition"]["problem"]);
+    assert_eq!(board["events"]["problem"]["reason"], "empty_hands");
+    assert_eq!(
+        board["events"]["problem"]["boundary"],
+        board["problem"]["boundary"]
+    );
+    assert_eq!(board["trace_sha256"], failed["trace_sha256"]);
+    let shot = board["shots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["on"] == "problem")
+        .unwrap();
+    assert_eq!(shot["state"]["players"][0], board["problem"]["feet"]);
+    assert!(board["events"]["exposure"].is_object());
+    assert!(board["shots"].as_array().unwrap().len() <= 12);
+}
+
+#[test]
+fn bad_storyboards_fail_before_publication() {
+    let lab = Scratch::new("invalid cuts");
+    let shot = json!({"title":"One","tick":0});
+    let cuts = lab.0.join("sheet.json");
+    for entry in [
+        json!({"title":"Both","tick":0,"on":"opening"}),
+        json!({"title":"Missing","on":"exposure"}),
+        json!({"title":"Early","on":"opening","offset":-1}),
+        json!({"title":"Late","on":"closing","offset":1}),
+        json!({"title":"Out","tick":181}),
+        json!({"title":"Ambiguous","tick":0,"offset":0}),
+        json!({"title":"Blank","tick":0,"camera":null}),
+        json!({"title":"Wrong target","tick":1,"camera":{"focus":"hearth","distance":5,"azimuth":30,"elevation":28,"vertical_fov":33,"target_offset":[0,0,0]}}),
+        json!({"title":"Wrong lens","tick":1,"camera":{"focus":"fox","distance":0,"azimuth":30,"elevation":28,"vertical_fov":33,"target_offset":[0,0,0]}}),
+        json!({"title":" ","tick":1}),
+        json!({"title":"Test","tick":1,"image":"borrowed.png"}),
+        json!(["A", "opening", null, 0, null]),
+    ] {
+        fs::write(
+            &cuts,
+            serde_json::to_vec(&json!({"version":1,"shots":[entry]})).unwrap(),
+        )
+        .unwrap();
+        lab.run(&["storyboard", "--shots", "sheet.json"], 2);
+    }
+    for items in [vec![], vec![shot; 13]] {
+        fs::write(
+            &cuts,
+            serde_json::to_vec(&json!({"version":1,"shots":items})).unwrap(),
+        )
+        .unwrap();
+        lab.run(&["storyboard", "--shots", "sheet.json"], 2);
+    }
+    lab.run(
+        &["storyboard", "--shots", "sheet.json", "--out", "rejected"],
+        2,
+    );
+    for bad in [
+        "storyboard --debug",
+        "storyboard --warp",
+        "storyboard --seat 1",
+        "storyboard --size 4k",
+        "storyboard --focus fox",
+        "storyboard --distance 7",
+        "storyboard --start 14",
+        "storyboard --save take.json",
+        "storyboard --shots sheet.json --shots sheet.json",
+        "probe 3 --shots sheet.json",
+        "play --out rejected",
+    ] {
+        lab.run(&bad.split_whitespace().collect::<Vec<_>>(), 2);
+    }
+    assert!(!lab.0.join("rejected").exists());
+}
