@@ -34,7 +34,7 @@ The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sy
 
 The opt-in Windows DX12 comparison adds gpu-allocator 0.27.0, presser 0.3.1 and range-alloc 0.1.5 to the viewer lockfile. Each offers MIT or Apache-2.0. The test uses the operator's installed Windows SDK. The standard play kits omit this feature and the SDK binaries.
 
-The [Windows platform checks](docs/direct-queue.md) use the existing windows 0.58 bindings. The optional shader build uses blake3 1.8.9 and constant_time_eq 0.6.2 under the Apache-2.0 option. DXC and its companion libraries come from the operator's installed SDK. The application embeds the compiled shaders.
+The [Windows platform checks](docs/direct-queue.md) use the existing windows 0.58 bindings. The optional shader build and the native forest pipeline cache use blake3 1.8.9 and constant_time_eq 0.6.2 under the Apache-2.0 option. DXC and its companion libraries come from the operator's installed SDK. The application embeds the compiled shaders.
 
 The studio rasterizes text with ab_glyph and the host's installed fonts. Font files are not included in the repository or the kit.
 

@@ -13,6 +13,7 @@ mod tables;
 mod targets;
 mod trace;
 use super::{
+    Variant, library,
     objects::*,
     pipeline::{HDR, MSAA, Pass, Pipeline},
     pipelines,
@@ -296,11 +297,15 @@ impl Upload {
             .transpose()?;
         let assets = std::mem::take(&mut *self.inner.resources);
         let start = Instant::now();
-        let programs = pipelines(device, !lean, self.temporal, self.split_particles, format)?;
-        let accumulate = self
-            .temporal
-            .then(|| Pipeline::new(device, Pass::Accumulate, format, 2))
-            .transpose()?;
+        let variant = Variant {
+            full: !lean,
+            temporal: self.temporal,
+            split_particles: self.split_particles,
+            format,
+        };
+        let mut library = library::Cache::open(&platform, variant);
+        let (programs, accumulate) = pipelines(device, variant, &mut library)?;
+        let pipeline_cache = library.finish();
         let commands = self
             .use_indirect
             .then(|| draw::Indirect::new(device))
@@ -322,6 +327,7 @@ impl Upload {
             tables,
             slots,
             pipeline_us,
+            pipeline_cache,
             pages: Pages::new(&platform, lean, self.streaming)?,
             packets: Default::default(),
             commands,
@@ -354,6 +360,7 @@ struct State {
     tables: Tables,
     lean: bool,
     pipeline_us: u64,
+    pipeline_cache: library::Report,
     pages: Pages,
     packets: [draw::Packets; 5],
     commands: Option<draw::Indirect>,
@@ -374,6 +381,7 @@ impl Creek {
         Ok(json!({
             "adapter":self.0.platform.describe()?,
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
+            "pipeline_cache":s.pipeline_cache.info(),
             "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some())
                 +usize::from(s.programs[Pass::Embers as usize].remaining_samples.is_some()),
             "mesh_upload_arena_bytes":s.pages.arena_bytes(),

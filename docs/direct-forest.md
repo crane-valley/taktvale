@@ -44,6 +44,80 @@ the [per-page upload fields](forest-timing.md#mesh-transfer-and-slot-reuse).
 A moving view can also [reserve GPU mesh memory](forest-timing.md#default-storage-for-moving-cameras)
 during setup. Use `direct.meshes.default_pool` to check its usage.
 
+## Pipeline library
+
+Fir Creek can reuse native graphics and compute pipeline states (PSOs) on the
+same PC. On a miss the renderer creates the requested set normally. If the
+adapter supports caching, a short-lived worker stores those states with
+[`ID3D12PipelineLibrary`](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary).
+The renderer can submit the first frame while that worker serializes and
+replaces the file. Shutdown waits for a pending save, including after a single
+shot. Saving can fail without preventing playback.
+
+Use the same scene, quality and rendering options twice in separate processes.
+The offscreen and windowed outputs have separate libraries.
+
+```powershell
+1..2 | ForEach-Object {
+    $run = & $Fir --quality full creek --size hd trace $Pack queued 16 walk | ConvertFrom-Json
+    $run.direct.setup | Select-Object pipeline_us, pipelines
+    $run.direct.end.pipeline_cache
+}
+```
+
+- `source` reports `miss`, `hit`, `invalid` (file or key), `rejected` (driver
+  or state descriptor), `unsupported`, `unavailable` or `disabled`. Compare
+  `hits` with `pipelines`. Full normally loads 22 states and Lean loads 20.
+  Split particle blending and wind history each add one.
+- `pipeline_us` includes opening the library, creating root signatures and
+  setting up any indirect commands. `open_us` measures the library open.
+  `read_bytes` and `written_bytes` count native payload bytes.
+  `save` can change from `pending` to `stored` or `failed` between
+  `direct.setup.pipeline_cache` and `direct.end.pipeline_cache`.
+  A complete hit needs no rewrite and reports `none`.
+- Set `TAKTVALE_PIPELINE_CACHE=off` in the player process to bypass both
+  reading and writing. Validation layers and standalone pipeline checks
+  also use ordinary creation. Driver-managed caching remains active.
+
+The local directory is `%LOCALAPPDATA%\Taktvale\PipelineCache\FirCreek`.
+The 16 slots separate quality, output, history and particle blending. Each
+slot accepts at most 16 MiB of driver data. The compatibility key covers the
+adapter, driver, named DXIL, rendering variant and pipeline recipe. BLAKE3
+checks the stored bytes for accidental damage. Use only files created locally by
+the player. Keep them out of packs, downloads and shared asset stores. Close
+players before clearing the directory. An unusable file or a missing PSO
+falls back to ordinary creation. A replacement library includes any earlier
+hits and the newly created states.
+
+### Startup measurements
+
+The same 22 Full states took a median 49.5 ms from individual cached blobs
+and 49.9 ms from a pipeline library in a six-round prototype. The library
+used 234,544 bytes including the prototype header, compared with 424,376
+bytes for the individual blobs. One library also avoids maintaining our own
+index of per-state payloads.
+
+The dedicated release player used the same 24 DXIL binaries as `2682648`,
+the same pack (directory digest starting with `33e0e6f8e50e`) and the
+1280 × 720 queued walk above on a Core i5-13500 and GeForce RTX 4070 Ti
+(driver 32.0.16.2147). After seeding the local library,
+we compared four pairs of new executable paths. Each build ran first twice.
+The table gives the medians.
+
+| Measurement | `2682648` | With library |
+| --- | ---: | ---: |
+| Pipeline setup | 516.4 ms | 50.6 ms |
+| Scene load through the first completed offscreen frame | 1,164.8 ms | 703.0 ms |
+
+The second row adds `setup_ns.before_warmup` and `warmup.cpu_ns.frame`.
+It excludes process launch and presentation. Changing the executable path
+exercised expensive pipeline creation on this driver. OS and driver caches
+were left intact. The first run with an empty library still took 532.0 ms
+for pipeline setup. At one already-used path, six interleaved pairs of the
+same binary took 9.5 ms with the library disabled and 9.6 ms enabled.
+Expect little benefit on an already warm driver. Other adapters and driver
+versions need separate measurements.
+
 ## Inspect a command graph
 
 Use the dedicated player to inspect a single offscreen submission.

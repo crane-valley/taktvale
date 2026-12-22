@@ -346,6 +346,12 @@ pub fn build_forest(dxc: &Dxc, out: &Path, cargo_lock: &[u8]) -> Result<()> {
         "const SHADER_MANIFEST: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/{directory}/manifest.json\"));"
     )?;
 
+    writeln!(
+        include,
+        "const FOREST_DXIL_KEY: [u8; 32] = {:?};",
+        compiled.bytecode_key
+    )?;
+
     // Publish the include only after all the files it names have been written.
     let staged = shaders.join("forest_dxil.rs");
     fs::write(&staged, include)?;
@@ -381,6 +387,9 @@ fn compile(
 
     let mut entries = Vec::new();
     let mut names = Vec::new();
+    // A lockfile-only change can alter the build manifest while the driver
+    // still sees the same named DXIL programs.
+    let mut bytecode = blake3::Hasher::new();
     for entry in translated.entries {
         let file = format!("{}.dxil", entry.name);
         let output = run_dxc(
@@ -400,6 +409,8 @@ fn compile(
             "DXC produced an invalid container for {}",
             entry.name
         );
+        bytecode.update(blake3::hash(entry.name.as_bytes()).as_bytes());
+        bytecode.update(blake3::hash(&bytes).as_bytes());
         entries.push(json!({
             "name": entry.name,
             "hlsl_entry": entry.hlsl_name,
@@ -458,6 +469,7 @@ fn compile(
     Ok(Artifacts {
         entries: names,
         digest,
+        bytecode_key: *bytecode.finalize().as_bytes(),
     })
 }
 
