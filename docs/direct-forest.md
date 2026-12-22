@@ -98,9 +98,10 @@ on the previous successful submission. Graphics SRVs use a conservative
 shader scope. A bound descriptor can be reported even if a branch
 skips the sample.
 
-This describes logical accesses. Copy payloads exclude physical row
-padding. The graph cannot prove descriptor validity, GPU completion,
-physical alias safety, actual barrier coverage or shader behavior.
+Copy payloads exclude physical row padding. The graph cannot prove
+descriptor validity, GPU completion, physical alias safety or shader
+behavior. See [target transitions](#verify-target-transitions) for the
+scope of command checks.
 Keep the debug layer and fence checks. Diagnostics perform a readback
 and build JSON on demand. Use [frame timing](forest-timing.md) in
 separate runs for performance measurements.
@@ -126,6 +127,98 @@ emitters to the unused forge event kept the light in place. Both
 repeats without particles matched, and neither particle pass was
 present. The cause of the small differences remains open. Compare
 actual captures when hashes differ. See [image checks](#image-checks).
+
+### Verify target transitions
+
+`graph.barriers` compares the mutable targets in the graph with
+[observed commands](../rhi/d3d12/src/forest/scene/audit/commands.rs).
+The command recorder keeps control of execution. The
+[checker](../rhi/d3d12/src/forest/scene/audit.rs) reads the actual
+[legacy transition](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_transition_barrier)
+fields at recording time. It follows resource identities and CPU target
+descriptors for this submission only. Neither addresses nor handles
+appear in the report.
+
+```powershell
+$g = (Get-Content -Raw warm.json | ConvertFrom-Json).graph
+if (!$g.valid) { throw $g.error }
+$b = $g.barriers
+$b | Select-Object seed, commands, draws, checks, covered
+$b.recorded | Select-Object id, @{N='target';E={$g.resources[$_.resource].name}}, before, after, after_commands
+$b.intervals | Where-Object { $_.via.Count -gt 1 }
+$b.states | Where-Object { $_.trailing.Count -gt 0 }
+```
+
+* `seed` is `creation` for cold captures. A warm capture also audits
+  the preceding submission and requires `previous_submission` for
+  the selected frame. If the earlier graph fails, the command reports
+  `graph.phase = "warmup"`, skips the requested capture and exits
+  with an error. An RHI client tracing a single frame after untraced
+  work can get `unverified_entry`. This checks the supplied start states
+  without claiming continuity.
+* `recorded` assigns a zero-based ID to every observed transition.
+  `after_commands` counts checked clears, transfers, dispatches, draws,
+  resolves and returns to present recorded so far. `before` and `after`
+  use [D3D12 state bits](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states).
+  The role distinguishes zero for a presentable buffer from zero for
+  the sprite buffer.
+* `intervals` links the next checked use of a resource to all transitions
+  since its previous use or entry. Command numbers start at one.
+  An eager transition can be followed by another before the next use.
+  `states` gives entry, exit and next-submission states, plus any
+  `trailing` transitions after the last use. A back buffer has no
+  promised next slot. The sprite buffer decays to COMMON between
+  separate direct submissions.
+* `checks` counts repeated checks, including unchanged bindings on
+  successive draws. `covered` counts distinct declarations by pass,
+  resource, range and usage. A draw without a recorded shader table
+  after a pipeline change, a before-state mismatch, an unknown target,
+  a skipped declaration or an undeclared target use fails the audit.
+  The wind history copy must follow the first upload and precede
+  subsequent uploads.
+
+On failure check `graph.error` first. A partial barrier report keeps
+the observed transitions and the last known states. Pass and resource
+labels remain available even if the logical graph itself fails.
+Shader reads use the binding metadata that travels with a table.
+The sprite UAV is identified by the simulation's output resource.
+The checker cannot inspect descriptor heap contents.
+
+This is a check of the renderer's explicit state choices. The scope
+is the current render and depth targets, wind, history, sprite buffer
+and output. The graph still tracks logical mesh ranges and other
+imports separately. The audit assumes whole-resource transitions,
+one direct list per submission and at most one sprite dispatch. It
+does not model implicit mesh promotion, general UAV ordering, split
+barriers or multiple queues. A new raw command path must have an
+observation point. Keep descriptor and shader validation enabled in
+separate debug runs.
+
+On the same 720p crossing, a debug-layer run with this observer gave
+the following counts. All four logical graphs matched the archived
+reference after removing the new field.
+
+| Quality and history | Frame | Targets | Transitions | Draws | Checks | Covered |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Lean, off | Cold | 15 | 12 | 804 | 2,132 | 53 |
+| Lean, off | Warm | 15 | 13 | 276 | 1,061 | 26 |
+| Full, wind | Cold | 19 | 25 | 939 | 3,177 | 80 |
+| Full, wind | Warm | 19 | 30 | 411 | 2,105 | 52 |
+
+Three frame hashes matched the archive directly. In the first cold
+Lean run, only the blue values at (782, 272), (782, 275) and (742, 294)
+changed by one code. A prior kit capture also had that hash. Applying
+those three changes to the retained reference RGBA bytes reproduced
+the complete digest. Six more cold captures per build, interleaved
+with the player from `24caa40`, all matched the original reference.
+The same three-pixel variant appeared in a warm Lean frame after
+adding the shader table reset and partial diagnostic output. The
+final cold Lean and both Full wind frames matched the reference.
+The small variation occurred within one executable in the first
+set. Its origin is unresolved. Separate checks of the sprig focus
+pass and a warm walk with particles and near casters disabled matched
+their reference images without the debug layer. No timing comparison
+uses these diagnostic captures.
 
 ## Build and run
 

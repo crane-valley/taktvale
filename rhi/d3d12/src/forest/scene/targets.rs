@@ -1,16 +1,16 @@
 use super::*;
+use audit::Recording;
 use graph::*;
 use tables::Source;
 use trace::{Key, Trace};
 
-type List = ID3D12GraphicsCommandList;
 pub(super) struct Attachment {
     pub texture: Texture,
-    state: D3D12_RESOURCE_STATES,
+    pub(super) state: D3D12_RESOURCE_STATES,
 }
 impl Attachment {
-    pub fn set(&mut self, list: &List, state: D3D12_RESOURCE_STATES) {
-        transition(list, &self.texture.raw, self.state, state);
+    pub fn set(&mut self, list: Recording<'_>, state: D3D12_RESOURCE_STATES) {
+        list.transition(&self.texture.raw, self.state, state);
         self.state = state;
     }
     pub(super) fn graph_layout(&self) -> Option<Layout> {
@@ -74,14 +74,11 @@ impl Colour {
             rtv,
         })
     }
-    pub fn begin(&mut self, list: &List) {
+    pub fn begin(&mut self, list: Recording<'_>) {
         self.image.set(list, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        // SAFETY: This live RTV belongs to the resource transitioned above.
-        unsafe {
-            list.ClearRenderTargetView(self.rtv, &[0., 0., 0., 1.], None);
-        }
+        list.clear_colour(self.rtv);
     }
-    pub fn sample(&mut self, list: &List) {
+    pub fn sample(&mut self, list: Recording<'_>) {
         self.image.set(list, SAMPLED);
     }
 }
@@ -233,7 +230,7 @@ impl Targets {
         })
     }
 
-    fn keep_wind(&mut self, list: &List, trace: Option<&Trace>) {
+    fn keep_wind(&mut self, list: Recording<'_>, trace: Option<&Trace>) {
         if let Some(history) = &mut self.history {
             if let Some(trace) = trace {
                 trace.pass("keep_previous_wind");
@@ -243,10 +240,7 @@ impl Targets {
             let old = &mut history.wind;
             self.wind.set(list, D3D12_RESOURCE_STATE_COPY_SOURCE);
             old.set(list, D3D12_RESOURCE_STATE_COPY_DEST);
-            // SAFETY: Both volumes have identical layouts and live on this direct queue.
-            unsafe {
-                list.CopyResource(&old.texture.raw, &self.wind.texture.raw);
-            }
+            list.copy_wind(&old.texture.raw, &self.wind.texture.raw);
             old.set(list, SAMPLED);
         }
     }
@@ -258,7 +252,7 @@ impl Targets {
         wind: Option<&[u8]>,
         trace: Option<&Trace>,
     ) -> Result<()> {
-        let list = &slot.list;
+        let list = Recording::new(&slot.list, trace);
         if !self.lights_ready {
             if let Some(trace) = trace {
                 trace.pass("initialize_optional_inputs");
@@ -289,7 +283,8 @@ impl Targets {
                 trace.transfer_buffer(Key::WindUpload, data.len() as u64, true);
                 trace.access(Source::Wind, Region::Whole, COPY_TO);
             }
-            self.wind.set(&slot.list, D3D12_RESOURCE_STATE_COPY_DEST);
+            self.wind.set(list, D3D12_RESOURCE_STATE_COPY_DEST);
+            list.wind_upload(self.wind_uploads[i].destination());
             // SAFETY: Queue::start has retired slot i. Each slot has its own
             // staging memory and all copies target the same ordered wind field.
             unsafe { self.wind_uploads[i].record(&slot.list, data)? };
