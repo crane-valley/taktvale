@@ -27,7 +27,7 @@ fn light() -> Lighting {
 
 #[test]
 fn hlsl_uniform_layout_and_cooked_entry_points() {
-    let data = light().pack([1024, 512], 2048).unwrap();
+    let data = light().pack([1024, 512], 2048, 0).unwrap();
     let read =
         |index: usize| f32::from_le_bytes(data[4 * index..4 * index + 4].try_into().unwrap());
     assert_eq!(
@@ -37,18 +37,20 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     assert_eq!([read(60), read(61), read(62)], [1024., 512., 2048.]);
     let mut invalid = light();
     invalid.lamp_radius = 0.;
-    assert!(invalid.pack([1, 1], 512).is_ok());
+    assert!(invalid.pack([1, 1], 512, 0).is_ok());
     invalid.emission = [1.; 3];
-    assert!(invalid.pack([1, 1], 512).is_err());
+    assert!(invalid.pack([1, 1], 512, 0).is_err());
+    invalid.lamp_radius = f32::MAX;
+    assert!(invalid.pack([1, 1], 512, 256).is_err());
     invalid = light();
     invalid.seconds = f32::NAN;
-    assert!(invalid.pack([1, 1], 512).is_err());
+    assert!(invalid.pack([1, 1], 512, 0).is_err());
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 7);
+    assert_eq!(entries.len(), 8);
     for (entry, code) in entries.iter().zip([
-        SUN_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS,
+        SUN_VS, LAMP_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
@@ -98,6 +100,7 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
         World {
             vertices: &base,
             shadow: 512,
+            lamp_shadow: 0,
             background: [0., 0., 0.5],
         },
         options,
@@ -153,6 +156,7 @@ fn warp_lights_both_sides_of_a_leaf_but_respects_a_caster() -> Result<()> {
         World {
             vertices: &leaf,
             shadow: 512,
+            lamp_shadow: 0,
             background: [0.; 3],
         },
         Options {
@@ -186,6 +190,7 @@ fn warp_averages_scene_and_overlay_coverage_in_linear_light() -> Result<()> {
         World {
             vertices: &[],
             shadow: 512,
+            lamp_shadow: 0,
             background: [0.; 3],
         },
         Options {
@@ -273,5 +278,231 @@ fn warp_averages_scene_and_overlay_coverage_in_linear_light() -> Result<()> {
         }
     }
     assert_eq!(stage.finish()?, 0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_checks_each_lamp_face_against_an_off_axis_blocker() -> Result<()> {
+    let mut stage = Stage::offscreen(
+        [41, 41],
+        World {
+            vertices: &[],
+            shadow: 512,
+            lamp_shadow: 128,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+    )?;
+    let mut light = light();
+    light.sunlight = [0.; 3];
+    light.lamp_radius = 2.;
+    let center = |bytes: Vec<u8>| bytes[(20 * 41 + 20) * 4];
+    for ray in [
+        [0.81, 0.14, 0.32],
+        [-0.81, 0.14, 0.32],
+        [0.21, 0.75, -0.42],
+        [0.19, -0.73, -0.27],
+        [-0.28, 0.14, 0.61],
+        [0.31, 0.17, -0.69],
+        [0.61, 0.61, -0.42],
+        [-0.56, -0.56, 0.56],
+    ] {
+        // The lamp, occluder and receiver are collinear but the camera
+        // looks along Z. The blocker never covers the centre pixel.
+        light.lamp = [-ray[0], -ray[1], 0.5 - ray[2]];
+        light.emission = [0.8; 3];
+        let mut plane = quad([0., 0., 0.5], 0.38, [0.8; 3], 0.);
+        for v in plane.as_chunks_mut::<40>().0 {
+            for (a, dst) in ray.iter().copied().zip(v[12..24].as_chunks_mut::<4>().0) {
+                dst.copy_from_slice(&(-a).to_le_bytes());
+            }
+        }
+        let open = center(stage.capture(&Frame {
+            light,
+            actors: &plane,
+            overlay: &[],
+        })?);
+        let mut blocked = plane.clone();
+        let p = [-ray[0] * 0.5, -ray[1] * 0.5, 0.5 - ray[2] * 0.5];
+        blocked.extend(quad(p, 0.105, [0.6; 3], 0.));
+        let dim = center(stage.capture(&Frame {
+            light,
+            actors: &blocked,
+            overlay: &[],
+        })?);
+        let timing = stage.timings().unwrap();
+        assert_eq!(timing.resolve_ns, 0);
+        assert!(open > 152 && dim < 105, "{ray:?}: {open} to {dim}");
+        plane.extend(quad(p, 0.105, [0.6; 3], 3.));
+        let glow = center(stage.capture(&Frame {
+            light,
+            actors: &plane,
+            overlay: &[],
+        })?);
+        assert_eq!(glow, open);
+        light.emission = [0.; 3];
+        let off = center(stage.capture(&Frame {
+            light,
+            actors: &plane,
+            overlay: &[],
+        })?);
+        assert!(off < 105);
+        assert_eq!(stage.timings().unwrap().lamp_ns, 0);
+    }
+    assert_eq!(stage.finish()?, 0);
+    Ok(())
+}
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_restores_only_the_immutable_lamp_casters() -> Result<()> {
+    let land = quad([0.3, 0., 0.5], 0.11, [0.12; 3], 0.);
+    let mut stage = Stage::offscreen_sampled(
+        [41, 41],
+        World {
+            vertices: &land,
+            shadow: 512,
+            lamp_shadow: 128,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+        Sampling::Four,
+    )?;
+    let receiver = quad([0., 0., 0.75], 0.87, [0.7; 3], 0.);
+    let mut moving = receiver.clone();
+    moving.extend(quad([-0.3, 0., 0.5], 0.11, [0.18; 3], 0.));
+    let mut light = light();
+    light.sunlight = [0.; 3];
+    light.lamp_radius = 1.6;
+    light.emission = [0.82; 3];
+    light.lamp = [0.6, 0., 0.25];
+    let mut capture = |l, actor: bool| {
+        stage.capture(&Frame {
+            light: l,
+            actors: if actor { &moving } else { &receiver },
+            overlay: &[],
+        })
+    };
+    let center = |bytes: &[u8]| bytes[(20 * 41 + 20) * 4];
+    let fixed = capture(light, false)?;
+    assert!(center(&fixed) < 100);
+    assert_eq!(capture(light, false)?, fixed);
+    light.lamp[0] = -0.6;
+    let clear = capture(light, false)?;
+    assert!(center(&clear) > 146);
+    assert!(center(&capture(light, true)?) < 100);
+    assert_eq!(capture(light, false)?, clear);
+    let mut dark = light;
+    dark.emission = [0.; 3];
+    assert!(center(&capture(dark, false)?) < 100);
+    light.seconds = 5.;
+    assert_eq!(capture(light, false)?, clear);
+    light.lamp_radius = 1.3;
+    let smaller = capture(light, false)?;
+    assert!(center(&smaller) < center(&clear));
+    let info = stage.info()?;
+    assert_eq!(info["lamp_rebuilds"], 3);
+    assert_eq!(info["lamp_reuses"], 4);
+    assert_eq!(stage.finish()?, 0);
+    Ok(())
+}
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_keeps_warm_light_on_a_backlit_blade() -> Result<()> {
+    let mut stage = Stage::offscreen(
+        [33, 33],
+        World {
+            vertices: &[],
+            shadow: 512,
+            lamp_shadow: 256,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+    )?;
+    let mut light = light();
+    light.lamp = [0.8, 0., 0.58];
+    light.lamp_radius = 2.;
+    light.sunlight = [0.; 3];
+    light.emission = [3., 1., 0.];
+    let mut blade = quad([0., 0., 0.5], 0.3, [0.6; 3], 4.);
+    let mid = (16 * 33 + 16) * 4;
+    let open = stage.capture(&Frame {
+        light,
+        actors: &blade,
+        overlay: &[],
+    })?[mid];
+    blade.extend(quad([0.40, 0., 0.54], 0.14, [0.; 3], 0.));
+    let shaded = stage.capture(&Frame {
+        light,
+        actors: &blade,
+        overlay: &[],
+    })?[mid];
+    assert_eq!(stage.finish()?, 0);
+    println!("Grazing blade {open} and {shaded}");
+    // The unoccluded wrapped term at dot = -0.08 / length(to_lamp).
+    let r2 = 0.8f32.powi(2) + 0.08f32.powi(2);
+    let lamp = 3. * (1. - r2 / 4.).powi(2) * (0.2 - 0.8 * 0.08 / r2.sqrt());
+    let code = |linear: f32| ((1.055 * linear.powf(1. / 2.4) - 0.055) * 255.).round() as u8;
+    assert!(open.abs_diff(code(0.6 * (0.1 + lamp))) <= 1);
+    assert!(shaded.abs_diff(code(0.6 * 0.1)) <= 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_filters_a_straight_edge_at_maximum_resolution() -> Result<()> {
+    let mut stage = Stage::offscreen(
+        [257, 9],
+        World {
+            vertices: &[],
+            shadow: 512,
+            lamp_shadow: 512,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+    )?;
+    let mut light = light();
+    light.clip[0][0] = 16.;
+    light.lamp = [0.24, 0., 0.06];
+    light.lamp_radius = 2.;
+    light.sunlight = [0.; 3];
+    light.emission = [1.; 3];
+    let mut wall = quad([0., 0., 0.86], 0.42, [0.7; 3], 0.);
+    wall.extend(quad([0.24, 0., 0.46], 0.12, [0.; 3], 0.));
+    let pixels = stage.capture(&Frame {
+        light,
+        actors: &wall,
+        overlay: &[],
+    })?;
+    let line = (0..257)
+        .map(|i| pixels[(4 * 257 + i) * 4])
+        .collect::<Vec<_>>();
+    let (a, b) = (line[0], line[256]);
+    assert!(a > 160 && b < 80);
+    let mut longest = 0;
+    let mut run = 0;
+    for pair in line.windows(2) {
+        if pair[0] > b + 5 && pair[0] < a - 5 && pair[0] == pair[1] {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    assert_eq!(stage.finish()?, 0);
+    println!("Filtered edge {a} to {b}, longest flat run {longest}");
+    assert!(longest < 8);
     Ok(())
 }

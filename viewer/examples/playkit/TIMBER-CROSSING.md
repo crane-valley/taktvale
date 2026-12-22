@@ -20,6 +20,9 @@ Keep an untouched copy if you plan to edit the JSON files.
 - **Hearth Photo.cmd** writes a new `Glow-*.png` with 4× MSAA.
   Leave `samples` at 1 in the scene files for lighter interactive play.
   Set it to 4 to smooth outlines in play on compatible hardware.
+  The fire and door lantern cast shadows at dusk. Set
+  `lamp_shadow_size` to 0 in a copy of `dusk.json` for a lighter view.
+  Use 128, 256 or 512 to select the resolution of each face.
 
 All Hearth shortcuts use `hearth.json` and `dusk.json`. Start and Photo
 use `crossing.json` and `scene.json`. Practice uses `scene.json`.
@@ -39,8 +42,8 @@ guest to manual after tick 60 and pressing T when the fire goes out.
 Restore the fire before the cold timer runs out.
 
 The background window releases held controls and follows live turns
-at up to 5 FPS. Minimize it to stop drawing. Network turns continue. You cannot pause, step, restart or switch
-seats in a party. After the final turn, close each window with Esc
+at up to 5 FPS. Minimize it to stop drawing. Network turns continue.
+You cannot pause, step, restart or switch seats in a party. After the final turn, close each window with Esc
 to save a separate recording. Leaving early can end both sessions.
 Use the `Host-*.json` take for a restart. Both shortcuts require the
 same computer, a free port and a trusted local environment.

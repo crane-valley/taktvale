@@ -53,6 +53,8 @@ pub struct Scene {
     pub lighting: Light,
     pub forest_seed: u32,
     pub shadow_size: u32,
+    #[serde(default)]
+    pub lamp_shadow_size: u32,
     #[serde(default = "single_sample")]
     pub samples: u8,
     pub size: [u32; 2],
@@ -96,7 +98,8 @@ impl Scene {
                 && (180..=4096).contains(&scene.size[1])
                 && (1..=120).contains(&scene.fps)
                 && (1..=120).contains(&scene.turns_per_second)
-                && matches!(scene.shadow_size, 512 | 1024 | 2048),
+                && matches!(scene.shadow_size, 512 | 1024 | 2048)
+                && matches!(scene.lamp_shadow_size, 0 | 128 | 256 | 512),
             "Invalid output, playback rate or shadow size"
         );
         ensure!(

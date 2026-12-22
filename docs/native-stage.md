@@ -18,7 +18,9 @@ accepted actions.
 1. Open `Stage::window` with an owned window handle or
    `Stage::offscreen` with a fixed image size. Supply a `World` with
    immutable triangles, linear background colour and a square shadow
-   side of 512, 1024 or 2048. Create the window at 1–8192 pixels per
+   side of 512, 1024 or 2048. Set `World::lamp_shadow` to 0 for an
+   unshadowed lamp or 128, 256 or 512 for a cube face in pixels.
+   Create the window at 1–8192 pixels per
    axis. Resizing to zero suspends the surface until a nonzero resize.
    Captures allow 1–4096 pixels on each axis.
 2. Supply `Frame` with the visible actors, overlay and `Lighting`.
@@ -48,6 +50,52 @@ corresponding fence completes. A presentation failure ends the session.
 The window path waits for slot reuse, resize and shutdown. Offscreen
 readback also waits for its own submission.
 
+## Local shadows
+
+Use a [depth view for each slice](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_tex2d_array_dsv)
+and one [cube view](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_texcube_srv)
+for shading. Six depth-only draws of a triangle list work without
+geometry shaders or array indexing from the vertex shader. The six
+90° projections share a near plane at 1/48 of the radius and a far
+plane at its full radius. Put the light clear of solid geometry.
+Unlit triangles can represent flames, lantern glass and markers.
+They do not cast a lamp shadow. Keep the material constant across
+a triangle. At a grazing angle a thin blade of grass can receive
+some light on its back. Point the normal offset toward the lamp on
+both sides, as for the sun.
+
+The first lit frame renders the immutable world and saves all six
+faces before drawing any actors. As long as the position and radius
+match, [copy the saved depth](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copyresource)
+back and draw the current moving geometry. This combines both sets of
+blockers before filtering. Camera changes, animation, changes of light
+intensity and temporary darkness preserve the cache. Moving the light
+or changing its radius replaces it. A single direct queue orders
+writes and copies. The map stays at one sample across window resizes.
+A stage without world triangles only clears and draws the actors.
+
+| Face width | Working and saved D32 depth, before allocation overhead |
+| ---: | ---: |
+| 128 | 0.75 MiB |
+| 256 | 3 MiB |
+| 512 | 12 MiB |
+
+A width of zero omits both maps and the lamp depth pipeline. For a
+disabled map or a light with zero emission, the frame binds a null
+cube view and skips the pass. For an active shadow, sample a disk on
+the receiver plane with twelve fixed directions. Derive comparison
+depth from the major axis of each direction, including over face
+edges. [Filtered depth comparisons](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-to-samplecmp)
+smooth the result. A grid trial repeated grass silhouettes in rows.
+The spiral pattern spreads the steps without a moving noise pattern.
+The filter width increases with distance. This is an approximation
+with a fixed angular size. Very thin contacts can still leak light.
+
+The water layer uses short moving highlights that fade when their
+estimated pixel span becomes too small. It projects a horizontal
+plane through the supplied camera rows. It does not need a previous
+frame or a height texture.
+
 ## Coverage and GPU intervals
 
 Use `Stage::window_sampled` or `Stage::offscreen_sampled` with
@@ -68,10 +116,12 @@ Budget an additional 28 bytes per pixel for the colour surface and
 three extra depth samples, about 24.6 MiB at 720p or 221.5 MiB at
 3840 × 2160 before allocation overhead.
 
-The first three GPU intervals cover sun depth, the lit scene and the overlay
-including the return of the shadow map to depth-write state. The
-overlay interval can contain just this transition. Query `timings()`
-after capture or on retirement in a window. The fourth interval
+Read `shadow_ns` for sun depth and `lamp_ns` for the optional local
+depth pass including any cache copy. The local interval is zero when
+skipped. The lit scene includes both lookups and the return of the
+cube to depth-write state. The overlay includes the return of the sun
+map to depth-write state, even when there is no UI. Query `timings()`
+after capture or on retirement in a window. The final interval
 `resolve_ns` includes the colour transitions and average, and is zero
 for one sample. `Stage::measure` submits a synchronous offscreen frame
 and returns these intervals without reading back colour. It waits for
@@ -92,7 +142,7 @@ cargo tree --frozen --manifest-path $Rhi --features stage
 cargo test --frozen --release --manifest-path $Rhi --features stage -- stage:: --include-ignored --test-threads=1
 ```
 
-The build compiles seven HLSL entry points with the selected
+The build compiles eight HLSL entry points with the selected
 [DXC](https://github.com/microsoft/DirectXShaderCompiler) before
 launch. `stage::SHADER_MANIFEST` identifies the SDK, flags, build
 inputs, source and DXIL. It carries a BLAKE3-256 identity for the
@@ -120,5 +170,16 @@ one direction. The test now expects about 99 in both directions for
 the world and overlay and alternates measurement and capture across
 slot reuse.
 
-This path uses one directional shadow map and an opaque mesh pass. Temporal reconstruction, textures, material
-graphs and migration of the existing samples remain separate work.
+The lamp tests check all faces and two face boundaries on a 41 × 41
+target. A blocker away from the centre of the camera must shade the
+centre receiver. Emissive geometry in the same place must leave it
+unchanged. The four-sample case moves an actor into and out of a lit
+region, tests a light move, dark interval and radius change, and
+checks identical pixels after reusing the static depth. A grazing leaf
+gave red code 122 before correcting the normal offset. The corrected
+value was 127, matching the unoccluded lighting equation. Adding a
+blocker gave 69. Another test scans a straight shadow edge at a face
+width of 512 to catch long constant steps. It covers one orientation.
+
+Temporal reconstruction, material textures, material graphs and
+migration of the other samples remain separate work.

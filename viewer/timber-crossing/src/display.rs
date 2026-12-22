@@ -38,6 +38,7 @@ fn world<'a>(mesh: &'a Mesh, scene: &Scene) -> World<'a> {
     World {
         vertices: &mesh.data,
         shadow: scene.shadow_size,
+        lamp_shadow: scene.lamp_shadow_size,
         background: scene.lighting.mist,
     }
 }
@@ -80,9 +81,9 @@ fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
 }
 
 fn intervals(t: Timings) -> Value {
-    let total = t.shadow_ns + t.scene_ns + t.overlay_ns + t.resolve_ns;
+    let total = t.shadow_ns + t.lamp_ns + t.scene_ns + t.overlay_ns + t.resolve_ns;
     json!({"submission":t.submission,"total_ns":total,
-        "shadow_ns":t.shadow_ns,"scene_ns":t.scene_ns,"overlay_ns":t.overlay_ns,"resolve_ns":t.resolve_ns})
+        "shadow_ns":t.shadow_ns,"lamp_ns":t.lamp_ns,"scene_ns":t.scene_ns,"overlay_ns":t.overlay_ns,"resolve_ns":t.resolve_ns})
 }
 
 fn finish(stage: &mut Stage, config: &Launch) -> Result<Value> {
