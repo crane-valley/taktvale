@@ -45,6 +45,7 @@ pub(crate) enum Pass {
 pub(crate) struct Pipeline {
     pub(crate) root: ID3D12RootSignature,
     pub(crate) state: ID3D12PipelineState,
+    pub(crate) remaining_samples: Option<ID3D12PipelineState>,
     pub(crate) bindings: Bindings,
 }
 
@@ -119,6 +120,16 @@ impl Pipeline {
         output: DXGI_FORMAT,
         tile_anisotropy: u32,
     ) -> Result<Self> {
+        Self::for_scene(device, pass, output, tile_anisotropy, false)
+    }
+
+    pub(crate) fn for_scene(
+        device: &ID3D12Device,
+        pass: Pass,
+        output: DXGI_FORMAT,
+        tile_anisotropy: u32,
+        split_particles: bool,
+    ) -> Result<Self> {
         ensure!(
             (1..=16).contains(&tile_anisotropy),
             "Invalid forest tile anisotropy"
@@ -136,14 +147,27 @@ impl Pipeline {
             draw.is_some_and(|draw| matches!(draw.vertex, "model" | "moving_model")),
         )
         .with_context(|| format!("{pass:?} root signature"))?;
+        let mut remaining_samples = None;
         let state = match draw {
-            Some(draw) => graphics(device, &root, draw),
+            Some(draw) if pass == Pass::Embers && split_particles => {
+                // Keep the same shader, depth test and per-sample blend order.
+                // The two disjoint masks cover each of the four samples once.
+                const {
+                    assert!(MSAA == 4);
+                }
+                remaining_samples = Some(
+                    graphics(device, &root, draw, 0b1100).context("Second particle sample pair")?,
+                );
+                graphics(device, &root, draw, 0b0011)
+            }
+            Some(draw) => graphics(device, &root, draw, u32::MAX),
             None => simulate(device, &root),
         }
         .with_context(|| format!("{pass:?} pipeline state"))?;
         Ok(Self {
             root,
             state,
+            remaining_samples,
             bindings,
         })
     }
@@ -193,6 +217,7 @@ fn graphics(
     device: &ID3D12Device,
     root: &ID3D12RootSignature,
     draw: Draw,
+    sample_mask: u32,
 ) -> windows::core::Result<ID3D12PipelineState> {
     let stencil = D3D12_DEPTH_STENCILOP_DESC {
         StencilFailOp: D3D12_STENCIL_OP_KEEP,
@@ -213,7 +238,7 @@ fn graphics(
         VS: bytecode(draw.vertex),
         PS: draw.pixel.map(bytecode).unwrap_or_default(),
         BlendState: color_blend(draw),
-        SampleMask: u32::MAX,
+        SampleMask: sample_mask,
         RasterizerState: D3D12_RASTERIZER_DESC {
             FillMode: D3D12_FILL_MODE_SOLID,
             CullMode: D3D12_CULL_MODE_NONE,

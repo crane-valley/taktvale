@@ -82,7 +82,9 @@ Full, night and `--temporal off` for Lean. In two comparisons per preset,
 Repeat runs of the same executable also differed by 12 to 25 pixels.
 The largest channel delta was one code in each comparison. The repeat
 differences clustered around the fire. The [earlier fire test](direct-forest.md#inspect-a-command-graph)
-also saw small differences. The source of this variation remains open.
+also saw small differences. A [follow-up test](particle-blending.md)
+found a way to repeat the fire shots on this adapter. It did not
+establish the underlying hardware or driver behavior.
 
 ### Timing limits
 

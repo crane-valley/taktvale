@@ -16,12 +16,27 @@ use winit::window::Window;
 pub(super) struct Selection {
     pub temporal: Option<bool>,
     pub indirect: Option<bool>,
+    pub split_particles: Option<bool>,
     #[cfg(not(fir_creek_standalone))]
     pub reference: backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub native: Option<taktvale_d3d12::Validation>,
 }
 impl Selection {
+    pub fn with_particle_blend(mut self, split: Option<bool>) -> Result<Self> {
+        if split == Some(true) {
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            ensure!(
+                self.native.is_some(),
+                "Split particle blending requires --backend native"
+            );
+            #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+            anyhow::bail!("Split particle blending requires native D3D12");
+        }
+        self.split_particles = split;
+        Ok(self)
+    }
+
     pub fn with_draws(mut self, indirect: Option<bool>) -> Result<Self> {
         if indirect == Some(true) {
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
@@ -72,6 +87,7 @@ impl Selection {
                     reference: Default::default(),
                     native: Some(mode),
                     indirect: None,
+                    split_particles: None,
                     temporal: None,
                 });
             }
@@ -89,6 +105,7 @@ impl Selection {
             Ok(Self {
                 reference: backend::Selection::parse(name, dxc)?,
                 indirect: None,
+                split_particles: None,
                 temporal: None,
                 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
                 native: None,
@@ -308,6 +325,30 @@ mod tests {
             assert!(Selection::parse(Some(name), None, None).is_err());
         }
         assert!(Selection::parse(None, Some("dxc"), None).is_err());
+    }
+
+    #[test]
+    fn particle_blend_does_not_switch_the_selected_renderer() {
+        let base = || Selection::parse(None, None, None).unwrap();
+        assert_eq!(base().split_particles, None);
+        assert_eq!(
+            base()
+                .with_particle_blend(Some(false))
+                .unwrap()
+                .split_particles,
+            Some(false)
+        );
+        #[cfg(not(fir_creek_standalone))]
+        assert!(base().with_particle_blend(Some(true)).is_err());
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        assert_eq!(
+            Selection::parse(Some("native"), None, None)
+                .unwrap()
+                .with_particle_blend(Some(true))
+                .unwrap()
+                .split_particles,
+            Some(true)
+        );
     }
 
     #[test]

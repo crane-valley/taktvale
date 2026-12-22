@@ -158,36 +158,33 @@ fn row(dir: &Path, item: &Evidence, size: [u32; 2]) -> Result<Vec<u8>> {
     capture::read_pixels(&path, &json!(item.pixels), size)
 }
 impl Report {
-    fn indirect(&self) -> Result<bool> {
-        let Some(mode) = self.renderer.as_ref().and_then(|r| r.get("draws")) else {
+    fn native_mode(&self, field: &str, expected: &str) -> Result<bool> {
+        let Some(renderer) = self.renderer.as_ref() else {
+            return Ok(false);
+        };
+        let Some(mode) = renderer.get(field) else {
             return Ok(false);
         };
         ensure!(
-            mode == "indirect-v1"
-                && self
-                    .renderer
-                    .as_ref()
-                    .and_then(|r| r.get("implementation"))
+            mode == expected
+                && renderer
+                    .get("implementation")
                     .is_some_and(|v| v == "taktvale-d3d12"),
-            "Invalid indirect renderer record"
+            "Invalid {field} renderer record"
         );
         Ok(true)
     }
 
+    fn indirect(&self) -> Result<bool> {
+        self.native_mode("draws", "indirect-v1")
+    }
+
+    fn split_particles(&self) -> Result<bool> {
+        self.native_mode("particle_blend", "split-4x-v1")
+    }
+
     fn history(&self) -> Result<bool> {
-        let Some(mode) = self.renderer.as_ref().and_then(|r| r.get("temporal")) else {
-            return Ok(false);
-        };
-        ensure!(
-            mode == "wind-v1"
-                && self
-                    .renderer
-                    .as_ref()
-                    .and_then(|r| r.get("implementation"))
-                    .is_some_and(|v| v == "taktvale-d3d12"),
-            "Invalid temporal renderer record"
-        );
-        Ok(true)
+        self.native_mode("temporal", "wind-v1")
     }
 
     fn markdown(&self, changed: Option<usize>) -> String {
@@ -241,6 +238,7 @@ impl Report {
         );
         ensure!(look::verify(dir, &report.look)?, "Missing look");
         report.indirect()?;
+        report.split_particles()?;
         report.plan.check_history(report.history()?)?;
         same_schedule(&report.frames, &report.plan.schedule(&scene, report.size)?)?;
         let mut images = 0;
@@ -284,6 +282,11 @@ pub fn retake(
     let (before, original) = Report::read(from)?;
     let backend = if backend.indirect.is_none() && before.indirect()? {
         backend.with_draws(Some(true))?
+    } else {
+        backend
+    };
+    let backend = if backend.split_particles.is_none() && before.split_particles()? {
+        backend.with_particle_blend(Some(true))?
     } else {
         backend
     };
@@ -444,7 +447,7 @@ mod tests {
         assert!(same_schedule(&frames, &moved).is_err());
     }
     #[test]
-    fn indirect_retake_requires_a_known_native_mode() -> Result<()> {
+    fn retake_requires_known_native_modes() -> Result<()> {
         let mut r = Report {
             version: 1,
             size: [1280, 720],
@@ -459,7 +462,22 @@ mod tests {
             frames: vec![],
         };
         assert!(!r.indirect()?);
+        assert!(!r.split_particles()?);
+        r.renderer = Some(
+            json!({"implementation":"taktvale-d3d12","particle_blend":"split-4x-v1","draws":"indirect-v1","temporal":"wind-v1"}),
+        );
+        assert!(r.split_particles()? && r.indirect()? && r.history()?);
+        for invalid in [
+            json!({"particle_blend":"split-4x-v1"}),
+            json!({"implementation":"wgpu","particle_blend":"split-4x-v1"}),
+            json!({"implementation":"taktvale-d3d12","particle_blend":"split-4x-v2"}),
+            json!({"implementation":"taktvale-d3d12","particle_blend":null}),
+        ] {
+            r.renderer = Some(invalid);
+            assert!(r.split_particles().is_err());
+        }
         r.renderer = Some(json!({"implementation":"taktvale-d3d12"}));
+        assert!(!r.split_particles()?);
         assert!(!r.indirect()?);
         r.renderer = Some(json!({"implementation":"taktvale-d3d12","draws":"indirect-v1"}));
         assert!(r.indirect()?);

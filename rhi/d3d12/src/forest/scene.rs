@@ -7,6 +7,8 @@ mod graph;
 mod history;
 #[cfg(test)]
 mod normal_tests;
+#[cfg(test)]
+mod particle_tests;
 mod tables;
 mod targets;
 mod trace;
@@ -175,6 +177,7 @@ pub struct Upload {
     temporal: bool,
     streaming: bool,
     use_indirect: bool,
+    split_particles: bool,
 }
 
 impl Upload {
@@ -193,6 +196,7 @@ impl Upload {
             temporal: false,
             streaming: false,
             use_indirect: false,
+            split_particles: false,
         })
     }
 
@@ -204,6 +208,11 @@ impl Upload {
     /// Select CPU-built ExecuteIndirect batches before opening the scene.
     pub fn enable_indirect(&mut self, on: bool) {
         self.use_indirect = on;
+    }
+
+    /// Blend sprites twice with disjoint sample masks for repeat comparisons.
+    pub fn split_particle_samples(&mut self, on: bool) {
+        self.split_particles = on;
     }
 
     pub fn enable_history(&mut self, on: bool) {
@@ -287,7 +296,7 @@ impl Upload {
             .transpose()?;
         let assets = std::mem::take(&mut *self.inner.resources);
         let start = Instant::now();
-        let programs = pipelines(device, !lean, self.temporal, format)?;
+        let programs = pipelines(device, !lean, self.temporal, self.split_particles, format)?;
         let accumulate = self
             .temporal
             .then(|| Pipeline::new(device, Pass::Accumulate, format, 2))
@@ -365,7 +374,8 @@ impl Creek {
         Ok(json!({
             "adapter":self.0.platform.describe()?,
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
-            "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some()),
+            "pipeline_us":s.pipeline_us, "pipelines":s.programs.len()+usize::from(s.accumulate.is_some())
+                +usize::from(s.programs[Pass::Embers as usize].remaining_samples.is_some()),
             "mesh_upload_arena_bytes":s.pages.arena_bytes(),
             "mesh_default_reserve_bytes":s.pages.default_bytes(),
             "history_bytes":if s.accumulate.is_some(){u64::from(s.targets.size[0])*u64::from(s.targets.size[1])*32+32768}else{0},
@@ -566,6 +576,42 @@ impl Creek {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn scene_camera() -> Vec<u8> {
+        let mut camera = [[0f32; 4]; 27];
+        camera[0] = [0., 3., 0., 1.];
+        camera[1][0] = 1.;
+        camera[2][1] = 1.;
+        camera[3][2] = 1.;
+        camera[5] = [0.8, 0., -0.6, 2.];
+        camera[6] = [1., 1., 0.1, 100.];
+        camera[8] = [1., 0., 1., 0.];
+        camera[12][1] = 1.;
+        camera[26][2] = 1.;
+        camera
+            .into_iter()
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect()
+    }
+
+    pub(super) fn offscreen(upload: Upload) -> Result<Creek> {
+        let image = || Image {
+            size: [1, 1],
+            mips: 1,
+            data: &[255; 4],
+        };
+        upload.offscreen(
+            [32, 32],
+            true,
+            Image {
+                data: &[0; 4],
+                ..image()
+            },
+            image(),
+        )
+    }
+
     #[test]
     fn transfer_intervals_are_separate_from_the_render_total() -> Result<()> {
         let row = MeasuredFrame::from_intervals(7, &[101, 102, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])?;

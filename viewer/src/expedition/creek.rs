@@ -45,6 +45,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
     let mut validation = None;
     let mut temporal = None;
     let mut indirect = None;
+    let mut split_particles = None;
     let mut dxc = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
@@ -54,6 +55,13 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     "off" => false,
                     _ => bail!("Choose --temporal wind or off"),
                 })
+            }
+            "--particle-blend" if split_particles.is_none() => {
+                split_particles = Some(match v.as_str() {
+                    "standard" => false,
+                    "split" => true,
+                    _ => bail!("Choose --particle-blend standard or split"),
+                });
             }
             "--draws" if indirect.is_none() => {
                 indirect = Some(match v.as_str() {
@@ -122,7 +130,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
         "Use --temporal with play, tour, trace, workload, graph, clip or retake"
     );
     ensure!(
-        indirect.is_none()
+        (indirect.is_none() && split_particles.is_none())
             || matches!(
                 op,
                 "play"
@@ -137,7 +145,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     | "graph"
                     | "workload"
             ),
-        "Use --draws only with a rendering command"
+        "Use --draws and --particle-blend only with a rendering command"
     );
     ensure!(
         indirect != Some(true) || !matches!(op, "workload" | "graph"),
@@ -145,7 +153,8 @@ pub fn run(mut args: &[String]) -> Result<()> {
     );
     let backend = Selection::parse(backend, dxc, validation)?
         .with_history(temporal)?
-        .with_draws(indirect)?;
+        .with_draws(indirect)?
+        .with_particle_blend(split_particles)?;
     ensure!(
         omit.is_none() || matches!(op, "trace" | "graph"),
         "Use --omit with trace or graph"
@@ -312,7 +321,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {
@@ -338,6 +347,8 @@ fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool) -> Mesh {
         creek_streaming: _streaming,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_indirect: backend.indirect.unwrap_or(false),
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        creek_split_particles: backend.split_particles.unwrap_or(false),
         ..Default::default()
     }
 }

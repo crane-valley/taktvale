@@ -202,6 +202,10 @@ from 8.853 to 8.670 ms. Lean walk went from 3.295 to 3.287 ms and its
 CPU frame p99 from 4.531 to 4.400 ms. These measurements bound the
 observed differences in this run on one adapter.
 
+For the cost of repeating the particle draw with two sample masks,
+see [particle blending](particle-blending.md#cost). Keep this setting
+fixed when comparing geometry or shader changes.
+
 ## Ordered indirect draws
 
 Use the [dedicated Windows player](direct-forest.md#dedicated-player)

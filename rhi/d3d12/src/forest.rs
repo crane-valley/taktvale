@@ -54,6 +54,7 @@ fn pipelines(
     device: &ID3D12Device,
     full: bool,
     temporal: bool,
+    split_particles: bool,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
 ) -> Result<Vec<Pipeline>> {
     let mut programs = Vec::with_capacity(PROGRAMS.len() + 1);
@@ -68,11 +69,12 @@ fn pipelines(
             Pass::Plants if temporal => Pass::TrackPlants,
             _ => pass,
         };
-        programs.push(Pipeline::new(
+        programs.push(Pipeline::for_scene(
             device,
             pass,
             format,
             if full { 8 } else { 2 },
+            split_particles,
         )?);
     }
     if full {
@@ -83,7 +85,7 @@ fn pipelines(
 
 pub(crate) fn validate_pipelines(platform: &Platform) -> Result<Value> {
     let start = Instant::now();
-    let programs = pipelines(&platform.device, true, false, OUTPUT).inspect_err(|_| {
+    let programs = pipelines(&platform.device, true, false, false, OUTPUT).inspect_err(|_| {
         if let Err(e) = platform.check_messages() {
             eprintln!("{e:#}");
         }

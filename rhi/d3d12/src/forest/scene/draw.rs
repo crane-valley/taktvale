@@ -585,6 +585,15 @@ impl ContextState<'_> {
                     trace.draw();
                 }
                 list.DrawInstanced(6, sprites, 0, 0);
+                if let Some(state) = &p.remaining_samples {
+                    // Only the PSO sample mask changes. All descriptors and
+                    // the root signature stay bound until both draws finish.
+                    list.SetPipelineState(state);
+                    if let Some((trace, _)) = self.trace {
+                        trace.draw();
+                    }
+                    list.DrawInstanced(6, sprites, 0, 0);
+                }
             }
         }
         self.trace_pass(

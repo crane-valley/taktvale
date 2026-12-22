@@ -30,6 +30,9 @@ An explicit `--backend native` works too. It rejects other backends and
 runtime `--dxc` overrides. It supports `creek`, `look`, `trees`, `cover`,
 `effects` and `wind`. Use the [capture workflow](fir-creek.md#photograph-retake-and-check)
 with the same JSON files for offline changes, albums and clips.
+For repeat image comparisons around fire, try
+[split particle blending](particle-blending.md). It costs an extra draw
+when particles are present. The default stays on the faster single draw.
 
 For a quick edit, start with `creek validate`. To check framing, take a
 single `--size hd` shot. For interactive debugging, use

@@ -79,24 +79,6 @@ fn shared_flat_normals_preserve_layers_distinct_mips_and_source_bytes() -> Resul
     Ok(())
 }
 
-fn scene_camera() -> Vec<u8> {
-    let mut camera = [[0f32; 4]; 27];
-    camera[0] = [0., 3., 0., 1.];
-    camera[1][0] = 1.;
-    camera[2][1] = 1.;
-    camera[3][2] = 1.;
-    camera[5] = [0.8, 0., -0.6, 2.];
-    camera[6] = [1., 1., 0.1, 100.];
-    camera[8] = [1., 0., 1., 0.];
-    camera[12][1] = 1.;
-    camera[26][2] = 1.;
-    camera
-        .into_iter()
-        .flatten()
-        .flat_map(f32::to_le_bytes)
-        .collect()
-}
-
 fn triangle() -> Arc<Vec<u8>> {
     let mut page = vec![];
     // The UV scale forces minification to the final mip in the centre.
@@ -113,20 +95,7 @@ fn triangle() -> Arc<Vec<u8>> {
 #[test]
 #[ignore = "run with Windows Graphics Tools on the software adapter"]
 fn bound_shared_normal_matches_an_equivalent_full_mip_chain() -> Result<()> {
-    let image = || Image {
-        size: [1, 1],
-        mips: 1,
-        data: &[255; 4],
-    };
-    let mut creek = upload_surfaces()?.offscreen(
-        [32, 32],
-        true,
-        Image {
-            data: &[0; 4],
-            ..image()
-        },
-        image(),
-    )?;
+    let mut creek = tests::offscreen(upload_surfaces()?)?;
     let page = triangle();
     let instances: Vec<u8> = [
         1., 0., 0., 0., 0., 1., 0., 3., 0., 0., 1., 0., 1., 1., 1., 2.,
@@ -134,7 +103,7 @@ fn bound_shared_normal_matches_an_equivalent_full_mip_chain() -> Result<()> {
     .into_iter()
     .flat_map(f32::to_le_bytes)
     .collect();
-    let cameras = vec![scene_camera(); CAMERAS];
+    let cameras = vec![tests::scene_camera(); CAMERAS];
     let mut capture = |material: &str, first: bool| -> Result<Vec<u8>> {
         let draw = MeshDraw {
             key: 8,
