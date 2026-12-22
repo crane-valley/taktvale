@@ -84,7 +84,7 @@ fn attach(game: &Session, stage: Stage) -> Result<Stage> {
 
 fn ground(game: &Session) -> Result<Mesh> {
     let mut mesh = if game.scene.expedition {
-        arena::expedition(&game.take.tape.mission)?
+        arena::expedition(&game.take.local().mission)?
     } else {
         arena::court()
     };
@@ -312,10 +312,10 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
         ));
     }
     report["renderer"] = finish(&mut stage)?;
-    report["tape_sha256"] = json!(digest(&serde_json::to_vec(&game.take.tape)?));
+    report["tape_sha256"] = json!(digest(&serde_json::to_vec(&game.take.recording)?));
     publish(
         &dir.join("save.json"),
-        &serde_json::to_vec(&game.take.tape)?,
+        &serde_json::to_vec(&game.take.recording)?,
     )?;
     publish(
         &dir.join("scene.json"),

@@ -666,6 +666,10 @@ then reports an error. Inspect `end.finished` before checking rewards.
 
 ### Use a dedicated host
 
+For a [placed expedition](bellback-world.md), pass the same world
+checkpoint with `--save` on the entry and guest commands. The player
+preserves the placement through the fight and the trip home.
+
 Write the court entry for the [headless server](emberford-party.md#use-a-dedicated-server).
 The server owns no player slot. Launch both guests after the server starts.
 

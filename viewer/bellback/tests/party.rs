@@ -10,7 +10,7 @@ use std::{
 };
 use taktvale_action::frontier::{
     Button, Save,
-    crew::{Host, Log},
+    crew::{Host, Placement, Recording},
 };
 
 const EXE: &str = env!("CARGO_BIN_EXE_taktvale-bellback");
@@ -29,7 +29,7 @@ impl Drop for Process {
         let _ = self.0.wait();
     }
 }
-fn client(smoke: bool) {
+fn client(smoke: bool, placed: bool) {
     let id = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
@@ -46,7 +46,19 @@ fn client(smoke: bool) {
     let occupied = Command::new(EXE).arg("entry").arg(&entry).output().unwrap();
     assert!(!occupied.status.success());
     assert_eq!(fs::read(&entry).unwrap(), data);
-    let mut server = Host::bind(Log::restore(&prefix).unwrap(), 0, 2, true).unwrap();
+    let record = if placed {
+        use taktvale_action::space3::{Position, WorldAnchor, WorldTick};
+        let mapping = Placement {
+            anchor: WorldAnchor::new(Position::new([4_096_000_000, -1, -4_096_000_000]).unwrap()),
+            first_tick: WorldTick((1_u64 << 53) - 922),
+        };
+        let placed = Recording::capture(prefix.verify().unwrap(), Some(mapping)).unwrap();
+        fs::write(&entry, serde_json::to_vec(&placed).unwrap()).unwrap();
+        placed
+    } else {
+        Recording::Local(prefix)
+    };
+    let mut server = Host::bind(record.restore().unwrap(), 0, 2, true).unwrap();
     for _ in 0..11 {
         server.advance(None).unwrap();
     }
@@ -108,18 +120,35 @@ fn client(smoke: bool) {
         assert_eq!(report["display"]["renderer"]["warnings"], 0);
         assert!((1..=6).contains(&report["display"]["frames"].as_u64().unwrap()));
     }
+    let checkpoint = server.log().recording().unwrap();
     assert_eq!(
         fs::read(dir.0.join("joined.json")).unwrap(),
-        serde_json::to_vec(&server.log().save()).unwrap()
+        serde_json::to_vec(&checkpoint).unwrap()
     );
+    match checkpoint {
+        Recording::Placed(world) => {
+            assert_eq!(report["world"], world.summary());
+            assert_eq!(
+                report["world"]["world_tick"],
+                ((1_u64 << 53) + 26).to_string()
+            );
+        }
+        Recording::Local(_) => assert!(report.get("world").is_none()),
+    }
 }
 #[test]
 fn join_a_running_session_and_publish_the_same_prefix() {
-    client(false);
+    client(false, false);
+}
+
+#[test]
+fn join_a_distant_party_and_retain_the_exact_world_tick() {
+    client(false, true);
 }
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires a Windows desktop session and the D3D12 debug layer"]
 fn window_catches_up_before_its_first_input() {
-    client(true);
+    client(true, false);
+    client(true, true);
 }

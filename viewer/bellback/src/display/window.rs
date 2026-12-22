@@ -3,7 +3,7 @@ use super::link::{Link, Notice};
 use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, pose, sample, world};
 use crate::{
     Camera, Mode,
-    branch::{self, Control},
+    branch::Control,
     hud,
     pacing::{self, Pacer, Wake},
     party::Job,
@@ -62,7 +62,7 @@ impl<'a> Player<'a> {
         smoke: bool,
     ) -> Result<Self> {
         let (first, last) = if session.scene.expedition {
-            (0, session.take.tape.tick)
+            (0, session.take.local().tick)
         } else {
             (
                 session
@@ -683,7 +683,6 @@ pub(crate) fn takeover(
     smoke: bool,
 ) -> Result<Value> {
     use std::fs::File;
-    use taktvale_action::frontier::Stage as Phase;
     let (out, where_from) = args.split_last().context("Expected a new save path")?;
     let resume = game.take.opening(true).map(|at| at.to_string());
     let start = where_from.first().map(String::as_str).or(resume.as_deref());
@@ -697,11 +696,7 @@ pub(crate) fn takeover(
         .as_mut()
         .context("Expected a controlled seat")?;
     let left_at = player.tape.boundary();
-    if !game.scene.expedition && player.tape.trip.game().state().stage == Phase::Return {
-        control.complete(&mut player.tape)?;
-    }
-    let (mut report, data) = control.result(&game.take, &player.tape)?;
-    branch::write(&mut file, &data)?;
+    let mut report = control.save_live(&game.take, &mut player.tape, &mut file)?;
     run?;
     if let Some(error) = player.error {
         return Err(error);

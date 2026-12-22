@@ -1,3 +1,5 @@
+mod world;
+
 use super::*;
 use take::Event;
 
@@ -87,7 +89,7 @@ fn an_interrupted_take_cannot_request_a_future_event_or_mask_a_changed_lane() ->
             .resolve(&partial.marks)
             .is_none()
     );
-    let mut bad = partial.tape;
+    let mut bad = partial.local().clone();
     bad.lanes[0].replace_range(939..940, "-");
     assert!(Take::index(bad).is_err());
     Ok(())
@@ -135,7 +137,7 @@ fn road() -> Result<Session> {
 fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> {
     let course = road()?;
     let isolated = Take::load(&Source::Sample)?;
-    assert_eq!(isolated.tape, course.take.tape);
+    assert_eq!(isolated.recording, course.take.recording);
     assert!(isolated.marks.at(Event::Gather).is_none());
     let marks = &course.take.marks;
     for (at, when) in [
@@ -181,7 +183,7 @@ fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> 
         assert_eq!(record["expedition"]["party"].as_array().unwrap().len(), 4);
         frames.push((t, camera, record, digest(&view.models.data)));
     }
-    assert_eq!(play.trip.save(), course.take.tape);
+    assert_eq!(&play.trip.save(), course.take.local());
     assert!(play.seek(&course.take, 1625).is_err());
     for (t, camera, record, mesh) in frames.into_iter().rev() {
         play.seek(&course.take, t)?;
@@ -222,7 +224,7 @@ fn the_tour_can_stop_before_an_encounter_or_before_its_first_input() -> Result<(
 #[test]
 fn delivery_and_freeze_are_alternative_endings() -> Result<()> {
     use taktvale_action::frontier::{Input, Journal, Stage};
-    let mut mission = road()?.take.tape.mission;
+    let mut mission = road()?.take.local().mission.clone();
     mission.chill_ticks = 15;
     let mut run = Journal::new(mission).map_err(anyhow::Error::msg)?;
     while !run.game().finished() {
@@ -231,11 +233,11 @@ fn delivery_and_freeze_are_alternative_endings() -> Result<()> {
     }
     let partial = Take::scan(run.save(), true)?;
     assert_eq!(partial.stage, Stage::Frozen);
-    assert_eq!(partial.marks.at(Event::Freeze), Some(partial.tape.tick));
+    assert_eq!(partial.marks.at(Event::Freeze), Some(partial.local().tick));
     assert!(partial.marks.at(Event::Delivery).is_none());
     assert!(partial.marks.at(Event::Entry).is_none());
     let mut tape = Playback::new(&partial)?;
-    tape.seek(&partial, partial.tape.tick)?;
+    tape.seek(&partial, partial.local().tick)?;
     assert_eq!(tape.activity.frozen, Some(0));
     assert_eq!(tape.trip.game().state().team[0].warmth, 0);
     Ok(())
@@ -263,7 +265,7 @@ fn expedition_only_focus_needs_a_recorded_action() -> Result<()> {
     session.scene = scene;
     assert_eq!(session.plan()["shots"][0]["status"], "outside_recording");
     assert!(session.camera("trailhead").is_err());
-    let mut too_wide = session.take.tape.mission;
+    let mut too_wide = session.take.local().mission.clone();
     too_wide.spawn[1][0] = too_wide.spawn[0][0] + 161;
     assert!(taktvale_bellback::journey::extents(&too_wide).is_err());
     Ok(())
@@ -323,7 +325,7 @@ fn pickups_follow_confirmed_turns_through_seeks_and_partial_saves() -> Result<()
 fn a_contested_pickup_only_gives_the_successful_traveler_a_parcel() -> Result<()> {
     use taktvale_action::frontier::{Button, Effect, Input, Journal};
     let mut game = road()?;
-    let mut mission = game.take.tape.mission.clone();
+    let mut mission = game.take.local().mission.clone();
     mission.spawn[0] = [2, 14];
     mission.spawn[1] = [4, 14];
     mission.routes[1][0] = mission.routes[0][0].clone();
@@ -398,7 +400,7 @@ fn gear_sources_track_each_success_independently_of_the_camera_seat() -> Result<
             let image = game.prepare(&play, game.scene.camera, game.scene.size)?;
             let hand = image.gestures.iter().find(|g| g.slot == slot).unwrap();
             assert_eq!(hand.site, site);
-            assert_eq!(hand.kind, game.take.tape.mission.land.sites[site].kind);
+            assert_eq!(hand.kind, game.take.local().mission.land.sites[site].kind);
             assert_eq!(hand.acquired, Some(tick));
             let p = hand.item_m.unwrap();
             assert!(p.into_iter().all(f32::is_finite));

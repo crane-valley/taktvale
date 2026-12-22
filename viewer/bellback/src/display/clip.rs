@@ -100,9 +100,9 @@ pub(crate) fn write(game: &Session, plan: &Plan, dir: &Path) -> Result<Value> {
         &dir.join("report.json"),
         &serde_json::to_vec_pretty(&report)?,
     )?;
-    Ok(
-        json!({"version":1,"frames":frames.len(),"fps":plan.report["clip"]["fps"],
+    let mut result = json!({"version":1,"frames":frames.len(),"fps":plan.report["clip"]["fps"],
         "anchor_index":plan.report["anchor_index"],"anchor_boundary":plan.report["anchor_boundary"],
-        "plan_sha256":report["plan_sha256"],"preview":"index.html","report":"report.json"}),
-    )
+        "plan_sha256":report["plan_sha256"],"preview":"index.html","report":"report.json"});
+    crate::take::describe_world(&mut result, &game.take.recording);
+    Ok(result)
 }

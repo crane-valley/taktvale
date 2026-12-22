@@ -12,12 +12,12 @@ use std::{
 };
 use taktvale_action::frontier::{
     Input, Save, Stage,
-    crew::{Log, Turn, stamp},
+    crew::{Log, Placement, Turn},
 };
 use winit::{event_loop::EventLoopProxy, keyboard::KeyCode};
 
 pub(super) enum Notice {
-    Sync(Box<Save>),
+    Sync(Box<Save>, Option<Placement>),
     Row {
         boundary: u32,
         turn: Turn,
@@ -52,7 +52,9 @@ struct Feed {
 }
 impl Observer for Feed {
     fn ready(&mut self, log: &Log) {
-        let _ = self.events.send_event(Notice::Sync(Box::new(log.save())));
+        let _ = self
+            .events
+            .send_event(Notice::Sync(Box::new(log.save()), log.placement()));
     }
     fn command(&mut self, _tick: u32, stage: Stage) -> Option<Input> {
         self.drive.lock().unwrap().next(stage)
@@ -140,9 +142,9 @@ impl Link {
     }
     pub fn update(&mut self, notice: Notice, tape: &mut Playback) -> Result<bool> {
         match notice {
-            Notice::Sync(prefix) => {
+            Notice::Sync(prefix, placement) => {
                 ensure!(
-                    !self.ready && tape.boundary() <= prefix.tick,
+                    !self.ready && tape.placement == placement && tape.boundary() <= prefix.tick,
                     "Unexpected party prefix"
                 );
                 while tape.boundary() < prefix.tick {
@@ -165,10 +167,7 @@ impl Link {
                 );
                 tape.advance(turn.commands)?;
                 if let Some(expected) = expected {
-                    ensure!(
-                        stamp(tape.trip.game()) == expected,
-                        "Local presentation diverged"
-                    );
+                    ensure!(tape.stamp() == expected, "Local presentation diverged");
                 }
                 self.players = turn.players;
             }

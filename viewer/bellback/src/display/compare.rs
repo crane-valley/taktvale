@@ -146,7 +146,7 @@ impl Review<'_> {
             Some(
                 variant
                     .take
-                    .tape
+                    .local()
                     .explain(self.boundary, false)
                     .map_err(anyhow::Error::msg)?,
             )
@@ -241,7 +241,7 @@ pub(crate) fn write(mut game: Session, a: &str, b: &str, dir: &Path) -> Result<V
         "inputs":diff,"anchor":pair.left.at,"milestones":pair.milestones,"left":left,"right":right,"renderer":driver});
     publish(
         &dir.join("source.json"),
-        &serde_json::to_vec(&game.take.tape)?,
+        &serde_json::to_vec(&game.take.recording)?,
     )?;
     publish(
         &dir.join("scene.json"),
