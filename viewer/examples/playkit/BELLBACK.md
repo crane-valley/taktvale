@@ -13,6 +13,8 @@ compiled shaders, mission and four-seat recording. It works offline.
 | `Journey.cmd` | Watch the party from the trailhead through the fight to the handoff. |
 | `Field Album.cmd` | Record the journey. Open `index.html` in the new Trail folder. |
 | `Motion.cmd` | Film the first hit. Open `index.html` in the new Motion folder to step through it. |
+| `Attack.cmd` | Film the first traveler who strikes the guardian. Open the new Attack folder. |
+| `Recoil.cmd` | Film the first traveler who takes a hit. Open the new Recoil folder. |
 | `Guardian.cmd` | Pause just before the guardian sweeps. |
 | `Sweep.cmd` | Film the head turn and bell swing. Open the new Sweep folder. |
 | `Slam.cmd` | Film the rising front legs and landing. Open the new Slam folder. |
@@ -55,6 +57,29 @@ measured from that action. The harvest shot looks back a few inputs
 to show the resource before collection. To inspect a failed attempt,
 change one shot to event `end` with shift 0 and focus `player`. Even a
 save that stopped before the fight has a last recorded boundary.
+
+## Check the weight of a strike
+
+Run Attack and Recoil. Open each new folder's `index.html` and step
+through the action. Anchor selects the strike. In the supplied trip
+the red fighter hits at boundary 964 and the purple fighter takes a
+hit at 1020. Both clips record 60 frames per second. The camera follows
+whoever performed that action in your save.
+
+Open `fighters.json` and reduce `fighter_motion.reaction_percent` to
+zero. Run Recoil again and step four frames past the marker. Compare
+the head and cape against the same feet. To compare the approach to
+contact, change `attack_percent` and rerun Attack. Choose whole numbers
+from 0 through 100. Neither setting changes the damage or the timing.
+
+```powershell
+.\taktvale-bellback.exe --save original.json --scene fighters.json inspect brace
+.\taktvale-bellback.exe --save original.json --scene fighters.json clip-plan attack.json
+```
+
+The `fighter_pose` points are in metres. Use `checks` to see the
+collision volumes. A camera with `focus` set to `event` can also
+follow an accepted `swing`, `dodge` or `jump`.
 
 ## Direct a guardian attack
 

@@ -58,6 +58,28 @@ fn guide_arm(shoulder: V, rest: V, reach: &Reach) -> V {
 
 /// Return the free glove position after fitting the two arm segments.
 pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V {
+    perform(m, pose, action, &Effort::default())
+}
+
+/// Additional motion in world space. Feet stay on their own support when the upper body recoils.
+#[derive(Clone, Copy, Default)]
+pub struct Effort {
+    pub hips: V,
+    pub lean: V,
+    pub twist: f32,
+    pub nod: V,
+    pub gaze: f32,
+    pub lead: V,
+    pub brace: V,
+    pub drag: V,
+    pub relax_blade: f32,
+}
+
+pub fn fight(m: &mut Mesh, pose: &Walker, effort: &Effort) {
+    perform(m, pose, None, effort);
+}
+
+fn perform(m: &mut Mesh, pose: &Walker, action: Option<&Reach>, effort: &Effort) -> V {
     let mut glove = V::default();
     use crate::rig::Draw;
     let Walker {
@@ -81,13 +103,13 @@ pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V 
     let sway = if air { 0.62 } else { sine };
     let breath = (time * 2.8).sin();
     let dip = 0.025 * sway.abs() + swing * 0.047 + lower;
-    let hip = feet + Y * (0.804 - dip + 0.009 * breath);
+    let hip = feet + Y * (0.804 - dip + 0.009 * breath) + effort.hips;
     let mut lean = 0.039 + 0.091 * sway.abs() + 0.23 * swing + 0.8 * lower;
     if let Some(reach) = action {
         lean += reach.lean;
     }
-    let up = (Y + front * lean).unit();
-    let cross = right.offset(0.136 * sway - 0.27 * swing);
+    let up = (Y + front * lean + effort.lean).unit();
+    let cross = right.offset(0.136 * sway - 0.27 * swing + effort.twist);
     let back = cross.cross(up).unit();
     let axes = [up.cross(back), up, back];
     let shades = [cloak, 0x79f6da, 0xf69545];
@@ -95,21 +117,24 @@ pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V 
     let cape = hip + up * 0.434 + back * 0.137;
     let flight = if air { 0.51 } else { 0.18 * gait } + swing * 0.22;
     m.draws.push(Draw::new("mantle", cape, axes, shades).flex(
-        back * (0.061 + flight) + Y * (0.32 * flight + lower * 0.57) + right * (0.117 * sway),
+        back * (0.061 + flight)
+            + Y * (0.32 * flight + lower * 0.57)
+            + right * (0.117 * sway)
+            + effort.drag,
     ));
     let head = hip + up * 0.677 + front * 0.031;
     let mut head_lean = 0.057 + 0.037 * breath + 0.25 * lower;
     if let Some(reach) = action {
         head_lean += reach.lean * 1.35;
     }
-    let nod = (Y + front * head_lean + right * (0.035 * sway)).unit();
-    let side = nod.cross(-front).unit();
+    let nod = (Y + front * head_lean + right * (0.035 * sway) + effort.nod).unit();
+    let side = nod.cross(-front.offset(effort.gaze)).unit();
     let face = [side, nod, side.cross(nod)];
     m.draws.push(Draw::new("mask", head, face, shades));
-    m.draws.push(
-        Draw::new("hat", head - Y * 0.006, face, shades)
-            .flex(right * (0.067 * sway) - front * (0.053 * gait + 0.013 * breath)),
-    );
+    m.draws
+        .push(Draw::new("hat", head - Y * 0.006, face, shades).flex(
+            right * (0.067 * sway) - front * (0.053 * gait + 0.013 * breath) + effort.drag * 0.45,
+        ));
     for side in [-1., 1.] {
         let phase = sway * side;
         let root = hip + right * (0.116 * side);
@@ -121,7 +146,12 @@ pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V 
         let toe = feet
             + right * ((0.139 + 0.17 * lower) * side)
             + Y * (0.119 + lift)
-            + front * (0.271 * phase - side * (0.039 + swing * 0.11 + lower * 0.41));
+            + front * (0.271 * phase - side * (0.039 + swing * 0.11 + lower * 0.41))
+            + if side < 0. && !air {
+                effort.lead
+            } else {
+                V::default()
+            };
         let knee = joint(root, toe, [0.361, 0.35], front + right * (side * 0.27));
         let boot_yaw = yaw - side * (0.107 + lower * 0.29);
         let foot = [X.offset(boot_yaw), Y, Z.offset(boot_yaw)];
@@ -150,6 +180,17 @@ pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V 
             if let Some(action) = action {
                 hand = guide_arm(shoulder, hand, action);
             }
+            if effort.brace != V::default() {
+                hand = guide_arm(
+                    shoulder,
+                    hand,
+                    &Reach {
+                        toward: hand + effort.brace,
+                        weight: 1.,
+                        lean: 0.,
+                    },
+                );
+            }
             glove = hand;
         }
         let elbow = joint(
@@ -173,10 +214,11 @@ pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V 
         m.draws
             .push(Draw::new("glove", hand, [right * side, Y, -front], shades));
         if side > 0. {
-            let blade = blade_tip.map_or_else(
-                || (front * 0.62 + right * 0.45 - Y * 0.45).unit(),
-                |tip| tip - hand,
-            );
+            let rest = || (front * 0.62 + right * 0.45 - Y * 0.45).unit();
+            let mut blade = blade_tip.map_or_else(rest, |tip| tip - hand);
+            if effort.relax_blade > 0. {
+                blade = blade.blend(rest(), effort.relax_blade);
+            }
             if blade.length() > 0.016 {
                 let direction = blade.unit();
                 let flat = (right * 0.61 + Y * 0.79).unit();

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "recoil",
+  "anchor": "event",
+  "fps": 60,
+  "frames_before": 16,
+  "frames_after": 32,
+  "arc_degrees": 10,
+  "distance_change_m": -0.25
+}

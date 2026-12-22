@@ -41,6 +41,13 @@ impl Event {
             Self::Gather | Self::Forge | Self::Fire | Self::Rally | Self::Delivery
         )
     }
+    pub fn fighter(self) -> bool {
+        matches!(
+            self,
+            Self::Swing | Self::Jump | Self::Dodge | Self::Contact | Self::Hurt
+        )
+    }
+
     pub fn trail(self) -> bool {
         self.action()
             || matches!(
@@ -116,6 +123,8 @@ pub struct Marks {
     pub last: Option<u32>,
     #[serde(skip)]
     pub attacks: [Option<u32>; 3],
+    #[serde(skip)]
+    pub subjects: Vec<(Event, u8)>,
 }
 
 impl Marks {
@@ -162,20 +171,28 @@ impl Marks {
                 self.attacks[lane].get_or_insert(t);
             }
         }
-        for start in e.starts.into_iter().flatten() {
-            let event = match start {
-                hunt::Button::Light | hunt::Button::Heavy => &mut self.swing,
-                hunt::Button::Dodge => &mut self.dodge,
-                hunt::Button::Jump => &mut self.jump,
+        for (slot, start) in e.starts.into_iter().enumerate() {
+            let Some(start) = start else { continue };
+            let (event, mark) = match start {
+                hunt::Button::Light | hunt::Button::Heavy => (Event::Swing, &mut self.swing),
+                hunt::Button::Dodge => (Event::Dodge, &mut self.dodge),
+                hunt::Button::Jump => (Event::Jump, &mut self.jump),
                 hunt::Button::Wait => continue,
             };
-            event.get_or_insert(t);
+            if mark.is_none() {
+                *mark = Some(t);
+                self.subjects.push((event, slot as u8));
+            }
         }
         for hit in e.strikes {
-            if hit.target == hunt::ADVERSARY {
-                self.contact.get_or_insert(t);
+            let (event, mark, slot) = if hit.target == hunt::ADVERSARY {
+                (Event::Contact, &mut self.contact, hit.attacker)
             } else {
-                self.hurt.get_or_insert(t);
+                (Event::Hurt, &mut self.hurt, hit.target)
+            };
+            if mark.is_none() {
+                *mark = Some(t);
+                self.subjects.push((event, slot));
             }
         }
         if e.defeat {

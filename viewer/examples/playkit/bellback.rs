@@ -3,7 +3,7 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 22] = [
+const LAUNCH: [(&str, &str); 24] = [
     ("Journey", "watch"),
     ("Hike", "play Trek-%RANDOM%-%RANDOM%.json"),
     ("Hike Host", "host 4259 2 Trek-Host-%RANDOM%-%RANDOM%.json"),
@@ -19,6 +19,8 @@ const LAUNCH: [(&str, &str); 22] = [
         "Harvest Study",
         "compare gather.json harvest.json Harvest-%RANDOM%-%RANDOM%",
     ),
+    ("Attack", "clip attack.json Attack-%RANDOM%-%RANDOM%"),
+    ("Recoil", "clip recoil.json Recoil-%RANDOM%-%RANDOM%"),
     ("Guardian", "watch gather-force"),
     ("Sweep", "clip sweep.json Sweep-%RANDOM%-%RANDOM%"),
     ("Slam", "clip slam.json Slam-%RANDOM%-%RANDOM%"),
@@ -47,6 +49,8 @@ fn script(label: &str, args: &str) -> String {
             "Journey" | "Field Album" | "Harvest Study" | "Motion" | "Gather"
         ) {
         "trail.json"
+    } else if matches!(label, "Attack" | "Recoil") {
+        "fighters.json"
     } else if matches!(label, "Guardian" | "Sweep" | "Slam") {
         "guardian.json"
     } else {
@@ -82,6 +86,9 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "guardian.json",
         "sweep.json",
         "slam.json",
+        "fighters.json",
+        "attack.json",
+        "recoil.json",
         "trail.json",
         "commit.json",
         "evade.json",
@@ -215,6 +222,33 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && delayed["end"]["stage"] == "won",
         "Installed trail takeover diverged"
     );
+    for (shot, boundary, slot) in [("attack", 964, 0), ("recoil", 1020, 3)] {
+        let clip = inspect(
+            "fighters.json",
+            &[
+                "--brief",
+                "cold-signal.json",
+                "clip-plan",
+                &format!("{shot}.json"),
+            ],
+        )?;
+        let pose = inspect(
+            "fighters.json",
+            &["--save", "original.json", "inspect", shot],
+        )?;
+        ensure!(
+            clip["anchor_boundary"] == boundary
+                && clip["subject"]["slot"] == slot
+                && pose["boundary"] == boundary
+                && pose["fighter_pose"]["slot"] == slot
+                && pose["fighter_pose"]["boots_m"]
+                    .as_array()
+                    .is_some_and(|points| points.len() == 2)
+                && pose["fighter_pose"]["head_m"].is_array()
+                && pose["fighter_pose"]["blade_tip_m"].is_array(),
+            "Installed {shot} view missed its subject"
+        );
+    }
     for (shot, boundary, count) in [("sweep", 1020, 76), ("slam", 1230, 52)] {
         let recipe = format!("{shot}.json");
         let clip = inspect(
@@ -330,6 +364,8 @@ mod tests {
                         | "Hike Partner"
                 ) {
                     ".\\taktvale-bellback.exe --scene trail.json "
+                } else if matches!(name, "Attack" | "Recoil") {
+                    ".\\taktvale-bellback.exe --scene fighters.json "
                 } else if matches!(name, "Guardian" | "Sweep" | "Slam") {
                     ".\\taktvale-bellback.exe --scene guardian.json "
                 } else {

@@ -169,6 +169,60 @@ session or a photograph. A new pickup on the same seat supersedes
 the previous one. The pose and parcel are visual feedback. Editing
 them leaves movement, collection range, inventory and the journal intact.
 
+## Follow a fighter through a hit
+
+The [fighters scene](../viewer/bellback/examples/fighters.json) has two
+short studies. The [attack](../viewer/bellback/examples/attack.json) follows
+the first traveler to strike the guardian. The
+[reaction](../viewer/bellback/examples/recoil.json) follows the first one
+to take damage. Try these commands from the extracted kit.
+
+```powershell
+.\taktvale-bellback.exe --save original.json --scene fighters.json inspect attack
+.\taktvale-bellback.exe --save original.json --scene fighters.json inspect brace
+.\taktvale-bellback.exe --save original.json --scene fighters.json clip-plan recoil.json
+.\taktvale-bellback.exe --save original.json --scene fighters.json clip attack.json Cut
+```
+
+Use `focus` set to `event` with `swing`, `dodge`, `jump`, `contact` or
+`hurt`. The first three choose the first accepted action, breaking ties by
+slot. The last two follow the attacker or victim in the first confirmed
+strike of the requested kind, in simulation order. A rejected request or
+a near miss cannot supply the actor. The camera follows that traveler
+through the handles, including frames before the event. The clip plan
+names the boundary and zero-based slot in `subject`. Taking control
+returns the camera to the selected seat.
+
+Both motion strengths default to 100. To isolate a hit, use the same
+recording and camera and change one value in the scene.
+
+```json
+{ "fighter_motion": { "attack_percent": 100, "reaction_percent": 0 } }
+```
+
+Both fields are required if the object is present. Use integers from
+0 to 100. Zero for both restores the previous fighter motion. In the
+court, including this object adds `fighter_pose` to `inspect`. Compare
+the hip, head, boot, grip and blade tip anchors in metres relative to
+the den. These are rigid part transforms before cloth displacement.
+A missing weapon part yields a null anchor. Use `checks` for collision
+and `explain` for actual damage.
+
+A strike loads the hips, plants the lead foot, turns the shoulders
+and follows through. The first and last samples of the authored weapon
+path guide the windup and recovery. During an active input the blade
+still ends at the simulated sample. A hit stores its direction at
+contact. A sweep uses the tangent of the moving hazard, a crash drives
+down and a ripple pushes outward. Knees absorb the drop before the
+head and cape settle. Recent hits soften into the next swing. The
+reaction itself leaves the foot targets in place. It cannot move a
+collider, cancel a move or reduce the recovery time.
+
+Cold Signal records the first strike at boundary 964 and the first
+injury at 1020. Inspect `brace` four inputs after the injury. Compare
+the same frame at different reaction strengths. A different movie
+can put another traveler in either role or finish before the shot.
+
 ## Animate the guardian
 
 Use [guardian.json](../viewer/bellback/examples/guardian.json) to stage the
@@ -613,6 +667,7 @@ The version 1 document has a 16 KiB ceiling. Unknown keys are errors.
 | `leaves`, `sparks` | 0–512 wind-blown leaves and 0–128 tapered sparks per accepted strike. Zero disables each detail. |
 | `lighting` | Sun direction toward the light with positive Y and length 0.5–2. RGB sunlight, sky and ground 0–5, mist 0–1 and fog density 0–0.01. |
 | `camera` | Aim at `court`, `guardian`, `player` or `pair`. Azimuth ±360°, elevation 0–85°, distance 1–40 m, focus height 0.25–7 m, vertical field of view 20–86°. Pair expands the radius with separation. |
+| `fighter_motion` | Optional [fighter controls](#follow-a-fighter-through-a-hit) for attack and reaction strength. |
 | `guardian_motion` | Optional [attack tracks](#animate-the-guardian) for `sweep`, `crash` and `ripple`. |
 | `shots` | 1–16 entries. Unique lowercase IDs start with a letter and allow digits and hyphens up to 28 characters. Each has an event, signed boundary shift within ±3600 and a camera. |
 

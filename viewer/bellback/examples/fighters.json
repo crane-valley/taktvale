@@ -1,0 +1,134 @@
+{
+  "format": 1,
+  "size": [
+    960,
+    540
+  ],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 36,
+  "sparks": 0,
+  "camera": {
+    "focus": "pair",
+    "azimuth": 25,
+    "elevation": 13,
+    "distance": 8.8,
+    "height": 1.64,
+    "fov": 42
+  },
+  "lighting": {
+    "toward_sun": [
+      -0.68,
+      0.47,
+      -0.48
+    ],
+    "sunlight": [
+      2.64,
+      1.65,
+      0.91
+    ],
+    "sky": [
+      0.29,
+      0.41,
+      0.62
+    ],
+    "ground": [
+      0.18,
+      0.12,
+      0.14
+    ],
+    "mist": [
+      0.41,
+      0.45,
+      0.62
+    ],
+    "density": 0.00027
+  },
+  "shots": [
+    {
+      "id": "load",
+      "event": "swing",
+      "shift": 11,
+      "camera": {
+        "focus": "event",
+        "azimuth": -45,
+        "elevation": 8,
+        "distance": 4.8,
+        "height": 1.23,
+        "fov": 36
+      }
+    },
+    {
+      "id": "attack",
+      "event": "contact",
+      "shift": 0,
+      "camera": {
+        "focus": "event",
+        "azimuth": -38,
+        "elevation": 17,
+        "distance": 5.4,
+        "height": 1.46,
+        "fov": 38
+      }
+    },
+    {
+      "id": "drive",
+      "event": "contact",
+      "shift": 12,
+      "camera": {
+        "focus": "event",
+        "azimuth": -51,
+        "elevation": 11,
+        "distance": 6,
+        "height": 1.62,
+        "fov": 39
+      }
+    },
+    {
+      "id": "recoil",
+      "event": "hurt",
+      "shift": 0,
+      "camera": {
+        "focus": "event",
+        "azimuth": 143,
+        "elevation": 12,
+        "distance": 4.25,
+        "height": 1.09,
+        "fov": 34
+      }
+    },
+    {
+      "id": "brace",
+      "event": "hurt",
+      "shift": 4,
+      "camera": {
+        "focus": "event",
+        "azimuth": 143,
+        "elevation": 12,
+        "distance": 4.25,
+        "height": 1.09,
+        "fov": 34
+      }
+    },
+    {
+      "id": "recover",
+      "event": "hurt",
+      "shift": 13,
+      "camera": {
+        "focus": "event",
+        "azimuth": 143,
+        "elevation": 12,
+        "distance": 4.25,
+        "height": 1.09,
+        "fov": 34
+      }
+    }
+  ],
+  "fighter_motion": {
+    "attack_percent": 100,
+    "reaction_percent": 100
+  }
+}

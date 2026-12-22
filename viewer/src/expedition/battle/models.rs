@@ -1,4 +1,4 @@
-use super::{Mode, aim, beast, streak, units};
+use super::{Mode, aim, beast, kinetics, streak, units};
 use crate::{
     actors::{self, Walker},
     math::*,
@@ -19,6 +19,7 @@ pub struct Effect {
     pub target: u8,
     pub colour: u32,
     pub(super) contact: streak::Contact,
+    pub(super) push: V,
 }
 pub(super) fn update(
     h: &Hunt,
@@ -57,6 +58,7 @@ pub(super) fn update(
             colour,
             target: hit.target,
             contact: streak::Contact::new(check),
+            push: kinetics::impulse(h, tick, check),
         });
     }
 }
@@ -93,7 +95,14 @@ impl Encounter {
         );
     }
     pub fn compose(&self, h: &Hunt, slot: usize, mode: Mode, markers: bool) -> Mesh {
-        self.compose_with_pose(h, slot, mode, markers, GuardianPose::default())
+        self.compose_with_pose(
+            h,
+            slot,
+            mode,
+            markers,
+            GuardianPose::default(),
+            kinetics::Style::default(),
+        )
     }
 
     pub fn compose_with_pose(
@@ -103,6 +112,7 @@ impl Encounter {
         mode: Mode,
         markers: bool,
         pose: GuardianPose,
+        style: kinetics::Style,
     ) -> Mesh {
         Team {
             hunt: h,
@@ -111,7 +121,7 @@ impl Encounter {
             effects: &self.effects,
             stride: self.stride,
         }
-        .compose(mode, markers, pose)
+        .compose(mode, markers, pose, style)
     }
 }
 pub(super) fn stride(old: f32, step: f32) -> f32 {
@@ -129,7 +139,13 @@ pub(super) struct Team<'a> {
     pub(super) slot: usize,
 }
 impl Team<'_> {
-    pub(super) fn compose(&self, mode: Mode, markers: bool, pose: GuardianPose) -> Mesh {
+    pub(super) fn compose(
+        &self,
+        mode: Mode,
+        markers: bool,
+        pose: GuardianPose,
+        style: kinetics::Style,
+    ) -> Mesh {
         let mut m = Mesh::default();
         let h = self.hunt;
         let tick = h.state().tick.saturating_sub(1);
@@ -215,26 +231,25 @@ impl Team<'_> {
             if debug {
                 actors::capsule(&mut m, p)
             } else {
-                actors::traveller(
-                    &mut m,
-                    &Walker {
-                        feet: p,
-                        time: tick as f32 / 60.,
-                        lower: if hp == 0 {
-                            0.405
-                        } else if dodge {
-                            0.278
-                        } else {
-                            0.
-                        },
-                        yaw: (-facing.0).atan2(-facing.2),
-                        stride: self.stride[i],
-                        air: member.body.support().is_none(),
-                        cloak: colour,
-                        swing,
-                        blade_tip,
+                let mut body = Walker {
+                    feet: p,
+                    time: tick as f32 / 60.,
+                    lower: if hp == 0 {
+                        0.405
+                    } else if dodge {
+                        0.278
+                    } else {
+                        0.
                     },
-                );
+                    yaw: (-facing.0).atan2(-facing.2),
+                    stride: self.stride[i],
+                    air: member.body.support().is_none(),
+                    cloak: colour,
+                    swing,
+                    blade_tip,
+                };
+                let effort = kinetics::perform(style, h, i, self.effects, &mut body);
+                actors::fight(&mut m, &body, &effort);
             }
             if markers || debug {
                 let base = V(p.0, 0.039, p.2);
