@@ -26,6 +26,14 @@ Use the x64 `dxc.exe` from the installed Windows SDK bin directory with its
 matching `dxcompiler.dll` and `dxil.dll`. The tool records their SHA-256
 identities and the SDK and compiler versions without storing local paths.
 
+## Procedural stage
+
+The [native stage](../../docs/native-stage.md) uses the same SDK checks
+and compiles self-contained HLSL 2021 directly. Its build dependency
+disables the default `wgsl` feature. This leaves Naga and the forest
+source bundle out of stage-only builds. The command-line bridge below
+continues to use the default translation feature.
+
 ## Native build
 
 Set `TAKTVALE_DXC` to the same absolute SDK executable path. Enable `forest`

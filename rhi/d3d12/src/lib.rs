@@ -9,7 +9,10 @@ pub use capabilities::node_zero_memory;
 pub mod compat_probe;
 #[cfg(all(windows, feature = "forest"))]
 pub mod forest;
-#[cfg(all(windows, any(feature = "forest", feature = "compat-probe")))]
+#[cfg(all(
+    windows,
+    any(feature = "forest", feature = "compat-probe", feature = "stage")
+))]
 #[path = "forest/objects.rs"]
 mod objects;
 #[cfg(windows)]
@@ -26,6 +29,8 @@ mod timestamps;
 mod transfer;
 #[cfg(windows)]
 pub use runtime::Runtime;
+#[cfg(all(windows, feature = "stage"))]
+pub mod stage;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]

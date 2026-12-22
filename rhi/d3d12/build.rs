@@ -1,11 +1,17 @@
-#[cfg(all(windows, any(feature = "forest", feature = "compat-probe")))]
+#[cfg(all(
+    windows,
+    any(feature = "forest", feature = "compat-probe", feature = "stage")
+))]
 fn main() {
     if let Err(error) = build() {
         panic!("compile Taktvale D3D12 shaders: {error}");
     }
 }
 
-#[cfg(all(windows, any(feature = "forest", feature = "compat-probe")))]
+#[cfg(all(
+    windows,
+    any(feature = "forest", feature = "compat-probe", feature = "stage")
+))]
 fn build() -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, path::PathBuf};
     use taktvale_forest_shaders::Dxc;
@@ -15,6 +21,7 @@ fn build() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.lock");
+    #[cfg(any(feature = "forest", feature = "compat-probe"))]
     println!("cargo:rerun-if-changed=../../viewer/Cargo.lock");
     #[cfg(feature = "forest")]
     for path in taktvale_forest_shaders::forest_input_paths() {
@@ -30,6 +37,17 @@ fn build() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("Cargo did not set OUT_DIR")?);
+    #[cfg(feature = "stage")]
+    {
+        println!("cargo:rerun-if-changed=src/stage/stage.hlsl");
+        taktvale_forest_shaders::build_stage(
+            &dxc,
+            &out,
+            include_str!("src/stage/stage.hlsl"),
+            include_bytes!("Cargo.lock"),
+            include_bytes!("build.rs"),
+        )?;
+    }
     #[cfg(feature = "forest")]
     taktvale_forest_shaders::build_forest(&dxc, &out, include_bytes!("Cargo.lock"))?;
     #[cfg(feature = "compat-probe")]
@@ -37,7 +55,10 @@ fn build() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(not(all(windows, any(feature = "forest", feature = "compat-probe"))))]
+#[cfg(not(all(
+    windows,
+    any(feature = "forest", feature = "compat-probe", feature = "stage")
+)))]
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 }

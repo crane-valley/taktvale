@@ -4,13 +4,15 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+include = ["src/**", "examples/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
 [features]
-forest = ["dep:taktvale-forest-shaders"]
-compat-probe = ["dep:taktvale-forest-shaders"]
+forest = ["dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
+compat-probe = ["dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
+stage = ["dep:taktvale-forest-shaders"]
 
 [target.'cfg(windows)'.build-dependencies]
-taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true }
+taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true, default-features = false }
 
 [dependencies]
 anyhow = "1"

@@ -5,10 +5,19 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[features]
+default = ["wgsl"]
+wgsl = ["dep:naga"]
+
+[[bin]]
+name = "taktvale-forest-shaders"
+path = "src/main.rs"
+required-features = ["wgsl"]
+
 [dependencies]
 anyhow = "1"
 blake3 = { version = "=1.8.9", features = ["pure"] }
-naga = { version = "=26.0.0", features = ["wgsl-in", "hlsl-out"] }
+naga = { optional = true, version = "=26.0.0", features = ["wgsl-in", "hlsl-out"] }
 serde_json = "1"
 sha2 = "0.10"
 
