@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "world": 42,
+  "ticks": 180,
+  "origin": {
+    "x": -1,
+    "z": 0
+  },
+  "extent": [3, 1],
+  "players": [
+    [-4096, 0, 19456],
+    [4096, 0, 19456],
+    [4096, 0, 6144],
+    [-4096, 0, 6144]
+  ],
+  "start": [-14336, 0, 14336],
+  "goal": [14336, 0, 14336],
+  "budget": {
+    "per_tick": 2,
+    "expansions": 192,
+    "discovered": 192,
+    "frontier": 48
+  },
+  "tree": {
+    "id": 10,
+    "min": [-512, 0, 19968],
+    "max": [512, 18432, 20992]
+  },
+  "log": {
+    "id": 11,
+    "min": [-256, 0, 8192],
+    "max": [256, 4096, 20480]
+  },
+  "shelter": {
+    "id": 14,
+    "min": [-2048, 0, 0],
+    "max": [2048, 12288, 8192]
+  },
+  "timber": 5,
+  "cost": 3,
+  "survival": {
+    "hearth": [2048, 0, 11008],
+    "radius": 6144,
+    "cold_from": 40,
+    "pulse_ticks": 10,
+    "fuel_ticks": 60,
+    "warmth_max": 4
+  },
+  "orders": [
+    {
+      "seat": 3,
+      "tick": 1,
+      "action": "build"
+    },
+    {
+      "seat": 2,
+      "tick": 7,
+      "action": "fell"
+    },
+    {
+      "seat": 1,
+      "tick": 7,
+      "action": "fell"
+    },
+    {
+      "seat": 1,
+      "tick": 9,
+      "action": "east",
+      "count": 8
+    },
+    {
+      "seat": 4,
+      "tick": 33,
+      "action": "build"
+    },
+    {
+      "seat": 3,
+      "tick": 33,
+      "action": "build"
+    },
+    {
+      "seat": 3,
+      "tick": 34,
+      "action": "tend"
+    },
+    {
+      "seat": 4,
+      "tick": 34,
+      "action": "tend"
+    },
+    {
+      "seat": 3,
+      "tick": 36,
+      "action": "south",
+      "count": 12
+    },
+    {
+      "seat": 4,
+      "tick": 36,
+      "action": "south",
+      "count": 12
+    },
+    {
+      "seat": 1,
+      "tick": 36,
+      "action": "north",
+      "count": 16
+    },
+    {
+      "seat": 2,
+      "tick": 38,
+      "action": "west",
+      "count": 8
+    },
+    {
+      "seat": 2,
+      "tick": 46,
+      "action": "north",
+      "count": 16
+    },
+    {
+      "seat": 4,
+      "tick": 48,
+      "action": "east"
+    },
+    {
+      "seat": 4,
+      "tick": 98,
+      "action": "tend"
+    }
+  ]
+}

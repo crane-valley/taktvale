@@ -8,6 +8,9 @@ fn args(words: &str) -> Vec<String> {
 #[test]
 fn reject_ambiguous_or_ineffective_output_options() {
     for bad in [
+        "probe 35 --focus hearth",
+        "play --practice --hearth",
+        "play --hearth --practice",
         "play --seat 0",
         "play --seat 5",
         "smoke --fps 121",
@@ -106,6 +109,52 @@ fn camera_and_animated_meshes_rebuild_at_every_edit_boundary() -> Result<()> {
     assert_eq!(
         live.report()?["replay"]["trace_sha256"],
         "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907"
+    );
+    Ok(())
+}
+
+#[test]
+fn hearth_motion_light_and_input_survive_a_seek() -> Result<()> {
+    use taktvale_action::crossing::Action;
+    let config = Launch::parse(&args("play --hearth --focus hearth"))?;
+    let mut game = Session::open(&config.source, 34, false, Host::Offline)?;
+    let mut scene = config.scene;
+    scene.camera.target_offset = [0.; 3];
+    let point = metres(game.world.survival.unwrap().hearth, scene::origin(&game));
+    let pixel = scene
+        .lens(&game, scene.size)
+        .screen(point, scene.size)
+        .unwrap();
+    for (pos, size) in pixel.into_iter().zip(scene.size) {
+        assert!((pos - size as f32 * 0.5).abs() < 0.01);
+    }
+    game.step(Some((3, Action::Wait)))?;
+    assert_eq!(game.notice(4), Some("FIRE LIT"));
+    assert_eq!(game.world.state.fire.unwrap().tended_by, Some(4));
+    let take = Source::Recording(Box::new(Take::read(&serde_json::to_vec(&game.take()?)?)?));
+    let seek = Session::open(&take, 35, false, Host::Offline)?;
+    assert!(seek.done() && !seek.mission_complete());
+    assert_eq!(
+        actors::draw(&game, None, false).data,
+        actors::draw(&seek, None, false).data
+    );
+    let mut cold = mesh::Mesh::default();
+    let mut hot = mesh::Mesh::default();
+    hearth::draw(&mut cold, point, 35, false);
+    hearth::draw(&mut hot, point, 35, true);
+    assert!(cold.data.len() < hot.data.len() && hot.data.len() <= 900 * 120);
+    assert!(
+        hot.data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|b| f32::from_le_bytes(*b).is_finite())
+    );
+    let after = Session::open(&config.source, 94, false, Host::Offline)?;
+    assert!(!after.world.state.fire.unwrap().lit(94));
+    assert_ne!(
+        hud::draw(&after, &scene, None, true).data,
+        hud::draw(&game, &scene, None, true).data
     );
     Ok(())
 }

@@ -731,6 +731,68 @@ fn crossing_tools_are_file_free_and_agree_with_cli() {
 }
 
 #[test]
+fn hearth_sample_edit_record_and_retake_work_without_files() {
+    let mut c = Client::ready(&[], None);
+    let sample = c.call("crossing_sample", json!({"variant":"hearth"}));
+    assert_eq!(sample, invoke(&["crossing", "sample", "hearth"], &[], 0));
+    let mut plan = sample["crossing"].clone();
+    let full = c.call("crossing_run", json!({"crossing":plan}));
+    assert_eq!(full["success"], true);
+    assert_eq!(full["state"]["fire"]["warmth"], json!([2, 2, 2, 2]));
+    let saved = c.call("crossing_checkpoint", json!({"crossing":plan,"tick":35}));
+    assert_eq!(
+        c.call("crossing_resume", json!({"crossing_save":saved["save"]})),
+        full
+    );
+    let clip = c.call("crossing_record", json!({"crossing":plan,"tick":34}));
+    let extended = c.call(
+        "crossing_extend",
+        json!({"crossing_extension":{"take":clip["take"],"steps":[[null,null,"tend","tend"]]}}),
+    );
+    let take = &extended["take"];
+    assert_eq!(take["checkpoint"]["state"]["supplies"]["timber"], 1);
+    assert_eq!(take["checkpoint"]["state"]["fire"]["tended_by"], 3);
+    plan["survival"]["fuel_ticks"] = json!(1);
+    let changed = c.call(
+        "crossing_retake",
+        json!({"crossing_edit":{"take":take,"crossing":plan}}),
+    );
+    assert_eq!(changed["comparison"]["first_difference"]["tick"], 34);
+    assert_eq!(changed["take"]["inputs"], take["inputs"]);
+    assert_eq!(
+        changed["take"]["checkpoint"]["state"]["fire"]["burn_until"],
+        35
+    );
+}
+
+#[test]
+fn the_last_safe_tend_is_on_the_cold_pulse() {
+    let mut c = Client::ready(&[], None);
+    let sample = c.call("crossing_sample", json!({"variant":"hearth"}));
+    let record = c.call(
+        "crossing_record",
+        json!({"crossing":sample["crossing"],"tick":98}),
+    );
+    for tick in [130, 131] {
+        let mut steps = vec![json!([null, null, null, null]); 82];
+        steps[0][3] = json!("wait");
+        steps[tick - 98][3] = json!("tend");
+        let end = c.call(
+            "crossing_extend",
+            json!({"crossing_extension":{"take":record["take"],"steps":steps}}),
+        );
+        let report = &end["replay"];
+        assert_eq!(report["success"], tick == 130);
+        assert_eq!(report["state"]["supplies"]["timber"], 0);
+        let exposed = &report["state"]["fire"]["exposed_at"];
+        if tick == 130 {
+            assert_eq!(exposed, &json!([null, null, null, null]));
+        } else {
+            assert_eq!(exposed, &json!([130, 130, 130, 130]));
+        }
+    }
+}
+#[test]
 fn maximum_turn_and_order_counts_round_trip_through_mcp_pages() {
     use taktvale_action::crossing::{MAX_ORDERS, MAX_TICKS};
     let mut c = Client::ready(&[], None);

@@ -21,6 +21,7 @@ impl Field {
 
     fn schema(self, root: &mut Value) -> Value {
         match self {
+            Text("variant") => json!({"type":"string","enum":["hearth"]}),
             Text(_) => json!({"type":"string"}),
             Number(_, min, max) => json!({"type":"integer","minimum":min,"maximum":max}),
             Original => json!({"type":"boolean","default":false}),
@@ -153,13 +154,13 @@ const COMMANDS: &[Command] = &[
     ),
     command(
         "crossing sample",
-        "Get the editable Timber Crossing plan.",
-        &[],
-        &[],
+        "Get the editable Timber Crossing plan. Choose hearth to include cold, fuel and four warmth meters.",
+        &[Text("variant")],
+        &["variant"],
     ),
     command(
         "crossing run",
-        "Check felling, construction and creature arrival. Omit crossing for Timber Crossing.",
+        "Check felling, construction, creature arrival and optional survival goals. Omit crossing for Timber Crossing.",
         &[Document("crossing")],
         &["crossing"],
     ),

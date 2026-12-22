@@ -11,7 +11,7 @@ use std::{
 
 const SEATS: usize = 4;
 const MAX_TURNS: usize = super::MAX_TICKS as usize;
-const MAX_INPUT: u8 = super::Action::Build as u8;
+const MAX_INPUT: u8 = super::Action::Tend as u8;
 const JOIN_BYTES: usize = 46;
 const INPUT_BYTES: usize = 6;
 const UPDATE_BYTES: usize = 40;
@@ -407,7 +407,7 @@ mod tests {
         let mut slots = [None; SEATS];
         assert!(receive(&mut slots, 17, 1, submission(18, 1, 6)).is_err());
         assert!(receive(&mut slots, 17, 1, submission(17, 2, 6)).is_err());
-        assert!(receive(&mut slots, 17, 1, submission(17, 1, 7)).is_err());
+        assert!(receive(&mut slots, 17, 1, submission(17, 1, MAX_INPUT + 1)).is_err());
         assert!(receive(&mut slots, 17, 4, submission(17, 4, 6)).is_err());
         assert_eq!(slots, [None; SEATS]);
         receive(&mut slots, 17, 1, submission(17, 1, 6))?;
@@ -453,7 +453,16 @@ mod tests {
         let unreachable = |_, _| panic!("Invalid request called commit");
         assert!(verify(true, START, PLAN, &[], unreachable).is_err());
         assert!(verify(true, u32::MAX, PLAN, &TURNS[..2], unreachable).is_err());
-        assert!(verify(true, START, PLAN, &[([7; SEATS], [0; 32])], unreachable).is_err());
+        assert!(
+            verify(
+                true,
+                START,
+                PLAN,
+                &[([MAX_INPUT + 1; SEATS], [0; 32])],
+                unreachable
+            )
+            .is_err()
+        );
         let too_many = vec![([0; SEATS], [0; 32]); MAX_TURNS + 1];
         assert!(verify(true, START, PLAN, &too_many, unreachable).is_err());
 
@@ -517,7 +526,7 @@ mod tests {
         for (rejected_tick, codes) in [
             (START, [0; SEATS]),
             (START + 2, [0; SEATS]),
-            (START + 1, [7; SEATS]),
+            (START + 1, [MAX_INPUT + 1; SEATS]),
         ] {
             let mut link = Loopback::open(true, START, 2, PLAN)?;
             link.step(START, [0; SEATS], |_, _| Ok([1; 32]))?;

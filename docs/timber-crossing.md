@@ -10,6 +10,68 @@ The optional [native player](#play-and-photograph-a-take) lets you
 take over any seat, watch the fox find a new route and save the result
 for the same command-line tools.
 
+## Keep the camp warm
+
+The [Hearth plan](../action/examples/crossing-hearth.json) uses the
+same clearing, pathfinding and four seats. There is enough timber for
+the shelter and two fires. All four players must avoid exposure, the
+party must light the fire at least once and the fox must still reach
+its goal. This exercise runs for 180 turns.
+
+Try this task in a coding agent.
+
+> Record the Hearth guide. How long can the second fire be delayed?
+> Change only the accepted action at turn 98, then light the fire again
+> before anyone reaches zero. Show the first changed outcome, the wood
+> balance and the four warmth values at the end.
+
+1. Ask `taktvale_crossing_sample` for `{"variant":"hearth"}`. The CLI
+   equivalent is `crossing sample hearth`. Keep the returned `crossing`
+   object. Omitting the variant selects the original plan.
+2. Pass it to `taktvale_crossing_record` with `tick` set to 98. This is
+   the boundary before seat 4 lights the fire again. In
+   `taktvale_crossing_extend`, supply the returned `take` and `steps`
+   in `crossing_extension`. The first row
+   `[null,null,null,"wait"]` skips the second fire. A later row
+   `[null,null,null,"tend"]` spends the last piece of timber.
+   Intervening and remaining `[null,null,null,null]` rows use the
+   guide. Supply 82 rows total to reach the end.
+3. Inspect `replay.state.fire` and `replay.success`. Try turns 130
+   and 131. Cold is applied after the actions on each pulse, so turn
+   130 still works. Turn 131 is too late. The first fall to zero is
+   recorded even when a player later recovers.
+4. To retune the rule instead, record through turn 180, shorten
+   `survival.fuel_ticks` from 60 to 30 in a copy of the plan and
+   use `taktvale_crossing_retake`. The first changed command outcome
+   at turn 34 has a different `burn_until`. Both recordings have the
+   same `input_sha256`.
+
+| Optional `survival` field | Units and bounds |
+| --- | --- |
+| `hearth` | A clear integer floor point outside the tree, log and shelter. The pit adds no solid. |
+| `radius` | Inclusive horizontal distance in 1/4096 m, from 1 to 32,768. Heat is radial and ignores occlusion. |
+| `cold_from` | First pulse turn, from zero to one less than the turn count. |
+| `pulse_ticks` | Interval between pulses, 1–4,096 turns. |
+| `fuel_ticks` | Burn duration per piece, 1–4,096 turns. |
+| `warmth_max` | Initial and maximum warmth per seat, 1–255. |
+
+A one-turn `tend` needs survival rules, a built shelter, a cold hearth
+within 2 m and one timber. The first eligible seat spends it. Later
+seats see `already_lit`. A fire lit at turn T warms players from T
+through `T + fuel_ticks - 1`. A purchase updates the supply revision
+without invalidating the route. Each pulse adds one to the warmth of
+every seat within range of the lit hearth and subtracts one from the
+rest, clamped to the configured interval. Inspect `exposed_at` in seat
+order. The existing action codes retain their meanings. Code 7 is
+`tend`. Plans without survival omit the rule and fire state from
+canonical JSON. Existing checkpoints and recordings keep their digests.
+
+In the supplied guide, seats 3 and 4 try to light the fire on turn 34.
+Only seat 3 succeeds. Seat 4 moves one step east on turn 48. Remove
+that step to leave the seat just outside the warmth radius and observe
+exposure on turn 70. The unedited plan finishes with no spare timber
+and two warmth points each.
+
 ## Ask an agent to make a change
 
 Try this task with the [local MCP server](mcp.md).
@@ -134,6 +196,9 @@ $Target = (cargo metadata --frozen --no-deps --format-version 1 --manifest-path 
 $Player = Join-Path $Target 'release/taktvale-crossing.exe'
 & $Player play --host player --save session.json
 & $Player play --practice --save manual.json
+$Dusk = 'viewer/timber-crossing/dusk.json'
+& $Player play --hearth --scene $Dusk --host player --save fireside.json
+& $Player shot 70 fire.png --hearth --scene $Dusk --focus hearth --distance 4.8 --clean
 & $Player shot 74 route.png --path
 & $Player shot 154 fox.png --focus fox --distance 3.2 --size 1080 --clean
 ```
@@ -147,6 +212,13 @@ practice plan has 1,800 turns and no orders. The regular sample has
 `player` and `dedicated` loopback roles. One person controls one
 seat at a time. These roles do not accept remote users.
 
+- `--hearth` loads the second guide. Run `hearth` by itself for the
+  editable plan, or pass your copy with `--plan`. Use the
+  [dusk scene](../viewer/timber-crossing/dusk.json) for a cooler light
+  and 10 turns per second. T adds fuel for the selected seat. P shows
+  the planned route and the warmth radius. `probe` and `shot` report
+  `hearth_px` and the survival rules for this variant. The graphical
+  flame, sparks and light use the recorded turn and the remaining fuel.
 - `--take FILE` plays the recorded prefix. Add `--start N` to seek,
   or use `--resume` to continue at the last checkpoint. The latter
   returns to the authored plan for subsequent turns. `--seat 1`
@@ -161,7 +233,8 @@ seat at a time. These roles do not accept remote users.
   Angles are in degrees, distances in metres and light colours in
   linear RGB. The accepted size is 320–4096 by 180–4096. Use
   `--size hd`, `1080` or `4k` for a preset. Use `--focus` with
-  `camp`, `tree`, `shelter`, `fox` or a seat number. The report
+  `camp`, `tree`, `shelter`, `fox`, a seat number or `hearth` in a
+  plan with survival rules. The report
   includes the resolved scene. The reported pixel coordinates are
   projections of ground positions and do not test visibility.
 - `fps` caps redraws. `turns_per_second` paces playback. Both accept
@@ -239,7 +312,7 @@ A grounded sweep moves up to 384 units along one axis per turn.
 Players and the creature collide with the world. Actor separation,
 slopes, jumping and animation are outside this trial.
 
-`fell` and `build` each take one turn. The server considers seats in
+`fell`, `build` and the optional `tend` each take one turn. The server considers seats in
 increasing order. It checks reach (2 m in the horizontal plane) and
 available timber before committing. An occupied location or invalidated
 endpoint rejects the edit without spending timber or replacing any
@@ -305,6 +378,17 @@ restore work for a small checkpoint. It does not support arbitrary
 sessions or migration across changes to the rules.
 
 ## Verification
+
+For Hearth, Windows x64 and Linux x64 produced matching take bytes at
+boundaries 34, 35, 70, 94, 98, 99, 158 and 180. Each side read and
+re-exported the other's takes. A Windows disk save at 35 resumed on
+Linux, advanced there to 94 and resumed on Windows to the same final
+state. Both parts of the turn trace from 30 through 179 matched byte
+for byte. Player and dedicated loopback from 35 checked 435 and 580
+guest replies. Dedicated playback of a complete take from boundary 34
+checked 584. The MCP extension tests cover the one-turn difference
+between lighting the fire at 130 and 131. The complete Hearth trace
+is `41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0`.
 
 On one x64 machine, Windows MSVC and Linux GNU release builds produced
 byte-identical summaries, both trace ranges (103,911 and 35,209 bytes),

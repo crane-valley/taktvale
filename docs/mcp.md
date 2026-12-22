@@ -29,7 +29,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_resume` | Pass the complete [checkpoint response](saves.md) as `save`. Both tools work in read-only mode. |
 | `taktvale_session` | Optional [delivery script](session.md) as `script`. Defaults to the two-player reconnect example. |
 | `taktvale_audit` | Required `capture` from the [session lab](session-lab.md#acknowledgements-and-effect-captures). Locate the first wrong confirmed effect. |
-| `taktvale_crossing_sample`, `taktvale_crossing_schema` | Read the [Timber Crossing](timber-crossing.md) plan and limits. |
+| `taktvale_crossing_sample`, `taktvale_crossing_schema` | Read the [Timber Crossing](timber-crossing.md) plan and limits. Ask the sample tool for `{"variant":"hearth"}` to try [cold and fuel](timber-crossing.md#keep-the-camp-warm). |
 | `taktvale_crossing_run`, `taktvale_crossing_inspect` | Supply an optional `crossing` and add `tick` for inspection. See claims, contacts and the creature's decision. |
 | `taktvale_crossing_checkpoint`, `taktvale_crossing_resume` | Use a boundary `tick` with an optional `crossing`. Return the entire `save` object as `crossing_save` to verify and finish the recording. |
 | `taktvale_crossing_record`, `taktvale_crossing_playback` | Record to `tick` with an optional `crossing`. Pass the entire [take](timber-crossing.md#record-and-replay-a-take) as `crossing_take` with `tick` to inspect it. |

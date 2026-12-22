@@ -40,6 +40,18 @@ fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
     let (p, s) = actors::place(game, game.world.shelter);
     let lamp = p + V(s.0 * 0.303, s.1 * 0.345, s.2 * 0.478 + 0.07);
     let lit = game.world.state.supplies.built_by.is_some();
+    let (lamp, radius, emission) = match (game.world.survival, game.world.state.fire) {
+        (Some(rule), Some(fire)) if fire.lit(game.tick()) => {
+            let pos = crate::session::metres(rule.hearth, crate::scene::origin(game));
+            let glow = 1. + 0.064 * (game.tick() as f32 * 0.34).sin();
+            (
+                pos + V(0., 0.39, 0.),
+                2.55,
+                [4.2 * glow, 1.45 * glow, 0.34 * glow],
+            )
+        }
+        _ => (lamp, 1.35, if lit { [2.3, 1.0, 0.25] } else { [0.; 3] }),
+    };
     Lighting {
         clip: lens.clip,
         shadow: lens.shadow,
@@ -54,8 +66,8 @@ fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
         mist: l.mist,
         fog_density: l.density,
         lamp: lamp.array(),
-        lamp_radius: 1.35,
-        emission: if lit { [2.3, 1.0, 0.25] } else { [0.; 3] },
+        lamp_radius: radius,
+        emission,
     }
 }
 

@@ -46,7 +46,7 @@ impl Input {
         if self.seat.is_none() {
             return;
         }
-        if matches!(action, Action::Build | Action::Fell) {
+        if matches!(action, Action::Build | Action::Fell | Action::Tend) {
             if pressed {
                 self.command = Some(action);
             }
@@ -93,6 +93,9 @@ mod tests {
         input.key(East, true);
         assert_eq!(input.next(), Some((2, East)));
         input.key(East, false);
+        assert_eq!(input.next(), Some((2, North)));
+        input.key(Tend, true);
+        assert_eq!(input.next(), Some((2, Tend)));
         assert_eq!(input.next(), Some((2, North)));
         input.key(Build, true);
         input.select(Some(3));

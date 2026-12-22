@@ -13,7 +13,7 @@ pub enum Source {
 }
 
 impl Source {
-    fn mission(&self) -> &Mission {
+    pub fn mission(&self) -> &Mission {
         match self {
             Self::Plan(m) => m,
             Self::Recording(t) => t.mission(),
@@ -127,6 +127,10 @@ impl<'a> Session<'a> {
         self.tick() == self.end
     }
 
+    pub fn mission_complete(&self) -> bool {
+        self.tick() == self.live.end()
+    }
+
     pub fn step(&mut self, manual: Option<(u8, Action)>) -> Result<()> {
         ensure!(!self.done(), "Recording ended");
         let recorded = match self.source {
@@ -174,6 +178,9 @@ impl<'a> Session<'a> {
                 Outcome::TooFar => Some("MOVE CLOSER"),
                 Outcome::Claimed => Some("ALREADY DONE"),
                 Outcome::MissingTimber => Some("NEED TIMBER"),
+                Outcome::AlreadyLit => Some("FIRE ALREADY LIT"),
+                Outcome::NeedsShelter => Some("BUILD SHELTER FIRST"),
+                Outcome::Tended { .. } => Some("FIRE LIT"),
                 Outcome::Occupied => Some("SPACE BLOCKED"),
                 Outcome::Committed { .. } => Some(if command.action == Action::Fell {
                     "TIMBER STORED"
@@ -185,6 +192,11 @@ impl<'a> Session<'a> {
             };
             if let Some(label) = label {
                 self.notices[i] = Some((after.tick, label));
+            }
+            if matches!(command.outcome, Outcome::Tended { .. })
+                && let Some(rule) = self.world.survival
+            {
+                self.workers[i].face(metres(rule.hearth, after.players[i]));
             }
             if !matches!(command.action, Action::Fell | Action::Build)
                 || matches!(command.outcome, Outcome::TooFar)
