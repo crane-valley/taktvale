@@ -84,15 +84,29 @@ struct MovingColour{
     let old=history/confidence;
     var low=current;
     var high=current;
+    var sum=vec3f(0.);
     const cross_offsets=array<vec2i,4>(vec2i(0,1),vec2i(1,0),vec2i(0,-1),vec2i(-1,0));
     for(var i=0;i<4;i++){
         let tap=textureLoad(scene,clamp(xy+cross_offsets[i],vec2i(0),size-1),0).rgb;
+        sum+=tap;
         low=min(low,tap);
         high=max(high,tap);
     }
     let clipped=clamp(old,low,high);
     let difference=abs(luma(current)-luma(clipped))/(0.09+luma(current)+luma(clipped));
-    let trust=smoothstep(0.15,0.8,confidence)*(1.-smoothstep(0.08,0.53,difference));
-    let weight=0.47*trust*(1.-smoothstep(1.,4.,max(luma(current),luma(old))));
-    return vec4f(mix(current,clipped,weight),z);
+    let light=1.-smoothstep(1.,4.,max(luma(current),luma(old)));
+    let trust=smoothstep(0.15,0.8,confidence)*light*(1.-smoothstep(0.10,0.72,difference));
+    // Keep emerging detail responsive. Moderate changes from moving
+    // subpixel coverage benefit more from a stable history sample.
+    let weight=mix(0.29,0.60,smoothstep(0.04,0.26,difference))*trust;
+    let accumulated=mix(current,clipped,weight);
+
+    // A moving bright or dark tip can alternate between the extremes
+    // of the clamp. Reuse the cross taps only where that contrast changes.
+    let mean=sum*0.25;
+    let contrast=abs(luma(current)-luma(mean))/(0.09+luma(current)+luma(mean));
+    let peak=smoothstep(0.10,0.42,contrast);
+    let change=smoothstep(0.005,0.11,difference);
+    let limit=light*(1.-smoothstep(1.,4.,luma(mean)));
+    return vec4f(mix(accumulated,mean,0.24*peak*change*limit),z);
 }

@@ -289,11 +289,12 @@ cargo run --frozen --release --manifest-path $Player --no-default-features --exa
 The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
 Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
 The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
-walking, retaking photographs and editing the JSON. All eight graphics
+walking, retaking photographs and editing the JSON. All nine graphics
 shortcuts request native D3D12. `Temporal.cmd` enables [wind history](#wind-history).
 `Shoot-4K.cmd` takes independent 3840 × 2160 photographs.
 `Preview.cmd` uses a 1280 × 720 Lean window and a 30 FPS cap for short
-checks. The other five interactive shortcuts read `display.json`,
+checks. `Temporal Preview.cmd` adds wind tracking to that preview.
+The other five interactive shortcuts read `display.json`,
 initially 60 FPS. The kit includes embedded DXIL and
 needs no compiler installation. Packaging installs the dedicated binary
 as `taktvale-3d.exe` to keep the existing shortcuts and capture commands.
@@ -490,7 +491,9 @@ render-only copy.
 The filter runs at native resolution on resolved HDR before scattering
 and final composition. It checks depth for each of four bilinear taps,
 clips history to the current cross-shaped neighborhood, and reduces
-its weight on bright or inconsistent samples. The two history images
+its weight on bright or inconsistent samples. It reuses those four
+neighbors to [stabilize changing detail](#moving-needle-detail).
+The two history images
 alternate on the direct queue independently of the three CPU slots.
 The filter ignores history on the first frame, a restart, a camera
 shortcut, a resize, a time reversal, a gap over 75 ms, a camera jump
@@ -517,6 +520,7 @@ This trial uses engine shaders and requires no upscaling SDK.
 
 ### Image comparison
 
+These initial measurements predate the moving-needle filter below.
 On a GeForce RTX 4070 Ti with driver 621.47, use the same executable
 for all twelve clips, the [pinned pack](forest-pack.md#local-checks),
 Full at 1080p against 2160p, the schedules and crops above, and both
@@ -543,7 +547,7 @@ optional.
 
 ### Cost of wind history
 
-Run `creek --temporal wind --size 1080 trace PACK queued 360 walk` in
+For the original filter, run `creek --temporal wind --size 1080 trace PACK queued 360 walk` in
 the dedicated player. Alternate the order with `--temporal off` over
 four pairs per condition. Use `crossing` for the stationary view and
 put `--quality lean` before `creek` for Lean. The same adapter, driver
@@ -564,6 +568,66 @@ The extra main-pass work and memory traffic matter alongside the
 filter. In separate 180-frame Full tours in a 1920 × 1080 window with
 the kit's 60 FPS limit, frame starts averaged 59.79 / 59.88 FPS.
 GPU p50 was 7.10 / 7.39 ms. These short runs check pacing on one GPU.
+
+### Moving needle detail
+
+To compare wind tracking before and after this change, build the
+dedicated player from `a11a8eb` and from this revision. Keep each
+executable with its own captures. The `wind-v1` mode still uses the
+same inputs and history resets. The shader hash identifies the filter.
+Run the [image comparison](#image-comparison) schedules above with
+16 frames for gale and 10 for calm, using a fresh 2160p reference per
+build and schedule. The 1080p full-frame canopy view starts at tick
+140. The walk starts at 295 and uses the upper 490 rows. The four
+pairs of reference clips had identical PNGs. The subject filter runs
+after resolving 4× MSAA.
+
+In the initial 720p gale trial, discounting history at mixed-depth
+pixels reduced the weak-edge rate from 24.18% to 23.52% in the canopy,
+but increased the second difference from .04124 to .04226. Adding
+local sharpening increased both the gradient ratio and the time error.
+The selected filter keeps the original depth tests. It reduces history
+weight on small changes, increases it for moderate variations and fades
+it out for large changes. At a changing local peak or trough it moves
+the result up to 24% toward the mean of the four current cross taps.
+The correction fades away near highlights. It adds no texture loads,
+passes or history storage.
+
+On the same Windows x64 RTX 4070 Ti and driver 621.47, the new filter
+improved both the second difference and the weak-edge rate over the
+earlier filter in these three moving cases. Each cell gives earlier /
+new. The gradient ratio compares the subject with the reference where
+the reference has a strong edge. A value near one means similar average
+gradient strength.
+
+| Full, 1080p | Same frame | Second difference | Old edges retained | New edges weak | Gradient ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Canopy, calm | .03019 / .03019 | .00000 / .00000 | — | — | 1.113 / 1.113 |
+| Canopy, gale | .02804 / .02735 | .04582 / .04336 | 30.96% / 30.75% | 25.28% / 24.24% | 1.038 / .975 |
+| Walk, calm | .01495 / .01474 | .03666 / .03606 | 12.02% / 11.93% | 8.04% / 7.77% | 1.042 / 1.022 |
+| Walk, gale | .01504 / .01477 | .03673 / .03607 | 11.56% / 11.52% | 8.40% / 8.04% | 1.037 / 1.016 |
+
+Wind tracking remains optional. With tracking off, the same gale
+canopy sequence had fewer weak edges (22.73%) and higher time error
+(.05115). The new filter can soften a fine highlight or a fast-moving
+edge. The cross also covers non-vegetation pixels. Check other
+materials and longer sequences before changing the default.
+
+For timing, use `--quality full --wind gale creek --backend native
+--size 1080 --temporal wind trace PACK queued 240 CAMERA` for each
+build. Alternate the order over four pairs per camera. Pool the 960
+frames per cell and take nearest-rank percentiles in milliseconds.
+Ticks, camera transforms, scene inputs and triangle counts matched.
+The two builds reported 66,387,968 bytes of history apiece.
+
+| Camera | Filter p50 | Filter p95 | GPU p50 | GPU p95 | GPU p99 | CPU frame p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| canopy | .224 / .224 | .231 / .232 | 7.179 / 7.149 | 7.759 / 7.725 | 8.092 / 7.955 | 8.332 / 8.771 |
+| walk | .190 / .191 | .210 / .210 | 7.313 / 7.320 | 7.744 / 7.808 | 8.107 / 8.220 | 8.494 / 8.426 |
+
+The filter median moved by about a microsecond or less. Whole-frame
+tails moved in both directions. The image results motivate the change.
+These short offscreen runs do not establish a frame-rate gain.
 
 ## Trial design
 
