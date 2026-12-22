@@ -3,6 +3,7 @@ mod accents;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod arena;
 mod branch;
+mod clip;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -249,14 +250,21 @@ fn run(args: &[String]) -> Result<Value> {
         "compare" => args.len() == 3,
         "diff" => args.len() == 2,
         "extract" => args.len() == 5,
-        "inspect" | "verify" | "album" => args.len() == 1,
-        "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
+        "clip-plan" | "clip-check" | "inspect" | "verify" | "album" => args.len() == 1,
+        "clip" | "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
         _ => false,
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
+    if op == "clip-check" {
+        ensure!(
+            source.is_none() && scene.is_none() && wind.is_none(),
+            "clip-check reads all inputs from the capture directory"
+        );
+        return clip::check(Path::new(&args[0]));
+    }
     let scene = match scene {
         None => Scene::read(scene::DEFAULT.as_bytes())?,
         Some(file) => Scene::read(&bytes(file, 16384)?)?,
@@ -268,6 +276,29 @@ fn run(args: &[String]) -> Result<Value> {
     } else {
         Take::load(&source)?
     };
+    if matches!(op, "clip" | "clip-plan") {
+        let plan = clip::Plan::compile(
+            &take,
+            &scene,
+            weather,
+            &bytes(&args[0], clip::REQUEST_LIMIT)?,
+        )?;
+        if op == "clip-plan" {
+            return Ok(plan.report);
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            let game = Session {
+                take,
+                scene,
+                weather,
+                book: Book::new()?,
+            };
+            return display::clip::write(&game, &plan, Path::new(&args[1]));
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        bail!("Clip capture requires Windows x64 with D3D12");
+    }
     if op == "extract" {
         return branch::extract(
             &take,

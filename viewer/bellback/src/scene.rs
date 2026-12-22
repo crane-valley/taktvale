@@ -38,7 +38,7 @@ impl Camera {
         self
     }
 
-    fn check(self) -> Result<()> {
+    pub(crate) fn check(self) -> Result<()> {
         ensure!(
             (-360.0..=360.).contains(&self.azimuth)
                 && (0.0..=85.).contains(&self.elevation)

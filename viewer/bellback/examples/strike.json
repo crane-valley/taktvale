@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "first-hit",
+  "anchor": "event",
+  "fps": 30,
+  "frames_before": 22,
+  "frames_after": 31,
+  "arc_degrees": 32,
+  "distance_change_m": -2.3
+}

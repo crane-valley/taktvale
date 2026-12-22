@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "harvest",
+  "anchor": "event",
+  "fps": 30,
+  "frames_before": 15,
+  "frames_after": 20,
+  "arc_degrees": -14,
+  "distance_change_m": -0.6
+}
