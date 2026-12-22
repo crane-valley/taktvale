@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 59);
+    assert_eq!(tools.len(), 61);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1179,4 +1179,44 @@ fn carry_to_the_depot_using_only_inline_mcp_data() {
         c.call("crossing_resume", json!({"crossing_save":at["save"]}))["trace_sha256"],
         audit["trace_sha256"]
     );
+}
+
+#[test]
+fn compile_team_tasks_read_only_and_replay_the_returned_plan() {
+    let root = Root::new("compose-brief");
+    let mut c = root.client(&[]);
+    let mut sample = c.call("crossing_brief", json!({}));
+    assert_eq!(sample, invoke(&["crossing", "brief"], &[], 0));
+    let brief = &mut sample["crossing_brief"];
+    let compose =
+        |c: &mut Client, value: &Value| c.call("crossing_compose", json!({"crossing_brief":value}));
+    let r = compose(&mut c, brief);
+    assert_eq!(
+        r,
+        invoke(
+            &["--read-only", "crossing", "compose"],
+            brief.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(
+        r["trace_sha256"],
+        "822b1c4cc60bb86c3ba9f04772af16b25d8c858a8cda48da54891cd37aa159f9"
+    );
+    assert_eq!(r["composition"]["stages"][2]["end"], 67);
+    let ran = c.call("crossing_run", json!({"crossing":r["crossing"]}));
+    assert_eq!(ran["trace_sha256"], r["trace_sha256"]);
+    brief["stages"][1]["tasks"][0]["job"] = json!("deposit");
+    let refused = compose(&mut c, brief);
+    assert_eq!(
+        refused,
+        invoke(&["crossing", "compose"], brief.to_string().as_bytes(), 5)
+    );
+    assert_eq!(refused["composition"]["problem"]["code"], "empty_hands");
+    brief["stages"][0]["tasks"][0]["seat"] = json!(9);
+    assert_eq!(
+        compose(&mut c, brief)["error"]["code"],
+        "invalid_crossing_brief"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
 }

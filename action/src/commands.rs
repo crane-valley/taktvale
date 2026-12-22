@@ -47,6 +47,7 @@ impl Field {
                 schema
             }
             Document("crossing") => scenario::crossing::schema(),
+            Document("crossing_brief") => scenario::crossing::brief_schema(),
             Document("crossing_save") => scenario::crossing::save_schema(),
             Document("crossing_take") => scenario::crossing::take_schema(),
             Document("crossing_extension") => scenario::crossing::extension_schema(),
@@ -157,6 +158,18 @@ const COMMANDS: &[Command] = &[
         "Get the editable Timber Crossing plan. Choose hearth or frostbank for campfires, or cedar to carry timber before building.",
         &[Text("variant")],
         &["variant"],
+    ),
+    command(
+        "crossing brief",
+        "Get a Cedar Run brief with stages and assigned tasks for the crossing composer.",
+        &[],
+        &[],
+    ),
+    command(
+        "crossing compose",
+        "Compile tasks to a new crossing and audit the result. Check composition.problem and the returned audit before reusing the plan.",
+        &[Document("crossing_brief")],
+        &[],
     ),
     command(
         "crossing run",

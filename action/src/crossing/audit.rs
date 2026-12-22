@@ -43,7 +43,7 @@ struct History {
     too_late: Option<u32>,
 }
 
-fn label(outcome: &Outcome) -> &'static str {
+pub(super) fn label(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Travel { contact: Some(_) } => "contact",
         Outcome::Travel { contact: None } => "travel",

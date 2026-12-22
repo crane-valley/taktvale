@@ -26,6 +26,8 @@ Keep an untouched copy if you plan to edit the JSON files.
 - **Cedar.svg** shows the guide with both bundles in transit.
   **Carry Photo.cmd** takes a close-up of that moment with 4× MSAA
   and writes a new `Timber-*.png`.
+- **Watch Team.cmd** plays a guide generated from seven assignments
+  in `Tasks.json`. To change the jobs, follow the instructions below.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new
@@ -114,6 +116,32 @@ the fox, the four seats and the range of each interaction. For a
 recording use `survey N --take trial.json --scene Outpost/scene.json`
 with N at or before the end of the take. Add `--svg NEW.svg` to save
 a new map. The JSON and map require no window or GPU.
+
+## Direct a team
+
+Open PowerShell in the extracted Taktvale folder. Choose fresh names.
+
+```powershell
+$Player = '.\taktvale-crossing.exe'
+& $Player brief tasks-copy.json
+$result = & $Player compose tasks-copy.json --out route.json | ConvertFrom-Json
+$result.composition.stages | Select-Object name, start, end, timber
+$result.composition.problem
+& $Player survey 15 --plan route.json --scene Cedar/scene.json --svg pickup.svg
+& $Player play --plan route.json --scene Cedar/scene.json
+```
+
+Edit `tasks-copy.json`. Make seat 4 take over both the pickup and
+deposit jobs of seat 3. Compose to a new name. Workers find their
+own paths. Give each seat at most one job per stage. The team
+finishes each stage before the next can begin. For a waypoint use
+`{"seat":1,"job":"move","xz":[6400,21952],"radius":520}`.
+
+If only the pickup changes, seat 3 has nothing to deliver.
+Exit code 5 still writes the attempted route. Inspect the problem
+boundary with `survey` or `shot`. Also check `$result.audit.unmet`
+for goals missed during replay. Assigning every job does not guarantee
+that the fox arrives or that the team stays warm.
 
 ## Edit, record and inspect
 

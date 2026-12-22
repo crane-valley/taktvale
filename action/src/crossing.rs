@@ -1,5 +1,6 @@
 //! Four recorded seats share an integer collision and navigation revision.
 mod audit;
+pub mod compose;
 mod hauling;
 pub use hauling::{CARRY_LIMIT, Freight, Hauling};
 mod plan;
@@ -319,23 +320,32 @@ impl<'a> Game<'a> {
         }
     }
 
-    fn travel(&mut self, index: usize, axis: Axis, sign: i64) -> io::Result<Outcome> {
+    fn project_move(&self, from: Body, action: Action) -> io::Result<(Body, Outcome)> {
+        let (axis, sign) = match action {
+            Action::West => (Axis::X, -1),
+            Action::East => (Axis::X, 1),
+            Action::North => (Axis::Z, -1),
+            Action::South => (Axis::Z, 1),
+            _ => return Err(invalid("Expected a crossing movement")),
+        };
         let step = space3::MAX_GROUNDED_TRAVEL * sign;
-        let (body, hits) = match self.space.advance_grounded(self.players[index], axis, step) {
+        let (body, hits) = match self.space.advance_grounded(from, axis, step) {
             Ok(row) => row,
             Err(
                 space3::GroundedError::UnsupportedEnd
                 | space3::GroundedError::Geometry(space3::Error::RegionOverflow),
-            ) => return Ok(Outcome::Boundary),
+            ) => return Ok((from, Outcome::Boundary)),
             Err(_) => return Err(invalid("Invalid crossing motion")),
         };
         if !self.mission.contains(body.feet().world()) {
-            return Ok(Outcome::Boundary);
+            return Ok((from, Outcome::Boundary));
         }
-        self.players[index] = body;
-        Ok(Outcome::Travel {
-            contact: hits.first().copied(),
-        })
+        Ok((
+            body,
+            Outcome::Travel {
+                contact: hits.first().copied(),
+            },
+        ))
     }
 
     fn claim(&mut self, index: usize, fell: bool) -> io::Result<Outcome> {
@@ -427,10 +437,11 @@ impl<'a> Game<'a> {
         for (index, action) in inputs.into_iter().enumerate() {
             let outcome = match action {
                 Action::Wait => continue,
-                Action::West => self.travel(index, Axis::X, -1)?,
-                Action::East => self.travel(index, Axis::X, 1)?,
-                Action::North => self.travel(index, Axis::Z, -1)?,
-                Action::South => self.travel(index, Axis::Z, 1)?,
+                Action::West | Action::East | Action::North | Action::South => {
+                    let (body, outcome) = self.project_move(self.players[index], action)?;
+                    self.players[index] = body;
+                    outcome
+                }
                 Action::Fell => self.claim(index, true)?,
                 Action::Build => self.claim(index, false)?,
                 Action::Haul => self

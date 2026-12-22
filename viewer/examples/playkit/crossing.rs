@@ -9,7 +9,12 @@ const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
 const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0";
 const RELAY_TRACE: &str = "1a66f434e034f3c8af709865c06de00b28d39a994830c491067ce49738140847";
 const CEDAR_TRACE: &str = "57435b54c4ca3609c9cd7e8d162c8aff89c224f8ab4dbe2c9e90a02b458b41dd";
-const SHORTCUTS: [(&str, &str); 10] = [
+const COMPOSED_TRACE: &str = "822b1c4cc60bb86c3ba9f04772af16b25d8c858a8cda48da54891cd37aa159f9";
+const SHORTCUTS: [(&str, &str); 11] = [
+    (
+        "Watch Team",
+        "play --plan Team.json --scene Cedar/scene.json --save Team-%RANDOM%-%RANDOM%.json",
+    ),
     (
         "Cedar Run",
         "play --project Cedar --host player --save Cedar-%RANDOM%-%RANDOM%.json",
@@ -128,6 +133,16 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
             && loads["state"]["supplies"]["timber"] == 0,
         "Unexpected Cedar Run loads"
     );
+    run(payload::client(stage, EXE)
+        .args(["brief", "Tasks.json"])
+        .env_remove("TAKTVALE_DXC"))?;
+    let compiled: Value = serde_json::from_slice(&run(payload::client(stage, EXE)
+        .args(["compose", "Tasks.json", "--out", "Team.json"])
+        .env_remove("TAKTVALE_DXC"))?)?;
+    ensure!(
+        compiled["success"] == true && compiled["trace_sha256"] == COMPOSED_TRACE,
+        "Unexpected team guide"
+    );
     for (name, args) in SHORTCUTS {
         fs::write(stage.join(format!("{name}.cmd")), script(args))?;
     }
@@ -135,7 +150,8 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         "version":1,"scene":"scene.json","plan":"crossing.json","renderer":"d3d12",
         "hearth":{"plan":"hearth.json","scene":"dusk.json"},
         "project":project,"survey":survey["svg"],
-        "cedar":{"project":cedar,"survey":loads["svg"]}
+        "cedar":{"project":cedar,"survey":loads["svg"]},
+        "composition":{"brief":"Tasks.json","plan":"Team.json","trace_sha256":COMPOSED_TRACE}
     }))
 }
 
@@ -196,6 +212,17 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             && loads["session"]["replay"]["trace_sha256"] == survey["trace_sha256"]
             && fs::read(map)? == fs::read(dir.join("Cedar.svg"))?,
         "Installed hauling project differs from the guide"
+    );
+    let built = query(&["compose", "Tasks.json"])?;
+    let replay = query(&["audit", "--plan", "Team.json"])?;
+    ensure!(
+        built["composition"]["problem"].is_null()
+            && built["composition"]["stages"][1]["hauling"]["carried"] == json!([4, 0, 4, 0])
+            && replay["trace_sha256"] == COMPOSED_TRACE
+            && replay["success"] == true
+            && built["plan_sha256"] == replay["plan_sha256"]
+            && built["trace_sha256"] == replay["trace_sha256"],
+        "Installed team assignments did not reproduce the recorded turns"
     );
     let demo = |args: &[&str]| query(&[args, &EXAMPLE].concat());
     let full = demo(&["probe", "180"])?;

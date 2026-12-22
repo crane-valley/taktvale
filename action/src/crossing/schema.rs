@@ -29,7 +29,8 @@ pub fn schema() -> Value {
         json!({"tick":integer(0,(MAX_TICKS-1).into()),"seat":integer(1,4),
         "action":{"type":"string","enum":Action::ALL}}),
     );
-    order["properties"]["count"] = json!({"type":"integer","minimum":1,"maximum":128,"default":1});
+    order["properties"]["count"] =
+        json!({"type":"integer","minimum":1,"maximum":super::plan::MAX_RUN,"default":1});
     let mut plan = shape(json!({
         "version":{"const":1},"world":{"type":"integer","minimum":1,"maximum":u64::MAX},
         "ticks":integer(1,MAX_TICKS.into()),"origin":shape(json!({"x":tile,"z":tile})),
@@ -53,6 +54,25 @@ pub fn schema() -> Value {
     );
     plan["properties"]["hauling"] = hauling;
     plan
+}
+
+pub fn brief_schema() -> Value {
+    let work = shape(json!({"seat":integer(1,4),
+        "job":{"type":"string","enum":["fell","pickup","deposit","build","tend","warm"]}}));
+    let mut movement = shape(json!({"seat":integer(1,4),"job":{"const":"move"},
+        "xz":fixed(integer(-LIMIT,LIMIT-1),2)}));
+    movement["properties"]["radius"] = json!({"type":"integer","minimum":0,
+        "maximum":MAX_RADIUS,"default":crate::space3::MAX_GROUNDED_TRAVEL});
+    let mut stage = shape(json!({
+        "name":{"type":"string","minLength":1,"maxLength":64},
+        "tasks":{"type":"array","minItems":1,"maxItems":4,"items":{"oneOf":[movement,work]},
+            "description":"One task per seat. Walk to targets automatically. Warm gathers within the heat radius. Tend waits for an existing fire to go out."}
+    }));
+    stage["properties"]["start"] = integer(0, (MAX_TICKS - 1).into());
+    let mut plan = schema();
+    plan["description"] = json!("Base plan. Compilation replaces its orders in the result only.");
+    shape(json!({"version":{"const":1},"crossing":plan,
+        "stages":{"type":"array","minItems":1,"maxItems":super::compose::MAX_STAGES,"items":stage}}))
 }
 
 pub fn save_schema() -> Value {

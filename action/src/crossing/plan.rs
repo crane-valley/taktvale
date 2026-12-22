@@ -10,6 +10,7 @@ pub const CEDAR: &str = include_str!("../../examples/cedar-run.json");
 pub const MAX_TICKS: u32 = 4096;
 pub const MAX_BYTES: usize = 128 << 10;
 pub const MAX_ORDERS: usize = 512;
+pub(super) const MAX_RUN: u32 = 128;
 pub const MAX_PAIR_BYTES: usize = MAX_BYTES * 2 + 4096;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,12 +53,12 @@ fn one() -> u32 {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Order {
-    seat: u8,
-    tick: u32,
-    action: Action,
+pub(super) struct Order {
+    pub seat: u8,
+    pub tick: u32,
+    pub action: Action,
     #[serde(default = "one")]
-    count: u32,
+    pub count: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -130,7 +131,7 @@ fn schedule(ticks: u32, orders: &[Order]) -> io::Result<Vec<[Action; 4]>> {
             .checked_add(o.count)
             .ok_or_else(|| invalid("Order overflow"))?;
         if !(1..=4).contains(&o.seat)
-            || !(1..=128).contains(&o.count)
+            || !(1..=MAX_RUN).contains(&o.count)
             || end > ticks
             || o.count != 1 && o.action.one_shot()
         {
