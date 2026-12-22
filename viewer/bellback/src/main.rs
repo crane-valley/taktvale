@@ -6,6 +6,7 @@ mod branch;
 mod clip;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
+mod evasion;
 mod fighters;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hud;
@@ -242,20 +243,23 @@ impl Session {
     }
 
     fn camera(&self, id: &str) -> Result<(u32, Camera)> {
-        if let Ok(t) = id.parse::<u32>() {
-            return Ok((t, self.scene.camera));
-        }
-        let shot = self
-            .scene
-            .shots
-            .iter()
-            .find(|s| s.id == id)
-            .context("Unknown shot or boundary")?;
-        let t = shot
-            .resolve(&self.take.marks)
-            .context("Shot not in the recorded view. Run plan to see available shots")?;
-        Ok((t, shot.view(&self.take.marks)))
+        resolve_view(&self.take, &self.scene, id)
     }
+}
+
+fn resolve_view(take: &Take, scene: &Scene, id: &str) -> Result<(u32, Camera)> {
+    if let Ok(t) = id.parse::<u32>() {
+        return Ok((t, scene.camera));
+    }
+    let shot = scene
+        .shots
+        .iter()
+        .find(|s| s.id == id)
+        .context("Unknown shot or boundary")?;
+    let t = shot
+        .resolve(&take.marks)
+        .context("Shot not in the recorded view. Run plan to see available shots")?;
+    Ok((t, shot.view(&take.marks)))
 }
 
 fn run(args: &[String]) -> Result<Value> {
@@ -288,12 +292,13 @@ fn run(args: &[String]) -> Result<Value> {
         "diff" => args.len() == 2,
         "extract" => args.len() == 5,
         "clip-plan" | "clip-check" | "inspect" | "explain" | "verify" | "album" => args.len() == 1,
+        "evade" => matches!(args.len(), 2 | 3),
         "clip" | "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
         _ => false,
     };
     ensure!(
         args_ok,
-        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     if op == "clip-check" {
         ensure!(
@@ -313,6 +318,28 @@ fn run(args: &[String]) -> Result<Value> {
     } else {
         Take::load(&source)?
     };
+    if matches!(op, "explain" | "evade") {
+        let (boundary, camera) = resolve_view(&take, &scene, &args[0])?;
+        ensure!(
+            take.marks.visible(boundary),
+            "Boundary outside the recorded view"
+        );
+        if op == "evade" {
+            let result = take
+                .tape
+                .evade(boundary, args[1].parse()?)
+                .map_err(anyhow::Error::msg)?;
+            if let Some(path) = args.get(2) {
+                evasion::write(Path::new(path), &take.tape, &result, scene, camera, weather)?;
+            }
+            return Ok(json!(result));
+        }
+        let report = take
+            .tape
+            .explain(boundary, false)
+            .map_err(anyhow::Error::msg)?;
+        return Ok(json!(report));
+    }
     if matches!(op, "clip" | "clip-plan") {
         let plan = clip::Plan::compile(
             &take,
@@ -382,19 +409,6 @@ fn run(args: &[String]) -> Result<Value> {
     };
     if op == "plan" {
         return Ok(game.plan());
-    }
-    if op == "explain" {
-        let (boundary, _) = game.camera(&args[0])?;
-        ensure!(
-            game.take.marks.visible(boundary),
-            "Boundary outside the recorded view"
-        );
-        let report = game
-            .take
-            .tape
-            .explain(boundary, false)
-            .map_err(anyhow::Error::msg)?;
-        return Ok(json!(report));
     }
     if op == "compare" {
         #[cfg(all(windows, target_arch = "x86_64"))]

@@ -415,3 +415,25 @@ fn gear_sources_track_each_success_independently_of_the_camera_seat() -> Result<
     assert_eq!(counts, [1, 1, 1, 2]);
     Ok(())
 }
+
+#[test]
+fn an_escape_cuts_a_native_replay_at_the_end_of_the_attack() -> Result<()> {
+    let evade = |frame: &str, slot: &str| {
+        run(&["--scene", "examples/fighters.json", "evade", frame, slot].map(String::from))
+    };
+    let report = evade("recoil", "3")?;
+    assert_eq!(report, evade("1020", "3")?);
+    let tape = taktvale_action::frontier::Save::read(&serde_json::to_vec(&report["save"])?)
+        .map_err(anyhow::Error::msg)?;
+    let target = report["boundary"].as_u64().unwrap() as u32;
+    let clipped = Take::index(tape)?;
+    assert_eq!(clipped.marks.last, Some(1045));
+    let mut play = Playback::new(&clipped)?;
+    play.seek(&clipped, target)?;
+    assert_eq!(play.trip.game().hunt().state().members[3].hp, 100);
+    assert!(play.seek(&clipped, 1046).is_err());
+    assert!(evade("recoil", "4").is_err());
+    assert!(evade("missing", "3").is_err());
+    assert!(evade("attack", "3").is_err());
+    Ok(())
+}

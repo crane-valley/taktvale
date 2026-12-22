@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dodge timing · Taktvale</title>
+<style>
+:root{color-scheme:dark;--bg:#12161b;--panel:#1b222a;--ink:#faf6eb;--muted:#afbac5;--line:#37414c;--good:#94e9cb;--accent:#ffd389}
+*{box-sizing:border-box}
+body{font:16px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0;padding:clamp(15px,4vw,60px)}
+main{max-width:1120px;margin:auto}
+header,nav,.key,.line{display:flex;align-items:center;flex-wrap:wrap;gap:.5em 1.5em}
+header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px;font-size:.85rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+header strong{color:var(--accent)}
+a{color:var(--good);text-underline-offset:.2rem}
+h1{font-size:clamp(2rem,5vw,3.7rem);line-height:1.08;font-weight:590;letter-spacing:-.05em;margin:.65em 0 .25em}
+h2{font-size:1.27em;margin:.35em 0;font-weight:560}
+p{margin:0;max-width:87ch;color:var(--muted)}
+section{margin:1.6rem 0}
+.answer{padding:17px 20px;border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--panel);border-radius:4px}
+.answer.ok{border-left-color:var(--good)}
+.answer h2{margin:0;color:var(--accent)}
+.ok h2{color:var(--good)}
+#actions{margin-top:.45em;font-variant-numeric:tabular-nums}
+strong{font-weight:600}
+.wrap{overflow:auto;margin:13px 0;scrollbar-color:#7f8b98 var(--panel)}
+table{width:100%;border-collapse:separate;border-spacing:3px;text-align:center;font-variant-numeric:tabular-nums}
+th{font-size:.83em;font-weight:540;color:var(--muted);padding:0 .14em}
+tbody th{text-align:left;position:sticky;left:0;background:var(--bg);min-width:9em;z-index:1}
+td{height:44px;min-width:42px;padding:0;color:#697681}
+button,.key b{font:600 1rem/1 system-ui;color:var(--muted);background:var(--panel);border:2px solid transparent;border-radius:4px}
+button{width:100%;height:100%;cursor:pointer;position:relative}
+button[aria-pressed=true]{border-color:var(--ink)}
+button:hover,button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+button.best:after{content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--ink)}
+.key{font-size:.85em;color:var(--muted);gap:8px 18px}
+.key b{display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;margin-right:5px}
+.evaded{color:var(--good)!important;background:#164d43!important}
+.other_damage{color:#ffb8a8!important;background:#532f2a!important}
+.truncated{color:var(--accent)!important;background:#48381d!important}
+.changed_contact{color:#c9bdff!important;background:#312e4a!important}
+#detail{padding-top:15px;border-top:1px solid var(--line);min-height:128px}
+footer{margin-top:2em;border-top:1px solid var(--line);padding-top:1em;font-size:.9em}
+footer p{margin-top:1em}
+[hidden]{display:none}
+@media(max-width:620px){header{letter-spacing:.02em}.answer{padding:12px}tbody th{min-width:7em}td{min-width:40px}}
+</style>
+<main>
+<header><strong>Taktvale / Emberford</strong><span id="context"></span></header>
+<h1 id="title">Dodge timing</h1>
+<p id="target"></p>
+<section class="answer" id="answer">
+<h2 id="choice"></h2>
+<div id="actions"></div>
+<p id="summary"></p>
+</section>
+<section>
+<h2>When to press dodge</h2>
+<p>Choose a cell to inspect that trial. Columns are expedition inputs. A dot marks the selected replay. A dash means that edit was unnecessary or unavailable.</p>
+<div class="wrap" tabindex="0" aria-label="Dodge attempts by input">
+<table aria-label="Trials"><thead id="top"></thead><tbody id="rows"></tbody></table>
+</div>
+<div id="legend" class="key"></div>
+</section>
+<div id="detail" aria-live="polite"><h2 id="focus"></h2><p id="why"></p><p id="effect"></p></div>
+<footer><nav>
+<a href="original.json">Original recording</a>
+<a href="branch.json" id="branch" hidden>Verified branch</a>
+<a href="report.json">Trial data</a>
+<a href="scene.json">Camera</a>
+<a href="wind.json">Wind</a>
+</nav><p id="watch"></p><p>All four movement inputs and the other players' buttons come from the recording. The branch ends at the scheduled close of this attack. Results only cover the tested button edits. No mission outcome is predicted.</p></footer>
+</main>
+<script type="application/json" id="evidence">__EVASION__</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const r = JSON.parse(el('evidence').textContent);
+const attempts = r.trials;
+const policies = { press:'Dodge only', lighten:'Light attack', light_once:'One light attack', hold_fire:'Stop attacking' };
+const results = {
+  evaded:['✓','Evaded'], blocked:['×','Blocked'], other_damage:['!','Still hit'],
+  changed_contact:['~','Contact changed'], truncated:['?','Incomplete']
+};
+function node(parent, tag, text, style) {
+  const n = document.createElement(tag);
+  parent.append(n);
+  if (text !== undefined) n.textContent = text;
+  if (style) n.className = style;
+  return n;
+}
+const seat = 'P'+(r.slot+1);
+el('context').textContent = seat+' · '+r.window.attack+' · boundary '+r.boundary;
+el('title').textContent = 'Can '+seat+' avoid the hit?';
+el('target').textContent = 'Input '+(r.boundary-1)+' cost '+r.damage+' HP. The attack is active on inputs '+r.window.open_input+'–'+(r.window.close_exclusive-1)+'.';
+if (r.selected !== null) {
+  const t = attempts[r.selected];
+  el('branch').hidden = false;
+  el('watch').textContent = 'To compare both takes, use the camera and wind files with watch '+r.boundary+'. A successful dodge may remove the original hurt marker.';
+  el('answer').classList.add('ok');
+  el('choice').textContent = 'Dodge at '+t.plan.input+' · '+t.edits+' button change'+(t.edits===1?'':'s');
+  const groups = [];
+  for (const c of r.changes) {
+    const last = groups.at(-1);
+    if (last && last.end+1===c.input && last.before===c.before && last.after===c.after) last.end++;
+    else groups.push({...c,end:c.input});
+  }
+  el('actions').textContent = groups.map(g => g.input+(g.end>g.input?'–'+g.end:'')+' '+g.before+' → '+g.after).join('   ·   ');
+  el('summary').textContent = 'Fewest changed buttons among the verified trials. Replay the branch through boundary '+r.window.close_exclusive+'.';
+} else {
+  el('choice').textContent = r.recorded<r.window.close_exclusive ? 'Recording ends before the window closes' : 'No verified escape in these trials';
+  el('summary').textContent = 'No branch was saved. The recording ends at boundary '+r.recorded+'.';
+}
+for (const [key,[icon,label]] of Object.entries(results)) {
+  const item = node(el('legend'),'span');
+  node(item,'b',icon,key);
+  node(item,'span',label);
+}
+const columns = [...new Set(attempts.map(t=>t.plan.input))];
+const head = node(el('top'),'tr');
+node(head,'th','Input');
+columns.forEach(n=>node(head,'th',n));
+const cells = [];
+function reason(t) {
+  if (!t.attempt) return 'The encounter ended before the request.';
+  const b = t.attempt.blocked;
+  if (!b) return 'Dodge accepted at input '+t.plan.input+'.';
+  switch (b.reason) {
+    case 'swing': return 'The '+b.attack+' attack started at '+b.start_input+' and locks the button until '+b.release_input+'.';
+    case 'down': return 'The player can stand again at '+b.recover_input+'.';
+    case 'dodging': return 'An earlier dodge protects the player through '+(b.until_exclusive-1)+'.';
+    case 'cooldown': return 'The next dodge is available at '+b.ready_input+'.';
+    case 'stamina': return 'The player had '+b.available+' stamina and needed '+b.required+'.';
+    default: return 'Request blocked.';
+  }
+}
+function show(i) {
+  const t = attempts[i], p = t.plan.policy;
+  cells.forEach((n,j)=>n.setAttribute('aria-pressed',String(i===j)));
+  el('focus').textContent = t.plan.input+' · '+policies[p.kind]+' · '+results[t.outcome][1];
+  const change = {
+    press:'',lighten:'Change the heavy attack at '+p.start_input+' to light. ',
+    light_once:'Use light at '+p.start_input+' and release attack from '+p.release_input+' until the dodge. ',
+    hold_fire:'Release attack from '+p.start_input+' until the dodge. '
+  };
+  el('why').textContent = change[p.kind]+reason(t);
+  el('effect').textContent = 'Contact at the target input · '+(t.at_contact || 'absent').replaceAll('_',' ')+'. '+
+    (t.first_damage_input===null?'No damage to '+seat+' observed from the proposed change through input '+(t.observed_until_exclusive-1)+'.':'First damage after the edit on input '+t.first_damage_input+'.');
+}
+for (const [kind,label] of Object.entries(policies)) {
+  if (!attempts.some(t=>t.plan.policy.kind===kind)) continue;
+  const row = node(el('rows'),'tr');
+  node(row,'th',label).scope = 'row';
+  for (const n of columns) {
+    const i = attempts.findIndex(t=>t.plan.policy.kind===kind && t.plan.input===n);
+    const cell = node(row,'td');
+    if (i<0) { cell.textContent='–'; continue; }
+    const t=attempts[i], [icon,outcome]=results[t.outcome];
+    const button = node(cell,'button',icon,t.outcome+(i===r.selected?' best':''));
+    button.title = label+' at '+n+' · '+outcome;
+    button.setAttribute('aria-label',button.title);
+    button.onclick = ()=>show(i);
+    cells[i]=button;
+  }
+}
+show(r.selected ?? 0);
+</script></html>
