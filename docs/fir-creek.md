@@ -88,6 +88,7 @@ woodland.
 For the dedicated Windows x64 player, follow the [native kit instructions](direct-forest.md#offline-kit).
 Use `Preview.cmd` for a Lean window at 1280 × 720 with a 30 FPS limit.
 Use `Temporal Preview.cmd` to try wind tracking at the same settings.
+`Full Preview.cmd` uses Full quality at the same size and frame limit.
 Inspect a single [command graph](direct-forest.md#inspect-a-command-graph)
 to see which passes and uploads a camera needs. Use `Temporal.cmd` to try [wind history](direct-forest.md#wind-history)
 or `Shoot-4K.cmd` to take independent 3840 × 2160 photographs.
@@ -287,6 +288,10 @@ client only.
   blur disk of up to 17 pixels before tone mapping. `--post off` disables
   that lens effect. The surface depth drives the focus approximation
   even where transparent particles are in front.
+- In Full with normal post processing and no lens blur or wind
+  history, [reduce isolated bright and dark pixels](forest-canopy.md#subpixel-detail)
+  in the final view. This helps fine moving needles against the sky.
+  It can soften a newly visible sliver of light. Lean skips the filter.
 - Keep coarse mesh pages resident. During native device setup,
   [prepare terrain and fine pages for the initial camera](forest-timing.md#initial-camera-and-mesh-preparation).
   As the camera moves, request nearby fine pages through a bounded

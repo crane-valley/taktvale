@@ -119,6 +119,7 @@ impl Device {
             passes: look.passes(),
             post: look.finish(),
             reflections: look.specular(),
+            wind_history: mesh.creek_temporal,
         };
         let run = RefCell::new(Run {
             backend,

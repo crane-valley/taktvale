@@ -66,6 +66,14 @@ pub struct Settings {
     pub bounce: lighting::Bounce,
     pub passes: u8,
     pub reflections: lighting::Reflections,
+    pub wind_history: bool,
+}
+
+impl Settings {
+    fn filter_subpixel_detail(self) -> bool {
+        // A second filter softens the new edges already reconstructed by wind history.
+        !self.wind_history && !self.look.lean && self.post == lighting::Post::On
+    }
 }
 
 #[cfg(not(fir_creek_standalone))]
@@ -78,6 +86,7 @@ impl From<&Gpu> for Settings {
             bounce: gpu.bounce,
             passes: gpu.passes,
             reflections: gpu.reflections,
+            wind_history: false,
         }
     }
 }
@@ -186,7 +195,7 @@ impl Views {
             self.main
         };
         let time = settings.look.light as usize;
-        add(lens.eye, 0.);
+        add(lens.eye, f32::from(settings.filter_subpixel_detail()));
         add(lens.right, f32::from(settings.look.lean));
         add(lens.up, 1.);
         add(lens.forward, f32::from(pass == stream::MIRROR));
@@ -397,6 +406,36 @@ pub fn bind(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subpixel_filter_is_for_the_spatial_full_view() {
+        let look = lighting::Look::default();
+        let mut settings = Settings {
+            look,
+            levels: look.levels(),
+            post: lighting::Post::On,
+            bounce: look.bounce(),
+            passes: look.passes(),
+            reflections: look.specular(),
+            wind_history: false,
+        };
+        assert!(settings.filter_subpixel_detail());
+        settings.wind_history = true;
+        assert!(!settings.filter_subpixel_detail());
+        settings.wind_history = false;
+        settings.look.lean = true;
+        assert!(!settings.filter_subpixel_detail());
+        settings.look.lean = false;
+        for post in [
+            lighting::Post::Off,
+            lighting::Post::Bloom,
+            lighting::Post::Occlusion,
+            lighting::Post::Shafts,
+        ] {
+            settings.post = post;
+            assert!(!settings.filter_subpixel_detail());
+        }
+    }
 
     #[test]
     fn shadow_regions_snap_and_overlap_even_at_the_low_resolution() {

@@ -49,6 +49,14 @@ fn main() -> Result<()> {
                 )),
             )
         }
+        [cmd, base, other, reference, roi @ ..] if cmd == "build-stability" && roi.len() <= 1 => {
+            images::build_stability(
+                Path::new(base),
+                Path::new(other),
+                Path::new(reference),
+                roi.first().map(|r| r.as_os_str()),
+            )
+        }
         [cmd, subject, reference, roi @ ..]
             if (cmd == "stability" || cmd == "pack-stability") && roi.len() <= 1 =>
         {
@@ -73,7 +81,7 @@ fn main() -> Result<()> {
             Path::new(other),
         ),
         _ => bail!(
-            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | gallery|pack-gallery BASE_DIR OTHER_DIR NEW_DIR [BASE_LABEL OTHER_LABEL] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability|pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H]"
+            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | gallery|pack-gallery BASE_DIR OTHER_DIR NEW_DIR [BASE_LABEL OTHER_LABEL] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability|pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H] | build-stability BASE_DIR OTHER_DIR REFERENCE_DIR [X,Y,W,H]"
         ),
     }?;
     let mut output = std::io::stdout().lock();

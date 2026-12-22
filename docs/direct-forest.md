@@ -363,11 +363,12 @@ cargo run --frozen --release --manifest-path $Player --no-default-features --exa
 The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
 Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
 The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
-walking, retaking photographs and editing the JSON. All nine graphics
+walking, retaking photographs and editing the JSON. All ten graphics
 shortcuts request native D3D12. `Temporal.cmd` enables [wind history](#wind-history).
 `Shoot-4K.cmd` takes independent 3840 × 2160 photographs.
 `Preview.cmd` uses a 1280 × 720 Lean window and a 30 FPS cap for short
 checks. `Temporal Preview.cmd` adds wind tracking to that preview.
+`Full Preview.cmd` retains the size and cap and uses Full quality.
 The other five interactive shortcuts read `display.json`,
 initially 60 FPS. The kit includes embedded DXIL and
 needs no compiler installation. Packaging installs the dedicated binary
@@ -596,7 +597,10 @@ This trial uses engine shaders and requires no upscaling SDK.
 
 ### Image comparison
 
-These initial measurements predate the moving-needle filter below.
+Use [one fixed reference across builds](../viewer/examples/forest_compare/usage.md#compare-builds-against-one-reference)
+to compare changes to the spatial filter. See the
+[Full spatial results](forest-canopy.md#subpixel-detail). The following
+measurements predate both that change and the moving-needle filter below.
 On a GeForce RTX 4070 Ti with driver 621.47, use the same executable
 for all twelve clips, the [pinned pack](forest-pack.md#local-checks),
 Full at 1080p against 2160p, the schedules and crops above, and both

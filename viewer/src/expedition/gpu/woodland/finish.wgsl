@@ -148,6 +148,29 @@ fn creek(uv:vec2f,p:vec3f,ray_dir:vec3f,thickness:f32,background:vec3f)->vec3f{
     let water=mix(shallows,reflected,clamp(f,0.,1.))+glint+vec3f(0.24,0.29,0.274)*foam*(0.3+sunlight_at);
     return mix(background,water,smoothstep(0.,0.053,thickness));
 }
+// Keep visibility and shafts at the centre. A neighbour can have
+// different occlusion or sit across the edge of a light shaft.
+fn filter_subpixel_detail(pixel:vec2i,centre:vec3f,scale:f32,add:vec3f)->vec3f{
+    let size=vec2i(textureDimensions(scene));
+    const taps=array<vec2i,4>(vec2i(-1,0),vec2i(1,0),vec2i(0,-1),vec2i(0,1));
+    let y=luma(centre);
+    var low=y;
+    var high=y;
+    var sum=vec3f(0.);
+    for(var i=0u;i<4u;i++){
+        let at=clamp(pixel+taps[i],vec2i(0),size-1);
+        let colour=response(textureLoad(scene,at,0).rgb*scale+add);
+        let value=luma(colour);
+        high=max(high,value);
+        low=min(low,value);
+        sum+=colour;
+    }
+    let mean=sum*0.25;
+    let span=high-low;
+    let contrast=smoothstep(0.044,0.084+0.29*high,span);
+    let peak=smoothstep(0.24,0.846,abs(y-luma(mean))/(span+0.0001));
+    return mix(centre,mean,0.32*peak*contrast);
+}
 @fragment fn develop(v:Screen)->@location(0) vec4f{
     let uv=v.uv;
     let ray_dir=ray(uv);
@@ -156,10 +179,12 @@ fn creek(uv:vec2f,p:vec3f,ray_dir:vec3f,thickness:f32,background:vec3f)->vec3f{
     if g.frame.w==2.{return vec4f(response(read_scene(uv)*3.6),1.);}
     let ao=select(visibility(uv,z),1.,g.sy.w==2.);
     var c=read_scene(uv)*ao;
+    var water=false;
     if ray_dir.y< -0.0001{
         let d=-g.eye.y/ray_dir.y;
         if d>0. && d<z && d<65.{
             let p=g.eye.xyz+ray_dir*d;
+            water=true;
             c=creek(uv,p,dir,(d-z)*ray_dir.y,c);
         }
     }
@@ -181,7 +206,11 @@ fn creek(uv:vec2f,p:vec3f,ray_dir:vec3f,thickness:f32,background:vec3f)->vec3f{
     if g.frame.z>0.{c+=glow+shafts;}
     let vignette=1.-0.49*dot(uv-0.5,uv-0.5);
     if g.optics.y>0.{return vec4f(c*vignette,1.);}
-    return vec4f(response(c*vignette),1.);
+    let mapped=response(c*vignette);
+    if g.eye.w>0. && !water{
+        return vec4f(filter_subpixel_detail(vec2i(v.pos.xy),mapped,ao*vignette,(glow+shafts)*vignette),1.);
+    }
+    return vec4f(mapped,1.);
 }
 @fragment fn focus_lens(v:Screen)->@location(0) vec4f{
     let z=distance_at(vec2i(v.pos.xy));
