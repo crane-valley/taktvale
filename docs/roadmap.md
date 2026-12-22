@@ -1,6 +1,6 @@
 # Taktvale development roadmap
 
-Plan 0.4 · [Engine design](design.md) · [Overview](../README.md)
+Plan 0.5 · [Engine design](design.md) · [Overview](../README.md)
 
 Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
 
@@ -37,6 +37,7 @@ research viewers available for comparisons.
 
 | Track | Order of work | Evidence for the next decision |
 | --- | --- | --- |
+| [World conventions](world-conventions.md) | Preserve historical data, add checked world and time boundaries, then test asset conversion, per-view rendering and cross-partition handoff. | Compare translated replays and distant simultaneous views using the [migration gates](#large-world-migration). |
 | [Windows renderer](windows-renderer.md) | Compare the dedicated forest player and the [three rendering paths](direct-forest.md) on more devices. Measure foliage shape, motion, mesh arrivals and high-percentile frame times. Test binding and memory, the render graph, shader and pipeline preparation, HDR and temporal history, GPU-driven drawing, optional upscalers, dense geometry and GI. | Keep GPU and CPU distributions, frame pacing, memory, build and startup costs, visual checks, agent workload and validation results. Retire the old path only after a documented migration decision. |
 | [Virtual Assets](virtual-assets.md) | Local sources, UUID and dependency checks, verified cache, common and client cooks, verified range access, storage and decompression trials, then distribution format. | Change one source. Show exactly which products and byte ranges changed, which stayed cached and how corruption was contained. Compare physical storage, cold and warm cook time, peak memory and bytes transferred. |
 | [Simulation](engine-targets.md#shared-simulation) | [Timber Crossing](timber-crossing.md) links [ground queries](navigation.md) to four seats, collision, creature motion and portable saves. Replay [recorded actions](timber-crossing.md#record-and-replay-a-take) across edits and host roles. Use the [Windows player](timber-crossing.md#play-and-photograph-a-take) to take over a seat and recapture the route. Test [independent local seats](timber-crossing.md#join-a-local-party) and resume from the host's last verified input. In the [Hearth variant](timber-crossing.md#keep-the-camp-warm), spend shared timber on fuel and check the last safe turn to restore heat. In [Cedar Run](timber-crossing.md#carry-timber-to-camp), coordinate two carriers and resume a delivery with the timber still in their hands. [Assign team tasks](timber-crossing.md#assign-jobs-and-generate-a-guide) in JSON and generate controller inputs for the same player and hosts. [Create a mission](timber-crossing.md#create-a-mission) from the kit, audit the four-seat guide or a saved prefix and locate losses that later recovery can hide. Separate common content, test world partition and check worker scheduling and recovery over longer sessions. | Four players fell a tree, block a path, force a reroute, build, save and resume on the other OS. Compare each decision and the final world with a continuous replay. |
@@ -48,6 +49,23 @@ nonzero failure exits. A GUI remains optional for these tasks.
 The [selection policy](../AGENTS.md#technology-selection) applies to
 each significant choice. Treat proposed thresholds and SDK versions
 as test inputs until the corresponding checks have run.
+
+## Large world migration
+
+Start with the [code audit](world-audit.md). Apply the
+[coordinate, time and asset contracts](world-conventions.md) to new work.
+Each step keeps existing samples playable. A verified local limit stays in
+force until the wider path meets its own acceptance checks.
+
+1. **Freeze compatibility.** Keep old rule, save, replay, wire and cook fixtures. Replay the old inputs on both hosts. Compare every confirmed result, then exercise version rejection and recovery before changing a field.
+2. **Introduce checked boundaries.** Add typed positions, deltas, ticks and fixed anchors around bounded rooms. Test negative seams, opposite endpoints, translated contacts, rejected excursions and a local session crossing a global 32-bit tick boundary. Run this before widening wildlife or expedition limits.
+3. **Connect authoring and rendering.** Preserve source conventions and conversion settings in the asset graph. Round-trip the asymmetric rig and open the same scene at two distant locations. Move both cameras across boundaries with shadows, reflections, particles and motion history enabled. Verify the edit, undo, capture and recook from the CLI.
+4. **Extend the shared simulation.** Separate ownership, physics, navigation, interest and streaming partitions. Hand off a moving group once, with a delayed page, reordered jobs and a restart. Resume on the other OS. Compare contacts, paths, AI, inventory, events and clocks against continuous play.
+5. **Set supported limits.** Publish the tested radius, duration, worker counts, memory, latency and rendering error per workload. Recheck the four-player expedition and the 4–32 observer sweep. Increase one budget at a time. A larger coordinate range alone does not establish server capacity.
+
+Use the [acceptance cases](world-audit.md#acceptance-cases) for positive and
+negative controls. These checks complement the phase criteria. They leave
+live networking, independent agent trials and formal proof gates open.
 
 ## Seven phases
 
