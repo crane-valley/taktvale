@@ -16,6 +16,9 @@ Keep an untouched copy if you plan to edit the JSON files.
   work from one seat to the next. Fell on turn 8, build on 24 and
   keep everyone warm by lighting the fire on 30 and 106. Exit with
   Esc to save a new `Relay-*.json` in this folder.
+- **Frostbank.svg** shows the original routes and the final camp.
+  Open it in a browser without starting a game. Regenerate a new
+  map after editing the project with the command below.
 - **Practice.cmd** gives you the red forester and no scripted orders.
   Try F to fell the fir, 4 to select the purple forester, then B to build.
   Press Space to watch the fox detour. Exit with Esc to write a new
@@ -80,6 +83,7 @@ that does not exist. These commands require no build or editor.
 ```powershell
 .\taktvale-crossing.exe init Outpost
 .\taktvale-crossing.exe audit --project Outpost
+.\taktvale-crossing.exe survey 186 --project Outpost --svg route.svg
 .\taktvale-crossing.exe play --project Outpost --save trial.json
 .\taktvale-crossing.exe audit --take trial.json
 ```
@@ -90,6 +94,12 @@ ships in `Frostbank`. Change `plan.json` for rules and orders,
 only the recorded turns of a take. Exit code 5 means the recording
 is incomplete or the team missed a goal. Read `complete` and
 `audit.exposures` for details. Use a fresh output name each time.
+
+Open `route.svg` in a browser for a map of the guide, including
+the fox, the four seats and the range of each interaction. For a
+recording use `survey N --take trial.json --scene Outpost/scene.json`
+with N at or before the end of the take. Add `--svg NEW.svg` to save
+a new map. The JSON and map require no window or GPU.
 
 ## Edit, record and inspect
 

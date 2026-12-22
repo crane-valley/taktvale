@@ -177,6 +177,24 @@ const COMMANDS: &[Command] = &[
         &[],
     ),
     command(
+        "crossing survey",
+        "Inspect positions, geometric reach, first losses and actual tracks through a boundary. Omit crossing for the sample.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
+            Document("crossing"),
+        ],
+        &["crossing"],
+    ),
+    command(
+        "crossing survey take",
+        "Survey a verified take through a recorded boundary. Return tracks and reach without playing the guide.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
+            Document("crossing_take"),
+        ],
+        &[],
+    ),
+    command(
         "crossing inspect",
         "Inspect a zero-based turn including claims, contacts and path decisions.",
         &[

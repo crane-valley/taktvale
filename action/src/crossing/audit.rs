@@ -61,7 +61,7 @@ fn label(outcome: &Outcome) -> &'static str {
 
 // A turn moves along a single axis. Even a direct route must round
 // each axis separately. Searches and obstacles can only add turns.
-fn moves(feet: Point, goal: Point) -> u64 {
+pub(super) fn moves(feet: Point, goal: Point) -> u64 {
     [0, 2]
         .into_iter()
         .map(|i| {

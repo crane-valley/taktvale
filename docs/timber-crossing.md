@@ -20,6 +20,7 @@ folder, choose new paths for the project and any recordings.
 $Player = '.\taktvale-crossing.exe'
 & $Player init Outpost
 & $Player audit --project Outpost
+& $Player survey 107 --project Outpost --svg camp.svg
 & $Player probe 108 --project Outpost --save first.json
 & $Player audit --take first.json
 & $Player shot 70 light.png --project Outpost --clean --samples 4
@@ -89,6 +90,58 @@ CLI accepts plan JSON on standard input for `crossing audit`, or a
 whole take for `crossing audit take`. Ask `crossing sample frostbank`
 for the starter under `crossing`. The [MCP tools](mcp.md#tool-arguments)
 exchange the same JSON without reading the project directory.
+
+### Map the actual routes
+
+Ask an agent to move the goal, run the audit, then show where the fox
+first ran out of time. Use `survey` to get the positions as JSON and
+optionally share a self-contained SVG. Neither output needs graphics
+hardware. These commands use the project and 108-turn take above.
+
+```powershell
+$guide = & $Player survey 186 --project Outpost --svg routes.svg | ConvertFrom-Json -Depth 64
+$guide.survey.first_too_late
+$guide.survey.seats | Select-Object seat, build_in_range, tend_in_range, inside_heat_radius
+& $Player survey 108 --take first.json --scene Outpost/scene.json --svg prefix.svg
+```
+
+The number is a boundary. B0 shows the initial state and B108 includes
+turns 0 through 107. A take accepts only boundaries up to the number
+of recorded turns. A validated scene supplies a title. It cannot change
+the simulation. Use a new `.svg` path under an existing directory. The
+JSON records its byte count and SHA-256. Keep the JSON for the precise
+coordinates and full trace digest. A valid survey exits 0 even when a
+goal is open or lost. Use `audit` to gate a change on success.
+
+- `survey.fox` and each `survey.seats[].track` start at B0 and add a
+  point on every position change. Hold each position up to the next
+  change. For waits and turns spent searching, use the boundary numbers.
+  All tracks use the actual inputs. A take never plays the rest of the guide.
+- `feet` use integer world coordinates. The diagram shows local metres
+  from the minimum X and Z of `survey.floor`. Subtract that corner before
+  dividing by `units_per_metre`. X increases right and Z increases down.
+  The small open circles show starts. Seat tags point to current feet.
+  The orange diamond marks the fox and the crosshair marks its goal.
+- Faint dashed boxes are planned or removed objects. Check `solids` for
+  the current collision set. Dashed reach guides enclose positions from
+  which the distance check passes. A filled dot in the table reports
+  distance only. Inventory, timing, occupancy and other seats still matter.
+  A seat may be within reach of an already harvested tree.
+- The gold ring marks the warmth radius. Tending has its own two-metre
+  radius. Check `survey.lit` at the displayed boundary. Cold pulses
+  happen during turns, after commands. Red rings mark the earliest
+  observed travel shortfall and the first zero warmth for each seat.
+  At `first_too_late.at.boundary` the optimistic minimum already exceeds
+  `turns_left`. Exposure on turn 134 is recorded at B135. Its position
+  remains in `first_exposure` even after movement or recovery.
+
+The development CLI accepts a plan on standard input with
+`crossing survey TICK` or a take with `crossing survey take TICK`.
+Use `crossing survey TICK --sample` for the default crossing. The
+[corresponding MCP tools](mcp.md#tool-arguments) return the same
+file-free JSON. For long tracks, read all pages before comparing
+positions. The dedicated player adds the scene title and handles
+optional SVG output locally.
 
 ## Keep the camp warm
 
@@ -552,7 +605,9 @@ the installed player from a path with spaces. The final ZIP and checksum
 appear in `dist` only after the checks pass. The packager uses
 `init` to create the bundled Frostbank project. It checks that
 the installed player can create a separate project with the same
-schema, audit result and expected trace.
+schema, audit result and expected trace. The bundled `Frostbank.svg`
+is a static map of the original guide. Packaging compares its bytes
+with a new survey from the installed player.
 
 The local Windows check used an RTX 4070 Ti. A ten-turn player
 intervention at 480 × 270 survived a 513 × 297 resize and zero-size

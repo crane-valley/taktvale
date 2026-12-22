@@ -16,12 +16,13 @@ $Player = '..\taktvale-crossing.exe'
 & $Player audit --project .
 & $Player probe 108 --project . --save first.json
 & $Player audit --take first.json
+& $Player survey 108 --take first.json --scene scene.json --svg tracks.svg
 & $Player play --project . --save rehearsal.json
 & $Player audit --take rehearsal.json
 & $Player shot 70 camp.png --project . --samples 4 --clean
 ```
 
-The first three commands after setting the player run entirely
+The first four commands after setting the player run entirely
 on the CPU. A 108-turn recording ends before the guide does.
 Its audit returns exit code 5 and `complete: false`. Check
 `audit.unmet` for goals still open at that boundary. A completed
@@ -39,6 +40,16 @@ to 135. Run `audit --project .`. You should get exit code 5 and
 recovers, but the loss still counts. Use `probe 135 --project .`
 to inspect the boundary after that pulse. Restore 106 and check
 for exit code 0. Never change a checkpoint to force a pass.
+
+Open `tracks.svg` to see where everyone went. The open circles show
+starts and the numbers point to current positions. Try
+`survey 186 --project . --svg finish.svg` to see the whole plan.
+The horizontal and vertical axes measure metres from the minimum
+X and Z of the floor. Filled dots indicate range only. Building can
+still fail when someone stands in the planned shelter. For a late
+arrival or lost warmth, inspect `survey.first_too_late` or each
+seat's `first_exposure`. B135 means 135 turns have run. Survey is
+a readout, so check success with the audit.
 
 ## Lay out the crossing
 

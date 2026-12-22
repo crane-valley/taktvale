@@ -3,6 +3,7 @@ mod audit;
 mod plan;
 mod replay;
 pub mod schema;
+pub mod survey;
 mod survival;
 pub use survival::{Fire, MAX_RADIUS, Survival};
 pub mod lobby;

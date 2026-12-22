@@ -21,6 +21,13 @@ fn exported(live: &Live<'_>) -> Result<Value, Fault> {
 fn report(value: Value) -> (u8, Value) {
     (if value["success"] == true { 0 } else { 5 }, value)
 }
+fn surveyed(survey: std::io::Result<survey::Survey>) -> Result<(u8, Value), Fault> {
+    survey
+        .and_then(survey::Survey::into_report)
+        .map(|report| (0, report))
+        .map_err(|_| Fault::new("crossing_replay"))
+}
+
 pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault> {
     let sample = args.last().is_some_and(|s| s == "--sample");
     if sample {
@@ -107,6 +114,15 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
                 .map(report)
                 .map_err(|_| Fault::new("invalid_crossing_save"));
         }
+        [op, kind, t] if op == "survey" && kind == "take" && !sample => {
+            let tick: u32 = t.parse().map_err(|_| Fault::new("invalid_tick"))?;
+            let bytes = crate::read_input(input, MAX_TAKE_BYTES as u64)?;
+            let take = Take::read(&bytes).map_err(|_| Fault::new("invalid_crossing_take"))?;
+            if tick > take.ticks() {
+                return Err(Fault::new("invalid_tick"));
+            }
+            return surveyed(take.survey(tick));
+        }
         [op, kind] if op == "audit" && kind == "take" && !sample => {
             let bytes = crate::read_input(input, MAX_TAKE_BYTES as u64)?;
             let take = Take::read(&bytes).map_err(|_| Fault::new("invalid_crossing_take"))?;
@@ -116,7 +132,7 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
                 .map_err(|_| Fault::new("crossing_replay"));
         }
         [op] if matches!(op.as_str(), "run" | "audit") => None,
-        [op, t] if matches!(op.as_str(), "inspect" | "checkpoint" | "record") => Some((
+        [op, t] if matches!(op.as_str(), "inspect" | "checkpoint" | "record" | "survey") => Some((
             op.as_str(),
             t.parse::<u32>().map_err(|_| Fault::new("invalid_tick"))?,
         )),
@@ -132,9 +148,12 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
     if args[1] == "audit" {
         return mission.audit().map(report).map_err(replay_error);
     }
-    if let Some(("record", boundary)) = at {
+    if let Some((op @ ("record" | "survey"), boundary)) = at {
         if boundary > mission.ticks() {
             return Err(Fault::new("invalid_tick"));
+        }
+        if op == "survey" {
+            return surveyed(mission.survey(boundary));
         }
         let mut live = Live::new(&mission).map_err(replay_error)?;
         live.guide_to(boundary).map_err(replay_error)?;

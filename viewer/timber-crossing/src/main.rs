@@ -19,6 +19,7 @@ mod project;
 mod scene;
 mod session;
 mod structures;
+mod survey;
 #[cfg(test)]
 mod tests;
 #[path = "../../src/vector.rs"]
@@ -35,7 +36,7 @@ use std::{
 };
 use taktvale_action::crossing::{HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | scene | schema | init NEW_DIRECTORY | audit | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | scene | schema | init NEW_DIRECTORY | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -49,6 +50,7 @@ fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
     Audit,
+    Survey(u32, Option<PathBuf>),
     Probe(u32),
     Profile(u32, u32),
     Coverage(u32),
@@ -88,6 +90,7 @@ impl Launch {
                 Mode::Play
             }
             Some("audit") => Mode::Audit,
+            Some("survey") => Mode::Survey(next(&mut args)?.parse()?, None),
             Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
             Some("coverage") => Mode::Coverage(next(&mut args)?.parse()?),
             Some("profile") => Mode::Profile(next(&mut args)?.parse()?, next(&mut args)?.parse()?),
@@ -132,6 +135,12 @@ impl Launch {
                         next(&mut args)?,
                         MAX_TAKE_BYTES,
                     )?)?)))
+                }
+                "--svg" => {
+                    let Mode::Survey(_, output) = &mut mode else {
+                        bail!("Use --svg with survey");
+                    };
+                    *output = Some(PathBuf::from(next(&mut args)?));
                 }
                 "--hearth" if source.is_none() => {
                     source = Some(Source::Plan(Box::new(Mission::read(HEARTH.as_bytes())?)));
@@ -212,6 +221,19 @@ impl Launch {
                     .all(|&s| matches!(s, "--project" | "--plan" | "--take" | "--hearth")),
                 "Audit accepts a project, plan, take or the Hearth guide"
             );
+        }
+        if let Mode::Survey(tick, ref path) = mode {
+            ensure!(
+                seen.iter().all(|&s| matches!(
+                    s,
+                    "--project" | "--plan" | "--take" | "--hearth" | "--scene" | "--svg"
+                )),
+                "Survey accepts a project, plan, take or the Hearth guide, a scene and optional SVG output"
+            );
+            ensure!(tick <= source.limit(), "Survey exceeds available turns");
+            if let Some(path) = path {
+                fresh(path, "svg")?;
+            }
         }
         if let Mode::Profile(first, count) = mode {
             ensure!(
@@ -452,6 +474,13 @@ fn execute(args: &[String]) -> Result<Value> {
             Source::Plan(mission) => mission.audit()?,
             Source::Recording(take) => take.audit()?,
         });
+    }
+    if let Mode::Survey(tick, ref dest) = config.mode {
+        let survey = match &config.source {
+            Source::Plan(mission) => mission.survey(tick)?,
+            Source::Recording(take) => take.survey(tick)?,
+        };
+        return survey::report(survey, config.scene.title, dest.as_deref());
     }
     let tick = match config.mode {
         Mode::Probe(t) | Mode::Shot(t, _) | Mode::Profile(t, _) | Mode::Coverage(t) => t,

@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 57);
+    assert_eq!(tools.len(), 59);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -690,6 +690,130 @@ fn audit_a_guide_and_a_recorded_prefix_without_files() {
         "unknown_argument"
     );
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn survey_matches_the_cli_and_preserves_positions_across_prefixes() {
+    let root = Root::new("mission-survey");
+    let mut c = root.client(&[]);
+    let sample = c.call("crossing_survey", json!({"tick":0}));
+    assert_eq!(
+        sample,
+        invoke(
+            &["--read-only", "crossing", "survey", "0", "--sample"],
+            &[],
+            0
+        )
+    );
+    assert_eq!(sample["survey"]["fox"][0]["boundary"], 0);
+    let mut plan = c.call("crossing_sample", json!({"variant":"frostbank"}))["crossing"].clone();
+    plan["orders"][7]["tick"] = json!(135);
+    let guide = c.call("crossing_survey", json!({"tick":186,"crossing":plan}));
+    assert_eq!(
+        guide,
+        invoke(
+            &["crossing", "survey", "186"],
+            plan.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(guide["success"], false);
+    assert_eq!(
+        guide["survey"]["seats"][0]["first_exposure"]["boundary"],
+        135
+    );
+    let mut take = c.call("crossing_record", json!({"tick":130,"crossing":plan}))["take"].clone();
+    let page = c.call(
+        "crossing_survey_take",
+        json!({"tick":130,"crossing_take":take}),
+    );
+    assert_eq!(
+        page,
+        invoke(
+            &["crossing", "survey", "take", "130"],
+            take.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(page["survey"]["source"], "take");
+    assert_eq!(page["survey"]["available"], 130);
+    assert_eq!(page["survey"]["turns_left"], 56);
+    assert!(page["survey"]["seats"][0]["first_exposure"].is_null());
+    let previous = c.call(
+        "crossing_survey_take",
+        json!({"tick":66,"crossing_take":take}),
+    );
+    let at_66 = |track: &Value| {
+        track
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|at| at["boundary"].as_u64().unwrap() <= 66)
+            .unwrap()["feet"]
+            .clone()
+    };
+    assert_eq!(at_66(&page["survey"]["fox"]), previous["state"]["creature"]);
+    for seat in 0..4 {
+        assert_eq!(
+            at_66(&page["survey"]["seats"][seat]["track"]),
+            previous["state"]["players"][seat]
+        );
+    }
+    assert_eq!(
+        c.call(
+            "crossing_survey_take",
+            json!({"tick":131,"crossing_take":take})
+        )["error"]["code"],
+        "invalid_tick"
+    );
+    assert_eq!(
+        c.call("crossing_survey", json!({"tick":187,"crossing":plan}))["error"]["code"],
+        "invalid_tick"
+    );
+    assert_eq!(
+        c.call("crossing_survey", json!({"tick":10,"file":"out.svg"}))["error"]["code"],
+        "unknown_argument"
+    );
+    take["inputs"][8][0] = json!("wait");
+    assert_eq!(
+        c.call(
+            "crossing_survey_take",
+            json!({"tick":0,"crossing_take":take})
+        )["error"]["code"],
+        "invalid_crossing_take"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn survey_pages_preserve_every_move_in_a_long_recording() {
+    let root = Root::new("survey-pages");
+    let mut c = root.client(&[]);
+    let mut plan = c.call("crossing_sample", json!({}))["crossing"].clone();
+    plan["ticks"] = json!(512);
+    plan["orders"] = json!(
+        (0..512)
+            .map(|tick| json!({
+                "tick":tick, "seat":1,"action":if tick%2==0 {"west"} else {"east"}
+            }))
+            .collect::<Vec<_>>()
+    );
+    let page = c.call("crossing_survey", json!({"crossing":plan,"tick":512}));
+    let (_, data) = reassemble(&mut c, page);
+    let result: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(
+        result,
+        invoke(
+            &["crossing", "survey", "512"],
+            plan.to_string().as_bytes(),
+            0
+        )
+    );
+    let track = result["survey"]["seats"][0]["track"].as_array().unwrap();
+    assert_eq!(track.len(), 513);
+    assert_eq!(track[0]["feet"], track[512]["feet"]);
+    assert_ne!(track[0]["feet"], track[1]["feet"]);
 }
 
 #[test]
