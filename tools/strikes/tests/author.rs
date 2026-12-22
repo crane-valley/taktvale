@@ -498,3 +498,76 @@ fn reach_cannot_be_repaired_by_a_height_or_by_reusing_a_spent_window() -> Result
     assert!(spent["error"].as_str().unwrap().contains("already hit"));
     Ok(())
 }
+
+#[test]
+fn placed_edit_rebuilds_the_clocks_and_keeps_the_input_prefix() -> Result<()> {
+    use taktvale_action::frontier::world::{WorldJournal, WorldSave};
+    let l = Lab::new()?;
+    l.run(&["init", "heavy", "local"], true)?;
+    let source = l.save("local/original.json")?;
+    let first = u64::MAX - u64::from(source.tick);
+    let request = json!({"anchor":{"region":[-4,3,8],"local":[262143,0,10]},
+        "first_tick":first.to_string(),"expedition":source});
+    let original = WorldJournal::place(&serde_json::to_vec(&request)?)
+        .map_err(Error::msg)?
+        .save()
+        .map_err(Error::msg)?;
+    fs::write(l.0.join("placed.json"), serde_json::to_vec(&original)?)?;
+    let placed = |path: &str| -> Result<WorldSave> {
+        let world = WorldSave::read(&fs::read(l.0.join(path))?).map_err(Error::msg)?;
+        world.verify().map_err(Error::msg)?;
+        assert_eq!(world.summary()["anchor"], request["anchor"]);
+        assert_eq!(world.summary()["first_tick"], request["first_tick"]);
+        Ok(world)
+    };
+    let init = l.run(&["init", "heavy", "work", "placed.json"], true)?;
+    assert_eq!(init["world"]["before"], original.summary());
+    l.bake("control")?;
+    assert_eq!(placed("control/after.json")?, original);
+    let edge = l.run(&["edge", "heavy", "edge", "placed.json"], true)?;
+    let boundary = edge["edge"]["boundary"].as_u64().unwrap();
+    assert_eq!(edge["world"]["world_tick"], (first + boundary).to_string());
+    for end in ["inside", "outside"] {
+        assert_eq!(placed(&format!("edge/{end}/original.json"))?, original);
+    }
+    let changed = l.run(&["bake", "edge/outside", "outside"], true)?;
+    let altered = placed("outside/after.json")?;
+    let start = placed("outside/start.json")?;
+    assert_eq!(placed("outside/before.json")?, original);
+    assert_eq!(start.expedition().mission, altered.expedition().mission);
+    assert_eq!(start.expedition().tick, 0);
+    assert_eq!(start.summary()["world_tick"], first.to_string());
+    assert_eq!(changed["world"]["after"], altered.summary());
+    assert_eq!(changed["world"]["world_tick"], edge["world"]["world_tick"]);
+    assert_ne!(
+        changed["world"]["before"]["spans"],
+        altered.summary()["spans"]
+    );
+    assert_eq!(source.lanes, altered.expedition().lanes);
+    let study = l.run(
+        &[
+            "aim",
+            &boundary.to_string(),
+            "0",
+            "crown",
+            "fix",
+            "outside/after.json",
+        ],
+        true,
+    )?;
+    let fixed = placed("fix/result/after.json")?;
+    assert_eq!(study["world"]["world_tick"], edge["world"]["world_tick"]);
+    assert_eq!(study["world"]["before"], altered.summary());
+    assert_eq!(study["world"]["after"], fixed.summary());
+    assert_eq!(fixed.summary()["world_tick"], u64::MAX.to_string());
+    assert_eq!(fixed.expedition().lanes, source.lanes);
+    assert_eq!(fixed.summary()["spans"], original.summary()["spans"]);
+    edit(l.0.join("placed.json"), |v| {
+        v["anchor"]["local"][2] = json!(11)
+    })?;
+    l.run(&["init", "light", "bad", "placed.json"], false)?;
+    assert!(!l.0.join("bad").exists());
+    fs::copy(l.0.join("placed.json"), l.0.join("work/original.json"))?;
+    l.reject("bad-bake")?;
+    Ok(())
+}

@@ -35,7 +35,7 @@ fn strike(cmd: &mut Command) -> Result<Value> {
     let v: Value = serde_json::from_slice(&output.stdout).context("Expected a strike report")?;
     ensure!(
         output.status.success() && v["ok"] == true,
-        "Strike study failed: {}",
+        "Workshop command failed: {}",
         v["error"]
     );
     Ok(v)
@@ -141,6 +141,63 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             "Baked lesson changed: {leaf}"
         );
     }
+    field_lesson(dir, out)
+}
+
+fn field_lesson(dir: &Path, out: &Path) -> Result<()> {
+    let player = || payload::client(dir, "taktvale-bellback");
+    let heights = out.join("field paths");
+    let low = out.join("field fixed");
+    let miss = out.join("field extended");
+    let repair = out.join("field correction");
+    let project = out.join("field return");
+    strike(
+        payload::client(dir, TOOL)
+            .args(["edge", "heavy"])
+            .arg(&heights)
+            .arg("Cinder Bend/Reference/save.json"),
+    )?;
+    let held = strike(
+        payload::client(dir, TOOL)
+            .arg("bake")
+            .arg(heights.join("outside"))
+            .arg(&low),
+    )?;
+    let guided = strike(
+        player()
+            .args(["project", "weapon", "Cinder Bend/Source"])
+            .arg(&low)
+            .arg(&miss),
+    )?;
+    ensure!(
+        held["comparison"]["after"]["guardian_hp"] == 14
+            && held["world"]["world_tick"] == "9007199254741907"
+            && guided["weapon"]["fixed_inputs"]["boundary"] == 1663
+            && guided["take"]["expedition_end"] == 1701,
+        "Field path replay changed"
+    );
+    let fixed = strike(
+        payload::client(dir, TOOL)
+            .args(["aim", "917", "0", "crown"])
+            .arg(&repair)
+            .arg(miss.join("save.json")),
+    )?;
+    let applied = strike(
+        player()
+            .args(["project", "weapon"])
+            .arg(&miss)
+            .arg(repair.join("result"))
+            .arg(&project),
+    )?;
+    let checked = strike(player().args(["project", "verify"]).arg(&project))?;
+    ensure!(
+        fixed["proposal"]["by"] == 1
+            && fixed["confirmed"]["candidate"]["damage"] == 42
+            && applied["take"] == checked["take"]
+            && checked["take"]["expedition_end"] == 1663
+            && checked["take"]["world"]["world_tick"] == "9007199254742653",
+        "Installed repair changed the field guide"
+    );
     Ok(())
 }
 

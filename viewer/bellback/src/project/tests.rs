@@ -206,3 +206,86 @@ fn malformed_inputs_are_rejected_and_cue_conflicts_keep_their_indices() {
             .any(|v| v == "ferry")
     );
 }
+
+#[test]
+fn promote_only_a_verified_path_and_retime_the_guide() -> Result<()> {
+    let temp = std::env::temp_dir().join(format!("blade transfer {}", std::process::id()));
+    fs::create_dir(&temp)?;
+    let root = Scratch(temp);
+    let src = root.0.join("camp");
+    let result = root.0.join("blade");
+    let out = root.0.join("edited");
+    let fresh = out.to_str().unwrap();
+    let apply = || {
+        invoke(&[
+            "weapon",
+            src.to_str().unwrap(),
+            result.to_str().unwrap(),
+            fresh,
+        ])
+    };
+    let inputs = source::example();
+    source::publish(&src, &inputs)?;
+    fs::create_dir(&result)?;
+    let original = source::compile(&inputs)?.take;
+    let save = original.local();
+    let mut changed = save.mission.clone();
+    changed.weapons.heavy.path[1][2] = 3388;
+    let mut fixed = Journal::new(changed).unwrap();
+    let write = |name: &str, tape: &Recording| {
+        fs::write(result.join(name), serde_json::to_vec(tape).unwrap())
+    };
+    write("before.json", &original.recording)?;
+    write(
+        "after.json",
+        &Recording::capture(fixed.save().verify().unwrap(), original.placement)?,
+    )?;
+    assert!(apply().unwrap_err().to_string().contains("shared end"));
+    for input in 0..save.tick {
+        fixed.step(save.at(input).unwrap()).unwrap();
+    }
+    assert_eq!(fixed.game().state().stage, Stage::Encounter);
+    let mut moved = original.placement.unwrap();
+    moved.first_tick.0 += 1;
+    write(
+        "after.json",
+        &Recording::capture(fixed.save().verify().unwrap(), Some(moved))?,
+    )?;
+    assert!(apply().unwrap_err().to_string().contains("placement"));
+    assert!(!out.exists());
+    let changed = Recording::capture(fixed, original.placement)?;
+    write("after.json", &changed)?;
+    let mut actual = apply()?;
+    assert_eq!(actual["ok"], true);
+    assert_eq!(actual["weapon"]["pointer"], "/weapons/heavy/path");
+    assert_eq!(actual["weapon"]["fixed_inputs"]["boundary"], 1663);
+    assert_eq!(
+        actual["weapon"]["fixed_inputs"]["trace"],
+        changed.local().trace
+    );
+    assert_eq!(actual["take"]["expedition_end"], 1701);
+    assert_eq!(actual["take"]["world"]["world_tick"], "9007199254742691");
+    actual.as_object_mut().unwrap().remove("weapon");
+    assert_eq!(actual, invoke(&["verify", fresh])?);
+    let expected = std::str::from_utf8(&inputs["mission.json"])?
+        .replace("-2900, 6900, 8540", "-2900, 3388, 8540");
+    assert_eq!(fs::read_to_string(out.join("mission.json"))?, expected);
+    assert_eq!(source::load(&src)?, inputs);
+    for name in ["cues.json", "project.json", "scene.json", "wind.json"] {
+        assert_eq!(fs::read(out.join(name))?, inputs[name]);
+    }
+    let stale = root.0.join("stale");
+    assert!(
+        invoke(&[
+            "weapon",
+            fresh,
+            result.to_str().unwrap(),
+            stale.to_str().unwrap()
+        ])
+        .unwrap_err()
+        .to_string()
+        .contains("does not start")
+    );
+    assert!(!stale.exists());
+    Ok(())
+}

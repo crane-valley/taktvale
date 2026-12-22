@@ -88,7 +88,7 @@ el('summary').textContent = data.changed_samples.length + ' of ' + count + ' sam
     cmp.common_inputs + ' of ' + cmp.source_inputs + ' recorded inputs compared · ' +
     cmp.changed_hit_inputs + ' inputs with different hits'
 el('contact').textContent = first ? 'First hit change at input ' + first.input +
-    ' · boundary ' + first.boundary : 'No hit changed over the shared inputs'
+    ' · boundary ' + first.boundary + (data.world?.world_tick ? ' · world tick ' + data.world.world_tick : '') : 'No hit changed over the shared inputs'
 el('end').textContent = 'Both recordings use the same four command lanes through boundary ' + cmp.common_inputs + '.'
 function label(id) { return id === 4 ? 'Guardian' : 'P' + (id + 1) }
 function add(parent, type, text, cls) {

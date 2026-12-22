@@ -117,7 +117,7 @@ impl Side {
 }
 
 pub struct Comparison {
-    pub after: Save,
+    pub after: Journal,
     pub report: Value,
 }
 
@@ -166,10 +166,13 @@ pub fn compare(source: &Save, attack: Attack, path: Vec<Row>) -> Result<Comparis
             .all(|(a, b)| a.starts_with(b)),
         "Input prefix changed"
     );
-    after.verify().map_err(Error::msg)?;
+    let verified = after.verify().map_err(Error::msg)?;
     let report = json!({"source_inputs":source.tick,"common_inputs":after.tick,
         "changed_check_inputs":check_inputs,"changed_hit_inputs":hit_inputs,
         "first_changed_checks":changed,"first_changed_hits":hits,
         "before":before_summary,"after":edited.summary()});
-    Ok(Comparison { after, report })
+    Ok(Comparison {
+        after: verified,
+        report,
+    })
 }

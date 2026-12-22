@@ -18,6 +18,13 @@ pub enum Attack {
 }
 
 impl Attack {
+    pub fn current(self, weapons: &Weapons) -> &Weapon {
+        match self {
+            Self::Light => &weapons.light,
+            Self::Heavy => &weapons.heavy,
+        }
+    }
+
     pub fn weapon(self, weapons: &mut Weapons) -> &mut Weapon {
         match self {
             Self::Light => &mut weapons.light,

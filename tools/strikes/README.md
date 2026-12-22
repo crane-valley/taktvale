@@ -165,6 +165,30 @@ Its index can change across saves and rule versions. Every heavy swing
 uses the edited sample. Later samples can hit in the same
 [attack window](../../docs/bellback.md#sampling-and-arbitration).
 
+## Start with a world checkpoint
+
+The optional save for `init`, `edge` and `aim` accepts a plain expedition
+or a [placed recording](../../docs/bellback-world.md). Editing a
+placed recording keeps its anchor and starting tick. Each result
+rebuilds the clock intervals from the actual edited simulation.
+A fight can now be in progress when the original journey had ended.
+
+- `original.json`, `before.json` and `after.json` retain their input format.
+- A placed bake also writes `start.json`, a placed checkpoint at
+  boundary zero with the new weapon and compiled controls.
+- For a placed input, `world.before` describes the source. A bake or
+  repair adds `world.after`. The optional `world.world_tick` is the
+  event boundary targeted by `edge` or `aim`, or the first hit change
+  reported by a bake. All absolute ticks are decimal strings.
+- `guide.json` is always a local brief with resolved control times.
+  To reschedule cues relative to the new fight and return times,
+  use [project weapon](../../docs/expedition-projects.md#apply-a-weapon-edit)
+  with the original five inputs.
+
+The [kit exercise](../../viewer/examples/playkit/WORKSHOP.md#change-the-route-outcome-with-a-single-blade-sample)
+takes a placed save from Cinder Bend through a fixed-input comparison,
+a new guide, a targeted repair and a second guide.
+
 ## Read the result
 
 `bake PROJECT NEW_RESULT [SOURCE_DIR]` reads the project and registers

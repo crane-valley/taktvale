@@ -128,3 +128,43 @@ changes its receipt. Rebuild comparisons assume the same tool version.
 They check reproducibility. They cannot establish who made a project
 or whether an unknown HTML file is safe. Use a trusted player to
 rebuild unfamiliar JSON into a new directory before opening the map.
+
+## Apply a weapon edit
+
+Use `taktvale-bellback project weapon DIR RESULT OUT` with an editable
+project, the result directory from [the strike tool](../tools/strikes/README.md)
+and a new output directory. A successful transfer produces a full
+project build. Keep the original folder to undo the change.
+
+```powershell
+taktvale-bellback project build River Run
+taktvale-strike edge heavy Limits Run/save.json
+taktvale-strike bake Limits/outside Lower
+taktvale-bellback project weapon River Lower NewRoute
+taktvale-bellback project verify NewRoute
+```
+
+`Lower/after.json` answers what changed with the four recorded input
+lanes held fixed. It stops at the earlier of the recorded end or the
+edited mission's terminal boundary. `NewRoute/save.json` shows how
+the party responds with fresh decisions. This second run recompiles
+the original cues at the new encounter and return times. A goal
+failure still writes the diagnostic project and returns 3. An invalid
+cue or a stale study returns 2.
+
+Only the verified `before.json` and `after.json` in the strike result
+supply the edit. The first must match the current compiled recording.
+The second must preserve its placement and input prefix and change a
+single weapon path. Its replay must reach the end of the supplied
+inputs or finish the mission. An unchanged path, a second weapon edit
+or a different mission is rejected. Work from a new guide after
+each transfer.
+
+The tool patches the changed numbers in `mission.json` when the sample
+count is unchanged. A change in length replaces the selected array.
+The other four files stay byte-identical. Only the command's stdout
+adds `weapon.pointer`, `weapon.source_trace` and `weapon.fixed_inputs`
+to the new guide's report. Keep that receipt alongside the fixed-input
+comparison. The exported project can be verified on its own. Try the
+[worked repair](../viewer/examples/playkit/WORKSHOP.md#change-the-route-outcome-with-a-single-blade-sample)
+to see both outcomes for a hit at boundary 917.
