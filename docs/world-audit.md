@@ -8,6 +8,10 @@ or precision depends on the current domain. **Open** identifies a missing
 contract or test. These are source findings backed by the checks below,
 with no general proof of 3D simulation or claim of full-range play.
 
+Since this snapshot the [wind probe](wind.md#probe-a-long-running-world)
+has gained an integer clock and a world-space diagnostic. The finding
+below describes the earlier behavior used to reproduce the issue.
+
 ## Rules and storage
 
 | Status | Evidence | Consequence |

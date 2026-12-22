@@ -4,6 +4,10 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::TAU, fs::File, io::Read};
 
+#[path = "phase.rs"]
+mod phase;
+use phase::{Clock, Pattern};
+
 pub const SIDE: usize = 32;
 pub const LAYERS: usize = 8;
 const INV_STEP: f32 = 0.8;
@@ -142,8 +146,36 @@ impl Gust {
         serde_json::json!({"kind":self.kind,"at":self.at.array(),"direction":self.direction.array(),"front_m":self.front,"width_m":self.width,"speed_mps":self.speed})
     }
 }
+/// The focus and all gusts in this frame use meters relative to the
+/// containing 1.25 m cell. Only the cell key needs world precision.
+#[derive(Clone, Copy, Debug)]
+pub struct WorldFocus {
+    cell: [i64; 3],
+    offset: V,
+}
+
+impl WorldFocus {
+    pub fn new(point: [i64; 3]) -> Result<Self> {
+        const LIMIT: i64 = 1 << 49;
+        const UNITS: i64 = 5120;
+        ensure!(
+            point.iter().all(|v| (-LIMIT..LIMIT).contains(v)),
+            "Wind position outside the world"
+        );
+        let [x, y, z] = point.map(|v| v.rem_euclid(UNITS) as f32 / 4096.);
+        Ok(Self {
+            cell: point.map(|v| v.div_euclid(UNITS)),
+            offset: V(x, y, z),
+        })
+    }
+
+    pub fn offset(self) -> V {
+        self.offset
+    }
+}
+
 pub struct Volume {
-    key: Option<(Weather, i64)>,
+    key: Option<(Weather, Clock)>,
     origin: V,
     sources: Vec<Gust>,
     pub data: Box<[[u8; 4]]>,
@@ -162,31 +194,67 @@ fn offset(x: usize, y: usize, z: usize) -> usize {
     (z * LAYERS + y) * SIDE + x
 }
 impl Volume {
+    /// Local cached tick. A world field records its full unsigned tick separately.
     pub fn tick(&self) -> Option<i64> {
-        self.key.map(|(_, tick)| tick)
+        match self.key?.1 {
+            Clock::Local(tick) => Some(tick),
+            Clock::World { .. } => None,
+        }
     }
     pub fn refresh(&mut self, w: Weather, seconds: f32, focus: V, attacks: &[Gust]) -> bool {
+        self.update(
+            w,
+            Clock::Local((seconds * 60.).round() as i64),
+            focus,
+            attacks,
+        )
+    }
+
+    pub fn refresh_tick(&mut self, w: Weather, tick: u32, focus: V, attacks: &[Gust]) -> bool {
+        self.update(w, Clock::Local(i64::from(tick)), focus, attacks)
+    }
+
+    pub fn refresh_world(
+        &mut self,
+        w: Weather,
+        tick: u64,
+        focus: WorldFocus,
+        attacks: &[Gust],
+    ) -> bool {
+        self.update(
+            w,
+            Clock::World {
+                tick,
+                cell: focus.cell,
+            },
+            focus.offset,
+            attacks,
+        )
+    }
+
+    fn update(&mut self, w: Weather, mut clock: Clock, focus: V, attacks: &[Gust]) -> bool {
         let attacks = if w.attack_gain == 0. {
             &[][..]
         } else {
             attacks
         };
         let quiet = w.still() && attacks.is_empty();
-        let tick = if quiet {
-            0
-        } else {
-            (seconds * 60.).round() as i64
-        };
+        if quiet {
+            clock = match clock {
+                Clock::Local(_) => Clock::Local(0),
+                Clock::World { cell, .. } => Clock::World { tick: 0, cell },
+            };
+        }
         let origin = if quiet {
             V::default()
         } else {
             let [x, y, z] = focus.array().map(|x| (x * INV_STEP).floor());
             V(x - 15., y - 1., z - 15.)
         };
-        if self.key == Some((w, tick)) && self.origin == origin && self.sources == attacks {
+        if self.key == Some((w, clock)) && self.origin == origin && self.sources == attacks {
             return false;
         }
-        self.key = Some((w, tick));
+        self.key = Some((w, clock));
         self.origin = origin;
         self.sources.clear();
         self.sources.extend_from_slice(attacks);
@@ -202,24 +270,22 @@ impl Volume {
             X
         };
         let side = along.cross(Y);
-        let phase = |n: u32| ((w.seed.wrapping_mul(n) >> 8) as f32) * (TAU / 16777216.);
-        let t = tick as f32 / 60.;
-        let dx = phase(0x9e3779b1) - t * along.0 * (0.57 + speed * 0.12);
-        let dz = phase(0xa0d98917) - t * along.2 * (0.57 + speed * 0.12);
+        let pattern = Pattern::new(clock, origin, w.seed, along, speed);
+        let [first, second, third, spin, lift_phase, flutter] = pattern.offsets;
         let pack = |u: f32| (u.clamp(-1., 1.) * 127.).round() as i8 as u8;
         for z in 0..SIDE {
             for x in 0..SIDE {
                 let base = (origin + V(x as f32, 0., z as f32)) * STEP;
-                let a = base.0 * TAU / 47. + dx;
-                let b = base.2 * TAU / 47. + dz;
-                let swell = (a + b + 0.3 * t).sin() * 0.53
-                    + (2. * a - b - 0.82 * t).sin() * 0.31
-                    + (3. * b + a + 0.29 * t).cos() * 0.16;
-                let eddy = (3. * a - 2. * b + 1.02 * t).sin();
-                let curl = (2. * a + 3. * b - 0.58 * t).cos();
+                let a = pattern.x[x];
+                let b = pattern.z[z];
+                let swell = (a + b + first).sin() * 0.53
+                    + (2. * a - b - second).sin() * 0.31
+                    + (3. * b + a + third).cos() * 0.16;
+                let eddy = (3. * a - 2. * b + spin).sin();
+                let curl = (2. * a + 3. * b - lift_phase).cos();
                 let mut column = std::array::from_fn(|i| {
-                    let y = base.1 + i as f32 * STEP;
-                    let ripple = (a * 4. + b * 3. + y * 0.56 - 2.1 * t).sin();
+                    let y = pattern.height[i];
+                    let ripple = (a * 4. + b * 3. + pattern.vertical[i] - flutter).sin();
                     let force = (speed + w.gust_mps * swell) * (0.66 + y.clamp(0., 10.) * 0.034);
                     let cross = (0.43 * eddy + 0.34 * ripple + 0.23 * curl)
                         * w.turbulence
@@ -249,8 +315,13 @@ impl Volume {
         true
     }
     pub fn record(&self) -> serde_json::Value {
-        serde_json::json!({"tick":self.tick(),"origin_m":(self.origin*STEP).array(),"cell_m":STEP,"shape":[SIDE,LAYERS,SIDE],"bytes":COUNT*4,
-        "attacks":self.sources.iter().map(|g|g.record()).collect::<Vec<_>>()})
+        let mut data = serde_json::json!({"tick":self.tick(),"origin_m":(self.origin*STEP).array(),"cell_m":STEP,"shape":[SIDE,LAYERS,SIDE],"bytes":COUNT*4,
+        "attacks":self.sources.iter().map(|g|g.record()).collect::<Vec<_>>()});
+        if let Some((_, Clock::World { tick, cell })) = self.key {
+            data["tick"] = tick.to_string().into();
+            data["anchor_cell"] = serde_json::json!(cell);
+        }
+        data
     }
     pub fn sample(&self, at: V) -> [f32; 4] {
         let mut p = (at * INV_STEP - self.origin).array();

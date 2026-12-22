@@ -27,11 +27,27 @@ pub fn run(args: &[String]) -> Result<()> {
                 "Wind probe out of range"
             );
             let mut grid = Volume::default();
-            grid.refresh(weather, tick as f32 / 60., at, &[]);
+            grid.refresh_tick(weather, tick, at, &[]);
             let [x, y, z, ripple] = grid.sample(at);
             println!(
                 "{}",
                 serde_json::json!({"wind":weather,"tick":grid.tick(),"velocity_mps":[x,y,z],"ripple":ripple})
+            );
+        }
+        [op, t, x, y, z] if op == "world-probe" => {
+            let tick = t.parse::<u64>()?;
+            let point = [x.parse()?, y.parse()?, z.parse()?];
+            let focus = WorldFocus::new(point)?;
+            let mut grid = Volume::default();
+            grid.refresh_world(weather, tick, focus, &[]);
+            let [x, y, z, ripple] = grid.sample(focus.offset());
+            println!(
+                "{}",
+                serde_json::json!({
+                    "version":1, "tick":tick.to_string(), "position_units":point,
+                    "offset_m":focus.offset().array(), "volume":grid.record(),
+                    "wind":weather,"velocity_mps":[x,y,z],"ripple":ripple,
+                })
             );
         }
         #[cfg(not(fir_creek_standalone))]
@@ -46,7 +62,7 @@ pub fn run(args: &[String]) -> Result<()> {
         })?,
         _ => {
             bail!(
-                "Expected wind profile | probe TICK X Y Z{}",
+                "Expected wind profile | probe TICK X Y Z | world-probe TICK X_UNITS Y_UNITS Z_UNITS{}",
                 if cfg!(fir_creek_standalone) {
                     ""
                 } else {
