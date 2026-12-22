@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Fir Creek · Two observers</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,sans-serif;color:#f4f1de;background:#111915}
+main{max-width:1920px;margin:auto;padding:2.6vw}a{color:#b3d5ae;text-underline-offset:4px}
+header,nav,label,.name,footer,section{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+header{border-bottom:1px solid #39483d;padding-bottom:14px;font-size:13px}
+header b,h2{font-size:13px;letter-spacing:2px}nav{gap:16px}
+h1{font:400 clamp(34px,4vw,66px)/1.05 Georgia,serif;margin:30px 0 12px}
+p{max-width:92ch;color:#bbc8bf;margin:5px 0}
+section{margin:20px 0}label{gap:8px}input{accent-color:#ecc375}input[type=range]{flex:1;min-width:140px}
+input[type=checkbox]{width:17px;height:17px}button{cursor:pointer;background:#223329;color:#deeadc;border:1px solid #465e4a;border-radius:6px;padding:8px 13px}
+button:disabled{opacity:.4;cursor:default}output{min-width:120px}
+#pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+article{background:#1a2720;border:1px solid #35493c;border-radius:12px;overflow:hidden;font-variant-numeric:tabular-nums}
+.name,dl{padding:16px 20px;margin:0}h2{margin:0}img{width:100%;aspect-ratio:16/9;display:block}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:5px 20px}
+dt,footer{color:#a8bcaf}dd{text-align:right;margin:0;overflow-wrap:anywhere}
+.ok{color:#b7e6a7}.bad{color:#ffbf80}footer{margin:18px 0;font-size:13px}
+@media(max-width:990px){#pair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){body{font-size:14px}.name,dl{padding:10px 12px}dl{grid-template-columns:1fr;gap:1px}dd{text-align:left;margin:0 0 5px}}
+</style>
+<main>
+<header><b>TAKTVALE &nbsp; / &nbsp; FIR CREEK</b><nav><a href="plan.json">Plan</a><a href="scene.json">Scene</a><a href="views.json">Measurements</a></nav></header>
+<h1>Two observers</h1>
+<p id="summary"></p>
+<p>Scrub both cameras together. Switch to isolated renders to see each camera on its own.
+History shows whether the shader received a usable previous camera. Each pixel can still reject history based on depth.</p>
+<section><button id="prev">Previous</button><output id="position" for="step"></output>
+<input aria-label="Frame" type="range" id="step" min="0" step="1" value="0"><button id="next">Next</button>
+<label><input id="control" type="checkbox">Show isolated renders</label></section>
+<div id="pair"></div>
+<footer><span id="device"></span><span>Elapsed time includes drawing, waiting and reading pixels. Timings exclude PNG encoding.</span></footer>
+</main>
+<script type="application/json" id="data">__VIEW_DATA__</script>
+<script>
+const get = id => document.getElementById(id)
+const report = JSON.parse(get('data').textContent)
+const slider = get('step')
+const {summary,plan,frames,renderer} = report
+const count = plan.views[0].frames.length
+slider.max = count - 1
+get('device').textContent = renderer.adapter.name + ' · D3D12 · ' + summary.size.join(' × ') + ' · 4× MSAA'
+get('summary').textContent = (summary.ok ? 'Passed' : 'Check the flagged frames') +
+    ' · ' + summary.exact + ' of ' + summary.rows + ' matched pixel for pixel · ' +
+    summary.camera_matches + ' matching history decisions · ' + summary.effect_matches + ' matching effect records'
+function append(parent,name,text) {
+    const node = document.createElement(name)
+    if (text !== undefined) node.textContent = text
+    parent.append(node)
+    return node
+}
+function panel(lane,i,key) {
+    const entry = frames.find(row => row.frame === i && row.view === lane)
+    const {camera,motion,delta} = entry
+    const shot = entry[key]
+    const item = append(get('pair'),'article')
+    const head = append(item,'div')
+    head.className = 'name'
+    const label = ['A','B'][lane] + '  /  ' + plan.views[lane].camera.toUpperCase()
+    append(head,'h2',label)
+    append(head,'b',(entry.ok ? 'Pass' : 'Check') + ' · Tick ' + camera.tick).className = entry.ok ? 'ok' : 'bad'
+    const link = append(item,'a')
+    const img = append(link,'img')
+    link.href = img.src = shot.file
+    img.alt = label + ' at tick ' + camera.tick
+    const list = append(item,'dl')
+    const row = (a,b) => {append(list,'dt',a); append(list,'dd',b)}
+    row('Region XYZ',camera.eye_region.join(' · '))
+    const changes = []
+    if (motion?.region_crossed) changes.push('Crossed region')
+    if (motion?.origin_changed) changes.push('New origin')
+    if (camera.cut) changes.push('Cut')
+    if (motion?.unchanged_pose) changes.push('Still')
+    row('Observer',changes.join(' · ') || (i ? 'Continued' : 'First frame'))
+    row('Previous camera',shot.previous_camera_accepted ? 'Accepted' : 'Reset')
+    row('Compared pixels',delta.different_pixels ? delta.different_pixels + ' changed · max ' + delta.max_channel : 'Identical')
+    row('Wind and particles',entry.same_effects ? 'Records match' : 'Records differ')
+    row('Draw and readback',(shot.draw_and_readback_us / 1000).toFixed(2) + ' ms')
+}
+function select(i) {
+    i = Math.max(0, Math.min(count-1, i))
+    slider.value = i
+    get('prev').disabled = i === 0
+    get('next').disabled = i === count-1
+    get('position').textContent = 'Frame ' + (i+1) + ' of ' + count
+    get('pair').replaceChildren()
+    const key = get('control').checked ? 'isolated' : 'paired'
+    panel(0,i,key)
+    panel(1,i,key)
+}
+slider.oninput = get('control').onchange = () => select(Number(slider.value))
+get('next').onclick = () => select(Number(slider.value) + 1)
+get('prev').onclick = () => select(Number(slider.value) - 1)
+select(0)
+</script>
+</html>

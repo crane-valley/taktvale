@@ -11,6 +11,7 @@ pub(crate) mod scene;
 pub(crate) mod shelter;
 pub(crate) mod site;
 mod trail;
+mod views;
 
 use crate::{
     capture,
@@ -103,8 +104,10 @@ pub fn run(mut args: &[String]) -> Result<()> {
         args = rest;
     }
     let op = args.first().map(String::as_str).unwrap_or_default();
+    let paired = cfg!(fir_creek_standalone) && op == "views";
     ensure!(
         backend.is_none() && dxc.is_none() && validation.is_none()
+            || paired
             || matches!(
                 op,
                 "play"
@@ -123,14 +126,16 @@ pub fn run(mut args: &[String]) -> Result<()> {
     );
     ensure!(
         temporal.is_none()
+            || paired
             || matches!(
                 op,
                 "play" | "tour" | "trace" | "workload" | "graph" | "clip" | "retake"
             ),
-        "Use --temporal with play, tour, trace, workload, graph, clip or retake"
+        "Use --temporal with play, tour, trace, workload, graph, clip, retake or dedicated views"
     );
     ensure!(
         (indirect.is_none() && split_particles.is_none())
+            || paired
             || matches!(
                 op,
                 "play"
@@ -185,8 +190,8 @@ pub fn run(mut args: &[String]) -> Result<()> {
         "Use --tick with workload, graph, shot or album"
     );
     ensure!(
-        size.is_none() || fixed || live || matches!(op, "clip" | "bench" | "trace"),
-        "Use --size with play, tour, shot, album, clip, bench, workload, graph or trace"
+        size.is_none() || fixed || live || paired || matches!(op, "clip" | "bench" | "trace"),
+        "Use --size with play, tour, shot, album, clip, bench, workload, graph, trace or dedicated views"
     );
     let size = size.unwrap_or([1280, 720]);
     let tick = tick.unwrap_or(146);
@@ -201,8 +206,24 @@ pub fn run(mut args: &[String]) -> Result<()> {
         ensure!(file.is_none(), "Check uses the stored scene");
         return report::check(Path::new(dir));
     }
+    if let [op, dir] = args
+        && op == "verify-views"
+    {
+        ensure!(file.is_none(), "Verify the stored scene");
+        return views::verify(Path::new(dir));
+    }
     let scene = Scene::read(file)?;
     match args {
+        [op] if op == "view-plan" => views::example(&scene)?,
+        [op, file] if op == "view-check" => views::inspect(&scene, Path::new(file))?,
+        #[cfg(fir_creek_standalone)]
+        [op, pack, file, dir] if op == "views" => {
+            views::capture_pair(scene, pack, Path::new(file), Path::new(dir), size, backend)?
+        }
+        #[cfg(not(fir_creek_standalone))]
+        [op, ..] if op == "views" => {
+            bail!("Use the dedicated Windows Fir Creek player for paired captures")
+        }
         [op] if op == "profile" => print!("{}", scene.text()?),
         [op] if op == "validate" => println!("{}", scene.summary()?),
         [op, x, z] if op == "probe" => {
@@ -321,7 +342,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {

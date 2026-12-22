@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::{sync::Arc, time::Instant};
 use winit::window::Window;
 
+#[cfg_attr(fir_creek_standalone, derive(Clone, Copy))]
 pub(super) struct Selection {
     pub temporal: Option<bool>,
     pub indirect: Option<bool>,

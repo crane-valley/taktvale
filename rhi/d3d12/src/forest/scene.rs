@@ -401,6 +401,14 @@ struct State {
 pub struct Creek(Lifetime<State>);
 
 impl Creek {
+    fn history_bytes(&self) -> u64 {
+        let s = &*self.0.resources;
+        if s.accumulate.is_none() {
+            return 0;
+        }
+        u64::from(s.targets.size[0]) * u64::from(s.targets.size[1]) * 32 + 32768
+    }
+
     pub fn info(&self) -> Result<Value> {
         let s = &*self.0.resources;
         Ok(json!({
@@ -416,7 +424,7 @@ impl Creek {
                 +usize::from(s.programs[Pass::Embers as usize].remaining_samples.is_some()),
             "mesh_upload_arena_bytes":s.pages.arena_bytes(),
             "mesh_default_reserve_bytes":s.pages.default_bytes(),
-            "history_bytes":if s.accumulate.is_some(){u64::from(s.targets.size[0])*u64::from(s.targets.size[1])*32+32768}else{0},
+            "history_bytes":self.history_bytes(),
             "output": if s.surface.is_some() { "Bgra8UnormSrgb" } else { "Rgba8UnormSrgb" },
         }))
     }
@@ -426,6 +434,10 @@ impl Creek {
         stats["image_bytes"] = json!(assets.bytes);
         stats["image_upload_bytes"] = json!(assets.bytes - assets.normal_bytes_saved);
         stats["flat_normal_maps"] = json!(assets.flat_maps);
+        if self.0.resources.accumulate.is_some() {
+            stats["previous_camera_accepted"] = json!(self.0.resources.history.accepted);
+            stats["history_bytes"] = json!(self.history_bytes());
+        }
         if let Some(commands) = &self.0.resources.commands {
             stats["indirect"] = commands.stats();
         }
