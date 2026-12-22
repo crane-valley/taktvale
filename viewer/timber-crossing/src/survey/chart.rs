@@ -1,6 +1,9 @@
 use std::fmt::{Result, Write};
 use taktvale_action::{
-    crossing::survey::{Fix, Map, Survey},
+    crossing::{
+        ownership::Handoff,
+        survey::{Fix, Map, Survey},
+    },
     space3::{Point, Solid},
 };
 
@@ -104,6 +107,60 @@ impl Projection {
         Ok(())
     }
 
+    fn boundaries(&self, svg: &mut String, m: &Map, report: &Handoff) -> Result {
+        let width = i64::from(report.cell_metres) * m.units_per_metre;
+        let anchor = report.anchor.world();
+        let origin = [anchor[0] + self.min[0], anchor[2] + self.min[2]];
+        let (x, y) = self.corner;
+        let edge = self.distance(width);
+        svg.push_str(r##"<g id="owner-grid">"##);
+        let mut marked = Vec::new();
+        for (&from, &to) in report.before.residents.iter().zip(&report.after.residents) {
+            if from.cell == to.cell || marked.contains(&to.cell) {
+                continue;
+            }
+            marked.push(to.cell);
+            let dx = x + self.distance(to.cell[0] * width - origin[0]);
+            let dy = y + self.distance(to.cell[1] * width - origin[1]);
+            write!(
+                svg,
+                r##"<rect x="{dx:.2}" y="{dy:.2}" width="{edge:.2}" height="{edge:.2}" fill="#57b395" fill-opacity=".26"/>"##
+            )?;
+        }
+        for (along, axis) in [0, 2].into_iter().enumerate() {
+            let offset = origin[along];
+            let limit = anchor[axis] + m.floor.max[axis];
+            for cell in offset.div_euclid(width) + 1..=(limit - 1).div_euclid(width) {
+                let delta = self.distance(cell * width - offset);
+                let (a, b, dir, span) = if axis == 0 {
+                    (x + delta, y, 'v', self.height)
+                } else {
+                    (x, y + delta, 'h', self.width)
+                };
+                let crossed = report
+                    .before
+                    .residents
+                    .iter()
+                    .zip(&report.after.residents)
+                    .any(|(f, t)| {
+                        f.cell[along].min(t.cell[along]) < cell
+                            && f.cell[along].max(t.cell[along]) >= cell
+                    });
+                let (ink, weight, dash) = if crossed {
+                    ("#be6226", "3", "none")
+                } else {
+                    ("#678479", "1", "3 4")
+                };
+                write!(
+                    svg,
+                    r##"<path d="M{a:.2} {b:.2}{dir}{span:.2}" stroke="{ink}" stroke-width="{weight}" stroke-dasharray="{dash}"/>"##
+                )?;
+            }
+        }
+        svg.push_str("</g>");
+        Ok(())
+    }
+
     fn feature(
         &self,
         svg: &mut String,
@@ -198,11 +255,19 @@ fn tag(at: Pixel, occupied: &[Pixel]) -> Pixel {
     best
 }
 
-pub(super) fn draw(svg: &mut String, s: &Survey, colors: &[String; 4]) -> Result {
+pub(super) fn draw(
+    svg: &mut String,
+    s: &Survey,
+    colors: &[String; 4],
+    handoff: Option<&Handoff>,
+) -> Result {
     let m = &s.map;
     let state = &s.state;
     let p = Projection::fit(m);
     p.grid(svg, m)?;
+    if let Some(report) = handoff {
+        p.boundaries(svg, m, report)?;
+    }
     let mut occupied = vec![
         p.project(m.goal),
         p.project(state.creature),
@@ -318,6 +383,20 @@ pub(super) fn draw(svg: &mut String, s: &Survey, colors: &[String; 4]) -> Result
             r##"<g transform="translate({a:.2} {b:.2})"><circle r="13" fill="{color}" stroke="#fff" stroke-width="2"/><text class="small" y="5" text-anchor="middle" style="fill:#fff;font-weight:bold">{}</text></g>"##,
             seat.seat
         )?;
+    }
+    if let Some(receipt) = handoff {
+        for &entity in &receipt.moved {
+            let at = if entity == 5 {
+                state.creature
+            } else {
+                state.players[usize::from(entity - 1)]
+            };
+            let (x, y) = p.project(at);
+            write!(
+                svg,
+                r##"<circle cx="{x:.2}" cy="{y:.2}" r="12" stroke="#fffdf1" stroke-width="5" fill="none"/><circle cx="{x:.2}" cy="{y:.2}" r="12" stroke="#b65323" stroke-width="2.5" fill="none"/>"##
+            )?;
+        }
     }
     svg.push_str(&tags);
     svg.push_str(r##"<g transform="translate(55 864)">

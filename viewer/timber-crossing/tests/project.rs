@@ -336,6 +336,70 @@ fn survey_is_diagnostic_even_after_a_lost_goal() {
 }
 
 #[test]
+fn trace_carriers_across_cells_without_changing_their_route() {
+    use sha2::{Digest, Sha256};
+    let lab = Scratch::new("handoff");
+    let args = ["handoff", "57", "--svg", "cell map.svg"];
+    let mut receipt = lab.run(&args, 0);
+    let map = lab.0.join("cell map.svg");
+    let svg = fs::read_to_string(&map).unwrap();
+    assert!(svg.contains("Cedar Run / Input 57 / Boundary 58"));
+    assert!(svg.contains("id=\"owner-grid\"") && svg.contains("9007199254741048"));
+    assert!(svg.contains("0 to 3") && svg.contains("4 to 7"));
+    assert!(!svg.contains("<script") && !svg.contains("href="));
+    assert_eq!(
+        receipt["svg"]["sha256"],
+        format!("{:x}", Sha256::digest(svg.as_bytes()))
+    );
+    receipt.as_object_mut().unwrap().remove("svg");
+    assert_eq!(lab.run(&["handoff", "57", "--cedar"], 0), receipt);
+    assert_eq!(receipt["moved"], json!([1, 3]));
+    assert_eq!(receipt["index"]["first_loaded"], 57);
+    assert_eq!(receipt["after"]["carried"], 8);
+    assert_eq!(receipt["after"]["world_tick"], "9007199254741048");
+    lab.run(&args, 2);
+    assert_eq!(fs::read_to_string(&map).unwrap(), svg);
+
+    lab.run(&["init", "Cedar", "--cedar"], 0);
+    let mut config = lab.run(&["placement"], 0);
+    let path = lab.0.join("zones.json");
+    let placed = [
+        "handoff",
+        "57",
+        "--project",
+        "Cedar",
+        "--placement",
+        "zones.json",
+    ];
+    fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    assert_eq!(lab.run(&placed, 0), receipt);
+    config["anchor"]["region"] = json!([i32::MIN + 2, 0, i32::MAX - 2]);
+    config["cell_metres"] = json!(1);
+    fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let edge = lab.run(&[&placed[..], &["--svg", "distant.svg"]].concat(), 0);
+    assert_ne!(edge["after"]["tip"], receipt["after"]["tip"]);
+    assert_ne!(
+        edge["after"]["residents"][0]["cell"],
+        receipt["after"]["residents"][0]["cell"]
+    );
+    assert_eq!(edge["crossing_trace"], receipt["crossing_trace"]);
+    assert!(
+        fs::read_to_string(lab.0.join("distant.svg"))
+            .unwrap()
+            .contains("1 m CELLS")
+    );
+    config["cell_metres"] = json!(3);
+    fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    lab.run(&[&placed[..], &["--svg", "bad.svg"]].concat(), 2);
+    assert!(!lab.0.join("bad.svg").exists());
+    lab.run(&["survey", "58", "--placement", "zones.json"], 2);
+    lab.run(&["handoff", "248"], 2);
+    lab.run(&["handoff", "57", "--save", "unwanted.json"], 2);
+    lab.run(&["handoff", "57", "--svg", "unwanted.json"], 2);
+    assert!(!lab.0.join("unwanted.json").exists());
+}
+
+#[test]
 fn create_a_hauling_project_and_locate_a_missed_delivery() {
     let lab = Scratch::new("cedar");
     let built = lab.run(&["init", "Cedar Run", "--cedar"], 0);
@@ -375,6 +439,38 @@ fn create_a_hauling_project_and_locate_a_missed_delivery() {
     );
     assert_eq!(report["state"]["hauling"]["carried"], json!([4, 0, 4, 0]));
     assert_eq!(report["survey"]["hauling"], plan["hauling"]);
+    let partial = lab.run(
+        &[
+            "handoff",
+            "57",
+            "--take",
+            "loaded.json",
+            "--scene",
+            "Cedar Run/scene.json",
+            "--svg",
+            "take.svg",
+        ],
+        0,
+    );
+    assert_eq!(partial["end"], 58);
+    assert_eq!(partial["index"]["next"], Value::Null);
+    assert_eq!(partial["crossing_trace"], report["trace_sha256"]);
+    assert_eq!(
+        partial["after"]["residents"],
+        lab.run(&["handoff", "57"], 0)["after"]["residents"]
+    );
+    lab.run(
+        &[
+            "handoff",
+            "58",
+            "--take",
+            "loaded.json",
+            "--svg",
+            "future.svg",
+        ],
+        2,
+    );
+    assert!(!lab.0.join("future.svg").exists());
     assert_eq!(report["state"]["supplies"]["timber"], 0);
     let svg = fs::read_to_string(lab.0.join("loaded.svg")).unwrap();
     for word in [

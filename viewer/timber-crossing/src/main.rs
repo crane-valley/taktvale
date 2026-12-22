@@ -44,7 +44,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -59,6 +59,7 @@ fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
 enum Mode {
     Audit,
     Survey(u32, Option<PathBuf>),
+    Handoff(u32, Option<PathBuf>, Option<PathBuf>),
     Storyboard(storyboard::Request),
     Probe(u32),
     Profile(u32, u32),
@@ -100,6 +101,7 @@ impl Launch {
                 Mode::Play
             }
             Some("audit") => Mode::Audit,
+            Some("handoff") => Mode::Handoff(next(&mut args)?.parse()?, None, None),
             Some("storyboard") => Mode::Storyboard(storyboard::Request::default()),
             Some("survey") => Mode::Survey(next(&mut args)?.parse()?, None),
             Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
@@ -163,10 +165,16 @@ impl Launch {
                     }
                 }
                 "--svg" => {
-                    let Mode::Survey(_, output) = &mut mode else {
-                        bail!("Use --svg with survey");
+                    let (Mode::Survey(_, output) | Mode::Handoff(_, _, output)) = &mut mode else {
+                        bail!("Use --svg with survey or handoff");
                     };
                     *output = Some(PathBuf::from(next(&mut args)?));
+                }
+                "--placement" => {
+                    let Mode::Handoff(_, file, _) = &mut mode else {
+                        bail!("Use --placement with handoff");
+                    };
+                    *file = Some(PathBuf::from(next(&mut args)?));
                 }
                 "--cedar" if source.is_none() => {
                     source = Some(Source::Plan(Box::new(Mission::read(CEDAR.as_bytes())?)));
@@ -241,12 +249,15 @@ impl Launch {
                 _ => bail!(USAGE),
             }
         }
+        let default_cedar = matches!(mode, Mode::Handoff(..)) && source.is_none();
         let source = if let Some(s) = source {
             s
+        } else if default_cedar {
+            Source::Plan(Box::new(Mission::read(CEDAR.as_bytes())?))
         } else {
             Source::Plan(Box::new(Mission::read(SAMPLE.as_bytes())?))
         };
-        if seen.contains("--cedar") && !seen.contains("--scene") {
+        if (default_cedar || seen.contains("--cedar")) && !seen.contains("--scene") {
             scene = Scene::read(include_bytes!("../cedar.json"))?;
         }
         if mode == Mode::Audit {
@@ -258,7 +269,7 @@ impl Launch {
                 "Audit accepts a project, plan, take or built-in guide"
             );
         }
-        if let Mode::Survey(tick, ref path) = mode {
+        if let Mode::Survey(tick, ref path) | Mode::Handoff(tick, _, ref path) = mode {
             ensure!(
                 seen.iter().all(|&s| matches!(
                     s,
@@ -269,10 +280,15 @@ impl Launch {
                         | "--cedar"
                         | "--scene"
                         | "--svg"
+                        | "--placement"
                 )),
-                "Survey accepts a project, plan, take or built-in guide, a scene and optional SVG output"
+                "Use a project, plan, take or built-in guide, a scene and optional SVG output"
             );
-            ensure!(tick <= source.limit(), "Survey exceeds available turns");
+            if matches!(mode, Mode::Handoff(..)) {
+                ensure!(tick < source.limit(), "Handoff requires a recorded input");
+            } else {
+                ensure!(tick <= source.limit(), "Survey exceeds available turns");
+            }
             if let Some(path) = path {
                 fresh(path, "svg")?;
             }
@@ -531,6 +547,11 @@ fn execute(args: &[String]) -> Result<Value> {
             "sample" => return Ok(serde_json::from_str(SAMPLE)?),
             "hearth" => return Ok(serde_json::from_str(HEARTH)?),
             "cedar" => return Ok(serde_json::from_str(CEDAR)?),
+            "placement" => {
+                return Ok(serde_json::from_slice(
+                    taktvale_action::crossing::ownership::PLACEMENT,
+                )?);
+            }
             "schema" => return Ok(taktvale_action::crossing::schema::schema()),
             "acting-schema" => return Ok(acting::schema()),
             "scene" => return Ok(serde_json::from_str(scene::DEFAULT)?),
@@ -547,6 +568,15 @@ fn execute(args: &[String]) -> Result<Value> {
             Source::Plan(mission) => mission.audit()?,
             Source::Recording(take) => take.audit()?,
         });
+    }
+    if let Mode::Handoff(tick, ref placement, ref dest) = config.mode {
+        return survey::handoff(
+            config.source,
+            tick,
+            config.scene.title,
+            placement.as_deref(),
+            dest.as_deref(),
+        );
     }
     if let Mode::Survey(tick, ref dest) = config.mode {
         let survey = match &config.source {

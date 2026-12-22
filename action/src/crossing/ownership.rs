@@ -6,6 +6,9 @@ use std::path::Path;
 
 mod ledger;
 mod pages;
+mod report;
+pub use ledger::{Bundle, Resident, Stock};
+pub use report::{Handoff, Inventory, LocationIndex, MAX_HANDOFF, PLACEMENT};
 mod store;
 #[cfg(test)]
 mod tests;
@@ -39,7 +42,7 @@ struct Grid {
     edge: i64,
 }
 
-type Cell = [i64; 2];
+pub type Cell = [i64; 2];
 
 impl Grid {
     fn new(config: &Config, mission: &Mission) -> io::Result<Self> {
@@ -162,20 +165,34 @@ impl Trial {
         if config.len() > MAX_CONFIG || source.len() > MAX_TAKE_BYTES {
             return Err(invalid("Ownership input too large"));
         }
+        if serde_json::from_slice::<serde_json::Value>(source)?
+            .get("inputs")
+            .is_some()
+        {
+            Self::from_take(Take::read(source)?, config)
+        } else {
+            Self::from_guide(Mission::read(source)?, config)
+        }
+    }
+
+    pub fn from_guide(mission: Mission, config: &[u8]) -> io::Result<Self> {
+        let inputs = mission.turns.clone();
+        Self::prepare(mission, inputs, config)
+    }
+
+    pub fn from_take(take: Take, config: &[u8]) -> io::Result<Self> {
+        let (mission, inputs) = take.into_recording();
+        Self::prepare(mission, inputs, config)
+    }
+
+    fn prepare(mission: Mission, inputs: Vec<[Action; 4]>, config: &[u8]) -> io::Result<Self> {
+        if config.len() > MAX_CONFIG {
+            return Err(invalid("Ownership placement too large"));
+        }
         let layout: Config = serde_json::from_slice(config)?;
         if serde_json::from_slice::<Value>(config)? != json!(layout) {
             return Err(invalid("Expected named ownership settings"));
         }
-        let (mission, inputs) = if serde_json::from_slice::<serde_json::Value>(source)?
-            .get("inputs")
-            .is_some()
-        {
-            Take::read(source)?.into_recording()
-        } else {
-            let mission = Mission::read(source)?;
-            let inputs = mission.turns.clone();
-            (mission, inputs)
-        };
         let grid = Grid::new(&layout, &mission)?;
         let mut h = Sha256::new()
             .chain_update(b"Taktvale crossing owners v1\0")
@@ -242,35 +259,48 @@ impl<'a, 'b> Session<'a, 'b> {
         self.trial.inputs.len() as u32
     }
 
+    fn step(&mut self) -> io::Result<Turn> {
+        let tick = self.live.tick();
+        let turn = self.cache.step(
+            &mut self.live,
+            *self
+                .trial
+                .inputs
+                .get(tick as usize)
+                .ok_or_else(|| invalid("Crossing has ended"))?,
+        )?;
+        let view = self.live.view()?;
+        let next = self
+            .owners
+            .propose(self.trial.grid, &turn.frame, &self.trial.mission)?;
+        self.cache.admit(&view, next.members())?;
+        let previous = self.digest;
+        self.digest = Sha256::new()
+            .chain_update(previous)
+            .chain_update(turn.digest)
+            .chain_update(serde_json::to_vec(&next)?)
+            .finalize()
+            .into();
+
+        self.owners = next;
+        Ok(turn)
+    }
+
     fn advance(&mut self, stop: u32, trace: bool) -> io::Result<Vec<Value>> {
         if !(self.live.tick()..=self.end()).contains(&stop) {
             return Err(invalid("Invalid ownership stop"));
         }
         let mut rows = vec![];
         while self.live.tick() < stop {
-            let tick = self.live.tick();
-            let turn = self
-                .cache
-                .step(&mut self.live, self.trial.inputs[tick as usize])?;
-            let view = self.live.view()?;
-            let next = self
-                .owners
-                .propose(self.trial.grid, &turn.frame, &self.trial.mission)?;
-            self.cache.admit(&view, next.members())?;
             let previous = self.digest;
-            self.digest = Sha256::new()
-                .chain_update(previous)
-                .chain_update(turn.digest)
-                .chain_update(serde_json::to_vec(&next)?)
-                .finalize()
-                .into();
-            if trace {
-                rows.push(json!({"input":tick,"boundary":self.live.tick(),"world_tick":self.trial.grid.tick(self.live.tick())?,
+            let before = trace.then_some(self.owners);
+            let turn = self.step()?;
+            if let Some(before) = before {
+                rows.push(json!({"input":turn.frame.tick,"boundary":self.live.tick(),"world_tick":self.trial.grid.tick(self.live.tick())?,
                     "previous":hex(&previous),"transaction":hex(&self.digest),
-                    "moves":self.owners.moves(&next),"turn":turn.frame,"crossing_trace":hex(&turn.digest),
-                    "timber":next.stock()}));
+                    "moves":before.moves(&self.owners),"turn":turn.frame,"crossing_trace":hex(&turn.digest),
+                    "timber":self.owners.stock()}));
             }
-            self.owners = next;
         }
         Ok(rows)
     }

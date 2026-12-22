@@ -2,20 +2,20 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-struct Bundle {
-    log: u32,
-    first: u16,
-    count: u16,
+pub struct Bundle {
+    pub log: u32,
+    pub first: u16,
+    pub count: u16,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub(super) struct Resident {
-    entity: u8,
-    generation: u32,
-    pub(super) cell: Cell,
-    origin: Position,
-    pub(super) feet: Position,
-    bundle: Option<Bundle>,
+pub struct Resident {
+    pub entity: u8,
+    pub generation: u32,
+    pub cell: Cell,
+    pub origin: Position,
+    pub feet: Position,
+    pub bundle: Option<Bundle>,
 }
 
 impl Resident {
@@ -34,13 +34,13 @@ impl Resident {
 }
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize)]
-pub(super) struct Stock {
-    harvested: u16,
-    at_log: u16,
-    delivered: u16,
-    available: u16,
-    building: u16,
-    fuel: u16,
+pub struct Stock {
+    pub harvested: u16,
+    pub at_log: u16,
+    pub delivered: u16,
+    pub available: u16,
+    pub building: u16,
+    pub fuel: u16,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]

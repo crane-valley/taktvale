@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 70);
+    assert_eq!(tools.len(), 71);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -710,6 +710,77 @@ fn inspect_a_wildlife_region_and_reject_a_conflicting_revision() {
         c.call("wilds_query", json!({"query":q,"file":"extra"}))["error"]["code"],
         "unknown_argument"
     );
+}
+
+#[test]
+fn locate_the_next_carriers_without_exposing_a_save_path() {
+    let root = Root::new("cell-receipts");
+    let mut c = root.client(&[]);
+    let schema = c.call("crossing_schema", json!({}));
+    assert_eq!(
+        schema["handoff_fields"],
+        json!({"placement":"placement_schema","recording":["schema","take_schema"]})
+    );
+    assert_eq!(
+        schema["placement_schema"]["properties"]["cell_metres"]["enum"],
+        json!([1, 2, 4, 8, 16])
+    );
+    let start = c.call("crossing_handoff", json!({"tick":0}));
+    assert_eq!(start["index"]["first_loaded"], 57);
+    assert_eq!(start["index"]["transfers"], 13);
+    let full = c.call("crossing_handoff", json!({"tick":57}));
+    assert_eq!(
+        full,
+        invoke(
+            &["--read-only", "crossing", "handoff", "57", "--sample"],
+            &[],
+            0
+        )
+    );
+    assert_eq!(full["moved"], json!([1, 3]));
+    assert_eq!(full["after"]["world_tick"], "9007199254741048");
+    let mut placement: Value =
+        serde_json::from_slice(taktvale_action::crossing::ownership::PLACEMENT).unwrap();
+    let plan = c.call("crossing_sample", json!({"variant":"cedar"}))["crossing"].clone();
+    let take = c.call("crossing_record", json!({"crossing":plan,"tick":58}))["take"].clone();
+    let mut q = json!({"recording":plan,"placement":placement});
+    let lookup = |client: &mut Client, tick: u32, q: &Value| {
+        client.call(
+            "crossing_handoff",
+            json!({"tick":tick,"crossing_handoff":q}),
+        )
+    };
+    assert_eq!(full, lookup(&mut c, 57, &q));
+    q["recording"] = take;
+    let prefix = lookup(&mut c, 57, &q);
+    assert_eq!(
+        prefix,
+        invoke(
+            &["--read-only", "crossing", "handoff", "57"],
+            q.to_string().as_bytes(),
+            0
+        )
+    );
+    assert_eq!(prefix["end"], 58);
+    assert!(prefix["index"]["next"].is_null());
+    assert_eq!(prefix["after"]["residents"], full["after"]["residents"]);
+    assert_ne!(prefix["source"], full["source"]);
+    assert_eq!(lookup(&mut c, 58, &q)["error"]["code"], "invalid_tick");
+    assert_eq!(
+        c.call("crossing_handoff", json!({"tick":0,"file":"x"}))["error"]["code"],
+        "unknown_argument"
+    );
+    placement["first_tick"] = json!("17");
+    q["placement"] = placement;
+    let moved = lookup(&mut c, 57, &q);
+    assert_eq!(moved["after"]["world_tick"], "75");
+    assert_eq!(prefix["crossing_trace"], moved["crossing_trace"]);
+    q["recording"]["inputs"][8][0] = json!("wait");
+    assert_eq!(
+        lookup(&mut c, 57, &q)["error"]["code"],
+        "invalid_crossing_handoff"
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
 }
 
 #[test]

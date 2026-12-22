@@ -57,6 +57,7 @@ impl Field {
             Document("crossing_take") => scenario::crossing::take_schema(),
             Document("crossing_extension") => scenario::crossing::extension_schema(),
             Document("crossing_edit") => scenario::crossing::retake_schema(),
+            Document("crossing_handoff") => scenario::crossing::handoff_schema(),
             Document("crossings") => {
                 root["$defs"] = json!({"crossing":scenario::crossing::schema()});
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
@@ -268,6 +269,15 @@ const COMMANDS: &[Command] = &[
         "Apply recorded inputs to an edited crossing. Return a new take and the first changed outcome.",
         &[Document("crossing_edit")],
         &[],
+    ),
+    command(
+        "crossing handoff",
+        "Locate cell transfers and compare all five owners and bundles before and after one input. Omit crossing_handoff for Cedar Run. At tick 0 check index.first_loaded.",
+        &[
+            Number("tick", 0, taktvale_action::crossing::MAX_TICKS - 1),
+            Document("crossing_handoff"),
+        ],
+        &["crossing_handoff"],
     ),
     command(
         "crossing compare",
@@ -644,6 +654,7 @@ impl Command {
                         | "world"
                         | "mission"
                         | "placement"
+                        | "crossing_handoff"
                         | "crossing"
                 ) {
                     args.push("--sample".into());
