@@ -287,8 +287,10 @@ client only.
   blur disk of up to 17 pixels before tone mapping. `--post off` disables
   that lens effect. The surface depth drives the focus approximation
   even where transparent particles are in front.
-- Keep coarse mesh pages resident. Request nearby fine pages through
-  a bounded worker, retaining a fallback during loading. Adjacent levels
+- Keep coarse mesh pages resident. During native device setup,
+  [prepare terrain and fine pages for the initial camera](forest-timing.md#initial-camera-and-mesh-preparation).
+  As the camera moves, request nearby fine pages through a bounded
+  worker, retaining a fallback during loading. Adjacent levels
   share complementary screen samples during the main view transition.
   After 180 unused frames a fine page can be evicted. Photography waits
   for requested detail so worker timing does not select a capture's level.

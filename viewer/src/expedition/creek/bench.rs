@@ -11,7 +11,8 @@ pub fn measure(
     ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
     let start = Instant::now();
     let site = load(scene, pack)?;
-    let gpu = Client::camera(&geometry(&site, backend, true), size, true)?;
+    let mesh = geometry(&site, backend, true, site.view("walk", 0)?);
+    let gpu = Client::camera(&mesh, size, true)?;
     let ready = start.elapsed().as_millis();
     let draw = |tick: u32| -> Result<u64> {
         let at = Instant::now();
@@ -92,20 +93,24 @@ pub(super) fn inspect(
     ensure!(tick <= 1_000_000, "Tick out of range");
     let site = load(scene, pack)?;
     let shot = site.view(camera, tick)?;
-    let gpu = Client::camera(&geometry(&site, backend, false), size, false)?;
+    let previous = tick.saturating_sub(1);
+    let warmup = !matches!(inspection, Inspection::Graph { warm: false, .. });
+    let initial = if warmup {
+        site.view(camera, previous)?
+    } else {
+        shot
+    };
+    let gpu = Client::camera(&geometry(&site, backend, false, initial), size, false)?;
     #[cfg(fir_creek_standalone)]
     let Client::Native(device) = &gpu;
     #[cfg(not(fir_creek_standalone))]
     let Client::Native(device) = &gpu else {
         bail!("Expected a native renderer");
     };
-    let previous = tick.saturating_sub(1);
-    let warmup = !matches!(inspection, Inspection::Graph { warm: false, .. });
     let before = if warmup {
-        let view = site.view(camera, previous)?;
         Some((
-            animate(&site, previous, view.focus()),
-            view.lens(gpu.aspect())?,
+            animate(&site, previous, initial.focus()),
+            initial.lens(gpu.aspect())?,
         ))
     } else {
         None
@@ -166,9 +171,9 @@ pub fn trace(
     };
     let start = Instant::now();
     let site = load(scene, pack)?;
-    site.view(camera, 0)?;
+    let initial = site.view(camera, 0)?;
     let loaded = Instant::now();
-    let mut mesh = geometry(&site, backend, camera == "walk");
+    let mut mesh = geometry(&site, backend, camera == "walk", initial);
     mesh.creek_timestamps = request.timestamps;
     let gpu = Client::camera(&mesh, size, true)?;
     let mut record = Recorder::new(&gpu, request, path);

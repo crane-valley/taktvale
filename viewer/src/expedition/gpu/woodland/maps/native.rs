@@ -99,15 +99,10 @@ pub(in super::super) struct LoadStats {
 pub(in super::super) fn materials(
     pack: &Pack,
     lean: bool,
+    available: usize,
     upload: impl FnMut(Material<'_>) -> Result<()>,
 ) -> Result<LoadStats> {
-    let threads = thread::available_parallelism().map_or(1, usize::from);
-    load(
-        pack,
-        lean,
-        threads.saturating_sub(1).min(MAX_WORKERS),
-        upload,
-    )
+    load(pack, lean, available.min(MAX_WORKERS), upload)
 }
 
 fn load(

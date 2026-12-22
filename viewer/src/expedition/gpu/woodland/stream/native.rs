@@ -1,4 +1,4 @@
-use super::{Core, Model, NEAR, Site, Storage, Views};
+use super::{Core, Model, NEAR, Site, Storage, V, Views};
 use anyhow::Result;
 use serde_json::Value;
 use std::{ops::Range, sync::Arc};
@@ -46,6 +46,13 @@ pub(crate) struct Activity {
     pub fallback_instances: u64,
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct Prefetch {
+    pages: u64,
+    read_bytes: u64,
+    mesh_bytes: u64,
+}
+
 pub(crate) struct Native {
     core: Core<Cpu>,
     receivers: water::Receivers,
@@ -59,6 +66,18 @@ impl Native {
             receivers: water::Receivers::new(&terrain),
             core: Core::new(Cpu, lean, site, terrain)?,
             activity: Activity::default(),
+        })
+    }
+
+    pub(crate) fn preload(&mut self, site: &Arc<Site>, eye: V) -> Result<Prefetch> {
+        let before = &self.core.resident;
+        let (loads, read, bytes) = (before.loads, before.read_bytes, before.bytes);
+        self.core.preload(site, eye)?;
+        let after = &self.core.resident;
+        Ok(Prefetch {
+            pages: after.loads - loads,
+            read_bytes: after.read_bytes - read,
+            mesh_bytes: after.bytes - bytes,
         })
     }
 
@@ -172,6 +191,86 @@ mod tests {
             assert!(resident.bytes <= resident.budget);
             resident.begin(3, true)?;
             assert_eq!((resident.read_bytes, resident.accepted_bytes), (0, 0));
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK, CPU only"]
+    fn initial_detail_matches_a_settled_frame_and_is_reused() -> Result<()> {
+        use crate::{
+            creek::scene::Scene,
+            forest_pack::Pack,
+            gpu::{Frame, Mode, woodland::views::Settings},
+            lighting::Look,
+        };
+        let file = std::env::var("TAKTVALE_TEST_FIR_CREEK_PACK")?;
+        let site = Arc::new(Site::build(
+            Scene::read(None)?,
+            Pack::open(std::path::Path::new(&file))?,
+        )?);
+        for lean in [false, true] {
+            let look = Look {
+                lean,
+                ..Default::default()
+            };
+            let settings = Settings {
+                look,
+                levels: look.levels(),
+                bounce: look.bounce(),
+                passes: look.passes(),
+                post: look.finish(),
+                reflections: look.specular(),
+            };
+            for tick in [0, site.scene.end()] {
+                let lens = site.view("walk", tick)?.lens(16. / 9.)?;
+                let frame = Frame {
+                    lens,
+                    focus: V(lens.eye.0, 0., lens.eye.2),
+                    seconds: tick as f32 / 60.,
+                    mode: Mode::Colour,
+                    moving: &Default::default(),
+                    overlay: &[],
+                };
+                let view = Views::new(settings, &site, &frame, 2048);
+                let mut reference = Native::new(lean, &site)?;
+                let pinned = reference.core.resident.loads;
+                reference.prepare(&site, &view, true, true)?;
+                let expected = &reference.core.resident;
+                let mut early = Native::new(lean, &site)?;
+                let prefetch = early.preload(&site, lens.eye)?;
+                assert_eq!(early.core.frames, 0);
+                assert!(early.resident_keys().eq(reference.resident_keys()));
+                if tick == 0 && !lean {
+                    assert!(prefetch.pages > 0);
+                }
+                assert_eq!(prefetch.pages, expected.loads - pinned);
+                assert_eq!(prefetch.read_bytes, expected.read_bytes);
+                assert_eq!(prefetch.mesh_bytes, expected.accepted_bytes);
+                assert!(early.core.resident.bytes <= early.core.resident.budget);
+                assert!(early.core.resident.pending.is_empty());
+                early.prepare(&site, &view, true, false)?;
+                assert_eq!(early.core.resident.read_bytes, 0);
+                assert_eq!(early.activity.accepted_bytes, 0);
+                assert_eq!(early.activity.fallback_instances, 0);
+                assert_eq!(early.triangles(), reference.triangles());
+                assert_eq!(early.instances(), reference.instances());
+                early.core.resident.begin(182, true)?;
+                assert_eq!(early.core.resident.pages.len() as u64, pinned);
+
+                if tick == 0 {
+                    drop(early);
+                    let mut moved = Native::new(lean, &site)?;
+                    let empty = moved.preload(&site, V(10_000., 0., 10_000.))?;
+                    assert_eq!((empty.pages, empty.read_bytes, empty.mesh_bytes), (0, 0, 0));
+                    moved.prepare(&site, &view, true, false)?;
+                    assert_eq!(moved.activity.accepted_bytes, expected.accepted_bytes);
+                    assert_eq!(moved.activity.fallback_instances, 0);
+                    assert!(moved.resident_keys().eq(reference.resident_keys()));
+                    assert_eq!(moved.triangles(), reference.triangles());
+                    assert_eq!(moved.instances(), reference.instances());
+                }
+            }
         }
         Ok(())
     }

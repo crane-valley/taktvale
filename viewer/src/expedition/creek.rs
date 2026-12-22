@@ -334,7 +334,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
 fn load(scene: Scene, pack: &str) -> Result<Arc<Site>> {
     Ok(Arc::new(Site::build(scene, Pack::open(Path::new(pack))?)?))
 }
-fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool) -> Mesh {
+fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool, _initial: scene::Shot) -> Mesh {
     Mesh {
         creek: Some(Arc::clone(site)),
         #[cfg(not(fir_creek_standalone))]
@@ -345,6 +345,8 @@ fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool) -> Mesh {
         creek_temporal: backend.temporal.unwrap_or(false),
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_streaming: _streaming,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        creek_initial_eye: scene::vec3(_initial.eye),
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_indirect: backend.indirect.unwrap_or(false),
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
