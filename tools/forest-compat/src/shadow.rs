@@ -93,11 +93,11 @@ pub(super) fn create(kind: Control, pack: &Pack, path: &Path) -> Result<Value> {
     }
     let output = writer.finish(path)?;
     ensure!(
-        output.index.models["fir-0"].levels[1].region.digest == pages[1].region.digest,
+        output.index.models["fir-0"].levels[1].decoded_digest() == pages[1].decoded_digest(),
         "Control changed the shadow geometry"
     );
     Ok(json!({"version":1,"kind":kind,"input":pack.digest,
-        "output":output.digest,"bytes":output.bytes,"page_sha256":pages[1].region.digest,
+        "output":output.digest,"bytes":output.bytes,"page_sha256":pages[1].decoded_digest(),
         "source_sprays_sha256":sprays.region.digest,
         "control_sprays_sha256":output.index.materials["sprays"].region.digest}))
 }

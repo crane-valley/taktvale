@@ -10,7 +10,7 @@ default-run = "taktvale-viewer"
 default = ["vault"]
 vault = ["dep:taktvale-room"]
 studio-ui = ["dep:ab_glyph"]
-fir-creek = []
+fir-creek = ["dep:taktvale-mesh-codec"]
 dx12-reference = ["fir-creek", "wgpu/dx12"]
 native-forest = ["dx12-reference", "dep:taktvale-d3d12"]
 
@@ -34,7 +34,11 @@ required-features = ["native-forest"]
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-d3d12 = { path = "../rhi/d3d12", optional = true, features = ["forest"] }
 
+[dev-dependencies]
+taktvale-mesh-codec = { path = "mesh-codec" }
+
 [dependencies]
+taktvale-mesh-codec = { path = "mesh-codec", optional = true }
 taktvale-room = { path = "../host/room", optional = true }
 taktvale-action = { path = "../action" }
 taktvale-history = { path = "../host/history" }

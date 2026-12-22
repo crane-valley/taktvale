@@ -70,7 +70,7 @@ fn inputs(pack: &Pack, reports: &[Value; 3]) -> Result<()> {
             && mesh["vertex_stride"] == STRIDE
             && mesh["vertex_count"] == g.vertices
             && mesh["index_count"] == g.indices
-            && mesh["page_sha256"] == page.region.digest
+            && mesh["page_sha256"] == page.decoded_digest()
             && mesh["vertices_sha256"] == hash(vertices)
             && mesh["indices_sha256"] == hash(indices),
         "Wrong original pack or mesh"

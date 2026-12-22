@@ -3,8 +3,22 @@ use super::*;
 use payload::client;
 
 const PACK: &str = "fir-creek.tvf";
-const BYTES: u64 = 540_542_528;
-const PIN: &str = "b359a80a04db5ecd42e587828d23e5ec1d4af96bf3c4ca985ccfbbad5b9a3860";
+#[derive(Clone, Copy)]
+pub(super) struct Library {
+    bytes: u64,
+    digest: &'static str,
+}
+
+const LIBRARIES: [Library; 2] = [
+    Library {
+        bytes: 540_542_528,
+        digest: "b359a80a04db5ecd42e587828d23e5ec1d4af96bf3c4ca985ccfbbad5b9a3860",
+    },
+    Library {
+        bytes: 442_818_532,
+        digest: "e98ce2fc349c256037174533014d5570525a6108cc5a25fc3d5b945e25040ea0",
+    },
+];
 const SCENE: &str = "scene.json";
 const EFFECTS: &str = "fire.json";
 const DISPLAY: &str = "display.json";
@@ -63,13 +77,18 @@ impl Backend {
     }
 }
 
-pub(super) fn check_source(path: &Path) -> Result<()> {
+pub(super) fn check_source(path: &Path) -> Result<Library> {
     let info = fs::symlink_metadata(path)?;
+    ensure!(info.is_file(), "Expected a regular Fir Creek pack");
+    let pin = LIBRARIES
+        .into_iter()
+        .find(|file| file.bytes == info.len())
+        .context("Unexpected Fir Creek pack size")?;
     ensure!(
-        info.is_file() && info.len() == BYTES && hash(path)? == PIN,
+        hash(path)? == pin.digest,
         "Expected the pinned CC0 Fir Creek pack"
     );
-    Ok(())
+    Ok(pin)
 }
 
 fn launches(backend: Backend) -> BTreeMap<String, String> {
@@ -125,8 +144,8 @@ fn credits() -> Result<String> {
     Ok(format!("# Fir Creek art{list}"))
 }
 
-fn manifest(backend: Backend) -> Value {
-    let mut record = json!({"format":1,"pack":PACK,"bytes":BYTES,"sha256":PIN,"scene":SCENE,"effects":EFFECTS,"display":DISPLAY});
+fn manifest(backend: Backend, pin: Library) -> Value {
+    let mut record = json!({"format":1,"pack":PACK,"bytes":pin.bytes,"sha256":pin.digest,"scene":SCENE,"effects":EFFECTS,"display":DISPLAY});
     if backend == Backend::Native {
         record["backend"] = json!("native");
         record["graphics_api"] = json!("D3D12");
@@ -137,7 +156,7 @@ fn manifest(backend: Backend) -> Value {
 pub(super) fn install(root: &Path, stage: &Path, pack: &Path, backend: Backend) -> Result<Value> {
     let path = stage.join(PACK);
     fs::copy(pack, &path)?;
-    check_source(&path)?;
+    let pin = check_source(&path)?;
     fs::copy(root.join("viewer/scenes/fir-creek.json"), stage.join(SCENE))?;
     fs::copy(
         root.join("viewer/effects/fir-creek.json"),
@@ -150,7 +169,7 @@ pub(super) fn install(root: &Path, stage: &Path, pack: &Path, backend: Backend) 
     for (name, body) in launches(backend) {
         fs::write(stage.join(name), body)?;
     }
-    Ok(manifest(backend))
+    Ok(manifest(backend, pin))
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
@@ -170,6 +189,7 @@ pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
         fs::read_to_string(dir.join(DISPLAY))? == SETTINGS,
         "Unexpected presentation settings"
     );
+    let pin = check_source(&dir.join(PACK))?;
     let verified = local(&["validate", PACK])?;
     let inspected = local(&["inspect", PACK])?;
     let default = query(&["creek"], &["validate"])?;
@@ -178,7 +198,7 @@ pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
         verified["scene"] == default
             && inspected["scene"] == default
             && verified["pack"]["pack"] == inspected["directory_sha256"]
-            && verified["pack"]["bytes"] == BYTES
+            && verified["pack"]["bytes"] == pin.bytes
             && verified["placements"] == inspected["instances"]
             && walk["overlapping_ticks"] == 0
             && default["cameras"].as_array().is_some_and(|v| v.len() == 12),
@@ -256,7 +276,12 @@ mod tests {
     #[test]
     fn pin_the_library_and_credit_its_sources() {
         let guide = include_str!("../../../docs/forest-pack.md");
-        assert!(guide.contains(PIN));
+        for pin in LIBRARIES {
+            assert!(guide.contains(pin.digest));
+            let manifest = manifest(Backend::Native, pin);
+            assert_eq!(manifest["bytes"], pin.bytes);
+            assert_eq!(manifest["sha256"], pin.digest);
+        }
         assert_eq!(
             credits()
                 .unwrap()
@@ -313,8 +338,8 @@ mod tests {
         assert!(shot.contains("--size 1080 album "));
         assert!(!shot.contains(DISPLAY));
         assert!(native.values().all(|body| !body.contains("--dxc")));
-        let native_manifest = manifest(Backend::Native);
-        let reference_manifest = manifest(Backend::Reference);
+        let native_manifest = manifest(Backend::Native, LIBRARIES[1]);
+        let reference_manifest = manifest(Backend::Reference, LIBRARIES[0]);
         assert_eq!(native_manifest["backend"], "native");
         assert_eq!(native_manifest["graphics_api"], "D3D12");
         assert!(reference_manifest.get("backend").is_none());

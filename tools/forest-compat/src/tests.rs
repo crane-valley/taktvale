@@ -18,6 +18,7 @@ fn indexed_fetch_uses_local_indices_and_decodes_normalized_extremes() {
     let len: usize = groups.iter().map(Group::bytes).sum();
     let start = groups[0].bytes();
     let page = Page {
+        decoded_digest: None,
         groups,
         region: Region {
             start: 0,
@@ -57,6 +58,7 @@ fn indexed_fetch_uses_local_indices_and_decodes_normalized_extremes() {
 fn missing_or_zero_offset_group_fails() {
     for name in ["wood", "sprays"] {
         let page = Page {
+            decoded_digest: None,
             groups: vec![group(name, 3)],
             region: Region {
                 start: 0,
@@ -209,6 +211,7 @@ fn probe_registry_entries_match_the_viewer_inventory() {
         if matches!(
             id[0],
             "name = \"taktvale-forest-compat\""
+                | "name = \"taktvale-mesh-codec\""
                 | "name = \"taktvale-d3d12\""
                 | "name = \"taktvale-forest-shaders\""
         ) {

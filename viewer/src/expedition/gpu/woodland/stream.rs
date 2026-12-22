@@ -278,7 +278,7 @@ impl<S: Storage> Core<S> {
         }).collect();
         json!({"mesh_budget":r.budget,"fixed_mesh_bytes":r.pinned,"pending":r.pending.len(),
             "background_uploads":r.asynchronous,"fallback_instances":r.fallbacks,"mesh_bytes":r.bytes,"peak_mesh_bytes":r.peak,"pages":r.pages.len(),
-            "uploads":r.loads,"read_bytes":r.just_read,"evictions":r.evictions,
+            "uploads":r.loads,"read_bytes":r.read_bytes,"accepted_bytes":r.accepted_bytes,"evictions":r.evictions,
             "instances_bytes":self.capacity,"used_bytes":self.bytes.len(),"passes":passes,
             "terrain_and_shelter":self.scene.iter().map(|a|a.0.size()).sum::<u64>()})
     }

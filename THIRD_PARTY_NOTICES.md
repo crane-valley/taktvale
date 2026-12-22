@@ -16,7 +16,7 @@ The optional [forest pack](docs/forest-pack.md#credits-and-terms) uses models, t
 
 ## Rust packages
 
-The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock), [viewer lockfile](viewer/Cargo.lock), [D3D12 lockfile](rhi/d3d12/Cargo.lock), [offline shader lockfile](tools/forest-shaders/Cargo.lock) and [local asset lockfile](tools/assets/Cargo.lock) identify exact package versions and checksums. Together they contain 233 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Cargo.lock), [viewer lockfile](viewer/Cargo.lock), [D3D12 lockfile](rhi/d3d12/Cargo.lock), [offline shader lockfile](tools/forest-shaders/Cargo.lock), [local asset lockfile](tools/assets/Cargo.lock), [mesh codec lockfile](viewer/mesh-codec/Cargo.lock), [forest compatibility lockfile](tools/forest-compat/Cargo.lock) and [forest player lockfile](viewer/fir-creek/Cargo.lock) identify exact package versions and checksums. Together they contain 235 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
@@ -26,7 +26,11 @@ The [action lockfile](action/Cargo.lock), [verification lockfile](tools/check/Ca
 | ISC | libloading |
 | CC0-1.0 | hexf-parse |
 | Zlib | foldhash, zlib-rs |
+| BSD-3-Clause | zstd-safe |
+| BSD-3-Clause AND BSD-2-Clause | zstd-sys |
 | MIT | All other external packages in these lockfiles |
+
+The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sys 2.2.0 with bundled [Zstandard 1.6.0](https://github.com/facebook/zstd/tree/v1.6.0). The kit builder checks the wrapper licenses and both bundled BSD texts before distribution.
 
 The opt-in Windows DX12 comparison adds gpu-allocator 0.27.0, presser 0.3.1 and range-alloc 0.1.5 to the viewer lockfile. Each offers MIT or Apache-2.0. The test uses the operator's installed Windows SDK. The standard play kits omit this feature and the SDK binaries.
 
