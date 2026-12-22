@@ -1,6 +1,6 @@
 # Taktvale engine design
 
-Design 0.4 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.5 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
@@ -140,7 +140,11 @@ Run separate processes at round trips of 0, 80, and 160 ms with ±20 ms one-way 
 
 ### Coordinates and contact
 
-Phase 4 starts with a right-handed, Y-up space at 4,096 integer units per meter. Each region spans 64 meters per axis. Use signed 32-bit region coordinates and local components in `[0, 262144)`. Prove bounds on signed 64-bit intermediates. Normalize with floor division so a step of −1 from local zero lands at 262143 in the previous region. Reject region overflow. Rendering may use camera-relative floats, which stay outside physics.
+Use a right-handed 3D world with +X right, +Y up and −Z forward for a neutral character or camera. One meter spans 4,096 integer units. A signed 32-bit region per axis spans 64 meters with a local component in `[0, 262144)`. Floor division maps −1 to region −1, local 262143. Reject overflow. An address that fits in storage can still exceed the range of a solver. Bound each operation, widen before arithmetic and check every narrowing conversion.
+
+The [world conventions](world-conventions.md) govern new 3D interfaces. Keep confirmed positions and long-running clocks in integer units and 64-bit ticks. Give bounded simulations a fixed world anchor and a start tick. Preserve each existing ruleset's local arithmetic, clocks and data formats. Translate at a checked boundary. Split physics, navigation, visibility, storage and network interest according to their workloads.
+
+Use double precision at editing and asset boundaries. Convert to single precision after subtracting a nearby origin for each view. A rendering origin change leaves the simulation, replay and saves untouched. The [implementation audit](world-audit.md) identifies local limits, portable evidence and gaps. The [migration gates](roadmap.md#large-world-migration) apply before increasing those limits.
 
 The [Lantern Tor motion contract](lantern-tor.md#motion-contract) defines the first portable 3D experiment. Start with upright capsules against static boxes. Reject overlapping spawn poses. Break contact-time ties by stable collider ID. Version attack paths as per-tick integer data independent of skeletal interpolation. Specify contact rounding, separation distance, iteration limits, and the stopping rule before implementation. Prove 3D physics separately. Combat rules can be tested against recorded contact decisions while that work is pending.
 
