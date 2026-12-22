@@ -1,5 +1,5 @@
 //! Pipeline state for the native procedural stage.
-use super::{HUD_PS, HUD_VS, SCENE_PS, SCENE_VS, SUN_VS};
+use super::{HUD_PS, HUD_VS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS, SUN_VS, Sampling};
 use anyhow::{Context, Result, ensure};
 use std::{mem::ManuallyDrop, slice};
 use windows::{
@@ -15,10 +15,11 @@ pub(super) struct Pipeline {
     pub depth: ID3D12PipelineState,
     pub scene: ID3D12PipelineState,
     pub overlay: ID3D12PipelineState,
+    pub resolve: Option<ID3D12PipelineState>,
 }
 
 impl Pipeline {
-    pub fn new(device: &ID3D12Device, format: DXGI_FORMAT) -> Result<Self> {
+    pub fn new(device: &ID3D12Device, format: DXGI_FORMAT, sampling: Sampling) -> Result<Self> {
         ensure!(
             matches!(
                 format,
@@ -27,14 +28,23 @@ impl Pipeline {
             "Unsupported stage sRGB target format {format:?}"
         );
         let root = root(device)?;
-        let depth = graphics(device, &root, Pass::Sun, format)?;
-        let scene = graphics(device, &root, Pass::Scene, format)?;
-        let overlay = graphics(device, &root, Pass::Overlay, format)?;
+        let colour = if sampling == Sampling::Single {
+            format
+        } else {
+            PHOTO
+        };
+        let depth = graphics(device, &root, Pass::Sun, format, 1)?;
+        let scene = graphics(device, &root, Pass::Scene, colour, sampling.count())?;
+        let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
+        let resolve = (sampling == Sampling::Four)
+            .then(|| graphics(device, &root, Pass::Resolve, format, 1))
+            .transpose()?;
         Ok(Self {
             root,
             depth,
             scene,
             overlay,
+            resolve,
         })
     }
 }
@@ -121,6 +131,7 @@ enum Pass {
     Sun,
     Scene,
     Overlay,
+    Resolve,
 }
 
 impl Pass {
@@ -129,6 +140,7 @@ impl Pass {
             Self::Sun => (SUN_VS, None),
             Self::Scene => (SCENE_VS, Some(SCENE_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
+            Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
         }
     }
 }
@@ -196,11 +208,13 @@ fn graphics(
     root: &ID3D12RootSignature,
     pass: Pass,
     format: DXGI_FORMAT,
+    samples: u32,
 ) -> Result<ID3D12PipelineState> {
     let (vs, ps) = pass.shaders();
     let input = input_layout();
     let shadow = pass == Pass::Sun;
     let overlay = pass == Pass::Overlay;
+    let no_depth = overlay || pass == Pass::Resolve;
     let mut targets = [DXGI_FORMAT_UNKNOWN; 8];
     if !shadow {
         targets[0] = format;
@@ -228,13 +242,13 @@ fn graphics(
             ..Default::default()
         },
         DepthStencilState: D3D12_DEPTH_STENCIL_DESC {
-            DepthEnable: BOOL::from(!overlay),
-            DepthWriteMask: if overlay {
+            DepthEnable: BOOL::from(!no_depth),
+            DepthWriteMask: if no_depth {
                 D3D12_DEPTH_WRITE_MASK_ZERO
             } else {
                 D3D12_DEPTH_WRITE_MASK_ALL
             },
-            DepthFunc: if overlay {
+            DepthFunc: if no_depth {
                 D3D12_COMPARISON_FUNC_ALWAYS
             } else {
                 D3D12_COMPARISON_FUNC_LESS_EQUAL
@@ -243,20 +257,24 @@ fn graphics(
             BackFace: stencil,
             ..Default::default()
         },
-        InputLayout: D3D12_INPUT_LAYOUT_DESC {
-            pInputElementDescs: input.as_ptr(),
-            NumElements: input.len() as u32,
+        InputLayout: if pass == Pass::Resolve {
+            D3D12_INPUT_LAYOUT_DESC::default()
+        } else {
+            D3D12_INPUT_LAYOUT_DESC {
+                pInputElementDescs: input.as_ptr(),
+                NumElements: input.len() as u32,
+            }
         },
         PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
         NumRenderTargets: u32::from(!shadow),
         RTVFormats: targets,
-        DSVFormat: if overlay {
+        DSVFormat: if no_depth {
             DXGI_FORMAT_UNKNOWN
         } else {
             DXGI_FORMAT_D32_FLOAT
         },
         SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
+            Count: samples,
             Quality: 0,
         },
         ..Default::default()

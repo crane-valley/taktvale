@@ -2,6 +2,8 @@
 mod actors;
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod controls;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+mod coverage;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
 mod field;
@@ -31,7 +33,7 @@ use std::{
 };
 use taktvale_action::crossing::{HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take};
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | scene | probe TICK | shot TICK NEW.png | play | smoke) [--plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | scene | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke) [--plan PLAN.json | --take TAKE.json | --practice | --hearth] [--scene SCENE.json] [--focus camp|fox|tree|shelter|hearth|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120]";
 
 fn input(path: &str, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -45,6 +47,8 @@ fn input(path: &str, limit: usize) -> Result<Vec<u8>> {
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
     Probe(u32),
+    Profile(u32, u32),
+    Coverage(u32),
     Shot(u32, PathBuf),
     Play,
     Smoke,
@@ -71,6 +75,8 @@ impl Launch {
         };
         let mode = match args.next() {
             Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
+            Some("coverage") => Mode::Coverage(next(&mut args)?.parse()?),
+            Some("profile") => Mode::Profile(next(&mut args)?.parse()?, next(&mut args)?.parse()?),
             Some("shot") => Mode::Shot(next(&mut args)?.parse()?, PathBuf::from(next(&mut args)?)),
             Some("play") => Mode::Play,
             Some("smoke") => Mode::Smoke,
@@ -88,6 +94,7 @@ impl Launch {
         let mut fps = None;
         let mut distance = None;
         let mut size = None;
+        let mut samples = None;
         let mut seen = std::collections::BTreeSet::new();
         while let Some(flag) = args.next() {
             ensure!(seen.insert(flag), "Repeated option {flag}");
@@ -129,6 +136,7 @@ impl Launch {
                 "--save" => save = Some(PathBuf::from(next(&mut args)?)),
                 "--fps" => fps = Some(next(&mut args)?.parse::<u16>()?),
                 "--distance" => distance = Some(next(&mut args)?.parse::<f32>()?),
+                "--samples" => samples = Some(next(&mut args)?.parse::<u8>()?),
                 "--size" => {
                     size = Some(match args.next() {
                         Some("hd") => [1280, 720],
@@ -164,6 +172,18 @@ impl Launch {
         } else {
             Source::Plan(Box::new(Mission::read(SAMPLE.as_bytes())?))
         };
+        if let Mode::Profile(first, count) = mode {
+            ensure!(
+                (1..=240).contains(&count),
+                "Profile between 1 and 240 frames"
+            );
+            ensure!(
+                first
+                    .checked_add(count - 1)
+                    .is_some_and(|last| last <= source.limit()),
+                "Profile extends beyond the input"
+            );
+        }
         let window = matches!(mode, Mode::Play | Mode::Smoke);
         ensure!(
             window
@@ -197,8 +217,21 @@ impl Launch {
             );
             scene.camera.distance = d;
         }
+        if matches!(mode, Mode::Coverage(_)) {
+            ensure!(
+                size.is_none() && samples.is_none(),
+                "Coverage uses fixed sizes and sample counts"
+            );
+            scene.size = [1280, 720];
+            scene.samples = 1;
+            scene.overlay = false;
+        }
         if let Some(s) = size {
             scene.size = s;
+        }
+        if let Some(count) = samples {
+            scene::validate_samples(count)?;
+            scene.samples = count;
         }
         if let Some(rate) = fps {
             ensure!((1..=120).contains(&rate), "FPS outside 1..120");
@@ -331,7 +364,7 @@ fn execute(args: &[String]) -> Result<Value> {
     }
     let config = Launch::parse(args)?;
     let tick = match config.mode {
-        Mode::Probe(t) | Mode::Shot(t, _) => t,
+        Mode::Probe(t) | Mode::Shot(t, _) | Mode::Profile(t, _) | Mode::Coverage(t) => t,
         _ => config.start,
     };
     let game = Session::open(&config.source, tick, config.resume, config.host)?;

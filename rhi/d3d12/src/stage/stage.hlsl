@@ -23,9 +23,10 @@ struct Vertex {
 
 struct Surface {
     float4 clip : SV_Position;
-    float3 world : TEXCOORD0;
-    float3 normal : TEXCOORD1;
-    float3 colour : COLOR;
+    // A thin triangle can cover samples without covering the pixel centre.
+    centroid float3 world : TEXCOORD0;
+    centroid float3 normal : TEXCOORD1;
+    centroid float3 colour : COLOR;
     nointerpolation float material : TEXCOORD2;
 };
 
@@ -115,7 +116,7 @@ float4 scene_ps(Surface surface) : SV_Target {
 
 struct Overlay {
     float4 clip : SV_Position;
-    float4 colour : COLOR;
+    centroid float4 colour : COLOR;
 };
 
 Overlay hud_vs(Vertex vertex) {
@@ -128,4 +129,21 @@ Overlay hud_vs(Vertex vertex) {
 
 float4 hud_ps(Overlay hud) : SV_Target {
     return hud.colour;
+}
+
+// The scene and resolve entry points bind different views to t0.
+// Texture loads decode sRGB before averaging. The destination sRGB view
+// encodes once, on both the RGBA capture and BGRA presentation paths.
+Texture2DMS<float4, 4> samples : register(t0);
+
+float4 resolve_vs(uint vertex : SV_VertexID) : SV_Position {
+    float2 corner = float2((vertex << 1) & 2, vertex & 2);
+    return float4(corner * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+float4 resolve_ps(float4 position : SV_Position) : SV_Target {
+    int2 p = int2(position.xy);
+    float3 sum = samples.Load(p, 0).rgb + samples.Load(p, 1).rgb
+               + samples.Load(p, 2).rgb + samples.Load(p, 3).rgb;
+    return float4(sum * 0.25, 1);
 }

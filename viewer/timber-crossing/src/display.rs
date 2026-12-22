@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use taktvale_d3d12::{
     Adapter, Options, Validation,
-    stage::{Frame, Lighting, SHADER_MANIFEST, Stage, World},
+    stage::{Frame, Lighting, SHADER_MANIFEST, Sampling, Stage, Timings, World},
 };
 
 mod window;
@@ -23,6 +23,14 @@ fn options(config: &Launch) -> Options {
         } else {
             Validation::Off
         },
+    }
+}
+
+fn sampling(scene: &Scene) -> Sampling {
+    match scene.samples {
+        1 => Sampling::Single,
+        4 => Sampling::Four,
+        _ => unreachable!("validated scene sample count"),
     }
 }
 
@@ -71,16 +79,19 @@ fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
     }
 }
 
+fn intervals(t: Timings) -> Value {
+    let total = t.shadow_ns + t.scene_ns + t.overlay_ns + t.resolve_ns;
+    json!({"submission":t.submission,"total_ns":total,
+        "shadow_ns":t.shadow_ns,"scene_ns":t.scene_ns,"overlay_ns":t.overlay_ns,"resolve_ns":t.resolve_ns})
+}
+
 fn finish(stage: &mut Stage, config: &Launch) -> Result<Value> {
     let warnings = stage.finish()?;
     ensure!(
         warnings == 0,
         "D3D12 reported {warnings} validation warnings"
     );
-    let gpu = stage.timings().map(|t| {
-        json!({"submission":t.submission,
-        "shadow_ns":t.shadow_ns,"scene_ns":t.scene_ns,"overlay_ns":t.overlay_ns})
-    });
+    let gpu = stage.timings().map(intervals);
     let shaders: Value = serde_json::from_str(SHADER_MANIFEST)?;
     Ok(
         json!({"device":stage.info()?,"debug":config.debug,"warnings":warnings,
@@ -88,19 +99,117 @@ fn finish(stage: &mut Stage, config: &Launch) -> Result<Value> {
     )
 }
 
+fn profile(config: &Launch, mut game: Session<'_>, land: Mesh, count: u32) -> Result<Value> {
+    const WARMUP: u32 = 4;
+    let scene = &config.scene;
+    let mut stage = Stage::offscreen_sampled(
+        scene.size,
+        world(&land, scene),
+        options(config),
+        sampling(scene),
+    )?;
+    let first = game.tick();
+    let mut frames = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        if i > 0 {
+            game.step(None)?;
+        }
+        let actors = actors::draw(&game, None, scene.path);
+        let overlay = hud::draw(&game, scene, None, true);
+        let frame = Frame {
+            light: lighting(&game, scene),
+            actors: &actors.data,
+            overlay: &overlay.data,
+        };
+        if i == 0 {
+            for _ in 0..WARMUP {
+                stage.measure(&frame)?;
+            }
+        }
+        let gpu = stage.measure(&frame)?;
+        frames.push(json!({"tick":game.tick(),"gpu":intervals(gpu),
+            "actor_triangles":actors.data.len()/120,"overlay_triangles":overlay.data.len()/120}));
+    }
+    Ok(
+        json!({"version":1,"mode":"synchronous_offscreen","warmup":WARMUP,
+        "first_tick":first,"scene":scene,"world_triangles":land.data.len()/120,
+        "frames":frames,"graphics":finish(&mut stage,config)?,"session":game.report()?}),
+    )
+}
+
+fn capture(
+    config: &Launch,
+    game: &Session<'_>,
+    scene: &Scene,
+    land: &Mesh,
+    actors: &Mesh,
+    overlay: &Mesh,
+) -> Result<(Vec<u8>, Value)> {
+    let mut stage = Stage::offscreen_sampled(
+        scene.size,
+        world(land, scene),
+        options(config),
+        sampling(scene),
+    )?;
+    let pixels = stage.capture(&Frame {
+        light: lighting(game, scene),
+        actors: &actors.data,
+        overlay: &overlay.data,
+    })?;
+    Ok((pixels, finish(&mut stage, config)?))
+}
+
+fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
+    let scene = &config.scene;
+    let actors = actors::draw(game, None, scene.path);
+    let overlay = hud::draw(game, scene, None, true);
+    ensure!(overlay.data.is_empty(), "Coverage requires a clean capture");
+    let mut result = report(game, scene, land, &actors)?;
+    let mut views = Vec::new();
+    let mut view = |size: [u32; 2], samples| -> Result<crate::coverage::Image> {
+        let selected = Scene {
+            size,
+            samples,
+            ..*scene
+        };
+        let (pixels, graphics) = capture(config, game, &selected, land, &actors, &overlay)?;
+        views.push(json!({"size":size,"samples":samples,"graphics":graphics,
+            "rgba_sha256":format!("{:x}", Sha256::digest(&pixels))}));
+        Ok(crate::coverage::Image {
+            size: size.map(|d| d as usize),
+            rgba: pixels,
+        })
+    };
+    let one = view(scene.size, 1)?;
+    let four = view(scene.size, 4)?;
+    let reference = view([3840, 2160], 1)?;
+    let luid = &views[0]["graphics"]["device"]["luid"];
+    ensure!(
+        !luid.is_null()
+            && views
+                .iter()
+                .all(|v| v["graphics"]["device"]["luid"] == *luid),
+        "Coverage adapter changed"
+    );
+    result["coverage"] = crate::coverage::compare(one, four, reference)?;
+    result["views"] = json!(views);
+    Ok(result)
+}
+
 pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Value> {
+    if let Mode::Coverage(_) = config.mode {
+        return coverage(config, &game, &land);
+    }
+    if let Mode::Profile(_, count) = config.mode {
+        return profile(config, game, land, count);
+    }
     if let Mode::Shot(_, path) = &config.mode {
         let scene = &config.scene;
         let actors = actors::draw(&game, None, scene.path);
         let overlay = hud::draw(&game, scene, None, true);
-        let mut stage = Stage::offscreen(scene.size, world(&land, scene), options(config))?;
-        let pixels = stage.capture(&Frame {
-            light: lighting(&game, scene),
-            actors: &actors.data,
-            overlay: &overlay.data,
-        })?;
+        let (pixels, graphics) = capture(config, &game, scene, &land, &actors, &overlay)?;
         let mut result = report(&game, scene, &land, &actors)?;
-        result["graphics"] = finish(&mut stage, config)?;
+        result["graphics"] = graphics;
         result["overlay_triangles"] = json!(overlay.data.len() / 120);
         result["rgba_sha256"] = json!(format!("{:x}", Sha256::digest(&pixels)));
         result["image"] = json!(path);

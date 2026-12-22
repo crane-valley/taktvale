@@ -10,7 +10,8 @@ an integer difference from that origin.
 
 [Timber Crossing](timber-crossing.md#play-and-photograph-a-take)
 uses this path for an interactive window, a bounded hidden window
-check and single-frame captures from the same accepted actions.
+check, single-frame captures and short pass profiles from the same
+accepted actions.
 
 ## Inputs
 
@@ -47,10 +48,35 @@ corresponding fence completes. A presentation failure ends the session.
 The window path waits for slot reuse, resize and shutdown. Offscreen
 readback also waits for its own submission.
 
-The three GPU intervals cover sun depth, the lit scene and the overlay
+## Coverage and GPU intervals
+
+Use `Stage::window_sampled` or `Stage::offscreen_sampled` with
+`Sampling::Four` for 4× MSAA. The original constructors and
+`Sampling::Single` draw straight into the output. Four samples require
+[quality support](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_multisample_quality_levels)
+for the sRGB colour and D32 depth targets and support for multisample
+loads. An unsupported request fails before the first frame.
+
+The world and overlay share a four-sample colour target. The sunlight
+map stays at one sample. [Centroid interpolation](https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-rasterizer-stage-rules)
+keeps shading inputs on covered geometry at silhouettes. The final
+pass loads four linear values from a [multisampled sRGB view](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/sm5-object-texture2dms)
+and writes their mean through the output sRGB view. This handles both
+RGBA captures and BGRA presentation with one shader. The two typed
+formats need to [match for a direct resolve](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-resolvesubresource).
+Budget an additional 28 bytes per pixel for the colour surface and
+three extra depth samples, about 24.6 MiB at 720p or 221.5 MiB at
+3840 × 2160 before allocation overhead.
+
+The first three GPU intervals cover sun depth, the lit scene and the overlay
 including the return of the shadow map to depth-write state. The
 overlay interval can contain just this transition. Query `timings()`
-after capture or on retirement in a window. The submission number
+after capture or on retirement in a window. The fourth interval
+`resolve_ns` includes the colour transitions and average, and is zero
+for one sample. `Stage::measure` submits a synchronous offscreen frame
+and returns these intervals without reading back colour. It waits for
+one fence per frame. Keep these results separate from queued play.
+The submission number
 includes any initial geometry copy. These timestamps exclude display
 and image readback. Check wall time separately.
 
@@ -66,7 +92,7 @@ cargo tree --frozen --manifest-path $Rhi --features stage
 cargo test --frozen --release --manifest-path $Rhi --features stage -- stage:: --include-ignored --test-threads=1
 ```
 
-The build compiles five HLSL entry points with the selected
+The build compiles seven HLSL entry points with the selected
 [DXC](https://github.com/microsoft/DirectXShaderCompiler) before
 launch. `stage::SHADER_MANIFEST` identifies the SDK, flags, build
 inputs, source and DXIL. It carries a BLAKE3-256 identity for the
@@ -86,7 +112,13 @@ offset on either side gave green codes 149 in open light and 63
 behind the blocker. The test checks these against the linear shading
 formula and sRGB transfer within one code.
 
-A software adapter test does not measure hardware performance. This
-path uses one directional shadow map, a single sample per pixel and
-an opaque mesh pass. Temporal reconstruction, textures, material
+A second WARP test covers a red surface and a green overlay edge.
+Two bright samples out of four give an sRGB code near 188. A strip
+a quarter of a pixel wide spans a full colour gradient. On WARP it
+covers one sample at the midpoint. Centre extrapolation gave 137 in
+one direction. The test now expects about 99 in both directions for
+the world and overlay and alternates measurement and capture across
+slot reuse.
+
+This path uses one directional shadow map and an opaque mesh pass. Temporal reconstruction, textures, material
 graphs and migration of the existing samples remain separate work.

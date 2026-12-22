@@ -17,8 +17,12 @@ Keep an untouched copy if you plan to edit the JSON files.
   Press Space to watch the fox detour. Exit with Esc to write a new
   `Take-*.json` here. This exercise uses the built-in clearing.
 - **Photo.cmd** captures the route at tick 74 in a new `Route-*.png`.
-  This command and Start use `crossing.json`. Hearth uses `hearth.json`
-  and `dusk.json`. The other three use `scene.json`.
+- **Hearth Photo.cmd** writes a new `Glow-*.png` with 4× MSAA.
+  Leave `samples` at 1 in the scene files for lighter interactive play.
+  Set it to 4 to smooth outlines in play on compatible hardware.
+
+Hearth and Hearth Photo use `hearth.json` and `dusk.json`. Start and Photo
+use `crossing.json` and `scene.json`. Practice uses `scene.json`.
 
 ## Controls
 
@@ -56,6 +60,10 @@ to see why the shelter cannot be built with five timber.
 
 To try the second lighting use
 `shot 70 glow.png --plan hearth.json --scene dusk.json --focus hearth --distance 4.8`.
+Add `--samples 4` for smoother edges or `--samples 1` on devices
+without four-sample support. To measure the edges in the same view, use
+`coverage 70 --plan hearth.json --scene dusk.json --focus hearth --distance 4.8`.
+This one-off check renders two 720p views and a 4K reference.
 Try changing `survival.fuel_ticks` from 60 to 30 in a copy of `hearth.json`.
 Use `probe 180 --plan FILE.json` to inspect `session.replay.state.fire`.
 The four warmth bars recover near a lit fire. A first fall to zero

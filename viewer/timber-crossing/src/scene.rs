@@ -53,11 +53,17 @@ pub struct Scene {
     pub lighting: Light,
     pub forest_seed: u32,
     pub shadow_size: u32,
+    #[serde(default = "single_sample")]
+    pub samples: u8,
     pub size: [u32; 2],
     pub fps: u16,
     pub turns_per_second: u16,
     pub overlay: bool,
     pub path: bool,
+}
+
+fn single_sample() -> u8 {
+    1
 }
 
 fn triple([x, y, z]: [f32; 3]) -> V {
@@ -68,6 +74,11 @@ pub fn origin(game: &Session<'_>) -> Point {
     [x, 0, z]
 }
 
+pub fn validate_samples(samples: u8) -> Result<()> {
+    ensure!(matches!(samples, 1 | 4), "Choose 1 or 4 samples");
+    Ok(())
+}
+
 impl Scene {
     pub fn read(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() <= 16384, "Scene is larger than 16 KiB");
@@ -76,6 +87,7 @@ impl Scene {
             ensure!(raw[part].is_object(), "Expected a named {part} object");
         }
         let scene: Self = serde_json::from_slice(bytes)?;
+        validate_samples(scene.samples)?;
         let c = scene.camera;
         let l = scene.lighting;
         ensure!(scene.version == 1, "Unsupported scene version");
