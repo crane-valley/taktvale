@@ -43,9 +43,33 @@ pub(super) struct Cache {
     report: Report,
 }
 
+// Cold jobs record every state as it is created, including both particle masks.
+// Only the serial path can read a library or advance its name index.
+pub(super) enum States<'a> {
+    Library(&'a mut Cache),
+    Record(&'a mut Vec<State>),
+}
+
+impl States<'_> {
+    pub(super) fn state(
+        &mut self,
+        create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
+    ) -> WinResult<State> {
+        match self {
+            Self::Library(cache) => cache.state(create),
+            Self::Record(states) => {
+                let state = create(None)?;
+                states.push(state.clone());
+                Ok(state)
+            }
+        }
+    }
+}
+
 pub(super) struct Report {
     source: &'static str,
     hits: usize,
+    threads: usize,
     read_bytes: usize,
     open_us: u64,
     written: Option<Arc<OnceLock<Option<usize>>>>,
@@ -62,7 +86,7 @@ impl Report {
                 Some(Some(bytes)) => ("stored", *bytes),
             },
         };
-        json!({"source":self.source,"hits":self.hits,"open_us":self.open_us,
+        json!({"source":self.source,"hits":self.hits,"threads":self.threads,"open_us":self.open_us,
             "read_bytes":self.read_bytes,"save":save,"written_bytes":written})
     }
 }
@@ -108,6 +132,7 @@ impl Cache {
             report: Report {
                 source,
                 hits: 0,
+                threads: 1,
                 read_bytes: 0,
                 open_us: 0,
                 written: None,
@@ -191,7 +216,26 @@ impl Cache {
         Ok(result)
     }
 
-    pub(super) fn state(
+    pub(super) fn is_miss(&self) -> bool {
+        self.report.source == "miss"
+            && self.loaded.is_none()
+            && self
+                .save
+                .as_ref()
+                .is_some_and(|save| save.states.is_empty())
+    }
+
+    pub(super) fn record(&mut self, threads: usize, states: Vec<State>) -> Result<()> {
+        ensure!(self.is_miss(), "Expected an empty pipeline library");
+        let Some(save) = &mut self.save else {
+            anyhow::bail!("Missing pipeline library destination");
+        };
+        save.states = states;
+        self.report.threads = threads;
+        Ok(())
+    }
+
+    fn state(
         &mut self,
         create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
     ) -> WinResult<State> {
