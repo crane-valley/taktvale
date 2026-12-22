@@ -64,7 +64,7 @@ impl Weather {
         w.validate()?;
         Ok(w)
     }
-    pub(crate) fn validate(self) -> Result<()> {
+    pub fn validate(self) -> Result<()> {
         let [x, z] = self.velocity_xz;
         ensure!(self.version == 1, "Unknown wind profile version");
         ensure!(

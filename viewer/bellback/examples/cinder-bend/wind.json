@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "velocity_xz": [2.36, 0.91],
+  "gust_mps": 2.4,
+  "turbulence": 0.58,
+  "attack_gain": 1,
+  "seed": 12783
+}

@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "expedition": true,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 240,
+  "sparks": 74,
+  "pickup": {"approach_m": 2.45, "crouch_m": 0.24, "lift_ticks": 13, "stow_ticks": 16},
+  "camera": {"focus": "pair", "azimuth": -92, "elevation": 19, "distance": 10, "height": 1.64, "fov": 49},
+  "lighting": {
+    "toward_sun": [-0.38, 0.5, 0.73],
+    "sunlight": [2.8, 1.77, 1.03],
+    "sky": [0.39, 0.54, 0.8],
+    "ground": [0.22, 0.125, 0.1],
+    "mist": [0.42, 0.58, 0.76],
+    "density": 0.00022
+  },
+  "shots": [
+    {
+      "id": "trailhead",
+      "event": "departure",
+      "shift": 0,
+      "camera": {"focus": "player", "azimuth": -112, "elevation": 13, "distance": 11.8, "height": 1.72, "fov": 45}
+    },
+    {
+      "id": "harvest",
+      "event": "gather",
+      "shift": -4,
+      "camera": {"focus": "event", "azimuth": -35, "elevation": 6, "distance": 4.82, "height": 0.89, "fov": 45}
+    },
+    {
+      "id": "smithy",
+      "event": "forge",
+      "shift": 1,
+      "camera": {"focus": "event", "azimuth": -28, "elevation": 10, "distance": 9.65, "height": 1.8, "fov": 45}
+    },
+    {
+      "id": "hearth",
+      "event": "fire",
+      "shift": 4,
+      "camera": {"focus": "event", "azimuth": -47, "elevation": 17, "distance": 9.14, "height": 1.85, "fov": 45}
+    },
+    {
+      "id": "signal",
+      "event": "rally",
+      "shift": -20,
+      "camera": {"focus": "event", "azimuth": 20, "elevation": 14, "distance": 7.8, "height": 1.78, "fov": 45}
+    },
+    {
+      "id": "gate",
+      "event": "entry",
+      "shift": -200,
+      "camera": {"focus": "pair", "azimuth": -50, "elevation": 10, "distance": 13.3, "height": 1.67, "fov": 45}
+    },
+    {
+      "id": "first-hit",
+      "event": "contact",
+      "shift": 0,
+      "camera": {"focus": "pair", "azimuth": 45, "elevation": 13, "distance": 9.5, "height": 1.95, "fov": 45}
+    },
+    {
+      "id": "ripples",
+      "event": "hurt",
+      "shift": -3,
+      "camera": {"focus": "pair", "azimuth": -59, "elevation": 22, "distance": 14, "height": 1.75, "fov": 46}
+    },
+    {
+      "id": "last-stand",
+      "event": "defeat",
+      "shift": 26,
+      "camera": {"focus": "pair", "azimuth": 21, "elevation": 6, "distance": 10.7, "height": 1.63, "fov": 45}
+    },
+    {
+      "id": "home",
+      "event": "delivery",
+      "shift": 0,
+      "camera": {"focus": "event", "azimuth": -39, "elevation": 17, "distance": 9.55, "height": 2.16, "fov": 45}
+    }
+  ]
+}

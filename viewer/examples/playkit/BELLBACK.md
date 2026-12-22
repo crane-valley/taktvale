@@ -4,6 +4,10 @@ Unzip the entire Taktvale folder on a Windows x64 PC with a Direct3D 12
 GPU. Use a folder you can write to. This kit includes the round trip,
 compiled shaders, mission and four-seat recording. It works offline.
 
+Open the **Cinder Bend** folder for a second expedition with an
+editable four-seat project and an offline route map. Its README
+covers the launchers, mission, cameras and wind.
+
 | Open | What happens |
 | --- | --- |
 | `Hike.cmd` | Lead P1 through gathering, the fight and the return journey. |

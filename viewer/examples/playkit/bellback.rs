@@ -1,6 +1,7 @@
 //! A native trail and court player with the editable mission and reference journal.
 use super::*;
 use taktvale_action::frontier::compose;
+mod field;
 
 const EXE: &str = "taktvale-bellback";
 const LAUNCH: [(&str, &str); 25] = [
@@ -114,13 +115,15 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     for (name, args) in LAUNCH {
         fs::write(stage.join(format!("{name}.cmd")), script(name, args))?;
     }
+    let project = field::install(root, stage)?;
     Ok(
-        json!({"version":1,"scene":"dusk.json","expedition":"trail.json","brief":"cold-signal.json",
+        json!({"version":1,"project":project,"scene":"dusk.json","expedition":"trail.json","brief":"cold-signal.json",
         "save":"original.json","trace":tape.trace,"renderer":"d3d12"}),
     )
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
+    field::exercise(dir, out)?;
     let inspect = |scene: &str, args: &[&str]| -> Result<Value> {
         let data = run(payload::client(dir, EXE)
             .args(["--scene", scene])
