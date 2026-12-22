@@ -15,6 +15,19 @@ fn reject_ambiguous_or_ineffective_output_options() {
         "play --seat 5",
         "smoke --fps 121",
         "play --fps 0",
+        "play --samples 2",
+        "smoke --samples 4 --samples 1",
+        "shot 0 scene.png --samples 8",
+        "probe 0 --samples 0",
+        "coverage 0 --samples 1",
+        "coverage 0 --size hd",
+        "coverage 0 --seat 3",
+        "profile 180 2",
+        "profile 0 0",
+        "profile 4294967295 2",
+        "profile 0 241 --practice",
+        "profile 0 2 --fps 30",
+        "profile 0 2 --save unwanted.json",
         "play --fps 30 --fps 60",
         "probe 0 --host offline",
         "probe 0 --host player",
@@ -41,6 +54,28 @@ fn reject_ambiguous_or_ineffective_output_options() {
 }
 
 #[test]
+fn sampling_only_changes_the_render_configuration() -> Result<()> {
+    assert_eq!(
+        Launch::parse(&args("profile 70 111 --hearth --samples 4"))?.mode,
+        Mode::Profile(70, 111)
+    );
+    let config = Launch::parse(&args("coverage 154 --focus fox"))?;
+    assert_eq!(config.scene.size, [1280, 720]);
+    assert!(!config.scene.overlay);
+    let mut old: Value = serde_json::from_str(scene::DEFAULT)?;
+    old.as_object_mut().unwrap().remove("samples");
+    assert_eq!(Scene::read(&serde_json::to_vec(&old)?)?.samples, 1);
+    old["samples"] = json!(4);
+    assert_eq!(Scene::read(&serde_json::to_vec(&old)?)?.samples, 4);
+    let single = execute(&args("probe 70 --hearth --scene dusk.json --samples 1"))?;
+    let mut four = execute(&args("probe 70 --hearth --samples 4 --scene dusk.json"))?;
+    assert_eq!(four["scene"]["samples"], 4);
+    four["scene"]["samples"] = json!(1);
+    assert_eq!(single, four);
+    Ok(())
+}
+
+#[test]
 fn validate_scene_before_building_meshes() -> Result<()> {
     let scene: Value = serde_json::from_str(scene::DEFAULT)?;
     for (path, value) in [
@@ -57,6 +92,8 @@ fn validate_scene_before_building_meshes() -> Result<()> {
         ("/size", json!([1920, 0])),
         ("/size", json!([4097, 2160])),
         ("/shadow_size", json!(256)),
+        ("/samples", json!(2)),
+        ("/samples", json!([4])),
         ("/turns_per_second", json!(0)),
         ("/fps", json!(999)),
     ] {

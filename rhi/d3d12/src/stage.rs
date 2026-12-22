@@ -17,6 +17,9 @@ use std::mem::ManuallyDrop;
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
 mod pipeline;
+mod sampling;
+use sampling::Multisample;
+pub use sampling::Sampling;
 #[cfg(test)]
 mod tests;
 mod upload;
@@ -118,6 +121,7 @@ pub struct Timings {
     pub shadow_ns: u64,
     pub scene_ns: u64,
     pub overlay_ns: u64,
+    pub resolve_ns: u64,
 }
 
 struct Photo {
@@ -163,6 +167,8 @@ enum Output {
 
 struct Targets {
     depth: Texture,
+    sampling: Sampling,
+    msaa: Option<Multisample>,
     sun: Texture,
     dsv: Heap,
     srv: Heap,
@@ -170,16 +176,32 @@ struct Targets {
 }
 
 impl Targets {
-    fn new(device: &ID3D12Device, size: [u32; 2], side: u32) -> Result<Self> {
-        let depth = Texture::depth(device, size, 1, 1)?;
+    fn new(
+        device: &ID3D12Device,
+        size: [u32; 2],
+        side: u32,
+        sampling: Sampling,
+        background: [f32; 3],
+    ) -> Result<Self> {
+        let depth = Texture::depth(device, size, 1, sampling.count())?;
+        let msaa = Multisample::new(device, size, sampling, background)?;
         let sun = Texture::depth(device, [side; 2], 1, 1)?;
         let dsv = Heap::new(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 2)?;
-        let srv = Heap::new(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1)?;
+        let srv = Heap::new(
+            device,
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+            1 + u32::from(msaa.is_some()),
+        )?;
+        if let Some(target) = &msaa {
+            target.colour.srv(device, srv.cpu(1), false);
+        }
         depth.dsv(device, dsv.cpu(0), 0, false);
         sun.dsv(device, dsv.cpu(1), 0, false);
         sun.srv(device, srv.cpu(0), false);
         Ok(Self {
             depth,
+            msaa,
+            sampling,
             sun,
             dsv,
             srv,
@@ -209,11 +231,30 @@ impl Stage {
         scene: World<'_>,
         options: Options,
     ) -> Result<Self> {
-        Self::open(Some(Box::new(window)), size, scene, options)
+        Self::window_sampled(window, size, scene, options, Sampling::Single)
+    }
+
+    pub fn window_sampled(
+        window: impl HasWindowHandle + 'static,
+        size: [u32; 2],
+        scene: World<'_>,
+        options: Options,
+        sampling: Sampling,
+    ) -> Result<Self> {
+        Self::open(Some(Box::new(window)), size, scene, options, sampling)
     }
 
     pub fn offscreen(size: [u32; 2], scene: World<'_>, options: Options) -> Result<Self> {
-        Self::open(None, size, scene, options)
+        Self::offscreen_sampled(size, scene, options, Sampling::Single)
+    }
+
+    pub fn offscreen_sampled(
+        size: [u32; 2],
+        scene: World<'_>,
+        options: Options,
+        sampling: Sampling,
+    ) -> Result<Self> {
+        Self::open(None, size, scene, options, sampling)
     }
 
     fn open(
@@ -221,6 +262,7 @@ impl Stage {
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
+        sampling: Sampling,
     ) -> Result<Self> {
         let World {
             vertices: world,
@@ -241,6 +283,7 @@ impl Stage {
         );
         let platform = Platform::open(options)?;
         let device = &platform.device;
+        sampling.check(device)?;
         let queue = Queue::new(device)?;
         let (output, format) = if let Some(window) = window {
             (
@@ -254,8 +297,8 @@ impl Stage {
             )
         };
         let resources = Resources {
-            pipeline: Pipeline::new(device, format)?,
-            targets: Targets::new(device, size, shadow)?,
+            pipeline: Pipeline::new(device, format, sampling)?,
+            targets: Targets::new(device, size, shadow, sampling, background)?,
             output,
             background,
             world: None,
@@ -284,7 +327,9 @@ impl Stage {
     }
 
     pub fn info(&self) -> Result<Value> {
-        self.0.platform.describe()
+        let mut info = self.0.platform.describe()?;
+        info["stage_samples"] = self.0.resources.targets.sampling.count().into();
+        Ok(info)
     }
     pub fn timings(&self) -> Option<Timings> {
         self.0.resources.timings
@@ -307,14 +352,23 @@ impl Stage {
                 size.into_iter().all(|v| v <= 8192),
                 "Stage window exceeds 8192 pixels per axis"
             );
-            Some(Texture::depth(&platform.device, size, 1, 1)?)
+            let sampling = r.targets.sampling;
+            let new_depth = Texture::depth(&platform.device, size, 1, sampling.count())?;
+            let new_msaa = Multisample::new(&platform.device, size, sampling, r.background)?;
+            Some((new_depth, new_msaa))
         } else {
             None
         };
         display.resize(platform, queue, size)?;
-        if let Some(depth) = replacement {
+        if let Some((depth, msaa)) = replacement {
             // Surface::resize idled the shared queue before replacing the back buffers.
             depth.dsv(&platform.device, r.targets.dsv.cpu(0), 0, false);
+            if let Some(target) = &msaa {
+                target
+                    .colour
+                    .srv(&platform.device, r.targets.srv.cpu(1), false);
+            }
+            r.targets.msaa = msaa;
             r.targets.depth = depth;
             r.size = size;
         }
@@ -326,7 +380,17 @@ impl Stage {
             matches!(self.0.resources.output, Output::Display(_)),
             "Expected a window stage"
         );
-        self.render(frame)
+        self.render(frame, false)
+    }
+
+    /// Render a synchronous offscreen sample without copying colour back to the CPU.
+    pub fn measure(&mut self, frame: &Frame<'_>) -> Result<Timings> {
+        ensure!(
+            matches!(self.0.resources.output, Output::Capture(_)),
+            "Expected an offscreen stage"
+        );
+        self.render(frame, false)?;
+        self.timings().context("Missing stage sample timings")
     }
 
     /// Returns tightly packed RGBA8 sRGB pixels in top-to-bottom order.
@@ -335,7 +399,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame)?;
+        self.render(frame, true)?;
         let Output::Capture(photo) = &mut self.0.resources.output else {
             unreachable!()
         };
@@ -344,7 +408,7 @@ impl Stage {
         unsafe { read.packed() }
     }
 
-    fn render(&mut self, frame: &Frame<'_>) -> Result<Presentation> {
+    fn render(&mut self, frame: &Frame<'_>, readback: bool) -> Result<Presentation> {
         let Lifetime {
             platform,
             queue,
@@ -390,31 +454,33 @@ impl Stage {
         let result = match &mut r.output {
             Output::Display(display) => queue.execute(|| display.present())?,
             Output::Capture(photo) => {
-                let colour = &photo.colour.raw;
-                transition(
-                    &slot.list,
-                    colour,
-                    D3D12_RESOURCE_STATE_RENDER_TARGET,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                );
-                photo.pending = Some(transfer::readback(
-                    &platform.device,
-                    &slot.list,
-                    colour,
-                    0,
-                    1,
-                )?);
-                transition(
-                    &slot.list,
-                    colour,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                    D3D12_RESOURCE_STATE_RENDER_TARGET,
-                );
+                if readback {
+                    let colour = &photo.colour.raw;
+                    transition(
+                        &slot.list,
+                        colour,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    );
+                    photo.pending = Some(transfer::readback(
+                        &platform.device,
+                        &slot.list,
+                        colour,
+                        0,
+                        1,
+                    )?);
+                    transition(
+                        &slot.list,
+                        colour,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    );
+                }
                 let expected = queue.submit()?;
                 retire(queue, platform, i, &mut r.timings)?;
                 ensure!(
                     r.timings.is_some_and(|t| t.submission == expected),
-                    "Stage capture did not retire"
+                    "Stage submission did not retire"
                 );
                 Presentation::Submitted
             }
@@ -447,14 +513,17 @@ fn retire(
         && !values.is_empty()
         && timings.is_none_or(|t| t.submission < submission)
     {
-        let [shadow_ns, scene_ns, overlay_ns] = values
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("Incomplete stage timestamps"))?;
+        let (shadow_ns, scene_ns, overlay_ns, resolve_ns) = match values[..] {
+            [shadow, scene, hud] => (shadow, scene, hud, 0),
+            [shadow, scene, hud, resolve] => (shadow, scene, hud, resolve),
+            _ => anyhow::bail!("Incomplete stage timestamps"),
+        };
         *timings = Some(Timings {
             submission,
             shadow_ns,
             scene_ns,
             overlay_ns,
+            resolve_ns,
         });
     }
     Ok(())
@@ -475,6 +544,8 @@ impl Resources {
         let list = &slot.list;
         let targets = &self.targets;
         let pipeline = &self.pipeline;
+        let destination = rtv;
+        let rtv = targets.msaa.as_ref().map_or(destination, |m| m.rtv.cpu(0));
         let world = || {
             if let Some((_, view)) = &self.world {
                 draw(list, view);
@@ -533,5 +604,14 @@ impl Resources {
             D3D12_RESOURCE_STATE_DEPTH_WRITE,
         );
         slot.stamps.mark(list);
+        if let Some(msaa) = &targets.msaa {
+            msaa.resolve(
+                list,
+                targets.srv.gpu(1),
+                pipeline.resolve.as_ref().expect("Stage resolve pipeline"),
+                destination,
+            );
+            slot.stamps.mark(list);
+        }
     }
 }

@@ -237,6 +237,11 @@ seat at a time. These roles do not accept remote users.
   plan with survival rules. The report
   includes the resolved scene. The reported pixel coordinates are
   projections of ground positions and do not test visibility.
+- `samples` selects one sample per pixel (the default when omitted)
+  or 4× MSAA. `--samples 1` or `--samples 4` overrides the scene in
+  either flag order. Camera, accepted inputs and saves are unchanged.
+  Use one sample for the smallest memory cost or if the device cannot
+  support four. See [coverage and timing](native-stage.md#coverage-and-gpu-intervals).
 - `fps` caps redraws. `turns_per_second` paces playback. Both accept
   1–120. The defaults are 30 FPS and 15 turns per second. The player
   advances whole turns, clips a single delay to 1.25 s and excludes
@@ -248,6 +253,52 @@ seat at a time. These roles do not accept remote users.
   reports the uncompressed RGBA digest and includes the latest GPU
   timings. `--debug` requests the D3D12 debug layer. `--warp` selects
   software rendering.
+
+### Compare edge coverage
+
+```powershell
+& $Player shot 70 fire.png --hearth --scene $Dusk --focus hearth --distance 4.8 --clean --samples 4
+& $Player profile 60 24 --hearth --scene $Dusk --samples 1
+& $Player profile 60 24 --hearth --scene $Dusk --samples 4
+& $Player coverage 70 --hearth --scene $Dusk --focus hearth --distance 4.8
+& $Player coverage 154 --focus fox --distance 5.5
+```
+
+`profile FIRST COUNT` measures 1–240 consecutive boundaries within
+the selected plan or take. Four unreported warm-up frames repeat the
+first view. Each measured frame waits for its own submission. Inspect
+`frames[].gpu` for shadow, scene, overlay, resolve and total nanoseconds
+and `session.replay` for the last measured boundary. Sampling changes
+the GPU work. These intervals exclude readback, display and CPU work
+and cannot predict a frame rate in a window.
+
+Use `coverage TICK` to compare one and four samples at 1280 × 720
+against a 3840 × 2160 single-sample reference. It renders three clean
+views without saving images. `views` identifies each capture and its
+RGBA digest. Each 3 × 3 reference block is averaged in linear light.
+`coverage.one` and `coverage.four` report errors over all pixels and
+over a common subset. This subset contains pixels whose downsampled
+linear Rec. 709 luminance differs from any orthogonal neighbour by
+at least 0.04. Code errors use the nearest sRGB byte per channel.
+An empty subset has a count of zero and null errors.
+
+On one Windows x64 system with an RTX 4070 Ti these were the mean
+absolute channel errors, in sRGB codes. The reference is a spatial
+comparison. It cannot establish motion stability or preferred style.
+
+| View | Edge pixels | All, 1× | All, 4× | Edges, 1× | Edges, 4× |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hearth at 70 | 56,891 | 0.771 | 0.337 | 6.272 | 2.576 |
+| Fox at 154 | 159,216 | 0.979 | 0.445 | 4.833 | 2.118 |
+
+For the same close Hearth camera, run `profile 60 32` with
+`--hearth --scene $Dusk --focus hearth --distance 4.8 --clean` at
+720p. The run order for `--samples` was 1, 4, 4, 1, 1, 4. All six
+runs agreed on the accepted trace through tick 91. Across the 96
+samples per setting, total GPU p50/p95 rose from 0.173/0.199 ms to
+0.245/0.274 ms. The median resolve took 0.007 ms. Even the unchanged
+sun pass varied across these short runs. Keep the lighter default and
+choose four samples for captures or interactive quality checks.
 
 ### Repeat an intervention
 

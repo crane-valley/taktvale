@@ -7,7 +7,11 @@ const EXE: &str = "taktvale-crossing";
 const TRACE: &str = "28642adb26d5ee1a2a7adfff5edbb536e4ac7fc00bec2834acf4ffb61a944907";
 const EXAMPLE: [&str; 4] = ["--scene", "scene.json", "--plan", "crossing.json"];
 const HEARTH_TRACE: &str = "41305cdc886f4966bf775704ad3d7d70feee8a06071832c7d9ee1efac735c1a0";
-const SHORTCUTS: [(&str, &str); 4] = [
+const SHORTCUTS: [(&str, &str); 5] = [
+    (
+        "Hearth Photo",
+        "shot 70 Glow-%RANDOM%-%RANDOM%.png --scene dusk.json --plan hearth.json --focus hearth --distance 4.8 --clean --samples 4",
+    ),
     (
         "Hearth",
         "play --scene dusk.json --plan hearth.json --host player --save Hearth-%RANDOM%-%RANDOM%.json",
@@ -108,6 +112,14 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
                 .is_some_and(|r| !r.is_empty())
             && fs::read(image)?.starts_with(b"\x89PNG\r\n\x1a\n"),
         "Capture failed"
+    );
+    let trace = demo(&["profile", "73", "2"])?;
+    ensure!(
+        trace["mode"] == "synchronous_offscreen"
+            && trace["frames"][1]["tick"] == 74
+            && trace["frames"][1]["gpu"]["resolve_ns"] == 0
+            && trace["session"]["replay"] == picture["session"]["replay"],
+        "Profile differs from capture"
     );
     let take = out.join("installed take.json");
     let path = take.to_str().context("Expected Unicode take path")?;

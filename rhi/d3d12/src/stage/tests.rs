@@ -46,11 +46,10 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 5);
-    for (entry, code) in entries
-        .iter()
-        .zip([SUN_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS])
-    {
+    assert_eq!(entries.len(), 7);
+    for (entry, code) in entries.iter().zip([
+        SUN_VS, SCENE_VS, SCENE_PS, HUD_VS, HUD_PS, RESOLVE_VS, RESOLVE_PS,
+    ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
     }
@@ -176,5 +175,103 @@ fn warp_lights_both_sides_of_a_leaf_but_respects_a_caster() -> Result<()> {
     let encode = |linear: f32| ((1.055 * linear.powf(1. / 2.4) - 0.055) * 255.).round() as u8;
     assert!(open.abs_diff(encode(0.5 * (0.1 + 0.8 * 0.63))) <= 1);
     assert!(shaded.abs_diff(encode(0.5 * 0.1)) <= 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_averages_scene_and_overlay_coverage_in_linear_light() -> Result<()> {
+    let mut stage = Stage::offscreen_sampled(
+        [65, 65],
+        World {
+            vertices: &[],
+            shadow: 512,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+        Sampling::Four,
+    )?;
+    assert_eq!(stage.info()?["stage_samples"], 4);
+    let actor = quad([-0.5, 0., 0.5], 0.5, [1., 0., 0.], 3.);
+    let hud = quad([30.5, 32.5, 0.], 2., [0., 1., 0.], 1.);
+    let mut frame = Frame {
+        light: light(),
+        actors: &actor,
+        overlay: &[],
+    };
+    let pixel = |b: &[u8], x: usize| -> [u8; 4] {
+        let i = (32 * 65 + x) * 4;
+        b[i..i + 4].try_into().unwrap()
+    };
+    let sample = stage.measure(&frame)?;
+    let scene = stage.capture(&frame)?;
+    assert!(stage.timings().unwrap().submission > sample.submission);
+    assert_eq!(pixel(&scene, 31), [255, 0, 0, 255]);
+    assert_eq!(pixel(&scene, 33), [0, 0, 0, 255]);
+    // Two of four samples have linear red = 1 on this edge.
+    let [red, g, b, a] = pixel(&scene, 32);
+    assert!((187..=189).contains(&red), "sRGB half red {red}");
+    assert_eq!([g, b, a], [0, 0, 255]);
+    frame.actors = &[];
+    frame.overlay = &hud;
+    let overlay = stage.capture(&frame)?;
+    let [r, green, b, a] = pixel(&overlay, 32);
+    assert!((187..=189).contains(&green), "sRGB half green {green}");
+    assert_eq!([r, b, a], [0, 0, 255]);
+    assert_eq!(pixel(&overlay, 31), [0, 255, 0, 255]);
+    frame.actors = &actor;
+    frame.overlay = &[];
+    for _ in 0..=IN_FLIGHT {
+        let previous = stage.timings().unwrap();
+        assert!(stage.measure(&frame)?.submission > previous.submission);
+        assert_eq!(stage.capture(&frame)?, scene);
+    }
+    assert!(stage.timings().is_some());
+    // A strip from x=32 to 32.25 covers only the sample at x=32.125 on WARP.
+    // In either gradient direction it shades at 0.5, then resolves at 0.125.
+    for flip in [false, true] {
+        let strip = |overlay: bool| {
+            let mut data = if overlay {
+                quad([32., 32.5, 0.], 10., [0.; 3], 1.)
+            } else {
+                quad([0., 0., 0.5], 0.5, [0.; 3], 3.)
+            };
+            for vertex in data.as_chunks_mut::<40>().0 {
+                let right = f32::from_le_bytes(vertex[..4].try_into().unwrap())
+                    > if overlay { 32. } else { 0. };
+                let pos: f32 = if overlay {
+                    if right { 32.25 } else { 32. }
+                } else if right {
+                    -0.5 / 65.
+                } else {
+                    -1. / 65.
+                };
+                vertex[..4].copy_from_slice(&pos.to_le_bytes());
+                vertex[24..28]
+                    .copy_from_slice(&(if right ^ flip { 1_f32 } else { 0. }).to_le_bytes());
+            }
+            data
+        };
+        let actor = strip(false);
+        let hud = strip(true);
+        for (actors, overlay) in [(actor.as_slice(), &[][..]), (&[][..], hud.as_slice())] {
+            let image = stage.capture(&Frame {
+                light: light(),
+                actors,
+                overlay,
+            })?;
+            let [red, g, b, alpha] = pixel(&image, 32);
+            assert!(
+                red.abs_diff(99) <= 2,
+                "Partial coverage gradient {red}, HUD {}, flip {flip}",
+                !overlay.is_empty()
+            );
+            assert_eq!([g, b, alpha], [0, 0, 255]);
+        }
+    }
+    assert_eq!(stage.finish()?, 0);
     Ok(())
 }

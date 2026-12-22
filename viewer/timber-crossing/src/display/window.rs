@@ -92,11 +92,12 @@ impl App<'_> {
             self.scene.size = [actual.width, actual.height];
         }
         self.active = self.smoke() || window.has_focus();
-        let stage = Stage::window(
+        let stage = Stage::window_sampled(
             window.clone(),
             self.scene.size,
             world(&self.land, &self.scene),
             options(self.config),
+            super::sampling(&self.scene),
         )?;
         self.view = Some(View { window, stage });
         Ok(())
