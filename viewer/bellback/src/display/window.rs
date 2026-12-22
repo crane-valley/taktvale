@@ -1,10 +1,12 @@
 //! Play the expedition journal without advancing on paint events.
+use super::link::{Link, Notice};
 use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, pose, sample, world};
 use crate::{
     Camera, Mode,
     branch::{self, Control},
     hud,
     pacing::{self, Pacer, Wake},
+    party::Job,
     ticks::Clock,
 };
 use anyhow::{Context, Result, ensure};
@@ -33,6 +35,7 @@ struct Player<'a> {
     camera: Camera,
     paused: bool,
     control: Option<Control>,
+    link: Option<Link>,
     keys: Keys,
     hints: bool,
     active: bool,
@@ -76,6 +79,7 @@ impl<'a> Player<'a> {
             camera,
             paused: start.is_some(),
             control: None,
+            link: None,
             keys: Keys::default(),
             hints: true,
             active: false,
@@ -99,7 +103,9 @@ impl<'a> Player<'a> {
     }
 
     fn done(&self) -> bool {
-        if self.control.is_some() {
+        if let Some(link) = &self.link {
+            link.ended
+        } else if self.control.is_some() {
             !Control::active(&self.tape)
         } else {
             self.tape.boundary() == self.last
@@ -114,7 +120,17 @@ impl<'a> Player<'a> {
     }
 
     fn input(&mut self, code: KeyCode, pressed: bool) -> Result<()> {
-        if self.control.is_some() {
+        if let Some(link) = &self.link {
+            match code {
+                KeyCode::KeyH if pressed => self.hints = !self.hints,
+                KeyCode::KeyV | KeyCode::F3 | KeyCode::Home if pressed => {
+                    self.key(code)?;
+                    self.link.as_ref().unwrap().orbit(self.camera.azimuth);
+                }
+                _ => link.key(code, pressed),
+            }
+            self.pacer.invalidate();
+        } else if self.control.is_some() {
             if self.keys.handle(code, pressed) {
                 if pressed && self.paused && !self.done() {
                     self.paused = false;
@@ -164,11 +180,15 @@ impl<'a> Player<'a> {
             } else {
                 self.session.scene.fps
             }),
-            paused: !self.smoke && (!self.active || self.paused || self.done()),
+            paused: self.link.is_some()
+                || (!self.smoke && (!self.active || self.paused || self.done())),
         }
     }
 
     fn wake(&self, now: Instant) -> Wake {
+        if self.link.is_some() && (!self.active || (self.smoke && self.frames >= 6)) {
+            return Wake::Idle;
+        }
         let visible = self.smoke
             || !self
                 .view
@@ -180,6 +200,9 @@ impl<'a> Player<'a> {
     fn release(&mut self) {
         self.clock.reset();
         self.keys = Keys::default();
+        if let Some(link) = &self.link {
+            link.release();
+        }
         self.drag = false;
         self.cursor = None;
     }
@@ -275,6 +298,9 @@ impl<'a> Player<'a> {
             stage: attach(self.session, stage)?,
             window,
         });
+        if let Some(link) = &mut self.link {
+            link.start(self.camera.azimuth)?;
+        }
         Ok(())
     }
 
@@ -333,6 +359,9 @@ impl<'a> Player<'a> {
                     let c = &mut self.camera;
                     c.azimuth = (c.azimuth - (position.x - x) as f32 * 0.24).rem_euclid(360.);
                     c.elevation = (c.elevation + (position.y - y) as f32 * 0.18).clamp(0., 85.);
+                    if let Some(link) = &self.link {
+                        link.orbit(c.azimuth);
+                    }
                     self.pacer.invalidate();
                 }
             }
@@ -398,7 +427,7 @@ impl<'a> Player<'a> {
             return Ok(());
         }
         let state = self.state();
-        if self.smoke {
+        if self.smoke && self.link.is_none() {
             self.smoke_step()?;
         } else if !state.paused {
             let steps = self.clock.turns(now, 60);
@@ -415,10 +444,17 @@ impl<'a> Player<'a> {
             .build(&self.tape, self.camera, self.size, mode, self.marks)?;
         let t = self.tape.boundary();
         let live = self.control.is_some();
-        let overlay = self
-            .control
-            .as_ref()
-            .map(|c| hud::draw(&self.tape, c.seat, self.size, self.paused, self.hints));
+        let party = self.link.as_ref().map(Link::status);
+        let overlay = (live || party.is_some()).then(|| {
+            hud::draw(
+                &self.tape,
+                self.session.scene.seat,
+                self.size,
+                self.paused,
+                self.hints,
+                party,
+            )
+        });
         let ended = self.done();
         let view = self.view.as_mut().context("Missing window")?;
         let mut draw = frame(&self.session.scene, t, &image);
@@ -447,14 +483,25 @@ impl<'a> Player<'a> {
             } else {
                 "Watch"
             };
-            if live {
+            if let Some(s) = party {
+                let mode = if ended {
+                    "Saved"
+                } else if s.waiting {
+                    "Waiting for party"
+                } else if s.guide {
+                    "Guide"
+                } else {
+                    "Play"
+                };
+                view.window.set_title(&format!("Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {hp} HP  ·  G toggle guide   H keys   Esc leave",self.session.scene.seat+1));
+            } else if live {
                 view.window.set_title(&format!("Taktvale  /  {title}  ·  {status} {t}  ·  {hp} HP  ·  Tab pause   H keys   Esc save and exit"));
             } else {
                 view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {hp} HP   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
             }
         }
         self.frames += 1;
-        if self.smoke && self.frames == 6 {
+        if self.smoke && self.frames == 6 && self.link.is_none() {
             event.exit();
         }
         Ok(())
@@ -491,7 +538,20 @@ impl<'a> Player<'a> {
     }
 }
 
-impl ApplicationHandler for Player<'_> {
+impl ApplicationHandler<Notice> for Player<'_> {
+    fn user_event(&mut self, event: &ActiveEventLoop, notice: Notice) {
+        if event.exiting() {
+            return;
+        }
+        if let Some(link) = &mut self.link {
+            match link.update(notice, &mut self.tape) {
+                Ok(false) => event.exit(),
+                Ok(true) if self.smoke && link.ended => event.exit(),
+                Ok(true) => self.pacer.invalidate(),
+                Err(e) => self.stop(event, e),
+            }
+        }
+    }
     fn resumed(&mut self, event: &ActiveEventLoop) {
         if let Err(e) = self.open(event) {
             self.stop(event, e);
@@ -515,6 +575,43 @@ impl ApplicationHandler for Player<'_> {
     }
 }
 
+pub(crate) fn party(game: &Session, job: Job) -> Result<Value> {
+    let smoke = job.smoke();
+    let at = job.boundary().to_string();
+    let mut player = Player::new(game, Playback::new(&game.take)?, Some(&at), smoke)?;
+    player.paused = false;
+    player.marks = true;
+    let events = EventLoop::<Notice>::with_user_event().build()?;
+    player.link = Some(Link::new(job, events.create_proxy()));
+    let run = events.run_app(&mut player);
+    let link = player.link.as_mut().context("Missing party")?;
+    let outcome = link.close();
+    run?;
+    if let Some(error) = player.error {
+        return Err(error);
+    }
+    let mut report = outcome?;
+    let t = player.tape.boundary();
+    if link.ended {
+        ensure!(
+            report["end"]["boundary"] == t
+                && report["end"]["trace"] == player.tape.trip.game().trace(),
+            "Final view and recorded party diverged"
+        );
+    }
+    if smoke {
+        ensure!(
+            link.ended && (1..=6).contains(&player.frames),
+            "Party smoke test interrupted"
+        );
+    }
+    let view = player.view.as_mut().context("Window did not open")?;
+    report["display"] = json!({"frames":player.frames,"occluded":player.occluded,
+        "size":player.size,"camera":player.camera,"last_applied":t,"smoke":smoke,
+        "renderer":finish(&mut view.stage)?});
+    Ok(report)
+}
+
 pub(crate) fn takeover(
     game: &Session,
     play: Playback,
@@ -531,7 +628,7 @@ pub(crate) fn takeover(
         .or_else(|| (game.take.stage == Phase::Encounter).then_some(resume.as_str()));
     let mut player = Player::new(game, play, start, smoke)?;
     player.take()?;
-    let events = EventLoop::new()?;
+    let events = EventLoop::<Notice>::with_user_event().build()?;
     let mut file = File::create_new(out).context("Choose a fresh expedition save")?;
     let run = events.run_app(&mut player);
     let control = player
@@ -565,7 +662,9 @@ pub(crate) fn watch(
     smoke: bool,
 ) -> Result<Value> {
     let mut player = Player::new(game, play, start.map(String::as_str), smoke)?;
-    EventLoop::new()?.run_app(&mut player)?;
+    EventLoop::<Notice>::with_user_event()
+        .build()?
+        .run_app(&mut player)?;
     if let Some(error) = player.error {
         return Err(error);
     }

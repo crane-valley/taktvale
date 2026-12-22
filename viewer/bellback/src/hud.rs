@@ -36,7 +36,22 @@ fn gem(p: &mut Panel, x: f32, y: f32, r: f32, c: u32) {
     );
 }
 
-pub fn draw(play: &Playback, seat: usize, size: [u32; 2], paused: bool, hints: bool) -> Mesh {
+#[derive(Clone, Copy)]
+pub struct Party {
+    pub players: u8,
+    pub guide: bool,
+    pub waiting: bool,
+    pub ended: bool,
+}
+
+pub fn draw(
+    play: &Playback,
+    seat: usize,
+    size: [u32; 2],
+    paused: bool,
+    hints: bool,
+    party: Option<Party>,
+) -> Mesh {
     let game = play.trip.game();
     let hunt = game.hunt();
     let fight = hunt.state();
@@ -87,6 +102,9 @@ pub fn draw(play: &Playback, seat: usize, size: [u32; 2], paused: bool, hints: b
     p.plaque(22., 20., 159., 100.);
     for (slot, member) in fight.members.iter().enumerate() {
         let row = 37. + slot as f32 * 20.;
+        if party.is_some_and(|s| s.players & (1 << slot) != 0) {
+            p.rect([72., row, 4., 5.], JADE, 1.);
+        }
         if seat == slot {
             gem(&mut p, 37., row + 3., 6., GOLD)
         }
@@ -131,8 +149,17 @@ pub fn draw(play: &Playback, seat: usize, size: [u32; 2], paused: bool, hints: b
         GOLD,
     );
 
-    let state = if game.finished() || game.state().stage == taktvale_action::frontier::Stage::Return
-    {
+    let state = if let Some(s) = party {
+        if s.ended || game.finished() {
+            "END"
+        } else if s.waiting {
+            "LOBBY"
+        } else if s.guide {
+            "GUIDE"
+        } else {
+            "LIVE"
+        }
+    } else if game.finished() || game.state().stage == taktvale_action::frontier::Stage::Return {
         "END"
     } else if paused {
         "PAUSE"
@@ -142,6 +169,21 @@ pub fn draw(play: &Playback, seat: usize, size: [u32; 2], paused: bool, hints: b
     p.plaque(w - 210., 20., 188., 40.);
     p.text(w - 194., 34., 12., state, if paused { GOLD } else { JADE });
     p.text(w - 117., 34., 12., &format!("T{}", play.boundary()), CREAM);
+    if let Some(s) = party {
+        p.plaque(w - 210., 68., 188., 32.);
+        let msg = if s.waiting {
+            "WAITING FOR PARTY".to_owned()
+        } else if s.ended {
+            "SESSION SAVED".to_owned()
+        } else {
+            format!(
+                "{} LINKED   G {}",
+                s.players.count_ones(),
+                if s.guide { "PLAY" } else { "GUIDE" }
+            )
+        };
+        p.text(w - 194., 80., 10., &msg, GOLD);
+    }
     if hints {
         let x = w - 474.;
         p.plaque(x, h - 95., 452., 72.);
@@ -156,7 +198,11 @@ pub fn draw(play: &Playback, seat: usize, size: [u32; 2], paused: bool, hints: b
             x + 21.,
             h - 60.,
             12.,
-            "SHIFT DODGE   SPACE JUMP   TAB PAUSE",
+            if party.is_some() {
+                "SHIFT DODGE   SPACE JUMP   G GUIDE"
+            } else {
+                "SHIFT DODGE   SPACE JUMP   TAB PAUSE"
+            },
             GOLD,
         );
         p.text(

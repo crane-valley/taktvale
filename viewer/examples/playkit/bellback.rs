@@ -3,8 +3,14 @@ use super::*;
 use taktvale_action::frontier::compose;
 
 const EXE: &str = "taktvale-bellback";
-const LAUNCH: [(&str, &str); 7] = [
+const LAUNCH: [(&str, &str); 10] = [
     ("Play", "play MyRun-%RANDOM%-%RANDOM%.json"),
+    ("Host", "host 4258 2 Host-%RANDOM%-%RANDOM%.json"),
+    ("Join", "join 4258 1 Guest-%RANDOM%-%RANDOM%.json"),
+    (
+        "Partner",
+        "join 4258 1 Partner-%RANDOM%-%RANDOM%.json --guide",
+    ),
     (
         "Counter",
         "compare commit.json evade.json Counter-%RANDOM%-%RANDOM%",
@@ -71,6 +77,17 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     };
     let plan = query(&["--brief", "cold-signal.json", "plan"])?;
     let hit = query(&["--save", "original.json", "inspect", "flare"])?;
+    let seed_path = out.join("court entry.json");
+    let seed = seed_path.to_str().context("Expected Unicode output path")?;
+    let saved = query(&["--brief", "cold-signal.json", "entry", seed])?;
+    let begin = query(&["--save", seed, "plan"])?;
+    ensure!(
+        begin["take"]["stage"] == "encounter"
+            && saved["entry"] == 901
+            && begin["take"]["trace"] == saved["trace"]
+            && begin["take"]["expedition_end"] == saved["entry"],
+        "Installed party entry diverged"
+    );
     ensure!(
         plan == query(&["--save", "original.json", "plan"])?
             && hit == query(&["--brief", "cold-signal.json", "inspect", "flare"])?

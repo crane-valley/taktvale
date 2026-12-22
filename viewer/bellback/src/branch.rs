@@ -42,6 +42,17 @@ struct Script {
 }
 
 impl Script {
+    fn resolve(&self, take: &Take) -> Result<(u32, u32)> {
+        let anchor = take
+            .marks
+            .at(self.from.event)
+            .context("Anchor event missing in the recording")?;
+        let start = anchor
+            .checked_add_signed(self.from.shift)
+            .context("Invalid anchor offset")?;
+        Ok((anchor, start))
+    }
+
     fn parse(data: &[u8]) -> Result<Self> {
         ensure!(data.len() <= 16384, "The input plan exceeds 16 KiB");
         let s: Self = serde_json::from_slice(data)?;
@@ -65,6 +76,37 @@ impl Script {
         }
         ensure!(n <= 3600, "Take over for at most one minute per plan");
         Ok(s)
+    }
+}
+
+/// A party plan keeps the reference clock even if another seat changes the fight.
+pub struct Orders {
+    first: u32,
+    moves: Vec<Input>,
+}
+impl Orders {
+    pub fn read(take: &Take, seat: usize, data: &[u8]) -> Result<Self> {
+        let script = Script::parse(data)?;
+        ensure!(
+            script.seat == seat && matches!(script.finish, Finish::Party),
+            "Expected a party plan for this seat with finish set to party"
+        );
+        let (_, first) = script.resolve(take)?;
+        ensure!(
+            take.marks.contains(first),
+            "Plan starts outside the recorded encounter"
+        );
+        let moves = script
+            .steps
+            .into_iter()
+            .flat_map(|step| std::iter::repeat_n(step.input, step.ticks as usize))
+            .collect();
+        Ok(Self { first, moves })
+    }
+    pub fn input(&self, tick: u32) -> Option<Input> {
+        self.moves
+            .get(tick.checked_sub(self.first)? as usize)
+            .copied()
     }
 }
 
@@ -219,13 +261,7 @@ fn at(save: &Save, target: u32, seat: usize) -> Result<Value> {
 }
 
 fn simulate(take: &Take, script: Script) -> Result<(Value, Vec<u8>)> {
-    let anchor = take
-        .marks
-        .at(script.from.event)
-        .context("Anchor event missing in the recording")?;
-    let start = anchor
-        .checked_add_signed(script.from.shift)
-        .context("Invalid anchor offset")?;
+    let (anchor, start) = script.resolve(take)?;
     let mut play = Playback::new(take)?;
     play.seek(take, start)?;
     let mut control = Control::begin(&play, script.seat)?;

@@ -1,4 +1,49 @@
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+fn response<const N: usize>(
+    stream: &mut TcpStream,
+    stop: Option<&AtomicBool>,
+    budget: Duration,
+) -> io::Result<[u8; N]> {
+    let Some(stop) = stop else {
+        return take(stream);
+    };
+    // Shutting down a cloned socket need not wake a pending Winsock receive.
+    // Keep partial packets intact and spend less time polling a stalled lobby.
+    stream.set_nonblocking(true)?;
+    let result = (|| {
+        let start = Instant::now();
+        let mut bytes = [0; N];
+        let mut n = 0;
+        while n < N {
+            if stop.load(Ordering::Acquire) {
+                return Err(io::Error::from(ErrorKind::Interrupted));
+            }
+            let elapsed = start.elapsed();
+            if elapsed >= budget {
+                return Err(io::Error::from(ErrorKind::TimedOut));
+            }
+            match stream.read(&mut bytes[n..]) {
+                Ok(0) => return Err(io::Error::from(ErrorKind::UnexpectedEof)),
+                Ok(count) => n += count,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let ms = if elapsed < Duration::from_millis(40) {
+                        2
+                    } else {
+                        25
+                    };
+                    std::thread::sleep(Duration::from_millis(ms).min(budget - elapsed));
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(bytes)
+    })();
+    stream.set_nonblocking(false)?;
+    result
+}
 
 pub struct Guest {
     log: Log,
@@ -64,6 +109,20 @@ impl Guest {
         self.traffic
     }
     pub fn advance(&mut self, local: Option<Input>) -> io::Result<Turn> {
+        self.exchange(local, None)
+    }
+
+    /// For a window that may close during a pending receive. On interruption,
+    /// keep the admitted log and drop this guest before rejoining.
+    pub fn advance_cancellable(
+        &mut self,
+        local: Option<Input>,
+        stop: &AtomicBool,
+    ) -> io::Result<Turn> {
+        self.exchange(local, Some(stop))
+    }
+
+    fn exchange(&mut self, local: Option<Input>, stop: Option<&AtomicBool>) -> io::Result<Turn> {
         if self.log.done() {
             return Err(invalid("Expedition complete"));
         }
@@ -72,7 +131,13 @@ impl Guest {
         self.stream
             .write_all(&submission(self.binding, tick, input)?)?;
         self.traffic.sent += 9;
-        let data = take::<8>(&mut self.stream)?;
+        let budget = SETTLE + TIMEOUT * 2;
+        let wait = if self.first {
+            LOBBY_BUDGET
+        } else {
+            TURN_BUDGET
+        };
+        let data = response::<8>(&mut self.stream, stop, budget + wait)?;
         self.traffic.received += 8;
         if self.first {
             self.first = false;
@@ -89,7 +154,7 @@ impl Guest {
         self.log.commit(turn)?;
         if self.log.checkpoint() {
             let stamp = self.log.stamp();
-            if take::<32>(&mut self.stream)? != stamp {
+            if response::<32>(&mut self.stream, stop, budget + TURN_BUDGET)? != stamp {
                 return Err(invalid("Expedition replay diverged"));
             }
             self.traffic.received += 32;
