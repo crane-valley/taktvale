@@ -59,6 +59,10 @@ impl WorldJournal {
         })
     }
 
+    pub(super) fn local(&self) -> &Journal {
+        &self.journal
+    }
+
     pub fn game(&self) -> &Game {
         self.journal.game()
     }

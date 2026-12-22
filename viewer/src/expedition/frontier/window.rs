@@ -31,7 +31,9 @@ impl Trip<'_> {
                 verified.game().report() == self.game().report(),
                 "Playback mismatch"
             );
-            write(p, &serde_json::to_vec(&save)?)?;
+            let placement = self.link.as_ref().and_then(|link| link.placement);
+            let recording = frontier::crew::Recording::capture(verified, placement)?;
+            write(p, &serde_json::to_vec(&recording)?)?;
         }
         Ok(())
     }

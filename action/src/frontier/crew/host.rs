@@ -44,7 +44,7 @@ pub struct Host {
 }
 impl Host {
     pub fn bind(log: Log, port: u16, seats: u8, player: bool) -> io::Result<Self> {
-        log.ready()?;
+        log.require_turn()?;
         if !(2..=4).contains(&seats) || log.done() {
             return Err(invalid(
                 "Expected an unfinished expedition and 2 to 4 seats",
@@ -127,7 +127,7 @@ impl Host {
         Ok(())
     }
     pub fn poll(&mut self) -> io::Result<()> {
-        self.log.ready()?;
+        self.log.require_turn()?;
         if self.log.done() {
             return Err(invalid("Expedition ended"));
         }

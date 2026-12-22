@@ -1,7 +1,7 @@
 //! A local, single-writer history. A single selector chooses the committed prefix.
 use super::*;
 use crate::{
-    frontier::MAX_SAVE,
+    frontier::world::MAX_WORLD_SAVE,
     publication::{self, Files},
 };
 use std::{
@@ -132,7 +132,7 @@ impl Log {
         if self.stored() {
             return Err(invalid("Expedition already has a writer"));
         }
-        let start = serde_json::to_vec(&self.save())?;
+        let start = serde_json::to_vec(&self.recording()?)?;
         let files = Files::acquire(root, true)?;
         files.publish(BASE, &start)?;
         let first = self.rows.len();
@@ -155,10 +155,11 @@ impl Log {
     /// Replay the last published prefix under the directory lock.
     pub fn open(root: &Path) -> io::Result<Self> {
         let files = Files::acquire(root, false)?;
-        let start = files.read(BASE, MAX_SAVE as u64)?;
+        let start = files.read(BASE, MAX_WORLD_SAVE as u64)?;
         let base = Sha256::digest(&start).into();
-        let save = Save::read(&start).map_err(invalid)?;
-        let mut log = Self::restore(&save)?;
+        let recording = Recording::read(&start)?;
+        let mut log = recording.restore()?;
+        let save = recording.local();
         let len = START + 3 * (save.mission.ticks - save.tick) as usize;
         let data = files.read(TAPE, len as u64)?;
         if data.len() != len {
@@ -197,12 +198,20 @@ impl Log {
             .disk
             .as_ref()
             .ok_or_else(|| invalid("Expected a stored expedition"))?;
-        publication::export(&disk.files, path, &serde_json::to_vec(&self.save())?)
+        publication::export(&disk.files, path, &serde_json::to_vec(&self.recording()?)?)
     }
     /// Extend by a complete verified recording. Publishing an identical prefix is a no-op.
     pub fn append(&mut self, save: &Save) -> io::Result<()> {
         self.ready()?;
-        let next = Self::restore(save)?;
+        self.extend_with(Self::restore(save)?)
+    }
+
+    pub fn append_recording(&mut self, recording: &Recording) -> io::Result<()> {
+        self.ready()?;
+        self.extend_with(recording.restore()?)
+    }
+
+    fn extend_with(&mut self, next: Self) -> io::Result<()> {
         if next.id != self.id || next.prefix(self.boundary()) != self.prefix(self.boundary()) {
             return Err(invalid("Recording does not extend the expedition"));
         }
@@ -217,11 +226,11 @@ impl Log {
         if at == self.boundary() {
             return Ok(());
         }
-        let mut next = self.save().verify().map_err(invalid)?;
+        let mut next = self.recording()?.verify()?;
         while next.game().state().tick < at {
-            next.step(next.game().scripted()).map_err(invalid)?;
+            next.step(next.game().scripted())?;
         }
-        self.install(Self::from_journal(next)?)
+        self.install(Self::from_timeline(next)?)
     }
     fn install(&mut self, next: Self) -> io::Result<()> {
         let old = self.rows.len();

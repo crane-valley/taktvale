@@ -8,7 +8,7 @@ use std::{
     time::Instant,
 };
 use taktvale_action::{
-    frontier::crew::{Guest, Host, Log, Traffic, Turn, stamp},
+    frontier::crew::{Guest, Host, Log, Placement, Recording, Traffic, Turn, stamp},
     party::LOBBY_BUDGET,
 };
 #[derive(Clone, Copy)]
@@ -47,6 +47,7 @@ pub(super) struct Link {
     input: Arc<Mutex<Drive>>,
     messages: Receiver<Message>,
     writer: Option<thread::JoinHandle<()>>,
+    pub(super) placement: Option<Placement>,
     pub hosting: bool,
     pub hidden: bool,
     pub players: u8,
@@ -81,6 +82,7 @@ impl Link {
         let (tx, messages) = mpsc::channel();
         let drive = Arc::clone(&input);
         let stored = log.stored();
+        let placement = log.placement();
         let worker = thread::spawn(move || match run(role, log, &drive, &tx) {
             Ok(Some(t)) => {
                 let _ = tx.send(Message::End(t));
@@ -94,6 +96,7 @@ impl Link {
             input,
             messages,
             writer: stored.then_some(worker),
+            placement,
             hosting: matches!(role, Role::Host { .. }),
             hidden,
             players: 0,
@@ -221,8 +224,14 @@ impl Trip<'_> {
                     self.link.as_mut().unwrap().players = turn.players;
                 }
                 Ok(Message::Sync(t, expected)) => {
+                    let actual = self
+                        .link
+                        .as_ref()
+                        .unwrap()
+                        .placement
+                        .map_or_else(|| stamp(self.game()), |p| p.stamp(self.game()));
                     ensure!(
-                        t == self.at() && stamp(self.game()) == expected,
+                        t == self.at() && actual == expected,
                         "Local presentation diverged"
                     );
                     self.link.as_mut().unwrap().joined = true;
@@ -277,9 +286,8 @@ pub(super) fn launch(args: &[String]) -> Result<()> {
         [flag, dir] if flag == "--world" && op == "host" => Log::open(Path::new(dir))?,
         [flag, file] if flag == "--mission" => Log::new(mission(std::slice::from_ref(file))?)?,
         [flag, file] if flag == "--resume" => {
-            let save = Save::read(&bounded(Path::new(file), frontier::MAX_SAVE)?)
-                .map_err(|e| anyhow!(e))?;
-            Log::restore(&save)?
+            Recording::read(&bounded(Path::new(file), frontier::world::MAX_WORLD_SAVE)?)?
+                .restore()?
         }
         _ => bail!(
             "Use [--hidden | --guide] [--record NEW] [--resume SAVE | --mission FILE | --world HOST_DIR]"
@@ -324,6 +332,7 @@ mod tests {
             input: input.clone(),
             messages,
             writer: None,
+            placement: None,
             hosting: false,
             hidden: false,
             players: 0,
@@ -367,11 +376,25 @@ mod tests {
 
     #[test]
     fn resumed_guest_projects_only_committed_turns() -> Result<()> {
+        project_prefix(None)
+    }
+
+    #[test]
+    fn placed_guest_keeps_the_host_clock_and_anchor_when_recording() -> Result<()> {
+        use taktvale_action::space3::{Position, WorldAnchor, WorldTick};
+        project_prefix(Some(Placement {
+            anchor: WorldAnchor::new(Position::new([4096000000, -1, -4096000000]).unwrap()),
+            first_tick: WorldTick((1_u64 << 53) - 1),
+        }))
+    }
+
+    fn project_prefix(placement: Option<Placement>) -> Result<()> {
         let mut m = mission(&[])?;
         m.ticks = 1021;
         let mut before = Trip::new(&m, 3)?;
         before.seek(910)?;
-        let mut host = Host::bind(Log::restore(&before.journal.save())?, 0, 2, true)?;
+        let start = Recording::capture(before.journal, placement)?;
+        let mut host = Host::bind(start.restore()?, 0, 2, true)?;
         let mut guest = Trip::new(&m, 1)?;
         guest.pilot = Pilot::Guide;
         guest.link = Some(Link::open(
@@ -379,7 +402,8 @@ mod tests {
                 port: host.port()?,
                 slot: 1,
             },
-            Log::new(m.clone())?,
+            Recording::capture(Journal::new(m.clone()).map_err(|e| anyhow!(e))?, placement)?
+                .restore()?,
             true,
             true,
         ));
@@ -407,6 +431,16 @@ mod tests {
         assert!(link.joined && guest.fighting());
         assert_eq!(link.finished.unwrap().receipts, 1);
         assert_eq!(guest.journal.save(), host.log().save());
+        let file = std::env::temp_dir().join(format!(
+            "taktvale-crew-{}-{}.json",
+            std::process::id(),
+            host.port()?
+        ));
+        guest.store(Some(&file))?;
+        let bytes = std::fs::read(&file)?;
+        std::fs::remove_file(&file)?;
+        assert_eq!(bytes, serde_json::to_vec(&host.log().recording()?)?);
+        assert_eq!(Recording::read(&bytes)?.restore()?.placement(), placement);
         assert_eq!(
             guest.journal.save().at(920).unwrap()[0].button,
             Button::Dodge
@@ -424,6 +458,7 @@ mod tests {
             input,
             messages,
             writer: None,
+            placement: None,
             hosting: true,
             hidden: false,
             players: 0,

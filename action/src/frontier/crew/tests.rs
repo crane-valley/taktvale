@@ -202,3 +202,65 @@ fn guests_verify_their_own_command_and_the_host_state() {
         peer.join().unwrap();
     }
 }
+
+fn situated(x: i64, first: u64) -> Log {
+    use crate::space3::{Position, WorldAnchor, WorldTick};
+    let placement = Placement {
+        anchor: WorldAnchor::new(Position::new([x, -1, 4_096_000_000]).unwrap()),
+        first_tick: WorldTick(first),
+    };
+    let journal = short().save().verify().unwrap();
+    Recording::capture(journal, Some(placement))
+        .unwrap()
+        .restore()
+        .unwrap()
+}
+
+#[test]
+fn hello_requires_the_same_world_even_when_every_command_is_identical() {
+    let local = short();
+    let local_bytes = serde_json::to_vec(&local.save()).unwrap();
+    assert_eq!(
+        local_bytes,
+        serde_json::to_vec(&local.recording().unwrap()).unwrap()
+    );
+    assert_eq!(
+        local.id,
+        <[u8; 32]>::from(Sha256::digest(
+            serde_json::to_vec(local.game().mission()).unwrap()
+        ))
+    );
+    assert_eq!(local.stamp(), stamp(local.game()));
+    let first = (1_u64 << 53) - 2;
+    let placed = situated(-1, first);
+    let id = placed.id;
+    let mut host = Host::bind(placed, 0, 2, true).unwrap();
+    for different in [local, situated(0, first), situated(-1, first + 1)] {
+        assert_eq!(different.save(), host.log().save());
+        assert_ne!(different.stamp(), host.log().stamp());
+        reject_request(&mut host, different.hello(1));
+    }
+    assert_eq!(host.connected(), 0);
+    assert_eq!(host.traffic().rejected, 3);
+    for _ in 0..15 {
+        host.advance(None).unwrap();
+    }
+    let port = host.port().unwrap();
+    let join = thread::spawn(move || {
+        let mut guest = Guest::connect(situated(-1, first), port, 1).unwrap();
+        assert_eq!(guest.log().boundary(), 15);
+        while !guest.log().done() {
+            guest.advance(Some(one())).unwrap();
+        }
+        guest.log().recording().unwrap()
+    });
+    host.wait(TIMEOUT).unwrap();
+    while !host.log().done() {
+        host.advance(None).unwrap();
+    }
+    assert_eq!(host.traffic().catchup, 15);
+    assert_eq!(host.traffic().receipts, 1);
+    assert_eq!(host.log().id, id);
+    assert_eq!(host.log().recording().unwrap(), join.join().unwrap());
+    assert_eq!(host.log().world().unwrap().world_tick().0, first + 128);
+}

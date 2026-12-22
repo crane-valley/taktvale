@@ -154,6 +154,14 @@ impl WorldSave {
         Ok(world)
     }
 
+    /// Compact receipt for a verified checkpoint, without copying the mission or input lanes.
+    pub fn summary(&self) -> serde_json::Value {
+        serde_json::json!({
+            "version":self.version, "anchor":self.anchor, "first_tick":self.first_tick,
+            "world_tick":self.world_tick, "spans":self.spans, "digest":self.digest
+        })
+    }
+
     pub fn expedition(&self) -> &Save {
         &self.expedition
     }
