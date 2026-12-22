@@ -47,7 +47,7 @@ Body bytes measure copied rows in the page vectors on these x64 builds, excludin
 
 The [binary feed](../action/src/wilds/feed.rs) uses one sorted view per observer and a single previous baseline. Version `RWA1` uses a 79-byte header with a plan ID, slot, tick, base tick, row count and checksum. A full row costs 17 bytes. A delta omits unchanged rows. It uses two bytes for removal, seven for a relative move or pose change and 19 for insertion. Fall back to a full view if a displacement does not fit or the delta would cost as much. At most 608 rows fit in 10,415 bytes. Validate the stream, tick, indices, roster, home regions, visible population and resulting checksum before replacing a view. A missing baseline requests a full snapshot.
 
-The checksum detects accidental corruption. Run this experiment in one trusted process. Socket framing, authentication, congestion control, fragmentation, input traffic and network delay need separate tests. The feed has its own format and leaves the existing session and settlement protocols unchanged.
+The checksum detects accidental corruption. [Follow a saved herd](wildlife-observers.md) from another trusted process over loopback. Observe different travelers, drop one baseline and compare the reconstructed histories before resuming. Remote authentication, transport under adverse conditions, input traffic and network delay need separate tests. The feed has its own format and leaves the existing session and settlement protocols unchanged.
 
 ## Load and recovery exercise
 

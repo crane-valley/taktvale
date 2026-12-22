@@ -84,6 +84,12 @@ pub struct View {
     actors: Vec<Actor>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+    pub full: bool,
+    pub checksum: [u8; 32],
+}
+
 impl View {
     pub fn sample(w: &World, slot: u8) -> Result<Self> {
         let mut actors = Vec::with_capacity(9 * w.density as usize + w.players.len());
@@ -169,6 +175,9 @@ impl View {
         true
     }
     pub fn encode(&self, base: Option<&Self>, out: &mut Vec<u8>) -> Result<bool> {
+        Ok(self.frame(base, out)?.full)
+    }
+    pub(super) fn frame(&self, base: Option<&Self>, out: &mut Vec<u8>) -> Result<Frame> {
         if base.is_some_and(|b| b.id != self.id || b.slot != self.slot || b.tick >= self.tick) {
             return Err("invalid_baseline");
         }
@@ -180,19 +189,26 @@ impl View {
         let index = out.len();
         out.extend_from_slice(&FULL.to_le_bytes());
         out.extend_from_slice(&(self.actors.len() as u16).to_le_bytes());
-        out.extend_from_slice(&self.checksum());
+        let checksum = self.checksum();
+        out.extend_from_slice(&checksum);
         debug_assert_eq!(out.len(), HEADER);
         if let Some(base) = base
             && self.delta(base, out)
         {
             out[index..index + 4].copy_from_slice(&base.tick.to_le_bytes());
-            return Ok(false);
+            return Ok(Frame {
+                full: false,
+                checksum,
+            });
         }
         out.truncate(HEADER);
         for a in &self.actors {
             out.extend_from_slice(&a.bytes());
         }
-        Ok(true)
+        Ok(Frame {
+            full: true,
+            checksum,
+        })
     }
 }
 
@@ -253,6 +269,28 @@ pub struct Replica {
     limit: u32,
 }
 impl Replica {
+    /// Join a remote view without allocating or simulating any active herd.
+    pub fn from_plan(mut plan: super::Plan, slot: u8) -> Result<Self> {
+        let id = plan.prepare()?.finalize().into();
+        if usize::from(slot) >= plan.paths.len() {
+            return Err("unknown_slot");
+        }
+        Ok(Self {
+            id,
+            slot,
+            last: None,
+            radius: plan.radius,
+            density: plan.herd,
+            seats: plan.paths.len(),
+            limit: plan.ticks,
+        })
+    }
+    pub(super) fn source(&self) -> &[u8; 32] {
+        &self.id
+    }
+    pub(super) fn forget(&mut self) {
+        self.last = None;
+    }
     pub fn new(world: &World, slot: u8) -> Result<Self> {
         if world.position(slot).is_none() {
             return Err("unknown_slot");
@@ -271,6 +309,9 @@ impl Replica {
         self.last.as_ref()
     }
     pub fn receive(&mut self, packet: &[u8]) -> Result<()> {
+        self.apply(packet).map(|_| ())
+    }
+    pub(super) fn apply(&mut self, packet: &[u8]) -> Result<Frame> {
         if packet.len() > MAX_PACKET {
             return Err("packet_limit");
         }
@@ -346,6 +387,9 @@ impl Replica {
             return Err("snapshot_corrupt");
         }
         self.last = Some(next);
-        Ok(())
+        Ok(Frame {
+            full: base == FULL,
+            checksum: hash,
+        })
     }
 }

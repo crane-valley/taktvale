@@ -95,12 +95,23 @@ pub enum Operation<'a> {
 }
 
 fn step(world: &mut World, cache: &mut Cache<'_>, stop: u32) -> io::Result<()> {
+    follow(world, cache, stop, |_| Ok(()))
+}
+
+fn follow(
+    world: &mut World,
+    cache: &mut Cache<'_>,
+    stop: u32,
+    mut observer: impl FnMut(&World) -> io::Result<()>,
+) -> io::Result<()> {
+    observer(world)?;
     while world.tick < stop {
         if world.move_travellers().map_err(invalid)? {
             world.refresh_with(cache)?;
             validate_world(world)?;
         }
         world.step_animals();
+        observer(world)?;
     }
     Ok(())
 }
@@ -145,6 +156,15 @@ fn check(plan: Plan, saved: &Index) -> io::Result<()> {
 }
 
 pub fn run(plan: Plan, dir: &Path, operation: Operation<'_>) -> io::Result<Value> {
+    observed(plan, dir, operation, |_| Ok(()))
+}
+
+pub(super) fn observed(
+    plan: Plan,
+    dir: &Path,
+    operation: Operation<'_>,
+    observer: impl FnMut(&World) -> io::Result<()>,
+) -> io::Result<Value> {
     plan.check().map_err(invalid)?;
     if let Operation::Save(stop) | Operation::Advance { stop, .. } = operation {
         plan.budget(stop).map_err(invalid)?;
@@ -181,7 +201,7 @@ pub fn run(plan: Plan, dir: &Path, operation: Operation<'_>) -> io::Result<Value
                         "Expected the current wildlife tip and a later boundary",
                     ));
                 }
-                step(&mut world, &mut cache, stop)?;
+                follow(&mut world, &mut cache, stop, observer)?;
                 commit(&files, &world, &mut cache, Some(saved))?
             }
         }

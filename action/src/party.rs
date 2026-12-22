@@ -79,6 +79,15 @@ pub(crate) fn read_before<const N: usize>(
     end: Instant,
 ) -> io::Result<[u8; N]> {
     let mut packet = [0; N];
+    read_slice_before(stream, end, &mut packet)?;
+    Ok(packet)
+}
+
+pub(crate) fn read_slice_before(
+    stream: &mut TcpStream,
+    end: Instant,
+    packet: &mut [u8],
+) -> io::Result<()> {
     let mut read = 0;
     let mut queued_only = false;
     while read < packet.len() {
@@ -103,5 +112,5 @@ pub(crate) fn read_before<const N: usize>(
     if queued_only {
         stream.set_nonblocking(false)?
     }
-    Ok(packet)
+    Ok(())
 }
