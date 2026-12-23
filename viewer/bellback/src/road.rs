@@ -244,11 +244,17 @@ fn practice(mut road: Road<'_>, tour: &Tour<'_>, seat: usize, out: &Path) -> Res
 pub fn run(args: &[String]) -> Result<Value> {
     let [op, project, tail @ ..] = args else {
         bail!(
-            "road new|check FOLDER, road build OUTLINE NEW.tvg, road open GAME ID or road inspect|preview|play|practice|tour|host|join|drill PROJECT ..."
+            "road new|check FOLDER, road build OUTLINE NEW.tvg, road open GAME ID, road outfit BRIEF PIER OUTLINE NEW, road passage --port PORT SAVE or road inspect|preview|play|practice|tour|host|join|drill PROJECT ..."
         )
     };
     if op == "build" {
         return game::build(project, tail);
+    }
+    if op == "outfit" {
+        return game::outfit::run(Path::new(project), tail);
+    }
+    if op == "passage" {
+        return game::passage::run(Path::new(project), tail);
     }
     if op == "open" {
         let [id] = tail else {

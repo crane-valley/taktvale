@@ -6,8 +6,9 @@ use std::path::Path;
 use taktvale_action::frontier::campaign::{MAX_PROJECT_BYTES, ProjectError, outline};
 use taktvale_expedition::{game, identity, publish};
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod journeys;
+pub(in crate::road) mod outfit;
+pub(in crate::road) mod passage;
 #[cfg(test)]
 mod tests;
 

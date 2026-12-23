@@ -1,4 +1,5 @@
 use super::*;
+mod passage;
 use crate::road::{Road, Tour, practice};
 use std::{fs, path::PathBuf};
 use taktvale_expedition::book;
