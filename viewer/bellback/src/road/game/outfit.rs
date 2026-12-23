@@ -1,9 +1,9 @@
 //! Compile two editable plans to one independent village expedition.
-use super::{decode, files, game, identity, outline, setting, validate};
+use super::{Book, decode, files, game, identity, outline, setting, validate};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
-use taktvale_action::camp::{MAX_BYTES, STORAGE, brief::Brief, store::Store, weight};
+use taktvale_action::camp::{Id, MAX_BYTES, STORAGE, brief::Brief, store::Store, weight};
 
 pub(in crate::road) fn run(brief: &Path, args: &[String]) -> Result<Value> {
     const USAGE: &str = "Use road outfit BRIEF STOREHOUSE_NAME OUTLINE NEW_PORT [--scene FILE]";
@@ -31,11 +31,8 @@ pub(in crate::road) fn run(brief: &Path, args: &[String]) -> Result<Value> {
         .names
         .get(pier)
         .context("Expected the name of a storehouse in the settlement brief")?;
-    let (book, mut report) = outline::review(&files::read(Path::new(route), outline::MAX_OUTLINE)?)
-        .map_err(|issue| {
-            crate::project::Problem(json!({"file":route,"code":issue.code,"pointer":issue.field}))
-        })?;
-    validate(&book, &view)?;
+    let data = files::read(Path::new(route), outline::MAX_OUTLINE)?;
+    let (book, mut report) = survey(route, &data, &view)?;
     if report["ok"] != true {
         return Ok(report);
     }
@@ -48,6 +45,31 @@ pub(in crate::road) fn run(brief: &Path, args: &[String]) -> Result<Value> {
     let booked = origin
         .provision(&origin.tip(), storehouse, book)
         .map_err(anyhow::Error::msg)?;
+    arrivals(&origin, storehouse, &booked, &mut report)?;
+    report["settlement"]["name"] = json!(pier);
+    if report["ok"] == true {
+        let bytes = cook(&booked, &view, &mut report)?;
+        origin.export(&dir.join("village.tvc"))?;
+        write_game(dir, &bytes)?;
+    }
+    Ok(report)
+}
+
+pub(super) fn survey(route: &str, data: &[u8], view: &[u8]) -> Result<(Book, Value)> {
+    let (book, report) = outline::review(data).map_err(|issue| {
+        crate::project::Problem(json!({"file":route,"code":issue.code,"pointer":issue.field}))
+    })?;
+    validate(&book, view)?;
+    Ok((book, report))
+}
+
+// The route check counts just the cargo. Also account for what stayed at home.
+pub(super) fn arrivals(
+    origin: &Store,
+    storehouse: Id,
+    booked: &Book,
+    report: &mut Value,
+) -> Result<()> {
     let stock = origin
         .camp()
         .buildings()
@@ -76,25 +98,29 @@ pub(in crate::road) fn run(brief: &Path, args: &[String]) -> Result<Value> {
         }
     }
     report["ok"] = json!(fits);
-    report["settlement"] = json!({"tip":origin.tip(),"storehouse":storehouse,"name":pier,
+    report["settlement"] = json!({"tip":origin.tip(),"storehouse":storehouse,
         "stock":stock,"capacity":STORAGE,"inputs":origin.cursor()});
     report["source_campaign"] = report["campaign"].take();
     report["campaign"] = json!(booked.id());
     // The initial head belongs to the provisioned campaign too.
-    report["head"] = super::super::Progress::new(&booked).status()["head"].take();
-    if !fits {
-        return Ok(report);
-    }
-    let bytes = game::cook(&booked, &view).map_err(anyhow::Error::msg)?;
+    report["head"] = super::super::Progress::new(booked).status()["head"].take();
+    Ok(())
+}
+
+pub(super) fn cook(booked: &Book, view: &[u8], report: &mut Value) -> Result<Vec<u8>> {
+    let bytes = game::cook(booked, view).map_err(anyhow::Error::msg)?;
     let id = identity(&bytes);
     let product = decode(&bytes, &id)?;
     ensure!(
         product.book.id() == booked.id(),
         "Round trip changed the booking"
     );
-    origin.export(&dir.join("village.tvc"))?;
-    files::write(dir, "game.tvg", &bytes)?;
-    files::write(dir, "game.id", id.as_bytes())?;
     report["game"] = product.info;
-    Ok(report)
+    Ok(bytes)
+}
+
+pub(super) fn write_game(dir: &Path, bytes: &[u8]) -> Result<()> {
+    files::write(dir, "game.tvg", bytes)?;
+    files::write(dir, "game.id", identity(bytes).as_bytes())?;
+    Ok(())
 }

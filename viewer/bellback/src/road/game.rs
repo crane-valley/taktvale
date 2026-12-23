@@ -9,6 +9,7 @@ use taktvale_expedition::{game, identity, publish};
 mod journeys;
 pub(in crate::road) mod outfit;
 pub(in crate::road) mod passage;
+pub(in crate::road) mod refit;
 #[cfg(test)]
 mod tests;
 

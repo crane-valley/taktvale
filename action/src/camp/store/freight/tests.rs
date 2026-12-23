@@ -275,11 +275,16 @@ fn branch_after_return_matches_each_live_input_and_can_cross_more_checkpoints() 
         let mut s = village(&source);
         let book = booked(&s);
         let payment = s.delivery(&book, &finish(&book, route)).unwrap();
+        let departure = s.transfer().unwrap();
+        let projected = payment.preview_extension(&lodge()).unwrap();
+        assert_eq!(projected["tip"], payment.report()["next_tip"]);
+        assert_eq!(s.transfer().unwrap(), departure);
         s.deliver(payment).unwrap();
         let original = s.view();
         let branch = Scratch::new();
         let proposal = s.preview_extension(lodge()).unwrap();
         let report = proposal.report().clone();
+        assert_eq!(projected, report);
         assert_eq!(s.view(), original);
         assert_eq!(report["names"]["building10000"], FIRST_BUILDING);
         assert_eq!(report["names"]["lodge"], FIRST_BUILDING + 2);
@@ -309,6 +314,7 @@ fn branch_after_return_matches_each_live_input_and_can_cross_more_checkpoints() 
         let b = source.path().with_file_name("replayed.tvc");
         built.export(&a).unwrap();
         s.export(&b).unwrap();
+        assert_eq!(s.transfer().unwrap(), std::fs::read(&b).unwrap());
         assert_eq!(std::fs::read(a).unwrap(), std::fs::read(b).unwrap());
         let more = built.preview_extension(fires());
         if route.ends_with("grove") {

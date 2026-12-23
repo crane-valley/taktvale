@@ -1,0 +1,222 @@
+{
+  "format": 1,
+  "expedition": true,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 228,
+  "sparks": 84,
+  "pickup": {
+    "approach_m": 2.45,
+    "crouch_m": 0.24,
+    "lift_ticks": 13,
+    "stow_ticks": 16
+  },
+  "camera": {
+    "focus": "pair",
+    "azimuth": -92,
+    "elevation": 19,
+    "distance": 10,
+    "height": 1.64,
+    "fov": 49
+  },
+  "lighting": {
+    "toward_sun": [-0.27, 0.42, 0.86],
+    "sunlight": [3.15, 2.08, 1.25],
+    "sky": [0.27, 0.42, 0.73],
+    "ground": [0.18, 0.124, 0.13],
+    "mist": [0.45, 0.48, 0.67],
+    "density": 0.00019
+  },
+  "shots": [
+    {
+      "id": "trailhead",
+      "event": "departure",
+      "shift": 0,
+      "camera": {
+        "focus": "player",
+        "azimuth": -95,
+        "elevation": 11,
+        "distance": 12,
+        "height": 1.73,
+        "fov": 45
+      }
+    },
+    {
+      "id": "harvest",
+      "event": "gather",
+      "shift": -4,
+      "camera": {
+        "focus": "event",
+        "azimuth": 82,
+        "elevation": 6,
+        "distance": 4.02,
+        "height": 1.03,
+        "fov": 45
+      }
+    },
+    {
+      "id": "smithy",
+      "event": "forge",
+      "shift": 0,
+      "camera": {
+        "focus": "event",
+        "azimuth": -30,
+        "elevation": 8,
+        "distance": 7.4,
+        "height": 1.38,
+        "fov": 46
+      }
+    },
+    {
+      "id": "bend",
+      "event": "forge",
+      "shift": 44,
+      "camera": {
+        "focus": {
+          "landmark": "hook-mill"
+        },
+        "azimuth": 39,
+        "elevation": 10,
+        "distance": 23.4,
+        "height": 3.7,
+        "fov": 48
+      }
+    },
+    {
+      "id": "signal",
+      "event": "rally",
+      "shift": -26,
+      "camera": {
+        "focus": "event",
+        "azimuth": 48,
+        "elevation": 10,
+        "distance": 13.2,
+        "height": 2.56,
+        "fov": 54
+      }
+    },
+    {
+      "id": "current",
+      "event": "rally",
+      "shift": 87,
+      "camera": {
+        "focus": "player",
+        "azimuth": 32,
+        "elevation": 7.2,
+        "distance": 13.6,
+        "height": 2.8,
+        "fov": 57
+      }
+    },
+    {
+      "id": "stones",
+      "event": "fire",
+      "shift": 18,
+      "camera": {
+        "focus": {
+          "landmark": "chalk-beacon"
+        },
+        "azimuth": -76,
+        "elevation": 16,
+        "distance": 23.7,
+        "height": 4.35,
+        "fov": 52
+      }
+    },
+    {
+      "id": "hearth",
+      "event": "fire",
+      "shift": 29,
+      "camera": {
+        "focus": "event",
+        "azimuth": -32,
+        "elevation": 20,
+        "distance": 11.3,
+        "height": 1.69,
+        "fov": 45
+      }
+    },
+    {
+      "id": "gate",
+      "event": "entry",
+      "shift": -143,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 71,
+        "elevation": 10,
+        "distance": 11.5,
+        "height": 1.64,
+        "fov": 45
+      }
+    },
+    {
+      "id": "first-hit",
+      "event": "contact",
+      "shift": 0,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 32,
+        "elevation": 14,
+        "distance": 10.9,
+        "height": 2.2,
+        "fov": 45
+      }
+    },
+    {
+      "id": "last-stand",
+      "event": "defeat",
+      "shift": 26,
+      "camera": {
+        "focus": "pair",
+        "azimuth": 22,
+        "elevation": 9,
+        "distance": 11.7,
+        "height": 1.96,
+        "fov": 45
+      }
+    },
+    {
+      "id": "home",
+      "event": "delivery",
+      "shift": 0,
+      "camera": {
+        "focus": "event",
+        "azimuth": 42,
+        "elevation": 18,
+        "distance": 9.65,
+        "height": 2.25,
+        "fov": 45
+      }
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "hook-mill",
+      "land_seed": 4121,
+      "at": [1, -6],
+      "form": "windmill",
+      "yaw_degrees": 26,
+      "paint": "vermilion",
+      "signal": {
+        "on": "forge",
+        "rise_ticks": 48
+      }
+    },
+    {
+      "id": "chalk-beacon",
+      "land_seed": 4121,
+      "at": [7, 15],
+      "form": "lighthouse",
+      "yaw_degrees": -151,
+      "paint": "jade",
+      "signal": {
+        "on": "fire",
+        "rise_ticks": 32
+      }
+    }
+  ]
+}

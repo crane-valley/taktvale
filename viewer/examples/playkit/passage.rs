@@ -127,6 +127,26 @@ if defined TAKTVALE_NO_OPEN exit /b 0
     ))
 }
 
+fn second_voyage() -> String {
+    cmd(&format!(
+        r#"if exist "TidePort\game.id" goto sail
+if not exist "Voyage\Home\cargo.json" (
+  echo Return from Copper Wake using Start or Crew first.
+  goto fail
+)
+echo Close the village. Leave three timber and two fruit at the pier.
+.\taktvale-bellback.exe road refit "Voyage\Home\Village" 10000 Source\kiln-tide.json --scene Source\kiln-scene.json --depart TidePort >nul
+if errorlevel 1 (
+  echo Could not set sail. Check storage, close any host and use a fresh port.
+  goto fail
+)
+:sail
+if defined TAKTVALE_NO_OPEN exit /b 0
+{}"#,
+        play("--port TidePort", "Tide", None, false)
+    ))
+}
+
 fn scripts(meta: &Value) -> Result<BTreeMap<String, String>> {
     let mut scripts = BTreeMap::new();
     let id = identity(meta)?;
@@ -136,6 +156,9 @@ fn scripts(meta: &Value) -> Result<BTreeMap<String, String>> {
             .as_str()
             .context("Missing storehouse name")?,
     )?;
+    if meta["quay_examples"] == true {
+        scripts.insert("Second voyage.cmd".into(), second_voyage());
+    }
     scripts.insert("Start.cmd".into(), cmd(&play(&game, "Voyage", None, false)));
     scripts.insert("Host.cmd".into(), cmd(&play(&game, "Voyage", None, true)));
     for slot in 2..=4 {
@@ -198,9 +221,13 @@ pub(super) fn install(
     )?;
     fs::write(src.join("scene.json"), payload::scene(&source.scene)?)?;
     if sample {
-        for name in ["quay-lodge.json", "quay-fires.json"] {
+        for name in ["quay-lodge.json", "quay-fires.json", "kiln-tide.json"] {
             fs::copy(root.join("action/examples").join(name), src.join(name))?;
         }
+        fs::write(
+            src.join("kiln-scene.json"),
+            payload::scene(&root.join("viewer/bellback/examples/kiln-tide.json"))?,
+        )?;
         fs::copy(root.join("viewer/cameras/quay.json"), src.join("quay.json"))?;
     }
     let build = out.join("departure");
@@ -344,6 +371,26 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
                 plan["after"]["ledger"]["balanced"] == true && plan["tip"] == view["tip"],
                 "Cannot preview a lodge after {guide}"
             );
+            let next = invoke(
+                dir,
+                PLAYER,
+                &[
+                    "road",
+                    "refit",
+                    home.to_str().unwrap(),
+                    "10000",
+                    "Source/kiln-tide.json",
+                    "--scene",
+                    "Source/kiln-scene.json",
+                ],
+            )?;
+            ensure!(
+                next["ok"] == true
+                    && next["published"] == false
+                    && next["settlement"]["tip"] == view["tip"]
+                    && next["completed_paths"] == 2,
+                "Cannot sail from {guide}"
+            );
         }
     }
     Ok(())
@@ -375,6 +422,14 @@ mod tests {
             assert!(join.contains(&format!(" --join {} ", n - 1)));
             assert!(join.contains(&format!("join 127.0.0.1:42730 {n} ")));
         }
+        assert!(!all.contains_key("Second voyage.cmd"));
+        let mut standard = metadata();
+        standard["quay_examples"] = json!(true);
+        let launchers = scripts(&standard)?;
+        let tide = &launchers["Second voyage.cmd"];
+        assert!(tide.contains(r#"road refit "Voyage\Home\Village" 10000 Source\kiln-tide.json --scene Source\kiln-scene.json"#));
+        assert!(tide.contains(r#"--port TidePort "Tide""#));
+        assert!(!tide.contains("unsafe.cmd"));
         for field in ["file_blake3_256", "storehouse_name", "routes"] {
             let mut broken = metadata();
             if field == "routes" {
