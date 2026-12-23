@@ -48,7 +48,19 @@ pub(super) fn next<'a>(file: &Path, book: &'a Book) -> Result<(Road<'a>, PathBuf
 }
 
 pub(super) fn restore<'a>(root: &Path, book: &'a Book) -> Result<(Road<'a>, Option<PathBuf>)> {
+    let history = scan(root, book)?;
+    Ok((history.road, history.out))
+}
+
+pub(super) struct History<'a> {
+    pub road: Road<'a>,
+    pub open: Option<PathBuf>,
+    pub out: Option<PathBuf>,
+}
+
+pub(super) fn scan<'a>(root: &Path, book: &'a Book) -> Result<History<'a>> {
     let mut latest = None;
+    let mut open = None;
     let mut highest = 0u32;
     let mut count = 0;
     for entry in fs::read_dir(root)? {
@@ -66,7 +78,6 @@ pub(super) fn restore<'a>(root: &Path, book: &'a Book) -> Result<(Road<'a>, Opti
             continue;
         }
         let serial = digits.parse::<u32>()?;
-        highest = highest.max(serial);
         let path = entry.path();
         ensure!(
             local(&path)?.is_some_and(|m| m.is_dir()),
@@ -74,8 +85,14 @@ pub(super) fn restore<'a>(root: &Path, book: &'a Book) -> Result<(Road<'a>, Opti
         );
         if let Some(marker) = local(&path.join("resume.json"))? {
             ensure!(marker.is_file(), "Invalid journey marker");
+            if serial >= highest {
+                open = None;
+            }
             latest = latest.max(Some((serial, path)));
+        } else if serial >= highest {
+            open = Some(path);
         }
+        highest = highest.max(serial);
     }
     let out = (highest < 9999 && count < MAX_ENTRIES - 1)
         .then(|| root.join(format!("Trip-{:04}", highest + 1)));
@@ -90,5 +107,5 @@ pub(super) fn restore<'a>(root: &Path, book: &'a Book) -> Result<(Road<'a>, Opti
     }
     let road =
         files::open(book, None, prior).context("Cannot restore the most recent closed journey")?;
-    Ok((road, out))
+    Ok(History { road, open, out })
 }

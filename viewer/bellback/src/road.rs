@@ -291,7 +291,15 @@ pub fn run(args: &[String]) -> Result<Value> {
                 bail!("Expected chapter, port, seat count or slot and new journey folder")
             };
             rest = tail;
-            Some((chapter, party::Connection::Socket { op, port, number }))
+            Some((
+                chapter,
+                party::Connection::Socket {
+                    op,
+                    port,
+                    number,
+                    listen: None,
+                },
+            ))
         }
         "drill" => {
             let (chapter, tail) = rest.split_first().context("Expected a chapter")?;

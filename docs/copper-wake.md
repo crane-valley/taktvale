@@ -44,6 +44,17 @@ For a headless build with the Bellback executable, use
 The default scene is the same trail. Use `road passage --port Port Trip
 --guide ferry,cliff`, then inspect `Trip/Home/Village` with the camp tool.
 
+## Play a chapter with a crew
+
+Follow the [seat and host instructions](passage-kit.md#sail-together).
+`road passage --port Port Trip --drill ferry,cliff` rehearses a single
+leg with four participants on loopback. Run it again for the following
+leg. Use `--status` to check the closed board or find an active host
+without starting or resuming a journey. The player host records the
+shared result. It can reopen the same village that a solo game uses.
+The [party controls](beacon-party.md) and
+[transport limits](emberford-party.md) apply.
+
 ## Sail and return
 
 Start in the repository root with [the pinned tools](development.md).

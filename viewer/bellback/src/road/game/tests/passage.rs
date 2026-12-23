@@ -1,4 +1,5 @@
 use super::*;
+mod crew;
 use taktvale_action::camp::{brief::Brief, store::Store};
 
 struct Trip {

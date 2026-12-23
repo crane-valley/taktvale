@@ -45,7 +45,11 @@ enum Mode {
     Plan(Orders),
 }
 
+/// A local host can publish its bound port and keep the file lease through play.
+pub(crate) type Listen = Box<dyn FnOnce(u16, Option<u32>) -> Result<File> + Send + Sync>;
+
 pub struct Job {
+    pub(crate) listen: Option<Listen>,
     role: Role,
     mode: Mode,
     prefix: Recording,
@@ -149,6 +153,7 @@ impl Job {
             "Choose a new save for this seat"
         );
         Ok(Self {
+            listen: None,
             role,
             mode,
             output: output.clone(),
@@ -177,7 +182,7 @@ impl Job {
         self.prefix.local().tick
     }
 
-    pub fn run(self, stop: &Cancel, observer: &mut impl Observer) -> Result<Value> {
+    pub fn run(mut self, stop: &Cancel, observer: &mut impl Observer) -> Result<Value> {
         let log = self.prefix.restore()?;
         let mut file = File::create_new(&self.output).context("Choose a fresh party save")?;
         let peer = match Peer::open(log, self.role) {
@@ -186,6 +191,11 @@ impl Job {
                 branch::write(&mut file, &serde_json::to_vec(&self.prefix)?)?;
                 return Err(e);
             }
+        };
+        let _lease = match (self.listen.take(), &peer) {
+            (Some(invite), Peer::Host(host)) => Some(invite(host.port()?, self.until)?),
+            (None, _) => None,
+            _ => bail!("Only a host can open a lobby"),
         };
         self.connected(stop, observer, file, peer)
     }

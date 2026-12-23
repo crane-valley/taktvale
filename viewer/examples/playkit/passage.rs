@@ -87,6 +87,46 @@ fn guide(path: &Value) -> Result<String> {
         .join(","))
 }
 
+fn crew(game: &str, route: &str) -> String {
+    cmd(&format!(
+        r#"echo Crew route {route}
+echo Start a Sailor for each other seat when the host is ready.
+echo Reopen this launcher for the next chapter.
+if defined TAKTVALE_NO_OPEN goto drill
+set "seats=2"
+if exist "Voyage\Home\cargo.json" goto sail
+"%SystemRoot%\System32\choice.exe" /C 234 /N /M "Players including you [2, 3, 4]? "
+if errorlevel 4 goto fail
+if not errorlevel 1 exit /b 0
+if errorlevel 3 (set "seats=4") else if errorlevel 2 set "seats=3"
+:sail
+.\taktvale-bellback.exe road passage {game} Voyage --host {route} %seats% >nul || goto fail
+if not exist "Voyage\Home\cargo.json" exit /b 0
+goto village
+:drill
+.\taktvale-bellback.exe road passage {game} Voyage --drill {route} >nul || goto fail
+exit /b 0
+:village
+.\taktvale-alder.exe --fps 30 --light dusk rehost 127.0.0.1:42730 "Voyage\Home\Village" || goto fail"#
+    ))
+}
+
+fn sailor(game: &str, builder: u8) -> String {
+    let seat = builder - 1;
+    cmd(&format!(
+        r#"if exist "Voyage\Home\cargo.json" goto village
+if defined TAKTVALE_NO_OPEN goto guide
+.\taktvale-bellback.exe road passage {game} Voyage --join {seat} >nul || goto fail
+exit /b 0
+:guide
+.\taktvale-bellback.exe road passage {game} Voyage --join {seat} --guide >nul || goto fail
+exit /b 0
+:village
+if defined TAKTVALE_NO_OPEN exit /b 0
+.\taktvale-alder.exe --fps 30 --light dusk join 127.0.0.1:42730 {builder} || goto fail"#
+    ))
+}
+
 fn scripts(meta: &Value) -> Result<BTreeMap<String, String>> {
     let mut scripts = BTreeMap::new();
     let id = identity(meta)?;
@@ -99,6 +139,7 @@ fn scripts(meta: &Value) -> Result<BTreeMap<String, String>> {
     scripts.insert("Start.cmd".into(), cmd(&play(&game, "Voyage", None, false)));
     scripts.insert("Host.cmd".into(), cmd(&play(&game, "Voyage", None, true)));
     for slot in 2..=4 {
+        scripts.insert(format!("Sailor {slot}.cmd"), sailor(&game, slot));
         scripts.insert(format!("Builder {slot}.cmd"),cmd(&format!(r#".\taktvale-alder.exe --fps 30 --light dusk join 127.0.0.1:42730 {slot} || goto fail"#)));
     }
     for (n, path) in meta["routes"]
@@ -107,10 +148,12 @@ fn scripts(meta: &Value) -> Result<BTreeMap<String, String>> {
         .iter()
         .enumerate()
     {
+        let legs = guide(path)?;
+        scripts.insert(format!("Crew {}.cmd", n + 1), crew(&game, &legs));
         let name = format!("Guide {}", n + 1);
         scripts.insert(
             format!("{name}.cmd"),
-            cmd(&play(&game, &name, Some(&guide(path)?), false)),
+            cmd(&play(&game, &name, Some(&legs), false)),
         );
     }
     scripts.insert("Try edits.cmd".into(),cmd(&format!(r#"set "RANDOM="
@@ -136,6 +179,7 @@ pub(super) fn install(
     out: &Path,
     source: Option<Source>,
 ) -> Result<Value> {
+    let sample = source.is_none();
     let source = source.unwrap_or_else(|| Source {
         brief: root.join("action/examples/copper-quay.json"),
         pier: "pier".into(),
@@ -153,6 +197,12 @@ pub(super) fn install(
         payload::bounded(&source.route, 16384)?,
     )?;
     fs::write(src.join("scene.json"), payload::scene(&source.scene)?)?;
+    if sample {
+        for name in ["quay-lodge.json", "quay-fires.json"] {
+            fs::copy(root.join("action/examples").join(name), src.join(name))?;
+        }
+        fs::copy(root.join("viewer/cameras/quay.json"), src.join("quay.json"))?;
+    }
     let build = out.join("departure");
     let report = invoke(
         dir,
@@ -204,7 +254,8 @@ pub(super) fn install(
     ensure!(!routes.is_empty(), "Expected a winning route");
     let meta = json!({"title":report["title"],"campaign":report["campaign"],"file_blake3_256":id,
         "storehouse_name":source.pier,"settlement":report["settlement"],"routes":routes,"launch":"Start.cmd",
-        "tools":[PLAYER,TOOL,CAMP,ALDER]});
+        "crew":{"first":"Crew 1.cmd","guests":["Sailor 2.cmd","Sailor 3.cmd","Sailor 4.cmd"]},
+        "quay_examples":sample,"tools":[PLAYER,TOOL,CAMP,ALDER]});
     for (name, text) in scripts(&meta)? {
         fs::write(dir.join(name), text)?;
     }
@@ -244,6 +295,17 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         let save = out.join(format!("check route {}", index + 1));
         let name = save.to_str().context("Expected a UTF-8 path")?;
         let guide = guide(path)?;
+        let status = invoke(
+            dir,
+            PLAYER,
+            &["road", "passage", "--port", "Port", name, "--status"],
+        )?;
+        ensure!(
+            status["board"]["selected"] == path[0]
+                && status["lobby"].is_null()
+                && !save.try_exists()?,
+            "Unexpected initial chapter"
+        );
         let play = invoke(
             dir,
             PLAYER,
@@ -272,6 +334,17 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
                 && view["world"]["ledger"]["balanced"] == true,
             "Could not verify the return from {guide}"
         );
+        if meta["quay_examples"] == true {
+            let plan = invoke(
+                dir,
+                CAMP,
+                &["extend", home.to_str().unwrap(), "Source/quay-lodge.json"],
+            )?;
+            ensure!(
+                plan["after"]["ledger"]["balanced"] == true && plan["tip"] == view["tip"],
+                "Cannot preview a lodge after {guide}"
+            );
+        }
     }
     Ok(())
 }
@@ -295,6 +368,13 @@ mod tests {
         assert!(all["Guide 1.cmd"].contains(r#""Guide 1" --guide ferry,grove"#));
         assert!(all["Guide 2.cmd"].contains(r#""Guide 2" --guide ferry,cliff"#));
         assert!(all["Host.cmd"].contains(r#"rehost 127.0.0.1:42730 "Voyage\Home\Village""#));
+        assert!(all["Crew 1.cmd"].contains("Voyage --host ferry,grove %seats%"));
+        assert!(all["Crew 2.cmd"].contains("Voyage --drill ferry,cliff"));
+        for n in 2..=4 {
+            let join = &all[&format!("Sailor {n}.cmd")];
+            assert!(join.contains(&format!(" --join {} ", n - 1)));
+            assert!(join.contains(&format!("join 127.0.0.1:42730 {n} ")));
+        }
         for field in ["file_blake3_256", "storehouse_name", "routes"] {
             let mut broken = metadata();
             if field == "routes" {

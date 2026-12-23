@@ -8,6 +8,7 @@ pub(super) enum Connection<'a> {
         op: &'a str,
         port: &'a str,
         number: &'a str,
+        listen: Option<crate::party::Listen>,
     },
     Drill,
 }
@@ -31,7 +32,12 @@ impl Connection<'_> {
                 create()?;
                 (take, group.run(out)?)
             }
-            Self::Socket { op, port, number } => {
+            Self::Socket {
+                op,
+                port,
+                number,
+                listen,
+            } => {
                 let mut args = vec![
                     port.to_owned(),
                     number.to_owned(),
@@ -40,7 +46,8 @@ impl Connection<'_> {
                         .to_owned(),
                 ];
                 args.extend_from_slice(options);
-                let job = Job::parse(&take, op, &args)?;
+                let mut job = Job::parse(&take, op, &args)?;
+                job.listen = listen;
                 #[cfg(not(all(windows, target_arch = "x86_64")))]
                 ensure!(
                     job.headless(),
