@@ -22,7 +22,7 @@ struct Survey<'a> {
 
 impl Survey<'_> {
     fn open(&self, first: Shot) -> Result<Client> {
-        let mesh = geometry(&self.site, self.backend, true, first);
+        let mesh = geometry(&self.site, self.backend.clone(), true, first);
         Client::camera(&mesh, self.size, false)
     }
 
@@ -87,7 +87,7 @@ pub(in crate::creek) fn capture_pair(
     let frames = plan.resolve(&input.scene)?;
     ensure!(!dir.try_exists()?, "Choose a new capture directory");
     let test = Survey {
-        site: load(input, pack)?,
+        site: load(input, pack, Some(&mut backend))?,
         size,
         backend,
         dir,

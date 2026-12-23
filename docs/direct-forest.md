@@ -53,14 +53,26 @@ on one thread, so a reflection and its matching main pass can reuse driver
 work. Other groups can run at the same time. Every pass still creates its own
 root signature and PSO. Wind history selects its shaders before grouping.
 
-If the device owner has at least two spare CPU threads, it opens the chosen
-library before the first material transfer. A miss starts PSO creation
-alongside material preparation and upload. The owner, terrain, environment
-and up to five material readers keep their CPU reservations. The first PSO
-thread runs a shader group itself and counts toward the six-thread limit.
-If that thread cannot start or the budget is too small, the owner builds
-after upload using the existing budget. No worker submits commands or
-accesses a loaded library.
+When native rendering is requested with validation off and at least 12
+logical CPUs available, hardware selection and device creation can start
+during site layout. The first upload takes that device. Queue creation,
+window resources and command recording stay on the owner. Other renderers,
+validation runs and pack inspection skip the early open. The threshold is
+a conservative choice pending measurements on smaller systems.
+
+After reserving the owner, geometry, environment and up to three material
+readers, the renderer can start a pipeline job with two or more spare
+threads. A miss uses up to three builders for Full or four for Lean,
+including the dispatcher. A hit moves the library and its backing allocation
+to **one** reader. It builds root signatures and loads states in the same
+order as the serial path while the owner transfers materials. A failed name
+lookup keeps the rest of that repair serial. The owner alone can publish
+a complete set after joining the job for the final variant.
+
+With a lower budget or a failed thread start, the owner handles pipelines
+after upload. An empty slot can then use up to six builders under the
+existing process and user limits. Disabled, unavailable, unsupported,
+invalid and driver-rejected libraries stay on the owner.
 
 The owner caps [Rust's parallelism estimate](https://doc.rust-lang.org/std/thread/fn.available_parallelism.html#limitations)
 at the number of set bits in the [Windows process affinity mask](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getprocessaffinitymask).
@@ -74,9 +86,10 @@ Only a complete set goes to the background writer. It stores the states with
 [`ID3D12PipelineLibrary`](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary)
 while the renderer can submit the first frame. Shutdown waits for a pending
 save, including after a single shot. Saving can fail without preventing
-playback. Abandoning an upload joins its PSO work without publishing it.
-If the final output, quality, history or particle mode differs from the hint,
-the renderer discards the early set and builds for the actual variant.
+playback. Abandoning an upload or changing the hinted variant signals
+workers to stop between slots. The owner joins any work already in flight
+and discards the result without publishing it. Only the final output,
+quality, history and particle mode select the set to use.
 
 Use the same scene, quality and rendering options twice in separate processes.
 The offscreen and windowed outputs have separate libraries.
@@ -96,16 +109,21 @@ The offscreen and windowed outputs have separate libraries.
 - `threads` counts the threads that built the pipelines, including the
   thread that dispatched the groups. It excludes the background writer.
   If a helper cannot start, the existing threads finish the queue. Reading
-  a library, repairing one or bypassing the cache stays serial.
+  a library, repairing one or bypassing the cache stays serial. On a hit,
+  a non-null `pipeline_join_us` indicates the single reader ran in parallel
+  with the owner.
 - Set `TAKTVALE_PIPELINE_THREADS=1` in the player process to compare serial
-  creation with caching still enabled. A positive integer can lower the
-  budget. Zero or unrecognized values leave the automatic budget in place.
+  creation and loading on the owner with caching still enabled. A positive
+  integer can lower the budget. Zero or unrecognized values leave the
+  automatic budget in place.
 - `pipeline_us` measures time spent on pipelines by the device owner,
   including library open, launch, any wait or local creation, and indirect
   command setup. `open_us` measures the library open. `pipeline_build_us`
   measures elapsed time to create or load the pipeline set across all
   builders. `pipeline_join_us` is the owner's wait for early work after
-  uploads, or `null` for a build on the owner. These intervals overlap.
+  uploads, or `null` for a build on the owner. The owner total includes
+  discarding any mismatched hint. Build and join counters describe only
+  the final variant. These intervals overlap.
   Use `setup_ns.before_warmup` plus `warmup.cpu_ns.frame` for first-frame
   latency.
   `read_bytes` and `written_bytes` count native payload bytes.

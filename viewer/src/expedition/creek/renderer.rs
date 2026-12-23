@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::{sync::Arc, time::Instant};
 use winit::window::Window;
 
-#[cfg_attr(fir_creek_standalone, derive(Clone, Copy))]
+#[cfg_attr(fir_creek_standalone, derive(Clone))]
 pub(super) struct Selection {
     pub temporal: Option<bool>,
     pub indirect: Option<bool>,
@@ -22,8 +22,17 @@ pub(super) struct Selection {
     pub reference: backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub native: Option<taktvale_d3d12::Validation>,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub device: Option<Arc<taktvale_d3d12::forest::DeviceStart>>,
 }
 impl Selection {
+    pub fn start_device(&mut self) {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        {
+            self.device = taktvale_d3d12::forest::DeviceStart::start(self.native).map(Arc::new);
+        }
+    }
+
     pub fn with_particle_blend(mut self, split: Option<bool>) -> Result<Self> {
         if split == Some(true) {
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
@@ -87,6 +96,7 @@ impl Selection {
                     #[cfg(not(fir_creek_standalone))]
                     reference: Default::default(),
                     native: Some(mode),
+                    device: None,
                     indirect: None,
                     split_particles: None,
                     temporal: None,
@@ -110,6 +120,8 @@ impl Selection {
                 temporal: None,
                 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
                 native: None,
+                #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+                device: None,
             })
         }
     }

@@ -34,9 +34,9 @@ struct Prepared<'a> {
 }
 
 impl<'a> Prepared<'a> {
-    fn new(plan: Plan<'a>) -> Result<Self> {
+    fn new(plan: Plan<'a>, buffer: Vec<u8>) -> Result<Self> {
         let backing = if plan.layers() == 1 {
-            let data = plan.pack.read(&plan.source.region)?;
+            let data = plan.pack.surface_into(plan.source, buffer)?;
             layer_mips(plan.source, plan.skip, &data, |_, _, _, _| {})?;
             Backing::Archive(data)
         } else {
@@ -88,12 +88,52 @@ fn peak_bytes(plan: Plan<'_>) -> u64 {
     }
 }
 
-const MAX_WORKERS: usize = 5;
+const MAX_WORKERS: usize = 3;
+
+// Only the uploader owns idle buffers. An issued job takes exclusive ownership
+// until its verified planes have been copied to staging.
+#[derive(Default)]
+struct Buffers {
+    idle: VecDeque<Vec<u8>>,
+    retained: u64,
+    reused: u64,
+}
+
+impl Buffers {
+    fn take(&mut self, bytes: Option<u64>, reserved: u64) -> Vec<u8> {
+        let mut data = Vec::new();
+        if let Some(index) = self.idle.iter().position(|b| Some(b.len() as u64) == bytes) {
+            data = self.idle.remove(index).expect("matching buffer");
+            self.retained -= data.len() as u64;
+            self.reused += data.len() as u64;
+        }
+        while self.retained > PREFETCH_BYTES.saturating_sub(reserved) {
+            self.evict();
+        }
+        data
+    }
+
+    fn evict(&mut self) {
+        self.retained -= self.idle.pop_front().expect("idle buffer").len() as u64;
+    }
+
+    fn release(&mut self, data: Vec<u8>) {
+        if data.is_empty() || data.capacity() != data.len() || data.len() as u64 > PREFETCH_BYTES {
+            return;
+        }
+        if self.idle.len() == MAX_WORKERS + 1 {
+            self.evict();
+        }
+        self.retained += data.len() as u64;
+        self.idle.push_back(data);
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct LoadStats {
     pub workers: usize,
     pub peak: u64,
+    pub reused_archive_bytes: u64,
     pub early_ground: bool,
 }
 
@@ -123,7 +163,7 @@ fn ahead<'a>(mut plans: impl Iterator<Item = Plan<'a>>) -> Option<Plan<'a>> {
     plans.find(|plan| plan.layers() > 1 && peak_bytes(*plan) <= PREFETCH_BYTES)
 }
 
-type Job<'a> = (Plan<'a>, mpsc::SyncSender<Result<Prepared<'a>>>);
+type Job<'a> = (Plan<'a>, Vec<u8>, mpsc::SyncSender<Result<Prepared<'a>>>);
 
 fn prefetch<'a, T>(
     plans: impl Iterator<Item = Plan<'a>> + Clone,
@@ -145,11 +185,11 @@ fn prefetch<'a, T>(
                         loop {
                             // Release the receiver lock before reading or hashing.
                             let job = waiting.lock().expect("Material workers").recv();
-                            let Ok((plan, done)) = job else { break };
+                            let Ok((plan, buffer, done)) = job else { break };
                             if cancel.load(Ordering::Acquire) {
                                 break;
                             }
-                            if done.send(Prepared::new(plan)).is_err() {
+                            if done.send(Prepared::new(plan, buffer)).is_err() {
                                 break;
                             }
                         }
@@ -164,27 +204,29 @@ fn prefetch<'a, T>(
                 let mut peak = 0;
                 for plan in plans {
                     peak = peak.max(peak_bytes(plan));
-                    upload(&mut owner, Prepared::new(plan)?.material())?;
+                    upload(&mut owner, Prepared::new(plan, Vec::new())?.material())?;
                 }
                 return Ok((
                     owner,
                     LoadStats {
                         workers,
                         peak,
+                        reused_archive_bytes: 0,
                         early_ground: false,
                     },
                 ));
             }
-            let issue = |plan| {
+            let mut buffers = Buffers::default();
+            let issue = |plan: Plan<'a>, buffer| {
                 let (done, result) = mpsc::sync_channel(1);
-                send.send((plan, done))
+                send.send((plan, buffer, done))
                     .map_err(|_| anyhow::anyhow!("Material workers stopped"))?;
                 Ok::<_, anyhow::Error>(result)
             };
             let priority = ahead(plans.clone());
             let mut plans = plans.peekable();
             let first = priority.or_else(|| plans.peek().copied());
-            let result = first.map(issue).transpose()?;
+            let result = first.map(|plan| issue(plan, Vec::new())).transpose()?;
             let mut owner = open()?;
             let mut reserved = first.map_or(0, peak_bytes);
             let mut peak = reserved;
@@ -217,21 +259,25 @@ fn prefetch<'a, T>(
                     if !fits(reserved, bytes) {
                         break;
                     }
-                    pending.push_back((bytes, issue(plans.next().expect("Peeked material"))?));
                     reserved += bytes;
-                    peak = peak.max(reserved);
+                    let size = (next.layers() == 1).then_some(next.source.region.length);
+                    let buffer = buffers.take(size, reserved);
+                    peak = peak.max(reserved + buffers.retained);
+                    pending.push_back((
+                        bytes,
+                        issue(plans.next().expect("Peeked material"), buffer)?,
+                    ));
                 }
                 let Some((bytes, result)) = pending.pop_front() else {
                     break;
                 };
-                upload(
-                    &mut owner,
-                    result
-                        .recv()
-                        .context("Material worker stopped")??
-                        .material(),
-                )?;
+                let ready = result.recv().context("Material worker stopped")??;
+                upload(&mut owner, ready.material())?;
                 reserved -= bytes;
+                if let Backing::Archive(data) = ready.backing {
+                    buffers.release(data);
+                }
+                debug_assert!(reserved + buffers.retained <= PREFETCH_BYTES);
             }
             if let Some(error) = ground_error {
                 return Err(error);
@@ -242,6 +288,7 @@ fn prefetch<'a, T>(
                 LoadStats {
                     workers,
                     peak,
+                    reused_archive_bytes: buffers.reused,
                     early_ground: priority.is_some(),
                 },
             ))
@@ -294,6 +341,35 @@ mod tests {
         let lean = borrowed_planes(&data, 80, 16);
         assert_eq!(lean, [&data[64..80], &data[144..160], &data[224..]]);
         assert!(std::ptr::eq(lean[1].as_ptr(), data[144..].as_ptr()));
+    }
+
+    #[test]
+    fn the_pool_reuses_exact_allocations_and_evicts_before_admission() {
+        let mut pool = Buffers::default();
+        let first = vec![1; 32];
+        let ptr = first.as_ptr();
+        pool.release(first);
+        pool.release(vec![2; 64]);
+        pool.release(Vec::with_capacity(256));
+        assert_eq!(pool.retained, 96);
+        assert!(pool.take(Some(16), 16).is_empty());
+        let data = pool.take(Some(32), PREFETCH_BYTES - 64);
+        assert_eq!(data.as_ptr(), ptr);
+        assert_eq!((pool.retained, pool.reused), (64, 32));
+        assert!(pool.take(None, PREFETCH_BYTES + 1).is_empty());
+        assert_eq!(pool.retained, 0);
+        assert!(pool.idle.is_empty());
+        for _ in 0..MAX_WORKERS + 3 {
+            pool.release(vec![0; 32]);
+        }
+        pool.release(Vec::new());
+        assert_eq!(pool.retained, 32 * (MAX_WORKERS + 1) as u64);
+        assert_eq!(pool.idle.len(), MAX_WORKERS + 1);
+        pool.release(vec![3; 48]);
+        assert_eq!(pool.take(Some(48), 48), [3; 48]);
+        assert_eq!(pool.retained, 32 * MAX_WORKERS as u64);
+        assert!(pool.take(Some(128), PREFETCH_BYTES).is_empty());
+        assert_eq!(pool.retained, 0);
     }
 
     #[test]
@@ -352,11 +428,21 @@ mod tests {
                     workers > 0 && ahead(material_plans(&pack, lean)?).is_some()
                 );
                 if workers == 0 {
+                    assert_eq!(report.reused_archive_bytes, 0);
                     single = report.peak;
                 }
                 assert!(report.peak <= single.max(PREFETCH_BYTES));
             }
         }
+        let single = material_plans(&pack, true)?
+            .filter(|plan| plan.layers() == 1 && peak_bytes(*plan) <= PREFETCH_BYTES)
+            .min_by_key(|plan| peak_bytes(*plan))
+            .context("Missing reusable surface")?;
+        let (_, stats) = prefetch(std::iter::repeat_n(single, 3), 1, || Ok(()), &mut |_, _| {
+            Ok(())
+        })?;
+        assert!(stats.reused_archive_bytes >= single.source.region.length);
+
         let error = materials(
             &pack,
             false,

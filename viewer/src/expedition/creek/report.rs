@@ -1,7 +1,7 @@
 //! Derive every filename and lens from bounded inputs, including when reading old evidence.
 use super::{
-    Arc, Client, Path, Selection, Site, animate, capture, frame, fs, geometry, load, scene::Scene,
-    trail,
+    Arc, Client, Pack, Path, Selection, Site, animate, capture, frame, fs, geometry, load_archive,
+    scene::Scene, trail,
 };
 use crate::{gpu::woodland, look};
 use anyhow::{Context, Result, ensure};
@@ -290,7 +290,7 @@ pub fn retake(
     } else {
         backend
     };
-    let backend = if backend.temporal.is_none() && before.history()? {
+    let mut backend = if backend.temporal.is_none() && before.history()? {
         backend.with_history(Some(true))?
     } else {
         backend
@@ -299,11 +299,12 @@ pub fn retake(
         Some(_) => Scene::read(override_scene)?,
         None => original.clone(),
     };
-    let site = load(scene, pack)?;
+    let archive = Pack::open(Path::new(pack))?;
     ensure!(
-        site.pack.digest == before.directory_sha256,
+        archive.digest == before.directory_sha256,
         "Changed forest pack"
     );
+    let site = load_archive(scene, archive, Some(&mut backend))?;
     let plan = before.plan.clone();
     render(
         site,
