@@ -117,7 +117,10 @@ fn programs(
     let creek = [("viewer", &["taktvale-3d"][..])];
     let native_creek = [("viewer/fir-creek", &["taktvale-fir-creek"][..])];
     let field_camera = [("viewer/ridgewater", &["taktvale-ridgewater"][..])];
-    let village = [("viewer/alder-reach", &["taktvale-alder"][..])];
+    let village = [
+        ("viewer/alder-reach", &["taktvale-alder"][..]),
+        ("action", &["taktvale-camp"][..]),
+    ];
     let timber = [("viewer/timber-crossing", &["taktvale-crossing"][..])];
     let bellback = [("viewer/bellback", &["taktvale-bellback"][..])];
     let trip = [
@@ -151,6 +154,8 @@ fn programs(
             &["--bin", "taktvale-3d"]
         } else if folder == "action" && matches!(product, Product::Road(_)) {
             &["--bin", "taktvale-party"]
+        } else if folder == "action" && matches!(product, Product::Alder(_)) {
+            &["--bin", "taktvale-camp"]
         } else {
             &["--bins"]
         };
@@ -521,7 +526,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
             workshop::exercise(&installed, out)?;
         }
     } else if settlement {
-        alder::exercise(&installed)?;
+        alder::exercise(&installed, out)?;
     } else if crossing {
         crossing::exercise(&installed, out)?;
     } else if camera {
@@ -554,7 +559,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater, --alder-reach, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

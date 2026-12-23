@@ -17,6 +17,8 @@ pub mod math;
 #[cfg(not(alder_display))]
 #[path = "../../src/expedition/mode.rs"]
 mod mode;
+#[cfg(alder_display)]
+mod online;
 #[cfg(not(alder_display))]
 #[path = "../../src/expedition/camp/places.rs"]
 mod places;

@@ -5,6 +5,9 @@ pub(crate) mod alder;
 mod host;
 #[path = "camp/mill.rs"]
 mod mill;
+#[cfg(alder_standalone)]
+#[path = "camp/online.rs"]
+mod online;
 #[path = "camp/panel.rs"]
 mod panel;
 #[path = "camp/places.rs"]
@@ -61,6 +64,8 @@ struct Village {
     script: Option<Plan>,
     record: Option<Plan>,
     host: Option<host::Host>,
+    #[cfg(alder_standalone)]
+    link: Option<crate::online::Link>,
     full: bool,
     #[cfg(alder_standalone)]
     fps: Option<u16>,
@@ -150,6 +155,8 @@ impl Village {
             script: None,
             record: None,
             host: None,
+            #[cfg(alder_standalone)]
+            link: None,
             full: false,
             #[cfg(alder_standalone)]
             fps: crate::lighting::get().fps,
@@ -202,22 +209,48 @@ impl Village {
         self.message = s.into();
         self.ttl = 145;
     }
+    fn connected(&self) -> bool {
+        #[cfg(alder_standalone)]
+        {
+            self.link.is_some()
+        }
+        #[cfg(not(alder_standalone))]
+        {
+            false
+        }
+    }
+    fn watching(&self) -> bool {
+        #[cfg(alder_standalone)]
+        {
+            self.link
+                .as_ref()
+                .is_some_and(|s| s.role == store::session::Role::Observer)
+        }
+        #[cfg(not(alder_standalone))]
+        {
+            false
+        }
+    }
     fn busy(&self) -> bool {
+        #[cfg(alder_standalone)]
+        if let Some(link) = &self.link {
+            return link.busy();
+        }
         self.host.as_ref().is_some_and(|h| h.busy)
     }
-    fn accept(&mut self, p: host::Published) {
-        if p.camp
+    fn install(&mut self, camp: Camp, cursor: u64) {
+        if camp
             .nodes()
             .iter()
             .zip(self.world.nodes())
             .any(|(a, b)| a.remaining != b.remaining)
-            || p.camp.buildings() != self.world.buildings()
+            || camp.buildings() != self.world.buildings()
         {
-            self.props = props::lots(&p.camp);
+            self.props = props::lots(&camp);
         }
         for i in 0..4 {
             let old = self.world.players()[i].at;
-            let new = p.camp.players()[i].at;
+            let new = camp.players()[i].at;
             if old != new {
                 let from = self.actor(i);
                 let delta = alder::position(new) - alder::position(old);
@@ -229,18 +262,24 @@ impl Village {
                 };
             }
         }
-        if self.player().at != p.camp.players()[self.seat].at {
+        if self.player().at != camp.players()[self.seat].at {
             self.target = 0;
         }
-        self.count = p.cursor;
-        self.world = p.camp;
-        if let Some(r) = p.reply.receipts.first() {
+        self.count = cursor;
+        self.world = camp;
+    }
+    fn accept(&mut self, p: host::Published) {
+        self.install(p.camp, p.cursor);
+        self.feedback(p.input, &p.reply);
+    }
+    fn feedback(&mut self, input: Input, reply: &Reply) {
+        if let Some(r) = reply.receipts.first() {
             if !matches!(r.effect, Effect::Moved) {
                 self.poses[r.request.id.0 as usize - 1].work = 21;
                 self.flash(panel::describe(r));
             }
-        } else if !matches!(p.input, Input::Advance(_) | Input::Ack(_)) {
-            self.flash(match p.reply.status {
+        } else if !matches!(input, Input::Advance(_) | Input::Ack(_)) {
+            self.flash(match reply.status {
                 Status::Held | Status::Deferred => "WAITING FOR A REGION",
                 Status::Backpressure => "WAITING FOR RECEIPTS",
                 Status::Updated => "REGION ACTIVE",
@@ -250,8 +289,16 @@ impl Village {
     }
     fn submit(&mut self, input: Input) -> Result<()> {
         if self.busy() {
-            self.flash("SAVING   TRY AGAIN");
+            self.flash(if self.connected() {
+                "ORDER PENDING"
+            } else {
+                "SAVING   TRY AGAIN"
+            });
             return Ok(());
+        }
+        #[cfg(alder_standalone)]
+        if let Some(link) = &mut self.link {
+            return link.send(input);
         }
         if let Some(h) = self.host.as_mut() {
             return h.send(input);
@@ -386,7 +433,12 @@ impl Village {
             }
             return Ok(());
         }
-        self.clock = (self.clock + 1).min(60);
+        if self.watching() {
+            return Ok(());
+        }
+        if !self.connected() {
+            self.clock = (self.clock + 1).min(60);
+        }
         self.ready = self.ready.saturating_sub(1);
         if self.busy() {
             return Ok(());
@@ -493,6 +545,11 @@ impl Screen for Village {
                     Mode::Contact
                 }
             }
+            Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4
+                if self.connected() && !self.watching() =>
+            {
+                self.flash(format!("JOINED AS P{}", self.seat + 1));
+            }
             Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4 => {
                 self.seat = match key {
                     Key::Digit1 => 0,
@@ -510,7 +567,8 @@ impl Screen for Village {
                     p.walk = 0;
                 }
             }
-            _ if self.script.is_some() || self.paused => {}
+            _ if self.script.is_some() || self.paused || self.watching() => {}
+            Key::KeyJ if self.connected() => self.flash("HOST CONTROLS TIME"),
             Key::KeyE | Key::KeyR | Key::KeyT => self.interact(key)?,
             Key::KeyF => self.order(Task::Eat)?,
             Key::KeyB => self.order(Task::Craft(Item::Board))?,
@@ -539,6 +597,8 @@ impl Screen for Village {
         Ok(())
     }
     fn update(&mut self, dt: Duration) -> Result<()> {
+        #[cfg(alder_standalone)]
+        self.poll_link()?;
         if let Some(h) = &mut self.host
             && let Some(p) = h.poll()?
         {
@@ -580,6 +640,15 @@ fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     {
         g.accept(result);
     }
+    #[cfg(alder_standalone)]
+    if let Some(mut link) = g.link.take() {
+        let last = link.finish()?;
+        println!(
+            "{}",
+            serde_json::json!({"role":link.role,"current":last.view()})
+        );
+        return Ok(());
+    }
     if let (Some(path), Some(plan)) = (record, g.record.as_ref()) {
         let bytes = serde_json::to_vec(plan)?;
         let parsed = Plan::read(&bytes).map_err(anyhow::Error::msg)?;
@@ -607,6 +676,16 @@ fn durable(store: Store) -> Result<()> {
 
 pub fn run(args: &[String]) -> Result<()> {
     match args {
+        #[cfg(alder_standalone)]
+        [op, addr, seat] if op == "join" || op == "join-smoke" => {
+            online::join(addr, seat, op == "join-smoke")
+        }
+        #[cfg(alder_standalone)]
+        [op, addr, path, rest @ ..] if op == "host" || op == "host-smoke" => {
+            online::host(addr, path, Some(rest), op == "host-smoke")
+        }
+        #[cfg(alder_standalone)]
+        [op, addr, path] if op == "rehost" => online::host(addr, path, None, false),
         [op] if op == "fair" => {
             print!("{FAIR}");
             Ok(())

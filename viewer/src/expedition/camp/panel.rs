@@ -143,10 +143,28 @@ fn recipes(ui: &mut Hud, g: &Village) {
         }
     }
     for (i, line) in [
-        "WASD MOVE    RIGHT DRAG ORBIT   WHEEL ZOOM",
-        "Q TARGET    E GATHER    F EAT    TAB ITEM",
-        "T GIVE    R TAKE    J WAIT    U WAKE REGION",
-        "1-4 PLAYER   C VIEW    P PAUSE    F3 REGIONS",
+        if g.watching() {
+            "1-4 FOLLOW   RIGHT DRAG ORBIT   WHEEL ZOOM"
+        } else {
+            "WASD MOVE    RIGHT DRAG ORBIT   WHEEL ZOOM"
+        },
+        if g.watching() {
+            "Q TARGET    TAB ITEM    F2 DEPTH"
+        } else {
+            "Q TARGET    E GATHER    F EAT    TAB ITEM"
+        },
+        if g.watching() {
+            "WATCH ONLY   HOST CONTROLS TIME"
+        } else if g.connected() {
+            "T GIVE    R TAKE    U WAKE REGION"
+        } else {
+            "T GIVE    R TAKE    J WAIT    U WAKE REGION"
+        },
+        if g.connected() {
+            "C VIEW    P LOCAL PAUSE    F3 REGIONS"
+        } else {
+            "1-4 PLAYER   C VIEW    P PAUSE    F3 REGIONS"
+        },
         #[cfg(not(alder_standalone))]
         "F1 HUD    F5 LIGHT    F6 BOUNCE    ESC EXIT",
         #[cfg(alder_standalone)]
@@ -180,6 +198,16 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
         "INSPECT"
     } else if g.full {
         "FULL"
+    } else if g.connected() {
+        if g.paused {
+            "LOCAL"
+        } else if g.watching() {
+            "WATCH"
+        } else if g.busy() {
+            "SENDING"
+        } else {
+            "ONLINE"
+        }
     } else if g.busy() {
         "SAVING"
     } else if g.paused {
@@ -260,7 +288,18 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
         return ui;
     }
     ui.veil([544., 640., 736., 52.], 0., 0.89);
-    if g.script.is_some() {
+    if g.watching() && !g.paused {
+        ui.prompt(
+            1247.,
+            654.,
+            &[
+                ("1-4", "FOLLOW"),
+                ("C", "VIEW"),
+                ("F1", "HUD"),
+                ("H", "GUIDE"),
+            ],
+        );
+    } else if g.script.is_some() {
         ui.prompt(
             1247.,
             654.,
@@ -298,6 +337,10 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
         "RECORDING FULL".to_owned()
     } else if g.ttl > 0 {
         g.message.clone()
+    } else if g.paused && g.connected() {
+        "LOCAL PAUSE   HOST STILL RUNNING".to_owned()
+    } else if g.watching() {
+        format!("FOLLOW P{}   INPUT {}", p.id, g.count)
     } else if g.world.pending(p.id).is_some_and(|v| !v.is_empty()) {
         "WAITING   U TO LOAD".to_owned()
     } else if let Some(s) = &g.script {

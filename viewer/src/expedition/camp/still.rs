@@ -17,7 +17,13 @@ fn takes(g: &mut Village, plan: Option<&CameraPlan>, a: &Anchors) -> Result<Vec<
         g.lens(W as f32 / H as f32)
     })
 }
-fn save(mut g: Village, path: &Path, plan: Option<CameraPlan>, input: Option<Plan>) -> Result<()> {
+fn save(
+    mut g: Village,
+    path: &Path,
+    plan: Option<CameraPlan>,
+    input: Option<Plan>,
+    session: Option<Value>,
+) -> Result<()> {
     let plan = plan.as_ref();
     let a = anchors(&g.world);
     let views = takes(&mut g, plan, &a)?;
@@ -44,6 +50,9 @@ fn save(mut g: Village, path: &Path, plan: Option<CameraPlan>, input: Option<Pla
     #[cfg(alder_standalone)]
     {
         v["presentation"]["cutaway"] = json!(g.terrain.cutaway);
+    }
+    if let Some(position) = session {
+        v["session"] = position;
     }
     if let Some(p) = plan {
         p.attach(&mut v, &a);
@@ -119,6 +128,7 @@ fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Re
         Path::new(path),
         shots.map(|s| CameraPlan::read(Path::new(s))).transpose()?,
         Some(plan),
+        None,
     )
 }
 #[cfg(not(alder_standalone))]
@@ -180,6 +190,22 @@ pub fn run(args: &[String]) -> Result<()> {
         [op, count, shots, path, rest @ ..] if op == "shots" => {
             from_plan(count, path, Some(shots), rest)
         }
+        #[cfg(alder_standalone)]
+        [op, addr, path, rest @ ..] if op == "live" && rest.len() <= 1 => {
+            let cameras = rest
+                .first()
+                .map(|s| CameraPlan::read(Path::new(s)))
+                .transpose()?;
+            let snapshot = crate::online::observe(addr)?;
+            let position = json!({"ordinal":snapshot.revision(),"tip":snapshot.tip()});
+            save(
+                Village::new(snapshot.camp().clone(), snapshot.cursor())?,
+                Path::new(path),
+                cameras,
+                None,
+                Some(position),
+            )
+        }
         [op, root, path, rest @ ..] if op == "saved" && rest.len() <= 1 => {
             let s = Store::open(Path::new(root))?;
             let world = s.camp().clone();
@@ -191,6 +217,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 rest.first()
                     .map(|s| CameraPlan::read(Path::new(s)))
                     .transpose()?,
+                None,
                 None,
             )
         }
