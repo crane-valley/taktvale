@@ -135,15 +135,15 @@ function choose(i) {
 function evidence(){
   stop();
   const boundary=visit.frames[current].t;
-  const command=".\\taktvale-bellback.exe --book campaign.tvb "+data.file_blake3_256+
-    " --scene trail.json --route '"+visit.route+"' shot "+boundary+" "+visit.chapter.id+"-"+boundary+".png";
+  const command=".\\taktvale-bellback.exe __PRODUCT_SELECT__ "+data.file_blake3_256+
+    "__SCENE_SELECT__ --route '"+visit.route+"' shot "+boundary+" "+visit.chapter.id+"-"+boundary+".png";
   title("capture","Capture "+visit.chapter.id+" at boundary "+boundary);
   title("shot",command);
   const list=byId("keys");
   list.replaceChildren();
   const rows=[
     ["Rehearsed route",data.route],["Campaign ID",data.outcome.campaign],
-    ["Book BLAKE3-256",data.file_blake3_256],["Delivery history",data.outcome.head],
+    ["__FILE_KIND__ BLAKE3-256",data.file_blake3_256],["Delivery history",data.outcome.head],
     ["Chapter",visit.chapter.id],["Regional anchor",visit.chapter.anchor.region.join(", ")],
     ["World interval",visit.world.first_tick+" – "+visit.world.world_tick],
     ["Final stage",visit.stage],["Final state",visit.state],["Input and event history",visit.trace]

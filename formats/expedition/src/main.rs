@@ -3,21 +3,14 @@ mod book_cli;
 mod check;
 
 use serde_json::{Value, json};
-use std::{
-    env,
-    ffi::OsStr,
-    fs::{self, File},
-    io::{Read, Write},
-    path::Path,
-    process::{self, ExitCode},
-};
+use std::{env, ffi::OsStr, fs::File, io::Read, path::Path, process::ExitCode};
 use taktvale_action::frontier::{
     Journal, MAX_BYTES, Mission,
     compose::{self, Brief},
     crew::Recording,
     world::MAX_WORLD_SAVE,
 };
-use taktvale_expedition::{self as trip, FORMAT, MAX_PRODUCT, Result};
+use taktvale_expedition::{self as trip, FORMAT, MAX_PRODUCT, Result, publish};
 
 fn input(path: &OsStr, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -30,26 +23,6 @@ fn input(path: &OsStr, limit: usize) -> Result<Vec<u8>> {
         return Err("input_limit");
     }
     Ok(bytes)
-}
-
-fn publish(path: &OsStr, bytes: &[u8]) -> Result<()> {
-    let output = Path::new(path);
-    if output.try_exists().map_err(|_| "output_path")? {
-        return Err("output_exists");
-    }
-    let parent = output.parent().ok_or("output_path")?;
-    let stage = parent.join(format!(".trip-{}.tmp", process::id()));
-    if stage == output {
-        return Err("output_path");
-    }
-    let mut f = File::create_new(&stage).map_err(|_| "stage_create")?;
-    let result = f.write_all(bytes).and_then(|()| f.sync_all());
-    drop(f);
-    let published = result
-        .map_err(|_| "stage_write")
-        .and_then(|()| fs::hard_link(&stage, output).map_err(|_| "publish_failed"));
-    fs::remove_file(&stage).map_err(|_| "stage_cleanup")?;
-    published
 }
 
 fn source(kind: &OsStr, path: &OsStr) -> Result<Recording> {

@@ -435,6 +435,11 @@ fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
 }
 
 fn run(args: &[String]) -> Result<Value> {
+    if let [file] = args
+        && road::game::is_game(Path::new(file))
+    {
+        return road::game::launch(Path::new(file), None);
+    }
     if let [task, rest @ ..] = args
         && task == "project"
     {
@@ -453,12 +458,14 @@ fn run(args: &[String]) -> Result<Value> {
     let (mut source, mut scene, mut wind) = (None, None, None);
     let mut project = None;
     let (mut campaign, mut route) = (None, None);
+    let mut bundled = false;
     let mut rest = args;
     while let [flag, value, tail @ ..] = rest {
         match flag.as_str() {
             "--project" if project.is_none() => project = Some(value.as_str()),
             "--campaign" if campaign.is_none() => campaign = Some((value.as_str(), None)),
-            "--book" if campaign.is_none() => {
+            "--book" | "--game" if campaign.is_none() => {
+                bundled = flag == "--game";
                 let (id, next) = tail
                     .split_first()
                     .context("Missing campaign product identity")?;
@@ -500,7 +507,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -508,7 +515,7 @@ fn run(args: &[String]) -> Result<Value> {
     );
     ensure!(
         campaign.is_some() == route.is_some(),
-        "Use --campaign DIR or --book FILE ID with --route CHAPTER[,CHAPTER...]"
+        "Use --campaign DIR, --book FILE ID or --game FILE ID with --route CHAPTER[,CHAPTER...]"
     );
     ensure!(
         campaign.is_none() || (project.is_none() && source.is_none()),
@@ -529,6 +536,8 @@ fn run(args: &[String]) -> Result<Value> {
     let (take, scene, weather) = if let (Some((file, id)), Some(path)) = (campaign, route) {
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
         let (take, scene, info) = match (id, scene) {
+            (Some(id), None) if bundled => road::game::capture(Path::new(file), id, path)?,
+            _ if bundled => bail!("A .tvg file supplies its own scene"),
             (None, None) => road::draft::open(Path::new(file), path)?,
             (Some(id), Some(p)) => road::draft::product(Path::new(file), id, Path::new(p), path)?,
             (Some(_), None) => bail!("A campaign product needs --scene FILE for capture"),

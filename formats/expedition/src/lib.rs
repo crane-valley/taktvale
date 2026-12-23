@@ -1,10 +1,13 @@
 //! A verified four-seat expedition shared by the headless runner and Windows player.
 pub mod book;
+pub mod game;
 mod mission;
+mod output;
 mod record;
 mod terrain;
 mod turns;
 
+pub use output::publish;
 use record::{Reader, hash_bytes};
 use taktvale_action::{
     frontier::{

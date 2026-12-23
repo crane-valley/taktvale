@@ -74,6 +74,36 @@ file. Substitute the actual journey folder and attempt name.
 .\taktvale-bellback.exe road play @game NewRoute --from .\Journey-123-456\attempt-01-first\progress.json --scene trail.json
 ```
 
+## Give a friend a game
+
+With a campaign book kit, make a game from one editable outline in
+PowerShell. In a writable copy of this folder, choose fresh names.
+
+```powershell
+.\taktvale-expedition.exe book valley Plan.json
+if ($LASTEXITCODE) { throw "Choose a new outline file" }
+# Edit Plan.json before the next step.
+$p = '.\taktvale-bellback.exe'
+$result = & $p road build Plan.json game.tvg | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check the structure and failed paths" }
+$id = $result.game.file_blake3_256
+& $p road inspect --game game.tvg $id
+& $p road open game.tvg $id
+```
+
+The default expedition scene travels with the game. Add
+`--scene FILE` to **build** to supply a compatible scene of your own.
+You can drop your own trusted `.tvg` file on the player. Leave normally
+and open it again to resume. The newest closed trip sits in a numbered
+folder under `Trips-<campaign ID>` beside the file. Completing the game
+lets you start again without erasing the previous trip.
+
+Recipients need a compatible player. Share the game file and send
+its full BLAKE3-256 ID by a trusted channel. The recipient should use
+`road open game.tvg $id` with that ID. Dropping a file alone cannot
+authenticate it. Keep your own outline for edits. Leave `Start.cmd`
+for the game supplied with this kit.
+
 ## Read the field atlas
 
 For a kit with `campaign.tvb`, run these commands in a new PowerShell

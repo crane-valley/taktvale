@@ -12,6 +12,8 @@ couriers to relight the ferry lamps. They can salvage the flooded landing
 or recover signal glass in the crags. Only the second route opens the
 sea gate. The [offline tool](../formats/expedition/CAMPAIGN.md#from-an-outline-to-play)
 can make an editable project and a playable book from the same outline.
+To test the outline and send the game in one step, use
+[road build](portable-games.md#make-the-game) with a compatible player.
 
 1. Call `taktvale_frontier_campaign_outline` with `{}`. Keep
    `campaign_outline`, including its catalog ID. [Join the pages](mcp.md)
