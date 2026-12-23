@@ -1,5 +1,6 @@
 use super::*;
 mod crew;
+mod refit;
 use taktvale_action::camp::{brief::Brief, store::Store};
 
 struct Trip {

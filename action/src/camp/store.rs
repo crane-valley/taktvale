@@ -231,10 +231,20 @@ impl Store {
         let f: Frame<Image> = codec::decode(Kind::Transfer, &data)?;
         Self::init(new_root, f.at, f.link, f.item)
     }
-    pub fn export(&self, new_file: &Path) -> io::Result<()> {
+    /// The same validated transfer bytes as a file export.
+    pub fn transfer(&self) -> io::Result<Vec<u8>> {
         self.check()?;
-        let bytes = codec::encode(Kind::Transfer, self.at, self.tip, &self.image)?;
-        files::export(&self.files, new_file, &bytes)
+        codec::encode(Kind::Transfer, self.at, self.tip, &self.image)
+    }
+    pub fn export(&self, new_file: &Path) -> io::Result<()> {
+        files::export(&self.files, new_file, &self.transfer()?)
+    }
+    /// Reserve a new directory for a derived product while this writer holds
+    /// the source lock. A product can never be placed inside its source.
+    pub fn create_export_directory(&self, path: &Path) -> io::Result<()> {
+        self.check()?;
+        self.files.outside(path)?;
+        std::fs::create_dir(path)
     }
     pub fn camp(&self) -> &Camp {
         &self.image.camp

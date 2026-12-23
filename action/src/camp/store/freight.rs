@@ -1,6 +1,7 @@
 //! A closed settlement supplies one expedition. Only a final, replayed
 //! delivery can change the storehouse, and only at its original revision.
 use super::{Hash, Pending, Store, codec, image::Event, invalid, io};
+use crate::camp::brief::{Blocked, Extension};
 use crate::camp::{Camp, Id, Mode, Reply, STORAGE, Stock, Structure, chunk, weight};
 use crate::frontier::{
     Supplies,
@@ -84,6 +85,17 @@ pub struct Delivery {
 impl Delivery {
     pub fn report(&self) -> &Value {
         &self.report
+    }
+    /// Check construction against the verified arrival, without granting a way
+    /// to publish it before the voyage has actually delivered the cargo.
+    pub fn preview_extension(&self, spec: &Extension) -> std::result::Result<Value, Blocked> {
+        let preview = super::construction::Preview::build(
+            &self.change.next,
+            self.at + 1,
+            self.change.tip,
+            spec,
+        )?;
+        Ok(preview.report)
     }
 }
 

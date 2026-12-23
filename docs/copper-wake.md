@@ -21,6 +21,57 @@ inputs. A person may find another way through.
 [Build a lodge after the voyage](village-extension.md) to test both returns.
 Preview the next three fires against the pier and see who runs out of stone.
 
+## Choose the next voyage from a saved village
+
+[The Kiln Tide](../action/examples/kiln-tide.json) starts with three
+timber and two fruit from an existing storehouse. Four builders cross
+a new valley. Burn wood at Bent Hook and send the crew to gather
+windfalls or haul stone. See the [playable example](passage-kit.md#leave-again-from-your-own-village)
+for the launcher and the commands that turn a shortage into a second trip.
+Use `--scene viewer/bellback/examples/kiln-tide.json` for the
+[landmarks and cameras](../viewer/bellback/examples/kiln-tide.json) at
+Bent Hook. The forge starts the mill and the fire lights the beacon.
+Capture `current` and `stones` on the `kiln` chapter.
+
+```text
+road refit WORLD STOREHOUSE_ID OUTLINE [--scene FILE] [--goal EXTENSION]
+    [--publish PREVIEW_ID NEW_PORT | --depart NEW_PORT]
+```
+
+Close any active host. Choose a building ID from `taktvale-camp inspect`.
+Omit the last option for a preview. The engine checks the outline,
+validates the scene, verifies that the storehouse can supply the depot
+and checks return capacity on every guided route. An unavailable
+load reports the current stock, the requested counts and the shortfall
+in village item order. The village and any previous trips stay intact.
+
+With `--goal`, the engine additionally replays each path from its
+actual dispatch. It checks the delivery, then simulates the proposed
+construction from that arrival using the same planner and input log
+as [camp extend](village-extension.md). This costs more than the
+chapter survey. One feasible ending is enough for the building goal.
+All routes must still pass the guide and capacity checks.
+
+| Result | Meaning |
+| --- | --- |
+| `paths[].arrival` | Replay-checked cargo and expected settlement tips for this guided route |
+| `paths[].goal` | The projected extension ID, tip, buildings and input count, or the first blocked step |
+| `recommended` | Feasible path with earliest arrival by 64-bit world tick, in survey order on ties |
+| `preview_id` | BLAKE3-256 over the versioned preview including the exported world, raw outline, optional goal and cooked game identities |
+| `ok: false` | No port written. Inspect `issue` or a failed path and retry. Exit code 3. |
+
+Use `--publish` to verify an earlier preview. A stale ID fails before
+output. Use `--depart` for a single invocation against the current locked
+world, as the Windows launcher does. Both require an unused directory
+outside the source. A port contains the same three files as an outfitted
+game, with `game.id` written last. Keep an interrupted directory for
+diagnosis and choose a new name on retry.
+
+The projection cannot grant cargo. Play with `road passage` to earn it.
+Compare the actual receipt with the preview before using its extension
+ID. When actions or stock differ, preview the construction again against
+the returned village. A branch never merges back into the original.
+
 ## Build a playable kit
 
 On Windows x64, use the [native build setup](campaign-kits.md) with the

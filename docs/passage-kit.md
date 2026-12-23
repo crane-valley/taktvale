@@ -141,10 +141,87 @@ first extra fire. Inspect the shortage on stderr. The preview leaves
 the original stock unchanged. Custom kits can supply their own
 extension files and use the same commands.
 
+## Leave again from your own village
+
+Finish Copper Wake through Start or Crew. Close the village and run
+`Second voyage.cmd`. **The Kiln Tide** starts at the pier in your
+current save. Keep at least three timber and two fruit in storage.
+Cross Bent Hook to fire a kiln, then choose an orchard or the salt pan.
+The orchard brings fruit home sooner. The salt pan has stone for more
+hearths.
+
+The first launch makes `TidePort`. Continue through the same launcher.
+The new voyage uses `Tide` and eventually opens `Tide/Home/Village`.
+Start still opens the first village. These copies can change independently.
+The numbered guides use their own saves. They do not unlock a second
+departure from Start.
+
+To host the second voyage with guests, first prepare the new port with
+the launcher and leave the board. Run the [headless crew](#headless-crew)
+commands with `TidePort` and `Tide` in place of `Port` and `Pair`. Use
+`kiln` for the first chapter, then `orchard` or `scree`. Omit
+`--guide`, `--until` and `--fast` for window controls.
+
+### Choose a route for a building project
+
+Run `Guide 1.cmd` once and close the village. Keep the PowerShell
+function `Add-VillageProject` from the previous example. The first
+command builds the lodge and uses the last two stone. The next steps
+test a second expedition against the fires before creating a new port.
+
+```powershell
+$game = '.\taktvale-bellback.exe'
+Add-VillageProject 'Guide 1/Home/Village' Source/quay-lodge.json Wood
+$trip = @('road', 'refit', 'Wood', '10000', 'Source/kiln-tide.json',
+          '--scene', 'Source/kiln-scene.json', '--goal', 'Source/quay-fires.json')
+$plan = & $game @trip | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Check the load and the building plan' }
+$plan.paths | Select-Object path, world_tick, goal
+& $game @trip --publish $plan.preview_id StonePort
+if ($LASTEXITCODE) { throw 'Preview again and use a new destination' }
+& $game road passage --port StonePort Run --guide $plan.recommended
+if ($LASTEXITCODE) { throw 'Check the returned cargo' }
+Add-VillageProject Run/Home/Village Source/quay-fires.json Bonfire
+.\taktvale-alder.exe --fps 30 --light dusk resume Bonfire
+```
+
+After the orchard, the second hearth lacks one stone. After the salt
+pan, all three fit. The guided return and the 26 construction inputs
+leave six timber, one stone and six fruit in storage. Try changing
+the orchard's bounty to four stone and preview again. Both routes
+should now work. The earlier arrival wins.
+
+Bent Hook has two beacons of progress. The forge sets the mill turning.
+The campfire lights the tower across the river. Capture the guided
+chapter from the port you just made, even after the party has returned.
+Use a fresh PNG name for each shot.
+
+```powershell
+$id = (Get-Content -Raw StonePort/game.id).Trim()
+& $game --game StonePort/game.tvg $id --route kiln shot current Crossing.png
+& $game --game StonePort/game.tvg $id --route kiln shot stones Beacon.png
+```
+
+To change the light or the cameras, edit `Source/kiln-scene.json`
+and repeat the preview and publish steps with a new port name.
+The previous game file keeps the original view.
+
+To resume a guide on the second leg, use the remaining chapters only.
+For example, pause in the salt pan in a fresh save. The board reports
+`held_at` 2071 and selects `scree`. Passing `kiln,scree` a second time
+would ask for a chapter the crew already completed.
+
+```powershell
+& $game road passage --port StonePort Rest --guide kiln,scree --stop 2071
+$pause = & $game road passage --port StonePort Rest --status | ConvertFrom-Json
+$pause.board
+& $game road passage --port StonePort Rest --guide $pause.board.selected
+```
+
 ## Try a change
 
-The three files in `Source` describe the settlement, the branching
-hunt and its presentation. In Copper Wake change the grove bounty
+In `Source`, `settlement.json`, `route.json` and `scene.json` describe
+the settlement, the first hunt and its presentation. In Copper Wake change the grove bounty
 in `route.json` from eight timber to ten. Run `Try edits.cmd`.
 It checks the guided routes and starts a fresh copy. Use the new
 `Edit-*/Resume.cmd` to continue that copy. The original Start and

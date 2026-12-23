@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "catalog": "51741b305625a5ed447771bc80f877dcd49c5b9cfd64a1c41624ba4f3d54a290",
+  "title": "The Kiln Tide",
+  "depot": {"timber": 3, "stone": 0, "berries": 2},
+  "valleys": [
+    {
+      "id": "bent-hook",
+      "river_z": 4,
+      "half_width": 4,
+      "chill_ticks": 40,
+      "hills": [
+        {"at": [26, -16], "radius": 16, "rise_cm": 355},
+        {"at": [16, -5], "radius": 12, "rise_cm": 155},
+        {"at": [5, 7], "radius": 10, "rise_cm": -80},
+        {"at": [-8, 15], "radius": 14, "rise_cm": 265},
+        {"at": [-17, 24], "radius": 13, "rise_cm": 280}
+      ],
+      "props": [
+        {"kind": "pine", "at": [42,-10]},
+        {"kind": "pine", "at": [36,-22]},
+        {"kind": "maple", "at": [32,-4]},
+        {"kind": "lantern", "at": [27,-20]},
+        {"kind": "boulder", "at": [23,-11]},
+        {"kind": "pine", "at": [19,-22]},
+        {"kind": "maple", "at": [17,-6]},
+        {"kind": "boulder", "at": [12,-18]},
+        {"kind": "lantern", "at": [6,-11]},
+        {"kind": "lantern", "at": [12,0]},
+        {"kind": "boulder", "at": [1,-6]},
+        {"kind": "pine", "at": [-7,-10]},
+        {"kind": "maple", "at": [-11,-4]},
+        {"kind": "pine", "at": [-19,1]},
+        {"kind": "lantern", "at": [0,12]},
+        {"kind": "boulder", "at": [7,15]},
+        {"kind": "lantern", "at": [-7,20]},
+        {"kind": "pine", "at": [-13,12]},
+        {"kind": "boulder", "at": [-15,24]},
+        {"kind": "maple", "at": [-22,25]}
+      ],
+      "sites": [
+        {"id": "cedar", "kind": "timber", "at": [32,-15]},
+        {"id": "flint", "kind": "stone", "at": [28,-9]},
+        {"id": "spruce", "kind": "timber", "at": [22,-17]},
+        {"id": "chalk", "kind": "stone", "at": [17,-13]},
+        {"id": "berry", "kind": "berries", "at": [11,-9]},
+        {"id": "kiln", "kind": "forge", "at": [8,-5]},
+        {"id": "pile", "kind": "post", "at": [6,3]},
+        {"id": "drying-rack", "kind": "hearth", "at": [-5,14]},
+        {"id": "capstan", "kind": "post", "at": [-18,18]},
+        {"id": "salt-pan", "kind": "den", "at": [-44,19]},
+        {"id": "light", "kind": "beacon", "at": [-5,-4]}
+      ],
+      "party": [
+        {"at": [39,-15], "via": ["cedar","kiln","pile"]},
+        {"at": [38,-9], "via": ["flint","kiln","pile"]},
+        {"at": [36,-17], "via": ["spruce","pile","drying-rack"]},
+        {"at": [34,-11], "via": ["chalk","berry","pile","drying-rack"]}
+      ],
+      "together": ["capstan"]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "kiln", "title": "Fire the kiln at Bent Hook",
+      "map": "spark", "valley": "bent-hook", "seed": 4121, "health": 680,
+      "fare": {"timber": 1, "stone": 0, "berries": 1},
+      "pack": {"timber": 1, "stone": 0, "berries": 0},
+      "bounty": {"timber": 1, "stone": 2, "berries": 0},
+      "next": ["orchard", "scree"]
+    },
+    {
+      "id": "orchard", "title": "Gather the last windfalls",
+      "map": "ford", "seed": 3089, "health": 850, "travel_ticks": 180,
+      "pack": {"timber": 2, "stone": 0, "berries": 1},
+      "bounty": {"timber": 2, "stone": 1, "berries": 8},
+      "next": []
+    },
+    {
+      "id": "scree", "title": "Haul stone from the salt pan",
+      "map": "quarry", "valley": "bent-hook", "seed": 4121, "health": 1480,
+      "travel_ticks": 690,
+      "pack": {"timber": 1, "stone": 2, "berries": 1},
+      "bounty": {"timber": 0, "stone": 7, "berries": 1},
+      "shift": {"at_hp": 820, "cycle": ["ripple", "sweep", "crash", "sweep"]},
+      "next": []
+    }
+  ]
+}

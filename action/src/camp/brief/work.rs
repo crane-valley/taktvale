@@ -271,7 +271,7 @@ impl Crew {
 }
 
 impl Extension {
-    pub(in crate::camp) fn expand(self, base: &Camp) -> Result<Addition, Blocked> {
+    pub(in crate::camp) fn expand(&self, base: &Camp) -> Result<Addition, Blocked> {
         for order in base.progress() {
             if order.waiting != 0 || order.highest != order.acknowledged {
                 return Err(Blocked::OrdersPending {
