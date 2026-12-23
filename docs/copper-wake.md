@@ -18,6 +18,29 @@ both final chapters to one timber, one stone and one berry. Both guides
 now freeze before building a hearth. This is a test of those routes and
 inputs. A person may find another way through.
 
+## Build a playable kit
+
+On Windows x64, use the [native build setup](campaign-kits.md) with the
+pinned toolchain and Windows SDK. Run this from the repository root.
+
+```powershell
+cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --copper-wake "Copper Wake"
+```
+
+Extract the archive in `Copper Wake/dist` and follow the
+[play and editing guide](passage-kit.md). The builder checks the
+extraction, replays the included guide routes and reopens each
+returned settlement. To package a different world, replace
+`--copper-wake "Copper Wake"` with
+`--passage BRIEF STOREHOUSE_NAME OUTLINE --scene SCENE NEW_DIRECTORY`.
+Use the storehouse label from the brief. The launchers use the
+packaged game, leaving an editable copy of each plan in `Source`.
+
+For a headless build with the Bellback executable, use
+`road outfit action/examples/copper-quay.json pier action/examples/copper-wake.json Port`.
+The default scene is the same trail. Use `road passage --port Port Trip
+--guide ferry,cliff`, then inspect `Trip/Home/Village` with the camp tool.
+
 ## Sail and return
 
 Start in the repository root with [the pinned tools](development.md).

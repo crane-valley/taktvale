@@ -10,7 +10,7 @@ use std::{
 
 const MAX_ENTRIES: u32 = 4096;
 
-fn local(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(super) fn local(path: &Path) -> Result<Option<fs::Metadata>> {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -28,6 +28,7 @@ fn local(path: &Path) -> Result<Option<fs::Metadata>> {
     Ok(Some(meta))
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 pub(super) fn next<'a>(file: &Path, book: &'a Book) -> Result<(Road<'a>, PathBuf)> {
     let root = file
         .parent()
@@ -38,11 +39,22 @@ pub(super) fn next<'a>(file: &Path, book: &'a Book) -> Result<(Road<'a>, PathBuf
     } else {
         fs::create_dir(&root).context("Choose a writable folder beside the game")?;
     }
+    let (mut road, slot) = restore(&root, book)?;
+    let out = slot.context("Archive this set of journeys")?;
+    if road.choice().is_none() {
+        road = files::open(book, None, None)?;
+    }
+    Ok((road, out))
+}
+
+pub(super) fn restore<'a>(root: &Path, book: &'a Book) -> Result<(Road<'a>, Option<PathBuf>)> {
     let mut latest = None;
     let mut highest = 0u32;
-    for (index, entry) in fs::read_dir(&root)?.enumerate() {
+    let mut count = 0;
+    for entry in fs::read_dir(root)? {
+        count += 1;
         ensure!(
-            index < (MAX_ENTRIES - 1) as usize,
+            count < MAX_ENTRIES,
             "Archive old journeys before starting another"
         );
         let entry = entry?;
@@ -65,8 +77,8 @@ pub(super) fn next<'a>(file: &Path, book: &'a Book) -> Result<(Road<'a>, PathBuf
             latest = latest.max(Some((serial, path)));
         }
     }
-    ensure!(highest < 9999, "Archive this set of journeys");
-    let out = root.join(format!("Trip-{:04}", highest + 1));
+    let out = (highest < 9999 && count < MAX_ENTRIES - 1)
+        .then(|| root.join(format!("Trip-{:04}", highest + 1)));
     let mut prior = None;
     if let Some((_, dir)) = &latest {
         for name in ["active.json", "progress.json"] {
@@ -76,10 +88,7 @@ pub(super) fn next<'a>(file: &Path, book: &'a Book) -> Result<(Road<'a>, PathBuf
         }
         prior = Some(dir.as_path());
     }
-    let mut road =
+    let road =
         files::open(book, None, prior).context("Cannot restore the most recent closed journey")?;
-    if road.choice().is_none() {
-        road = files::open(book, None, None)?;
-    }
     Ok((road, out))
 }
