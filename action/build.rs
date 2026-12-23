@@ -80,6 +80,7 @@ fn main() {
         "src/party/client.rs",
         "src/hunt.rs",
         "src/hunt/control.rs",
+        "src/hunt/phases.rs",
         "src/hunt/guardian.rs",
         "src/hunt/bellback.physics.json",
         "../physics/compound/Cargo.toml",

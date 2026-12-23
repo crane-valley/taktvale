@@ -148,7 +148,7 @@ impl Mission {
         .map_err(|e| e.code())
     }
     pub(super) fn prepare(&mut self) -> Result<()> {
-        if !matches!(self.rules, 1 | 2) {
+        if !matches!(self.rules, 1..=3) {
             return Err("mission_version");
         }
         match (self.format, &self.deployment) {

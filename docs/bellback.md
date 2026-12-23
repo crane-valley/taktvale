@@ -41,17 +41,18 @@ returns exit 3. All five operations are local and read-only.
 
 ## Simulation contract
 
-Use format 1, content 1 and rules 2 for a new encounter. Rules 1 preserve
-existing sessions and recordings. Rules 2 include a versioned
-[compound obstacle](bellback-collision.md) on the host. The script digest
-covers the rules, attack paths and timing. Every participant must agree
+Use format 1 and content 1. Choose rules 2 for a fixed sequence or
+[rules 3](guardian-phases.md) for attack cycles that change with HP.
+Both use the versioned [compound obstacle](bellback-collision.md) on the
+host. Rules 1 preserve the original movement. The script digest covers
+the rules, phase plan, attack paths and timing. Every participant must agree
 on that digest. Visual assets, frame rate and time measurements have no
 vote in combat. The existing 2D proofs do not cover this 3D extension.
 
 Four controlled capsules share the Phase 4 integer motion and static bounds.
 Use slots 0 through 3 and a single large opponent in slot 4. The floor is
 level. The arena has four walls. Players can pass through each other.
-In rules 2 the chest, carapace and head obstruct player movement.
+In rules 2 and 3 the chest, carapace and head obstruct player movement.
 A tick is 1/60 s. Distances use 4,096 units per metre. Resolve a complete
 command vector or reject the tick before committing state.
 
@@ -59,13 +60,13 @@ command vector or reject the tick before committing state.
    A disconnected seat has neutral input. Its body remains vulnerable and
    retains its previous health, action, participation and reward counter.
 2. Choose the nearest standing player by horizontal distance, then slot.
-   Rules 1 measure from the body centre. Rules 2 use the shorter distance
+   Rules 1 measure from the body centre. Rules 2 and 3 use the shorter distance
    from the centre or the current crown.
    The creature can walk while looking for a target. Lock its direction and
-   ground mark at the beginning of each wind-up. Alternate authored moves.
+   ground mark and select the move at the beginning of each wind-up.
 3. Step all standing players once. Dodge, attack and jump have separate
    admission rules. A sword swing locks its aim at the start. Capsule motion
-   uses the integer controller and, under rules 2, the posed guardian.
+   uses the integer controller and, under rules 2 and 3, the posed guardian.
    A turn or lowering of the head can push a stationary fighter.
 4. Sample the authored attack paths after movement. Resolve all overlaps
    against the same living targets before applying aggregate damage. Include

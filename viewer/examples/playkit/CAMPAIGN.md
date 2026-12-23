@@ -90,6 +90,30 @@ Use new output names for every capture. The route runs from the beginning
 and carries forward supplies before showing the last named chapter.
 The starter stays independent of your installed campaign.
 
+## Film a new attack cycle
+
+In High Water, the final guardian saves its shockwave until phase one.
+Run the following in the kit directory using a fresh destination.
+
+```powershell
+$p = '.\taktvale-bellback.exe'
+& $p road new '../High Water' --phases
+& $p road check '../High Water'
+$last = @('--campaign', '../High Water', '--route', 'wharf,cedars,lighthouse')
+& $p @last plan
+& $p @last inspect rising-water
+& $p @last shot breakwater '../Breakwater.png'
+& $p @last clip '../High Water/rising-water.json' '../Waves'
+& $p clip-check '../Waves'
+```
+
+Look for the lighthouse mission's `boss.phases` in `campaign.json`.
+Each number in a cycle selects a move starting at zero. The guardian
+checks HP when it starts an attack. A hit during the wind-up leaves the
+current attack intact. A large hit can skip a phase and its shot.
+Match the first `cycle` to the camera or change its `shift` in
+`scene.json` to follow a different move.
+
 ## Edit a copy
 
 ```powershell

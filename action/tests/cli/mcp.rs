@@ -630,6 +630,59 @@ fn hunt_explains_the_same_windows_in_both_interfaces() {
 }
 
 #[test]
+fn hunt_reports_each_committed_phase_through_both_interfaces() {
+    let mut c = Client::ready(&[], None);
+    let mut scene = c.call("hunt_sample", json!({}))["encounter"].clone();
+    scene["rules"] = json!(3);
+    scene["boss"]["phases"] = json!({
+        "opening":[0,1], "shifts":[{"at_hp":1800,"cycle":[2,0,1]},{"at_hp":800,"cycle":[1,2,1]}]
+    });
+    let schema = c.call("hunt_schema", json!({}));
+    assert_eq!(
+        schema["schema"]["properties"]["boss"]["properties"]["phases"]["properties"]["shifts"]["maxItems"],
+        4
+    );
+    let run = invoke(&["hunt", "run"], scene.to_string().as_bytes(), 0);
+    assert_eq!(c.call("hunt_run", json!({"encounter":scene})), run);
+    assert_eq!(run["summary"]["first_defeat"], 2216);
+    for (phase, tick, hp, slot, kind) in [
+        (0, 52, 2600, 0, "sweep"),
+        (1, 657, 1719, 2, "ripple"),
+        (2, 1550, 741, 1, "crash"),
+    ] {
+        let row = &run["summary"]["phases"][phase];
+        assert_eq!(row["first_tick"], tick);
+        assert_eq!(row["phase"], phase);
+        assert_eq!(row["first_slot"], slot);
+        let inspect = c.call("hunt_inspect", json!({"encounter":scene,"tick":tick}));
+        assert_eq!(
+            inspect,
+            invoke(
+                &["hunt", "inspect", &tick.to_string()],
+                scene.to_string().as_bytes(),
+                0
+            )
+        );
+        assert_eq!(inspect["before"]["boss"]["hp"], hp);
+        assert_eq!(
+            inspect["after"]["boss"]["rotation"],
+            json!({"phase":phase,"turn":0,"since":tick,"entry_hp":hp})
+        );
+        assert_eq!(inspect["move"]["kind"], kind);
+    }
+    let profile = c.call("hunt_profile", json!({"encounter":scene}));
+    assert_eq!(profile["matches"], true);
+    assert_eq!(profile["trace"], run["trace"]);
+    scene["boss"]["phases"]["shifts"][0]["cycle"][0] = json!(3);
+    let failure = c.call("hunt_run", json!({"encounter":scene}));
+    assert_eq!(failure["error"]["code"], "invalid_move_cycle");
+    assert_eq!(
+        failure,
+        invoke(&["hunt", "run"], scene.to_string().as_bytes(), 2)
+    );
+}
+
+#[test]
 fn camp_replays_the_same_border_and_retries_through_both_interfaces() {
     let mut c = Client::ready(&[], None);
     for op in ["schema", "sample"] {

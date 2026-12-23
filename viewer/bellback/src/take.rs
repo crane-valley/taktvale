@@ -33,6 +33,10 @@ pub enum Event {
     Sweep,
     Crash,
     Ripple,
+    PhaseOne,
+    PhaseTwo,
+    PhaseThree,
+    PhaseFour,
     Hurt,
     Defeat,
     Last,
@@ -113,6 +117,15 @@ impl Route {
     }
 }
 
+#[derive(Debug, Serialize)]
+pub struct PhaseStart {
+    pub phase: u8,
+    pub boundary: u32,
+    pub entry_hp: u32,
+    pub slot: u32,
+    pub kind: hunt::Pattern,
+}
+
 #[derive(Default, Debug, Serialize)]
 pub struct Marks {
     #[serde(skip)]
@@ -129,11 +142,20 @@ pub struct Marks {
     pub last: Option<u32>,
     #[serde(skip)]
     pub attacks: [Option<u32>; 3],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<PhaseStart>,
     #[serde(skip)]
     pub subjects: Vec<(Event, u8)>,
 }
 
 impl Marks {
+    fn phase(&self, phase: u8) -> Option<u32> {
+        self.phases
+            .iter()
+            .find(|p| p.phase == phase)
+            .map(|p| p.boundary)
+    }
+
     pub fn at(&self, event: Event) -> Option<u32> {
         match event {
             Event::Departure => self.route.as_ref().map(|_| 0),
@@ -153,6 +175,10 @@ impl Marks {
             Event::Sweep => self.attacks[0],
             Event::Crash => self.attacks[1],
             Event::Ripple => self.attacks[2],
+            Event::PhaseOne => self.phase(1),
+            Event::PhaseTwo => self.phase(2),
+            Event::PhaseThree => self.phase(3),
+            Event::PhaseFour => self.phase(4),
             Event::Hurt => self.hurt,
             Event::Defeat => self.defeat,
             Event::Last => self.last,
@@ -168,6 +194,17 @@ impl Marks {
             && (state.boss.hp > 0 || e.defeat)
         {
             let action = h.pattern(cast.index);
+            if let Some(rotation) = state.boss.rotation
+                && state.tick == rotation.since + 1
+            {
+                self.phases.push(PhaseStart {
+                    phase: rotation.phase,
+                    boundary: t,
+                    entry_hp: rotation.entry_hp,
+                    slot: cast.index,
+                    kind: action.kind,
+                });
+            }
             if state.tick == cast.start + u32::from(action.windup) + 1 {
                 let lane = match action.kind {
                     hunt::Pattern::Sweep => 0,

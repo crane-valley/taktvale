@@ -54,7 +54,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_camp_sample`, `taktvale_camp_schema` | Get the [Alder Reach](alder-reach.md) map, recipes, operation sequence and limits. |
 | `taktvale_camp_run`, `taktvale_camp_inspect` | Optional `plan` selects an in-memory replay. Inspect requires a zero-based input `index`. Check receipts, region ownership, inventory and material balance. |
 | `taktvale_hunt_sample`, `taktvale_hunt_schema` | Read the [Bellback encounter](bellback.md) and its attack paths. |
-| `taktvale_hunt_run`, `taktvale_hunt_profile` | Omit `encounter` for the example. Profile compares two traces and lists up to 16 slow ticks. |
+| `taktvale_hunt_run`, `taktvale_hunt_profile` | Omit `encounter` for the example. A [phase plan](guardian-phases.md) adds per-phase move counts. Profile compares two traces and lists up to 16 slow ticks. |
 | `taktvale_hunt_inspect` | Supply `tick` and optionally `encounter`. Check animation samples, candidates, accepted strikes and rewards. |
 | `taktvale_room3_sample`, `taktvale_room3_schema` | Get the [Lantern Tor](lantern-tor.md) scene and field limits. |
 | `taktvale_room3_place` | [Translate and replay a room](lantern-tor.md#place-a-room-in-the-world). Set absolute integer spawn `x`, `y`, `z` in 1/4096 m. Optional `first_tick` is an unsigned decimal string, default `"0"`. Omit `scene` for Lantern Tor. |

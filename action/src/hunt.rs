@@ -2,13 +2,15 @@
 mod control;
 mod data;
 pub mod guardian;
+mod phases;
+pub use phases::{MAX_CYCLE, MAX_SHIFTS, PhasePlan, Rotation, Shift};
 mod strike;
 mod transcript;
 use crate::space3::{Body, Input, METRE, Point, Solid, Space};
 pub use data::*;
 use serde::{Deserialize, Serialize};
 pub use strike::{Sample, Zones};
-pub use transcript::{Summary, Transcript};
+pub use transcript::{PhaseCount, Summary, Transcript};
 
 pub const PLAYERS: usize = 4;
 pub const ADVERSARY: u8 = 4;
@@ -27,6 +29,9 @@ pub enum Error {
     Version,
     Ticks,
     Creature,
+    PhaseRules,
+    PhaseThreshold,
+    Cycle,
     Weapon,
     Schedule,
     Input,
@@ -41,6 +46,9 @@ impl Error {
             Self::Version => "hunt_version",
             Self::Ticks => "hunt_ticks",
             Self::Creature => "invalid_creature",
+            Self::PhaseRules => "hunt_phase_rules",
+            Self::PhaseThreshold => "invalid_phase_thresholds",
+            Self::Cycle => "invalid_move_cycle",
             Self::Weapon => "invalid_weapon",
             Self::Schedule => "invalid_schedule",
             Self::Input => "invalid_input",
@@ -121,6 +129,7 @@ pub struct Member {
 #[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq)]
 pub struct Cast {
     pub start: u32,
+    /// Move lookup key. Rules 1 and 2 use the cast ordinal, rules 3 a slot.
     pub index: u32,
     pub mark: Point,
     pub hit: u8,
@@ -133,7 +142,10 @@ pub struct Boss {
     pub aim: Aim,
     pub cast: Option<Cast>,
     pub next: u32,
+    /// Total casts started in this round, including the active cast.
     pub pattern: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<Rotation>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq)]
 pub struct State {
@@ -297,6 +309,7 @@ impl Hunt {
             cast: None,
             next: tick + u32::from(script.boss.approach),
             pattern: 0,
+            rotation: None,
         }
     }
     pub fn read(bytes: &[u8]) -> Result<Self, Error> {

@@ -1,4 +1,4 @@
-use super::{Command, Error, PLAYERS};
+use super::{Command, Error, PLAYERS, PhasePlan};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -50,6 +50,12 @@ pub struct Creature {
     pub pace: i64,
     pub approach: u16,
     pub moves: Vec<Move>,
+    #[serde(
+        default,
+        deserialize_with = "PhasePlan::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub phases: Option<PhasePlan>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -154,7 +160,7 @@ impl Script {
         Ok(spec)
     }
     pub(super) fn prepare(&mut self) -> Result<(), Error> {
-        if !matches!((self.format, self.rules, self.content), (1, 1 | 2, 1)) {
+        if !matches!((self.format, self.rules, self.content), (1, 1..=3, 1)) {
             return Err(Error::Version);
         }
         if !(1..=MAX_TICKS).contains(&self.ticks) {
@@ -168,6 +174,11 @@ impl Script {
             || !c.moves.iter().all(|m| m.valid())
         {
             return Err(Error::Creature);
+        }
+        match (&c.phases, self.rules) {
+            (None, 1 | 2) => {}
+            (Some(plan), 3) => plan.check(c)?,
+            _ => return Err(Error::PhaseRules),
         }
         if !self.weapons.light.valid() || !self.weapons.heavy.valid() {
             return Err(Error::Weapon);

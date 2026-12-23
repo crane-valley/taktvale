@@ -100,6 +100,18 @@ pub fn draw(
         fight.boss.hp as f32 / game.mission().boss.health as f32,
         RED,
     );
+    if let Some(plan) = &game.mission().boss.phases {
+        let phase = fight.boss.rotation.map_or(0, |r| r.phase);
+        for (i, shift) in plan.shifts.iter().enumerate() {
+            let ratio = shift.at_hp as f32 / game.mission().boss.health as f32;
+            let colour = if i < usize::from(phase) { GOLD } else { CREAM };
+            p.rect([x + 18. + 338. * ratio, 58., 2., 10.], colour, 1.);
+        }
+        if phase > 0 && fight.boss.hp > 0 {
+            p.plaque(x, 86., 87., 32.);
+            p.text(x + 9., 97., 10., &format!("PHASE {phase}"), GOLD);
+        }
+    }
     if fight.boss.hp == 0 {
         p.plaque(x + 97., 86., 182., 32.);
         p.text(x + 121., 96., 12., "SEAL SECURED", GOLD);
