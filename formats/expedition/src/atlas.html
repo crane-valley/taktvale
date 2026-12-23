@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Field atlas · Taktvale</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<header>
+  <div class="wrap mast">
+    <div class="brand"><svg width="33" height="31" viewBox="0 0 36 32" aria-hidden="true"><path d="M2 27 13 7l5 9L24 4l11 23H2Z M8 17l6 1 5 7 5-8 7 2M2 30h32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="5" cy="7" r="2.6" fill="currentColor"/></svg>Taktvale</div>
+    <span class="edition">Field atlas</span>
+    <button type="button" id="inspect" class="audit" aria-haspopup="dialog">Replay details <span aria-hidden="true">↗</span></button>
+  </div>
+</header>
+<noscript>Enable JavaScript in this local document to inspect the recorded route.</noscript>
+<main class="wrap">
+  <div class="titleline">
+    <div><div class="over" id="status"></div><h1 id="title"></h1></div>
+    <nav aria-label="Chapters visited" id="tabs"></nav>
+  </div>
+  <section class="layout">
+    <div class="left">
+      <div id="view">
+        <canvas id="map" role="img" aria-describedby="map-description"></canvas>
+        <span id="map-description" class="sr"></span>
+        <div id="stage" class="over"></div>
+        <div class="north" aria-hidden="true"><b id="compass">−Z</b><svg width="22" height="30" viewBox="0 0 22 30"><path d="M11 1 2 28 11 21 20 28Z" fill="#1b3a34"/><path d="M11 4v15l6 5Z" fill="#fff8db"/></svg></div>
+        <div id="scale"><span></span><i></i></div>
+        <div id="boss" hidden><span id="boss-title"></span><div><i></i></div></div>
+      </div>
+      <div id="deck">
+        <div class="transport">
+          <button id="play" type="button" aria-label="Play chapter">
+            <svg width="17" height="17" viewBox="0 0 18 18" aria-hidden="true"><path id="symbol" fill="currentColor" d="M4 2 16 9 4 16Z"/></svg>
+          </button>
+          <div class="time"><strong id="clock"></strong><span id="duration"></span></div>
+          <div class="track"><input id="frame" aria-label="Recorded moment" type="range" min="0" value="0" step="1"><div id="notches"></div></div>
+          <button id="speed" type="button" aria-label="Change playback speed">1×</button>
+        </div>
+        <div class="indices"><div id="coordinate"></div><div id="counter"></div></div>
+      </div>
+      <div class="party-head">
+        <h2>Travelers</h2>
+        <button id="all" class="plain" type="button">Show all trails</button>
+      </div>
+      <div id="party" role="group" aria-label="Focus one trail"></div>
+    </div>
+    <aside>
+      <div class="chapter"><div id="section" class="over"></div><h2 id="name"></h2></div>
+      <div id="moments" role="group" aria-label="Jump to an event"></div>
+      <div class="bag">
+        <div class="over">Party supplies</div>
+        <div class="goods">
+          <span>Timber <b id="timber"></b></span><span>Stone <b id="stone"></b></span><span>Berries <b id="berries"></b></span>
+        </div>
+        <div id="next"></div>
+      </div>
+    </aside>
+  </section>
+  <footer><span id="sampling"></span><span id="world"></span></footer>
+</main>
+<dialog id="evidence">
+  <form method="dialog"><button type="submit" aria-label="Close" class="plain">Close ×</button></form>
+  <div class="over">Taktvale · Field atlas</div><h2>Replay details</h2>
+  <p>Each mark follows the named action. The map samples the journey between marks. This page is a local copy. Compare it with your trusted book using <code>book atlas-check</code>.</p>
+  <h3 id="capture"></h3>
+  <p>In the matching Windows kit, run this PowerShell command from the Taktvale folder. Choose a fresh PNG name.</p>
+  <code class="command" id="shot"></code>
+  <dl id="keys"></dl>
+</dialog>
+<script type="application/json" id="journey">__TRIP_DATA__</script>
+<script>
+"use strict";
+__CHART__
+__PLAYER__
+</script>
+</body>
+</html>

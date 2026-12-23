@@ -6,12 +6,14 @@ use taktvale_action::frontier::campaign::{
 use trip::book::{self, Loaded, MAX_BOOK, patch};
 
 pub(super) fn schema() -> Value {
-    json!({"format":book::FORMAT,"max_bytes":MAX_BOOK,"patch":patch::FORMAT,
+    json!({"format":book::FORMAT,"max_bytes":MAX_BOOK,"patch":patch::FORMAT,"max_atlas_bytes":super::atlas::MAX_PAGE,
     "source":["project_file","campaign_directory"],"operations":{
         "outline":["[new_outline]"],"compose":["outline","[new_project]"],
         "cook":["source","new_file"],"check":["source","file","id","[route]"],
         "recook":["source","base","from","new_file"],
         "inspect":["file","id"],"survey":["file","id"],"export":["file","id","new_project"],
+        "atlas":["file","id","route","new_html"],
+        "atlas-check":["file","id","route","html"],
         "run":["file","id","route","[new_progress]"],
         "resume":["file","id","progress","route","new_progress"],
         "diff":["base","from","target","to","new_patch"],
@@ -174,6 +176,23 @@ pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
             let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
             let mut report = Progress::new(&loaded.book).check()?;
             report["title"] = json!(loaded.book.definition().title);
+            return Ok((if report["ok"] == true { 0 } else { 3 }, report));
+        }
+        [op, path, digest, route, page] if op == "atlas" || op == "atlas-check" => {
+            let expected = id(digest)?;
+            let loaded = book::open(&input(path, MAX_BOOK)?, expected)?;
+            let (body, mut report) = super::atlas::render(
+                &loaded.book,
+                expected,
+                route.to_str().ok_or("expected_route")?,
+            )?;
+            if op == "atlas-check" {
+                let actual = input(page, super::atlas::MAX_PAGE)?;
+                let matches = actual == body;
+                report["matches"] = json!(matches);
+                return Ok((if matches { 0 } else { 3 }, report));
+            }
+            publish(page, &body)?;
             return Ok((if report["ok"] == true { 0 } else { 3 }, report));
         }
         [op, path, digest] if op == "inspect" => {
