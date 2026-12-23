@@ -1,4 +1,5 @@
 mod bellback;
+mod emberford;
 mod form;
 #[path = "../parts.rs"]
 mod parts;
@@ -131,6 +132,7 @@ fn main() -> Result<()> {
             match model.as_str() {
                 "warden" => warden::design(&mut draft),
                 "crossing" => timber::design(&mut draft),
+                "emberford" => emberford::design(&mut draft),
                 "bellback" => bellback::design(&mut draft),
                 _ => bail!("Unknown model"),
             }
@@ -143,7 +145,7 @@ fn main() -> Result<()> {
         }
         [op, source] if op == "inspect" => report(&input(Path::new(source), 16 << 20)?),
         _ => bail!(
-            "Expected draft warden|bellback|crossing NEW_JSON, pack EXPORT NEW_ASSET, or inspect ASSET"
+            "Expected draft warden|bellback|crossing|emberford NEW_JSON, pack EXPORT NEW_ASSET, or inspect ASSET"
         ),
     }
 }

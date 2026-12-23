@@ -329,12 +329,11 @@ pub fn run(args: &[String]) -> Result<Value> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         let journal = taktvale_action::frontier::Journal::new(_home).map_err(anyhow::Error::msg)?;
-        let game = crate::Session {
-            take: Take::from_recording(Recording::Local(journal.save()), true)?,
+        let game = crate::Session::new(
+            Take::from_recording(Recording::Local(journal.save()), true)?,
             scene,
-            weather: crate::Weather::read("breeze")?,
-            book: crate::Book::new()?,
-        };
+            crate::Weather::read("breeze")?,
+        )?;
         if op == "preview" {
             return crate::display::window::road::preview(&game, road, output);
         }

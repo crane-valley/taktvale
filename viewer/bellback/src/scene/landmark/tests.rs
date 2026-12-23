@@ -1,4 +1,4 @@
-use crate::{Book, Scene, Session, Take, Weather, clip, scene::Focus};
+use crate::{Scene, Session, Take, Weather, clip, scene::Focus};
 use anyhow::Result;
 use serde_json::json;
 use taktvale_action::frontier::{campaign, crew::Recording};
@@ -6,12 +6,11 @@ use taktvale_action::frontier::{campaign, crew::Recording};
 const SCENE: &[u8] = include_bytes!("../../../examples/low-tide/scene.json");
 
 fn journey(tape: Recording) -> Result<Session> {
-    Ok(Session {
-        take: Take::from_recording(tape, true)?,
-        scene: Scene::read(SCENE)?,
-        weather: Weather::read("breeze")?,
-        book: Book::new()?,
-    })
+    Session::new(
+        Take::from_recording(tape, true)?,
+        Scene::read(SCENE)?,
+        Weather::read("breeze")?,
+    )
 }
 
 #[test]

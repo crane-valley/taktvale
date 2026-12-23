@@ -758,12 +758,11 @@ mod tests {
     use crate::{Book, Scene, Source, Take, Weather, scene};
     #[test]
     fn manual_travel_switches_seats_from_a_cut_and_guides_across_both_transitions() -> Result<()> {
-        let game = Session {
-            take: Take::expedition(&Source::Sample)?,
-            scene: Scene::read(include_bytes!("../../examples/trail.json"))?,
-            book: Book::new()?,
-            weather: Weather::read("calm")?,
-        };
+        let game = Session::new(
+            Take::expedition(&Source::Sample)?,
+            Scene::read(include_bytes!("../../examples/trail.json"))?,
+            Weather::read("calm")?,
+        )?;
         let mut player = Player::new(&game, game.playback(&game.take)?, Some("hearth"), false)?;
         assert_eq!(player.camera.subject.unwrap().slot, 2);
         player.take()?;

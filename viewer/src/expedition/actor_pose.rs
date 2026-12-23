@@ -14,7 +14,7 @@ pub struct Walker {
     pub blade_tip: Option<V>,
 }
 
-fn joint(a: V, b: V, lengths: [f32; 2], bend: V) -> V {
+pub(crate) fn joint(a: V, b: V, lengths: [f32; 2], bend: V) -> V {
     let [first, second] = lengths;
     let reach = (b - a).length().max(0.01);
     let towards = (b - a).unit();
@@ -24,7 +24,7 @@ fn joint(a: V, b: V, lengths: [f32; 2], bend: V) -> V {
     a + towards * from + axis * (first * first - from * from).max(0.).sqrt()
 }
 
-fn segment(from: V, to: V, length: f32, right: V, sign: f32) -> [V; 3] {
+pub(crate) fn segment(from: V, to: V, length: f32, right: V, sign: f32) -> [V; 3] {
     let along = (to - from).unit();
     let hint = if along.dot(right).abs() > 0.986 {
         Y
@@ -46,7 +46,7 @@ pub struct Reach {
     pub lean: f32,
 }
 
-fn guide_arm(shoulder: V, rest: V, reach: &Reach) -> V {
+pub(crate) fn guide_arm(shoulder: V, rest: V, reach: &Reach) -> V {
     let desired = rest.blend(reach.toward, reach.weight);
     let delta = desired - shoulder;
     let length = delta.length();

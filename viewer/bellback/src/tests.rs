@@ -1,3 +1,4 @@
+mod couriers;
 mod dynamics;
 mod world;
 
@@ -127,12 +128,11 @@ fn bound_output_names_sizes_offsets_and_argument_sources() -> Result<()> {
 }
 
 fn road() -> Result<Session> {
-    Ok(Session {
-        scene: Scene::read(include_bytes!("../examples/trail.json"))?,
-        weather: Weather::read("breeze")?,
-        take: Take::expedition(&Source::Sample)?,
-        book: Book::new()?,
-    })
+    Session::new(
+        Take::expedition(&Source::Sample)?,
+        Scene::read(include_bytes!("../examples/trail.json"))?,
+        Weather::read("breeze")?,
+    )
 }
 #[test]
 fn expedition_events_and_repeated_views_follow_the_same_journal() -> Result<()> {
@@ -383,7 +383,7 @@ fn pickup_timing_is_bounded_and_requires_a_trail_scene() -> Result<()> {
 
 #[test]
 fn gear_sources_track_each_success_independently_of_the_camera_seat() -> Result<()> {
-    use taktvale_action::frontier::Effect;
+    use taktvale_action::frontier::{Effect, Kind};
     let game = road()?;
     let mut play = Playback::new(&game.take)?;
     let mut counts = [0; 4];
@@ -405,14 +405,37 @@ fn gear_sources_track_each_success_independently_of_the_camera_seat() -> Result<
             assert_eq!(hand.acquired, Some(tick));
             let p = hand.item_m.unwrap();
             assert!(p.into_iter().all(f32::is_finite));
-            let distance = hand
-                .glove_m
-                .into_iter()
-                .zip(p)
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum::<f32>()
-                .sqrt();
-            assert!((0.10..0.13).contains(&distance));
+            let land = &game.take.local().mission.land;
+            let origin = land.landmark(Kind::Den);
+            let [x, z] = std::array::from_fn(|i| (land.sites[site].at[i] - origin[i]) as f32);
+            let timber = hand.kind == Kind::Timber;
+            let height = if timber { 0.223 } else { 0.69 };
+            let trip = Trip::new(play.trip.game(), slot)?;
+            assert_eq!(p, [x, trip.ground(x, z) + height, z]);
+
+            // The first frame belongs to the ground pile. Once raised, the
+            // item follows the actual gloves, even for a non-camera seat.
+            let mut later = Playback::new(&game.take)?;
+            later.seek(&game.take, tick + game.scene.pickup.unwrap().lift_ticks)?;
+            let lifted = game.prepare(&later, game.scene.camera, game.scene.size)?;
+            let item = lifted.gestures.iter().find(|g| g.slot == slot).unwrap();
+            assert_eq!(item.acquired, Some(tick));
+            let mut gloves = lifted
+                .models
+                .draws
+                .iter()
+                .filter(|draw| draw.name() == "glove")
+                .map(|draw| draw.point(V::default()));
+            let left = gloves.find(|v| v.array() == item.glove_m).unwrap();
+            let grip = if timber {
+                let right = gloves.next().unwrap();
+                assert!((left - right).length() > 0.2);
+                (left + right) * 0.5
+            } else {
+                left
+            };
+            let [a, b, c] = item.item_m.unwrap();
+            assert!((V(a, b, c) - grip - V(0., 0.066, 0.)).length() < 0.0001);
         }
     }
     assert_eq!(counts, [1, 1, 1, 2]);
