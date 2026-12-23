@@ -33,7 +33,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -124,7 +124,7 @@ fn programs(
         Some(creek::Backend::Reference) => &creek[..],
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
         None if matches!(product, Product::Crossing) => &timber[..],
-        None if matches!(product, Product::Road) => &road[..],
+        None if matches!(product, Product::Road(_)) => &road[..],
         None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
         None => &PROGRAMS[..],
@@ -140,7 +140,7 @@ fn programs(
             &["--bin", "taktvale-fir-creek"]
         } else if woodland.is_some() {
             &["--bin", "taktvale-3d"]
-        } else if folder == "action" && matches!(product, Product::Road) {
+        } else if folder == "action" && matches!(product, Product::Road(_)) {
             &["--bin", "taktvale-party"]
         } else {
             &["--bins"]
@@ -243,7 +243,7 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 
 enum Product {
     Bellback,
-    Road,
+    Road(Option<road::Source>),
     Workshop,
     Crossing,
     Ridgewater,
@@ -256,7 +256,7 @@ impl Product {
         matches!(
             self,
             Self::Bellback
-                | Self::Road
+                | Self::Road(_)
                 | Self::Workshop
                 | Self::Crossing
                 | Self::Ridgewater
@@ -266,6 +266,24 @@ impl Product {
 }
 
 fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
+    if let [flag, project, scene_flag, scene, dir] = args
+        && flag == "--campaign"
+        && scene_flag == "--scene"
+    {
+        ensure!(
+            ![project, scene, dir]
+                .iter()
+                .any(|s| s.is_empty() || s.to_string_lossy().starts_with("--")),
+            "{USAGE}"
+        );
+        return Ok((
+            Path::new(dir),
+            Product::Road(Some(road::Source {
+                project: project.into(),
+                scene: scene.into(),
+            })),
+        ));
+    }
     if let [flag, dir] = args
         && (flag == "--timber-crossing"
             || flag == "--ridgewater"
@@ -280,7 +298,7 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         return Ok((
             Path::new(dir),
             if flag == "--beacon-road" {
-                Product::Road
+                Product::Road(None)
             } else if flag == "--bellback" {
                 Product::Bellback
             } else if flag == "--bellback-workshop" {
@@ -326,7 +344,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         | Product::Crossing
         | Product::Bellback
         | Product::Workshop
-        | Product::Road => {
+        | Product::Road(_) => {
             ensure!(cfg!(windows), "Build the stage kit on Windows x64");
             ensure!(
                 env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
@@ -362,7 +380,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let bellback = workshop || matches!(product, Product::Bellback);
     let crossing = matches!(product, Product::Crossing);
     let camera = matches!(product, Product::Ridgewater);
-    let road = matches!(product, Product::Road);
+    let road = matches!(product, Product::Road(_));
+    let authored = matches!(product, Product::Road(Some(_)));
     match product {
         Product::Bellback | Product::Workshop => {
             manifest["bellback"] = bellback::install(root, &stage)?;
@@ -370,7 +389,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
                 manifest["workshop"] = workshop::install(root, &stage, out)?;
             }
         }
-        Product::Road => manifest["beacon_road"] = road::install(root, &stage)?,
+        Product::Road(None) => manifest["beacon_road"] = road::install(root, &stage)?,
+        Product::Road(Some(source)) => manifest["campaign"] = source.install(root, &stage)?,
         Product::Ridgewater => manifest["ridgewater"] = ridgewater::install(root, &stage)?,
         Product::Crossing => manifest["timber_crossing"] = crossing::install(root, &stage)?,
         Product::Valley(assets, _) => {
@@ -400,7 +420,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if road {
+    let label = if authored {
+        "campaign"
+    } else if road {
         "beacon-road"
     } else if workshop {
         "bellback-workshop"
@@ -432,7 +454,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         "Archive did not preserve the staged files"
     );
     if road {
-        road::exercise(&installed, out)?;
+        road::exercise(&installed, out, authored)?;
     } else if bellback {
         bellback::exercise(&installed, out)?;
         if workshop {
@@ -470,7 +492,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --beacon-road, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --beacon-road, --campaign, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

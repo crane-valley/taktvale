@@ -22,6 +22,9 @@ impl Field {
 
     fn schema(self, root: &mut Value) -> Value {
         match self {
+            Text("route") => {
+                json!({"type":"string","maxLength":199,"pattern":"^[a-z0-9-]{1,24}(,[a-z0-9-]{1,24}){0,7}$"})
+            }
             Text("variant") => json!({"type":"string","enum":["hearth","frostbank","cedar"]}),
             Text("first_tick") => {
                 json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","default":"0","description":"Unsigned 64-bit decimal first input tick. The final boundary must fit."})
@@ -63,6 +66,7 @@ impl Field {
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
                  "properties":{"expected":{"$ref":"#/$defs/crossing"},"observed":{"$ref":"#/$defs/crossing"}}})
             }
+            Document("campaign_project") => scenario::frontier::campaign::schema(),
             Document("expedition") => scenario::frontier::save_schema(),
             Document("placement") => scenario::frontier::world::placement_schema(),
             Document("world_save") => scenario::frontier::world::world_save_schema(),
@@ -290,6 +294,24 @@ const COMMANDS: &[Command] = &[
         "Read survival rules, inputs and route limits.",
         &[],
         &[],
+    ),
+    command(
+        "frontier campaign sample",
+        "Get the branching Beacon Road project with editable chapter costs, placements and mission templates.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier campaign schema",
+        "Discover campaign project structure, limits and mission fields.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier campaign check",
+        "Check supplies and outcomes on all reachable paths. Give a comma-separated route to replay those chapters and return the final world save.",
+        &[Document("campaign_project"), Text("route")],
+        &["route"],
     ),
     command(
         "frontier sample",

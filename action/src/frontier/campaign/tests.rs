@@ -290,3 +290,63 @@ fn reserve_fares_and_packs_together_and_show_shortages() {
     assert_eq!(trip.start("spark").err(), Some("depot_shortage"));
     assert_eq!(trip.status()["depot"]["timber"], 99);
 }
+
+#[test]
+fn project_binds_templates_by_id_and_never_trusts_a_source_path() {
+    let expected = book();
+    let mut project = expected.project();
+    let decode = |v: &Value| Book::read_project(&encode(v)).map_err(|e| e.code);
+    project["missions"].as_array_mut().unwrap().reverse();
+    let bound = decode(&project).unwrap();
+    assert_eq!(bound.id(), expected.id());
+    assert_eq!(bound.project(), expected.project());
+    let mut files = bound.project_files();
+    let mut missions = vec![];
+    for id in ["spark", "ford", "quarry", "crown"] {
+        let (file, data) = files.next().unwrap();
+        assert_eq!(file, format!("mission-{id}.json"));
+        missions.push(Mission::read(&data).unwrap());
+    }
+    let (file, index) = files.next().unwrap();
+    assert_eq!(file, "campaign.json");
+    assert!(files.next().is_none());
+    assert_eq!(
+        Manifest::read(&index).unwrap().bind(missions).unwrap().id(),
+        expected.id()
+    );
+    for (field, bad) in [
+        ("/version", json!(2)),
+        ("/campaign/version", json!(2)),
+        ("/campaign/first_tick", json!(9007199254741111u64)),
+        ("/campaign/chapters/0/id", json!("../first")),
+        ("/missions/1/chapter", json!("crown")),
+        ("/missions/0/chapter", json!("absent")),
+        ("/missions/0/mission/format", json!(2)),
+        ("/missions/0/mission/ticks", json!(0)),
+    ] {
+        let mut changed = project.clone();
+        *changed.pointer_mut(field).unwrap() = bad;
+        assert!(decode(&changed).is_err(), "{field}");
+    }
+    let mut path = project.clone();
+    path["missions"][0]["path"] = json!("../other");
+    assert!(decode(&path).is_err());
+    let mut missing = project.clone();
+    missing["missions"].as_array_mut().unwrap().pop();
+    assert_eq!(decode(&missing).err(), Some("campaign_sources"));
+    let mut duplicated = project.clone();
+    duplicated["missions"]
+        .as_array_mut()
+        .unwrap()
+        .push(project["missions"][0].clone());
+    assert_eq!(decode(&duplicated).err(), Some("campaign_sources"));
+    let data = String::from_utf8(encode(&project)).unwrap();
+    let duplicate = format!(r#"{{"version":1,{}"#, &data[1..]);
+    assert!(Book::read_project(duplicate.as_bytes()).is_err());
+    assert_eq!(
+        Book::read_project(&vec![0; MAX_PROJECT_BYTES + 1])
+            .err()
+            .map(|e| e.code),
+        Some("input_limit")
+    );
+}

@@ -1,10 +1,14 @@
 //! Branching expeditions share a depot and a world clock. Each departure is
 //! a regular placed mission, so party hosts need no campaign-specific turns.
 mod progress;
+mod route;
 pub mod sample;
+mod source;
 #[cfg(test)]
 mod tests;
 pub use progress::{MAX_PROGRESS, Progress};
+pub use route::{Leg, Rehearsal};
+pub use source::{MAX_PROJECT_BYTES, PROJECT_VERSION, ProjectError};
 
 use super::{
     Deployment, Journal, MAX_BYTES, Mission, Result, Stage, Supplies,

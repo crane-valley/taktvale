@@ -1,8 +1,11 @@
 //! Each command reads immutable sources. Outputs go to a fresh directory.
 use super::{File, Path, Read, Result, Value, Write, fs, json, write_new};
 use taktvale_action::frontier::{
-    MAX_BYTES, Mission, Stage,
-    campaign::{Book, MAX_CHAPTERS, MAX_MANIFEST, MAX_PROGRESS, Manifest, Progress, sample},
+    MAX_BYTES, Mission,
+    campaign::{
+        Book, MAX_CHAPTERS, MAX_MANIFEST, MAX_PROGRESS, MAX_PROJECT_BYTES, Manifest, Progress,
+        sample,
+    },
     world::{MAX_WORLD_SAVE, WorldSave},
 };
 
@@ -65,59 +68,59 @@ fn finish(dir: &Path, progress: &Progress, report: Value) -> Result<Value> {
     Ok(report)
 }
 
-fn rehearse(mut progress: Progress, route: &str, dir: &Path) -> Result<Value> {
-    let path: Vec<_> = route.split(',').collect();
-    if !(1..=MAX_CHAPTERS).contains(&path.len()) || path.iter().any(|id| id.is_empty()) {
-        return Err("expected_route".into());
-    }
-    // Run in memory before publication so an invalid branch creates no files.
-    let mut runs = vec![];
-    let mut failure = None;
-    for id in path {
-        let mut world = progress.start(id)?;
-        let start = world.save()?;
-        while !world.game().finished() {
-            world.step(world.game().scripted())?;
-        }
-        let save = world.save()?;
-        let won = world.game().state().stage == Stage::Won;
-        if won {
-            progress.claim(id, save.clone())?;
-        } else {
-            failure = Some(json!({"chapter":id,"outcome":world.game().report()}));
-        }
-        runs.push((id, start, save));
-        if !won {
-            break;
-        }
-    }
+fn rehearse(progress: Progress, route: &str, dir: &Path) -> Result<Value> {
+    let run = progress.rehearse(route)?;
     fs::create_dir(dir)?;
-    for (name, start, save) in runs {
-        let sub = dir.join(format!("leg-{name}"));
+    for leg in run.legs {
+        let sub = dir.join(format!("leg-{}", leg.chapter));
         fs::create_dir(&sub)?;
-        create(&sub.join("start.json"), &serde_json::to_vec(&start)?)?;
-        create(&sub.join("save.json"), &serde_json::to_vec(&save)?)?;
+        create(&sub.join("start.json"), &serde_json::to_vec(&leg.start)?)?;
+        create(&sub.join("save.json"), &serde_json::to_vec(&leg.save)?)?;
     }
-    let mut report = progress.status();
-    if let Some(failed) = failure {
-        report["ok"] = json!(false);
-        report["failed"] = failed;
+    finish(dir, &run.progress, run.report)
+}
+
+fn export(dir: &Path, path: &Path) -> Result<Value> {
+    let book = load(dir)?;
+    let project = book.project();
+    let mut bytes = serde_json::to_vec_pretty(&project)?;
+    bytes.push(b'\n');
+    if bytes.len() > MAX_PROJECT_BYTES {
+        bytes = serde_json::to_vec(&project)?;
     }
-    finish(dir, &progress, report)
+    if Book::read_project(&bytes)?.id() != book.id() {
+        return Err("export_changed".into());
+    }
+    create(path, &bytes)?;
+    Ok(json!({"version":1,"ok":true,"campaign":book.id(),"bytes":bytes.len()}))
+}
+
+fn import(path: &Path, dir: &Path) -> Result<Value> {
+    let book = Book::read_project(&read(path, MAX_PROJECT_BYTES)?)?;
+    fs::create_dir(dir)?;
+    for (name, bytes) in book.project_files() {
+        create(&dir.join(name), &bytes)?;
+    }
+    if load(dir)?.id() != book.id() {
+        return Err("import_changed".into());
+    }
+    Ok(Progress::new(&book).status())
 }
 
 pub(super) fn run(args: &[String]) -> Result<Value> {
     match args {
         [s] if s == "help" => {
             return Ok(json!({
-                "version":1,"ok":true,"commands":["new NEW_PROJECT","status PROJECT [--from PROGRESS]","check PROJECT [--from PROGRESS]",
+                "version":1,"ok":true,"commands":["new NEW_PROJECT","export PROJECT NEW_JSON","import JSON NEW_PROJECT","status PROJECT [--from PROGRESS]","check PROJECT [--from PROGRESS]",
                     "start PROJECT CHAPTER NEW_DIR [--from PROGRESS]","claim PROJECT CHAPTER WORLD_SAVE NEW_DIR [--from PROGRESS]",
                     "run PROJECT CHAPTER[,CHAPTER...] NEW_DIR [--from PROGRESS]"],
                 "example":["spark,ford,crown","spark,quarry,crown"],"limits":{"chapters":MAX_CHAPTERS,
-                    "manifest_bytes":MAX_MANIFEST,"mission_bytes":MAX_BYTES,"progress_bytes":MAX_PROGRESS}
+                    "project_bytes":MAX_PROJECT_BYTES,"manifest_bytes":MAX_MANIFEST,"mission_bytes":MAX_BYTES,"progress_bytes":MAX_PROGRESS}
             }));
         }
         [s, target] if s == "new" => return example(Path::new(target)),
+        [op, dir, file] if op == "export" => return export(Path::new(dir), Path::new(file)),
+        [op, file, dir] if op == "import" => return import(Path::new(file), Path::new(dir)),
         _ => {}
     }
     let [op, project, tail @ ..] = args else {
