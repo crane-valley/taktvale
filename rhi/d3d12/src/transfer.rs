@@ -109,8 +109,8 @@ impl TextureUpload {
         );
         {
             let mapped = Mapping::new(buffer, D3D12_RANGE::default(), layout.used_range())?;
-            for row in layout.rows() {
-                // SAFETY: Layout bounded this row inside the mapped upload
+            for row in layout.upload_spans() {
+                // SAFETY: Layout bounded this span inside the mapped upload
                 // buffer and the checked packed slice. The allocations are distinct.
                 unsafe {
                     ptr::copy_nonoverlapping(

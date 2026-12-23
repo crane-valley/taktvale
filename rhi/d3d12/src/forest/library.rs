@@ -216,6 +216,10 @@ impl Cache {
         Ok(result)
     }
 
+    pub(super) fn can_overlap(&self) -> bool {
+        self.loaded.is_some() || self.is_miss()
+    }
+
     pub(super) fn is_miss(&self) -> bool {
         self.report.source == "miss"
             && self.loaded.is_none()

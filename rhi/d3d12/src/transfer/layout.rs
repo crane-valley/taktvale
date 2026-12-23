@@ -167,11 +167,28 @@ impl Layout {
     }
 
     pub(super) fn rows(&self) -> impl Iterator<Item = Row> + '_ {
-        self.entries.iter().flat_map(|entry| {
-            (0..entry.row_count).map(move |i| Row {
+        self.spans(false)
+    }
+
+    pub(super) fn upload_spans(&self) -> impl Iterator<Item = Row> + '_ {
+        self.spans(true)
+    }
+
+    fn spans(&self, merge_tight: bool) -> impl Iterator<Item = Row> + '_ {
+        self.entries.iter().flat_map(move |entry| {
+            // Validation bounded both the packed and staging extents, including
+            // depth slices. Keep each placed subresource and any row gaps distinct.
+            let tight = merge_tight && entry.row_count > 1 && entry.pitch == entry.row_bytes;
+            let count = if tight { 1 } else { entry.row_count };
+            let bytes = if tight {
+                entry.row_count * entry.row_bytes
+            } else {
+                entry.row_bytes
+            };
+            (0..count).map(move |i| Row {
                 staging: entry.staging + i * entry.pitch,
                 packed: entry.packed + i * entry.row_bytes,
-                bytes: entry.row_bytes,
+                bytes,
             })
         })
     }
@@ -337,6 +354,78 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    fn assert_upload_copy(layout: &Layout, count: usize) {
+        let src: Vec<_> = (0..layout.packed_bytes())
+            .map(|i| (i * 17 % 251) as u8)
+            .collect();
+        let mut expected = vec![0xfd; layout.staging_bytes() as usize];
+        for row in layout.rows() {
+            expected[row.staging..row.staging + row.bytes]
+                .copy_from_slice(&src[row.packed..row.packed + row.bytes]);
+        }
+
+        let mut copied = vec![0xfd; expected.len()];
+        let mut size = 0;
+        let mut spans = 0;
+        for row in layout.upload_spans() {
+            assert_eq!(row.packed, size);
+            copied[row.staging..row.staging + row.bytes]
+                .copy_from_slice(&src[row.packed..row.packed + row.bytes]);
+            size += row.bytes;
+            spans += 1;
+        }
+        assert_eq!(size, src.len());
+        assert_eq!(expected, copied);
+        assert_eq!(spans, count);
+    }
+
+    #[test]
+    fn upload_spans_preserve_tight_and_padded_volume_mips() -> Result<()> {
+        let format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        let texture = Texture::new(desc(
+            D3D12_RESOURCE_DIMENSION_TEXTURE3D,
+            format,
+            [32, 5, 3],
+            2,
+        ))?;
+        let footprints = [
+            placed(format, [32, 5, 3], 0),
+            placed(format, [16, 2, 1], 4096),
+        ];
+        let layout = Layout::validate(texture, 0, &footprints, &[5, 2], &[256, 128], 4480)?;
+        assert_eq!(layout.rows().count(), 17);
+        assert_upload_copy(&layout, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn upload_spans_keep_bc3_layers_and_partial_blocks_separate() -> Result<()> {
+        let format = DXGI_FORMAT_BC3_UNORM_SRGB;
+        let texture = Texture::new(desc(
+            D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            format,
+            [63, 13, 2],
+            2,
+        ))?;
+        let footprints = [
+            placed(format, [64, 16, 1], 0),
+            placed(format, [32, 8, 1], 1024),
+            placed(format, [64, 16, 1], 1536),
+            placed(format, [32, 8, 1], 2560),
+        ];
+        let layout = Layout::validate(
+            texture,
+            0,
+            &footprints,
+            &[4, 2, 4, 2],
+            &[256, 128, 256, 128],
+            2944,
+        )?;
+        assert_eq!(layout.rows().count(), 12);
+        assert_upload_copy(&layout, 6);
+        Ok(())
     }
 
     #[test]

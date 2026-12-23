@@ -196,7 +196,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
         indirect != Some(true) || !matches!(op, "workload" | "graph"),
         "Use direct draws for workload and graph"
     );
-    let backend = Selection::parse(backend, dxc, validation)?
+    let mut backend = Selection::parse(backend, dxc, validation)?
         .with_history(temporal)?
         .with_draws(indirect)?
         .with_particle_blend(split_particles)?;
@@ -293,13 +293,13 @@ pub fn run(mut args: &[String]) -> Result<()> {
             println!("{}", trail::probe(scene, x.parse()?, z.parse()?)?)
         }
         [op, pack, dest] if op == "cook" => {
-            let site = load(input, pack)?;
+            let site = load(input, pack, None)?;
             println!(
                 "{}",
                 cooked::write(Path::new(dest), &site, crate::particles::get())?
             );
         }
-        [op, pack] if op == "inspect" => println!("{}", load(input, pack)?.inspect()?),
+        [op, pack] if op == "inspect" => println!("{}", load(input, pack, None)?.inspect()?),
         [op, key, value] if op == "set" => print!("{}", scene.edit(key, value)?.text()?),
         [op, key, value, out] if op == "set" => {
             let next = scene.edit(key, value)?;
@@ -314,7 +314,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             json!({"changes":scene.changes(&Scene::read(Some(Path::new(other)))?)?})
         ),
         [op, pack] if op == "validate" => {
-            let site = load(input, pack)?;
+            let site = load(input, pack, None)?;
             site.pack.verify()?;
             if let Some(data) = &site.cooked {
                 data.verify()?;
@@ -325,7 +325,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             );
         }
         [op, pack] if matches!(op.as_str(), "play" | "tour" | "smoke") => player::run(
-            load(input, pack)?,
+            load(input, pack, Some(&mut backend))?,
             op != "play",
             op == "smoke",
             window,
@@ -390,7 +390,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         [op, pack, name, dir] if op == "shot" => render(
-            load(input, pack)?,
+            load(input, pack, Some(&mut backend))?,
             Plan::Shot {
                 camera: name.clone(),
                 tick,
@@ -401,26 +401,29 @@ pub fn run(mut args: &[String]) -> Result<()> {
             backend,
         )?,
         [op, pack, dir] if op == "album" => render(
-            load(input, pack)?,
+            load(input, pack, Some(&mut backend))?,
             Plan::Album { tick },
             size,
             Path::new(dir),
             None,
             backend,
         )?,
-        [op, pack, name, first, count, stride, dir] if op == "clip" => render(
-            load(input, pack)?,
-            Plan::Clip {
+        [op, pack, name, first, count, stride, dir] if op == "clip" => {
+            let plan = Plan::Clip {
                 camera: name.clone(),
                 first: first.parse()?,
                 count: count.parse()?,
                 stride: stride.parse()?,
-            },
-            size,
-            Path::new(dir),
-            None,
-            backend,
-        )?,
+            };
+            render(
+                load(input, pack, Some(&mut backend))?,
+                plan,
+                size,
+                Path::new(dir),
+                None,
+                backend,
+            )?
+        }
         _ => bail!(
             "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE | --cooked SITE HASH] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | reindex PACK NEW_PACK | cook PACK NEW_SITE | compare-load SOURCE_PACK COOKED_PACK SITE HASH PAIRS | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | startup PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
@@ -432,8 +435,23 @@ pub fn run(mut args: &[String]) -> Result<()> {
     }
     Ok(())
 }
-fn load(input: impl Into<cooked::Input>, pack: &str) -> Result<Arc<Site>> {
-    let (site, recipe) = input.into().assemble(Pack::open(Path::new(pack))?)?;
+fn load(
+    input: impl Into<cooked::Input>,
+    pack: &str,
+    renderer: Option<&mut Selection>,
+) -> Result<Arc<Site>> {
+    load_archive(input, Pack::open(Path::new(pack))?, renderer)
+}
+
+fn load_archive(
+    input: impl Into<cooked::Input>,
+    archive: Pack,
+    renderer: Option<&mut Selection>,
+) -> Result<Arc<Site>> {
+    if let Some(selection) = renderer {
+        selection.start_device();
+    }
+    let (site, recipe) = input.into().assemble(archive)?;
     if let Some(recipe) = recipe {
         recipe.install_cooked()?;
     }
@@ -446,6 +464,8 @@ fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool, _initial: sc
         creek_backend: backend.reference,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_native: backend.native,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        creek_device: backend.device,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_temporal: backend.temporal.unwrap_or(false),
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
