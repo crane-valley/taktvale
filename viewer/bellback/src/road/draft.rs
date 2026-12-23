@@ -25,17 +25,14 @@ impl Draft {
         let data = files::read(&dir.join(SCENE), 16384)?;
         let scene = Scene::read(&data).context("Read scene.json")?;
         ensure!(scene.expedition, "Expected an expedition scene");
-        let content = book.project_files().filter(|(name, _)| name != PROJECT);
-        let mut names = Vec::new();
-        let input = content.map(|(name, bytes)| {
-            names.push(name.clone());
-            Ok((name, bytes))
-        });
-        let missions = files::maps(input, &scene.landmarks)?;
-        let maps = names
-            .into_iter()
-            .zip(missions)
-            .map(|(file, m)| {
+        files::validate(&book, &scene.landmarks)?;
+        let maps = book
+            .definition()
+            .chapters
+            .iter()
+            .zip(book.templates())
+            .map(|(c, m)| {
+                let file = format!("mission-{}.json", c.id);
                 let ids = scene
                     .landmarks
                     .iter()
@@ -135,12 +132,35 @@ pub(super) fn run(op: &str, dir: &Path, phases: bool) -> Result<Value> {
 }
 
 pub(crate) fn open(dir: &Path, route: &str) -> Result<(Take, Scene, Value)> {
+    let draft = Draft::read(dir)?;
+    rehearse(draft.book, draft.scene, draft.identity, route)
+}
+
+pub(crate) fn product(
+    file: &Path,
+    id: &str,
+    scene: &Path,
+    route: &str,
+) -> Result<(Take, Scene, Value)> {
+    let data = files::read(scene, 16384)?;
+    let scene = Scene::read(&data)?;
+    ensure!(scene.expedition, "Expected an expedition scene");
+    let book = files::product(file, id, &scene.landmarks)?;
+    let info = json!({"book":book.id(),"file_blake3_256":id,"scene_sha256":digest(&data)});
+    rehearse(book, scene, info, route)
+}
+
+fn rehearse(
+    book: Book,
+    scene: Scene,
+    mut info: Value,
+    route: &str,
+) -> Result<(Take, Scene, Value)> {
     ensure!(
         route.len() <= MAX_CHAPTERS * 25,
         "Choose a bounded route of up to {MAX_CHAPTERS} chapter IDs"
     );
-    let draft = Draft::read(dir)?;
-    let mut trial = Progress::new(&draft.book)
+    let mut trial = Progress::new(&book)
         .rehearse(route)
         .map_err(anyhow::Error::msg)?;
     // A failed attempt is useful footage. Never show it as the next chapter.
@@ -151,9 +171,8 @@ pub(crate) fn open(dir: &Path, route: &str) -> Result<(Take, Scene, Value)> {
         "Route stopped at {} before the requested chapter",
         leg.chapter
     );
-    let mut info = draft.identity;
     info["route"] = json!(route);
     info["chapter"] = json!(leg.chapter);
     let take = Take::from_recording(Recording::Placed(leg.save), true)?;
-    Ok((take, draft.scene, info))
+    Ok((take, scene, info))
 }

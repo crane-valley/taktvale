@@ -3,7 +3,7 @@ use super::*;
 use std::ffi::OsStr;
 
 const PLAYER: &str = "taktvale-bellback";
-const TOOL: &str = "taktvale-expedition";
+pub(super) const TOOL: &str = "taktvale-expedition";
 const GAME: &str = "journey.tvx";
 const VIEW: &str = "scene.json";
 
@@ -19,7 +19,7 @@ pub(super) struct Source {
     scene: PathBuf,
 }
 
-fn invoke(dir: &Path, exe: &str, args: &[&str]) -> Result<Value> {
+pub(super) fn invoke(dir: &Path, exe: &str, args: &[&str]) -> Result<Value> {
     let mut command = payload::client(dir, exe);
     command.env_remove("TAKTVALE_DXC").args(args);
     if exe == TOOL {
@@ -43,14 +43,14 @@ fn player(dir: &Path, id: &str, args: &[&str]) -> Result<Value> {
     invoke(dir, PLAYER, &prefix)
 }
 
-fn identity(data: &Value) -> Result<&str> {
+pub(super) fn identity(data: &Value) -> Result<&str> {
     let id = data["file_blake3_256"]
         .as_str()
         .context("Missing expedition ID")?;
     canonical_id(id)
 }
 
-fn canonical_id(id: &str) -> Result<&str> {
+pub(super) fn canonical_id(id: &str) -> Result<&str> {
     ensure!(
         id.len() == 64
             && id

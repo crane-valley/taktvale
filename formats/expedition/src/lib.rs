@@ -1,4 +1,5 @@
 //! A verified four-seat expedition shared by the headless runner and Windows player.
+pub mod book;
 mod mission;
 mod record;
 mod terrain;

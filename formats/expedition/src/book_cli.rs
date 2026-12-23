@@ -1,0 +1,195 @@
+use super::{MAX_BYTES, Mission, OsStr, Path, Result, Value, input, json, publish, trip};
+use std::ffi::OsString;
+use taktvale_action::frontier::campaign::{
+    Book, MAX_MANIFEST, MAX_PROGRESS, MAX_PROJECT_BYTES, Manifest, Progress,
+};
+use trip::book::{self, Loaded, MAX_BOOK, patch};
+
+pub(super) fn schema() -> Value {
+    json!({"format":book::FORMAT,"max_bytes":MAX_BOOK,"patch":patch::FORMAT,
+    "source":["project_file","campaign_directory"],"operations":{
+        "cook":["source","new_file"],"check":["source","file","id","[route]"],
+        "recook":["source","base","from","new_file"],
+        "inspect":["file","id"],"survey":["file","id"],"export":["file","id","new_project"],
+        "run":["file","id","route","[new_progress]"],
+        "resume":["file","id","progress","route","new_progress"],
+        "diff":["base","from","target","to","new_patch"],
+        "apply":["base","from","patch","to","new_file"]
+    }})
+}
+
+fn source(path: &OsStr) -> Result<Book> {
+    let root = Path::new(path);
+    if !root.is_dir() {
+        return Book::read_project(&input(path, MAX_PROJECT_BYTES)?).map_err(|e| e.code);
+    }
+    let manifest = Manifest::read(&input(
+        root.join("campaign.json").as_os_str(),
+        MAX_MANIFEST,
+    )?)?;
+    let templates = manifest
+        .files()
+        .map(|name| Mission::read(&input(root.join(name).as_os_str(), MAX_BYTES)?))
+        .collect::<Result<_>>()?;
+    manifest.bind(templates)
+}
+
+fn id(arg: &OsStr) -> Result<&str> {
+    arg.to_str().ok_or("invalid_id")
+}
+
+fn inspect(data: &[u8], loaded: &Loaded) -> Value {
+    let list = &loaded.book.definition().chapters;
+    let ranges: Vec<_> = loaded
+        .ranges
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            json!({
+                "row":i,"offset":r.offset,"bytes":r.size,"blake3_256":r.hash.to_hex().as_str()
+            })
+        })
+        .collect();
+    let chapters: Vec<_> = list
+        .iter()
+        .zip(&loaded.templates)
+        .map(|(c, i)| {
+            json!({
+                "chapter":c.id,"title":c.title,"row":i,"next":c.next
+            })
+        })
+        .collect();
+    json!({"version":1,"format":book::FORMAT,"file_blake3_256":trip::identity(data),
+        "campaign":loaded.book.id(),"title":loaded.book.definition().title,"bytes":data.len(),"chapters":chapters,"ranges":ranges})
+}
+
+fn route(
+    book: &Book,
+    prior: Option<&OsString>,
+    path: &OsStr,
+    new: Option<&OsString>,
+) -> Result<(u8, Value)> {
+    let progress = match prior {
+        Some(src) => Progress::read(book, &input(src, MAX_PROGRESS)?)?,
+        None => Progress::new(book),
+    };
+    let run = progress.rehearse(path.to_str().ok_or("expected_route")?)?;
+    if run.report["ok"] != true {
+        return Ok((3, run.report));
+    }
+    if let Some(file) = new {
+        publish(file, &run.progress.encode())?;
+    }
+    Ok((0, run.report))
+}
+
+fn compare(author: &Book, loaded: &Book, plan: Option<&OsString>) -> Result<(u8, Value)> {
+    use taktvale_action::frontier::crew::Recording;
+    let same = author.id() == loaded.id();
+    let mut value = json!({"version":1,"matches":same,"source":author.id(),"campaign":loaded.id()});
+    if !same {
+        return Ok((3, value));
+    }
+    if let Some(route) = plan {
+        let route = route.to_str().ok_or("expected_route")?;
+        let a = Progress::new(author).rehearse(route)?;
+        let b = Progress::new(loaded).rehearse(route)?;
+        if a.legs.len() != b.legs.len() {
+            return Err("chapter_count");
+        }
+        let mut legs = Vec::new();
+        for (left, right) in a.legs.into_iter().zip(b.legs) {
+            if left.chapter != right.chapter || left.start != right.start {
+                return Ok((
+                    3,
+                    json!({"version":1,"matches":false,"chapter":left.chapter,"field":"departure"}),
+                ));
+            }
+            let mut leg = super::check::compare(
+                &Recording::Placed(left.save),
+                &Recording::Placed(right.save),
+            )?;
+            leg["chapter"] = json!(left.chapter);
+            if leg["matches"] != true {
+                return Ok((3, leg));
+            }
+            legs.push(leg);
+        }
+        if a.report != b.report || a.progress.encode() != b.progress.encode() {
+            return Ok((3, json!({"version":1,"matches":false,"field":"progress"})));
+        }
+        value["outcome"] = a.report;
+        value["legs"] = json!(legs);
+    }
+    Ok((0, value))
+}
+
+pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
+    let out = match args {
+        [op] if op == "schema" => schema(),
+        [op, path, new] if op == "cook" => {
+            let bytes = book::cook(&source(path)?)?;
+            let loaded = book::open(&bytes, &trip::identity(&bytes))?;
+            let report = inspect(&bytes, &loaded);
+            publish(new, &bytes)?;
+            report
+        }
+        [op, path, base, from, new] if op == "recook" => {
+            let built = book::recook(&source(path)?, &input(base, MAX_BOOK)?, id(from)?)?;
+            let loaded = book::open(&built.bytes, &trip::identity(&built.bytes))?;
+            let mut report = inspect(&built.bytes, &loaded);
+            report["reused_rows"] = json!(built.reused);
+            publish(new, &built.bytes)?;
+            report
+        }
+        [op, path, digest] if op == "survey" => {
+            let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
+            let mut report = Progress::new(&loaded.book).check()?;
+            report["title"] = json!(loaded.book.definition().title);
+            return Ok((if report["ok"] == true { 0 } else { 3 }, report));
+        }
+        [op, path, digest] if op == "inspect" => {
+            let bytes = input(path, MAX_BOOK)?;
+            inspect(&bytes, &book::open(&bytes, id(digest)?)?)
+        }
+        [op, src, path, digest, tail @ ..] if op == "check" && tail.len() <= 1 => {
+            let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
+            return compare(&source(src)?, &loaded.book, tail.first());
+        }
+        [op, path, digest, new] if op == "export" => {
+            let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
+            let bytes = serde_json::to_vec(&loaded.book.project()).map_err(|_| "project_encode")?;
+            if bytes.len() > MAX_PROJECT_BYTES {
+                return Err("input_limit");
+            }
+            publish(new, &bytes)?;
+            json!({"version":1,"campaign":loaded.book.id(),"bytes":bytes.len()})
+        }
+        [op, path, digest, plan, tail @ ..] if op == "run" && tail.len() <= 1 => {
+            let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
+            return route(&loaded.book, None, plan, tail.first());
+        }
+        [op, path, digest, prior, plan, new] if op == "resume" => {
+            let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
+            return route(&loaded.book, Some(prior), plan, Some(new));
+        }
+        [op, base, from, item, to, new] if op == "diff" || op == "apply" => {
+            let before = input(base, MAX_BOOK)?;
+            let (bytes, format) = if op == "diff" {
+                (
+                    patch::diff(&before, id(from)?, &input(item, MAX_BOOK)?, id(to)?)?,
+                    patch::FORMAT,
+                )
+            } else {
+                (
+                    patch::apply(&before, id(from)?, &input(item, patch::MAX_PATCH)?, id(to)?)?,
+                    book::FORMAT,
+                )
+            };
+            publish(new, &bytes)?;
+            json!({"version":1,"format":format,"bytes":bytes.len(),"file_blake3_256":trip::identity(&bytes)})
+        }
+        _ => return Err("usage"),
+    };
+    Ok((0, out))
+}

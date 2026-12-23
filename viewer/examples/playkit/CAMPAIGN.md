@@ -44,13 +44,21 @@ for all outputs. The first commands take no GPU time.
 
 ```powershell
 $kit = Get-Content -LiteralPath kit.json -Raw | ConvertFrom-Json
-$route = $kit.campaign.rehearsal_route
+if ($kit.campaign_book) {
+    $id = $kit.campaign_book.file_blake3_256
+    $route = $kit.campaign_book.rehearsal_route
+    $game = @('--book', 'campaign.tvb', $id)
+    .\taktvale-expedition.exe book survey campaign.tvb $id
+} else {
+    $route = $kit.campaign.rehearsal_route
+    $game = @('Campaign')
+    .\taktvale-party.exe campaign check Campaign
+}
 $first = $route.Split(',')[0]
-.\taktvale-party.exe campaign check Campaign
-.\taktvale-bellback.exe road inspect Campaign --scene trail.json
-.\taktvale-bellback.exe road practice Campaign $route Practice --scene trail.json
-.\taktvale-bellback.exe road drill Campaign $first Crew --scene trail.json
-.\taktvale-bellback.exe road preview Campaign Camp.png --scene trail.json
+.\taktvale-bellback.exe road inspect @game --scene trail.json
+.\taktvale-bellback.exe road practice @game $route Practice --scene trail.json
+.\taktvale-bellback.exe road drill @game $first Crew --scene trail.json
+.\taktvale-bellback.exe road preview @game Camp.png --scene trail.json
 ```
 
 The survey exits with code 3 if any road is blocked, for example by a
@@ -63,7 +71,7 @@ To start a different route from a completed attempt, use its progress
 file. Substitute the actual journey folder and attempt name.
 
 ```powershell
-.\taktvale-bellback.exe road play Campaign NewRoute --from .\Journey-123-456\attempt-01-first\progress.json --scene trail.json
+.\taktvale-bellback.exe road play @game NewRoute --from .\Journey-123-456\attempt-01-first\progress.json --scene trail.json
 ```
 
 ## Try your own expedition
@@ -115,6 +123,22 @@ Match the first `cycle` to the camera or change its `shift` in
 `scene.json` to follow a different move.
 
 ## Edit a copy
+
+For a binary kit, keep `campaign.tvb` and its ID with the original saves.
+Export the project, edit it and write a new product. Run the following
+in PowerShell after loading `$kit` above. Keep a trusted copy of its ID.
+
+```powershell
+$id = $kit.campaign_book.file_blake3_256
+$tool = '.\taktvale-expedition.exe'
+& $tool book export campaign.tvb $id MyGame.json
+# Edit MyGame.json in a text editor or with a coding agent.
+$new = & $tool book recook MyGame.json campaign.tvb $id MyGame.tvb | ConvertFrom-Json
+& $tool book survey MyGame.tvb $new.file_blake3_256
+.\taktvale-bellback.exe road play --book MyGame.tvb $new.file_blake3_256 NewJourney --scene trail.json
+```
+
+For a kit with a `Campaign` folder use the party tool.
 
 ```powershell
 .\taktvale-party.exe campaign export Campaign MyGame.json

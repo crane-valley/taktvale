@@ -3,6 +3,7 @@
 use super::*;
 
 mod authored;
+pub(super) mod binary;
 pub(super) use authored::Source;
 
 const BOOK: &str = "The Beacon Road";
@@ -10,11 +11,15 @@ const PLAYER: &str = "taktvale-bellback";
 const PARTY: &str = "taktvale-party";
 
 fn launcher(resume: bool, authored: bool) -> String {
+    script(resume, authored.then_some(r#""Campaign""#))
+}
+
+fn script(resume: bool, source_args: Option<&str>) -> String {
     let prefix = if resume { ".." } else { "." };
     let source = if resume { r#" --resume "%~dp0.""# } else { "" };
-    let play = if authored {
+    let play = if let Some(book) = source_args {
         format!(
-            "  .\\taktvale-bellback.exe road play \"Campaign\" \"%out%\" --scene trail.json{source} >nul\r\n"
+            "  .\\taktvale-bellback.exe road play {book} \"%out%\" --scene trail.json{source} >nul\r\n"
         )
     } else {
         let route = if resume { "ford,crown" } else { "spark" };
@@ -103,6 +108,25 @@ pub(super) fn exercise(dir: &Path, out: &Path, authored: bool) -> Result<()> {
         );
         vec!["spark", "quarry", "crown"]
     };
+    exercise_route(dir, out, Reference::Directory(book), &route)
+}
+
+enum Reference<'a> {
+    Directory(&'a str),
+    Book(&'a str),
+}
+
+fn exercise_route(dir: &Path, out: &Path, source: Reference<'_>, route: &[&str]) -> Result<()> {
+    let authored = !matches!(source, Reference::Directory(BOOK));
+    let player = |op: &str, options: &[&str]| {
+        let mut args = vec!["road", op];
+        match source {
+            Reference::Directory(book) => args.push(book),
+            Reference::Book(id) => args.extend(["--book", binary::GAME, id]),
+        }
+        args.extend(options);
+        invoke(dir, PLAYER, &args)
+    };
     let first = route[0];
     let all = route.join(",");
     let (before, after, turn) = if authored {
@@ -118,19 +142,11 @@ pub(super) fn exercise(dir: &Path, out: &Path, authored: bool) -> Result<()> {
             .to_owned())
     };
     let drill = path("connected seats")?;
-    let mut args = vec![
-        "road",
-        "drill",
-        book,
-        first,
-        &drill,
-        "--scene",
-        "trail.json",
-    ];
+    let mut args = vec![first, &drill, "--scene", "trail.json"];
     if !authored {
         args.extend(["--orders", "scout.json"]);
     }
-    let crew = invoke(dir, PLAYER, &args)?;
+    let crew = player("drill", &args)?;
     let party = &crew["party"];
     ensure!(
         crew["deliveries"].as_array().is_some_and(|v| v.len() == 1)
@@ -153,13 +169,9 @@ pub(super) fn exercise(dir: &Path, out: &Path, authored: bool) -> Result<()> {
     })?;
     let result = path("resumed delivery")?;
     let control = path("direct rehearsal")?;
-    let cut = invoke(
-        dir,
-        PLAYER,
+    let cut = player(
+        "practice",
         &[
-            "road",
-            "practice",
-            book,
             before,
             &leg,
             "--stop",
@@ -169,41 +181,37 @@ pub(super) fn exercise(dir: &Path, out: &Path, authored: bool) -> Result<()> {
         ],
     )?;
     ensure!(cut["board"]["held_at"] == turn, "Missing checkpoint");
-    let saved = invoke(
-        dir,
-        PLAYER,
-        &[
-            "road",
-            "practice",
-            book,
-            after,
-            &result,
-            "--resume",
-            &leg,
-            "--scene",
-            "trail.json",
-        ],
+    let saved = player(
+        "practice",
+        &[after, &result, "--resume", &leg, "--scene", "trail.json"],
     )?;
-    let complete = invoke(
-        dir,
-        PLAYER,
-        &[
-            "road",
-            "inspect",
-            book,
-            "--resume",
-            &result,
-            "--scene",
-            "trail.json",
-        ],
-    )?;
-    let host = invoke(dir, PARTY, &["campaign", "run", book, &all, &control])?;
+    let complete = player("inspect", &["--resume", &result, "--scene", "trail.json"])?;
+    let ledger = Path::new(&control).join("progress.json");
+    let host = match source {
+        Reference::Directory(book) => {
+            invoke(dir, PARTY, &["campaign", "run", book, &all, &control])?
+        }
+        Reference::Book(id) => {
+            fs::create_dir(&control)?;
+            expedition::invoke(
+                dir,
+                expedition::TOOL,
+                &[
+                    "book",
+                    "run",
+                    binary::GAME,
+                    id,
+                    &all,
+                    ledger.to_str().context("Expected a UTF-8 progress path")?,
+                ],
+            )?
+        }
+    };
     ensure!(
         host["complete"] == true
             && complete["head"] == host["head"]
             && saved["head"] == host["head"]
-            && fs::read(Path::new(&result).join("progress.json"))?
-                == fs::read(Path::new(&control).join("progress.json"))?,
+            && fs::read(Path::new(&result).join("progress.json"))? == fs::read(ledger)?,
         "Installed player and host disagree"
     );
     Ok(())

@@ -6,6 +6,9 @@ Use the same file in a headless check on Windows or Linux and in the
 capture a shot and export a normal save. Keep the source and the trusted
 file ID. The distribution format is optional.
 
+For branching adventures, see [cook a campaign](CAMPAIGN.md). It keeps
+the route graph, depot and reusable mission templates in a separate product.
+
 ## Build and check a journey
 
 Start at the repository root with the [pinned toolchain](../../docs/development.md).

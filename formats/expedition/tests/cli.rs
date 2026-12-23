@@ -107,3 +107,126 @@ fn cook_edit_cut_finish_and_export_from_a_clean_folder() {
     assert!(!dir.join("bad.json").exists());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn update_a_campaign_without_publishing_a_mismatch_or_clobbering_a_save() {
+    let dir = std::env::temp_dir().join(format!("tv-book-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str], code| invoke(&dir, args, code);
+    let source = include_bytes!("../../../viewer/bellback/examples/low-tide/campaign.json");
+    fs::write(dir.join("design.json"), source).unwrap();
+    let cooked = run(&["book", "cook", "design.json", "first.tvb"], 0);
+    assert_eq!(cooked["format"], run(&["schema"], 0)["book"]["format"]);
+    let id = cooked["file_blake3_256"].as_str().unwrap();
+    assert_eq!(run(&["book", "inspect", "first.tvb", id], 0), cooked);
+    let survey = run(&["book", "survey", "first.tvb", id], 0);
+    assert_eq!(survey["completed_paths"], 3);
+    assert_eq!(survey["title"], "Lanterns at Low Tide");
+    assert_eq!(survey["title"], cooked["title"]);
+    assert_eq!(cooked["ranges"].as_array().unwrap().len(), 6);
+    run(&["book", "export", "first.tvb", id, "edit.json"], 0);
+    run(&["book", "check", "edit.json", "first.tvb", id], 0);
+    let report = run(
+        &[
+            "book",
+            "check",
+            "edit.json",
+            "first.tvb",
+            id,
+            "wharf,cedars",
+        ],
+        0,
+    );
+    assert_eq!(report["legs"][1]["chapter"], "cedars");
+    assert!(report["legs"][0]["checks"].as_u64().unwrap() > 0);
+    assert_eq!(report["outcome"]["ok"], true);
+    run(&["book", "run", "first.tvb", id, "wharf", "held.json"], 0);
+    run(
+        &[
+            "book",
+            "resume",
+            "first.tvb",
+            id,
+            "held.json",
+            "slate,basin,lighthouse",
+            "done.json",
+        ],
+        0,
+    );
+    run(
+        &[
+            "book",
+            "run",
+            "first.tvb",
+            id,
+            "wharf,slate,basin,lighthouse",
+            "direct.json",
+        ],
+        0,
+    );
+    assert_eq!(
+        fs::read(dir.join("done.json")).unwrap(),
+        fs::read(dir.join("direct.json")).unwrap()
+    );
+    let mut edit: Value =
+        serde_json::from_slice(&fs::read(dir.join("edit.json")).unwrap()).unwrap();
+    edit["campaign"]["title"] = "A longer way home".into();
+    fs::write(dir.join("revised.json"), serde_json::to_vec(&edit).unwrap()).unwrap();
+    run(&["book", "check", "revised.json", "first.tvb", id], 3);
+    let revised = run(&["book", "cook", "revised.json", "second.tvb"], 0);
+    let to = revised["file_blake3_256"].as_str().unwrap();
+    let built = run(
+        &[
+            "book",
+            "recook",
+            "revised.json",
+            "first.tvb",
+            id,
+            "partial.tvb",
+        ],
+        0,
+    );
+    assert_eq!(built["file_blake3_256"], to);
+    assert_eq!(built["reused_rows"], serde_json::json!([1, 2, 3, 4, 5]));
+    run(
+        &[
+            "book",
+            "resume",
+            "second.tvb",
+            to,
+            "held.json",
+            "cedars",
+            "lost.json",
+        ],
+        2,
+    );
+    assert!(!dir.join("lost.json").exists());
+    let diff = run(
+        &["book", "diff", "first.tvb", id, "second.tvb", to, "patch"],
+        0,
+    );
+    assert!(diff["bytes"].as_u64().unwrap() < revised["bytes"].as_u64().unwrap());
+    let applied = run(
+        &["book", "apply", "first.tvb", id, "patch", to, "merged.tvb"],
+        0,
+    );
+    assert_eq!(applied["file_blake3_256"], to);
+    assert_eq!(
+        fs::read(dir.join("merged.tvb")).unwrap(),
+        fs::read(dir.join("second.tvb")).unwrap()
+    );
+    assert_eq!(
+        run(
+            &["book", "apply", "first.tvb", id, "patch", to, "merged.tvb"],
+            2
+        )["error"],
+        "output_exists"
+    );
+    run(
+        &["book", "apply", "first.tvb", id, "patch", id, "bad.tvb"],
+        2,
+    );
+    assert!(!dir.join("bad.tvb").exists());
+    run(&["book", "inspect", "first.tvb", id, "extra"], 2);
+    fs::remove_dir_all(dir).unwrap();
+}
