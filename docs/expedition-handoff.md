@@ -3,7 +3,8 @@
 A party of four shares one camp, one wildlife simulation and one encounter.
 Transfer the group together. The source can confirm movement up to the seam.
 The destination replays the proposed step and returns a receipt. Only the
-coordinator can publish that step and change the writer.
+coordinator can publish that step and change the writer. For live transfer
+between independent servers, use the [three-voter guide](region-quorum.md).
 
 Use the pinned toolchain at the repository root. No graphics device or
 live server is required.
@@ -205,6 +206,7 @@ The receipt binds the source and destination writer IDs, both checkpoint
 digests, ownership history, boundary, commands and events with
 separate SHA-256 domains.
 The hashes check agreement between trusted processes. They provide no
-authentication. This protocol uses one local commit point. Distributed
-consensus, untrusted remote writers, live host migration, long-running
-partitions and power-loss durability across filesystems remain open.
+authentication. This protocol uses one local commit point. The separate
+[quorum experiment](region-quorum.md) preserves the checkpoint while
+changing the physical owner. Untrusted writers, public host migration,
+long-running partitions and power-loss durability remain open.

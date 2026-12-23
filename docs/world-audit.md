@@ -27,8 +27,11 @@ restart. This covers a fixed placement and a paused valley.
 [Regional transfers](expedition-handoff.md) now move the shared expedition
 at a confirmed party boundary or a change of clock. A receiving process
 replays the proposed checkpoint before one local coordinator publishes it.
-The original anchor stays fixed. Live transfer between separate servers
-remains open.
+The original anchor stays fixed. A [three-server experiment](region-quorum.md)
+also moves that expedition between independent processes. Two votes
+confirm each decision. Recovery preserves decisions that received both
+votes before the coordinator stopped. An isolated owner cannot confirm new work alone.
+Membership changes and authenticated, multi-machine operation remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five
 residents, loads and collision support on a separate cell grid. Two

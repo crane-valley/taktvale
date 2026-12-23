@@ -1,4 +1,5 @@
 //! One writer for a placed party, its shared stores and the paused valley.
+pub mod quorum;
 mod store;
 pub use store::{advance, commit, create, export, inspect, offer};
 
