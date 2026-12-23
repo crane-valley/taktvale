@@ -79,6 +79,7 @@ impl Field {
             }
             Document("world") => scenario::wilds::schema(),
             Document("query") => scenario::wilds::query_schema(),
+            Document("camp_brief") => scenario::camp::brief_schema(),
             Document("plan") => scenario::camp::schema(),
             Document("encounter") => scenario::hunt::schema(),
             Document("scene") => scenario::room3::schema(),
@@ -459,6 +460,18 @@ const COMMANDS: &[Command] = &[
         "camp sample",
         "Read the editable four-chunk settlement and its operation sequence.",
         &[],
+        &[],
+    ),
+    command(
+        "camp brief",
+        "Get a four-builder settlement brief and step schema. Omit map to use the crossing settlement.",
+        &[],
+        &[],
+    ),
+    command(
+        "camp compose",
+        "Make an ordinary replayable settlement plan from building goals. Inspect input spans or the first blocked step.",
+        &[Document("camp_brief")],
         &[],
     ),
     command(

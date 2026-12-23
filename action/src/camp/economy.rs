@@ -33,6 +33,15 @@ fn destination([x, z]: Cell, [dx, dz]: [i8; 2]) -> Result<Cell, Refusal> {
     Ok(at)
 }
 
+impl Node {
+    pub(super) fn yield_for(&self, player: Player) -> u8 {
+        let bonus = player.energy > 0
+            && self.source.item != Item::Fruit
+            && player.pack[Item::Axe as usize] != 0;
+        self.remaining.min(1 + u8::from(bonus))
+    }
+}
+
 impl Camp {
     pub fn ledger(&self) -> Ledger {
         let mut available = [0u64; 5];
@@ -114,8 +123,7 @@ impl Camp {
                 if node.remaining == 0 {
                     return Err(Refusal::Depleted);
                 }
-                let bonus = p.energy > 0 && item != Item::Fruit && p.pack[Item::Axe as usize] != 0;
-                let count = node.remaining.min(1 + u8::from(bonus));
+                let count = node.yield_for(p);
                 if weight(p.pack) + u16::from(count) > u16::from(PACK) {
                     return Err(Refusal::Full);
                 }

@@ -5,6 +5,10 @@ orders. The [harvest fair](../viewer/scenes/alder-fair.json) uses the
 same contract as the crossing example. Pass either plan to the action
 CLI or MCP to inspect the ledger without a window.
 
+Use the [settlement brief](settlement-authoring.md) to give the four builders
+goals. The composer turns gathering, crafting and deliveries into a checked
+plan using the existing operation IDs and receipt protocol.
+
 ## Replay the example
 
 Build the [Rust action CLI](development.md) in `action`. The following
