@@ -6,6 +6,39 @@ file and its trusted BLAKE3-256 identity to play all the routes. The
 Windows player uses the same file with an expedition scene. Camera edits
 leave both the campaign ID and the shared product unchanged.
 
+## From an outline to play
+
+Use a Windows campaign book kit with the outline commands. In its
+`Taktvale` directory, start with a fresh folder and the [Saltwind Watch
+outline](../../docs/campaign-authoring.md#start-with-a-small-outline).
+No source checkout, build tools or server are required. The standard
+expedition scene works with the sample. If your scene has custom landmark
+bindings, check that the selected terrain provides the referenced sites.
+
+```powershell
+New-Item -ItemType Directory Watch
+$tool = ".\taktvale-expedition.exe"
+$player = ".\taktvale-bellback.exe"
+& $tool book outline Watch/outline.json
+& $tool book compose Watch/outline.json Watch/game.json
+if ($LASTEXITCODE) { throw "Review the outline and failed paths" }
+$meta = & $tool book cook Watch/game.json Watch/watch.tvb | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check the campaign project" }
+$hash = $meta.file_blake3_256
+& $tool book check Watch/game.json Watch/watch.tvb $hash sound,crags,narrows
+if ($LASTEXITCODE) { throw "Review the comparison" }
+& $player road inspect --book Watch/watch.tvb $hash --scene trail.json
+if ($LASTEXITCODE) { throw "Check the scene" }
+& $player road play --book Watch/watch.tvb $hash Watch/Play --scene trail.json
+```
+
+Omit the last path from `book outline` or `book compose` for a read-only
+preview. Compose tests every available branch and writes the expanded
+project only on success. Exit 2 indicates an invalid request or I/O
+failure. Exit 3 reports unsuccessful routes with pointers to the outline.
+Pick fresh output paths on each revision. Keep the original project,
+book, hash, scene and save directory together for continued play.
+
 ## Play, compare and continue
 
 Run from the repository root with the [pinned tools](../../docs/development.md).

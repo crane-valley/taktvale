@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "catalog": "51741b305625a5ed447771bc80f877dcd49c5b9cfd64a1c41624ba4f3d54a290",
+  "title": "Saltwind Watch",
+  "first_tick": "4294966900",
+  "chapters": [
+    {
+      "id": "sound", "title": "Relight the ferry lamps",
+      "map": "spark", "health": 480,
+      "bounty": { "timber": 2, "stone": 2, "berries": 1 },
+      "next": ["inlet", "crags"]
+    },
+    {
+      "id": "inlet", "title": "Salvage the flooded landing",
+      "map": "ford", "encounter": "quarry", "travel_ticks": 540,
+      "fare": { "timber": 0, "stone": 0, "berries": 1 },
+      "pack": { "timber": 2, "stone": 0, "berries": 0 },
+      "bounty": { "timber": 4, "stone": 0, "berries": 1 },
+      "next": ["beacon"]
+    },
+    {
+      "id": "crags", "title": "Recover the signal glass",
+      "map": "quarry", "encounter": "ford", "travel_ticks": 960,
+      "pack": { "timber": 0, "stone": 2, "berries": 0 },
+      "bounty": { "timber": 0, "stone": 4, "berries": 1 },
+      "next": ["beacon", "narrows"]
+    },
+    {
+      "id": "beacon", "title": "Hold the lantern ridge",
+      "map": "crown", "travel_ticks": 360, "health": 1450,
+      "pack": { "timber": 2, "stone": 2, "berries": 1 },
+      "shift": { "at_hp": 850, "cycle": ["ripple", "sweep", "crash"] },
+      "next": []
+    },
+    {
+      "id": "narrows", "title": "Seal the old sea gate",
+      "map": "ford", "region": [-244, 0, 127], "seed": 90035,
+      "travel_ticks": 1260, "health": 1320,
+      "fare": { "timber": 0, "stone": 4, "berries": 0 },
+      "pack": { "timber": 2, "stone": 0, "berries": 0 },
+      "shift": { "at_hp": 800, "cycle": ["crash", "crash", "sweep"] },
+      "next": []
+    }
+  ]
+}

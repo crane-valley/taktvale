@@ -39,6 +39,8 @@ fn main() {
         "src/frontier/campaign/progress.rs",
         "src/frontier/campaign/progress/check.rs",
         "src/frontier/campaign/sample.rs",
+        "src/frontier/campaign/outline.rs",
+        "examples/saltwind-watch.json",
         "src/frontier/campaign/source.rs",
         "src/frontier/campaign/route.rs",
         "src/scenario/frontier/campaign.rs",

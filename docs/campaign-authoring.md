@@ -5,6 +5,66 @@ CLI. Change a material cost, try the routes and hand a tested book to
 a player. The server accepts JSON values. It has no campaign folder,
 output path, network address or command to run.
 
+## Start with a small outline
+
+[Saltwind Watch](../action/examples/saltwind-watch.json) sends four
+couriers to relight the ferry lamps. They can salvage the flooded landing
+or recover signal glass in the crags. Only the second route opens the
+sea gate. The [offline tool](../formats/expedition/CAMPAIGN.md#from-an-outline-to-play)
+can make an editable project and a playable book from the same outline.
+
+1. Call `taktvale_frontier_campaign_outline` with `{}`. Keep
+   `campaign_outline`, including its catalog ID. Inspect `presets` for
+   terrain, cold, costs, health, attack order and time budgets.
+2. Call `taktvale_frontier_campaign_compose` with
+   `{"campaign_outline": ...}`. All three paths finish. Remove
+   `/chapters/4/pack` in the outline and call again. The sea gate party
+   freezes before lighting its hearth. Find the affected input under
+   `paths[].issue.outline_pointer` and the two missing timber under
+   `issue.remaining.missing`. The two routes to the beacon still work.
+3. Restore the pack. Try changing the final attack cycle to
+   `["ripple","crash","sweep"]`. Include `"detail":"project"` next to
+   `campaign_outline` for the full, editable `campaign_project` when
+   every path succeeds. Reassemble any paged output. Pass the project
+   to `taktvale_frontier_campaign_check` with
+   `"route":"sound,crags,narrows"` to get the last save and receipts.
+
+The CLI equivalents are `taktvale --read-only frontier campaign outline`
+and `taktvale --read-only frontier campaign compose [project]`. Supply
+only the outline on stdin for the second command. The guide includes
+`campaign_outline_schema`. Structural errors exit 2. A well-formed
+campaign with a failed route exits 3 and omits the project.
+
+### Outline version 1
+
+Keep the UTF-8 request within 16,384 bytes. Use the current `catalog`
+from the guide, a title and one to eight chapters. The catalog is the
+existing Beacon Road campaign ID. Changing those defaults invalidates
+old outlines. Keep the expanded project to preserve the exact missions.
+A new catalog calls for reviewing its presets and repeating the survey.
+
+- Each chapter needs a unique `id`, a `title`, a `map` and a `next` list.
+  Use later IDs in that list. An empty list ends the journey. Every
+  chapter must be reachable from the first. The existing campaign work,
+  clock and placement limits also apply.
+- Choose `spark`, `ford`, `quarry` or `crown` for the map. It supplies
+  terrain, spawns, routes, controls, cold, recipes and placement. Use
+  `region` to replace its three region indices or `seed` to change the
+  world seed. Neither option rewrites the authored sites.
+- `encounter` defaults to the map. It selects the guardian, weapons and
+  rules. The longer of the two tick budgets applies. Set `health` to
+  override the guardian's starting HP. An optional `shift` enables
+  [phase rules](guardian-phases.md). Set `at_hp` between 1 and starting
+  HP minus one. Give `cycle` one to sixteen attacks by name. The opening
+  follows the encounter's move order. The change takes effect at attack
+  selection. Further phases can be edited in the expanded project.
+- `first_tick` defaults to `"0"`. Each `travel_ticks` defaults to zero
+  and must be zero at the start. The party pays `fare` and withdraws its
+  `pack` from the shared `depot` before departure. A delivery brings
+  back supplies and earns the chapter's `bounty`. Each omitted stock
+  defaults to zero. When present, give all three integer counts
+  (`timber`, `stone`, `berries`) in 0 through 99.
+
 ## Make one branch expensive
 
 1. Call `taktvale_frontier_campaign_sample` with `{}`. Keep
