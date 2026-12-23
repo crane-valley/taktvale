@@ -165,9 +165,12 @@ cargo test --locked --manifest-path action/Cargo.toml --test region_quorum regio
 
 [Loopback tests](../action/src/frontier/world/handoff/quorum/tests/region_tls.rs)
 check both channels, both directions, a plaintext control, mismatched
-identities and an independent issuer. Further checks cover expiry,
-missing credentials and role mismatches even with matching protocol
-negotiation. The [process test](../action/tests/region_quorum/routing.rs)
+identities and an independent issuer. A startup test checks that the
+wrong identity leaves the original record intact. With a valid identity,
+a busy input port prevents startup but cannot undo the TLS requirement.
+Further checks cover expiry, missing credentials and role mismatches
+even with matching protocol negotiation.
+The [process test](../action/tests/region_quorum/routing.rs)
 forces owner loss, requires the returning voter for a crossing, then
 retries through another controller and checks the exported world.
 
@@ -180,7 +183,7 @@ The loopback drill does not test separate machines or physical LAN links.
 ### Local release checks
 
 The Windows and Linux x64 binaries used the same action source
-fingerprint, `bd9264caa0ff54a008c8c624c6ce8affc7d89e6be6f9cbeffa8ed67b8be0d0f2`.
+fingerprint, `6a0cacf56d16266877d2ffe8fb2cb60884b6f94b8d647f5596621be0f0141a87`.
 These checks used one PC, a Linux VM and opaque loopback relays.
 
 We ran both OS assignments with a restart delay of 5100 ms and again
@@ -191,6 +194,9 @@ returned a duplicate receipt. All 40 conflicting
 retries against stale heads failed. After shutdown, an independent
 check of the 12 voter files verified the record checksums, the two
 distinct voters per decision and the chain of 14 decisions per run.
+On copies of all 12 records, default debug builds without TLS refused
+both plaintext startup and an explicit TLS request. The record bytes
+were unchanged.
 
 OpenSSL 3.0.13 verified the private issuer and server name, negotiated
 TLS 1.3 with each OS and received both `Probe` and `Locate` responses.

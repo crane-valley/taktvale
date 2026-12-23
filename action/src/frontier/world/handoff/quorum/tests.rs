@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod ports;
 #[cfg(feature = "region-tls")]
 mod region_tls;
 
@@ -223,19 +224,25 @@ fn unattended_successor_preserves_a_chosen_crossing_after_process_loss() {
     interrupted_round(true);
 }
 
+fn reserve<const N: usize>() -> ([u16; N], [TcpListener; N]) {
+    let sockets = std::array::from_fn(|_| ports::listener());
+    let ports = sockets.each_ref().map(|s| s.local_addr().unwrap().port());
+    (ports, sockets)
+}
+
 fn interrupted_round(automatic: bool) {
     let dir = Scratch::new();
     let a = dir.create(Member::A);
     let expected = east(&a);
     let head = a.active.head.clone();
     drop(a);
-    let reserved: [_; 3] = std::array::from_fn(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap());
-    let ports = reserved.each_ref().map(|l| l.local_addr().unwrap().port());
+    let (ports, [a_in, b_in, c_in]) = reserve();
     let b = Network::new(Member::B, ports, dir.create(Member::B)).unwrap();
     let c = Network::new(Member::C, ports, dir.create(Member::C)).unwrap();
-    drop(reserved);
-    b.listen(|| {
-        c.listen(|| {
+    b.listen(b_in, || {
+        c.listen(c_in, || {
+            // Only the child needs to bind its own address.
+            drop(a_in);
             let test = concat!(module_path!(), "::lost_coordinator_after_quorum");
             let mut child = Command::new(env::current_exe()?)
                 .current_dir(&dir.0)
@@ -271,7 +278,8 @@ fn interrupted_round(automatic: bool) {
             assert_eq!(a.local()?.status()["accepted"], true);
             // The caller retries directly on the restarted source. Discovery
             // of the decision during prepare must also return its receipt.
-            a.listen(|| {
+            let listener = TcpListener::bind(crate::party::address(ports[0]))?;
+            a.listen(listener, || {
                 let retry = a.propose(&head, EAST)?;
                 assert_eq!(retry["outcome"], "duplicate");
                 assert_eq!(retry["head"], recovered["head"]);
@@ -285,14 +293,14 @@ fn interrupted_round(automatic: bool) {
     .unwrap();
     if automatic {
         drop((b, c));
-        let [a, b, c] = restart(&dir);
-        b.listen(|| {
-            c.listen(|| {
+        let ([a, b, c], [a_in, b_in, c_in]) = restart(&dir);
+        b.listen(b_in, || {
+            c.listen(c_in, || {
                 // The aborted source already won this slot. B must adopt the
                 // crossing itself, with no extra claim or duplicate game tick.
                 await_head(&b, &expected)?;
                 await_head(&c, &expected)?;
-                a.listen(|| {
+                a.listen(a_in, || {
                     await_head(&a, &expected)?;
                     let receipt = a.propose(&head, EAST)?;
                     assert_eq!(receipt["outcome"], "duplicate");
@@ -305,14 +313,14 @@ fn interrupted_round(automatic: bool) {
     }
 }
 
-fn restart(dir: &Scratch) -> [Network; 3] {
-    let reserved: [_; 3] = std::array::from_fn(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap());
-    let ports = reserved.each_ref().map(|l| l.local_addr().unwrap().port());
-    [Member::A, Member::B, Member::C].map(|member| {
+fn restart(dir: &Scratch) -> ([Network; 3], [TcpListener; 3]) {
+    let (ports, listeners) = reserve();
+    let nodes = [Member::A, Member::B, Member::C].map(|member| {
         let mut node = Network::new(member, ports, dir.reopen(member)).unwrap();
         node.watch = Some(Default::default());
         node
-    })
+    });
+    (nodes, listeners)
 }
 
 fn await_slots(node: &Network, slots: usize) -> Result<()> {
@@ -354,9 +362,9 @@ fn pending_step(dir: &Scratch) -> Entry {
 fn an_interrupted_step_precedes_the_claim_when_the_owner_stays_down() {
     let dir = Scratch::new();
     let input = pending_step(&dir);
-    let [a, b, c] = restart(&dir);
-    b.listen(|| {
-        c.listen(|| {
+    let ([a, b, c], [a_in, b_in, c_in]) = restart(&dir);
+    b.listen(b_in, || {
+        c.listen(c_in, || {
             let check = |node: &Network| -> Result<()> {
                 await_slots(node, 2)?;
                 let replica = node.local()?;
@@ -373,7 +381,7 @@ fn an_interrupted_step_precedes_the_claim_when_the_owner_stays_down() {
             };
             check(&b)?;
             check(&c)?;
-            a.listen(|| {
+            a.listen(a_in, || {
                 check(&a)?;
                 let retry = a.propose(&input.parent, input.change)?;
                 assert_eq!(retry["outcome"], "duplicate");
@@ -390,10 +398,10 @@ fn an_interrupted_step_precedes_the_claim_when_the_owner_stays_down() {
 fn a_restarted_owner_finishes_pending_input_without_a_takeover_or_retry() {
     let dir = Scratch::new();
     let expected = pending_step(&dir);
-    let [a, b, c] = restart(&dir);
-    a.listen(|| {
-        b.listen(|| {
-            c.listen(|| {
+    let ([a, b, c], [a_in, b_in, c_in]) = restart(&dir);
+    a.listen(a_in, || {
+        b.listen(b_in, || {
+            c.listen(c_in, || {
                 for node in [&a, &b, &c] {
                     await_head(node, &expected)?;
                     assert_eq!(node.local()?.active.owner, Member::A);
@@ -408,14 +416,13 @@ fn a_restarted_owner_finishes_pending_input_without_a_takeover_or_retry() {
 #[test]
 fn rejoin_tries_the_other_verified_source_after_a_successful_probe() {
     let dir = Scratch::new();
-    let reserved: [_; 3] = std::array::from_fn(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap());
-    let ports = reserved.each_ref().map(|l| l.local_addr().unwrap().port());
+    let (ports, [a_in, b_in, c_in]) = reserve();
     let [a, b, c] =
         [Member::A, Member::B, Member::C].map(|m| Network::new(m, ports, dir.create(m)).unwrap());
     let parent = a.local().unwrap().active.head.clone();
-    drop(reserved);
-    a.listen(|| {
-        b.listen(|| {
+    drop(c_in);
+    a.listen(a_in, || {
+        b.listen(b_in, || {
             a.propose(&parent, EAST)?;
             assert!(c.probe(Member::A).is_some() && c.probe(Member::B).is_some());
             Ok(())

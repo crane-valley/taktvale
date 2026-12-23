@@ -3,10 +3,12 @@ use super::{
     network::{Action, Network, Reply},
     replica::{Ballot, Chosen, Replica, Round, Vote},
 };
+use crate::party::address;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Write},
+    net::TcpListener,
     path::Path,
     time::Duration,
 };
@@ -309,6 +311,7 @@ pub fn serve_with(
         }
     }
     let mut node = Network::open(member, ports, replica, options.tls)?;
+    let voter = TcpListener::bind(address(ports[member as usize]))?;
     if options.auto_failover {
         node.watch = Some(Default::default());
     }
@@ -316,11 +319,12 @@ pub fn serve_with(
         // The private control path can wait 20 seconds. Routed clients
         // need time to try another witness within one dispatch.
         node.peer_wait = Duration::from_secs(1);
-        return node.listen(|| {
-            node.listen_at(port, Network::client_request, || {
+        let client = TcpListener::bind(address(port))?;
+        return node.listen(voter, || {
+            node.listen_at(client, Network::client_request, || {
                 node.supervise(input, output)
             })
         });
     }
-    node.listen(|| node.supervise(input, output))
+    node.listen(voter, || node.supervise(input, output))
 }

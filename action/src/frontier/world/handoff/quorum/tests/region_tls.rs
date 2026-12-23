@@ -51,6 +51,53 @@ fn role_cluster_key_and_issuer_must_match_before_opening_a_listener() {
 }
 
 #[test]
+fn a_busy_client_port_cannot_undo_the_tls_requirement() -> Result<()> {
+    let scratch = Scratch::new();
+    let cluster = scratch.create(Member::A).cluster;
+    let keys = scratch.0.join("keys");
+    provision_tls(&keys, &cluster)?;
+    let dir = scratch.0.join("A");
+    let record = dir.join("voter.json");
+    let original = fs::read(&record)?;
+    let ([a, b, c, client], [voter, _, _, occupied]) = reserve();
+    drop(voter);
+    let start = |tls: Option<&Path>| {
+        let mut output = Vec::new();
+        let options = ServeOptions {
+            auto_failover: true,
+            client: Some((client, &cluster)),
+            tls,
+        };
+        let result = serve_with(
+            &dir,
+            "a",
+            GROUP,
+            [a, b, c],
+            options,
+            io::empty(),
+            &mut output,
+        );
+        assert!(output.is_empty());
+        result.unwrap_err()
+    };
+    let wrong = start(Some(&keys.join("b")));
+    assert_eq!(wrong.to_string(), "wrong_region_role");
+    assert_eq!(fs::read(&record)?, original);
+    let busy = start(Some(&keys.join("a")));
+    assert!(matches!(
+        busy.kind(),
+        io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+    ));
+    drop(TcpListener::bind(address(a))?);
+    drop(occupied);
+    let protected = fs::read(&record)?;
+    assert_ne!(protected, original);
+    assert_eq!(start(None).to_string(), "region_tls_required");
+    assert_eq!(fs::read(&record)?, protected);
+    Ok(())
+}
+
+#[test]
 fn only_the_authenticated_sender_can_use_each_rpc() -> Result<()> {
     let scratch = Scratch::new();
     let replica = scratch.create(Member::A);
@@ -62,15 +109,13 @@ fn only_the_authenticated_sender_can_use_each_rpc() -> Result<()> {
     let other = Transport::load(&other_keys.join("client-1"), &cluster, None)?;
     let peer = Transport::load(&keys.join("b"), &cluster, Some(Member::B))?;
     let input = Transport::load(&keys.join("client-1"), &cluster, None)?;
-    let held: [_; 4] = std::array::from_fn(|_| TcpListener::bind(address(0)).unwrap());
-    let [voter, b, c, client] = held.each_ref().map(|s| s.local_addr().unwrap().port());
+    let ([voter, b, c, client], [voter_in, _, _, client_in]) = reserve();
     let node = Network::open(Member::A, [voter, b, c], replica, Some(&keys.join("a")))?;
     let build = env!("ACTION_SOURCE");
     let probe = json!({"from":"b","to":"a","cluster":cluster,"build":build,"body":"Probe"});
     let locate = json!({"version":1,"member":"a","cluster":cluster,"build":build,"body":"Locate"});
-    drop(held);
-    node.listen(|| {
-        node.listen_at(client, Network::client_request, || {
+    node.listen(voter_in, || {
+        node.listen_at(client_in, Network::client_request, || {
             let mut forged = probe.clone();
             forged["from"] = json!("c");
             assert!(rpc(&peer, voter, Member::A, &forged).is_err());

@@ -10,7 +10,7 @@ use crate::party::address;
 use serde::{Deserialize, Serialize};
 use std::{
     io::ErrorKind,
-    net::{SocketAddrV4, TcpListener, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream},
     path::Path,
     sync::{
         Mutex, MutexGuard,
@@ -83,14 +83,14 @@ pub(super) struct Network {
     intent: Mutex<Option<(Member, String, Action)>>,
 }
 
-struct Shutdown<'a>(&'a AtomicBool, SocketAddrV4);
+struct Shutdown<'a>(&'a AtomicBool, SocketAddr);
 
 impl Drop for Shutdown<'_> {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
         // Also wake acceptors if the supervisor unwinds. No idle polling.
         for _ in 0..WORKERS {
-            let _ = TcpStream::connect_timeout(&self.1.into(), CONNECT);
+            let _ = TcpStream::connect_timeout(&self.1, CONNECT);
         }
     }
 }
@@ -266,20 +266,21 @@ impl Network {
         stream.reply(&self.message(msg.from, reply), RESPONSE)
     }
 
-    pub fn listen<T>(&self, supervisor: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.listen_at(self.ports[self.me as usize], Self::respond, || {
-            self.monitor(supervisor)
-        })
+    pub fn listen<T>(
+        &self,
+        listener: TcpListener,
+        supervisor: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.listen_at(listener, Self::respond, || self.monitor(supervisor))
     }
 
     pub(super) fn listen_at<T>(
         &self,
-        port: u16,
+        listener: TcpListener,
         handle: fn(&Self, TcpStream) -> Result<()>,
         supervisor: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let addr = address(port);
-        let listener = TcpListener::bind(addr)?;
+        let addr = listener.local_addr()?;
         let stop = AtomicBool::new(false);
         thread::scope(|scope| {
             let _shutdown = Shutdown(&stop, addr);
