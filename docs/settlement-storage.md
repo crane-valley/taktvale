@@ -174,5 +174,6 @@ file with SHA-256
 `4942cbadef2e74a1a4b00334c787668ed47ba2d168e3c6cc3a6908786ac38331`.
 The final ordinal is 93. The world and material balances match the
 [settlement replay](alder-reach.md#reproduction-evidence). Both native
-targets ran on one computer. Network replication, external receipt
-consumers and independent agent trials require separate evidence.
+targets ran on one computer. [Local settlement sessions](settlement-session.md)
+cover replication on loopback. External receipt consumers and independent
+agent trials require separate evidence.

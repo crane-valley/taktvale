@@ -1,0 +1,158 @@
+use super::*;
+use crate::camp::{Item, Structure};
+use wire::{Header, RequestFrame};
+
+#[test]
+fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
+    let key = Key(2, 3, 4);
+    let req = |task| Input::Issue(Request { id: key, task });
+    let position = Position {
+        revision: 1000,
+        tip: [240; 32],
+    };
+    let inputs = [
+        req(Task::Walk([-8, 7])),
+        req(Task::Gather(u32::MAX)),
+        req(Task::Craft(Item::Board)),
+        req(Task::Build {
+            kind: Structure::Cabin,
+            at: [257, 511],
+        }),
+        req(Task::Give {
+            to: 1,
+            item: Item::Stone,
+            count: 7,
+        }),
+        req(Task::Take {
+            from: 10002,
+            item: Item::Fruit,
+            count: 1,
+        }),
+        req(Task::Eat),
+        Input::Ack(key),
+        Input::Advance(600),
+        Input::Set {
+            chunk: 1,
+            mode: Mode::Unloaded,
+        },
+        Input::Renew {
+            player: 2,
+            generation: 3,
+        },
+    ];
+    for input in inputs {
+        let frame = RequestFrame {
+            role: Role::Builder(2),
+            from: Some(position),
+            input: Some(input),
+        };
+        let mut bytes = frame.encode()?;
+        assert_eq!(bytes.len(), 80);
+        let parsed = RequestFrame::decode(&bytes)?;
+        assert_eq!(
+            (parsed.input, parsed.role, parsed.from),
+            (Some(input), frame.role, frame.from)
+        );
+        for i in [0, 10, 15, 79] {
+            bytes[i] ^= 1;
+            assert!(RequestFrame::decode(&bytes).is_err());
+            bytes[i] ^= 1;
+        }
+    }
+    let mut bad = Vec::new();
+    Header {
+        position,
+        clock: Clock::Live,
+        outcome: Outcome::Synced,
+        delivery: Delivery::Snapshot,
+        bytes: u32::MAX as usize,
+    }
+    .write(&mut bad);
+    assert!(Header::read(&bad.try_into().unwrap()).is_err());
+    assert!(endpoint("0.0.0.0:0").is_err());
+    assert!(endpoint("example.invalid:7").is_err());
+    Ok(())
+}
+
+use super::super::tests::Scratch;
+use host::Authority;
+
+fn request(from: Option<Position>) -> RequestFrame {
+    RequestFrame {
+        role: Role::Builder(1),
+        from,
+        input: from.map(|_| {
+            Input::Issue(Request {
+                id: Key(1, 1, 1),
+                task: Task::Gather(100),
+            })
+        }),
+    }
+}
+fn parse(buf: &[u8]) -> io::Result<(Header, &[u8])> {
+    let (header, data) = buf.split_at(wire::HEADER);
+    Ok((Header::read(header.try_into().unwrap())?, data))
+}
+
+#[test]
+fn a_bad_delta_cannot_publish_even_a_correct_first_operation() -> io::Result<()> {
+    let d = Scratch::new();
+    let mut authority = Authority::new(d.create(0), Clock::Live)?;
+    let mut out = vec![];
+    authority.respond(request(None), &mut out)?;
+    let (h, data) = parse(&out)?;
+    let original = Replica::accept(None, h, data)?.0.unwrap();
+    let old = original.export()?;
+    authority.respond(request(Some(h.position)), &mut out)?;
+    let (h, data) = parse(&out)?;
+    assert_eq!(h.delivery, Delivery::Inputs);
+    assert_eq!(data.len(), 2 * wire::INPUT);
+    let mut bad = h;
+    bad.position.tip[0] ^= 0x80;
+    assert!(Replica::accept(Some(&original), bad, data).is_err());
+    let mut corrupt = data.to_vec();
+    corrupt[wire::INPUT] = 255;
+    assert!(Replica::accept(Some(&original), h, &corrupt).is_err());
+    assert_eq!(old, original.export()?);
+    let new = Replica::accept(Some(&original), h, data)?.0.unwrap();
+    assert_eq!(new.revision(), 3);
+    assert_eq!(new.tip(), authority.store().tip());
+    Ok(())
+}
+#[test]
+fn recovery_records_the_pending_ack_and_keeps_the_original_receiver() -> io::Result<()> {
+    let d = Scratch::new();
+    let mut authority = Authority::new(d.create(0), Clock::Live)?;
+    let mut out = vec![];
+    authority.respond(request(None), &mut out)?;
+    let order = request(Some(parse(&out)?.0.position));
+    crate::publication::faults::install(super::super::HEAD, "delivered", None);
+    assert!(authority.respond(order, &mut out).is_err());
+    assert!(authority.respond(request(None), &mut out).is_err());
+    drop(authority);
+    let mut restored = Authority::new(d.open(), Clock::Live)?;
+    let receivers = restored.store().view()["receivers"].clone();
+    assert_eq!(receivers[0]["through"], 1);
+    let mut plan = Plan {
+        map: restored.store().camp().map().clone(),
+        inputs: vec![Input::Advance(60)],
+    };
+    assert!(restored.record(plan.clone()).is_err());
+    plan.inputs = vec![order.input.unwrap()];
+    restored.record(plan.clone())?;
+    restored.start()?;
+    restored.respond(order, &mut out)?;
+    assert_eq!(parse(&out)?.0.outcome, Outcome::Duplicate);
+    assert_eq!(restored.store().cursor(), 2);
+    assert_eq!(restored.store().view()["receivers"], receivers);
+    let tape = d.path().with_file_name("recovered.json");
+    restored.export_recording(&tape)?;
+    assert!(restored.export_recording(&tape).is_err());
+    plan.inputs.push(Input::Ack(Key(1, 1, 1)));
+    assert_eq!(std::fs::read(tape)?, codec::json(&plan)?);
+    let reference = Scratch::new();
+    let mut oracle = reference.create(0);
+    oracle.run_plan(&plan, 2)?;
+    assert_eq!(oracle.tip(), restored.store().tip());
+    Ok(())
+}

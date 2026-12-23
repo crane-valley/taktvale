@@ -38,7 +38,7 @@ The [Windows settlement player](alder-direct.md) reads a brief and a camera plan
 
 Every successful result includes the plan, a `names` table of building IDs, one span per step and the final state digest. Each span covers input indices `first` through `end - 1`. The tick is the clock at `end`. An already satisfied step can have an empty span. Use the first input of a nonempty span with `camp inspect` and the end boundary with a player or persistent host. A rejected composition reports the number of prior inputs in `problem.boundary`. Generated steps before an error remain private.
 
-Here is a complete example for a shell with `jq`. Use a fresh directory for output. The [player](alder-player.md) and [settlement host](settlement-storage.md) are separate binaries.
+Here is a complete example for a shell with `jq`. Use a fresh directory for output. The [player](alder-player.md) and [settlement host](settlement-storage.md) are separate binaries. To test how four connected builders execute the brief, run a [guided tour](settlement-session.md#reproduce-an-authored-settlement).
 
 ```sh
 mkdir hearthstead

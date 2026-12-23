@@ -2,6 +2,7 @@
 mod codec;
 use crate::publication as files;
 mod image;
+pub mod session;
 #[cfg(test)]
 mod tests;
 
@@ -43,6 +44,25 @@ struct Change {
     event: Event,
     result: Hash,
     image: Hash,
+}
+
+fn change_bytes(
+    event: Event,
+    result: &Reply,
+    image: Hash,
+    at: u64,
+    link: Hash,
+) -> io::Result<Vec<u8>> {
+    codec::encode(
+        Kind::Change,
+        at,
+        link,
+        &Change {
+            event,
+            result: codec::hash(result)?,
+            image,
+        },
+    )
 }
 
 struct Recovery {
@@ -218,12 +238,7 @@ impl Store {
         let at = self.at + 1;
         let index = at - self.origin;
         let image = codec::hash(&next)?;
-        let change = Change {
-            event,
-            result: codec::hash(&result)?,
-            image,
-        };
-        let bytes = codec::encode(Kind::Change, at, self.tip, &change)?;
+        let bytes = change_bytes(event, &result, image, at, self.tip)?;
         let tip = bytes[bytes.len() - 32..].try_into().unwrap();
         let head = codec::encode(
             Kind::Head,
