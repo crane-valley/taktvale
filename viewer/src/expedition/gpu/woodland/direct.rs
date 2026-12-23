@@ -66,7 +66,7 @@ impl Device {
         );
         let look = lighting::get();
         let live = window.is_some();
-        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let threads = forest::startup_parallelism();
         let eye = mesh.creek_initial_eye;
         let ready = startup::run(
             startup::Task::Stream,

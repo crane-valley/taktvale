@@ -11,6 +11,7 @@ mod shadow;
 use crate::{platform::Platform, surface::OUTPUT};
 use anyhow::{Context, Result};
 use batch::pipelines;
+pub use batch::startup_parallelism;
 use pipeline::{Pass, TileFilter};
 pub use scene::{
     Creek, DrawStats, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions,

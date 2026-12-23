@@ -62,6 +62,12 @@ If that thread cannot start or the budget is too small, the owner builds
 after upload using the existing budget. No worker submits commands or
 accesses a loaded library.
 
+The owner caps [Rust's parallelism estimate](https://doc.rust-lang.org/std/thread/fn.available_parallelism.html#limitations)
+at the number of set bits in the [Windows process affinity mask](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getprocessaffinitymask).
+A missing or empty mask leaves one thread. This limits both asset workers
+and PSO creation. It does not measure other applications' load, job object
+CPU quotas or capacity across processor groups.
+
 The caller waits for all groups, restores the original pass order and retains
 the creation order within each pass, including both particle sample masks.
 Only a complete set goes to the background writer. It stores the states with
@@ -198,7 +204,8 @@ on other adapters and CPUs.
 #### Overlapping cold builds with material uploads
 
 We compared the release player at `a1b7389` with the overlapping
-schedule on the same i5-13500 and RTX 4070 Ti. Both used six PSO builders,
+schedule at `1596ab1` on the same i5-13500 and RTX 4070 Ti. Both used
+a budget of 20 logical CPUs, six PSO builders,
 the same compiled shaders and the same pack (directory digest starting
 with `4fce786aff66`). Each process ran the 16-frame HD walk above, using
 the same executable name in a new directory, an empty app cache and a new
@@ -231,6 +238,15 @@ All 22 states loaded on the owner. We saw no consistent warm-start gain.
 Keep executable names identical when comparing builds. An earlier run
 with different names showed a large working set difference that did not
 recur under matched names.
+
+The runs above used the unrestricted process mask. Restricting `1596ab1`
+to 4, 9 or 10 logical CPUs still left six builders and five material readers
+running together. We therefore capped the budget with the process mask.
+In separate 16-frame checks after the fix, 1, 4 and 9 logical CPUs deferred
+pipeline creation until after upload. At 10 CPUs the player overlapped two
+builders. At 12 CPUs with a noncontiguous mask (`0xf0f0f`) it overlapped
+four. All five runs stored a complete library. These checks exercise the
+scheduler on one PC. They do not predict latency on smaller machines.
 
 Full and Lean at tick 146 and three consecutive wind-history frames with
 split particle blending matched the prior build pixel for pixel. A complete

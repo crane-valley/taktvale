@@ -191,7 +191,7 @@ fn parallel_startup_publishes_a_complete_library_and_reuses_it_serially() {
     std::fs::remove_dir_all(temp).unwrap();
     assert_eq!(cold["pipeline_cache"]["source"], "miss");
     assert_eq!(cold["pipeline_cache"]["hits"], 0);
-    let available = std::thread::available_parallelism().unwrap().get();
+    let available = taktvale_d3d12::forest::startup_parallelism();
     // Owner, stream, environment, five material workers and two PSO builders.
     assert_eq!(cold["pipeline_join_us"].is_number(), available >= 10);
     assert_eq!(warm["pipeline_cache"]["source"], "hit");
