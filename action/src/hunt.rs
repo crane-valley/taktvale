@@ -10,7 +10,7 @@ use crate::space3::{Body, Input, METRE, Point, Solid, Space};
 pub use data::*;
 use serde::{Deserialize, Serialize};
 pub use strike::{Sample, Zones};
-pub use transcript::{PhaseCount, Summary, Transcript};
+pub use transcript::{AttackLog, AttackRecord, PhaseCount, Summary, Transcript};
 
 pub const PLAYERS: usize = 4;
 pub const ADVERSARY: u8 = 4;

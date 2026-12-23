@@ -15,6 +15,14 @@ use taktvale_bellback::battle::models::Encounter;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum AttackMoment {
+    Cast,
+    Active,
+    Hit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
     Departure,
     Gather,
@@ -37,6 +45,11 @@ pub enum Event {
     PhaseTwo,
     PhaseThree,
     PhaseFour,
+    Guardian {
+        slot: u8,
+        kind: hunt::Pattern,
+        when: AttackMoment,
+    },
     Hurt,
     Defeat,
     Last,
@@ -52,7 +65,15 @@ impl Event {
     pub fn fighter(self) -> bool {
         matches!(
             self,
-            Self::Swing | Self::Jump | Self::Dodge | Self::Contact | Self::Hurt
+            Self::Swing
+                | Self::Jump
+                | Self::Dodge
+                | Self::Contact
+                | Self::Hurt
+                | Self::Guardian {
+                    when: AttackMoment::Hit,
+                    ..
+                }
         )
     }
 
@@ -142,6 +163,8 @@ pub struct Marks {
     pub last: Option<u32>,
     #[serde(skip)]
     pub attacks: [Option<u32>; 3],
+    #[serde(skip)]
+    pub guardian: hunt::AttackLog,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phases: Vec<PhaseStart>,
     #[serde(skip)]
@@ -209,6 +232,17 @@ impl Marks {
             Event::PhaseTwo => self.phase(2),
             Event::PhaseThree => self.phase(3),
             Event::PhaseFour => self.phase(4),
+            Event::Guardian { slot, kind, when } => {
+                let record = self
+                    .guardian
+                    .get(usize::from(slot))
+                    .filter(|r| r.kind == Some(kind))?;
+                match when {
+                    AttackMoment::Cast => record.first_cast,
+                    AttackMoment::Active => record.first_active,
+                    AttackMoment::Hit => record.first_hit,
+                }
+            }
             Event::Hurt => self.hurt,
             Event::Defeat => self.defeat,
             Event::Last => self.last,
@@ -219,6 +253,7 @@ impl Marks {
         self.entry.get_or_insert(t);
         self.last = Some(t);
         let Some(e) = fight else { return };
+        self.guardian.observe(t, h, e);
         let state = h.state();
         if let Some(cast) = state.boss.cast
             && (state.boss.hp > 0 || e.defeat)

@@ -2,12 +2,14 @@
 use super::*;
 use crate::hunt::{MAX_CYCLE, Pattern, PhasePlan, Shift};
 
+mod encounter;
 #[cfg(test)]
 mod tests;
 mod valley;
 
 pub const SAMPLE: &[u8] = include_bytes!("../../../examples/saltwind-watch.json");
 pub const REEDGLASS: &[u8] = include_bytes!("../../../examples/reedglass.json");
+pub const LAST_BELL: &[u8] = include_bytes!("../../../examples/the-last-bell.json");
 pub const MAX_OUTLINE: usize = 16_384;
 const OUTLINE_VERSION: u8 = 1;
 type Built<T> = std::result::Result<T, ProjectError>;
@@ -60,6 +62,8 @@ struct Outline {
     depot: Option<Supplies>,
     #[serde(skip_serializing_if = "Option::is_none")]
     valleys: Option<Vec<valley::Valley>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encounters: Option<Vec<encounter::Encounter>>,
     chapters: Vec<Stop>,
 }
 
@@ -73,13 +77,16 @@ impl Stop {
         base: &Book,
         i: usize,
         valleys: &[valley::Valley],
+        encounters: &[encounter::Encounter],
     ) -> Built<(Chapter, Mission)> {
         let err = |code, field: &str| ProjectError::at(code, format!("/chapters/{i}/{field}"));
         let map = base
             .chapter(&self.map)
             .map_err(|_| err("unknown_map", "map"))?;
+        let name = self.encounter.as_ref().unwrap_or(&self.map);
+        let custom = encounters.iter().enumerate().find(|(_, e)| e.id == *name);
         let foe = base
-            .chapter(self.encounter.as_ref().unwrap_or(&self.map))
+            .chapter(custom.map_or(name, |(_, e)| &e.base))
             .map_err(|_| err("unknown_encounter", "encounter"))?;
         let placement = &base.manifest.chapters[map].anchor;
         let mut mission = base.templates[map].clone();
@@ -105,7 +112,9 @@ impl Stop {
             }
             mission.boss.health = health;
         }
-        if let Some(shift) = self.shift {
+        if let Some((index, e)) = custom {
+            e.install(index, &mut mission)?;
+        } else if let Some(shift) = self.shift {
             if !(1..mission.boss.health).contains(&shift.at_hp) {
                 return Err(err("phase_threshold", "shift/at_hp"));
             }
@@ -153,6 +162,23 @@ impl Stop {
 }
 
 pub fn compose(bytes: &[u8]) -> Built<Book> {
+    Ok(compile(bytes)?.book)
+}
+
+/// Keep author-facing attack names only for this rehearsal. The compiled
+/// campaign and its save identity depend on the resolved moves.
+pub fn review(bytes: &[u8]) -> Built<(Book, Value)> {
+    let Compiled { book, labels } = compile(bytes)?;
+    let report = survey(&book, &labels).map_err(|code| ProjectError::at(code, ""))?;
+    Ok((book, report))
+}
+
+struct Compiled {
+    book: Book,
+    labels: Vec<Vec<String>>,
+}
+
+fn compile(bytes: &[u8]) -> Built<Compiled> {
     let draft: Outline = named(bytes, MAX_OUTLINE, "invalid_campaign_outline")
         .map_err(|code| ProjectError::at(code, ""))?;
     if draft.version != OUTLINE_VERSION {
@@ -167,14 +193,23 @@ pub fn compose(bytes: &[u8]) -> Built<Book> {
     }
     let valleys = draft.valleys.as_deref().unwrap_or_default();
     valley::check(valleys, &draft.chapters)?;
+    let encounters = draft.encounters.as_deref().unwrap_or_default();
+    encounter::check(encounters, &draft.chapters, &base)?;
     let mut chapters = Vec::with_capacity(draft.chapters.len());
     let mut templates = Vec::new();
+    let mut labels = Vec::new();
     for (i, stop) in draft.chapters.into_iter().enumerate() {
-        let (chapter, mission) = stop.expand(&base, i, valleys)?;
+        let names = encounters
+            .iter()
+            .find(|e| stop.encounter.as_ref() == Some(&e.id))
+            .map(encounter::Encounter::labels)
+            .unwrap_or_default();
+        labels.push(names);
+        let (chapter, mission) = stop.expand(&base, i, valleys, encounters)?;
         chapters.push(chapter);
         templates.push(mission);
     }
-    Manifest::checked(Definition {
+    let book = Manifest::checked(Definition {
         version: VERSION,
         title: draft.title,
         first_tick: draft.first_tick.unwrap_or_else(|| "0".to_owned()),
@@ -191,11 +226,16 @@ pub fn compose(bytes: &[u8]) -> Built<Book> {
                 _ => "/chapters",
             },
         )
-    })
+    })?;
+    Ok(Compiled { book, labels })
 }
 
 pub fn preview(book: &Book) -> Result<Value> {
-    let mut report = Progress::new(book).check()?;
+    survey(book, &[])
+}
+
+fn survey(book: &Book, labels: &[Vec<String>]) -> Result<Value> {
+    let mut report = Progress::new(book).check_named(labels)?;
     report["title"] = json!(book.definition().title);
     for path in report["paths"].as_array_mut().unwrap() {
         if let Some(id) = path["issue"]["chapter"].as_str() {
@@ -222,7 +262,7 @@ pub fn schema() -> Value {
             "items":{"enum":["sweep","crash","ripple"]}}}});
     let chapter = json!({"type":"object","additionalProperties":false,
     "required":["id","title","map","next"],"properties":{
-        "id":id,"title":title,"map":preset,"encounter":preset,"valley":id,
+        "id":id,"title":title,"map":preset,"encounter":id,"valley":id,
         "region":{"type":"array","minItems":3,"maxItems":3,
             "items":{"type":"integer","minimum":i32::MIN,"maximum":i32::MAX}},
         "seed":u32_field,"health":{"type":"integer","minimum":1,"maximum":1000000},
@@ -232,7 +272,7 @@ pub fn schema() -> Value {
     json!({"type":"object","additionalProperties":false,"required":["version","catalog","title","chapters"],
         "properties":{"version":{"const":OUTLINE_VERSION},"catalog":{"type":"string","pattern":"^[a-f0-9]{64}$"},
         "title":title,"first_tick":{"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$"},
-        "depot":stock,"valleys":valley::schema(&id),"chapters":{"type":"array","minItems":1,"maxItems":MAX_CHAPTERS,"items":chapter}}})
+        "depot":stock,"valleys":valley::schema(&id),"encounters":encounter::schema(&id,&preset),"chapters":{"type":"array","minItems":1,"maxItems":MAX_CHAPTERS,"items":chapter}}})
 }
 
 pub fn guide() -> Result<Value> {
@@ -246,12 +286,16 @@ pub fn guide() -> Result<Value> {
     let example: Value = serde_json::from_slice(SAMPLE).map_err(|_| "invalid_campaign_outline")?;
     let custom: Value =
         serde_json::from_slice(REEDGLASS).map_err(|_| "invalid_campaign_outline")?;
-    if example["catalog"] != base.id() || custom["catalog"] != base.id() {
+    let hunt: Value = serde_json::from_slice(LAST_BELL).map_err(|_| "invalid_campaign_outline")?;
+    if [&example, &custom, &hunt]
+        .iter()
+        .any(|data| data["catalog"] != base.id())
+    {
         return Err("catalog_mismatch");
     }
     Ok(
         json!({"version":OUTLINE_VERSION,"catalog":base.id(),"presets":entries,
-        "campaign_outline":example,"valley_outline":custom,"campaign_outline_schema":schema(),"max_outline_bytes":MAX_OUTLINE,
+        "campaign_outline":example,"valley_outline":custom,"hunt_outline":hunt,"campaign_outline_schema":schema(),"max_outline_bytes":MAX_OUTLINE,
         "max_chapters":MAX_CHAPTERS,"max_cycle":MAX_CYCLE}),
     )
 }

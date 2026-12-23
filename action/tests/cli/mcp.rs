@@ -139,6 +139,8 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     assert_eq!(c.rpc("tools/list", json!({}))["error"]["code"], -32002);
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
+    c.send(&json!({"jsonrpc":"2.0","id":"\0".repeat(1024),"method":"tools/list"}).to_string());
+    assert_eq!(c.read()["result"], list["result"]);
     let tools = list["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 79);
     for tool in tools {
@@ -155,6 +157,16 @@ fn handshake_discovery_and_framing_recover_after_errors() {
             assert_eq!(axis["minimum"], -(1_i64 << 49));
             assert_eq!(axis["maximum"], (1_i64 << 49) - 1);
             assert_eq!(schema["properties"]["first_tick"]["type"], "string");
+        }
+        if name == "taktvale_frontier_compare" {
+            let schema = &tool["inputSchema"];
+            let pair = &schema["$defs"]["mission"]["properties"]["weapons"]["properties"];
+            assert_eq!(pair["light"]["$ref"], "#/$defs/weapon");
+            assert_eq!(pair["heavy"], pair["light"]);
+            assert_eq!(
+                schema["$defs"]["weapon"]["properties"]["path"]["maxItems"],
+                64
+            );
         }
         if name == "taktvale_frontier_compose" {
             let brief = &tool["inputSchema"]["properties"]["expedition_brief"];
@@ -1725,6 +1737,23 @@ fn campaign_outline_can_explain_a_failed_hike_and_publish_a_fixed_project() {
     };
     let guide = call("frontier_campaign_outline", json!({}));
     assert_eq!(guide, cli(&["outline"], &[], 0));
+    let mut hunt = guide["hunt_outline"].clone();
+    let fight = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":hunt}),
+    );
+    assert_eq!(fight, cli(&["compose"], hunt.to_string().as_bytes(), 0));
+    assert_eq!(fight["trials"][1]["attacks"][2]["id"], "backhand");
+    assert_eq!(
+        fight["trials"][1]["attacks"][2]["hits_by_seat"],
+        json!([1, 0, 1, 2])
+    );
+    hunt["encounters"][0]["moves"][1]["active"] = json!(1);
+    let range = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":hunt}),
+    );
+    assert_eq!(range["error"]["field"], "/encounters/0/moves/1/active");
     let mut valley = guide["valley_outline"].clone();
     let layout = call(
         "frontier_campaign_compose",

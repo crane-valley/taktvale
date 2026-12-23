@@ -3,7 +3,7 @@ use super::{Book, Scene, Take, draft, files};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
-use taktvale_action::frontier::campaign::{MAX_PROJECT_BYTES, outline};
+use taktvale_action::frontier::campaign::{MAX_PROJECT_BYTES, ProjectError, outline};
 use taktvale_expedition::{game, identity, publish};
 
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
@@ -85,23 +85,20 @@ pub(super) fn build(first: &str, args: &[String]) -> Result<Value> {
             outline::MAX_OUTLINE
         },
     )?;
-    let source = if project {
-        Book::read_project(&data)
-    } else {
-        outline::compose(&data)
-    }
-    .map_err(|error| {
+    let problem = |error: ProjectError| {
         crate::project::Problem(json!({"file":source,"code":error.code,"pointer":error.field}))
-    })?;
-    let view = setting(scene_path)?;
-    validate(&source, &view)?;
-    let mut report = if project {
-        super::Progress::new(&source)
-            .check()
-            .map_err(anyhow::Error::msg)?
-    } else {
-        outline::preview(&source).map_err(anyhow::Error::msg)?
     };
+    let view = setting(scene_path)?;
+    let (source, mut report) = if project {
+        let book = Book::read_project(&data).map_err(problem)?;
+        let report = super::Progress::new(&book)
+            .check()
+            .map_err(anyhow::Error::msg)?;
+        (book, report)
+    } else {
+        outline::review(&data).map_err(problem)?
+    };
+    validate(&source, &view)?;
     if report["ok"] != true {
         return Ok(report);
     }

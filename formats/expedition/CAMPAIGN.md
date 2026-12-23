@@ -59,8 +59,10 @@ if ($LASTEXITCODE -notin 0,3) { throw "Check the route and file" }
 & $tool book atlas-check Reeds/test.tvb $hash lanterns,weir Reeds/return.html
 ```
 
-Both `book valley` and `book outline` return the two examples and the
-schema. Their optional output paths select which example to save.
+`book valley`, `book outline` and [`book hunt`](../../docs/encounter-authoring.md)
+return all three examples and the schema. Their optional output paths
+select which example to save. With a custom guardian, `trial` and
+`compose` report its attack names and the first contact boundaries.
 `trial` accepts a valid outline even if its guided party loses. It
 surveys all branches, cooks the missions, reopens the book and writes it
 once. Exit 3 includes the tested product ID. Use that ID to inspect the

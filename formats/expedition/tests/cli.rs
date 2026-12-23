@@ -340,3 +340,38 @@ fn valley_trial_captures_a_lost_crossing_before_the_fixed_project_can_ship() {
     assert!(!dir.join("no.tvb").exists());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn named_attack_trials_are_labels_on_the_same_cooked_missions() {
+    let dir = std::env::temp_dir().join(format!("tv-hunt-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str], code| invoke(&dir, args, code);
+    let guide = run(&["book", "hunt", "bell.json"], 0);
+    let mut draft = guide["hunt_outline"].clone();
+    assert_eq!(
+        draft,
+        serde_json::from_slice::<Value>(&fs::read(dir.join("bell.json")).unwrap()).unwrap()
+    );
+    let trial = run(&["book", "trial", "bell.json", "trial.tvb"], 0);
+    let summary = run(&["book", "compose", "bell.json", "project.json"], 0);
+    assert_eq!(trial["trials"], summary["trials"]);
+    let moves = &trial["trials"][1]["attacks"];
+    assert_eq!(moves[1]["id"], "long-arc");
+    assert_eq!(
+        moves[1]["casts_by_phase"],
+        serde_json::json!([1, 0, 1, 0, 0])
+    );
+    assert_eq!(moves[1]["first_cast"], 1343);
+    assert_eq!(moves[1]["first_active"], 1415);
+    assert_eq!(moves[1]["first_hit"], 1428);
+    assert_eq!(moves[2]["id"], "backhand");
+    assert_eq!(moves[2]["first_hit"], 1749);
+    let cooked = run(&["book", "cook", "project.json", "game.tvb"], 0);
+    assert_eq!(trial["file_blake3_256"], cooked["file_blake3_256"]);
+    draft["encounters"][0]["phases"]["shifts"][1]["cycle"][0] = "stale".into();
+    fs::write(dir.join("bad.json"), draft.to_string()).unwrap();
+    let err = run(&["book", "trial", "bad.json", "absent.tvb"], 2);
+    assert_eq!(err["field"], "/encounters/0/phases/shifts/1/cycle/0");
+    assert!(!dir.join("absent.tvb").exists());
+    fs::remove_dir_all(dir).unwrap();
+}

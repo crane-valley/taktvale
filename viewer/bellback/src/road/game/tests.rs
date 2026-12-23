@@ -207,3 +207,39 @@ fn refuse_links_at_the_save_root_slot_and_close_marker() -> Result<()> {
     assert_eq!(fs::read_dir(&target)?.count(), 0);
     Ok(())
 }
+
+#[test]
+fn changing_a_sweep_moves_the_picture_without_a_camera_edit() -> Result<()> {
+    let root = Temp::new("retime")?;
+    let scene = root.put(
+        "bell-scene.json",
+        include_bytes!("../../../examples/last-bell.json"),
+    )?;
+    let mut plan: Value = serde_json::from_slice(outline::LAST_BELL)?;
+    let mut hits = vec![];
+    let mut products = vec![];
+    for ticks in [21, 33] {
+        plan["encounters"][0]["moves"][2]["windup"] = json!(ticks);
+        let input = root.put(&format!("story-{ticks}.json"), &serde_json::to_vec(&plan)?)?;
+        let path = root.path(&format!("story-{ticks}.tvg"));
+        let result = run(&["road", "build", &input, &path, "--scene", &scene])?;
+        assert_eq!(result["ok"], true, "{}", result["paths"]);
+        let row = &result["trials"][1]["attacks"][2];
+        assert_eq!(row["id"], "backhand");
+        let id = result["game"]["file_blake3_256"].as_str().unwrap();
+        let view = run(&["--game", &path, id, "--route", "rope,tide", "plan"])?;
+        let shot = view["shots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "backhand")
+            .unwrap();
+        assert_eq!(shot["status"], "ready");
+        assert_eq!(shot["boundary"], row["first_hit"]);
+        hits.push(shot["boundary"].as_u64().unwrap());
+        products.push(id.to_owned());
+    }
+    assert_ne!(products[0], products[1]);
+    assert_ne!(hits[0], hits[1]);
+    Ok(())
+}
