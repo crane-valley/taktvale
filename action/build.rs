@@ -19,6 +19,7 @@ fn main() {
         "src/frontier/world/record.rs",
         "src/frontier/world/handoff.rs",
         "src/frontier/world/handoff/quorum.rs",
+        "src/frontier/world/handoff/quorum/monitor.rs",
         "src/frontier/world/handoff/quorum/network.rs",
         "src/frontier/world/handoff/quorum/replica.rs",
         "src/frontier/world/handoff/quorum/service.rs",

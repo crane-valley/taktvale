@@ -26,15 +26,37 @@ enum Control {
     Propose { head: String, change: Change },
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Plan {
+    Command(Change),
+    Takeover(Member),
+    Recover(Member),
+}
+
+impl Plan {
+    fn targets(self, peer: Member) -> bool {
+        match self {
+            Self::Command(_) => true,
+            Self::Takeover(witness) | Self::Recover(witness) => witness == peer,
+        }
+    }
+}
+
 impl Network {
-    fn majority(&self, parent: &str, ballot: Ballot) -> Result<(Member, Round)> {
+    fn majority(&self, parent: &str, ballot: Ballot, plan: Plan) -> Result<(Member, Round)> {
         let action = Action::Prepare {
             parent: parent.to_owned(),
             ballot,
+            takeover: matches!(plan, Plan::Takeover(_)),
         };
-        for peer in self.me.peers() {
+        for peer in self
+            .me
+            .peers()
+            .into_iter()
+            .filter(|&peer| plan.targets(peer))
+        {
             let mut reply = self.ask(peer, action.clone());
-            if matches!(reply, Ok(Reply::Refused)) {
+            if matches!(plan, Plan::Command(_)) && matches!(reply, Ok(Reply::Refused)) {
                 // Either prefix can be behind. Never replace the caller's
                 // expected parent with a newer token to make a request pass.
                 if self.refresh(peer).is_ok() {
@@ -60,28 +82,55 @@ impl Network {
     }
 
     pub(super) fn propose(&self, parent: &str, change: Change) -> Result<Value> {
-        let (ballot, own) = {
-            let mut replica = self.local()?;
-            if let Some(duplicate) = replica.prior(parent, change)? {
-                return Ok(duplicate);
-            }
-            replica.start(parent)?
-        };
-        match self.decide(parent, change, ballot, own) {
+        let _round = self
+            .coordinator
+            .lock()
+            .map_err(|_| invalid("restart_voter"))?;
+        if let Some(duplicate) = self.local()?.prior(parent, change)? {
+            return Ok(duplicate);
+        }
+        let chosen = match self.decide(parent, Plan::Command(change)) {
             Err(error) => {
                 // A peer can teach us the requested decision while this
                 // very attempt is in progress, including on crash recovery.
-                self.local()?.prior(parent, change)?.ok_or(error)
+                return self.local()?.prior(parent, change)?.ok_or(error);
             }
-            result => result,
-        }
+            Ok(chosen) => chosen,
+        };
+        let mut report = chosen.report(self.me, change, false);
+        let notified: Vec<_> = self
+            .me
+            .peers()
+            .into_iter()
+            .filter(|&member| self.refresh(member).is_ok())
+            .collect();
+        report["notified"] = json!(notified);
+        Ok(report)
     }
 
-    fn decide(&self, parent: &str, change: Change, ballot: Ballot, own: Round) -> Result<Value> {
-        let (peer, other) = self.majority(parent, ballot)?;
+    pub(super) fn automate(&self, parent: &str, plan: Plan) -> Result<()> {
+        let Ok(round) = self.coordinator.try_lock() else {
+            return Ok(());
+        };
+        let chosen = self.decide(parent, plan)?;
+        drop(round);
+        // The third voter may be down. It pulls the suffix on rejoin.
+        self.refresh(chosen.witness)
+    }
+
+    fn decide(&self, parent: &str, plan: Plan) -> Result<Chosen> {
+        let (ballot, own) = self.local()?.start(parent)?;
+        let (peer, other) = self.majority(parent, ballot, plan)?;
         let entry = match own.select(other)? {
             Some(entry) => entry,
-            None => self.local()?.nominate(parent, change, peer)?,
+            None => {
+                let change = match plan {
+                    Plan::Command(change) => change,
+                    Plan::Takeover(_) => Change::Claim,
+                    Plan::Recover(_) => return Err(invalid("no_pending_vote")),
+                };
+                self.local()?.nominate(parent, change, peer)?
+            }
         };
         let vote = Vote { ballot, entry };
         // A fresh crossing first reaches stable storage at its destination.
@@ -103,15 +152,7 @@ impl Network {
             crate::publication::faults::point("region-quorum", "majority")?;
             replica.learn(std::slice::from_ref(&chosen))?;
         }
-        let mut report = chosen.report(self.me, change, false);
-        let notified: Vec<_> = self
-            .me
-            .peers()
-            .into_iter()
-            .filter(|&member| self.refresh(member).is_ok())
-            .collect();
-        report["notified"] = json!(notified);
-        Ok(report)
+        Ok(chosen)
     }
 
     fn control(&self, bytes: &[u8]) -> Result<Value> {
@@ -121,7 +162,7 @@ impl Network {
             Control::Status => Ok(json!({})),
             Control::Export => {
                 let replica = self.local()?;
-                Ok(json!({"local":replica.status(), "world_save":replica.active.tape}))
+                Ok(json!({"local":self.snapshot(&replica)?, "world_save":replica.active.tape}))
             }
             Control::Sync => {
                 let sources: Vec<_> = self
@@ -139,14 +180,19 @@ impl Network {
         }
     }
 
+    fn status(&self) -> Result<Value> {
+        let replica = self.local()?;
+        self.snapshot(&replica)
+    }
+
     fn supervise(&self, mut input: impl BufRead, mut output: impl Write) -> Result<Value> {
-        let ready = json!({"version":1,"ok":true,"op":"ready","local":self.local()?.status()});
+        let ready = json!({"version":1,"ok":true,"op":"ready","local":self.status()?});
         writeln!(output, "{ready}")?;
         output.flush()?;
         loop {
             let mut bytes = vec![];
             if input.by_ref().take(4097).read_until(b'\n', &mut bytes)? == 0 {
-                return Ok(json!({"version":1,"local":self.local()?.status()}));
+                return Ok(json!({"version":1,"local":self.status()?}));
             }
             if bytes.len() > 4096 {
                 return Err(invalid("command_limit"));
@@ -160,7 +206,7 @@ impl Network {
             };
             response["version"] = json!(1);
             if response.get("local").is_none() {
-                response["local"] = self.local()?.status();
+                response["local"] = self.status()?;
             }
             writeln!(output, "{response}")?;
             output.flush()?;
@@ -177,8 +223,35 @@ pub fn serve(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
+    serve_member(dir, member, group, ports, input, output, false)
+}
+
+/// Serve with automatic quorum takeover and catch-up on all three members.
+pub fn serve_auto(
+    dir: &Path,
+    member: &str,
+    group: &str,
+    ports: [u16; 3],
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<Value> {
+    serve_member(dir, member, group, ports, input, output, true)
+}
+
+fn serve_member(
+    dir: &Path,
+    member: &str,
+    group: &str,
+    ports: [u16; 3],
+    input: impl BufRead,
+    output: impl Write,
+    automatic: bool,
+) -> Result<Value> {
     let member = Member::parse(member)?;
     let replica = Replica::open(dir, member, group)?;
-    let node = Network::new(member, ports, replica)?;
+    let mut node = Network::new(member, ports, replica)?;
+    if automatic {
+        node.watch = Some(Default::default());
+    }
     node.listen(|| node.supervise(input, output))
 }

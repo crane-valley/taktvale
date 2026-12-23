@@ -191,11 +191,12 @@ fn ambiguous_publication_stops_voting_until_reload() {
     }
 }
 
+const PORTS: &str = "TAKTVALE_TEST_REGION_MAJORITY";
+
 // The child runs the real peer listener and votes, then parks after both
 // accepts are durable but before any learned prefix or success response.
 #[test]
 fn lost_coordinator_after_quorum() {
-    const PORTS: &str = "TAKTVALE_TEST_REGION_MAJORITY";
     if let Ok(config) = env::var(PORTS) {
         let (ports, head): ([u16; 3], String) = serde_json::from_str(&config).unwrap();
         faults::install("region-quorum", "majority", Some(PathBuf::from("accepted")));
@@ -211,6 +212,15 @@ fn lost_coordinator_after_quorum() {
         .unwrap();
         panic!("expected majority before learning");
     }
+    interrupted_round(false);
+}
+
+#[test]
+fn unattended_successor_preserves_a_chosen_crossing_after_process_loss() {
+    interrupted_round(true);
+}
+
+fn interrupted_round(automatic: bool) {
     let dir = Scratch::new();
     let a = dir.create(Member::A);
     let expected = east(&a);
@@ -245,6 +255,9 @@ fn lost_coordinator_after_quorum() {
             assert_eq!(b.local()?.status()["accepted"], true);
             assert_eq!(b.local()?.len(), 0);
             assert_eq!(c.local()?.len(), 0);
+            if automatic {
+                return Ok(());
+            }
             let recovered = c.propose(&head, Change::Claim)?;
             assert_eq!(recovered["applied"], false);
             assert_eq!(recovered["outcome"], "recovered");
@@ -265,6 +278,155 @@ fn lost_coordinator_after_quorum() {
             assert_eq!(a.local()?.active.tape.digest(), expected.tip);
             Ok(())
         })
+    })
+    .unwrap();
+    if automatic {
+        drop((b, c));
+        let [a, b, c] = restart(&dir);
+        b.listen(|| {
+            c.listen(|| {
+                // The aborted source already won this slot. B must adopt the
+                // crossing itself, with no extra claim or duplicate game tick.
+                await_head(&b, &expected)?;
+                await_head(&c, &expected)?;
+                a.listen(|| {
+                    await_head(&a, &expected)?;
+                    let receipt = a.propose(&head, EAST)?;
+                    assert_eq!(receipt["outcome"], "duplicate");
+                    assert_eq!(receipt["head"], expected.head());
+                    Ok(())
+                })
+            })
+        })
+        .unwrap();
+    }
+}
+
+fn restart(dir: &Scratch) -> [Network; 3] {
+    let reserved: [_; 3] = std::array::from_fn(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap());
+    let ports = reserved.each_ref().map(|l| l.local_addr().unwrap().port());
+    [Member::A, Member::B, Member::C].map(|member| {
+        let mut node = Network::new(member, ports, dir.reopen(member)).unwrap();
+        node.watch = Some(Default::default());
+        node
+    })
+}
+
+fn await_slots(node: &Network, slots: usize) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while node.local()?.len() < slots {
+        assert!(Instant::now() < deadline, "missing choice on {:?}", node.me);
+        thread::sleep(Duration::from_millis(30));
+    }
+    assert_eq!(node.local()?.len(), slots);
+    Ok(())
+}
+
+fn await_head(node: &Network, expected: &Entry) -> Result<()> {
+    await_slots(node, 1)?;
+    let replica = node.local()?;
+    assert!(!replica.pending());
+    assert_eq!(replica.active.head, expected.head());
+    assert_eq!(replica.active.tape.digest(), expected.tip);
+    Ok(())
+}
+
+fn pending_step(dir: &Scratch) -> Entry {
+    let mut a = dir.create(Member::A);
+    let mut b = dir.create(Member::B);
+    dir.create(Member::C);
+    let parent = a.active.head.clone();
+    let (ballot, _) = a.start(&parent).unwrap();
+    b.prepare(&parent, ballot).unwrap();
+    let entry = a
+        .nominate(&parent, Change::Step([4; 4]), Member::B)
+        .unwrap();
+    let vote = Vote { ballot, entry };
+    b.accept(&vote).unwrap();
+    a.accept(&vote).unwrap();
+    vote.entry
+}
+
+#[test]
+fn an_interrupted_step_precedes_the_claim_when_the_owner_stays_down() {
+    let dir = Scratch::new();
+    let input = pending_step(&dir);
+    let [a, b, c] = restart(&dir);
+    b.listen(|| {
+        c.listen(|| {
+            let check = |node: &Network| -> Result<()> {
+                await_slots(node, 2)?;
+                let replica = node.local()?;
+                let log = replica.suffix(0, &input.parent)?;
+                assert_eq!(log[0].vote.entry, input);
+                let claim = &log[1].vote.entry;
+                assert_eq!(claim.parent, input.head());
+                assert_eq!(claim.change, Change::Claim);
+                assert_eq!(claim.owner, Member::B);
+                assert_eq!(claim.tip, input.tip);
+                assert_eq!(claim.writer, input.writer);
+                assert_eq!(replica.active.tape.digest(), input.tip);
+                Ok(())
+            };
+            check(&b)?;
+            check(&c)?;
+            a.listen(|| {
+                check(&a)?;
+                let retry = a.propose(&input.parent, input.change)?;
+                assert_eq!(retry["outcome"], "duplicate");
+                assert_eq!(retry["head"], input.head());
+                assert_ne!(retry["head"], a.local()?.active.head);
+                Ok(())
+            })
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_restarted_owner_finishes_pending_input_without_a_takeover_or_retry() {
+    let dir = Scratch::new();
+    let expected = pending_step(&dir);
+    let [a, b, c] = restart(&dir);
+    a.listen(|| {
+        b.listen(|| {
+            c.listen(|| {
+                for node in [&a, &b, &c] {
+                    await_head(node, &expected)?;
+                    assert_eq!(node.local()?.active.owner, Member::A);
+                }
+                Ok(())
+            })
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn rejoin_tries_the_other_verified_source_after_a_successful_probe() {
+    let dir = Scratch::new();
+    let reserved: [_; 3] = std::array::from_fn(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap());
+    let ports = reserved.each_ref().map(|l| l.local_addr().unwrap().port());
+    let [a, b, c] =
+        [Member::A, Member::B, Member::C].map(|m| Network::new(m, ports, dir.create(m)).unwrap());
+    let parent = a.local().unwrap().active.head.clone();
+    drop(reserved);
+    a.listen(|| {
+        b.listen(|| {
+            a.propose(&parent, EAST)?;
+            assert!(c.probe(Member::A).is_some() && c.probe(Member::B).is_some());
+            Ok(())
+        })?;
+        assert_eq!(c.local()?.len(), 0);
+        // B wins the tie between equal heights but vanished before fetch.
+        let sources = [(1, Member::A), (1, Member::B)];
+        assert!(c.catch_up(sources)?);
+        assert_eq!(c.local()?.active.head, a.local()?.active.head);
+        assert_eq!(c.local()?.active.tape, a.local()?.active.tape);
+        assert!(!c.catch_up(sources)?);
+        assert!(c.catch_up([(1, Member::A), (2, Member::B)]).is_err());
+        assert_eq!(c.local()?.len(), 1);
+        Ok(())
     })
     .unwrap();
 }

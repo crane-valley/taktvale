@@ -96,9 +96,79 @@ effects by the decision head.
   `chosen.vote.entry` and re-evaluate the request against the resulting
   state. Never blindly resubmit game input on a different head.
 
+## Automatic failover and rejoin
+
+To automate recovery, append `--auto-failover` to **each** printed
+`serve` command. Keep the three control pipes open. With no flag the
+commands above keep manual recovery. Use the same build on every member.
+The new peer probes and conditional prepare messages change the build
+fingerprint. The version 1 voter and world save formats are unchanged.
+No failure timer or network observation enters a checkpoint.
+
+Each member checks both configured routes in the background, including
+when there are no supervisor commands. A returning server pulls missing
+decisions and replays them before publishing its new prefix. A restart
+uses the original directory, identity, group and command. It never
+recreates the voter or automatically takes ownership back.
+
+If both followers repeatedly lose contact with the owner at the same
+head, only the next member in cyclic order attempts a claim. Its witness
+checks its own suspicion again before promising. A timeout can prompt
+a ballot. Only two durable votes can change ownership. An outstanding
+accepted entry takes precedence over a new claim. The monitor can also
+finish a pending round after a quick restart, without inventing game
+input. A recovered decision may itself transfer ownership.
+
+For example, start member `a` as follows, with the analogous commands
+for `b` and `c` from the setup above.
+
+```powershell
+& $party frontier regions serve node-a a $group 34101 34102 34103 --auto-failover
+```
+
+* Read `{"op":"status"}`. In automatic mode `local.monitor` is null
+  until a fresh observation for this head is available. `matched` lists
+  peers reporting the same confirmed prefix and a working return route.
+  `owner_misses` counts consecutive missed observations for this head,
+  saturating at 255. `suspect` becomes true at four misses. These signals
+  help diagnose a partition. Only a committed result authorizes progress.
+* Stop `a` before the first game input. Without sending any commands
+  to drive recovery, expect `b` and `c` to agree on `owner: "b"`, a
+  different head and the original world digest. Submit a proposal to
+  `b` with that new head. Keep routing inputs from the supervisor.
+  The monitor never generates new player actions or reroutes clients.
+* Restart `a` with the same command. Wait for its head to match the
+  survivors and inspect `local.monitor.matched`. The returning voter
+  can vote on that prefix. Keep using the current head for new work.
+  If a fetch fails, the monitor tries the other peer if it also reports
+  a longer log. When neither transfer succeeds it skips the election
+  for that pass.
+* An owner restart can expose accepted votes with no learned decision.
+  Two consecutive observations of pending work with a matching peer
+  let the owner run a recovery ballot. Even a single prior vote may be
+  selected. Inspect the result before retrying an uncertain input.
+
+The [monitor](../action/src/frontier/world/handoff/quorum/monitor.rs)
+waits 500 ms between passes. Each small probe uses 200 ms connect,
+write and read budgets. It checks the peer's independently observed
+return path, since a vote needs a callback. An observation expires after
+two seconds and a new head resets suspicion. Data transfers, simulation,
+storage, ballot retries and scheduling can delay detection. A slow server
+can be replaced while it is still running. A stalled client with a healthy
+voter does not trigger replacement.
+
+A fixed successor avoids competing takeover attempts. Both surviving
+voters are necessary in this group of three. This keeps the
+[proposer selection](https://lamport.azurewebsites.net/pubs/paxos-simple.pdf)
+separate from the safety of the decision. A randomized election as in
+[Raft](https://raft.github.io/raft.pdf) is a candidate for larger groups.
+Revisit probe intervals with measured per-route latency before extending
+beyond loopback. The [etcd guidance](https://etcd.io/docs/v3.6/tuning/)
+discusses the effect of heartbeat and election intervals on detection.
+
 ## Recover after loss
 
-Stop the owner without touching its directory. Ask a remaining member
+For manual recovery, stop the owner without touching its directory. Ask a remaining member
 to `sync` and then `claim` using its current head. If a previous input
 wins, inspect it before deciding whether a claim is still needed. When
 the old server returns, `sync` it before using it again. The new owner
@@ -112,7 +182,7 @@ If a retry discovers its exact decision during prepare, it returns
 `duplicate`. A different command against a consumed head fails with
 `stale_head`. Even an isolated owner cannot confirm an input alone.
 Two active proposers can preempt each other. Allow a single reachable
-proposer to retry. No timeout, port number or wall clock changes ownership.
+proposer to retry. A timeout alone cannot grant authority.
 
 A write or readback error disables the voter until restart. Each directory
 has an exclusive lock and one checksummed image published by the existing
@@ -196,3 +266,28 @@ In both OS assignments the surviving pair advanced, the old request was
 rejected and all 48 checkpoint comparisons matched. These checks used
 one physical machine. Authenticated transport, separate physical hosts
 and WAN behavior remain untested.
+
+### Exercise automatic recovery
+
+With the flag enabled, repeat both OS assignments from a fresh seed.
+Compare all three full exports with the same continuous run at 113,
+416, 500, 710, 901, 1200, 3252, 3417 and 3518.
+
+1. At 416 isolate `c` in both directions. Its advance must fail with
+   `no_quorum`. Let `a` take over with `b` and advance to 500. Heal the
+   partition. Keep dropping `Fetch` from `c` to `b` while allowing all
+   probes. Verify `c` catches up from `a` without an explicit `sync`.
+   Then remove the filter.
+2. At 710 stop owner `b`. Let `c` take over with `a`, advance to 901
+   and restart `b`. At 901 stop owner `a` during the encounter. Let
+   `b` take over with `c`, advance to 1200 and restart `a`.
+3. On each return, reject an unused command for the old head. Repeat
+   each confirmed input batch once on its original proposer. Expect
+   nine duplicates, three automatic claims and 12 decisions in total.
+   No test supervisor issues a claim or sends a sync.
+
+The process tests also stop two members, interrupt just one direction,
+then use a returning voter as the required witness at a crossing.
+The fault tests interrupt a proposer after both durable votes. They
+also cover a restart with no learned decision and a pending step whose
+owner stays down. The step must precede the claim and replay only once.

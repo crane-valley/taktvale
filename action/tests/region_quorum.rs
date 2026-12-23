@@ -7,6 +7,8 @@ use std::{
     path::PathBuf,
     process::{Child, ChildStdout, Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 use taktvale_action::{
     frontier::{
@@ -55,6 +57,7 @@ struct Fleet {
     dir: PathBuf,
     ports: [u16; 3],
     servers: [Option<Server>; 3],
+    automatic: bool,
 }
 
 fn listeners() -> [TcpListener; 3] {
@@ -63,6 +66,10 @@ fn listeners() -> [TcpListener; 3] {
 
 impl Fleet {
     fn new(seed: &WorldSave) -> Self {
+        Self::launch(seed, false)
+    }
+
+    fn launch(seed: &WorldSave, automatic: bool) -> Self {
         static RUN: AtomicUsize = AtomicUsize::new(0);
         let dir = env::temp_dir().join(format!(
             "taktvale-live-{}-{}",
@@ -75,6 +82,7 @@ impl Fleet {
             dir,
             ports: listeners.each_ref().map(|l| l.local_addr().unwrap().port()),
             servers: [None, None, None],
+            automatic,
         };
         fs::write(
             fleet.dir.join("seed.json"),
@@ -117,6 +125,7 @@ impl Fleet {
             .party()
             .args(["serve", root, IDS[i], GROUP])
             .args(ports.map(|p| p.to_string()))
+            .args(self.automatic.then_some("--auto-failover"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -129,6 +138,7 @@ impl Fleet {
         let ready = server.read();
         assert_eq!(ready["op"], "ready", "{ready}");
         assert_eq!(ready["local"]["member"], IDS[i]);
+        assert_eq!(ready["local"].get("monitor").is_some(), self.automatic);
         self.servers[i] = Some(server);
     }
 
@@ -138,6 +148,31 @@ impl Fleet {
 
     fn status(&mut self, i: usize) -> Value {
         self.server(i).run(&json!({"op":"status"}))["local"].clone()
+    }
+
+    fn observe(&mut self, i: usize, expected: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let local = self.status(i);
+            if expected(&local) {
+                return local;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "member {} timed out: {local}",
+                IDS[i]
+            );
+            thread::sleep(Duration::from_millis(75));
+        }
+    }
+
+    fn joined(&mut self, i: usize, head: &Value) -> Value {
+        self.observe(i, |s| {
+            s["head"] == *head
+                && s["monitor"]["matched"]
+                    .as_array()
+                    .is_some_and(|peers| peers.len() == 2)
+        })
     }
 
     fn export(&mut self, i: usize) -> WorldSave {
@@ -406,4 +441,124 @@ fn concurrent_claims_never_confirm_two_owners_for_one_parent() {
     for i in 1..3 {
         assert_eq!(group.sync(i)["head"], chosen["head"]);
     }
+}
+
+#[test]
+fn a_returning_owner_replays_then_votes_on_a_real_crossing() {
+    let mut world = mission(true);
+    let mut fleet = Fleet::launch(&world.save().unwrap(), true);
+    let start = fleet.status(0);
+    fleet.joined(0, &start["head"]);
+    let stale = propose(&start, json!({"step":[14,14,4,4]}));
+    fleet.servers[0] = None;
+    // Only observe. No supervisor sends a claim, sync or game input.
+    let moved = fleet.observe(1, |s| s["owner"] == "b");
+    assert_eq!(moved["slots"], 1);
+    assert_eq!(moved["writer"], start["writer"]);
+    assert_eq!(moved["world"], start["world"]);
+    assert_ne!(moved["head"], start["head"]);
+    fleet.observe(2, |s| s["head"] == moved["head"]);
+    let idle = propose(&moved, json!({"step":[4,4,4,4]}));
+    let next = fleet.server(1).run(&idle);
+    assert_eq!(next["outcome"], "committed", "{next}");
+    world.step([Input::default(); 4]).unwrap();
+
+    fleet.start(0);
+    let back = fleet.joined(0, &next["head"]);
+    assert_eq!(back["owner"], "b");
+    assert_eq!(back["slots"], 2);
+    assert_eq!(fleet.export(0), world.save().unwrap());
+    assert_eq!(fleet.server(0).run(&stale)["message"], "stale_head");
+
+    // B needs the returning A as both its witness and its destination.
+    fleet.servers[2] = None;
+    let crossing = propose(&back, stale["change"].clone());
+    let progress = fleet.server(1).run(&crossing);
+    assert_eq!(progress["applied"], true, "{progress}");
+    assert_eq!(progress["chosen"]["witness"], "a");
+    assert_eq!(progress["local"]["owner"], "a");
+    assert_eq!(progress["local"]["slots"], 3);
+    let gather = Input {
+        x: 1,
+        z: 0,
+        button: Button::Use,
+    };
+    world
+        .step([gather, gather, Input::default(), Input::default()])
+        .unwrap();
+    assert_eq!(fleet.server(0).run(&stale)["message"], "stale_head");
+    fleet.start(2);
+    for i in 0..3 {
+        let current = fleet.joined(i, &progress["head"]);
+        assert_eq!(current["slots"], 3);
+        assert_eq!(fleet.export(i), world.save().unwrap());
+    }
+    drop(fleet.server(2).process.stdin.take());
+    assert_eq!(fleet.server(2).read()["ok"], true);
+    assert!(fleet.server(2).process.wait().unwrap().success());
+}
+
+#[test]
+fn automatic_recovery_requires_a_pair_and_survives_successive_losses() {
+    let seed = mission(false).save().unwrap();
+    let mut fleet = Fleet::launch(&seed, true);
+    let start = fleet.status(0);
+    fleet.servers[0] = None;
+    fleet.servers[2] = None;
+    let isolated = fleet.observe(1, |s| s["monitor"]["suspect"] == true);
+    assert_eq!(isolated["head"], start["head"]);
+    assert_eq!(isolated["promised"], Value::Null);
+    assert_eq!(isolated["monitor"]["matched"], json!([]));
+    let mut previous = start;
+    for (slot, owner, returning) in [(1, 1, 2), (2, 2, 0), (3, 0, 1)] {
+        fleet.start(returning);
+        let elected = fleet.observe(owner, |s| s["slots"] == slot);
+        assert_eq!(elected["owner"], IDS[owner]);
+        assert_ne!(elected["head"], previous["head"]);
+        let witness = fleet.observe(returning, |s| s["head"] == elected["head"]);
+        assert_eq!(witness["owner"], IDS[owner]);
+        assert_eq!(fleet.export(returning), seed);
+        assert_eq!(fleet.export(owner), seed);
+        previous = elected;
+        fleet.servers[owner] = None;
+    }
+}
+
+#[test]
+fn one_sided_suspicion_is_insufficient_but_two_broken_return_routes_trigger_takeover() {
+    let seed = mission(false).save().unwrap();
+    let mut fleet = Fleet::launch(&seed, true);
+    let start = fleet.status(0);
+    fleet.joined(0, &start["head"]);
+    fleet.servers[0] = None;
+    // A can respond to B's probes but cannot reach B to run a vote.
+    // A and C still have a working pair. B is the designated successor.
+    let silent = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut routes = fleet.ports;
+    routes[1] = silent.local_addr().unwrap().port();
+    fleet.start_at(0, routes);
+    fleet.observe(1, |s| {
+        s["monitor"]["owner_misses"].as_u64().unwrap_or_default() >= 6
+    });
+    assert_eq!(fleet.status(1)["promised"], Value::Null);
+    assert_eq!(fleet.status(2)["monitor"]["suspect"], false);
+    assert_eq!(fleet.status(2)["head"], start["head"]);
+
+    // Now both return routes lead to live but incorrect endpoints.
+    fleet.servers[0] = None;
+    routes = fleet.ports;
+    routes.swap(1, 2);
+    fleet.start_at(0, routes);
+    let moved = fleet.observe(1, |s| s["owner"] == "b");
+    assert_eq!(moved["slots"], 1);
+    fleet.observe(2, |s| s["head"] == moved["head"]);
+    assert_eq!(fleet.status(0)["head"], start["head"]);
+    let late = propose(&start, json!({"advance":1}));
+    assert_eq!(fleet.server(0).run(&late)["message"], "no_quorum");
+    fleet.servers[0] = None;
+    fleet.start(0);
+    let restored = fleet.joined(0, &moved["head"]);
+    assert_eq!(restored["owner"], "b");
+    assert_eq!(fleet.server(0).run(&late)["message"], "stale_head");
+    assert_eq!(fleet.export(0), seed);
 }
