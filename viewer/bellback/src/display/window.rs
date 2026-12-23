@@ -653,7 +653,7 @@ impl<S: std::ops::Deref<Target = Session>> ApplicationHandler<Notice> for Player
 pub(crate) fn party(game: &Session, job: Job) -> Result<Value> {
     let smoke = job.smoke();
     let at = job.boundary().to_string();
-    let mut player = Player::new(game, Playback::new(&game.take)?, Some(&at), smoke)?;
+    let mut player = Player::new(game, game.playback(&game.take)?, Some(&at), smoke)?;
     player.paused = false;
     player.marks = true;
     let events = EventLoop::<Notice>::with_user_event().build()?;
@@ -764,7 +764,7 @@ mod tests {
             book: Book::new()?,
             weather: Weather::read("calm")?,
         };
-        let mut player = Player::new(&game, Playback::new(&game.take)?, Some("hearth"), false)?;
+        let mut player = Player::new(&game, game.playback(&game.take)?, Some("hearth"), false)?;
         assert_eq!(player.camera.subject.unwrap().slot, 2);
         player.take()?;
         assert!(player.camera.subject.is_none());
@@ -782,7 +782,7 @@ mod tests {
         assert!(!player.done());
         player.advance(1623 - 1358)?;
         assert_eq!(player.tape.trip.save().trace, {
-            let mut recorded = Playback::new(&game.take)?;
+            let mut recorded = game.playback(&game.take)?;
             recorded.seek(&game.take, 1623)?;
             recorded.trip.save().trace
         });
@@ -810,7 +810,7 @@ mod tests {
             book: Book::new()?,
             weather: Weather::read("calm")?,
         };
-        let mut player = Player::new(&game, Playback::new(&game.take)?, Some("draw"), false)?;
+        let mut player = Player::new(&game, game.playback(&game.take)?, Some("draw"), false)?;
         player.take()?;
         player.active = true;
         assert!(player.state().paused);
@@ -849,7 +849,7 @@ mod tests {
             book: Book::new()?,
             weather: Weather::read("calm")?,
         };
-        let mut player = Player::new(&game, Playback::new(&game.take)?, Some("flare"), false)?;
+        let mut player = Player::new(&game, game.playback(&game.take)?, Some("flare"), false)?;
         let now = Instant::now();
         player.active = true;
         player.pacer.began(now, player.state());

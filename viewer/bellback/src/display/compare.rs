@@ -113,7 +113,7 @@ fn timeline(pair: &Pair) -> String {
 impl Review<'_> {
     fn record(&mut self, variant: &Variant, name: &str) -> Result<Value> {
         let scene = &self.game.scene;
-        let mut replay = Playback::new(&variant.take)?;
+        let mut replay = self.game.playback(&variant.take)?;
         replay.seek(&variant.take, self.boundary)?;
         let build = |mode| {
             self.game.compose(
@@ -181,7 +181,7 @@ pub(crate) fn write(mut game: Session, a: &str, b: &str, dir: &Path) -> Result<V
     let seat = pair.left.seat;
     game.scene.seat = seat;
     game.scene.indicators = true;
-    let mut source = Playback::new(&game.take)?;
+    let mut source = game.playback(&game.take)?;
     source.seek(&game.take, t)?;
     let lens = game
         .prepare(&source, game.scene.camera, game.scene.size)?

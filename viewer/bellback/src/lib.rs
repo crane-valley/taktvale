@@ -5,6 +5,8 @@ mod actors;
 #[path = "../../src/expedition/wilds/land/basin.rs"]
 pub mod basin;
 pub mod battle;
+#[path = "../../src/dynamics/mod.rs"]
+pub mod dynamics;
 pub mod journey;
 #[path = "../../src/expedition/math.rs"]
 #[allow(

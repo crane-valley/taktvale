@@ -44,7 +44,9 @@ then sweeps X, Z and Y in that order. It accepts tangency. Cache a posed
 world only while the aim and both zone samples are unchanged. Rebuild it
 from the simulation after a load. This is a discrete pose per tick.
 The host does not yet sweep a rotating bone between two animation keys
-or simulate joints, broken parts, hair or cloth.
+or simulate joints, broken parts, hair or cloth. The native player can
+use the same guardian's ragdoll and cloth channels as obstacles for
+[Warden dynamics](bellback-dynamics.md). Those poses stay local to the client.
 
 Under rules 2 Bellback can keep targeting the closest traveler at the
 head as well as at the body. A helper within crown range can attack during

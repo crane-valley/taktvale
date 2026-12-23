@@ -1,0 +1,181 @@
+{
+  "mission": {
+    "format": 1,
+    "rules": 2,
+    "land": {
+      "seed": 73811,
+      "radius": 8,
+      "herd": 5,
+      "river_z": -13,
+      "half_width": 4,
+      "hills": [
+        {"at": [-55, -32], "radius": 29, "rise_cm": 1280},
+        {"at": [-57, 25], "radius": 20, "rise_cm": 720},
+        {"at": [-21, 32], "radius": 23, "rise_cm": 820},
+        {"at": [-8, -41], "radius": 28, "rise_cm": 1650},
+        {"at": [7, 36], "radius": 22, "rise_cm": 1450},
+        {"at": [22, -29], "radius": 18, "rise_cm": 1150},
+        {"at": [51, 29], "radius": 19, "rise_cm": 1750},
+        {"at": [79, -3], "radius": 31, "rise_cm": 2250},
+        {"at": [-25, -9], "radius": 9, "rise_cm": 108}
+      ],
+      "props": [
+        {"kind": "pine", "at": [-51, -7]},
+        {"kind": "maple", "at": [-46, 10]},
+        {"kind": "maple", "at": [-40, -6]},
+        {"kind": "lantern", "at": [-40, 4]},
+        {"kind": "boulder", "at": [-36, 0]},
+        {"kind": "pine", "at": [-33, 8]},
+        {"kind": "pine", "at": [-35, 12]},
+        {"kind": "boulder", "at": [-32, -6]},
+        {"kind": "maple", "at": [-26, 14]},
+        {"kind": "maple", "at": [-26, -3]},
+        {"kind": "pine", "at": [-25, 9]},
+        {"kind": "lantern", "at": [-23, 4]},
+        {"kind": "pine", "at": [-20, 11]},
+        {"kind": "lantern", "at": [-18, -5]},
+        {"kind": "maple", "at": [-16, 5]},
+        {"kind": "pine", "at": [-17, 12]},
+        {"kind": "boulder", "at": [-15, 0]},
+        {"kind": "lantern", "at": [-8, 4]},
+        {"kind": "maple", "at": [-7, -7]},
+        {"kind": "lantern", "at": [-4, 0]},
+        {"kind": "maple", "at": [-5, 11]},
+        {"kind": "boulder", "at": [2, 4]},
+        {"kind": "pine", "at": [4, 9]},
+        {"kind": "maple", "at": [6, -4]},
+        {"kind": "lantern", "at": [8, 6]},
+        {"kind": "lantern", "at": [14, 0]},
+        {"kind": "pine", "at": [14, 7]},
+        {"kind": "pine", "at": [17, -6]},
+        {"kind": "boulder", "at": [16, 4]},
+        {"kind": "maple", "at": [17, 12]}
+      ],
+      "sites": [
+        {"id": "red-oak", "kind": "timber", "at": [-40, -2]},
+        {"id": "spring", "kind": "stone", "at": [-35, 5]},
+        {"id": "sawyer", "kind": "timber", "at": [-31, -3]},
+        {"id": "ridge", "kind": "stone", "at": [-26, 6]},
+        {"id": "bramble", "kind": "berries", "at": [-22, 8]},
+        {"id": "anvil", "kind": "forge", "at": [-20, -1]},
+        {"id": "camp", "kind": "hearth", "at": [-11, 7]},
+        {"id": "bridge", "kind": "post", "at": [9, 1]},
+        {"id": "hollow", "kind": "den", "at": [38, 2]},
+        {"id": "lantern", "kind": "beacon", "at": [1, -2]},
+        {"id": "lookout", "kind": "post", "at": [-1, 9]},
+        {"id": "ferry", "kind": "post", "at": [11, -5]}
+      ]
+    },
+    "spawn": [[-52, -1], [-48, 6], [-48, -4], [-52, 3]],
+    "costs": {
+      "gear": [2, 2],
+      "fire": [2, 2]
+    },
+    "chill_ticks": 26,
+    "boss": {
+      "health": 1150,
+      "pace": 114,
+      "approach": 52,
+      "moves": [
+        {
+          "kind": "ripple",
+          "windup": 85,
+          "active": 55,
+          "recovery": 67,
+          "reach": 45056,
+          "radius": 1950,
+          "damage": 100
+        },
+        {
+          "kind": "sweep",
+          "windup": 66,
+          "active": 26,
+          "recovery": 56,
+          "reach": 14600,
+          "radius": 6700,
+          "damage": 24
+        },
+        {
+          "kind": "crash",
+          "windup": 76,
+          "active": 15,
+          "recovery": 62,
+          "reach": 20736,
+          "radius": 9632,
+          "damage": 35
+        }
+      ]
+    },
+    "routes": [
+      ["red-oak", "anvil", "bridge", "hollow", "lantern"],
+      ["spring", "lookout", "bridge", "hollow", "lookout", "lantern"],
+      ["sawyer", "ferry", "hollow", "ferry", "lantern"],
+      ["ridge", "bramble", "camp", "lookout", "hollow", "bridge", "lantern"]
+    ],
+    "ticks": 3600,
+    "controls": [],
+    "weapons": {
+      "light": {
+        "windup": 10,
+        "recovery": 16,
+        "cost": 12,
+        "damage": 13,
+        "radius": 2440,
+        "path": [
+          [1, -4900, 3450, 5760],
+          [1, -3770, 4650, 7800],
+          [1, -2150, 6340, 8810],
+          [1, 0, 7820, 9180],
+          [1, 2050, 8500, 8940],
+          [1, 3820, 9230, 8000],
+          [1, 5290, 9830, 6220]
+        ]
+      },
+      "heavy": {
+        "windup": 24,
+        "recovery": 34,
+        "cost": 32,
+        "damage": 21,
+        "radius": 3040,
+        "path": [
+          [1, -5700, 5910, 4810],
+          [1, -2900, 6900, 8540],
+          [1, 0, 7550, 10240],
+          [1, 3400, 7540, 9130],
+          [1, 4850, 7090, 7230],
+          [1, 6600, 8420, 5320],
+          [1, 5600, 9980, 6060],
+          [1, 3500, 11340, 8320],
+          [1, 1980, 12900, 9130],
+          [2, 1020, 13990, 9740],
+          [2, 0, 12540, 10610],
+          [2, 0, 10000, 10980],
+          [2, 0, 7400, 11180],
+          [2, 0, 4410, 11000],
+          [2, 0, 2020, 10500]
+        ]
+      }
+    }
+  },
+  "sheet": {
+    "version": 1,
+    "cues": [
+      {
+        "stage": "encounter",
+        "offset": 38,
+        "slot": 0,
+        "ticks": 1,
+        "input": {"x": 0, "z": 0, "button": "heavy"}
+      },
+      {
+        "stage": "encounter",
+        "offset": 86,
+        "slot": 1,
+        "ticks": 1,
+        "input": {"x": 1, "z": 0, "button": "dodge"}
+      },
+      {"stage": "encounter", "offset": 84, "slot": 2, "ticks": 1, "input": {"x": 0, "z": 1, "button": "jump"}},
+      {"stage": "return", "offset": 0, "slot": 2, "ticks": 12, "input": {"x": 0, "z": 0, "button": "wait"}}
+    ]
+  }
+}

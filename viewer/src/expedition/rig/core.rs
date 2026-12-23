@@ -9,10 +9,12 @@ pub(super) const BELLBACK: &[u8] = include_bytes!("../../../art/bellback.tvr");
 pub(super) mod data;
 pub use data::{Batch, Book};
 
+#[derive(Clone, Copy)]
 pub struct Draw {
     part: &'static str,
-    at: V,
-    basis: [V; 3],
+    pub(super) at: V,
+    pub(super) basis: [V; 3],
+    pub(super) floor: Option<f32>,
     pub(super) bend: V,
     colours: [u32; 4],
 }
@@ -24,6 +26,7 @@ impl Draw {
             at,
             basis,
             bend: V::default(),
+            floor: None,
             colours: [0xffffff, colours[0], colours[1], colours[2]],
         }
     }
@@ -42,6 +45,9 @@ impl Draw {
     }
 
     pub(super) fn flow(&self, air: &crate::wind::Volume) -> V {
+        if self.floor.is_some() {
+            return self.bend;
+        }
         let role = match self.part {
             "mantle" => 0.032,
             "mask" => 0.0058,
@@ -97,6 +103,7 @@ impl Batch {
             at: p.at,
             basis: p.basis,
             bend: p.flow(air),
+            floor: p.floor,
             colours: p.colours,
         });
         Self::assemble(ranges, joints, first_vertex)

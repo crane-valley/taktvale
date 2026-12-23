@@ -558,14 +558,22 @@ void articulate(uint3 block : SV_GroupID, uint lane : SV_GroupIndex) {
     float weight = float(packed.z >> 24) / 255.0;
     uint palette = joints.Load(joint + 96 + (packed.y >> 24) * 4);
     float3 rgb = rgb_bytes(packed.w) * rgb_bytes(palette).zyx;
-    float3 origin = asfloat(joints.Load3(joint + 16));
+    float4 origin = asfloat(joints.Load4(joint + 16));
     float4 x = asfloat(joints.Load4(joint + 32));
     float4 y = asfloat(joints.Load4(joint + 48));
     float4 z = asfloat(joints.Load4(joint + 64));
-    float3 bend = asfloat(joints.Load3(joint + 80));
-    float3 at = origin + (x.xyz * coord.x + y.xyz * coord.y + z.xyz * coord.z) + bend * weight;
+    float4 bend = asfloat(joints.Load4(joint + 80));
+    float3 at = origin.xyz + (x.xyz * coord.x + y.xyz * coord.y + z.xyz * coord.z) + bend.xyz * weight;
     float3 n = normal * float3(x.w, y.w, z.w);
-    n = normalize(x.xyz * n.x + y.xyz * n.y + z.xyz * n.z);
+    n = x.xyz * n.x + y.xyz * n.y + z.xyz * n.z;
+    // Compress the folds continuously near the floor. A hard clamp puts
+    // every layer of embroidery on the same depth plane.
+    if (origin.w > 0.0 && at.y < bend.w + 0.04) {
+        float scale = 0.04 / (0.08 + bend.w - at.y);
+        at.y = bend.w + 0.04 * scale;
+        n.xz *= scale * scale;
+    }
+    n = normalize(n);
     uint dst = (span.y + i) * 40;
     posed.Store3(dst, asuint(at));
     posed.Store3(dst + 12, asuint(n));

@@ -34,9 +34,15 @@ fn articulate(@builtin(workgroup_id) block:vec3u,@builtin(local_invocation_index
     let rgb=unpack4x8unorm(book[address+3]).xyz*tint;
     let weight=f32(ns>>24u)/255.;
     let axes=mat3x3f(part.x.xyz,part.y.xyz,part.z.xyz);
-    let world=part.origin.xyz+axes*xyz+part.bend.xyz*weight;
+    var world=part.origin.xyz+axes*xyz+part.bend.xyz*weight;
     let n=unpack4x8snorm(ns).xyz;
-    let normal=normalize(axes*(n*vec3f(part.x.w,part.y.w,part.z.w)));
+    var slope=axes*(n*vec3f(part.x.w,part.y.w,part.z.w));
+    if part.origin.w>0. && world.y<part.bend.w+0.04 {
+        let scale=0.04/(0.08+part.bend.w-world.y);
+        world.y=part.bend.w+0.04*scale;
+        slope*=vec3f(scale*scale,1.,scale*scale);
+    }
+    let normal=normalize(slope);
     let out=(part.span.y+i)*10u;
     write3(out,world);
     write3(out+3u,normal);

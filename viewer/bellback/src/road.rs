@@ -96,6 +96,13 @@ impl<'a> Road<'a> {
         Ok(())
     }
     pub fn departure(&self) -> Result<(Take, Playback)> {
+        self.departure_with(Playback::new)
+    }
+
+    pub fn departure_with(
+        &self,
+        playback: impl FnOnce(&Take) -> Result<Playback>,
+    ) -> Result<(Take, Playback)> {
         let save = match &self.held {
             Some(s) => s.clone(),
             None => self
@@ -105,7 +112,7 @@ impl<'a> Road<'a> {
                 .map_err(anyhow::Error::msg)?,
         };
         let take = Take::from_recording(Recording::Placed(save), true)?;
-        let mut tape = Playback::new(&take)?;
+        let mut tape = playback(&take)?;
         tape.seek(&take, take.local().tick)?;
         Ok((take, tape))
     }

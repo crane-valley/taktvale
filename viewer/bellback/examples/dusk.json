@@ -6,6 +6,7 @@
   "shadow_size": 2048,
   "seat": 0,
   "indicators": false,
+  "dynamics": {"impulse_percent": 100, "wind_percent": 100},
   "leaves": 192,
   "sparks": 58,
   "impact": {

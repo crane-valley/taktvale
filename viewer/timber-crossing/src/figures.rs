@@ -51,6 +51,7 @@ impl Figure<'_> {
             at: self.point(at),
             basis: [X, Y, Z].map(|v| self.rotate(v)),
             bend: self.rotate(bend),
+            floor: None,
             colours,
         });
     }

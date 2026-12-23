@@ -263,6 +263,14 @@ injury at 1020. Inspect `brace` four inputs after the injury. Compare
 the same frame at different reaction strengths. A different movie
 can put another traveler in either role or finish before the shot.
 
+## Simulate a knockdown
+
+The [Warden physics guide](bellback-dynamics.md) includes a short encounter
+that knocks a traveler down, releases the blade and returns the traveler
+to play. Compare the same mantle in still air and a gale using the two
+clip recipes. The default dusk scene enables these compound bodies.
+Omit `dynamics` to use the original animated knockdown and mantle.
+
 ## Time a hit and a landing
 
 The [dusk scene](../viewer/bellback/examples/dusk.json) adds a short
@@ -284,6 +292,9 @@ to try the same response in another recording.
 
 Supply all four integers. Set a control to zero to disable it or omit
 `impact` to disable the group. Each percentage ranges from 0 to 100.
+A physical mantle takes precedence over `mantle_percent`. In that case
+`impact_motion` reports a zero spring offset and `dynamics` reports the
+actual hem position.
 `hitstop_ticks` accepts 0 to 4 extra samples at 60 Hz. Three gives a
 50 ms hold on a heavy hit or the first hit of a guardian attack. Light
 attacks use half the setting, rounded up. A short attack window limits

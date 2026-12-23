@@ -71,7 +71,7 @@ struct Image {
     models: Mesh,
     particles: Vec<u8>,
     batch: Batch,
-    wind: Volume,
+    wind: std::sync::Arc<Volume>,
     lens: Lens,
     focus: Option<V>,
     gestures: Vec<taktvale_bellback::journey::pickup::Gesture>,
@@ -79,6 +79,19 @@ struct Image {
 }
 
 impl Session {
+    fn playback(&self, take: &Take) -> Result<Playback> {
+        let mut play = Playback::new(take)?;
+        if let Some(settings) = self.scene.dynamics {
+            play.physics_impact = self.scene.impact_style().unwrap_or_default();
+            play.physics = Some(taktvale_bellback::battle::physics::Ensemble::new(
+                settings,
+                self.scene.fighter_motion.unwrap_or_default(),
+                self.weather,
+            )?);
+        }
+        Ok(play)
+    }
+
     fn prepare(&self, playback: &Playback, camera: Camera, size: [u32; 2]) -> Result<Image> {
         self.build(playback, camera, size, Mode::Colour, self.scene.indicators)
     }
@@ -119,7 +132,7 @@ impl Session {
             .expedition
             .then(|| Trip::new(playback.trip.game(), seat))
             .transpose()?;
-        let impact = self.scene.impact.filter(|_| {
+        let impact = self.scene.impact_style().filter(|_| {
             mode == Mode::Colour
                 && playback.trip.game().state().stage == taktvale_action::frontier::Stage::Encounter
         });
@@ -164,13 +177,24 @@ impl Session {
                 self.scene.pickup.map(|style| (&playback.pickups, style)),
             )?;
         }
-        let mut wind = Volume::default();
-        wind.refresh(
-            self.weather,
-            playback.boundary() as f32 / 60.,
-            focus.unwrap_or_default(),
-            &models.gusts,
-        );
+        let simulated = playback.physics.as_ref().filter(|_| focus.is_none());
+        let wind = simulated
+            .and_then(|sim| sim.wind(playback.boundary()))
+            .unwrap_or_else(|| {
+                let mut wind = Volume::default();
+                wind.refresh_tick(
+                    self.weather,
+                    playback.boundary(),
+                    focus.unwrap_or_default(),
+                    &models.gusts,
+                );
+                std::sync::Arc::new(wind)
+            });
+        if mode == Mode::Colour
+            && let Some(sim) = simulated
+        {
+            sim.dress(&mut models.draws)?;
+        }
         let particles = impact.map_or_else(Vec::new, |style| {
             playback.impact.paint(style, &mut models, &wind, lens)
         });
@@ -224,12 +248,17 @@ impl Session {
         {
             record["fighter_pose"] = json!(fighters::describe(&image.models.draws, image.seat));
         }
-        if let Some(style) = self.scene.impact
+        if let Some(style) = self.scene.impact_style()
             && trip.state().stage == taktvale_action::frontier::Stage::Encounter
             && !image.models.draws.is_empty()
         {
             record["impact_motion"] = playback.impact.describe(style);
             record["pose"]["particle_vertices"] = json!(image.particles.len() / 40);
+        }
+        if let Some(sim) = &playback.physics
+            && trip.state().stage == taktvale_action::frontier::Stage::Encounter
+        {
+            record["dynamics"] = sim.report();
         }
         if self.scene.guardian_motion.is_some() {
             record["guardian_motion"] = json!(image.motion);
@@ -494,7 +523,7 @@ fn run(args: &[String]) -> Result<Value> {
     if op == "branch" {
         return branch::run(&game.take, &args[0], Path::new(&args[1]));
     }
-    let mut playback = Playback::new(&game.take)?;
+    let mut playback = game.playback(&game.take)?;
     if op == "album" {
         return render_album(&game, &mut playback, Path::new(&args[0]));
     }
