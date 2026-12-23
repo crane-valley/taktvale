@@ -96,7 +96,8 @@ impl Timeline {
         out.flush()?;
         out.get_ref().sync_all()
     }
-    fn write(&self, mut out: impl Write) -> io::Result<()> {
+    /// Encode the portable recording. The caller owns flushing and publication.
+    pub fn write(&self, mut out: impl Write) -> io::Result<()> {
         out.write_all(MAGIC)?;
         out.write_all(&(self.script.len() as u32).to_le_bytes())?;
         out.write_all(&self.script)?;

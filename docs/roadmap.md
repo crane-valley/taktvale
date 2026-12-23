@@ -1,6 +1,6 @@
 # Taktvale development roadmap
 
-Plan 0.5 · [Engine design](design.md) · [Overview](../README.md)
+Plan 0.6 · [Engine design](design.md) · [Overview](../README.md)
 
 Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
 
@@ -40,6 +40,7 @@ research viewers available for comparisons.
 | [World conventions](world-conventions.md) | Preserve historical data, add checked world and time boundaries, then test asset conversion, per-view rendering and cross-partition handoff. | Compare translated replays and distant simultaneous views using the [migration gates](#large-world-migration). |
 | [Windows renderer](windows-renderer.md) | Compare the dedicated forest player and the [three rendering paths](direct-forest.md) on more devices. Measure foliage shape, motion, mesh arrivals and high-percentile frame times. Test binding and memory, the render graph, shader and pipeline preparation, HDR and temporal history, GPU-driven drawing, optional upscalers, dense geometry and GI. | Keep GPU and CPU distributions, frame pacing, memory, build and startup costs, visual checks, agent workload and validation results. Retire the old path only after a documented migration decision. |
 | [Virtual Assets](virtual-assets.md) | Local sources, UUID and dependency checks, verified cache, common and client cooks, verified range access, storage and decompression trials, then distribution format. | Change one source. Show exactly which products and byte ranges changed, which stayed cached and how corruption was contained. Compare physical storage, cold and warm cook time, peak memory and bytes transferred. |
+| [Runtime data and binary cooking](runtime-data.md) | Resolve authoring references, split portable and client products, remove repeated work from ticks, stream verified ranges and specialize measured bottlenecks. | [Compare the same playable route](#runtime-data-and-binary-cooking) from source and cooked data on client and dedicated targets. Include edit latency, compatibility, failure handling and peak memory. |
 | [Simulation](engine-targets.md#shared-simulation) | [Timber Crossing](timber-crossing.md) links [ground queries](navigation.md) to four seats, collision, creature motion and portable saves. Replay [recorded actions](timber-crossing.md#record-and-replay-a-take) across edits and host roles. Use the [Windows player](timber-crossing.md#play-and-photograph-a-take) to take over a seat and recapture the route. Test [independent local seats](timber-crossing.md#join-a-local-party) and resume from the host's last verified input. In the [Hearth variant](timber-crossing.md#keep-the-camp-warm), spend shared timber on fuel and check the last safe turn to restore heat. In [Cedar Run](timber-crossing.md#carry-timber-to-camp), coordinate two carriers and resume a delivery with the timber still in their hands. [Assign team tasks](timber-crossing.md#assign-jobs-and-generate-a-guide) in JSON and generate controller inputs for the same player and hosts. [Create a mission](timber-crossing.md#create-a-mission) from the kit, audit the four-seat guide or a saved prefix and locate losses that later recovery can hide. Separate common content, test world partition and check worker scheduling and recovery over longer sessions. | Four players fell a tree, block a path, force a reroute, build, save and resume on the other OS. Compare each decision and the final world with a continuous replay. |
 
 An agent must be able to check dependency closure, reproduce a view,
@@ -49,6 +50,18 @@ nonzero failure exits. A GUI remains optional for these tasks.
 The [selection policy](../AGENTS.md#technology-selection) applies to
 each significant choice. Treat proposed thresholds and SDK versions
 as test inputs until the corresponding checks have run.
+
+## Runtime data and binary cooking
+
+This goal applies across phases. Each step needs a runnable source baseline
+and a cooked candidate for the same workload before a default changes.
+The [runtime contract](runtime-data.md) defines the evidence to collect.
+
+1. **Establish the baseline.** Record startup, steady tick, allocation, memory and edit-to-replay costs. Freeze historical rule and trace bytes on both hosts. Separate per-tick history work from loading and diagnostics. The [Emberford history trial](runtime-data.md#emberford-history-trial) covers the original JSON byte stream and reusable storage.
+2. **Cook a common encounter.** The [headless encounter](../formats/encounter/README.md) exercises table resolution, recooking and range updates for a scripted fight. Extend coverage to collision and complete expeditions. Run with authoring and client directories absent. Verify the first contact, each subsequent event, historical saves, recovery and final state on Windows and Linux. Reject incompatible or corrupt products before activation.
+3. **Cook the client separately.** Keep visual rig data, material mips and geometry outside the authority. Change a cosmetic input and then a shared input. Prove that the dependency report, recooked outputs, cache reuse and patch bytes agree. Rebuild from an empty cache and compare canonical bytes.
+4. **Stream a real route.** Replay the same demand with ordinary asynchronous reads, uncompressed and compressed ranges, CPU and supported GPU decoding and DirectStorage. Measure validated data ready for use, transfer and residency, tail latency, camera motion and image differences. Inject late, cancelled and corrupt reads. Check deterministic activation and recovery.
+5. **Decide by target.** Retain a portable path. Publish the comparison and a rollback procedure for each changed default. Admit new binary history versions separately from asset formats. Re-run the [agent trials](#coding-agent-acceptance) for differential edits, failure diagnosis and old replay reproduction.
 
 ## Large world migration
 
