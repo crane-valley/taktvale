@@ -387,11 +387,16 @@ fn checkpoints_restore_the_selected_move_across_both_guardian_shifts() {
     );
     let mut log = Journal::new(m).unwrap();
     let mut phases = Vec::new();
+    let mut legacy = Sha256::new_with_prefix(b"taktvale-frontier-input-events-1");
     let mut resumed: Option<Journal> = None;
     while !log.game().finished() {
         let before = log.game().hunt().state().boss.rotation;
         let input = log.game().scripted();
+        let tick = log.game().state().tick;
         let events = log.step(input).unwrap();
+        let row = serde_json::to_vec(&(tick, input, &events)).unwrap();
+        assert_eq!(log.game().history_row, row);
+        legacy.update(row);
         if let Some(other) = &mut resumed {
             assert_eq!(other.step(input).unwrap(), events);
             assert_eq!(other.game().hunt().state(), log.game().hunt().state());
@@ -408,6 +413,7 @@ fn checkpoints_restore_the_selected_move_across_both_guardian_shifts() {
             resumed = Some(copy);
         }
     }
+    assert_eq!(log.game().trace(), format!("{:x}", legacy.finalize()));
     assert_eq!(phases, vec![(0, 0), (1, 2), (2, 1)]);
     assert_eq!(log.game().state.stage, Stage::Won);
     assert_eq!(resumed.unwrap().save(), log.save());

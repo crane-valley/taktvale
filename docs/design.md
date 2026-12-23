@@ -1,6 +1,6 @@
 # Taktvale engine design
 
-Design 0.5 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.6 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
@@ -9,6 +9,8 @@ Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the f
 ## 1. Goals and boundaries
 
 **Coding agent usability is an engine goal from Phase 2.** A developer should be able to give an agent a failing replay or a proposed rule change and receive a reproducible explanation, a reviewable change when needed, and evidence of its effects. The developer must be able to repeat the checks locally without the agent. The [agent workflow gates](roadmap.md#coding-agent-acceptance) apply alongside gameplay, portability and performance requirements.
+
+**Runtime data efficiency and binary cooking are engine goals.** Authors and agents edit small, versioned JSON files. A headless cook validates the dependency graph, resolves references and builds bounded binary tables and independently verifiable ranges. A player or server should be able to start, simulate and stream a cooked project without parsing its authoring documents. Measure the whole edit, build, play and replay cycle against the source path. Keep this goal independent of any storage API or compression format.
 
 | Workload | First experiment | Scope |
 | --- | --- | --- |
@@ -34,6 +36,12 @@ The local host plays both client and server roles in Phase 1. Phase 3 introduces
 Use a Windows x64 client with a thin Rust rendering hardware interface (RHI) over Direct3D 12. The current wgpu and Vulkan renderer remains the [comparison path](windows-renderer.md). The client can host the same authority as a headless Windows or Linux dedicated server. Only the dedicated server is a Linux product target. Retain Linux proof, development, CI and reference viewer paths.
 
 The [shared simulation](engine-targets.md) owns collision, navigation, AI, resources and world progression. Presentation consumes immutable snapshots. Put gameplay shapes, navigation tiles and sampled motion in the common cook. Keep render geometry, textures, shaders and sound in client data. [Virtual Assets](virtual-assets.md) use stable UUIDs for logical references and BLAKE3-256 for new payload identities. Existing packs, external hashes, saves and replays keep their versioned contracts.
+
+### Runtime data contract
+
+The [binary cook](runtime-data.md) produces a portable common product and optional client products that name its identity. Resolve stable authoring IDs to checked, product-local numeric references at cook time. A saved command can outlive a build. Keep its versioned identity independent of table order, pointer width, compression and GPU layout. Apply the same distinction to the [clock and coordinate conventions](world-conventions.md).
+
+Separate cold metadata, frequently accessed simulation fields and bulk payloads. Make invariant checks explicit at import, publication and load. The tick consumes already validated records. It does not resolve paths, traverse an asset graph or wait on presentation work. A storage completion makes bytes available. Only an agreed simulation boundary can activate new gameplay data. Preserve existing history encodings until a separately versioned path passes the [migration gates](roadmap.md#runtime-data-and-binary-cooking).
 
 ### What the core can assume
 

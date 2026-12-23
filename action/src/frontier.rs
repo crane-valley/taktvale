@@ -140,6 +140,7 @@ pub struct Game {
     nav_work: u32,
     overrides: [Vec<Span>; 4],
     transcript: Sha256,
+    history_row: Vec<u8>,
 }
 impl Game {
     pub fn new(mut mission: Mission) -> Result<Self> {
@@ -186,6 +187,7 @@ impl Game {
             nav_work: NAV_BUDGET - budget,
             overrides,
             transcript,
+            history_row: Vec::with_capacity(512),
         })
     }
     pub fn state(&self) -> &State {
@@ -306,8 +308,10 @@ impl Game {
         } else {
             self.explore(inputs, &mut events)?;
         }
-        self.transcript
-            .update(serde_json::to_vec(&(self.state.tick, inputs, &events)).unwrap());
+        // Version 1 hashes consecutive JSON tuples at the pre-increment tick.
+        self.history_row.clear();
+        serde_json::to_writer(&mut self.history_row, &(self.state.tick, inputs, &events)).unwrap();
+        self.transcript.update(&self.history_row);
         self.state.tick += 1;
         Ok(events)
     }
