@@ -81,8 +81,13 @@ pub struct Response {
     pub plume: V,
 }
 
+pub trait FallenGuardian {
+    fn draw(&self, mesh: &mut Mesh);
+}
+
 #[derive(Clone, Copy, Default)]
-pub struct Presentation {
+pub struct Presentation<'a> {
+    pub fallen: Option<&'a dyn FallenGuardian>,
     pub guardian: GuardianPose,
     pub guardian_lag: u8,
     pub style: kinetics::Style,
@@ -150,7 +155,7 @@ impl Encounter {
         slot: usize,
         mode: Mode,
         markers: bool,
-        motion: Presentation,
+        motion: Presentation<'_>,
     ) -> Mesh {
         self.team(h, slot).compose(mode, markers, motion)
     }
@@ -298,7 +303,7 @@ impl Team<'_> {
         (swing_tick, blade_tip)
     }
 
-    pub(super) fn compose(&self, mode: Mode, markers: bool, motion: Presentation) -> Mesh {
+    pub(super) fn compose(&self, mode: Mode, markers: bool, motion: Presentation<'_>) -> Mesh {
         let mut m = Mesh::default();
         let h = self.hunt;
         let tick = h.state().tick.saturating_sub(1);
@@ -310,6 +315,10 @@ impl Team<'_> {
             let zones = h.zones(boss, tick);
             volume(&mut m, zones.shell, 0x76d4e9);
             volume(&mut m, zones.crown, AMBER);
+        } else if boss.hp == 0
+            && let Some(fallen) = motion.fallen
+        {
+            fallen.draw(&mut m);
         } else {
             let guardian_tick =
                 tick.saturating_sub(u32::from(motion.guardian_lag.min(MAX_HITSTOP)));

@@ -52,6 +52,19 @@
       }
     },
     {
+      "id": "rise",
+      "event": "hurt",
+      "shift": 156,
+      "camera": {
+        "focus": "event",
+        "azimuth": 96,
+        "elevation": 13,
+        "distance": 5.2,
+        "height": 0.91,
+        "fov": 34
+      }
+    },
+    {
       "id": "reverse",
       "event": "hurt",
       "shift": 53,

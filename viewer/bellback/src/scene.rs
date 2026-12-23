@@ -77,9 +77,16 @@ impl Camera {
         Ok(())
     }
 
-    pub fn lens(self, fight: &State, seat: usize, size: [u32; 2]) -> Lens {
+    pub fn lens(
+        self,
+        fight: &State,
+        seat: usize,
+        size: [u32; 2],
+        sim: Option<&taktvale_bellback::battle::physics::Ensemble>,
+    ) -> Lens {
         let boss = metres(fight.boss.at, [0; 3]);
         let hero = metres(fight.members[seat].body.feet().world(), [0; 3]);
+        let hero = sim.map_or(hero, |s| s.tracking(seat, hero));
         let (pivot, distance) = match self.focus {
             Focus::Court => (V::default(), self.distance),
             Focus::Guardian => (boss, self.distance),

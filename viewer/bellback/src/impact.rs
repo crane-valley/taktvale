@@ -9,7 +9,10 @@ use taktvale_action::{
     space3::METRE,
 };
 use taktvale_bellback::{
-    battle::models::{MAX_HITSTOP, Response},
+    battle::{
+        models::{MAX_HITSTOP, Response},
+        physics::Landing,
+    },
     math::{Lens, V, Y, metres},
     mesh::Mesh,
     wind::Volume,
@@ -101,14 +104,6 @@ impl Spring {
         self.speed = (self.speed - self.offset * stiffness) * damping + impulse;
         self.offset = limit(self.offset + self.speed, maximum);
     }
-}
-
-#[derive(Clone, Copy)]
-struct Landing {
-    at: V,
-    age: u32,
-    seed: u32,
-    strength: f32,
 }
 
 #[derive(Default)]
@@ -268,14 +263,24 @@ impl Track {
         })
     }
 
-    pub fn paint(&self, style: Style, mesh: &mut Mesh, wind: &Volume, lens: Lens) -> Vec<u8> {
+    pub fn paint(
+        &self,
+        style: Style,
+        mesh: &mut Mesh,
+        wind: &Volume,
+        lens: Lens,
+        fall: impl Iterator<Item = Landing>,
+    ) -> Vec<u8> {
         if style.dust_percent == 0 {
             return Vec::new();
         }
         dust::paint(
             mesh,
             wind,
-            self.actors.iter().filter_map(|a| a.landing),
+            self.actors
+                .iter()
+                .filter_map(|a| a.landing)
+                .chain(fall.filter(|s| s.age < dust::LIFE)),
             f32::from(style.dust_percent) * 0.01,
             lens,
         )

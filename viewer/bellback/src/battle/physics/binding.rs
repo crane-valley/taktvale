@@ -24,10 +24,10 @@ const BONES: [&str; 12] = [
 ];
 pub(super) const COUNT: usize = BONES.len();
 pub(super) const HEAD: usize = 0;
-const LEFT: usize = 1;
+pub(super) const LEFT: usize = 1;
 pub(super) const MANTLE: usize = 5;
-const RIGHT: usize = 6;
-const SABRE: usize = 10;
+pub(super) const RIGHT: usize = 6;
+pub(super) const SABRE: usize = 10;
 pub(super) const TORSO: usize = 11;
 pub(super) const HEM: Vec3 = Vec3(0., -0.95, 0.244);
 
@@ -117,7 +117,12 @@ fn mantle(draw: &mut Draw, body: Frame, cape: Frame) {
     draw.drape(view(cape.point(HEM) - anchor - root.apply(HEM)));
 }
 
-pub(super) fn dress(draws: &mut [Draw], f: &[Frame; COUNT], down: bool) {
+pub(super) fn dress(
+    draws: &mut [Draw],
+    f: &[Frame; COUNT],
+    down: bool,
+    rise: Option<&super::rise::Rise>,
+) {
     let mut arm = LEFT;
     let mut legs = 0;
     for d in draws {
@@ -149,7 +154,16 @@ pub(super) fn dress(draws: &mut [Draw], f: &[Frame; COUNT], down: bool) {
             "sabre" => (SABRE, 0.165, 1., 0.835),
             _ => continue,
         };
-        let [x, y, z] = axes(f[bone].rotation);
+        if matches!(d.name(), "tunic" | "trouser" | "sleeve" | "gauntlet") {
+            d.fold();
+        }
+        let index = usize::from(arm == RIGHT);
+        let rotation = match (d.name(), rise) {
+            ("boot", Some(r)) => r.boots[index],
+            ("glove", Some(r)) => r.hands[index],
+            _ => f[bone].rotation,
+        };
+        let [x, y, z] = axes(rotation);
         d.place(view(f[bone].point(Vec3::Y * offset)), [x * sx, y * sy, z]);
     }
 }

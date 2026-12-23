@@ -157,6 +157,7 @@ struct Link {
     b: Vec3,
     lower: Vec3,
     upper: Vec3,
+    reference: Spin,
 }
 
 impl Link {
@@ -167,7 +168,7 @@ impl Link {
         }
         // Angular bounds are components of the shortest rotation vector
         // in the parent's frame. This avoids a choice of Euler order.
-        let qa = a.pose.rotation;
+        let qa = a.pose.rotation * self.reference;
         let relative = qa.inverse() * b.pose.rotation;
         let angle = relative.turn();
         let limited = angle.clamp(self.lower, self.upper);
@@ -204,13 +205,14 @@ impl Link {
         // A fixed pin leaves only the orientation free. A point solve can
         // rotate the bob back past a stop, so finish about the pin itself.
         if a.fixed || b.fixed {
-            let angle = (a.pose.rotation.inverse() * b.pose.rotation).turn();
+            let angle = ((a.pose.rotation * self.reference).inverse() * b.pose.rotation).turn();
             let clamped = angle.clamp(self.lower, self.upper);
             if angle != clamped {
                 if a.fixed {
-                    b.pose.rotation = a.pose.rotation * Spin::from_turn(clamped);
+                    b.pose.rotation = a.pose.rotation * self.reference * Spin::from_turn(clamped);
                 } else {
-                    a.pose.rotation = b.pose.rotation * Spin::from_turn(-clamped);
+                    a.pose.rotation =
+                        b.pose.rotation * Spin::from_turn(-clamped) * self.reference.inverse();
                 }
             }
             let gap = b.pose.point(self.b) - a.pose.point(self.a);
@@ -298,6 +300,7 @@ impl Simulation {
                     b: metres(j.child_anchor) - bodies[child].centre,
                     lower: radians(j.lower_deg),
                     upper: radians(j.upper_deg),
+                    reference: Spin::default(),
                 }
             })
             .collect();
@@ -307,6 +310,37 @@ impl Simulation {
             disabled,
             contacts: vec![],
         })
+    }
+
+    /// Start free motion in the last articulated pose, with one 60 Hz sample
+    /// of velocity. Artists can stretch a limb or offset a socket. Resolve
+    /// that mismatch once at handoff instead of applying a correction impulse.
+    /// This mode reads joint stops as excursions from the captured pose.
+    pub fn release(rig: &Rig, previous: &[Frame], now: &[Frame]) -> Result<Self> {
+        if previous.len() != now.len() || !previous.iter().all(|p| p.valid()) {
+            return Err("expected one previous pose per released body".into());
+        }
+        let mut sim = Self::new(rig, now)?;
+        for (body, last) in sim.bodies.iter_mut().zip(previous) {
+            if body.cloth {
+                return Err("only rigid links can use a captured rest pose".into());
+            }
+            // A scripted snap between attack targets must not launch the rig.
+            body.velocity = ((body.pose.at - last.point(body.centre)) * 60.).limit(3.5);
+            body.spin = ((body.pose.rotation * last.rotation.inverse()).turn() * 60.).limit(3.);
+        }
+        for link in &mut sim.links {
+            if Vec3::ZERO.clamp(link.lower, link.upper) != Vec3::ZERO {
+                return Err("release limits must contain the captured pose".into());
+            }
+            let a = sim.bodies[link.parent].pose;
+            let b = sim.bodies[link.child].pose;
+            let pivot = (a.point(link.a) + b.point(link.b)) * 0.5;
+            link.a = a.local(pivot);
+            link.b = b.local(pivot);
+            link.reference = a.rotation.inverse() * b.rotation;
+        }
+        Ok(sim)
     }
 
     pub fn poses(&self) -> impl ExactSizeIterator<Item = Frame> + '_ {
@@ -322,6 +356,16 @@ impl Simulation {
         b.fixed = false;
         b.impulse(at - b.pose.at, impulse);
         Ok(())
+    }
+
+    /// Damped torsion about aligned parent/child axes. The pair receives
+    /// equal and opposite angular impulses once per accepted game tick.
+    pub(crate) fn tension(&mut self, parent: usize, child: usize, stiffness: f64, damping: f64) {
+        let [a, b] = self.bodies.get_disjoint_mut([parent, child]).unwrap();
+        let angle = (a.pose.rotation * b.pose.rotation.inverse()).turn();
+        let impulse = (angle * stiffness + (a.spin - b.spin) * damping) * (1. / 60.);
+        a.spin = a.spin - a.inertia(impulse);
+        b.spin = b.spin + b.inertia(impulse);
     }
 
     /// Advance exactly one 60 Hz tick, including ticks skipped by the renderer.

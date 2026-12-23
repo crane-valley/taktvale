@@ -163,7 +163,12 @@ mod tests {
         let html = album.html();
         assert!(html.contains("42 damage") && html.contains("P1 → Guardian · Crown"));
         assert_eq!(html.matches("src=\"zones-").count(), 1);
-        assert_eq!(html.matches("src=\"shot-").count(), 6);
+        assert!(html.contains("src=\"shot-collapse.png\""));
+        assert_eq!(html.matches("src=\"shot-").count(), scene.shots.len());
+        for shot in &scene.shots {
+            let source = format!("src=\"shot-{}.png\"", shot.id);
+            assert_eq!(html.matches(&source).count(), 1);
+        }
         assert!(html.contains("lost · No recorded event") && !html.contains("{{"));
         Ok(())
     }

@@ -98,6 +98,19 @@
       }
     },
     {
+      "id": "collapse",
+      "event": "defeat",
+      "shift": 12,
+      "camera": {
+        "focus": "guardian",
+        "azimuth": 44,
+        "elevation": 14,
+        "distance": 14.15,
+        "height": 1.9,
+        "fov": 33
+      }
+    },
+    {
       "id": "quiet",
       "event": "defeat",
       "shift": 23,

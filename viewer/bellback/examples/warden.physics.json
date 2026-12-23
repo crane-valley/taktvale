@@ -94,7 +94,9 @@
       "id":"sabre","bone":"sabre",
       "mass":{"grams":1450,"center":[0,1651,0],"inertia_g_cm2":[1330000,27000,1330000]},
       "shapes":[
-        {"id":"sabre","part":"blade","material":"iron","channels":{"ragdoll":"block"},"center":[0,1802,0],"geometry":{"kind":"capsule","radius":209,"half_length":2068}}
+        {"id":"sabre","part":"blade","material":"iron","channels":{"ragdoll":"block"},"center":[0,2253,0],"geometry":{"kind":"capsule","radius":220,"half_length":1650}},
+        {"id":"guard","part":"blade","material":"iron","channels":{"ragdoll":"block"},"center":[0,710,0],"rotation":[0,0,1,1],"geometry":{"kind":"capsule","radius":334,"half_length":440}},
+        {"id":"grip","part":"blade","material":"iron","channels":{"ragdoll":"block"},"center":[0,-220,0],"geometry":{"kind":"capsule","radius":240,"half_length":765}}
       ]
     },
     {
@@ -115,6 +117,7 @@
     {"parent":"right-thigh","child":"right-shin","parent_anchor":[0,-1450,0],"child_anchor":[0,0,0],"lower_deg":[-131,-9,-6],"upper_deg":[3,9,6]},
     {"parent":"torso","child":"right-arm","parent_anchor":[958,1720,0],"child_anchor":[0,0,0],"lower_deg":[-43,-60,-10],"upper_deg":[123,60,112]},
     {"parent":"right-arm","child":"right-forearm","parent_anchor":[0,-1085,0],"child_anchor":[0,0,0],"lower_deg":[-6,-26,-18],"upper_deg":[135,26,18]},
+    {"parent":"right-forearm","child":"sabre","parent_anchor":[0,-999,0],"child_anchor":[0,0,0],"lower_deg":[-180,-180,-180],"upper_deg":[180,180,180]},
     {"parent":"torso","child":"mantle","parent_anchor":[0,1778,561],"child_anchor":[0,0,0],"lower_deg":[-151,-23,-38],"upper_deg":[50,23,38]}
   ]
 }

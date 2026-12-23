@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "collapse",
+  "anchor": "event",
+  "fps": 60,
+  "frames_before": 26,
+  "frames_after": 99,
+  "arc_degrees": 17,
+  "distance_change_m": 0.4
+}

@@ -82,6 +82,7 @@ impl Session {
     fn playback(&self, take: &Take) -> Result<Playback> {
         let mut play = Playback::new(take)?;
         if let Some(settings) = self.scene.dynamics {
+            play.physics_guardian = self.scene.guardian_motion.clone();
             play.physics_impact = self.scene.impact_style().unwrap_or_default();
             play.physics = Some(taktvale_bellback::battle::physics::Ensemble::new(
                 settings,
@@ -151,6 +152,7 @@ impl Session {
                 mode,
                 indicators,
                 taktvale_bellback::battle::models::Presentation {
+                    fallen: playback.physics.as_ref().and_then(|p| p.fallen()),
                     guardian: motion.map(|s| s.offset).unwrap_or_default(),
                     guardian_lag,
                     style: self.scene.fighter_motion.unwrap_or_default(),
@@ -160,7 +162,12 @@ impl Session {
         };
         let lens = fixed.unwrap_or_else(|| match &trip {
             Some(t) if !t.fighting() => camera.road(t, size),
-            _ => camera.lens(hunt.state(), seat, size),
+            _ => camera.lens(
+                hunt.state(),
+                seat,
+                size,
+                playback.physics.as_ref().filter(|_| mode == Mode::Colour),
+            ),
         });
         let mut focus = None;
         let mut gestures = Vec::new();
@@ -196,7 +203,13 @@ impl Session {
             sim.dress(&mut models.draws)?;
         }
         let particles = impact.map_or_else(Vec::new, |style| {
-            playback.impact.paint(style, &mut models, &wind, lens)
+            playback.impact.paint(
+                style,
+                &mut models,
+                &wind,
+                lens,
+                simulated.into_iter().flat_map(|p| p.impacts()),
+            )
         });
         if mode == Mode::Colour {
             accents::paint(

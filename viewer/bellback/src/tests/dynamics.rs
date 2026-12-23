@@ -53,6 +53,12 @@ fn seeking_and_render_cadence_rebuild_the_same_fall() -> Result<()> {
             cloth += 1;
             assert_eq!(word(28), 1.);
             assert_eq!(word(92), 0.009);
+        } else if word(28) == 1. {
+            assert!(matches!(
+                part.name(),
+                "tunic" | "trouser" | "sleeve" | "gauntlet"
+            ));
+            assert_eq!(word(92), 0.003);
         } else {
             assert_eq!((word(28), word(92)), (0., 0.));
         }
@@ -67,7 +73,31 @@ fn seeking_and_render_cadence_rebuild_the_same_fall() -> Result<()> {
     assert_ne!(raw.batch.poses, still.batch.poses);
     let zones = |p: &Playback| game.build(p, camera, game.scene.size, Mode::Contact, true);
     assert_eq!(zones(&baseline)?.models.data, zones(&play)?.models.data);
-    play.seek(&game.take, t + 83)?;
+    let rise = clip::Plan::compile(
+        &game.take,
+        &game.scene,
+        game.weather,
+        include_bytes!("../../examples/knockdown/rise.json"),
+    )?;
+    assert_eq!(rise.report["anchor_boundary"], 1163);
+    assert_eq!(rise.views.len(), 178);
+    let (tick, angle) = game.camera("rise")?;
+    play.seek(&game.take, tick)?;
+    let pose = game.prepare(&play, angle, game.scene.size)?;
+    baseline.seek(&game.take, tick)?;
+    assert_eq!(play.trip.save(), baseline.trip.save());
+    assert_eq!(play.stamp(), baseline.stamp());
+    assert_eq!(
+        game.describe(&play, &pose)["dynamics"]["actors"][0]["recovery"]["phase"],
+        "rise"
+    );
+    play.seek(&game.take, 1247)?;
+    assert!(play.physics.as_ref().unwrap().report()["actors"][0]["recovery"].is_null());
+    play.seek(&game.take, tick)?;
+    assert_eq!(
+        pose.batch.poses,
+        game.prepare(&play, angle, game.scene.size)?.batch.poses
+    );
     for &(tick, angle) in plan.views.iter().take_while(|v| v.0 < t) {
         play.seek(&game.take, tick)?;
         if tick.is_multiple_of(7) {
@@ -84,6 +114,103 @@ fn seeking_and_render_cadence_rebuild_the_same_fall() -> Result<()> {
     let image = game.prepare(&legacy, camera, game.scene.size)?;
     assert_eq!(raw.batch.poses, image.batch.poses);
     assert!(game.describe(&legacy, &image).get("dynamics").is_none());
+    Ok(())
+}
+
+#[test]
+fn the_guardian_falls_once_and_seeking_rebuilds_the_same_contacts() -> Result<()> {
+    let game = Session {
+        scene: Scene::read(scene::DEFAULT.as_bytes())?,
+        weather: Weather::default(),
+        take: Take::load(&Source::Sample)?,
+        book: Book::new()?,
+    };
+    let plan = clip::Plan::compile(
+        &game.take,
+        &game.scene,
+        game.weather,
+        include_bytes!("../../examples/knockdown/collapse.json"),
+    )?;
+    assert_eq!(plan.report["anchor_boundary"], 1258);
+    assert_eq!(plan.views.len(), 126);
+    let mut play = game.playback(&game.take)?;
+    let mut raw = Playback::new(&game.take)?;
+    let mut last = Value::Null;
+    let (_, camera) = game.camera("collapse")?;
+    let mut peak_gap = 0f64;
+    let mut feet = None::<[[f64; 3]; 6]>;
+    let mut max_step = 0f64;
+    for tick in 1257..=1357 {
+        play.seek(&game.take, tick)?;
+        let state = play.physics.as_ref().unwrap().report();
+        let g = &state["guardian"];
+        if tick == 1257 {
+            assert!(g.is_null());
+            let before = game.prepare(&play, camera, game.scene.size)?;
+            let live = before
+                .models
+                .draws
+                .iter()
+                .filter(|d| d.name() == "claw")
+                .map(|d| d.point(V::default()).array().map(f64::from))
+                .collect::<Vec<_>>();
+            feet = Some(live.try_into().unwrap());
+            continue;
+        }
+        assert_eq!(g["ticks"], tick - 1257);
+        assert_eq!(g["bodies"], 21);
+        let points: [[f64; 3]; 6] = serde_json::from_value(g["feet_m"].clone())?;
+        if let Some(old) = feet.replace(points) {
+            for (a, b) in points.iter().zip(old) {
+                let distance = (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+                max_step = max_step.max(distance);
+            }
+        }
+        assert!(g["lowest_m"].as_f64().unwrap() > -0.002);
+        peak_gap = peak_gap.max(g["max_joint_gap_mm"].as_f64().unwrap());
+        match tick {
+            1258 => {
+                assert_eq!(g["touchdown_ticks"], json!([null, null]));
+                assert!(g["shell_m"][1].as_f64().unwrap() > 1.6);
+                assert!(g["head_m"][1].as_f64().unwrap() > 1.4);
+            }
+            1264 => assert_eq!(g["touchdown_ticks"], json!([7, null])),
+            1269.. => assert_eq!(g["touchdown_ticks"], json!([7, 12])),
+            _ => {}
+        }
+        if tick == 1271 {
+            let frame = game.prepare(&play, camera, game.scene.size)?;
+            assert!(!frame.particles.is_empty());
+            raw.seek(&game.take, tick)?;
+            let contact =
+                |p: &Playback| game.build(p, camera, game.scene.size, Mode::Contact, true);
+            assert_eq!(contact(&raw)?.models.data, contact(&play)?.models.data);
+            assert_ne!(
+                game.prepare(&raw, camera, game.scene.size)?.batch.poses,
+                frame.batch.poses
+            );
+        }
+        last = state;
+    }
+    assert!(peak_gap < 3., "maximum joint separation was {peak_gap} mm");
+    assert!(max_step < 0.05, "claw moved {max_step} m per tick");
+    let g = &last["guardian"];
+    assert!(g["shell_m"][1].as_f64().unwrap() < 1.45);
+    assert!(g["head_m"][1].as_f64().unwrap() < 1.23);
+    assert!(g["feet_m"][1][0].as_f64().unwrap() > 2.8);
+    assert!(g["bell_deg"][2].as_f64().unwrap().abs() < 2.);
+    let final_pose = game.prepare(&play, camera, game.scene.size)?.batch.poses;
+    raw.seek(&game.take, 1357)?;
+    assert_eq!(raw.stamp(), play.stamp());
+    assert_eq!(raw.trip.save(), play.trip.save());
+    play.seek(&game.take, 1257)?;
+    assert!(play.physics.as_ref().unwrap().fallen().is_none());
+    play.seek(&game.take, 1357)?;
+    assert_eq!(last, play.physics.as_ref().unwrap().report());
+    assert_eq!(
+        final_pose,
+        game.prepare(&play, camera, game.scene.size)?.batch.poses
+    );
     Ok(())
 }
 

@@ -1,11 +1,13 @@
-//! Physical follow-through for a Warden. The action journal remains the sole
+//! Physical follow-through for the fighters and guardian. The action journal remains the sole
 //! authority for hits, recovery, position and the next input.
 mod binding;
+mod guardian;
+mod rise;
 #[cfg(test)]
 mod tests;
 use super::{
     kinetics,
-    models::{Encounter, Response},
+    models::{Encounter, FallenGuardian, Presentation},
 };
 use crate::{
     dynamics::{Drive, Environment, Frame, Simulation, Vec3},
@@ -41,7 +43,23 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Landing {
+    pub at: V,
+    pub age: u32,
+    pub seed: u32,
+    pub strength: f32,
+}
+
+struct Down {
+    remaining: u32,
+    home: Vec3,
+    front: Vec3,
+    guardian: Vec3,
+    live: bool,
+}
 struct Actor {
+    rise: Option<rise::Rise>,
     solver: Simulation,
     down_ticks: u32,
     frames: [Frame; binding::COUNT],
@@ -55,8 +73,14 @@ impl Actor {
         wind: &Volume,
         settings: Settings,
         hit: Option<V>,
-        down: bool,
+        fallen: Option<Down>,
     ) -> Result<()> {
+        let down = fallen.is_some();
+        // A victory cancels the host's pending stand events. Release
+        // an interrupted get-up instead of suspending the actor mid-stride.
+        if fallen.as_ref().is_none_or(|cue| !cue.live) {
+            self.rise = None;
+        }
         let core = self.frames[TORSO];
         if down && self.down_ticks == 0 {
             let direction = hit
@@ -74,12 +98,26 @@ impl Actor {
         } else {
             target.map(Drive::Animated)
         };
+        if let Some(cue) = fallen
+            && cue.live
+            && cue.remaining <= rise::TICKS
+        {
+            let recovery = self.rise.get_or_insert_with(|| {
+                rise::Rise::start(self.frames, cue.home, cue.front, cue.guardian)
+            });
+            drives = recovery
+                .solve(cue.remaining, cue.guardian, &self.frames)
+                .map(Drive::Animated);
+        }
         let centre = self.frames[MANTLE].point(Vec3(0., -0.54, 0.23));
         let air = metric(wind.velocity(view(centre)));
         let lift = 0.24 * air.0.hypot(air.2);
         drives[MANTLE] = Drive::Wind {
             air: (air + Vec3::Y * lift) * (f64::from(settings.wind_percent) * 0.006),
-            rest: (!down).then_some(target[TORSO].rotation),
+            rest: match drives[TORSO] {
+                Drive::Animated(f) => Some(f.rotation),
+                _ => None,
+            },
         };
         self.solver
             .tick(&drives, world)
@@ -94,6 +132,7 @@ impl Actor {
         let [body, head, coat] = [TORSO, HEAD, MANTLE].map(|i| self.frames[i]);
         json!({
             "slot":slot,"down_ticks":self.down_ticks,
+            "recovery":self.rise.as_ref().map(|r|json!({"phase":r.label(),"tick":r.age,"focus_m":r.focus.array()})),
             "hips_m":body.at.array(),"head_m":head.at.array(),
             "hem_m":coat.point(binding::HEM).array(),
             "mantle_deg":(body.rotation.inverse()*coat.rotation).turn().array().map(f64::to_degrees),
@@ -107,8 +146,10 @@ impl Actor {
 pub struct Ensemble {
     binding: Binding,
     boss: Rig,
+    guardian: guardian::History,
     world: Environment,
     people: [Option<Actor>; 4],
+    homes: [Vec3; 4],
     weather: Weather,
     style: kinetics::Style,
     settings: Settings,
@@ -123,7 +164,9 @@ impl Ensemble {
             binding: Binding::new(Rig::read(WARDEN).map_err(anyhow::Error::msg)?)?,
             boss: Rig::read(hunt::guardian::ASSET).map_err(anyhow::Error::msg)?,
             world: Environment::default(),
+            guardian: guardian::History::default(),
             people: Default::default(),
+            homes: Default::default(),
             settings,
             weather,
             style,
@@ -134,6 +177,7 @@ impl Ensemble {
 
     pub fn reset(&mut self) {
         self.tick = None;
+        self.guardian = guardian::History::default();
         self.people = Default::default();
     }
 
@@ -142,8 +186,14 @@ impl Ensemble {
         models: &Encounter,
         h: &Hunt,
         boundary: u32,
-        fighters: [Response; 4],
+        motion: Presentation<'_>,
     ) -> Result<()> {
+        if self.tick.is_none() {
+            self.homes = h
+                .state()
+                .members
+                .map(|m| metric(super::units(m.body.feet().world())));
+        }
         let team = models.team(h, 0);
         let mut scratch = Mesh::default();
         team.wind(&mut scratch.gusts);
@@ -152,12 +202,18 @@ impl Ensemble {
         }
         let air = Arc::get_mut(&mut self.wind).unwrap();
         air.refresh_tick(self.weather, boundary, V::default(), &scratch.gusts);
-        self.world
-            .place(&self.boss, &h.guardian_pose(), [0; 3])
-            .map_err(anyhow::Error::msg)?;
+        self.guardian
+            .advance(h, motion, team.effects, self.settings)?;
+        if let Some(fall) = &self.guardian.fall {
+            self.world.follow(&fall.sim);
+        } else {
+            self.world
+                .place(&self.boss, &h.guardian_pose(), [0; 3])
+                .map_err(anyhow::Error::msg)?;
+        }
         for (i, member) in h.state().members.iter().enumerate() {
             scratch.draws.clear();
-            team.fighter(&mut scratch, i, self.style, fighters[i], false);
+            team.fighter(&mut scratch, i, self.style, motion.fighters[i], false);
             let target = self.binding.targets(&scratch.draws)?;
             let down = member.hp == 0;
             let hit = team
@@ -170,11 +226,12 @@ impl Ensemble {
             // body must not inherit the old landing speed or a stretched cape.
             let reset = self.people[i].as_ref().is_none_or(|actor| {
                 !down
-                    && (actor.down_ticks > 0
+                    && ((actor.down_ticks > 0 && actor.rise.is_none())
                         || (target[TORSO].at - actor.frames[TORSO].at).length() > 1.25)
             });
             if reset {
                 self.people[i] = Some(Actor {
+                    rise: None,
                     solver: self.binding.start(&target)?,
                     down_ticks: 0,
                     frames: target,
@@ -186,11 +243,40 @@ impl Ensemble {
                 air,
                 self.settings,
                 hit,
-                down,
+                down.then(|| Down {
+                    remaining: member.recover_at.saturating_sub(h.state().tick),
+                    home: self.homes[i],
+                    front: metric(super::aim(member.aim)),
+                    guardian: metric(super::units(h.state().boss.at)),
+                    live: h.state().boss.hp > 0,
+                }),
             )?;
         }
         self.tick = Some(boundary);
         Ok(())
+    }
+
+    pub fn tracking(&self, seat: usize, origin: V) -> V {
+        if let Some(person) = self.people.get(seat).and_then(Option::as_ref)
+            && let Some(r) = &person.rise
+        {
+            return origin.blend(view(r.focus), r.phase() as f32);
+        }
+        origin
+    }
+
+    pub fn impacts(&self) -> impl Iterator<Item = Landing> + '_ {
+        self.guardian
+            .fall
+            .iter()
+            .flat_map(|f| f.ground.into_iter().flatten())
+    }
+
+    pub fn fallen(&self) -> Option<&dyn FallenGuardian> {
+        self.guardian
+            .fall
+            .as_ref()
+            .map(|pose| pose as &dyn FallenGuardian)
     }
 
     pub fn wind(&self, boundary: u32) -> Option<Arc<Volume>> {
@@ -212,7 +298,12 @@ impl Ensemble {
                 .position(|d| d.name() == "tunic")
                 .map_or(parts.len(), |i| i + 1);
             let (current, next) = parts.split_at_mut(n);
-            binding::dress(current, &actor.frames, actor.down_ticks > 0);
+            binding::dress(
+                current,
+                &actor.frames,
+                actor.down_ticks > 0,
+                actor.rise.as_ref(),
+            );
             rest = next;
         }
         Ok(())
@@ -225,6 +316,7 @@ impl Ensemble {
             .enumerate()
             .filter_map(|(slot, p)| p.as_ref().map(|p| p.describe(slot)))
             .collect::<Vec<_>>();
-        json!({"tick":self.tick,"bodies_per_actor":binding::COUNT,"actors":actors})
+        json!({"tick":self.tick,"bodies_per_actor":binding::COUNT,"actors":actors,
+            "guardian": self.guardian.fall.as_ref().map(guardian::Fall::describe)})
     }
 }

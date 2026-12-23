@@ -69,7 +69,7 @@ impl Key {
     }
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Score {
     #[serde(skip_serializing_if = "Vec::is_empty")]

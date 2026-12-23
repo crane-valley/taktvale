@@ -387,6 +387,7 @@ pub struct Playback {
     pub events: Option<hunt::Events>,
     pub activity: frontier::Events,
     pub physics_impact: crate::impact::Style,
+    pub physics_guardian: Option<crate::motion::Score>,
     pub physics: Option<taktvale_bellback::battle::physics::Ensemble>,
 }
 
@@ -403,6 +404,7 @@ impl Playback {
             activity: frontier::Events::default(),
             physics: None,
             physics_impact: Default::default(),
+            physics_guardian: None,
         })
     }
 
@@ -438,11 +440,23 @@ impl Playback {
         if let Some(sim) = &mut self.physics {
             let game = self.trip.game();
             if game.state().stage == Stage::Encounter {
+                let guardian_lag = self.impact.guardian_lag(self.physics_impact);
+                let guardian = self
+                    .physics_guardian
+                    .as_ref()
+                    .and_then(|s| s.sample(game, guardian_lag))
+                    .map(|s| s.offset)
+                    .unwrap_or_default();
                 sim.advance(
                     &self.models,
                     game.hunt(),
                     game.state().tick,
-                    self.impact.sample(self.physics_impact),
+                    taktvale_bellback::battle::models::Presentation {
+                        guardian,
+                        guardian_lag,
+                        fighters: self.impact.sample(self.physics_impact),
+                        ..Default::default()
+                    },
                 )?;
             } else {
                 sim.reset();
@@ -464,6 +478,7 @@ impl Playback {
             let mut next = Self::new(take)?;
             next.physics = self.physics.take();
             next.physics_impact = self.physics_impact;
+            next.physics_guardian = self.physics_guardian.take();
             if let Some(sim) = &mut next.physics {
                 sim.reset()
             }
