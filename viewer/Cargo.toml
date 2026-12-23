@@ -57,4 +57,4 @@ unsafe_code = "forbid"
 
 [lints.rust.unexpected_cfgs]
 level = "warn"
-check-cfg = ["cfg(fir_creek_standalone)"]
+check-cfg = ["cfg(fir_creek_standalone)", "cfg(alder_standalone)"]

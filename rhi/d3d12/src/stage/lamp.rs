@@ -93,10 +93,10 @@ impl Lamp {
         );
     }
 
-    fn faces(
+    fn faces<const N: usize>(
         &self,
         list: &ID3D12GraphicsCommandList,
-        meshes: [Option<&D3D12_VERTEX_BUFFER_VIEW>; 2],
+        meshes: [Option<&D3D12_VERTEX_BUFFER_VIEW>; N],
         clear: bool,
     ) {
         for face in 0..6 {
@@ -116,12 +116,16 @@ impl Lamp {
         }
     }
 
+    pub fn invalidate(&self) {
+        self.pose.set(None);
+    }
+
     pub fn render(
         &self,
         list: &ID3D12GraphicsCommandList,
         pso: &ID3D12PipelineState,
         light: &Lighting,
-        land: Option<&D3D12_VERTEX_BUFFER_VIEW>,
+        static_layers: [Option<&D3D12_VERTEX_BUFFER_VIEW>; 3],
         actors: [Option<&D3D12_VERTEX_BUFFER_VIEW>; 2],
     ) {
         objects::viewport(list, [self.side; 2]);
@@ -129,8 +133,9 @@ impl Lamp {
         unsafe {
             list.SetPipelineState(pso);
         }
-        if let Some(view) = land {
-            // The immutable world and the cube projection have no camera,
+        let cached = static_layers.iter().any(Option::is_some);
+        if cached {
+            // The resident layers and the cube projection have no camera,
             // time or brightness dependence. One direct queue orders all
             // copies. The stage cannot record again after a failed submit.
             let [x, y, z] = light.lamp;
@@ -139,14 +144,14 @@ impl Lamp {
                 self.transfer(list, false);
                 self.copies.set(self.copies.get() + 1);
             } else {
-                self.faces(list, [Some(view), None], true);
+                self.faces(list, static_layers, true);
                 self.transfer(list, true);
                 self.pose.set(Some(pose));
                 self.updates.set(self.updates.get() + 1);
             }
         }
-        if actors.iter().any(Option::is_some) || land.is_none() {
-            self.faces(list, actors, land.is_none());
+        if actors.iter().any(Option::is_some) || !cached {
+            self.faces(list, actors, !cached);
         }
         transition(
             list,

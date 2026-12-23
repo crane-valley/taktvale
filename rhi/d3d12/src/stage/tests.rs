@@ -48,7 +48,7 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 12);
+    assert_eq!(entries.len(), 15);
     for (entry, code) in entries.iter().zip([
         SUN_VS,
         LAMP_VS,
@@ -60,6 +60,9 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
         RESOLVE_PS,
         ARTICULATE,
         PAINTED_PS,
+        SETTLEMENT_PS,
+        SETTLEMENT_VS,
+        SETTLEMENT_SUN_VS,
         VALLEY_PS,
         PARTICLE_PS,
     ]) {
@@ -720,5 +723,145 @@ fn painted_particles_use_scene_depth_preserve_alpha_and_leave_the_hud_in_front()
         assert_eq!(stage.capture(&frame)?, empty);
         assert_eq!(stage.finish()?, 0);
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_replaces_scenery_without_stale_shadows_or_early_release() -> Result<()> {
+    let ground = quad([0., 0., 0.75], 0.95, [0.46, 0.61, 0.33], 1.);
+    let building = quad([0., 0., 0.35], 0.26, [0.94, 0.23, 0.1], 7.);
+    let mut stage = Stage::offscreen_sampled(
+        [65, 65],
+        World {
+            vertices: &ground,
+            shadow: 512,
+            lamp_shadow: 128,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+        Settings {
+            sampling: Sampling::Single,
+            shading: Shading::Settlement,
+        },
+    )?;
+    let mut light = light();
+    light.lamp = [0.1, 0.2, -1.];
+    light.lamp_radius = 4.;
+    light.emission = [1., 0.3, 0.05];
+    let frame = Frame {
+        light,
+        actors: &[],
+        overlay: &[],
+    };
+    let bare = stage.capture(&frame)?;
+    assert_eq!(stage.capture(&frame)?, bare);
+    assert_eq!(stage.info()?["lamp_reuses"], 1);
+    assert!(stage.replace_scenery(&building[1..]).is_err());
+    assert!(stage.set_ground_contacts(&[]).is_err());
+    stage.replace_scenery(&building)?;
+    let built = stage.capture(&frame)?;
+    assert_ne!(built, bare);
+    assert_eq!(stage.info()?["lamp_rebuilds"], 2);
+    let view = SettlementView {
+        depth: true,
+        ..SettlementView::default()
+    };
+    assert_ne!(
+        stage.capture_settlement(&frame, Pose::default(), &view)?,
+        built
+    );
+    assert_eq!(stage.wind_uploads(), 1);
+    for _ in 0..=IN_FLIGHT {
+        stage.replace_scenery(&[])?;
+        stage.replace_scenery(&building)?;
+        stage.measure(&frame)?;
+    }
+    assert_eq!(stage.capture(&frame)?, built);
+    stage.replace_scenery(&[])?;
+    assert_eq!(stage.capture(&frame)?, bare);
+    assert_eq!(stage.finish()?, 0);
+    Ok(())
+}
+
+#[test]
+fn settlement_pages_end_on_complete_triangles() {
+    assert_eq!(PAGE % 120, 0);
+    const { assert!(PAGE <= 128 << 20 && PAGE + 120 > 128 << 20) };
+    assert_eq!(landscape_limit(Shading::Settlement), PAGE * 2);
+    for shading in [
+        Shading::Painted,
+        Shading::Valley { origin_m: [0; 2] },
+        Shading::Linear,
+    ] {
+        assert_eq!(landscape_limit(shading), PAGE);
+    }
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_settlement_shares_wind_with_the_sun_and_reuses_still_views() -> Result<()> {
+    let mut land = quad([0., 0., 0.8], 0.97, [0.7; 3], 1.);
+    land.extend(quad([0.25, 0.65, 0.30], 0.105, [1., 0.05, 0.05], 11.));
+    let mut stage = Stage::offscreen_sampled(
+        [129; 2],
+        World {
+            vertices: &land,
+            shadow: 512,
+            lamp_shadow: 0,
+            background: [0.; 3],
+        },
+        Options {
+            adapter: crate::Adapter::Warp,
+            validation: crate::Validation::Debug,
+        },
+        Settings {
+            sampling: Sampling::Single,
+            shading: Shading::Settlement,
+        },
+    )?;
+    let frame = Frame {
+        light: light(),
+        actors: &[],
+        overlay: &[],
+    };
+    let still = stage.capture(&frame)?;
+    let east = [[127, 0, 0, 0]; 32 * 8 * 32];
+    let west = [[129, 0, 0, 0]; 32 * 8 * 32];
+    let shot = |s: &mut Stage, revision, cells| {
+        s.capture_settlement(
+            &frame,
+            Pose::default(),
+            &SettlementView {
+                wind: Some(WindField {
+                    revision,
+                    cells,
+                    origin_cell: [-15., -1., -15.],
+                }),
+                ..SettlementView::default()
+            },
+        )
+    };
+    let moved = shot(&mut stage, 1, &east)?;
+    assert_eq!(shot(&mut stage, 1, &east)?, moved);
+    assert_eq!(stage.wind_uploads(), 2);
+    // The light projects the leaf to the left of its on-screen silhouette.
+    // The two disjoint windows would catch motion missing in either pass.
+    for region in [39..69, 70..95] {
+        assert!((10..34).any(|y| region.clone().any(|x| {
+            let i = 4 * (y * 129 + x);
+            still[i..i + 3] != moved[i..i + 3]
+        })));
+    }
+    for n in 0..=IN_FLIGHT {
+        let reversed = shot(&mut stage, 2 * n as u64 + 2, &west)?;
+        assert_ne!(reversed, moved);
+        assert_eq!(shot(&mut stage, 2 * n as u64 + 3, &east)?, moved);
+    }
+    assert_eq!(stage.capture(&frame)?, still);
+    assert_eq!(stage.finish()?, 0);
     Ok(())
 }

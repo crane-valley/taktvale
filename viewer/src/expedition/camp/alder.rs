@@ -2,22 +2,9 @@ use super::*;
 use crate::{grove, stream::Grade};
 use std::f32::consts::TAU;
 
-pub fn position([x, z]: Cell) -> V {
-    on((f32::from(x) - 256.) * 0.25, (f32::from(z) - 256.) * 0.25)
-}
-
-fn height(x: f32, z: f32) -> f32 {
-    let edge = ((x.abs().max(z.abs()) - 65.) * 0.18).clamp(0., 1.);
-    let rise = ((x * x + z * z).sqrt() * 0.054 - 0.31).clamp(0., 1.);
-    let hills = (x * 0.131 + 0.54 * (z * 0.23).cos()).sin() * 1.22
-        + (z * 0.14).sin() * 1.25
-        + (x * 0.26 + z * 0.17).cos() * 0.49
-        + (x * 0.45 - z * 0.31).sin() * 0.16;
-    rise * (hills + 0.99) - edge * 11.
-}
-pub(super) fn on(x: f32, z: f32) -> V {
-    V(x, height(x, z), z)
-}
+use super::places::height;
+pub(super) use super::places::on;
+pub use super::places::{hub, position};
 fn trail(x: f32, z: f32) -> f32 {
     let lane = (x + z * 0.32 + 1.45 * (z * 0.39).sin()).abs();
     let turn = (z - x * 0.43 + 2.51 * (x * 0.29).sin()).abs();
@@ -194,6 +181,7 @@ fn wood(m: &mut Mesh) {
 }
 
 pub fn build(mut m: Mesh) -> Mesh {
+    #[cfg(not(alder_standalone))]
     if m.archive.is_some() {
         return m;
     }
@@ -205,7 +193,4 @@ pub fn build(mut m: Mesh) -> Mesh {
     wood(&mut m);
     super::mill::tower(&mut m, hub());
     m
-}
-pub fn hub() -> V {
-    on(-4.96, -8.3) + Y * 3.41 + Z * 1.23
 }

@@ -147,7 +147,10 @@ fn recipes(ui: &mut Hud, g: &Village) {
         "Q TARGET    E GATHER    F EAT    TAB ITEM",
         "T GIVE    R TAKE    J WAIT    U WAKE REGION",
         "1-4 PLAYER   C VIEW    P PAUSE    F3 REGIONS",
+        #[cfg(not(alder_standalone))]
         "F1 HUD    F5 LIGHT    F6 BOUNCE    ESC EXIT",
+        #[cfg(alder_standalone)]
+        "F1 HUD  F5 LIGHT  F6 FILL  F11 FPS  ESC EXIT",
     ]
     .into_iter()
     .enumerate()

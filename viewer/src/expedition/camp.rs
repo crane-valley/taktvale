@@ -1,29 +1,34 @@
 //! Play a settlement, inspect a replay, or host one local save.
+#[path = "camp/alder.rs"]
 pub(crate) mod alder;
+#[path = "camp/host.rs"]
 mod host;
+#[path = "camp/mill.rs"]
 mod mill;
+#[path = "camp/panel.rs"]
 mod panel;
+#[path = "camp/places.rs"]
+pub(crate) mod places;
+#[path = "camp/props.rs"]
 mod props;
+#[path = "camp/still.rs"]
 mod still;
 #[cfg(test)]
+#[path = "camp/tests.rs"]
 mod tests;
 
+#[cfg(not(alder_standalone))]
+use crate::stream;
 use crate::{
     Controls, Key,
     gpu::{Frame, Gpu, Mode},
     math::*,
     mesh::*,
     shell::{self, Screen},
-    stream,
 };
 use anyhow::{Context, Result, bail, ensure};
 const FAIR: &str = include_str!("../../scenes/alder-fair.json");
-use std::{
-    fs::File,
-    io::{Read, Write},
-    path::Path,
-    time::Duration,
-};
+use std::{fs::File, io::Write, path::Path, time::Duration};
 use taktvale_action::camp::{store::Store, *};
 
 #[derive(Clone, Copy, Default)]
@@ -57,11 +62,17 @@ struct Village {
     record: Option<Plan>,
     host: Option<host::Host>,
     full: bool,
+    #[cfg(alder_standalone)]
+    fps: Option<u16>,
     clock: u32,
     ready: u32,
 }
 
+#[cfg(alder_standalone)]
+use crate::project::{plan, simulate};
+#[cfg(not(alder_standalone))]
 fn plan(args: &[String]) -> Result<Plan> {
+    use std::io::Read;
     match args {
         [] => Plan::read(SAMPLE.as_bytes()).map_err(anyhow::Error::msg),
         [arg] if arg == "--fair" => Plan::read(FAIR.as_bytes()).map_err(anyhow::Error::msg),
@@ -83,6 +94,7 @@ fn starting(args: &[String]) -> Result<Plan> {
     Ok(p)
 }
 
+#[cfg(not(alder_standalone))]
 fn simulate(p: &Plan, stop: usize) -> Result<Camp> {
     ensure!(stop <= p.inputs.len(), "Count exceeds the plan length");
     let mut c = Camp::new(p.map.clone()).map_err(anyhow::Error::msg)?;
@@ -94,7 +106,10 @@ fn simulate(p: &Plan, stop: usize) -> Result<Camp> {
 
 impl Village {
     fn new(world: Camp, count: u64) -> Result<Self> {
+        #[cfg(not(alder_standalone))]
         let terrain = alder::build(stream::load(stream::Scene::Camp)?.unwrap_or_default());
+        #[cfg(alder_standalone)]
+        let terrain = alder::build(Mesh::default());
         Ok(Self::with_terrain(world, count, terrain))
     }
     fn with_terrain(world: Camp, count: u64, mut terrain: Mesh) -> Self {
@@ -136,6 +151,8 @@ impl Village {
             record: None,
             host: None,
             full: false,
+            #[cfg(alder_standalone)]
+            fps: crate::lighting::get().fps,
             clock: 0,
             ready: 0,
         }
@@ -412,6 +429,17 @@ impl Village {
 }
 
 impl Screen for Village {
+    #[cfg(alder_standalone)]
+    fn playback(&self) -> Option<shell::Playback> {
+        Some(shell::Playback {
+            fps: self.fps,
+            paused: self.paused && !self.busy(),
+        })
+    }
+    #[cfg(alder_standalone)]
+    fn finish(&mut self, gpu: &Gpu) -> Result<()> {
+        gpu.finish()
+    }
     fn title(&self) -> &'static str {
         "Taktvale  |  Alder Reach"
     }
@@ -429,6 +457,15 @@ impl Screen for Village {
     }
     fn button(&mut self, key: Key) -> Result<()> {
         match key {
+            #[cfg(alder_standalone)]
+            Key::F11 => {
+                self.fps = match self.fps {
+                    Some(30) => Some(60),
+                    Some(60) => Some(120),
+                    Some(120) => None,
+                    _ => Some(30),
+                };
+            }
             Key::KeyP if !self.full => self.paused = !self.paused,
             Key::KeyC => {
                 self.camera.view = if self.camera.view == View::Orbit {
@@ -574,8 +611,12 @@ pub fn run(args: &[String]) -> Result<()> {
             print!("{FAIR}");
             Ok(())
         }
-        [op, rest @ ..] if op == "play" || op == "demo" || op == "smoke" && rest.is_empty() => {
-            let demo = op != "play";
+        [op, rest @ ..]
+            if op == "play"
+                || op == "demo"
+                || op == "smoke" && (cfg!(alder_standalone) || rest.is_empty()) =>
+        {
+            let demo = op == "demo" || op == "smoke" && !cfg!(alder_standalone);
             let p = if demo { plan(rest)? } else { starting(rest)? };
             let n = if demo { 0 } else { p.inputs.len() };
             let mut g = Village::new(simulate(&p, n)?, n as u64)?;

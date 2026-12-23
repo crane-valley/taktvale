@@ -1,10 +1,16 @@
-use crate::{gpu::Mode, math::*, play::Play, world::Stage};
+use crate::math::*;
+#[cfg(not(alder_standalone))]
+use crate::{gpu::Mode, play::Play, world::Stage};
+#[cfg(not(alder_standalone))]
 use taktvale_action::room3::Room;
 
 const INK: u32 = 0x08171e;
 const TEXT: u32 = 0xfff5df;
+#[cfg(not(alder_standalone))]
 const AMBER: u32 = 0xf3c379;
+#[cfg(not(alder_standalone))]
 const MINT: u32 = 0x93ffde;
+#[cfg(not(alder_standalone))]
 const PALE: u32 = 0xceebe4;
 
 #[path = "strokes.rs"]
@@ -118,6 +124,7 @@ impl Hud {
     }
 }
 
+#[cfg(not(alder_standalone))]
 pub struct Caption {
     pub view: View,
     pub mode: Mode,
@@ -127,6 +134,7 @@ pub struct Caption {
     pub recording: Option<bool>,
 }
 
+#[cfg(not(alder_standalone))]
 pub fn draw(stage: &Stage, room: &Room, play: &Play, lens: Lens, style: Caption) -> Hud {
     let mut ui = Hud::default();
     let title = if stage.original {

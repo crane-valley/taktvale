@@ -178,6 +178,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
                         && matches!(
                             name,
                             "taktvale-fir-creek"
+                                | "taktvale-alder"
                                 | "taktvale-crossing"
                                 | "taktvale-ridgewater"
                                 | "taktvale-bellback"

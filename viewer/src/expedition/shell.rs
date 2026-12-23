@@ -1,3 +1,4 @@
+#[path = "shell/pacing.rs"]
 mod pacing;
 #[cfg(fir_creek_standalone)]
 type DefaultDevice = crate::creek::Client;
@@ -78,41 +79,8 @@ pub(crate) trait DisplayDevice: Sized {
     fn cycle_reflections(&mut self) -> String;
     fn cycle_post(&mut self) -> String;
     fn cycle_bounces(&mut self) -> String;
-}
-
-#[cfg(not(fir_creek_standalone))]
-impl DisplayDevice for Gpu {
-    fn open(window: Arc<Window>, mesh: &Mesh) -> Result<Self> {
-        pollster::block_on(Gpu::new(Some(window), mesh))
-    }
-
-    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
-        Gpu::resize(self, width, height);
-        Ok(())
-    }
-
-    fn set_light(&mut self, light: u8) {
-        Gpu::set_light(self, light);
-    }
-
-    fn cycle_light(&mut self, indirect: bool) -> String {
-        Gpu::cycle_light(self, indirect)
-    }
-
-    fn cycle_levels(&mut self) -> String {
-        Gpu::cycle_levels(self)
-    }
-
-    fn cycle_reflections(&mut self) -> String {
-        Gpu::cycle_reflections(self)
-    }
-
-    fn cycle_post(&mut self) -> String {
-        Gpu::cycle_post(self)
-    }
-
-    fn cycle_bounces(&mut self) -> String {
-        Gpu::cycle_bounces(self)
+    fn smoke_report(&self, frames: u32, ticks: u32) -> serde_json::Value {
+        serde_json::json!({"presented":frames,"ticks":ticks})
     }
 }
 
@@ -496,10 +464,8 @@ pub(crate) fn run_with<D: DisplayDevice, G: Screen<D>>(game: G, smoke: bool) -> 
             app.frames == 9 && app.game.tick() == 54,
             "Smoke test interrupted"
         );
-        println!(
-            "{}",
-            serde_json::json!({"presented":app.frames,"ticks":app.game.tick()})
-        );
+        let gpu = app.gpu.as_ref().expect("Submitted smoke frames");
+        println!("{}", gpu.smoke_report(app.frames, app.game.tick()));
     }
     if app.game.hidden() {
         ensure!(

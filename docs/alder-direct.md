@@ -1,0 +1,82 @@
+# Alder Reach on Direct3D 12
+
+Turn a [settlement brief](settlement-authoring.md) into a playable village and a pair of named shots. The four builders share one local world. A player can switch roles. A tool can edit the brief and cameras, replay them, check the result and prepare a Windows kit without opening an editor.
+
+## Run Hearthstead
+
+Use the [pinned Rust toolchain](development.md) and set `TAKTVALE_DXC` to the x64 Windows SDK compiler [at build time](bellback-stage.md). From the repository root in PowerShell, with a fresh output directory name, run the following commands.
+
+```powershell
+$m = 'viewer/alder-reach/Cargo.toml'
+cargo build --locked --release --manifest-path $m
+$target = (cargo metadata --locked --no-deps --format-version 1 --manifest-path $m | ConvertFrom-Json).target_directory
+$alder = Join-Path $target 'release/taktvale-alder.exe'
+$brief = 'action/examples/hearthstead.json'
+$views = 'viewer/cameras/hearthstead.json'
+& $alder cameras end $views --brief $brief
+& $alder --light dusk shots end $views first --brief $brief
+& $alder verify first $views --brief $brief
+& $alder --fps 30 --lean demo --brief $brief
+```
+
+`cameras` returns the resolved lenses, anchors and state. At the last boundary of Hearthstead, look for cursor 83, two shots and state `15b7654a4174e4e32731cca0bdca1297163ed44fede35705f327b4365b2c969d`. Send the two PNGs along with `capture.json` for review. The state describes the simulation. It stays the same under different lighting or wind.
+
+To move the campfire, copy the brief, change the hearth position from `[259,244]` to `[258,245]` and pass the new file to the commands above. Both cameras follow `building10002`. If you change the build order, use `inspect end` to look up the new IDs. At boundary 37 the hearth does not exist yet. The camera check will name the missing anchor and list the available ones.
+
+## Commands
+
+The source can be `--brief FILE`, the bundled `--hearthstead`, a version 1 plan file or the recorded harvest `--fair`. Use a count of inputs already applied, including receipts, or `end`. A count of zero selects the initial map. One input may advance many ticks.
+
+| Command | Result |
+| --- | --- |
+| `plan [SOURCE]` | Export ordinary replay JSON. |
+| `inspect COUNT [SOURCE]` | Print the world and camera anchors at a boundary. |
+| `cameras COUNT CAMERAS [SOURCE]` | Validate the shot list and return the resolved cameras. |
+| `verify DIR CAMERAS [SOURCE]` | Recompute the state and lenses, decode the listed PNGs and check pixel hashes. |
+| `demo [SOURCE]` | Start at zero and play the scripted inputs. Pause at the end. |
+| `play [SOURCE]` | Take control at the end of a plan. |
+| `record NEW_FILE [SOURCE]` | Extend a recording. Start paused and write the verified plan on normal exit. |
+| `new NEW_DIR [SOURCE]`, `resume WORLD` | Open a persistent village, initially paused. |
+| `shots COUNT CAMERAS NEW_DIR [SOURCE]` | Render a named set of shots. |
+| `capture COUNT NEW_DIR [SOURCE]` | Use the built-in inspection views. |
+| `saved WORLD NEW_DIR [CAMERAS]` | Photograph a closed world. Supply the matching plan to verify named shots. |
+| `compare [--portable] A B` | Compare two replay captures with the same plan, count, cameras and presentation. |
+
+With no source, `play`, `record` and `new` start empty. The other commands that take a source default to the original Alder Reach example. The first four commands also build and run on Linux without a window system, shader compiler or graphics device. They print JSON on success and exit unsuccessfully on invalid input. The display and capture commands require Windows x64.
+
+Place display options before the command. Choose `--light day|dusk|night`, `--wind calm|breeze|gale|combat` or a weather JSON path, `--clean` to suppress the HUD, `--lean` for a lighter scene and `--fps 1` through `--fps 240` or `--fps unlimited`. The default limit is 60. Active simulation and demo stepping use their own fixed clock. F11 cycles the cap. Pause, switch to the overview or change builders with P, C and 1 to 4. F5 cycles sunlight, F6 toggles the fill lights. See the [shared building controls](alder-player.md#build-a-storehouse) and [save rules](settlement-storage.md). Close the host before copying its store.
+
+A plan capture embeds its inputs. `saved` records a snapshot and no original plan. `verify` checks the matching supplied history up to the recorded boundary. It cannot prove who made a capture or recover missing inputs. Strict comparison also checks executable and adapter identity. `--portable` permits a different binary or adapter under the existing image tolerance. Both modes still require matching shader metadata. Inspect alternate looks side by side.
+
+## Make a kit
+
+Use the same Windows build environment. Choose a fresh destination for each build.
+
+```powershell
+cargo run --release --locked --manifest-path $m --example playkit -- --alder-reach "Village kit"
+cargo run --release --locked --manifest-path $m --example playkit -- --settlement $brief --cameras $views "Custom kit"
+```
+
+Distribute `dist/taktvale-alder-reach-x86_64-pc-windows-msvc.zip` from the chosen directory. The packager validates the compiled inputs and final cameras with the staged executable, creates fixed launchers, then checks the extracted archive. The [kit guide](../viewer/examples/playkit/HEARTHSTEAD.md) covers playback, free play, persistence and photography. Each launch reads the local JSON. A changed brief only affects a new game. Keep the original archive to reproduce the shipped version.
+
+## Rendering and limits
+
+The player shares the simulation, input handling, camera plans, generated scenery, character poses and save format with the [reference player](alder-player.md). The Windows executable uses the direct stage and has no editor or graphics portability layer. This first implementation keeps the terrain resident. The reference player retains its mesh streaming and benchmark commands.
+
+* Full uses four samples, a 2048-square sun shadow and a 256-square cube face for the nearest light. Lean uses one sample, a 1024-square sun shadow and no local shadow cube. Four additional lamps can provide fill.
+* Landscape buffers split on whole triangles at 128 MiB per page, with at most two pages. A separate resident layer changes when the resources or buildings change. Replacement invalidates cached local shadows. Actors and the overlay use retired frame slots.
+* One 32 × 8 × 32 signed wind lattice drives cloth on the CPU and grass, leaves and flags on the GPU. Colour and sun passes sample the same field. Unchanged views reuse it. The lamp cube caches static geometry in its rest pose. The small wind deflections in the sun shadow can differ from that local shadow.
+* Geometry in `capture.json` reports vertex bytes and cumulative uploads. These are distinct from total device memory use. Wind, light selection and cutaways affect the display only.
+
+## Reproduce the checks
+
+```powershell
+cargo test --release --locked --manifest-path $m --all-targets
+cargo test --release --locked --manifest-path $m --test hearthstead -- --ignored
+cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage --lib -- stage::tests::warp_ --ignored
+& $alder --debug --lean smoke --hearthstead
+```
+
+The last three commands need Windows Graphics Tools. The stage tests use software rendering. One checks leaf motion separately from motion in the shadow it casts. Another replaces a building across frame slots and checks the lamp cache. The hidden window check reports submissions, visible presentation results and occlusion separately.
+
+On a GeForce RTX 4070 Ti, the built-in brief, a file and a world continued from a Linux save at input 37 produced identical pixels for both 1920 × 1080 dusk shots at 83. Each pair uploaded the scenery and wind once. The full landscape contained 172,734,720 vertex bytes, the lean landscape 53,471,760. A Linux build verified both shots in all three captures and in the calm, breeze and gale runs. The hidden Lean run submitted nine frames over 54 display ticks. DXGI reported all nine as occluded. These checks cover image reproduction and command submission. Interactive frame times, display latency and parity with the streamed reference remain open.

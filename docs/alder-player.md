@@ -2,7 +2,9 @@
 
 ![Four builders gather around a cooking fire below the windmill at the harvest fair](screenshots/alder-reach.jpg)
 
-Build the [native 3D player](lantern-player.md#play-and-record) and
+For the standalone Windows x64 build, start with [Alder Reach on Direct3D 12](alder-direct.md). It reads a settlement brief directly and can create a small editable kit.
+
+The following commands use the Vulkan reference. Build the [3D player](lantern-player.md#play-and-record) and
 put it on your path. Work in a scratch directory. Every output below
 needs a fresh path. Use the harvest fair to see a finished settlement,
 or watch four builders gather materials and raise the roofs.

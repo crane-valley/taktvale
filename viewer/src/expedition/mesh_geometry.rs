@@ -24,13 +24,9 @@ pub struct Lamp {
     pub intensity: f32,
     pub spread: f32,
 }
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[repr(u8)]
-pub enum Mode {
-    Colour = 0,
-    Depth = 1,
-    Contact = 2,
-}
+#[path = "mode.rs"]
+mod mode;
+pub use mode::Mode;
 
 impl Mesh {
     pub fn offset_actors(&mut self, delta: V) {

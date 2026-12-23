@@ -314,8 +314,11 @@ impl Volume {
         }
         true
     }
+    pub fn origin_cell(&self) -> V {
+        self.origin
+    }
     pub fn record(&self) -> serde_json::Value {
-        let mut data = serde_json::json!({"tick":self.tick(),"origin_m":(self.origin*STEP).array(),"cell_m":STEP,"shape":[SIDE,LAYERS,SIDE],"bytes":COUNT*4,
+        let mut data = serde_json::json!({"tick":self.tick(),"origin_m":(self.origin_cell()*STEP).array(),"cell_m":STEP,"shape":[SIDE,LAYERS,SIDE],"bytes":COUNT*4,
         "attacks":self.sources.iter().map(|g|g.record()).collect::<Vec<_>>()});
         if let Some((_, Clock::World { tick, cell })) = self.key {
             data["tick"] = tick.to_string().into();

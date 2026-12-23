@@ -18,7 +18,9 @@ Develop a thin Rust RHI over Direct3D 12 for Windows x64. The
 renderer as a reference, adds the same wgpu version on DX12 and then
 compares a direct implementation. Record the actual adapter and
 features for each path. Test offline capture and interactive presentation
-separately. The sections below describe the existing renderer.
+separately. The [Alder Reach stage](alder-direct.md#rendering-and-limits)
+uses resident terrain and the shared wind field. The sections below
+describe the reference renderer.
 
 ## Art and lighting
 

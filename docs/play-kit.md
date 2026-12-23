@@ -19,6 +19,10 @@ The [Beacon Road kit](beacon-road.md) links four-seat expeditions in
 one playable campaign. Compare routes at camp, take over from the guide
 and leave a checkpoint for a player or a coding agent.
 
+The [Alder Reach kit](alder-direct.md#make-a-kit) packages a four-builder
+brief and camera plan. It includes launchers to watch the build, play
+the finished village, save progress and verify a new set of shots.
+
 ## Cooked expedition
 
 Ship one recorded expedition with the native Windows x64 player. On a
