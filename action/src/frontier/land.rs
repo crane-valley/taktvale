@@ -109,32 +109,46 @@ fn mix(a: i32, b: i32, t: i32) -> i32 {
 
 impl Land {
     pub fn check(&self) -> Result<()> {
-        if !(1..=RADIUS).contains(&self.radius)
-            || !(1..=16).contains(&self.herd)
-            || !(-262144..=262144).contains(&self.river_z)
-            || !(1..=18).contains(&self.half_width)
-            || self.hills.len() > MAX_HILLS
-            || self.props.len() > MAX_PROPS
-            || self.sites.len() > MAX_SITES
-        {
-            return Err("land_limit");
+        self.check_fields().map_err(|(code, _)| code)
+    }
+
+    pub(super) fn check_fields(&self) -> std::result::Result<(), (&'static str, String)> {
+        for (valid, field) in [
+            ((1..=RADIUS).contains(&self.radius), "radius"),
+            ((1..=16).contains(&self.herd), "herd"),
+            ((-262144..=262144).contains(&self.river_z), "river_z"),
+            ((1..=18).contains(&self.half_width), "half_width"),
+            (self.hills.len() <= MAX_HILLS, "hills"),
+            (self.props.len() <= MAX_PROPS, "props"),
+            (self.sites.len() <= MAX_SITES, "sites"),
+        ] {
+            if !valid {
+                return Err(("land_limit", field.into()));
+            }
         }
-        if self.hills.iter().any(|h| {
-            !self.contains(h.at)
-                || !(2..=96).contains(&h.radius)
-                || !(-1500..=2500).contains(&h.rise_cm)
-        }) {
-            return Err("invalid_hill");
+        for (i, h) in self.hills.iter().enumerate() {
+            if !self.contains(h.at) {
+                return Err(("invalid_hill", format!("hills/{i}/at")));
+            }
+            if !(2..=96).contains(&h.radius) {
+                return Err(("invalid_hill", format!("hills/{i}/radius")));
+            }
+            if !(-1500..=2500).contains(&h.rise_cm) {
+                return Err(("invalid_hill", format!("hills/{i}/rise_cm")));
+            }
         }
         let mut ids = BTreeSet::new();
-        for s in &self.sites {
-            if !named(&s.id) || !ids.insert(&s.id) || !self.contains(s.at) {
-                return Err("invalid_site");
+        for (i, s) in self.sites.iter().enumerate() {
+            if !named(&s.id) || !ids.insert(&s.id) {
+                return Err(("invalid_site", format!("sites/{i}/id")));
+            }
+            if !self.contains(s.at) {
+                return Err(("invalid_site", format!("sites/{i}/at")));
             }
         }
         for k in [Kind::Forge, Kind::Hearth, Kind::Den, Kind::Beacon] {
             if self.sites.iter().filter(|s| s.kind == k).count() != 1 {
-                return Err("required_site");
+                return Err(("required_site", "sites".into()));
             }
         }
         let den = self.landmark(Kind::Den);
@@ -142,21 +156,22 @@ impl Land {
             .into_iter()
             .all(|d| self.axis().contains(&(d - ARENA)) && self.axis().contains(&(d + ARENA)))
         {
-            return Err("den_outside");
+            let i = self.sites.iter().position(|s| s.kind == Kind::Den).unwrap();
+            return Err(("den_outside", format!("sites/{i}/at")));
         }
-        if self
-            .props
-            .iter()
-            .any(|p| !self.contains(p.at) || span(p.at, den) < ARENA + 3)
-        {
-            return Err("invalid_prop");
+        for (i, p) in self.props.iter().enumerate() {
+            if !self.contains(p.at) || span(p.at, den) < ARENA + 3 {
+                return Err(("invalid_prop", format!("props/{i}/at")));
+            }
         }
         for (i, s) in self.sites.iter().enumerate() {
             if (s.at != den && span(s.at, den) < ARENA + 3)
                 || self.sites[..i].iter().any(|a| dist2(a.at, s.at) < 16)
-                || self.props.iter().any(|p| dist2(p.at, s.at) < 9)
             {
-                return Err("site_overlap");
+                return Err(("site_overlap", format!("sites/{i}/at")));
+            }
+            if let Some(j) = self.props.iter().position(|p| dist2(p.at, s.at) < 9) {
+                return Err(("site_overlap", format!("props/{j}/at")));
             }
         }
         Ok(())

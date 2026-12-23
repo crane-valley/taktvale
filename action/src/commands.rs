@@ -300,7 +300,7 @@ const COMMANDS: &[Command] = &[
     ),
     command(
         "frontier campaign outline",
-        "Get a compact branching adventure, its schema and the available terrain and encounter presets.",
+        "Get branching and hand-built valley examples, their outline schema and the available terrain and encounter presets.",
         &[],
         &[],
     ),

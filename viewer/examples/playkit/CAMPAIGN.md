@@ -171,15 +171,38 @@ if ($LASTEXITCODE) { throw "Check the failed route or input" }
 $book = & $tool book cook ../Saltwind/project.json ../Saltwind/game.tvb | ConvertFrom-Json
 if ($LASTEXITCODE) { throw "Check the edited project" }
 $watch = @('--book', '../Saltwind/game.tvb', $book.file_blake3_256)
-.\taktvale-bellback.exe road inspect @watch --scene trail.json
+.\taktvale-bellback.exe road inspect @watch
 if ($LASTEXITCODE) { throw "Check the scene and terrain bindings" }
-.\taktvale-bellback.exe road play @watch ../Saltwind/FirstTrip --scene trail.json
+.\taktvale-bellback.exe road play @watch ../Saltwind/FirstTrip
 ```
 
-Keep each revision in a fresh folder. Use the standard expedition scene
-or a compatible scene. A customized kit may bind landmarks to other
-regions. The expanded project includes the missions and can be edited
+Keep each revision in a fresh folder. These commands use the built-in
+expedition scene. Include `--scene trail.json` only if the kit's landmarks
+match the new map. The expanded project includes the missions and can be edited
 independently of the outline.
+
+## Make a river crossing
+
+Create two landscapes for a three-chapter game. The party lights the
+ferry and chooses between the upper weir and the landing.
+
+```powershell
+$tool = '.\taktvale-expedition.exe'
+New-Item -ItemType Directory ../Reeds
+& $tool book valley ../Reeds/plan.json
+# Edit the second valley's chill_ticks from 40 to 30 for a tougher return.
+$test = & $tool book trial ../Reeds/plan.json ../Reeds/test.tvb | ConvertFrom-Json
+if ($LASTEXITCODE -notin 0,3) { throw "Check plan.json and the output path" }
+$test.paths
+& $tool book atlas ../Reeds/test.tvb $test.file_blake3_256 lanterns,weir ../Reeds/weir.html
+```
+
+Open `weir.html` to inspect the return. Exit code 3 means a guided trip
+failed and the trial is available to investigate. Use fresh file names
+for each run. Return to 40 and verify both routes before sharing.
+Use `book compose` to export the editable project as above. Both examples
+use local `[x,z]` metres. Each traveler follows their `via` sites and the
+`together` sites before the game adds the den and beacon.
 
 ## Edit a copy
 

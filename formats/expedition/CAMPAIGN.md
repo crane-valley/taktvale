@@ -27,9 +27,9 @@ if ($LASTEXITCODE) { throw "Check the campaign project" }
 $hash = $meta.file_blake3_256
 & $tool book check Watch/game.json Watch/watch.tvb $hash sound,crags,narrows
 if ($LASTEXITCODE) { throw "Review the comparison" }
-& $player road inspect --book Watch/watch.tvb $hash --scene trail.json
+& $player road inspect --book Watch/watch.tvb $hash
 if ($LASTEXITCODE) { throw "Check the scene" }
-& $player road play --book Watch/watch.tvb $hash Watch/Play --scene trail.json
+& $player road play --book Watch/watch.tvb $hash Watch/Play
 ```
 
 Omit the last path from `book outline` or `book compose` for a read-only
@@ -38,6 +38,52 @@ project only on success. Exit 2 indicates an invalid request or I/O
 failure. Exit 3 reports unsuccessful routes with pointers to the outline.
 Pick fresh output paths on each revision. Keep the original project,
 book, hash, scene and save directory together for continued play.
+
+## Test a valley
+
+Use [The Reedglass Run](../../docs/campaign-authoring.md#lay-out-a-valley)
+to author hills, a river, solid props, named sites and four routes.
+Run in the same kit folder with a fresh `Reeds` directory.
+
+```powershell
+New-Item -ItemType Directory Reeds
+$tool = ".\taktvale-expedition.exe"
+& $tool book valley Reeds/plan.json
+# Edit plan.json. Set the second valley's chill_ticks to 30 to try a loss.
+$test = & $tool book trial Reeds/plan.json Reeds/test.tvb | ConvertFrom-Json
+if ($LASTEXITCODE -notin 0,3) { throw "Check the input and output paths" }
+$test.paths
+$hash = $test.file_blake3_256
+& $tool book atlas Reeds/test.tvb $hash lanterns,weir Reeds/return.html
+if ($LASTEXITCODE -notin 0,3) { throw "Check the route and file" }
+& $tool book atlas-check Reeds/test.tvb $hash lanterns,weir Reeds/return.html
+```
+
+Both `book valley` and `book outline` return the two examples and the
+schema. Their optional output paths select which example to save.
+`trial` accepts a valid outline even if its guided party loses. It
+surveys all branches, cooks the missions, reopens the book and writes it
+once. Exit 3 includes the tested product ID. Use that ID to inspect the
+failure in a browser or a player. A structural error exits 2 without
+writing a book. For shipment, restore the intended cold interval, run
+`compose` for the success gate and `cook` for the reviewed project.
+Given the same successful input, the trial and full cook agree byte for
+byte.
+
+The [matching scene](../../viewer/bellback/examples/reedglass.json)
+turns four boulders into two mills and two lighthouses. In a Reedglass
+kit, the builder installs this scene as `trail.json`. Use that scene
+with the supplied plan or keep the landmark bindings in sync when
+moving boulders or changing a seed. For unrelated layouts, omit the
+scene option from `road play` to use the plain expedition scene.
+
+```powershell
+$player = ".\taktvale-bellback.exe"
+& $player road inspect --book Reeds/test.tvb $hash --scene trail.json
+if ($LASTEXITCODE) { throw "Check the scene and the plan" }
+& $player --book Reeds/test.tvb $hash --scene trail.json --route lanterns shot willow Reeds/fire.png
+& $player --book Reeds/test.tvb $hash --scene trail.json --route 'lanterns,weir' shot the-weir Reeds/ridge.png
+```
 
 ## Inspect or share the journey
 
@@ -71,7 +117,8 @@ per-input comparison.
 digests and a PowerShell command for a native shot of the selected
 boundary. It assumes the installed book and scene names. For an edited
 project, use the paths of the matching book and scene. For example,
-to photograph the first strike in the last visited chapter, use
+to photograph the first strike in the last visited chapter with the
+standard expedition scene, use
 
 ```powershell
 $last = $atlas.visits[-1]

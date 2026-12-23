@@ -1,0 +1,161 @@
+{
+  "format": 1,
+  "expedition": true,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 240,
+  "sparks": 72,
+  "pickup": {"approach_m": 2.45, "crouch_m": 0.24, "lift_ticks": 13, "stow_ticks": 16},
+  "camera": {"focus": "pair", "azimuth": -92, "elevation": 19, "distance": 10, "height": 1.64, "fov": 49},
+  "lighting": {
+    "toward_sun": [-0.62, 0.47, 0.54],
+    "sunlight": [3.22, 2.41, 1.58],
+    "sky": [0.27, 0.43, 0.75],
+    "ground": [0.185, 0.107, 0.116],
+    "mist": [0.32, 0.48, 0.63],
+    "density": 0.000199
+  },
+  "shots": [
+    {
+      "id": "trailhead",
+      "event": "departure",
+      "shift": 0,
+      "camera": {"focus": "player", "azimuth": -45, "elevation": 4, "distance": 18, "height": 3, "fov": 58}
+    },
+    {
+      "id": "harvest",
+      "event": "gather",
+      "shift": 5,
+      "camera": {"focus": "event", "azimuth": -45, "elevation": 12, "distance": 6.4, "height": 1.25, "fov": 49}
+    },
+    {
+      "id": "smithy",
+      "event": "forge",
+      "shift": 0,
+      "camera": {"focus": "event", "azimuth": -34, "elevation": 13, "distance": 9.8, "height": 1.78, "fov": 45}
+    },
+    {
+      "id": "hearth",
+      "event": "fire",
+      "shift": 18,
+      "camera": {"focus": "event", "azimuth": 67, "elevation": 10, "distance": 7.45, "height": 1.4, "fov": 51}
+    },
+    {
+      "id": "signal",
+      "event": "rally",
+      "shift": 1,
+      "camera": {"focus": "event", "azimuth": -31, "elevation": 13, "distance": 12.2, "height": 1.8, "fov": 45}
+    },
+    {
+      "id": "gate",
+      "event": "entry",
+      "shift": -143,
+      "camera": {"focus": "pair", "azimuth": 71, "elevation": 10, "distance": 11.5, "height": 1.64, "fov": 45}
+    },
+    {
+      "id": "first-hit",
+      "event": "contact",
+      "shift": 0,
+      "camera": {"focus": "pair", "azimuth": 32, "elevation": 14, "distance": 10.9, "height": 2.2, "fov": 45}
+    },
+    {
+      "id": "last-stand",
+      "event": "defeat",
+      "shift": 26,
+      "camera": {"focus": "pair", "azimuth": 22, "elevation": 9, "distance": 11.7, "height": 1.96, "fov": 45}
+    },
+    {
+      "id": "home",
+      "event": "delivery",
+      "shift": -15,
+      "camera": {"focus": "event", "azimuth": -81, "elevation": 12, "distance": 9.2, "height": 1.72, "fov": 48}
+    },
+    {
+      "id": "supply-camp",
+      "event": "departure",
+      "shift": 0,
+      "camera": {"focus": "player", "azimuth": -22, "elevation": 9, "distance": 17.5, "height": 3.75, "fov": 60}
+    },
+    {
+      "id": "the-ferry",
+      "event": "departure",
+      "shift": 62,
+      "camera": {"focus": "player", "azimuth": -50, "elevation": 13, "distance": 13.2, "height": 2.7, "fov": 54}
+    },
+    {
+      "id": "glass",
+      "event": "forge",
+      "shift": 69,
+      "camera": {"focus": {"landmark": "glass-mill"}, "azimuth": -23, "elevation": 14, "distance": 20, "height": 5.3, "fov": 44}
+    },
+    {
+      "id": "willow",
+      "event": "fire",
+      "shift": 27,
+      "camera": {"focus": {"landmark": "ferry-light"}, "azimuth": 37, "elevation": 9, "distance": 25, "height": 5.1, "fov": 45}
+    },
+    {
+      "id": "the-weir",
+      "event": "departure",
+      "shift": 28,
+      "camera": {"focus": "player", "azimuth": 98, "elevation": 13, "distance": 11.6, "height": 2.86, "fov": 63}
+    },
+    {
+      "id": "waterline",
+      "event": "fire",
+      "shift": 22,
+      "camera": {"focus": {"landmark": "sluice"}, "azimuth": 39, "elevation": 8, "distance": 19, "height": 4.3, "fov": 47}
+    },
+    {
+      "id": "crossing",
+      "event": "rally",
+      "shift": 5,
+      "camera": {"focus": {"landmark": "north-watch"}, "azimuth": 40, "elevation": 12, "distance": 25, "height": 6, "fov": 45}
+    }
+  ],
+  "impact": {"hitstop_ticks": 3, "mantle_percent": 0, "plume_percent": 100, "dust_percent": 100},
+  "dynamics": {"impulse_percent": 100, "wind_percent": 100},
+  "fighter_motion": {"attack_percent": 100, "reaction_percent": 100},
+  "landmarks": [
+    {
+      "id": "glass-mill",
+      "land_seed": 732,
+      "at": [-22, 12],
+      "form": "windmill",
+      "yaw_degrees": -10,
+      "paint": "vermilion",
+      "signal": {"on": "forge", "rise_ticks": 64}
+    },
+    {
+      "id": "ferry-light",
+      "land_seed": 732,
+      "at": [-2, -17],
+      "form": "lighthouse",
+      "yaw_degrees": 26,
+      "paint": "jade",
+      "signal": {"on": "fire", "rise_ticks": 24}
+    },
+    {
+      "id": "north-watch",
+      "land_seed": 985,
+      "at": [30, 0],
+      "form": "lighthouse",
+      "yaw_degrees": 47,
+      "paint": "indigo",
+      "signal": {"on": "forge", "rise_ticks": 17}
+    },
+    {
+      "id": "sluice",
+      "land_seed": 985,
+      "at": [-2, -19],
+      "form": "windmill",
+      "yaw_degrees": 34,
+      "paint": "ochre",
+      "signal": {"on": "fire", "rise_ticks": 51}
+    }
+  ]
+}

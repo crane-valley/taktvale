@@ -1725,6 +1725,34 @@ fn campaign_outline_can_explain_a_failed_hike_and_publish_a_fixed_project() {
     };
     let guide = call("frontier_campaign_outline", json!({}));
     assert_eq!(guide, cli(&["outline"], &[], 0));
+    let mut valley = guide["valley_outline"].clone();
+    let layout = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":valley,"detail":"project"}),
+    );
+    assert_eq!(
+        layout,
+        cli(&["compose", "project"], valley.to_string().as_bytes(), 0)
+    );
+    assert_eq!(layout["completed_paths"], 2);
+    assert_eq!(
+        layout["campaign_project"]["missions"][1]["mission"]["routes"][0],
+        json!([
+            "fir",
+            "bell-foundry",
+            "pontoon",
+            "lookout",
+            "upper-court",
+            "reed-light"
+        ])
+    );
+    valley["valleys"][1]["props"][7]["at"] = json!([26, 7]);
+    let collision = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":valley}),
+    );
+    assert_eq!(collision["error"]["code"], "site_overlap");
+    assert_eq!(collision["error"]["field"], "/valleys/1/props/7/at");
     let outline = &guide["campaign_outline"];
     assert_eq!(outline["catalog"], guide["catalog"]);
     let mut broken = outline.clone();
