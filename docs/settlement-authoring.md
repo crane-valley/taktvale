@@ -4,6 +4,8 @@
 
 An agent can work entirely through the [read-only CLI or MCP tools](mcp.md). Edit the [brief](../action/examples/hearthstead.json) and keep the resulting version 1 plan for playback. The authoring step computes every position, generation, sequence number, receipt and acknowledgement using the same rules as ordinary play. It grants no items.
 
+[Copper Wake](copper-wake.md) takes a second settlement from construction to an expedition and back. Its crew pays the fare from a working storehouse and brings home a different cargo from each route.
+
 ## Try a change
 
 Build the [action CLI](development.md) and put it on your path. From the repository root, inspect the schema and compile the sample.

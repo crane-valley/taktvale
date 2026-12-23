@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "steps": [
+    {"build": {"player": 1, "kind": "storehouse", "name": "pier", "at": [268,237]}},
+    {"give": {"player": 2, "to": "pier", "item": "board", "count": 2}},
+    {"give": {"player": 3, "to": "pier", "item": "timber", "count": 4}},
+    {"give": {"player": 1, "to": "pier", "item": "stone", "count": 2}},
+    {"give": {"player": 4, "to": "pier", "item": "fruit", "count": 2}},
+    {"build": {"player": 1, "kind": "hearth", "name": "beacon", "at": [259,244]}},
+    {"walk": {"player": 1, "to": [267,242]}},
+    {"walk": {"player": 2, "to": [263,241]}},
+    {"walk": {"player": 3, "to": [264,236]}},
+    {"walk": {"player": 4, "to": [270,235]}}
+  ]
+}

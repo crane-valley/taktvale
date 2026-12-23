@@ -60,6 +60,7 @@ pub(super) struct Image {
 pub(super) enum Event {
     Input(Input),
     Deliver(Key),
+    Freight(super::freight::Exchange),
 }
 impl Image {
     pub fn seed(map: &Map) -> io::Result<Hash> {
@@ -107,6 +108,12 @@ impl Image {
                 self.prefix = codec::extend(self.prefix, &input)?;
                 self.cursor += 1;
                 Ok(result)
+            }
+            Event::Freight(bill) => {
+                bill.apply(&mut self.camp).map_err(invalid)?;
+                self.prefix = codec::extend(self.prefix, &e)?;
+                self.cursor += 1;
+                Ok(Reply::new(Status::Updated))
             }
             Event::Deliver(k) => {
                 if self.delivery(Input::Ack(k)) != Some(k) {

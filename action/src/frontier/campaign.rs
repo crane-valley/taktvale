@@ -27,6 +27,14 @@ use std::collections::BTreeSet;
 pub const MAX_CHAPTERS: usize = 8;
 pub const MAX_MANIFEST: usize = 16384;
 pub const VERSION: u8 = 1;
+pub const PROVISIONED: u8 = 2;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Outpost {
+    pub tip: String,
+    pub storehouse: u32,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +70,8 @@ pub struct Definition {
     pub title: String,
     pub first_tick: String,
     pub depot: Supplies,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outpost: Option<Outpost>,
     pub chapters: Vec<Chapter>,
 }
 
@@ -113,7 +123,20 @@ impl Manifest {
     /// Build a manifest from typed input. File and product readers share the
     /// same route, clock, placement and resource checks.
     pub fn checked(m: Definition) -> Result<Self> {
-        if m.version != VERSION
+        let valid_version = match &m.outpost {
+            None => m.version == VERSION,
+            Some(home) => {
+                m.version == PROVISIONED
+                    && home.tip.len() == 64
+                    && home
+                        .tip
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9'|b'a'..=b'f'))
+                    && home.storehouse != 0
+                    && m.depot != Supplies::default()
+            }
+        };
+        if !valid_version
             || !title(&m.title)
             || !m.depot.fits()
             || !(1..=MAX_CHAPTERS).contains(&m.chapters.len())
@@ -238,6 +261,15 @@ pub struct Book {
 }
 
 impl Book {
+    pub(crate) fn provision(mut self, home: Outpost) -> Result<Self> {
+        if self.manifest.outpost.is_some() {
+            return Err("already_provisioned");
+        }
+        self.manifest.version = PROVISIONED;
+        self.manifest.outpost = Some(home);
+        Manifest::checked(self.manifest)?.bind(self.templates)
+    }
+
     pub fn definition(&self) -> &Definition {
         &self.manifest
     }

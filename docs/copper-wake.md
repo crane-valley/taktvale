@@ -1,0 +1,120 @@
+# Copper Wake
+
+Four builders stock a ferry at [Copper Quay](../action/examples/copper-quay.json).
+They can reopen a timber sluice or light the quarry watchfire. Their choice
+changes what the crew can build back home. The [route plan](../action/examples/copper-wake.json)
+sets the fare, what leaves with the party, and the bounty at each stop.
+
+| Cargo at the pier | Timber | Stone | Fruit | Boards | Axes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before sailing | 4 | 2 | 2 | 2 | 0 |
+| After a guided return from the grove | 9 | 2 | 6 | 2 | 0 |
+| After a guided return from the cliff | 3 | 8 | 7 | 2 | 0 |
+
+The last two rows are alternatives from the same start. A crew can use
+the two boards and two stone for a cabin on either route. The cliff
+also leaves stone for three more hearths. Try changing the packs in
+both final chapters to one timber, one stone and one berry. Both guides
+now freeze before building a hearth. This is a test of those routes and
+inputs. A person may find another way through.
+
+## Sail and return
+
+Start in the repository root with [the pinned tools](development.md).
+Build the settlement host and the [expedition tool](../formats/expedition/CAMPAIGN.md)
+and put both on the path. This example uses PowerShell 7.3 or newer and
+fresh output names. Keep games, progress files and exports outside the
+world directory. Only use products you trust.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$quay = taktvale-camp upgrade --brief action/examples/copper-quay.json Quay | ConvertFrom-Json
+$trial = taktvale-expedition book trial action/examples/copper-wake.json Wake.tvb | ConvertFrom-Json
+$pier = $quay.world.buildings[0].id
+$trip = taktvale-expedition book provision Wake.tvb $trial.file_blake3_256 Quay $quay.tip $pier Outbound.tvb | ConvertFrom-Json
+$game = @('Outbound.tvb', $trip.file_blake3_256)
+taktvale-expedition book run @game ferry First.json
+taktvale-expedition book resume @game First.json grove Final.json
+$quote = taktvale-expedition book cargo @game Quay Final.json | ConvertFrom-Json
+$quote | Select-Object items, before, sent, returned, after, next_tip
+```
+
+For the other ending use `cliff` in place of `grove`. Commit one
+return after reviewing the preview.
+
+```powershell
+taktvale-expedition book deliver @game Quay Final.json $quote.next_tip
+taktvale-camp inspect Quay
+```
+
+Open the village with `taktvale-alder --fps 30 resume Quay` on Windows.
+Use the [building controls](alder-player.md#build-a-storehouse) to take
+materials from storage. Use [export and import](settlement-storage.md)
+to move a closed settlement to another host.
+
+### Let people play
+
+Use a compatible [Windows player](campaign-kits.md) instead of
+`book run` and `book resume`. Use the same booked product, including
+its new digest. Follow the guide with G or take control with Enter.
+Return home after the last chapter before previewing the cargo.
+
+```powershell
+taktvale-bellback road play --book @game Travel --scene viewer/bellback/examples/trail.json
+$quote = taktvale-expedition book cargo @game Quay Travel/progress.json | ConvertFrom-Json
+```
+
+For the same guide without a window, use `road practice --book @game
+ferry,grove Travel --scene viewer/bellback/examples/trail.json` in
+place of `road play` above.
+
+`provision`, `cargo` and `deliver` also take a
+[portable game](portable-games.md) and its file ID. In this case the
+new file is a game with the original scene. Use `--game` instead of
+`--book` and omit `--scene`. The shared book extracted from that game
+can verify the same progress on a server. The progress must contain
+the final delivery. An active game or a defeated party cannot pay.
+
+## What is committed
+
+1. Stop the village host. Check the current tip, select an active
+   storehouse and resolve queued orders. A nonempty starting depot
+   must fit in stock. Expedition berries correspond to fruit. Boards
+   and axes stay home.
+2. `provision` binds the exact tip and building ID to a
+   [version 2 campaign](../formats/expedition/CAMPAIGN.md#tvbook01).
+   Every dispatch inherits the resulting identity. It writes a new
+   product and leaves the village unchanged. Normal version 1 books
+   and source projects keep their existing bytes.
+3. Play while the village stays closed. Campaign time can advance while
+   the settlement clock stands still. A change at home invalidates
+   all outstanding offers. A closed copy with the same history is the
+   same starting point. Copies can diverge independently.
+4. `cargo` replays every recorded delivery. It checks that the final
+   chapter ends the route and the resulting cargo fits the 96-item
+   storehouse. For each item, `after = before - sent + returned`.
+   The entire starting depot counts as sent. The ending depot already
+   contains all unused materials, deliveries and bounties. Adding
+   individual bounties a second time would overpay.
+5. `deliver` repeats these checks under the settlement writer lock and
+   verifies the proposed next tip. It publishes one
+   [freight exchange](settlement-storage.md#return-from-a-campaign).
+   The ledger records both totals even when the net change is zero.
+   The new tip makes the previous campaign ineligible. A different
+   choice, a replayed request or a new copy of the same game cannot
+   pay that revision again.
+
+If interrupted, reopen the settlement and compare its tip to the
+preview. The proposed tip means the delivery committed. At the original
+tip, preview and retry. At any other tip, inspect the intervening work.
+Keep the original product, progress and receipt for comparison.
+
+This uses an optimistic check on one closed world. Holding a
+[writer lock](https://doc.rust-lang.org/std/fs/struct.File.html#method.try_lock)
+throughout the journey would block unrelated work and would release on
+process exit. A live reservation would require its own timeout and
+recovery protocol. The closed path reuses the settlement log and handles
+a changed village by refusing the return. Files, the product ID and the
+host are trusted locally. There is no remote authentication, shared
+lock across hosts or global limit on independent copies.

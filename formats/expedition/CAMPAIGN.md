@@ -6,6 +6,10 @@ file and its trusted BLAKE3-256 identity to play all the routes. The
 Windows player uses the same file with an expedition scene. Camera edits
 leave both the campaign ID and the shared product unchanged.
 
+[Copper Wake](../../docs/copper-wake.md) uses `book provision`,
+`book cargo` and `book deliver` to take supplies from a settlement and
+return the proceeds. These three commands accept a book or a portable game.
+
 ## From an outline to play
 
 Use a Windows campaign book kit with the outline commands. In its
@@ -294,9 +298,16 @@ checks the whole file, all ranges, all branches and work limits before use.
 | --- | --- |
 | Header | Eight ASCII bytes `TVBOOK01`, u32 row count from 2 through 9, u32 zero |
 | Directory | Per row, u32 absolute offset, u32 byte count, 32 raw BLAKE3 bytes of the stored range. Nonempty ranges follow immediately in order without gaps, overlaps or trailing data |
-| Row 0 | u8 campaign version, u8 chapter count from 1 through 8, u64 first world tick, depot, title, then one record per chapter |
+| Row 0 | u8 campaign version, u8 chapter count from 1 through 8, u64 first world tick, depot, optional outpost, title, then one record per chapter |
 | Chapter | ID, title, three i32 regions, three u32 local coordinates, u32 travel ticks, fare, pack, bounty, u8 template row, u8 choice count, ordered u8 destination indices |
 | Rows 1 and up | Each distinct format-1 [mission](README.md#tvtrip01) from the mission field through its embedded encounter. Omit journey headers, placement, evidence and recorded turns |
+
+Campaign version 1 has no outpost. Version 2 always includes the
+settlement tip as 32 raw bytes followed by a u32 storehouse ID. Both
+belong to row zero. The campaign project spells the tip as 64 lowercase
+hex digits in `campaign.outpost.tip` and carries the numeric ID in
+`campaign.outpost.storehouse`. Provisioning changes the campaign ID
+and the dispatch of every chapter. It leaves mission rows intact.
 
 Each stock has three u8 counts in timber, stone, berries order. Each
 string starts with a u16 byte count followed by UTF-8. IDs retain the

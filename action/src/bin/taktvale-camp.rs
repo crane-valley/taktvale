@@ -25,6 +25,12 @@ fn sample() -> Result<Plan> {
     Ok(Plan::read(SAMPLE.as_bytes())?)
 }
 
+fn upgrade(plan: Plan, new_dir: &str) -> Result<Value> {
+    let mut store = Store::create(Path::new(new_dir), plan.map.clone())?;
+    store.run_plan(&plan, plan.inputs.len())?;
+    Ok(store.view())
+}
+
 fn run(args: &[String]) -> Result<Value> {
     match args{
         [op,rest @ ..] if op=="serve"=>session::serve(rest),
@@ -65,19 +71,15 @@ fn run(args: &[String]) -> Result<Value> {
             store.run_plan(&plan,stop.parse()?)?;
             Ok(store.view())
         }
-        [op,file,new_dir] if op=="upgrade"=>{
-            let plan=Plan::read(&read(File::open(file)?)?)?;
-            let mut store=Store::create(Path::new(new_dir),plan.map.clone())?;
-            store.run_plan(&plan,plan.inputs.len())?;
-            Ok(store.view())
-        }
+        [op,file,new_dir] if op=="upgrade"=>upgrade(Plan::read(&read(File::open(file)?)?)?,new_dir),
+        [op,flag,_,new_dir] if op=="upgrade" && flag=="--brief"=>upgrade(session::source(&args[1..3])?,new_dir),
         [op,root,file] if op=="export"=>{
             let store=Store::open(Path::new(root))?;
             store.export(Path::new(file))?;
             Ok(store.view())
         }
         [op,file,root] if op=="import"=>Ok(Store::import(Path::new(file),Path::new(root))?.view()),
-        _=>Err("Expected serve WORLD ADDRESS [--guided] [--record NEW_PLAN [--from SOURCE]], join ADDRESS ROLE, tour ADDRESS COUNT SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, export DIR NEW_FILE or import FILE NEW_DIR".into()),
+        _=>Err("Expected serve WORLD ADDRESS [--guided] [--record NEW_PLAN [--from SOURCE]], join ADDRESS ROLE, tour ADDRESS COUNT SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, upgrade --brief FILE NEW_DIR, export DIR NEW_FILE or import FILE NEW_DIR".into()),
     }
 }
 fn main() -> ExitCode {

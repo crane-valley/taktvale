@@ -214,6 +214,7 @@ fn compile(bytes: &[u8]) -> Built<Compiled> {
         title: draft.title,
         first_tick: draft.first_tick.unwrap_or_else(|| "0".to_owned()),
         depot: draft.depot.unwrap_or_default(),
+        outpost: None,
         chapters,
     })
     .and_then(|m| m.bind(templates))

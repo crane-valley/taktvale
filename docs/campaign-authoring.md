@@ -5,6 +5,9 @@ CLI. Change a material cost, try the routes and hand a tested book to
 a player. The server accepts JSON values. It has no campaign folder,
 output path, network address or command to run.
 
+To supply the party from a playable settlement and spend its proceeds
+at home, see [Copper Wake](copper-wake.md).
+
 ## Start with a small outline
 
 [Saltwind Watch](../action/examples/saltwind-watch.json) sends four

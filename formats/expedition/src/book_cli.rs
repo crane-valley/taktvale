@@ -1,4 +1,5 @@
 use super::{MAX_BYTES, Mission, OsStr, Path, Result, Value, input, json, publish, trip};
+mod freight;
 use std::ffi::OsString;
 use taktvale_action::frontier::campaign::{
     Book, MAX_MANIFEST, MAX_PROGRESS, MAX_PROJECT_BYTES, Manifest, Progress, outline,
@@ -10,6 +11,9 @@ pub(super) fn schema() -> Value {
     "game":{"format":trip::game::FORMAT,"max_bytes":trip::game::MAX_GAME,"max_scene_bytes":trip::game::MAX_SCENE},
     "source":["project_file","campaign_directory"],"operations":{
         "part":["game","game_id","book|scene","new_file"],
+        "provision":["file","id","world","tip","storehouse","new_file"],
+        "cargo":["provisioned_file","id","world","progress"],
+        "deliver":["provisioned_file","id","world","progress","next_tip"],
         "outline":["[new_outline]"],"valley":["[new_outline]"],"compose":["outline","[new_project]"],"trial":["outline","new_product"],
         "hunt":["[new_outline]"],"cook":["source","new_file"],"check":["source","file","id","[route]"],
         "recook":["source","base","from","new_file"],
@@ -64,8 +68,15 @@ fn inspect(data: &[u8], loaded: &Loaded) -> Value {
             })
         })
         .collect();
-    json!({"version":1,"format":book::FORMAT,"file_blake3_256":trip::identity(data),
-        "campaign":loaded.book.id(),"title":loaded.book.definition().title,"bytes":data.len(),"chapters":chapters,"ranges":ranges})
+    let mut summary = json!({"version":1,"format":book::FORMAT,"file_blake3_256":trip::identity(data),
+        "campaign":loaded.book.id(),"title":loaded.book.definition().title,"bytes":data.len(),"chapters":chapters,"ranges":ranges});
+    let m = loaded.book.definition();
+    if let Some(home) = &m.outpost {
+        summary["manifest_version"] = json!(m.version);
+        summary["outpost"] = json!(home);
+        summary["depot"] = json!(m.depot);
+    }
+    summary
 }
 
 fn route(
@@ -132,6 +143,15 @@ fn compare(author: &Book, loaded: &Book, plan: Option<&OsString>) -> Result<(u8,
 pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
     let out = match args {
         [op] if op == "schema" => schema(),
+        [op, src, digest, world, tip, warehouse, new] if op == "provision" => {
+            freight::provision(src, digest, world, tip, warehouse, new)?
+        }
+        [op, src, digest, world, progress] if op == "cargo" => {
+            freight::delivery(src, digest, world, progress, None)?
+        }
+        [op, src, digest, world, progress, next] if op == "deliver" => {
+            freight::delivery(src, digest, world, progress, Some(next))?
+        }
         [op, tail @ ..]
             if (op == "outline" || op == "valley" || op == "hunt") && tail.len() <= 1 =>
         {

@@ -124,6 +124,16 @@ impl<'a> Progress<'a> {
     pub fn encode(&self) -> Vec<u8> {
         serde_json::to_vec(&self.history).unwrap()
     }
+    pub(crate) fn cargo(&self) -> Result<([u16; 3], &str)> {
+        if !self.available().is_empty() {
+            return Err("journey_incomplete");
+        }
+        Ok((
+            [self.depot.timber, self.depot.stone, self.depot.berries],
+            &self.history.head,
+        ))
+    }
+
     fn available(&self) -> &[String] {
         let stages = &self.book.manifest.chapters;
         match self.previous {
