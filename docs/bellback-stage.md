@@ -42,11 +42,17 @@ taktvale-bellback album Gallery
 taktvale-bellback --save Gallery/save.json --scene Gallery/scene.json --wind Gallery/wind.json shot flare Again.png
 ```
 
-The default guide is Cold Signal. Select either `--brief FILE` for a
-[mission and cue sheet](emberford.md) or `--save FILE` for an expedition save,
-including an interrupted session. Put options before the command. Verify
-the final digests and replay the actual journal before indexing it. The
-clock is the expedition boundary after the last accepted input. The hunt
+The default guide is Cold Signal. Select one source before the command.
+
+- `--brief FILE` compiles a [mission and cue sheet](emberford.md).
+- `--save FILE` opens a local or placed save, including an interrupted session.
+- `--cooked FILE ID` plays a [binary expedition](../formats/expedition/README.md).
+  Use its full BLAKE3-256 identifier from a trusted build or kit manifest.
+  Use [the expedition kit](play-kit.md#cooked-expedition) to ship it with a scene.
+
+The player indexes shots while verifying the actual inputs. It discards
+the index on a bad suffix, clock or digest. The clock is the expedition
+boundary after the last accepted input. The hunt
 has a separate local counter. The first contact in the example follows
 expedition input 964 at boundary 965 and hunt boundary 64. The current
 guide uses [compound movement](bellback-collision.md). Loading an older
@@ -108,7 +114,7 @@ rules. Use the checks when a rendered blade or flash hides a hit point.
 ## Photograph the whole expedition
 
 Use the [trail scene](../viewer/bellback/examples/trail.json) with the
-same brief or save. The renderer builds the playable portion of its
+same brief, save or cooked expedition. The renderer builds the playable portion of its
 valley from the mission. The approach, court, return and handoff share
 one clock and a single four-lane journal. The original lake scene
 continues to select only the encounter.

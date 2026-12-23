@@ -58,6 +58,7 @@ enum Source {
     Sample,
     Recording(String),
     Brief(String),
+    Cooked(String, String),
 }
 
 struct Session {
@@ -458,6 +459,12 @@ fn run(args: &[String]) -> Result<Value> {
             "--project" if project.is_none() => project = Some(value.as_str()),
             "--campaign" if campaign.is_none() => campaign = Some(value.as_str()),
             "--route" if route.is_none() => route = Some(value.as_str()),
+            "--cooked" if source.is_none() => {
+                let (id, next) = tail.split_first().context("Missing cooked file identity")?;
+                source = Some(Source::Cooked(value.clone(), id.clone()));
+                rest = next;
+                continue;
+            }
             "--save" if source.is_none() => source = Some(Source::Recording(value.clone())),
             "--brief" if source.is_none() => source = Some(Source::Brief(value.clone())),
             "--scene" if scene.is_none() => scene = Some(value.as_str()),
@@ -485,7 +492,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH], or [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),

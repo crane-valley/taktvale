@@ -145,6 +145,21 @@ impl WorldSave {
         self.replay(|_, _| Ok(()))
     }
 
+    /// Index accepted inputs privately. The clock and transcript must both pass before use.
+    pub fn verify_with<T>(
+        &self,
+        mut index: T,
+        mut observe: impl FnMut(&mut T, &super::Game, &super::Events),
+    ) -> Result<(WorldJournal, T)> {
+        let log = self.replay(|world, step| {
+            if let Some(events) = step {
+                observe(&mut index, world.game(), events);
+            }
+            Ok(())
+        })?;
+        Ok((log, index))
+    }
+
     pub(super) fn digest(&self) -> &str {
         &self.digest
     }

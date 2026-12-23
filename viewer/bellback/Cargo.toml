@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 taktvale-action = { path = "../../action" }
+taktvale-expedition = { path = "../../formats/expedition" }
 taktvale-compound = { path = "../../physics/compound" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

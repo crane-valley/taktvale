@@ -1,23 +1,12 @@
 //! Publish only the deployed campaign and a bounded scene. The executable
 //! commands and all file names in the launchers are independent of both inputs.
 use super::*;
-use std::io::Read;
 
 pub(super) const BOOK: &str = "Campaign";
 
 pub(in super::super) struct Source {
     pub project: PathBuf,
     pub scene: PathBuf,
-}
-
-fn scene(path: &Path) -> Result<Vec<u8>> {
-    const LIMIT: u64 = 16 * 1024;
-    let file = fs::File::open(path)?;
-    ensure!(file.metadata()?.is_file(), "Expected a scene file");
-    let mut data = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut data)?;
-    ensure!(data.len() as u64 <= LIMIT, "Scene exceeds 16 KiB");
-    Ok(data)
 }
 
 pub(super) fn survey(dir: &Path, book: &str) -> Result<Value> {
@@ -59,7 +48,7 @@ pub(super) fn route(check: &Value) -> Result<Vec<&str>> {
 impl Source {
     pub fn install(&self, root: &Path, stage: &Path) -> Result<Value> {
         ensure!(self.project.is_file(), "Expected a campaign project file");
-        let data = scene(&self.scene)?;
+        let data = payload::scene(&self.scene)?;
         let input = self.project.canonicalize()?;
         let project = input.to_str().context("Expected a UTF-8 project path")?;
         let sample = invoke(stage, PARTY, &["campaign", "import", project, BOOK])?;

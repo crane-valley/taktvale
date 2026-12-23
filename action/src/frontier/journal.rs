@@ -108,12 +108,22 @@ impl Save {
         Ok(())
     }
     pub fn verify(&self) -> Result<Journal> {
+        self.verify_with((), |_, _, _| {}).map(|(log, ())| log)
+    }
+
+    /// Build a private index during replay. Only use it after the final digests agree.
+    pub fn verify_with<T>(
+        &self,
+        mut index: T,
+        mut observe: impl FnMut(&mut T, &Game, &Events),
+    ) -> Result<(Journal, T)> {
         let mut log = self.begin_replay()?;
         for t in 0..self.tick {
-            log.step(self.at(t)?)?;
+            let events = log.step(self.at(t)?)?;
+            observe(&mut index, log.game(), &events);
         }
         self.check_replay(&log)?;
-        Ok(log)
+        Ok((log, index))
     }
 }
 
