@@ -95,6 +95,30 @@ impl Session {
         Ok(play)
     }
 
+    fn frame_lens(
+        &self,
+        playback: &Playback,
+        camera: Camera,
+        size: [u32; 2],
+        seat: usize,
+        trip: Option<&Trip<'_>>,
+        mode: Mode,
+    ) -> Result<Lens> {
+        let game = playback.trip.game();
+        if let Some(lens) = camera.mounted(game.mission(), &self.scene.landmarks, size)? {
+            return Ok(lens);
+        }
+        Ok(match trip {
+            Some(t) if !t.fighting() => camera.road(t, size, &self.scene.landmarks),
+            _ => camera.lens(
+                game.hunt().state(),
+                seat,
+                size,
+                playback.physics.as_ref().filter(|_| mode == Mode::Colour),
+            ),
+        })
+    }
+
     fn prepare(&self, playback: &Playback, camera: Camera, size: [u32; 2]) -> Result<Image> {
         self.build(playback, camera, size, Mode::Colour, self.scene.indicators)
     }
@@ -162,15 +186,10 @@ impl Session {
                 },
             )
         };
-        let lens = fixed.unwrap_or_else(|| match &trip {
-            Some(t) if !t.fighting() => camera.road(t, size, &self.scene.landmarks),
-            _ => camera.lens(
-                hunt.state(),
-                seat,
-                size,
-                playback.physics.as_ref().filter(|_| mode == Mode::Colour),
-            ),
-        });
+        let lens = match fixed {
+            Some(lens) => lens,
+            None => self.frame_lens(playback, camera, size, seat, trip.as_ref(), mode)?,
+        };
         let mut focus = None;
         let mut gestures = Vec::new();
         if let Some(t) = &trip {
@@ -226,7 +245,9 @@ impl Session {
                     &mut models,
                     item.base(m).context("Off-map landmark")?,
                     playback.boundary(),
+                    &playback.trip.game().state().progress,
                     &wind,
+                    self.scene.sparks,
                 );
             }
             accents::paint(
@@ -316,7 +337,13 @@ impl Session {
                     self.scene
                         .landmarks
                         .iter()
-                        .filter_map(|item| item.inspect(m, image.lens))
+                        .filter_map(|item| {
+                            let mut info = item.inspect(m, image.lens)?;
+                            if let Some(signal) = item.signal_report(t, &s.progress) {
+                                info["signal"] = signal;
+                            }
+                            Some(info)
+                        })
                         .collect::<Vec<_>>()
                 );
             }
@@ -349,6 +376,10 @@ fn resolve_view(take: &Take, scene: &Scene, id: &str) -> Result<(u32, Camera)> {
         .iter()
         .find(|s| s.id == id)
         .context("Unknown shot or boundary")?;
+    ensure!(
+        shot.on_map(&take.marks),
+        "Shot belongs to another map. Run plan"
+    );
     let t = shot
         .resolve(&take.marks)
         .context("Shot not in the recorded view. Run plan to see available shots")?;
@@ -363,6 +394,8 @@ fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
             let at = shot.resolve(&take.marks);
             let status = if at.is_some() {
                 "ready"
+            } else if !shot.on_map(&take.marks) {
+                "other_map"
             } else if take.marks.at(shot.event).is_none() {
                 "missing_event"
             } else if scene.expedition {

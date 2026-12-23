@@ -115,6 +115,8 @@ impl Route {
 
 #[derive(Default, Debug, Serialize)]
 pub struct Marks {
+    #[serde(skip)]
+    pub land_seed: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<Route>,
     pub entry: Option<u32>,
@@ -292,6 +294,7 @@ impl Take {
         }
         let mut trip = Journal::new(tape.mission.clone()).map_err(|e| anyhow!(e))?;
         let mut marks = Marks {
+            land_seed: route.then_some(tape.mission.land.seed),
             route: route.then_some(Route {
                 end: tape.tick,
                 ..Route::default()

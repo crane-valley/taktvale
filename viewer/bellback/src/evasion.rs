@@ -56,7 +56,7 @@ pub(super) fn write(
     let page = page(report)?;
     // A successful branch can remove the hurt marker. Bind both views to
     // the selected player and use the original numeric boundary instead.
-    if matches!(camera.focus, Focus::Event) {
+    if matches!(camera.focus, Focus::Event | Focus::Landmark(_)) {
         camera.focus = Focus::Player;
     }
     camera.subject = None;

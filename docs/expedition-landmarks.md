@@ -5,6 +5,10 @@ then spend some of the supplies on a passage through the cedars or the
 slate channel. The cedar route offers a shortcut. The basin replenishes
 supplies before the last guardian.
 
+Light a fire to relight a beacon. Forge equipment to put the sails in
+motion. [Inspect the change or film a signal](expedition-signals.md)
+on the saved route, including from a fresh start of the player.
+
 The [campaign](../viewer/bellback/examples/low-tide/campaign.json) is
 a playable five-chapter project. The [scene](../viewer/bellback/examples/low-tide/scene.json)
 gives the maps their landmarks, colors, moving details, lighting and
@@ -92,7 +96,7 @@ A scene may specify up to 16 landmarks in expedition mode.
   The paint options are `vermilion` (default), `jade`, `indigo` and `ochre`.
 - The existing rock supplies the ground footprint. Only the camera adds
   clearance for the tower and the swept area of the sails. The flag
-  follows the shared wind field. Sails turn once per 552 local ticks.
+  follows the shared wind field. A working mill turns once per 552 local ticks at full speed.
   A scene edit can change the camera near a tower. Moving the underlying
   rock changes the game and requires a new journey.
 

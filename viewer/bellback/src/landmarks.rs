@@ -1,5 +1,6 @@
 //! Optional scenery anchored on collision props already present in each mission.
 mod paint;
+mod signal;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -40,6 +41,8 @@ pub struct Landmark {
     pub yaw_degrees: i16,
     #[serde(default)]
     pub paint: Paint,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signal: Option<signal::Signal>,
 }
 
 impl Landmark {
@@ -76,6 +79,14 @@ impl Landmark {
             "focus_m": glow.array(), "focus_uv": lens.project(glow)
         }))
     }
+    pub fn valid_id(id: &str) -> bool {
+        (1..=28).contains(&id.len())
+            && id.as_bytes()[0].is_ascii_lowercase()
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    }
+
     pub fn check_all(marks: &[Self], expedition: bool) -> Result<()> {
         ensure!(
             marks.len() <= 16 && (expedition || marks.is_empty()),
@@ -85,18 +96,17 @@ impl Landmark {
         let mut anchors = BTreeSet::new();
         for item in marks {
             ensure!(
-                (1..=28).contains(&item.id.len())
-                    && item.id.as_bytes()[0].is_ascii_lowercase()
-                    && item
-                        .id
-                        .bytes()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-                    && ids.insert(&item.id),
+                Self::valid_id(&item.id) && ids.insert(&item.id),
                 "Expected unique landmark IDs"
             );
             ensure!(
                 (-360..=360).contains(&item.yaw_degrees),
                 "Invalid yaw for landmark {}",
+                item.id
+            );
+            ensure!(
+                item.signal.is_none_or(signal::Signal::valid),
+                "Invalid signal timing for landmark {}",
                 item.id
             );
             ensure!(
