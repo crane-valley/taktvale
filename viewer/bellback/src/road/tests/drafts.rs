@@ -142,3 +142,67 @@ fn a_failed_chapter_is_viewable_only_under_its_own_name() -> Result<()> {
     assert!(e.to_string().contains("stopped at wharf"));
     Ok(())
 }
+
+#[test]
+fn high_water_marks_cast_starts_without_inventing_skipped_phases() -> Result<()> {
+    let scratch = Sandbox::new("phases")?;
+    let path = scratch.0.join("High Water");
+    let dir = path.to_str().unwrap();
+    assert!(command(&["road", "new", dir, "--phases", "--phases"]).is_err());
+    assert!(!path.exists());
+    let starter = command(&["road", "new", dir, "--phases"])?;
+    assert_eq!(starter["clip"], "rising-water.json");
+    assert!(command(&["road", "check", dir, "--phases"]).is_err());
+    assert_eq!(command(&["road", "check", dir])?["completed_paths"], 3);
+    let route = "wharf,cedars,lighthouse";
+    let plan = || command(&["--campaign", dir, "--route", route, "plan"]);
+    let first = plan()?;
+    assert_eq!(first["scene"]["indicators"], true);
+    let changes = &first["take"]["boundaries"]["phases"];
+    assert_eq!(changes[0]["phase"], 0);
+    assert_eq!(
+        changes[1],
+        json!({"boundary":1607,"entry_hp":960,"kind":"ripple","phase":1,"slot":2})
+    );
+    assert_eq!(
+        changes[2],
+        json!({"boundary":2217,"entry_hp":284,"kind":"crash","phase":2,"slot":1})
+    );
+    let moment = command(&[
+        "--campaign",
+        dir,
+        "--route",
+        route,
+        "inspect",
+        "rising-water",
+    ])?;
+    assert_eq!(moment["boundary"], 1703);
+    assert_eq!(moment["fight"]["boss"]["rotation"]["phase"], 1);
+    assert_eq!(moment["fight"]["boss"]["cast"]["index"], 2);
+    let clip = path.join("rising-water.json");
+    command(&[
+        "--campaign",
+        dir,
+        "--route",
+        route,
+        "clip-plan",
+        clip.to_str().unwrap(),
+    ])?;
+    let file = path.join("campaign.json");
+    let mut book: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    let chapter = book["missions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["chapter"] == "lighthouse")
+        .unwrap();
+    chapter["mission"]["boss"]["phases"]["shifts"][1]["at_hp"] = json!(1159);
+    fs::write(&file, serde_json::to_vec(&book)?)?;
+    let revised = plan()?;
+    let shots = revised["shots"].as_array().unwrap();
+    let row = |name: &str| shots.iter().find(|s| s["id"] == name).unwrap();
+    assert_eq!(row("rising-water")["status"], "missing_event");
+    assert_eq!(row("breakwater")["boundary"], 1607 + 79);
+    assert_ne!(revised["draft"]["book"], first["draft"]["book"]);
+    Ok(())
+}

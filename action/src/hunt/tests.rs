@@ -1,5 +1,7 @@
 use super::*;
 
+mod phases;
+
 #[test]
 fn four_travelers_stay_clear_while_circling_jumping_and_rejoining() {
     let mut h = Hunt::read(SAMPLE.as_bytes()).unwrap();

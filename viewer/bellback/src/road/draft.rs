@@ -42,7 +42,11 @@ impl Draft {
                     .filter(|item| item.land_seed == m.land.seed)
                     .map(|item| item.id.as_str())
                     .collect::<Vec<_>>();
-                json!({"file":file,"land_seed":m.land.seed,"landmarks":ids})
+                let mut map = json!({"file":file,"land_seed":m.land.seed,"landmarks":ids});
+                if let Some(plan) = &m.boss.phases {
+                    map["phases"] = json!(plan);
+                }
+                map
             })
             .collect();
         let identity = json!({"book":book.id(),"campaign_sha256":digest(&project),"scene_sha256":digest(&data)});
@@ -71,27 +75,63 @@ impl Draft {
     }
 }
 
-pub(super) fn run(op: &str, dir: &Path) -> Result<Value> {
-    if op == "new" {
-        fs::create_dir(dir).context("Choose a new folder for the campaign sources")?;
-        files::write(
-            dir,
+const BASE_PROJECT: &[u8] = include_bytes!("../../examples/low-tide/campaign.json");
+const BASE_SCENE: &[u8] = include_bytes!("../../examples/low-tide/scene.json");
+
+fn high_water() -> Result<[Vec<u8>; 3]> {
+    let variation: Value =
+        serde_json::from_slice(include_bytes!("../../examples/low-tide/high-water.json"))?;
+    let mut project: Value = serde_json::from_slice(BASE_PROJECT)?;
+    let mut scene: Value = serde_json::from_slice(BASE_SCENE)?;
+    let chapter = project["missions"]
+        .as_array_mut()
+        .context("Missing missions")?
+        .iter_mut()
+        .find(|row| row["chapter"] == variation["chapter"])
+        .context("Missing High Water chapter")?;
+    chapter["mission"]["rules"] = json!(3);
+    chapter["mission"]["boss"]["phases"] = variation["phases"].clone();
+    scene["indicators"] = variation["indicators"].clone();
+    let shots = scene["shots"]
+        .as_array_mut()
+        .context("Missing scene shots")?;
+    shots.retain(|s| s["id"] != "signal" && s["id"] != "gate");
+    shots.extend_from_slice(
+        variation["shots"]
+            .as_array()
+            .context("Missing phase shots")?,
+    );
+    let encode = |value: &Value| -> Result<Vec<u8>> {
+        let mut bytes = serde_json::to_vec_pretty(value)?;
+        bytes.push(b'\n');
+        Ok(bytes)
+    };
+    Ok([
+        encode(&project)?,
+        encode(&scene)?,
+        encode(&variation["clip"])?,
+    ])
+}
+
+pub(super) fn run(op: &str, dir: &Path, phases: bool) -> Result<Value> {
+    if op != "new" {
+        return Draft::read(dir)?.survey();
+    }
+    let variant = phases.then(high_water).transpose()?;
+    let (campaign, scene, clip, recipe): (&[u8], &[u8], &str, &[u8]) = match &variant {
+        Some([campaign, scene, clip]) => (campaign, scene, "rising-water.json", clip),
+        None => (
+            BASE_PROJECT,
+            BASE_SCENE,
             CLIP,
             include_bytes!("../../examples/low-tide/first-flame.json"),
-        )?;
-        files::write(
-            dir,
-            SCENE,
-            include_bytes!("../../examples/low-tide/scene.json"),
-        )?;
-        files::write(
-            dir,
-            PROJECT,
-            include_bytes!("../../examples/low-tide/campaign.json"),
-        )?;
-        return Ok(json!({"version":1,"ok":true,"campaign":PROJECT,"scene":SCENE,"clip":CLIP}));
-    }
-    Draft::read(dir)?.survey()
+        ),
+    };
+    fs::create_dir(dir).context("Choose a new folder for the campaign sources")?;
+    files::write(dir, clip, recipe)?;
+    files::write(dir, SCENE, scene)?;
+    files::write(dir, PROJECT, campaign)?;
+    Ok(json!({"version":1,"ok":true,"campaign":PROJECT,"scene":SCENE,"clip":clip}))
 }
 
 pub(crate) fn open(dir: &Path, route: &str) -> Result<(Take, Scene, Value)> {

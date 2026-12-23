@@ -374,3 +374,46 @@ fn valley_and_battle_timing_are_editable_without_changing_the_rules() {
     assert_eq!(g.state.progress.delivered, Some(3993));
     assert_eq!(g.state.stage, Stage::Won);
 }
+
+#[test]
+fn checkpoints_restore_the_selected_move_across_both_guardian_shifts() {
+    let mut m = mission();
+    m.rules = 3;
+    m.boss.phases = Some(
+        serde_json::from_value(serde_json::json!({
+            "opening":[0,1], "shifts":[{"at_hp":1800,"cycle":[2,0,1]},{"at_hp":800,"cycle":[1,2,1]}]
+        }))
+        .unwrap(),
+    );
+    let mut log = Journal::new(m).unwrap();
+    let mut phases = Vec::new();
+    let mut resumed: Option<Journal> = None;
+    while !log.game().finished() {
+        let before = log.game().hunt().state().boss.rotation;
+        let input = log.game().scripted();
+        let events = log.step(input).unwrap();
+        if let Some(other) = &mut resumed {
+            assert_eq!(other.step(input).unwrap(), events);
+            assert_eq!(other.game().hunt().state(), log.game().hunt().state());
+        }
+        let boss = log.game().hunt().state().boss;
+        if let Some(chosen) = boss.rotation
+            && before.map(|r| r.phase) != Some(chosen.phase)
+        {
+            phases.push((chosen.phase, boss.cast.unwrap().index));
+            let bytes = serde_json::to_vec(&log.save()).unwrap();
+            let copy = Save::read(&bytes).unwrap().verify().unwrap();
+            assert_eq!(copy.save(), log.save());
+            assert_eq!(copy.game().hunt().state().boss, boss);
+            resumed = Some(copy);
+        }
+    }
+    assert_eq!(phases, vec![(0, 0), (1, 2), (2, 1)]);
+    assert_eq!(log.game().state.stage, Stage::Won);
+    assert_eq!(resumed.unwrap().save(), log.save());
+    let mut altered = log.save();
+    altered.mission.boss.phases.as_mut().unwrap().shifts[0]
+        .cycle
+        .swap(0, 1);
+    assert!(matches!(altered.verify(), Err("mission_changed")));
+}

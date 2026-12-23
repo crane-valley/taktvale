@@ -22,21 +22,34 @@ pub fn schema() -> Value {
         json!({"kind":{"enum":["sweep","crash","ripple"]},"windup":int(1,600),"active":int(2,120),"recovery":int(1,600),
         "reach":int(1,49152),"radius":int(1,12288),"damage":int(1,100)}),
     );
-    let boss = shape(
+    let mut boss = shape(
         json!({"health":int(1,1_000_000),"pace":int(0,384),"approach":int(1,600),"moves":array(attack,1,MAX_MOVES)}),
     );
+    let cycle = array(int(0, MAX_MOVES as i64 - 1), 1, MAX_CYCLE);
+    let shift = shape(json!({"at_hp":int(1,999_999),"cycle":cycle}));
+    boss["properties"]["phases"] = shape(json!({
+        "opening":cycle,"shifts":array(shift,1,MAX_SHIFTS)
+    }));
     let t = i64::from(MAX_TICKS);
     let mut span = json!({"slot":int(0,3),"tick":int(0,t-1),"ticks":int(1,t)});
     let offline = array(shape(span.clone()), 0, MAX_EDITS);
     span["command"] = shape(
         json!({"x":int(-1,1),"z":int(-1,1),"button":{"enum":["wait","light","heavy","dodge","jump"]}}),
     );
-    shape(
-        json!({"format":{"const":1},"rules":{"enum":[1,2]},"content":{"const":1},
+    let mut script = shape(
+        json!({"format":{"const":1},"rules":{"enum":[1,2,3]},"content":{"const":1},
         "repeat":{"type":"boolean"},"ticks":int(1,t),"boss":boss,
         "weapons":shape(json!({"light":weapon,"heavy":weapon})),
         "overrides":array(shape(span),0,MAX_EDITS),"offline":offline}),
-    )
+    );
+    require_phases(&mut script);
+    script
+}
+
+pub(super) fn require_phases(schema: &mut Value) {
+    schema["if"] = json!({"properties":{"rules":{"const":3}}});
+    schema["then"] = json!({"properties":{"boss":{"required":["phases"]}}});
+    schema["else"] = json!({"properties":{"boss":{"not":{"required":["phases"]}}}});
 }
 
 fn fault(e: Error) -> Fault {

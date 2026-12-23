@@ -15,7 +15,7 @@ impl Hunt {
                 // Pushing a fighter out of the jaw puts them farther from the
                 // body centre. Include the current head to avoid turning away
                 // from the very player touching it on the next step.
-                let distance = if self.script.rules == 2 {
+                let distance = if self.script.rules >= 2 {
                     center.min(length2(difference(crown, *at)))
                 } else {
                     center
@@ -40,12 +40,13 @@ impl Hunt {
         let d = difference(boss.at, target);
         boss.aim = direction(d, boss.aim);
         if tick >= boss.next {
-            let pattern = self.pattern(boss.pattern);
+            let index = self.script.boss.select(boss, tick);
+            let pattern = self.pattern(index);
             let distance = length2(d).isqrt().min(pattern.reach);
             let mark = base(boss.at, boss.aim, 0, 0, distance);
             boss.cast = Some(Cast {
                 start: tick,
-                index: boss.pattern,
+                index,
                 mark,
                 hit: 0,
             });
@@ -61,7 +62,7 @@ impl Hunt {
         orders: Orders,
         e: &mut Events,
     ) -> Result<(), Error> {
-        if self.script.rules == 2 {
+        if self.script.rules >= 2 {
             self.prepare_guardian(s.boss, s.tick)?;
         }
         for (slot, m) in s.members.iter_mut().enumerate() {
@@ -165,7 +166,7 @@ impl Hunt {
         };
         // A planted guardian can hold a frontal fighter outside the old
         // centre-distance threshold while its crown is still in reach.
-        let at_face = self.script.rules == 2 && s.boss.cast.is_some() && {
+        let at_face = self.script.rules >= 2 && s.boss.cast.is_some() && {
             let head = self.zones(s.boss, s.tick).crown;
             length2(difference(m.body.feet().world(), head.at)) <= (METRE * 9 / 4).pow(2)
         };

@@ -83,7 +83,10 @@ from the extracted kit with your copy named `my-scene.json`.
 
 `plan` lists entry, first accepted swing, dodge, jump, first contact against
 the guardian, first hurt player, defeat and the last recorded encounter
-boundary. Events apply to the team. An unavailable event yields
+boundary. A [rules 3 encounter](guardian-phases.md) also records
+`phase_one`, `phase_two`, `phase_three` and `phase_four` at the start
+of the first wind-up in each reached phase. Events apply to the team.
+An unavailable event yields
 `missing_event`. An offset beyond the fight yields `outside_encounter`.
 In the default scene a frame argument accepts a shot ID or an absolute expedition boundary
 inside the recorded fight. Numeric requests use the default camera.
