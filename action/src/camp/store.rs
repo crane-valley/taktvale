@@ -1,7 +1,9 @@
 //! A single-writer local settlement with bounded recovery and a durable receipt sink.
 mod codec;
+mod construction;
 mod freight;
 use crate::publication as files;
+pub use construction::Construction;
 pub use freight::Delivery;
 mod image;
 pub mod session;
@@ -75,6 +77,24 @@ struct Pending {
     tip: Hash,
     #[cfg(test)]
     notification: bool,
+}
+
+fn prepare_event(current: &Image, ordinal: u64, link: Hash, event: Event) -> io::Result<Pending> {
+    let mut next = current.clone();
+    let result = next.apply(event)?;
+    let at = ordinal + 1;
+    let image = codec::hash(&next)?;
+    let bytes = change_bytes(event, &result, image, at, link)?;
+    let tip = bytes[bytes.len() - 32..].try_into().unwrap();
+    Ok(Pending {
+        next,
+        result,
+        image,
+        bytes,
+        tip,
+        #[cfg(test)]
+        notification: matches!(event, Event::Deliver(_)),
+    })
 }
 
 struct Recovery {
@@ -249,21 +269,7 @@ impl Store {
         self.commit(change)
     }
     fn prepare(&self, event: Event) -> io::Result<Pending> {
-        let mut next = self.image.clone();
-        let result = next.apply(event)?;
-        let at = self.at + 1;
-        let image = codec::hash(&next)?;
-        let bytes = change_bytes(event, &result, image, at, self.tip)?;
-        let tip = bytes[bytes.len() - 32..].try_into().unwrap();
-        Ok(Pending {
-            next,
-            result,
-            image,
-            bytes,
-            tip,
-            #[cfg(test)]
-            notification: matches!(event, Event::Deliver(_)),
-        })
+        prepare_event(&self.image, self.at, self.tip, event)
     }
     fn commit(&mut self, change: Pending) -> io::Result<Reply> {
         let Pending {

@@ -9,6 +9,7 @@ use std::{
     path::Path,
     process::ExitCode,
 };
+use taktvale_action::camp::brief::{Blocked, Extension};
 use taktvale_action::camp::{Input, Key, MAX_BYTES, Map, Plan, SAMPLE, store::Store};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -31,8 +32,36 @@ fn upgrade(plan: Plan, new_dir: &str) -> Result<Value> {
     Ok(store.view())
 }
 
+#[derive(Debug)]
+struct InvalidConstruction(Blocked);
+impl std::fmt::Display for InvalidConstruction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("extension_blocked")
+    }
+}
+impl std::error::Error for InvalidConstruction {}
+
+fn extend(world: &str, file: &str, options: &[String]) -> Result<Value> {
+    let output = match options {
+        [] => None,
+        [flag, id, folder] if flag == "--publish" => Some((id, Path::new(folder))),
+        _ => return Err("Expected extend WORLD FILE [--publish PREVIEW_ID NEW_DIR]".into()),
+    };
+    let source = Extension::read(&read(File::open(file)?)?)?;
+    let store = Store::open(Path::new(world))?;
+    let branch = store
+        .preview_extension(source)
+        .map_err(InvalidConstruction)?;
+    if let Some((id, folder)) = output {
+        Ok(branch.publish(id, folder)?.view())
+    } else {
+        Ok(branch.report().clone())
+    }
+}
+
 fn run(args: &[String]) -> Result<Value> {
     match args{
+        [op,world,file,opts @ ..] if op=="extend"=>extend(world,file,opts),
         [op,rest @ ..] if op=="serve"=>session::serve(rest),
         [op,rest @ ..] if op=="join"=>session::join(rest),
         [op,rest @ ..] if op=="tour"=>session::tour(rest),
@@ -79,7 +108,7 @@ fn run(args: &[String]) -> Result<Value> {
             Ok(store.view())
         }
         [op,file,root] if op=="import"=>Ok(Store::import(Path::new(file),Path::new(root))?.view()),
-        _=>Err("Expected serve WORLD ADDRESS [--guided] [--record NEW_PLAN [--from SOURCE]], join ADDRESS ROLE, tour ADDRESS COUNT SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, upgrade --brief FILE NEW_DIR, export DIR NEW_FILE or import FILE NEW_DIR".into()),
+        _=>Err("Expected serve WORLD ADDRESS [--guided] [--record NEW_PLAN [--from SOURCE]], join ADDRESS ROLE, tour ADDRESS COUNT SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, upgrade --brief FILE NEW_DIR, extend WORLD FILE [--publish PREVIEW_ID NEW_DIR], export DIR NEW_FILE or import FILE NEW_DIR".into()),
     }
 }
 fn main() -> ExitCode {
@@ -93,7 +122,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("{}", json!({"error":err.to_string()}));
+            let mut response = json!({"error":err.to_string()});
+            if let Some(e) = err.downcast_ref::<InvalidConstruction>() {
+                response["problem"] = json!(e.0);
+            }
+            eprintln!("{response}");
             ExitCode::FAILURE
         }
     }

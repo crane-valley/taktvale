@@ -236,7 +236,7 @@ fn read_frame(stream: &mut TcpStream) -> Vec<u8> {
 #[test]
 fn losing_the_reply_after_a_crossing_retries_on_the_new_owner() {
     let mut group = Group::new(&mission(true).save().unwrap(), None);
-    let proxy = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let proxy = listener();
     let dest = group.ports[0];
     let mut routes = group.ports;
     routes[0] = proxy.local_addr().unwrap().port();

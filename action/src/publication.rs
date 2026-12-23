@@ -129,6 +129,12 @@ impl Reader {
 }
 
 impl Files {
+    pub fn outside(&self, path: &Path) -> io::Result<()> {
+        if parent(path).canonicalize()?.starts_with(&self.reader.root) {
+            return Err(invalid("Choose a destination outside the source world"));
+        }
+        Ok(())
+    }
     pub fn acquire(root: &Path, new: bool) -> io::Result<Self> {
         if new {
             fs::create_dir(root)?;

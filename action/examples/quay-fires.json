@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "supply": {"storehouse": 10000},
+  "steps": [
+    {"build": {"player": 2, "kind": "hearth", "name": "lantern", "at": [261,235]}},
+    {"build": {"player": 3, "kind": "hearth", "name": "orchard", "at": [268,227]}},
+    {"build": {"player": 4, "kind": "hearth", "name": "supper", "at": [275,236]}},
+    {"walk": {"player": 2, "to": [261,240]}},
+    {"walk": {"player": 3, "to": [265,235]}},
+    {"walk": {"player": 4, "to": [270,230]}}
+  ]
+}

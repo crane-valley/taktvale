@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "supply": {"storehouse": 10000},
+  "steps": [
+    {"build": {"player": 1, "kind": "cabin", "name": "lodge", "at": [268,247]}},
+    {"walk": {"player": 1, "to": [263,244]}}
+  ]
+}

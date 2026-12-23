@@ -1948,6 +1948,21 @@ fn settlement_steps_are_read_only_and_return_replayable_pages() {
         example["brief_schema"]["required"],
         json!(["steps", "version"])
     );
+    assert_eq!(
+        example["extension_schema"]["required"],
+        json!(["steps", "supply", "version"])
+    );
+    assert_eq!(
+        example["extension_schema"]["properties"]["steps"],
+        example["brief_schema"]["properties"]["steps"]
+    );
+    assert!(
+        example["extension_schema"]["properties"]
+            .get("map")
+            .is_none()
+    );
+    let extension = serde_json::to_vec(&example["camp_extension"]).unwrap();
+    taktvale_action::camp::brief::Extension::read(&extension).unwrap();
     let source = &example["camp_brief"];
     let product = c.call("camp_compose", json!({"camp_brief":source}));
     assert_eq!(

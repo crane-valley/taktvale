@@ -112,3 +112,98 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
     let upgraded = lab.run(&["upgrade", "plan", "upgraded"], "", true);
     assert_eq!(upgraded["tip"], done["tip"]);
 }
+
+#[test]
+fn preview_pins_both_source_and_instructions_and_never_edits_the_original() {
+    use serde_json::json;
+    let lab = fresh();
+    fs::write(
+        lab.0.join("start"),
+        include_bytes!("../examples/copper-quay.json"),
+    )
+    .unwrap();
+    let lodge = include_bytes!("../examples/quay-lodge.json");
+    fs::write(lab.0.join("lodge"), lodge).unwrap();
+    let start = lab.run(&["upgrade", "--brief", "start", "first"], "", true);
+    let preview = lab.run(&["extend", "first", "lodge"], "", true);
+    let key = preview["preview_id"].as_str().unwrap();
+    let build = |dest: &str, ok: bool| {
+        lab.run(
+            &["extend", "first", "lodge", "--publish", key, dest],
+            "",
+            ok,
+        )
+    };
+    assert_eq!(preview["tip"], start["tip"]);
+    assert_eq!(
+        preview["after"]["buildings"][0]["stock"],
+        json!([4, 0, 2, 0, 0])
+    );
+    assert_eq!(preview["names"]["lodge"], 10002);
+    build("first/subdir", false);
+    assert!(!lab.0.join("first/subdir").exists());
+    let mut changed = serde_json::from_slice::<Value>(lodge).unwrap();
+    changed["steps"][0]["build"]["name"] = json!("newname");
+    fs::write(lab.0.join("lodge"), changed.to_string()).unwrap();
+    build("different", false);
+    assert!(!lab.0.join("different").exists());
+    fs::write(lab.0.join("lodge"), lodge).unwrap();
+    let done = build("fork", true);
+    assert_eq!(done["world"]["state"], preview["after"]["state"]);
+    assert_eq!(done["tip"], preview["next_tip"]);
+    build("fork", false);
+    assert_eq!(
+        lab.run(&["inspect", "first"], "", true)["tip"],
+        start["tip"]
+    );
+    lab.run(
+        &["apply", "first", start["tip"].as_str().unwrap()],
+        r#"{"advance":1}"#,
+        true,
+    );
+    build("expired", false);
+    assert!(!lab.0.join("expired").exists());
+    let repeat = lab.run(&["extend", "fork", "lodge"], "", false);
+    assert_eq!(repeat["error"], "extension_blocked");
+    assert_eq!(
+        repeat["problem"]["cause"]["missing"],
+        json!([0, 2, 0, 0, 0])
+    );
+}
+
+#[test]
+fn a_stocked_warehouse_can_feed_a_recipe_and_a_named_transfer() {
+    use serde_json::json;
+    let lab = fresh();
+    fs::write(
+        lab.0.join("entry"),
+        include_bytes!("../examples/copper-quay.json"),
+    )
+    .unwrap();
+    lab.run(&["upgrade", "--brief", "entry", "start"], "", true);
+    let request = json!({"version":1,"supply":{"storehouse":10000},"steps":[
+        {"stock":{"player":1,"item":"board","count":3}},
+        {"give":{"player":1,"to":"building10000","item":"board","count":3}},
+        {"take":{"player":2,"from":"building10000","item":"board","count":1}}
+    ]});
+    fs::write(lab.0.join("task"), request.to_string()).unwrap();
+    let p = lab.run(&["extend", "start", "task"], "", true);
+    assert_eq!(p["after"]["buildings"][0]["stock"], json!([2, 2, 2, 2, 0]));
+    assert_eq!(p["after"]["players"][1]["pack"][3], 1);
+    assert_eq!(p["after"]["ledger"]["balanced"], true);
+    for (key, bad) in [
+        ("map", json!(null)),
+        ("steps", json!([])),
+        ("version", json!(2)),
+        ("supply", json!("wild")),
+        ("supply", json!({"gather":null})),
+        ("supply", json!({"storehouse":10000,"other":10001})),
+        ("supply", json!({"storehouse":9999})),
+        ("supply", json!({"storehouse":10064})),
+    ] {
+        let mut wrong = request.clone();
+        wrong[key] = bad;
+        fs::write(lab.0.join("task"), wrong.to_string()).unwrap();
+        lab.run(&["extend", "start", "task"], "", false);
+    }
+}

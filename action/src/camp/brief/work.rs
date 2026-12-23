@@ -2,12 +2,19 @@ use super::*;
 
 struct Crew {
     camp: Camp,
+    supply: Supply,
     inputs: Vec<Input>,
     names: BTreeMap<String, Id>,
 }
 
 impl Crew {
     fn issue(&mut self, player: Id, task: Task) -> Result<Effect, Cause> {
+        if let Supply::Storehouse(storehouse) = self.supply
+            && (matches!(task, Task::Gather(_))
+                || matches!(task,Task::Take{from,..} if from!=storehouse))
+        {
+            return Err(Cause::SupplyRestricted { storehouse, task });
+        }
         if self.inputs.len() + 2 > MAX_ACTIONS {
             return Err(Cause::InputLimit);
         }
@@ -87,6 +94,35 @@ impl Crew {
                 Item::Board => Some(self.camp.map().recipes.board),
                 _ => None,
             };
+            if let Supply::Storehouse(from) = self.supply {
+                let depot = self
+                    .camp
+                    .buildings()
+                    .iter()
+                    .find(|b| b.id == from)
+                    .copied()
+                    .ok_or(Cause::ReplayMismatch)?;
+                let left = count - self.builder(player).pack[item as usize];
+                // Prefer finished tools and boards. Ask for the whole raw deficit
+                // so the normal refusal reports the exact missing quantity.
+                let want = if recipe.is_some() {
+                    left.min(depot.stock[item as usize])
+                } else {
+                    left
+                };
+                if want > 0 {
+                    self.approach(player, depot.at, false)?;
+                    self.issue(
+                        player,
+                        Task::Take {
+                            from,
+                            item,
+                            count: want,
+                        },
+                    )?;
+                    continue;
+                }
+            }
             if let Some(cost) = recipe {
                 self.prepare(player, cost)?;
                 self.issue(player, Task::Craft(item))?;
@@ -217,24 +253,73 @@ impl Crew {
     }
 }
 
+impl Crew {
+    fn run(&mut self, steps: &[Step]) -> Result<Vec<Span>, Problem> {
+        let mut spans = Vec::with_capacity(steps.len());
+        for (step, task) in steps.iter().enumerate() {
+            let first = self.inputs.len();
+            self.perform(task)
+                .map_err(|cause| self.problem(step, task, cause))?;
+            spans.push(Span {
+                first,
+                end: self.inputs.len(),
+                tick: self.camp.tick(),
+            });
+        }
+        Ok(spans)
+    }
+}
+
+impl Extension {
+    pub(in crate::camp) fn expand(self, base: &Camp) -> Result<Addition, Blocked> {
+        for order in base.progress() {
+            if order.waiting != 0 || order.highest != order.acknowledged {
+                return Err(Blocked::OrdersPending {
+                    player: order.player,
+                });
+            }
+        }
+        if let Supply::Storehouse(id) = self.supply {
+            let b = base
+                .buildings()
+                .iter()
+                .find(|b| b.id == id && b.kind == Structure::Storehouse)
+                .ok_or(Blocked::MissingStorehouse { id })?;
+            if base.regions()[chunk(b.at) as usize].mode != Mode::Active {
+                return Err(Blocked::InactiveStorehouse { id });
+            }
+        }
+        let mut crew = Crew {
+            camp: base.clone(),
+            inputs: vec![],
+            supply: self.supply,
+            names: base
+                .buildings()
+                .iter()
+                .map(|b| (format!("building{}", b.id), b.id))
+                .collect(),
+        };
+        let spans = crew
+            .run(&self.steps)
+            .map_err(|problem| Blocked::Step { problem })?;
+        Ok(Addition {
+            inputs: crew.inputs,
+            names: crew.names,
+            spans,
+            result: crew.camp,
+        })
+    }
+}
+
 impl Brief {
     pub fn compose(self) -> Result<Product, Problem> {
         let mut crew = Crew {
             camp: Camp::new(self.map.clone()).expect("Validated settlement map"),
             inputs: vec![],
             names: BTreeMap::new(),
+            supply: Supply::Gather,
         };
-        let mut spans = Vec::with_capacity(self.steps.len());
-        for (step, task) in self.steps.iter().enumerate() {
-            let first = crew.inputs.len();
-            crew.perform(task)
-                .map_err(|cause| crew.problem(step, task, cause))?;
-            spans.push(Span {
-                first,
-                end: crew.inputs.len(),
-                tick: crew.camp.tick(),
-            });
-        }
+        let spans = crew.run(&self.steps)?;
         let plan = Plan {
             map: self.map,
             inputs: std::mem::take(&mut crew.inputs),
