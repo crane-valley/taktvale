@@ -27,9 +27,7 @@ impl District {
             .check()
             .map_err(|code| anyhow!("Invalid expedition land: {code}"))?;
         let den = mission.land.landmark(Kind::Den);
-        let [min, max] = taktvale_bellback::journey::extents(mission)?;
-        let lo = min.map(|v| v - 32);
-        let hi = max.map(|v| v + 32);
+        let [lo, hi] = taktvale_bellback::journey::terrain_bounds(mission)?;
         Ok(Self { den, lo, hi })
     }
 
@@ -61,7 +59,12 @@ impl Budget {
     }
 }
 
-pub(crate) fn landscape(m: &mut Mesh, mission: &Mission) -> Result<()> {
+pub(crate) fn landscape(
+    m: &mut Mesh,
+    mission: &Mission,
+    marks: &[taktvale_bellback::landmarks::Landmark],
+    record: &mut impl FnMut(super::Layer, u32),
+) -> Result<()> {
     let district = District::new(mission)?;
     ensure!(
         m.data.len().is_multiple_of(3 * STRIDE),
@@ -73,7 +76,8 @@ pub(crate) fn landscape(m: &mut Mesh, mission: &Mission) -> Result<()> {
     let result = (|| {
         let terrain = ground::Ground::new(&mission.land, &district);
         terrain.draw(m, &budget)?;
-        growth::populate(m, mission, &terrain, &budget)?;
+        record(super::Layer::Terrain, m.count());
+        growth::populate(m, mission, &terrain, &budget, marks, record)?;
         budget.room(m, 0)
     })();
     if result.is_err() {
@@ -98,13 +102,13 @@ mod tests {
             assert!((terrain.height(p.0, p.2) - base).abs() <= 0.016);
         }
         let mut m = Mesh::default();
-        landscape(&mut m, &mission)?;
+        landscape(&mut m, &mission, &[], &mut |_, _| {})?;
         assert!(m.count() > 50_000 && m.count() as usize <= MAX_VERTICES);
         let b = Budget { start: 0 };
         assert!(b.room(&m, MAX_VERTICES).is_err());
         let at = m.data.len();
         m.vertex(Y, Y, Y, TRAIL_GROUND);
-        assert!(landscape(&mut m, &mission).is_err());
+        assert!(landscape(&mut m, &mission, &[], &mut |_, _| {}).is_err());
         assert_eq!(m.data.len(), at + STRIDE);
         Ok(())
     }

@@ -17,6 +17,20 @@ mod tells;
 
 use space::{aim, units};
 
+impl models::Encounter {
+    /// The second value delimits the guardian geometry for line-of-sight tests.
+    pub fn present_parts(
+        &self,
+        h: &taktvale_action::hunt::Hunt,
+        slot: usize,
+        mode: Mode,
+        markers: bool,
+        motion: models::Presentation<'_>,
+    ) -> (crate::mesh::Mesh, u32) {
+        self.team(h, slot).compose_parts(mode, markers, motion)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Mode, models::Encounter};

@@ -254,6 +254,10 @@ impl Fall {
         Ok(())
     }
 
+    pub(super) fn sight_points(&self) -> [V; 3] {
+        [HEAD, SHELL, BELL].map(|i| view(self.frames[i].at))
+    }
+
     pub(super) fn describe(&self) -> Value {
         let [shell, head, bell] = [SHELL, HEAD, BELL].map(|i| self.frames[i]);
         let feet: [[f64; 3]; LEGS] =

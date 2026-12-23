@@ -105,6 +105,13 @@ pub fn extents(m: &Mission) -> Result<[Cell; 2]> {
     );
     Ok([lo, hi])
 }
+pub fn terrain_bounds(m: &Mission) -> Result<[Cell; 2]> {
+    let [min, max] = extents(m)?;
+    Ok([
+        min.map(|v| v.saturating_sub(32)),
+        max.map(|v| v.saturating_add(32)),
+    ])
+}
 pub struct Trip<'a> {
     game: &'a Game,
     slot: usize,
@@ -169,6 +176,9 @@ impl<'a> Trip<'a> {
         self.chart.ground(x, z)
     }
     pub fn clearance(&self, start: V, ray: V) -> f32 {
+        self.clearance_with(start, ray, &[])
+    }
+    pub fn clearance_with(&self, start: V, ray: V, marks: &[crate::landmarks::Landmark]) -> f32 {
         use frontier::PropKind;
         let length = ray.length();
         let mut reach = length;
@@ -180,9 +190,16 @@ impl<'a> Trip<'a> {
         let land = &self.game.mission().land;
         for item in &land.props {
             let radius = item.radius_cm() as f32 * 0.01;
+            let mark = if item.kind == PropKind::Boulder {
+                marks
+                    .iter()
+                    .find(|m| m.land_seed == land.seed && m.at == item.at)
+            } else {
+                None
+            };
             let height = match item.kind {
                 PropKind::Pine | PropKind::Maple => 6.5,
-                PropKind::Boulder => radius * 0.95,
+                PropKind::Boulder => mark.map_or(radius * 0.95, |m| m.height()),
                 PropKind::Lantern => 3.1,
             };
             let p = self.chart.cell(item.at);
@@ -190,6 +207,9 @@ impl<'a> Trip<'a> {
                 p + Y * (height * 0.5),
                 V(radius, height * 0.5 + 0.12, radius),
             );
+            if let Some((hub, half)) = mark.and_then(|m| m.sail_bounds(p)) {
+                check(hub, half);
+            }
             if matches!(item.kind, PropKind::Pine | PropKind::Maple) {
                 let (width, low, high) = match item.kind {
                     PropKind::Pine => (1.7, 1.62, 7.9),

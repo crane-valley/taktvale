@@ -300,7 +300,7 @@ pub fn run(args: &[String]) -> Result<Value> {
         None => Scene::read(include_bytes!("../examples/trail.json"))?,
     };
     ensure!(scene.expedition, "Expected an expedition scene");
-    let (book, _home) = files::load(Path::new(project))?;
+    let (book, _home) = files::load(Path::new(project), &scene.landmarks)?;
     let mut road = files::open(&book, from, resume)?;
     if let Some(id) = select {
         road.select(id)?;

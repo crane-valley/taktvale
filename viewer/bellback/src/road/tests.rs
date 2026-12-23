@@ -25,7 +25,7 @@ impl Drop for Sandbox {
 #[test]
 fn a_held_expedition_rejoins_the_same_world_and_completed_route() -> Result<()> {
     let s = Sandbox::new("hold")?;
-    let (book, _) = files::load(&s.0)?;
+    let (book, _) = files::load(&s.0, &[])?;
     let open = || Road::new(Progress::new(&book));
     let cut = s.0.join("cut");
     let later = s.0.join("continue");
@@ -82,7 +82,7 @@ fn a_choice_and_the_supply_shortfall_survive_quit_without_starting() -> Result<(
     let mut guide: Value = serde_json::from_slice(sample::MANIFEST)?;
     guide["chapters"][1]["fare"]["berries"] = json!(30);
     fs::write(s.0.join("campaign.json"), serde_json::to_vec(&guide)?)?;
-    let (book, _) = files::load(&s.0)?;
+    let (book, _) = files::load(&s.0, &[])?;
     let out = s.0.join("out");
     practice(
         Road::new(Progress::new(&book)),
@@ -120,7 +120,7 @@ fn a_failed_trip_can_retry_without_charging_the_depot_or_erasing_evidence() -> R
     mission["ticks"] = json!(2);
     mission["controls"] = json!([]);
     fs::write(first, serde_json::to_vec(&mission)?)?;
-    let (book, _) = files::load(&s.0)?;
+    let (book, _) = files::load(&s.0, &[])?;
     let mut road = Road::new(Progress::new(&book));
     let original = road.progress.encode();
     for n in 1..=2 {
@@ -140,5 +140,100 @@ fn a_failed_trip_can_retry_without_charging_the_depot_or_erasing_evidence() -> R
         let terminal = WorldSave::read(&fs::read(attempt.join("save.json"))?).unwrap();
         assert!(road.hold(terminal).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn low_tide_binds_before_play_and_preserves_the_journal() -> Result<()> {
+    let s = Sandbox::new("tide")?;
+    let dir = s.0.join("harbor");
+    fs::create_dir(&dir)?;
+    let source = Book::read_project(include_bytes!("../../examples/low-tide/campaign.json"))?;
+    let scene = Scene::read(include_bytes!("../../examples/low-tide/scene.json"))?;
+    assert_eq!(scene.landmarks.len(), 9);
+    assert!(files::load(&s.0, &scene.landmarks).is_err());
+    let mut chapters = 0;
+    for (name, data) in source.project_files() {
+        files::write(&dir, &name, &data)?;
+        if name == "campaign.json" {
+            continue;
+        }
+        let m = taktvale_action::frontier::Mission::read(&data).map_err(anyhow::Error::msg)?;
+        let at = |cell| m.land.surface(cell).shore_cm;
+        assert!(m.spawn.into_iter().all(|v| at(v) > 0));
+        assert!(m.land.sites.iter().all(|s| at(s.at) > 0));
+        for p in &m.land.props {
+            if p.kind != taktvale_action::frontier::PropKind::Boulder {
+                assert!(at(p.at) > 0, "{name} {p:?}");
+            }
+        }
+        let id = match name.as_str() {
+            "mission-wharf.json" => "trailhead",
+            "mission-cedars.json" => "mill",
+            "mission-slate.json" => "quarry",
+            "mission-basin.json" => "basin",
+            "mission-lighthouse.json" => "last-light",
+            _ => panic!("Missing chapter photograph for {name}"),
+        };
+        let shot = scene.shots.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(shot.shift, 0);
+        assert!(matches!(shot.event, crate::take::Event::Departure));
+        let game = taktvale_action::frontier::Game::new(m.clone()).map_err(anyhow::Error::msg)?;
+        let trip = taktvale_bellback::journey::Trip::new(&game, scene.seat)?;
+        let lens = shot.camera.road(&trip, scene.size, &scene.landmarks);
+        let mut found = false;
+        for item in &scene.landmarks {
+            if let Some(mark) = item.inspect(&m, lens) {
+                found = true;
+                assert!(at(item.at) > 134);
+                for field in ["base_uv", "focus_uv", "top_uv"] {
+                    let uv = mark[field].as_array().unwrap();
+                    assert!(
+                        uv.iter()
+                            .all(|n| (0.02..=0.98).contains(&n.as_f64().unwrap())),
+                        "{id} {mark}"
+                    );
+                }
+            }
+        }
+        assert!(found);
+        chapters += 1;
+    }
+    assert_eq!(chapters, 5);
+    let mut unused = scene.landmarks.clone();
+    unused[0].land_seed = u32::MAX;
+    assert!(files::load(&dir, &unused).is_err());
+    let mut moved = scene.landmarks.clone();
+    moved[0].at = [0, 0];
+    assert!(files::load(&dir, &moved).is_err());
+    let (book, _) = files::load(&dir, &scene.landmarks)?;
+    let road = Road::new(Progress::new(&book));
+    let mut session = crate::Session {
+        take: road.ticket()?,
+        scene,
+        book: crate::Book::new()?,
+        weather: crate::Weather::read("breeze")?,
+    };
+    let (_, playback) = road.departure_with(|take| session.playback(take))?;
+    let (_, camera) = session.camera("trailhead")?;
+    let capture = |session: &crate::Session| -> Result<Value> {
+        let frame = session.prepare(&playback, camera, session.scene.size)?;
+        Ok(session.describe(&playback, &frame))
+    };
+    let mut marked = capture(&session)?;
+    let anchors = marked["expedition"]
+        .as_object_mut()
+        .unwrap()
+        .remove("landmarks")
+        .unwrap();
+    assert_eq!(anchors.as_array().unwrap().len(), 2);
+    session.scene.landmarks.clear();
+    let plain = capture(&session)?;
+    assert!(plain["expedition"].get("landmarks").is_none());
+    assert_eq!(marked["expedition"], plain["expedition"]);
+    assert_eq!(marked["camera"], plain["camera"]);
+    assert_eq!(marked["boundary"], plain["boundary"]);
+    assert_eq!(marked["state"], plain["state"]);
+    assert_eq!(marked["trace"], plain["trace"]);
     Ok(())
 }
