@@ -187,7 +187,7 @@ impl Frame {
         self.rotation.inverse().apply(p - self.at)
     }
 
-    pub(super) fn mix(self, b: Self, t: f64) -> Self {
+    pub(crate) fn mix(self, b: Self, t: f64) -> Self {
         let delta = (b.rotation * self.rotation.inverse()).turn();
         Self {
             at: self.at + (b.at - self.at) * t,

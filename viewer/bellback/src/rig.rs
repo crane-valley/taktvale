@@ -11,6 +11,14 @@ impl Draw {
         self.basis = basis;
     }
 
+    pub(crate) fn flex_offset(&self) -> crate::math::V {
+        self.bend
+    }
+
+    pub(crate) fn fold(&mut self) {
+        self.floor = Some(0.003);
+    }
+
     pub(crate) fn drape(&mut self, bend: crate::math::V) {
         self.floor = Some(0.009);
         self.bend = bend;

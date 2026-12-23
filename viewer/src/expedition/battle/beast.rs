@@ -56,7 +56,8 @@ impl Motion {
     }
 }
 
-struct Guardian {
+#[derive(Clone, Copy)]
+pub(super) struct Guardian {
     ground: V,
     shell: V,
     head: V,
@@ -68,25 +69,22 @@ struct Guardian {
     motion: Motion,
 }
 
+pub(super) const SPENT: [u32; 3] = [0x9b8999, 0x0b0913, 0x13141e];
+
 impl Guardian {
     fn palette(&self) -> [u32; 3] {
-        let metal = if self.down {
-            0x9b8999
-        } else if self.flash {
-            0xffae6a
-        } else {
-            0xffffff
-        };
-        let glow = if self.down {
-            0x0b0913
-        } else if self.motion.warn {
+        if self.down {
+            return SPENT;
+        }
+        let metal = if self.flash { 0xffae6a } else { 0xffffff };
+        let glow = if self.motion.warn {
             0xff8526
         } else if self.motion.active {
             0xff3824
         } else {
             0x5df5de
         };
-        [metal, glow, if self.down { 0x13141e } else { 0xfff8c5 }]
+        [metal, glow, 0xfff8c5]
     }
 
     fn gaze(&self, m: &mut Mesh) {
@@ -240,7 +238,7 @@ impl Guardian {
         }
     }
 
-    fn build(&self, m: &mut Mesh) {
+    pub(super) fn build(&self, m: &mut Mesh) {
         m.feet.push((self.ground, 2.743));
         self.legs(m);
         self.plates(m);
@@ -249,6 +247,10 @@ impl Guardian {
 }
 
 pub fn draw(m: &mut Mesh, hunt: &Hunt, tick: u32, flash: bool, pose: GuardianPose) {
+    sample(hunt, tick, flash, pose).build(m);
+}
+
+pub(super) fn sample(hunt: &Hunt, tick: u32, flash: bool, pose: GuardianPose) -> Guardian {
     let boss = hunt.state().boss;
     let t = tick as f32 / 60.;
     let down = boss.hp == 0;
@@ -295,7 +297,6 @@ pub fn draw(m: &mut Mesh, hunt: &Hunt, tick: u32, flash: bool, pose: GuardianPos
         flash,
         motion,
     }
-    .build(m);
 }
 
 pub fn study(id: usize, m: &mut Mesh) {

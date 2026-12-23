@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "rise",
+  "anchor": "shot",
+  "fps": 60,
+  "frames_before": 74,
+  "frames_after": 103,
+  "arc_degrees": 27,
+  "distance_change_m": 0.65
+}

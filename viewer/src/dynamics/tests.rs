@@ -110,6 +110,105 @@ fn pendant() -> Asset {
 }
 
 #[test]
+fn release_preserves_stretched_pivots_and_seeds_bounded_momentum() -> Result<()> {
+    let rig = Rig::compile(pendant())?;
+    let frames = [
+        Frame {
+            rotation: Spin::from_turn(Vec3::X * 0.85),
+            ..at(3.)
+        },
+        Frame {
+            rotation: Spin::from_turn(Vec3::Z * -1.3),
+            ..at(2.87)
+        },
+    ];
+    let mut sim = Simulation::release(&rig, &frames, &frames)?;
+    assert!(sim.joint_error() < 1e-10);
+    sim.tick(&[Drive::Free; 2], &Environment::default())?;
+    for (expected, got) in frames.into_iter().zip(sim.poses()) {
+        assert!(got.at.1 < expected.at.1);
+        assert!((expected.rotation.inverse() * got.rotation).turn().length() < 1e-9);
+    }
+    assert!(sim.joint_error() < 1e-10);
+
+    let sim = Simulation::release(&rig, &[at(99.), at(98.)], &frames)?;
+    for body in &sim.bodies {
+        assert!((body.velocity.length() - 3.5).abs() < 1e-10);
+        assert!((body.spin.length() - 3.).abs() < 1e-10);
+    }
+    assert!(Simulation::release(&rig, &frames[..1], &frames).is_err());
+    assert!(Simulation::release(&rig, &[at(f64::NAN); 2], &frames).is_err());
+    let mut spec = pendant();
+    spec.joints[0].lower_deg[2] = 1;
+    assert!(Simulation::release(&Rig::compile(spec)?, &frames, &frames).is_err());
+    let mut spec = pendant();
+    let layer = &mut spec.bodies[1].shapes[0].channels;
+    layer.ragdoll = Response::Ignore;
+    layer.cloth = Response::Block;
+    assert!(Simulation::release(&Rig::compile(spec)?, &frames, &frames).is_err());
+    Ok(())
+}
+
+#[test]
+fn angular_spring_reacts_on_the_carrier_and_contacts_follow_the_fall() -> Result<()> {
+    let pair = Rig::compile(pendant())?;
+    let tilt = Frame {
+        rotation: Spin::from_turn(Vec3::Z * 0.2),
+        ..at(3.)
+    };
+    let mut sim = Simulation::new(&pair, &[at(3.), tilt])?;
+    sim.tension(0, 1, 1., 0.);
+    assert!(sim.bodies[0].spin.2 > 0.);
+    assert!((sim.bodies[0].spin + sim.bodies[1].spin).length() < 1e-10);
+
+    let rig = Rig::compile(ball())?;
+    let mut obstacles = Environment::default();
+    let mut blocker = Simulation::new(&rig, &[at(2.)])?;
+    obstacles.follow(&blocker);
+    let mut free = Simulation::new(&rig, &[at(2.42)])?;
+    free.tick(&[Drive::Free], &obstacles)?;
+    assert!(free.poses().next().unwrap().at.1 > 2.49);
+    for _ in 0..90 {
+        blocker.tick(&[Drive::Free], &Environment::default())?;
+    }
+    assert!(blocker.support(0).is_some());
+    obstacles.follow(&blocker);
+    let mut free = Simulation::new(&rig, &[at(2.42)])?;
+    free.tick(&[Drive::Free], &obstacles)?;
+    assert!(free.poses().next().unwrap().at.1 < 2.42);
+    assert_eq!(free.contact_count(), 0);
+    let mut free = Simulation::new(&rig, &[at(0.71)])?;
+    free.tick(&[Drive::Free], &obstacles)?;
+    assert!(free.poses().next().unwrap().at.1 > 0.74);
+    Ok(())
+}
+
+#[test]
+fn standing_capsules_are_one_way_and_never_count_as_floor() -> Result<()> {
+    let rig = Rig::compile(ball())?;
+    let origin = [1_i64 << 38, 0, -(1_i64 << 38)];
+    let mut court = Environment::default();
+    court.stand(
+        taktvale_compound::Walk {
+            feet: origin,
+            radius: METRE / 4,
+            height: METRE,
+            delta: [0; 3],
+            escape: 0,
+        },
+        origin,
+    )?;
+    let mut sim = Simulation::new(&rig, &[at(1.3)])?;
+    for _ in 0..60 {
+        sim.tick(&[Drive::Free], &court)?;
+    }
+    assert!((sim.poses().next().unwrap().at.1 - 1.25).abs() < 0.001);
+    assert_eq!(sim.contact_count(), 1);
+    assert!(sim.support(0).is_none());
+    Ok(())
+}
+
+#[test]
 fn vertical_cloth_contact_can_swing_away_from_the_floor() -> Result<()> {
     let mut a = pendant();
     let response = &mut a.bodies[1].shapes[0].channels;

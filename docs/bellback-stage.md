@@ -265,11 +265,12 @@ can put another traveler in either role or finish before the shot.
 
 ## Simulate a knockdown
 
-The [Warden physics guide](bellback-dynamics.md) includes a short encounter
-that knocks a traveler down, releases the blade and returns the traveler
-to play. Compare the same mantle in still air and a gale using the two
-clip recipes. The default dusk scene enables these compound bodies.
-Omit `dynamics` to use the original animated knockdown and mantle.
+The [physics guide](bellback-dynamics.md) includes two 60 fps shots.
+Use `collapse` in the built-in fight to see Bellback fall across six
+articulated legs. Use `rise` with the knockdown brief and scene to follow
+the Warden from a fallen pose through the first steps back to the start.
+Compare the same mantle in still air and a gale with the mantle recipe.
+Omit `dynamics` to use the original authored poses.
 
 ## Time a hit and a landing
 

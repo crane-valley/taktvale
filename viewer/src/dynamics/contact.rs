@@ -93,6 +93,7 @@ impl Capsule {
 
     fn placed(self, frame: Frame) -> Collider {
         Collider {
+            standing: false,
             ends: self.ends.map(|p| frame.point(p)),
             radius: self.radius,
             surface: self.surface,
@@ -103,20 +104,23 @@ impl Capsule {
 
 #[derive(Clone, Copy)]
 pub(super) struct Collider {
+    standing: bool,
     ends: [Vec3; 2],
     radius: f64,
     surface: Surface,
     channels: Channels,
 }
 
+fn local_point(p: Point, origin: Point) -> Vec3 {
+    Vec3::from(std::array::from_fn(|i| {
+        (i128::from(p[i]) - i128::from(origin[i])) as f64 / METRE as f64
+    }))
+}
+
 pub(super) fn obstacles(rig: &Rig, pose: &Pose, origin: Point) -> Result<Vec<Collider>> {
     let mut world = World::default();
     world.place("environment", rig, pose)?;
-    let local = |p: Point| {
-        Vec3::from(std::array::from_fn(|i| {
-            (i128::from(p[i]) - i128::from(origin[i])) as f64 / METRE as f64
-        }))
-    };
+    let local = |p| local_point(p, origin);
     let mut out = vec![];
     for s in world.shapes() {
         if s.channels.ragdoll != Response::Block && s.channels.cloth != Response::Block {
@@ -128,6 +132,7 @@ pub(super) fn obstacles(rig: &Rig, pose: &Pose, origin: Point) -> Result<Vec<Col
             _ => return Err(format!("unsupported simulation blocker {}", s.body)),
         };
         out.push(Collider {
+            standing: false,
             ends,
             radius: s.radius as f64 / METRE as f64,
             channels: s.channels,
@@ -168,6 +173,7 @@ fn nearest([a, b]: [Vec3; 2], [c, d]: [Vec3; 2]) -> [Vec3; 2] {
 pub(super) struct Contact {
     a: usize,
     b: Option<usize>,
+    floor: bool,
     point: Vec3,
     normal: Vec3,
     depth: f64,
@@ -251,12 +257,43 @@ fn collide(a: usize, b: Option<usize>, left: Collider, right: Collider) -> Optio
     Some(Contact {
         a,
         b,
+        floor: false,
         point: p - normal * left.radius,
         normal,
         depth: r - d,
         material: left.surface.pair(right.surface),
         approach: 0.,
     })
+}
+
+impl Environment {
+    /// Keep the movement capsule fixed. A falling body cannot push its owner.
+    pub(crate) fn stand(&mut self, walker: taktvale_compound::Walk, origin: Point) -> Result<()> {
+        let capsule = walker.capsule()?;
+        self.blockers.push(Collider {
+            standing: true,
+            ends: [capsule.a, capsule.b].map(|p| local_point(p, origin)),
+            radius: capsule.radius as f64 / METRE as f64,
+            channels: Channels {
+                ragdoll: Response::Block,
+                ..Default::default()
+            },
+            surface: Surface {
+                friction: 0.72,
+                bounce: 0.038,
+            },
+        });
+        Ok(())
+    }
+
+    /// Use the current shapes directly in the shared local court frame.
+    pub fn follow(&mut self, sim: &Simulation) {
+        self.blockers.clear();
+        for body in &sim.bodies {
+            self.blockers
+                .extend(body.shapes.iter().map(|c| c.placed(body.pose)));
+        }
+    }
 }
 
 impl Simulation {
@@ -307,8 +344,15 @@ impl Simulation {
                 }
                 for &wall in &env.blockers {
                     if wall.channels.get(layer) == Response::Block
-                        && let Some(c) = collide(i, None, shape.placed(self.bodies[i].pose), wall)
+                        && let Some(mut c) =
+                            collide(i, None, shape.placed(self.bodies[i].pose), wall)
                     {
+                        // An extended claw can already overlap a player when
+                        // control transfers from animation. Limit the position
+                        // correction per contact to 0.6 m/s across all sweeps.
+                        if wall.standing {
+                            c.depth = c.depth.min(0.6 * super::DT / super::SWEEPS as f64);
+                        }
                         c.solve(self, last);
                     }
                 }
@@ -322,6 +366,7 @@ impl Simulation {
                     Contact {
                         a: i,
                         b: None,
+                        floor: true,
                         point: p,
                         normal: Vec3::Y,
                         depth: env.floor - p.1,
@@ -332,6 +377,14 @@ impl Simulation {
                 }
             }
         }
+    }
+
+    /// Contact with a standing character never emits floor dust.
+    pub(crate) fn support(&self, body: usize) -> Option<Vec3> {
+        self.contacts
+            .iter()
+            .find(|c| c.a == body && c.floor)
+            .map(|c| c.point)
     }
 
     pub fn lowest_point(&self) -> Option<f64> {
