@@ -258,7 +258,7 @@ is supplied separately as 64 lowercase hex characters.
 | 16 | 32 | Digest of the campaign |
 | 48 | 32 | Digest of the scene |
 | 80 | B | Unmodified TVBOOK01 bytes |
-| 80 + B | S | Exact UTF-8 expedition scene JSON |
+| 80 + B | S | Exact UTF-8 expedition scene JSON or a [TVVIEW01 client view](../../docs/cooked-views.md) |
 
 The file must end at 80 + B + S. No paths, gap bytes, external
 references to files or optional executable sections are interpreted.
@@ -267,6 +267,7 @@ checks both ranges and hashes, and verifies the embedded campaign.
 `book part FILE ID book|scene NEW_FILE` publishes a selected range.
 `book atlas` and `atlas-check` accept either file type and use the
 corresponding player arguments. These operations treat the view as opaque.
+An older player requires JSON. A binary view has its own 4 KiB limit.
 The player additionally validates the scene, expedition mode, mission
 extents and landmark bindings. A successful extraction or atlas check
 alone cannot establish that a camera works in the player.

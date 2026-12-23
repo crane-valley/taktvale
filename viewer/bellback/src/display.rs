@@ -328,10 +328,7 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
         &dir.join("save.json"),
         &serde_json::to_vec(&game.take.recording)?,
     )?;
-    publish(
-        &dir.join("scene.json"),
-        &serde_json::to_vec_pretty(&game.scene)?,
-    )?;
+    publish(&dir.join("scene.json"), &game.scene.export()?)?;
     publish(
         &dir.join("wind.json"),
         &serde_json::to_vec_pretty(&game.weather)?,

@@ -26,8 +26,7 @@ pub(super) fn setting(path: Option<&str>) -> Result<Vec<u8>> {
     }
 }
 
-fn validate(book: &Book, data: &[u8]) -> Result<Scene> {
-    let scene = Scene::read(data)?;
+fn validate(book: &Book, scene: Scene) -> Result<Scene> {
     ensure!(scene.expedition, "Expected an expedition scene");
     files::validate(book, &scene.landmarks)?;
     Ok(scene)
@@ -35,7 +34,7 @@ fn validate(book: &Book, data: &[u8]) -> Result<Scene> {
 
 fn decode(bytes: &[u8], id: &str) -> Result<Adventure> {
     let loaded = game::open(bytes, id).map_err(anyhow::Error::msg)?;
-    let scene = validate(&loaded.book, loaded.scene)?;
+    let scene = validate(&loaded.book, crate::scene::cook::in_game(loaded.scene)?)?;
     let info = json!({"format":game::FORMAT,"book":loaded.book.id(),"file_blake3_256":id,
         "book_blake3_256":loaded.product_id,"scene_blake3_256":loaded.scene_id,
         "scene_sha256":crate::digest(loaded.scene),"bytes":bytes.len(),
@@ -72,12 +71,16 @@ pub(super) fn build(first: &str, args: &[String]) -> Result<Value> {
     };
     let (dst, opts) = tail
         .split_first()
-        .context("Use road build OUTLINE NEW.tvg [--scene FILE]")?;
+        .context("Use road build OUTLINE NEW.tvg [--scene FILE | --view FILE ID]")?;
     ensure!(is_game(Path::new(dst)), "Choose a new .tvg file");
-    let scene_path = match opts {
+    let input = match opts {
         [] => None,
-        [flag, file] if flag == "--scene" => Some(file.as_str()),
-        _ => bail!("Use road build OUTLINE or --project SOURCE followed by NEW.tvg [--scene FILE]"),
+        [flag, file, tail @ ..] => {
+            let (input, rest) = crate::scene::cook::Input::parse(flag, file, tail)?;
+            ensure!(rest.is_empty(), "Use only one view");
+            Some(input)
+        }
+        _ => bail!("Expected --scene FILE or --view FILE ID"),
     };
     let data = files::read(
         Path::new(source),
@@ -90,7 +93,13 @@ pub(super) fn build(first: &str, args: &[String]) -> Result<Value> {
     let problem = |error: ProjectError| {
         crate::project::Problem(json!({"file":source,"code":error.code,"pointer":error.field}))
     };
-    let view = setting(scene_path)?;
+    let (scene, view) = match input {
+        None => {
+            let view = setting(None)?;
+            (Scene::read(&view)?, view)
+        }
+        Some(input) => input.read()?,
+    };
     let (source, mut report) = if project {
         let book = Book::read_project(&data).map_err(problem)?;
         let report = super::Progress::new(&book)
@@ -100,7 +109,7 @@ pub(super) fn build(first: &str, args: &[String]) -> Result<Value> {
     } else {
         outline::review(&data).map_err(problem)?
     };
-    validate(&source, &view)?;
+    validate(&source, scene)?;
     if report["ok"] != true {
         return Ok(report);
     }

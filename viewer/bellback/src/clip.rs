@@ -164,7 +164,7 @@ impl Plan {
         }
         let inputs = [
             ("save.json", serde_json::to_vec(&take.recording)?),
-            ("scene.json", serde_json::to_vec_pretty(&scene)?),
+            ("scene.json", scene.export()?),
             ("wind.json", serde_json::to_vec_pretty(&weather)?),
             ("clip.json", serde_json::to_vec_pretty(&request)?),
         ];

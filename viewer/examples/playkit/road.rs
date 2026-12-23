@@ -11,16 +11,18 @@ const PLAYER: &str = "taktvale-bellback";
 const PARTY: &str = "taktvale-party";
 
 fn launcher(resume: bool, authored: bool) -> String {
-    script(resume, authored.then_some(r#""Campaign""#))
+    script(
+        resume,
+        authored.then_some(r#""Campaign""#),
+        "--scene trail.json",
+    )
 }
 
-fn script(resume: bool, source_args: Option<&str>) -> String {
+fn script(resume: bool, source_args: Option<&str>, view: &str) -> String {
     let prefix = if resume { ".." } else { "." };
     let source = if resume { r#" --resume "%~dp0.""# } else { "" };
     let play = if let Some(book) = source_args {
-        format!(
-            "  .\\taktvale-bellback.exe road play {book} \"%out%\" --scene trail.json{source} >nul\r\n"
-        )
+        format!("  .\\taktvale-bellback.exe road play {book} \"%out%\" {view}{source} >nul\r\n")
     } else {
         let route = if resume { "ford,crown" } else { "spark" };
         format!(
@@ -113,7 +115,7 @@ pub(super) fn exercise(dir: &Path, out: &Path, authored: bool) -> Result<()> {
 
 enum Reference<'a> {
     Directory(&'a str),
-    Book(&'a str),
+    Book(&'a str, &'a str),
 }
 
 fn exercise_route(dir: &Path, out: &Path, source: Reference<'_>, route: &[&str]) -> Result<()> {
@@ -122,9 +124,16 @@ fn exercise_route(dir: &Path, out: &Path, source: Reference<'_>, route: &[&str])
         let mut args = vec!["road", op];
         match source {
             Reference::Directory(book) => args.push(book),
-            Reference::Book(id) => args.extend(["--book", binary::GAME, id]),
+            Reference::Book(id, _) => args.extend(["--book", binary::GAME, id]),
         }
         args.extend(options);
+        match source {
+            Reference::Directory(_) => args.extend(["--scene", "trail.json"]),
+            Reference::Book(_, id) => args.extend(["--view", expedition::VIEW, id]),
+        }
+        if op == "drill" && !authored {
+            args.extend(["--orders", "scout.json"]);
+        }
         invoke(dir, PLAYER, &args)
     };
     let first = route[0];
@@ -142,11 +151,7 @@ fn exercise_route(dir: &Path, out: &Path, source: Reference<'_>, route: &[&str])
             .to_owned())
     };
     let drill = path("connected seats")?;
-    let mut args = vec![first, &drill, "--scene", "trail.json"];
-    if !authored {
-        args.extend(["--orders", "scout.json"]);
-    }
-    let crew = player("drill", &args)?;
+    let crew = player("drill", &[first, &drill])?;
     let party = &crew["party"];
     ensure!(
         crew["deliveries"].as_array().is_some_and(|v| v.len() == 1)
@@ -169,29 +174,16 @@ fn exercise_route(dir: &Path, out: &Path, source: Reference<'_>, route: &[&str])
     })?;
     let result = path("resumed delivery")?;
     let control = path("direct rehearsal")?;
-    let cut = player(
-        "practice",
-        &[
-            before,
-            &leg,
-            "--stop",
-            &turn.to_string(),
-            "--scene",
-            "trail.json",
-        ],
-    )?;
+    let cut = player("practice", &[before, &leg, "--stop", &turn.to_string()])?;
     ensure!(cut["board"]["held_at"] == turn, "Missing checkpoint");
-    let saved = player(
-        "practice",
-        &[after, &result, "--resume", &leg, "--scene", "trail.json"],
-    )?;
-    let complete = player("inspect", &["--resume", &result, "--scene", "trail.json"])?;
+    let saved = player("practice", &[after, &result, "--resume", &leg])?;
+    let complete = player("inspect", &["--resume", &result])?;
     let ledger = Path::new(&control).join("progress.json");
     let host = match source {
         Reference::Directory(book) => {
             invoke(dir, PARTY, &["campaign", "run", book, &all, &control])?
         }
-        Reference::Book(id) => {
+        Reference::Book(id, _) => {
             fs::create_dir(&control)?;
             expedition::invoke(
                 dir,

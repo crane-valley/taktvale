@@ -243,10 +243,7 @@ pub(crate) fn write(mut game: Session, a: &str, b: &str, dir: &Path) -> Result<V
         &dir.join("source.json"),
         &serde_json::to_vec(&game.take.recording)?,
     )?;
-    publish(
-        &dir.join("scene.json"),
-        &serde_json::to_vec_pretty(&game.scene)?,
-    )?;
+    publish(&dir.join("scene.json"), &game.scene.export()?)?;
     publish(
         &dir.join("wind.json"),
         &serde_json::to_vec_pretty(&game.weather)?,

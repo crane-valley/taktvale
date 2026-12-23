@@ -1,6 +1,7 @@
 //! A native trail and court player with the editable mission and reference journal.
 use super::*;
 use taktvale_action::frontier::compose;
+pub(super) mod cooked;
 mod field;
 
 const EXE: &str = "taktvale-bellback";
@@ -44,20 +45,25 @@ const LAUNCH: [(&str, &str); 25] = [
     ("Watch Original", "watch"),
 ];
 
-fn script(label: &str, args: &str) -> String {
-    let scene = if label.starts_with("Hike")
+fn preset(label: &str) -> &'static str {
+    if label.starts_with("Hike")
         || matches!(
             label,
             "Journey" | "Field Album" | "Harvest Study" | "Motion" | "Gather"
-        ) {
-        "trail.json"
+        )
+    {
+        "trail"
     } else if matches!(label, "Attack" | "Recoil" | "Escape") {
-        "fighters.json"
+        "fighters"
     } else if matches!(label, "Guardian" | "Sweep" | "Slam") {
-        "guardian.json"
+        "guardian"
     } else {
-        "dusk.json"
-    };
+        "dusk"
+    }
+}
+
+fn script(label: &str, args: &str) -> String {
+    let scene = preset(label);
     let source = if matches!(
         label,
         "Watch Original" | "Counter" | "Harvest Study" | "Escape"
@@ -66,13 +72,17 @@ fn script(label: &str, args: &str) -> String {
     } else {
         "--brief cold-signal.json"
     };
+    command(&format!("--scene {scene}.json {source}"), args)
+}
+
+fn command(input: &str, args: &str) -> String {
     format!(
         concat!(
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\" || exit /b 1\r\n",
-            "set \"RANDOM=\"\r\n.\\taktvale-bellback.exe --scene {} {} {} >nul\r\n",
+            "set \"RANDOM=\"\r\n.\\taktvale-bellback.exe {} {} >nul\r\n",
             "if errorlevel 1 (pause & exit /b 1)\r\n"
         ),
-        scene, source, args
+        input, args
     )
 }
 

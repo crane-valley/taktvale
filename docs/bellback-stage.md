@@ -27,6 +27,10 @@ cargo run --release --locked --example playkit -- --bellback NEW_DIRECTORY
 ```
 
 Use the [kit guide](../viewer/examples/playkit/BELLBACK.md) on Windows.
+For a packaged trip and four [cooked views](cooked-views.md), use
+`--bellback-cooked NEW_DIRECTORY` in place of `--bellback NEW_DIRECTORY`.
+The [cooked kit guide](../viewer/examples/playkit/BELLBACK-COOKED.md)
+includes the export and recook commands.
 For a ready-to-edit attack and its repair, build the optional
 [blade workshop](play-kit.md#blade-workshop).
 The builder tests the extracted brief against the original recording without

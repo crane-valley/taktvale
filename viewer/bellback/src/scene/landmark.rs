@@ -18,7 +18,13 @@ pub struct Target {
 impl TryFrom<String> for Target {
     type Error = &'static str;
     fn try_from(id: String) -> Result<Self, Self::Error> {
-        if !Landmark::valid_id(&id) {
+        Self::from_id(&id)
+    }
+}
+
+impl Target {
+    pub(super) fn from_id(id: &str) -> Result<Self, &'static str> {
+        if !Landmark::valid_id(id) {
             return Err("Invalid landmark focus ID");
         }
         let mut bytes = [0; 28];
@@ -34,7 +40,7 @@ impl From<Target> for String {
 }
 
 impl Target {
-    fn id(&self) -> &str {
+    pub(super) fn id(&self) -> &str {
         std::str::from_utf8(&self.bytes)
             .expect("ASCII landmark ID")
             .trim_end_matches('\0')
