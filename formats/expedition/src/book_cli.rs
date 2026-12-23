@@ -8,7 +8,7 @@ use trip::book::{self, Loaded, MAX_BOOK, patch};
 pub(super) fn schema() -> Value {
     json!({"format":book::FORMAT,"max_bytes":MAX_BOOK,"patch":patch::FORMAT,"max_atlas_bytes":super::atlas::MAX_PAGE,
     "source":["project_file","campaign_directory"],"operations":{
-        "outline":["[new_outline]"],"compose":["outline","[new_project]"],
+        "outline":["[new_outline]"],"valley":["[new_outline]"],"compose":["outline","[new_project]"],"trial":["outline","new_product"],
         "cook":["source","new_file"],"check":["source","file","id","[route]"],
         "recook":["source","base","from","new_file"],
         "inspect":["file","id"],"survey":["file","id"],"export":["file","id","new_project"],
@@ -130,20 +130,44 @@ fn compare(author: &Book, loaded: &Book, plan: Option<&OsString>) -> Result<(u8,
 pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
     let out = match args {
         [op] if op == "schema" => schema(),
-        [op, tail @ ..] if op == "outline" && tail.len() <= 1 => {
+        [op, tail @ ..] if (op == "outline" || op == "valley") && tail.len() <= 1 => {
             let guide = outline::guide()?;
             if let [new] = tail {
-                publish(new, outline::SAMPLE)?;
+                publish(
+                    new,
+                    if op == "valley" {
+                        outline::REEDGLASS
+                    } else {
+                        outline::SAMPLE
+                    },
+                )?;
             }
             guide
         }
-        [op, path, tail @ ..] if op == "compose" && tail.len() <= 1 => {
+        [op, path, tail @ ..]
+            if (op == "compose" && tail.len() <= 1) || (op == "trial" && tail.len() == 1) =>
+        {
             let draft = input(path, outline::MAX_OUTLINE)?;
             let source = match outline::compose(&draft) {
                 Ok(book) => book,
                 Err(e) => return Ok((2, json!({"version":1,"error":e.code,"field":e.field}))),
             };
-            let report = outline::preview(&source)?;
+            let mut report = outline::preview(&source)?;
+            if op == "trial" {
+                // A verified product can reproduce a loss in the atlas and player.
+                // The editable project writer below still requires every path to win.
+                let bytes = book::cook(&source)?;
+                let id = trip::identity(&bytes);
+                let loaded = book::open(&bytes, &id)?;
+                if loaded.book.id() != source.id() {
+                    return Err("campaign_mismatch");
+                }
+                report["file_blake3_256"] = json!(id);
+                report["bytes"] = json!(bytes.len());
+                report["format"] = json!(book::FORMAT);
+                publish(&tail[0], &bytes)?;
+                return Ok((if report["ok"] == true { 0 } else { 3 }, report));
+            }
             if report["ok"] != true {
                 return Ok((3, report));
             }

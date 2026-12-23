@@ -4,8 +4,10 @@ use crate::hunt::{MAX_CYCLE, Pattern, PhasePlan, Shift};
 
 #[cfg(test)]
 mod tests;
+mod valley;
 
 pub const SAMPLE: &[u8] = include_bytes!("../../../examples/saltwind-watch.json");
+pub const REEDGLASS: &[u8] = include_bytes!("../../../examples/reedglass.json");
 pub const MAX_OUTLINE: usize = 16_384;
 const OUTLINE_VERSION: u8 = 1;
 type Built<T> = std::result::Result<T, ProjectError>;
@@ -23,6 +25,8 @@ struct Stop {
     id: String,
     title: String,
     map: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    valley: Option<String>,
     next: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     region: Option<[i32; 3]>,
@@ -54,6 +58,8 @@ struct Outline {
     first_tick: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     depot: Option<Supplies>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    valleys: Option<Vec<valley::Valley>>,
     chapters: Vec<Stop>,
 }
 
@@ -62,7 +68,12 @@ fn catalog() -> Result<Book> {
 }
 
 impl Stop {
-    fn expand(self, base: &Book, i: usize) -> Built<(Chapter, Mission)> {
+    fn expand(
+        self,
+        base: &Book,
+        i: usize,
+        valleys: &[valley::Valley],
+    ) -> Built<(Chapter, Mission)> {
         let err = |code, field: &str| ProjectError::at(code, format!("/chapters/{i}/{field}"));
         let map = base
             .chapter(&self.map)
@@ -74,6 +85,14 @@ impl Stop {
         let mut mission = base.templates[map].clone();
         if let Some(seed) = self.seed {
             mission.land.seed = seed;
+        }
+        if let Some(id) = self.valley {
+            let (j, layout) = valleys
+                .iter()
+                .enumerate()
+                .find(|(_, v)| v.id == id)
+                .ok_or_else(|| err("unknown_valley", "valley"))?;
+            layout.place(&mut mission, j)?;
         }
         let battle = &base.templates[foe];
         mission.ticks = mission.ticks.max(battle.ticks);
@@ -146,10 +165,12 @@ pub fn compose(bytes: &[u8]) -> Built<Book> {
     if base.id() != draft.catalog {
         return Err(ProjectError::at("catalog_mismatch", "/catalog"));
     }
-    let mut chapters = Vec::new();
+    let valleys = draft.valleys.as_deref().unwrap_or_default();
+    valley::check(valleys, &draft.chapters)?;
+    let mut chapters = Vec::with_capacity(draft.chapters.len());
     let mut templates = Vec::new();
     for (i, stop) in draft.chapters.into_iter().enumerate() {
-        let (chapter, mission) = stop.expand(&base, i)?;
+        let (chapter, mission) = stop.expand(&base, i, valleys)?;
         chapters.push(chapter);
         templates.push(mission);
     }
@@ -201,7 +222,7 @@ pub fn schema() -> Value {
             "items":{"enum":["sweep","crash","ripple"]}}}});
     let chapter = json!({"type":"object","additionalProperties":false,
     "required":["id","title","map","next"],"properties":{
-        "id":id,"title":title,"map":preset,"encounter":preset,
+        "id":id,"title":title,"map":preset,"encounter":preset,"valley":id,
         "region":{"type":"array","minItems":3,"maxItems":3,
             "items":{"type":"integer","minimum":i32::MIN,"maximum":i32::MAX}},
         "seed":u32_field,"health":{"type":"integer","minimum":1,"maximum":1000000},
@@ -211,7 +232,7 @@ pub fn schema() -> Value {
     json!({"type":"object","additionalProperties":false,"required":["version","catalog","title","chapters"],
         "properties":{"version":{"const":OUTLINE_VERSION},"catalog":{"type":"string","pattern":"^[a-f0-9]{64}$"},
         "title":title,"first_tick":{"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$"},
-        "depot":stock,"chapters":{"type":"array","minItems":1,"maxItems":MAX_CHAPTERS,"items":chapter}}})
+        "depot":stock,"valleys":valley::schema(&id),"chapters":{"type":"array","minItems":1,"maxItems":MAX_CHAPTERS,"items":chapter}}})
 }
 
 pub fn guide() -> Result<Value> {
@@ -219,15 +240,18 @@ pub fn guide() -> Result<Value> {
     let entries: Vec<_> = base.manifest.chapters.iter().zip(&base.templates).map(|(c,m)| {
         let cycle: Vec<_> = m.boss.moves.iter().map(|a|a.kind).collect();
         json!({"id":c.id,"region":c.anchor.region,"seed":m.land.seed,"chill_ticks":m.chill_ticks,
+            "radius":m.land.radius,"herd":m.land.herd,
             "costs":m.costs,"health":m.boss.health,"cycle":cycle,"ticks":m.ticks})
     }).collect();
     let example: Value = serde_json::from_slice(SAMPLE).map_err(|_| "invalid_campaign_outline")?;
-    if example["catalog"] != base.id() {
+    let custom: Value =
+        serde_json::from_slice(REEDGLASS).map_err(|_| "invalid_campaign_outline")?;
+    if example["catalog"] != base.id() || custom["catalog"] != base.id() {
         return Err("catalog_mismatch");
     }
     Ok(
         json!({"version":OUTLINE_VERSION,"catalog":base.id(),"presets":entries,
-        "campaign_outline":example,"campaign_outline_schema":schema(),"max_outline_bytes":MAX_OUTLINE,
+        "campaign_outline":example,"valley_outline":custom,"campaign_outline_schema":schema(),"max_outline_bytes":MAX_OUTLINE,
         "max_chapters":MAX_CHAPTERS,"max_cycle":MAX_CYCLE}),
     )
 }

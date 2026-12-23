@@ -228,3 +228,36 @@ fn low_tide_binds_before_play_and_preserves_the_journal() -> Result<()> {
     assert_eq!(marked["trace"], plain["trace"]);
     Ok(())
 }
+
+#[test]
+fn reedglass_binds_its_towers_to_both_approaches() -> Result<()> {
+    use taktvale_action::frontier::campaign::outline;
+    let book = outline::compose(outline::REEDGLASS).unwrap();
+    let scene = Scene::read(include_bytes!("../../examples/reedglass.json"))?;
+    assert!(scene.expedition);
+    files::validate(&book, &scene.landmarks)?;
+    for (id, expected) in [
+        ("lanterns", ["glass-mill", "ferry-light"]),
+        ("weir", ["north-watch", "sluice"]),
+        ("haven", ["glass-mill", "ferry-light"]),
+    ] {
+        let index = book
+            .definition()
+            .chapters
+            .iter()
+            .position(|c| c.id == id)
+            .unwrap();
+        let m = &book.templates()[index];
+        let present = scene
+            .landmarks
+            .iter()
+            .filter(|l| l.base(m).is_some())
+            .map(|l| l.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(present, expected);
+    }
+    let mut displaced = scene.landmarks.clone();
+    displaced[0].at = [-29, 14];
+    assert!(files::validate(&book, &displaced).is_err());
+    Ok(())
+}

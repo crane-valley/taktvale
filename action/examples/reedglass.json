@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "catalog": "51741b305625a5ed447771bc80f877dcd49c5b9cfd64a1c41624ba4f3d54a290",
+  "title": "The Reedglass Run",
+  "first_tick": "9007199254740000",
+  "valleys": [
+    {
+      "id": "willow-cut",
+      "river_z": 0,
+      "half_width": 4,
+      "chill_ticks": 36,
+      "hills": [
+        {"at": [-29, 20], "radius": 12, "rise_cm": 230},
+        {"at": [-9, 15], "radius": 11, "rise_cm": 165},
+        {"at": [2, -8], "radius": 13, "rise_cm": 285},
+        {"at": [16, 17], "radius": 13, "rise_cm": 340}
+      ],
+      "props": [
+        {"kind": "maple", "at": [-41, 15]},
+        {"kind": "boulder", "at": [-38, 7]},
+        {"kind": "pine", "at": [-34, 25]},
+        {"kind": "lantern", "at": [-32, 9]},
+        {"kind": "maple", "at": [-26, 4]},
+        {"kind": "boulder", "at": [-22, 12]},
+        {"kind": "pine", "at": [-19, 24]},
+        {"kind": "maple", "at": [-14, 16]},
+        {"kind": "lantern", "at": [-10, 7]},
+        {"kind": "lantern", "at": [-6, 5]},
+        {"kind": "lantern", "at": [-6, -6]},
+        {"kind": "pine", "at": [-7, -14]},
+        {"kind": "boulder", "at": [-2, -17]},
+        {"kind": "maple", "at": [6, -14]},
+        {"kind": "lantern", "at": [10, -6]},
+        {"kind": "maple", "at": [12, 17]},
+        {"kind": "lantern", "at": [15, -13]},
+        {"kind": "pine", "at": [18, -18]},
+        {"kind": "pine", "at": [22, -16]},
+        {"kind": "boulder", "at": [23, -6]}
+      ],
+      "sites": [
+        {"id": "ash", "kind": "timber", "at": [-29, 14]},
+        {"id": "shale", "kind": "stone", "at": [-25, 20]},
+        {"id": "alder", "kind": "timber", "at": [-19, 8]},
+        {"id": "clay", "kind": "stone", "at": [-17, 19]},
+        {"id": "rose", "kind": "berries", "at": [-15, 12]},
+        {"id": "glassworks", "kind": "forge", "at": [-9, 11]},
+        {"id": "shallows", "kind": "post", "at": [-3, 1]},
+        {"id": "windbreak", "kind": "hearth", "at": [1, -11]},
+        {"id": "arch", "kind": "post", "at": [15, -9]},
+        {"id": "fen-court", "kind": "den", "at": [45, -13]},
+        {"id": "jetty", "kind": "beacon", "at": [8, 15]}
+      ],
+      "party": [
+        {"at": [-36, 14], "via": ["ash", "glassworks", "shallows"]},
+        {"at": [-35, 18], "via": ["shale", "glassworks", "shallows"]},
+        {"at": [-36, 10], "via": ["alder", "shallows", "windbreak"]},
+        {"at": [-34, 21], "via": ["clay", "rose", "shallows", "windbreak"]}
+      ],
+      "together": ["arch"]
+    },
+    {
+      "id": "spillway",
+      "river_z": -10,
+      "half_width": 6,
+      "chill_ticks": 40,
+      "costs": {"gear": [3, 2], "fire": [2, 3]},
+      "hills": [
+        {"at": [42, -1], "radius": 13, "rise_cm": 490},
+        {"at": [29, 1], "radius": 13, "rise_cm": 220},
+        {"at": [12, -18], "radius": 7, "rise_cm": 210},
+        {"at": [-3, -24], "radius": 9, "rise_cm": 410},
+        {"at": [-8, 2], "radius": 14, "rise_cm": 670}
+      ],
+      "props": [
+        {"kind": "pine", "at": [53, -1]},
+        {"kind": "pine", "at": [51, 5]},
+        {"kind": "boulder", "at": [43, 10]},
+        {"kind": "lantern", "at": [42, -5]},
+        {"kind": "pine", "at": [36, -5]},
+        {"kind": "maple", "at": [33, 11]},
+        {"kind": "boulder", "at": [30, 0]},
+        {"kind": "maple", "at": [24, 9]},
+        {"kind": "lantern", "at": [19, 5]},
+        {"kind": "lantern", "at": [19, -3]},
+        {"kind": "pine", "at": [15, -21]},
+        {"kind": "lantern", "at": [12, -2]},
+        {"kind": "maple", "at": [8, 5]},
+        {"kind": "maple", "at": [4, -26]},
+        {"kind": "boulder", "at": [-2, -19]},
+        {"kind": "pine", "at": [-8, -28]},
+        {"kind": "lantern", "at": [-10, -20]},
+        {"kind": "maple", "at": [-7, 4]},
+        {"kind": "boulder", "at": [-13, 1]},
+        {"kind": "pine", "at": [-17, -18]}
+      ],
+      "sites": [
+        {"id": "fir", "kind": "timber", "at": [40, 3]},
+        {"id": "mica", "kind": "stone", "at": [36, 6]},
+        {"id": "larch", "kind": "timber", "at": [32, -3]},
+        {"id": "quartz", "kind": "stone", "at": [28, 5]},
+        {"id": "bilberry", "kind": "berries", "at": [23, 1]},
+        {"id": "bell-foundry", "kind": "forge", "at": [15, 2]},
+        {"id": "pontoon", "kind": "post", "at": [12, -10]},
+        {"id": "stone-hut", "kind": "hearth", "at": [1, -22]},
+        {"id": "lookout", "kind": "post", "at": [-12, -24]},
+        {"id": "upper-court", "kind": "den", "at": [-42, -22]},
+        {"id": "reed-light", "kind": "beacon", "at": [-3, 2]}
+      ],
+      "party": [
+        {"at": [47, 1], "via": ["fir", "bell-foundry", "pontoon"]},
+        {"at": [48, 6], "via": ["mica", "bell-foundry", "pontoon"]},
+        {"at": [45, -3], "via": ["larch", "pontoon", "stone-hut"]},
+        {"at": [45, 5], "via": ["quartz", "bilberry", "pontoon", "stone-hut"]}
+      ],
+      "together": ["lookout"]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "lanterns", "title": "Relight the ferry",
+      "map": "spark", "valley": "willow-cut", "seed": 732,
+      "health": 660, "bounty": {"timber": 2, "stone": 2, "berries": 1},
+      "next": ["weir", "haven"]
+    },
+    {
+      "id": "weir", "title": "Ring the spillway bell",
+      "map": "quarry", "valley": "spillway", "seed": 985,
+      "travel_ticks": 720, "health": 1410,
+      "pack": {"timber": 2, "stone": 2, "berries": 1},
+      "shift": {"at_hp": 770, "cycle": ["crash", "sweep", "ripple"]},
+      "next": []
+    },
+    {
+      "id": "haven", "title": "Bring the ferry home",
+      "map": "spark", "valley": "willow-cut", "seed": 732,
+      "encounter": "crown", "travel_ticks": 240, "health": 980,
+      "next": []
+    }
+  ]
+}

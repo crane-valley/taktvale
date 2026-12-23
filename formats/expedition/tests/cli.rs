@@ -278,3 +278,65 @@ fn offline_outline_rehearses_before_writing_a_portable_project() {
     assert_eq!(fs::read(dir.join("plan.json")).unwrap(), data);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn valley_trial_captures_a_lost_crossing_before_the_fixed_project_can_ship() {
+    let dir = std::env::temp_dir().join(format!("tv-valley-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str], code| invoke(&dir, args, code);
+    let guide = run(&["book", "valley", "reed.json"], 0);
+    let mut draft = guide["valley_outline"].clone();
+    assert_eq!(
+        draft,
+        serde_json::from_slice::<Value>(&fs::read(dir.join("reed.json")).unwrap()).unwrap()
+    );
+    draft["valleys"][1]["chill_ticks"] = 30.into();
+    fs::write(dir.join("cold.json"), draft.to_string()).unwrap();
+    run(&["book", "compose", "cold.json", "no.json"], 3);
+    assert!(!dir.join("no.json").exists());
+    let loss = run(&["book", "trial", "cold.json", "cold.tvb"], 3);
+    assert_eq!(loss["ok"], false);
+    let old = loss["file_blake3_256"].as_str().unwrap();
+    let path = "lanterns,weir";
+    let atlas = run(&["book", "atlas", "cold.tvb", old, path, "frozen.html"], 3);
+    assert_eq!(atlas["visits"][1]["stage"], "frozen");
+    assert_eq!(
+        run(&["book", "trial", "reed.json", "cold.tvb"], 2)["error"],
+        "output_exists"
+    );
+    assert_eq!(
+        run(
+            &["book", "atlas-check", "cold.tvb", old, path, "frozen.html"],
+            0
+        )["matches"],
+        true
+    );
+    let ok = run(&["book", "trial", "reed.json", "clear.tvb"], 0);
+    assert_eq!(ok["completed_paths"], 2);
+    run(&["book", "compose", "reed.json", "expanded.json"], 0);
+    let cooked = run(&["book", "cook", "expanded.json", "full.tvb"], 0);
+    assert_eq!(ok["file_blake3_256"], cooked["file_blake3_256"]);
+    assert_eq!(
+        fs::read(dir.join("clear.tvb")).unwrap(),
+        fs::read(dir.join("full.tvb")).unwrap()
+    );
+    assert_ne!(old, ok["file_blake3_256"]);
+    let delivered = run(
+        &[
+            "book",
+            "atlas",
+            "clear.tvb",
+            ok["file_blake3_256"].as_str().unwrap(),
+            path,
+            "won.html",
+        ],
+        0,
+    );
+    assert_eq!(delivered["visits"][1]["stage"], "won");
+    draft["valleys"][0]["party"][1]["via"][0] = "missing".into();
+    fs::write(dir.join("bad.json"), draft.to_string()).unwrap();
+    let bad = run(&["book", "trial", "bad.json", "no.tvb"], 2);
+    assert_eq!(bad["field"], "/valleys/0/party/1/via/0");
+    assert!(!dir.join("no.tvb").exists());
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -14,7 +14,8 @@ sea gate. The [offline tool](../formats/expedition/CAMPAIGN.md#from-an-outline-t
 can make an editable project and a playable book from the same outline.
 
 1. Call `taktvale_frontier_campaign_outline` with `{}`. Keep
-   `campaign_outline`, including its catalog ID. Inspect `presets` for
+   `campaign_outline`, including its catalog ID. [Join the pages](mcp.md)
+   when the response is split. Inspect `presets` for
    terrain, cold, costs, health, attack order and time budgets.
 2. Call `taktvale_frontier_campaign_compose` with
    `{"campaign_outline": ...}`. All three paths finish. Remove
@@ -64,6 +65,58 @@ A new catalog calls for reviewing its presets and repeating the survey.
   back supplies and earns the chapter's `bounty`. Each omitted stock
   defaults to zero. When present, give all three integer counts
   (`timber`, `stone`, `berries`) in 0 through 99.
+
+### Lay out a valley
+
+Take `valley_outline` from the same outline tool and send it back as
+`campaign_outline`. [The Reedglass Run](../action/examples/reedglass.json)
+uses two landscapes for three chapters. After the ferry, the party can
+take the spillway or return to the same landing with a different guardian.
+Each chapter starts a fresh mission. The depot and campaign clock carry
+over. The [trial command](../formats/expedition/CAMPAIGN.md#test-a-valley)
+can reproduce a failed branch on the field atlas.
+
+Add a named entry to `valleys` and refer to it with a chapter's `valley`.
+Use each entry at least once. Keep `map` for its placement, radius, herd,
+seed, clock, recipes and encounter defaults. The layout replaces sites,
+terrain features, spawns and routes, and clears preset input overrides.
+The campaign ID covers the resulting missions. Renaming a layout and
+updating its references preserves that ID.
+
+- Use local integer metres `[x,z]` for every `at`. Both axes run from
+  `-64 * radius` through `64 * (radius + 1) - 1`. Check `presets` for the
+  radius. Keep the 16 m half-extent of the court inside those bounds.
+- Set the river's nominal `river_z` and `half_width` (1–18 m). The channel
+  bends and repeats every 192 m. Add up to 16 hills with a `radius` of
+  2–96 m and a `rise_cm` between −1500 and 2500.
+- Give each site a unique `id`, a `kind` and an `at`. Include one each of
+  `forge`, `hearth`, `den` and `beacon`. Fill the remaining slots up to
+  48 with `timber`, `stone`, `berries` or `post`. Use up to 96 solid props
+  (`pine`, `maple`, `boulder` or `lantern`). Space sites at least 4 m
+  apart and keep props at least 3 m from sites. Every other site and prop
+  must differ from the den by at least 19 m along X or Z.
+- Give each of the four `party` members a clear spawn and a list of site
+  IDs in `via`. Each member follows their own list, then the shared
+  `together` list at their own pace. The two lists can contain up to
+  30 stops per person in total. The compiler appends the den and beacon
+  automatically. Avoid both endpoints in either list.
+- To tune the trip, set `chill_ticks` (15–600) or supply both `costs.gear`
+  and `costs.fire`. Each price is `[timber,stone]` in 0–99 with at least
+  one nonzero amount. These values apply wherever the layout is used.
+
+Try moving the maple at `/valleys/1/props/7/at` to `[26,7]`. The validator
+reports `site_overlap` at that path because it crowds the quartz deposit.
+Restore `[24,9]` and shorten `/valleys/1/chill_ticks` from 40 to 30.
+The weir party freezes on the way back. The ferry branch still finishes.
+These are guided outcomes. Players can take other routes.
+
+The [Reedglass scene](../viewer/bellback/examples/reedglass.json)
+binds four props to the traveler's actions. On `lanterns`, shoot
+`the-ferry` on the way to the trees, `glass` after forging and `willow`
+as the lighthouse lights up above the camp. On `lanterns,weir`, try
+`the-weir`, `crossing`, `waterline` and `first-hit`. Capture the last
+approach to the beacon with `home` on `lanterns,haven`. The two source
+files remain independent. See the [offline commands](../formats/expedition/CAMPAIGN.md#test-a-valley).
 
 ## Make one branch expensive
 
