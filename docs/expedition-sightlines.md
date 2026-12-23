@@ -51,6 +51,10 @@ For a numeric boundary copy the proposed camera to the scene's top-level
 A scene edit can also change the view at other boundaries. Check a few
 nearby frames and the other subjects before accepting it.
 
+For several shots or a moving subject use
+[`sight-check`](shot-checks.md). It can export a new scene when one
+orbit for each shot passes at every requested boundary.
+
 ## Interpreting a report
 
 Each subject gets five probes in meters relative to the den. The low,

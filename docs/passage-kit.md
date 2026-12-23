@@ -198,9 +198,17 @@ Use a fresh PNG name for each shot.
 
 ```powershell
 $id = (Get-Content -Raw StonePort/game.id).Trim()
+& $game --game StonePort/game.tvg $id --route kiln sight-check Source/kiln-sight.json
+if ($LASTEXITCODE) { throw 'Review the shot report' }
 & $game --game StonePort/game.tvg $id --route kiln shot current Crossing.png
 & $game --game StonePort/game.tvg $id --route kiln shot stones Beacon.png
 ```
+
+The first command after loading the ID checks the windmill, four
+travelers and lighthouse without opening a window. Adjust the offsets
+and minimum visible points in `Source/kiln-sight.json`. Use
+`sight-check Source/kiln-sight.json --fit Framed.json` to export a
+new scene after all requested views pass.
 
 To change the light or the cameras, edit `Source/kiln-scene.json`
 and repeat the preview and publish steps with a new port name.

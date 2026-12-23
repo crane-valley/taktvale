@@ -1,4 +1,5 @@
 //! Headless, frame-specific composition checks for the camera used by a shot.
+pub(super) mod check;
 mod mesh;
 mod suggest;
 #[cfg(test)]
@@ -22,6 +23,7 @@ use taktvale_bellback::{
 const MARGIN: f32 = 0.035;
 
 const POINTS: usize = 5;
+const PROBES: [&str; POINTS] = ["low", "mid", "high", "negative_side", "positive_side"];
 
 enum Span {
     Facing(f32),
@@ -134,7 +136,7 @@ enum Coverage<'a> {
 struct Study<'a> {
     game: &'a Session,
     play: &'a Playback,
-    scenery: Scenery,
+    scenery: &'a Scenery,
     actors: Vec<Subject>,
 }
 
@@ -240,13 +242,13 @@ pub(super) fn run(
         game,
         play,
         actors,
-        scenery: scenery(game)?,
+        scenery: &scenery(game)?,
     };
     let (frame, live) = study.frame(image);
     let mut report = json!({
         "version":1, "margin":MARGIN,
         "static_triangles":study.scenery.index.triangles, "activity_triangles":live,
-        "space":"den_relative_m", "probes":["low","mid","high","negative_side","positive_side"], "sampling":"undeformed_cpu_mesh", "subjects":frame,
+        "space":"den_relative_m", "probes":PROBES, "sampling":"undeformed_cpu_mesh", "subjects":frame,
     });
     if let Some(id) = target {
         report["proposal"] = suggest::resolve(&study, image, camera, &frame, id)?;

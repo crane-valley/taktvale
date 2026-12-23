@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "shots": [
+    {
+      "id": "bend",
+      "offsets": [-6, 0, 6],
+      "subjects": [{"id": "mark:hook-mill", "min_clear": 5}]
+    },
+    {
+      "id": "current",
+      "offsets": [-12, 0, 18, 48],
+      "subjects": [
+        {"id": "p1", "min_clear": 4},
+        {"id": "p2", "min_clear": 4},
+        {"id": "p3", "min_clear": 4},
+        {"id": "p4", "min_clear": 4}
+      ]
+    },
+    {
+      "id": "stones",
+      "offsets": [-4, 0, 8],
+      "subjects": [{"id": "mark:chalk-beacon", "min_clear": 5}]
+    }
+  ]
+}
