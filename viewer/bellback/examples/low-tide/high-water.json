@@ -1,0 +1,27 @@
+{
+  "chapter": "lighthouse",
+  "indicators": true,
+  "phases": {
+    "opening": [0, 1],
+    "shifts": [
+      {"at_hp": 1160, "cycle": [2, 0, 1]},
+      {"at_hp": 540, "cycle": [1, 2, 1]}
+    ]
+  },
+  "shots": [
+    {"id": "rising-water", "event": "phase_one", "shift": 96,
+     "camera": {"focus": "guardian", "azimuth": 34, "elevation": 17.5, "distance": 14.2, "height": 1.65, "fov": 45}},
+    {"id": "breakwater", "event": "phase_two", "shift": 79,
+     "camera": {"focus": "guardian", "azimuth": -103, "elevation": 11.5, "distance": 14.2, "height": 1.85, "fov": 47}}
+  ],
+  "clip": {
+    "version": 1,
+    "shot": "rising-water",
+    "anchor": "event",
+    "fps": 20,
+    "frames_before": 8,
+    "frames_after": 48,
+    "arc_degrees": 19,
+    "distance_change_m": 1.6
+  }
+}

@@ -40,11 +40,12 @@ pub fn schema() -> Value {
         json!({"slot":integer(0,3),"tick":integer(0,limit-1),"ticks":integer(1,limit),"input":input_schema()}),
     );
     let mut mission = shape(
-        json!({"format":{"enum":[1,2]},"rules":{"enum":[1,2]},"land":land,"spawn":list(point,4,4),
+        json!({"format":{"enum":[1,2]},"rules":hunt["properties"]["rules"],"land":land,"spawn":list(point,4,4),
         "costs":shape(json!({"gear":cost,"fire":cost})),"chill_ticks":integer(15,600),
         "boss":hunt["properties"]["boss"],"weapons":hunt["properties"]["weapons"],"routes":list(list(name,0,MAX_TASKS),4,4),
         "ticks":integer(1,limit),"controls":list(span,0,MAX_SPANS)}),
     );
+    super::hunt::require_phases(&mut mission);
     let amount = integer(0, 99);
     mission["properties"]["deployment"] = shape(
         json!({"dispatch":{"type":"string","pattern":"^[0-9a-f]{64}$"},

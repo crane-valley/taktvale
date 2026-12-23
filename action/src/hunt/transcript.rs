@@ -21,6 +21,18 @@ pub struct Summary {
     pub first_incoming: Option<u32>,
     pub first_group: Option<u32>,
     pub first_defeat: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<PhaseCount>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct PhaseCount {
+    pub phase: u8,
+    pub first_tick: u32,
+    pub first_round: u32,
+    pub entry_hp: u32,
+    pub first_slot: u32,
+    pub casts_by_slot: [u32; MAX_MOVES],
 }
 pub struct Transcript {
     chain: Sha256,
@@ -43,6 +55,28 @@ impl Transcript {
         let row = &mut self.summary;
         let tick = state.tick - 1;
         row.ticks += 1;
+        if let (Some(rotation), Some(cast)) = (state.boss.rotation, state.boss.cast)
+            && cast.start == tick
+            && cast.index < MAX_MOVES as u32
+        {
+            let phase = rotation.phase;
+            let i = row
+                .phases
+                .iter()
+                .position(|p| p.phase == phase)
+                .unwrap_or_else(|| {
+                    row.phases.push(PhaseCount {
+                        phase,
+                        first_tick: tick,
+                        first_round: state.round,
+                        entry_hp: rotation.entry_hp,
+                        first_slot: cast.index,
+                        casts_by_slot: [0; MAX_MOVES],
+                    });
+                    row.phases.len() - 1
+                });
+            row.phases[i].casts_by_slot[cast.index as usize] += 1;
+        }
         let mut outgoing = 0;
         for hit in &events.strikes {
             if hit.target == ADVERSARY {

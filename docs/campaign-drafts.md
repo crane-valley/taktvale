@@ -46,6 +46,14 @@ Use fresh output paths for each rendering.
 & $p --campaign '../My River' --route wharf,cedars watch mill
 ```
 
+## Change the last encounter
+
+For an alternate finale, use `road new '../High Water' --phases`. Edit the
+lighthouse mission's `boss.phases` to reserve moves for a later attack
+cycle. The [High Water guide](guardian-phases.md) walks through both
+transition shots and a clip. The three files follow the same handoff
+process as the first starter.
+
 ## What the player reads
 
 | Source | Meaning |

@@ -247,11 +247,12 @@ pub fn run(args: &[String]) -> Result<Value> {
         )
     };
     if matches!(op.as_str(), "new" | "check") {
+        let phases = op == "new" && matches!(tail, [flag] if flag == "--phases");
         ensure!(
-            tail.is_empty(),
-            "Use road new NEW_FOLDER or road check FOLDER"
+            tail.is_empty() || phases,
+            "Use road new NEW_FOLDER [--phases] or road check FOLDER"
         );
-        return draft::run(op, Path::new(project));
+        return draft::run(op, Path::new(project), phases);
     }
     let mut rest = tail;
     let mut route = None;
