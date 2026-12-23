@@ -15,14 +15,21 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
         ("bootstrap", [member, group, seed]) => {
             handoff::quorum::bootstrap(root, member, group, world(seed)?)?
         }
-        ("serve", [member, group, a, b, c]) => handoff::quorum::serve(
-            root,
-            member,
-            group,
-            [a.parse()?, b.parse()?, c.parse()?],
-            std::io::stdin().lock(),
-            std::io::stdout().lock(),
-        )?,
+        ("serve", [member, group, a, b, c, options @ ..]) => {
+            let serve = match options {
+                [] => handoff::quorum::serve,
+                [flag] if flag == "--auto-failover" => handoff::quorum::serve_auto,
+                _ => return Err("Expected optional --auto-failover".into()),
+            };
+            serve(
+                root,
+                member,
+                group,
+                [a.parse()?, b.parse()?, c.parse()?],
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+            )?
+        }
         ("inspect", []) => handoff::inspect(root)?,
         ("advance", [writer, tip, until, source @ ..]) => {
             let tape = match source {
@@ -38,7 +45,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1, "confirmed":confirmed})
         }
         ("export", [file]) => handoff::export(root, Path::new(file))?,
-        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, serve DIR MEMBER GROUP A B C, create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
+        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, serve DIR MEMBER GROUP A B C [--auto-failover], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
     };
     out["op"] = json!(op);
     out["ok"] = json!(true);

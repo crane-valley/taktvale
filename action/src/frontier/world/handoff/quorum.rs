@@ -1,12 +1,13 @@
 //! Three independent voters for one bounded, placed expedition.
-//! Only the local supervisor can propose commands. Peers learn from durable prefixes.
+//! Only the local supervisor supplies new game inputs. Recovery uses the same voters.
+mod monitor;
 mod network;
 mod replica;
 mod service;
 #[cfg(test)]
 mod tests;
 
-pub use service::{bootstrap, serve};
+pub use service::{bootstrap, serve, serve_auto};
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};
 use crate::{frontier::Input, party::invalid};

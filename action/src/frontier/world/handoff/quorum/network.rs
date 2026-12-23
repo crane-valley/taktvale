@@ -2,6 +2,7 @@
 //! No voter lock is held across a peer call.
 use super::{
     Member, Result, checksum, invalid,
+    monitor::{Pulse, Watch},
     replica::{Ballot, Chosen, Replica, Round, Vote},
 };
 use crate::party::{address, configure, read_before, read_slice_before};
@@ -18,6 +19,7 @@ use std::{
 };
 
 const WORKERS: usize = 4;
+const PROBE: Duration = Duration::from_millis(200);
 const CONNECT: Duration = Duration::from_millis(750);
 const RPC: Duration = Duration::from_secs(20);
 const REQUEST: usize = 2048;
@@ -36,6 +38,7 @@ struct Message<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Query {
+    Probe,
     Fetch { slots: usize, head: String },
     Refresh,
     Check(String),
@@ -45,13 +48,18 @@ enum Query {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Action {
-    Prepare { parent: String, ballot: Ballot },
+    Prepare {
+        parent: String,
+        ballot: Ballot,
+        takeover: bool,
+    },
     Accept(Vote),
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Reply {
+    Pulse(Pulse),
     Suffix(Vec<Chosen>),
     Current,
     Intent(Action),
@@ -85,6 +93,9 @@ pub(super) struct Network {
     ports: [u16; 3],
     cluster: String,
     replica: Mutex<Replica>,
+    // Serialize all local rounds without blocking peer listeners or holding voter state.
+    pub coordinator: Mutex<()>,
+    pub watch: Option<Mutex<Watch>>,
     intent: Mutex<Option<(Member, String, Action)>>,
 }
 
@@ -110,6 +121,8 @@ impl Network {
             ports,
             cluster: replica.cluster.clone(),
             replica: Mutex::new(replica),
+            coordinator: Mutex::new(()),
+            watch: None,
             intent: Mutex::new(None),
         })
     }
@@ -139,14 +152,30 @@ impl Network {
 
     fn call(&self, peer: Member, query: Query) -> Result<Reply> {
         let addr = address(self.ports[peer as usize]);
-        let mut stream = TcpStream::connect_timeout(&addr.into(), CONNECT)?;
+        let probe = matches!(query, Query::Probe);
+        let (connect, limit, wait) = if probe {
+            (PROBE, REQUEST, PROBE)
+        } else {
+            (CONNECT, RESPONSE, RPC)
+        };
+        let mut stream = TcpStream::connect_timeout(&addr.into(), connect)?;
         configure(&stream)?;
+        if probe {
+            stream.set_write_timeout(Some(PROBE))?;
+        }
         write(&mut stream, &self.message(peer, query), REQUEST)?;
-        let msg: Message<Reply> = read(&mut stream, RESPONSE, RPC)?;
+        let msg: Message<Reply> = read(&mut stream, limit, wait)?;
         if !self.matches(&msg) || msg.from != peer {
             return Err(invalid("wrong_peer"));
         }
         Ok(msg.body)
+    }
+
+    pub fn probe(&self, peer: Member) -> Option<Pulse> {
+        match self.call(peer, Query::Probe) {
+            Ok(Reply::Pulse(pulse)) => Some(pulse),
+            _ => None,
+        }
     }
 
     pub fn pull(&self, peer: Member) -> Result<()> {
@@ -170,8 +199,7 @@ impl Network {
         Ok(())
     }
 
-    // The only coordinator on a server is its serial supervisor. A poll on
-    // the listener carries no accepted value or certificate. Its recipient
+    // A poll on the listener carries no accepted value or certificate. Its recipient
     // retrieves the outstanding work from the configured return route.
     pub fn ask(&self, peer: Member, action: Action) -> Result<Reply> {
         let key = checksum(b"taktvale-region-poll-v1\0", (self.me, peer, &action));
@@ -183,6 +211,7 @@ impl Network {
 
     fn handle(&self, peer: Member, query: Query) -> Result<Reply> {
         match query {
+            Query::Probe => Ok(Reply::Pulse(self.pulse(peer)?)),
             Query::Fetch { slots, head } => Ok(Reply::Suffix(self.local()?.suffix(slots, &head)?)),
             Query::Refresh => {
                 self.pull(peer)?;
@@ -206,7 +235,14 @@ impl Network {
                 }
                 let mut replica = self.local()?;
                 match work {
-                    Action::Prepare { parent, ballot } if ballot.member == peer => {
+                    Action::Prepare {
+                        parent,
+                        ballot,
+                        takeover,
+                    } if ballot.member == peer => {
+                        if takeover && !self.endorse(&replica, peer)? {
+                            return Err(invalid("owner_not_missing"));
+                        }
                         Ok(Reply::Round(replica.prepare(&parent, ballot)?))
                     }
                     Action::Accept(vote) if vote.ballot.member == peer => {
@@ -259,7 +295,7 @@ impl Network {
                     }
                 });
             }
-            supervisor()
+            self.monitor(supervisor)
         })
     }
 }

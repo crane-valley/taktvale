@@ -31,6 +31,10 @@ The original anchor stays fixed. A [three-server experiment](region-quorum.md)
 also moves that expedition between independent processes. Two votes
 confirm each decision. Recovery preserves decisions that received both
 votes before the coordinator stopped. An isolated owner cannot confirm new work alone.
+[Automatic recovery](region-quorum.md#automatic-failover-and-rejoin)
+can replace an unreachable owner through the surviving pair. Returning
+voters replay the missed decisions and can receive the next crossing.
+This covers process loss and partition on one machine with fixed membership.
 Membership changes and authenticated, multi-machine operation remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five

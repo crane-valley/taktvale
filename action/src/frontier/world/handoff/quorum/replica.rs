@@ -260,8 +260,12 @@ impl Replica {
             "cluster":self.cluster, "member":self.record.member, "slots":self.len(),
             "head":self.active.head, "owner":self.active.owner, "writer":self.active.writer,
             "boundary":self.active.tape.expedition().tick, "world":self.active.tape.summary(),
-            "promised":self.record.round.promised, "accepted":self.record.round.accepted.is_some()
+            "promised":self.record.round.promised, "accepted":self.pending()
         })
+    }
+
+    pub fn pending(&self) -> bool {
+        self.record.round.accepted.is_some()
     }
 
     pub fn len(&self) -> usize {
