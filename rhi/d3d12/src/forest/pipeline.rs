@@ -138,6 +138,14 @@ impl TileFilter {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct Prepared {
+    pass: Pass,
+    draw: Option<Draw>,
+    root: ID3D12RootSignature,
+    bindings: Bindings,
+}
+
 impl Pipeline {
     pub(crate) fn new(
         device: &ID3D12Device,
@@ -145,23 +153,20 @@ impl Pipeline {
         output: DXGI_FORMAT,
         tile_anisotropy: u32,
     ) -> Result<Self> {
-        Self::for_scene(
+        Prepared::new(device, pass, output, TileFilter::unbiased(tile_anisotropy))?.build(
             device,
-            pass,
-            output,
-            TileFilter::unbiased(tile_anisotropy),
             false,
             &mut States::Library(&mut Cache::bypass("disabled")),
         )
     }
+}
 
-    pub(super) fn for_scene(
+impl Prepared {
+    pub(super) fn new(
         device: &ID3D12Device,
         pass: Pass,
         output: DXGI_FORMAT,
         tile: TileFilter,
-        split_particles: bool,
-        cache: &mut States<'_>,
     ) -> Result<Self> {
         ensure!(
             (1..=16).contains(&tile.anisotropy),
@@ -180,6 +185,26 @@ impl Pipeline {
             draw.is_some_and(|draw| matches!(draw.vertex, "model" | "moving_model")),
         )
         .with_context(|| format!("{pass:?} root signature"))?;
+        Ok(Self {
+            pass,
+            draw,
+            root,
+            bindings,
+        })
+    }
+
+    pub(super) fn build(
+        self,
+        device: &ID3D12Device,
+        split_particles: bool,
+        cache: &mut States<'_>,
+    ) -> Result<Pipeline> {
+        let Self {
+            pass,
+            draw,
+            root,
+            bindings,
+        } = self;
         let mut remaining_samples = None;
         let state = match draw {
             Some(draw) if pass == Pass::Embers && split_particles => {
@@ -198,7 +223,7 @@ impl Pipeline {
             None => simulate(device, &root, cache),
         }
         .with_context(|| format!("{pass:?} pipeline state"))?;
-        Ok(Self {
+        Ok(Pipeline {
             root,
             state,
             remaining_samples,

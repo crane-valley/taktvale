@@ -126,6 +126,62 @@ players before clearing the directory. An unusable file or a missing PSO
 falls back to ordinary creation. A replacement library includes any earlier
 hits and the newly created states.
 
+### Check pixels after a restart
+
+On one GeForce RTX 4070 Ti (32.0.16.2147), a file created while shader
+groups raced to make their own root signatures could change the ground and
+shadows on the next launch. Every state could still load. In a controlled
+probe with the earlier player, six same-order comparisons matched and
+twelve reordered comparisons differed. The cause inside the driver is
+unknown. A successful [pipeline lookup](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12pipelinelibrary-loadgraphicspipeline)
+checks a descriptor. We also check the resulting image.
+
+Recipe 2 creates one [root signature](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createrootsignature)
+per slot in plan order before building or loading any state. This includes
+the sun filters and optional history. It preserves parallel compilation on a
+miss. A recipe 1 file triggers `invalid` before the library reaches the
+driver. The first successful replacement uses the normal serial repair
+path. No user action is needed. Alternating old and new players on the
+same slot can force repeated repairs.
+
+Build the player and run this check from the source tree with a local
+pack, the Windows SDK and the DXC configuration used for the native build.
+Choose a trusted player and a new output directory in an existing parent.
+
+```powershell
+$manifest = 'viewer/fir-creek/Cargo.toml'
+cargo build --release --locked --manifest-path $manifest --bin taktvale-fir-creek
+cargo run --quiet --locked --release --manifest-path $manifest --example pipeline_replay -- $Fir $Pack .\restart-full full standard 2
+```
+
+The arguments after the folder select `full` or `lean`, one of `standard`,
+`split`, `history` and `history-split`, and a thread limit from 1 to 6.
+The tool launches three short offscreen processes. Each records the same
+1280 × 720 crossing at ticks 146–148, with the checked-in scene and effects.
+A private `LOCALAPPDATA` isolates their application cache. The OS and
+driver caches stay in place. Keep the private folder local.
+
+The clip command exposes the source, worker count, hits and total in
+`last_frame.pipeline_cache` on stdout. These counters stay outside
+`creek.json`. The check requires a bypass, a miss and a complete hit in
+that order. It matches capture metadata, decodes the PNGs and verifies
+their RGBA digests. Inspect `report.json` for the three pairwise pixel
+counts and peak channel differences per tick. Even one differing code
+value fails the check. A missing mode, unsupported cache or partial hit
+fails before comparison. The per-process logs and captures remain for
+inspection.
+
+The release build on that adapter with pack directory digest
+`4fce786aff66…` passed all eight combinations of quality, history and
+particle blending with two builders. Full also passed three more standard
+runs with one, two and three builders and one split-history run with one
+builder. All 12 sets matched exactly across the three processes. In a
+separate profile, a Full file from the recipe 1 player triggered zero
+hits and a rewrite. The next process loaded all 22 states, with the same
+three images as the cache-disabled player. The two dedicated hardware
+library tests also passed. This check covers one driver, a short camera
+path and offscreen output. It does not measure startup speed.
+
 ### Startup measurements
 
 #### Reusing a library before parallel creation

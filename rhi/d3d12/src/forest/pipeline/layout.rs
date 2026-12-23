@@ -13,6 +13,7 @@ const fn r(space: u32, register: u32) -> Register {
     Register { space, register }
 }
 
+#[derive(Clone)]
 pub(crate) struct Bindings {
     pub(crate) camera: Option<u32>,
     pub(crate) material: Option<u32>,
