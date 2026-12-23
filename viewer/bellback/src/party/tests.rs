@@ -7,6 +7,7 @@ fn sample() -> Result<Take> {
 }
 fn job(role: Role, mode: Mode, prefix: Recording) -> Job {
     Job {
+        listen: None,
         role,
         mode,
         prefix,

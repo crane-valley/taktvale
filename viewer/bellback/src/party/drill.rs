@@ -42,6 +42,7 @@ impl Drill {
 
     fn job(&mut self, role: Role, path: &Path) -> Result<Job> {
         Ok(Job {
+            listen: None,
             role,
             mode: self.plans[role.seat()]
                 .take()

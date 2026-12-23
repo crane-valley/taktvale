@@ -38,6 +38,10 @@ Supply the plan again on resuming. Its original input numbers still
 apply. For example, an interruption at boundary 9 leaves six of the
 sample's orders. Check `submitted` to see how many were actually used.
 
+For a provisioned game, [sail from a settlement](passage-kit.md#sail-together)
+with `road passage`. Guests discover the host by voyage folder and slot.
+Only the host publishes the return to the village.
+
 ## Independent processes
 
 The transport is for trusted **IPv4 loopback on one computer**.

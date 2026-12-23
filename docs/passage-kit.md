@@ -18,6 +18,80 @@ open a numbered guide map in a browser, then run the matching
 straight to the returned village. The kit includes up to four guides
 in the order of the routes in the plan.
 
+## Sail together
+
+Use the same folder on **one trusted PC**. The expedition and village
+each use IPv4 loopback. Keep the ports local. There is no remote sign-in
+or ownership protection.
+
+1. Run `Crew 1.cmd` for the grove or `Crew 2.cmd` for the cliff. Each
+   number matches a guide map. Choose the total crew size, including
+   the host. The host plays the first traveler.
+2. Once the host is listening, run `Sailor 2.cmd` on the same machine.
+   For a larger group open the other invited seats in order. Each seat
+   gets a window. Only one has keyboard focus. Use **G** to let the
+   guide take over. The network keeps ticking in the background.
+3. The trip starts when all invited seats arrive. A session covers
+   one chapter. Start the same Crew launcher and guests again to sail
+   the next leg or resume a held chapter. You can change the number
+   of seats or continue alone with Start. All three entry points use
+   `Voyage`. A different route must agree with the completed chapters
+   and any active leg.
+4. At the end of the route, the host checks the return and opens the
+   shared village. Once it opens, start the Sailor launchers again to
+   join as builders. Return later through Host or the Crew launcher.
+
+The host waits up to two minutes for the initial party. The guide fills
+unassigned seats and covers a disconnected guest. Reopen the same Sailor
+after the host detects the departure. It verifies the missing inputs.
+Do not close the host to restart a guest.
+
+### Headless crew
+
+The commands below need no window. A drill starts four local participants
+with independent records. It checks their inputs, saves and final
+receipts. The same route can be reused for each leg.
+
+```powershell
+$game = '.\taktvale-bellback.exe'
+& $game road passage --port Port Convoy --status
+& $game road passage --port Port Convoy --drill ferry,cliff --until 59
+& $game road passage --port Port Convoy --drill ferry,cliff
+& $game road passage --port Port Convoy --drill ferry,cliff
+```
+
+For independent processes, start the host in one terminal and run the
+other two commands in a second terminal. Wait for the host's
+`listening` event before starting the guest. `--status` reads the last
+closed campaign and current invitation. It also works on a fresh path
+without creating a save.
+
+```powershell
+.\taktvale-bellback.exe road passage --port Port Pair --host ferry 2 --guide --until 59 --fast
+.\taktvale-bellback.exe road passage --port Port Pair --status
+.\taktvale-bellback.exe road passage --port Port Pair --join 1 --guide
+```
+
+- The CLI counts the host as seat 0. Guest slots start at 1. Each side
+  can use a window, `--guide` or `--orders FILE` with that seat's inputs.
+  A drill accepts up to four distinct `--orders FILE` pairs. A seat
+  plan ends with `"finish": "party"`.
+- Give `--host` or `--drill` the next chapter or a comma-separated
+  route from the first chapter. Both run one leg per invocation.
+  A host needs a seat count from 2 to 4. Put an optional `--until N`
+  after the controls. Guests inherit the host's stop unless they choose
+  an earlier one. Only a headless host takes the final `--fast` flag.
+- The host opens a temporary local port. The invitation binds the
+  exact game file, last campaign head and held checkpoint. The host
+  keeps a file lock while serving. A stale invitation alone cannot
+  admit a guest. A lobby describes the starting point, even for a late
+  guest. Check `party.joined` for the actual boundary.
+- Each guest writes a separate `Guest-*` folder in the current trip.
+  Its `home` stays null. Only the host closes the shared trip and can
+  publish cargo. Check `party.traffic` for dropped seats, replacement
+  inputs and final receipts. A guide or an absent seat can still earn
+  rewards. Use a drill when all four must confirm the run.
+
 ## Build at home
 
 With either Copper Wake ending, try building a cabin from the pier's
@@ -38,9 +112,34 @@ aim and press **N**. Use **H** to check recipes and Escape to close.
 For a shared village on one PC, exit Start and use `Host.cmd`. It
 shares the main voyage. Once the village opens, run `Builder 2.cmd`,
 `Builder 3.cmd` and `Builder 4.cmd` for local clients as needed.
-The host owns storage. The expedition itself uses one local player
-and three scripted allies. Only the village uses the local server at
-`127.0.0.1:42730`. Use a trusted machine.
+The host owns storage. Start and Host use one traveler and three
+scripted allies for any remaining chapters. Choose a Crew launcher
+for a shared departure. The village listens on `127.0.0.1:42730`.
+
+### Rebuild the pier from a saved ending
+
+The standard Copper Wake kit includes two more projects and a camera
+plan. Close the village player first. After Guide 2 has returned,
+the following PowerShell commands build a lodge and three fires in
+new folders, then photograph the result. Use fresh output names.
+
+```powershell
+function Add-VillageProject($world, $file, $destination) {
+    $plan = .\taktvale-camp.exe extend $world $file | ConvertFrom-Json
+    if ($LASTEXITCODE) { throw "Review $file against $world" }
+    .\taktvale-camp.exe extend $world $file --publish $plan.preview_id $destination
+    if ($LASTEXITCODE) { throw 'Check the preview and choose a new destination' }
+}
+Add-VillageProject 'Guide 2/Home/Village' Source/quay-lodge.json Lodge
+Add-VillageProject Lodge Source/quay-fires.json Feast
+.\taktvale-alder.exe --fps 30 --light dusk --clean saved Feast Album Source/quay.json
+.\taktvale-alder.exe --fps 30 --light dusk resume Feast
+```
+
+Try the same lodge on Guide 1. Its pier runs out of stone before the
+first extra fire. Inspect the shortage on stderr. The preview leaves
+the original stock unchanged. Custom kits can supply their own
+extension files and use the same commands.
 
 ## Try a change
 
@@ -65,7 +164,7 @@ and route. See `passage` in `kit.json`.
 .\taktvale-alder.exe --fps 30 --light dusk resume MyVoyage/Home/Village
 ```
 
-Without `--guide`, passage opens an interactive expedition on Windows
+Without control flags, passage opens an interactive expedition on Windows
 until you finish. It then returns a JSON receipt. The launchers run the
 village player after this step. For a short D3D12 validation, replace
 `--guide` with `--tour`. Both flags take a comma-separated route from
@@ -78,7 +177,7 @@ requests exit with code 2.
 - Keep the full save folder. It contains a frozen `Quay`, numbered
   `Trips`, a campaign ID and eventually `Home`. The newest trip with a
   close marker must verify. A partial trip without one is skipped.
-- Only one session may sail from this folder at once. Departure uses a
+- Only one host or solo session can sail from this folder at once. Departure uses a
   private copy of the template. The template and any separately hosted
   copy can continue to exist independently.
 - Passage replays the completed route, stages the village with its

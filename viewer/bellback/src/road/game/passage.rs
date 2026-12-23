@@ -1,10 +1,12 @@
 //! An independent local voyage. The frozen quay serializes its players.
 //! Only a complete, replayed route publishes a playable village.
+pub(super) mod boarding;
+
 use super::{
     Adventure, Book, files,
     journeys::{local, restore},
 };
-use crate::road::{Road, Tour, practice};
+use crate::road::{Road, Tour, party::Connection, practice};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -50,6 +52,19 @@ fn publish(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+fn manifest(save: &Path, id: &[u8]) -> Result<()> {
+    ensure!(
+        local(save)?.is_some_and(|m| m.is_dir()),
+        "Expected a voyage folder"
+    );
+    check(save, "campaign.id", id)?;
+    ensure!(
+        local(&save.join("Trips"))?.is_some_and(|m| m.is_dir()),
+        "Missing journeys"
+    );
+    Ok(())
+}
+
 fn start(book: &Book, seed: &Path, save: &Path) -> Result<Store> {
     let contract = book
         .definition()
@@ -57,9 +72,7 @@ fn start(book: &Book, seed: &Path, save: &Path) -> Result<Store> {
         .as_ref()
         .context("Provision the game before sailing")?;
     let id = book.id().as_bytes();
-    if let Some(meta) = local(save)? {
-        ensure!(meta.is_dir(), "Expected a voyage folder");
-    } else {
+    if local(save)?.is_none() {
         let parent = save.parent().context("Expected a new voyage folder")?;
         let dir = stage(parent)?;
         let quay = Store::import(seed, &dir.join("Quay"))?;
@@ -72,11 +85,7 @@ fn start(book: &Book, seed: &Path, save: &Path) -> Result<Store> {
         files::write(&dir, "campaign.id", id)?;
         publish(&dir, save)?;
     }
-    check(save, "campaign.id", id)?;
-    ensure!(
-        local(&save.join("Trips"))?.is_some_and(|m| m.is_dir()),
-        "Missing journeys"
-    );
+    manifest(save, id)?;
     let quay = Store::open(&save.join("Quay")).context("Open one voyage at a time")?;
     ensure!(
         quay.tip() == contract.tip,
@@ -151,7 +160,9 @@ fn drive(
 pub(in crate::road) fn run(file: &Path, args: &[String]) -> Result<Value> {
     if file == Path::new("--port") {
         let [port, save, tail @ ..] = args else {
-            bail!("Use road passage --port FOLDER SAVE [--guide|--tour ROUTE [--stop BOUNDARY]]")
+            bail!(
+                "Use road passage --port FOLDER SAVE [--host CHAPTER SEATS|--join SLOT|--drill CHAPTER|--status|--guide|--tour ROUTE [--stop BOUNDARY]]"
+            )
         };
         let dir = Path::new(port);
         let id = String::from_utf8(files::read(&dir.join("game.id"), 64)?)?;
@@ -163,8 +174,7 @@ pub(in crate::road) fn run(file: &Path, args: &[String]) -> Result<Value> {
             tail,
         );
     }
-    const USAGE: &str =
-        "Use road passage GAME ID SEED.tvc SAVE [--guide|--tour ROUTE [--stop BOUNDARY]]";
+    const USAGE: &str = "Use road passage GAME ID SEED.tvc SAVE [--host CHAPTER SEATS|--join SLOT|--drill CHAPTER|--status|--guide|--tour ROUTE [--stop BOUNDARY]]";
     let [id, seed, dst, options @ ..] = args else {
         bail!(USAGE)
     };
@@ -178,26 +188,99 @@ pub(in crate::road) fn run(file: &Path, args: &[String]) -> Result<Value> {
     play(file, id, Path::new(seed), dst, options)
 }
 
+// A launcher may name the whole route every time. Play exactly one leg,
+// and only advance past chapters actually delivered along that route.
+fn next_leg<'a>(route: &'a str, book: &Book, road: &Road<'_>) -> Result<&'a str> {
+    if !route.contains(',') {
+        return Ok(route);
+    }
+    let tour = Tour::read(route, None)?;
+    let legs = &tour.legs;
+    let chapters = &book.definition().chapters;
+    let mut current = &chapters[0];
+    ensure!(
+        current.id == legs[0],
+        "Start the route at the first chapter"
+    );
+    for id in &legs[1..] {
+        ensure!(
+            current.next.iter().any(|s| s == *id),
+            "Unreachable leg in crew route"
+        );
+        current = chapters
+            .iter()
+            .find(|c| c.id == *id)
+            .context("Unknown chapter")?;
+    }
+    let delivered = road.status["deliveries"]
+        .as_array()
+        .context("Missing campaign receipts")?;
+    ensure!(
+        delivered.len() < legs.len()
+            && delivered
+                .iter()
+                .zip(legs)
+                .all(|(d, id)| d["chapter"].as_str() == Some(*id)),
+        "Choose a route that continues the delivered chapters"
+    );
+    Ok(legs[delivered.len()])
+}
+
+enum Mode<'a> {
+    Solo(bool, Option<Tour<'a>>),
+    Host {
+        chapter: &'a str,
+        seats: &'a str,
+        options: &'a [String],
+    },
+    Drill {
+        chapter: &'a str,
+        options: &'a [String],
+    },
+}
+
 fn play(file: &Path, id: &str, seed: &Path, dst: &str, options: &[String]) -> Result<Value> {
-    const USAGE: &str = "Use --guide or --tour with a route and optionally --stop BOUNDARY";
     ensure!(
         !dst.is_empty() && !dst.starts_with("--"),
         "Expected a save folder"
     );
-    let (headless, tour) = match options {
-        [] => (false, None),
+    let Adventure { book, scene, info } = super::open(file, id)?;
+    let save = Path::new(dst);
+    let mode = match options {
+        [flag] if flag == "--status" => {
+            return boarding::visit(&book, scene, info, save, None);
+        }
+        [flag, seat, rest @ ..] if flag == "--join" => {
+            return boarding::visit(&book, scene, info, save, Some((seat, rest)));
+        }
+        [flag, chapter, seats, rest @ ..] if flag == "--host" => {
+            ensure!(
+                matches!(seats.as_str(), "2" | "3" | "4"),
+                "Host two to four seats"
+            );
+            Mode::Host {
+                chapter,
+                seats,
+                options: rest,
+            }
+        }
+        [flag, chapter, rest @ ..] if flag == "--drill" => Mode::Drill {
+            chapter,
+            options: rest,
+        },
+        [] => Mode::Solo(false, None),
         [flag, route, rest @ ..] if flag == "--guide" || flag == "--tour" => {
             let stop = match rest {
                 [] => None,
                 [key, n] if key == "--stop" => Some(n.parse()?),
-                _ => bail!(USAGE),
+                _ => bail!("Expected an optional --stop BOUNDARY"),
             };
-            (flag == "--guide", Some(Tour::read(route, stop)?))
+            Mode::Solo(flag == "--guide", Some(Tour::read(route, stop)?))
         }
-        _ => bail!(USAGE),
+        _ => bail!(
+            "Use --status, --host CHAPTER SEATS, --join SLOT, --drill CHAPTER or --guide|--tour ROUTE"
+        ),
     };
-    let Adventure { book, scene, info } = super::open(file, id)?;
-    let save = Path::new(dst);
     let quay = start(&book, seed, save)?;
     let (mut road, next) = restore(&save.join("Trips"), &book)?;
     let mut report = road.report();
@@ -207,7 +290,28 @@ fn play(file: &Path, id: &str, seed: &Path, dst: &str, options: &[String]) -> Re
             "Missing the final journey"
         );
         let out = next.context("Archive this set of journeys")?;
-        report = drive(&book, scene, road, &out, headless, tour)?;
+        report = match mode {
+            Mode::Solo(headless, tour) => drive(&book, scene, road, &out, headless, tour)?,
+            Mode::Host {
+                chapter,
+                seats,
+                options,
+            } => {
+                let chapter = next_leg(chapter, &book, &road)?;
+                let listen = boarding::announce(id, &out, &road, chapter, seats.parse()?)?;
+                Connection::Socket {
+                    op: "host",
+                    port: "0",
+                    number: seats,
+                    listen: Some(listen),
+                }
+                .run(road, chapter, scene, &out, options)?
+            }
+            Mode::Drill { chapter, options } => {
+                let chapter = next_leg(chapter, &book, &road)?;
+                Connection::Drill.run(road, chapter, scene, &out, options)?
+            }
+        };
         report["journey"] = json!(out);
         road = files::open(&book, None, Some(&out))?;
     }
