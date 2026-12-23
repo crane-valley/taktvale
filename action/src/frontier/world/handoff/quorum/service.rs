@@ -3,10 +3,12 @@ use super::{
     network::{Action, Network, Reply},
     replica::{Ballot, Chosen, Replica, Round, Vote},
 };
+use crate::party::address;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Write},
+    net::TcpListener,
     path::Path,
     time::Duration,
 };
@@ -227,7 +229,15 @@ pub fn serve(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    serve_member(dir, member, group, ports, input, output, Mode::Manual)
+    serve_with(
+        dir,
+        member,
+        group,
+        ports,
+        ServeOptions::default(),
+        input,
+        output,
+    )
 }
 
 /// Serve with automatic quorum takeover and catch-up on all three members.
@@ -239,13 +249,18 @@ pub fn serve_auto(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    serve_member(dir, member, group, ports, input, output, Mode::Automatic)
-}
-
-enum Mode<'a> {
-    Manual,
-    Automatic,
-    Routed(u16, &'a str),
+    serve_with(
+        dir,
+        member,
+        group,
+        ports,
+        ServeOptions {
+            auto_failover: true,
+            ..Default::default()
+        },
+        input,
+        output,
+    )
 }
 
 /// Enable a separate trusted loopback endpoint for the regional client.
@@ -258,48 +273,58 @@ pub fn serve_routed(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    let (port, cluster) = endpoint;
-    if port == 0 || ports.contains(&port) {
-        return Err(invalid("invalid_client_port"));
-    }
-    serve_member(
-        dir,
-        member,
-        group,
-        ports,
-        input,
-        output,
-        Mode::Routed(port, cluster),
-    )
+    let options = ServeOptions {
+        auto_failover: true,
+        client: Some(endpoint),
+        tls: None,
+    };
+    serve_with(dir, member, group, ports, options, input, output)
 }
 
-fn serve_member(
+/// The client port is available only with automatic failover. An identity
+/// directory selects mutual TLS for every listener and outgoing RPC.
+#[derive(Default)]
+pub struct ServeOptions<'a> {
+    pub auto_failover: bool,
+    pub client: Option<(u16, &'a str)>,
+    pub tls: Option<&'a Path>,
+}
+
+/// Start both endpoints under one transport policy, including recovery traffic.
+pub fn serve_with(
     dir: &Path,
     member: &str,
     group: &str,
     ports: [u16; 3],
+    options: ServeOptions<'_>,
     input: impl BufRead,
     output: impl Write,
-    mode: Mode<'_>,
 ) -> Result<Value> {
     let member = Member::parse(member)?;
     let replica = Replica::open(dir, member, group)?;
-    let mut node = Network::new(member, ports, replica)?;
-    if !matches!(mode, Mode::Manual) {
-        node.watch = Some(Default::default());
-    }
-    if let Mode::Routed(port, cluster) = mode {
-        if node.local()?.cluster != cluster {
+    if let Some((port, cluster)) = options.client {
+        if !options.auto_failover || port == 0 || ports.contains(&port) {
+            return Err(invalid("invalid_client_port"));
+        }
+        if replica.cluster != cluster {
             return Err(invalid("wrong_cluster"));
         }
+    }
+    let mut node = Network::open(member, ports, replica, options.tls)?;
+    let voter = TcpListener::bind(address(ports[member as usize]))?;
+    if options.auto_failover {
+        node.watch = Some(Default::default());
+    }
+    if let Some((port, _)) = options.client {
         // The private control path can wait 20 seconds. Routed clients
         // need time to try another witness within one dispatch.
         node.peer_wait = Duration::from_secs(1);
-        return node.listen(|| {
-            node.listen_at(port, Network::client_request, || {
+        let client = TcpListener::bind(address(port))?;
+        return node.listen(voter, || {
+            node.listen_at(client, Network::client_request, || {
                 node.supervise(input, output)
             })
         });
     }
-    node.listen(|| node.supervise(input, output))
+    node.listen(voter, || node.supervise(input, output))
 }

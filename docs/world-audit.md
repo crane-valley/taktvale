@@ -39,7 +39,9 @@ file. The client follows the owner and retries a pending input across
 ownership claims. The first game decision after the supplied head
 determines whether the retry can succeed. This covers process loss and
 partition on one machine with fixed membership.
-Membership changes and authenticated, multi-machine operation remain open.
+[Mutual TLS](region-transport.md) binds voters and input clients to
+the cluster. Upgrading the local voter record preserves world history.
+Membership changes and operation across separate machines remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five
 residents, loads and collision support on a separate cell grid. Two

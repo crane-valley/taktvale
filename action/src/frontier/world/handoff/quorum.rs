@@ -7,9 +7,11 @@ mod route;
 mod service;
 #[cfg(test)]
 mod tests;
+mod transport;
 
 pub use route::client::RegionClient;
-pub use service::{bootstrap, serve, serve_auto, serve_routed};
+pub use service::{ServeOptions, bootstrap, serve, serve_auto, serve_routed, serve_with};
+pub use transport::provision_tls;
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};
 use crate::{frontier::Input, party::invalid};
@@ -18,6 +20,13 @@ use std::io::Result;
 
 const MAX_SLOTS: usize = 4096;
 const MAX_BATCH: u32 = 4096;
+
+fn digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

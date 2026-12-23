@@ -1,0 +1,155 @@
+//! Offline provisioning for one bounded cluster. The issuer key never goes on disk.
+use super::{Member, Result, invalid};
+use crate::publication;
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose,
+};
+use rustls::{
+    client::verify_server_name,
+    crypto::aws_lc_rs::sign::any_supported_type,
+    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+    server::ParsedCertificate,
+    sign::CertifiedKey,
+};
+use std::{fs, io::Write, path::Path};
+use time::{Duration, OffsetDateTime};
+use zeroize::Zeroizing;
+
+const KEY: &str = "region-key.pk8";
+const CERT: &str = "identity.der";
+const ROOT: &str = "authority.der";
+const LABELS: [&str; 5] = ["a", "b", "c", "client-1", "client-2"];
+const VOTERS: [Member; 3] = [Member::A, Member::B, Member::C];
+
+pub(super) struct Names(Vec<ServerName<'static>>);
+
+impl Names {
+    pub fn new(cluster: &str) -> Result<Self> {
+        if !super::super::digest(cluster) {
+            return Err(invalid("invalid_cluster"));
+        }
+        let (left, right) = cluster.split_at(32);
+        LABELS
+            .iter()
+            .map(|label| {
+                ServerName::try_from(format!("{label}.{left}.{right}.region.invalid"))
+                    .map_err(|_| invalid("invalid_region_name"))
+            })
+            .collect::<Result<_>>()
+            .map(Self)
+    }
+
+    pub fn voter(&self, member: Member) -> ServerName<'static> {
+        self.0[member as usize].clone()
+    }
+
+    // Called only on a chain-verified leaf. An ambiguous SAN must never give
+    // a single process two voter identities or access to both listeners.
+    pub fn role(&self, leaf: &CertificateDer<'_>) -> Result<Option<Member>> {
+        let parsed = ParsedCertificate::try_from(leaf).map_err(|_| invalid("invalid_identity"))?;
+        let mut roles = self
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| verify_server_name(&parsed, name).is_ok());
+        let Some((index, _)) = roles.next() else {
+            return Err(invalid("wrong_region_identity"));
+        };
+        if roles.next().is_some() {
+            return Err(invalid("ambiguous_region_identity"));
+        }
+        Ok(VOTERS.get(index).copied())
+    }
+}
+
+fn directory(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(dir)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(dir)
+}
+
+fn publish(path: &Path, data: &[u8]) -> Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
+}
+
+pub(super) fn provision(dir: &Path, cluster: &str) -> Result<()> {
+    provision_at(dir, cluster, OffsetDateTime::now_utc())
+}
+
+pub(super) fn provision_at(dir: &Path, cluster: &str, now: OffsetDateTime) -> Result<()> {
+    let names = Names::new(cluster)?;
+    let mut ca = CertificateParams::default();
+    ca.distinguished_name
+        .push(DnType::CommonName, "Taktvale regional issuer");
+    ca.not_before = now - Duration::minutes(5);
+    ca.not_after = now + Duration::days(90);
+    ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+    let generation_error = |_| invalid("identity_generation_failed");
+    let issuer_key = Zeroizing::new(KeyPair::generate().map_err(generation_error)?);
+    let root = ca.self_signed(&*issuer_key).map_err(generation_error)?;
+    let issuer = Issuer::new(ca, &*issuer_key);
+
+    directory(dir)?;
+    for (index, (label, name)) in LABELS.iter().zip(names.0).enumerate() {
+        let mut params =
+            CertificateParams::new(vec![name.to_str().into_owned()]).map_err(generation_error)?;
+        params.distinguished_name.push(DnType::CommonName, *label);
+        params.not_before = now - Duration::minutes(5);
+        params.not_after = now + Duration::days(90);
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params
+            .extended_key_usages
+            .push(ExtendedKeyUsagePurpose::ClientAuth);
+        if index < VOTERS.len() {
+            params
+                .extended_key_usages
+                .push(ExtendedKeyUsagePurpose::ServerAuth);
+        }
+        let key = Zeroizing::new(KeyPair::generate().map_err(generation_error)?);
+        let cert = params.signed_by(&*key, &issuer).map_err(generation_error)?;
+        let identity = dir.join(label);
+        directory(&identity)?;
+        publish(&identity.join(ROOT), root.der().as_ref())?;
+        publish(&identity.join(CERT), cert.der().as_ref())?;
+        publish(&identity.join(KEY), key.serialized_der())?;
+    }
+    Ok(())
+}
+
+pub(super) fn read(dir: &Path) -> Result<(CertificateDer<'static>, CertifiedKey)> {
+    let dir = publication::directory(dir)?;
+    let key_path = dir.join(KEY);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&dir, &key_path] {
+            if fs::symlink_metadata(path)?.permissions().mode() & 0o077 != 0 {
+                return Err(invalid("private_region_identity_required"));
+            }
+        }
+    }
+    let root = publication::read(&dir.join(ROOT), 4096)?.into();
+    let leaf = publication::read(&dir.join(CERT), 4096)?.into();
+    let bytes = Zeroizing::new(publication::read(&key_path, 4096)?);
+    let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(bytes.as_slice()));
+    let key = any_supported_type(&der).map_err(|_| invalid("invalid_region_key"))?;
+    let cert = CertifiedKey::new(vec![leaf], key);
+    cert.keys_match()
+        .map_err(|_| invalid("region_key_mismatch"))?;
+    Ok((root, cert))
+}

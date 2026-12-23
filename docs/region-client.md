@@ -7,12 +7,15 @@ own the party. A step still carries the four players' inputs together.
 This path is for the placed Emberford expedition. It does not replace
 the separate [seat protocol](emberford-party.md).
 
-Use a trusted machine. Each child listens on two IPv4 loopback ports,
+Use [mutual TLS](region-transport.md) to authenticate both endpoints
+and encrypt the traffic. Each child listens on two IPv4 loopback ports,
 one for peers and one for clients. A client port accepts game inputs
-and exposes the full save. The build, member, protocol and cluster
-checks catch routing mistakes. Anyone able to reach these ports is
-inside the trust boundary. The cluster ID is public metadata. There is
-no authentication or protection from a malicious local process.
+and exposes the full save. The cluster ID is public metadata.
+
+The commands below demonstrate the original plaintext mode on a
+trusted machine. Anyone able to reach a port is inside its trust
+boundary. The build, member, protocol and cluster checks only catch
+routing mistakes. A TLS-upgraded voter refuses this mode.
 
 ## Start the group
 
@@ -93,7 +96,7 @@ sync a voter or restart a process.
 ## Inspect or stop a watch
 
 Send `{"op":"status"}` to a watch. The response shows the child PID,
-the generation and its last observed head, owner, decision count and
+the generation and its last observed transport, head, owner, decision count and
 [monitor](region-quorum.md#automatic-failover-and-rejoin). The initial
 generation is 1. A running child may still be catching up. Compare
 `voter.observed.head` with the surviving pair. The watch samples the
@@ -136,7 +139,7 @@ for machine startup and supervision beyond the parent lifetime.
 Per-command [client sequence numbers](https://raft.github.io/raft.pdf)
 are an alternative for independently queued actions. This experiment
 uses the existing decision history and one four-seat action per input
-position. It needs no new disk format, persistent client counter or
+position. Retry needs no separate disk format, persistent client counter or
 central proxy. Scanning the bounded history on retry and opening short
 TCP connections have costs. Revisit both before log compaction or
 continuous high-rate streaming.

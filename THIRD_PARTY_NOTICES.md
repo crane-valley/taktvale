@@ -22,19 +22,23 @@ Each independent Cargo root has a lockfile that identifies exact package version
 - Development tools include [verification](tools/check/Cargo.lock), [local assets](tools/assets/Cargo.lock), [collision replay](tools/collision-lab/Cargo.lock), [forest compatibility](tools/forest-compat/Cargo.lock), [offline shaders](tools/forest-shaders/Cargo.lock) and [strike authoring](tools/strikes/Cargo.lock).
 - Rendering and players include the [viewer](viewer/Cargo.lock), [D3D12](rhi/d3d12/Cargo.lock), [mesh codec](viewer/mesh-codec/Cargo.lock), [Alder Reach](viewer/alder-reach/Cargo.lock), [Bellback](viewer/bellback/Cargo.lock), [Fir Creek](viewer/fir-creek/Cargo.lock), [Ridgewater](viewer/ridgewater/Cargo.lock) and [Timber Crossing](viewer/timber-crossing/Cargo.lock).
 
-Together these lockfiles contain 250 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action, compound collision and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+Together these lockfiles contain 290 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action, compound collision and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
 | Apache-2.0 | ab_glyph, ab_glyph_rasterizer, blake3, codespan-reporting, constant_time_eq, gethostname, owned_ttf_parser, spirv, winit |
 | Apache-2.0 AND MIT | dpi |
 | MIT AND Unicode-3.0 | unicode-ident |
-| ISC | libloading |
+| ISC | libloading, rustls-webpki, untrusted |
+| Apache-2.0 AND ISC | aws-lc-rs, ring |
+| Apache-2.0 AND ISC AND MIT AND BSD-3-Clause | aws-lc-sys |
 | CC0-1.0 | hexf-parse |
 | Zlib | foldhash, zlib-rs |
-| BSD-3-Clause | zstd-safe |
+| BSD-3-Clause | subtle, zstd-safe |
 | BSD-3-Clause AND BSD-2-Clause | zstd-sys |
 | MIT | All other external packages in these lockfiles |
+
+The optional [regional transport](docs/region-transport.md) uses rustls and rcgen with AWS-LC. For a distribution with `region-tls`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
 
 The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sys 2.2.0 with bundled [Zstandard 1.6.0](https://github.com/facebook/zstd/tree/v1.6.0). The kit builder checks the wrapper licenses and both bundled BSD texts before distribution.
 

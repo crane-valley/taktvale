@@ -1,10 +1,11 @@
-use super::super::{MAX_SLOTS, replica::Chosen};
-use super::{Answer, Call, Change, Frame, Member, Position, REQUEST, RESPONSE, Request, network};
-use crate::party::{address, configure, invalid};
+use super::super::{MAX_SLOTS, digest, replica::Chosen, transport::Transport};
+use super::{Answer, Call, Change, Frame, Member, Position, REQUEST, RESPONSE, Request};
+use crate::party::{address, invalid};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Result, Write},
     net::TcpStream,
+    path::Path,
     thread,
     time::{Duration, Instant},
 };
@@ -25,13 +26,7 @@ pub struct RegionClient {
     last: Option<Member>,
     observed: Option<Position>,
     switches: u64,
-}
-
-fn digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    transport: Transport,
 }
 
 fn remaining(end: Instant) -> Result<Duration> {
@@ -52,20 +47,25 @@ impl RegionClient {
             last: None,
             observed: None,
             switches: 0,
+            transport: Transport::Loopback,
         })
+    }
+
+    /// Require mutual TLS for discovery, dispatch and retries across all routes.
+    pub fn authenticated(cluster: &str, ports: [u16; 3], identity: &Path) -> Result<Self> {
+        let mut client = Self::new(cluster, ports)?;
+        client.transport = Transport::load(identity, cluster, None)?;
+        Ok(client)
     }
 
     fn call(&self, member: Member, body: Call, end: Instant) -> Result<Answer> {
         let address = address(self.ports[member as usize]);
-        let mut stream = TcpStream::connect_timeout(&address.into(), PROBE.min(remaining(end)?))?;
-        configure(&stream)?;
-        stream.set_write_timeout(Some(PROBE.min(remaining(end)?)))?;
-        network::write(
-            &mut stream,
-            &Frame::new(&self.cluster, member, body),
-            REQUEST,
-        )?;
-        let reply: Frame<Answer> = network::read(&mut stream, RESPONSE, remaining(end)?)?;
+        let tcp = TcpStream::connect_timeout(&address.into(), PROBE.min(remaining(end)?))?;
+        let mut stream = self
+            .transport
+            .connect(tcp, member, end.min(Instant::now() + PROBE))?;
+        stream.request(&Frame::new(&self.cluster, member, body), REQUEST, end)?;
+        let reply: Frame<Answer> = stream.read(RESPONSE)?;
         if !reply.matches(&self.cluster, member) {
             return Err(invalid("wrong_endpoint"));
         }
@@ -170,7 +170,8 @@ impl RegionClient {
                         self.last = Some(member);
                         result["route"] = json!({
                             "member":member, "port":self.ports[member as usize],
-                            "switches":self.switches, "attempts":attempts
+                            "switches":self.switches, "attempts":attempts,
+                            "transport":self.transport.name()
                         });
                         return Ok(result);
                     }
