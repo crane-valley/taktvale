@@ -230,3 +230,51 @@ fn update_a_campaign_without_publishing_a_mismatch_or_clobbering_a_save() {
     run(&["book", "inspect", "first.tvb", id, "extra"], 2);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn offline_outline_rehearses_before_writing_a_portable_project() {
+    let dir = std::env::temp_dir().join(format!("tv-outline-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str], code| invoke(&dir, args, code);
+    let guide = run(&["book", "outline", "plan.json"], 0);
+    let data = fs::read(dir.join("plan.json")).unwrap();
+    let mut plan: Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(plan, guide["campaign_outline"]);
+    assert_eq!(
+        run(&["book", "outline", "plan.json"], 2)["error"],
+        "output_exists"
+    );
+    let report = run(&["book", "compose", "plan.json", "game.json"], 0);
+    assert_eq!(report["completed_paths"], 3);
+    assert_eq!(report, run(&["book", "compose", "plan.json"], 0));
+    assert_eq!(
+        run(&["book", "compose", "plan.json", "game.json"], 2)["error"],
+        "output_exists"
+    );
+    let cooked = run(&["book", "cook", "game.json", "game.tvb"], 0);
+    assert_eq!(report["campaign"], cooked["campaign"]);
+    let play = run(
+        &[
+            "book",
+            "run",
+            "game.tvb",
+            cooked["file_blake3_256"].as_str().unwrap(),
+            "sound,crags,narrows",
+        ],
+        0,
+    );
+    assert_eq!(play["complete"], true);
+    assert_eq!(play["world_tick"], report["paths"][2]["world_tick"]);
+    plan["chapters"][4]["pack"]["timber"] = 0.into();
+    let edited = dir.join("draft.json");
+    fs::write(&edited, plan.to_string()).unwrap();
+    let fail = run(&["book", "compose", "draft.json", "unready.json"], 3);
+    assert_eq!(fail["paths"][2]["issue"]["outline_pointer"], "/chapters/4");
+    plan["chapters"][4]["health"] = 50.into();
+    fs::write(&edited, plan.to_string()).unwrap();
+    let limit = run(&["book", "compose", "draft.json", "unready.json"], 2);
+    assert_eq!(limit["field"], "/chapters/4/shift/at_hp");
+    assert!(!dir.join("unready.json").exists());
+    assert_eq!(fs::read(dir.join("plan.json")).unwrap(), data);
+    fs::remove_dir_all(dir).unwrap();
+}

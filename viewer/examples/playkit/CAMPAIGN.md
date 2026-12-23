@@ -122,6 +122,41 @@ current attack intact. A large hit can skip a phase and its shot.
 Match the first `cycle` to the camera or change its `shift` in
 `scene.json` to follow a different move.
 
+## Build a campaign from five short chapters
+
+Binary kits include the offline authoring tool. In a clean directory
+beside this kit, write the Saltwind Watch outline and try its three paths.
+
+```powershell
+$tool = '.\taktvale-expedition.exe'
+New-Item -ItemType Directory ../Saltwind
+& $tool book outline ../Saltwind/plan.json
+& $tool book compose ../Saltwind/plan.json
+```
+
+Edit `plan.json` with a coding agent or text editor. Keep the catalog
+ID. Try changing the last chapter's `shift.cycle` to
+`["ripple","crash","sweep"]`. Run the last command again. Check
+`completed_paths`, the depot at each ending and the four players'
+rewards. On failure read `paths[].issue.outline_pointer` and the
+missing supplies. Keep the pack of two timber for the sea gate.
+
+```powershell
+& $tool book compose ../Saltwind/plan.json ../Saltwind/project.json
+if ($LASTEXITCODE) { throw "Check the failed route or input" }
+$book = & $tool book cook ../Saltwind/project.json ../Saltwind/game.tvb | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check the edited project" }
+$watch = @('--book', '../Saltwind/game.tvb', $book.file_blake3_256)
+.\taktvale-bellback.exe road inspect @watch --scene trail.json
+if ($LASTEXITCODE) { throw "Check the scene and terrain bindings" }
+.\taktvale-bellback.exe road play @watch ../Saltwind/FirstTrip --scene trail.json
+```
+
+Keep each revision in a fresh folder. Use the standard expedition scene
+or a compatible scene. A customized kit may bind landmarks to other
+regions. The expanded project includes the missions and can be edited
+independently of the outline.
+
 ## Edit a copy
 
 For a binary kit, keep `campaign.tvb` and its ID with the original saves.

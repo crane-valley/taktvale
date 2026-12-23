@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 77);
+    assert_eq!(tools.len(), 79);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1704,6 +1704,78 @@ fn a_verified_escape_is_identical_over_the_cli_and_mcp() {
         c.call("frontier_evade", invalid)["error"]["code"],
         "replay_diverged"
     );
+}
+
+#[test]
+fn campaign_outline_can_explain_a_failed_hike_and_publish_a_fixed_project() {
+    let root = Root::new("outline");
+    let mut c = root.client(&[]);
+    let mut call = |name: &str, args: Value| {
+        let result = c.call(name, args);
+        if result["page"].is_object() {
+            serde_json::from_str(&reassemble(&mut c, result).1).unwrap()
+        } else {
+            result
+        }
+    };
+    let cli = |args: &[&str], data: &[u8], code| {
+        let mut flags = vec!["--read-only", "frontier", "campaign"];
+        flags.extend_from_slice(args);
+        invoke(&flags, data, code)
+    };
+    let guide = call("frontier_campaign_outline", json!({}));
+    assert_eq!(guide, cli(&["outline"], &[], 0));
+    let outline = &guide["campaign_outline"];
+    assert_eq!(outline["catalog"], guide["catalog"]);
+    let mut broken = outline.clone();
+    broken["chapters"][4]
+        .as_object_mut()
+        .unwrap()
+        .remove("pack");
+    let failure = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":broken,"detail":"project"}),
+    );
+    assert_eq!(
+        failure,
+        cli(&["compose", "project"], broken.to_string().as_bytes(), 3)
+    );
+    assert!(failure.get("campaign_project").is_none());
+    assert_eq!(failure["completed_paths"], 2);
+    let issue = &failure["paths"][2]["issue"];
+    assert_eq!(issue["outline_pointer"], "/chapters/4");
+    assert_eq!(issue["remaining"]["missing"]["timber"], 2);
+    assert_eq!(issue["stage"], "frozen");
+    let mut full = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":outline,"detail":"project"}),
+    );
+    let project = full
+        .as_object_mut()
+        .unwrap()
+        .remove("campaign_project")
+        .unwrap();
+    assert_eq!(full, cli(&["compose"], outline.to_string().as_bytes(), 0));
+    assert_eq!(full["completed_paths"], 3);
+    let check = call(
+        "frontier_campaign_check",
+        json!({"campaign_project":project}),
+    );
+    assert_eq!(full["campaign"], check["campaign"]);
+    assert_eq!(full["paths"], check["paths"]);
+    let mut stale = outline.clone();
+    stale["catalog"] = json!("0".repeat(64));
+    let err = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":stale}),
+    );
+    assert_eq!(err["error"]["code"], "catalog_mismatch");
+    assert_eq!(err["error"]["field"], "/catalog");
+    let err = call(
+        "frontier_campaign_compose",
+        json!({"campaign_outline":outline,"detail":"file"}),
+    );
+    assert_eq!(err["error"]["code"], "usage");
 }
 
 #[test]

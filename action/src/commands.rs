@@ -25,6 +25,7 @@ impl Field {
             Text("route") => {
                 json!({"type":"string","maxLength":199,"pattern":"^[a-z0-9-]{1,24}(,[a-z0-9-]{1,24}){0,7}$"})
             }
+            Text("detail") => json!({"type":"string","enum":["project"]}),
             Text("variant") => json!({"type":"string","enum":["hearth","frostbank","cedar"]}),
             Text("first_tick") => {
                 json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","default":"0","description":"Unsigned 64-bit decimal first input tick. The final boundary must fit."})
@@ -66,6 +67,7 @@ impl Field {
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
                  "properties":{"expected":{"$ref":"#/$defs/crossing"},"observed":{"$ref":"#/$defs/crossing"}}})
             }
+            Document("campaign_outline") => taktvale_action::frontier::campaign::outline::schema(),
             Document("campaign_project") => scenario::frontier::campaign::schema(),
             Document("expedition") => scenario::frontier::save_schema(),
             Document("placement") => scenario::frontier::world::placement_schema(),
@@ -295,6 +297,18 @@ const COMMANDS: &[Command] = &[
         "Read survival rules, inputs and route limits.",
         &[],
         &[],
+    ),
+    command(
+        "frontier campaign outline",
+        "Get a compact branching adventure, its schema and the available terrain and encounter presets.",
+        &[],
+        &[],
+    ),
+    command(
+        "frontier campaign compose",
+        "Test a campaign outline on every path. Set detail to project to include the complete editable project when all paths succeed.",
+        &[Document("campaign_outline"), Text("detail")],
+        &["detail"],
     ),
     command(
         "frontier campaign sample",

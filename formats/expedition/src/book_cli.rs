@@ -1,13 +1,14 @@
 use super::{MAX_BYTES, Mission, OsStr, Path, Result, Value, input, json, publish, trip};
 use std::ffi::OsString;
 use taktvale_action::frontier::campaign::{
-    Book, MAX_MANIFEST, MAX_PROGRESS, MAX_PROJECT_BYTES, Manifest, Progress,
+    Book, MAX_MANIFEST, MAX_PROGRESS, MAX_PROJECT_BYTES, Manifest, Progress, outline,
 };
 use trip::book::{self, Loaded, MAX_BOOK, patch};
 
 pub(super) fn schema() -> Value {
     json!({"format":book::FORMAT,"max_bytes":MAX_BOOK,"patch":patch::FORMAT,
     "source":["project_file","campaign_directory"],"operations":{
+        "outline":["[new_outline]"],"compose":["outline","[new_project]"],
         "cook":["source","new_file"],"check":["source","file","id","[route]"],
         "recook":["source","base","from","new_file"],
         "inspect":["file","id"],"survey":["file","id"],"export":["file","id","new_project"],
@@ -127,6 +128,33 @@ fn compare(author: &Book, loaded: &Book, plan: Option<&OsString>) -> Result<(u8,
 pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
     let out = match args {
         [op] if op == "schema" => schema(),
+        [op, tail @ ..] if op == "outline" && tail.len() <= 1 => {
+            let guide = outline::guide()?;
+            if let [new] = tail {
+                publish(new, outline::SAMPLE)?;
+            }
+            guide
+        }
+        [op, path, tail @ ..] if op == "compose" && tail.len() <= 1 => {
+            let draft = input(path, outline::MAX_OUTLINE)?;
+            let source = match outline::compose(&draft) {
+                Ok(book) => book,
+                Err(e) => return Ok((2, json!({"version":1,"error":e.code,"field":e.field}))),
+            };
+            let report = outline::preview(&source)?;
+            if report["ok"] != true {
+                return Ok((3, report));
+            }
+            if let [new] = tail {
+                let bytes =
+                    serde_json::to_vec_pretty(&source.project()).map_err(|_| "project_encode")?;
+                if bytes.len() > MAX_PROJECT_BYTES {
+                    return Err("input_limit");
+                }
+                publish(new, &bytes)?;
+            }
+            report
+        }
         [op, path, new] if op == "cook" => {
             let bytes = book::cook(&source(path)?)?;
             let loaded = book::open(&bytes, &trip::identity(&bytes))?;

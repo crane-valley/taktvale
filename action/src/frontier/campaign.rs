@@ -1,5 +1,6 @@
 //! Branching expeditions share a depot and a world clock. Each departure is
 //! a regular placed mission, so party hosts need no campaign-specific turns.
+pub mod outline;
 mod progress;
 mod route;
 pub mod sample;

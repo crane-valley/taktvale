@@ -28,7 +28,7 @@ pub struct ProjectError {
 }
 
 impl ProjectError {
-    fn at(code: &'static str, field: impl Into<String>) -> Self {
+    pub(super) fn at(code: &'static str, field: impl Into<String>) -> Self {
         Self {
             code,
             field: field.into(),

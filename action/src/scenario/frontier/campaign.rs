@@ -4,7 +4,7 @@ use taktvale_action::frontier::{
     MAX_BYTES,
     campaign::{
         Book, MAX_CHAPTERS, MAX_MANIFEST, MAX_PROJECT_BYTES, Manifest, PROJECT_VERSION, Progress,
-        VERSION, sample,
+        VERSION, outline, sample,
     },
 };
 
@@ -41,6 +41,14 @@ pub fn schema() -> Value {
     )
 }
 
+fn project_fault(e: taktvale_action::frontier::campaign::ProjectError) -> Fault {
+    if e.field.is_empty() {
+        Fault::new(e.code)
+    } else {
+        Fault::at(e.code, &e.field)
+    }
+}
+
 pub(super) fn request(args: &[String], input: impl Read) -> Result<(u8, Value), Fault> {
     match args {
         [op] if op == "schema" => Ok((
@@ -52,6 +60,19 @@ pub(super) fn request(args: &[String], input: impl Read) -> Result<(u8, Value), 
                 "max_mcp_frame_bytes":crate::mcp::MAX_FRAME
             }),
         )),
+        [op] if op == "outline" => Ok((0, outline::guide().map_err(Fault::new)?)),
+        [op, rest @ ..] if op == "compose" && (rest.is_empty() || rest == ["project"]) => {
+            let input = crate::read_input(input, outline::MAX_OUTLINE as u64)?;
+            let book = outline::compose(&input).map_err(project_fault)?;
+            let mut report = outline::preview(&book).map_err(Fault::new)?;
+            if report["ok"] != true {
+                return Ok((3, report));
+            }
+            if !rest.is_empty() {
+                report["campaign_project"] = book.project();
+            }
+            Ok((0, report))
+        }
         [op] if op == "sample" => {
             let book = Manifest::read(sample::MANIFEST)
                 .and_then(|m| m.bind(sample::templates()?))
@@ -63,13 +84,7 @@ pub(super) fn request(args: &[String], input: impl Read) -> Result<(u8, Value), 
         }
         [op, rest @ ..] if op == "check" && rest.len() <= 1 => {
             let data = crate::read_input(input, MAX_PROJECT_BYTES as u64)?;
-            let book = Book::read_project(&data).map_err(|e| {
-                if e.field.is_empty() {
-                    Fault::new(e.code)
-                } else {
-                    Fault::at(e.code, &e.field)
-                }
-            })?;
+            let book = Book::read_project(&data).map_err(project_fault)?;
             let progress = Progress::new(&book);
             let report = if let [route] = rest {
                 let mut run = progress.rehearse(route).map_err(Fault::new)?;
