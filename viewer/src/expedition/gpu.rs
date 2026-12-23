@@ -12,6 +12,7 @@ pub(crate) mod panel;
 #[cfg(feature = "fir-creek")]
 pub(crate) mod timing;
 mod water;
+mod window;
 #[cfg(feature = "fir-creek")]
 pub(crate) mod woodland;
 pub const SOURCE: &str = concat!(

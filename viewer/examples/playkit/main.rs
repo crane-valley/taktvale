@@ -1,4 +1,5 @@
 //! Prepare and exercise a native kit from a trusted source tree and local Cargo cache.
+mod alder;
 mod bellback;
 mod creek;
 mod crossing;
@@ -34,7 +35,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -116,6 +117,7 @@ fn programs(
     let creek = [("viewer", &["taktvale-3d"][..])];
     let native_creek = [("viewer/fir-creek", &["taktvale-fir-creek"][..])];
     let field_camera = [("viewer/ridgewater", &["taktvale-ridgewater"][..])];
+    let village = [("viewer/alder-reach", &["taktvale-alder"][..])];
     let timber = [("viewer/timber-crossing", &["taktvale-crossing"][..])];
     let bellback = [("viewer/bellback", &["taktvale-bellback"][..])];
     let trip = [
@@ -128,6 +130,7 @@ fn programs(
         Some(creek::Backend::Native) => &native_creek[..],
         Some(creek::Backend::Reference) => &creek[..],
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
+        None if matches!(product, Product::Alder(_)) => &village[..],
         None if matches!(product, Product::Crossing) => &timber[..],
         None if matches!(product, Product::Expedition(_)) => &trip[..],
         None if matches!(product, Product::Road(_)) => &road[..],
@@ -253,6 +256,7 @@ enum Product {
     Expedition(expedition::Source),
     Workshop,
     Crossing,
+    Alder(Option<alder::Source>),
     Ridgewater,
     Valley(Assets, bool),
     Forest(PathBuf, creek::Backend),
@@ -266,6 +270,7 @@ impl Product {
                 | Self::Road(_)
                 | Self::Expedition(_)
                 | Self::Workshop
+                | Self::Alder(_)
                 | Self::Crossing
                 | Self::Ridgewater
                 | Self::Forest(_, creek::Backend::Native)
@@ -287,6 +292,24 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         let source = expedition::Source::new(kind, input.into(), id, scene.into())?;
         return Ok((Path::new(dir), Product::Expedition(source)));
     }
+    if let [flag, brief, key, cameras, dir] = args
+        && flag == "--settlement"
+        && key == "--cameras"
+    {
+        ensure!(
+            ![brief, cameras, dir]
+                .iter()
+                .any(|s| s.is_empty() || s.to_string_lossy().starts_with("--")),
+            "{USAGE}"
+        );
+        return Ok((
+            Path::new(dir),
+            Product::Alder(Some(alder::Source {
+                brief: brief.into(),
+                cameras: cameras.into(),
+            })),
+        ));
+    }
     if let [flag, project, scene_flag, scene, dir] = args
         && flag == "--campaign"
         && scene_flag == "--scene"
@@ -306,7 +329,8 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         ));
     }
     if let [flag, dir] = args
-        && (flag == "--timber-crossing"
+        && (flag == "--alder-reach"
+            || flag == "--timber-crossing"
             || flag == "--ridgewater"
             || flag == "--beacon-road"
             || flag == "--bellback"
@@ -318,7 +342,9 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         );
         return Ok((
             Path::new(dir),
-            if flag == "--beacon-road" {
+            if flag == "--alder-reach" {
+                Product::Alder(None)
+            } else if flag == "--beacon-road" {
                 Product::Road(None)
             } else if flag == "--bellback" {
                 Product::Bellback
@@ -355,6 +381,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         "taktvale-viewer" => manifest.parent(),
         "taktvale-ridgewater"
         | "taktvale-fir-creek"
+        | "taktvale-alder"
         | "taktvale-crossing"
         | "taktvale-bellback" => manifest.parent().and_then(Path::parent),
         _ => None,
@@ -362,6 +389,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     .context("Missing project root")?;
     let (mesh, studio, woodland) = match &product {
         Product::Ridgewater
+        | Product::Alder(_)
         | Product::Crossing
         | Product::Bellback
         | Product::Workshop
@@ -400,6 +428,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let native = product.native();
     let workshop = matches!(product, Product::Workshop);
     let bellback = workshop || matches!(product, Product::Bellback);
+    let settlement = matches!(product, Product::Alder(_));
     let crossing = matches!(product, Product::Crossing);
     let camera = matches!(product, Product::Ridgewater);
     let road = matches!(product, Product::Road(_));
@@ -416,6 +445,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         Product::Road(None) => manifest["beacon_road"] = road::install(root, &stage)?,
         Product::Road(Some(source)) => manifest["campaign"] = source.install(root, &stage)?,
         Product::Ridgewater => manifest["ridgewater"] = ridgewater::install(root, &stage)?,
+        Product::Alder(source) => manifest["alder_reach"] = alder::install(root, &stage, source)?,
         Product::Crossing => manifest["timber_crossing"] = crossing::install(root, &stage)?,
         Product::Valley(assets, _) => {
             manifest["mesh"] = payload::install(root, &stage, assets, studio)?
@@ -454,6 +484,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         "bellback-workshop"
     } else if bellback {
         "bellback"
+    } else if settlement {
+        "alder-reach"
     } else if crossing {
         "timber-crossing"
     } else if camera {
@@ -488,6 +520,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         if workshop {
             workshop::exercise(&installed, out)?;
         }
+    } else if settlement {
+        alder::exercise(&installed)?;
     } else if crossing {
         crossing::exercise(&installed, out)?;
     } else if camera {

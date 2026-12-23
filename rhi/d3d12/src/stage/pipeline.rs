@@ -1,7 +1,7 @@
 //! Pipeline state for the native procedural stage.
 use super::{
     HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS,
-    SCENE_VS, SUN_VS, Sampling, VALLEY_PS,
+    SCENE_VS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling, VALLEY_PS,
 };
 use anyhow::{Context, Result, ensure};
 use std::{mem::ManuallyDrop, slice};
@@ -38,16 +38,28 @@ impl Pipeline {
             ),
             "Unsupported stage sRGB target format {format:?}"
         );
-        let root = root(device)?;
+        let settlement = shading == super::Shading::Settlement;
+        let root = root(device, settlement)?;
         let colour = if sampling == Sampling::Single {
             format
         } else {
             PHOTO
         };
-        let depth = graphics(device, &root, Pass::Sun, format, 1)?;
+        let depth = graphics(
+            device,
+            &root,
+            if settlement {
+                Pass::SettlementSun
+            } else {
+                Pass::Sun
+            },
+            format,
+            1,
+        )?;
         let scene_pass = match shading {
             super::Shading::Linear => Pass::Scene,
             super::Shading::Painted => Pass::Painted,
+            super::Shading::Settlement => Pass::Settlement,
             super::Shading::Valley { .. } => Pass::Valley,
         };
         let scene = graphics(device, &root, scene_pass, colour, sampling.count())?;
@@ -73,7 +85,7 @@ impl Pipeline {
     }
 }
 
-fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
+fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> {
     let shadow = D3D12_DESCRIPTOR_RANGE {
         RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
         NumDescriptors: 1,
@@ -106,6 +118,20 @@ fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
         ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
         ..Default::default()
     };
+    let wind = D3D12_DESCRIPTOR_RANGE {
+        BaseShaderRegister: 2,
+        ..shadow
+    };
+    let samplers = [
+        compare,
+        D3D12_STATIC_SAMPLER_DESC {
+            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            ShaderRegister: 1,
+            ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+            ..compare
+        },
+    ];
     let parameters = [
         D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
@@ -130,12 +156,16 @@ fn root(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
         },
+        D3D12_ROOT_PARAMETER {
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+            ..texture(&wind)
+        },
     ];
     let desc = D3D12_ROOT_SIGNATURE_DESC {
-        NumParameters: parameters.len() as u32,
+        NumParameters: if settlement { 5 } else { 4 },
         pParameters: parameters.as_ptr(),
-        NumStaticSamplers: 1,
-        pStaticSamplers: &compare,
+        NumStaticSamplers: if settlement { 2 } else { 1 },
+        pStaticSamplers: samplers.as_ptr(),
         Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
     };
     signature(device, &desc)
@@ -189,9 +219,11 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pass {
     Sun,
+    SettlementSun,
     Lamp,
     Scene,
     Painted,
+    Settlement,
     Valley,
     Particles,
     Overlay,
@@ -202,8 +234,10 @@ impl Pass {
     fn shaders(self) -> (&'static [u8], Option<&'static [u8]>) {
         match self {
             Self::Sun => (SUN_VS, None),
+            Self::SettlementSun => (SETTLEMENT_SUN_VS, None),
             Self::Lamp => (LAMP_VS, None),
             Self::Scene => (SCENE_VS, Some(SCENE_PS)),
+            Self::Settlement => (SETTLEMENT_VS, Some(SETTLEMENT_PS)),
             Self::Painted => (SCENE_VS, Some(PAINTED_PS)),
             Self::Valley => (SCENE_VS, Some(VALLEY_PS)),
             Self::Particles => (SCENE_VS, Some(PARTICLE_PS)),
@@ -280,7 +314,7 @@ fn graphics(
 ) -> Result<ID3D12PipelineState> {
     let (vs, ps) = pass.shaders();
     let input = input_layout();
-    let shadow = matches!(pass, Pass::Sun | Pass::Lamp);
+    let shadow = matches!(pass, Pass::Sun | Pass::SettlementSun | Pass::Lamp);
     let overlay = pass == Pass::Overlay;
     let no_depth = overlay || pass == Pass::Resolve;
     let mut targets = [DXGI_FORMAT_UNKNOWN; 8];

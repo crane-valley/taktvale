@@ -20,6 +20,8 @@ mod lamp;
 mod pipeline;
 mod rig;
 pub use rig::Pose;
+mod settlement;
+pub use settlement::{PointLight, SettlementView, WindField};
 mod sampling;
 use sampling::Multisample;
 pub use sampling::Sampling;
@@ -160,6 +162,8 @@ pub enum Shading {
     #[default]
     Linear,
     Painted,
+    /// A resident landscape with replaceable buildings and a follow camera.
+    Settlement,
     /// Integer metre offsets for the district's repeating surface textures.
     Valley {
         origin_m: [i32; 2],
@@ -258,6 +262,7 @@ struct Targets {
     msaa: Option<Multisample>,
     sun: Texture,
     lamp: Option<Lamp>,
+    wind: Option<settlement::Wind>,
     dsv: Heap,
     srv: Heap,
     side: u32,
@@ -271,6 +276,7 @@ impl Targets {
         lamp_side: u32,
         sampling: Sampling,
         background: [f32; 3],
+        settlement: bool,
     ) -> Result<Self> {
         let depth = Texture::depth(device, size, 1, sampling.count())?;
         let msaa = Multisample::new(device, size, sampling, background)?;
@@ -282,8 +288,18 @@ impl Targets {
         let srv = Heap::new(
             device,
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-            3 + u32::from(msaa.is_some()),
+            if settlement {
+                5
+            } else {
+                3 + u32::from(msaa.is_some())
+            },
         )?;
+        let wind = settlement
+            .then(|| settlement::Wind::new(device))
+            .transpose()?;
+        if let Some(field) = &wind {
+            field.texture.srv(device, srv.cpu(4), false);
+        }
         if let Some(target) = &msaa {
             target.colour.srv(device, srv.cpu(3), false);
         }
@@ -298,10 +314,29 @@ impl Targets {
             sampling,
             sun,
             lamp,
+            wind,
             dsv,
             srv,
             side,
         })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Layer {
+    Landscape,
+    Detail,
+    Scenery,
+}
+
+const TRIANGLE: usize = 3 * STRIDE as usize;
+const PAGE: usize = (128 << 20) / TRIANGLE * TRIANGLE;
+
+fn landscape_limit(shading: Shading) -> usize {
+    if shading == Shading::Settlement {
+        2 * PAGE
+    } else {
+        PAGE
     }
 }
 
@@ -311,7 +346,7 @@ struct Resources {
     contacts: Option<[u8; 256]>,
     targets: Targets,
     output: Output,
-    world: Option<(ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW)>,
+    resident: [Option<(ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW)>; 3],
     uploads: [Upload; IN_FLIGHT],
     rig: Option<rig::Rig>,
     posed: [bool; IN_FLIGHT],
@@ -385,8 +420,10 @@ impl Stage {
             "Expected a 512, 1024 or 2048 shadow map"
         );
         ensure!(
-            world.len() <= 128 << 20 && world.len().is_multiple_of(3 * STRIDE as usize),
-            "Expected up to 128 MiB of world triangles"
+            world.len() <= landscape_limit(shading) && world.len().is_multiple_of(TRIANGLE),
+            "Invalid world triangle list ({} bytes, limit {})",
+            world.len(),
+            landscape_limit(shading)
         );
         ensure!(
             matches!(lamp_shadow, 0 | 128 | 256 | 512),
@@ -409,12 +446,21 @@ impl Stage {
         };
         let resources = Resources {
             shading,
-            contacts: matches!(shading, Shading::Valley { .. }).then_some([0; 256]),
+            contacts: matches!(shading, Shading::Valley { .. } | Shading::Settlement)
+                .then_some([0; 256]),
             pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0, shading)?,
-            targets: Targets::new(device, size, shadow, lamp_shadow, sampling, background)?,
+            targets: Targets::new(
+                device,
+                size,
+                shadow,
+                lamp_shadow,
+                sampling,
+                background,
+                shading == Shading::Settlement,
+            )?,
             output,
             background,
-            world: None,
+            resident: [None, None, None],
             uploads: std::array::from_fn(|_| Upload::default()),
             rig: None,
             posed: [false; IN_FLIGHT],
@@ -428,7 +474,12 @@ impl Stage {
             resources: ManuallyDrop::new(resources),
         });
         if !world.is_empty() {
-            stage.upload_world(world)?;
+            // Preserve order across the split. Both pages end on triangle boundaries.
+            let (base, detail) = world.split_at(world.len().min(PAGE));
+            stage.upload_world(base)?;
+            if !detail.is_empty() {
+                stage.upload_resident(detail, Layer::Detail)?;
+            }
         }
         Ok(stage)
     }
@@ -460,11 +511,25 @@ impl Stage {
     }
 
     fn upload_world(&mut self, world: &[u8]) -> Result<()> {
+        self.upload_resident(world, Layer::Landscape)
+    }
+
+    /// Replace only the trees, buildings and resources that change between orders.
+    /// An empty slice removes this layer. The immutable landscape stays resident.
+    pub fn replace_scenery(&mut self, vertices: &[u8]) -> Result<()> {
         ensure!(
-            !world.is_empty()
-                && world.len() <= 128 << 20
+            self.0.resources.shading == Shading::Settlement,
+            "Scenery requires a settlement stage"
+        );
+        self.upload_resident(vertices, Layer::Scenery)
+    }
+
+    fn upload_resident(&mut self, world: &[u8], target: Layer) -> Result<()> {
+        ensure!(
+            (target == Layer::Scenery || !world.is_empty())
+                && world.len() <= PAGE
                 && world.len().is_multiple_of(3 * STRIDE as usize),
-            "Expected a nonempty world triangle list within 128 MiB"
+            "Expected resident triangles within 128 MiB"
         );
         let Lifetime {
             platform,
@@ -478,16 +543,25 @@ impl Stage {
         retire(queue, platform, i, &mut r.timings, sampling, posed)?;
         r.usable = false;
         let slot = queue.start()?;
-        let buffer = objects::mesh_buffer(&platform.device, slot, world)?;
-        let view = D3D12_VERTEX_BUFFER_VIEW {
-            BufferLocation: objects::address(&buffer),
-            SizeInBytes: world.len() as u32,
-            StrideInBytes: STRIDE,
+        let uploaded = if world.is_empty() {
+            None
+        } else {
+            let buffer = objects::mesh_buffer(&platform.device, slot, world)?;
+            let view = D3D12_VERTEX_BUFFER_VIEW {
+                BufferLocation: objects::address(&buffer),
+                SizeInBytes: world.len() as u32,
+                StrideInBytes: STRIDE,
+            };
+            Some((buffer, view))
         };
-        if let Some((prior, _)) = r.world.replace((buffer, view)) {
+        let layer = &mut r.resident[target as usize];
+        if let Some((prior, _)) = std::mem::replace(layer, uploaded) {
             // The transfer's fence also covers every earlier draw of the
             // previous buffer on this queue. Keep it alive through that fence.
             slot.uploads.push(prior);
+        }
+        if let Some(lamp) = &r.targets.lamp {
+            lamp.invalidate();
         }
         r.posed[i] = false;
         queue.submit()?;
@@ -545,6 +619,10 @@ impl Stage {
     /// Each valley frame copies this list into its own upload slot. An empty
     /// list clears the effect. Failed edits leave the previous list intact.
     pub fn set_ground_contacts(&mut self, points: &[[f32; 4]]) -> Result<()> {
+        ensure!(
+            matches!(self.0.resources.shading, Shading::Valley { .. }),
+            "Ground contacts require a valley stage"
+        );
         let contacts = self
             .0
             .resources
@@ -621,7 +699,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Display(_)),
             "Expected a window stage"
         );
-        self.render(frame, layers.into(), false)
+        self.render(frame, layers.into(), false, None)
     }
 
     /// Render a synchronous offscreen sample without copying colour back to the CPU.
@@ -638,7 +716,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, layers.into(), false)?;
+        self.render(frame, layers.into(), false, None)?;
         self.timings().context("Missing stage sample timings")
     }
 
@@ -652,11 +730,19 @@ impl Stage {
         frame: &Frame<'_>,
         layers: impl Into<Layers<'a>>,
     ) -> Result<Vec<u8>> {
+        self.read_frame(frame, layers.into(), None)
+    }
+    fn read_frame(
+        &mut self,
+        frame: &Frame<'_>,
+        layers: Layers<'_>,
+        settlement: Option<&SettlementView<'_>>,
+    ) -> Result<Vec<u8>> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, layers.into(), true)?;
+        self.render(frame, layers, true, settlement)?;
         let Output::Capture(photo) = &mut self.0.resources.output else {
             unreachable!()
         };
@@ -670,6 +756,7 @@ impl Stage {
         frame: &Frame<'_>,
         Layers { pose, particles }: Layers<'_>,
         readback: bool,
+        settlement: Option<&SettlementView<'_>>,
     ) -> Result<Presentation> {
         let Lifetime {
             platform,
@@ -714,10 +801,11 @@ impl Stage {
                     .prepare(&platform.device, i, pose)?,
             )
         };
+        let view = settlement.map(SettlementView::pack).transpose()?;
         let bindings = r.uploads[i].write(
             &platform.device,
             &globals,
-            r.contacts.as_ref(),
+            view.as_ref().or(r.contacts.as_ref()),
             frame.actors,
             particles,
             frame.overlay,
@@ -726,6 +814,9 @@ impl Stage {
         // fence value. Do not touch that slot or its mapped storage again.
         r.usable = false;
         let slot = queue.start()?;
+        if let Some(wind) = &mut r.targets.wind {
+            wind.update(&slot.list, i, settlement.and_then(|s| s.wind))?;
+        }
         if window {
             transition(
                 &slot.list,
@@ -879,7 +970,7 @@ impl Resources {
         let destination = rtv;
         let rtv = targets.msaa.as_ref().map_or(destination, |m| m.rtv.cpu(0));
         let world = || {
-            if let Some((_, view)) = &self.world {
+            for (_, view) in self.resident.iter().flatten() {
                 draw(list, view);
             }
             if let Some(view) = &bindings.actors {
@@ -898,6 +989,10 @@ impl Resources {
         unsafe {
             list.SetGraphicsRootSignature(&pipeline.root);
             list.SetGraphicsRootConstantBufferView(0, bindings.globals);
+            list.SetDescriptorHeaps(&[Some(targets.srv.raw.clone())]);
+            if targets.wind.is_some() {
+                list.SetGraphicsRootDescriptorTable(4, targets.srv.gpu(4));
+            }
             list.SetPipelineState(&pipeline.depth);
             list.OMSetRenderTargets(0, None, false, Some(&shadow));
             list.ClearDepthStencilView(shadow, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
@@ -916,7 +1011,9 @@ impl Resources {
                 list,
                 pipeline.lamp.as_ref().expect("Lamp pipeline"),
                 light,
-                self.world.as_ref().map(|(_, v)| v),
+                self.resident
+                    .each_ref()
+                    .map(|layer| layer.as_ref().map(|(_, view)| view)),
                 [bindings.actors.as_ref(), posed],
             );
             slot.stamps.mark(list);
@@ -925,7 +1022,6 @@ impl Resources {
         // SAFETY: The tables map t0 to the sun and t1 to the rendered cube
         // or a null view. Both output views match the viewport and scene PSO.
         unsafe {
-            list.SetDescriptorHeaps(&[Some(targets.srv.raw.clone())]);
             list.SetGraphicsRootDescriptorTable(1, targets.srv.gpu(0));
             list.SetGraphicsRootDescriptorTable(
                 2,

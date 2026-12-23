@@ -10,25 +10,7 @@ use std::fs;
 
 const DEFAULTS: [(&str, View); 2] = [("orbit", View::Orbit), ("map", View::Fixed)];
 
-fn anchors(c: &Camp) -> Anchors {
-    let mut a = Anchors::from([
-        ("origin".to_owned(), V::default()),
-        ("mill".to_owned(), alder::hub()),
-    ]);
-    for player in c.players() {
-        a.insert(format!("p{}", player.id), alder::position(player.at));
-    }
-    for node in c.nodes() {
-        a.insert(
-            format!("node{}", node.source.id),
-            alder::position(node.source.at),
-        );
-    }
-    for b in c.buildings() {
-        a.insert(format!("building{}", b.id), alder::position(b.at));
-    }
-    a
-}
+use super::places::anchors;
 fn takes(g: &mut Village, plan: Option<&CameraPlan>, a: &Anchors) -> Result<Vec<director::Take>> {
     director::takes(plan, a, &DEFAULTS, |view| {
         g.camera.view = view;
@@ -42,16 +24,27 @@ fn save(mut g: Village, path: &Path, plan: Option<CameraPlan>, input: Option<Pla
     let size = plan.map_or([W, H], CameraPlan::size);
     g.inspecting = true;
     g.terrain.cutaway = plan.is_none();
+    #[cfg(not(alder_standalone))]
     let gpu = pollster::block_on(Gpu::camera(&g.terrain, size))?;
+    #[cfg(alder_standalone)]
+    let gpu = Gpu::camera(&g.terrain, size)?;
     fs::create_dir(path).context("Choose a new capture directory")?;
     g.paused = true;
     g.frames = (g.world.tick() % 216000) as u32;
     let state = g.world.digest();
+    #[cfg(not(alder_standalone))]
+    let adapter = json!({"name":gpu.info.name,"driver":gpu.info.driver,"version":gpu.info.driver_info,"backend":format!("{:?}",gpu.info.backend)});
+    #[cfg(alder_standalone)]
+    let adapter = &gpu.info;
     let mut v = json!({"version":1,"size":size,"cursor":g.count,"plan":input,
         "world":g.world.view(),"characters":crate::rig::identity(),"presentation":crate::lighting::get().record(),"water":gpu.water_view(),
-        "adapter":{"name":gpu.info.name,"driver":gpu.info.driver,"version":gpu.info.driver_info,"backend":format!("{:?}",gpu.info.backend)},
+        "adapter":adapter,
         "binary":format!("{:x}",Sha256::digest(fs::read(std::env::current_exe()?)?)),
         "shader":format!("{:x}",Sha256::digest(crate::gpu::SOURCE.as_bytes()))});
+    #[cfg(alder_standalone)]
+    {
+        v["presentation"]["cutaway"] = json!(g.terrain.cutaway);
+    }
     if let Some(p) = plan {
         p.attach(&mut v, &a);
     }
@@ -74,6 +67,8 @@ fn save(mut g: Village, path: &Path, plan: Option<CameraPlan>, input: Option<Pla
             v["images"][file] = json!(format!("{:x}", Sha256::digest(bytes)));
         }
     }
+    #[cfg(alder_standalone)]
+    gpu.finish()?;
     ensure!(
         state == g.world.digest(),
         "Display changed the settlement state"
@@ -114,7 +109,10 @@ fn compare(a: &Path, b: &Path, portable: bool) -> Result<()> {
 
 fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Result<()> {
     let plan = plan(rest)?;
+    #[cfg(not(alder_standalone))]
     let n = stop.parse()?;
+    #[cfg(alder_standalone)]
+    let n = crate::project::boundary(stop, &plan)?;
     let c = simulate(&plan, n)?;
     save(
         Village::new(c, n as u64)?,
@@ -123,6 +121,7 @@ fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Re
         Some(plan),
     )
 }
+#[cfg(not(alder_standalone))]
 fn benchmark(count: usize, rest: &[String]) -> Result<()> {
     use std::time::Instant;
     ensure!(
@@ -175,6 +174,7 @@ fn benchmark(count: usize, rest: &[String]) -> Result<()> {
 
 pub fn run(args: &[String]) -> Result<()> {
     match args {
+        #[cfg(not(alder_standalone))]
         [op, count, rest @ ..] if op == "bench" => benchmark(count.parse()?, rest),
         [op, count, path, rest @ ..] if op == "capture" => from_plan(count, path, None, rest),
         [op, count, shots, path, rest @ ..] if op == "shots" => {
@@ -198,6 +198,9 @@ pub fn run(args: &[String]) -> Result<()> {
         [op, flag, a, b] if op == "compare" && flag == "--portable" => {
             compare(Path::new(a), Path::new(b), true)
         }
+        #[cfg(alder_standalone)]
+        _ => bail!("{}", crate::project::USAGE),
+        #[cfg(not(alder_standalone))]
         _ => bail!(
             "Expected camp fair, play|demo [PLAN], smoke, bench FRAMES [PLAN], record NEW_FILE [PLAN], new NEW_DIR [PLAN], resume WORLD, capture COUNT OUT [PLAN], shots COUNT CAMERAS OUT [PLAN], saved WORLD OUT [CAMERAS] or compare [--portable] A B"
         ),

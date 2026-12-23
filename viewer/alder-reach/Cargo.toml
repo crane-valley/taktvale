@@ -1,0 +1,30 @@
+[package]
+name = "taktvale-alder"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+include = ["src/**", "tests/**", "build.rs", "Cargo.toml", "Cargo.lock"]
+
+[dependencies]
+taktvale-action = { path = "../../action" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+png = "0.18"
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[[example]]
+name = "playkit"
+path = "../examples/playkit/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(fir_creek_standalone)", "cfg(alder_standalone)", "cfg(alder_display)"]

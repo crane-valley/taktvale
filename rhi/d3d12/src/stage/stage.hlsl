@@ -15,6 +15,8 @@ cbuffer Frame : register(b0) {
 };
 Texture2D<float> occlusion : register(t0);
 TextureCube<float> lamp_depth : register(t1);
+Texture3D<float4> village_air : register(t2);
+SamplerState wind_sampler : register(s1);
 SamplerComparisonState depth_filter : register(s0);
 cbuffer LampPass : register(b1) { uint face; };
 
@@ -87,6 +89,37 @@ Surface scene_vs(Vertex vertex) {
     surface.normal = vertex.material == 27 ? vertex.normal / float3(1.38,1.28,1.38) : vertex.normal;
     surface.material = vertex.material;
     return surface;
+}
+
+// Use the same signed lattice, texel centres and bend response as the
+// character cloth and reference landscape. The sun sees the deformed canopy.
+Vertex wind_position(Vertex vertex) {
+    float m = vertex.material;
+    bool cloth = m >= 32 && m < 33;
+    if (m == 4 || m == 11 || m == 15 || cloth) {
+        float3 p = vertex.position;
+        float3 texel = p * 0.8 - ground_contacts[13].xyz + 0.5;
+        float4 air = village_air.SampleLevel(wind_sampler, texel / float3(32,8,32), 0);
+        float3 v = air.xyz * 16;
+        float pressure = dot(v.xz, v.xz);
+        float3 flow = (v + float3(-v.z,0,v.x) * air.w * 0.24) * rsqrt(19 + dot(v,v));
+        flow.y -= 0.29 * pressure / (36 + pressure);
+        if (cloth) {
+            float u = (m - 32) * 2;
+            vertex.position += float3(flow.x,abs(flow.y)*0.81,flow.z)*(u*(0.35+0.65*u)*1.3);
+        } else {
+            vertex.position += flow * (0.074 * clamp(p.y,0,1.8));
+        }
+    }
+    return vertex;
+}
+
+float4 settlement_sun_vs(Vertex vertex) : SV_Position {
+    return sun_vs(wind_position(vertex));
+}
+
+Surface settlement_vs(Vertex vertex) {
+    return scene_vs(wind_position(vertex));
 }
 
 float coverage(float3 position, float3 normal) {
@@ -164,7 +197,7 @@ float lamp_sample(float3 p, float bias) {
     return lamp_depth.SampleCmpLevelZero(depth_filter, p, lamp_z(d) / d);
 }
 
-float lamp_visibility(float3 to_lamp, float3 normal) {
+float lamp_visibility(float3 to_lamp, float3 normal, float spread) {
     float3 ray = -to_lamp;
     float3 axis = abs(ray);
     float z = max(max(axis.x, axis.y), axis.z);
@@ -175,7 +208,7 @@ float lamp_visibility(float3 to_lamp, float3 normal) {
     // Sample on the receiver plane so grazing surfaces remain lit. The
     // world-space filter follows the light, independent of the camera.
     float3 other = abs(normal.y) > 0.92 ? float3(1,0,0) : float3(0,1,0);
-    float3 u = unit(cross(normal,other)) * (0.018 * length(ray));
+    float3 u = unit(cross(normal,other)) * (0.018 * length(ray) + 0.23 * spread);
     float3 v = cross(normal, u);
     // Equal-area spiral samples avoid repeating the blade silhouettes
     // along two grid axes. Keep the offsets fixed between frames.
@@ -340,7 +373,7 @@ float3 valley_air(float3 c, float3 ray, float dist, float2 xy) {
     return tint * (1.025 - 0.89 * dot(edge,edge));
 }
 
-float4 illuminate(Surface surface, bool painted, bool valley) {
+float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
     if (surface.material == 20) {
         float3 ray = unit(surface.world);
         float3 background = sunset(ray);
@@ -380,13 +413,29 @@ float4 illuminate(Surface surface, bool painted, bool valley) {
         // Thin blades still receive wrapped light at grazing angles. Offset
         // toward the light on either side of their two-sided caster.
         float3 bias_normal = m == 4 && dot(to_lamp, n) < 0 ? -n : n;
-        nearby *= lamp_visibility(to_lamp, bias_normal);
+        float spread = settlement ? ground_contacts[13].w : 0;
+        float visible = lamp_visibility(to_lamp, bias_normal, spread);
+        nearby *= settlement ? lerp(0.075,1.0,visible) : visible;
+    }
+    if (settlement) {
+        [unroll] for (int i=5; i<13; i+=2) {
+            float4 fill = ground_contacts[i];
+            float3 delta = fill.xyz - surface.world;
+            float envelope = saturate(1 - dot(delta,delta)*fill.w);
+            nearby += ground_contacts[i+1].rgb * envelope * envelope * saturate(0.22 + 0.78*dot(unit(delta),n));
+        }
     }
     float3 base = surface.colour;
     float dist = length(view);
     float3 texture_pos = valley ? valley_point(surface.world) : surface.world;
     if (painted) {
-        if (valley && m < 19 && m != 6 && m != 8) base *= base;
+        if ((valley || settlement) && m < 19 && m != 6 && m != 8) base *= base;
+        if (settlement && m == 1) {
+            float2 earth = texture_pos.xz;
+            float patches = veil(earth*1.82) - 0.5;
+            float detail = veil(earth*38) - 0.5;
+            base *= 1.0 + 0.34*patches + 0.22*detail*(1 - smoothstep(3,14,dist));
+        }
         if (m == 0) base = stone(base, texture_pos, dist);
         if (valley && m == 14) base = weathered(texture_pos,n,base,dist);
         if (m == 6 || m == 8 || m >= 19) base *= base;
@@ -459,6 +508,29 @@ float4 illuminate(Surface surface, bool painted, bool valley) {
                 colour *= ground_light(surface.world);
             return float4(develop(valley_air(colour,-v,dist,surface.clip.xy)),1);
         }
+        if (settlement) {
+            if (m == 1 || m == 0 || m == 4) colour *= ground_light(surface.world);
+            if (m == 9) {
+                float high = smoothstep(2,32,surface.world.y);
+                float3 air = lerp(mist.rgb, mist.rgb * float3(0.52,0.59,0.83),high);
+                float3 cliff = base * (0.68 * sky.rgb + sunlight.rgb * saturate(facing + 0.18));
+                return float4(develop(lerp(cliff,air,0.86 - 0.46*high)),1);
+            }
+            if (m >= 19 && m <= 24) {
+                float3 source = unit(to_lamp);
+                float sheen = pow(saturate(dot(n,unit(v+source))),26.0);
+                colour += nearby * (0.034*rim*rim + sheen*(m == 21 ? 0.3 : 0.066));
+            }
+            if (m == 3) colour = base * (2.34 + rim);
+            if (m == 11 || m == 4 || m == 15) {
+                float back = saturate(dot(light,-v));
+                colour += base * sun * (0.44 * saturate(-facing) + 0.72 * pow(back,6)) * float3(1,0.78,0.5);
+            }
+            if (m == 12) {
+                float bark = veil(float2(texture_pos.x+texture_pos.z,texture_pos.y)*float2(23,1.24));
+                colour *= 0.79 + 0.38*bark;
+            }
+        }
         float haze = max(0, dist-12.0);
         float fog = 1.0 - exp2(-mist.w * haze * haze);
         float lobe = saturate(dot(-v,light));
@@ -473,15 +545,39 @@ float4 illuminate(Surface surface, bool painted, bool valley) {
 }
 
 float4 scene_ps(Surface surface) : SV_Target {
-    return illuminate(surface, false, false);
+    return illuminate(surface, false, false, false);
 }
 
 float4 painted_ps(Surface surface) : SV_Target {
-    return illuminate(surface, true, false);
+    return illuminate(surface, true, false, false);
+}
+
+float4 settlement_ps(Surface surface) : SV_Target {
+    float depth = rcp(max(1.e-6,surface.clip.w));
+    if (ground_contacts[14].x > 0) {
+        float t = saturate(depth/32);
+        float3 c = lerp(float3(0.006,0.025,0.09),float3(0.026,0.64,0.69),smoothstep(0,0.68,t));
+        c = lerp(c,float3(1,0.93,0.59),smoothstep(0.60,1,t));
+        return float4(c*(0.86+0.14*smoothstep(0,0.06,frac(depth))),1);
+    }
+    float4 focus = ground_contacts[15];
+    if (focus.w > 0 && surface.material != 20 && surface.material != 5) {
+        float3 ray = focus.xyz - eye_time.xyz;
+        float span = length(ray);
+        float t = depth/max(0.01,span);
+        float gap = span-depth;
+        float offset = length(surface.world - (eye_time.xyz + t*ray));
+        float radius = 0.36+0.29*t;
+        float mask = 1 - smoothstep(radius*0.69,radius*1.35,offset);
+        float fade = max(mask,1 - smoothstep(0.38,1.1,depth))*smoothstep(0.53,0.82,gap);
+        float threshold = frac(52.982*frac(dot(floor(surface.clip.xy),float2(0.06711,0.00584))));
+        if (fade > threshold) discard;
+    }
+    return illuminate(surface,true,false,true);
 }
 
 float4 valley_ps(Surface surface) : SV_Target {
-    return illuminate(surface, true, true);
+    return illuminate(surface, true, true, false);
 }
 
 // Normal.xy holds the signed quad coordinates. The third component is a

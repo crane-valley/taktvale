@@ -7,22 +7,9 @@ const CLIFF: f32 = 14.;
 const STREAM: f32 = 13.;
 
 mod highlands;
-use highlands::{Highlands, facet, noise};
-
-pub(crate) fn mountains(m: &mut Mesh, focus: V) {
-    let range = Highlands::new(focus);
-    for patch in range.patches() {
-        m.patch(1.24, |m, grade| {
-            let depth = match grade {
-                Grade::Middle => 1,
-                Grade::Native if !crate::lighting::get().lean => 1,
-                Grade::Fine => 3,
-                _ => 0,
-            };
-            range.emit(m, patch, depth, 9.);
-        });
-    }
-}
+use highlands::{facet, noise};
+mod mountains;
+pub(crate) use mountains::mountains;
 
 pub(crate) fn pavilion(m: &mut Mesh, base: V, h: f32, tiers: usize) {
     let p = base;

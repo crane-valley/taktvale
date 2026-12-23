@@ -30,6 +30,10 @@ Increase the last count to three. The result has exit code 3, no plan and a `pro
 
 For MCP, call `taktvale_camp_brief` and pass its `camp_brief` field to `taktvale_camp_compose` under the same key. After a successful composition, pass `plan` to `taktvale_camp_run` and compare `final.state` with the returned `state`. Read [large replies](mcp.md) through `taktvale_page` before extracting a plan. The tools do not open files.
 
+## Play the brief directly
+
+The [Windows settlement player](alder-direct.md) reads a brief and a camera plan directly. Use `taktvale-alder cameras end viewer/cameras/hearthstead.json --brief action/examples/hearthstead.json` to check the final shot targets on Windows or Linux. On Windows, replace `cameras end` with `shots end` and insert a fresh directory name after the camera file to render the village.
+
 ## Replay, extend or inspect
 
 Every successful result includes the plan, a `names` table of building IDs, one span per step and the final state digest. Each span covers input indices `first` through `end - 1`. The tick is the clock at `end`. An already satisfied step can have an empty span. Use the first input of a nonempty span with `camp inspect` and the end boundary with a player or persistent host. A rejected composition reports the number of prior inputs in `problem.boundary`. Generated steps before an error remain private.

@@ -1,3 +1,4 @@
+#[path = "props/details.rs"]
 mod details;
 use super::*;
 use crate::{
