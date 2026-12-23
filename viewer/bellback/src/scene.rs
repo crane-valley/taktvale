@@ -1,3 +1,5 @@
+mod landmark;
+
 use super::take::{Event, Marks};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -45,6 +47,7 @@ pub enum Focus {
     Event,
     Player,
     Pair,
+    Landmark(landmark::Target),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -62,7 +65,7 @@ pub struct Camera {
 
 impl Camera {
     pub fn controlled(mut self) -> Self {
-        if self.subject.take().is_some() {
+        if self.subject.take().is_some() || matches!(self.focus, Focus::Landmark(_)) {
             self.focus = Focus::Player;
         }
         self
@@ -77,6 +80,14 @@ impl Camera {
                 && (20.0..=86.).contains(&self.fov),
             "Invalid orbit"
         );
+        if matches!(self.focus, Focus::Landmark(_)) {
+            let (up, horizontal) = self.elevation.to_radians().sin_cos();
+            // Cover the swept sail tips, the mast and the pennant throughout an orbit.
+            ensure!(
+                self.distance * horizontal >= 4.5 || self.height + self.distance * up >= 13.5,
+                "Landmark camera must clear the tower and sails"
+            );
+        }
         Ok(())
     }
 
@@ -93,7 +104,7 @@ impl Camera {
         let (pivot, distance) = match self.focus {
             Focus::Court => (V::default(), self.distance),
             Focus::Guardian => (boss, self.distance),
-            Focus::Player | Focus::Event => (hero, self.distance),
+            Focus::Player | Focus::Event | Focus::Landmark(_) => (hero, self.distance),
             Focus::Pair => (
                 boss.blend(hero, 0.36),
                 self.distance.max(4.5 + (hero - boss).length() * 0.75),
@@ -112,7 +123,7 @@ impl Camera {
         let next = trip.destination().unwrap_or(center);
         let v = next - center;
         let pivot = match self.focus {
-            Focus::Player => center,
+            Focus::Player | Focus::Landmark(_) => center,
             Focus::Event => self
                 .subject
                 .and_then(|a| a.site)
@@ -175,6 +186,9 @@ impl Shot {
     }
 
     pub fn resolve(&self, marks: &Marks) -> Option<u32> {
+        if !self.on_map(marks) {
+            return None;
+        }
         marks
             .at(self.event)?
             .checked_add_signed(self.shift)
@@ -229,7 +243,7 @@ impl Scene {
 
     pub fn read(data: &[u8]) -> Result<Self> {
         ensure!(data.len() <= 16384, "Scene exceeds 16 KiB");
-        let scene: Self = serde_json::from_slice(data)?;
+        let mut scene: Self = serde_json::from_slice(data)?;
         Landmark::check_all(&scene.landmarks, scene.expedition)?;
         ensure!(
             scene.format == 1 && scene.seat < 4,
@@ -292,15 +306,16 @@ impl Scene {
         );
         scene.camera.check()?;
         ensure!(
-            !matches!(scene.camera.focus, Focus::Event),
-            "Event focus needs a named action shot"
+            !matches!(scene.camera.focus, Focus::Event | Focus::Landmark(_)),
+            "Event or landmark focus needs a named shot"
         );
         ensure!(
             (1..=16).contains(&scene.shots.len()),
             "Use one to sixteen shots"
         );
         let mut names = BTreeSet::new();
-        for shot in &scene.shots {
+        for shot in &mut scene.shots {
+            shot.bind(&scene.landmarks)?;
             ensure!(
                 (1..=28).contains(&shot.id.len())
                     && shot.id.as_bytes()[0].is_ascii_lowercase()

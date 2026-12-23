@@ -272,7 +272,11 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
     let mut album = story::Album::new(game.scene.expedition);
     for shot in &game.scene.shots {
         if shot.resolve(&game.take.marks).is_none() {
-            album.skip(&shot.id, game.take.marks.at(shot.event).is_none());
+            album.skip(
+                &shot.id,
+                game.take.marks.at(shot.event).is_none(),
+                !shot.on_map(&game.take.marks),
+            );
         }
     }
     let mut gallery = String::from(if game.scene.expedition {

@@ -44,10 +44,23 @@ pub(super) fn load(
 ) -> Result<(Book, Mission)> {
     let manifest = Manifest::read(&read(&dir.join("campaign.json"), MAX_MANIFEST)?)
         .map_err(anyhow::Error::msg)?;
-    let list: Vec<_> = manifest
-        .files()
-        .map(|name| -> Result<_> {
-            let mission = Mission::read(&read(&dir.join(&name), MAX_BYTES)?)
+    let input = manifest.files().map(|name| {
+        let raw = read(&dir.join(&name), MAX_BYTES)?;
+        Ok((name, raw))
+    });
+    let list = maps(input, marks)?;
+    let home = list[0].clone();
+    Ok((manifest.bind(list).map_err(anyhow::Error::msg)?, home))
+}
+
+pub(super) fn maps(
+    input: impl Iterator<Item = Result<(String, Vec<u8>)>>,
+    marks: &[taktvale_bellback::landmarks::Landmark],
+) -> Result<Vec<Mission>> {
+    let list: Vec<_> = input
+        .map(|item| -> Result<_> {
+            let (name, data) = item?;
+            let mission = Mission::read(&data)
                 .map_err(anyhow::Error::msg)
                 .with_context(|| name.clone())?;
             taktvale_bellback::journey::extents(&mission).with_context(|| name)?;
@@ -65,8 +78,7 @@ pub(super) fn load(
             item.land_seed
         );
     }
-    let home = list[0].clone();
-    Ok((manifest.bind(list).map_err(anyhow::Error::msg)?, home))
+    Ok(list)
 }
 pub(super) fn open<'a>(
     book: &'a Book,

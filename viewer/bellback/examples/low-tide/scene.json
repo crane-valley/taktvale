@@ -81,6 +81,12 @@
       "camera": {"focus": "player", "azimuth": -22, "elevation": 9, "distance": 17.5, "height": 3.75, "fov": 60}
     },
     {
+      "id": "first-flame",
+      "event": "fire",
+      "shift": 23,
+      "camera": {"focus": {"landmark": "east-bank"}, "azimuth": -36, "elevation": 10, "distance": 21, "height": 6.4, "fov": 45}
+    },
+    {
       "id": "wharf",
       "event": "departure",
       "shift": 0,
@@ -121,16 +127,26 @@
       "at": [-4, -8],
       "form": "lighthouse",
       "yaw_degrees": -18,
-      "paint": "vermilion"
+      "paint": "vermilion",
+      "signal": {"on": "fire", "rise_ticks": 19}
     },
-    {"id": "windward", "land_seed": 70361, "at": [14, -6], "form": "windmill", "yaw_degrees": -65, "paint": "jade"},
+    {
+      "id": "windward",
+      "land_seed": 70361,
+      "at": [14, -6],
+      "form": "windmill",
+      "yaw_degrees": -65,
+      "paint": "jade",
+      "signal": {"on": "forge", "rise_ticks": 54}
+    },
     {
       "id": "cedar-mill",
       "land_seed": 82433,
       "at": [-10, 15],
       "form": "windmill",
       "yaw_degrees": 58,
-      "paint": "vermilion"
+      "paint": "vermilion",
+      "signal": {"on": "forge", "rise_ticks": 58}
     },
     {
       "id": "cedar-light",
@@ -138,17 +154,35 @@
       "at": [-48, -15],
       "form": "lighthouse",
       "yaw_degrees": 32,
-      "paint": "jade"
+      "paint": "jade",
+      "signal": {"on": "fire", "delay_ticks": 5, "rise_ticks": 19}
     },
-    {"id": "quarry", "land_seed": 57479, "at": [19, -30], "form": "windmill", "yaw_degrees": -32, "paint": "ochre"},
-    {"id": "bay", "land_seed": 61209, "at": [34, 29], "form": "windmill", "yaw_degrees": -153, "paint": "indigo"},
+    {
+      "id": "quarry",
+      "land_seed": 57479,
+      "at": [19, -30],
+      "form": "windmill",
+      "yaw_degrees": -32,
+      "paint": "ochre",
+      "signal": {"on": "forge", "rise_ticks": 48}
+    },
+    {
+      "id": "bay",
+      "land_seed": 61209,
+      "at": [34, 29],
+      "form": "windmill",
+      "yaw_degrees": -153,
+      "paint": "indigo",
+      "signal": {"on": "forge", "delay_ticks": 12, "rise_ticks": 56}
+    },
     {
       "id": "basin",
       "land_seed": 61209,
       "at": [36, 1],
       "form": "lighthouse",
       "yaw_degrees": -72,
-      "paint": "vermilion"
+      "paint": "vermilion",
+      "signal": {"on": "fire", "delay_ticks": 4, "rise_ticks": 18}
     },
     {
       "id": "north-light",
@@ -156,7 +190,8 @@
       "at": [-4, 10],
       "form": "lighthouse",
       "yaw_degrees": 116,
-      "paint": "vermilion"
+      "paint": "vermilion",
+      "signal": {"on": "fire", "rise_ticks": 27}
     },
     {
       "id": "breakwater",
@@ -164,7 +199,8 @@
       "at": [-69, 9],
       "form": "lighthouse",
       "yaw_degrees": 155,
-      "paint": "indigo"
+      "paint": "indigo",
+      "signal": {"on": "fire", "delay_ticks": 47, "rise_ticks": 26}
     }
   ]
 }

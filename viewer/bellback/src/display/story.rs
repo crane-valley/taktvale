@@ -61,8 +61,10 @@ impl Album {
         }
     }
 
-    pub(super) fn skip(&mut self, id: &str, missing: bool) {
-        let cause = if missing {
+    pub(super) fn skip(&mut self, id: &str, missing: bool, other_map: bool) {
+        let cause = if other_map {
+            "Another map"
+        } else if missing {
             "No recorded event"
         } else if self.expedition {
             "Outside the recording"
@@ -159,7 +161,7 @@ mod tests {
             play.seek(&take, shot.resolve(&take.marks).unwrap())?;
             album.push(shot, &play, None);
         }
-        album.skip("lost", true);
+        album.skip("lost", true, false);
         let html = album.html();
         assert!(html.contains("42 damage") && html.contains("P1 → Guardian · Crown"));
         assert_eq!(html.matches("src=\"zones-").count(), 1);

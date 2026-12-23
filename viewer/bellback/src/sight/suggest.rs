@@ -134,16 +134,15 @@ pub(super) fn resolve(
             .expedition
             .then(|| Trip::new(game, image.seat))
             .transpose()?;
-        for next in alternatives(camera).skip(1) {
-            let lens = match &trip {
-                Some(t) if !t.fighting() => next.road(t, scene.size, &scene.landmarks),
-                _ => next.lens(
-                    game.hunt().state(),
-                    image.seat,
-                    scene.size,
-                    study.play.physics.as_ref(),
-                ),
-            };
+        for next in alternatives(camera).skip(1).filter(|c| c.check().is_ok()) {
+            let lens = study.game.frame_lens(
+                study.play,
+                next,
+                scene.size,
+                image.seat,
+                trip.as_ref(),
+                crate::Mode::Colour,
+            )?;
             let (upper, priority) = rank(study, lens, Coverage::Project, target);
             let id = Reverse(candidates.len());
             candidates.push((next, lens));

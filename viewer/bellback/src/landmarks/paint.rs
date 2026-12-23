@@ -201,8 +201,12 @@ impl Landmark {
         if high {
             ring(m, 8.48, 9.02, 0.93, 0.9, paint, WOOD);
             ring(m, 8.94, 9.07, 0.98, 0.98, BRONZE, GOLD);
-            ring(m, 9.07, 10.37, 0.78, 0.78, 0xffac41, GLOW);
-            ring(m, 9.46, 9.94, 0.8, 0.8, 0xffe48c, GLOW);
+            if self.signal.is_none() {
+                ring(m, 9.07, 10.37, 0.78, 0.78, 0xffac41, GLOW);
+                ring(m, 9.46, 9.94, 0.8, 0.8, 0xffe48c, GLOW);
+            } else {
+                ring(m, 9.07, 10.37, 0.77, 0.77, 0x243348, WOOD);
+            }
             for i in 0..8 {
                 let dir = front.offset(i as f32 * TAU / 8.);
                 m.rod(
@@ -251,7 +255,16 @@ impl Landmark {
 }
 
 impl Landmark {
-    pub fn animate(&self, m: &mut Mesh, p: V, tick: u32, wind: &Volume) {
+    pub fn animate(
+        &self,
+        m: &mut Mesh,
+        p: V,
+        tick: u32,
+        progress: &taktvale_action::frontier::Progress,
+        wind: &Volume,
+        sparks: u16,
+    ) {
+        let drive = self.drive(tick, progress);
         let focus = self.focal(p);
         let band = self.paint.band();
         let front = self.axis();
@@ -286,11 +299,21 @@ impl Landmark {
                         CLOTH,
                     );
                 }
-                m.light(focus, 4.7, 0xffbd66, 3.8);
+                if drive.amount > 0. {
+                    if self.signal.is_some() {
+                        let lamp = |m: &mut Mesh, floor: f32, ceil: f32, radius: f32, c: u32| {
+                            m.taper(p + Y * floor, p + Y * ceil, [radius, radius], 16, c, GLOW);
+                        };
+                        let edge = 0.65 * drive.amount;
+                        lamp(m, 9.72 - edge, 9.72 + edge, 0.78, 0xffac41);
+                        lamp(m, 9.72 - edge * 0.37, 9.72 + edge * 0.37, 0.8, 0xffe48c);
+                    }
+                    m.light(focus, 4.7, 0xffbd66, 3.8 * drive.amount);
+                }
             }
             Form::Windmill => {
                 let right = Y.cross(front);
-                let angle = TAU * (tick % 552) as f32 / 552.;
+                let angle = drive.angle();
                 for i in 0..4 {
                     let (sin, cos) = (angle + TAU * i as f32 / 4.).sin_cos();
                     let spoke = Y * cos + right * sin;
@@ -341,6 +364,9 @@ impl Landmark {
                     WOOD,
                 );
             }
+        }
+        if let Some(age) = drive.age {
+            super::signal::flare(m, focus, wind, age, sparks);
         }
     }
 }

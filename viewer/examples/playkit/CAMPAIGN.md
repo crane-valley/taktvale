@@ -66,6 +66,30 @@ file. Substitute the actual journey folder and attempt name.
 .\taktvale-bellback.exe road play Campaign NewRoute --from .\Journey-123-456\attempt-01-first\progress.json --scene trail.json
 ```
 
+## Try your own expedition
+
+The player includes a five-chapter starter called Lanterns at Low Tide.
+Create a new project outside the installation. Edit `scene.json` for
+lighting, landmarks and camera shots or `campaign.json` for rules and
+missions. Reissue a command to see the changes.
+
+```powershell
+$p = '.\taktvale-bellback.exe'
+& $p road new '../My River'
+& $p road check '../My River'
+$first = @('--campaign', '../My River', '--route', 'wharf')
+& $p @first plan
+& $p @first sight first-flame mark:east-bank
+& $p @first shot first-flame '../Light.png'
+& $p @first clip '../My River/first-flame.json' '../First Light'
+& $p clip-check '../First Light'
+& $p --campaign '../My River' --route wharf,cedars watch mill
+```
+
+Use new output names for every capture. The route runs from the beginning
+and carries forward supplies before showing the last named chapter.
+The starter stays independent of your installed campaign.
+
 ## Edit a copy
 
 ```powershell

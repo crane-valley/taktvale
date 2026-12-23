@@ -9,6 +9,8 @@ the extracted kit.
 
 For a complete example, [Lanterns at Low Tide](expedition-landmarks.md)
 pairs five playable chapters with a windmill and lighthouse scene.
+[Try a draft](campaign-drafts.md) straight from the player before
+building a ZIP.
 
 ## Build and try it
 

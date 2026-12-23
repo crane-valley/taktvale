@@ -133,8 +133,9 @@ fn vertices(mesh: &Mesh) -> impl Iterator<Item = V> + '_ {
 
 #[test]
 fn animated_parts_rebuild_at_the_same_tick_with_bounded_geometry() {
-    let (marks, mission) = fixtures();
-    for item in &marks[..2] {
+    let (mut marks, mission) = fixtures();
+    for item in &mut marks[..2] {
+        item.signal = None;
         let base = item.base(&mission).unwrap();
         let mut masonry = Mesh::default();
         item.paint_base(&mut masonry, base);
@@ -148,7 +149,7 @@ fn animated_parts_rebuild_at_the_same_tick_with_bounded_geometry() {
         wind.refresh_tick(Weather::read("breeze").unwrap(), 28, base, &[]);
         let draw = |tick, field: &Volume| {
             let mut out = Mesh::default();
-            item.animate(&mut out, base, tick, field);
+            item.animate(&mut out, base, tick, &Default::default(), field, 0);
             out
         };
         let a = draw(28, &wind);

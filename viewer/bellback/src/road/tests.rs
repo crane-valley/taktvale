@@ -1,3 +1,4 @@
+mod drafts;
 use super::*;
 use std::{env, fs, path::PathBuf};
 use taktvale_action::frontier::campaign::{Manifest, sample};

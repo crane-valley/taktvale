@@ -108,6 +108,10 @@ impl Plan {
             .find(|s| s.id == request.shot)
             .context("Unknown clip shot. Run plan")?;
         let marks = &take.marks;
+        ensure!(
+            shot.on_map(marks),
+            "Clip shot belongs to another map. Run plan"
+        );
         let event = marks
             .at(shot.event)
             .context("Clip event was not recorded. Run plan")?;
