@@ -17,9 +17,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use taktvale_action::hunt::{ADVERSARY, Hunt, Zone};
-use taktvale_compound::Rig;
+use taktvale_compound::EmbeddedRig;
 
-const ASSET: &[u8] = include_bytes!("../../../examples/bellback-fall.physics.json");
+pub(super) const ASSET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bellback-fall.tvcp"));
+static RIG: EmbeddedRig = EmbeddedRig::new(ASSET);
 const BELL: usize = 0;
 const HEAD: usize = 1;
 const FIRST: usize = 2;
@@ -158,7 +159,7 @@ impl Fall {
         settings: Settings,
         hunt: &Hunt,
     ) -> Result<Self> {
-        let rig = Rig::read(ASSET).map_err(anyhow::Error::msg)?;
+        let rig = RIG.get().map_err(anyhow::Error::msg)?;
         let expected = [
             "bell",
             "crown",
@@ -183,7 +184,7 @@ impl Fall {
             "shell",
         ];
         ensure!(
-            rig.asset()
+            rig.indexed()
                 .bodies
                 .iter()
                 .map(|b| b.bone.as_str())
@@ -193,7 +194,7 @@ impl Fall {
         let previous = Sample::read(last)?;
         let Sample { frames, parts } = Sample::read(now)?;
         let mut sim =
-            Simulation::release(&rig, &previous.frames, &frames).map_err(anyhow::Error::msg)?;
+            Simulation::release(rig, &previous.frames, &frames).map_err(anyhow::Error::msg)?;
         if let Some(fx) = lethal {
             let hit = metric(fx.contact.point);
             let bone = if fx.contact.zone == Zone::Crown {

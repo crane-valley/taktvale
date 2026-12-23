@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-include = ["src/**", "examples/*.json", "tests/**", "Cargo.toml", "Cargo.lock", "README.md"]
+include = ["src/**", "examples/*.json", "examples/measure_physics.rs", "tests/**", "Cargo.toml", "Cargo.lock", "README.md"]
 
 [dependencies]
 serde = { version = "=1.0.230", features = ["derive"] }

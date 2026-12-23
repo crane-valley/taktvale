@@ -1,11 +1,13 @@
 //! Bone-bound, fixed-point compound collision for headless and graphical hosts.
 mod asset;
+mod cook;
 mod coords;
 mod geometry;
 mod movement;
 mod world;
 
 pub use asset::*;
+pub use cook::EmbeddedRig;
 pub use coords::*;
 pub use geometry::Bounds;
 pub use movement::*;

@@ -5,7 +5,7 @@ use crate::{
     geometry::{Core, add, sub},
 };
 use serde::Serialize;
-use std::{array::from_fn, collections::BTreeMap};
+use std::{array::from_fn, collections::BTreeMap, sync::Arc};
 
 enum Change {
     Translate(Point),
@@ -18,7 +18,7 @@ enum Change {
 
 pub struct Transition {
     start: World,
-    paths: Vec<(Key, Bounds, Change)>,
+    paths: Vec<(Arc<Key>, Bounds, Change)>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -53,21 +53,14 @@ impl Rig {
         }
         let first: BTreeMap<_, _> = from.bones.iter().map(|b| (&b.id, b)).collect();
         let last: BTreeMap<_, _> = to.bones.iter().map(|b| (&b.id, b)).collect();
-        let shapes: BTreeMap<_, _> = self
-            .data
-            .bodies
-            .iter()
-            .flat_map(|b| &b.shapes)
-            .map(|s| (&s.id, s))
-            .collect();
         let mut paths = Vec::new();
         for (key, prev) in &start.shapes {
             let next = &end.shapes[key];
             let range = prev.bounds.merge(next.bounds);
             range.cells()?;
-            let shape = shapes[&key.shape];
-            let a = first[&prev.bone];
-            let b = last[&prev.bone];
+            let shape = prev.shape();
+            let a = first[&prev.body().bone];
+            let b = last[&prev.body().bone];
             let change = match shape.geometry {
                 Geometry::Sphere { .. } => {
                     Change::Translate(sub(next.core.points[0], prev.core.points[0]))
@@ -89,7 +82,7 @@ impl Rig {
                 }
                 _ => Change::RotatedSolid,
             };
-            paths.push((key.clone(), range, change));
+            paths.push((Arc::clone(key), range, change));
         }
         Ok(Transition { start, paths })
     }
@@ -156,8 +149,8 @@ impl Transition {
             };
             if let Some(evidence) = evidence {
                 out.push(Crossing {
-                    key: key.clone(),
-                    part: s.part.clone(),
+                    key: key.as_ref().clone(),
+                    part: s.part().to_owned(),
                     response,
                     evidence,
                 });

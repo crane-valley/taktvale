@@ -225,7 +225,7 @@ impl Link {
     }
 }
 
-/// All arrays use Rig::asset().bodies order, sorted by the compound compiler.
+/// All arrays use Rig::indexed().bodies order, sorted by the compound compiler.
 #[derive(Clone)]
 pub struct Simulation {
     bodies: Vec<Body>,
@@ -236,7 +236,7 @@ pub struct Simulation {
 
 impl Simulation {
     pub fn new(rig: &Rig, frames: &[Frame]) -> Result<Self> {
-        let asset = rig.asset();
+        let asset = rig.indexed();
         if asset.bodies.len() != frames.len() || !frames.iter().all(|p| p.valid()) {
             return Err("expected one finite local frame per body".into());
         }
@@ -270,12 +270,11 @@ impl Simulation {
             body.move_to(*frame);
             bodies.push(body);
         }
-        let index = |id: &str| asset.bodies.iter().position(|b| b.id == id).unwrap();
         let radians = |v: [i16; 3]| Vec3::from(v.map(|x| f64::from(x).to_radians()));
         if asset
             .joints
             .iter()
-            .any(|j| bodies[index(&j.parent)].cloth && !bodies[index(&j.child)].cloth)
+            .any(|j| bodies[usize::from(j.parent)].cloth && !bodies[usize::from(j.child)].cloth)
         {
             return Err("a cloth-only body cannot parent a ragdoll".into());
         }
@@ -284,8 +283,8 @@ impl Simulation {
             .joints
             .iter()
             .map(|j| {
-                let parent = index(&j.parent);
-                let child = index(&j.child);
+                let parent = usize::from(j.parent);
+                let child = usize::from(j.child);
                 if bodies[child].cloth && !bodies[parent].cloth {
                     bodies[child].pin = Some(metres(j.child_anchor) - bodies[child].centre);
                 }

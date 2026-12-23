@@ -38,19 +38,23 @@ pub(super) fn view(v: Vec3) -> V {
     V(v.0 as f32, v.1 as f32, v.2 as f32)
 }
 
-pub(super) struct Binding(Rig);
+pub(super) struct Binding(&'static Rig);
 
 impl Binding {
-    pub(super) fn new(rig: Rig) -> Result<Self> {
+    pub(super) fn new(rig: &'static Rig) -> Result<Self> {
         ensure!(
-            rig.asset().bodies.iter().map(|b| b.bone.as_str()).eq(BONES),
+            rig.indexed()
+                .bodies
+                .iter()
+                .map(|b| b.bone.as_str())
+                .eq(BONES),
             "Warden physics bone table changed"
         );
         Ok(Self(rig))
     }
 
     pub(super) fn start(&self, frames: &[Frame; COUNT]) -> Result<Simulation> {
-        Simulation::new(&self.0, frames).map_err(anyhow::Error::msg)
+        Simulation::new(self.0, frames).map_err(anyhow::Error::msg)
     }
 
     pub(super) fn targets(&self, draws: &[Draw]) -> Result<[Frame; COUNT]> {

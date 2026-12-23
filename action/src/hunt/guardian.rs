@@ -1,15 +1,14 @@
 //! Rules 2. The host poses a movement rig before testing weapon contacts.
 use super::{Aim, Body, Boss, Error, Hunt, METRE, Point, Zones};
 use crate::space3::{HEIGHT, RADIUS};
-use std::sync::LazyLock;
-use taktvale_compound::{Bone, Pose, Rig, Rotation, Walk, World};
+use taktvale_compound::{Bone, EmbeddedRig, Pose, Rotation, Walk, World};
 
-pub const ASSET: &[u8] = include_bytes!("bellback.physics.json");
+pub const ASSET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bellback.tvcp"));
 const _: () = assert!(METRE == taktvale_compound::METRE);
 const _: () = assert!(crate::space3::REGION == taktvale_compound::REGION);
 const _: () = assert!(crate::space3::LIMIT == taktvale_compound::WORLD_LIMIT);
-static RIG: LazyLock<Result<Rig, Error>> =
-    LazyLock::new(|| Rig::read(ASSET).map_err(|_| Error::Motion));
+/// Movement and presentation share one immutable collision rig.
+pub static RIG: EmbeddedRig = EmbeddedRig::new(ASSET);
 
 // Use the well-conditioned half-angle expression at either pole. Local +Z
 // faces the target. Boss directions have components bounded by one metre.
@@ -79,7 +78,7 @@ impl Hunt {
             return Ok(());
         }
         let mut world = World::default();
-        let rig = RIG.as_ref().map_err(|e| *e)?;
+        let rig = RIG.get().map_err(|_| Error::Motion)?;
         world
             .place("guardian", rig, &Self::obstacle_pose(key))
             .map_err(|_| Error::Motion)?;
@@ -114,8 +113,16 @@ mod tests {
     #[test]
     fn rules_two_binds_the_reviewed_shape_data() {
         use sha2::{Digest, Sha256};
+        let source = include_bytes!("bellback.physics.json");
+        let original = taktvale_compound::Rig::read_json(source).unwrap();
+        assert_eq!(ASSET, original.cook());
+        let loaded = RIG.get().unwrap();
         assert_eq!(
-            format!("{:x}", Sha256::digest(ASSET)),
+            serde_json::to_vec(original.asset()).unwrap(),
+            serde_json::to_vec(loaded.asset()).unwrap()
+        );
+        assert_eq!(
+            format!("{:x}", Sha256::digest(source)),
             "26e16b5bf9c1633620e376655141d21e99c3b0be6bd4e9ec7e6604c904be7d20"
         );
     }

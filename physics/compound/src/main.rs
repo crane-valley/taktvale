@@ -1,4 +1,4 @@
-//! Bounded JSON authoring checks. The CLI never writes the source or opens a window.
+//! Bounded authoring checks and binary cooking. The CLI never writes the source or opens a window.
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -65,11 +65,25 @@ fn report(data: &impl Serialize) -> Result<()> {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    const HELP: &str = "taktvale-compound validate ASSET | (inspect|preview) ASSET REQUEST";
+    const HELP: &str = "taktvale-compound cook SOURCE_JSON NEW_TVCP | validate ASSET | (inspect|preview) ASSET REQUEST";
     match args.as_slice() {
+        [op, source, target] if op == "cook" => {
+            let bytes = read(Path::new(source))?;
+            let rig = Rig::read_json(&bytes)?;
+            let payload = rig.cook();
+            let mut output = File::create_new(target).map_err(|e| e.to_string())?;
+            output
+                .write_all(&payload)
+                .and_then(|()| output.sync_all())
+                .map_err(|e| e.to_string())?;
+            report(
+                &json!({"format":"TVCP","version":1,"model":rig.indexed().model,
+                "source_bytes":bytes.len(),"cooked_bytes":payload.len()}),
+            )
+        }
         [op, asset] if op == "validate" => {
             let rig = Rig::read(&read(Path::new(asset))?)?;
-            let a = rig.asset();
+            let a = rig.indexed();
             report(
                 &json!({"version":1,"model":a.model,"bodies":a.bodies.len(),"parts":a.parts.len(),
                 "shapes":a.bodies.iter().map(|b|b.shapes.len()).sum::<usize>(),"joints":a.joints.len(),
@@ -105,7 +119,7 @@ fn run() -> Result<()> {
                 }
             }
             let mut world = World::default();
-            let id = &rig.asset().model;
+            let id = &rig.indexed().model;
             world.place(id, &rig, &req.pose)?;
             let track = req
                 .end_pose

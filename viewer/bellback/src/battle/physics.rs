@@ -22,9 +22,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use taktvale_action::hunt::{self, Hunt};
-use taktvale_compound::Rig;
+use taktvale_compound::{EmbeddedRig, Rig};
 
-pub const WARDEN: &[u8] = include_bytes!("../../examples/warden.physics.json");
+pub const WARDEN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/warden.tvcp"));
+static WARDEN_RIG: EmbeddedRig = EmbeddedRig::new(WARDEN);
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -145,7 +146,7 @@ impl Actor {
 
 pub struct Ensemble {
     binding: Binding,
-    boss: Rig,
+    boss: &'static Rig,
     guardian: guardian::History,
     world: Environment,
     people: [Option<Actor>; 4],
@@ -161,8 +162,8 @@ impl Ensemble {
     pub fn new(settings: Settings, style: kinetics::Style, weather: Weather) -> Result<Self> {
         settings.check()?;
         Ok(Self {
-            binding: Binding::new(Rig::read(WARDEN).map_err(anyhow::Error::msg)?)?,
-            boss: Rig::read(hunt::guardian::ASSET).map_err(anyhow::Error::msg)?,
+            binding: Binding::new(WARDEN_RIG.get().map_err(anyhow::Error::msg)?)?,
+            boss: hunt::guardian::RIG.get().map_err(anyhow::Error::msg)?,
             world: Environment::default(),
             guardian: guardian::History::default(),
             people: Default::default(),
@@ -208,7 +209,7 @@ impl Ensemble {
             self.world.follow(&fall.sim);
         } else {
             self.world
-                .place(&self.boss, &h.guardian_pose(), [0; 3])
+                .place(self.boss, &h.guardian_pose(), [0; 3])
                 .map_err(anyhow::Error::msg)?;
         }
         for (i, member) in h.state().members.iter().enumerate() {

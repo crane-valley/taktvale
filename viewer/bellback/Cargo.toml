@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+include = ["src/**", "tests/**", "examples/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
 taktvale-action = { path = "../../action" }
@@ -18,6 +19,9 @@ sha2 = "0.10"
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 png = "0.18"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[build-dependencies]
+taktvale-compound = { path = "../../physics/compound" }
 
 [[example]]
 name = "playkit"
