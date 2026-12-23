@@ -68,6 +68,7 @@ struct App<'a> {
     paused: bool,
     input: Input,
     clock: Clock,
+    blending: bool,
     drag: bool,
     cursor: Option<[f64; 2]>,
     frames: u64,
@@ -95,7 +96,8 @@ impl App<'_> {
             // Party updates explicitly invalidate the view. Do not draw at
             // the FPS cap while waiting for a seat or the next accepted row.
             paused: self.online.is_some()
-                || (!self.smoke() && (!self.active || self.paused || self.game.done())),
+                || (!self.smoke()
+                    && (!self.active || self.paused || (self.game.done() && !self.blending))),
         }
     }
     fn wake(&self, now: Instant) -> Wake {
@@ -157,6 +159,7 @@ impl App<'_> {
             online.controls.release();
         }
         self.clock.reset();
+        self.blending = false;
         self.input.select(self.input.seat);
         self.drag = false;
         self.cursor = None;
@@ -218,10 +221,12 @@ impl App<'_> {
             Escape => event.exit(),
             Space => {
                 self.paused = !self.paused;
+                self.blending = false;
                 self.clock.reset();
             }
             KeyN => {
                 self.paused = true;
+                self.blending = false;
                 self.clock.reset();
                 self.step()?;
             }
@@ -237,6 +242,7 @@ impl App<'_> {
                 self.input.select(self.config.seat);
                 self.paused = true;
                 self.clock = Clock::default();
+                self.blending = false;
             }
             Home => self.scene.camera = self.config.scene.camera,
             KeyV => {
@@ -359,6 +365,35 @@ impl App<'_> {
         Ok(())
     }
 
+    fn frame_time(&mut self, now: Instant, playback: Playback) -> Result<f32> {
+        if self.smoke() && self.online.is_none() {
+            self.smoke_resize()?;
+            self.step()?;
+            return Ok(1.);
+        }
+        if playback.paused {
+            return Ok(1.);
+        }
+        let rate = self.scene.turns_per_second;
+        let smooth = self.scene.fps > rate;
+        let (steps, fraction) = if smooth {
+            self.clock.advance(now, rate)
+        } else {
+            (self.clock.turns(now, rate), 1.)
+        };
+        for _ in 0..steps {
+            // Drain the last interval before idling, even when the take
+            // contains only one turn. Never advance past its final row.
+            if self.game.done() {
+                self.blending = false;
+                break;
+            }
+            self.step()?;
+            self.blending = smooth;
+        }
+        Ok(if self.blending { fraction } else { 1. })
+    }
+
     fn draw(&mut self, event: &ActiveEventLoop) -> Result<()> {
         let now = Instant::now();
         let playback = self.playback();
@@ -366,15 +401,11 @@ impl App<'_> {
             return Ok(());
         }
         self.pacer.began(now, playback);
-        if self.smoke() && self.online.is_none() {
-            self.smoke_resize()?;
-            self.step()?;
-        } else if !playback.paused {
-            for _ in 0..self.clock.turns(now, self.scene.turns_per_second) {
-                self.step()?;
-            }
-        }
-        let actors = self.config.cast(&self.game, &self.scene, self.input.seat)?;
+        let blend = self.frame_time(now, playback)?;
+        let picture = self.game.picture(blend);
+        let actors = self
+            .config
+            .cast_at(&self.game, &self.scene, self.input.seat, &picture)?;
         let overlay = hud::with_party(
             &self.game,
             &self.scene,
@@ -389,7 +420,7 @@ impl App<'_> {
             .stage
             .present_posed(
                 &Frame {
-                    light: lighting(&self.game, &self.scene),
+                    light: super::lighting_at(&self.game, &self.scene, &picture),
                     actors: &actors.data,
                     overlay: &overlay.data,
                 },
@@ -547,6 +578,7 @@ fn create<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> App<'a> {
         paused: true,
         input,
         clock: Clock::default(),
+        blending: false,
         drag: false,
         cursor: None,
         frames: 0,
@@ -672,6 +704,75 @@ pub(super) fn play<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Res
 mod tests {
     use super::*;
     use std::time::Duration;
+    #[test]
+    fn local_play_samples_the_last_interval_before_idling() -> Result<()> {
+        let config = Launch::parse(&["play".to_owned(), "--cedar".to_owned()])?;
+        let last = config.source.limit();
+        let now = Instant::now();
+        for fps in [4, 8, 30] {
+            let game = Session::open(&config.source, last - 1, false, config.host)?;
+            let mut app = create(&config, game, Mesh::default());
+            app.scene.fps = fps;
+            app.scene.turns_per_second = 8;
+            app.paused = false;
+            assert_eq!(app.frame_time(now, app.playback())?, 1.);
+            let sample = app.frame_time(now + Duration::from_micros(187_500), app.playback())?;
+            assert_eq!(app.game.tick(), last);
+            if fps > 8 {
+                assert_eq!(sample, 0.5);
+                assert_eq!(app.game.picture(sample).tick, last - 1);
+                assert!(!app.playback().paused);
+            } else {
+                assert_eq!(sample, 1.);
+                assert!(app.playback().paused);
+            }
+            assert_eq!(
+                app.frame_time(now + Duration::from_millis(250), app.playback())?,
+                1.
+            );
+            assert!(app.playback().paused);
+            assert_eq!(app.game.tick(), last);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn losing_focus_cannot_replay_the_interval_before_the_pause() -> Result<()> {
+        let config = Launch::parse(&["play".to_owned(), "--cedar".to_owned()])?;
+        let game = Session::open(&config.source, 30, false, config.host)?;
+        let mut app = create(&config, game, Mesh::default());
+        app.paused = false;
+        app.scene.fps = 30;
+        app.scene.turns_per_second = 8;
+        let t = Instant::now();
+        assert_eq!(app.frame_time(t, app.playback())?, 1.);
+        assert_eq!(
+            app.frame_time(t + Duration::from_micros(187_500), app.playback())?,
+            0.5
+        );
+        assert_eq!(app.game.tick(), 31);
+        app.active = false;
+        app.idle();
+        assert_eq!(
+            app.frame_time(t + Duration::from_secs(1), app.playback())?,
+            1.
+        );
+        app.active = true;
+        let resume = t + Duration::from_secs(4);
+        assert_eq!(app.frame_time(resume, app.playback())?, 1.);
+        assert_eq!(
+            app.frame_time(resume + Duration::from_millis(30), app.playback())?,
+            1.
+        );
+        assert_eq!(app.game.tick(), 31);
+        assert_eq!(
+            app.frame_time(resume + Duration::from_micros(62_500), app.playback())?,
+            0.
+        );
+        assert_eq!(app.game.tick(), 32);
+        Ok(())
+    }
+
     #[test]
     fn a_party_only_repaints_when_its_view_changes() -> Result<()> {
         let config = Launch::parse(&[

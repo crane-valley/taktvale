@@ -602,6 +602,15 @@ project as `Watch`. Choose a new directory when using `init`.
 Add `--size 4k` to the `shot` command to reproduce the opening image
 before it was scaled to 1280 × 720 for this guide.
 
+The local player samples the last two accepted turns when the frame
+cap exceeds the turn rate. This adds up to one turn of visual delay
+(125 ms at eight turns per second). The follow camera moves with the
+same sample. Pausing, stepping, seeking, taking a still or watching a
+network party shows the accepted boundary. Cargo, the fire and new
+structures change on their boundaries. A forester braces through a
+successful chop, the crown tips away and wood chips scatter. The
+collision map and the fox route still change on the committed turn.
+
 The [cue sheet](../viewer/timber-crossing/watch/acting.json) controls
 presentation. Each peer can use a different sheet and camera. Supply
 `--acting` explicitly when playing or inspecting a guide or a take.

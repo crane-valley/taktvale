@@ -54,7 +54,12 @@ fn lick(mesh: &mut Mesh, base: V, lean: V, w: f32, height: f32, spin: f32, core:
     }
 }
 
+#[cfg(test)]
 pub fn draw(mesh: &mut Mesh, centre: V, tick: u32, lit: bool) {
+    at(mesh, centre, tick as f32, lit, 0.);
+}
+
+pub fn at(mesh: &mut Mesh, centre: V, turn: f32, lit: bool, flare: f32) {
     let stones = [0x75726e, 0x927b68, 0x665e59, 0x8b8c87];
     for i in 0..9 {
         let f = i as f32;
@@ -80,7 +85,7 @@ pub fn draw(mesh: &mut Mesh, centre: V, tick: u32, lit: bool) {
     billet(mesh, centre + V(-0.035, 0.023, 0.012), 0.94, 0.166, 0.026);
     billet(mesh, centre + V(0.042, 0.025, -0.031), -0.77, 0.159, 0.020);
     billet(mesh, centre + V(-0.013, 0.065, 0.030), 2.26, 0.141, 0.020);
-    let time = (tick % 72_000) as f32 / 60.;
+    let time = turn / 14.;
     for i in 0..8 {
         let f = i as f32;
         let at = centre
@@ -105,7 +110,7 @@ pub fn draw(mesh: &mut Mesh, centre: V, tick: u32, lit: bool) {
     if !lit {
         return;
     }
-    let breath = 0.91 + 0.095 * (time * 6.2).sin();
+    let breath = 0.95 + 0.095 * (time * 6.2).sin() + 0.43 * flare;
     for i in 0..5 {
         let f = i as f32;
         let angle = f * TAU / 4. + 0.22;
@@ -129,16 +134,18 @@ pub fn draw(mesh: &mut Mesh, centre: V, tick: u32, lit: bool) {
             core,
         );
     }
-    for i in 0..7 {
+    for i in 0..13 {
         let f = i as f32;
         let age = (time * (0.71 + f * 0.051) + f * 0.367).fract();
         let axis = Z.offset(f * 2.399 + age * 0.9);
-        let p = centre + axis * (0.043 + 0.11 * age) + Y * (0.21 + 0.36 * age);
-        let flux = (1. - age) * (0.004 + 0.004 * (f * 3.1).cos().abs());
+        let drift = V(0.15, 0., 0.06) * (age * age);
+        let p =
+            centre + drift + axis * (0.043 + 0.13 * age) + Y * (0.21 + (0.5 + 0.28 * flare) * age);
+        let flux = (1. - age) * (0.005 + 0.005 * (f * 3.1).cos().abs());
         let c = if age < 0.49 { 0xffcd59 } else { 0xe86228 };
         for (u, v) in [(X, Z), (Z, -X), (-X, -Z), (-Z, X)] {
             mesh.tri(
-                [p + u * flux, p + v * flux, p + Y * (flux * 2.0)],
+                [p + u * flux, p + v * flux, p + Y * (flux * 2.7)],
                 u + v,
                 c,
                 GLOW,

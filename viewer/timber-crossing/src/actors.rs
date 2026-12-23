@@ -4,6 +4,7 @@ use crate::{
     acting::Pose,
     figures,
     mesh::{GLOW, Mesh, PLANT, WOOD},
+    performance::Picture,
     scene::Scene,
     scene::origin,
     session::{Session, centre, metres},
@@ -15,6 +16,7 @@ use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use taktvale_action::space3::Solid;
 
+mod accents;
 pub(super) mod freight;
 
 pub fn place(game: &Session<'_>, solid: Solid) -> (V, V) {
@@ -83,8 +85,18 @@ impl Cast {
 
 impl Launch {
     pub fn cast(&self, game: &Session<'_>, scene: &Scene, seat: Option<u8>) -> Result<Cast> {
-        let poses = self.acting.sample(game, scene);
-        let mesh = posed(game, seat, scene.path, &poses);
+        self.cast_at(game, scene, seat, &game.picture(1.))
+    }
+
+    pub fn cast_at(
+        &self,
+        game: &Session<'_>,
+        scene: &Scene,
+        seat: Option<u8>,
+        picture: &Picture,
+    ) -> Result<Cast> {
+        let poses = self.acting.at(game, scene, picture);
+        let mesh = posed(game, seat, scene.path, &poses, picture);
         let batch = Batch::assemble(&book()?.ranges, mesh.joints.into_iter(), 0)?;
         Ok(Cast {
             data: mesh.data,
@@ -96,47 +108,25 @@ impl Launch {
 
 #[cfg(test)]
 pub fn draw(game: &Session<'_>, seat: Option<u8>, show_path: bool) -> Mesh {
-    posed(game, seat, show_path, &[None; 4])
+    posed(game, seat, show_path, &[None; 4], &Picture::new(game))
 }
 
-fn posed(game: &Session<'_>, seat: Option<u8>, show_path: bool, poses: &[Option<Pose>; 4]) -> Mesh {
+fn posed(
+    game: &Session<'_>,
+    seat: Option<u8>,
+    show_path: bool,
+    poses: &[Option<Pose>; 4],
+    picture: &Picture,
+) -> Mesh {
     let mut mesh = Mesh::default();
     let world = &game.world;
-    let state = &world.state;
-    let hauling = world.hauling.zip(state.hauling);
-    let t = game.tick();
-    let seconds = t as f32 / 60.;
+    let seconds = picture.time() / 60.;
     let root = origin(game);
     if show_path {
         route(&mut mesh, game);
     }
-    if state.supplies.felled_by.is_some() {
-        let (p, sz) = place(game, world.log);
-        structures::log(&mut mesh, p, sz);
-        if let Some((_, stock)) = hauling {
-            let shelter = place(game, world.shelter).0;
-            freight::cache(&mut mesh, p, sz, shelter, stock.at_log);
-        }
-        let (p, sz) = place(game, world.tree);
-        let r = sz.0.min(sz.2).min(0.42) * 0.53;
-        mesh.taper(p, p + Y * 0.15, [r * 1.25, r], 9, 0x704028, WOOD);
-        mesh.taper(
-            p + Y * 0.15,
-            p + Y * 0.16,
-            [r * 0.91, r * 0.93],
-            9,
-            0xf3bb78,
-            WOOD,
-        );
-        for i in 0..8 {
-            let p = p + Z.offset(i as f32 * 2.4) * (r + 0.14);
-            mesh.stone(p, V(0.036, 0.022, 0.029), 4, 0xc29452, WOOD);
-        }
-    } else {
-        let (p, sz) = place(game, world.tree);
-        structures::tree(&mut mesh, p, sz);
-    }
-    if state.supplies.built_by.is_some() {
+    accents::logging(&mut mesh, game, picture);
+    if picture.build.is_some() {
         let (p, sz) = place(game, world.shelter);
         structures::shelter(&mut mesh, p, sz);
     } else {
@@ -154,9 +144,15 @@ fn posed(game: &Session<'_>, seat: Option<u8>, show_path: bool, poses: &[Option<
             }
         }
     }
-    if let (Some(rule), Some(fire)) = (world.survival, state.fire) {
+    if let Some(rule) = world.survival {
         let centre = metres(rule.hearth, root);
-        crate::hearth::draw(&mut mesh, centre, t, fire.lit(t));
+        crate::hearth::at(
+            &mut mesh,
+            centre,
+            picture.time(),
+            picture.lit,
+            picture.flare(),
+        );
         if show_path {
             let radius = rule.radius as f32 / taktvale_action::space3::METRE as f32;
             for j in 0..48 {
@@ -167,29 +163,25 @@ fn posed(game: &Session<'_>, seat: Option<u8>, show_path: bool, poses: &[Option<
                 mesh.quad(
                     [p - dx - dz, p + dx - dz, p + dx + dz, p - dx + dz],
                     Y,
-                    if fire.lit(t) { 0xffbc60 } else { 0xd1b7a4 },
+                    if picture.lit { 0xffbc60 } else { 0xd1b7a4 },
                     GLOW,
                 );
             }
         }
     }
-    if let Some((rule, _)) = hauling {
-        freight::depot(&mut mesh, metres(rule.depot, root), state.supplies.timber);
+    if let Some(rule) = world.hauling {
+        freight::depot(&mut mesh, metres(rule.depot, root), picture.timber);
     }
-    for (i, m) in game.workers.iter().enumerate() {
-        let here = metres(state.players[i], root);
-        let carried = hauling.map_or(0, |(_, stock)| stock.carried[i]);
+    for (i, m) in picture.workers.iter().enumerate() {
+        let here = picture.feet[i];
         figures::worker(
             &mut mesh,
-            i as u8 + 1,
-            here,
+            picture,
+            i,
             poses[i].unwrap_or(Pose {
                 yaw: m.yaw,
                 ..Pose::default()
             }),
-            m.gait(t),
-            m.work(t),
-            carried,
         );
         if seat == Some(i as u8 + 1) {
             for k in 0..20 {
@@ -206,14 +198,7 @@ fn posed(game: &Session<'_>, seat: Option<u8>, show_path: bool, poses: &[Option<
             }
         }
     }
-    let fox = metres(state.creature, root);
-    figures::fox(
-        &mut mesh,
-        fox,
-        game.animal.yaw,
-        game.animal.gait(t),
-        seconds,
-    );
+    figures::fox(&mut mesh, picture);
     motes(&mut mesh, metres(world.goal, root), seconds);
     mesh
 }

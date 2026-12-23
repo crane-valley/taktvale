@@ -1,5 +1,6 @@
-//! Presentation-only instructions, sampled at accepted turn boundaries.
+//! Presentation-only instructions on the accepted turn timeline.
 use crate::{
+    performance::Picture,
     scene::{Scene, origin},
     session::{Session, metres},
     vector::{V, Y},
@@ -123,15 +124,15 @@ impl Look {
         }
     }
 
-    fn target(self, game: &Session<'_>, scene: &Scene) -> V {
+    fn target(self, game: &Session<'_>, scene: &Scene, picture: &Picture) -> V {
         let root = origin(game);
         let w = &game.world;
         match self {
-            Self::Camera => scene.lens(game, scene.size).eye,
+            Self::Camera => scene.lens_at(game, scene.size, picture).eye,
             Self::Hearth => metres(w.survival.expect("hearth validated").hearth, root) + Y * 0.20,
             Self::Depot => metres(w.hauling.expect("depot validated").depot, root) + Y * 0.18,
-            Self::Fox => metres(w.state.creature, root) + Y * 0.38,
-            _ => metres(w.state.players[self.seat().expect("seat target")], root) + Y * 0.70,
+            Self::Fox => picture.fox + Y * 0.38,
+            _ => picture.feet[self.seat().expect("seat target")] + Y * 0.70,
         }
     }
 }
@@ -193,20 +194,25 @@ impl Acting {
         Ok(data)
     }
 
+    #[cfg(test)]
     pub fn sample(&self, game: &Session<'_>, scene: &Scene) -> [Option<Pose>; 4] {
-        let tick = game.tick();
+        self.at(game, scene, &Picture::new(game))
+    }
+
+    pub fn at(&self, game: &Session<'_>, scene: &Scene, picture: &Picture) -> [Option<Pose>; 4] {
+        let tick = picture.time();
         let mut poses = [None; 4];
         for c in &self.cues {
-            if (c.start..=c.end).contains(&tick) {
+            if (c.start..=c.end).contains(&picture.tick) {
                 let i = usize::from(c.seat - 1);
                 let fade = c.fade.unwrap_or(4.min((c.end - c.start) / 2));
                 let weight = if fade == 0 {
                     1.
                 } else {
-                    smooth((tick - c.start).min(c.end - tick) as f32 / fade as f32)
+                    smooth((tick - c.start as f32).min(c.end as f32 - tick) / fade as f32)
                 };
                 if weight > 0. {
-                    poses[i] = Some(c.pose(game, scene, i, weight));
+                    poses[i] = Some(c.pose(game, scene, picture, i, weight));
                 }
             }
         }
@@ -215,15 +221,21 @@ impl Acting {
 }
 
 impl Cue {
-    fn pose(&self, game: &Session<'_>, scene: &Scene, i: usize, weight: f32) -> Pose {
-        let tick = game.tick();
-        let worker = game.workers[i];
-        let busy =
-            game.world.state.hauling.is_some_and(|s| s.carried[i] != 0) || worker.work(tick).0 > 0.;
+    fn pose(
+        &self,
+        game: &Session<'_>,
+        scene: &Scene,
+        picture: &Picture,
+        i: usize,
+        weight: f32,
+    ) -> Pose {
+        let tick = picture.tick;
+        let worker = picture.workers[i];
+        let busy = picture.carried[i] != 0 || worker.work(tick).0 > 0.;
         let rest = if busy {
             0.
         } else {
-            smooth(worker.idle_turns(tick) as f32 / 5.)
+            smooth((worker.idle_turns(tick) as f32 + picture.fraction) / 5.)
         };
         let gesture = if busy { Gesture::None } else { self.gesture };
         let mut pose = Pose {
@@ -236,12 +248,12 @@ impl Cue {
             } else {
                 weight * rest
             },
-            beat: ((tick - self.start) as f32 * std::f32::consts::TAU / 10.).sin(),
+            beat: ((picture.time() - self.start as f32) * std::f32::consts::TAU / 10.).sin(),
             ..Pose::default()
         };
         if let Some(look) = self.look {
-            let head = metres(game.world.state.players[i], origin(game)) + Y * 0.70;
-            let d = look.target(game, scene) - head;
+            let head = picture.feet[i] + Y * 0.70;
+            let d = look.target(game, scene, picture) - head;
             let distance = d.0.hypot(d.2);
             if distance > 0.001 {
                 let a = d.0.atan2(d.2) - worker.yaw;
