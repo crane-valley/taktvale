@@ -78,8 +78,9 @@ and the grip retains its length while the edge reaches the active
 contact centre. The cape, feathers and tassels follow pose and replay
 time through weighted offsets. The silhouette can cross the collision
 capsule. Use the contact view to inspect the actual gameplay volumes.
-The rig uses rigid parts and simple secondary motion. It does not
-simulate cloth collisions or support arbitrary skeletons.
+The [lake court](bellback-dynamics.md) can also drive these parts
+from a separate compound asset, including a suspended mantle with
+hem collisions. This binding is specific to the Warden rig.
 
 The original model comes from the [draft](../viewer/src/art/warden.rs).
 The first checked export used Blender 5.3.1. Reopening the editable file

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "mantle",
+  "anchor": "shot",
+  "fps": 60,
+  "frames_before": 73,
+  "frames_after": 75,
+  "arc_degrees": 24,
+  "distance_change_m": -0.19
+}

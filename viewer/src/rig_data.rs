@@ -12,6 +12,7 @@ pub struct Joint {
     pub at: V,
     pub basis: [V; 3],
     pub bend: V,
+    pub floor: Option<f32>,
     pub colours: [u32; 4],
 }
 
@@ -75,7 +76,9 @@ impl Batch {
                     batch.poses.extend(x.to_le_bytes());
                 }
             };
-            vector(p.at, 0.);
+            // The two spare lanes keep the 112-byte record unchanged for
+            // ordinary poses. The mantle can constrain its entire bent sheet.
+            vector(p.at, if p.floor.is_some() { 1. } else { 0. });
             for axis in p.basis {
                 let length = axis.dot(axis);
                 ensure!(
@@ -85,7 +88,7 @@ impl Batch {
                 );
                 vector(axis, 1. / length);
             }
-            vector(p.bend, 0.);
+            vector(p.bend, p.floor.unwrap_or_default());
             for v in p.colours {
                 batch.poses.extend(v.to_le_bytes());
             }

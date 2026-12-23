@@ -76,7 +76,9 @@ impl Caravan<'_, '_> {
         Ok(())
     }
     fn depart(&mut self, guide: bool) -> Result<()> {
-        let (take, tape) = self.road.departure()?;
+        let (take, tape) = self
+            .road
+            .departure_with(|take| self.p.session.playback(take))?;
         self.home = Some(std::mem::replace(&mut self.p.session.take, take));
         self.change(tape)?;
         self.p.take()?;

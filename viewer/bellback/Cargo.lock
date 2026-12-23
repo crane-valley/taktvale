@@ -1143,6 +1143,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "taktvale-action",
+ "taktvale-compound",
  "taktvale-d3d12",
  "winit",
 ]

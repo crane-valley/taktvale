@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "shot": "landing",
+  "anchor": "event",
+  "fps": 30,
+  "frames_before": 24,
+  "frames_after": 141,
+  "arc_degrees": 27,
+  "distance_change_m": 0.4
+}

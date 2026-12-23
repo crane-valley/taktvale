@@ -224,6 +224,17 @@ mod tests {
     };
 
     #[test]
+    fn validate_the_joint_shader_offline() {
+        let module = naga::front::wgsl::parse_str(SOURCE).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
+
+    #[test]
     fn a_new_prefix_or_a_new_buffer_requires_an_upload() {
         let mut p = Prefix::default();
         let a = Arc::new(vec![1; 120]);

@@ -386,6 +386,8 @@ pub struct Playback {
     pub checks: Vec<Check>,
     pub events: Option<hunt::Events>,
     pub activity: frontier::Events,
+    pub physics_impact: crate::impact::Style,
+    pub physics: Option<taktvale_bellback::battle::physics::Ensemble>,
 }
 
 impl Playback {
@@ -399,6 +401,8 @@ impl Playback {
             checks: Vec::new(),
             events: None,
             activity: frontier::Events::default(),
+            physics: None,
+            physics_impact: Default::default(),
         })
     }
 
@@ -431,6 +435,19 @@ impl Playback {
             self.models.advance(&before, hunt, &checks);
             self.impact.advance(&before, hunt, &checks);
         }
+        if let Some(sim) = &mut self.physics {
+            let game = self.trip.game();
+            if game.state().stage == Stage::Encounter {
+                sim.advance(
+                    &self.models,
+                    game.hunt(),
+                    game.state().tick,
+                    self.impact.sample(self.physics_impact),
+                )?;
+            } else {
+                sim.reset();
+            }
+        }
         self.pickups.advance(self.trip.game(), &events);
         self.events = events.combat.take();
         self.activity = events;
@@ -444,7 +461,13 @@ impl Playback {
             "Boundary {t} is outside the recorded view. Run plan to list boundaries"
         );
         if t < self.boundary() {
-            *self = Self::new(take)?;
+            let mut next = Self::new(take)?;
+            next.physics = self.physics.take();
+            next.physics_impact = self.physics_impact;
+            if let Some(sim) = &mut next.physics {
+                sim.reset()
+            }
+            *self = next;
         }
         while self.boundary() < t {
             self.advance(take.local().at(self.boundary()).map_err(|e| anyhow!(e))?)?;

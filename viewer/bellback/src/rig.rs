@@ -5,6 +5,18 @@ use anyhow::Result;
 mod core;
 pub use core::{Batch, Book, Draw, SOURCE};
 
+impl Draw {
+    pub(crate) fn place(&mut self, at: crate::math::V, basis: [crate::math::V; 3]) {
+        self.at = at;
+        self.basis = basis;
+    }
+
+    pub(crate) fn drape(&mut self, bend: crate::math::V) {
+        self.floor = Some(0.009);
+        self.bend = bend;
+    }
+}
+
 impl Book {
     /// Articulate only character vertices. The scene mesh uses its own buffer.
     pub fn batch(&self, mesh: &Mesh, air: &Volume) -> Result<Batch> {

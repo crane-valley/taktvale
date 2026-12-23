@@ -7,6 +7,7 @@ mod beast;
 pub mod kinetics;
 #[path = "../../src/expedition/battle/models.rs"]
 pub mod models;
+pub mod physics;
 #[path = "../../src/expedition/battle/space.rs"]
 mod space;
 #[path = "../../src/expedition/battle/streak.rs"]

@@ -1,7 +1,7 @@
 //! Reuse one stage and walk forward through the journal, including unsampled ticks.
 use super::{finish, frame, layers, open, publish, save_png, timing};
 use crate::{
-    Playback, Session,
+    Session,
     clip::{Plan, filename},
     digest,
 };
@@ -62,7 +62,7 @@ fn page(plan: &Plan) -> String {
 pub(crate) fn write(game: &Session, plan: &Plan, dir: &Path) -> Result<Value> {
     ensure!(!dir.try_exists()?, "Use a fresh clip directory");
     let mut stage = open(game, Validation::Off)?;
-    let mut play = Playback::new(&game.take)?;
+    let mut play = game.playback(&game.take)?;
     fs::create_dir(dir)?;
     for (leaf, data) in &plan.inputs {
         publish(&dir.join(leaf), data)?;

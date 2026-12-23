@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": false,
+  "leaves": 80,
+  "sparks": 16,
+  "camera": {
+    "focus": "player",
+    "azimuth": 75,
+    "elevation": 16,
+    "distance": 5.1,
+    "height": 0.86,
+    "fov": 35
+  },
+  "lighting": {
+    "toward_sun": [-0.6, 0.68, -0.32],
+    "sunlight": [2.85, 2.41, 2.03],
+    "sky": [0.51, 0.65, 0.84],
+    "ground": [0.32, 0.21, 0.17],
+    "mist": [0.58, 0.66, 0.7],
+    "density": 0.00022
+  },
+  "shots": [
+    {
+      "id": "landing",
+      "event": "hurt",
+      "shift": 45,
+      "camera": {
+        "focus": "event",
+        "azimuth": 75,
+        "elevation": 16,
+        "distance": 5.1,
+        "height": 0.86,
+        "fov": 35
+      }
+    },
+    {
+      "id": "mantle",
+      "event": "hurt",
+      "shift": -77,
+      "camera": {
+        "focus": "event",
+        "azimuth": 16,
+        "elevation": 12,
+        "distance": 3.72,
+        "height": 1,
+        "fov": 36
+      }
+    },
+    {
+      "id": "reverse",
+      "event": "hurt",
+      "shift": 53,
+      "camera": {
+        "focus": "event",
+        "azimuth": -100,
+        "elevation": 27,
+        "distance": 5.1,
+        "height": 0.82,
+        "fov": 34
+      }
+    }
+  ],
+  "fighter_motion": {
+    "attack_percent": 100,
+    "reaction_percent": 100
+  },
+  "impact": {
+    "hitstop_ticks": 3,
+    "mantle_percent": 0,
+    "plume_percent": 100,
+    "dust_percent": 100
+  },
+  "dynamics": {
+    "impulse_percent": 100,
+    "wind_percent": 100
+  }
+}

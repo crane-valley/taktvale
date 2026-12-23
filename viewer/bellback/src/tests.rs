@@ -1,3 +1,4 @@
+mod dynamics;
 mod world;
 
 use super::*;
@@ -22,7 +23,7 @@ fn story_uses_real_combat_boundaries_and_records_reproducible_poses() -> Result<
     );
     let (t, camera) = session.camera("flare")?;
     assert_eq!(t, 965);
-    let mut play = Playback::new(&session.take)?;
+    let mut play = session.playback(&session.take)?;
     assert!(play.seek(&session.take, 900).is_err());
     assert!(play.seek(&session.take, 1358).is_err());
     play.seek(&session.take, t)?;

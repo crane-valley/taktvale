@@ -36,7 +36,21 @@ fn a_held_expedition_rejoins_the_same_world_and_completed_route() -> Result<()> 
     let mut held = files::open(&book, None, Some(&cut))?;
     assert!(!held.cycle(true));
     assert!(held.select("ford").is_err());
-    assert_eq!(held.departure()?.1.boundary(), 1000);
+    let (take, baseline) = held.departure()?;
+    assert_eq!(baseline.boundary(), 1000);
+    let mut scene = Scene::read(include_bytes!("../../examples/trail.json"))?;
+    scene.dynamics = Scene::read(crate::scene::DEFAULT.as_bytes())?.dynamics;
+    let game = crate::Session {
+        scene,
+        take,
+        book: crate::Book::new()?,
+        weather: crate::Weather::read("breeze")?,
+    };
+    let (_, resumed) = held.departure_with(|take| game.playback(take))?;
+    assert_eq!(resumed.stamp(), baseline.stamp());
+    let physics = resumed.physics.as_ref().unwrap().report();
+    assert_eq!(physics["tick"], 1000);
+    assert_eq!(physics["actors"].as_array().unwrap().len(), 4);
     assert!(Tour::read("quarry", Some(1000))?.target(0, 1000).is_err());
     let a = practice(held, &Tour::read("quarry,crown", None)?, 3, &later)?;
     let b = practice(open(), &Tour::read("spark,quarry,crown", None)?, 1, &direct)?;
