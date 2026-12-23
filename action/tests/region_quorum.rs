@@ -63,8 +63,43 @@ struct Fleet {
     automatic: bool,
 }
 
+fn listener() -> TcpListener {
+    use std::io::ErrorKind;
+
+    // A stopped peer still owns its address for the rest of the test. Binding
+    // port zero can hand it to a parallel fleet before the peer restarts.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    const BASE: usize = 16_384;
+    const COUNT: usize = 16_384;
+    let start = std::process::id() as usize % COUNT;
+    for _ in 0..256 {
+        let offset = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert!(offset < COUNT, "Exhausted test addresses");
+        // An odd stride visits each slot once and skips contiguous exclusions.
+        let port = (BASE + (start + 257 * offset) % COUNT) as u16;
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(socket) => return socket,
+            Err(e) if matches!(e.kind(), ErrorKind::AddrInUse | ErrorKind::PermissionDenied) => {}
+            Err(e) => panic!("Cannot reserve a voter address: {e}"),
+        }
+    }
+    panic!("No available voter address")
+}
+
 fn listeners() -> [TcpListener; 3] {
-    std::array::from_fn(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap())
+    std::array::from_fn(|_| listener())
+}
+
+#[test]
+fn later_fleets_skip_the_addresses_of_stopped_peers() {
+    let group = listeners();
+    let reserved = group.each_ref().map(|s| s.local_addr().unwrap());
+    drop(group);
+    for _ in 0..4 {
+        for socket in listeners() {
+            assert!(!reserved.contains(&socket.local_addr().unwrap()));
+        }
+    }
 }
 
 impl Fleet {
@@ -545,7 +580,7 @@ fn one_sided_suspicion_is_insufficient_but_two_broken_return_routes_trigger_take
     fleet.servers[0] = None;
     // A can respond to B's probes but cannot reach B to run a vote.
     // A and C still have a working pair. B is the designated successor.
-    let silent = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let silent = listener();
     let mut routes = fleet.ports;
     routes[1] = silent.local_addr().unwrap().port();
     fleet.start_at(0, routes);
