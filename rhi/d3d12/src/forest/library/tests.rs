@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Options,
-    forest::{Pass, TileFilter, pipeline::Pipeline, pipelines},
+    forest::{Pass, TileFilter, pipeline::Prepared, pipelines},
     surface::OUTPUT,
 };
 use std::{
@@ -74,6 +74,30 @@ fn every_variant_has_a_bounded_slot_and_rejects_an_adapter_or_driver_change() {
     ] {
         assert_eq!(disk::local_dir(Path::new(path)), None);
     }
+}
+
+#[test]
+fn a_valid_library_from_before_ordered_roots_is_invalidated() -> Result<()> {
+    let temp = Scratch::new();
+    let current = variant().entry(&temp.0, [0; 4], 1);
+    let mut old = blake3::Hasher::new();
+    old.update(b"Fir Creek PSO recipe 1");
+    old.update(&FOREST_DXIL_KEY);
+    old.update(&[15]);
+    old.update(&OUTPUT.0.to_le_bytes());
+    old.update(&[0; 16]);
+    old.update(&1i64.to_le_bytes());
+    let previous = Entry {
+        path: current.path.clone(),
+        key: old.finalize(),
+    };
+    previous.publish(b"valid old slot")?;
+    assert_eq!(previous.read()?, b"valid old slot");
+    assert_eq!(current.read().unwrap_err().kind(), ErrorKind::InvalidData);
+    current.publish(b"current slot")?;
+    assert_eq!(current.read()?, b"current slot");
+    assert_eq!(previous.read().unwrap_err().kind(), ErrorKind::InvalidData);
+    Ok(())
 }
 
 #[test]
@@ -163,14 +187,13 @@ fn partial_library_recovers_then_loads_graphics_compute_and_all_sample_masks() -
     let mut first = open()?;
     assert_eq!(first.report.source, "miss");
     // Publish only the first, matching descriptor. The second load must miss.
-    Pipeline::for_scene(
+    Prepared::new(
         &platform.device,
         Pass::Shadow,
         setup.format,
         TileFilter::unbiased(8),
-        false,
-        &mut States::Library(&mut first),
-    )?;
+    )?
+    .build(&platform.device, false, &mut States::Library(&mut first))?;
     drop(first.finish());
     let mut partial = open()?;
     assert!(partial.loaded.is_some());

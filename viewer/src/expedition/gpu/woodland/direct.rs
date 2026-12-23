@@ -310,7 +310,10 @@ impl Device {
         let mut wind = r.wind.record();
         wind["uploads"] = json!(r.uploads);
         let side = if self.settings.look.lean { 128 } else { 256 };
+        let cache = &self.info["pipeline_cache"];
         json!({"shader_parts":shader_sources::PARTS.len(), "stream":r.stream.profile(),"wind":wind,
+           "pipeline_cache":{"source":cache["source"],"hits":cache["hits"],"threads":cache["threads"],
+             "pipelines":self.info["pipelines"]},
            "particles":r.particles.stats(), "texture_bytes":self.texture_bytes,"shadow_side":side*8,
            "bounce_maps_bytes":side*side*8*3, "placements":r.site.count(),"direct":r.backend.stats()})
     }

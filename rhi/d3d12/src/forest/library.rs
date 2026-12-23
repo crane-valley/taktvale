@@ -109,7 +109,7 @@ impl Variant {
         // Bump the recipe for changes in pass order, root layout or state defaults.
         // D3D12 also checks the complete live descriptor at each load.
         let mut key = blake3::Hasher::new();
-        key.update(b"Fir Creek PSO recipe 1");
+        key.update(b"Fir Creek PSO recipe 2");
         key.update(&FOREST_DXIL_KEY);
         key.update(&[slot]);
         key.update(&self.format.0.to_le_bytes());

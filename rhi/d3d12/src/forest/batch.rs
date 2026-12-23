@@ -2,7 +2,7 @@
 use super::{
     PROGRAMS, Pass, SUN_CUTOUTS, TileFilter, Variant,
     library::{Cache, States},
-    pipeline::Pipeline,
+    pipeline::{Pipeline, Prepared},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -108,23 +108,13 @@ pub(super) fn limit() -> usize {
     )
 }
 
-fn build(
-    device: &ID3D12Device,
-    variant: Variant,
-    jobs: &[Job],
-    slot: usize,
-    states: &mut States<'_>,
-) -> Result<Pipeline> {
-    let Job { pass, tile } = jobs[slot];
-    Pipeline::for_scene(
-        device,
-        pass,
-        variant.format,
-        tile,
-        variant.split_particles,
-        states,
-    )
-    .with_context(|| format!("Creating forest pipeline {slot} ({pass:?})"))
+// A library can report every PSO as a hit and still render different shadows
+// if its producer created root signatures in worker order. Resolve every slot
+// before the first PSO on both paths, even for repeated layouts.
+fn prepare(device: &ID3D12Device, variant: Variant, jobs: &[Job]) -> Result<Vec<Prepared>> {
+    jobs.iter()
+        .map(|job| Prepared::new(device, job.pass, variant.format, job.tile))
+        .collect()
 }
 
 pub(super) struct Cold {
@@ -142,16 +132,18 @@ impl Cold {
 
 pub(super) fn cold(device: &ID3D12Device, variant: Variant, threads: usize) -> Result<Cold> {
     let jobs = plan(variant)?;
+    let prepared = prepare(device, variant, &jobs)?;
     let batches = groups(&jobs, variant);
     let (ordered, threads) = dispatch(&batches, threads, |slot| {
         let mut recorded = Vec::new();
-        let pipeline = build(
-            device,
-            variant,
-            &jobs,
-            slot,
-            &mut States::Record(&mut recorded),
-        )?;
+        let pipeline = prepared[slot]
+            .clone()
+            .build(
+                device,
+                variant.split_particles,
+                &mut States::Record(&mut recorded),
+            )
+            .with_context(|| format!("Creating forest pipeline {slot}"))?;
         Ok((pipeline, recorded))
     })?;
     ensure!(
@@ -192,8 +184,14 @@ pub(super) fn pipelines(
     let programs = if threads == 1 {
         let jobs = plan(variant)?;
         let mut states = States::Library(cache);
-        (0..jobs.len())
-            .map(|slot| build(device, variant, &jobs, slot, &mut states))
+        prepare(device, variant, &jobs)?
+            .into_iter()
+            .enumerate()
+            .map(|(slot, ready)| {
+                ready
+                    .build(device, variant.split_particles, &mut states)
+                    .with_context(|| format!("Creating forest pipeline {slot}"))
+            })
             .collect::<Result<Vec<_>>>()?
     } else {
         cold(device, variant, threads)?.install(cache)?
