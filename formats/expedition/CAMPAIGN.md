@@ -236,6 +236,52 @@ separately if it changed. A patch needs the exact base and an independently
 trusted target ID. `apply` verifies the reconstructed product before
 publication. An unchanged or small file can cost less to send in full.
 
+## Portable game layout
+
+[Build a game](../../docs/portable-games.md) to transfer one small file
+between installations. `book schema` reports the byte ceilings under
+`game`. The format uses fixed little-endian lengths. BLAKE3-256 fields
+are the 32 raw digest bytes. The file ID covers the whole envelope and
+is supplied separately as 64 lowercase hex characters.
+
+| Offset | Bytes | Meaning |
+| ---: | ---: | --- |
+| 0 | 8 | ASCII `TVGAME01` |
+| 8 | 4 | Campaign size B from 1 through the current TVBOOK01 limit |
+| 12 | 4 | Scene size S from 1 through 16,384 |
+| 16 | 32 | Digest of the campaign |
+| 48 | 32 | Digest of the scene |
+| 80 | B | Unmodified TVBOOK01 bytes |
+| 80 + B | S | Exact UTF-8 expedition scene JSON |
+
+The file must end at 80 + B + S. No paths, gap bytes, external
+references to files or optional executable sections are interpreted.
+The portable reader bounds the total length, verifies the requested ID,
+checks both ranges and hashes, and verifies the embedded campaign.
+`book part FILE ID book|scene NEW_FILE` publishes a selected range.
+`book atlas` and `atlas-check` accept either file type and use the
+corresponding player arguments. These operations treat the view as opaque.
+The player additionally validates the scene, expedition mode, mission
+extents and landmark bindings. A successful extraction or atlas check
+alone cannot establish that a camera works in the player.
+
+The existing campaign ID still binds saves. A cosmetic edit preserves
+that ID and the bytes of the book. It changes the scene ID and file ID.
+Keep the original game to retake an old picture. Share only the inner
+product with a dedicated simulation. It has no reference to its wrapper.
+
+We kept the two-file workflow for development and the ZIP for distribution
+with executables and notices. For two small fixed sections, the 80-byte
+header gives direct slices with no per-entry file names, compression or
+[archive directory](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT).
+This avoids another parser in the player. The trade-off is a whole-file
+check on every open and a full rewrite for a single camera edit.
+The publisher uses the existing [exclusive stage](https://doc.rust-lang.org/std/fs/struct.OpenOptions.html#method.create_new)
+and hard-link procedure. It needs a local filesystem that supports links.
+There is no speed claim or large-asset streaming contract here. Revisit
+the choice if shipped games need additional art, compression or independent
+chunk transfers.
+
 ## TVBOOK01
 
 Integers are little-endian. There is no implicit padding or native layout.

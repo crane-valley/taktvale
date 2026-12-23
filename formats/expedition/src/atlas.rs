@@ -205,7 +205,12 @@ fn map(leg: &Leg, book: &Book) -> Result<Value> {
     )
 }
 
-pub(super) fn render(book: &Book, id: &str, route: &str) -> Result<(Vec<u8>, Value)> {
+pub(super) fn render(
+    book: &Book,
+    id: &str,
+    route: &str,
+    portable: bool,
+) -> Result<(Vec<u8>, Value)> {
     if route.len() > taktvale_action::frontier::campaign::MAX_CHAPTERS * 25 {
         return Err("expected_route");
     }
@@ -237,10 +242,19 @@ pub(super) fn render(book: &Book, id: &str, route: &str) -> Result<(Vec<u8>, Val
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")
         .replace('&', "\\u0026");
+    let (kind, product, scene) = if portable {
+        ("Game", "--game game.tvg", "")
+    } else {
+        ("Book", "--book campaign.tvb", " --scene trail.json")
+    };
+    let player = include_str!("atlas/player.js")
+        .replacen("__PRODUCT_SELECT__", product, 1)
+        .replacen("__SCENE_SELECT__", scene, 1)
+        .replacen("__FILE_KIND__", kind, 1);
     let page = include_str!("atlas.html")
         .replacen("__STYLE__", include_str!("atlas/style.css"), 1)
         .replacen("__CHART__", include_str!("atlas/chart.js"), 1)
-        .replacen("__PLAYER__", include_str!("atlas/player.js"), 1)
+        .replacen("__PLAYER__", &player, 1)
         .replace("\r\n", "\n")
         .replacen("__TRIP_DATA__", &escaped, 1)
         .into_bytes();

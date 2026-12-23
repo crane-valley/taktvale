@@ -2,6 +2,7 @@
 //! the player returns with a replayable delivery.
 pub(super) mod draft;
 mod files;
+pub(crate) mod game;
 mod party;
 #[cfg(test)]
 mod tests;
@@ -243,9 +244,18 @@ fn practice(mut road: Road<'_>, tour: &Tour<'_>, seat: usize, out: &Path) -> Res
 pub fn run(args: &[String]) -> Result<Value> {
     let [op, project, tail @ ..] = args else {
         bail!(
-            "road new|check FOLDER or road inspect|preview|play|practice|tour|host|join|drill PROJECT ..."
+            "road new|check FOLDER, road build OUTLINE NEW.tvg, road open GAME ID or road inspect|preview|play|practice|tour|host|join|drill PROJECT ..."
         )
     };
+    if op == "build" {
+        return game::build(project, tail);
+    }
+    if op == "open" {
+        let [id] = tail else {
+            bail!("Use road open GAME ID")
+        };
+        return game::launch(Path::new(project), Some(id));
+    }
     if matches!(op.as_str(), "new" | "check") {
         let phases = op == "new" && matches!(tail, [flag] if flag == "--phases");
         ensure!(
@@ -254,9 +264,10 @@ pub fn run(args: &[String]) -> Result<Value> {
         );
         return draft::run(op, Path::new(project), phases);
     }
-    let (project, digest, mut rest) = if project == "--book" {
+    let bundled = project == "--game";
+    let (project, digest, mut rest) = if bundled || project == "--book" {
         let [file, id, tail @ ..] = tail else {
-            bail!("Use --book FILE ID before the road arguments")
+            bail!("Use --book FILE ID or --game FILE ID before the road arguments")
         };
         (file, Some(id), tail)
     } else {
@@ -313,21 +324,32 @@ pub fn run(args: &[String]) -> Result<Value> {
         rest.is_empty() || connection.is_some(),
         "Incomplete road option"
     );
-    let scene = match scene {
-        Some(path) => Scene::read(&crate::bytes(path, 16384)?)?,
-        None => Scene::read(include_bytes!("../examples/trail.json"))?,
-    };
-    ensure!(scene.expedition, "Expected an expedition scene");
-    let book = match digest {
-        Some(id) => files::product(Path::new(project), id, &scene.landmarks)?,
-        None => files::load(Path::new(project), &scene.landmarks)?,
+    let (book, scene, game_info) = if bundled {
+        ensure!(scene.is_none(), "A .tvg file supplies its own scene");
+        let g = game::open(
+            Path::new(project),
+            digest.context("Expected a game identity")?,
+        )?;
+        (g.book, g.scene, Some(g.info))
+    } else {
+        let scene = Scene::read(&game::setting(scene)?)?;
+        ensure!(scene.expedition, "Expected an expedition scene");
+        let book = match digest {
+            Some(id) => files::product(Path::new(project), id, &scene.landmarks)?,
+            None => files::load(Path::new(project), &scene.landmarks)?,
+        };
+        (book, scene, None)
     };
     let mut road = files::open(&book, from, resume)?;
     if let Some(id) = select {
         road.select(id)?;
     }
     let Some(output) = output else {
-        return Ok(road.report());
+        let mut info = road.report();
+        if let Some(section) = game_info {
+            info["game"] = section
+        }
+        return Ok(info);
     };
     if let Some((chapter, connection)) = connection {
         return connection.run(road, chapter, scene, output, rest);
@@ -338,18 +360,30 @@ pub fn run(args: &[String]) -> Result<Value> {
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        let journal = taktvale_action::frontier::Journal::new(book.templates()[0].clone())
-            .map_err(anyhow::Error::msg)?;
-        let game = crate::Session::new(
-            Take::from_recording(Recording::Local(journal.save()), true)?,
-            scene,
-            crate::Weather::read("breeze")?,
-        )?;
-        if op == "preview" {
-            return crate::display::window::road::preview(&game, road, output);
-        }
-        crate::display::window::road::play(game, road, output, tour)
+        interactive(&book, scene, road, output, tour, op == "preview")
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     bail!("Road preview, play and tour require Windows x64 with D3D12")
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn interactive(
+    book: &Book,
+    scene: Scene,
+    road: Road<'_>,
+    output: &Path,
+    tour: Option<Tour<'_>>,
+    preview: bool,
+) -> Result<Value> {
+    let journal = taktvale_action::frontier::Journal::new(book.templates()[0].clone())
+        .map_err(anyhow::Error::msg)?;
+    let game = crate::Session::new(
+        Take::from_recording(Recording::Local(journal.save()), true)?,
+        scene,
+        crate::Weather::read("breeze")?,
+    )?;
+    if preview {
+        return crate::display::window::road::preview(&game, road, output);
+    }
+    crate::display::window::road::play(game, road, output, tour)
 }

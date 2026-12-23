@@ -14,6 +14,10 @@ building a ZIP. You can also [cook the campaign](../formats/expedition/CAMPAIGN.
 to check every turn, send a binary update or take the same photographs
 without shipping chapter JSON.
 
+If everyone already has a compatible player, [share a single game
+file](portable-games.md). It carries the campaign and camera settings.
+Use a ZIP to deliver the player, tools and notices as well.
+
 ## Build and try it
 
 Use the same [Windows x64 build environment](beacon-road.md) as the

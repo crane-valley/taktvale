@@ -150,7 +150,7 @@ pub(crate) fn product(
     rehearse(book, scene, info, route)
 }
 
-fn rehearse(
+pub(super) fn rehearse(
     book: Book,
     scene: Scene,
     mut info: Value,

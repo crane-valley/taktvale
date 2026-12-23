@@ -7,7 +7,9 @@ use trip::book::{self, Loaded, MAX_BOOK, patch};
 
 pub(super) fn schema() -> Value {
     json!({"format":book::FORMAT,"max_bytes":MAX_BOOK,"patch":patch::FORMAT,"max_atlas_bytes":super::atlas::MAX_PAGE,
+    "game":{"format":trip::game::FORMAT,"max_bytes":trip::game::MAX_GAME,"max_scene_bytes":trip::game::MAX_SCENE},
     "source":["project_file","campaign_directory"],"operations":{
+        "part":["game","game_id","book|scene","new_file"],
         "outline":["[new_outline]"],"valley":["[new_outline]"],"compose":["outline","[new_project]"],"trial":["outline","new_product"],
         "cook":["source","new_file"],"check":["source","file","id","[route]"],
         "recook":["source","base","from","new_file"],
@@ -196,6 +198,19 @@ pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
             publish(new, &built.bytes)?;
             report
         }
+        [op, path, digest, part, new] if op == "part" => {
+            let bytes = input(path, trip::game::MAX_GAME)?;
+            let expected = id(digest)?;
+            let game = trip::game::open(&bytes, expected)?;
+            let (payload, hash) = match part.to_str() {
+                Some("book") => (game.product, game.product_id),
+                Some("scene") => (game.scene, game.scene_id),
+                _ => return Err("game_part"),
+            };
+            publish(new, payload)?;
+            json!({"version":1,"format":trip::game::FORMAT,"game_blake3_256":expected,"campaign":game.book.id(),
+                "part":part.to_str(),"bytes":payload.len(),"file_blake3_256":hash})
+        }
         [op, path, digest] if op == "survey" => {
             let loaded = book::open(&input(path, MAX_BOOK)?, id(digest)?)?;
             let mut report = Progress::new(&loaded.book).check()?;
@@ -204,11 +219,18 @@ pub(super) fn execute(args: &[OsString]) -> Result<(u8, Value)> {
         }
         [op, path, digest, route, page] if op == "atlas" || op == "atlas-check" => {
             let expected = id(digest)?;
-            let loaded = book::open(&input(path, MAX_BOOK)?, expected)?;
+            let bytes = input(path, trip::game::MAX_GAME)?;
+            let portable = bytes.starts_with(trip::game::FORMAT.as_bytes());
+            let book = if portable {
+                trip::game::open(&bytes, expected)?.book
+            } else {
+                book::open(&bytes, expected)?.book
+            };
             let (body, mut report) = super::atlas::render(
-                &loaded.book,
+                &book,
                 expected,
                 route.to_str().ok_or("expected_route")?,
+                portable,
             )?;
             if op == "atlas-check" {
                 let actual = input(page, super::atlas::MAX_PAGE)?;
