@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "seat": 2,
+  "from": { "event": "departure", "shift": 0 },
+  "steps": [
+    { "ticks": 15, "input": { "x": 0, "z": 0, "button": "wait" } }
+  ],
+  "finish": "party"
+}

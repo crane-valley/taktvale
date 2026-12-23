@@ -13,6 +13,9 @@ use taktvale_action::frontier::{
     crew::{Host, Placement, Recording},
 };
 
+#[path = "party/road.rs"]
+mod road;
+
 const EXE: &str = env!("CARGO_BIN_EXE_taktvale-bellback");
 struct Sandbox(PathBuf);
 impl Drop for Sandbox {

@@ -60,6 +60,36 @@ the campaign and the named mission files in `The Beacon Road`, then check
 again. A change to the book requires a new playthrough. The scene is a
 separate presentation file. A changed view can reuse existing journals.
 
-The interactive game controls one local seat. Use the party executable
-separately to host or join an expedition. These files are replayable
-local records and can be freely copied.
+## Rehearse four connected seats
+
+Run this command in the kit folder. It starts one host and three
+participants using local sockets in one process. It needs no display.
+
+```powershell
+.\taktvale-bellback.exe road drill "The Beacon Road" spark Practice --orders scout.json
+.\taktvale-bellback.exe road inspect "The Beacon Road" --resume Practice
+.\taktvale-bellback.exe road play "The Beacon Road" Next --resume Practice --scene trail.json
+```
+
+Edit `scout.json` to change the opening 15 inputs of the third seat.
+Pass up to four `--orders FILE` pairs, one per seat. The guide takes
+over on all other turns. Give the drill a final `--until 9` to save in
+the middle of the plan. On a new drill, supply `--resume Practice`
+before the same order file to issue only the remaining inputs. Choose a
+new destination each time. Check the guest reports in `party-report.json`.
+The drill compares all four saved histories before accepting delivery.
+
+For a live seat, start these commands in separate terminals on the
+same trusted computer. G toggles the guide. The clock keeps running
+while a player is away from the window. There is no authentication.
+Keep the traffic on loopback and do not forward the port.
+
+```powershell
+.\taktvale-bellback.exe road host "The Beacon Road" spark 4259 2 Lead --scene trail.json
+.\taktvale-bellback.exe road join "The Beacon Road" spark 4259 1 Guest --guide
+```
+
+Only start a new leg with players from the same camp. Use
+`--resume Lead` and `--resume Guest` respectively before the other
+options. The interactive camp can also resume a single seat from
+these directories. Treat the folders as local, copyable records.

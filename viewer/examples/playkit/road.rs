@@ -12,7 +12,10 @@ fn launcher(resume: bool) -> String {
     format!(
         concat!(
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0{}\" || exit /b 1\r\n",
-            "set \"RANDOM=\"\r\nset \"out=Journey-%RANDOM%-%RANDOM%\"\r\n",
+            "set \"RANDOM=\"\r\nset \"tries=0\"\r\n",
+            ":choose_journey\r\nset /a \"tries+=1\" >nul\r\nif %tries% GTR 64 exit /b 1\r\n",
+            "set \"out=Journey-%RANDOM%-%RANDOM%\"\r\n",
+            "if exist \"%out%\" goto choose_journey\r\n",
             "echo Saving to %out%\r\n",
             "if defined TAKTVALE_ROAD_REHEARSAL (\r\n",
             "  .\\taktvale-bellback.exe road practice \"The Beacon Road\" {} \"%out%\" --scene trail.json{} >nul\r\n",
@@ -44,6 +47,10 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         stage.join("trail.json"),
     )?;
     fs::copy(
+        root.join("viewer/bellback/examples/scout.json"),
+        stage.join("scout.json"),
+    )?;
+    fs::copy(
         root.join("viewer/examples/playkit/BEACON-ROAD.md"),
         stage.join("README.md"),
     )?;
@@ -60,7 +67,7 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     );
     Ok(
         json!({"campaign":start["campaign"],"source":"The Beacon Road/campaign.json",
-        "scene":"trail.json","launch":"Start.cmd","tools":[PLAYER,PARTY]}),
+        "scene":"trail.json","launch":"Start.cmd","orders":"scout.json","tools":[PLAYER,PARTY]}),
     )
 }
 
@@ -77,6 +84,35 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             .context("Expected UTF-8 path")?
             .to_owned())
     };
+    let drill = path("connected seats")?;
+    let crew = invoke(
+        dir,
+        PLAYER,
+        &[
+            "road",
+            "drill",
+            BOOK,
+            "spark",
+            &drill,
+            "--orders",
+            "scout.json",
+        ],
+    )?;
+    let party = &crew["party"];
+    ensure!(
+        crew["deliveries"].as_array().is_some_and(|v| v.len() == 1)
+            && party["traffic"]["receipts"] == 3
+            && party["guests"][1]["submitted"] == 15,
+        "The installed party could not complete the scout plan"
+    );
+    let start = Path::new(&drill);
+    let save = fs::read(start.join("party.json"))?;
+    for slot in 1..=3 {
+        ensure!(
+            save == fs::read(start.join(format!("seat-{slot}.json")))?,
+            "The installed guest differs from the host"
+        );
+    }
     let leg = path("quarry checkpoint")?;
     let result = path("resumed delivery")?;
     let control = path("direct rehearsal")?;
@@ -135,7 +171,13 @@ mod tests {
     fn journey_launchers_always_leave_the_source_intact() {
         for resume in [false, true] {
             let text = launcher(resume);
-            assert!(text.contains("Journey-%RANDOM%-%RANDOM%"));
+            let pick = text.find("Journey-%RANDOM%-%RANDOM%").unwrap();
+            let retry = text
+                .find(r#"if exist "%out%" goto choose_journey"#)
+                .unwrap();
+            assert!(text.find(":choose_journey").unwrap() < pick && pick < retry);
+            assert!(text.contains("if %tries% GTR 64 exit /b 1"));
+            assert!(retry < text.find("echo Saving to").unwrap());
             assert!(text.contains(r#"road play "The Beacon Road" "%out%" --scene trail.json"#));
             assert_eq!(text.contains(r#"--resume "%~dp0.""#), resume);
             assert!(text.contains("DisableDelayedExpansion"));

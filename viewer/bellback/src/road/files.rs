@@ -19,7 +19,7 @@ pub(super) struct Resume {
     pub active_sha256: Option<String>,
 }
 
-fn read(file: &Path, limit: usize) -> Result<Vec<u8>> {
+pub(super) fn read(file: &Path, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(file)
         .with_context(|| format!("Open {}", file.display()))?

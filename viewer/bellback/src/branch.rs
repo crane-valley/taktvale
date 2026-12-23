@@ -114,10 +114,15 @@ pub struct Orders {
 }
 impl Orders {
     pub fn read(take: &Take, seat: usize, data: &[u8]) -> Result<Self> {
+        let (player, plan) = Self::assigned(take, data)?;
+        ensure!(player == seat, "Expected a party plan for this seat");
+        Ok(plan)
+    }
+    pub(crate) fn assigned(take: &Take, data: &[u8]) -> Result<(usize, Self)> {
         let script = Script::read(data, take.marks.route.is_some())?;
         ensure!(
-            script.seat == seat && matches!(script.finish, Finish::Party),
-            "Expected a party plan for this seat with finish set to party"
+            matches!(script.finish, Finish::Party),
+            "Expected a plan with finish set to party"
         );
         let (_, first) = script.resolve(take)?;
         ensure!(
@@ -129,7 +134,7 @@ impl Orders {
             .into_iter()
             .flat_map(|step| std::iter::repeat_n(step.input, step.ticks as usize))
             .collect();
-        Ok(Self { first, moves })
+        Ok((script.seat, Self { first, moves }))
     }
     pub fn input(&self, tick: u32) -> Option<Input> {
         self.moves

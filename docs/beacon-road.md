@@ -18,7 +18,8 @@ cargo run --release --frozen --manifest-path viewer/bellback/Cargo.toml --exampl
 
 Unpack the ZIP from `NewKit/dist` to a new writable folder. The player
 needs neither a toolchain nor the editor. The builder checks the inventory
-before and after testing the extracted files. It stops at boundary 1000
+before and after testing the extracted files. It checks four seats on
+local loopback using the installed scout plan. It stops at boundary 1000
 on the quarry road and compares the resumed ledger with an uninterrupted
 run made by the party executable. This check uses no GPU.
 
@@ -83,8 +84,9 @@ world save, control report and resulting progress. A lost attempt leaves
 progress intact. A successful one goes through the same replay, dispatch,
 anchor, time and delivery checks as a [claim](expedition-campaigns.md#play-or-host-a-leg).
 Use the progress from any finished attempt with `--from` to fork from
-that camp. The window controls one seat with three companions. A live
-network session still uses the separate party host.
+that camp. The camp window controls one seat with three companions. A
+[four-seat rehearsal or live party](beacon-party.md) can start at a
+saved camp and bring its progress back to the window.
 
 On normal exit the player writes `progress.json` and, if still out,
 `active.json`. It writes `resume.json` last. Reopening checks the progress
