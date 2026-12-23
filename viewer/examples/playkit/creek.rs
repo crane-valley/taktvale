@@ -3,6 +3,7 @@ use super::*;
 use payload::client;
 
 const PACK: &str = "fir-creek.tvf";
+const SITE: &str = "fir-creek.tvfc";
 #[derive(Clone, Copy)]
 pub(super) struct Library {
     bytes: u64,
@@ -52,13 +53,18 @@ const SHORTCUTS: [(&str, &str, &str); 4] = [
 pub(super) enum Backend {
     Reference,
     Native,
+    Cooked,
 }
 
 impl Backend {
+    pub(super) fn native(self) -> bool {
+        matches!(self, Self::Native | Self::Cooked)
+    }
     pub(super) fn flag(flag: &std::ffi::OsStr) -> Option<Self> {
         match flag.to_str()? {
             "--fir-creek" => Some(Self::Reference),
             "--fir-creek-native" => Some(Self::Native),
+            "--fir-creek-cooked" => Some(Self::Cooked),
             _ => None,
         }
     }
@@ -66,7 +72,7 @@ impl Backend {
     pub(super) fn feature(self) -> &'static str {
         match self {
             Self::Reference => "fir-creek",
-            Self::Native => "fir-creek,native-forest",
+            Self::Native | Self::Cooked => "fir-creek,native-forest",
         }
     }
 
@@ -74,6 +80,7 @@ impl Backend {
         match self {
             Self::Reference => "fir-creek",
             Self::Native => "fir-creek-native",
+            Self::Cooked => "fir-creek-cooked",
         }
     }
 
@@ -81,6 +88,7 @@ impl Backend {
         match self {
             Self::Reference => include_str!("FIR-CREEK.md"),
             Self::Native => include_str!("FIR-CREEK-NATIVE.md"),
+            Self::Cooked => include_str!("FIR-CREEK-COOKED.md"),
         }
     }
 }
@@ -99,10 +107,14 @@ pub(super) fn check_source(path: &Path) -> Result<Library> {
     Ok(pin)
 }
 
-fn launches(backend: Backend) -> BTreeMap<String, String> {
+fn launches(backend: Backend, record: &Value) -> Result<BTreeMap<String, String>> {
     let entry = match backend {
         Backend::Reference => ENTRY.join(" "),
         Backend::Native => NATIVE_ENTRY.join(" "),
+        Backend::Cooked => format!(
+            "creek --backend native --cooked {SITE} {}",
+            site_pin(record)?
+        ),
     };
     let mut files = BTreeMap::new();
     for (label, extra, mode) in SHORTCUTS {
@@ -112,7 +124,7 @@ fn launches(backend: Backend) -> BTreeMap<String, String> {
             payload::launcher("", &action, false, true),
         );
     }
-    if backend == Backend::Native {
+    if backend.native() {
         for (name, quality, history) in [
             ("Preview.cmd", "lean", ""),
             ("Full Preview.cmd", "full", ""),
@@ -143,10 +155,10 @@ fn launches(backend: Backend) -> BTreeMap<String, String> {
         )
     };
     files.insert("Shoot.cmd".into(), shoot(1080));
-    if backend == Backend::Native {
+    if backend.native() {
         files.insert("Shoot-4K.cmd".into(), shoot(2160));
     }
-    files
+    Ok(files)
 }
 
 fn credits() -> Result<String> {
@@ -158,30 +170,71 @@ fn credits() -> Result<String> {
 
 fn manifest(backend: Backend, pin: Library) -> Value {
     let mut record = json!({"format":1,"pack":PACK,"bytes":pin.bytes,"sha256":pin.digest,"scene":SCENE,"effects":EFFECTS,"display":DISPLAY});
-    if backend == Backend::Native {
+    if backend.native() {
         record["backend"] = json!("native");
         record["graphics_api"] = json!("D3D12");
     }
     record
 }
 
+fn site_pin(record: &Value) -> Result<&str> {
+    let hash = record["product"]["manifest_blake3_256"]
+        .as_str()
+        .context("Missing cooked site hash")?;
+    ensure!(
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid cooked site hash"
+    );
+    Ok(hash)
+}
+
+fn cook(stage: &Path, pack: &Path) -> Result<Value> {
+    let source = "authoring.tvf";
+    fs::copy(pack, stage.join(source))?;
+    let pin = check_source(&stage.join(source))?;
+    let convert = |args: &[&str]| -> Result<Value> {
+        Ok(serde_json::from_slice(&run(client(stage, "taktvale-3d")
+            .arg("creek")
+            .args(args))?)?)
+    };
+    let directory = convert(&["reindex", source, PACK])?;
+    let product = convert(&["cook", PACK, SITE])?;
+    ensure!(
+        directory["format"] == "TVFIR003"
+            && product["format"] == "TVFC0001"
+            && product["directory_sha256"] == directory["pack"],
+        "Mismatched site and directory"
+    );
+    fs::remove_file(stage.join(source))?;
+    Ok(
+        json!({"format":2,"backend":"native","graphics_api":"D3D12","pack":PACK,"site":SITE,
+        "source_sha256":pin.digest,"bytes":fs::metadata(stage.join(PACK))?.len(),"sha256":hash(&stage.join(PACK))?,
+        "display":DISPLAY,"product":product,"directory":directory}),
+    )
+}
+
 pub(super) fn install(root: &Path, stage: &Path, pack: &Path, backend: Backend) -> Result<Value> {
-    let path = stage.join(PACK);
-    fs::copy(pack, &path)?;
-    let pin = check_source(&path)?;
-    fs::copy(root.join("viewer/scenes/fir-creek.json"), stage.join(SCENE))?;
-    fs::copy(
-        root.join("viewer/effects/fir-creek.json"),
-        stage.join(EFFECTS),
-    )?;
+    let record = if backend == Backend::Cooked {
+        cook(stage, pack)?
+    } else {
+        let path = stage.join(PACK);
+        fs::copy(pack, &path)?;
+        let pin = check_source(&path)?;
+        fs::copy(root.join("viewer/scenes/fir-creek.json"), stage.join(SCENE))?;
+        fs::copy(
+            root.join("viewer/effects/fir-creek.json"),
+            stage.join(EFFECTS),
+        )?;
+        manifest(backend, pin)
+    };
     fs::write(stage.join(DISPLAY), SETTINGS)?;
     fs::write(stage.join("START-HERE.md"), backend.guide())?;
     fs::write(stage.join("ART.md"), credits()?)?;
     fs::write(stage.join("CC0-1.0.txt"), include_str!("CC0-1.0.txt"))?;
-    for (name, body) in launches(backend) {
+    for (name, body) in launches(backend, &record)? {
         fs::write(stage.join(name), body)?;
     }
-    Ok(manifest(backend, pin))
+    Ok(record)
 }
 
 pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
@@ -190,8 +243,22 @@ pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
             .args(prefix)
             .args(args))?)?)
     };
-    let local = |args: &[&str]| query(&ENTRY, args);
-    for (name, body) in launches(backend) {
+    let baked = backend == Backend::Cooked;
+    let kit: Value = if baked {
+        serde_json::from_slice(&fs::read(dir.join("kit.json"))?)?
+    } else {
+        Value::Null
+    };
+    let record = &kit["fir_creek"];
+    let pin = if baked { site_pin(record)? } else { "" };
+    let local = |args: &[&str]| {
+        if baked {
+            query(&["creek", "--cooked", SITE, pin], args)
+        } else {
+            query(&ENTRY, args)
+        }
+    };
+    for (name, body) in launches(backend, record)? {
         ensure!(
             fs::read_to_string(dir.join(name))? == body,
             "Unexpected launcher"
@@ -201,7 +268,20 @@ pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
         fs::read_to_string(dir.join(DISPLAY))? == SETTINGS,
         "Unexpected presentation settings"
     );
-    let pin = check_source(&dir.join(PACK))?;
+    let expected = if baked {
+        ensure!(
+            !dir.join(SCENE).try_exists()?
+                && !dir.join(EFFECTS).try_exists()?
+                && !dir.join("authoring.tvf").try_exists()?
+                && record["sha256"] == hash(&dir.join(PACK))?,
+            "Unexpected cooked kit contents"
+        );
+        record["bytes"]
+            .as_u64()
+            .context("Missing cooked pack size")?
+    } else {
+        check_source(&dir.join(PACK))?.bytes
+    };
     let verified = local(&["validate", PACK])?;
     let inspected = local(&["inspect", PACK])?;
     let default = query(&["creek"], &["validate"])?;
@@ -210,12 +290,29 @@ pub(super) fn exercise(dir: &Path, out: &Path, backend: Backend) -> Result<()> {
         verified["scene"] == default
             && inspected["scene"] == default
             && verified["pack"]["pack"] == inspected["directory_sha256"]
-            && verified["pack"]["bytes"] == pin.bytes
+            && verified["pack"]["bytes"] == expected
             && verified["placements"] == inspected["instances"]
             && walk["overlapping_ticks"] == 0
             && default["cameras"].as_array().is_some_and(|v| v.len() == 12),
         "Unexpected forest or obstructed walk"
     );
+    if baked {
+        ensure!(
+            inspected["directory_sha256"] == record["directory"]["pack"],
+            "Wrong cooked pack"
+        );
+        for quality in ["full", "lean"] {
+            let result = query(
+                &["--quality", quality, "creek"],
+                &["compare-load", PACK, PACK, SITE, pin, "1"],
+            )?;
+            ensure!(
+                result["quality"] == quality && result["instances"] == inspected["instances"],
+                "Cooked layout differs"
+            );
+        }
+        return Ok(());
+    }
     let installed = query(&["--effects", EFFECTS], &["effects", "profile"])?;
     ensure!(
         installed == serde_json::from_slice::<Value>(&fs::read(dir.join(EFFECTS))?)?,
@@ -303,7 +400,7 @@ mod tests {
                 .count(),
             27
         );
-        let files = launches(Backend::Reference);
+        let files = launches(Backend::Reference, &Value::Null).unwrap();
         assert_eq!(files.len(), 5);
         for body in files.values() {
             assert!(body.contains("cd /d \"%~dp0\"") && body.contains(&ENTRY.join(" ")));
@@ -324,9 +421,46 @@ mod tests {
     }
 
     #[test]
+    fn cooked_launches_pin_the_static_product() {
+        let pin = "bc".repeat(32);
+        let record = json!({"product":{"manifest_blake3_256":pin}});
+        let map = launches(Backend::Cooked, &record).unwrap();
+        let editable = launches(Backend::Native, &Value::Null).unwrap();
+        assert_eq!(map.len(), editable.len());
+        for (name, body) in map {
+            assert_eq!(
+                body,
+                editable[&name].replace(
+                    &NATIVE_ENTRY.join(" "),
+                    &format!("creek --backend native --cooked {SITE} {pin}")
+                )
+            );
+            assert!(!body.contains(SCENE) && !body.contains(EFFECTS));
+        }
+        for id in [
+            String::new(),
+            "x".repeat(64),
+            "&".repeat(64),
+            "a".repeat(65),
+        ] {
+            assert!(
+                launches(
+                    Backend::Cooked,
+                    &json!({"product":{"manifest_blake3_256":id}})
+                )
+                .is_err()
+            );
+        }
+        assert!(matches!(
+            Backend::flag(std::ffi::OsStr::new("--fir-creek-cooked")),
+            Some(Backend::Cooked)
+        ));
+    }
+
+    #[test]
     fn native_selects_d3d12_for_every_graphical_launcher_and_records_it() {
-        let native = launches(Backend::Native);
-        let reference = launches(Backend::Reference);
+        let native = launches(Backend::Native, &Value::Null).unwrap();
+        let reference = launches(Backend::Reference, &Value::Null).unwrap();
         assert_eq!(native.len(), 10);
         assert_eq!(
             native["Full Preview.cmd"],

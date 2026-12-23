@@ -9,11 +9,14 @@ can replace a cloak or stream a finer tree without changing that fight.
 
 This is a product goal. The sections below specify acceptance for new work.
 The repository currently has several independent formats and experiments.
+The [runtime JSON inventory](runtime-json.md) traces the remaining reads
+and separates startup, progress and live traffic.
 
 | Available now | What it establishes | What remains open |
 | --- | --- | --- |
 | [Cook keys](../tools/assets/COOK-KEY.md), [impact](../tools/assets/COOK-IMPACT.md) and [range planning](../tools/assets/README.md#verify-selected-byte-ranges) | Identity, invalidation and selective verified retrieval | A key is a recipe identity. It cannot prove that a product exists, is valid or runs. |
 | [Fir Creek pages](mesh-compression.md) and [direct queue measurements](forest-timing.md#streaming-on-the-direct-queue) | Real meshes, texture mips, portable decoding, bounded uploads and a measured size versus latency trade-off | Keep the TVF contracts. They do not define the layout of a simulation product. |
+| [Fir Creek client](forest-cook.md) | Binary pack tables, scene and effects, precomputed layout and terrain. A paired command checks upload bytes and measures CPU preparation on the same scene. | A larger local product. Independent site cooks can differ across targets. Ship one verified site with its library. |
 | [Compound physics](../physics/compound/COOK.md) | Cook the shared movement rig and two presentation rigs at build time. Resolve parts, materials and joints to numeric slots. | The executable embeds these small rigs. A standalone encounter or expedition cannot replace them independently. |
 | [Encounter cook](../formats/encounter/README.md) | A four-seat hunt from checked binary tables, incremental rebuild, selective retrieval and per-input comparison with JSON on both hosts | A local headless product. Campaign packages, host negotiation and production delivery are separate steps. |
 | [Cooked expedition](../formats/expedition/README.md) | A complete four-seat journey or a saved prefix. One portable product supports a standalone verifier and the native player. Both save formats and the binary path index events during verification. | A bounded whole file. Each edit recooks the expedition. The optional Windows kit still uses a JSON camera preset. |

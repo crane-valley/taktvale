@@ -73,6 +73,10 @@ as test inputs until the corresponding checks have run.
 This goal applies across phases. Each step needs a runnable source baseline
 and a cooked candidate for the same workload before a default changes.
 The [runtime contract](runtime-data.md) defines the evidence to collect.
+Use the [remaining JSON reads](runtime-json.md) to select a workload.
+The [Fir Creek client](forest-cook.md#results) compares prebuilt placements
+and terrain with scene generation. Check cold launches, time to a visible
+window and independent rebuilds before changing the default kit.
 
 1. **Establish the baseline.** Record startup, steady tick, allocation, memory and edit-to-replay costs. Freeze historical rule and trace bytes on both hosts. Separate per-tick history work from loading and diagnostics. The [Emberford history trial](runtime-data.md#emberford-history-trial) covers the original JSON byte stream and reusable storage.
 2. **Cook a common encounter.** The [headless encounter](../formats/encounter/README.md) exercises table resolution, recooking and range updates for a scripted fight. The [expedition product](../formats/expedition/README.md) adds travel, shared supplies, placement, clock intervals, admitted orders and a native player. The [campaign product](../formats/expedition/CAMPAIGN.md) adds branching routes and reusable mission rows. [Compound physics](../physics/compound/COOK.md) uses build-time rig tables. Exercise the portable reader without authoring or client directories. Track changes to the embedded rigs independently of campaign updates. Verify the first contact, each subsequent event, historical saves, recovery and final state on Windows and Linux. Reject incompatible or corrupt products before activation.

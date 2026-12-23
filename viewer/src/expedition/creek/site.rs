@@ -14,6 +14,7 @@ pub struct Site {
     pub pack: Pack,
     pub scene: Scene,
     pub ground: Ground,
+    pub(super) cooked: Option<super::cooked::Terrain>,
     pub props: BTreeMap<String, Vec<Instance>>,
     pub obstacles: Vec<(V, f32)>,
     pub fire: V,
@@ -105,6 +106,7 @@ impl Site {
         let fire = ground.point(x, z) + Y * 0.145;
         let mut site = Self {
             ground,
+            cooked: None,
             pack,
             scene,
             props: BTreeMap::new(),
@@ -135,6 +137,12 @@ impl Site {
         }
         ensure!(site.count() <= 90000, "Too many instances");
         Ok(site)
+    }
+    pub(crate) fn terrain(&self, lean: bool) -> Result<super::ground::Geometry> {
+        match &self.cooked {
+            Some(data) => data.read(lean),
+            None => Ok(super::ground::Geometry::terrain(self.ground, lean)),
+        }
     }
     pub fn count(&self) -> usize {
         self.props.values().map(Vec::len).sum()

@@ -30,6 +30,9 @@ fn main() -> Result<()> {
             pack.verify()?;
             pack.summary()
         }
+        [op, source, target] if op == "reindex" => {
+            archive::Pack::open(Path::new(source))?.reindex(Path::new(target))?
+        }
         [op, source, target] if op == "compress" => {
             write::compress(Path::new(source), Path::new(target))?
         }
@@ -48,7 +51,7 @@ fn main() -> Result<()> {
             out.finish(path)?.summary()
         }
         _ => bail!(
-            "Expected list | fetch CACHE | verify CACHE | cook|cook-compressed CACHE NEW_PACK [sheets|bands|outline|branches] | compress PACK NEW_PACK | check PACK"
+            "Expected list | fetch CACHE | verify CACHE | cook|cook-compressed CACHE NEW_PACK [sheets|bands|outline|branches] | compress PACK NEW_PACK | reindex PACK NEW_PACK | check PACK"
         ),
     };
     println!("{result}");

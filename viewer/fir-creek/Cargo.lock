@@ -1281,6 +1281,7 @@ name = "taktvale-fir-creek"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "png",
  "serde",
  "serde_json",

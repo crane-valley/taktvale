@@ -5,9 +5,7 @@ use super::{
 };
 use crate::{
     capture,
-    creek::{
-        Client, Scene, Selection, Site, animate, frame, geometry, load, report::save, scene::Shot,
-    },
+    creek::{Client, Selection, Site, animate, frame, geometry, load, report::save, scene::Shot},
     gpu::woodland,
     look,
 };
@@ -72,7 +70,7 @@ impl Survey<'_> {
 }
 
 pub(in crate::creek) fn capture_pair(
-    scene: Scene,
+    input: crate::creek::cooked::Input,
     pack: &str,
     plan_file: &Path,
     dir: &Path,
@@ -86,10 +84,10 @@ pub(in crate::creek) fn capture_pair(
     backend.temporal = Some(true);
     dimensions(size)?;
     let plan = Plan::read(plan_file)?;
-    let frames = plan.resolve(&scene)?;
+    let frames = plan.resolve(&input.scene)?;
     ensure!(!dir.try_exists()?, "Choose a new capture directory");
     let test = Survey {
-        site: load(scene, pack)?,
+        site: load(input, pack)?,
         size,
         backend,
         dir,
