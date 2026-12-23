@@ -18,6 +18,9 @@ both final chapters to one timber, one stone and one berry. Both guides
 now freeze before building a hearth. This is a test of those routes and
 inputs. A person may find another way through.
 
+[Build a lodge after the voyage](village-extension.md) to test both returns.
+Preview the next three fires against the pier and see who runs out of stone.
+
 ## Build a playable kit
 
 On Windows x64, use the [native build setup](campaign-kits.md) with the
