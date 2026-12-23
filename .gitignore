@@ -2,4 +2,6 @@
 /tools/check/target/
 /viewer/target/
 /action/target/
+# Local regional transport identities
+region-key.pk8
 /host/*/target/

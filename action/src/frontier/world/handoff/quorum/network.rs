@@ -1,15 +1,17 @@
-//! One length-delimited request per connection on trusted loopback routes.
+//! One length-delimited request per connection on loopback routes.
 //! No voter lock is held across a peer call.
 use super::{
     Member, Result, checksum, invalid,
     monitor::{Pulse, Watch},
     replica::{Ballot, Chosen, Replica, Round, Vote},
+    transport::{Endpoint, Transport},
 };
-use crate::party::{address, configure, read_before, read_slice_before};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use crate::party::address;
+use serde::{Deserialize, Serialize};
 use std::{
-    io::{ErrorKind, Write},
+    io::ErrorKind,
     net::{SocketAddrV4, TcpListener, TcpStream},
+    path::Path,
     sync::{
         Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
@@ -68,32 +70,9 @@ pub(super) enum Reply {
     Refused,
 }
 
-pub(super) fn write<T: Serialize>(stream: &mut TcpStream, message: &T, limit: usize) -> Result<()> {
-    let bytes = serde_json::to_vec(message)?;
-    if bytes.len() > limit {
-        return Err(invalid("frame_limit"));
-    }
-    stream.write_all(&(bytes.len() as u32).to_le_bytes())?;
-    stream.write_all(&bytes)
-}
-
-pub(super) fn read<T: DeserializeOwned>(
-    stream: &mut TcpStream,
-    limit: usize,
-    budget: Duration,
-) -> Result<T> {
-    let end = Instant::now() + budget;
-    let n = u32::from_le_bytes(read_before(stream, end)?) as usize;
-    if n > limit {
-        return Err(invalid("frame_limit"));
-    }
-    let mut bytes = vec![0; n];
-    read_slice_before(stream, end, &mut bytes)?;
-    Ok(serde_json::from_slice(&bytes)?)
-}
-
 pub(super) struct Network {
     pub me: Member,
+    pub transport: Transport,
     ports: [u16; 3],
     cluster: String,
     replica: Mutex<Replica>,
@@ -117,12 +96,28 @@ impl Drop for Shutdown<'_> {
 }
 
 impl Network {
+    #[cfg(test)]
     pub fn new(me: Member, ports: [u16; 3], replica: Replica) -> Result<Self> {
+        Self::open(me, ports, replica, None)
+    }
+
+    pub fn open(
+        me: Member,
+        ports: [u16; 3],
+        mut replica: Replica,
+        identity: Option<&Path>,
+    ) -> Result<Self> {
         if ports.contains(&0) || (0..3).any(|n| ports[..n].contains(&ports[n])) {
             return Err(invalid("invalid_routes"));
         }
+        let transport = match identity {
+            None => Transport::Loopback,
+            Some(dir) => Transport::load(dir, &replica.cluster, Some(me))?,
+        };
+        replica.require_transport(identity.is_some())?;
         Ok(Self {
             me,
+            transport,
             ports,
             cluster: replica.cluster.clone(),
             replica: Mutex::new(replica),
@@ -164,13 +159,13 @@ impl Network {
         } else {
             (CONNECT, RESPONSE, self.peer_wait)
         };
-        let mut stream = TcpStream::connect_timeout(&addr.into(), connect)?;
-        configure(&stream)?;
-        if wait < crate::party::TIMEOUT {
-            stream.set_write_timeout(Some(wait))?;
-        }
-        write(&mut stream, &self.message(peer, query), REQUEST)?;
-        let msg: Message<Reply> = read(&mut stream, limit, wait)?;
+        let tcp = TcpStream::connect_timeout(&addr.into(), connect)?;
+        let end = Instant::now() + wait;
+        let mut stream = self
+            .transport
+            .connect(tcp, peer, end.min(Instant::now() + connect))?;
+        stream.request(&self.message(peer, query), REQUEST, end)?;
+        let msg: Message<Reply> = stream.read(limit)?;
         if !self.matches(&msg) || msg.from != peer {
             return Err(invalid("wrong_peer"));
         }
@@ -261,14 +256,14 @@ impl Network {
         }
     }
 
-    fn respond(&self, mut stream: TcpStream) -> Result<()> {
-        configure(&stream)?;
-        let msg: Message<Query> = read(&mut stream, REQUEST, Duration::from_secs(3))?;
-        if !self.matches(&msg) {
+    fn respond(&self, tcp: TcpStream) -> Result<()> {
+        let mut stream = self.transport.accept(tcp, Endpoint::Voter)?;
+        let msg: Message<Query> = stream.read(REQUEST)?;
+        if !stream.permits(msg.from) || !self.matches(&msg) {
             return Err(invalid("wrong_cluster"));
         }
         let reply = self.handle(msg.from, msg.body).unwrap_or(Reply::Refused);
-        write(&mut stream, &self.message(msg.from, reply), RESPONSE)
+        stream.reply(&self.message(msg.from, reply), RESPONSE)
     }
 
     pub fn listen<T>(&self, supervisor: impl FnOnce() -> Result<T>) -> Result<T> {

@@ -2,14 +2,10 @@
 //! submit game input to the owner, never promises, votes or claims.
 pub mod client;
 
-use super::{
-    Change, Member, Result,
-    network::{self, Network},
-};
-use crate::party::configure;
+use super::{Change, Member, Result, network::Network, transport::Endpoint};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{net::TcpStream, time::Duration};
+use std::net::TcpStream;
 
 const BUILD: &str = env!("ACTION_SOURCE");
 const REQUEST: usize = 8192;
@@ -74,9 +70,9 @@ enum Answer {
 }
 
 impl Network {
-    pub(super) fn client_request(&self, mut stream: TcpStream) -> Result<()> {
-        configure(&stream)?;
-        let frame: Frame<Call> = network::read(&mut stream, REQUEST, Duration::from_secs(2))?;
+    pub(super) fn client_request(&self, tcp: TcpStream) -> Result<()> {
+        let mut stream = self.transport.accept(tcp, Endpoint::Client)?;
+        let frame: Frame<Call> = stream.read(REQUEST)?;
         let cluster = self.local()?.cluster.clone();
         if !frame.matches(&cluster, self.me) {
             return Err(super::invalid("wrong_endpoint"));
@@ -92,7 +88,7 @@ impl Network {
             }
             Call::Execute { at, request } => self.dispatch(&at, request)?,
         };
-        network::write(&mut stream, &Frame::new(&cluster, self.me, reply), RESPONSE)
+        stream.reply(&Frame::new(&cluster, self.me, reply), RESPONSE)
     }
 
     fn dispatch(&self, at: &str, request: Request) -> Result<Answer> {

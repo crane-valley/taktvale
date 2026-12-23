@@ -126,7 +126,7 @@ struct Record {
 
 impl Record {
     fn cluster(&self) -> Result<String> {
-        if self.version != 1
+        if !matches!(self.version, 1 | 2)
             || self.group.len() != 32
             || !self
                 .group
@@ -141,8 +141,17 @@ impl Record {
         ))
     }
 
+    fn digest(&self) -> String {
+        let domain = if self.version == 2 {
+            b"taktvale-region-voter-v2\0"
+        } else {
+            b"taktvale-region-voter-v1\0"
+        };
+        checksum(domain, self)
+    }
+
     fn publish(&self, files: &Files) -> Result<()> {
-        let digest = checksum(b"taktvale-region-voter-v1\0", self);
+        let digest = self.digest();
         let bytes = serde_json::to_vec(&(self, digest))?;
         if bytes.len() > LIMIT {
             return Err(invalid("record_limit"));
@@ -206,7 +215,7 @@ impl Replica {
             || record.group != group
             || record.log.len() > MAX_SLOTS
             || serde_json::to_vec(&(&record, &digest))? != data
-            || checksum(b"taktvale-region-voter-v1\0", &record) != digest
+            || record.digest() != digest
         {
             return Err(invalid("invalid_record"));
         }
@@ -239,6 +248,19 @@ impl Replica {
             result.review(&vote.entry)?;
         }
         Ok(result)
+    }
+
+    // The first authenticated start upgrades this voter's local record before
+    // binding either port. An old binary must also refuse a plaintext restart.
+    pub fn require_transport(&mut self, secure: bool) -> Result<()> {
+        match (self.record.version, secure) {
+            (1, true) => {
+                self.record.version = 2;
+                self.save()
+            }
+            (2, false) => Err(invalid("region_tls_required")),
+            _ => Ok(()),
+        }
     }
 
     pub fn healthy(&self) -> Result<()> {

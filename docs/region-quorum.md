@@ -8,12 +8,12 @@ confirmed. Any surviving pair can finish an interrupted decision.
 To restart failed voters and follow the owner from one client, use
 [supervised servers](region-client.md) after the bootstrap step below.
 
-Use this bounded experiment on a trusted machine. The listener binds only
-IPv4 loopback. Everyone able to impersonate a configured endpoint is
-inside the trust boundary. There is no peer authentication, encryption,
-malicious voter tolerance or public listener. Keep the directories, ports
-and control pipes private. A deployment spanning hosts would need
-independently authenticated, protected routes in both directions.
+Use [mutual TLS](region-transport.md) for authenticated and encrypted
+voter and input traffic. All listeners bind only IPv4 loopback.
+The commands below use the original plaintext mode. Only run them
+on a trusted machine where everyone able to reach the ports is
+trusted. Keep the directories and control pipes private. Neither
+mode tolerates malicious voters or exposes a public listener.
 
 ## Run the sample
 
@@ -107,9 +107,10 @@ effects by the decision head.
 To automate recovery, append `--auto-failover` to **each** printed
 `serve` command. Keep the three control pipes open. With no flag the
 commands above keep manual recovery. Use the same build on every member.
-The new peer probes and conditional prepare messages change the build
-fingerprint. The version 1 voter and world save formats are unchanged.
-No failure timer or network observation enters a checkpoint.
+Peer probes and conditional prepare messages use the same version 1
+voter files in plaintext mode. [Enabling TLS](region-transport.md#upgrade-rotate-and-recover)
+upgrades the local voter record to version 2. The world format is
+unchanged. No failure timer or network observation enters a checkpoint.
 
 Each member checks both configured routes in the background, including
 when there are no supervisor commands. A returning server pulls missing

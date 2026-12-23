@@ -137,6 +137,7 @@ impl Network {
 
     pub(super) fn snapshot(&self, replica: &Replica) -> Result<Value> {
         let mut status = replica.status();
+        status["transport"] = json!(self.transport.name());
         if let Some(watch) = self.observation()? {
             let now = Instant::now();
             status["monitor"] = if watch.fresh(now) && watch.head == replica.active.head {

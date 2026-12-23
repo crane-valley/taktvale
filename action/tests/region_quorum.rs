@@ -61,6 +61,7 @@ struct Fleet {
     ports: [u16; 3],
     servers: [Option<Server>; 3],
     automatic: bool,
+    tls: bool,
 }
 
 fn listener() -> TcpListener {
@@ -130,6 +131,7 @@ impl Fleet {
             ports: listeners.each_ref().map(|l| l.local_addr().unwrap().port()),
             servers: [None, None, None],
             automatic,
+            tls: false,
         };
         fs::write(
             fleet.dir.join("seed.json"),
@@ -158,6 +160,14 @@ impl Fleet {
         command
     }
 
+    fn identity(&self, name: &str) -> Vec<String> {
+        if self.tls {
+            vec!["--tls".into(), format!("identities/{name}")]
+        } else {
+            vec![]
+        }
+    }
+
     fn start(&mut self, i: usize) {
         self.start_at(i, self.ports);
     }
@@ -173,6 +183,7 @@ impl Fleet {
             .args(["serve", root, IDS[i], GROUP])
             .args(ports.map(|p| p.to_string()))
             .args(self.automatic.then_some("--auto-failover"))
+            .args(self.identity(IDS[i]))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

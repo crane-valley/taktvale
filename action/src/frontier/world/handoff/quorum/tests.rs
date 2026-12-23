@@ -19,13 +19,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "region-tls")]
+mod region_tls;
+
 const GROUP: &str = "fa564ee7e282445aa46fa7fc010e74ef";
 const EAST: Change = Change::Step([14, 14, 4, 4]);
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static RUN: AtomicUsize = AtomicUsize::new(0);
         let dir = env::temp_dir().join(format!(
             "taktvale-vote-{}-{}",

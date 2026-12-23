@@ -92,7 +92,7 @@ pub(crate) fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> 
     sync_parent(path)
 }
 
-fn directory(root: &Path) -> io::Result<PathBuf> {
+pub(crate) fn directory(root: &Path) -> io::Result<PathBuf> {
     let meta = fs::symlink_metadata(root)?;
     if !meta.is_dir() || linked(&meta) {
         return Err(io::Error::new(

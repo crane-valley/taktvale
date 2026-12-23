@@ -46,7 +46,7 @@ impl Drop for Voter {
 }
 
 impl Voter {
-    fn start(command: &mut Command, member: &str, cluster: &str) -> Result<Self> {
+    fn start(command: &mut Command, member: &str, cluster: &str, transport: &str) -> Result<Self> {
         let (send, replies) = mpsc::sync_channel(2);
         let now = Instant::now();
         let mut voter = Self {
@@ -80,6 +80,7 @@ impl Voter {
             || ready["op"] != "ready"
             || ready["local"]["member"] != member
             || ready["local"]["cluster"] != cluster
+            || ready["local"]["transport"] != transport
             || ready["local"].get("monitor").is_none()
         {
             return Err("voter_not_ready".into());
@@ -100,7 +101,8 @@ impl Voter {
                 Ok(mut reply)
                     if reply["ok"] == true
                         && reply["local"]["member"] == self.observed["member"]
-                        && reply["local"]["cluster"] == self.observed["cluster"] =>
+                        && reply["local"]["cluster"] == self.observed["cluster"]
+                        && reply["local"]["transport"] == self.observed["transport"] =>
                 {
                     self.observed = reply["local"].take();
                     self.waiting = false;
@@ -148,13 +150,14 @@ fn running(voter: &Voter, generation: u64) -> Value {
     let local = &voter.observed;
     json!({"phase":"running","generation":generation,"pid":voter.process.id(),
         "observed":{"head":local["head"],"slots":local["slots"],"owner":local["owner"],
-            "monitor":local["monitor"]}})
+            "monitor":local["monitor"],"transport":local["transport"]}})
 }
 
 struct Watch<'a> {
     command: Command,
     member: &'a str,
     cluster: &'a str,
+    transport: &'static str,
     delay: Duration,
     state: &'a Mutex<Value>,
 }
@@ -193,7 +196,9 @@ impl Watch<'_> {
             if !matches!(stop.recv_timeout(delay), Err(RecvTimeoutError::Timeout)) {
                 return;
             }
-            if let Ok(next) = Voter::start(&mut self.command, self.member, self.cluster) {
+            if let Ok(next) =
+                Voter::start(&mut self.command, self.member, self.cluster, self.transport)
+            {
                 generation += 1;
                 *self.state.lock().unwrap() = running(&next, generation);
                 current = Some(next);
@@ -240,10 +245,11 @@ pub(super) fn run(
     cluster: &str,
     options: &[String],
 ) -> Result<Value> {
+    let (options, tls) = super::split_tls(options);
     let ms = match options {
         [] => 500,
         [flag, n] if flag == "--restart-ms" => n.parse::<u64>()?,
-        _ => return Err("Expected [--restart-ms MS]".into()),
+        _ => return Err("Expected [--restart-ms MS] [--tls IDENTITY_DIR]".into()),
     };
     if !(250..=30000).contains(&ms) {
         return Err("Expected a delay of 250 to 30000 ms".into());
@@ -259,12 +265,21 @@ pub(super) fn run(
         .arg(cluster)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
-    let voter = Voter::start(&mut command, member, cluster)?;
+    if let Some(dir) = tls {
+        command.arg("--tls").arg(dir);
+    }
+    let transport = if tls.is_some() {
+        "mtls-1.3"
+    } else {
+        "plaintext-loopback"
+    };
+    let voter = Voter::start(&mut command, member, cluster, transport)?;
     let state = Mutex::new(running(&voter, 1));
     let mut watch = Watch {
         command,
         member,
         cluster,
+        transport,
         delay: Duration::from_millis(ms),
         state: &state,
     };

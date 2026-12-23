@@ -57,8 +57,30 @@ impl Group {
         restart_ms: Option<u64>,
         silent: Option<usize>,
     ) -> (Self, Vec<TcpListener>) {
+        Self::with_transport(seed, restart_ms, silent, false)
+    }
+
+    fn with_transport(
+        seed: &WorldSave,
+        restart_ms: Option<u64>,
+        silent: Option<usize>,
+        authenticated: bool,
+    ) -> (Self, Vec<TcpListener>) {
         let mut held = vec![];
         let (mut fleet, peers, cluster) = Fleet::bootstrap(seed, true);
+        if authenticated {
+            let result = fleet
+                .party()
+                .args(["provision", "identities", &cluster])
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            let issued: Value = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(issued["transport"], "mtls-1.3");
+            assert_eq!(issued["cluster"], cluster);
+            assert_eq!(issued["clients"], json!(["client-1", "client-2"]));
+            fleet.tls = true;
+        }
         let clients = listeners();
         let ports = clients.each_ref().map(|l| l.local_addr().unwrap().port());
         let mut watch = None;
@@ -82,6 +104,7 @@ impl Group {
                     .arg("--restart-ms")
                     .arg(restart_ms.unwrap().to_string());
             }
+            command.args(fleet.identity(IDS[i]));
             drop((peer, client));
             let (server, ready) = launch(&mut command);
             if supervise {
@@ -104,13 +127,46 @@ impl Group {
     }
 
     fn client(&self) -> (Server, Value) {
+        self.client_as("client-1")
+    }
+
+    fn client_as(&self, identity: &str) -> (Server, Value) {
         launch(
             self.fleet
                 .party()
                 .args(["client", &self.cluster])
-                .args(self.ports.map(|p| p.to_string())),
+                .args(self.ports.map(|p| p.to_string()))
+                .args(self.fleet.identity(identity)),
         )
     }
+}
+
+#[cfg(not(feature = "region-tls"))]
+#[test]
+fn a_binary_without_region_tls_never_opens_a_requested_secure_route() {
+    let (fleet, _reserved, cluster) = Fleet::bootstrap(&mission(false).save().unwrap(), false);
+    let mut launch = fleet.party();
+    launch
+        .args(["serve", "a", "a", GROUP])
+        .args(fleet.ports.map(|p| p.to_string()))
+        .args(["--tls", "missing"]);
+    for result in [
+        launch.output().unwrap(),
+        fleet
+            .party()
+            .args(["provision", "missing", &cluster])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["client", &cluster, "1", "2", "3", "--tls", "missing"])
+            .output()
+            .unwrap(),
+    ] {
+        assert!(!result.status.success());
+        assert!(format!("{result:?}").contains("region_tls_not_built"));
+    }
+    assert!(!fleet.dir.join("missing").exists());
 }
 
 #[test]
@@ -134,9 +190,27 @@ fn silent_peer_cannot_block_two_live_voters_and_their_client() {
 
 #[test]
 fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
+    restart_and_cross(false);
+}
+
+#[cfg(feature = "region-tls")]
+#[test]
+fn region_tls_protects_the_same_client_across_failover_and_restart() {
+    restart_and_cross(true);
+}
+
+fn restart_and_cross(authenticated: bool) {
     let mut world = mission(true);
-    let mut group = Group::new(&world.save().unwrap(), Some(4500));
+    let mut group =
+        Group::with_transport(&world.save().unwrap(), Some(4500), None, authenticated).0;
     let (mut client, ready) = group.client();
+    let expected = if authenticated {
+        "mtls-1.3"
+    } else {
+        "plaintext-loopback"
+    };
+    assert_eq!(ready["route"]["transport"], expected);
+    assert_eq!(ready["local"]["transport"], expected);
     assert_eq!(ready["route"]["member"], "a");
     let watch = group.watch.as_mut().unwrap();
     let invalid = watch.0.run(&json!({"op":"claim"}));
@@ -161,7 +235,8 @@ fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
     assert_eq!(committed["local"]["slots"], 2);
     world.step([Input::default(); 4]).unwrap();
     assert_eq!(group.fleet.export(1), world.save().unwrap());
-    watch.wait("running", 2);
+    let restarted = watch.wait("running", 2);
+    assert_eq!(restarted["observed"]["transport"], expected);
 
     // The restarted A is now the only possible witness and destination.
     group.fleet.servers[2] = None;
@@ -181,7 +256,7 @@ fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
     assert_eq!(exported["route"]["member"], "a");
     assert_eq!(exported["route"]["switches"], 2);
     assert_eq!(exported["world_save"], json!(world.save().unwrap()));
-    let (mut fresh, _) = group.client();
+    let (mut fresh, _) = group.client_as("client-2");
     let duplicate = fresh.run(&first);
     assert_eq!(duplicate["outcome"], "duplicate");
     assert_eq!(duplicate["head"], committed["head"]);
@@ -193,6 +268,17 @@ fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
 
     // An intentional stop must release the directory and must not respawn.
     drop(group.watch.take());
+    if authenticated {
+        let plaintext = group
+            .fleet
+            .party()
+            .args(["serve", "a", "a", GROUP])
+            .args(group.fleet.ports.map(|p| p.to_string()))
+            .output()
+            .unwrap();
+        assert!(!plaintext.status.success(), "{plaintext:?}");
+        assert!(format!("{plaintext:?}").contains("region_tls_required"));
+    }
     group.fleet.start(0);
     assert_eq!(group.fleet.export(0), world.save().unwrap());
 }

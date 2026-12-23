@@ -144,8 +144,8 @@ jobs:
         working-directory: action
         run: |
           cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo clippy --locked --features region-tls --all-targets -- -D warnings
+          cargo test --locked --features region-tls
           cargo test --locked --release
 
       - name: Check compound collision and replay fixtures
