@@ -45,15 +45,37 @@ impl Drop for Lab {
     }
 }
 
-#[test]
-fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
+fn fresh() -> Lab {
     let nonce = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     let root = env::temp_dir().join(format!("taktvale-world-{}-{nonce}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let lab = Lab(root);
+    Lab(root)
+}
+
+#[test]
+fn a_brief_can_seed_a_playable_snapshot_without_an_intermediate_plan() {
+    use taktvale_action::camp::brief::Brief;
+    let lab = fresh();
+    let source = include_bytes!("../examples/copper-quay.json");
+    let expected = Brief::read(source).unwrap().compose().unwrap();
+    fs::write(lab.0.join("quay"), source).unwrap();
+    let init = lab.run(&["upgrade", "--brief", "quay", "world"], "", true);
+    assert_eq!(init["world"]["state"], expected.state);
+    assert_eq!(init["cursor"], expected.plan.inputs.len());
+    lab.run(&["upgrade", "--brief", "quay", "world"], "", false);
+    fs::write(lab.0.join("bad"), b"{}").unwrap();
+    lab.run(&["upgrade", "--brief", "bad", "empty"], "", false);
+    assert!(!lab.0.join("empty").exists());
+    let closed = lab.run(&["inspect", "world"], "", true);
+    assert_eq!(init["tip"], closed["tip"]);
+}
+
+#[test]
+fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
+    let lab = fresh();
     let start = lab.run(&["create", "source", "--sample"], "", true);
     let checkpoint = lab.run(&["run", "source", "8", "--sample"], "", true);
     assert_eq!(checkpoint["world"]["orders"][0]["waiting"], 2);

@@ -17,7 +17,8 @@ authentication, proof of provenance or protection against a local writer
 that can replace the save and recompute its checksums.
 
 The input cursor counts successfully published input attempts including
-refusals, cached requests and mode changes. Check the expected tip before
+refusals, cached requests and mode changes. A completed
+[expedition exchange](copper-wake.md) is also one input. Check the expected tip before
 sending a new input. A lost reply requires reopening and reading the
 committed cursor and state. Reuse the original operation ID when querying
 or retrying a request. Never retry a relative clock advance blindly.
@@ -44,13 +45,13 @@ alternate encodings and trailing data.
 | --- | --- | ---: | --- |
 | 1 | Head with origin ordinal and image digest | 512 B | Committed tip |
 | 2 | Snapshot of the world and receiver | 2 MiB | Tip at the checkpoint |
-| 3 | One input or delivery with result and image digests | 4 KiB | Preceding tip |
+| 3 | One input, receipt notification or freight exchange with result and image digests | 4 KiB | Preceding tip |
 | 4 | Closed world for transfer | 2 MiB | Tip at export |
 
 A new world starts at ordinal zero with a tip derived from its image.
 Each change advances the ordinal by one. The checksum of the change
 becomes the next tip. The ordinal is the input cursor plus the number
-of recorded deliveries. An import keeps the cursor, receipts and tip.
+of recorded receipt notifications. An import keeps the cursor, receipts and tip.
 Its exported ordinal becomes the origin of a new local recovery log.
 
 1. Acquire the writer lock before reading any committed state. Validate
@@ -79,6 +80,24 @@ assumptions. The portable Windows implementation has no directory
 flush. Power loss, failing hardware, network filesystems, simultaneous
 external edits and untrusted archives are outside the contract.
 
+
+## Return from a campaign
+
+An upgraded writer can log a `freight` event. The payload carries the
+storehouse ID, outgoing and incoming u8 triples in timber, stone and
+fruit order, and the storage codec digest of the final delivery head.
+The preceding tip binds the revision. Only the checked
+[return path](copper-wake.md#what-is-committed) can create that event.
+Builders cannot submit it as an `Input`. It updates the plan prefix and
+cursor once. Receiver counters, settlement time and all player orders
+stay in place. A version 1 input plan cannot cross this event. Resume
+from the resulting world or its closed export.
+
+Readers predating this addition cannot replay a log containing the new
+event. Ordinary logs and closed export layouts retain their existing
+encoding. Keep the booked campaign and finished progress if an audit
+needs to replay the expedition. The settlement log only replays the
+accepted exchange.
 
 ## Walk a shipment across the border
 

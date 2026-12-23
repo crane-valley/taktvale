@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "catalog": "51741b305625a5ed447771bc80f877dcd49c5b9cfd64a1c41624ba4f3d54a290",
+  "title": "Copper Wake",
+  "depot": {"timber": 4, "stone": 2, "berries": 2},
+  "chapters": [
+    {
+      "id": "ferry", "title": "Refit the ferry at Copper Quay",
+      "map": "spark", "health": 395,
+      "fare": {"timber": 2, "stone": 1, "berries": 1},
+      "pack": {"timber": 1, "stone": 0, "berries": 0},
+      "bounty": {"timber": 1, "stone": 1, "berries": 1},
+      "next": ["grove", "cliff"]
+    },
+    {
+      "id": "grove", "title": "Reopen the timber sluice",
+      "map": "ford", "health": 1120, "travel_ticks": 540,
+      "pack": {"timber": 2, "stone": 0, "berries": 1},
+      "bounty": {"timber": 8, "stone": 0, "berries": 3},
+      "next": []
+    },
+    {
+      "id": "cliff", "title": "Light the quarry watchfire",
+      "map": "quarry", "health": 1350, "travel_ticks": 830,
+      "pack": {"timber": 0, "stone": 2, "berries": 1},
+      "bounty": {"timber": 0, "stone": 8, "berries": 1},
+      "next": []
+    }
+  ]
+}

@@ -6,7 +6,10 @@ use crate::{MAX_PRODUCT, Result, identity, mission, record::Reader};
 pub use index::Range;
 use taktvale_action::frontier::{
     Supplies,
-    campaign::{Anchor, Book, Chapter, Definition, MAX_CHAPTERS, MAX_MANIFEST, Manifest},
+    campaign::{
+        Anchor, Book, Chapter, Definition, MAX_CHAPTERS, MAX_MANIFEST, Manifest, Outpost,
+        PROVISIONED,
+    },
 };
 
 pub const FORMAT: &str = "TVBOOK01";
@@ -82,6 +85,10 @@ fn assemble(book: &Book, base: Option<(&[u8], &Loaded)>) -> Result<Recook> {
         .map_err(|_| "invalid_world_tick")?;
     g.extend(tick.to_le_bytes());
     stock(m.depot, &mut g);
+    if let Some(origin) = &m.outpost {
+        g.extend(crate::hash_bytes(&origin.tip)?);
+        g.extend(origin.storehouse.to_le_bytes());
+    }
     string(&m.title, &mut g)?;
     let mut templates = Vec::new();
     let mut rows = vec![Vec::new()];
@@ -143,6 +150,19 @@ fn graph(bytes: &[u8], count: usize) -> Result<(Manifest, Vec<usize>)> {
     }
     let first_tick = u64::from_le_bytes(r.array()?).to_string();
     let depot = supplies(&mut r)?;
+    let outpost = if version == PROVISIONED {
+        use std::fmt::Write;
+        let mut tip = String::with_capacity(64);
+        for byte in r.array::<32>()? {
+            write!(tip, "{byte:02x}").unwrap();
+        }
+        Some(Outpost {
+            tip,
+            storehouse: r.number()?,
+        })
+    } else {
+        None
+    };
     let title = read_string(&mut r, 320)?;
     let mut chapters = Vec::with_capacity(n);
     let mut edges = Vec::with_capacity(n);
@@ -191,6 +211,7 @@ fn graph(bytes: &[u8], count: usize) -> Result<(Manifest, Vec<usize>)> {
         version,
         first_tick,
         depot,
+        outpost,
         title,
         chapters,
     })?;

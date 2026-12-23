@@ -1,6 +1,8 @@
 //! A single-writer local settlement with bounded recovery and a durable receipt sink.
 mod codec;
+mod freight;
 use crate::publication as files;
+pub use freight::Delivery;
 mod image;
 pub mod session;
 #[cfg(test)]
@@ -63,6 +65,16 @@ fn change_bytes(
             image,
         },
     )
+}
+
+struct Pending {
+    next: Image,
+    result: Reply,
+    image: Hash,
+    bytes: Vec<u8>,
+    tip: Hash,
+    #[cfg(test)]
+    notification: bool,
 }
 
 struct Recovery {
@@ -233,13 +245,38 @@ impl Store {
         Ok(())
     }
     fn publish(&mut self, event: Event) -> io::Result<Reply> {
+        let change = self.prepare(event)?;
+        self.commit(change)
+    }
+    fn prepare(&self, event: Event) -> io::Result<Pending> {
         let mut next = self.image.clone();
         let result = next.apply(event)?;
         let at = self.at + 1;
-        let index = at - self.origin;
         let image = codec::hash(&next)?;
         let bytes = change_bytes(event, &result, image, at, self.tip)?;
         let tip = bytes[bytes.len() - 32..].try_into().unwrap();
+        Ok(Pending {
+            next,
+            result,
+            image,
+            bytes,
+            tip,
+            #[cfg(test)]
+            notification: matches!(event, Event::Deliver(_)),
+        })
+    }
+    fn commit(&mut self, change: Pending) -> io::Result<Reply> {
+        let Pending {
+            next,
+            result,
+            image,
+            bytes,
+            tip,
+            #[cfg(test)]
+            notification,
+        } = change;
+        let at = self.at + 1;
+        let index = at - self.origin;
         let head = codec::encode(
             Kind::Head,
             at,
@@ -263,7 +300,7 @@ impl Store {
         }
         self.files.publish(HEAD, &head)?;
         #[cfg(test)]
-        if matches!(event, Event::Deliver(_)) {
+        if notification {
             files::faults::point(HEAD, "delivered")?;
         }
         self.image = next;

@@ -82,6 +82,7 @@ fn main() {
         "src/camp/economy.rs",
         "src/camp/store.rs",
         "src/camp/store/codec.rs",
+        "src/camp/store/freight.rs",
         "src/publication.rs",
         "src/camp/store/image.rs",
         "src/camp/store/session.rs",
