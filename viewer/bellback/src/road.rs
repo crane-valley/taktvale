@@ -1,5 +1,6 @@
 //! The board previews a verified depot. An outing reserves nothing until
 //! the player returns with a replayable delivery.
+pub(super) mod draft;
 mod files;
 mod party;
 #[cfg(test)]
@@ -241,8 +242,17 @@ fn practice(mut road: Road<'_>, tour: &Tour<'_>, seat: usize, out: &Path) -> Res
 
 pub fn run(args: &[String]) -> Result<Value> {
     let [op, project, tail @ ..] = args else {
-        bail!("road inspect|preview|play|practice|tour|host|join|drill PROJECT ...")
+        bail!(
+            "road new|check FOLDER or road inspect|preview|play|practice|tour|host|join|drill PROJECT ..."
+        )
     };
+    if matches!(op.as_str(), "new" | "check") {
+        ensure!(
+            tail.is_empty(),
+            "Use road new NEW_FOLDER or road check FOLDER"
+        );
+        return draft::run(op, Path::new(project));
+    }
     let mut rest = tail;
     let mut route = None;
     if matches!(op.as_str(), "practice" | "tour") {

@@ -14,6 +14,13 @@ a playable five-chapter project. The [scene](../viewer/bellback/examples/low-tid
 gives the maps their landmarks, colors, moving details, lighting and
 camera shots. Edit either file with a text editor or a coding agent.
 
+## Try a draft
+
+In a current campaign kit, run `taktvale-bellback road new MyRiver`,
+then `taktvale-bellback --campaign MyRiver --route wharf inspect first-flame`.
+The [draft workflow](campaign-drafts.md) reads edits to either JSON
+source on each invocation.
+
 ## Make a copy and play
 
 Use the [campaign kit builder](campaign-kits.md) on Windows x64. From a

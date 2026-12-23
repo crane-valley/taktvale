@@ -27,7 +27,8 @@ the start, partway up and at full strength. In a different playthrough
 use the actual input and start boundary in the report.
 
 Use the [clip request](../viewer/bellback/examples/low-tide/first-flame.json)
-as `first-flame.json` in the working folder. It anchors the move to the
+as `first-flame.json` in the working folder. The [draft starter](campaign-drafts.md)
+also includes this request. It anchors the move to the
 event. The still uses the shot's shift. Change `anchor` to `shot` to
 move the clip anchor to the still. Check the camera sequence on a CPU
 before rendering on Windows x64. Use a fresh output path.
