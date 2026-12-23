@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 72);
+    assert_eq!(tools.len(), 75);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1651,4 +1651,108 @@ fn a_verified_escape_is_identical_over_the_cli_and_mcp() {
         c.call("frontier_evade", invalid)["error"]["code"],
         "replay_diverged"
     );
+}
+
+#[test]
+fn campaign_sources_and_branch_replays_use_only_the_request() {
+    let root = Root::new("campaign");
+    let mut c = root.client(&[]);
+    let mut call = |name: &str, args: Value| {
+        let result = c.call(name, args);
+        if result["page"].is_object() {
+            serde_json::from_str(&reassemble(&mut c, result).1).unwrap()
+        } else {
+            result
+        }
+    };
+    let cli = |args: &[&str], data: &[u8], code| {
+        let mut flags = vec!["--read-only", "frontier", "campaign"];
+        flags.extend_from_slice(args);
+        invoke(&flags, data, code)
+    };
+    let schema = call("frontier_campaign_schema", json!({}));
+    assert_eq!(schema, cli(&["schema"], &[], 0));
+    let fields = &schema["campaign_project_schema"]["properties"];
+    assert_eq!(
+        fields["campaign"]["properties"]["first_tick"]["type"],
+        "string"
+    );
+    let mission = &fields["missions"]["items"]["properties"]["mission"]["properties"];
+    assert_eq!(mission["format"]["const"], 1);
+    assert!(mission.get("deployment").is_none());
+    let example = call("frontier_campaign_sample", json!({}));
+    assert_eq!(example, cli(&["sample"], &[], 0));
+    let p = &example["campaign_project"];
+    let check = call("frontier_campaign_check", json!({"campaign_project":p}));
+    assert_eq!(check, cli(&["check"], p.to_string().as_bytes(), 0));
+    assert_eq!(check["campaign"], example["campaign"]);
+    assert_eq!(check["completed_paths"], 2);
+    let route = "spark,ford,crown";
+    let run = call(
+        "frontier_campaign_check",
+        json!({"campaign_project":p,"route":route}),
+    );
+    assert_eq!(run, cli(&["check", route], p.to_string().as_bytes(), 0));
+    assert_eq!(run["complete"], true);
+    assert_eq!(run["world_tick"], "9007199254749583");
+    assert_eq!(run["rewards"], json!([3, 3, 3, 3]));
+    let resumed = call(
+        "frontier_world_resume",
+        json!({"world_save":run["world_save"]}),
+    );
+    assert_eq!(resumed["world_save"], run["world_save"]);
+    let mut invalid = p.clone();
+    invalid["missions"].as_array_mut().unwrap().reverse();
+    invalid["missions"][1]["mission"]["ticks"] = json!(0);
+    let issue = call(
+        "frontier_campaign_check",
+        json!({"campaign_project":invalid}),
+    );
+    assert_eq!(issue["error"]["code"], "mission_limit");
+    assert_eq!(issue["error"]["field"], "/missions/1/mission");
+    invalid["missions"][1]["chapter"] = json!("crown");
+    let duplicate = call(
+        "frontier_campaign_check",
+        json!({"campaign_project":invalid}),
+    );
+    assert_eq!(duplicate["error"]["field"], "/missions/1/chapter");
+    let mut revised = p.clone();
+    revised["campaign"]["chapters"][2]["pack"]["stone"] = json!(3);
+    let blocked = call(
+        "frontier_campaign_check",
+        json!({"campaign_project":revised}),
+    );
+    assert_eq!(blocked, cli(&["check"], revised.to_string().as_bytes(), 3));
+    assert_eq!(blocked["completed_paths"], 1);
+    assert_eq!(blocked["paths"][1]["issue"]["missing"]["stone"], 1);
+    assert_ne!(blocked["campaign"], check["campaign"]);
+    for (args, code) in [
+        (
+            json!({"route":"spark,ford","campaign_project":p,"path":"campaign.json"}),
+            "unknown_argument",
+        ),
+        (
+            json!({"campaign_project":p,"route":"spark,crown"}),
+            "chapter_locked",
+        ),
+        (
+            json!({"campaign_project":p,"route":"spark,"}),
+            "expected_route",
+        ),
+        (
+            json!({"campaign_project":p,"route":false}),
+            "invalid_argument",
+        ),
+        (
+            json!({"campaign_project":revised,"route":"spark,quarry"}),
+            "depot_shortage",
+        ),
+        (
+            json!({"campaign_project":p["campaign"]}),
+            "invalid_campaign_project",
+        ),
+    ] {
+        assert_eq!(call("frontier_campaign_check", args)["error"]["code"], code);
+    }
+    assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 0);
 }

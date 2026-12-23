@@ -9,6 +9,10 @@ encounter and return path.
 [Play the campaign](beacon-road.md) on Windows or use its headless
 practice command to hold a chapter and resume from the same input.
 
+[Author a new campaign](campaign-authoring.md) as one editable JSON
+document. Inspect the routes from a read-only agent, then import it
+into a new project for the player.
+
 ## Rehearse both routes
 
 Build the headless tool from the repository root with the pinned toolchain.

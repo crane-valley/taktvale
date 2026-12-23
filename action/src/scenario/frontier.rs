@@ -1,3 +1,4 @@
+pub mod campaign;
 pub mod world;
 use super::{Fault, decode};
 use serde::{Deserialize, Serialize};
@@ -226,6 +227,9 @@ pub fn execute(args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
     }
 }
 fn request(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault> {
+    if args.get(1).is_some_and(|s| s == "campaign") {
+        return campaign::request(&args[2..], input);
+    }
     if args.get(1).is_some_and(|s| s == "world") {
         return world::request(&args[2..], input);
     }

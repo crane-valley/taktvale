@@ -177,3 +177,55 @@ fn find_an_unaffordable_branch_before_writing_a_save() {
     assert!(!r.0.join("No run").exists());
     assert_eq!(fs::read_dir(&r.0).unwrap().count(), 1);
 }
+
+#[test]
+fn import_and_export_are_new_outputs_with_the_same_progress_and_last_world() {
+    let r = Run::new("author");
+    let source = r.call(&["export", "Book", "release.json"], 0);
+    let original = r.read("release.json");
+    assert_eq!(source["bytes"], original.len());
+    let project: Value = serde_json::from_slice(&original).unwrap();
+    let published = r.call(&["import", "release.json", "A Road"], 0);
+    assert_eq!(source["campaign"], published["campaign"]);
+    assert_eq!(published, r.call(&["status", "Book"], 0));
+    let host = r.call(&["run", "A Road", "spark,quarry,crown", "Trip"], 0);
+    let check = Command::new(env!("CARGO_BIN_EXE_taktvale"))
+        .current_dir(&r.0)
+        .args([
+            "--read-only",
+            "frontier",
+            "campaign",
+            "check",
+            "spark,quarry,crown",
+        ])
+        .stdin(fs::File::open(r.0.join("release.json")).unwrap())
+        .output()
+        .unwrap();
+    assert!(check.status.success());
+    let mut replay: Value = serde_json::from_slice(&check.stdout).unwrap();
+    let last: Value = serde_json::from_slice(&r.read("Trip/leg-crown/save.json")).unwrap();
+    assert_eq!(replay["world_save"], last);
+    assert_eq!(replay["chapter"], "crown");
+    for key in ["api", "status", "world_save", "chapter"] {
+        replay.as_object_mut().unwrap().remove(key);
+    }
+    assert_eq!(host, replay);
+
+    r.call(&["export", "Book", "release.json"], 1);
+    r.call(&["import", "release.json", "A Road"], 1);
+    assert_eq!(r.read("release.json"), original);
+    let mut changed = project.clone();
+    changed["missions"][1]["chapter"] = json!("spark");
+    fs::write(
+        r.0.join("broken.json"),
+        serde_json::to_vec(&changed).unwrap(),
+    )
+    .unwrap();
+    r.call(&["import", "broken.json", "Bad"], 1);
+    assert!(!r.0.join("Bad").exists());
+    r.edit("release.json", "/campaign/chapters/2/pack/stone", json!(3));
+    let other = r.call(&["import", "release.json", "Costly"], 0);
+    assert_ne!(source["campaign"], other["campaign"]);
+    r.call(&["check", "Costly"], 3);
+    r.call(&["status", "Costly", "--from", "Trip/progress.json"], 1);
+}
