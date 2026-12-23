@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Options,
-    forest::{Pass, TileFilter, pipeline::Prepared, pipelines},
+    forest::{Pass, TileFilter, pipeline::Prepared, pipelines, preparation::Preparation},
     surface::OUTPUT,
 };
 use std::{
@@ -9,6 +9,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
@@ -187,25 +188,53 @@ fn partial_library_recovers_then_loads_graphics_compute_and_all_sample_masks() -
     let mut first = open()?;
     assert_eq!(first.report.source, "miss");
     // Publish only the first, matching descriptor. The second load must miss.
-    Prepared::new(
-        &platform.device,
-        Pass::Shadow,
-        setup.format,
-        TileFilter::unbiased(8),
-    )?
-    .build(&platform.device, false, &mut States::Library(&mut first))?;
+    let shadow = |cache: &mut Cache| -> Result<()> {
+        Prepared::new(
+            &platform.device,
+            Pass::Shadow,
+            setup.format,
+            TileFilter::unbiased(8),
+        )?
+        .build(&platform.device, false, &mut States::Library(cache))?;
+        Ok(())
+    };
+    shadow(&mut first)?;
     drop(first.finish());
+    let launch = || -> Result<_> {
+        let cache = open()?;
+        assert!(cache.loaded.is_some());
+        Ok(Preparation::launch(
+            &platform,
+            setup,
+            3,
+            cache,
+            Instant::now(),
+        ))
+    };
+    // Stop after exactly one hit, then discard a complete speculative repair.
     let mut partial = open()?;
+    shadow(&mut partial)?;
+    assert_eq!(partial.report.hits, 1);
     assert!(partial.loaded.is_some());
-    let _ = pipelines(&platform.device, setup, &mut partial)?;
-    let recovery = partial.finish();
+    drop(partial);
+    let repair = launch()?.join_unclaimed()?;
+    assert_eq!(repair.report.hits, 1);
+    assert_eq!(repair.report.source, "rejected");
+    assert_eq!(repair.save.as_ref().unwrap().states.len(), 24);
+    drop(repair);
+    let ready = Preparation::finish(Some(launch()?), &platform, setup)?;
+    assert!(ready.join_us.is_some());
+    let recovery = ready.report;
     assert_eq!(recovery.hits, 1);
     assert_eq!(recovery.threads, 1);
     assert_eq!(recovery.source, "rejected");
     drop(recovery);
-    let mut complete = open()?;
-    let _ = pipelines(&platform.device, setup, &mut complete)?;
-    let report = complete.finish();
+    let ready = Preparation::finish(Some(launch()?), &platform, setup)?;
+    assert!(ready.join_us.is_some());
+    assert_eq!(ready.programs.len(), 22);
+    assert!(ready.accumulate.is_some());
+    let report = ready.report;
+    assert_eq!(report.threads, 1);
     assert_eq!(report.source, "hit");
     assert_eq!(report.hits, 24);
     assert_eq!(report.info()["save"], "none");
@@ -219,6 +248,22 @@ fn cold_build_reloads_in_legacy_order_including_both_particle_masks() -> Result<
     let platform = Platform::open(Options::default())?;
     let setup = variant();
     let open = || Cache::at(&platform, setup, &temp.0);
+    // Neither an abandoned miss nor a completed but unclaimed batch can publish.
+    let launch = || -> Result<_> {
+        let cache = open()?;
+        assert!(cache.is_miss());
+        Ok(Preparation::launch(
+            &platform,
+            setup,
+            3,
+            cache,
+            Instant::now(),
+        ))
+    };
+    drop(launch()?);
+    let completed = launch()?.join_unclaimed()?;
+    assert_eq!(completed.save.as_ref().unwrap().states.len(), 24);
+    drop(completed);
     let mut cold = open()?;
     assert!(cold.is_miss());
     let (programs, history) = pipelines(&platform.device, setup, &mut cold)?;

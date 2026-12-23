@@ -227,15 +227,15 @@ fn resolve_both_observers_and_reject_invalid_plans_without_opening_a_pack() {
 
 #[test]
 #[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a D3D12 adapter with pipeline libraries"]
-fn parallel_startup_publishes_a_complete_library_and_reuses_it_serially() {
+fn parallel_startup_publishes_a_complete_library_and_uses_one_reader() {
     let pack = std::env::var_os("TAKTVALE_TEST_FIR_CREEK_PACK").expect("Set the Fir Creek pack");
     let temp = std::env::temp_dir().join(format!("fir-startup-{}", std::process::id()));
     std::fs::create_dir(&temp).unwrap();
-    let run = || {
+    let run = |limit: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_taktvale-fir-creek"))
             .env("LOCALAPPDATA", &temp)
             .env_remove("TAKTVALE_PIPELINE_CACHE")
-            .env("TAKTVALE_PIPELINE_THREADS", "2")
+            .env("TAKTVALE_PIPELINE_THREADS", limit)
             .args([
                 "--quality",
                 "full",
@@ -264,17 +264,26 @@ fn parallel_startup_publishes_a_complete_library_and_reuses_it_serially() {
         assert!(setup["pipeline_build_us"].is_number());
         setup.clone()
     };
-    let cold = run();
-    let warm = run();
+    let cold = run("2");
+    let warm = run("2");
+    let serial = run("1");
     std::fs::remove_dir_all(temp).unwrap();
     assert_eq!(cold["pipeline_cache"]["source"], "miss");
     assert_eq!(cold["pipeline_cache"]["hits"], 0);
     let available = taktvale_d3d12::forest::startup_parallelism();
-    // Owner, stream, environment, five material workers and two PSO builders.
-    assert_eq!(cold["pipeline_join_us"].is_number(), available >= 10);
-    assert_eq!(warm["pipeline_cache"]["source"], "hit");
-    assert_eq!(warm["pipeline_cache"]["hits"], 24);
-    assert_eq!(warm["pipeline_cache"]["threads"], 1);
-    assert_eq!(warm["pipeline_cache"]["save"], "none");
-    assert_eq!(warm.get("pipeline_join_us"), Some(&Value::Null));
+    // Reserve the owner, stream, environment and three material readers.
+    for setup in [&cold, &warm] {
+        assert_eq!(setup["pipeline_join_us"].is_number(), available >= 8);
+        assert_eq!(
+            setup["material_load"]["device_worker_ns"].is_number(),
+            available >= 12
+        );
+    }
+    for loaded in [&warm, &serial] {
+        assert_eq!(loaded["pipeline_cache"]["source"], "hit");
+        assert_eq!(loaded["pipeline_cache"]["hits"], 24);
+        assert_eq!(loaded["pipeline_cache"]["threads"], 1);
+        assert_eq!(loaded["pipeline_cache"]["save"], "none");
+    }
+    assert_eq!(serial.get("pipeline_join_us"), Some(&Value::Null));
 }

@@ -190,7 +190,10 @@ pub struct Upload {
 
 impl Upload {
     pub fn new(options: Options) -> Result<Self> {
-        let platform = Platform::open(options)?;
+        Self::from_platform(Platform::open(options)?)
+    }
+
+    pub(super) fn from_platform(platform: Platform) -> Result<Self> {
         let mut queue = Queue::new(&platform.device)?;
         queue.start()?;
         Ok(Self {

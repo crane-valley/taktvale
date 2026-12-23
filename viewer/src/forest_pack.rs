@@ -308,6 +308,10 @@ impl Pack {
         self.read_into(region, region.length, Vec::new())
     }
 
+    pub(crate) fn surface_into(&self, surface: &Surface, buffer: Vec<u8>) -> Result<Vec<u8>> {
+        self.read_into(&surface.region, surface.region.length, buffer)
+    }
+
     fn read_into(&self, region: &Region, capacity: u64, mut data: Vec<u8>) -> Result<Vec<u8>> {
         ensure!(
             region.length <= capacity
@@ -374,7 +378,7 @@ impl Pack {
     pub fn verify(&self) -> Result<()> {
         let mut buffer = Vec::new();
         for m in self.index.materials.values() {
-            buffer = self.read_into(&m.region, m.region.length, buffer)?;
+            buffer = self.surface_into(m, buffer)?;
         }
         for s in self.index.skies.values() {
             buffer = self.read_into(&s.region, s.region.length, buffer)?;

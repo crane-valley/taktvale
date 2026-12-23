@@ -11,13 +11,13 @@ pub fn measure(
     pack: &str,
     size: [u32; 2],
     run: Run,
-    backend: Selection,
+    mut backend: Selection,
 ) -> Result<()> {
     if let Run::Route(frames) = run {
         ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
     }
     let start = Instant::now();
-    let site = load(scene, pack)?;
+    let site = load(scene, pack, Some(&mut backend))?;
     let loaded = Instant::now();
     let mesh = geometry(&site, backend, true, site.view("walk", 0)?);
     let gpu = Client::camera(&mesh, size, true)?;
@@ -112,7 +112,7 @@ pub(super) fn inspect(
     size: [u32; 2],
     tick: u32,
     camera: &str,
-    backend: Selection,
+    mut backend: Selection,
     inspection: Inspection<'_>,
 ) -> Result<()> {
     ensure!(
@@ -120,7 +120,7 @@ pub(super) fn inspect(
         "Single-view diagnostics require --backend native"
     );
     ensure!(tick <= 1_000_000, "Tick out of range");
-    let site = load(scene, pack)?;
+    let site = load(scene, pack, Some(&mut backend))?;
     let shot = site.view(camera, tick)?;
     let previous = tick.saturating_sub(1);
     let warmup = !matches!(inspection, Inspection::Graph { warm: false, .. });
@@ -191,7 +191,7 @@ pub fn trace(
     mode: &str,
     request: Request,
     camera: &str,
-    backend: Selection,
+    mut backend: Selection,
 ) -> Result<()> {
     let path = match mode {
         "serial" => timing::Path::Serial,
@@ -199,7 +199,7 @@ pub fn trace(
         _ => bail!("Choose serial or queued"),
     };
     let start = Instant::now();
-    let site = load(scene, pack)?;
+    let site = load(scene, pack, Some(&mut backend))?;
     let initial = site.view(camera, 0)?;
     let loaded = Instant::now();
     let mut mesh = geometry(&site, backend, camera == "walk", initial);
