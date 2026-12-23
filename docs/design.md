@@ -1,12 +1,14 @@
 # Taktvale engine design
 
-Design 0.6 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.7 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
 Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the first 2D experiment. Player counts and performance numbers are research targets. Document versions are independent of save and protocol versions.
 
 ## 1. Goals and boundaries
+
+**Make the engine reusable across the existing games.** Keep the sample set fixed. Use [Emberford and Alder Reach](engine-foundation.md) to show that the same agent can inspect, edit, replay, recover and package different projects. A supported data edit should require no engine source change. A camera edit must preserve the common product and confirmed history. Measure the affected builds, artifacts and first changed event for a rule edit.
 
 **Coding agent usability is an engine goal from Phase 2.** A developer should be able to give an agent a failing replay or a proposed rule change and receive a reproducible explanation, a reviewable change when needed, and evidence of its effects. The developer must be able to repeat the checks locally without the agent. The [agent workflow gates](roadmap.md#coding-agent-acceptance) apply alongside gameplay, portability and performance requirements.
 
@@ -26,10 +28,27 @@ Engine core   time, identifiers, ordered events, replay
      +-- Rules     combat, inventory, crafting, quests
      +-- Space2D   tiles, axis-aligned boxes, 2D queries
      +-- Space3D   region-local poses, capsules, 3D queries
-Proofs        specifications and proofs for each ruleset and spatial model
+Proofs        independent witnesses for the specified rules and models
 ```
 
 The local host plays both client and server roles in Phase 1. Phase 3 introduces [player hosting and dedicated servers](hosting.md) with one portable Rust server library. A player-hosted session has one authority even when the client and server share a process. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
+
+### Engine and project boundaries
+
+The following rules govern new work and incremental extraction. The [foundation acceptance cases](engine-foundation.md) identify where the current build still couples projects.
+
+| Owner | Contract |
+| --- | --- |
+| Product entry point | Select compiled rules, trusted inputs and supported operations. A development tool can include several projects. A dedicated build should carry only the required rules and data. |
+| Project adapter | Validate domain input and versions. Own the meaning of a turn, effect, checkpoint, receipt and recovery action. Declare genuine dependencies such as an expedition using a hunt. |
+| Common engine code | Supply checked coordinates, clock intervals, stable ordering, bounded work and safe publication. Require matching semantics and tests in two consumers before extracting a service. Keep project names and UI policy out of it. |
+| Cook and presentation | Resolve dependencies before play. Feed confirmed snapshots and explicitly marked prediction to the view. Keep D3D12 resource lifetimes and synchronization in the platform layer. |
+| Development tools | Use one bounded operation and authorization contract from the CLI and local MCP. Keep the GUI optional and route player input through the same admission checks as remote input. |
+| Verification | Maintain Rattle and AnTT witnesses, reference implementations, historical fixtures and expected results independently of the product code under test. |
+
+Dependencies point from entry points through the selected project to shared services. A player must be able to reuse a view without linking another player's application. Introduce a package boundary only when a dependency check or a product build can demonstrate what it removes.
+
+Separate build provenance, portable rule and content identity, wire and storage versions, and presentation identity. Keep the current admission checks authoritative through the [compatibility comparison](engine-foundation.md#compatibility-and-rollback). These design rules change no existing format or connection policy.
 
 ### Product targets and data ownership
 

@@ -21,13 +21,22 @@ case ${1:-} in
   demo)
     exec cargo run --release --locked --manifest-path "$manifest" -- demo "${2:?Specify the worker path}"
     ;;
+  locks)
+    shift
+    case "$#:${1:-}" in
+      0:) mode=--locked ;;
+      1:--frozen) mode=--frozen ;;
+      *) echo 'Usage: bash tools/check.sh locks [--frozen]' >&2; exit 2 ;;
+    esac
+    exec cargo run "$mode" --manifest-path "$manifest" -- locks "$project" "$@"
+    ;;
   quick)
     cargo fmt --all --manifest-path "$manifest" --check
     cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
     exec cargo test --locked --manifest-path "$manifest"
     ;;
   probes|contact|movement|room|combat|all) ;;
-  *) echo 'Usage: bash tools/check.sh quick | probes | contact | movement | room | combat | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/check.sh quick | locks [--frozen] | probes | contact | movement | room | combat | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
 esac
 exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }

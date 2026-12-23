@@ -2,6 +2,7 @@ mod accept;
 mod audit;
 mod combat;
 mod io;
+mod locks;
 mod movement;
 mod room;
 
@@ -211,6 +212,9 @@ fn exercise(dir: &Path, targets: &[&str]) -> Result<Value> {
 }
 
 fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
+    if suite == "ci" {
+        locks::ci(root)?;
+    }
     let targets: &[&str] = match suite {
         "probes" => &[CAT, ECHO, MOTION],
         "contact" => &[CAT, ECHO, ROOM],
@@ -301,6 +305,10 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [what, root] if what == "locks" => locks::check(Path::new(root), false),
+        [what, root, flag] if what == "locks" && flag == "--frozen" => {
+            locks::check(Path::new(root), true)
+        }
         [what, worker] if what == "accept" => accept::run(Path::new(worker)),
         [what, worker] if what == "test-worker" => {
             println!("{}", room::check(Path::new(worker))?);
@@ -312,7 +320,7 @@ fn main() -> Result<()> {
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
         [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
         _ => anyhow::bail!(
-            "Use tools/check.sh <probes|contact|movement|room|combat|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
+            "Use tools/check.sh <locks [--frozen]|probes|contact|movement|room|combat|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
         ),
     }
 }

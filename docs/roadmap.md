@@ -1,12 +1,29 @@
 # Taktvale development roadmap
 
-Plan 0.6 · [Engine design](design.md) · [Overview](../README.md)
+Plan 0.7 · [Engine design](design.md) · [Overview](../README.md)
 
-Start with a single-screen 2D puzzle to establish the transition and replay laws. Prototype portable rules before networking. Introduce player hosting, dedicated hosting and prediction while the world is still two-dimensional. This lets us isolate network failures before adding 3D geometry.
+**Priority.** Consolidate the [engine foundation](#engine-foundation) using the current games. Freeze the set of samples, including variants. Use existing recordings and small test fixtures for new coverage. Keep the [seven phases](#seven-phases) as product acceptance criteria. The work below determines implementation order.
 
 Make coding agents part of the development workflow from Phase 2. Gate each new capability on a [repeatable task](#coding-agent-acceptance) that a developer can verify independently.
 
-**Current decision.** The [Phase 2 exit review](action-acceptance.md) supports starting Phase 3 with a bounded Rust session. The [offline session runner](session.md) tests input admission and replay. The [process lab](session-lab.md) checks prediction and recovery under simulated link faults in both host modes. The [local host recovery test](world-recovery.md) covers forced process termination around checkpoint publication. [Loopback TCP](loopback-join.md) checks version negotiation and rejoin across a planned host restart. The [acknowledgement tests](session-lab.md#acknowledgements-and-effect-captures) exercise lossy feedback and diagnose duplicate effects. Work on local 3D and world prototypes can proceed in parallel with outstanding acceptance checks. Keep the Phase 3 exit open for live LAN, authenticated platform identity, real relay routes, hardware budgets and independent agent trials. Keep agent-driven authoring, reproducible edits and replay as acceptance criteria through the 3D and persistent-world phases.
+## Engine foundation
+
+Use [one workflow for Emberford and Alder Reach](engine-foundation.md) as the next acceptance test. Work in small reversible changes. Retain the original commands, readers and proof baselines until the replacement passes the corresponding checks.
+
+| Order | Deliverable | Evidence needed to advance |
+| --- | --- | --- |
+| 1 | Restore reproducible builds | [Resolve every independent lock](development.md#check-cargo-dependencies), reject an intentionally stale downstream lock and build the [Ridgewater kit](ridgewater-kit.md#build-and-exercise-the-archive). Follow with a report of changed and removed inputs, their consumers and any unknown owners. |
+| 2 | Separate provenance and compatibility | Classify missing and extra build inputs, record old acceptances and refusals and compare all four pairs of old and proposed decisions. Run the [rollback rehearsal](engine-foundation.md#compatibility-and-rollback) before changing admission. |
+| 3 | Share read-only operations | Pilot `check` and `inspect` on Emberford and Alder Reach. One client must explain the first affected boundary in both. Test paged discovery on the client first. Preserve the existing MCP catalog and authorization. |
+| 4 | Compare recovery behavior | Interrupt both writers on disposable copies. Report the exact durable position, including partial delivery and unknown request attribution. Require no duplicate effects or false successes. Retain independent writers if a common loop adds only indirection. |
+| 5 | Isolate products and shared views | Isolate structural reads, then the smallest usable rule set and shared presentation code. Verify both the presence of required dependencies and the absence of unrelated products. Compare common and client cooks separately. |
+| 6 | Qualify the complete workflow | Automate edit, replay, recovery, packaging and undo on both products. Pass the [independent agent trials](#how-to-evaluate-usability) with at least two unaided completions in three attempts per task and zero false passes. |
+
+**Current scope.** The first automated check covers the Cargo inventory and locked resolution. Compiler inputs, proof staging, runtime files and package contents need separate evidence. Test change selection against historical merges and deliberately omitted edges before using it to narrow required checks. Keep the current checks as the fallback and measure runner time before adding hosted work.
+
+## Current evidence and open gates
+
+**Current decision.** The [Phase 2 exit review](action-acceptance.md) supports starting Phase 3 with a bounded Rust session. The [offline session runner](session.md) tests input admission and replay. The [process lab](session-lab.md) checks prediction and recovery under simulated link faults in both host modes. The [local host recovery test](world-recovery.md) covers forced process termination around checkpoint publication. [Loopback TCP](loopback-join.md) checks version negotiation and rejoin across a planned host restart. The [acknowledgement tests](session-lab.md#acknowledgements-and-effect-captures) exercise lossy feedback and diagnose duplicate effects. Use the existing 3D and world prototypes to exercise the common engine while these checks remain open. Keep the Phase 3 exit open for live LAN, authenticated platform identity, real relay routes, hardware budgets and independent agent trials. Keep agent-driven authoring, reproducible edits and replay as acceptance criteria through the 3D and persistent-world phases.
 
 **Rendering.** The [native client](rendering.md) has two foliage and shading tiers, animated skies, directional and local lights and repeatable frame measurements. The [lighting room](bounce.md) tests one and two diffuse bounces, local visibility and recovery as the light and blocker move. The [screen test](optics.md) measures contact darkening, bloom, occlusion of a bright surface, variable shadow width, light shafts and HUD separation. The [mesh tour](mesh-streaming.md) checks detail residency, camera changes and recovery with missing pages. [Indexed pages](indexed-pages.md) share exact vertices across triangles and check their order against the original archives. The [scenery importer](scenery-import.md) partitions a user mesh, limits displacement and preserves cuts between independently loaded clusters. [Camera plans](cameras.md) let an agent frame replayed targets and check images from multiple viewpoints. The [character workshop](character-art.md) produces editable parts and tests the same poses in the game and in isolation. The [nested grids](bounce.md#near-and-distant-receivers) check small emitters, a receiver 27.5 m away and a 4 m handover. The [reflection test](reflections.md) tracks surfaces behind the camera, a shutter and a local light. [Lotus Crossing](lotus-crossing.md) checks moving objects in a planar reflection, streamed garden detail and complete route timing against the headless trajectory. Test longer camera routes, other hardware and transitions between streamed regions separately. Keep render budgets independent of game rules.
 
@@ -30,7 +47,7 @@ Make coding agents part of the development workflow from Phase 2. Gate each new 
 
 ## Client, content and server work
 
-These tracks advance alongside the playable experiments. The
+Apply these tracks to the current projects in foundation order. The
 [product targets](engine-targets.md) apply throughout. Linux keeps the
 dedicated server, formal verification, tooling and CI. Keep existing
 research viewers available for comparisons.
