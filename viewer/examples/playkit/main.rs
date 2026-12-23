@@ -35,7 +35,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -135,7 +135,7 @@ fn programs(
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
         None if matches!(product, Product::Alder(_)) => &village[..],
         None if matches!(product, Product::Crossing) => &timber[..],
-        None if matches!(product, Product::Expedition(_)) => &trip[..],
+        None if matches!(product, Product::Expedition(_) | Product::Book(_)) => &trip[..],
         None if matches!(product, Product::Road(_)) => &road[..],
         None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
@@ -259,6 +259,7 @@ enum Product {
     Bellback,
     Road(Option<road::Source>),
     Expedition(expedition::Source),
+    Book(road::binary::Source),
     Workshop,
     Crossing,
     Alder(Option<alder::Source>),
@@ -274,6 +275,7 @@ impl Product {
             Self::Bellback
                 | Self::Road(_)
                 | Self::Expedition(_)
+                | Self::Book(_)
                 | Self::Workshop
                 | Self::Alder(_)
                 | Self::Crossing
@@ -294,6 +296,10 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
                 .any(|s| s.is_empty() || s.to_string_lossy().starts_with("--")),
             "{USAGE}"
         );
+        if kind == "book" || kind == "campaign" {
+            let book = road::binary::Source::new(kind, input.into(), id, scene.into())?;
+            return Ok((Path::new(dir), Product::Book(book)));
+        }
         let source = expedition::Source::new(kind, input.into(), id, scene.into())?;
         return Ok((Path::new(dir), Product::Expedition(source)));
     }
@@ -399,6 +405,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         | Product::Bellback
         | Product::Workshop
         | Product::Expedition(_)
+        | Product::Book(_)
         | Product::Road(_) => {
             ensure!(cfg!(windows), "Build the stage kit on Windows x64");
             ensure!(
@@ -439,6 +446,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let road = matches!(product, Product::Road(_));
     let authored = matches!(product, Product::Road(Some(_)));
     let trip = matches!(product, Product::Expedition(_));
+    let book = matches!(product, Product::Book(_));
     match product {
         Product::Bellback | Product::Workshop => {
             manifest["bellback"] = bellback::install(root, &stage)?;
@@ -446,6 +454,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
                 manifest["workshop"] = workshop::install(root, &stage, out)?;
             }
         }
+        Product::Book(source) => manifest["campaign_book"] = source.install(root, &stage)?,
         Product::Expedition(source) => manifest["expedition"] = source.install(root, &stage)?,
         Product::Road(None) => manifest["beacon_road"] = road::install(root, &stage)?,
         Product::Road(Some(source)) => manifest["campaign"] = source.install(root, &stage)?,
@@ -479,7 +488,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if trip {
+    let label = if book {
+        "campaign-book"
+    } else if trip {
         "expedition"
     } else if authored {
         "campaign"
@@ -516,7 +527,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    if trip {
+    if book {
+        road::binary::exercise(&installed, out)?;
+    } else if trip {
         expedition::exercise(&installed, out)?;
     } else if road {
         road::exercise(&installed, out, authored)?;

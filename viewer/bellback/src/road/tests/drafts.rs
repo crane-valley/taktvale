@@ -26,7 +26,7 @@ fn draft_matches_the_installed_route_including_carry_and_clock() -> Result<()> {
     for (name, bytes) in source.project_files() {
         files::write(&expanded, &name, &bytes)?;
     }
-    let (installed, _) = files::load(&expanded, &Scene::read(&scene)?.landmarks)?;
+    let installed = files::load(&expanded, &Scene::read(&scene)?.landmarks)?;
     let output = scratch.0.join("recorded");
     let route = "wharf,cedars";
     practice(
@@ -204,5 +204,129 @@ fn high_water_marks_cast_starts_without_inventing_skipped_phases() -> Result<()>
     assert_eq!(row("rising-water")["status"], "missing_event");
     assert_eq!(row("breakwater")["boundary"], 1607 + 79);
     assert_ne!(revised["draft"]["book"], first["draft"]["book"]);
+    Ok(())
+}
+
+#[test]
+fn a_verified_product_can_take_over_an_in_progress_directory_and_capture() -> Result<()> {
+    let scratch = Sandbox::new("product")?;
+    let path = scratch.0.join("Project");
+    let dir = path.to_str().unwrap();
+    command(&["road", "new", dir, "--phases"])?;
+    let scene = path.join("scene.json");
+    let scene = scene.to_str().unwrap();
+    let original = Book::read_project(&fs::read(path.join("campaign.json"))?)?;
+    let raw = taktvale_expedition::book::cook(&original).map_err(anyhow::Error::msg)?;
+    let id = taktvale_expedition::identity(&raw);
+    let product = scratch.0.join("high water.tvb");
+    files::write(&scratch.0, "high water.tvb", &raw)?;
+    let file = product.to_str().unwrap();
+    let chapters = scratch.0.join("chapters");
+    fs::create_dir(&chapters)?;
+    for (name, data) in original.project_files() {
+        files::write(&chapters, &name, &data)?;
+    }
+    let preview = command(&[
+        "--campaign",
+        dir,
+        "--route",
+        "wharf,cedars",
+        "inspect",
+        "mill",
+    ])?;
+    let mut shot = command(&[
+        "--book",
+        file,
+        &id,
+        "--scene",
+        scene,
+        "--route",
+        "wharf,cedars",
+        "inspect",
+        "mill",
+    ])?;
+    assert_eq!(shot["draft"]["file_blake3_256"], id);
+    shot["draft"]["campaign_sha256"] = preview["draft"]["campaign_sha256"].clone();
+    shot["draft"]
+        .as_object_mut()
+        .unwrap()
+        .remove("file_blake3_256");
+    assert_eq!(shot, preview);
+    let old = scratch.0.join("held");
+    let resumed = scratch.0.join("resume");
+    let reference = scratch.0.join("direct");
+    let src = chapters.to_str().unwrap();
+    let route = "wharf,cedars,lighthouse";
+    command(&[
+        "road",
+        "practice",
+        src,
+        "wharf",
+        old.to_str().unwrap(),
+        "--scene",
+        scene,
+        "--stop",
+        "29",
+    ])?;
+    command(&[
+        "road",
+        "practice",
+        "--book",
+        file,
+        &id,
+        route,
+        resumed.to_str().unwrap(),
+        "--scene",
+        scene,
+        "--resume",
+        old.to_str().unwrap(),
+    ])?;
+    command(&[
+        "road",
+        "practice",
+        src,
+        route,
+        reference.to_str().unwrap(),
+        "--scene",
+        scene,
+    ])?;
+    for path in [
+        "progress.json",
+        "resume.json",
+        "attempt-03-lighthouse/save.json",
+    ] {
+        assert_eq!(
+            fs::read(reference.join(path))?,
+            fs::read(resumed.join(path))?
+        );
+    }
+    let bad = scratch.0.join("rejected");
+    assert!(
+        command(&[
+            "road",
+            "practice",
+            "--book",
+            file,
+            &"0".repeat(64),
+            "wharf",
+            bad.to_str().unwrap()
+        ])
+        .is_err()
+    );
+    assert!(!bad.exists());
+    assert!(command(&["--book", file, &id, "--route", "wharf", "plan"]).is_err());
+    assert!(
+        command(&[
+            "--book",
+            file,
+            &id,
+            "--campaign",
+            dir,
+            "--route",
+            "wharf",
+            "plan"
+        ])
+        .is_err()
+    );
     Ok(())
 }

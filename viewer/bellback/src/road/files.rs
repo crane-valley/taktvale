@@ -38,36 +38,42 @@ pub(super) fn write(folder: &Path, name: &str, data: &[u8]) -> Result<()> {
     file.sync_all()?;
     Ok(())
 }
-pub(super) fn load(
-    dir: &Path,
-    marks: &[taktvale_bellback::landmarks::Landmark],
-) -> Result<(Book, Mission)> {
+pub(super) fn load(dir: &Path, marks: &[taktvale_bellback::landmarks::Landmark]) -> Result<Book> {
     let manifest = Manifest::read(&read(&dir.join("campaign.json"), MAX_MANIFEST)?)
         .map_err(anyhow::Error::msg)?;
-    let input = manifest.files().map(|name| {
-        let raw = read(&dir.join(&name), MAX_BYTES)?;
-        Ok((name, raw))
-    });
-    let list = maps(input, marks)?;
-    let home = list[0].clone();
-    Ok((manifest.bind(list).map_err(anyhow::Error::msg)?, home))
+    let list = manifest
+        .files()
+        .map(|name| {
+            Mission::read(&read(&dir.join(&name), MAX_BYTES)?)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| name)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let book = manifest.bind(list).map_err(anyhow::Error::msg)?;
+    validate(&book, marks)?;
+    Ok(book)
 }
 
-pub(super) fn maps(
-    input: impl Iterator<Item = Result<(String, Vec<u8>)>>,
+pub(super) fn product(
+    file: &Path,
+    id: &str,
     marks: &[taktvale_bellback::landmarks::Landmark],
-) -> Result<Vec<Mission>> {
-    let list: Vec<_> = input
-        .map(|item| -> Result<_> {
-            let (name, data) = item?;
-            let mission = Mission::read(&data)
-                .map_err(anyhow::Error::msg)
-                .with_context(|| name.clone())?;
-            taktvale_bellback::journey::extents(&mission).with_context(|| name)?;
-            Ok(mission)
-        })
-        .collect::<Result<_>>()?;
-    for mission in &list {
+) -> Result<Book> {
+    use taktvale_expedition::book;
+    let bytes = read(file, book::MAX_BOOK)?;
+    let loaded = book::open(&bytes, id).map_err(anyhow::Error::msg)?;
+    validate(&loaded.book, marks)?;
+    Ok(loaded.book)
+}
+
+pub(super) fn validate(
+    book: &Book,
+    marks: &[taktvale_bellback::landmarks::Landmark],
+) -> Result<()> {
+    let list = book.templates();
+    for (c, mission) in book.definition().chapters.iter().zip(list) {
+        taktvale_bellback::journey::extents(mission)
+            .with_context(|| format!("mission-{}.json", c.id))?;
         taktvale_bellback::landmarks::Landmark::check_map(marks, mission)?;
     }
     for item in marks {
@@ -78,8 +84,9 @@ pub(super) fn maps(
             item.land_seed
         );
     }
-    Ok(list)
+    Ok(())
 }
+
 pub(super) fn open<'a>(
     book: &'a Book,
     from: Option<&Path>,

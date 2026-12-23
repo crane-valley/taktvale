@@ -457,7 +457,15 @@ fn run(args: &[String]) -> Result<Value> {
     while let [flag, value, tail @ ..] = rest {
         match flag.as_str() {
             "--project" if project.is_none() => project = Some(value.as_str()),
-            "--campaign" if campaign.is_none() => campaign = Some(value.as_str()),
+            "--campaign" if campaign.is_none() => campaign = Some((value.as_str(), None)),
+            "--book" if campaign.is_none() => {
+                let (id, next) = tail
+                    .split_first()
+                    .context("Missing campaign product identity")?;
+                campaign = Some((value.as_str(), Some(id.as_str())));
+                rest = next;
+                continue;
+            }
             "--route" if route.is_none() => route = Some(value.as_str()),
             "--cooked" if source.is_none() => {
                 let (id, next) = tail.split_first().context("Missing cooked file identity")?;
@@ -492,7 +500,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -500,11 +508,11 @@ fn run(args: &[String]) -> Result<Value> {
     );
     ensure!(
         campaign.is_some() == route.is_some(),
-        "Use --campaign DIR with --route CHAPTER[,CHAPTER...]"
+        "Use --campaign DIR or --book FILE ID with --route CHAPTER[,CHAPTER...]"
     );
     ensure!(
-        campaign.is_none() || (project.is_none() && source.is_none() && scene.is_none()),
-        "A campaign supplies its own scene and missions"
+        campaign.is_none() || (project.is_none() && source.is_none()),
+        "Use one mission source"
     );
     if op == "clip-check" {
         ensure!(
@@ -518,9 +526,14 @@ fn run(args: &[String]) -> Result<Value> {
         return clip::check(Path::new(&args[0]));
     }
     let mut draft = None;
-    let (take, scene, weather) = if let (Some(dir), Some(path)) = (campaign, route) {
+    let (take, scene, weather) = if let (Some((file, id)), Some(path)) = (campaign, route) {
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
-        let (take, scene, info) = road::draft::open(Path::new(dir), path)?;
+        let (take, scene, info) = match (id, scene) {
+            (None, None) => road::draft::open(Path::new(file), path)?,
+            (Some(id), Some(p)) => road::draft::product(Path::new(file), id, Path::new(p), path)?,
+            (Some(_), None) => bail!("A campaign product needs --scene FILE for capture"),
+            (None, Some(_)) => bail!("A campaign project supplies its own scene"),
+        };
         draft = Some(info);
         (take, scene, weather)
     } else if let Some(dir) = project {

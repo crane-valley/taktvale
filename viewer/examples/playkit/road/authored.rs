@@ -10,10 +10,14 @@ pub(in super::super) struct Source {
 }
 
 pub(super) fn survey(dir: &Path, book: &str) -> Result<Value> {
-    let output = payload::client(dir, PARTY)
+    probe(dir, PARTY, &["campaign", "check", book])
+}
+
+pub(super) fn probe(dir: &Path, exe: &str, args: &[&str]) -> Result<Value> {
+    let output = payload::client(dir, exe)
         .current_dir(dir)
         .env_remove("TAKTVALE_DXC")
-        .args(["campaign", "check", book])
+        .args(args)
         .output()?;
     survey_result(output.status.code(), &output.stdout)
 }

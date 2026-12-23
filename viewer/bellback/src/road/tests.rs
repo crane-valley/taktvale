@@ -26,7 +26,7 @@ impl Drop for Sandbox {
 #[test]
 fn a_held_expedition_rejoins_the_same_world_and_completed_route() -> Result<()> {
     let s = Sandbox::new("hold")?;
-    let (book, _) = files::load(&s.0, &[])?;
+    let book = files::load(&s.0, &[])?;
     let open = || Road::new(Progress::new(&book));
     let cut = s.0.join("cut");
     let later = s.0.join("continue");
@@ -78,7 +78,7 @@ fn a_choice_and_the_supply_shortfall_survive_quit_without_starting() -> Result<(
     let mut guide: Value = serde_json::from_slice(sample::MANIFEST)?;
     guide["chapters"][1]["fare"]["berries"] = json!(30);
     fs::write(s.0.join("campaign.json"), serde_json::to_vec(&guide)?)?;
-    let (book, _) = files::load(&s.0, &[])?;
+    let book = files::load(&s.0, &[])?;
     let out = s.0.join("out");
     practice(
         Road::new(Progress::new(&book)),
@@ -116,7 +116,7 @@ fn a_failed_trip_can_retry_without_charging_the_depot_or_erasing_evidence() -> R
     mission["ticks"] = json!(2);
     mission["controls"] = json!([]);
     fs::write(first, serde_json::to_vec(&mission)?)?;
-    let (book, _) = files::load(&s.0, &[])?;
+    let book = files::load(&s.0, &[])?;
     let mut road = Road::new(Progress::new(&book));
     let original = road.progress.encode();
     for n in 1..=2 {
@@ -202,7 +202,7 @@ fn low_tide_binds_before_play_and_preserves_the_journal() -> Result<()> {
     let mut moved = scene.landmarks.clone();
     moved[0].at = [0, 0];
     assert!(files::load(&dir, &moved).is_err());
-    let (book, _) = files::load(&dir, &scene.landmarks)?;
+    let book = files::load(&dir, &scene.landmarks)?;
     let road = Road::new(Progress::new(&book));
     let mut session = crate::Session::new(road.ticket()?, scene, crate::Weather::read("breeze")?)?;
     let (_, playback) = road.departure_with(|take| session.playback(take))?;

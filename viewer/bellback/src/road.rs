@@ -254,7 +254,14 @@ pub fn run(args: &[String]) -> Result<Value> {
         );
         return draft::run(op, Path::new(project), phases);
     }
-    let mut rest = tail;
+    let (project, digest, mut rest) = if project == "--book" {
+        let [file, id, tail @ ..] = tail else {
+            bail!("Use --book FILE ID before the road arguments")
+        };
+        (file, Some(id), tail)
+    } else {
+        (project, None, tail)
+    };
     let mut route = None;
     if matches!(op.as_str(), "practice" | "tour") {
         let (path, tail) = rest.split_first().context("Expected a route")?;
@@ -311,7 +318,10 @@ pub fn run(args: &[String]) -> Result<Value> {
         None => Scene::read(include_bytes!("../examples/trail.json"))?,
     };
     ensure!(scene.expedition, "Expected an expedition scene");
-    let (book, _home) = files::load(Path::new(project), &scene.landmarks)?;
+    let book = match digest {
+        Some(id) => files::product(Path::new(project), id, &scene.landmarks)?,
+        None => files::load(Path::new(project), &scene.landmarks)?,
+    };
     let mut road = files::open(&book, from, resume)?;
     if let Some(id) = select {
         road.select(id)?;
@@ -328,7 +338,8 @@ pub fn run(args: &[String]) -> Result<Value> {
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        let journal = taktvale_action::frontier::Journal::new(_home).map_err(anyhow::Error::msg)?;
+        let journal = taktvale_action::frontier::Journal::new(book.templates()[0].clone())
+            .map_err(anyhow::Error::msg)?;
         let game = crate::Session::new(
             Take::from_recording(Recording::Local(journal.save()), true)?,
             scene,

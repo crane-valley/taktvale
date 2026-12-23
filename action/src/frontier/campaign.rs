@@ -29,9 +29,9 @@ pub const VERSION: u8 = 1;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Anchor {
-    region: [i32; 3],
-    local: [u32; 3],
+pub struct Anchor {
+    pub region: [i32; 3],
+    pub local: [u32; 3],
 }
 impl Anchor {
     fn checked(&self) -> Result<WorldAnchor> {
@@ -43,25 +43,25 @@ impl Anchor {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Chapter {
-    id: String,
-    title: String,
-    anchor: Anchor,
-    travel_ticks: u32,
-    fare: Supplies,
-    pack: Supplies,
-    bounty: Supplies,
-    next: Vec<String>,
+pub struct Chapter {
+    pub id: String,
+    pub title: String,
+    pub anchor: Anchor,
+    pub travel_ticks: u32,
+    pub fare: Supplies,
+    pub pack: Supplies,
+    pub bounty: Supplies,
+    pub next: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Definition {
-    version: u8,
-    title: String,
-    first_tick: String,
-    depot: Supplies,
-    chapters: Vec<Chapter>,
+pub struct Definition {
+    pub version: u8,
+    pub title: String,
+    pub first_tick: String,
+    pub depot: Supplies,
+    pub chapters: Vec<Chapter>,
 }
 
 fn named<T: serde::de::DeserializeOwned + Serialize>(
@@ -106,7 +106,12 @@ impl Definition {
 pub struct Manifest(Definition);
 impl Manifest {
     pub fn read(data: &[u8]) -> Result<Self> {
-        let m: Definition = named(data, MAX_MANIFEST, "invalid_campaign")?;
+        Self::checked(named(data, MAX_MANIFEST, "invalid_campaign")?)
+    }
+
+    /// Build a manifest from typed input. File and product readers share the
+    /// same route, clock, placement and resource checks.
+    pub fn checked(m: Definition) -> Result<Self> {
         if m.version != VERSION
             || !title(&m.title)
             || !m.depot.fits()
@@ -147,6 +152,9 @@ impl Manifest {
                 reached.insert(next);
             }
         }
+        if serde_json::to_vec(&m).unwrap().len() > MAX_MANIFEST {
+            return Err("input_limit");
+        }
         Ok(Self(m))
     }
     pub fn files(&self) -> impl Iterator<Item = String> + '_ {
@@ -169,7 +177,9 @@ impl Manifest {
             if m.format != 1 || m.deployment.is_some() {
                 return Err("expected_template");
             }
-            if Mission::read(&serde_json::to_vec(m).unwrap())? != *m {
+            let mut validated = m.clone();
+            validated.prepare()?;
+            if validated != *m {
                 return Err("noncanonical_mission");
             }
             work += u64::from(m.ticks) * 36 * u64::from(m.land.herd);
@@ -227,6 +237,12 @@ pub struct Book {
 }
 
 impl Book {
+    pub fn definition(&self) -> &Definition {
+        &self.manifest
+    }
+    pub fn templates(&self) -> &[Mission] {
+        &self.templates
+    }
     pub fn id(&self) -> &str {
         &self.id
     }
