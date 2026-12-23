@@ -1,0 +1,226 @@
+use super::super::{MAX_SLOTS, replica::Chosen};
+use super::{Answer, Call, Change, Frame, Member, Position, REQUEST, RESPONSE, Request, network};
+use crate::party::{address, configure, invalid};
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, Read, Result, Write},
+    net::TcpStream,
+    thread,
+    time::{Duration, Instant},
+};
+
+#[cfg(test)]
+mod tests;
+
+const PROBE: Duration = Duration::from_millis(200);
+const BACKOFF: Duration = Duration::from_millis(125);
+const ATTEMPT: Duration = Duration::from_secs(3);
+const BUDGET: Duration = Duration::from_secs(15);
+
+/// A regional input stream pinned to one seed and three trusted client
+/// endpoints. Only a proposal receipt confirms a write.
+pub struct RegionClient {
+    cluster: String,
+    ports: [u16; 3],
+    last: Option<Member>,
+    observed: Option<Position>,
+    switches: u64,
+}
+
+fn digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn remaining(end: Instant) -> Result<Duration> {
+    end.checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .ok_or_else(|| invalid("route_timeout"))
+}
+
+impl RegionClient {
+    pub fn new(cluster: &str, ports: [u16; 3]) -> Result<Self> {
+        if !digest(cluster) || ports.contains(&0) || (0..3).any(|n| ports[..n].contains(&ports[n]))
+        {
+            return Err(invalid("invalid_client_routes"));
+        }
+        Ok(Self {
+            cluster: cluster.to_owned(),
+            ports,
+            last: None,
+            observed: None,
+            switches: 0,
+        })
+    }
+
+    fn call(&self, member: Member, body: Call, end: Instant) -> Result<Answer> {
+        let address = address(self.ports[member as usize]);
+        let mut stream = TcpStream::connect_timeout(&address.into(), PROBE.min(remaining(end)?))?;
+        configure(&stream)?;
+        stream.set_write_timeout(Some(PROBE.min(remaining(end)?)))?;
+        network::write(
+            &mut stream,
+            &Frame::new(&self.cluster, member, body),
+            REQUEST,
+        )?;
+        let reply: Frame<Answer> = network::read(&mut stream, RESPONSE, remaining(end)?)?;
+        if !reply.matches(&self.cluster, member) {
+            return Err(invalid("wrong_endpoint"));
+        }
+        Ok(reply.body)
+    }
+
+    fn current(&self, view: &Position) -> bool {
+        view.slots <= MAX_SLOTS
+            && digest(&view.head)
+            && (view.slots != 0 || view.head == self.cluster)
+            && self
+                .observed
+                .as_ref()
+                .is_none_or(|prior| view.slots > prior.slots || view == prior)
+    }
+
+    fn receipt(&self, result: &Value, at: &Position, request: &Request) -> Option<Position> {
+        let local = result.get("local")?;
+        let current = Position {
+            slots: local["slots"].as_u64()?.try_into().ok()?,
+            owner: serde_json::from_value(local["owner"].clone()).ok()?,
+            head: local["head"].as_str()?.to_owned(),
+        };
+        if local["member"] != json!(at.owner)
+            || local["cluster"] != self.cluster
+            || !self.current(&current)
+            || (current.slots <= at.slots && &current != at)
+        {
+            return None;
+        }
+        match request {
+            Request::Propose { change, .. } => {
+                let chosen: Chosen = serde_json::from_value(result["chosen"].clone()).ok()?;
+                if result["applied"] != true
+                    || chosen.vote.entry.change != *change
+                    || result["head"] != chosen.vote.entry.head()
+                    || !matches!(result["outcome"].as_str(), Some("duplicate" | "committed"))
+                {
+                    return None;
+                }
+            }
+            Request::Export
+                if result["world_save"]["digest"] != local["world"]["digest"]
+                    || !result["world_save"]["digest"].is_string() =>
+            {
+                return None;
+            }
+            _ => {}
+        }
+        Some(current)
+    }
+
+    // Discovery is a routing hint. The owner must also check this exact
+    // head under its voter lock and obtain two accepts for a new input.
+    fn locate(&self, end: Instant) -> Option<Position> {
+        let first = self.last.unwrap_or(Member::A);
+        let [b, c] = first.peers();
+        let mut reports: Vec<(Member, Position)> = Vec::with_capacity(3);
+        for peer in [first, b, c] {
+            let until = end.min(Instant::now() + PROBE);
+            let Ok(Answer::Here(view)) = self.call(peer, Call::Locate, until) else {
+                continue;
+            };
+            if !self.current(&view) {
+                continue;
+            }
+            if reports.iter().any(|(other, known)| {
+                known == &view && (peer == view.owner || *other == view.owner)
+            }) && reports.iter().all(|(_, known)| known.slots <= view.slots)
+            {
+                return Some(view);
+            }
+            reports.push((peer, view));
+        }
+        None
+    }
+
+    fn send(&mut self, request: Request, budget: Duration) -> Result<Value> {
+        if let Request::Propose { head, change } = &request
+            && (!digest(head) || *change == Change::Claim)
+        {
+            return Err(invalid("invalid_proposal"));
+        }
+        let end = Instant::now() + budget;
+        let mut attempts = 0u32;
+        while Instant::now() < end {
+            if let Some(view) = self.locate(end) {
+                let member = view.owner;
+                let call = Call::Execute {
+                    at: view.head.clone(),
+                    request: request.clone(),
+                };
+                attempts += 1;
+                match self.call(member, call, end.min(Instant::now() + ATTEMPT)) {
+                    Ok(Answer::Done(mut result))
+                        if let Some(current) = self.receipt(&result, &view, &request) =>
+                    {
+                        self.observed = Some(current);
+                        if self.last.is_some_and(|prior| prior != member) {
+                            self.switches = self.switches.saturating_add(1);
+                        }
+                        self.last = Some(member);
+                        result["route"] = json!({
+                            "member":member, "port":self.ports[member as usize],
+                            "switches":self.switches, "attempts":attempts
+                        });
+                        return Ok(result);
+                    }
+                    Ok(Answer::Rejected(reason)) => return Err(std::io::Error::other(reason)),
+                    _ => {}
+                }
+            }
+            thread::sleep(BACKOFF.min(end.saturating_duration_since(Instant::now())));
+        }
+        if attempts > 0 && matches!(request, Request::Propose { .. }) {
+            return Err(invalid("uncertain_input"));
+        }
+        Err(invalid("no_route"))
+    }
+
+    /// Send one bounded JSON command. After an uncertain outcome, the
+    /// caller can retry the original bytes, even in a new process.
+    pub fn request(&mut self, bytes: &[u8]) -> Result<Value> {
+        if bytes.len() > 4096 {
+            return Err(invalid("command_limit"));
+        }
+        let request = serde_json::from_slice(bytes).map_err(|_| invalid("invalid_command"))?;
+        self.send(request, BUDGET)
+    }
+
+    pub fn run(&mut self, mut input: impl BufRead, mut output: impl Write) -> Result<Value> {
+        let mut ready = self.send(Request::Status, BUDGET)?;
+        ready["version"] = json!(1);
+        ready["ok"] = json!(true);
+        ready["op"] = json!("ready");
+        writeln!(output, "{ready}")?;
+        output.flush()?;
+        loop {
+            let mut bytes = vec![];
+            if input.by_ref().take(4097).read_until(b'\n', &mut bytes)? == 0 {
+                return Ok(json!({"version":1,"switches":self.switches}));
+            }
+            if bytes.len() > 4096 {
+                return Err(invalid("command_limit"));
+            }
+            let mut response = match self.request(&bytes) {
+                Ok(mut v) => {
+                    v["ok"] = json!(true);
+                    v
+                }
+                Err(e) => json!({"ok":false, "message":e.to_string()}),
+            };
+            response["version"] = json!(1);
+            writeln!(output, "{response}")?;
+            output.flush()?;
+        }
+    }
+}

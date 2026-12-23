@@ -68,7 +68,7 @@ pub(super) enum Reply {
     Refused,
 }
 
-fn write<T: Serialize>(stream: &mut TcpStream, message: &T, limit: usize) -> Result<()> {
+pub(super) fn write<T: Serialize>(stream: &mut TcpStream, message: &T, limit: usize) -> Result<()> {
     let bytes = serde_json::to_vec(message)?;
     if bytes.len() > limit {
         return Err(invalid("frame_limit"));
@@ -77,7 +77,11 @@ fn write<T: Serialize>(stream: &mut TcpStream, message: &T, limit: usize) -> Res
     stream.write_all(&bytes)
 }
 
-fn read<T: DeserializeOwned>(stream: &mut TcpStream, limit: usize, budget: Duration) -> Result<T> {
+pub(super) fn read<T: DeserializeOwned>(
+    stream: &mut TcpStream,
+    limit: usize,
+    budget: Duration,
+) -> Result<T> {
     let end = Instant::now() + budget;
     let n = u32::from_le_bytes(read_before(stream, end)?) as usize;
     if n > limit {
@@ -96,6 +100,7 @@ pub(super) struct Network {
     // Serialize all local rounds without blocking peer listeners or holding voter state.
     pub coordinator: Mutex<()>,
     pub watch: Option<Mutex<Watch>>,
+    pub peer_wait: Duration,
     intent: Mutex<Option<(Member, String, Action)>>,
 }
 
@@ -123,6 +128,7 @@ impl Network {
             replica: Mutex::new(replica),
             coordinator: Mutex::new(()),
             watch: None,
+            peer_wait: RPC,
             intent: Mutex::new(None),
         })
     }
@@ -156,12 +162,12 @@ impl Network {
         let (connect, limit, wait) = if probe {
             (PROBE, REQUEST, PROBE)
         } else {
-            (CONNECT, RESPONSE, RPC)
+            (CONNECT, RESPONSE, self.peer_wait)
         };
         let mut stream = TcpStream::connect_timeout(&addr.into(), connect)?;
         configure(&stream)?;
-        if probe {
-            stream.set_write_timeout(Some(PROBE))?;
+        if wait < crate::party::TIMEOUT {
+            stream.set_write_timeout(Some(wait))?;
         }
         write(&mut stream, &self.message(peer, query), REQUEST)?;
         let msg: Message<Reply> = read(&mut stream, limit, wait)?;
@@ -266,7 +272,18 @@ impl Network {
     }
 
     pub fn listen<T>(&self, supervisor: impl FnOnce() -> Result<T>) -> Result<T> {
-        let addr = address(self.ports[self.me as usize]);
+        self.listen_at(self.ports[self.me as usize], Self::respond, || {
+            self.monitor(supervisor)
+        })
+    }
+
+    pub(super) fn listen_at<T>(
+        &self,
+        port: u16,
+        handle: fn(&Self, TcpStream) -> Result<()>,
+        supervisor: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let addr = address(port);
         let listener = TcpListener::bind(addr)?;
         let stop = AtomicBool::new(false);
         thread::scope(|scope| {
@@ -290,12 +307,12 @@ impl Network {
                             Err(_) => break,
                         };
                         if !stop.load(Ordering::Acquire) {
-                            let _ = self.respond(stream);
+                            let _ = handle(self, stream);
                         }
                     }
                 });
             }
-            self.monitor(supervisor)
+            supervisor()
         })
     }
 }
