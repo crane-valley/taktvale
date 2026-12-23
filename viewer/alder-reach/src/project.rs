@@ -12,6 +12,8 @@ pub const USAGE:&str = "taktvale-alder plan [SOURCE] | inspect COUNT [SOURCE] | 
 Windows x64: [--light day|dusk|night] [--lean] [--clean] [--fps 1..240|unlimited] [--wind PRESET_OR_FILE] [--debug] COMMAND
   demo | play | smoke | record NEW_FILE | new NEW_DIR | capture COUNT NEW_DIR | shots COUNT CAMERAS NEW_DIR   [SOURCE]
   resume WORLD | saved WORLD NEW_DIR [CAMERAS] | compare [--portable] A B
+  host ADDRESS NEW_DIR [SOURCE] | host-smoke ADDRESS NEW_DIR [SOURCE] | rehost ADDRESS WORLD
+  join ADDRESS 1|2|3|4|watch | join-smoke ADDRESS ROLE | live ADDRESS NEW_DIR [CAMERAS]
 SOURCE is --hearthstead, --brief FILE, --fair, a plan file or omitted for the original sample.
 With no source, play, new and record start empty. COUNT is a boundary or end.";
 const FAIR: &str = include_str!("../../scenes/alder-fair.json");

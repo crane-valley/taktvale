@@ -283,3 +283,58 @@ fn scenery_reuses_the_same_prefix_until_a_harvest() -> Result<()> {
     assert!(!Arc::ptr_eq(&g.props.data, &before));
     Ok(())
 }
+
+#[cfg(alder_standalone)]
+#[test]
+fn a_network_window_obeys_its_assigned_seat_and_displays_remote_work() -> Result<()> {
+    use crate::online::{Link, serve};
+    use store::session::{Role, endpoint};
+    let path = env::temp_dir().join(format!("taktvale-alder-roles-{}", std::process::id()));
+    fs::create_dir(&path)?;
+    let d = Root(path);
+    let mut player = fresh()?;
+    let mut watch = fresh()?;
+    let store = Store::create(&d.0.join("world"), player.world.map().clone())?;
+    serve(store, endpoint("127.0.0.1:0")?, |addr| {
+        let (local, _, _) = Link::start(addr, Role::Builder(1))?;
+        player.attach(local);
+        watch.attach(Link::start(addr, Role::Observer)?.0);
+        player.button(Key::Digit2)?;
+        assert_eq!(player.seat, 0);
+        watch.button(Key::Digit2)?;
+        assert_eq!(watch.seat, 1);
+        watch.button(Key::Digit1)?;
+        choose(&mut watch, 100)?;
+        watch.button(Key::KeyE)?;
+        watch.button(Key::KeyU)?;
+        player.button(Key::KeyJ)?;
+        for _ in 0..65 {
+            player.step()?;
+        }
+        assert!(!watch.busy() && !player.busy());
+        choose(&mut player, 100)?;
+        player.button(Key::KeyE)?;
+        assert!(player.busy());
+        assert_eq!(player.player().pack[0], 0);
+        let start = std::time::Instant::now();
+        while player.busy() || watch.player().pack[0] == 0 {
+            player.update(Duration::ZERO)?;
+            watch.update(Duration::ZERO)?;
+            ensure!(
+                start.elapsed() < Duration::from_secs(5),
+                "Builder did not converge"
+            );
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        assert_eq!(player.player().pack[0], 1);
+        assert_eq!(watch.player().pack[0], 1);
+        assert_eq!(watch.world.progress()[0].acknowledged, 1);
+        assert!(watch.poses[0].work > 0);
+        player.link.take().unwrap().finish()?;
+        watch.link.take().unwrap().finish()?;
+        Ok(())
+    })?;
+    let store = Store::open(&d.0.join("world"))?;
+    assert_eq!(store.camp().players()[0].pack[0], 1);
+    Ok(())
+}
