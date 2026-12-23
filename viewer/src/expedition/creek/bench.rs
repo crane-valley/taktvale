@@ -1,19 +1,28 @@
 use super::*;
 use std::time::Instant;
 
+pub enum Run {
+    First(Instant),
+    Route(u32),
+}
+
 pub fn measure(
-    scene: Scene,
+    scene: cooked::Input,
     pack: &str,
     size: [u32; 2],
-    frames: u32,
+    run: Run,
     backend: Selection,
 ) -> Result<()> {
-    ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
+    if let Run::Route(frames) = run {
+        ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
+    }
     let start = Instant::now();
     let site = load(scene, pack)?;
+    let loaded = Instant::now();
     let mesh = geometry(&site, backend, true, site.view("walk", 0)?);
     let gpu = Client::camera(&mesh, size, true)?;
-    let ready = start.elapsed().as_millis();
+    let prepared = Instant::now();
+    let ready = prepared.duration_since(start).as_millis();
     let draw = |tick: u32| -> Result<u64> {
         let at = Instant::now();
         let shot = site.view("walk", tick)?;
@@ -23,6 +32,26 @@ pub fn measure(
         Ok(at.elapsed().as_nanos() as u64)
     };
     let first = draw(0)?;
+    let frames = match run {
+        Run::First(opened) => {
+            let done = opened.elapsed();
+            return output(
+                json!({
+                    "command":"startup","gpu":gpu.name(),"size":size,"renderer":gpu.comparison(),
+                    "cooked":site.cooked.is_some(),"end":gpu.page_stats(),
+                    "elapsed_ns":{
+                        "input":start.duration_since(opened).as_nanos(),
+                        "site":loaded.duration_since(start).as_nanos(),
+                        "renderer":prepared.duration_since(loaded).as_nanos(),
+                        "first_frame":first,"through_first_frame":done.as_nanos()
+                    }
+                }),
+                &site,
+                "walk",
+            );
+        }
+        Run::Route(frames) => frames,
+    };
     let mut report = vec![];
     let mut detail = vec![];
     let mut raw = Vec::new();
@@ -78,7 +107,7 @@ pub(super) enum Inspection<'a> {
 
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
 pub(super) fn inspect(
-    scene: Scene,
+    scene: cooked::Input,
     pack: &str,
     size: [u32; 2],
     tick: u32,
@@ -156,7 +185,7 @@ pub(super) fn inspect(
 }
 
 pub fn trace(
-    scene: Scene,
+    scene: cooked::Input,
     pack: &str,
     size: [u32; 2],
     mode: &str,

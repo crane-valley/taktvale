@@ -106,6 +106,15 @@ impl Ground {
     }
 }
 
+pub(super) fn span(lean: bool) -> u32 {
+    if lean { 284 } else { 424 }
+}
+
+pub(super) fn axis(t: f32) -> f32 {
+    let q = 2. * t - 1.;
+    q * 19. + 75. * q.powi(7)
+}
+
 #[derive(Default)]
 pub struct Geometry {
     pub bytes: Vec<u8>,
@@ -144,13 +153,9 @@ impl Geometry {
     }
     pub fn terrain(g: Ground, lean: bool) -> Self {
         let mut geo = Self::default();
-        let span = if lean { 142 } else { 212 };
-        let coord = |t: f32| {
-            let q = 2. * t - 1.;
-            q * 19. + 75. * q.powi(7)
-        };
-        geo.grid(span * 2, span * 2, |o, u, v| {
-            let (x, z) = (coord(u), coord(v));
+        let n = span(lean);
+        geo.grid(n, n, |o, u, v| {
+            let (x, z) = (axis(u), axis(v));
             let p = g.point(x, z);
             let n = g.normal(x, z, 0.08);
             let t = (X - n * n.0).unit();

@@ -1,5 +1,9 @@
 //! A seekable file of material mip chains, sky probes and independent mesh levels.
 //! Each byte range has its own digest so a loader need not read unseen geometry.
+#[path = "forest_pack/directory.rs"]
+mod directory;
+#[path = "forest_pack/fields.rs"]
+pub mod fields;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -253,6 +257,7 @@ impl Index {
 pub struct Pack {
     file: std::sync::Mutex<File>,
     pub index: Index,
+    payload_bytes: u64,
     pub digest: String,
     pub bytes: u64,
 }
@@ -271,7 +276,8 @@ impl Pack {
         file.seek(SeekFrom::End(-(FOOTER as i64)))?;
         let mut end = [0; FOOTER as usize];
         file.read_exact(&mut end)?;
-        let compressed = &end[36..] == COMPRESSED_MAGIC;
+        let binary = &end[36..] == directory::MAGIC;
+        let compressed = binary || &end[36..] == COMPRESSED_MAGIC;
         ensure!(compressed || &end[36..] == MAGIC, "Unknown pack version");
         let n = u32::from_le_bytes(end[0..4].try_into()?) as u64;
         ensure!(
@@ -284,10 +290,15 @@ impl Pack {
         file.read_exact(&mut data)?;
         let hash = Sha256::digest(&data);
         ensure!(end[4..36] == hash[..], "Pack directory checksum mismatch");
-        let index: Index = serde_json::from_slice(&data)?;
+        let index: Index = if binary {
+            Index::from_binary(&data)?
+        } else {
+            serde_json::from_slice(&data)?
+        };
         index.validate(offset, compressed)?;
         Ok(Self {
             file: std::sync::Mutex::new(file),
+            payload_bytes: offset,
             index,
             digest: format!("{hash:x}"),
             bytes,
@@ -432,6 +443,62 @@ mod tests {
         index.materials.insert("a".into(), map);
         index.skies.insert("sky".into(), env);
         index
+    }
+
+    #[test]
+    fn directory_is_bounded_exact_and_canonical() -> Result<()> {
+        let mut index = example();
+        let page = &index.models["m"].levels[0];
+        let end = page.region.start + page.region.length;
+        let raw = index.binary(end)?;
+        let round_trip = Index::from_binary(&raw)?;
+        assert_eq!(round_trip.binary(end)?, raw);
+        assert_eq!(
+            serde_json::to_vec(&round_trip)?,
+            serde_json::to_vec(&index)?
+        );
+        for size in 0..raw.len() {
+            assert!(Index::from_binary(&raw[..size]).is_err());
+        }
+        let mut bad = raw.clone();
+        bad.push(0);
+        assert!(Index::from_binary(&bad).is_err());
+        for (offset, byte) in [
+            (0, 65),
+            (1, 5),
+            (2, 161),
+            (3, 1),
+            (4, 65),
+            (5, 255),
+            (10, 2),
+            (raw.len() - 11, 2),
+            (raw.len() - 10, 17),
+            (raw.len() - 9, 1),
+        ] {
+            let mut bad = raw.clone();
+            bad[offset] = byte;
+            assert!(Index::from_binary(&bad).is_err(), "byte {offset}");
+        }
+        let mut bad = raw.clone();
+        let diffuse = 4 + 2 + 5 + 40 + 4 + 8;
+        bad[diffuse..diffuse + 4].copy_from_slice(&f32::INFINITY.to_le_bytes());
+        assert!(Index::from_binary(&bad).is_err());
+        let mut bad = raw.clone();
+        bad[raw.len() - 4..].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Index::from_binary(&bad)?.validate(end, true).is_err());
+        let mut duplicate = raw.clone();
+        duplicate[0] = 2;
+        duplicate.splice(4..4, raw[4..51].iter().copied());
+        assert!(Index::from_binary(&duplicate).is_err());
+        let page = &mut index.models.get_mut("m").unwrap().levels[0];
+        page.region.length = 48;
+        let end = page.region.start + 48;
+        page.decoded_digest = Some("af".repeat(32));
+        let compressed = index.binary(end)?;
+        let decoded = Index::from_binary(&compressed)?;
+        assert_eq!(decoded.binary(end)?, compressed);
+        assert_eq!(serde_json::to_vec(&index)?, serde_json::to_vec(&decoded)?);
+        Ok(())
     }
 
     #[test]

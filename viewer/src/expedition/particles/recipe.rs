@@ -6,6 +6,17 @@ use std::{collections::BTreeMap, fmt, fs::File, io::Read, sync::OnceLock};
 
 use super::Trigger;
 
+#[cfg(feature = "fir-creek")]
+mod cooked;
+
+fn valid_name(key: &str) -> bool {
+    key.len() <= 32
+        && key.starts_with(|c: char| c.is_ascii_lowercase())
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
@@ -112,12 +123,7 @@ fn emitters<'de, D: de::Deserializer<'de>>(d: D) -> Result<Map, D::Error> {
                 if result.len() >= 16 {
                     return Err(de::Error::custom("Use at most 16 emitters"));
                 }
-                if key.len() > 32
-                    || !key.starts_with(|c: char| c.is_ascii_lowercase())
-                    || !key
-                        .bytes()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-                {
+                if !valid_name(&key) {
                     return Err(de::Error::custom(
                         "Use an emitter name matching [a-z][a-z0-9_]{0,31}",
                     ));

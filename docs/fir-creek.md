@@ -7,6 +7,10 @@ own [scene](../viewer/scenes/fir-creek.json), [fire](../viewer/effects/fir-creek
 lighting and [forest library](forest-pack.md). No change to another
 world's settings is required.
 
+For repeat launches of a fixed forest, [cook a client](forest-cook.md)
+with prebuilt terrain and placement tables. The original scene and fire
+remain the inputs for editing.
+
 ![A fallen trunk spans the stream below a campsite among sunlit firs](screenshots/fir-creek.jpg)
 
 ## Start

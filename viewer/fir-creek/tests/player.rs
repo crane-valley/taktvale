@@ -42,6 +42,84 @@ fn authoring_works_without_a_window_or_pack() {
 }
 
 #[test]
+fn cooked_usage_rejects_mixed_inputs_and_bad_ids_before_rendering() {
+    let no_source = ["--cooked", "missing.tvfc", "bad", "inspect", "missing.tvf"];
+    let error = command(&[&["creek"][..], &no_source].concat(), false);
+    assert!(error.contains("BLAKE3-256"), "{error}");
+    for prefix in [
+        ["--effects", "off", "creek"],
+        ["creek", "--scene", "missing.json"],
+    ] {
+        let error = command(&[prefix.as_slice(), &no_source].concat(), false);
+        assert!(error.contains("Cooked sites replace"), "{error}");
+    }
+    let error = command(
+        &["creek", "--cooked", "missing.tvfc", "bad", "profile"],
+        false,
+    );
+    assert!(error.contains("Use a cooked site"), "{error}");
+    let error = command(&["creek", "compare-load", "a", "b", "c", "d", "33"], false);
+    assert!(error.contains("1 to 32 pairs"), "{error}");
+}
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a private temporary directory with 1 GB free"]
+fn cooked_site_keeps_the_walk_and_rejects_stale_dependencies() {
+    let source = std::env::var("TAKTVALE_TEST_FIR_CREEK_PACK").unwrap();
+    let root = std::env::temp_dir().join(format!("fir-cook-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let library = root.join("binary.tvf");
+    let product = root.join("layout.tvfc");
+    let other = root.join("other.tvfc");
+    let (pack, site, edited) = (
+        library.to_str().unwrap(),
+        product.to_str().unwrap(),
+        other.to_str().unwrap(),
+    );
+    let read = |args: &[&str]| serde_json::from_str::<Value>(&command(args, true)).unwrap();
+    let index = read(&["creek", "reindex", &source, pack]);
+    let report = read(&["creek", "cook", pack, site]);
+    let id = report["manifest_blake3_256"].as_str().unwrap();
+    let mut expected = read(&["creek", "inspect", &source]);
+    expected["directory_sha256"] = index["pack"].clone();
+    let inspect = |map: &str, hash: &str, tvf: &str, success: bool| {
+        command(&["creek", "--cooked", map, hash, "inspect", tvf], success)
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&inspect(site, id, pack, true)).unwrap(),
+        expected
+    );
+    if index["source"] != index["pack"] {
+        assert!(inspect(site, id, &source, false).contains("another pack directory"));
+    }
+    let changed = read(&["--effects", "off", "creek", "cook", pack, edited]);
+    let next = changed["manifest_blake3_256"].as_str().unwrap();
+    assert_ne!(next, id);
+    assert!(inspect(site, next, pack, false).contains("Wrong site manifest"));
+    assert!(inspect(edited, id, pack, false).contains("Wrong site manifest"));
+    assert!(command(&["creek", "cook", pack, site], false).contains("new output"));
+    for quality in ["lean", "full"] {
+        let result = read(&[
+            "--quality",
+            quality,
+            "creek",
+            "compare-load",
+            &source,
+            pack,
+            site,
+            id,
+            "1",
+        ]);
+        assert_eq!(result["quality"], quality);
+        assert_eq!(result["instances"], report["instances"]);
+    }
+    for file in [library, product, other] {
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
 fn errors_do_not_advertise_or_fall_back_to_a_reference_renderer() {
     for group in ["cover", "wind", "trees", "look", "effects", "creek"] {
         let error = command(&[group, "invalid"], false);

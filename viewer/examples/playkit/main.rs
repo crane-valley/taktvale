@@ -36,7 +36,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --copper-wake NEW_DIRECTORY or --passage BRIEF PIER OUTLINE --scene SCENE NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --fir-creek-cooked PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --copper-wake NEW_DIRECTORY or --passage BRIEF PIER OUTLINE --scene SCENE NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -132,7 +132,7 @@ fn programs(
     let road = [bellback[0], ("action", &["taktvale-party"][..])];
     let workshop = [bellback[0], ("tools/strikes", &["taktvale-strike"][..])];
     let tools = match woodland {
-        Some(creek::Backend::Native) => &native_creek[..],
+        Some(creek::Backend::Native | creek::Backend::Cooked) => &native_creek[..],
         Some(creek::Backend::Reference) => &creek[..],
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
         None if matches!(product, Product::Passage(_)) => &voyage[..],
@@ -151,7 +151,7 @@ fn programs(
         } else {
             (studio && folder == "viewer").then_some(["--features", "studio-ui"])
         };
-        let targets: &[&str] = if woodland == Some(creek::Backend::Native) {
+        let targets: &[&str] = if woodland.is_some_and(creek::Backend::native) {
             &["--bin", "taktvale-fir-creek"]
         } else if woodland.is_some() {
             &["--bin", "taktvale-3d"]
@@ -200,7 +200,7 @@ fn programs(
         .join(TARGET)
         .join("release");
         for name in names {
-            let installed = if woodland == Some(creek::Backend::Native) {
+            let installed = if woodland.is_some_and(creek::Backend::native) {
                 "taktvale-3d"
             } else {
                 name
@@ -285,7 +285,7 @@ impl Product {
                 | Self::Alder(_)
                 | Self::Crossing
                 | Self::Ridgewater
-                | Self::Forest(_, creek::Backend::Native)
+                | Self::Forest(_, creek::Backend::Native | creek::Backend::Cooked)
         )
     }
 }
@@ -452,7 +452,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         Product::Valley(assets, studio) => (!matches!(assets, Assets::Compact), *studio, None),
         Product::Forest(pack, backend) => {
             ensure!(cfg!(windows), "Build the Fir Creek kit on Windows x64");
-            if *backend == creek::Backend::Native {
+            if backend.native() {
                 ensure!(
                     env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
                     "Set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe"
@@ -615,7 +615,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater, --alder-reach, --copper-wake, --passage, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --fir-creek-cooked, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater, --alder-reach, --copper-wake, --passage, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }
