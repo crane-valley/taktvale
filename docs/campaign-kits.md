@@ -7,6 +7,9 @@ the chapters, maps, encounters and supply rules. The scene controls the
 presentation. Both are UTF-8 JSON. Players can launch the game directly from
 the extracted kit.
 
+For a complete example, [Lanterns at Low Tide](expedition-landmarks.md)
+pairs five playable chapters with a windmill and lighthouse scene.
+
 ## Build and try it
 
 Use the same [Windows x64 build environment](beacon-road.md) as the

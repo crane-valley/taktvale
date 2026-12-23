@@ -38,7 +38,10 @@ pub(super) fn write(folder: &Path, name: &str, data: &[u8]) -> Result<()> {
     file.sync_all()?;
     Ok(())
 }
-pub(super) fn load(dir: &Path) -> Result<(Book, Mission)> {
+pub(super) fn load(
+    dir: &Path,
+    marks: &[taktvale_bellback::landmarks::Landmark],
+) -> Result<(Book, Mission)> {
     let manifest = Manifest::read(&read(&dir.join("campaign.json"), MAX_MANIFEST)?)
         .map_err(anyhow::Error::msg)?;
     let list: Vec<_> = manifest
@@ -51,6 +54,17 @@ pub(super) fn load(dir: &Path) -> Result<(Book, Mission)> {
             Ok(mission)
         })
         .collect::<Result<_>>()?;
+    for mission in &list {
+        taktvale_bellback::landmarks::Landmark::check_map(marks, mission)?;
+    }
+    for item in marks {
+        ensure!(
+            list.iter().any(|m| m.land.seed == item.land_seed),
+            "No map matches landmark {} on seed {}",
+            item.id,
+            item.land_seed
+        );
+    }
     let home = list[0].clone();
     Ok((manifest.bind(list).map_err(anyhow::Error::msg)?, home))
 }

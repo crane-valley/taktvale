@@ -86,7 +86,7 @@ fn attach(game: &Session, stage: Stage) -> Result<Stage> {
 
 fn ground(game: &Session) -> Result<Mesh> {
     let mut mesh = if game.scene.expedition {
-        arena::expedition(&game.take.local().mission)?
+        arena::expedition(&game.take.local().mission, &game.scene.landmarks, |_, _| {})?
     } else {
         arena::court()
     };

@@ -4,11 +4,29 @@ mod architecture;
 mod landscape;
 mod trail;
 
-pub(crate) fn expedition(mission: &taktvale_action::frontier::Mission) -> anyhow::Result<Mesh> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum Layer {
+    Terrain,
+    Prop { at: [i32; 2] },
+    Landmark { at: [i32; 2] },
+    Grove,
+    GroundCover,
+    Court,
+    Guardian,
+    Activity,
+}
+
+pub(crate) fn expedition(
+    mission: &taktvale_action::frontier::Mission,
+    marks: &[taktvale_bellback::landmarks::Landmark],
+    mut record: impl FnMut(Layer, u32),
+) -> anyhow::Result<Mesh> {
     let mut mesh = Mesh::default();
-    trail::landscape(&mut mesh, mission)?;
+    trail::landscape(&mut mesh, mission, marks, &mut record)?;
     paving(&mut mesh);
     architecture::arrival(&mut mesh);
+    record(Layer::Court, mesh.count());
     Ok(mesh)
 }
 

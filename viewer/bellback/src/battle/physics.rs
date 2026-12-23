@@ -272,6 +272,10 @@ impl Ensemble {
             .flat_map(|f| f.ground.into_iter().flatten())
     }
 
+    pub fn fallen_points(&self) -> Option<[V; 3]> {
+        self.guardian.fall.as_ref().map(|pose| pose.sight_points())
+    }
+
     pub fn fallen(&self) -> Option<&dyn FallenGuardian> {
         self.guardian
             .fall

@@ -1,6 +1,5 @@
 //! An event-driven combat camera for verified Emberford trips.
 mod accents;
-#[cfg(all(windows, target_arch = "x86_64"))]
 mod arena;
 mod branch;
 mod clip;
@@ -19,6 +18,7 @@ mod party;
 mod project;
 mod road;
 mod scene;
+mod sight;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -69,6 +69,8 @@ struct Session {
 struct Image {
     seat: usize,
     models: Mesh,
+    guardian_vertices: u32,
+    scene_vertices: u32,
     particles: Vec<u8>,
     batch: Batch,
     wind: std::sync::Arc<Volume>,
@@ -143,10 +145,10 @@ impl Session {
             .guardian_motion
             .as_ref()
             .and_then(|score| score.sample(playback.trip.game(), guardian_lag));
-        let mut models = if trip.as_ref().is_some_and(|r| !r.fighting()) {
-            Mesh::default()
+        let (mut models, guardian_vertices) = if trip.as_ref().is_some_and(|r| !r.fighting()) {
+            (Mesh::default(), 0)
         } else {
-            playback.models.present(
+            playback.models.present_parts(
                 hunt,
                 seat,
                 mode,
@@ -161,7 +163,7 @@ impl Session {
             )
         };
         let lens = fixed.unwrap_or_else(|| match &trip {
-            Some(t) if !t.fighting() => camera.road(t, size),
+            Some(t) if !t.fighting() => camera.road(t, size, &self.scene.landmarks),
             _ => camera.lens(
                 hunt.state(),
                 seat,
@@ -202,6 +204,7 @@ impl Session {
         {
             sim.dress(&mut models.draws)?;
         }
+        let scene_vertices = models.count();
         let particles = impact.map_or_else(Vec::new, |style| {
             playback.impact.paint(
                 style,
@@ -212,6 +215,20 @@ impl Session {
             )
         });
         if mode == Mode::Colour {
+            let m = playback.trip.game().mission();
+            for item in self
+                .scene
+                .landmarks
+                .iter()
+                .filter(|item| item.land_seed == m.land.seed)
+            {
+                item.animate(
+                    &mut models,
+                    item.base(m).context("Off-map landmark")?,
+                    playback.boundary(),
+                    &wind,
+                );
+            }
             accents::paint(
                 &mut models,
                 &wind,
@@ -228,6 +245,8 @@ impl Session {
             gestures,
             motion,
             models,
+            guardian_vertices,
+            scene_vertices,
             particles,
             batch,
             wind,
@@ -291,6 +310,16 @@ impl Session {
                     "kind":source.kind,"age":source.elapsed,"point_m":source.at.array(),"screen_uv":image.lens.project(source.at)
                 })).collect::<Vec<_>>()
             });
+            if !self.scene.landmarks.is_empty() {
+                let m = trip.mission();
+                record["expedition"]["landmarks"] = json!(
+                    self.scene
+                        .landmarks
+                        .iter()
+                        .filter_map(|item| item.inspect(m, image.lens))
+                        .collect::<Vec<_>>()
+                );
+            }
             if self.scene.pickup.is_some() {
                 record["expedition"]["pickups"] = json!(image.gestures);
             }
@@ -392,6 +421,7 @@ fn run(args: &[String]) -> Result<Value> {
         "compare" => args.len() == 3,
         "diff" => args.len() == 2,
         "extract" => args.len() == 5,
+        "sight" => matches!(args.len(), 1 | 2),
         "clip-plan" | "clip-check" | "inspect" | "explain" | "verify" | "album" => args.len() == 1,
         "evade" => matches!(args.len(), 2 | 3),
         "clip" | "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
@@ -399,7 +429,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--save FILE | --brief FILE] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -428,6 +458,7 @@ fn run(args: &[String]) -> Result<Value> {
         };
         (take, scene, weather)
     };
+    taktvale_bellback::landmarks::Landmark::check_map(&scene.landmarks, &take.local().mission)?;
     if matches!(op, "explain" | "evade") {
         let (boundary, camera) = resolve_view(&take, &scene, &args[0])?;
         ensure!(
@@ -576,6 +607,15 @@ fn run(args: &[String]) -> Result<Value> {
     report["weather"] = json!(game.weather);
     match op {
         "inspect" => {}
+        "sight" => {
+            report["sight"] = sight::run(
+                &game,
+                &playback,
+                &image,
+                camera,
+                args.get(1).map(String::as_str),
+            )?;
+        }
         #[cfg(all(windows, target_arch = "x86_64"))]
         "shot" | "zones" | "hud" | "controls" => {
             let overlay = if matches!(op, "hud" | "controls") {

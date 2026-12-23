@@ -3,7 +3,10 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use taktvale_action::hunt::State;
-use taktvale_bellback::math::{Lens, V, Y, metres};
+use taktvale_bellback::{
+    landmarks::Landmark,
+    math::{Lens, V, Y, metres},
+};
 
 pub const DEFAULT: &str = include_str!("../examples/dusk.json");
 
@@ -99,7 +102,12 @@ impl Camera {
         self.orbit(pivot, distance, size)
     }
 
-    pub fn road(self, trip: &taktvale_bellback::journey::Trip<'_>, size: [u32; 2]) -> Lens {
+    pub fn road(
+        self,
+        trip: &taktvale_bellback::journey::Trip<'_>,
+        size: [u32; 2],
+        landmarks: &[Landmark],
+    ) -> Lens {
         let center = trip.feet();
         let next = trip.destination().unwrap_or(center);
         let v = next - center;
@@ -115,7 +123,7 @@ impl Camera {
         };
         let mut lens = self.orbit(pivot, self.distance, size);
         let from = pivot + Y * self.height;
-        let reach = trip.clearance(from, lens.eye - from);
+        let reach = trip.clearance_with(from, lens.eye - from, landmarks);
         lens.eye = from - lens.forward * reach;
         lens
     }
@@ -180,6 +188,8 @@ pub struct Scene {
     pub format: u8,
     #[serde(default, skip_serializing_if = "is_false")]
     pub expedition: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landmarks: Vec<Landmark>,
     pub size: [u32; 2],
     pub fps: u16,
     pub samples: u32,
@@ -220,6 +230,7 @@ impl Scene {
     pub fn read(data: &[u8]) -> Result<Self> {
         ensure!(data.len() <= 16384, "Scene exceeds 16 KiB");
         let scene: Self = serde_json::from_slice(data)?;
+        Landmark::check_all(&scene.landmarks, scene.expedition)?;
         ensure!(
             scene.format == 1 && scene.seat < 4,
             "Expected scene format 1 and seat 0 to 3"

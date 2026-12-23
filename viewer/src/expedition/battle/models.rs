@@ -304,6 +304,15 @@ impl Team<'_> {
     }
 
     pub(super) fn compose(&self, mode: Mode, markers: bool, motion: Presentation<'_>) -> Mesh {
+        self.compose_parts(mode, markers, motion).0
+    }
+
+    pub(super) fn compose_parts(
+        &self,
+        mode: Mode,
+        markers: bool,
+        motion: Presentation<'_>,
+    ) -> (Mesh, u32) {
         let mut m = Mesh::default();
         let h = self.hunt;
         let tick = h.state().tick.saturating_sub(1);
@@ -330,6 +339,7 @@ impl Team<'_> {
                 motion.guardian,
             );
         }
+        let guardian = m.count();
         for (i, member) in state.members.iter().enumerate() {
             let p = units(member.body.feet().world());
             let tint = TINT[i];
@@ -389,7 +399,7 @@ impl Team<'_> {
                 streak::impact(&mut m, fx, tick, light);
             }
         }
-        m
+        (m, guardian)
     }
 }
 

@@ -1,0 +1,789 @@
+{
+  "version": 1,
+  "campaign": {
+    "version": 1,
+    "title": "Lanterns at Low Tide",
+    "depot": {"timber": 0, "stone": 0, "berries": 0},
+    "first_tick": "9007199254751253",
+    "chapters": [
+      {
+        "id": "wharf",
+        "title": "Raise the harbor light",
+        "travel_ticks": 0,
+        "fare": {"timber": 0, "stone": 0, "berries": 0},
+        "pack": {"timber": 0, "stone": 0, "berries": 0},
+        "bounty": {"timber": 3, "stone": 3, "berries": 2},
+        "next": ["cedars", "slate"],
+        "anchor": {"region": [71, 0,-40], "local": [62127, 0,16864]}
+      },
+      {
+        "id": "cedars",
+        "title": "Defend the cedar mill",
+        "travel_ticks": 610,
+        "fare": {"timber": 0, "stone": 1, "berries": 1},
+        "pack": {"timber": 2, "stone": 0, "berries": 0},
+        "bounty": {"timber": 4, "stone": 0, "berries": 2},
+        "next": ["basin", "lighthouse"],
+        "anchor": {"region": [312, 0,16], "local": [62127, 0,16864]}
+      },
+      {
+        "id": "slate",
+        "title": "Follow the slate channel",
+        "travel_ticks": 940,
+        "fare": {"timber": 1, "stone": 0, "berries": 1},
+        "pack": {"timber": 0, "stone": 2, "berries": 0},
+        "bounty": {"timber": 0, "stone": 4, "berries": 1},
+        "next": ["basin"],
+        "anchor": {"region": [417, 0,-34], "local": [62127, 0,16864]}
+      },
+      {
+        "id": "basin",
+        "title": "Rekindle the tidal basin",
+        "travel_ticks": 1460,
+        "fare": {"timber": 0, "stone": 1, "berries": 1},
+        "pack": {"timber": 0, "stone": 0, "berries": 0},
+        "bounty": {"timber": 2, "stone": 2, "berries": 2},
+        "next": ["lighthouse"],
+        "anchor": {"region": [1815, 0,-28], "local": [62127, 0,16864]}
+      },
+      {
+        "id": "lighthouse",
+        "title": "Hold the last signal",
+        "travel_ticks": 2380,
+        "fare": {"timber": 0, "stone": 0, "berries": 0},
+        "pack": {"timber": 2, "stone": 2, "berries": 2},
+        "bounty": {"timber": 6, "stone": 6, "berries": 4},
+        "next": [],
+        "anchor": {"region": [2862, 0,557], "local": [62127, 0,16864]}
+      }
+    ]
+  },
+  "missions": [
+    {
+      "chapter": "wharf",
+      "mission": {
+        "boss": {
+          "approach": 67,
+          "health": 468,
+          "moves": [
+            {"active": 26, "damage": 24, "kind": "sweep", "radius": 6700, "reach": 14600, "recovery": 56, "windup": 66},
+            {"active": 15, "damage": 35, "kind": "crash", "radius": 9632, "reach": 20736, "recovery": 62, "windup": 76},
+            {"active": 55, "damage": 18, "kind": "ripple", "radius": 1950, "reach": 45056, "recovery": 67, "windup": 70}
+          ],
+          "pace": 102
+        },
+        "chill_ticks": 48,
+        "controls": [],
+        "costs": {"fire": [2, 2], "gear": [2, 2]},
+        "format": 1,
+        "land": {
+          "half_width": 6,
+          "herd": 6,
+          "hills": [
+            {"at": [-22, 32], "radius": 22, "rise_cm": 470},
+            {"at": [23, 37], "radius": 16, "rise_cm": 625},
+            {"at": [54, -19], "radius": 17, "rise_cm": 755},
+            {"at": [47, 22], "radius": 10, "rise_cm": 115},
+            {"at": [120, 5], "radius": 23, "rise_cm": 1405},
+            {"at": [18, 33], "rise_cm": 280, "radius": 16}
+          ],
+          "props": [
+            {"kind": "lantern", "at": [11, 12]},
+            {"kind": "lantern", "at": [29, 10]},
+            {"kind": "lantern", "at": [35, 26]},
+            {"kind": "lantern", "at": [46, 13]},
+            {"kind": "lantern", "at": [54, 22]},
+            {"kind": "lantern", "at": [58, 9]},
+            {"kind": "lantern", "at": [62, 17]},
+            {"kind": "lantern", "at": [65, 21]},
+            {"kind": "maple", "at": [49, 27]},
+            {"kind": "boulder", "at": [19, 23]},
+            {"kind": "maple", "at": [57, 23]},
+            {"kind": "maple", "at": [-11, 36]},
+            {"kind": "maple", "at": [11, 30]},
+            {"kind": "pine", "at": [53, 28]},
+            {"kind": "maple", "at": [29, -6]},
+            {"kind": "maple", "at": [55, 34]},
+            {"kind": "pine", "at": [34, 33]},
+            {"kind": "maple", "at": [14, 22]},
+            {"kind": "boulder", "at": [1, 32]},
+            {"kind": "pine", "at": [28, 30]},
+            {"kind": "boulder", "at": [42, 36]},
+            {"kind": "maple", "at": [63, 34]},
+            {"kind": "maple", "at": [-5, 33]},
+            {"kind": "maple", "at": [-16, 35]},
+            {"kind": "maple", "at": [-2, 27]},
+            {"kind": "maple", "at": [25, 27]},
+            {"kind": "pine", "at": [62, 30]},
+            {"kind": "boulder", "at": [25, 33]},
+            {"kind": "boulder", "at": [-4, -8]},
+            {"kind": "maple", "at": [1, -6]},
+            {"kind": "maple", "at": [51, 23]},
+            {"kind": "boulder", "at": [56, -2]},
+            {"kind": "maple", "at": [52, 32]},
+            {"kind": "maple", "at": [42, 22]},
+            {"kind": "maple", "at": [47, 31]},
+            {"kind": "maple", "at": [44, 26]},
+            {"kind": "boulder", "at": [39, 3]},
+            {"kind": "pine", "at": [24, -6]},
+            {"kind": "boulder", "at": [14, -6]},
+            {"kind": "boulder", "at": [3, 18]},
+            {"kind": "boulder", "at": [-8, 34]},
+            {"kind": "maple", "at": [26, 13]},
+            {"kind": "boulder", "at": [32, 6]}
+          ],
+          "radius": 64,
+          "river_z": 0,
+          "seed": 70361,
+          "sites": [
+            {"at": [2, 14], "id": "wormwood", "kind": "timber"},
+            {"at": [6, 22], "id": "shingle", "kind": "stone"},
+            {"at": [18, 11], "id": "sycamore", "kind": "timber"},
+            {"at": [14, 18], "id": "keystone", "kind": "stone"},
+            {"at": [24, 19], "id": "seaberries", "kind": "berries"},
+            {"at": [30, 14], "id": "foundry", "kind": "forge"},
+            {"at": [40, 18], "id": "shelter", "kind": "hearth"},
+            {"at": [58, 13], "id": "breakwater", "kind": "post"},
+            {"at": [84, 12], "id": "court", "kind": "den"},
+            {"at": [50, 10], "id": "lamp", "kind": "beacon"}
+          ]
+        },
+        "routes": [
+          ["wormwood", "foundry", "breakwater", "court", "lamp"],
+          ["shingle", "foundry", "breakwater", "court", "lamp"],
+          ["sycamore", "shelter", "breakwater", "court", "lamp"],
+          ["keystone", "seaberries", "shelter", "breakwater", "court", "lamp"]
+        ],
+        "rules": 2,
+        "spawn": [
+          [-10, 15],
+          [-8, 18],
+          [-8, 12],
+          [-10, 8]
+        ],
+        "ticks": 3600,
+        "weapons": {
+          "heavy": {
+            "cost": 32,
+            "damage": 21,
+            "path": [
+              [1, -5700, 5910, 4810],
+              [1, -2900, 6900, 8540],
+              [1, 0, 7550, 10240],
+              [1, 3400, 7540, 9130],
+              [1, 4850, 7090, 7230],
+              [1, 6600, 8420, 5320],
+              [1, 5600, 9980, 6060],
+              [1, 3500, 11340, 8320],
+              [1, 1980, 12900, 9130],
+              [2, 1020, 13990, 9740],
+              [2, 0, 12540, 10610],
+              [2, 0, 10000, 10980],
+              [2, 0, 7400, 11180],
+              [2, 0, 4410, 11000],
+              [2, 0, 2020, 10500]
+            ],
+            "radius": 3040,
+            "recovery": 34,
+            "windup": 24
+          },
+          "light": {
+            "cost": 12,
+            "damage": 13,
+            "path": [
+              [1, -4900, 3450, 5760],
+              [1, -3770, 4650, 7800],
+              [1, -2150, 6340, 8810],
+              [1, 0, 7820, 9180],
+              [1, 2050, 8500, 8940],
+              [1, 3820, 9230, 8000],
+              [1, 5290, 9830, 6220]
+            ],
+            "radius": 2440,
+            "recovery": 16,
+            "windup": 10
+          }
+        }
+      }
+    },
+    {
+      "chapter": "cedars",
+      "mission": {
+        "boss": {
+          "approach": 51,
+          "health": 740,
+          "moves": [
+            {"active": 55, "damage": 18, "kind": "ripple", "radius": 1950, "reach": 45056, "recovery": 67, "windup": 70},
+            {"active": 26, "damage": 24, "kind": "sweep", "radius": 6700, "reach": 14600, "recovery": 56, "windup": 66},
+            {"active": 15, "damage": 35, "kind": "crash", "radius": 9632, "reach": 20736, "recovery": 62, "windup": 76}
+          ],
+          "pace": 118
+        },
+        "chill_ticks": 36,
+        "controls": [],
+        "costs": {"fire": [4, 2], "gear": [2, 2]},
+        "format": 1,
+        "land": {
+          "half_width": 7,
+          "herd": 7,
+          "hills": [
+            {"at": [22, 32], "radius": 22, "rise_cm": 470},
+            {"at": [-23, 37], "radius": 16, "rise_cm": 625},
+            {"at": [-54, -19], "radius": 17, "rise_cm": 755},
+            {"at": [-47, 22], "radius": 10, "rise_cm": 115},
+            {"at": [-120, 5], "radius": 23, "rise_cm": 1405},
+            {"at": [-8, 43], "rise_cm": 840, "radius": 23}
+          ],
+          "props": [
+            {"kind": "lantern", "at": [-29, 10]},
+            {"kind": "lantern", "at": [-35, 26]},
+            {"kind": "lantern", "at": [-46, 13]},
+            {"kind": "lantern", "at": [-54, 22]},
+            {"kind": "lantern", "at": [-58, 9]},
+            {"kind": "boulder", "at": [-47, 16]},
+            {"kind": "maple", "at": [-31, 4]},
+            {"kind": "boulder", "at": [-51, 2]},
+            {"kind": "pine", "at": [-31, 32]},
+            {"kind": "boulder", "at": [-10, 15]},
+            {"kind": "pine", "at": [-54, 32]},
+            {"kind": "boulder", "at": [-32, 35]},
+            {"kind": "pine", "at": [9, 35]},
+            {"kind": "pine", "at": [-64, 33]},
+            {"kind": "pine", "at": [-57, 29]},
+            {"kind": "boulder", "at": [0, -3]},
+            {"kind": "pine", "at": [-23, 3]},
+            {"kind": "pine", "at": [-58, 26]},
+            {"kind": "pine", "at": [-41, 21]},
+            {"kind": "boulder", "at": [-14, 35]},
+            {"kind": "pine", "at": [-50, 22]},
+            {"kind": "maple", "at": [-69, 32]},
+            {"kind": "pine", "at": [-40, 36]},
+            {"kind": "pine", "at": [-2, 26]},
+            {"kind": "boulder", "at": [-48, -15]},
+            {"kind": "pine", "at": [-62, 27]},
+            {"kind": "pine", "at": [-23, 7]},
+            {"kind": "pine", "at": [-35, 34]},
+            {"kind": "boulder", "at": [-18, 35]},
+            {"kind": "boulder", "at": [-2, 9]},
+            {"kind": "pine", "at": [-45, 27]},
+            {"kind": "pine", "at": [-28, 3]},
+            {"kind": "boulder", "at": [-43, 32]},
+            {"kind": "pine", "at": [-12, 4]},
+            {"kind": "boulder", "at": [-23, 35]},
+            {"kind": "pine", "at": [-18, 5]},
+            {"kind": "maple", "at": [-10, 36]},
+            {"kind": "pine", "at": [-33, 9]},
+            {"kind": "maple", "at": [-8, 9]},
+            {"kind": "boulder", "at": [-73, 28]},
+            {"kind": "boulder", "at": [-71, 7]},
+            {"kind": "pine", "at": [-14, 23]},
+            {"kind": "maple", "at": [-26, 28]},
+            {"kind": "boulder", "at": [-54, 9]},
+            {"kind": "pine", "at": [-23, 27]}
+          ],
+          "radius": 64,
+          "river_z": -2,
+          "seed": 82433,
+          "sites": [
+            {"at": [0, 20], "id": "wormwood", "kind": "timber"},
+            {"at": [-8, 28], "id": "shingle", "kind": "stone"},
+            {"at": [-14, 12], "id": "sycamore", "kind": "timber"},
+            {"at": [-18, 23], "id": "keystone", "kind": "stone"},
+            {"at": [-26, 20], "id": "seaberries", "kind": "berries"},
+            {"at": [-29, 23], "id": "foundry", "kind": "forge"},
+            {"at": [-43, 16], "id": "shelter", "kind": "hearth"},
+            {"at": [-65, 18], "id": "breakwater", "kind": "post"},
+            {"at": [-92, 18], "id": "court", "kind": "den"},
+            {"at": [-55, 14], "id": "lamp", "kind": "beacon"}
+          ]
+        },
+        "routes": [
+          ["wormwood", "foundry", "breakwater", "court", "lamp"],
+          ["shingle", "foundry", "breakwater", "court", "lamp"],
+          ["sycamore", "shelter", "breakwater", "court", "lamp"],
+          ["keystone", "seaberries", "shelter", "breakwater", "court", "lamp"]
+        ],
+        "rules": 2,
+        "spawn": [
+          [10, 15],
+          [8, 18],
+          [8, 12],
+          [10, 10]
+        ],
+        "ticks": 4200,
+        "weapons": {
+          "heavy": {
+            "cost": 32,
+            "damage": 21,
+            "path": [
+              [1, -5700, 5910, 4810],
+              [1, -2900, 6900, 8540],
+              [1, 0, 7550, 10240],
+              [1, 3400, 7540, 9130],
+              [1, 4850, 7090, 7230],
+              [1, 6600, 8420, 5320],
+              [1, 5600, 9980, 6060],
+              [1, 3500, 11340, 8320],
+              [1, 1980, 12900, 9130],
+              [2, 1020, 13990, 9740],
+              [2, 0, 12540, 10610],
+              [2, 0, 10000, 10980],
+              [2, 0, 7400, 11180],
+              [2, 0, 4410, 11000],
+              [2, 0, 2020, 10500]
+            ],
+            "radius": 3040,
+            "recovery": 34,
+            "windup": 24
+          },
+          "light": {
+            "cost": 12,
+            "damage": 13,
+            "path": [
+              [1, -4900, 3450, 5760],
+              [1, -3770, 4650, 7800],
+              [1, -2150, 6340, 8810],
+              [1, 0, 7820, 9180],
+              [1, 2050, 8500, 8940],
+              [1, 3820, 9230, 8000],
+              [1, 5290, 9830, 6220]
+            ],
+            "radius": 2440,
+            "recovery": 16,
+            "windup": 10
+          }
+        }
+      }
+    },
+    {
+      "chapter": "slate",
+      "mission": {
+        "boss": {
+          "approach": 58,
+          "health": 900,
+          "moves": [
+            {"active": 15, "damage": 35, "kind": "crash", "radius": 9632, "reach": 20736, "recovery": 62, "windup": 76},
+            {"active": 55, "damage": 18, "kind": "ripple", "radius": 1950, "reach": 45056, "recovery": 67, "windup": 70},
+            {"active": 26, "damage": 24, "kind": "sweep", "radius": 6700, "reach": 14600, "recovery": 56, "windup": 66}
+          ],
+          "pace": 129
+        },
+        "chill_ticks": 30,
+        "controls": [],
+        "costs": {"fire": [2, 2], "gear": [2, 4]},
+        "format": 1,
+        "land": {
+          "half_width": 5,
+          "herd": 7,
+          "hills": [
+            {"at": [-22, -32], "radius": 22, "rise_cm": 470},
+            {"at": [23, -37], "radius": 16, "rise_cm": 235},
+            {"at": [54, 19], "radius": 17, "rise_cm": 755},
+            {"at": [47, -22], "radius": 10, "rise_cm": 115},
+            {"at": [120, -5], "radius": 23, "rise_cm": 1405},
+            {"at": [29, -20], "radius": 22, "rise_cm": 290},
+            {"at": [19, -30], "radius": 17, "rise_cm": 490}
+          ],
+          "props": [
+            {"kind": "lantern", "at": [11, -12]},
+            {"kind": "lantern", "at": [29, -10]},
+            {"kind": "lantern", "at": [46, -13]},
+            {"kind": "lantern", "at": [54, -22]},
+            {"kind": "lantern", "at": [62, -17]},
+            {"kind": "lantern", "at": [65, -21]},
+            {"kind": "pine", "at": [38, -36]},
+            {"kind": "pine", "at": [-7, -32]},
+            {"kind": "pine", "at": [13, -4]},
+            {"kind": "pine", "at": [11, -36]},
+            {"kind": "boulder", "at": [-6, -29]},
+            {"kind": "pine", "at": [7, -29]},
+            {"kind": "maple", "at": [43, -10]},
+            {"kind": "pine", "at": [-16, -28]},
+            {"kind": "pine", "at": [25, -5]},
+            {"kind": "pine", "at": [65, -26]},
+            {"kind": "maple", "at": [9, -7]},
+            {"kind": "pine", "at": [72, -24]},
+            {"kind": "maple", "at": [22, -8]},
+            {"kind": "pine", "at": [28, -6]},
+            {"kind": "boulder", "at": [56, -35]},
+            {"kind": "pine", "at": [11, -27]},
+            {"kind": "boulder", "at": [19, -30]},
+            {"kind": "pine", "at": [62, -28]},
+            {"kind": "pine", "at": [14, -13]},
+            {"kind": "pine", "at": [-2, -34]},
+            {"kind": "pine", "at": [42, -17]},
+            {"kind": "boulder", "at": [3, -18]},
+            {"kind": "maple", "at": [33, -33]},
+            {"kind": "pine", "at": [55, -25]},
+            {"kind": "pine", "at": [64, -32]},
+            {"kind": "maple", "at": [69, -25]},
+            {"kind": "maple", "at": [43, -35]},
+            {"kind": "pine", "at": [46, -36]}
+          ],
+          "radius": 64,
+          "river_z": 0,
+          "seed": 57479,
+          "sites": [
+            {"at": [2, -13], "id": "wormwood", "kind": "timber"},
+            {"at": [4, -24], "id": "shingle", "kind": "stone"},
+            {"at": [16, -17], "id": "sycamore", "kind": "timber"},
+            {"at": [16, -24], "id": "keystone", "kind": "stone"},
+            {"at": [22, -23], "id": "seaberries", "kind": "berries"},
+            {"at": [32, -20], "id": "foundry", "kind": "forge"},
+            {"at": [47, -21], "id": "shelter", "kind": "hearth"},
+            {"at": [60, -11], "id": "breakwater", "kind": "post"},
+            {"at": [91, -12], "id": "court", "kind": "den"},
+            {"at": [53, -16], "id": "lamp", "kind": "beacon"}
+          ]
+        },
+        "routes": [
+          ["wormwood", "foundry", "breakwater", "court", "lamp"],
+          ["shingle", "foundry", "breakwater", "court", "lamp"],
+          ["sycamore", "shelter", "breakwater", "court", "lamp"],
+          ["keystone", "seaberries", "shelter", "breakwater", "court", "lamp"]
+        ],
+        "rules": 2,
+        "spawn": [
+          [-10, -15],
+          [-8, -18],
+          [-8, -12],
+          [-10, -8]
+        ],
+        "ticks": 4200,
+        "weapons": {
+          "heavy": {
+            "cost": 32,
+            "damage": 21,
+            "path": [
+              [1, -5700, 5910, 4810],
+              [1, -2900, 6900, 8540],
+              [1, 0, 7550, 10240],
+              [1, 3400, 7540, 9130],
+              [1, 4850, 7090, 7230],
+              [1, 6600, 8420, 5320],
+              [1, 5600, 9980, 6060],
+              [1, 3500, 11340, 8320],
+              [1, 1980, 12900, 9130],
+              [2, 1020, 13990, 9740],
+              [2, 0, 12540, 10610],
+              [2, 0, 10000, 10980],
+              [2, 0, 7400, 11180],
+              [2, 0, 4410, 11000],
+              [2, 0, 2020, 10500]
+            ],
+            "radius": 3040,
+            "recovery": 34,
+            "windup": 24
+          },
+          "light": {
+            "cost": 12,
+            "damage": 13,
+            "path": [
+              [1, -4900, 3450, 5760],
+              [1, -3770, 4650, 7800],
+              [1, -2150, 6340, 8810],
+              [1, 0, 7820, 9180],
+              [1, 2050, 8500, 8940],
+              [1, 3820, 9230, 8000],
+              [1, 5290, 9830, 6220]
+            ],
+            "radius": 2440,
+            "recovery": 16,
+            "windup": 10
+          }
+        }
+      }
+    },
+    {
+      "chapter": "basin",
+      "mission": {
+        "boss": {
+          "approach": 40,
+          "health": 765,
+          "moves": [
+            {"active": 26, "damage": 24, "kind": "sweep", "radius": 6700, "reach": 14600, "recovery": 56, "windup": 66},
+            {"active": 15, "damage": 35, "kind": "crash", "radius": 9632, "reach": 20736, "recovery": 62, "windup": 76},
+            {"active": 55, "damage": 18, "kind": "ripple", "radius": 1950, "reach": 45056, "recovery": 67, "windup": 70}
+          ],
+          "pace": 145
+        },
+        "chill_ticks": 48,
+        "controls": [],
+        "costs": {"fire": [2, 2], "gear": [2, 2]},
+        "format": 1,
+        "land": {
+          "half_width": 3,
+          "herd": 6,
+          "hills": [
+            {"at": [-22, 32], "radius": 22, "rise_cm": 470},
+            {"at": [23, 37], "radius": 16, "rise_cm": 625},
+            {"at": [54, -19], "radius": 17, "rise_cm": 755},
+            {"at": [47, 22], "radius": 10, "rise_cm": 115},
+            {"at": [120, 5], "radius": 23, "rise_cm": 1405},
+            {"at": [60, 36], "rise_cm": 470, "radius": 15},
+            {"at": [36, 1], "rise_cm": 595, "radius": 14}
+          ],
+          "props": [
+            {"kind": "lantern", "at": [11, 12]},
+            {"kind": "lantern", "at": [29, 10]},
+            {"kind": "lantern", "at": [54, 22]},
+            {"kind": "lantern", "at": [58, 9]},
+            {"kind": "maple", "at": [49, 5]},
+            {"kind": "maple", "at": [63, 34]},
+            {"kind": "maple", "at": [72, 1]},
+            {"kind": "maple", "at": [0, -6]},
+            {"kind": "maple", "at": [37, 23]},
+            {"kind": "pine", "at": [42, 24]},
+            {"kind": "maple", "at": [42, 29]},
+            {"kind": "maple", "at": [14, 30]},
+            {"kind": "boulder", "at": [34, 29]},
+            {"kind": "maple", "at": [26, 36]},
+            {"kind": "maple", "at": [-10, 32]},
+            {"kind": "maple", "at": [60, 29]},
+            {"kind": "maple", "at": [23, 29]},
+            {"kind": "maple", "at": [67, -1]},
+            {"kind": "boulder", "at": [55, 25]},
+            {"kind": "boulder", "at": [5, -6]},
+            {"kind": "maple", "at": [56, 36]},
+            {"kind": "maple", "at": [36, 9]},
+            {"kind": "pine", "at": [-13, 35]},
+            {"kind": "maple", "at": [65, 28]},
+            {"kind": "maple", "at": [70, 22]},
+            {"kind": "boulder", "at": [36, 1]},
+            {"kind": "maple", "at": [6, 30]},
+            {"kind": "boulder", "at": [28, 3]},
+            {"kind": "maple", "at": [52, -1]},
+            {"kind": "pine", "at": [-1, 23]},
+            {"kind": "maple", "at": [-5, 36]},
+            {"kind": "boulder", "at": [3, 33]},
+            {"kind": "maple", "at": [56, 6]},
+            {"kind": "maple", "at": [67, 9]},
+            {"kind": "maple", "at": [71, 6]},
+            {"kind": "maple", "at": [20, -5]},
+            {"kind": "pine", "at": [68, 27]},
+            {"kind": "maple", "at": [15, -6]},
+            {"kind": "maple", "at": [-4, 24]},
+            {"kind": "maple", "at": [20, 36]},
+            {"kind": "maple", "at": [31, 36]},
+            {"kind": "maple", "at": [70, -5]},
+            {"kind": "pine", "at": [-18, 35]},
+            {"kind": "boulder", "at": [66, 22]}
+          ],
+          "radius": 64,
+          "river_z": 13,
+          "seed": 61209,
+          "sites": [
+            {"at": [3, 7], "id": "wormwood", "kind": "timber"},
+            {"at": [8, 25], "id": "shingle", "kind": "stone"},
+            {"at": [12, 5], "id": "sycamore", "kind": "timber"},
+            {"at": [15, 23], "id": "keystone", "kind": "stone"},
+            {"at": [24, 24], "id": "seaberries", "kind": "berries"},
+            {"at": [31, 24], "id": "foundry", "kind": "forge"},
+            {"at": [44, 7], "id": "shelter", "kind": "hearth"},
+            {"at": [62, 22], "id": "breakwater", "kind": "post"},
+            {"at": [94, 20], "id": "court", "kind": "den"},
+            {"at": [51, 9], "id": "lamp", "kind": "beacon"}
+          ]
+        },
+        "routes": [
+          ["sycamore", "shelter", "breakwater", "court", "lamp"],
+          ["shingle", "foundry", "breakwater", "court", "lamp"],
+          ["wormwood", "foundry", "breakwater", "court", "lamp"],
+          ["keystone", "seaberries", "shelter", "breakwater", "court", "lamp"]
+        ],
+        "rules": 2,
+        "spawn": [
+          [-12, 6],
+          [-14, 25],
+          [-8, 5],
+          [-11, 21]
+        ],
+        "ticks": 3900,
+        "weapons": {
+          "heavy": {
+            "cost": 32,
+            "damage": 21,
+            "path": [
+              [1, -5700, 5910, 4810],
+              [1, -2900, 6900, 8540],
+              [1, 0, 7550, 10240],
+              [1, 3400, 7540, 9130],
+              [1, 4850, 7090, 7230],
+              [1, 6600, 8420, 5320],
+              [1, 5600, 9980, 6060],
+              [1, 3500, 11340, 8320],
+              [1, 1980, 12900, 9130],
+              [2, 1020, 13990, 9740],
+              [2, 0, 12540, 10610],
+              [2, 0, 10000, 10980],
+              [2, 0, 7400, 11180],
+              [2, 0, 4410, 11000],
+              [2, 0, 2020, 10500]
+            ],
+            "radius": 3040,
+            "recovery": 34,
+            "windup": 24
+          },
+          "light": {
+            "cost": 12,
+            "damage": 13,
+            "path": [
+              [1, -4900, 3450, 5760],
+              [1, -3770, 4650, 7800],
+              [1, -2150, 6340, 8810],
+              [1, 0, 7820, 9180],
+              [1, 2050, 8500, 8940],
+              [1, 3820, 9230, 8000],
+              [1, 5290, 9830, 6220]
+            ],
+            "radius": 2440,
+            "recovery": 16,
+            "windup": 10
+          }
+        }
+      }
+    },
+    {
+      "chapter": "lighthouse",
+      "mission": {
+        "boss": {
+          "approach": 39,
+          "health": 1620,
+          "moves": [
+            {"active": 26, "damage": 24, "kind": "sweep", "radius": 6700, "reach": 14600, "recovery": 56, "windup": 66},
+            {"active": 15, "damage": 35, "kind": "crash", "radius": 9632, "reach": 20736, "recovery": 62, "windup": 76},
+            {"active": 55, "damage": 18, "kind": "ripple", "radius": 1950, "reach": 45056, "recovery": 67, "windup": 70}
+          ],
+          "pace": 159
+        },
+        "chill_ticks": 48,
+        "controls": [],
+        "costs": {"fire": [3, 3], "gear": [3, 3]},
+        "format": 1,
+        "land": {
+          "half_width": 7,
+          "herd": 9,
+          "hills": [
+            {"at": [22, -32], "radius": 22, "rise_cm": 470},
+            {"at": [-23, -37], "radius": 16, "rise_cm": 625},
+            {"at": [-54, 19], "radius": 17, "rise_cm": 755},
+            {"at": [-47, -22], "radius": 10, "rise_cm": 115},
+            {"at": [-120, -5], "radius": 23, "rise_cm": 1405},
+            {"at": [-53, -14], "radius": 33, "rise_cm": 1300},
+            {"at": [-72, -32], "rise_cm": 1420, "radius": 34}
+          ],
+          "props": [
+            {"kind": "lantern", "at": [-11, -12]},
+            {"kind": "lantern", "at": [-35, -26]},
+            {"kind": "lantern", "at": [-46, -13]},
+            {"kind": "lantern", "at": [-58, -9]},
+            {"kind": "lantern", "at": [-62, -17]},
+            {"kind": "lantern", "at": [-65, -21]},
+            {"kind": "pine", "at": [-9, -31]},
+            {"kind": "maple", "at": [6, -30]},
+            {"kind": "boulder", "at": [-30, -25]},
+            {"kind": "maple", "at": [-46, -32]},
+            {"kind": "pine", "at": [6, -34]},
+            {"kind": "boulder", "at": [-27, 6]},
+            {"kind": "maple", "at": [-4, -34]},
+            {"kind": "boulder", "at": [-57, 6]},
+            {"kind": "boulder", "at": [-56, -34]},
+            {"kind": "maple", "at": [-53, -30]},
+            {"kind": "pine", "at": [-19, -27]},
+            {"kind": "boulder", "at": [-63, 5]},
+            {"kind": "pine", "at": [10, -36]},
+            {"kind": "maple", "at": [19, -28]},
+            {"kind": "boulder", "at": [-31, -14]},
+            {"kind": "maple", "at": [-20, -34]},
+            {"kind": "boulder", "at": [-4, 10]},
+            {"kind": "pine", "at": [-12, -32]},
+            {"kind": "boulder", "at": [-69, 9]},
+            {"kind": "maple", "at": [-42, -14]},
+            {"kind": "maple", "at": [-29, -29]},
+            {"kind": "boulder", "at": [-61, -31]},
+            {"kind": "maple", "at": [2, -30]},
+            {"kind": "maple", "at": [11, -29]},
+            {"kind": "pine", "at": [16, -32]},
+            {"kind": "maple", "at": [-2, -29]},
+            {"kind": "boulder", "at": [-37, -35]},
+            {"kind": "pine", "at": [-6, -24]},
+            {"kind": "maple", "at": [-15, -34]},
+            {"kind": "maple", "at": [-63, -12]},
+            {"kind": "pine", "at": [-69, -35]}
+          ],
+          "radius": 64,
+          "river_z": -1,
+          "seed": 88385,
+          "sites": [
+            {"at": [-2, -17], "id": "wormwood", "kind": "timber"},
+            {"at": [-6, -20], "id": "shingle", "kind": "stone"},
+            {"at": [-12, -22], "id": "sycamore", "kind": "timber"},
+            {"at": [-17, -14], "id": "keystone", "kind": "stone"},
+            {"at": [-24, -15], "id": "seaberries", "kind": "berries"},
+            {"at": [-32, -21], "id": "foundry", "kind": "forge"},
+            {"at": [-51, -16], "id": "shelter", "kind": "hearth"},
+            {"at": [-68, -25], "id": "breakwater", "kind": "post"},
+            {"at": [-96, -22], "id": "court", "kind": "den"},
+            {"at": [-55, -21], "id": "lamp", "kind": "beacon"}
+          ]
+        },
+        "routes": [
+          ["wormwood", "foundry", "breakwater", "court", "lamp"],
+          ["shingle", "foundry", "breakwater", "court", "lamp"],
+          ["sycamore", "shelter", "breakwater", "court", "lamp"],
+          ["keystone", "seaberries", "shelter", "breakwater", "court", "lamp"]
+        ],
+        "rules": 2,
+        "spawn": [
+          [10, -15],
+          [8, -18],
+          [8, -12],
+          [10, -8]
+        ],
+        "ticks": 5400,
+        "weapons": {
+          "heavy": {
+            "cost": 32,
+            "damage": 21,
+            "path": [
+              [1, -5700, 5910, 4810],
+              [1, -2900, 6900, 8540],
+              [1, 0, 7550, 10240],
+              [1, 3400, 7540, 9130],
+              [1, 4850, 7090, 7230],
+              [1, 6600, 8420, 5320],
+              [1, 5600, 9980, 6060],
+              [1, 3500, 11340, 8320],
+              [1, 1980, 12900, 9130],
+              [2, 1020, 13990, 9740],
+              [2, 0, 12540, 10610],
+              [2, 0, 10000, 10980],
+              [2, 0, 7400, 11180],
+              [2, 0, 4410, 11000],
+              [2, 0, 2020, 10500]
+            ],
+            "radius": 3040,
+            "recovery": 34,
+            "windup": 24
+          },
+          "light": {
+            "cost": 12,
+            "damage": 13,
+            "path": [
+              [1, -4900, 3450, 5760],
+              [1, -3770, 4650, 7800],
+              [1, -2150, 6340, 8810],
+              [1, 0, 7820, 9180],
+              [1, 2050, 8500, 8940],
+              [1, 3820, 9230, 8000],
+              [1, 5290, 9830, 6220]
+            ],
+            "radius": 2440,
+            "recovery": 16,
+            "windup": 10
+          }
+        }
+      }
+    }
+  ]
+}

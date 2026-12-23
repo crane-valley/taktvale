@@ -26,7 +26,7 @@ fn backdrop(game: &Session, tape: &Playback, size: [u32; 2]) -> Result<Image> {
             |s| s.camera,
         );
     let trip = Trip::new(tape.trip.game(), game.scene.seat)?;
-    let mut lens = camera.road(&trip, size);
+    let mut lens = camera.road(&trip, size, &game.scene.landmarks);
     // Frame the seat in the uncovered part of the view without moving
     // the collision-tested eye or changing any of the play cameras.
     let shift = 0.245 * lens.aspect.min(1.8) / lens.focal;

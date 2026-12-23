@@ -1,5 +1,6 @@
 use super::{Budget, DEN_CLEAR, WATER_LEVEL, ground::Ground};
-use anyhow::Result;
+use crate::arena::Layer;
+use anyhow::{Context, Result};
 use taktvale_action::frontier::{Kind, Mission, Prop, PropKind};
 use taktvale_bellback::{
     math::{V, Y},
@@ -129,10 +130,21 @@ pub(super) fn populate(
     mission: &Mission,
     land: &Ground<'_>,
     budget: &Budget,
+    marks: &[taktvale_bellback::landmarks::Landmark],
+    record: &mut impl FnMut(Layer, u32),
 ) -> Result<()> {
     let salt = mission.land.seed ^ 0x62b3_519d;
     for (i, p) in mission.land.props.iter().enumerate() {
         if land.district.contains(p.at) {
+            if let Some(item) = marks
+                .iter()
+                .find(|item| item.land_seed == mission.land.seed && item.at == p.at)
+            {
+                budget.room(m, taktvale_bellback::landmarks::Landmark::MAX_BASE_VERTICES)?;
+                item.paint_base(m, item.base(mission).context("Off-map landmark")?);
+                record(Layer::Landmark { at: p.at }, m.count());
+                continue;
+            }
             let q = land.district.local(p.at);
             prop(
                 m,
@@ -142,6 +154,7 @@ pub(super) fn populate(
                 salt.wrapping_add(i as u32 * 2757),
                 budget,
             )?;
+            record(Layer::Prop { at: p.at }, m.count());
         }
     }
 
@@ -184,7 +197,9 @@ pub(super) fn populate(
         }
     }
 
+    record(Layer::Grove, m.count());
     details(m, land, budget, &reserves, lo, hi, salt)?;
+    record(Layer::GroundCover, m.count());
     Ok(())
 }
 

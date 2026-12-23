@@ -8,6 +8,7 @@ pub mod battle;
 #[path = "../../src/dynamics/mod.rs"]
 pub mod dynamics;
 pub mod journey;
+pub mod landmarks;
 #[path = "../../src/expedition/math.rs"]
 #[allow(
     dead_code,
