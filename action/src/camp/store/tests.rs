@@ -9,9 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 impl Scratch {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = env::temp_dir().join(format!(
             "taktvale-camp-{}-{}-\u{6797}",
@@ -21,16 +21,16 @@ impl Scratch {
         fs::create_dir(&path).unwrap();
         Self(path)
     }
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         self.0.join("world")
     }
-    fn create(&self, stop: usize) -> Store {
+    pub(super) fn create(&self, stop: usize) -> Store {
         let p = sample();
         let mut s = Store::create(&self.path(), p.map.clone()).unwrap();
         s.run_plan(&p, stop).unwrap();
         s
     }
-    fn open(&self) -> Store {
+    pub(super) fn open(&self) -> Store {
         Store::open(&self.path()).unwrap()
     }
 }

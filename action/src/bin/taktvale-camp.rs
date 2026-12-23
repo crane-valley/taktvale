@@ -1,4 +1,6 @@
 //! Local settlement publisher. World directories are explicit host choices.
+#[path = "camp/session.rs"]
+mod session;
 use serde_json::{Value, json};
 use std::{
     env,
@@ -25,11 +27,13 @@ fn sample() -> Result<Plan> {
 
 fn run(args: &[String]) -> Result<Value> {
     match args{
+        [op,rest @ ..] if op=="serve"=>session::serve(rest),
+        [op,rest @ ..] if op=="join"=>session::join(rest),
+        [op,rest @ ..] if op=="tour"=>session::tour(rest),
         [op,root,opts @ ..] if op=="create"=>{
             let map=match opts{
                 []=>Map::read(&read(io::stdin().lock())?)?,
-                [s] if s=="--sample"=>sample()?.map,
-                _=>return Err("Expected create NEW_DIR [--sample]".into()),
+                _=>session::source(opts)?.map,
             };
             Ok(Store::create(Path::new(root),map)?.view())
         }
@@ -73,7 +77,7 @@ fn run(args: &[String]) -> Result<Value> {
             Ok(store.view())
         }
         [op,file,root] if op=="import"=>Ok(Store::import(Path::new(file),Path::new(root))?.view()),
-        _=>Err("Expected create NEW_DIR [--sample], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, export DIR NEW_FILE or import FILE NEW_DIR".into()),
+        _=>Err("Expected serve WORLD ADDRESS [--guided] [--record NEW_PLAN [--from SOURCE]], join ADDRESS ROLE, tour ADDRESS COUNT SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, export DIR NEW_FILE or import FILE NEW_DIR".into()),
     }
 }
 fn main() -> ExitCode {
