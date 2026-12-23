@@ -5,11 +5,13 @@ pub use objects::MeshUploadCpu;
 mod batch;
 mod library;
 mod pipeline;
+mod preparation;
 mod scene;
 mod shadow;
 use crate::{platform::Platform, surface::OUTPUT};
 use anyhow::{Context, Result};
 use batch::pipelines;
+pub use batch::startup_parallelism;
 use pipeline::{Pass, TileFilter};
 pub use scene::{
     Creek, DrawStats, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions,
@@ -72,7 +74,7 @@ fn program_index(pass: Pass, view: usize, count: usize) -> usize {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Variant {
     full: bool,
     temporal: bool,

@@ -146,3 +146,57 @@ fn resolve_both_observers_and_reject_invalid_plans_without_opening_a_pack() {
     std::fs::remove_file(plan).unwrap();
     std::fs::remove_dir(temp).unwrap();
 }
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a D3D12 adapter with pipeline libraries"]
+fn parallel_startup_publishes_a_complete_library_and_reuses_it_serially() {
+    let pack = std::env::var_os("TAKTVALE_TEST_FIR_CREEK_PACK").expect("Set the Fir Creek pack");
+    let temp = std::env::temp_dir().join(format!("fir-startup-{}", std::process::id()));
+    std::fs::create_dir(&temp).unwrap();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_taktvale-fir-creek"))
+            .env("LOCALAPPDATA", &temp)
+            .env_remove("TAKTVALE_PIPELINE_CACHE")
+            .env("TAKTVALE_PIPELINE_THREADS", "2")
+            .args([
+                "--quality",
+                "full",
+                "creek",
+                "--size",
+                "hd",
+                "--temporal",
+                "wind",
+                "--particle-blend",
+                "split",
+                "trace",
+            ])
+            .arg(&pack)
+            .args(["queued", "16", "walk"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(data["valid_gpu_frames"], 16);
+        let setup = &data["direct"]["setup"];
+        assert_eq!(setup["pipelines"], 24);
+        assert!(setup["pipeline_build_us"].is_number());
+        setup.clone()
+    };
+    let cold = run();
+    let warm = run();
+    std::fs::remove_dir_all(temp).unwrap();
+    assert_eq!(cold["pipeline_cache"]["source"], "miss");
+    assert_eq!(cold["pipeline_cache"]["hits"], 0);
+    let available = taktvale_d3d12::forest::startup_parallelism();
+    // Owner, stream, environment, five material workers and two PSO builders.
+    assert_eq!(cold["pipeline_join_us"].is_number(), available >= 10);
+    assert_eq!(warm["pipeline_cache"]["source"], "hit");
+    assert_eq!(warm["pipeline_cache"]["hits"], 24);
+    assert_eq!(warm["pipeline_cache"]["threads"], 1);
+    assert_eq!(warm["pipeline_cache"]["save"], "none");
+    assert_eq!(warm.get("pipeline_join_us"), Some(&Value::Null));
+}

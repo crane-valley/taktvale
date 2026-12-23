@@ -16,7 +16,7 @@ use super::{
     Variant, library,
     objects::*,
     pipeline::{HDR, MSAA, Pass, Pipeline},
-    pipelines,
+    preparation::{Preparation, Ready},
 };
 use crate::{
     IN_FLIGHT, Options, Presentation,
@@ -178,6 +178,7 @@ struct UploadResources {
 }
 
 pub struct Upload {
+    preparation: Option<Preparation>,
     inner: Lifetime<UploadResources>,
     bytes: usize,
     aborted: bool,
@@ -193,6 +194,7 @@ impl Upload {
         let mut queue = Queue::new(&platform.device)?;
         queue.start()?;
         Ok(Self {
+            preparation: None,
             inner: Lifetime {
                 platform,
                 queue: ManuallyDrop::new(queue),
@@ -224,6 +226,24 @@ impl Upload {
 
     pub fn enable_history(&mut self, on: bool) {
         self.temporal = on;
+    }
+
+    fn variant(&self, lean: bool, windowed: bool) -> Variant {
+        Variant {
+            full: !lean,
+            temporal: self.temporal,
+            split_particles: self.split_particles,
+            format: if windowed { surface::OUTPUT } else { OFFSCREEN },
+        }
+    }
+
+    /// Hint the final output and the CPU budget left after reserving asset workers.
+    /// A later change to the output or shader options discards the speculative work.
+    pub fn prepare_pipelines(&mut self, lean: bool, windowed: bool, spare: usize) {
+        if self.preparation.is_none() && !self.aborted {
+            let variant = self.variant(lean, windowed);
+            self.preparation = Preparation::start(&self.inner.platform, variant, spare);
+        }
     }
 
     /// Restore deterministic descriptor slots after out-of-order transfers.
@@ -310,30 +330,25 @@ impl Upload {
         let platform = self.inner.platform.clone();
         let device = &platform.device;
         let queue = Queue::new(device)?;
-        let format = if window.is_some() {
-            surface::OUTPUT
-        } else {
-            OFFSCREEN
-        };
+        let variant = self.variant(lean, window.is_some());
         let surface = window
             .map(|w| Surface::new(&platform, &queue, w, size))
             .transpose()?;
         let assets = std::mem::take(&mut self.inner.resources.assets);
         let start = Instant::now();
-        let variant = Variant {
-            full: !lean,
-            temporal: self.temporal,
-            split_particles: self.split_particles,
-            format,
-        };
-        let mut library = library::Cache::open(&platform, variant);
-        let (programs, accumulate) = pipelines(device, variant, &mut library)?;
-        let pipeline_cache = library.finish();
+        let Ready {
+            programs,
+            accumulate,
+            report: pipeline_cache,
+            launch_us,
+            build_us,
+            join_us,
+        } = Preparation::finish(self.preparation.take(), &platform, variant)?;
         let commands = self
             .use_indirect
             .then(|| draw::Indirect::new(device))
             .transpose()?;
-        let pipeline_us = start.elapsed().as_micros() as u64;
+        let pipeline_us = launch_us + start.elapsed().as_micros() as u64;
         let slots = (0..IN_FLIGHT)
             .map(|_| SlotData::new(device))
             .collect::<Result<Vec<_>>>()?;
@@ -350,6 +365,8 @@ impl Upload {
             tables,
             slots,
             pipeline_us,
+            pipeline_build_us: build_us,
+            pipeline_join_us: join_us,
             pipeline_cache,
             staging,
             pages: Pages::new(&platform, lean, self.streaming)?,
@@ -384,6 +401,8 @@ struct State {
     tables: Tables,
     lean: bool,
     pipeline_us: u64,
+    pipeline_build_us: u64,
+    pipeline_join_us: Option<u64>,
     pipeline_cache: library::Report,
     staging: transfer::StagingStats,
     pages: Pages,
@@ -415,6 +434,8 @@ impl Creek {
             "adapter":self.0.platform.describe()?,
             "frequency_hz":self.0.queue.frequency,"frames_in_flight":IN_FLIGHT,
             "pipeline_cache":s.pipeline_cache.info(),
+            "pipeline_build_us":s.pipeline_build_us,
+            "pipeline_join_us":s.pipeline_join_us,
             "material_staging":{
                 "copies":s.staging.copies,
                 "reused":s.staging.reused,

@@ -101,11 +101,12 @@ pub(in super::super) fn materials<T>(
     pack: &Pack,
     lean: bool,
     available: usize,
-    open: impl FnOnce() -> Result<T>,
+    open: impl FnOnce(usize) -> Result<T>,
     mut upload: impl FnMut(&mut T, Material<'_>) -> Result<()>,
 ) -> Result<(T, LoadStats)> {
     let plans = material_plans(pack, lean)?;
-    let ready = prefetch(plans, available.min(MAX_WORKERS), open, &mut upload)?;
+    let readers = available.min(MAX_WORKERS);
+    let ready = prefetch(plans, readers, || open(available - readers), &mut upload)?;
     check_bindings(pack)?;
     Ok(ready)
 }
@@ -265,7 +266,7 @@ mod tests {
         workers: usize,
         mut upload: impl FnMut(Material<'_>) -> Result<()>,
     ) -> Result<LoadStats> {
-        materials(pack, lean, workers, || Ok(()), |_, m| upload(m)).map(|(_, stats)| stats)
+        materials(pack, lean, workers, |_| Ok(()), |_, m| upload(m)).map(|(_, stats)| stats)
     }
 
     #[test]
@@ -359,8 +360,11 @@ mod tests {
         let error = materials(
             &pack,
             false,
-            MAX_WORKERS,
-            || bail!("device failed"),
+            MAX_WORKERS + 3,
+            |spare| {
+                assert_eq!(spare, 3);
+                bail!("device failed")
+            },
             |_: &mut (), _| unreachable!(),
         )
         .err()

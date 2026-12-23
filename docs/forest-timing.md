@@ -653,8 +653,10 @@ Read `direct.setup.material_load` in a native trace.
   allocator overhead, staging buffers and driver memory are separate.
 - `device_open_ns` measures opening the device and upload queue.
   `read_prepare_upload_ns` measures the material loop on the caller,
-  including intermediate fence waits and excluding device creation.
-  Work that overlaps device creation does not add to this interval.
+  including intermediate fence waits and excluding device creation
+  and the initial [pipeline launch](direct-forest.md#pipeline-library).
+  Material preparation can overlap both of those steps. Time spent on
+  background pipelines can overlap the material loop.
 - `environment_parallel` reports whether a worker started.
   `environment_wait_ns` measures the join or serial preparation.
   `setup_ns.renderer` also includes the final upload flush and
