@@ -2,6 +2,7 @@
 mod bellback;
 mod creek;
 mod crossing;
+mod expedition;
 mod field;
 mod notices;
 mod payload;
@@ -33,7 +34,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -117,6 +118,10 @@ fn programs(
     let field_camera = [("viewer/ridgewater", &["taktvale-ridgewater"][..])];
     let timber = [("viewer/timber-crossing", &["taktvale-crossing"][..])];
     let bellback = [("viewer/bellback", &["taktvale-bellback"][..])];
+    let trip = [
+        bellback[0],
+        ("formats/expedition", &["taktvale-expedition"][..]),
+    ];
     let road = [bellback[0], ("action", &["taktvale-party"][..])];
     let workshop = [bellback[0], ("tools/strikes", &["taktvale-strike"][..])];
     let tools = match woodland {
@@ -124,6 +129,7 @@ fn programs(
         Some(creek::Backend::Reference) => &creek[..],
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
         None if matches!(product, Product::Crossing) => &timber[..],
+        None if matches!(product, Product::Expedition(_)) => &trip[..],
         None if matches!(product, Product::Road(_)) => &road[..],
         None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
@@ -244,6 +250,7 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 enum Product {
     Bellback,
     Road(Option<road::Source>),
+    Expedition(expedition::Source),
     Workshop,
     Crossing,
     Ridgewater,
@@ -257,6 +264,7 @@ impl Product {
             self,
             Self::Bellback
                 | Self::Road(_)
+                | Self::Expedition(_)
                 | Self::Workshop
                 | Self::Crossing
                 | Self::Ridgewater
@@ -266,6 +274,19 @@ impl Product {
 }
 
 fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
+    if let [flag, kind, input, id @ .., scene_flag, scene, dir] = args
+        && flag == "--expedition"
+        && scene_flag == "--scene"
+    {
+        ensure!(
+            ![input, scene, dir]
+                .iter()
+                .any(|s| s.is_empty() || s.to_string_lossy().starts_with("--")),
+            "{USAGE}"
+        );
+        let source = expedition::Source::new(kind, input.into(), id, scene.into())?;
+        return Ok((Path::new(dir), Product::Expedition(source)));
+    }
     if let [flag, project, scene_flag, scene, dir] = args
         && flag == "--campaign"
         && scene_flag == "--scene"
@@ -344,6 +365,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         | Product::Crossing
         | Product::Bellback
         | Product::Workshop
+        | Product::Expedition(_)
         | Product::Road(_) => {
             ensure!(cfg!(windows), "Build the stage kit on Windows x64");
             ensure!(
@@ -382,6 +404,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let camera = matches!(product, Product::Ridgewater);
     let road = matches!(product, Product::Road(_));
     let authored = matches!(product, Product::Road(Some(_)));
+    let trip = matches!(product, Product::Expedition(_));
     match product {
         Product::Bellback | Product::Workshop => {
             manifest["bellback"] = bellback::install(root, &stage)?;
@@ -389,6 +412,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
                 manifest["workshop"] = workshop::install(root, &stage, out)?;
             }
         }
+        Product::Expedition(source) => manifest["expedition"] = source.install(root, &stage)?,
         Product::Road(None) => manifest["beacon_road"] = road::install(root, &stage)?,
         Product::Road(Some(source)) => manifest["campaign"] = source.install(root, &stage)?,
         Product::Ridgewater => manifest["ridgewater"] = ridgewater::install(root, &stage)?,
@@ -420,7 +444,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if authored {
+    let label = if trip {
+        "expedition"
+    } else if authored {
         "campaign"
     } else if road {
         "beacon-road"
@@ -453,7 +479,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    if road {
+    if trip {
+        expedition::exercise(&installed, out)?;
+    } else if road {
         road::exercise(&installed, out, authored)?;
     } else if bellback {
         bellback::exercise(&installed, out)?;
@@ -492,7 +520,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --beacon-road, --campaign, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

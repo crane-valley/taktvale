@@ -181,6 +181,8 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
                                 | "taktvale-crossing"
                                 | "taktvale-ridgewater"
                                 | "taktvale-bellback"
+                                | "taktvale-encounter"
+                                | "taktvale-expedition"
                                 | "taktvale-d3d12"
                                 | "taktvale-forest-shaders"
                         )

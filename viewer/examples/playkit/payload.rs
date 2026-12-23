@@ -1,7 +1,21 @@
 use super::*;
+use std::io::Read;
 use taktvale_action::{hunt::Script, party::Timeline};
 
 const TAPE: &str = "scenes/bellback.tvh";
+
+pub(super) fn scene(path: &Path) -> Result<Vec<u8>> {
+    bounded(path, 16 * 1024)
+}
+
+pub(super) fn bounded(path: &Path, limit: u32) -> Result<Vec<u8>> {
+    let file = fs::File::open(path)?;
+    ensure!(file.metadata()?.is_file(), "Expected a regular file");
+    let mut data = Vec::new();
+    file.take(u64::from(limit) + 1).read_to_end(&mut data)?;
+    ensure!(data.len() <= limit as usize, "File exceeds {limit} bytes");
+    Ok(data)
+}
 
 fn record(data: &[u8]) -> Result<Timeline> {
     let mut tape = Timeline::new(Script::read(data)?)?;

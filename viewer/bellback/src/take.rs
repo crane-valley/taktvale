@@ -149,6 +149,36 @@ pub struct Marks {
 }
 
 impl Marks {
+    fn start(route: bool) -> Self {
+        Self {
+            route: route.then(Route::default),
+            ..Self::default()
+        }
+    }
+
+    fn step(&mut self, game: &frontier::Game, events: &frontier::Events) {
+        let boundary = game.state().tick;
+        if let Some(r) = &mut self.route {
+            r.observe(boundary, &events.actions);
+            if events.returned {
+                r.returned = Some(boundary);
+            }
+            if events.frozen.is_some() {
+                r.freeze = Some(boundary);
+            }
+        }
+        if game.state().stage == Stage::Encounter {
+            self.observe(boundary, game.hunt(), events.combat.as_ref());
+        }
+    }
+
+    fn finish(&mut self, tape: &Save) {
+        if let Some(r) = &mut self.route {
+            self.land_seed = Some(tape.mission.land.seed);
+            r.end = tape.tick;
+        }
+    }
+
     fn phase(&self, phase: u8) -> Option<u32> {
         self.phases
             .iter()
@@ -185,7 +215,7 @@ impl Marks {
         }
     }
 
-    fn observe(&mut self, t: u32, h: &hunt::Hunt, fight: Option<hunt::Events>) {
+    fn observe(&mut self, t: u32, h: &hunt::Hunt, fight: Option<&hunt::Events>) {
         self.entry.get_or_insert(t);
         self.last = Some(t);
         let Some(e) = fight else { return };
@@ -227,7 +257,7 @@ impl Marks {
                 self.subjects.push((event, slot as u8));
             }
         }
-        for hit in e.strikes {
+        for hit in &e.strikes {
             let (event, mark, slot) = if hit.target == hunt::ADVERSARY {
                 (Event::Contact, &mut self.contact, hit.attacker)
             } else {
@@ -261,10 +291,14 @@ pub struct Take {
     resume: bool,
 }
 
-fn guide(source: &Source) -> Result<Recording> {
+fn guide(source: &Source, route: bool) -> Result<Take> {
     let brief = match source {
+        Source::Cooked(file, id) => {
+            return Take::from_product(&bytes(file, taktvale_expedition::MAX_PRODUCT)?, id, route);
+        }
         Source::Recording(file) => {
-            return Ok(Recording::read(&bytes(file, MAX_WORLD_SAVE)?)?);
+            let record = Recording::read(&bytes(file, MAX_WORLD_SAVE)?)?;
+            return Take::from_recording(record, route);
         }
         Source::Brief(file) => {
             let data = bytes(file, compose::MAX_BRIEF)?;
@@ -283,19 +317,38 @@ fn guide(source: &Source) -> Result<Recording> {
     };
     let trial = compose::compose(brief.mission, &brief.sheet)
         .map_err(|error| anyhow!("Could not compile guide: {}", json!(error)))?;
-    Ok(Recording::Local(trial.save))
+    let mut take = Take::from_recording(Recording::Local(trial.save), route)?;
+    if route {
+        take.resume = false;
+    }
+    Ok(take)
 }
 
 impl Take {
     pub fn load(source: &Source) -> Result<Self> {
-        Self::from_recording(guide(source)?, false)
+        guide(source, false)
     }
 
     pub fn expedition(source: &Source) -> Result<Self> {
-        let recording = guide(source)?;
-        let mut take = Self::from_recording(recording, true)?;
-        take.resume &= matches!(source, Source::Recording(_));
-        Ok(take)
+        guide(source, true)
+    }
+
+    pub(super) fn from_product(data: &[u8], id: &str, route: bool) -> Result<Self> {
+        let (loaded, mut marks) =
+            taktvale_expedition::replay(data, id, Marks::start(route), Marks::step)
+                .map_err(anyhow::Error::msg)?;
+        let tape = loaded.recording.local();
+        if route {
+            taktvale_bellback::journey::extents(&tape.mission)?;
+        }
+        marks.finish(tape);
+        Ok(Self {
+            recording: loaded.recording,
+            placement: loaded.placement,
+            marks,
+            stage: loaded.stage,
+            resume: !loaded.finished,
+        })
     }
 
     #[cfg(test)]
@@ -312,56 +365,50 @@ impl Take {
     }
 
     pub fn from_recording(recording: Recording, route: bool) -> Result<Self> {
-        let placement = match &recording {
-            Recording::Local(local) => {
-                local.verify().map_err(anyhow::Error::msg)?;
-                None
+        let (placement, mut marks, stage, resume) = match &recording {
+            Recording::Local(save) => {
+                let (trip, marks) = save
+                    .verify_with(Marks::start(route), Marks::step)
+                    .map_err(anyhow::Error::msg)?;
+                ensure!(&trip.save() == save, "Expedition replay diverged");
+                (
+                    None,
+                    marks,
+                    trip.game().state().stage,
+                    !trip.game().finished(),
+                )
             }
             Recording::Placed(save) => {
-                let world = save.verify().map_err(anyhow::Error::msg)?;
-                Some(Placement {
+                let (world, marks) = save
+                    .verify_with(Marks::start(route), Marks::step)
+                    .map_err(anyhow::Error::msg)?;
+                ensure!(
+                    &world.save().map_err(anyhow::Error::msg)? == save,
+                    "World replay diverged"
+                );
+                let placement = Placement {
                     anchor: world.anchor(),
                     first_tick: world.first_tick(),
-                })
+                };
+                (
+                    Some(placement),
+                    marks,
+                    world.game().state().stage,
+                    !world.game().finished(),
+                )
             }
         };
         let tape = recording.local();
         if route {
             taktvale_bellback::journey::extents(&tape.mission)?;
         }
-        let mut trip = Journal::new(tape.mission.clone()).map_err(|e| anyhow!(e))?;
-        let mut marks = Marks {
-            land_seed: route.then_some(tape.mission.land.seed),
-            route: route.then_some(Route {
-                end: tape.tick,
-                ..Route::default()
-            }),
-            ..Marks::default()
-        };
-        for input in 0..tape.tick {
-            let events = trip
-                .step(tape.at(input).map_err(|e| anyhow!(e))?)
-                .map_err(|e| anyhow!(e))?;
-            if let Some(r) = &mut marks.route {
-                r.observe(input + 1, &events.actions);
-                if events.returned {
-                    r.returned = Some(input + 1);
-                }
-                if events.frozen.is_some() {
-                    r.freeze = Some(input + 1);
-                }
-            }
-            if trip.game().state().stage == Stage::Encounter {
-                marks.observe(input + 1, trip.game().hunt(), events.combat);
-            }
-        }
-        ensure!(&trip.save() == tape, "Expedition replay diverged");
+        marks.finish(tape);
         Ok(Self {
             recording,
             placement,
             marks,
-            stage: trip.game().state().stage,
-            resume: !trip.game().finished(),
+            stage,
+            resume,
         })
     }
 

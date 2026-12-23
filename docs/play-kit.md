@@ -19,6 +19,38 @@ The [Beacon Road kit](beacon-road.md) links four-seat expeditions in
 one playable campaign. Compare routes at camp, take over from the guide
 and leave a checkpoint for a player or a coding agent.
 
+## Cooked expedition
+
+Ship one recorded expedition with the native Windows x64 player. On a
+machine with the [pinned toolchain](development.md) and [DXC](bellback-stage.md),
+fetch the locked dependencies for `viewer/bellback` and `formats/expedition`
+once. From the repository root, give the builder a new private directory.
+
+```powershell
+cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --expedition mission action/examples/emberford.json --scene viewer/bellback/examples/trail.json "Journey kit"
+```
+
+Replace `mission` and the document path with `brief Guide.json` for a mission
+and cues or `save Record.json` to carry the recorded seats and any world
+placement. Use a scene with `expedition` set to true. The builder checks
+each turn against the source before packing.
+
+To change only the view or to ship a product built on Linux, replace
+`mission action/examples/emberford.json` with `cooked Journey/trail.tvx ID`.
+Pass the full trusted file ID from the original cook. The builder copies and
+verifies those bytes directly. No mission, cues or save are needed.
+
+For either path the builder extracts the ZIP, compares
+the standalone and player results, inspects both endpoints, exports a
+save and rebuilds the same bytes. These archive checks run without a GPU.
+
+The [player guide](../viewer/examples/playkit/EXPEDITION.md) covers
+`Start.cmd` for replay and `Play.cmd` for hands-on control. The
+[shared data](../formats/expedition/README.md) needs no authoring
+directory. It contains recoverable mission details and the actual orders.
+Distribute a recording only if those details can be shared. Send the
+archive digest through a trusted channel.
+
 ## Blade workshop
 
 Build a self-contained [attack lesson](../viewer/examples/playkit/WORKSHOP.md)

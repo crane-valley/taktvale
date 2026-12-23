@@ -1,0 +1,73 @@
+use super::*;
+use std::{env, fs, process};
+use taktvale_action::{
+    frontier::{
+        Journal,
+        crew::{Placement, Recording},
+    },
+    space3::{Position, WorldAnchor, WorldTick},
+};
+use taktvale_expedition::{cook, identity};
+
+#[test]
+fn a_binary_guide_indexes_the_same_road_and_fight_in_one_pass() -> Result<()> {
+    let guide = Take::expedition(&Source::Sample)?;
+    let product = cook(&guide.recording).map_err(anyhow::Error::msg)?;
+    let id = identity(&product);
+    let loaded = Take::from_product(&product, &id, true)?;
+    assert_eq!(guide.recording, loaded.recording);
+    assert_eq!(guide.identity(), loaded.identity());
+    assert_eq!(guide.marks.subjects, loaded.marks.subjects);
+    assert_eq!(guide.marks.attacks, loaded.marks.attacks);
+    assert_eq!(guide.marks.land_seed, loaded.marks.land_seed);
+    assert_eq!(guide.opening(true), loaded.opening(true));
+    let fight = Take::from_product(&product, &id, false)?;
+    assert!(fight.marks.route.is_none());
+    assert_eq!(fight.opening(false), guide.marks.entry);
+    let dir = env::temp_dir().join(format!("tv-bellback-trip-{}", process::id()));
+    fs::create_dir(&dir)?;
+    let file = dir.join("Cold Signal.tvx");
+    fs::write(&file, &product)?;
+    let file = file.to_str().unwrap();
+    let invoke = |args: &[&str]| run(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let normal = invoke(&["explain", "flare"])?;
+    assert_eq!(
+        normal,
+        invoke(&["--cooked", file, &id, "explain", "flare"])?
+    );
+    assert!(invoke(&["--cooked", file, "plan"]).is_err());
+    assert!(invoke(&["--cooked", file, &"0".repeat(64), "plan"]).is_err());
+    assert!(invoke(&["--cooked", file, &id, "--save", file, "plan"]).is_err());
+    assert!(invoke(&["--cooked", file, &id, "--project", file, "plan"]).is_err());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_placed_mid_fight_prefix_opens_on_the_same_input_and_keeps_the_clock() -> Result<()> {
+    let base = Take::expedition(&Source::Sample)?;
+    let mut log = Journal::new(base.local().mission.clone()).map_err(anyhow::Error::msg)?;
+    let end = base.marks.contact.unwrap();
+    for t in 0..end {
+        log.step(base.local().at(t).map_err(anyhow::Error::msg)?)
+            .map_err(anyhow::Error::msg)?;
+    }
+    let location = Placement {
+        anchor: WorldAnchor::new(Position::new([-9_000_000_000, 42, 1_000_000]).unwrap()),
+        first_tick: WorldTick(u64::from(u32::MAX) - 30),
+    };
+    let prefix = Recording::capture(log, Some(location))?;
+    let data = cook(&prefix).map_err(anyhow::Error::msg)?;
+    for route in [true, false] {
+        let reference = Take::from_recording(prefix.clone(), route)?;
+        let take = Take::from_product(&data, &identity(&data), route)?;
+        assert_eq!(take.identity(), reference.identity());
+        assert_eq!(take.placement, Some(location));
+        assert_eq!(take.opening(true), Some(end));
+        assert_eq!(take.marks.contact, Some(end));
+        let mut player = Playback::new(&take)?;
+        player.seek(&take, end)?;
+        assert_eq!(player.trip.save(), *prefix.local());
+    }
+    Ok(())
+}
