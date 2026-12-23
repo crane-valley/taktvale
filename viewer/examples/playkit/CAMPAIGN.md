@@ -1,0 +1,81 @@
+# A four-player expedition
+
+Extract the entire ZIP into a new writable folder on Windows x64 with
+Direct3D 12. Run `Start.cmd` to see the supply camp. Each journey uses
+its own folder. The campaign and its camera settings stay unchanged.
+
+## At the supply camp
+
+- Use Left and Right to browse open roads. Compare the fare spent on
+  travel, the pack taken from storage, and the bounty for delivery. The
+  last row shows what stays at home or what you still need.
+- Press Enter to take a seat. You start paused. Or press G to let the
+  guide play all four seats until the party returns. You can still take
+  control at any time.
+- Only a delivered seal spends the fare and settles the pack. Unused
+  supplies and the bounty go into storage. A failed trip returns you to
+  camp with the same supplies. Choose again to retry.
+
+## On the trail
+
+Use WASD to move. Drag with the left mouse button to turn the camera and
+scroll to zoom. Approach the marked site and use E to gather, forge gear,
+light the fire or deliver. Q eats a berry. In battle use J and K for light
+and heavy attacks, Shift to dodge and Space to jump. Tab pauses, G toggles
+the guide and H toggles hints. Three companions choose their own moves.
+
+## Leave and resume
+
+Press Escape or close the window normally. Open the new `Journey-...`
+folder next to `Start.cmd` and double-click `Resume.cmd` there. On the
+board, Enter or G continues a held expedition at its saved boundary.
+Each run creates another folder next to the original. Keep the folders
+beside this kit. Resume twice from the same fork to try different roads.
+
+Each completed attempt has its own start, save, report and progress.
+If a session ended abnormally, use a completed attempt's progress with
+the command below. An unfinished expedition requires a normal exit to
+save. Keep a copy of the original project when editing an existing run.
+
+## Inspect the game or play a route from a terminal
+
+Run these commands in PowerShell from the kit folder. Choose fresh paths
+for all outputs. The first commands take no GPU time.
+
+```powershell
+$kit = Get-Content -LiteralPath kit.json -Raw | ConvertFrom-Json
+$route = $kit.campaign.rehearsal_route
+$first = $route.Split(',')[0]
+.\taktvale-party.exe campaign check Campaign
+.\taktvale-bellback.exe road inspect Campaign --scene trail.json
+.\taktvale-bellback.exe road practice Campaign $route Practice --scene trail.json
+.\taktvale-bellback.exe road drill Campaign $first Crew --scene trail.json
+.\taktvale-bellback.exe road preview Campaign Camp.png --scene trail.json
+```
+
+The survey exits with code 3 if any road is blocked, for example by a
+shortage. Check each path in the report. The practice
+plays a complete route with the guide. The drill runs the opening chapter
+with one local host and three loopback guests. The last command renders
+a picture on the GPU.
+
+To start a different route from a completed attempt, use its progress
+file. Substitute the actual journey folder and attempt name.
+
+```powershell
+.\taktvale-bellback.exe road play Campaign NewRoute --from .\Journey-123-456\attempt-01-first\progress.json --scene trail.json
+```
+
+## Edit a copy
+
+```powershell
+.\taktvale-party.exe campaign export Campaign MyGame.json
+# Edit MyGame.json in a text editor or with a coding agent.
+.\taktvale-party.exe campaign import MyGame.json MyGame
+.\taktvale-party.exe campaign check MyGame
+.\taktvale-bellback.exe road play MyGame NewJourney --scene trail.json
+```
+
+Keep old journeys with their original campaign. You can copy `trail.json`
+and pass the copy to the player to change the lighting and camera without
+replacing any game data.

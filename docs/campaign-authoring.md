@@ -61,6 +61,7 @@ result. With the [Windows player](beacon-road.md), use the new directory
 as the project in `road play`, `road drill` or `road preview`. The engine
 uses its existing mission and expedition rendering limits. A headless
 success says nothing about camera visibility. No editor is required.
+[Package your own expedition](campaign-kits.md) to share a playable ZIP.
 
 ## Source and limits
 

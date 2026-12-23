@@ -2,13 +2,33 @@
 //! are readable by the stand-alone party host and the windowed player.
 use super::*;
 
+mod authored;
+pub(super) use authored::Source;
+
 const BOOK: &str = "The Beacon Road";
 const PLAYER: &str = "taktvale-bellback";
 const PARTY: &str = "taktvale-party";
 
-fn launcher(resume: bool) -> String {
+fn launcher(resume: bool, authored: bool) -> String {
     let prefix = if resume { ".." } else { "." };
     let source = if resume { r#" --resume "%~dp0.""# } else { "" };
+    let play = if authored {
+        format!(
+            "  .\\taktvale-bellback.exe road play \"Campaign\" \"%out%\" --scene trail.json{source} >nul\r\n"
+        )
+    } else {
+        let route = if resume { "ford,crown" } else { "spark" };
+        format!(
+            concat!(
+                "if defined TAKTVALE_ROAD_REHEARSAL (\r\n",
+                "  .\\taktvale-bellback.exe road practice \"The Beacon Road\" {} \"%out%\" --scene trail.json{} >nul\r\n",
+                ") else (\r\n",
+                "  .\\taktvale-bellback.exe road play \"The Beacon Road\" \"%out%\" --scene trail.json{} >nul\r\n",
+                ")\r\n",
+            ),
+            route, source, source
+        )
+    };
     format!(
         concat!(
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0{}\" || exit /b 1\r\n",
@@ -17,18 +37,11 @@ fn launcher(resume: bool) -> String {
             "set \"out=Journey-%RANDOM%-%RANDOM%\"\r\n",
             "if exist \"%out%\" goto choose_journey\r\n",
             "echo Saving to %out%\r\n",
-            "if defined TAKTVALE_ROAD_REHEARSAL (\r\n",
-            "  .\\taktvale-bellback.exe road practice \"The Beacon Road\" {} \"%out%\" --scene trail.json{} >nul\r\n",
-            ") else (\r\n",
-            "  .\\taktvale-bellback.exe road play \"The Beacon Road\" \"%out%\" --scene trail.json{} >nul\r\n",
-            ")\r\n",
+            "{}",
             "if errorlevel 1 (pause & exit /b 1)\r\n",
             "copy /b /-y \"Next journey.txt\" \"%out%\\Resume.cmd\" >nul || exit /b 1\r\n"
         ),
-        prefix,
-        if resume { "ford,crown" } else { "spark" },
-        source,
-        source
+        prefix, play
     )
 }
 
@@ -54,8 +67,8 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
         root.join("viewer/examples/playkit/BEACON-ROAD.md"),
         stage.join("README.md"),
     )?;
-    fs::write(stage.join("Start.cmd"), launcher(false))?;
-    fs::write(stage.join("Next journey.txt"), launcher(true))?;
+    fs::write(stage.join("Start.cmd"), launcher(false, false))?;
+    fs::write(stage.join("Next journey.txt"), launcher(true, false))?;
     let start = invoke(
         stage,
         PLAYER,
@@ -71,12 +84,32 @@ pub(super) fn install(root: &Path, stage: &Path) -> Result<Value> {
     )
 }
 
-pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
-    let check = invoke(dir, PARTY, &["campaign", "check", BOOK])?;
-    ensure!(
-        check["ok"] == true && check["completed_paths"] == 2,
-        "Sample route unavailable"
-    );
+pub(super) fn exercise(dir: &Path, out: &Path, authored: bool) -> Result<()> {
+    let book = if authored { authored::BOOK } else { BOOK };
+    let check = authored::survey(dir, book)?;
+    let route = if authored {
+        let path = authored::route(&check)?;
+        let kit: Value = serde_json::from_slice(&fs::read(dir.join("kit.json"))?)?;
+        ensure!(
+            kit["campaign"]["id"] == check["campaign"]
+                && kit["campaign"]["rehearsal_route"] == path.join(","),
+            "The installed campaign changed"
+        );
+        path
+    } else {
+        ensure!(
+            check["ok"] == true && check["completed_paths"] == 2,
+            "Sample route unavailable"
+        );
+        vec!["spark", "quarry", "crown"]
+    };
+    let first = route[0];
+    let all = route.join(",");
+    let (before, after, turn) = if authored {
+        (first, all.as_str(), 1)
+    } else {
+        ("spark,quarry", "quarry,crown", 1000)
+    };
     let path = |name: &str| -> Result<String> {
         Ok(out
             .join(name)
@@ -85,25 +118,25 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             .to_owned())
     };
     let drill = path("connected seats")?;
-    let crew = invoke(
-        dir,
-        PLAYER,
-        &[
-            "road",
-            "drill",
-            BOOK,
-            "spark",
-            &drill,
-            "--orders",
-            "scout.json",
-        ],
-    )?;
+    let mut args = vec![
+        "road",
+        "drill",
+        book,
+        first,
+        &drill,
+        "--scene",
+        "trail.json",
+    ];
+    if !authored {
+        args.extend(["--orders", "scout.json"]);
+    }
+    let crew = invoke(dir, PLAYER, &args)?;
     let party = &crew["party"];
     ensure!(
         crew["deliveries"].as_array().is_some_and(|v| v.len() == 1)
             && party["traffic"]["receipts"] == 3
-            && party["guests"][1]["submitted"] == 15,
-        "The installed party could not complete the scout plan"
+            && (authored || party["guests"][1]["submitted"] == 15),
+        "The installed party could not complete the first delivery"
     );
     let start = Path::new(&drill);
     let save = fs::read(start.join("party.json"))?;
@@ -113,7 +146,11 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             "The installed guest differs from the host"
         );
     }
-    let leg = path("quarry checkpoint")?;
+    let leg = path(if authored {
+        "first checkpoint"
+    } else {
+        "quarry checkpoint"
+    })?;
     let result = path("resumed delivery")?;
     let control = path("direct rehearsal")?;
     let cut = invoke(
@@ -122,24 +159,24 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         &[
             "road",
             "practice",
-            BOOK,
-            "spark,quarry",
+            book,
+            before,
             &leg,
             "--stop",
-            "1000",
+            &turn.to_string(),
             "--scene",
             "trail.json",
         ],
     )?;
-    ensure!(cut["board"]["held_at"] == 1000, "Missing checkpoint");
+    ensure!(cut["board"]["held_at"] == turn, "Missing checkpoint");
     let saved = invoke(
         dir,
         PLAYER,
         &[
             "road",
             "practice",
-            BOOK,
-            "quarry,crown",
+            book,
+            after,
             &result,
             "--resume",
             &leg,
@@ -147,12 +184,20 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
             "trail.json",
         ],
     )?;
-    let complete = invoke(dir, PLAYER, &["road", "inspect", BOOK, "--resume", &result])?;
-    let host = invoke(
+    let complete = invoke(
         dir,
-        PARTY,
-        &["campaign", "run", BOOK, "spark,quarry,crown", &control],
+        PLAYER,
+        &[
+            "road",
+            "inspect",
+            book,
+            "--resume",
+            &result,
+            "--scene",
+            "trail.json",
+        ],
     )?;
+    let host = invoke(dir, PARTY, &["campaign", "run", book, &all, &control])?;
     ensure!(
         host["complete"] == true
             && complete["head"] == host["head"]
@@ -170,7 +215,7 @@ mod tests {
     #[test]
     fn journey_launchers_always_leave_the_source_intact() {
         for resume in [false, true] {
-            let text = launcher(resume);
+            let text = launcher(resume, false);
             let pick = text.find("Journey-%RANDOM%-%RANDOM%").unwrap();
             let retry = text
                 .find(r#"if exist "%out%" goto choose_journey"#)
@@ -185,7 +230,7 @@ mod tests {
         }
         assert!(matches!(
             request(&["--beacon-road".into(), "new-kit".into()]),
-            Ok((_, Product::Road))
+            Ok((_, Product::Road(None)))
         ));
     }
 }
