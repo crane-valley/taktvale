@@ -142,12 +142,31 @@ impl WorldSave {
 
     /// Verify every recorded input before publishing a resumable journal.
     pub fn verify(&self) -> Result<WorldJournal> {
+        self.replay(|_, _| Ok(()))
+    }
+
+    pub(super) fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    // Observations stay private until the entire tape, including its suffix,
+    // has passed the ordinary state, transcript and clock checks.
+    pub(super) fn replay(
+        &self,
+        mut observe: impl FnMut(&WorldJournal, Option<&super::Events>) -> Result<()>,
+    ) -> Result<WorldJournal> {
         self.check()?;
-        let world = WorldJournal::new(
-            self.expedition.verify()?,
+        let mut world = WorldJournal::new(
+            self.expedition.begin_replay()?,
             self.anchor.checked()?,
             decimal(&self.first_tick)?,
         )?;
+        observe(&world, None)?;
+        for t in 0..self.expedition.tick {
+            let events = world.step(self.expedition.at(t)?)?;
+            observe(&world, Some(&events))?;
+        }
+        self.expedition.check_replay(world.local())?;
         if world.stored_intervals()? != self.spans {
             return Err("clock_mismatch");
         }

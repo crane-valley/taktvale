@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 71);
+    assert_eq!(tools.len(), 72);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1335,6 +1335,25 @@ fn world_checkpoints_match_the_read_only_cli_across_combat_and_return() {
     let save = &placed["world_save"];
     assert_eq!(save["expedition"], old["save"]);
     assert_eq!(save["world_tick"], "9007199254741891");
+    let handoff = call("frontier_world_handoff", json!({"world_save":save}));
+    assert_eq!(handoff, cli(&["handoff"], save.to_string().as_bytes(), 0));
+    assert_eq!(handoff["before"]["region"]["clock"], "wildlife");
+    assert_eq!(handoff["after"]["region"]["clock"], "encounter");
+    assert_eq!(handoff["transfer"]["tip"], save["digest"]);
+    let earlier = call(
+        "frontier_world_handoff",
+        json!({"world_save":save, "boundary":900}),
+    );
+    assert_eq!(
+        earlier,
+        cli(&["handoff", "900"], save.to_string().as_bytes(), 0)
+    );
+    assert_eq!(earlier["after"], handoff["before"]);
+    let bad = call(
+        "frontier_world_handoff",
+        json!({"world_save":save, "boundary":902}),
+    );
+    assert_eq!(bad["error"]["code"], "invalid_boundary");
     let mid = call(
         "frontier_world_resume",
         json!({"world_save":save,"boundary":1801}),

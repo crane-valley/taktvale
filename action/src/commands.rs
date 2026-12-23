@@ -380,6 +380,15 @@ const COMMANDS: &[Command] = &[
         &["placement"],
     ),
     command(
+        "frontier world handoff",
+        "Verify regional ownership and a transfer receipt at a recorded boundary. Defaults to the end.",
+        &[
+            Document("world_save"),
+            Number("boundary", 0, taktvale_action::frontier::MAX_TICKS),
+        ],
+        &["boundary"],
+    ),
+    command(
         "frontier world resume",
         "Verify a world save and advance to a local expedition boundary or finish the route.",
         &[

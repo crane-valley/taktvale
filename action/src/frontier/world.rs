@@ -1,4 +1,5 @@
 //! A placed Emberford journal. The local simulation stays on its original clocks.
+pub mod handoff;
 mod record;
 pub use record::{MAX_WORLD_SAVE, WorldSave};
 

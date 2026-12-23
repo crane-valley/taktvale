@@ -93,18 +93,26 @@ impl Save {
         }
         Ok(frame)
     }
-    pub fn verify(&self) -> Result<Journal> {
+    pub(super) fn begin_replay(&self) -> Result<Journal> {
         self.check()?;
-        let mut log = Journal::new(self.mission.clone())?;
+        let log = Journal::new(self.mission.clone())?;
         if log.game.mission() != &self.mission {
             return Err("noncanonical_mission");
         }
-        for t in 0..self.tick {
-            log.step(self.at(t)?)?;
-        }
+        Ok(log)
+    }
+    pub(super) fn check_replay(&self, log: &Journal) -> Result<()> {
         if log.game.trace() != self.trace || log.game.digest() != self.state {
             return Err("replay_diverged");
         }
+        Ok(())
+    }
+    pub fn verify(&self) -> Result<Journal> {
+        let mut log = self.begin_replay()?;
+        for t in 0..self.tick {
+            log.step(self.at(t)?)?;
+        }
+        self.check_replay(&log)?;
         Ok(log)
     }
 }
