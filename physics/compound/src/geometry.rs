@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::array::from_fn;
 
 pub(crate) const SIZE: i64 = 1 << 16;
+pub(crate) const MAX_HULL: usize = 12;
 
 pub(crate) fn bounded(p: Point, bound: i64) -> bool {
     p.into_iter().all(|x| (-bound..=bound).contains(&x))
@@ -196,7 +197,7 @@ impl Core {
     /// For small hulls all supporting triples cover the boundary. Extra diagonals
     /// on a coplanar face belong to the solid and cannot create exterior hits.
     pub(crate) fn convex(mut points: Vec<Point>) -> Result<Self> {
-        if !(4..=12).contains(&points.len())
+        if !(4..=MAX_HULL).contains(&points.len())
             || points
                 .iter()
                 .any(|p| !crate::coords::valid(*p) || !bounded(sub(*p, points[0]), crate::REGION))
@@ -208,7 +209,7 @@ impl Core {
             return Err("duplicate or collapsed hull vertices".into());
         }
         let mut faces = Vec::new();
-        let mut links = [[false; 12]; 12];
+        let mut links = [[false; MAX_HULL]; MAX_HULL];
         for i in 0..points.len() {
             let a = points[i];
             for j in i + 1..points.len() {

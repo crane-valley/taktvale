@@ -3,12 +3,14 @@ mod motion;
 pub use motion::*;
 mod ray;
 use crate::geometry::{Core, SIZE, add, bounded};
+use crate::{Asset, Body, MAX_BODIES, Material, Shape};
 use crate::{
     Bounds, Cell, Channel, Channels, Point, Pose, REGION, Response, Result, Rig, coords, name,
 };
 pub use ray::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -75,15 +77,29 @@ pub struct Query {
 
 #[derive(Debug)]
 struct Bound {
-    body: String,
-    bone: String,
-    part: String,
-    material: String,
+    data: Arc<Asset<u8>>,
+    body: u8,
+    shape: u8,
     channels: Channels,
     core: Core,
     radius: i64,
     bounds: Bounds,
     cells: Vec<Cell>,
+}
+
+impl Bound {
+    fn body(&self) -> &Body<u8> {
+        &self.data.bodies[usize::from(self.body)]
+    }
+    fn shape(&self) -> &Shape<u8> {
+        &self.body().shapes[usize::from(self.shape)]
+    }
+    fn part(&self) -> &str {
+        &self.data.parts[usize::from(self.shape().part)].id
+    }
+    fn surface(&self) -> &Material {
+        &self.data.materials[usize::from(self.shape().material)]
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
@@ -102,6 +118,8 @@ pub struct PlacedShape<'a> {
     pub bone: &'a str,
     pub part: &'a str,
     pub material: &'a str,
+    #[serde(skip)]
+    pub surface: &'a Material,
     pub channels: Channels,
     pub radius: i64,
     pub hull: &'a [Point],
@@ -111,9 +129,9 @@ pub struct PlacedShape<'a> {
 
 #[derive(Debug, Default)]
 pub struct World {
-    members: BTreeMap<String, Vec<Key>>,
-    shapes: BTreeMap<Key, Bound>,
-    grid: BTreeMap<Cell, BTreeSet<Key>>,
+    members: BTreeMap<String, Vec<Arc<Key>>>,
+    shapes: BTreeMap<Arc<Key>, Bound>,
+    grid: BTreeMap<Cell, BTreeSet<Arc<Key>>>,
     joints: BTreeMap<String, Vec<JointSample>>,
 }
 
@@ -129,32 +147,44 @@ impl World {
         {
             return Err("pose version, model or table size mismatch".into());
         }
-        let mut bones = BTreeMap::new();
+        let mut frames = [None; MAX_BODIES];
+        let bodies = &rig.data.bodies;
         for bone in &pose.bones {
             bone.check()?;
-            if !rig.bones.contains(&bone.id) || bones.insert(&bone.id, bone).is_some() {
+            let found = rig
+                .bones
+                .binary_search_by(|&i| bodies[usize::from(i)].bone.cmp(&bone.id));
+            let Ok(i) = found else {
+                return Err(format!("unknown or duplicate bone {}", bone.id));
+            };
+            if frames[usize::from(rig.bones[i])].replace(bone).is_some() {
                 return Err(format!("unknown or duplicate bone {}", bone.id));
             }
         }
-        let mut absent = BTreeSet::new();
+        let mut absent = 0u64;
         for part in &pose.broken_parts {
-            if rig.part(part).and_then(|p| p.break_hp).is_none() || !absent.insert(part) {
+            let Some(i) = rig.part_slot(part) else {
+                return Err(format!("unknown, repeated or unbreakable part {part}"));
+            };
+            if rig.data.parts[i].break_hp.is_none() || absent & (1 << i) != 0 {
                 return Err(format!("unknown, repeated or unbreakable part {part}"));
             }
+            absent |= 1 << i;
         }
         let mut disabled = BTreeSet::new();
         for shape in &pose.disabled_shapes {
-            if !rig.shapes.contains(shape) || !disabled.insert(shape) {
+            let found = rig.shapes.binary_search_by(|&(i, k)| {
+                bodies[usize::from(i)].shapes[usize::from(k)].id.cmp(shape)
+            });
+            if found.is_err() || !disabled.insert(shape) {
                 return Err(format!("unknown or repeated shape {shape}"));
             }
         }
-        let mut frames = BTreeMap::new();
-        let mut updated = Vec::new();
-        for b in &rig.data.bodies {
-            let bone = bones[&b.bone];
-            frames.insert(&b.id, bone);
-            for s in &b.shapes {
-                if disabled.contains(&s.id) || absent.contains(&s.part) {
+        let mut updated = Vec::with_capacity(rig.shapes.len());
+        for (i, b) in bodies.iter().enumerate() {
+            let bone = frames[i].expect("all validated pose slots are filled");
+            for (k, s) in b.shapes.iter().enumerate() {
+                if disabled.contains(&s.id) || absent & (1 << s.part) != 0 {
                     continue;
                 }
                 let (core, radius) = s.core(bone).map_err(|e| format!("{}: {e}", s.id))?;
@@ -166,10 +196,9 @@ impl World {
                         shape: s.id.clone(),
                     },
                     Bound {
-                        body: b.id.clone(),
-                        bone: b.bone.clone(),
-                        part: s.part.clone(),
-                        material: s.material.clone(),
+                        data: Arc::clone(&rig.data),
+                        body: i as u8,
+                        shape: k as u8,
                         channels: s.channels,
                         core,
                         radius,
@@ -179,16 +208,18 @@ impl World {
                 ));
             }
         }
-        let mut joints = Vec::new();
+        let mut joints = Vec::with_capacity(rig.data.joints.len());
         for j in &rig.data.joints {
-            let a = frames[&j.parent].point(j.parent_anchor);
-            let b = frames[&j.child].point(j.child_anchor);
+            let parent = usize::from(j.parent);
+            let child = usize::from(j.child);
+            let a = frames[parent].unwrap().point(j.parent_anchor);
+            let b = frames[child].unwrap().point(j.child_anchor);
             if !coords::valid(a) || !coords::valid(b) {
                 return Err("joint outside world".into());
             }
             joints.push(JointSample {
-                parent: j.parent.clone(),
-                child: j.child.clone(),
+                parent: bodies[parent].id.clone(),
+                child: bodies[child].id.clone(),
                 parent_anchor: a,
                 child_anchor: b,
                 collide: j.collide,
@@ -197,6 +228,8 @@ impl World {
         self.remove(id);
         let mut members = Vec::with_capacity(updated.len());
         for (key, shape) in updated {
+            // Membership, cell buckets and the ordered shape index share the same key.
+            let key = Arc::new(key);
             for &cell in &shape.cells {
                 self.grid.entry(cell).or_default().insert(key.clone());
             }
@@ -236,10 +269,11 @@ impl World {
     pub fn shapes(&self) -> impl Iterator<Item = PlacedShape<'_>> {
         self.shapes.iter().map(|(key, s)| PlacedShape {
             key,
-            body: &s.body,
-            bone: &s.bone,
-            part: &s.part,
-            material: &s.material,
+            body: &s.body().id,
+            bone: &s.body().bone,
+            part: s.part(),
+            material: &s.surface().id,
+            surface: s.surface(),
             channels: s.channels,
             radius: s.radius,
             hull: &s.core.points,
@@ -274,11 +308,11 @@ impl World {
             let radius_sum = probe.radius + s.radius;
             if d.intersects(radius_sum, true) {
                 out.contacts.push(Contact {
-                    key: key.clone(),
-                    body: s.body.clone(),
-                    bone: s.bone.clone(),
-                    part: s.part.clone(),
-                    material: s.material.clone(),
+                    key: key.as_ref().clone(),
+                    body: s.body().id.clone(),
+                    bone: s.body().bone.clone(),
+                    part: s.part().to_owned(),
+                    material: s.surface().id.clone(),
                     response,
                     distance_floor: d.floor(),
                     radius_sum,

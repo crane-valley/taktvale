@@ -46,8 +46,7 @@ struct Surface {
 }
 
 impl Surface {
-    fn read(rig: &Rig, id: &str) -> Self {
-        let m = rig.asset().materials.iter().find(|m| m.id == id).unwrap();
+    fn read(m: &taktvale_compound::Material) -> Self {
         Self {
             friction: f64::from(m.friction_permille) / 1000.,
             bounce: f64::from(m.restitution_permille) / 1000.,
@@ -71,7 +70,7 @@ pub(super) struct Capsule {
 }
 
 impl Capsule {
-    pub(super) fn read(rig: &Rig, s: &Shape, centre: Vec3) -> Result<Self> {
+    pub(super) fn read(rig: &Rig, s: &Shape<u8>, centre: Vec3) -> Result<Self> {
         let (length, radius) = match s.geometry {
             Geometry::Sphere { radius } => (0, radius),
             Geometry::Capsule {
@@ -86,7 +85,7 @@ impl Capsule {
         Ok(Self {
             ends: [offset - axis, offset + axis],
             radius: radius as f64 / METRE as f64,
-            surface: Surface::read(rig, &s.material),
+            surface: Surface::read(&rig.indexed().materials[usize::from(s.material)]),
             channels: s.channels,
         })
     }
@@ -136,7 +135,7 @@ pub(super) fn obstacles(rig: &Rig, pose: &Pose, origin: Point) -> Result<Vec<Col
             ends,
             radius: s.radius as f64 / METRE as f64,
             channels: s.channels,
-            surface: Surface::read(rig, s.material),
+            surface: Surface::read(s.surface),
         });
     }
     Ok(out)

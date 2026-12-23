@@ -8,6 +8,7 @@ authored attack paths. The example below exercises more shapes and channels
 than the live encounter.
 
 - [Asset and runtime contract](DESIGN.md)
+- [Binary cooking, runtime tables and measurements](COOK.md)
 - [Ashwing physics asset](examples/ashwing.physics.json) with 11 bodies, 20 shapes and 10 joints
 - [Bellback replay diagnostic](../../tools/collision-lab/README.md)
 
@@ -19,10 +20,16 @@ can replace an existing file.
 
 ```sh
 cargo run --locked -- validate examples/ashwing.physics.json
+cargo run --locked -- cook examples/ashwing.physics.json ashwing.tvcp
+cargo run --locked -- inspect ashwing.tvcp examples/standing.json
 cargo run --locked -- inspect examples/ashwing.physics.json examples/standing.json
 cargo run --locked -- inspect examples/ashwing.physics.json examples/whip.json
 cargo run --locked -- preview examples/ashwing.physics.json examples/lowered.json > lowered.html
 ```
+
+Use a new destination for `cook`. The action host and Bellback player cook their
+embedded rigs during the build. Validation, inspection and preview accept
+both JSON and TVCP physics assets. Requests remain JSON.
 
 The installed binary is `taktvale-compound`. Each command takes local regular
 files up to 128 KiB. Success writes a JSON document or a self-contained HTML

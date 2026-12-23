@@ -2,6 +2,10 @@ use sha2::{Digest, Sha256};
 use std::{env, fs, process::Command};
 
 fn main() {
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let source = fs::read("src/hunt/bellback.physics.json").expect("read Bellback physics");
+    let rig = taktvale_compound::Rig::read_json(&source).expect("compile Bellback physics");
+    fs::write(out.join("bellback.tvcp"), rig.cook()).expect("write Bellback physics");
     let mut hash = Sha256::new();
     for path in [
         "Cargo.toml",
@@ -101,6 +105,7 @@ fn main() {
         "../physics/compound/src/lib.rs",
         "../physics/compound/src/coords.rs",
         "../physics/compound/src/asset.rs",
+        "../physics/compound/src/cook.rs",
         "../physics/compound/src/geometry.rs",
         "../physics/compound/src/geometry/ray.rs",
         "../physics/compound/src/movement.rs",

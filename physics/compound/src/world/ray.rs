@@ -124,10 +124,10 @@ impl World {
                 ray.from[i] + (ray.to[i] - ray.from[i]) * i64::from(tick) / i64::from(RAY_STEPS)
             });
             out.hits.push(RayHit {
-                key: key.clone(),
-                material: s.material.clone(),
-                bone: s.bone.clone(),
-                part: s.part.clone(),
+                key: key.as_ref().clone(),
+                material: s.surface().id.clone(),
+                bone: s.body().bone.clone(),
+                part: s.part().to_owned(),
                 response,
                 tick,
                 point,

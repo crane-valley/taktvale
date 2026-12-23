@@ -21,6 +21,7 @@ sha2 = "0.10"
 libc = "0.2"
 
 [build-dependencies]
+taktvale-compound = { path = "../physics/compound" }
 sha2 = "0.10"
 
 [lints.rust]

@@ -204,3 +204,25 @@ fn check_transition(old: &[Frame; binding::COUNT], now: &[Frame; binding::COUNT]
         assert!(planted, "neither boot planted at {t}");
     }
 }
+
+#[test]
+fn both_presentation_rigs_embed_the_reviewed_cook() {
+    for (bytes, source) in [
+        (
+            WARDEN,
+            include_bytes!("../../../examples/warden.physics.json").as_slice(),
+        ),
+        (
+            guardian::ASSET,
+            include_bytes!("../../../examples/bellback-fall.physics.json").as_slice(),
+        ),
+    ] {
+        let authored = Rig::read_json(source).unwrap();
+        let runtime = Rig::from_cooked(bytes).unwrap();
+        assert_eq!(bytes, authored.cook());
+        assert_eq!(
+            serde_json::to_vec(authored.asset()).unwrap(),
+            serde_json::to_vec(runtime.asset()).unwrap()
+        );
+    }
+}
