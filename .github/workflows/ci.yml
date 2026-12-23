@@ -186,7 +186,7 @@ jobs:
     needs: verify
     if: needs.verify.outputs.action == 'true'
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: ${{ needs.verify.outputs.package == 'true' && 15 || 12 }}
     permissions:
       contents: read
     env:
@@ -195,6 +195,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Wait for the Windows container engine
+        if: needs.verify.outputs.package == 'true'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          # The service can be running before its named pipe accepts requests.
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($attempt in 1..20) {
+            if ((Get-Service -Name docker -ErrorAction Stop).Status -eq 'Stopped') {
+              Start-Service -Name docker -ErrorAction Continue
+            }
+            docker info *> $null
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 3
+          }
+          throw 'Windows Docker engine did not become ready'
+
       - name: Check native debug and release traces
         working-directory: action
         shell: pwsh
