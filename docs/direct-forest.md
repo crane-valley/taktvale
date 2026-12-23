@@ -53,13 +53,24 @@ on one thread, so a reflection and its matching main pass can reuse driver
 work. Other groups can run at the same time. Every pass still creates its own
 root signature and PSO. Wind history selects its shaders before grouping.
 
+If the device owner has at least two spare CPU threads, it opens the chosen
+library before the first material transfer. A miss starts PSO creation
+alongside material preparation and upload. The owner, terrain, environment
+and up to five material readers keep their CPU reservations. The first PSO
+thread runs a shader group itself and counts toward the six-thread limit.
+If that thread cannot start or the budget is too small, the owner builds
+after upload using the existing budget. No worker submits commands or
+accesses a loaded library.
+
 The caller waits for all groups, restores the original pass order and retains
 the creation order within each pass, including both particle sample masks.
 Only a complete set goes to the background writer. It stores the states with
 [`ID3D12PipelineLibrary`](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary)
 while the renderer can submit the first frame. Shutdown waits for a pending
 save, including after a single shot. Saving can fail without preventing
-playback.
+playback. Abandoning an upload joins its PSO work without publishing it.
+If the final output, quality, history or particle mode differs from the hint,
+the renderer discards the early set and builds for the actual variant.
 
 Use the same scene, quality and rendering options twice in separate processes.
 The offscreen and windowed outputs have separate libraries.
@@ -67,7 +78,7 @@ The offscreen and windowed outputs have separate libraries.
 ```powershell
 1..2 | ForEach-Object {
     $run = & $Fir --quality full creek --size hd trace $Pack queued 16 walk | ConvertFrom-Json
-    $run.direct.setup | Select-Object pipeline_us, pipelines
+    $run.direct.setup | Select-Object pipeline_us, pipeline_build_us, pipeline_join_us, pipelines
     $run.direct.end.pipeline_cache
 }
 ```
@@ -76,16 +87,21 @@ The offscreen and windowed outputs have separate libraries.
   or state descriptor), `unsupported`, `unavailable` or `disabled`. Compare
   `hits` with `pipelines`. Full normally loads 22 states and Lean loads 20.
   Split particle blending and wind history each add one.
-- `threads` counts the caller and any temporary threads started to build
-  pipelines. It excludes the background writer. On a miss, the budget is
-  at most six and leaves room for terrain preparation when possible. If a
-  helper cannot start, the existing threads finish the queue. Reading a
-  library, repairing one or bypassing the cache stays serial.
+- `threads` counts the threads that built the pipelines, including the
+  thread that dispatched the groups. It excludes the background writer.
+  If a helper cannot start, the existing threads finish the queue. Reading
+  a library, repairing one or bypassing the cache stays serial.
 - Set `TAKTVALE_PIPELINE_THREADS=1` in the player process to compare serial
   creation with caching still enabled. A positive integer can lower the
   budget. Zero or unrecognized values leave the automatic budget in place.
-- `pipeline_us` includes opening the library, creating root signatures and
-  setting up any indirect commands. `open_us` measures the library open.
+- `pipeline_us` measures time spent on pipelines by the device owner,
+  including library open, launch, any wait or local creation, and indirect
+  command setup. `open_us` measures the library open. `pipeline_build_us`
+  measures elapsed time to create or load the pipeline set across all
+  builders. `pipeline_join_us` is the owner's wait for early work after
+  uploads, or `null` for a build on the owner. These intervals overlap.
+  Use `setup_ns.before_warmup` plus `warmup.cpu_ns.frame` for first-frame
+  latency.
   `read_bytes` and `written_bytes` count native payload bytes.
   `save` can change from `pending` to `stored` or `failed` between
   `direct.setup.pipeline_cache` and `direct.end.pipeline_cache`.
@@ -170,14 +186,55 @@ CPU time and a larger peak working set.
 At one previously used executable path with a fresh app cache each time,
 four interleaved pairs took 10.5 ms for serial setup and 5.5 ms for
 automatic setup. First-frame time varied more than that saving. Its median
-rose from 662.3 to 740.6 ms. Material preparation and upload, which run
-before PSO creation, took 35–69 ms longer in the three slower runs.
+rose from 662.3 to 740.6 ms. Material preparation and upload ran before
+PSO creation in that version and took 35–69 ms longer in the three slower runs.
 Do not assume an overall startup gain on a warm driver.
 
 To repeat the comparison, set `LOCALAPPDATA` to a fresh directory in each
 test process. Compare the default with `TAKTVALE_PIPELINE_THREADS=1`.
 Check for a `miss` and the expected `threads` count. Recheck the budget
 on other adapters and CPUs.
+
+#### Overlapping cold builds with material uploads
+
+We compared the release player at `a1b7389` with the overlapping
+schedule on the same i5-13500 and RTX 4070 Ti. Both used six PSO builders,
+the same compiled shaders and the same pack (directory digest starting
+with `4fce786aff66`). Each process ran the 16-frame HD walk above, using
+the same executable name in a new directory, an empty app cache and a new
+unbuffered copy of the pack on the same drive. We left OS and driver caches
+intact. Both builds ran first twice in four pairs per quality.
+
+| Quality and schedule | First completed frame (ms) | Owner PSO time (ms) | Process CPU (ms) | Sampled peak working set (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Full after upload | 686.8 | 141.14 | 1,969 | 474 |
+| Full overlapped | 619.0 | 0.43 | 2,406 | 476 |
+| Lean after upload | 661.2 | 146.10 | 1,664 | 331 |
+| Lean overlapped | 544.3 | 0.39 | 1,930 | 332 |
+
+The table gives medians. Timing starts at scene load and ends when the
+GPU completes the first offscreen frame. CPU and memory cover the process
+through all 16 frames. The overlapping build took 191.5 ms for Full and
+180.4 ms for Lean. The owner waited 7.0 and 5.5 microseconds respectively
+at the join. Starting earlier hid most of that work on this machine.
+
+First-frame latency fell in all eight pairs. Median paired reductions were
+10.6% for Full and 20.6% for Lean. The corresponding increases in process
+CPU time were 18.4% and 14.9%. Other builds were visible in four pairs.
+In the four pairs without an observed build, both orders still favored
+overlap for each quality. Recheck contention and memory on CPUs with
+fewer spare threads. A library miss can also be cheap on a warm driver.
+
+With a shared library and one priming run per build, four alternating
+Full pairs split evenly. First-frame medians were 511.5 and 515.4 ms.
+All 22 states loaded on the owner. We saw no consistent warm-start gain.
+Keep executable names identical when comparing builds. An earlier run
+with different names showed a large working set difference that did not
+recur under matched names.
+
+Full and Lean at tick 146 and three consecutive wind-history frames with
+split particle blending matched the prior build pixel for pixel. A complete
+library from either build also loaded in the other without a rewrite.
 
 ## Inspect a command graph
 

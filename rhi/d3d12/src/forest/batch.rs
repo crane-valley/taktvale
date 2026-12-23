@@ -10,7 +10,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
     thread,
 };
-use windows::Win32::Graphics::Direct3D12::ID3D12Device;
+use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12PipelineState};
 
 #[derive(Clone, Copy)]
 struct Job {
@@ -80,63 +80,104 @@ fn thread_limit(available: usize, cap: Option<&str>) -> usize {
         .map_or(budget, |n| budget.min(n))
 }
 
-pub(super) fn pipelines(
+pub(super) fn limit() -> usize {
+    thread_limit(
+        thread::available_parallelism().map_or(1, usize::from),
+        env::var("TAKTVALE_PIPELINE_THREADS").ok().as_deref(),
+    )
+}
+
+fn build(
     device: &ID3D12Device,
     variant: Variant,
-    cache: &mut Cache,
-) -> Result<(Vec<Pipeline>, Option<Pipeline>)> {
-    let threads = if cache.is_miss() {
-        thread_limit(
-            thread::available_parallelism().map_or(1, usize::from),
-            env::var("TAKTVALE_PIPELINE_THREADS").ok().as_deref(),
-        )
-    } else {
-        1
-    };
+    jobs: &[Job],
+    slot: usize,
+    states: &mut States<'_>,
+) -> Result<Pipeline> {
+    let Job { pass, tile } = jobs[slot];
+    Pipeline::for_scene(
+        device,
+        pass,
+        variant.format,
+        tile,
+        variant.split_particles,
+        states,
+    )
+    .with_context(|| format!("Creating forest pipeline {slot} ({pass:?})"))
+}
+
+pub(super) struct Cold {
+    programs: Vec<Pipeline>,
+    states: Vec<ID3D12PipelineState>,
+    threads: usize,
+}
+
+impl Cold {
+    pub(super) fn install(self, cache: &mut Cache) -> Result<Vec<Pipeline>> {
+        cache.record(self.threads, self.states)?;
+        Ok(self.programs)
+    }
+}
+
+pub(super) fn cold(device: &ID3D12Device, variant: Variant, threads: usize) -> Result<Cold> {
     let jobs = plan(variant)?;
-    let build = |slot: usize, states: &mut States<'_>| {
-        let Job { pass, tile } = jobs[slot];
-        Pipeline::for_scene(
+    let batches = groups(&jobs, variant);
+    let (ordered, threads) = dispatch(&batches, threads, |slot| {
+        let mut recorded = Vec::new();
+        let pipeline = build(
             device,
-            pass,
-            variant.format,
-            tile,
-            variant.split_particles,
-            states,
-        )
-        .with_context(|| format!("Creating forest pipeline {slot} ({pass:?})"))
-    };
-    let mut programs = if threads == 1 {
-        let mut states = States::Library(cache);
-        (0..jobs.len())
-            .map(|slot| build(slot, &mut states))
-            .collect::<Result<Vec<_>>>()?
-    } else {
-        let batches = groups(&jobs, variant);
-        let (ordered, threads) = dispatch(&batches, threads, |slot| {
-            let mut recorded = Vec::new();
-            let pipeline = build(slot, &mut States::Record(&mut recorded))?;
-            Ok((pipeline, recorded))
-        })?;
-        ensure!(
-            ordered.len() == jobs.len(),
-            "Incomplete forest pipeline set"
-        );
-        let mut programs = Vec::with_capacity(jobs.len());
-        let mut states = Vec::with_capacity(jobs.len() + 1);
-        for (program, recorded) in ordered {
-            programs.push(program);
-            states.extend(recorded);
-        }
-        cache.record(threads, states)?;
-        programs
-    };
+            variant,
+            &jobs,
+            slot,
+            &mut States::Record(&mut recorded),
+        )?;
+        Ok((pipeline, recorded))
+    })?;
+    ensure!(
+        ordered.len() == jobs.len(),
+        "Incomplete forest pipeline set"
+    );
+    let mut programs = Vec::with_capacity(jobs.len());
+    let mut states = Vec::with_capacity(jobs.len() + 1);
+    for (program, recorded) in ordered {
+        programs.push(program);
+        states.extend(recorded);
+    }
+    Ok(Cold {
+        programs,
+        states,
+        threads,
+    })
+}
+
+pub(super) fn split(
+    variant: Variant,
+    mut programs: Vec<Pipeline>,
+) -> (Vec<Pipeline>, Option<Pipeline>) {
     let accumulate = if variant.temporal {
         programs.pop()
     } else {
         None
     };
-    Ok((programs, accumulate))
+    (programs, accumulate)
+}
+
+pub(super) fn pipelines(
+    device: &ID3D12Device,
+    variant: Variant,
+    cache: &mut Cache,
+) -> Result<(Vec<Pipeline>, Option<Pipeline>)> {
+    let threads = if cache.is_miss() { limit() } else { 1 };
+    let programs = if threads == 1 {
+        let jobs = plan(variant)?;
+        let mut states = States::Library(cache);
+        (0..jobs.len())
+            .map(|slot| build(device, variant, &jobs, slot, &mut states))
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        cold(device, variant, threads)?.install(cache)?
+    };
+    Ok(split(variant, programs))
 }
 
 fn dispatch<T: Send>(

@@ -154,18 +154,24 @@ impl Device {
         let start = Instant::now();
         let mut texture_bytes = 0;
         let mut device_ns = 0;
+        let mut pipeline_start_ns = 0;
         let ready = startup::run(
             startup::Task::Environment,
             workers,
             || Ok((maps::sky_data(site)?, maps::ambient_data(site))),
             |available| {
-                let open = || {
+                let open = |spare| {
                     let device = Instant::now();
-                    let upload = forest::Upload::new(Options {
+                    let mut upload = forest::Upload::new(Options {
                         validation,
                         ..Default::default()
                     })?;
                     device_ns = device.elapsed().as_nanos();
+                    upload.enable_history(mesh.creek_temporal);
+                    upload.split_particle_samples(mesh.creek_split_particles);
+                    let launch = Instant::now();
+                    upload.prepare_pipelines(lean, window.is_some(), spare);
+                    pipeline_start_ns = launch.elapsed().as_nanos();
                     Ok(upload)
                 };
                 maps::materials(&site.pack, lean, available, open, |upload, m| {
@@ -183,15 +189,14 @@ impl Device {
                 })
             },
         )?;
-        let material_ns = start.elapsed().as_nanos() - device_ns - ready.wait_ns;
+        let material_ns =
+            start.elapsed().as_nanos() - device_ns - pipeline_start_ns - ready.wait_ns;
         let (mut upload, loading) = ready.owner;
         let (sky, ambient) = ready.prepared;
         if loading.early_ground {
             upload.order_materials_by_key();
         }
-        upload.enable_history(mesh.creek_temporal);
         upload.enable_indirect(mesh.creek_indirect);
-        upload.split_particle_samples(mesh.creek_split_particles);
         // Lean reduced transfer time but regressed at the frame tail in the paired walks.
         upload.reserve_streaming_meshes(mesh.creek_streaming && !lean);
         texture_bytes += sky.data.len() as u64;
