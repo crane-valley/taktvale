@@ -18,6 +18,7 @@ mod pacing;
 #[path = "../../src/parts.rs"]
 mod parts;
 mod party;
+mod performance;
 mod project;
 #[path = "../../src/rig_data.rs"]
 mod rig_data;

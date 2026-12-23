@@ -1,5 +1,5 @@
 //! The same accepted turns drive the camera, motion, commands and exported take.
-use crate::vector::V;
+use crate::{performance::Picture, vector::V};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use taktvale_action::{
@@ -35,13 +35,19 @@ pub fn metres(p: Point, origin: Point) -> V {
     V(x, y, z)
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Motion {
     pub yaw: f32,
-    distance: f32,
+    pub distance: f32,
+    pub drive: f32,
+    pub turning: f32,
+    pub pickup: Option<u32>,
+    pub unload: Option<u32>,
+    pub arrival: Option<u32>,
     last_move: u32,
     last_action: u32,
-    last_swing: Option<(u32, bool)>,
+    pub last_swing: Option<(u32, bool)>,
+    pub aim: f32,
 }
 
 impl Motion {
@@ -51,6 +57,11 @@ impl Motion {
         }
     }
     fn step(&mut self, from: Point, to: Point, tick: u32) {
+        self.drive = if from == to {
+            (self.drive - 0.36).max(0.)
+        } else {
+            (self.drive + 0.65).min(1.)
+        };
         if from != to {
             let delta = metres(to, from);
             self.face(delta);
@@ -66,8 +77,9 @@ impl Motion {
             tick.saturating_sub(last)
         }
     }
-    pub fn gait(&self, tick: u32) -> f32 {
-        (self.distance * 9.).sin() * (1. - (tick - self.last_move) as f32 / 5.).max(0.)
+    pub fn settle(&mut self, old: Self) {
+        let delta = self.yaw - old.yaw;
+        self.turning = old.turning * 0.43 + delta.sin().atan2(delta.cos()).clamp(-1.4, 1.4) * 0.57;
     }
     pub fn work(&self, tick: u32) -> (f32, bool) {
         match self.last_swing {
@@ -75,6 +87,14 @@ impl Motion {
             _ => (0., false),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cut {
+    pub tick: u32,
+    pub worker: usize,
+    pub from: V,
+    pub mark: V,
 }
 
 pub struct Session<'a> {
@@ -86,6 +106,10 @@ pub struct Session<'a> {
     pub trail_start: Point,
     pub workers: [Motion; 4],
     pub animal: Motion,
+    previous: Option<Picture>,
+    pub cut: Option<Cut>,
+    pub build: Option<(u32, V)>,
+    pub light: Option<u32>,
     pub route: Vec<Point>,
     pub last: Option<Turn>,
     notices: [Option<(u32, &'static str)>; 4],
@@ -110,6 +134,10 @@ impl<'a> Session<'a> {
             world,
             workers,
             animal,
+            previous: None,
+            cut: None,
+            build: None,
+            light: None,
             route: Vec::new(),
             last: None,
             notices: [None; 4],
@@ -134,6 +162,14 @@ impl<'a> Session<'a> {
     pub fn tick(&self) -> u32 {
         self.world.state.tick
     }
+    pub fn picture(&self, blend: f32) -> Picture {
+        let now = Picture::new(self);
+        match self.previous {
+            Some(prior) if blend < 1. => prior.between(now, blend),
+            _ => now,
+        }
+    }
+
     pub fn done(&self) -> bool {
         self.tick() == self.end
     }
@@ -163,7 +199,13 @@ impl<'a> Session<'a> {
         ensure!(!self.done(), "Recording ended");
         let turn = self.live.step(commands)?;
         let after = self.live.view()?;
+        let prior = Picture::new(self);
         self.animate(&turn, &after.state);
+        self.animal.settle(prior.animal);
+        for (worker, before) in self.workers.iter_mut().zip(prior.workers) {
+            worker.settle(before);
+        }
+        self.previous = Some(prior);
         self.world = after;
         self.last = Some(turn);
         Ok(())
@@ -176,6 +218,9 @@ impl<'a> Session<'a> {
 
     fn animate(&mut self, turn: &Turn, after: &State) {
         let before = &self.world.state;
+        if after.arrived && !before.arrived {
+            self.animal.arrival = Some(after.tick);
+        }
         if before.terrain != after.terrain {
             self.route.clear();
         }
@@ -226,13 +271,16 @@ impl<'a> Session<'a> {
             if matches!(command.outcome, Outcome::Tended { .. })
                 && let Some(rule) = self.world.survival
             {
+                self.light = Some(after.tick);
                 self.workers[i].face(metres(rule.hearth, after.players[i]));
             }
             if matches!(command.outcome, Outcome::PickedUp { .. }) {
+                self.workers[i].pickup = Some(after.tick);
                 self.workers[i].face(metres(centre(self.world.log), after.players[i]));
             } else if matches!(command.outcome, Outcome::Deposited { .. })
                 && let Some(rule) = self.world.hauling
             {
+                self.workers[i].unload = Some(after.tick);
                 self.workers[i].face(metres(rule.depot, after.players[i]));
             }
             if !matches!(command.action, Action::Fell | Action::Build)
@@ -246,7 +294,26 @@ impl<'a> Session<'a> {
             } else {
                 self.world.tree
             };
-            self.workers[i].face(metres(centre(target), after.players[i]));
+            let heading = metres(centre(target), after.players[i]);
+            self.workers[i].face(heading);
+            self.workers[i].aim = self.workers[i].yaw;
+            if matches!(command.outcome, Outcome::Committed { .. }) {
+                let p = metres(after.players[i], crate::scene::origin(self));
+                if build {
+                    self.build = Some((after.tick, p));
+                } else {
+                    let towards = V(heading.0, 0., heading.2);
+                    let size = metres(target.max, target.min);
+                    let radius = size.0.min(size.2).min(0.42) * 0.53;
+                    let lunge = (towards.length() - radius - 0.445).clamp(-0.05, 0.21);
+                    self.cut = Some(Cut {
+                        tick: after.tick,
+                        worker: i,
+                        from: p,
+                        mark: p + towards.unit() * lunge,
+                    });
+                }
+            }
             self.workers[i].last_swing = Some((after.tick, build));
             self.workers[i].last_action = after.tick + 11;
         }
@@ -299,7 +366,7 @@ mod tests {
         assert_eq!(recorded.report()?["traffic"]["guest_checks"], 48);
         let mut resumed = Session::open(&clip, 12, true, Host::Dedicated)?;
         assert!(Session::open(&clip, 13, true, Host::Offline).is_err());
-        assert_eq!(manual.animal.gait(12), resumed.animal.gait(12));
+        assert_eq!(manual.picture(0.5), resumed.picture(0.5));
         while !resumed.done() {
             resumed.step(None)?;
             manual.step(None)?;

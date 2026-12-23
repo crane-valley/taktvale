@@ -1,4 +1,5 @@
 use crate::{
+    performance::Picture,
     session::{Session, centre, metres},
     vector::{V, Y},
 };
@@ -200,24 +201,29 @@ impl Scene {
     }
 
     pub fn lens(&self, game: &Session<'_>, size: [u32; 2]) -> Lens {
+        self.lens_at(game, size, &Picture::new(game))
+    }
+
+    pub fn lens_at(&self, game: &Session<'_>, size: [u32; 2], picture: &Picture) -> Lens {
         let world = &game.world;
         let centre_object = |s| {
             let [x, _, z] = centre(s);
             [x, 0, z]
         };
+        let local = |p| metres(p, origin(game));
         let anchor = match self.camera.focus {
-            Focus::Camp => origin(game),
-            Focus::Fox => world.state.creature,
-            Focus::Shelter => centre_object(world.shelter),
-            Focus::Tree => centre_object(world.tree),
-            Focus::Hearth => world.survival.map_or_else(|| origin(game), |r| r.hearth),
-            Focus::Depot => world.hauling.map_or_else(|| origin(game), |r| r.depot),
-            Focus::Seat1 => world.state.players[0],
-            Focus::Seat2 => world.state.players[1],
-            Focus::Seat3 => world.state.players[2],
-            Focus::Seat4 => world.state.players[3],
+            Focus::Camp => V::default(),
+            Focus::Fox => picture.fox,
+            Focus::Shelter => local(centre_object(world.shelter)),
+            Focus::Tree => local(centre_object(world.tree)),
+            Focus::Hearth => world.survival.map_or_else(V::default, |r| local(r.hearth)),
+            Focus::Depot => world.hauling.map_or_else(V::default, |r| local(r.depot)),
+            Focus::Seat1 => picture.feet[0],
+            Focus::Seat2 => picture.feet[1],
+            Focus::Seat3 => picture.feet[2],
+            Focus::Seat4 => picture.feet[3],
         };
-        let target = metres(anchor, origin(game)) + triple(self.camera.target_offset);
+        let target = anchor + triple(self.camera.target_offset);
         let (s, c) = self.camera.elevation.to_radians().sin_cos();
         let away = V(0., s, c).offset(self.camera.azimuth.to_radians());
         let eye = target + away * self.camera.distance;

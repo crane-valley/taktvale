@@ -596,14 +596,47 @@ fn needle_fan(mesh: &mut Mesh, from: V, to: V, width: f32, envelope: (V, f32), s
     }
 }
 
-pub fn tree(mesh: &mut Mesh, base: V, size: V) {
+pub fn roots(mesh: &mut Mesh, base: V, size: V, cut: bool) {
+    let height = size.1;
+    let reach = (height * 0.18).min(0.76);
+    let trunk = (size.0.min(size.2) * 0.46).min(height * 0.11).min(0.30);
+    for i in 0..6 {
+        let out = radial(TAU * i as f32 / 6. + 0.31);
+        let root = crown_point(base + out * (trunk * (1.72 + noise(i) * 0.67)), base, reach);
+        let foot = crown_point(base + out * (trunk * 0.57), base, reach);
+        mesh.taper(
+            foot + Y * if cut {
+                (height * 0.062).min(0.079)
+            } else {
+                height * 0.062
+            },
+            root + Y * (trunk * 0.16),
+            [trunk * 0.34, trunk * 0.12],
+            5,
+            tint(&BARK, i + 81),
+            WOOD,
+        );
+    }
+}
+
+pub fn tree(mesh: &mut Mesh, base: V, size: V, cut: bool) {
     if !valid(base, size) {
         return;
     }
     let height = size.1;
     let reach = (height * 0.18).min(0.76);
     let trunk = (size.0.min(size.2) * 0.46).min(height * 0.11).min(0.30);
-    let levels = [0., 0.045, 0.16, 0.36, 0.57, 0.72, 0.85, 0.96, 1.];
+    let levels = [
+        0.,
+        0.16_f32.min(height * 0.11) / height,
+        0.16,
+        0.36,
+        0.57,
+        0.72,
+        0.85,
+        0.96,
+        1.,
+    ];
     let radii = [1.42, 1.09, 0.87, 0.74, 0.58, 0.43, 0.28, 0.10, 0.024];
     let ring = |n: usize| {
         let centre = fir_centre(base, height, reach, levels[n]);
@@ -613,22 +646,22 @@ pub fn tree(mesh: &mut Mesh, base: V, size: V) {
             centre + radial(a) * (radii[n] * trunk * bias)
         })
     };
-    for i in 0..levels.len() - 1 {
-        bark_strip(mesh, &ring(i), &ring(i + 1), Y, i as u32 * 13);
+    if cut {
+        let bottom = ring(1);
+        let centre = fir_centre(base, height, reach, levels[1]);
+        for i in 0..RING {
+            mesh.tri(
+                [bottom[i], bottom[(i + 1) % RING], centre],
+                -Y,
+                0xefb576,
+                WOOD,
+            );
+        }
+    } else {
+        roots(mesh, base, size, false);
     }
-
-    for i in 0..6 {
-        let out = radial(TAU * i as f32 / 6. + 0.31);
-        let root = crown_point(base + out * (trunk * (1.72 + noise(i) * 0.67)), base, reach);
-        let foot = crown_point(base + out * (trunk * 0.57), base, reach);
-        mesh.taper(
-            foot + Y * (height * 0.062),
-            root + Y * (trunk * 0.16),
-            [trunk * 0.34, trunk * 0.12],
-            5,
-            tint(&BARK, i + 81),
-            WOOD,
-        );
+    for i in usize::from(cut)..levels.len() - 1 {
+        bark_strip(mesh, &ring(i), &ring(i + 1), Y, i as u32 * 13);
     }
     for (t, angle, width) in [(0.18, 0.71, 0.27), (0.284, 1.48, 0.31), (0.357, 0.11, 0.24)] {
         let out = radial(angle);

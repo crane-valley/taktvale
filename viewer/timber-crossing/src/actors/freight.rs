@@ -12,14 +12,14 @@ const HEX: [(f32, f32); 6] = [
     (-0.866, 0.5),
 ];
 
-pub(crate) fn billet(mesh: &mut Mesh, centre: V, axis: V, length: f32, radius: f32) {
-    let side = Y.cross(axis);
+pub(crate) fn billet(mesh: &mut Mesh, centre: V, axis: V, up: V, length: f32, radius: f32) {
+    let side = up.cross(axis);
     let a = centre - axis * (length * 0.5);
     let b = centre + axis * (length * 0.5);
     for (i, (x, y)) in HEX.into_iter().enumerate() {
         let (next_x, next_y) = HEX[(i + 1) % HEX.len()];
-        let u = (side * x + Y * y) * radius;
-        let v = (side * next_x + Y * next_y) * radius;
+        let u = (side * x + up * y) * radius;
+        let v = (side * next_x + up * next_y) * radius;
         let bark = if y + next_y > 0. { 0xa47747 } else { 0x704831 };
         let cut = if i % 2 == 0 { 0xf0c78a } else { 0xdcb275 };
         mesh.quad([a + u, b + u, b + v, a + v], u + v, bark, WOOD);
@@ -36,7 +36,7 @@ fn pile(mesh: &mut Mesh, base: V, axis: V, count: u16) {
         let slot = f32::from(i % 4) - 1.5;
         let centre =
             base + across * (slot * 0.142) + Y * (0.067 + 0.128 * layer) + axis * (slot * 0.037);
-        billet(mesh, centre, axis, 0.59 + 0.033 * slot, 0.065);
+        billet(mesh, centre, axis, Y, 0.59 + 0.033 * slot, 0.065);
     }
 }
 

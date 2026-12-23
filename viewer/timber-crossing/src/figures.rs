@@ -1,5 +1,12 @@
-use crate::acting::Pose;
+use crate::{
+    acting::{Gesture, Pose},
+    performance::{Picture, ease},
+};
+mod companion;
+mod movement;
 use crate::actors::freight;
+pub(super) use companion::fox;
+use movement::{Body, rotation};
 mod expression;
 use crate::mesh::{CLOTH, Mesh, STONE, WOOD, linear_tint};
 use crate::vector::{V, X, Y, Z};
@@ -22,17 +29,22 @@ const LEATHER: u32 = 0x724533;
 struct Figure<'a> {
     mesh: &'a mut Mesh,
     at: V,
-    yaw: f32,
-    pitch: f32,
+    basis: [V; 3],
 }
 
 impl Figure<'_> {
     fn rotate(&self, p: V) -> V {
-        if self.pitch == 0. {
-            return p.offset(self.yaw);
+        self.basis[0] * p.0 + self.basis[1] * p.1 + self.basis[2] * p.2
+    }
+
+    fn joint(&mut self, pivot: V, yaw: f32, pitch: f32, roll: f32) -> Figure<'_> {
+        let at = self.point(pivot);
+        let basis = rotation(yaw, pitch, roll).map(|axis| self.rotate(axis));
+        Figure {
+            mesh: self.mesh,
+            at,
+            basis,
         }
-        let (s, c) = self.pitch.sin_cos();
-        V(p.0, c * p.1 - s * p.2, s * p.1 + c * p.2).offset(self.yaw)
     }
 
     fn point(&self, p: V) -> V {
@@ -142,8 +154,7 @@ pub(super) fn coat_colors() -> [u32; 4] {
     std::array::from_fn(|i| WARDROBES[i].coat)
 }
 
-fn tool(f: &mut Figure<'_>, at: V, progress: f32, lift: f32, build: bool, trim: u32) {
-    let angle = 0.34 + lift * (-1.28 + 2.95 * progress);
+fn tool(f: &mut Figure<'_>, at: V, angle: f32, build: bool, trim: u32) {
     let (z, y) = angle.sin_cos();
     let run = V(0., y, z);
     let edge = X.cross(run);
@@ -233,64 +244,45 @@ fn lashings(f: &mut Figure<'_>, load: V, pieces: &[V]) {
     }
 }
 
-pub fn worker(
-    mesh: &mut Mesh,
-    seat: u8,
-    feet: V,
-    pose: Pose,
-    gait: f32,
-    (work, build): (f32, bool),
-    carried: u16,
-) {
-    let yaw = pose.yaw;
-    let style = usize::from(seat.clamp(1, 4) - 1);
+pub fn worker(mesh: &mut Mesh, picture: &Picture, style: usize, pose: Pose) {
     let w = &WARDROBES[style];
-    let mut f = Figure {
-        mesh,
-        at: feet,
-        yaw,
-        pitch: 0.,
-    };
-    let stride = gait.clamp(-1., 1.);
-    let work = work.clamp(0., 1.);
-    let bob = stride.abs() * 0.015;
+    let body = Body::solve(picture, style, pose);
+    let carried = picture.carried[style];
     let carrying = carried != 0;
-    let load = V(0., 0.410 + bob, 0.241 + 0.014 * stride.abs());
-    let lift = (work * 4.).min(1.);
-    let strike = ((work - 0.26) / 0.74).clamp(0., 1.);
-    let strike = strike * strike * (3. - 2. * strike);
-    let coat = V(0., 0.438 + bob, 0.001);
     let palette = [0xffffff, w.coat, w.hair, w.skin].map(linear_tint);
-    f.part("coat", coat, palette, V::default());
-    let pack = coat + V(-0.017, 0.035, -0.111);
+    let mut root = Figure {
+        mesh,
+        at: body.feet,
+        basis: rotation(body.yaw, 0., 0.),
+    };
     for s in [-1., 1.] {
-        let d = stride * s;
-        let boot_y = 0.046 + d.max(0.) * 0.043;
-        let ankle = V(s * 0.078, boot_y + 0.039, 0.084 * d);
-        let knee = V(s * 0.078, 0.191 + bob * 0.48, 0.025 + 0.055 * d);
-        let hip = V(s * 0.073, 0.349 + bob, -0.005);
-        f.taper(hip, knee, [0.051, 0.045], w.trousers, CLOTH);
-        f.taper(knee, ankle, [0.042, 0.037], w.trousers, CLOTH);
-        let boot = V(ankle.0, boot_y, ankle.2 + 0.020);
-        f.part("boot", boot, palette, V::default());
-        let shoulder = V(s * 0.119, 0.534 + bob, 0.006);
-        let idle = V(s * 0.159, 0.337 + bob, 0.019 - d * 0.092);
-        let hand = if carrying {
-            load + V(s * 0.145, -0.046, 0.028)
-        } else if s > 0. {
-            let backswing = V(0.198, 0.626 + bob, -0.128);
-            let contact = V(0.166, 0.394 + bob, 0.239);
-            idle.blend(backswing.blend(contact, strike), lift)
-        } else {
-            idle + V(-0.008, 0.011, 0.042) * lift
-        };
+        let (heel, pitch) = body.foot(s);
+        let mut boot = root.joint(heel, 0., pitch, 0.);
+        boot.part("boot", V::default(), palette, V::default());
+        let [_, up, front] = rotation(0., pitch, 0.);
+        let ankle = heel + up * 0.039 - front * 0.02;
+        let hip = body.hips + V(s * 0.073, 0.017, -0.005);
+        let leg = ankle - hip;
+        let ahead = V(0., -leg.2, leg.1).unit();
+        let flex = (0.140_f32.powi(2) - 0.25 * leg.dot(leg))
+            .max(0.00022)
+            .sqrt();
+        let knee = hip.blend(ankle, 0.50) - ahead * flex + X * (s * 0.012);
+        root.taper(hip, knee, [0.051, 0.045], w.trousers, CLOTH);
+        root.round(knee, V(0.045, 0.046, 0.045), w.trousers, CLOTH);
+        root.taper(knee, ankle, [0.044, 0.037], w.trousers, CLOTH);
+    }
+
+    let mut f = root.joint(body.hips, body.twist, body.lean, body.bank);
+    f.at = f.at - f.rotate(Y * 0.331);
+    let coat = V(0., 0.438, 0.001);
+    let pack = coat + V(-0.017, 0.035, -0.111);
+    let load = body.load;
+    f.part("coat", coat, palette, V::default());
+    for s in [-1., 1.] {
+        let shoulder = V(s * 0.119, 0.534, 0.006);
         let acting = expression::arm(pose, shoulder, s);
-        let (elbow, hand) = acting.unwrap_or_else(|| {
-            (
-                shoulder.blend(hand, 0.54) + V(s * 0.023, -0.022, -0.016),
-                hand,
-            )
-        });
+        let (elbow, hand) = acting.unwrap_or_else(|| body.hand(s, shoulder));
         f.round(shoulder, V(0.052, 0.055, 0.052), w.coat, CLOTH);
         f.taper(shoulder, elbow, [0.051, 0.041], w.coat, CLOTH);
         f.taper(elbow, hand, [0.039, 0.029], w.coat, CLOTH);
@@ -303,23 +295,40 @@ pub fn worker(
             0xffdb8b,
             CLOTH,
         );
+        f.round(elbow, V(0.042, 0.042, 0.042), w.coat, CLOTH);
         if acting.is_some() {
-            f.round(elbow, V(0.042, 0.042, 0.042), w.coat, CLOTH);
             expression::palm(&mut f, elbow, hand, s, w.skin, pose);
+        } else if carrying {
+            f.round(hand, V(0.037, 0.026, 0.040), w.skin, CLOTH);
+            // Wrap the fingers over the front billet, including a single piece.
+            for offset in [-0.017, 0., 0.017] {
+                let base = hand + V(offset, -0.001, 0.022);
+                let tip = hand + V(offset, 0.031, 0.049);
+                f.taper(base, tip, [0.012, 0.009], w.skin, CLOTH);
+                f.round(tip, V(0.009, 0.011, 0.009), w.skin, CLOTH);
+            }
         } else {
             f.round(hand, V(0.035, 0.038, 0.034), w.skin, CLOTH);
         }
         if s > 0. && !carrying {
-            let grip = if pose.reach > 0. {
+            let stowed = pose.reach > 0.;
+            let grip = if stowed {
                 pack + V(0.093, -0.083, -0.03)
             } else {
                 hand
             };
-            tool(&mut f, grip, strike, lift, build, w.trim);
+            let angle = if stowed {
+                0.34
+            } else {
+                0.34 - 1.51 * body.windup + 0.97 * body.follow - 0.28 * body.recoil
+                    + 0.18 * body.drive * (body.phase * std::f32::consts::TAU).cos()
+            };
+            tool(&mut f, grip, angle, body.hammer && body.swing > 0., w.trim);
         }
     }
     if carrying {
-        let axis = X.offset(yaw);
+        let axis = f.rotate(X);
+        let top = f.rotate(Y);
         let billets = [
             V(0., 0., 0.),
             V(0., 0., 0.066),
@@ -329,82 +338,22 @@ pub fn worker(
         let pieces = &billets[..usize::from(carried).min(billets.len())];
         for (i, &offset) in pieces.iter().enumerate() {
             let centre = f.point(load + offset);
-            freight::billet(f.mesh, centre, axis, 0.38 + 0.012 * i as f32, 0.039);
+            freight::billet(f.mesh, centre, axis, top, 0.38 + 0.012 * i as f32, 0.039);
         }
         if pieces.len() > 1 {
             lashings(&mut f, load, pieces);
         }
     }
 
-    let h = V(0., 0.681 + bob, 0.013 + 0.016 * strike * lift);
-    let h = if pose.turn != 0. || pose.pitch != 0. {
-        f.at = f.point(h);
-        f.yaw += pose.turn;
-        f.pitch = pose.pitch;
-        V(0., 0., 0.)
-    } else {
-        h
-    };
+    let mut head = f.joint(V(0., 0.681, 0.013), body.turn, body.nod, body.tilt);
     let hat = ["ranger", "cap", "straw", "hood"][style];
-    f.part("face", h, palette, V::default());
-    f.part(hat, h, palette, V::default());
-    expression::mouth(&mut f, h, pose);
+    head.part("face", V::default(), palette, V::default());
+    let brim =
+        0.063 * body.recoil - 0.022 * body.drive * (body.phase * std::f32::consts::TAU * 2.).sin();
+    head.joint(Y * 0.089, 0., brim, 0.)
+        .part(hat, -Y * 0.089, palette, V::default());
+    expression::mouth(&mut head, V::default(), pose);
     for side in [-1., 1.] {
-        expression::eye(&mut f, h, side, pose);
-    }
-}
-
-const COPPER: u32 = 0xeb702a;
-const SOCK: u32 = 0x442632;
-
-pub fn fox(mesh: &mut Mesh, feet: V, yaw: f32, gait: f32, time: f32) {
-    let mut f = Figure {
-        mesh,
-        at: feet,
-        yaw,
-        pitch: 0.,
-    };
-    let stride = gait.clamp(-1., 1.);
-    let bob = stride.abs() * 0.015;
-    let sway = (time * 3.4).sin() * 0.086 + 0.028 * stride;
-    let origin = Y * bob;
-    let plain = [0xffffff; 4];
-    f.part("fox_tail", origin, plain, X * sway);
-    f.part("fox_body", origin, plain, V::default());
-    for front in [false, true] {
-        let z = if front { 0.156 } else { -0.172 };
-        for s in [-1., 1.] {
-            let phase = stride * s * if front { 1. } else { -1. };
-            let lift = phase.max(0.) * 0.041;
-            let hip = V(s * 0.088, 0.275 + bob, z);
-            let knee = V(
-                s * 0.108,
-                0.126 + lift * 0.62,
-                z + 0.043 * phase + if front { 0.011 } else { 0.049 },
-            );
-            let ankle = V(s * 0.112, 0.046 + lift, z + 0.082 * phase);
-            f.taper(
-                hip,
-                knee,
-                [if front { 0.040 } else { 0.055 }, 0.032],
-                COPPER,
-                CLOTH,
-            );
-            f.round(knee, V(0.033, 0.033, 0.033), SOCK, CLOTH);
-            f.taper(knee, ankle, [0.033, 0.025], SOCK, CLOTH);
-            f.round(
-                ankle + V(0., -0.018, 0.020),
-                V(0.033, 0.027, 0.050),
-                SOCK,
-                CLOTH,
-            );
-        }
-    }
-
-    let head = V(0., 0.434 + bob, 0.238 + stride.abs() * 0.011);
-    f.part("fox_head", head, plain, V::default());
-    for (s, ear) in [(-1., "ear_l"), (1., "ear_r")] {
-        let tilt = (time * 2.4 + s).sin() * 0.009;
-        f.part(ear, head, plain, X * tilt);
+        expression::eye(&mut head, V::default(), side, pose, body.blink);
     }
 }

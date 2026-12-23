@@ -1,6 +1,6 @@
 use crate::{
-    Launch, Mode, actors, hud, mesh::Mesh, publish, report, scene::Scene, session::Session,
-    vector::V,
+    Launch, Mode, actors, hud, mesh::Mesh, performance::Picture, publish, report, scene::Scene,
+    session::Session, vector::V,
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -61,15 +61,19 @@ fn world<'a>(mesh: &'a Mesh, scene: &Scene) -> World<'a> {
 }
 
 fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
-    let lens = scene.lens(game, scene.size);
+    lighting_at(game, scene, &Picture::new(game))
+}
+
+fn lighting_at(game: &Session<'_>, scene: &Scene, picture: &Picture) -> Lighting {
+    let lens = scene.lens_at(game, scene.size, picture);
     let l = scene.lighting;
     let (p, s) = actors::place(game, game.world.shelter);
     let lamp = p + V(s.0 * 0.303, s.1 * 0.345, s.2 * 0.478 + 0.07);
-    let lit = game.world.state.supplies.built_by.is_some();
-    let (lamp, radius, emission) = match (game.world.survival, game.world.state.fire) {
-        (Some(rule), Some(fire)) if fire.lit(game.tick()) => {
+    let lit = picture.build.is_some();
+    let (lamp, radius, emission) = match game.world.survival {
+        Some(rule) if picture.lit => {
             let pos = crate::session::metres(rule.hearth, crate::scene::origin(game));
-            let glow = 1. + 0.064 * (game.tick() as f32 * 0.34).sin();
+            let glow = 1. + 0.064 * (picture.time() * 0.34).sin() + 0.22 * picture.flare();
             (
                 pos + V(0., 0.39, 0.),
                 2.55,
@@ -82,7 +86,7 @@ fn lighting(game: &Session<'_>, scene: &Scene) -> Lighting {
         clip: lens.clip,
         shadow: lens.shadow,
         eye: lens.eye.array(),
-        seconds: game.tick() as f32 / 60.,
+        seconds: picture.time() / 60.,
         toward_sun: lens.sun.array(),
         normal_bias: lens.step * 0.75,
         sunlight: l.sunlight,
