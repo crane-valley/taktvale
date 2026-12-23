@@ -287,6 +287,34 @@ impl Replica {
         Ok(self.record.log[at..].to_vec())
     }
 
+    // A client's retry key names the next game input after this exact head.
+    // Only physical ownership changes may intervene. The original private
+    // supervisor command below still requires its precise parent and actor.
+    pub(super) fn routed_retry(&self, head: &str, change: Change) -> Result<Option<Value>> {
+        if change == Change::Claim {
+            return Err(invalid("client_claim"));
+        }
+        if self.active.head == head {
+            return Ok(None);
+        }
+        let log = &self.record.log;
+        let start = log
+            .iter()
+            .position(|d| d.vote.entry.parent == head)
+            .ok_or_else(|| invalid("stale_head"))?;
+        for decision in &log[start..] {
+            let entry = &decision.vote.entry;
+            if entry.change == Change::Claim {
+                continue;
+            }
+            if entry.change != change {
+                return Err(invalid("stale_head"));
+            }
+            return Ok(Some(decision.report(entry.actor, change, true)));
+        }
+        Ok(None)
+    }
+
     pub fn prior(&self, parent: &str, change: Change) -> Result<Option<Value>> {
         if parent == self.active.head {
             self.active.check(self.record.member, change)?;

@@ -34,7 +34,11 @@ votes before the coordinator stopped. An isolated owner cannot confirm new work 
 [Automatic recovery](region-quorum.md#automatic-failover-and-rejoin)
 can replace an unreachable owner through the surviving pair. Returning
 voters replay the missed decisions and can receive the next crossing.
-This covers process loss and partition on one machine with fixed membership.
+[Supervised servers](region-client.md) restart from the same voter
+file. The client follows the owner and retries a pending input across
+ownership claims. The first game decision after the supplied head
+determines whether the retry can succeed. This covers process loss and
+partition on one machine with fixed membership.
 Membership changes and authenticated, multi-machine operation remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five

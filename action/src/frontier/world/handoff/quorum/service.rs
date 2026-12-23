@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Write},
     path::Path,
+    time::Duration,
 };
 
 /// Start one fixed voter from the common seed. Never recreate lost voting
@@ -82,7 +83,7 @@ impl Network {
     }
 
     pub(super) fn propose(&self, parent: &str, change: Change) -> Result<Value> {
-        let _round = self
+        let round = self
             .coordinator
             .lock()
             .map_err(|_| invalid("restart_voter"))?;
@@ -97,6 +98,9 @@ impl Network {
             }
             Ok(chosen) => chosen,
         };
+        // The decision is durable. A silent notification target must not
+        // serialize later inputs behind its connection.
+        drop(round);
         let mut report = chosen.report(self.me, change, false);
         let notified: Vec<_> = self
             .me
@@ -223,7 +227,7 @@ pub fn serve(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    serve_member(dir, member, group, ports, input, output, false)
+    serve_member(dir, member, group, ports, input, output, Mode::Manual)
 }
 
 /// Serve with automatic quorum takeover and catch-up on all three members.
@@ -235,7 +239,38 @@ pub fn serve_auto(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    serve_member(dir, member, group, ports, input, output, true)
+    serve_member(dir, member, group, ports, input, output, Mode::Automatic)
+}
+
+enum Mode<'a> {
+    Manual,
+    Automatic,
+    Routed(u16, &'a str),
+}
+
+/// Enable a separate trusted loopback endpoint for the regional client.
+pub fn serve_routed(
+    dir: &Path,
+    member: &str,
+    group: &str,
+    ports: [u16; 3],
+    endpoint: (u16, &str),
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<Value> {
+    let (port, cluster) = endpoint;
+    if port == 0 || ports.contains(&port) {
+        return Err(invalid("invalid_client_port"));
+    }
+    serve_member(
+        dir,
+        member,
+        group,
+        ports,
+        input,
+        output,
+        Mode::Routed(port, cluster),
+    )
 }
 
 fn serve_member(
@@ -245,13 +280,26 @@ fn serve_member(
     ports: [u16; 3],
     input: impl BufRead,
     output: impl Write,
-    automatic: bool,
+    mode: Mode<'_>,
 ) -> Result<Value> {
     let member = Member::parse(member)?;
     let replica = Replica::open(dir, member, group)?;
     let mut node = Network::new(member, ports, replica)?;
-    if automatic {
+    if !matches!(mode, Mode::Manual) {
         node.watch = Some(Default::default());
+    }
+    if let Mode::Routed(port, cluster) = mode {
+        if node.local()?.cluster != cluster {
+            return Err(invalid("wrong_cluster"));
+        }
+        // The private control path can wait 20 seconds. Routed clients
+        // need time to try another witness within one dispatch.
+        node.peer_wait = Duration::from_secs(1);
+        return node.listen(|| {
+            node.listen_at(port, Network::client_request, || {
+                node.supervise(input, output)
+            })
+        });
     }
     node.listen(|| node.supervise(input, output))
 }

@@ -5,6 +5,8 @@ independent `taktvale-party` processes. Each holds its own game, voter
 file and private supervisor pipe. Only the current owner proposes game
 inputs. Two different members must vote for a result before it is
 confirmed. Any surviving pair can finish an interrupted decision.
+To restart failed voters and follow the owner from one client, use
+[supervised servers](region-client.md) after the bootstrap step below.
 
 Use this bounded experiment on a trusted machine. The listener binds only
 IPv4 loopback. Everyone able to impersonate a configured endpoint is
@@ -30,16 +32,20 @@ $group = [guid]::NewGuid().ToString('N')
 $start = & $inspect --read-only frontier world checkpoint --sample | ConvertFrom-Json
 $start.world_save | ConvertTo-Json -Compress -Depth 100 |
     Out-File start.json -Encoding utf8NoBOM -NoClobber
+$cluster = $null
 foreach ($member in 'a','b','c') {
-    & $party frontier regions bootstrap "node-$member" $member $group start.json
+    $voter = & $party frontier regions bootstrap "node-$member" $member $group start.json | ConvertFrom-Json
+    if (!$voter.ok -or ($cluster -and $cluster -cne $voter.local.cluster)) { throw 'Unexpected voter' }
+    $cluster = $voter.local.cluster
     Write-Output "& '$party' frontier regions serve node-$member $member $group 34101 34102 34103"
 }
 ```
 
-Run the three printed `serve` commands in separate terminals with the same
-working directory. The arguments after the group are the routes to
-`a`, `b` and `c`, in order. Each member listens on its own port. Use
-three distinct nonzero ports per routing table. Peers must have the same
+For manual control, run the three printed `serve` commands in separate
+terminals with the same working directory. The arguments after the
+group are the routes to `a`, `b` and `c`, in order. Each member listens
+on its own port. Use three distinct nonzero ports per routing table.
+Peers must have the same
 action source fingerprint, group (32 lowercase hex digits), protocol and
 seed checkpoint. Only the seed is copied at bootstrap. No shared disk,
 separate coordinator process or graphics device is required.
@@ -135,8 +141,9 @@ for `b` and `c` from the setup above.
 * Stop `a` before the first game input. Without sending any commands
   to drive recovery, expect `b` and `c` to agree on `owner: "b"`, a
   different head and the original world digest. Submit a proposal to
-  `b` with that new head. Keep routing inputs from the supervisor.
-  The monitor never generates new player actions or reroutes clients.
+  `b` with that new head. With this setup the supervisor routes inputs.
+  The [regional client](region-client.md) automates this step when
+  running with dedicated client ports.
 * Restart `a` with the same command. Wait for its head to match the
   survivors and inspect `local.monitor.matched`. The returning voter
   can vote on that prefix. Keep using the current head for new work.

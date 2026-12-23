@@ -18,6 +18,9 @@ use taktvale_action::{
     space3::{METRE, Position, WorldAnchor, WorldTick},
 };
 
+#[path = "region_quorum/routing.rs"]
+mod routing;
+
 const GROUP: &str = "eca80ab13760415f94afc42fb01e1eab";
 const IDS: [&str; 3] = ["a", "b", "c"];
 
@@ -70,6 +73,15 @@ impl Fleet {
     }
 
     fn launch(seed: &WorldSave, automatic: bool) -> Self {
+        let (mut fleet, listeners, _) = Self::bootstrap(seed, automatic);
+        for (i, listener) in listeners.into_iter().enumerate() {
+            drop(listener);
+            fleet.start(i);
+        }
+        fleet
+    }
+
+    fn bootstrap(seed: &WorldSave, automatic: bool) -> (Self, [TcpListener; 3], String) {
         static RUN: AtomicUsize = AtomicUsize::new(0);
         let dir = env::temp_dir().join(format!(
             "taktvale-live-{}-{}",
@@ -78,7 +90,7 @@ impl Fleet {
         ));
         fs::create_dir(&dir).unwrap();
         let listeners = listeners();
-        let mut fleet = Self {
+        let fleet = Self {
             dir,
             ports: listeners.each_ref().map(|l| l.local_addr().unwrap().port()),
             servers: [None, None, None],
@@ -89,6 +101,7 @@ impl Fleet {
             serde_json::to_vec(seed).unwrap(),
         )
         .unwrap();
+        let mut cluster = None;
         for id in IDS {
             let out = fleet
                 .party()
@@ -96,13 +109,12 @@ impl Fleet {
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{out:?}");
+            let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let id = reply["local"]["cluster"].as_str().unwrap();
+            assert_eq!(cluster.get_or_insert_with(|| id.to_owned()), id);
         }
         fs::remove_file(fleet.dir.join("seed.json")).unwrap();
-        for (i, listener) in listeners.into_iter().enumerate() {
-            drop(listener);
-            fleet.start(i);
-        }
-        fleet
+        (fleet, listeners, cluster.unwrap())
     }
 
     fn party(&self) -> Command {

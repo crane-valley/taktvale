@@ -1,13 +1,15 @@
 //! Three independent voters for one bounded, placed expedition.
-//! Only the local supervisor supplies new game inputs. Recovery uses the same voters.
+//! The owner accepts game inputs from its private pipe or an optional local client.
 mod monitor;
 mod network;
 mod replica;
+mod route;
 mod service;
 #[cfg(test)]
 mod tests;
 
-pub use service::{bootstrap, serve, serve_auto};
+pub use route::client::RegionClient;
+pub use service::{bootstrap, serve, serve_auto, serve_routed};
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};
 use crate::{frontier::Input, party::invalid};
