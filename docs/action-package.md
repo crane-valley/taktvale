@@ -54,7 +54,7 @@ The test changes root into a fresh Ubuntu Base filesystem under new user, networ
 
 ### Windows
 
-For the clean check, use a Windows Server 2025 host with a Windows container engine. Docker is a test fixture on the builder. Players only need the ZIP. The builder pulls the pinned Windows Server Core LTSC 2025 image by digest and starts a disposable, process-isolated container as `ContainerUser` with networking disabled. The builder copies the ZIP and the same native Rust test program into the stopped container. The test checks its identity before extracting the archive. No source or toolchain directories are mounted.
+For the clean check, use a Windows Server 2025 host with a Windows container engine. Docker is a test fixture on the builder. Players only need the ZIP. When testing the package, Windows CI starts downloading the [pinned image](../action/package/servercore.txt) while it runs the native tests. The builder requests that same Windows Server Core LTSC 2025 image by digest and starts a disposable, process-isolated container as `ContainerUser` with networking disabled. The builder copies the ZIP and the same native Rust test program into the stopped container. The test checks its identity before extracting the archive. No source or toolchain directories are mounted.
 
 ```powershell
 cargo +nightly-2026-08-15 run --locked --example package -- "$env:TEMP\crossfire-check" --clean

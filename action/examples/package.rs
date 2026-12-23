@@ -281,13 +281,30 @@ fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+const SERVER_CORE: &str = include_str!("../package/servercore.txt");
+
+#[cfg(any(windows, test))]
+fn server_core_image(pin: &str) -> Result<&str> {
+    let image = pin.trim();
+    let digest = image.strip_prefix("mcr.microsoft.com/windows/servercore@sha256:");
+    if !digest.is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        return Err("Expected a pinned Windows Server Core image".into());
+    }
+    Ok(image)
+}
+
 #[cfg(windows)]
 fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
     if base.is_some() {
         return Err("No image argument on Windows".into());
     }
     let probe = compile_probe(out)?;
-    let image = "mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee";
+    let image = server_core_image(SERVER_CORE)?;
     eprintln!("Pulling {image}");
     run(Command::new("docker").args(["pull", image]))?;
     eprintln!("Preparing Server Core filesystem");
@@ -366,6 +383,15 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn require_a_server_core_digest() {
+        let image = server_core_image(SERVER_CORE).unwrap();
+        assert!(server_core_image("mcr.microsoft.com/windows/servercore:latest").is_err());
+        assert!(server_core_image(&image[..image.len() - 1]).is_err());
+        assert!(server_core_image(&image.replace("servercore", "other")).is_err());
+        assert!(server_core_image(&format!("{image} extra")).is_err());
+    }
+
     #[test]
     fn both_complete_outputs_are_required() -> Result<()> {
         let mut outputs = expected()?;

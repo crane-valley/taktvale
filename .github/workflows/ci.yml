@@ -198,12 +198,30 @@ jobs:
       - name: Check native debug and release traces
         working-directory: action
         shell: pwsh
+        env:
+          CHECK_PACKAGE: ${{ needs.verify.outputs.package }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          # A cold Server Core pull can take longer than the time left after tests.
+          $pull = if ($env:CHECK_PACKAGE -ceq 'true') {
+            $image = (Get-Content -Raw -LiteralPath package/servercore.txt).Trim()
+            if ($image -cnotmatch '\Amcr\.microsoft\.com/windows/servercore@sha256:[0-9a-f]{64}\z') {
+              throw 'Expected a pinned Windows Server Core image'
+            }
+            Start-Job -ArgumentList $image -ScriptBlock {
+              param($image)
+              $ErrorActionPreference = 'Stop'
+              $PSNativeCommandUseErrorActionPreference = $true
+              docker pull --quiet $image
+            }
+          }
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
           if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
           cargo test --locked
           cargo test --locked --release
+          if ($null -ne $pull) {
+            Receive-Job -Job $pull -Wait -AutoRemoveJob -ErrorAction Stop
+          }
 
       - name: Install the Windows archive on clean Server Core
         if: needs.verify.outputs.package == 'true'
