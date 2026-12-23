@@ -63,8 +63,7 @@ pub(super) fn request(args: &[String], input: impl Read) -> Result<(u8, Value), 
         [op] if op == "outline" => Ok((0, outline::guide().map_err(Fault::new)?)),
         [op, rest @ ..] if op == "compose" && (rest.is_empty() || rest == ["project"]) => {
             let input = crate::read_input(input, outline::MAX_OUTLINE as u64)?;
-            let book = outline::compose(&input).map_err(project_fault)?;
-            let mut report = outline::preview(&book).map_err(Fault::new)?;
+            let (book, mut report) = outline::review(&input).map_err(project_fault)?;
             if report["ok"] != true {
                 return Ok((3, report));
             }

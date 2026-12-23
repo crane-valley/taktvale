@@ -300,7 +300,7 @@ const COMMANDS: &[Command] = &[
     ),
     command(
         "frontier campaign outline",
-        "Get branching and hand-built valley examples, their outline schema and the available terrain and encounter presets.",
+        "Get branching campaigns, custom valleys and named attacks, the outline schema and the available presets.",
         &[],
         &[],
     ),
@@ -669,6 +669,40 @@ pub fn tools() -> Vec<Value> {
     COMMANDS.iter().map(Command::tool).collect()
 }
 
+// Each tool is a separate JSON Schema document. A mission can also
+// appear under an existing local definition, for example in a comparison.
+fn share_weapons(schema: &mut Value) {
+    fn visit(node: &mut Value, definition: &mut Option<Value>) {
+        if let Some(pair) = node.pointer_mut("/properties/weapons/properties")
+            && let Some(light) = pair.get("light")
+            && light.is_object()
+            && pair.get("heavy") == Some(light)
+            && definition.as_ref().is_none_or(|prior| prior == light)
+        {
+            definition.get_or_insert_with(|| light.clone());
+            for name in ["light", "heavy"] {
+                pair[name] = json!({"$ref":"#/$defs/weapon"});
+            }
+        }
+        if let Value::Object(fields) = node {
+            for child in fields.values_mut() {
+                visit(child, definition);
+            }
+        } else if let Value::Array(items) = node {
+            for child in items {
+                visit(child, definition);
+            }
+        }
+    }
+    if schema.pointer("/$defs/weapon").is_none() {
+        let mut definition = None;
+        visit(schema, &mut definition);
+        if let Some(weapon) = definition {
+            schema["$defs"]["weapon"] = weapon;
+        }
+    }
+}
+
 impl Command {
     fn name(&self) -> String {
         format!("taktvale_{}", self.path.replace(' ', "_"))
@@ -685,6 +719,7 @@ impl Command {
                 schema["required"].as_array_mut().unwrap().push(json!(name));
             }
         }
+        share_weapons(&mut schema);
         json!({"name":self.name(),"description":self.description,"inputSchema":schema,
             "annotations":{"readOnlyHint":!matches!(self.path,"save"|"windup apply"),"openWorldHint":false}})
     }

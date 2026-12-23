@@ -261,3 +261,68 @@ fn reedglass_binds_its_towers_to_both_approaches() -> Result<()> {
     assert!(files::validate(&book, &displaced).is_err());
     Ok(())
 }
+
+#[test]
+fn a_guardian_shot_follows_one_sweep_and_the_player_it_actually_hits() -> Result<()> {
+    use crate::take::{AttackMoment, Event, Take};
+    use taktvale_action::frontier::{campaign::outline, crew::Recording};
+    use taktvale_action::hunt::Pattern;
+    let bytes = include_bytes!("../../examples/last-bell.json");
+    let scene = Scene::read(bytes)?;
+    let (book, report) = outline::review(outline::LAST_BELL).unwrap();
+    let run = Progress::new(&book)
+        .rehearse("rope,tide")
+        .map_err(anyhow::Error::msg)?;
+    let take = Take::from_recording(Recording::Placed(run.legs[1].save.clone()), true)?;
+    let at = |slot, kind, when| take.marks.at(Event::Guardian { slot, kind, when });
+    let fast = &report["trials"][1]["attacks"][2];
+    for (moment, column) in [
+        (AttackMoment::Cast, "first_cast"),
+        (AttackMoment::Active, "first_active"),
+        (AttackMoment::Hit, "first_hit"),
+    ] {
+        let observed = at(2, Pattern::Sweep, moment).unwrap();
+        assert_eq!(fast[column], observed);
+    }
+    assert_eq!(at(0, Pattern::Sweep, AttackMoment::Hit), None);
+    assert_eq!(at(7, Pattern::Crash, AttackMoment::Cast), None);
+    assert_eq!(take.marks.at(Event::Sweep), Some(1415));
+    let (wide, _) = crate::resolve_view(&take, &scene, "long-arc")?;
+    let (late, reel) = crate::resolve_view(&take, &scene, "reel")?;
+    assert_eq!((wide, late), (1428, 1754));
+    let subject = reel.subject.unwrap();
+    assert_eq!(subject.boundary, 1749);
+    let mut session = Progress::new(&book)
+        .rehearse("rope")
+        .map_err(anyhow::Error::msg)?
+        .progress
+        .start("tide")
+        .map_err(anyhow::Error::msg)?;
+    let mut target = None;
+    while session.game().state().tick < subject.boundary {
+        let commands = session.game().scripted();
+        let events = session.step(commands).map_err(anyhow::Error::msg)?;
+        if session.game().state().tick == subject.boundary {
+            target = events
+                .combat
+                .unwrap()
+                .strikes
+                .iter()
+                .find(|strike| strike.attacker == taktvale_action::hunt::ADVERSARY)
+                .map(|strike| strike.target);
+        }
+    }
+    assert_eq!(target, Some(subject.slot));
+    let mut raw: Value = serde_json::from_slice(bytes)?;
+    let camera = raw["shots"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == "backhand")
+        .unwrap();
+    camera["event"]["guardian"]["slot"] = json!(8);
+    assert!(Scene::read(&serde_json::to_vec(&raw)?).is_err());
+    let first = Take::from_recording(Recording::Placed(run.legs[0].save.clone()), true)?;
+    assert!(crate::resolve_view(&first, &scene, "backhand").is_err());
+    Ok(())
+}

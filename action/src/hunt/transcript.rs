@@ -1,6 +1,61 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+/// First observed boundaries and strike counts for a compiled move slot.
+/// The caller supplies the local clock so travel time stays in the shot list.
+#[derive(Copy, Clone, Debug, Default, Serialize)]
+pub struct AttackRecord {
+    pub casts_by_phase: [u32; MAX_SHIFTS + 1],
+    pub hits_by_seat: [u32; PLAYERS],
+    pub first_cast: Option<u32>,
+    pub first_active: Option<u32>,
+    pub first_hit: Option<u32>,
+    #[serde(skip)]
+    pub kind: Option<Pattern>,
+    #[serde(skip)]
+    pub first_target: Option<u8>,
+}
+
+#[derive(Debug, Default)]
+pub struct AttackLog {
+    slots: [AttackRecord; MAX_MOVES],
+}
+
+impl AttackLog {
+    pub fn get(&self, slot: usize) -> Option<&AttackRecord> {
+        self.slots.get(slot)
+    }
+
+    /// Call once after each combat input on the same recording.
+    pub fn observe(&mut self, boundary: u32, h: &Hunt, events: &Events) {
+        let state = h.state();
+        let Some(cast) = state.boss.cast else { return };
+        // The final pose can hold a cast during the victory pause.
+        if state.boss.hp == 0 && !events.defeat {
+            return;
+        }
+        let slot = cast.index as usize % h.script().boss.moves.len();
+        let row = &mut self.slots[slot];
+        let motion = h.pattern(cast.index);
+        row.kind = Some(motion.kind);
+        if state.tick == cast.start + 1 {
+            let phase = state.boss.rotation.map_or(0, |r| r.phase);
+            row.casts_by_phase[phase as usize] += 1;
+            row.first_cast.get_or_insert(boundary);
+        }
+        if state.tick == cast.start + u32::from(motion.windup) + 1 {
+            row.first_active.get_or_insert(boundary);
+        }
+        for hit in &events.strikes {
+            if hit.attacker == ADVERSARY && hit.target < PLAYERS as u8 {
+                row.hits_by_seat[hit.target as usize] += 1;
+                row.first_hit.get_or_insert(boundary);
+                row.first_target.get_or_insert(hit.target);
+            }
+        }
+    }
+}
+
 /// Bounded summary over every committed command, state and event.
 /// Timing and optional contact diagnostics stay outside the digest.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]

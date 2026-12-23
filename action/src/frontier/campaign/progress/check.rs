@@ -13,20 +13,42 @@ struct Trial {
 }
 
 impl Trial {
-    fn run(book: &Book, index: usize) -> Result<Self> {
+    fn run(book: &Book, index: usize, names: &[String]) -> Result<Self> {
         let c = &book.manifest.chapters[index];
         let mut game = Game::new(deployed(&book.templates[index], c, "0".repeat(64))?)?;
+        let mut attacks = crate::hunt::AttackLog::default();
+        if !names.is_empty() && names.len() != game.mission().boss.moves.len() {
+            return Err("bad_attack_labels");
+        }
         while !game.finished() {
-            game.step(game.scripted())?;
+            let step = game.step(game.scripted())?;
+            if !names.is_empty()
+                && let Some(combat) = &step.combat
+            {
+                attacks.observe(game.state().tick, game.hunt(), combat);
+            }
         }
         let state = game.state();
         let report = game.report();
         let returned = Supplies::from_camp(state.camp);
         let rewards = game.hunt().state().members.map(|hero| hero.rewards);
-        let description = json!({"id":c.id,"file":format!("mission-{}.json",c.id),
+        let mut description = json!({"id":c.id,"file":format!("mission-{}.json",c.id),
             "stage":state.stage,"ticks":state.tick,"progress":state.progress,"remaining":report["remaining"],
             "camp":state.camp,"hero_hp":game.hunt().state().members.map(|hero|hero.hp),
             "guardian_hp":report["hp"],"rewards":rewards,"state":report["state"],"trace":report["trace"]});
+        if !names.is_empty() {
+            let stats: Vec<_> = names
+                .iter()
+                .enumerate()
+                .map(|(slot, id)| {
+                    let mut row = json!(attacks.get(slot).unwrap());
+                    row["id"] = json!(id);
+                    row["slot"] = json!(slot);
+                    row
+                })
+                .collect();
+            description["attacks"] = json!(stats);
+        }
         Ok(Self {
             end: state.stage,
             ticks: state.tick,
@@ -46,6 +68,7 @@ struct Balance {
 
 struct Survey<'a> {
     book: &'a Book,
+    labels: &'a [Vec<String>],
     trials: Vec<Option<Trial>>,
     routes: Vec<Value>,
     completed: usize,
@@ -79,7 +102,11 @@ impl<'a> Survey<'a> {
                     "file":"campaign.json","pointer":format!("/chapters/{index}")})));
             } else {
                 if self.trials[index].is_none() {
-                    self.trials[index] = Some(Trial::run(self.book, index)?);
+                    self.trials[index] = Some(Trial::run(
+                        self.book,
+                        index,
+                        self.labels.get(index).map_or(&[], Vec::as_slice),
+                    )?);
                 }
                 let trial = self.trials[index].as_ref().unwrap();
                 if trial.end == Stage::Won {
@@ -106,7 +133,15 @@ impl<'a> Survey<'a> {
 
 impl Progress<'_> {
     pub fn check(&self) -> Result<Value> {
+        self.check_named(&[])
+    }
+
+    pub(in crate::frontier::campaign) fn check_named(
+        &self,
+        labels: &[Vec<String>],
+    ) -> Result<Value> {
         let mut survey = Survey {
+            labels,
             book: self.book,
             trials: (0..self.book.templates.len()).map(|_| None).collect(),
             routes: vec![],

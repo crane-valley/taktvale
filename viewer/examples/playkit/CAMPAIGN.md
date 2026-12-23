@@ -154,6 +154,13 @@ The starter stays independent of your installed campaign.
 
 ## Film a new attack cycle
 
+With a campaign book kit, use `taktvale-expedition book hunt Bell.json`
+to start with The Last Bell. The shared guardian has two sweeps with
+different timing. Run `taktvale-expedition book trial Bell.json Bell.tvb`.
+Pick a chapter from `trials` and an attack from its `attacks`. Pass a
+non-null `first_hit` to `shot` on the route that ends in that chapter.
+The number is a local boundary, measured from departure.
+
 In High Water, the final guardian saves its shockwave until phase one.
 Run the following in the kit directory using a fresh destination.
 

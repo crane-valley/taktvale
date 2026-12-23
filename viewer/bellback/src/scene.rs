@@ -23,10 +23,14 @@ pub struct Subject {
 impl Subject {
     fn at(marks: &Marks, event: Event) -> Option<Self> {
         if event.fighter() {
-            let (_, slot) = marks.subjects.iter().find(|(kind, _)| *kind == event)?;
+            let slot = if let Event::Guardian { slot, .. } = event {
+                marks.guardian.get(usize::from(slot))?.first_target?
+            } else {
+                marks.subjects.iter().find(|(kind, _)| *kind == event)?.1
+            };
             return Some(Self {
                 boundary: marks.at(event)?,
-                slot: *slot,
+                slot,
                 site: None,
             });
         }
@@ -316,6 +320,12 @@ impl Scene {
         let mut names = BTreeSet::new();
         for shot in &mut scene.shots {
             shot.bind(&scene.landmarks)?;
+            if let Event::Guardian { slot, .. } = shot.event {
+                ensure!(
+                    usize::from(slot) < taktvale_action::hunt::MAX_MOVES,
+                    "Guardian shot slot is out of range"
+                );
+            }
             ensure!(
                 (1..=28).contains(&shot.id.len())
                     && shot.id.as_bytes()[0].is_ascii_lowercase()

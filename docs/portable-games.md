@@ -47,6 +47,12 @@ keep and study a defeat use [book trial](../formats/expedition/CAMPAIGN.md#test-
 A successful build exits 0. Success covers the guide's inputs. People
 can still lose.
 
+For [The Last Bell](encounter-authoring.md), start with
+`book hunt Bell.json` and supply the [matching scene](../viewer/bellback/examples/last-bell.json).
+When building directly from an outline, read `trials[].attacks` for the
+first observed cast, active sample and hit of each named move. Building
+an expanded project produces the same game but no authoring labels.
+
 ## Play and resume
 
 For your own trusted local game, drop the file onto

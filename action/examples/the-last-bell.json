@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "catalog": "51741b305625a5ed447771bc80f877dcd49c5b9cfd64a1c41624ba4f3d54a290",
+  "title": "The Last Bell",
+  "encounters": [
+    {
+      "id": "bronze-tide", "base": "crown", "approach": 42, "pace": 129,
+      "moves": [
+        {"id": "toll", "kind": "crash", "windup": 66, "recovery": 42, "damage": 28},
+        {"id": "long-arc", "kind": "sweep", "windup": 72, "active": 38, "reach_cm": 435, "damage": 25},
+        {"id": "backhand", "kind": "sweep", "windup": 21, "active": 17, "recovery": 25, "reach_cm": 300, "damage": 13},
+        {"id": "echo", "kind": "ripple", "windup": 42, "recovery": 32, "radius_cm": 54, "damage": 18}
+      ],
+      "phases": {
+        "opening": ["toll", "long-arc"],
+        "shifts": [
+          {"at_hp": 1240, "cycle": ["echo", "backhand"]},
+          {"at_hp": 640, "cycle": ["backhand", "long-arc", "toll"]}
+        ]
+      },
+      "light": {
+        "windup": 9, "damage": 14, "cost": 11, "radius_cm": 60,
+        "path_cm": [[1,-120,88,142],[1,-83,104,184],[1,-43,119,219],[1,0,129,234],
+                    [1,48,125,210],[1,96,114,181],[1,138,98,135]]
+      },
+      "heavy": {"windup": 27, "damage": 23, "cost": 34}
+    }
+  ],
+  "chapters": [
+    {
+      "id": "rope", "title": "Find the broken bell rope",
+      "map": "spark", "health": 460,
+      "bounty": {"timber": 2, "stone": 2, "berries": 1},
+      "next": ["tide", "kiln"]
+    },
+    {
+      "id": "tide", "title": "Ring the tide bell",
+      "map": "ford", "encounter": "bronze-tide", "health": 1770, "travel_ticks": 660,
+      "pack": {"timber": 2, "stone": 0, "berries": 1},
+      "next": []
+    },
+    {
+      "id": "kiln", "title": "Wake the bronze foundry",
+      "map": "quarry", "encounter": "bronze-tide", "health": 2140, "travel_ticks": 920,
+      "pack": {"timber": 0, "stone": 2, "berries": 1},
+      "next": []
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "format": 1,
+  "expedition": true,
+  "size": [1280, 720],
+  "fps": 30,
+  "samples": 4,
+  "shadow_size": 2048,
+  "seat": 0,
+  "indicators": true,
+  "leaves": 108,
+  "sparks": 86,
+  "pickup": {"approach_m": 2.45, "crouch_m": 0.24, "lift_ticks": 13, "stow_ticks": 16},
+  "camera": {"focus": "pair", "azimuth": 34, "elevation": 16, "distance": 10.65, "height": 1.72, "fov": 49},
+  "lighting": {
+    "toward_sun": [0.43, 0.4, 0.71],
+    "sunlight": [3.06, 2.12, 1.48],
+    "sky": [0.34, 0.48, 0.77],
+    "ground": [0.24, 0.12, 0.076],
+    "mist": [0.45, 0.44, 0.57],
+    "density": 0.000147
+  },
+  "shots": [
+    {
+      "id": "trailhead",
+      "event": "departure",
+      "shift": 0,
+      "camera": {"focus": "player", "azimuth": -45, "elevation": 4, "distance": 18, "height": 3, "fov": 58}
+    },
+    {
+      "id": "smithy",
+      "event": "forge",
+      "shift": 0,
+      "camera": {"focus": "event", "azimuth": -34, "elevation": 13, "distance": 9.8, "height": 1.78, "fov": 45}
+    },
+    {
+      "id": "hearth",
+      "event": "fire",
+      "shift": 18,
+      "camera": {"focus": "event", "azimuth": 67, "elevation": 10, "distance": 7.45, "height": 1.4, "fov": 51}
+    },
+    {
+      "id": "gate",
+      "event": "entry",
+      "shift": -143,
+      "camera": {"focus": "pair", "azimuth": 71, "elevation": 10, "distance": 11.5, "height": 1.64, "fov": 45}
+    },
+    {
+      "id": "first-hit",
+      "event": "contact",
+      "shift": 0,
+      "camera": {"focus": "pair", "azimuth": 32, "elevation": 14, "distance": 10.9, "height": 2.2, "fov": 45}
+    },
+    {
+      "id": "last-stand",
+      "event": "defeat",
+      "shift": 26,
+      "camera": {"focus": "pair", "azimuth": 22, "elevation": 9, "distance": 11.7, "height": 1.96, "fov": 45}
+    },
+    {
+      "id": "home",
+      "event": "delivery",
+      "shift": -15,
+      "camera": {"focus": "event", "azimuth": -81, "elevation": 12, "distance": 9.2, "height": 1.72, "fov": 48}
+    },
+    {
+      "id": "first-toll",
+      "event": {"guardian": {"slot": 0, "kind": "crash", "when": "active"}},
+      "shift": 0,
+      "camera": {"focus": "pair", "azimuth": 56, "elevation": 7, "distance": 10.9, "height": 1.88, "fov": 45}
+    },
+    {
+      "id": "wide-warning",
+      "event": {"guardian": {"slot": 1, "kind": "sweep", "when": "cast"}},
+      "shift": 22,
+      "camera": {"focus": "pair", "azimuth": 24, "elevation": 8, "distance": 10.9, "height": 2.05, "fov": 46}
+    },
+    {
+      "id": "long-arc",
+      "event": {"guardian": {"slot": 1, "kind": "sweep", "when": "hit"}},
+      "shift": 0,
+      "camera": {"focus": "event", "azimuth": 36, "elevation": 15, "distance": 9.3, "height": 1.62, "fov": 49}
+    },
+    {
+      "id": "first-echo",
+      "event": {"guardian": {"slot": 3, "kind": "ripple", "when": "active"}},
+      "shift": 9,
+      "camera": {"focus": "pair", "azimuth": -40, "elevation": 18, "distance": 12.5, "height": 1.8, "fov": 46}
+    },
+    {
+      "id": "quick-warning",
+      "event": {"guardian": {"slot": 2, "kind": "sweep", "when": "cast"}},
+      "shift": 8,
+      "camera": {"focus": "pair", "azimuth": 24, "elevation": 8, "distance": 10.9, "height": 2.05, "fov": 46}
+    },
+    {
+      "id": "backhand",
+      "event": {"guardian": {"slot": 2, "kind": "sweep", "when": "hit"}},
+      "shift": 0,
+      "camera": {"focus": "event", "azimuth": 36, "elevation": 15, "distance": 9.3, "height": 1.62, "fov": 49}
+    },
+    {
+      "id": "reel",
+      "event": {"guardian": {"slot": 2, "kind": "sweep", "when": "hit"}},
+      "shift": 5,
+      "camera": {"focus": "event", "azimuth": -18, "elevation": 8, "distance": 5.4, "height": 1.2, "fov": 42}
+    },
+    {
+      "id": "final-peal",
+      "event": "phase_two",
+      "shift": 14,
+      "camera": {"focus": "pair", "azimuth": 18, "elevation": 8, "distance": 10, "height": 1.7, "fov": 43}
+    }
+  ],
+  "impact": {"hitstop_ticks": 3, "mantle_percent": 0, "plume_percent": 100, "dust_percent": 100},
+  "dynamics": {"impulse_percent": 100, "wind_percent": 100},
+  "fighter_motion": {"attack_percent": 100, "reaction_percent": 100}
+}

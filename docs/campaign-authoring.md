@@ -56,11 +56,12 @@ A new catalog calls for reviewing its presets and repeating the survey.
   world seed. Neither option rewrites the authored sites.
 - `encounter` defaults to the map. It selects the guardian, weapons and
   rules. The longer of the two tick budgets applies. Set `health` to
-  override the guardian's starting HP. An optional `shift` enables
+  override the guardian's starting HP. For a [custom guardian](encounter-authoring.md)
+  use a named entry from `encounters`. For a catalog encounter, `shift` enables
   [phase rules](guardian-phases.md). Set `at_hp` between 1 and starting
   HP minus one. Give `cycle` one to sixteen attacks by name. The opening
   follows the encounter's move order. The change takes effect at attack
-  selection. Further phases can be edited in the expanded project.
+  selection. Use a custom guardian or the expanded project for more phases.
 - `first_tick` defaults to `"0"`. Each `travel_ticks` defaults to zero
   and must be zero at the start. The party pays `fare` and withdraws its
   `pack` from the shared `depot` before departure. A delivery brings
