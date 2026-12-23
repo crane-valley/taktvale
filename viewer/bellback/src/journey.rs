@@ -271,7 +271,7 @@ impl<'a> Trip<'a> {
         lens: Lens,
         mode: Mode,
         indicators: bool,
-        gathering: Option<(&pickup::Pickups, pickup::Style)>,
+        travelers: Option<pickup::Travelers<'_>>,
     ) -> Result<Vec<pickup::Gesture>> {
         let mut gestures = Vec::new();
         let focus = self.feet();
@@ -309,11 +309,12 @@ impl<'a> Trip<'a> {
                 View::sample(self.game.wildlife(), self.slot as u8).map_err(anyhow::Error::msg)?;
             let seconds = self.game.wildlife().tick() as f32 / 60.;
             let player = self.slot as u64 + 1;
-            if let Some((history, style)) = gathering {
-                style.check()?;
+            if let Some(players) = travelers {
+                if let Some(s) = players.style {
+                    s.check()?;
+                }
                 let mut motion = pickup::Performance {
-                    style,
-                    history,
+                    players,
                     lens,
                     gestures: &mut gestures,
                 };
@@ -331,7 +332,7 @@ impl<'a> Trip<'a> {
             }
             ensure!(!m.draws.is_empty(), "Missing the selected traveler");
         }
-        if gathering.is_some() {
+        if travelers.is_some_and(|players| players.style.is_some()) {
             self.place_sites(m, focus, indicators, pickup::stack);
         } else {
             self.sites(m, focus, indicators);
@@ -340,6 +341,11 @@ impl<'a> Trip<'a> {
             let d = |p: V| (p - focus).length();
             d(a.at).total_cmp(&d(b.at))
         });
+        if !self.fighting()
+            && let Some(players) = travelers
+        {
+            players.history.afterglow(self, m, focus);
+        }
         Ok(gestures)
     }
 }

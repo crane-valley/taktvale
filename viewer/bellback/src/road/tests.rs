@@ -41,12 +41,7 @@ fn a_held_expedition_rejoins_the_same_world_and_completed_route() -> Result<()> 
     assert_eq!(baseline.boundary(), 1000);
     let mut scene = Scene::read(include_bytes!("../../examples/trail.json"))?;
     scene.dynamics = Scene::read(crate::scene::DEFAULT.as_bytes())?.dynamics;
-    let game = crate::Session {
-        scene,
-        take,
-        book: crate::Book::new()?,
-        weather: crate::Weather::read("breeze")?,
-    };
+    let game = crate::Session::new(take, scene, crate::Weather::read("breeze")?)?;
     let (_, resumed) = held.departure_with(|take| game.playback(take))?;
     assert_eq!(resumed.stamp(), baseline.stamp());
     let physics = resumed.physics.as_ref().unwrap().report();
@@ -209,12 +204,7 @@ fn low_tide_binds_before_play_and_preserves_the_journal() -> Result<()> {
     assert!(files::load(&dir, &moved).is_err());
     let (book, _) = files::load(&dir, &scene.landmarks)?;
     let road = Road::new(Progress::new(&book));
-    let mut session = crate::Session {
-        take: road.ticket()?,
-        scene,
-        book: crate::Book::new()?,
-        weather: crate::Weather::read("breeze")?,
-    };
+    let mut session = crate::Session::new(road.ticket()?, scene, crate::Weather::read("breeze")?)?;
     let (_, playback) = road.departure_with(|take| session.playback(take))?;
     let (_, camera) = session.camera("trailhead")?;
     let capture = |session: &crate::Session| -> Result<Value> {

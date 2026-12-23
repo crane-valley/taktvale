@@ -1,4 +1,5 @@
 //! Reconstruct small world-space details at any boundary, including reverse seeks.
+mod hearth;
 use std::f32::consts::TAU;
 use taktvale_bellback::{
     journey::Trip,
@@ -18,17 +19,26 @@ pub fn paint(
     sparks: u16,
     trip: Option<&Trip<'_>>,
 ) {
+    let road = trip.filter(|t| !t.fighting());
+    if road.is_some() {
+        for puff in &mut mesh.puffs {
+            puff.center = puff.center + air.velocity(puff.center) * puff.width * 0.19;
+        }
+    }
     for i in 0..mesh.sources.len() {
         let hit = mesh.sources[i];
         if hit.kind.hit() && sparks > 0 {
             burst(mesh, air, hit, sparks);
+        } else if road.is_some()
+            && matches!(hit.kind, Trigger::Hearth | Trigger::Forge | Trigger::Steam)
+        {
+            hearth::paint(mesh, air, hit, sparks.min(36));
         } else if Trigger::Fire.accepts(hit.kind) {
             fire(mesh, air, hit, sparks.min(36));
         }
     }
     let mut rng = Noise::seed(0x9d9e_bbc1);
     let now = boundary as f32 / 60.;
-    let road = trip.filter(|t| !t.fighting());
     for _ in 0..leaves {
         let period = rng.between(5., 11.);
         let fall = (now / period + rng.next()).fract();

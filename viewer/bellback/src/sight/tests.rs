@@ -136,7 +136,7 @@ fn repeated_composition_checks_preserve_the_save_and_round_trip_the_orbit() -> R
 
 #[test]
 fn cedar_shot_keeps_the_party_and_both_structures_clear() -> Result<()> {
-    use crate::{Book, Scene, Take, Weather};
+    use crate::{Scene, Take, Weather};
     use taktvale_action::frontier::{Journal, Mission};
     let source: Value =
         serde_json::from_slice(include_bytes!("../../examples/low-tide/campaign.json"))?;
@@ -148,12 +148,11 @@ fn cedar_shot_keeps_the_party_and_both_structures_clear() -> Result<()> {
         .unwrap();
     let m = Mission::read(&serde_json::to_vec(&chapter["mission"])?).map_err(anyhow::Error::msg)?;
     let trip = Journal::new(m).map_err(anyhow::Error::msg)?;
-    let game = Session {
-        scene: Scene::read(include_bytes!("../../examples/low-tide/scene.json"))?,
-        weather: Weather::read("gale")?,
-        take: Take::scan(trip.save(), true)?,
-        book: Book::new()?,
-    };
+    let game = Session::new(
+        Take::scan(trip.save(), true)?,
+        Scene::read(include_bytes!("../../examples/low-tide/scene.json"))?,
+        Weather::read("gale")?,
+    )?;
     let (t, camera) = game.camera("mill")?;
     let mut play = Playback::new(&game.take)?;
     play.seek(&game.take, t)?;

@@ -81,6 +81,19 @@ struct Image {
 }
 
 impl Session {
+    fn new(take: Take, scene: Scene, weather: Weather) -> Result<Self> {
+        let mut book = Book::new()?;
+        if scene.expedition {
+            book.add_with(include_bytes!("../../art/emberford.tvr"), |_| {})?;
+        }
+        Ok(Self {
+            take,
+            scene,
+            weather,
+            book,
+        })
+    }
+
     fn playback(&self, take: &Take) -> Result<Playback> {
         let mut play = Playback::new(take)?;
         if let Some(settings) = self.scene.dynamics {
@@ -202,7 +215,11 @@ impl Session {
                 lens,
                 mode,
                 indicators,
-                self.scene.pickup.map(|style| (&playback.pickups, style)),
+                Some(taktvale_bellback::journey::pickup::Travelers {
+                    history: &playback.pickups,
+                    style: self.scene.pickup,
+                    sparks: self.scene.sparks,
+                }),
             )?;
         }
         let simulated = playback.physics.as_ref().filter(|_| focus.is_none());
@@ -224,7 +241,7 @@ impl Session {
             sim.dress(&mut models.draws)?;
         }
         let scene_vertices = models.count();
-        let particles = impact.map_or_else(Vec::new, |style| {
+        let mut particles = impact.map_or_else(Vec::new, |style| {
             playback.impact.paint(
                 style,
                 &mut models,
@@ -258,6 +275,9 @@ impl Session {
                 self.scene.sparks,
                 trip.as_ref(),
             );
+            if focus.is_some() && !models.puffs.is_empty() {
+                particles = taktvale_bellback::mesh::billboards(&mut models.puffs, lens);
+            }
         }
         let batch = self.book.batch(&models, &wind)?;
         Ok(Image {
@@ -554,12 +574,7 @@ fn run(args: &[String]) -> Result<Value> {
         }
         #[cfg(all(windows, target_arch = "x86_64"))]
         {
-            let game = Session {
-                take,
-                scene,
-                weather,
-                book: Book::new()?,
-            };
+            let game = Session::new(take, scene, weather)?;
             return display::clip::write(&game, &plan, Path::new(&args[1]));
         }
         #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -590,25 +605,12 @@ fn run(args: &[String]) -> Result<Value> {
         {
             let mut scene = scene;
             scene.seat = job.seat();
-            return display::window::party(
-                &Session {
-                    take,
-                    scene,
-                    weather,
-                    book: Book::new()?,
-                },
-                job,
-            );
+            return display::window::party(&Session::new(take, scene, weather)?, job);
         }
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         bail!("Use --guide or --orders for a headless party");
     }
-    let game = Session {
-        take,
-        scene,
-        weather,
-        book: Book::new()?,
-    };
+    let game = Session::new(take, scene, weather)?;
     if op == "plan" {
         let mut plan = game.plan();
         if let Some(info) = draft {

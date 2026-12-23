@@ -95,12 +95,7 @@ fn verified(take: &Take, bytes: &[u8], result: &Value) -> Result<Option<Stage>> 
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn play(take: Take, mut scene: Scene, job: Job) -> Result<(Take, Value)> {
     scene.seat = job.seat();
-    let session = crate::Session {
-        take,
-        scene,
-        weather: crate::Weather::read("breeze")?,
-        book: crate::Book::new()?,
-    };
+    let session = crate::Session::new(take, scene, crate::Weather::read("breeze")?)?;
     let result = crate::display::window::party(&session, job)?;
     Ok((session.take, result))
 }

@@ -23,6 +23,7 @@ taktvale-3d study warden my-study
 taktvale-art inspect viewer/art/bellback.tvr
 taktvale-3d study bellback guardian-study
 taktvale-art inspect viewer/art/crossing.tvr
+taktvale-art inspect viewer/art/emberford.tvr
 ```
 
 Use the binaries in the release directory. For an art rebuild, choose
@@ -114,6 +115,24 @@ follow the head as it turns. Cloth movement and the jaw are procedural
 and use the display tick. No model data is sent to other players.
 The studio uses four fixed examples for inspecting changes. Use an
 encounter capture for the state of a particular attack.
+
+## Emberford
+
+The native expedition player uses the [courier kit](../viewer/art/emberford.tvr)
+on the trail. Run `taktvale-art draft emberford scratch/emberford.json`
+and follow the Blender and pack steps above with the same basename.
+The [draft](../viewer/src/art/emberford.rs) faces negative Z. The kit has
+12 parts, 13,205 unique vertices and 19,442 triangles across all four
+crests. The packed file occupies 328,328 bytes. A traveler also uses the
+warden's tunic, mantle and articulated limbs.
+
+The fox ears, hare ears, antlers and butterfly wings each use a mirrored
+pair of the same part. The face, eyes, hat, chimes, satchel, lantern
+and mallet have separate pivots. The pack includes a sheathed blade. The
+[trail scene](../viewer/bellback/examples/trail.json) exercises the
+attachments during travel and camp work. Use the [expedition
+player](bellback-stage.md#follow-the-travelers) for captures. Entering
+the court selects the battle rig.
 
 ## Timber Crossing
 

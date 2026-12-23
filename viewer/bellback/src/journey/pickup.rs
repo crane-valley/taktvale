@@ -1,11 +1,15 @@
-//! Pose the free hand from the current objective and confirmed pickups.
+//! Rebuild the couriers' movement, work and carried items from accepted inputs.
+mod costume;
+mod motion;
+mod steps;
+mod touches;
 mod wood;
 use super::*;
 
 pub(super) fn stack(m: &mut Mesh, base: V) {
     wood::bundle(m, base + Y * 0.223, Z, 1.);
 }
-use crate::actors::{self, Reach, Walker};
+use crate::actors::{self, Walker};
 use serde::{Deserialize, Serialize};
 use taktvale_action::frontier::{Effect, Events};
 
@@ -39,31 +43,50 @@ struct Contact {
 }
 
 #[derive(Default)]
-pub struct Pickups([Option<Contact>; 4]);
+pub struct Pickups {
+    parcels: [Option<Contact>; 4],
+    work: [Option<Contact>; 4],
+    steps: [steps::Step; 4],
+}
 
 impl Pickups {
     pub fn advance(&mut self, game: &Game, events: &Events) {
         let state = game.state();
-        if !matches!(state.stage, Stage::Explore | Stage::Return) {
+        if state.stage == Stage::Encounter {
             *self = Self::default();
             return;
         }
+        for (slot, step) in self.steps.iter_mut().enumerate() {
+            step.advance(game, slot);
+        }
+        if !matches!(state.stage, Stage::Explore | Stage::Return) {
+            return;
+        }
         for receipt in &events.actions {
-            if let (Effect::Gathered, Some(site)) = (receipt.effect, receipt.site) {
-                let slot = receipt.slot as usize;
-                if slot >= self.0.len()
-                    || !game.mission().land.sites.get(site).is_some_and(|p| {
-                        matches!(p.kind, Kind::Timber | Kind::Berries | Kind::Stone)
-                    })
-                {
-                    continue;
+            let slot = receipt.slot as usize;
+            let Some(site) = receipt.site else { continue };
+            let Some(person) = state.team.get(slot) else {
+                continue;
+            };
+            let Some(resource) = game.mission().land.sites.get(site) else {
+                continue;
+            };
+            let confirmed = Some(Contact {
+                site,
+                boundary: state.tick,
+                at: person.at,
+            });
+            match (receipt.effect, resource.kind) {
+                (Effect::Gathered, Kind::Timber | Kind::Stone | Kind::Berries) => {
+                    self.parcels[slot] = confirmed
                 }
-                self.0[slot] = Some(Contact {
-                    site,
-                    boundary: state.tick,
-                    at: state.team[slot].at,
-                });
+                (Effect::Forged, Kind::Forge) | (Effect::Built, Kind::Hearth) => {
+                    self.parcels[slot] = None;
+                    self.work[slot] = confirmed
+                }
+                _ => continue,
             }
+            self.steps[slot].face(resource.at);
         }
     }
 }
@@ -110,7 +133,7 @@ impl Pickups {
         if !matches!(state.stage, Stage::Explore | Stage::Return) {
             return None;
         }
-        if let Some(contact) = self.0[slot]
+        if let Some(contact) = self.parcels[slot]
             && contact.site < game.mission().land.sites.len()
             && let Some(age) = state.tick.checked_sub(contact.boundary)
             && age < style.lift_ticks + style.stow_ticks
@@ -155,9 +178,15 @@ impl Pickups {
     }
 }
 
-pub(super) struct Performance<'a> {
-    pub style: Style,
+#[derive(Clone, Copy)]
+pub struct Travelers<'a> {
+    pub style: Option<Style>,
     pub history: &'a Pickups,
+    pub sparks: u16,
+}
+
+pub(super) struct Performance<'a> {
+    pub players: Travelers<'a>,
     pub lens: Lens,
     pub gestures: &'a mut Vec<Gesture>,
 }
@@ -167,52 +196,60 @@ impl Performance<'_> {
         let Some(slot) = (1..=4).contains(&id).then(|| (id - 1) as usize) else {
             return actors::traveller(model, pose);
         };
-        let Some(a) = self.history.action(trip, slot, self.style) else {
-            return actors::traveller(model, pose);
+        let Travelers {
+            history,
+            style,
+            sparks,
+        } = self.players;
+        let step = &history.steps[slot];
+        let action = style.and_then(|s| history.action(trip, slot, s));
+        let task = motion::Task::new(trip, history, slot, action.as_ref(), style, pose);
+        let courier = motion::Courier {
+            trip,
+            step,
+            slot,
+            task,
+        };
+        let hands = courier.pose(model, pose);
+        if trip.at() > 0 {
+            touches::footfalls(trip, model, step, slot);
+        }
+        if let Some(c) = history.work[slot] {
+            touches::work(trip, model, c, sparks);
+        }
+        let Some(a) = action else {
+            return;
         };
         let site = &trip.game().mission().land.sites[a.contact.site];
-        let target = trip.chart.cell(site.at);
-        let start = trip.chart.feet(a.contact.at);
-        let delta = target - start;
-        let lean = a.weight * (1. - a.lift);
-        let mut yaw = pose.yaw;
-        if delta.0.abs() + delta.2.abs() > 0.04 {
-            let turn = (-delta.0).atan2(-delta.2) - yaw;
-            yaw += turn.sin().atan2(turn.cos()) * lean;
-        }
-        let front = (-Z).offset(yaw);
-        let left = -X.offset(yaw);
-        let height = match site.kind {
-            Kind::Timber => 0.68,
-            Kind::Stone => 0.83,
-            _ => 0.94,
-        };
-        let work = Walker {
-            feet: pose.feet,
-            time: pose.time,
-            yaw,
-            stride: pose.stride,
-            air: pose.air,
-            cloak: pose.cloak,
-            swing: pose.swing,
-            blade_tip: pose.blade_tip,
-            lower: self.style.crouch_m * lean,
-        };
-        let floor =
-            pose.feet + Y * (height + delta.1.clamp(-0.18, 0.18)) + front * 0.82 + left * 0.14;
-        let carry = pose.feet + Y * 1.18 + front * 0.29 + left * 0.42;
-        let hip = pose.feet + Y * 0.82 - front * 0.07 + left * 0.36;
-        let hand = Reach {
-            toward: floor.blend(carry, a.lift).blend(hip, a.stow),
-            weight: a.weight,
-            lean: 0.32 * lean,
-        };
-        let glove = actors::pose_traveller(model, &work, Some(&hand));
-        let item = a.contact_age.and_then(|_| {
-            let center = glove + Y * 0.095 + front * 0.066;
+        let glove = hands[0];
+        let item = a.contact_age.and_then(|age| {
+            let near = if site.kind == Kind::Timber {
+                glove.blend(hands[1], 0.5)
+            } else {
+                glove
+            };
             let scale = 1. - ease((a.stow - 0.36) / 0.64);
+            let grip = near + Y * (0.066 * scale);
             if scale > 0.05 {
-                parcel(model, site.kind, center, front, left, scale);
+                let front = (-Z).offset(task.yaw);
+                let left = -X.offset(task.yaw);
+                let center = if site.kind == Kind::Timber {
+                    // Begin from the exact ground bundle on the receipt tick.
+                    let u = ease((age as f32 / 7.).max(a.lift));
+                    let start = trip.chart.cell(site.at) + Y * 0.223;
+                    let p = start.blend(grip, u);
+                    let axis = left + front * 0.052;
+                    let end = if axis.2 < 0. { -axis } else { axis };
+                    wood::bundle(model, p, Z.blend(end, u), (1. - 0.61 * u) * scale);
+                    p
+                } else {
+                    let u = ease((age as f32 / 6.).max(a.lift));
+                    let start = trip.chart.cell(site.at) + Y * 0.69;
+                    let p = start.blend(grip, u) + Y * (0.12 * (1. - u) * u);
+                    parcel(model, site.kind, p, front, left, (1.5 - 0.5 * u) * scale);
+                    p
+                };
+                touches::reward(model, site.kind, center, age, scale, sparks);
                 Some(center.array())
             } else {
                 None
@@ -234,7 +271,6 @@ impl Performance<'_> {
 
 fn parcel(m: &mut Mesh, kind: Kind, p: V, front: V, left: V, s: f32) {
     match kind {
-        Kind::Timber => wood::bundle(m, p, left + Y * 0.19 + front * 0.35, 0.295 * s),
         Kind::Stone => {
             for side in [-1., 1.] {
                 let a = p + left * (0.047 * s * side);
@@ -263,5 +299,32 @@ fn parcel(m: &mut Mesh, kind: Kind, p: V, front: V, left: V, s: f32) {
             );
         }
         _ => {}
+    }
+}
+
+impl Pickups {
+    // The stage can illuminate one local light. Fade back to the selected
+    // permanent lamp rather than displacing it until the last spark dies.
+    pub(super) fn afterglow(&self, trip: &Trip<'_>, m: &mut Mesh, focus: V) {
+        for strike in self.work.iter().flatten() {
+            let ticks = trip.at().saturating_sub(strike.boundary);
+            if ticks >= 24 {
+                continue;
+            }
+            let Some(site) = trip.game().mission().land.sites.get(strike.site) else {
+                continue;
+            };
+            if site.kind != Kind::Forge {
+                continue;
+            }
+            let p = trip.chart.cell(site.at) + Y * 0.97;
+            let pulse = ease((6. - (p - focus).length()) / 3.) * (1. - ticks as f32 / 24.).powi(2);
+            if let Some(light) = m.lights.first_mut() {
+                light.at = light.at.blend(p, pulse);
+                light.tint = light.tint.blend(V::rgb(0xff964c), pulse);
+                light.radius += (2.86 - light.radius) * pulse;
+                light.intensity += (2.42 - light.intensity) * pulse;
+            }
+        }
     }
 }

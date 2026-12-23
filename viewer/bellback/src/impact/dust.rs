@@ -3,19 +3,10 @@ use super::{Landing, Lens, Mesh, V, Volume, Y};
 use std::f32::consts::TAU;
 use taktvale_bellback::{
     math::X,
-    mesh::{Noise, PATH},
+    mesh::{Noise, PATH, Puff, billboards},
 };
 
 pub(super) const LIFE: u32 = 26;
-
-struct Puff {
-    center: V,
-    width: f32,
-    height: f32,
-    tint: V,
-    opacity: f32,
-    phase: f32,
-}
 
 pub(super) fn paint(
     mesh: &mut Mesh,
@@ -28,24 +19,7 @@ pub(super) fn paint(
     for landing in landings {
         emit(mesh, wind, landing, amount, &mut puffs);
     }
-    let depth = |p: &Puff| lens.forward.dot(p.center - lens.eye);
-    puffs.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
-    let mut stream = Mesh::default();
-    stream.data.reserve(puffs.len() * 6 * 40);
-    for puff in puffs {
-        for (x, y) in [
-            (-1., -1.),
-            (-1., 1.),
-            (1., -1.),
-            (1., -1.),
-            (-1., 1.),
-            (1., 1.),
-        ] {
-            let p = puff.center + lens.right * (puff.width * x) + lens.up * (puff.height * y);
-            stream.vertex(p, V(x, y, puff.phase), puff.tint, puff.opacity);
-        }
-    }
-    stream.data
+    billboards(&mut puffs, lens)
 }
 
 fn emit(mesh: &mut Mesh, wind: &Volume, landing: Landing, amount: f32, puffs: &mut Vec<Puff>) {

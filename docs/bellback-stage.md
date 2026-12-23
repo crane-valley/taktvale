@@ -162,19 +162,38 @@ block travel. The solar map tracks the party in whole texels and the
 closest local emitter supplies the stage light. A different camera may
 still need a new angle for scenery or other party members.
 
+## Follow the travelers
+
+On the trail, identify each [traveler](character-art.md#emberford) by
+the silhouette of their hat. In seat order the crests are a fox, a
+hare, a stag and a butterfly. The lantern hangs from the pack. The
+mantle, hair and hat ornaments follow the traveler's turns and footfalls.
+Stride advances with distance traveled. Each planted boot keeps its
+contact point as the body moves past it. Dust and loose leaves drift
+away from the footprint.
+
+The `smithy` shot follows the forge. A traveler approaching the forge
+can raise a mallet. A successful forge action brings it down with a
+flash and sparks. At the `hearth`, the fire catches and the pot starts to
+steam. Leave a traveler standing close to the lit fire to see them
+warm their hands. The fire, smoke and steam follow the scene wind.
+These details use the recorded turns and the selected wind preset.
+Pausing or seeking needs no particle history from the GPU. Entering
+the court switches to the encounter poses and effects.
+
 ## Animate a pickup
 
-The trail scene gives each traveler a free hand for gathering. A traveler
-leans toward an available resource on their route as they approach it.
-The hand closes on a small bundle of timber, pieces of stone or berries
-only after a successful pickup. A second traveler who loses a claim to
-the same site does not receive a duplicate. The arm reaches toward the
-work site while keeping the glove within reach of the shoulder. The
-blade stays in the other hand.
+The blade stays in its sheath on the trail. A traveler leans toward
+the next available resource. A successful pickup transfers the timber
+bundle into both hands, or a piece of ore or fruit into one hand.
+A second traveler who loses a claim to the same site receives no
+duplicate. The elbow bends to keep the glove within reach of the
+shoulder.
 
 Edit the optional `pickup` object in the expedition scene to change the
-timing. Omit it for the earlier walk and the original timber model.
-The court scene does not accept pickup settings.
+timing. Omit it to keep the original timber model and skip the gathering
+gesture. Travel and camp animations remain active. The court scene does
+not accept pickup settings.
 
 | Field | Unit | Range | Trail value |
 | --- | --- | --- | --- |
@@ -204,8 +223,8 @@ again by 166. More than one seat can gather in the same tick.
 
 Only the current objective and receipts from completed turns drive the
 motion. Replaying a prefix reconstructs it for live play, a joined
-session or a photograph. A new pickup on the same seat supersedes
-the previous one. The pose and parcel are visual feedback. Editing
+session or a photograph. Gathering, forging or building a fire supersedes the
+previous pickup on that seat. The pose and parcel are visual feedback. Editing
 them leaves movement, collection range, inventory and the journal intact.
 
 ## Follow a fighter through a hit
@@ -788,7 +807,7 @@ The version 1 document has a 16 KiB ceiling. Unknown keys are errors.
 | `samples`, `shadow_size` | 1 or 4 samples. Square solar map of 512, 1024 or 2048 texels per side. |
 | `expedition` | Optional boolean. Set to true to [follow the entire journal](#photograph-the-whole-expedition). |
 | `seat`, `indicators` | Focus traveler 0–3 and toggle markers. The recording drives all four. |
-| `leaves`, `sparks` | 0–512 wind-blown leaves and 0–128 tapered sparks per accepted strike. Zero disables each detail. |
+| `leaves`, `sparks` | 0–512 wind-blown leaves and 0–128 tapered sparks per accepted strike. Trail emitters use up to 36 sparks per fire or work effect and nine glints per pickup. Zero disables each respective detail. |
 | `lighting` | Sun direction toward the light with positive Y and length 0.5–2. RGB sunlight, sky and ground 0–5, mist 0–1 and fog density 0–0.01. |
 | `camera` | Aim at `court`, `guardian`, `player` or `pair`. Azimuth ±360°, elevation 0–85°, distance 1–40 m, focus height 0.25–7 m, vertical field of view 20–86°. Pair expands the radius with separation. |
 | `fighter_motion` | Optional [fighter controls](#follow-a-fighter-through-a-hit) for attack and reaction strength. |
