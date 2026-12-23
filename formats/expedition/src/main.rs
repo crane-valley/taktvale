@@ -1,3 +1,4 @@
+mod atlas;
 mod book_cli;
 mod check;
 

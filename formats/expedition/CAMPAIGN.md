@@ -39,6 +39,67 @@ failure. Exit 3 reports unsuccessful routes with pointers to the outline.
 Pick fresh output paths on each revision. Keep the original project,
 book, hash, scene and save directory together for continued play.
 
+## Inspect or share the journey
+
+Generate a field atlas before opening the 3D player. Use a new file and
+an ID from a trusted kit or your own build. The example uses the
+Saltwind Watch product above.
+
+```powershell
+$route = 'sound,crags,narrows'
+$atlas = & $tool book atlas Watch/watch.tvb $hash $route Watch/atlas.html | ConvertFrom-Json
+if ($LASTEXITCODE -eq 2) { throw "Check the book, route and output" }
+$atlas.visits | Select-Object id, boundary, stage, events
+$atlas.visits[-1].moments | Select-Object kind, seat, boundary
+& $tool book atlas-check Watch/watch.tvb $hash $route Watch/atlas.html
+if ($LASTEXITCODE) { throw "Do not open an unverified page" }
+```
+
+Open the verified HTML in a current browser. It runs offline. Each
+chapter opens at the forging stop if there is one. Pick an event,
+drag the slider, play at 0.5× to 4× or focus on one traveler's trail.
+Solid paths lead up to the selected boundary. Dotted paths show the
+remaining samples. A dot and a short line locate a number that would
+otherwise overlap another. The valley uses sampled terrain heights in
+centimetres. The circular court is a schematic in the fight's own XZ
+space. The four trails record positions in 1/4096 m. They describe the
+guide's rehearsal, including warmth, supplies and the first
+strike or wound. They do not show collision volumes or replace a
+per-input comparison.
+
+**Replay details** shows the book and campaign IDs, final chapter
+digests and a PowerShell command for a native shot of the selected
+boundary. It assumes the installed book and scene names. For an edited
+project, use the paths of the matching book and scene. For example,
+to photograph the first strike in the last visited chapter, use
+
+```powershell
+$last = $atlas.visits[-1]
+$hit = $last.moments | Where-Object kind -eq strike | Select-Object -First 1
+if ($null -eq $hit) { throw "No strike on this route" }
+& $player --book Watch/watch.tvb $hash --scene trail.json --route $last.route shot $hit.boundary Watch/strike.png
+```
+
+The Rust tool verifies each leg with the normal replay checks. The
+report contains the start, last boundary, regular samples and selected
+events. Site markers use the first successful action there. Strike,
+wound and knockdown markers use the first such event of each chapter.
+The JSON index uses zero-based seats and site indices. The UI labels
+seats P1 through P4. World ticks stay decimal strings outside the UI.
+The page is capped at 8 MiB, has no external assets and needs no
+network, GPU, browser or JavaScript runtime to **generate or verify**.
+Treat its content as shareable only if the route, locations and story
+details are safe to disclose.
+
+For a valid unfinished prefix, `ok` is true and `complete` is false.
+A lost rehearsal still creates a diagnostic page and exits 3. An
+inadmissible departure, wrong book or occupied destination exits 2.
+`atlas-check` regenerates the exact bytes with the local tool and returns
+0 for a match, even for a loss. Check `matches`, `ok` and `complete`
+separately. A different tool revision, modified HTML or different
+visited route can return 3. Only visited chapters form the playback
+path when an earlier loss prevents the planned suffix.
+
 ## Play, compare and continue
 
 Run from the repository root with the [pinned tools](../../docs/development.md).
@@ -163,6 +224,24 @@ For this bounded graph both readers must still check all routes and
 placements. Adding a schema compiler would duplicate the existing mission
 codec. Revisit the choice if random access or external language bindings
 become necessary. No performance comparison with that library was run.
+
+## Field atlas checks
+
+With the campaign tools on top of the outline implementation, Windows
+x64 and Linux x64 generated identical HTML and JSON for all 11 Low Tide,
+High Water, Beacon Road and Saltwind Watch paths. Counting each shared
+prefix again, the 37 legs covered 78,186 inputs, 22,979 map samples and
+538 marks. The largest HTML file was 845,300 bytes.
+
+To repeat the player check, inspect each distinct `moments[].boundary`
+in its visit with `--book FILE ID --scene SCENE --route PREFIX inspect N`.
+Compare stage, world clock, supplies, traveler warmth, HP and coordinates
+with the corresponding frame in the page's JSON. For the court, use
+world XZ of the fighters' feet and the guardian's XZ and HP. On the last
+frame of each leg also check state and trace. All 533 distinct marked
+boundaries within those visits matched. The check uses the same game
+rules in both programs. It tests presentation and indexing, without
+establishing correctness of those rules.
 
 ## Local evidence
 

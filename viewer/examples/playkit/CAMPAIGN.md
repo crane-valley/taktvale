@@ -74,6 +74,30 @@ file. Substitute the actual journey folder and attempt name.
 .\taktvale-bellback.exe road play @game NewRoute --from .\Journey-123-456\attempt-01-first\progress.json --scene trail.json
 ```
 
+## Read the field atlas
+
+For a kit with `campaign.tvb`, run these commands in a new PowerShell
+session in the Taktvale directory. Use the hash from a trusted copy of
+the kit manifest. Choose a fresh name for each page.
+
+```powershell
+$book = (Get-Content kit.json -Raw | ConvertFrom-Json).campaign_book
+$path = $book.rehearsal_route
+$id = $book.file_blake3_256
+.\taktvale-expedition.exe book atlas campaign.tvb $id $path Atlas.html
+if ($LASTEXITCODE -eq 2) { throw "Check the route and destination" }
+.\taktvale-expedition.exe book atlas-check campaign.tvb $id $path Atlas.html
+if ($LASTEXITCODE) { throw "Use a matching page and kit" }
+```
+
+Open the verified page in a browser. Select a chapter, jump to a
+gathering stop or hit and select a traveler to emphasize their path.
+The dotted line shows the rest of that chapter. **Replay details**
+gives a PowerShell command to capture that moment with the 3D player.
+Choose an unused image name. The page shows a sampled rehearsal,
+including losses. It never changes your saved journeys. A matching
+page can still show a failed or unfinished trip.
+
 ## Try your own expedition
 
 The player includes a five-chapter starter called Lanterns at Low Tide.
