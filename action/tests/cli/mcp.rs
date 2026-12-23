@@ -140,7 +140,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     let list = c.rpc("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 75);
+    assert_eq!(tools.len(), 77);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
@@ -1808,4 +1808,49 @@ fn campaign_sources_and_branch_replays_use_only_the_request() {
         assert_eq!(call("frontier_campaign_check", args)["error"]["code"], code);
     }
     assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 0);
+}
+
+#[test]
+fn settlement_steps_are_read_only_and_return_replayable_pages() {
+    let mut c = Client::ready(&[], None);
+    let example = c.call("camp_brief", json!({}));
+    assert_eq!(example, invoke(&["camp", "brief"], &[], 0));
+    assert_eq!(
+        example["brief_schema"]["required"],
+        json!(["steps", "version"])
+    );
+    let source = &example["camp_brief"];
+    let product = c.call("camp_compose", json!({"camp_brief":source}));
+    assert_eq!(
+        product,
+        invoke(&["camp", "compose"], source.to_string().as_bytes(), 0)
+    );
+    let run = c.call("camp_run", json!({"plan":product["plan"]}));
+    assert_eq!(run["final"]["state"], product["state"]);
+    let blocked = json!({"version":1,"steps":[{"order":{"player":1,"task":{"craft":"board"}}}]});
+    let result = c.call("camp_compose", json!({"camp_brief":blocked}));
+    assert_eq!(
+        result,
+        invoke(&["camp", "compose"], blocked.to_string().as_bytes(), 3)
+    );
+    assert_eq!(result["problem"]["cause"]["reason"], "missing");
+    assert_eq!(
+        result["problem"]["cause"]["missing"],
+        json!([2, 0, 0, 0, 0])
+    );
+    assert!(result.get("plan").is_none());
+
+    let mut steps = vec![];
+    for _ in 0..4 {
+        for x in [511, 0] {
+            steps.push(json!({"walk":{"player":1,"to":[x,x]}}));
+        }
+    }
+    let route = json!({"version":1,"steps":steps});
+    let paged = c.call("camp_compose", json!({"camp_brief":route}));
+    let (_, data) = reassemble(&mut c, paged);
+    assert_eq!(
+        serde_json::from_str::<Value>(&data).unwrap(),
+        invoke(&["camp", "compose"], route.to_string().as_bytes(), 0)
+    );
 }

@@ -1,3 +1,6 @@
+mod author;
+pub use author::brief_schema;
+
 use super::Fault;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -15,28 +18,43 @@ fn array(item: Value, min: usize, max: usize) -> Value {
     json!({"type":"array","items":item,"minItems":min,"maxItems":max})
 }
 
-pub fn schema() -> Value {
+fn map_schema() -> Value {
     let cell = array(num(0, 511), 2, 2);
     let stock = array(num(0, 32), 5, 5);
     let n = num(1, i64::from(u32::MAX));
-    let key = json!({"type":"array","minItems":3,"maxItems":3,"prefixItems":[num(1,4),n,n],"items":false});
-    let item = json!({"enum":ITEMS});
     let recipes =
         object(json!({"board":stock,"axe":stock,"hearth":stock,"storehouse":stock,"cabin":stock}));
     let source = object(
         json!({"id":num(100,9999),"item":{"enum":["timber","stone","fruit"]},"at":cell,"capacity":num(1,32),"period":num(1,MAX_ADVANCE.into())}),
     );
-    let map = object(
+    object(
         json!({"format":{"const":1},"rules":{"const":1},"content":n,"spawn":array(cell.clone(),4,4),
         "sources":array(source,0,96),"recipes":recipes}),
-    );
-    let build = object(json!({"kind":{"enum":["hearth","storehouse","cabin"]},"at":cell}));
+    )
+}
+
+fn structures() -> Value {
+    json!({"enum":["hearth","storehouse","cabin"]})
+}
+
+fn task_schema() -> Value {
+    let cell = array(num(0, 511), 2, 2);
+    let item = json!({"enum":ITEMS});
+    let n = num(1, i64::from(u32::MAX));
+    let build = object(json!({"kind":structures(),"at":cell}));
     let give = object(json!({"to":n,"item":item,"count":num(0,255)}));
     let take = object(json!({"from":n,"item":item,"count":num(0,255)}));
-    let task = json!({"oneOf":[
+    json!({"oneOf":[
         object(json!({"walk":array(num(-8,8),2,2)})),object(json!({"gather":n})),
         object(json!({"craft":item})),object(json!({"build":build})),object(json!({"give":give})),
-        object(json!({"take":take})),{"const":"eat"}]});
+        object(json!({"take":take})),{"const":"eat"}]})
+}
+
+pub fn schema() -> Value {
+    let n = num(1, i64::from(u32::MAX));
+    let key = json!({"type":"array","minItems":3,"maxItems":3,"prefixItems":[num(1,4),n,n],"items":false});
+    let map = map_schema();
+    let task = task_schema();
     let mode =
         object(json!({"chunk":num(0,3),"mode":{"enum":["active","low","sleep","unloaded"]}}));
     let request = object(json!({"id":key,"task":task}));
@@ -99,6 +117,8 @@ pub fn execute(mut args: Vec<String>, input: impl Read) -> Result<(u8, Value), F
         args.pop();
     }
     let inspect = match &args[1..] {
+        [op] if op == "brief" && !sample => return Ok((0, author::example())),
+        [op] if op == "compose" && !sample => return author::compose(input),
         [op] if op == "sample" && !sample => {
             return Ok((
                 0,

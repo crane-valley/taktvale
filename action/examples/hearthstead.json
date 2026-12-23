@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "steps": [
+    {"build": {"player": 1, "kind": "storehouse", "name": "granary", "at": [268,237]}},
+    {"stock": {"player": 2, "item": "axe", "count": 1}},
+    {"give": {"player": 2, "to": "granary", "item": "board", "count": 2}},
+    {"take": {"player": 3, "from": "granary", "item": "board", "count": 2}},
+    {"build": {"player": 3, "kind": "cabin", "name": "lodge", "at": [250,239]}},
+    {"give": {"player": 4, "to": 1, "item": "stone", "count": 2}},
+    {"build": {"player": 1, "kind": "hearth", "name": "kiln", "at": [259,244]}},
+    {"walk": {"player": 1, "to": [255,245]}},
+    {"walk": {"player": 2, "to": [263,245]}},
+    {"walk": {"player": 3, "to": [257,240]}},
+    {"walk": {"player": 4, "to": [261,240]}},
+    {"advance": 600}
+  ]
+}

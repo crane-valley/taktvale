@@ -1,4 +1,5 @@
 //! Authoritative operations for a small settlement with persistent player identities.
+pub mod brief;
 mod economy;
 pub use economy::Ledger;
 mod order;

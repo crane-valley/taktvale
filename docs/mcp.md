@@ -52,6 +52,7 @@ Use `tools/list` for input schemas. The adapter maps each tool to the [same comm
 | `taktvale_wilds_schema`, `taktvale_wilds_sample` | Get [Ridgewater](ridgewater.md) limits, a world plan and a first region query. |
 | `taktvale_wilds_run`, `taktvale_wilds_query` | Run an optional `world` plan or submit a `query` for one region. Pass the last `revision` as `query.since` for upserts and removals. |
 | `taktvale_camp_sample`, `taktvale_camp_schema` | Get the [Alder Reach](alder-reach.md) map, recipes, operation sequence and limits. |
+| `taktvale_camp_brief`, `taktvale_camp_compose` | Get the [Hearthstead brief](settlement-authoring.md). Pass `camp_brief` to produce a checked plan with input ranges or diagnose the first blocked step. |
 | `taktvale_camp_run`, `taktvale_camp_inspect` | Optional `plan` selects an in-memory replay. Inspect requires a zero-based input `index`. Check receipts, region ownership, inventory and material balance. |
 | `taktvale_hunt_sample`, `taktvale_hunt_schema` | Read the [Bellback encounter](bellback.md) and its attack paths. |
 | `taktvale_hunt_run`, `taktvale_hunt_profile` | Omit `encounter` for the example. A [phase plan](guardian-phases.md) adds per-phase move counts. Profile compares two traces and lists up to 16 slow ticks. |
