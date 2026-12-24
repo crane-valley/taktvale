@@ -129,6 +129,7 @@ fn main() {
         "../physics/compound/src/world.rs",
         "../physics/compound/src/world/motion.rs",
         "../physics/compound/src/world/ray.rs",
+        "../physics/compound/src/world/walk.rs",
         "src/hunt/transcript.rs",
         "src/scenario/hunt.rs",
         "src/hunt/data.rs",

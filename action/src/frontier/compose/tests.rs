@@ -184,6 +184,20 @@ fn rejects_conflicting_or_unreachable_cues_but_allows_incomplete_runs() {
 }
 
 #[test]
+fn compiled_replay_observes_the_same_inputs_and_events_as_the_saved_guide() {
+    let brief = example().unwrap();
+    let record = |seen: &mut Vec<_>, game: &Game, events: &Events| {
+        seen.push((game.state().tick, game.state().stage, events.clone()));
+    };
+    let (guide, seen) = compose_with(brief.mission, &brief.sheet, Vec::new(), record).unwrap();
+    let (verified, expected) = guide.save.verify_with(Vec::new(), record).unwrap();
+    assert_eq!(seen.len(), guide.save.tick as usize);
+    assert_eq!(seen, expected);
+    assert_eq!(verified.save(), guide.save);
+    assert_eq!(verified.game().state().stage, guide.stage);
+}
+
+#[test]
 fn moves_the_same_fight_with_the_den_and_observes_real_outcomes() {
     let Brief { mut mission, sheet } = example().unwrap();
     let original = compose(mission.clone(), &sheet).unwrap();

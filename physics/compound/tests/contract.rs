@@ -45,6 +45,36 @@ fn shifted(a: Point, b: Point) -> Point {
 }
 
 #[test]
+fn the_first_blocked_prefix_retains_all_sorted_keys() {
+    let r = Request::load(STAND);
+    let rig = Rig::read(MODEL).unwrap();
+    let mut world = World::default();
+    for id in ["west", "east"] {
+        world.place(id, &rig, &r.pose).unwrap();
+    }
+    let move_to_leg = r.walk("into-leg");
+    let control = r.world().walk(move_to_leg).unwrap();
+    let step = world.walk(move_to_leg).unwrap();
+    assert_eq!(step.feet, control.feet);
+    assert_eq!(step.applied, control.applied);
+    assert!(!step.stops.is_empty());
+    assert_eq!(step.stops.len(), control.stops.len());
+    for (stop, reference) in step.stops.iter().zip(&control.stops) {
+        let expected: Vec<Key> = ["east", "west"]
+            .into_iter()
+            .flat_map(|id| {
+                reference.blockers.iter().map(move |k| Key {
+                    instance: id.into(),
+                    shape: k.shape.clone(),
+                })
+            })
+            .collect();
+        assert_eq!(stop.axis, reference.axis);
+        assert_eq!(stop.blockers, expected);
+    }
+}
+
+#[test]
 fn travel_under_the_belly_but_not_through_the_feet_or_face() {
     let r = Request::load(STAND);
     let w = r.world();

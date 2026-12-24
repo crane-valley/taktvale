@@ -13,7 +13,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use raw_window_handle::HasWindowHandle;
 use serde_json::Value;
-use std::mem::ManuallyDrop;
+use std::{
+    mem::ManuallyDrop,
+    time::{Duration, Instant},
+};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
 mod lamp;
@@ -356,6 +359,13 @@ struct Resources {
     usable: bool,
 }
 
+/// CPU wall time spent inside stage construction.
+pub struct Preparation {
+    pub platform: Duration,
+    pub pipelines: Duration,
+    pub pipeline_threads: usize,
+}
+
 pub struct Stage(Lifetime<Resources>);
 
 impl Stage {
@@ -375,13 +385,15 @@ impl Stage {
         options: Options,
         settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Self::open(
+        Ok(Self::prepare(
             Some(Box::new(window)),
             size,
             scene,
             options,
             settings.into(),
-        )
+            true,
+        )?
+        .0)
     }
 
     pub fn offscreen(size: [u32; 2], scene: World<'_>, options: Options) -> Result<Self> {
@@ -394,16 +406,19 @@ impl Stage {
         options: Options,
         settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Self::open(None, size, scene, options, settings.into())
+        Ok(Self::prepare(None, size, scene, options, settings.into(), true)?.0)
     }
 
-    fn open(
+    /// Open the same stage with an optional display and return startup counters.
+    /// Only the painted stage may use a second pipeline thread.
+    pub fn prepare(
         window: Option<Box<dyn HasWindowHandle>>,
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
         settings: Settings,
-    ) -> Result<Self> {
+        allow_worker: bool,
+    ) -> Result<(Self, Preparation)> {
         let Settings { sampling, shading } = settings;
         let World {
             vertices: world,
@@ -429,7 +444,9 @@ impl Stage {
             matches!(lamp_shadow, 0 | 128 | 256 | 512),
             "Expected 0, 128, 256 or 512 for the lamp shadow"
         );
+        let start = Instant::now();
         let platform = Platform::open(options)?;
+        let platform_time = start.elapsed();
         let device = &platform.device;
         sampling.check(device)?;
         let queue = Queue::new(device)?;
@@ -444,11 +461,25 @@ impl Stage {
                 PHOTO,
             )
         };
+        let start = Instant::now();
+        let (pipeline, pipeline_threads) = Pipeline::new(
+            device,
+            format,
+            sampling,
+            lamp_shadow != 0,
+            shading,
+            allow_worker && options.validation == crate::Validation::Off,
+        )?;
+        let preparation = Preparation {
+            platform: platform_time,
+            pipelines: start.elapsed(),
+            pipeline_threads,
+        };
         let resources = Resources {
             shading,
             contacts: matches!(shading, Shading::Valley { .. } | Shading::Settlement)
                 .then_some([0; 256]),
-            pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0, shading)?,
+            pipeline,
             targets: Targets::new(
                 device,
                 size,
@@ -481,7 +512,7 @@ impl Stage {
                 stage.upload_resident(detail, Layer::Detail)?;
             }
         }
-        Ok(stage)
+        Ok((stage, preparation))
     }
 
     /// Stream a new valley district on the direct queue. Discard contact
