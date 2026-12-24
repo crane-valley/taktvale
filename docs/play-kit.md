@@ -8,7 +8,7 @@ directory and keep the original scripts and scenes together.
 
 A separate [Fir Creek kit](fir-creek.md#windows-field-kit) bundles the
 opt-in Windows forest player with its pinned CC0 library. Use the
-dedicated `--fir-creek PACK NEW_DIRECTORY` mode by itself. Compact,
+dedicated `--fir-creek PACK` mode by itself with the managed builder. Compact,
 detailed and studio builds skip this feature and its data.
 
 The standalone [Ridgewater kit](ridgewater-kit.md) takes photographs of
@@ -28,10 +28,11 @@ the finished village, save progress and verify a new set of shots.
 Ship one recorded expedition with the native Windows x64 player. On a
 machine with the [pinned toolchain](development.md) and [DXC](bellback-stage.md),
 fetch the locked dependencies for `viewer/bellback` and `formats/expedition`
-once. From the repository root, give the builder a new private directory.
+once. From the repository root, prepare `$Artifacts` and `$Scratch` with
+the [launcher setup](artifact-retention.md#project-commands).
 
 ```powershell
-cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --expedition mission action/examples/emberford.json --scene viewer/bellback/examples/trail.json "Journey kit"
+& $Artifacts project $Scratch . playkit bellback --expedition mission action/examples/emberford.json --scene viewer/bellback/examples/trail.json
 ```
 
 Replace `mission` and the document path with `brief Guide.json` for a mission
@@ -65,15 +66,12 @@ archive digest through a trusted channel.
 Build a self-contained [attack lesson](../viewer/examples/playkit/WORKSHOP.md)
 on Windows x64 with the pinned toolchain and the DXC setup from the
 [dedicated player](bellback-stage.md). Start from the repository
-root with PowerShell 7.
+root with PowerShell 7 and the same launcher setup.
 
 ```powershell
 cargo fetch --locked --manifest-path tools/strikes/Cargo.toml --target x86_64-pc-windows-msvc
 cargo fetch --locked --manifest-path viewer/bellback/Cargo.toml --target x86_64-pc-windows-msvc
-$kit = Join-Path $HOME ("blade-" + [guid]::NewGuid())
-cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --bellback-workshop $kit
-if ($LASTEXITCODE) { throw 'Kit failed' }
-Get-ChildItem -LiteralPath "$kit/dist"
+& $Artifacts project $Scratch . playkit bellback --bellback-workshop
 ```
 
 This option adds the [offline strike tool](../tools/strikes/README.md),
@@ -97,42 +95,51 @@ Open the recordings on a supported D3D12 machine.
 Use the [pinned toolchain](development.md) on the target machine. The two
 targets are x64 Windows with the MSVC toolchain and x64 Linux with glibc.
 Use a trusted checkout, native compiler tools and a writable local Cargo
-cache. Populate the cache for both crates before going offline. For
-example, on Linux run the following from the repository root.
+cache. Use the [managed project commands](artifact-retention.md#project-commands)
+from the repository root. The command tests the packager before building
+the kit. When adapting a direct Cargo example, omit the final output
+directory. Each stage key must be fresh. Leave it unset to generate
+one automatically and read the retained product path on stderr.
+
+On Linux, populate the pinned cache before going offline. The example
+uses the default store and lane.
 
 ```sh
-cargo fetch --locked --manifest-path action/Cargo.toml --target x86_64-unknown-linux-gnu
-cargo fetch --locked --manifest-path viewer/Cargo.toml --target x86_64-unknown-linux-gnu
-cd viewer
-cargo test --frozen --release --no-default-features --example playkit
-cargo run --frozen --release --no-default-features --example playkit -- "$HOME/compact"
-cargo run --frozen --release --no-default-features --example playkit -- --mesh "$HOME/detailed"
-cd "$HOME/detailed/dist"
+bash tools/check.sh locks
+TAKTVALE_STAGE_KEY=compact bash tools/check.sh playkit viewer
+TAKTVALE_STAGE_KEY=detailed bash tools/check.sh playkit viewer --mesh
+cd "$HOME/taktvale-phase1/taktvale-stage-playkit/product-detailed/dist"
 sha256sum -c *.sha256
 ```
 
-On Windows use PowerShell from the repository root.
+On Windows, prepare `$Artifacts` and `$Scratch` in PowerShell as shown in
+the [launcher setup](artifact-retention.md#project-commands).
 
 ```powershell
 cargo fetch --locked --manifest-path action/Cargo.toml --target x86_64-pc-windows-msvc
 cargo fetch --locked --manifest-path viewer/Cargo.toml --target x86_64-pc-windows-msvc
-Set-Location viewer
-cargo run --frozen --release --no-default-features --example playkit -- --mesh "$HOME/detailed"
-Set-Location "$HOME/detailed/dist"
+$previousStage = $env:TAKTVALE_STAGE_KEY
+try {
+    $env:TAKTVALE_STAGE_KEY = 'detailed'
+    & $Artifacts project $Scratch . playkit viewer --mesh
+} finally {
+    $env:TAKTVALE_STAGE_KEY = $previousStage
+}
+Set-Location -LiteralPath "$Scratch/taktvale-stage-playkit/product-detailed/dist"
 $zip = Get-Item -LiteralPath 'taktvale-play-x86_64-pc-windows-msvc.zip'
 $expected = (Get-Content -LiteralPath ($zip.FullName + '.sha256')).Substring(0,64)
 if ((Get-FileHash -LiteralPath $zip.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
 ```
 
-Use a new directory inside a trusted local parent for every invocation.
+The builder creates a new product directory for every invocation.
 Allow room for the build cache, staging, archive and a second extracted
 copy. The detailed kit needs about 2 GB of scratch space in addition to
 the build. The packager uses the platform tar utility and builds release
 binaries with generic x86-64 instructions and default features disabled.
 The standard kit skips the editor UI. Its rules, player, camera plans
 and [CLI reports](studio.md#edit-and-report-without-a-window) work
-independently of that feature. Pass `--studio` immediately after the
-argument separator to add the garden editor and its font dependencies.
+independently of that feature. Pass `--studio` immediately after
+`playkit viewer` to add the garden editor and its font dependencies.
 Use `--studio` alone or before `--mesh`. The builder checks the enabled
 feature against the packaged player's schema, launcher and dependencies.
 The Windows target requests a static C runtime. The Linux build depends on
@@ -151,28 +158,31 @@ stream generated regions in both kits. Both use the same
 rules and character assets.
 
 For a garden with the [heron sculpture](scenery-import.md#editable-heron),
-supply the exported OBJ when building the kit from the viewer directory.
+supply the exported OBJ when building the kit from the repository root.
 The packager uses the islander placement plan. The archive contains
 the cooked sculpture. Its source path and the OBJ file stay out of the
 kit. Use assets you have the right to distribute.
 
 ```sh
-cargo run --frozen --release --no-default-features --example playkit -- --studio --mesh --heron /work/heron.obj /work/garden-kit
+bash tools/check.sh playkit viewer --studio --mesh --heron /work/heron.obj
 ```
 
 ## Acceptance checks
 
 The builder extracts into `install test/Taktvale` and hashes the entire
-tree before and after running the installed tools. All of these checks
-work without a GPU or a window.
+tree before and after running the installed tools. The management CLI
+moves a matching extraction to the disposable stage after success. The
+original `Taktvale` directory, archives, checksums and probe evidence
+stay in the retained product. All of these checks work without a GPU or a window.
 
 - Check the supplied look. Increase the number of cinders in the
   hearth, check the single changed field and undo the edit.
 - Recompute the entire expedition from the installed mission, check the
   supplied recording, the eight cameras and the hit at boundary 965.
-  Open a stored world, advance to 3,710, then run the final 81 ticks with
-  four independent clients on trusted loopback. Check a 40-turn gap,
-  four confirmations, an idempotent append and a byte-identical export.
+  Open a stored world and advance to 81 ticks before the recorded finish.
+  Run the final ticks with four independent clients on trusted loopback.
+  Check a 40-turn gap, four confirmations, an idempotent append and
+  a byte-identical export.
   This check needs local TCP sockets. It never contacts an external server.
 - Match the wildlife state at tick 1,024 between the rules tool and the
   installed scout. Plan five shots of a specific moving animal.

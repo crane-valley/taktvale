@@ -154,7 +154,10 @@
   },
   {
     "id": "checks:tools/check",
-    "inputs": ["docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json"]
+    "inputs": [
+      "docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json",
+      "toolchain.lock", "tools/check.sh", "tools/viewer.sh"
+    ]
   },
   {
     "id": "proof:common",
@@ -213,6 +216,7 @@
     "id": "packer:playkit",
     "inputs": [
       "viewer/examples/playkit/",
+      "action/package/data.rs",
       "docs/forest-pack.md",
       "LICENSE",
       "NOTICE",

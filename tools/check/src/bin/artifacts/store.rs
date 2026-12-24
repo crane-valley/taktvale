@@ -238,26 +238,131 @@ impl Group {
         Ok(self.path.join(format!("g-{key}")))
     }
 
+    fn pending_tag(&self, key: &str) -> String {
+        serde_json::json!({"format":"taktvale.pending.v1","group":self.name,"key":key}).to_string()
+    }
+
+    // The pending marker and receipt occupy the same slot. A failed write
+    // leaves its predecessor intact. A killed writer's temporary file lives
+    // outside the generation and can never be mistaken for a receipt.
+    fn publish_state(
+        &self,
+        path: &Path,
+        replace: bool,
+        write: impl FnOnce(&mut File) -> Result<()>,
+    ) -> Result<()> {
+        let mut file = tempfile::NamedTempFile::new_in(&self.path)?;
+        write(file.as_file_mut())?;
+        file.as_file().sync_all()?;
+        let state = path.join("complete.json");
+        if replace {
+            file.persist(state)?;
+        } else {
+            file.persist_noclobber(state)?;
+        }
+        #[cfg(target_os = "linux")]
+        File::open(path)?.sync_all()?;
+        Ok(())
+    }
+
+    fn unfinished(&self, path: &Path, key: &str) -> Result<bool> {
+        local_directory(&self.path, path)?;
+        for item in fs::read_dir(path)? {
+            let name = item?.file_name();
+            if name != "data" && name != "complete.json" {
+                return Ok(false);
+            }
+        }
+        let data = path.join("data");
+        if present(&data)? {
+            local_directory(path, &data)?;
+        }
+        let state = path.join("complete.json");
+        if !present(&state)? {
+            return Ok(true);
+        }
+        ensure!(metadata(&state)?.is_file(), "Expected a build record");
+        Ok(read(&File::open(state)?)? == self.pending_tag(key).as_bytes())
+    }
+
+    // An interrupted launcher can leave a child writing to data. Only automatic
+    // keys may step past an unsealed generation. No existing tree is adopted.
+    pub(super) fn default_key(&self, base: &str) -> Result<String> {
+        ensure!(self.kind == Kind::Cargo, "Expected a Cargo group");
+        let mut key = base.to_owned();
+        for n in 1u64.. {
+            let path = self.generation(&key)?;
+            if !present(&path)? || !self.unfinished(&path, &key)? {
+                break;
+            }
+            eprintln!("Unfinished generation stays protected: {}", path.display());
+            key = format!("{base}-{n}");
+        }
+        Ok(key)
+    }
+
+    pub(super) fn check_fresh_stage(&self, key: &str) -> Result<()> {
+        ensure!(self.kind == Kind::Stage, "Expected an installation group");
+        ensure!(
+            !present(&self.generation(key)?)? && !present(&self.product(key))?,
+            "Stage or product path already in use. Choose a fresh key"
+        );
+        Ok(())
+    }
+
     pub(super) fn begin(&self, key: &str) -> Result<PathBuf> {
         let path = self.generation(key)?;
         if self.kind == Kind::Stage {
-            ensure!(
-                !present(&self.product(key))?,
-                "Product path already in use. Choose a fresh key"
-            );
+            self.check_fresh_stage(key)?;
         }
-        match fs::create_dir(&path) {
-            Ok(()) => fs::create_dir(path.join("data"))?,
+        let reuse = match fs::create_dir(&path) {
+            Ok(()) => {
+                fs::create_dir(path.join("data"))?;
+                false
+            }
             Err(e) if e.kind() == ErrorKind::AlreadyExists && self.kind == Kind::Cargo => {
                 self.inspect(key).context(
-                    "Pinned, changed or unfinished build. Inspect it and use a fresh key",
+                    "Pinned, changed or unfinished build. Inspect it and choose a fresh key (TAKTVALE_BUILD_KEY for project commands)",
                 )?;
-                // An interrupted process must never leave an eligible receipt.
-                fs::remove_file(path.join("complete.json"))?;
+                check_interrupt()?;
+                true
             }
             Err(e) => return Err(e.into()),
+        };
+        if self.kind == Kind::Cargo {
+            self.publish_state(&path, reuse, |file| {
+                file.write_all(self.pending_tag(key).as_bytes())?;
+                Ok(())
+            })?;
         }
         Ok(path.join("data"))
+    }
+
+    // A surviving Linux child can keep recovery blocked even after the
+    // launcher loses its group lock. A program may close inherited handles,
+    // so a free lock alone never authorizes recovery.
+    #[cfg(target_os = "linux")]
+    pub(super) fn writer(&self, key: &str) -> Result<Option<File>> {
+        if self.kind == Kind::Stage {
+            return Ok(None);
+        }
+        let file = File::open(self.generation(key)?.join("complete.json"))?;
+        file.try_lock_shared()?;
+        rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty())?;
+        Ok(Some(file))
+    }
+
+    pub(super) fn recover(&self, key: &str) -> Result<()> {
+        ensure!(
+            self.kind == Kind::Cargo,
+            "Only Cargo builds can be recovered"
+        );
+        let path = self.generation(key)?;
+        ensure!(
+            self.unfinished(&path, key)?,
+            "Expected an unfinished build without a pin"
+        );
+        self.seal(key, SystemTime::now(), false, Duration::ZERO)
     }
 
     pub(super) fn product(&self, key: &str) -> PathBuf {
@@ -303,8 +408,34 @@ impl Group {
     }
 
     pub(super) fn complete(&self, key: &str, finished: SystemTime, success: bool) -> Result<()> {
+        self.seal(key, finished, success, Duration::from_secs(2))
+    }
+
+    fn seal(&self, key: &str, finished: SystemTime, success: bool, grace: Duration) -> Result<()> {
         let path = self.generation(key)?;
         local_directory(&self.path, &path)?;
+        let pending = path.join("complete.json");
+        if self.kind == Kind::Cargo {
+            ensure!(metadata(&pending)?.is_file(), "Expected a pending marker");
+            let file = File::options().read(true).write(true).open(&pending)?;
+            // Cargo can exit before its compilers and before the interrupt
+            // handler runs. Allow a bounded drain only after observing exit.
+            let deadline = std::time::Instant::now() + grace;
+            loop {
+                match file.try_lock() {
+                    Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    result => break result.context("A build may still be running")?,
+                }
+            }
+            ensure!(
+                read(&file)? == self.pending_tag(key).as_bytes(),
+                "Wrong pending owner"
+            );
+            // Windows cannot replace a record while this handle is open.
+            // The group lock still excludes new writers through publication.
+        }
         if self.kind == Kind::Stage
             && success
             && let Err(e) = self.collect_extraction(key, &path)
@@ -324,10 +455,10 @@ impl Group {
             bytes,
             tree,
         };
-        let mut file = File::create_new(path.join("complete.json"))?;
-        file.write_all(&serde_json::to_vec(&record)?)?;
-        file.sync_all()?;
-        Ok(())
+        self.publish_state(&path, self.kind == Kind::Cargo, |file| {
+            serde_json::to_writer(file, &record)?;
+            Ok(())
+        })
     }
 
     pub(super) fn inspect(&self, key: &str) -> Result<Receipt> {
@@ -345,7 +476,12 @@ impl Group {
         }
         let receipt = path.join("complete.json");
         ensure!(metadata(&receipt)?.is_file(), "Expected a completion file");
-        let record: Receipt = serde_json::from_slice(&read(&File::open(&receipt)?)?)?;
+        let contents = read(&File::open(&receipt)?)?;
+        ensure!(
+            contents != self.pending_tag(key).as_bytes(),
+            "Unfinished build. Check all writers before using artifacts recover"
+        );
+        let record: Receipt = serde_json::from_slice(&contents)?;
         ensure!(
             record.format == "taktvale.generation.v1"
                 && record.group == self.name
@@ -391,6 +527,28 @@ impl std::fmt::Display for InterruptedRemoval {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Incomplete removal. Inspect the remaining files manually")
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_record_write_preserves_the_last_complete_state() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let group = Group::open(root.path(), Kind::Cargo, "dev", true)?;
+    let data = group.begin("build")?;
+    let path = data.parent().unwrap();
+    let fail = |file: &mut File| -> Result<()> {
+        file.write_all(b"{")?;
+        Err(std::io::Error::from(ErrorKind::StorageFull).into())
+    };
+    assert!(group.publish_state(path, true, fail).is_err());
+    assert_eq!(group.default_key("build")?, "build-1");
+    group.recover("build")?;
+    let previous = group.inspect("build")?;
+    assert!(group.publish_state(path, true, fail).is_err());
+    assert_eq!(group.inspect("build")?, previous);
+    assert_eq!(group.default_key("build")?, "build");
+    assert_eq!(group.begin("build")?, data);
+    Ok(())
 }
 
 #[cfg(test)]

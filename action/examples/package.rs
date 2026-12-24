@@ -1,4 +1,7 @@
 //! Build and test a native, offline Crossfire archive from a trusted checkout.
+#[path = "../package/data.rs"]
+mod data;
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -102,7 +105,7 @@ fn build(stage: &Path) -> Result<()> {
     .join(TARGET)
     .join("release")
     .join(EXE);
-    fs::copy(&binary, stage.join(EXE))?;
+    data::executable(fs::File::open(binary)?, stage.join(EXE))?;
     let manifest = json!({
         "package": env!("CARGO_PKG_NAME"),
         "version": env!("CARGO_PKG_VERSION"),
@@ -116,9 +119,9 @@ fn build(stage: &Path) -> Result<()> {
     )?;
     let action = Path::new(env!("CARGO_MANIFEST_DIR"));
     for name in ["LICENSE", "NOTICE"] {
-        fs::copy(action.join("..").join(name), stage.join(name))?;
+        data::copy(action.join("..").join(name), stage.join(name))?;
     }
-    fs::copy(action.join("package/README.txt"), stage.join("README.txt"))?;
+    data::copy(action.join("package/README.txt"), stage.join("README.txt"))?;
     licenses(stage, &metadata)
 }
 
@@ -155,14 +158,14 @@ fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
         } else {
             "LICENSE-MIT"
         };
-        fs::copy(root.join(mit), out.join(mit))?;
+        data::copy(root.join(mit), out.join(mit))?;
         if name == "unicode-ident" {
-            fs::copy(root.join("LICENSE-UNICODE"), out.join("LICENSE-UNICODE"))?;
+            data::copy(root.join("LICENSE-UNICODE"), out.join("LICENSE-UNICODE"))?;
         }
     }
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let rust = Path::new(sysroot.trim()).join("share/doc/rust");
-    fs::copy(
+    data::copy(
         rust.join("COPYRIGHT-library.html"),
         licenses.join("COPYRIGHT-library.html"),
     )?;
@@ -170,7 +173,7 @@ fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
     fs::create_dir(&texts)?;
     for entry in fs::read_dir(rust.join("licenses"))? {
         let file = entry?;
-        fs::copy(file.path(), texts.join(file.file_name()))?;
+        data::copy(file.path(), texts.join(file.file_name()))?;
     }
     Ok(())
 }

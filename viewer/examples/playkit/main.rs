@@ -3,6 +3,8 @@ mod alder;
 mod bellback;
 mod creek;
 mod crossing;
+#[path = "../../../action/package/data.rs"]
+mod data;
 mod expedition;
 mod field;
 mod notices;
@@ -211,8 +213,11 @@ fn programs(
             } else {
                 name
             };
-            fs::copy(release.join(binary(name)), stage.join(binary(installed)))
-                .with_context(|| format!("Copy {name}"))?;
+            data::executable(
+                fs::File::open(release.join(binary(name)))?,
+                stage.join(binary(installed)),
+            )
+            .with_context(|| format!("Copy {name}"))?;
         }
         packages.extend(
             meta["packages"]

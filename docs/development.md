@@ -49,12 +49,15 @@ Set `$Distro` once per PowerShell session. Prefix each Bash command with `wsl.ex
 
 ## Verification commands
 
-Run these commands from the Taktvale repository root in Linux. [The Rust runner](../tools/check/src/main.rs) uses the compiler pinned in [toolchain.lock](../toolchain.lock) and a [Cargo lockfile](../tools/check/Cargo.lock). The first run downloads crates. It stores Cargo outputs in `~/taktvale-phase1/check-target`. No project test command invokes Python.
+Run these commands from the Taktvale repository root in Linux. [The Rust runner](../tools/check/src/main.rs) uses the compiler pinned in [toolchain.lock](../toolchain.lock) and a [Cargo lockfile](../tools/check/Cargo.lock). Run `quick` and `locks` to populate the cache before offline use. The scripts use [managed build directories](artifact-retention.md#project-commands) under `~/taktvale-phase1` by default. Set `CARGO_BUILD_JOBS=1` for a light build or `TAKTVALE_BUILD_LANE=second` for an independent concurrent run.
 
 | Command after `bash` | Checks |
 | --- | --- |
 | `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection, stale lock regression and a live Linux pipe control |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
+| `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
+| `tools/check.sh package [--clean UBUNTU_BASE]` | [Build the action archive and verify its installation](action-package.md#build-and-check) |
+| `tools/check.sh playkit viewer [OPTIONS]` | [Build and verify a playable kit](play-kit.md#build-and-verify) |
 | `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
 | `tools/contact.sh` | [Core isolation and short transfers](contact.md) |
 | `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
@@ -117,7 +120,7 @@ The current Rattle fork supports a normal Git for Windows clone. The older compi
 
 Every pull request into `main` runs **Taktvale CI** against the proposed merge. CI uses the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin) on the base branch to check sign-offs before building. In a full clone, run `cargo run --locked --manifest-path tools/check/Cargo.toml --bin dco -- origin/main HEAD` after fetching the base. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
-Pull requests that change the viewer, host or viewer launcher also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
+Pull requests that change the viewer, host, viewer launcher or shared packaging helper in `action/package/data.rs` also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
 
 The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows for changes under `action/` or to the CI workflow, toolchain lock or Git attributes. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
 
