@@ -30,6 +30,12 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1,"cluster":cluster,"transport":"mtls-1.3",
                 "voters":["a","b","c"],"clients":["client-1","client-2"],"valid_days":90})
         }
+        ("provision", [cluster, flag]) if flag == "--players" => {
+            handoff::quorum::provision_players(root, cluster)?;
+            json!({"version":1,"cluster":cluster,"transport":"mtls-1.3","profile":"players",
+                "voters":["a","b","c"],"steward":"steward",
+                "players":["player-1","player-2","player-3","player-4"],"valid_days":90})
+        }
         ("client", [a, b, c, options @ ..]) => {
             let (extra, identity) = split_tls(options);
             if !extra.is_empty() {
@@ -76,7 +82,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1, "confirmed":confirmed})
         }
         ("export", [file]) => handoff::export(root, Path::new(file))?,
-        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
+        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
     };
     out["op"] = json!(op);
     out["ok"] = json!(true);

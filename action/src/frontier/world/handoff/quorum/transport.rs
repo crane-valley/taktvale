@@ -15,11 +15,20 @@ use std::{
 
 /// Issue one private identity per voter and two independent input clients.
 pub fn provision_tls(dir: &Path, cluster: &str) -> Result<()> {
+    provision(dir, cluster, false)
+}
+
+/// Issue a separate set for a steward, four named players and their voters.
+pub fn provision_players(dir: &Path, cluster: &str) -> Result<()> {
+    provision(dir, cluster, true)
+}
+
+fn provision(dir: &Path, cluster: &str, players: bool) -> Result<()> {
     #[cfg(feature = "region-tls")]
-    return identity::provision(dir, cluster);
+    return identity::provision(dir, cluster, players);
     #[cfg(not(feature = "region-tls"))]
     {
-        let _ = (dir, cluster);
+        let _ = (dir, cluster, players);
         Err(invalid("region_tls_not_built"))
     }
 }
@@ -28,6 +37,36 @@ pub fn provision_tls(dir: &Path, cluster: &str) -> Result<()> {
 pub(super) enum Endpoint {
     Voter,
     Client,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Peer {
+    Loopback,
+    Voter(Member),
+    #[cfg(feature = "region-tls")]
+    PlayerVoter(Member),
+    #[cfg(feature = "region-tls")]
+    Controller,
+    #[cfg(feature = "region-tls")]
+    Steward,
+    #[cfg(feature = "region-tls")]
+    Player(usize),
+}
+
+impl Peer {
+    fn member(self) -> Option<Member> {
+        match self {
+            Self::Voter(member) => Some(member),
+            #[cfg(feature = "region-tls")]
+            Self::PlayerVoter(member) => Some(member),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "region-tls")]
+    fn players(self) -> bool {
+        matches!(self, Self::PlayerVoter(_) | Self::Steward | Self::Player(_))
+    }
 }
 
 #[derive(Default)]
@@ -51,6 +90,24 @@ impl Transport {
         }
     }
 
+    pub fn players(&self) -> bool {
+        match self {
+            Self::Loopback => false,
+            #[cfg(feature = "region-tls")]
+            Self::Secure(tls) => tls.players(),
+        }
+    }
+
+    pub fn local_player(&self) -> Option<usize> {
+        #[cfg(feature = "region-tls")]
+        if let Self::Secure(tls) = self
+            && let Peer::Player(index) = tls.local
+        {
+            return Some(index);
+        }
+        None
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Self::Loopback => "plaintext-loopback",
@@ -62,7 +119,7 @@ impl Transport {
     pub fn connect(&self, tcp: TcpStream, member: Member, end: Instant) -> Result<Channel> {
         let socket = Socket::new(tcp, end)?;
         match self {
-            Self::Loopback => Ok(Channel::new(socket, Some(member))),
+            Self::Loopback => Ok(Channel::new(socket, Peer::Voter(member))),
             #[cfg(feature = "region-tls")]
             Self::Secure(tls) => tls.connect(socket, member),
         }
@@ -75,7 +132,7 @@ impl Transport {
         };
         let socket = Socket::new(tcp, Instant::now() + Duration::from_secs(seconds))?;
         match self {
-            Self::Loopback => Ok(Channel::new(socket, None)),
+            Self::Loopback => Ok(Channel::new(socket, Peer::Loopback)),
             #[cfg(feature = "region-tls")]
             Self::Secure(tls) => tls.accept(socket, endpoint),
         }
@@ -134,11 +191,11 @@ impl Wire for Socket {
 
 pub(super) struct Channel {
     io: Box<dyn Wire>,
-    peer: Option<Member>,
+    pub peer: Peer,
 }
 
 impl Channel {
-    fn new(io: impl Wire + 'static, peer: Option<Member>) -> Self {
+    fn new(io: impl Wire + 'static, peer: Peer) -> Self {
         Self {
             io: Box::new(io),
             peer,
@@ -146,7 +203,7 @@ impl Channel {
     }
 
     pub fn permits(&self, claimed: Member) -> bool {
-        self.peer.is_none_or(|peer| peer == claimed)
+        self.peer == Peer::Loopback || self.peer.member() == Some(claimed)
     }
 
     pub fn read<T: DeserializeOwned>(&mut self, limit: usize) -> Result<T> {

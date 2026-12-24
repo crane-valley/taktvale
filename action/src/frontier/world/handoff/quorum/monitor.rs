@@ -135,9 +135,21 @@ impl Network {
                 .is_some_and(|w| w.missing(&replica.active.head, Instant::now())))
     }
 
+    #[cfg(feature = "region-tls")]
+    pub(super) fn confirm_grants(&self, head: &str) -> bool {
+        self.me.peers().into_iter().any(|peer| {
+            self.probe(peer)
+                .is_some_and(|pulse| pulse.head == head && !pulse.accepted)
+        })
+    }
+
     pub(super) fn snapshot(&self, replica: &Replica) -> Result<Value> {
         let mut status = replica.status();
         status["transport"] = json!(self.transport.name());
+        if self.transport.players() {
+            status["profile"] = json!("players");
+            status["grants"] = json!(replica.active.roster.unwrap_or_default());
+        }
         if let Some(watch) = self.observation()? {
             let now = Instant::now();
             status["monitor"] = if watch.fresh(now) && watch.head == replica.active.head {

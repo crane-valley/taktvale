@@ -182,7 +182,12 @@ impl Network {
                 }
                 Ok(json!({"sources":sources}))
             }
-            Control::Propose { head, change } => self.propose(&head, change),
+            Control::Propose { head, change } => {
+                if self.transport.players() || matches!(change, Change::Roster(_)) {
+                    return Err(invalid("access_denied"));
+                }
+                self.propose(&head, change)
+            }
         }
     }
 

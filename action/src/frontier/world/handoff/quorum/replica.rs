@@ -1,6 +1,11 @@
 use super::{
     Active, Change, Entry, MAX_SLOTS, Member, Result, WorldJournal, WorldSave, checksum, invalid,
 };
+#[cfg(feature = "region-tls")]
+use super::{
+    Input,
+    roster::{Admission, Grant},
+};
 use crate::publication::Files;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -126,7 +131,7 @@ struct Record {
 
 impl Record {
     fn cluster(&self) -> Result<String> {
-        if !matches!(self.version, 1 | 2)
+        if !matches!(self.version, 1..=3)
             || self.group.len() != 32
             || !self
                 .group
@@ -142,12 +147,19 @@ impl Record {
     }
 
     fn digest(&self) -> String {
-        let domain = if self.version == 2 {
-            b"taktvale-region-voter-v2\0"
-        } else {
-            b"taktvale-region-voter-v1\0"
+        let domain = match self.version {
+            3 => b"taktvale-region-voter-v3\0",
+            2 => b"taktvale-region-voter-v2\0",
+            _ => b"taktvale-region-voter-v1\0",
         };
         checksum(domain, self)
+    }
+
+    fn check_profile(&self, change: Change) -> Result<()> {
+        if matches!(change, Change::Roster(_)) && self.version != 3 {
+            return Err(invalid("player_profile_required"));
+        }
+        Ok(())
     }
 
     fn publish(&self, files: &Files) -> Result<()> {
@@ -176,6 +188,8 @@ pub(super) struct Replica {
     record: Record,
     pub cluster: String,
     pub active: Active,
+    #[cfg(feature = "region-tls")]
+    inputs: [Option<u8>; 4],
     // A failed publication can already have replaced the file. Never reply
     // from an uncertain image, even if the failed write was only a promise.
     failed: bool,
@@ -202,6 +216,8 @@ impl Replica {
             record,
             cluster,
             active,
+            #[cfg(feature = "region-tls")]
+            inputs: [None; 4],
             failed: false,
         })
     }
@@ -222,6 +238,7 @@ impl Replica {
         let cluster = record.cluster()?;
         let (mut active, mut world) = Active::seed(&cluster, &record.seed)?;
         for choice in &record.log {
+            record.check_profile(choice.vote.entry.change)?;
             choice.validate()?;
             active = active.replay(&mut world, &choice.vote.entry)?;
         }
@@ -238,6 +255,8 @@ impl Replica {
             record,
             cluster,
             active,
+            #[cfg(feature = "region-tls")]
+            inputs: [None; 4],
             failed: false,
         };
         let round = &result.record.round;
@@ -252,15 +271,26 @@ impl Replica {
 
     // The first authenticated start upgrades this voter's local record before
     // binding either port. An old binary must also refuse a plaintext restart.
-    pub fn require_transport(&mut self, secure: bool) -> Result<()> {
-        match (self.record.version, secure) {
-            (1, true) => {
-                self.record.version = 2;
-                self.save()
-            }
-            (2, false) => Err(invalid("region_tls_required")),
-            _ => Ok(()),
+    pub fn require_transport(&mut self, secure: bool, players: bool) -> Result<()> {
+        let version = if players {
+            3
+        } else if secure {
+            2
+        } else {
+            1
+        };
+        if version < self.record.version {
+            return Err(invalid(if self.record.version == 3 {
+                "player_profile_required"
+            } else {
+                "region_tls_required"
+            }));
         }
+        if self.record.version != version {
+            self.record.version = version;
+            self.save()?;
+        }
+        Ok(())
     }
 
     pub fn healthy(&self) -> Result<()> {
@@ -309,6 +339,56 @@ impl Replica {
         Ok(self.record.log[at..].to_vec())
     }
 
+    fn history(&self, head: &str) -> Result<&[Chosen]> {
+        if self.active.head == head {
+            return Ok(&[]);
+        }
+        let log = &self.record.log;
+        let start = log
+            .iter()
+            .position(|d| d.vote.entry.parent == head)
+            .ok_or_else(|| invalid("stale_head"))?;
+        Ok(&log[start..])
+    }
+
+    // A new grant is a fence even if a seat is later returned to the same
+    // player. A retry may cross physical claims within one roster only.
+    #[cfg(feature = "region-tls")]
+    pub fn admit(&mut self, player: usize, head: &str, seat: u8, code: u8) -> Result<Admission> {
+        let roster = self.active.roster.unwrap_or_default();
+        if !matches!(roster.0.get(player), Some(Grant::Player { seat: assigned, .. }) if *assigned == seat)
+        {
+            return Err(invalid("access_denied"));
+        }
+        Input::unpack(code).map_err(invalid)?;
+        let index = usize::from(seat);
+        let history = self.history(head)?;
+        if history
+            .iter()
+            .any(|d| matches!(d.vote.entry.change, Change::Roster(_)))
+        {
+            return Err(invalid("stale_head"));
+        }
+        if let Some(entry) = history
+            .iter()
+            .map(|d| &d.vote.entry)
+            .find(|e| e.change != Change::Claim)
+        {
+            return match entry.change {
+                Change::Step(codes) if codes[index] == code => {
+                    Ok(Admission::Duplicate(entry.head()))
+                }
+                _ => Err(invalid("stale_head")),
+            };
+        }
+        self.check_slot(&self.active.head)?;
+        if self.inputs[index].is_some_and(|old| old != code) {
+            return Err(invalid("conflicting_input"));
+        }
+        self.inputs[index] = Some(code);
+        roster.assemble(&self.inputs)
+    }
+
     // A client's retry key names the next game input after this exact head.
     // Only physical ownership changes may intervene. The original private
     // supervisor command below still requires its precise parent and actor.
@@ -316,15 +396,7 @@ impl Replica {
         if change == Change::Claim {
             return Err(invalid("client_claim"));
         }
-        if self.active.head == head {
-            return Ok(None);
-        }
-        let log = &self.record.log;
-        let start = log
-            .iter()
-            .position(|d| d.vote.entry.parent == head)
-            .ok_or_else(|| invalid("stale_head"))?;
-        for decision in &log[start..] {
+        for decision in self.history(head)? {
             let entry = &decision.vote.entry;
             if entry.change == Change::Claim {
                 continue;
@@ -381,6 +453,7 @@ impl Replica {
     }
 
     fn simulate(&mut self, actor: Member, change: Change, destination: Member) -> Result<Entry> {
+        self.record.check_profile(change)?;
         self.trial = None;
         let mut world = match self.ready.take() {
             Some(world) => world,
@@ -444,10 +517,15 @@ impl Replica {
             ..
         } = self.trial.take().ok_or_else(|| invalid("missing_trial"))?;
         for choice in &choices[1..] {
+            self.record.check_profile(choice.vote.entry.change)?;
             choice.validate()?;
             next = next.replay(&mut world, &choice.vote.entry)?;
         }
         self.active = next;
+        #[cfg(feature = "region-tls")]
+        {
+            self.inputs = [None; 4];
+        }
         self.ready = Some(world);
         self.record.log.extend_from_slice(choices);
         self.record.round = Round::default();

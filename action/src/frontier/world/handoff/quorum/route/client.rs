@@ -84,6 +84,14 @@ impl RegionClient {
 
     fn receipt(&self, result: &Value, at: &Position, request: &Request) -> Option<Position> {
         let local = result.get("local")?;
+        if self.transport.players() && local["profile"] != "players" {
+            return None;
+        }
+        if let Some(player) = self.transport.local_player()
+            && local["player"] != format!("player-{}", player + 1)
+        {
+            return None;
+        }
         let current = Position {
             slots: local["slots"].as_u64()?.try_into().ok()?,
             owner: serde_json::from_value(local["owner"].clone()).ok()?,
@@ -97,12 +105,40 @@ impl RegionClient {
             return None;
         }
         match request {
-            Request::Propose { change, .. } => {
+            Request::Propose { .. } | Request::Roster { .. } => {
                 let chosen: Chosen = serde_json::from_value(result["chosen"].clone()).ok()?;
                 if result["applied"] != true
-                    || chosen.vote.entry.change != *change
+                    || chosen.vote.entry.change != request.proposal()?.1
                     || result["head"] != chosen.vote.entry.head()
                     || !matches!(result["outcome"].as_str(), Some("duplicate" | "committed"))
+                {
+                    return None;
+                }
+            }
+            Request::Input { head, seat, code } => {
+                let valid = match result["outcome"].as_str()? {
+                    "pending" => {
+                        &current == at && result["applied"] == false && result.get("head").is_none()
+                    }
+                    "committed" => {
+                        result["applied"] == true
+                            && current.slots == at.slots + 1
+                            && result["head"] == current.head
+                            && current.head != at.head
+                    }
+                    "duplicate" => {
+                        result["applied"] == true
+                            && current.slots > 0
+                            && result["head"] != *head
+                            && digest(result["head"].as_str()?)
+                    }
+                    _ => false,
+                };
+                if !valid
+                    || self.transport.local_player().is_none()
+                    || result["input"] != json!({"head":head,"seat":seat,"code":code})
+                    || local["grant"]["role"] != "player"
+                    || local["grant"]["seat"] != *seat
                 {
                     return None;
                 }
@@ -144,10 +180,15 @@ impl RegionClient {
     }
 
     fn send(&mut self, request: Request, budget: Duration) -> Result<Value> {
-        if let Request::Propose { head, change } = &request
-            && (!digest(head) || *change == Change::Claim)
+        if let Some((head, change)) = request.proposal()
+            && (!digest(head) || change == Change::Claim)
         {
             return Err(invalid("invalid_proposal"));
+        }
+        if let Request::Input { head, .. } = &request
+            && !digest(head)
+        {
+            return Err(invalid("invalid_input"));
         }
         let end = Instant::now() + budget;
         let mut attempts = 0u32;
@@ -181,14 +222,14 @@ impl RegionClient {
             }
             thread::sleep(BACKOFF.min(end.saturating_duration_since(Instant::now())));
         }
-        if attempts > 0 && matches!(request, Request::Propose { .. }) {
+        if attempts > 0 && !matches!(request, Request::Status | Request::Export) {
             return Err(invalid("uncertain_input"));
         }
         Err(invalid("no_route"))
     }
 
-    /// Send one bounded JSON command. After an uncertain outcome, the
-    /// caller can retry the original bytes, even in a new process.
+    /// Send one bounded JSON command. A pending player input has no receipt.
+    /// Retry its original bytes, including after an uncertain outcome or restart.
     pub fn request(&mut self, bytes: &[u8]) -> Result<Value> {
         if bytes.len() > 4096 {
             return Err(invalid("command_limit"));

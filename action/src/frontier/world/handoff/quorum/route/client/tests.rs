@@ -44,6 +44,57 @@ fn a_client_cannot_move_back_to_an_older_learned_prefix() {
     );
 }
 
+#[cfg(feature = "region-tls")]
+#[test]
+fn region_tls_receipts_bind_the_identity_input_and_decision() {
+    use super::super::super::{provision_players, tests::Scratch};
+    let scratch = Scratch::new();
+    let keys = scratch.0.join("identities");
+    let cluster = "e".repeat(64);
+    provision_players(&keys, &cluster).unwrap();
+    let client = RegionClient::authenticated(&cluster, [1, 2, 3], &keys.join("player-4")).unwrap();
+    let at = Position {
+        head: "a".repeat(64),
+        slots: 1,
+        owner: Member::A,
+    };
+    let request = Request::Input {
+        head: at.head.clone(),
+        seat: 1,
+        code: 14,
+    };
+    let mut result = json!({
+        "local":{"cluster":cluster,"member":"a","owner":"a","head":at.head,"slots":1,
+            "profile":"players","player":"player-4","grant":{"role":"player","seat":1,"export":false}},
+        "input":{"head":at.head,"seat":1,"code":14},
+        "applied":false,"outcome":"pending"
+    });
+    let valid = |v: &Value| client.receipt(v, &at, &request).is_some();
+    assert!(valid(&result));
+    result["applied"] = json!(true);
+    assert!(!valid(&result));
+    result["outcome"] = json!("committed");
+    result["head"] = json!("b".repeat(64));
+    assert!(!valid(&result));
+    result["local"]["slots"] = json!(2);
+    assert!(!valid(&result));
+    result["local"]["head"] = result["head"].clone();
+    assert!(valid(&result));
+    result["outcome"] = json!("duplicate");
+    assert!(valid(&result));
+    for (pointer, value) in [
+        ("/local/player", json!("player-1")),
+        ("/input/code", json!(1)),
+        ("/input/seat", json!(0)),
+        ("/local/grant/seat", json!(0)),
+        ("/head", json!(at.head)),
+    ] {
+        let mut changed = result.clone();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        assert!(!valid(&changed));
+    }
+}
+
 #[test]
 fn an_unreachable_pair_does_not_fabricate_a_receipt() {
     let held: [_; 3] = std::array::from_fn(|_| TcpListener::bind(address(0)).unwrap());

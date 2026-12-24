@@ -4,6 +4,8 @@ use crate::party::address;
 use serde_json::Value;
 use std::net::TcpStream;
 
+mod players;
+
 const WAIT: Duration = Duration::from_secs(3);
 
 fn rpc(sender: &Transport, port: u16, target: Member, message: &Value) -> Result<Value> {

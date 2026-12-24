@@ -148,9 +148,13 @@ fn backoff_is_bounded_and_stops() {
 
 fn running(voter: &Voter, generation: u64) -> Value {
     let local = &voter.observed;
-    json!({"phase":"running","generation":generation,"pid":voter.process.id(),
+    let mut status = json!({"phase":"running","generation":generation,"pid":voter.process.id(),
         "observed":{"head":local["head"],"slots":local["slots"],"owner":local["owner"],
-            "monitor":local["monitor"],"transport":local["transport"]}})
+            "monitor":local["monitor"],"transport":local["transport"]}});
+    if let Some(profile) = local.get("profile") {
+        status["observed"]["profile"] = profile.clone();
+    }
+    status
 }
 
 struct Watch<'a> {
