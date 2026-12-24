@@ -5,6 +5,8 @@ mod identity;
 mod tls;
 #[cfg(feature = "region-tls")]
 mod voters;
+#[cfg(feature = "region-tls")]
+pub use voters::distribution::{follow_trust, provision_distribution, publish_trust};
 
 use super::{
     Member, Result,
@@ -92,6 +94,8 @@ pub(super) enum Endpoint {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Peer {
     Loopback,
+    #[cfg(feature = "region-tls")]
+    Distribution,
     Voter(Member),
     #[cfg(feature = "region-tls")]
     PlayerVoter(Member),
@@ -237,6 +241,14 @@ impl Transport {
             }
         }
         None
+    }
+
+    pub fn can_probe(&self) -> bool {
+        #[cfg(feature = "region-tls")]
+        if let Self::Managed(keys) = self {
+            return keys.current().is_ok();
+        }
+        true
     }
 
     pub fn trust_status(&self) -> Option<serde_json::Value> {

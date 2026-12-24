@@ -140,6 +140,9 @@ for `b` and `c` from the setup above.
 * Read `{"op":"status"}`. In automatic mode `local.monitor` is null
   until a fresh observation for this head is available. `matched` lists
   peers reporting the same confirmed prefix and a working return route.
+  If the local voter cannot load its [managed trust](region-trust-distribution.md),
+  the monitor clears its observations and pauses probes until it can
+  authenticate again. A local outage alone cannot establish owner loss.
   `owner_misses` counts consecutive missed observations for this head,
   saturating at 255. `suspect` becomes true at four misses. These signals
   help diagnose a partition. Only a committed result authorizes progress.

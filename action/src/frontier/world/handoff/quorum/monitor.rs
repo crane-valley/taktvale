@@ -183,6 +183,14 @@ impl Network {
     }
 
     fn sample(&self, stop: &Receiver<()>) -> Result<()> {
+        // A local trust outage says nothing about the owner. Carrying
+        // those misses into recovery can trigger an unnecessary claim.
+        if !self.transport.can_probe() {
+            if let Some(mut watch) = self.observation()? {
+                *watch = Watch::default();
+            }
+            return Ok(());
+        }
         let peers = self.me.peers().map(|peer| (peer, self.probe(peer)));
         if !matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
             return Ok(());

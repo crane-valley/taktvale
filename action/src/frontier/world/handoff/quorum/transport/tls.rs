@@ -1,6 +1,7 @@
 //! TLS 1.3 with a private trust root, mandatory client authentication and
 //! separate application protocols for voting and input.
 mod authorization;
+pub(super) mod distribution;
 use super::{
     super::certificates::{Public, bytes},
     voters::Epoch,
@@ -33,7 +34,7 @@ impl Endpoint {
     }
 }
 
-fn check_voter(
+fn check_server(
     leaf: &CertificateDer<'_>,
     store: &rustls::RootCertStore,
     now: UnixTime,
@@ -57,7 +58,7 @@ pub(super) fn validate_issued_voter(cluster: &str, member: Member, pair: &Public
     let leaf = CertificateDer::from(bytes(&pair.leaf)?);
     let now = UnixTime::now();
     let store = roots(root)?;
-    check_voter(&leaf, &store, now)?;
+    check_server(&leaf, &store, now)?;
     verifier(store)?
         .verify_client_cert(&leaf, &[], now)
         .map_err(|_| invalid("invalid_region_certificate"))?;
@@ -70,8 +71,7 @@ pub(super) fn validate_issued_voter(cluster: &str, member: Member, pair: &Public
 fn connector(
     root: CertificateDer<'_>,
     key: Arc<SingleCertAndKey>,
-    endpoint: Endpoint,
-    managed: bool,
+    protocol: &[u8],
 ) -> Result<Arc<ClientConfig>> {
     let mut client = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_protocol_versions(&[&TLS13])
@@ -82,7 +82,7 @@ fn connector(
     client.enable_early_data = false;
     // The configured name is still checked. It need not disclose the cluster in SNI.
     client.enable_sni = false;
-    client.alpn_protocols = vec![endpoint.protocol(managed).to_vec()];
+    client.alpn_protocols = vec![protocol.to_vec()];
     Ok(Arc::new(client))
 }
 
@@ -121,7 +121,7 @@ impl Tls {
             return Err(invalid("wrong_region_role"));
         }
         if let Some(id) = member {
-            check_voter(leaf, &local_roots, now)?;
+            check_server(leaf, &local_roots, now)?;
             if let Some(epoch) = &epoch {
                 epoch.trust.check(id, renewed, leaf)?;
             } else if renewed {
@@ -139,7 +139,11 @@ impl Tls {
             Endpoint::Client
         };
         let key = Arc::new(SingleCertAndKey::from(cert));
-        let client = connector(voters.clone(), key.clone(), endpoint, epoch.is_some())?;
+        let client = connector(
+            voters.clone(),
+            key.clone(),
+            endpoint.protocol(epoch.is_some()),
+        )?;
         let mut alternatives = std::array::from_fn(|_| None);
         let mut peers = roots(voters.clone())?;
         if let Some(epoch) = &epoch {
@@ -148,8 +152,11 @@ impl Tls {
             }
             for id in [Member::A, Member::B, Member::C] {
                 if let Some(issuer) = epoch.trust.issuer(id)? {
-                    alternatives[id as usize] =
-                        Some(connector(issuer.clone(), key.clone(), endpoint, true)?);
+                    alternatives[id as usize] = Some(connector(
+                        issuer.clone(),
+                        key.clone(),
+                        endpoint.protocol(true),
+                    )?);
                     peers
                         .add(issuer)
                         .map_err(|_| invalid("invalid_region_root"))?;
@@ -162,14 +169,12 @@ impl Tls {
                 voter: listener(
                     verifier(peers)?,
                     key.clone(),
-                    Endpoint::Voter,
-                    epoch.is_some(),
+                    Endpoint::Voter.protocol(epoch.is_some()),
                 )?,
                 client: listener(
                     original.clone(),
                     key.clone(),
-                    Endpoint::Client,
-                    epoch.is_some(),
+                    Endpoint::Client.protocol(epoch.is_some()),
                 )?,
                 key,
                 original,

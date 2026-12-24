@@ -45,6 +45,38 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
         ("trust", [cluster, trusted]) => {
             handoff::quorum::create_voter_trust(root, cluster, Path::new(trusted))?
         }
+        #[cfg(feature = "region-tls")]
+        ("trust-keys", [source, count]) => {
+            handoff::quorum::provision_distribution(root, Path::new(source), count.parse()?)?
+        }
+        #[cfg(feature = "region-tls")]
+        ("trust-publish", [port, keys]) => handoff::quorum::publish_trust(
+            root,
+            port.parse()?,
+            Path::new(keys),
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        )?,
+        #[cfg(feature = "region-tls")]
+        ("trust-follow", [port, keys, options @ ..]) => {
+            let interval = match options {
+                [] => 2000,
+                [flag, value] if flag == "--poll-ms" => value.parse()?,
+                _ => return Err("Expected [--poll-ms MS]".into()),
+            };
+            handoff::quorum::follow_trust(
+                root,
+                port.parse()?,
+                Path::new(keys),
+                interval,
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+            )?
+        }
+        #[cfg(not(feature = "region-tls"))]
+        ("trust-keys" | "trust-publish" | "trust-follow", _) => {
+            return Err("region_tls_not_built".into());
+        }
         ("voter", [revision, member, op]) if op == "revoke" => {
             handoff::quorum::change_voter_trust(root, revision.parse()?, member, None)?
         }
@@ -102,7 +134,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1, "confirmed":confirmed})
         }
         ("export", [file]) => handoff::export(root, Path::new(file))?,
-        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
+        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, trust-keys NEW_DIR SOURCE HOST_COUNT, trust-publish SOURCE PORT PUBLISHER_DIR, trust-follow MIRROR PORT HOST_DIR [--poll-ms MS], voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
     };
     out["op"] = json!(op);
     out["ok"] = json!(true);

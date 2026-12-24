@@ -102,7 +102,7 @@ impl Names {
     }
 }
 
-fn directory(dir: &Path) -> Result<()> {
+pub(super) fn directory(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -112,7 +112,7 @@ fn directory(dir: &Path) -> Result<()> {
     fs::create_dir(dir)
 }
 
-fn publish(path: &Path, data: &[u8]) -> Result<()> {
+pub(super) fn publish(path: &Path, data: &[u8]) -> Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -149,7 +149,7 @@ pub(super) fn provision_at(
     })
 }
 
-fn issue<T>(
+pub(super) fn issue<T>(
     now: OffsetDateTime,
     write: impl FnOnce(&[u8], &Issuer<'_, &KeyPair>) -> Result<T>,
 ) -> Result<T> {
@@ -177,37 +177,45 @@ impl Names {
         issuer: &Issuer<'_, &KeyPair>,
         now: OffsetDateTime,
     ) -> Result<Public> {
-        let generation_error = |_| invalid("identity_generation_failed");
         let (label, peer) = ROLES[index];
-        let name = &self.0[index];
-        let mut params =
-            CertificateParams::new(vec![name.to_str().into_owned()]).map_err(generation_error)?;
-        params.distinguished_name.push(DnType::CommonName, label);
-        params.not_before = now - Duration::minutes(5);
-        params.not_after = now + Duration::days(90);
-        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-        params
-            .extended_key_usages
-            .push(ExtendedKeyUsagePurpose::ClientAuth);
+        let mut usage = vec![ExtendedKeyUsagePurpose::ClientAuth];
         if peer.member().is_some() {
-            params
-                .extended_key_usages
-                .push(ExtendedKeyUsagePurpose::ServerAuth);
+            usage.push(ExtendedKeyUsagePurpose::ServerAuth);
         }
-        let key = Zeroizing::new(KeyPair::generate().map_err(generation_error)?);
-        let cert = params.signed_by(&*key, issuer).map_err(generation_error)?;
-        let public = Public {
-            anchor: super::super::certificates::fingerprint(root),
-            issuer: hex(root),
-            leaf: hex(cert.der()),
-        };
-        public.fingerprint()?;
-        directory(dir)?;
-        publish(&dir.join(ROOT), root)?;
-        publish(&dir.join(CERT), cert.der())?;
-        publish(&dir.join(KEY), key.serialized_der())?;
-        Ok(public)
+        write_leaf(dir, root, issuer, now, label, &self.0[index], usage)
     }
+}
+
+pub(super) fn write_leaf(
+    dir: &Path,
+    root: &[u8],
+    issuer: &Issuer<'_, &KeyPair>,
+    now: OffsetDateTime,
+    label: &str,
+    name: &ServerName<'_>,
+    usage: Vec<ExtendedKeyUsagePurpose>,
+) -> Result<Public> {
+    let generation_error = |_| invalid("identity_generation_failed");
+    let mut params =
+        CertificateParams::new(vec![name.to_str().into_owned()]).map_err(generation_error)?;
+    params.distinguished_name.push(DnType::CommonName, label);
+    params.not_before = now - Duration::minutes(5);
+    params.not_after = now + Duration::days(90);
+    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    params.extended_key_usages = usage;
+    let key = Zeroizing::new(KeyPair::generate().map_err(generation_error)?);
+    let cert = params.signed_by(&*key, issuer).map_err(generation_error)?;
+    let public = Public {
+        anchor: super::super::certificates::fingerprint(root),
+        issuer: hex(root),
+        leaf: hex(cert.der()),
+    };
+    public.fingerprint()?;
+    directory(dir)?;
+    publish(&dir.join(ROOT), root)?;
+    publish(&dir.join(CERT), cert.der())?;
+    publish(&dir.join(KEY), key.serialized_der())?;
+    Ok(public)
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -141,18 +141,21 @@ This directory identifies keys for the same three physical participants.
 It cannot change cluster membership, replace lost durable voting state,
 issue player grants or install client certificates.
 
-Replace or revoke a voter through the local directory only. A network
-call or a game decision cannot select an elector. Publish the same
-revision on each participating host through a trusted operator channel.
-Only the affected voter needs a new private key. Change one at a time
-and keep two healthy voters available. A lagging host cannot be assumed
-to know a revocation until its own trust directory is updated.
+A local administrator selects each replacement or withdrawal. Either
+[distribute updates automatically](region-trust-distribution.md) from
+one source or apply them manually to each independent directory as
+shown below. Only the affected voter needs a new private key. Change
+one at a time and keep two healthy voters available. A lagging host
+can still accept a withdrawn identity until it learns the change or,
+for automatic distribution, its last confirmation expires.
 
 ## Rotate a server during play
 
-Opt in before starting the group. On every host create a protected
-directory using the **original** trusted authority. One administrator
-can share a single local directory among processes on a test machine.
+Opt in before starting the group. For manual distribution create a
+protected directory on each host using the **original** trusted
+authority. For automatic distribution create only the source directory
+and follow the [mirror setup](region-trust-distribution.md#start-the-services).
+One administrator can share a local directory among test processes.
 Give participants read access only. Guard the writer and backups like
 other durable administrative state. A running process rejects older
 revisions it has already superseded. After restart the local file is the
@@ -186,8 +189,9 @@ $report = Join-Path $run 'a-1.json'
 & $party frontier regions voter $trust 0 a 1 $report
 ```
 
-The last command runs once per independent trust directory. Its
-arguments are the expected revision, member, slot and public report.
+Run the last command once per manual directory or once at the source
+for all automatic mirrors. Supply the expected revision, member,
+slot and public report.
 The first revision is 0. Compare the returned revision, directory
 digest and member fingerprints in A, B, C order on all hosts.
 A stale revision, reused leaf, wrong profile or wrong member fails.
@@ -198,7 +202,7 @@ configuration cache. Verify peer reachability separately.
 Only A needs the new private key in slot 1. Retain that slot at the
 same path on restart. Never run a second A with a different voting log.
 
-To withdraw C at revision 1, run the command below on every host.
+To withdraw C at revision 1, use the same administrative directories.
 
 ```powershell
 & $party frontier regions voter $trust 1 c revoke
@@ -216,8 +220,8 @@ Each exchange checks its snapshot at setup and at frame boundaries.
 Missing or unreadable state blocks the exchange. Installation does
 not wait for remote acknowledgments. A request admitted before a
 change may already be ordered. Operators must finish distribution,
-verify matching evidence and retain the latest trust state. No
-network command distributes trust or changes a physical participant.
+verify matching evidence and retain the latest trust state. The network
+can carry public updates. It cannot select a physical participant.
 Loss of a voting log or compromise of a voter process requires a
 separate recovery decision.
 

@@ -36,8 +36,7 @@ pub(super) fn verifier(roots: RootCertStore) -> Result<Arc<dyn ClientCertVerifie
 pub(super) fn listener(
     verifier: Arc<dyn ClientCertVerifier>,
     key: Arc<SingleCertAndKey>,
-    endpoint: Endpoint,
-    managed: bool,
+    protocol: &[u8],
 ) -> Result<Arc<ServerConfig>> {
     let mut config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_protocol_versions(&[&TLS13])
@@ -47,7 +46,7 @@ pub(super) fn listener(
     config.send_tls13_tickets = 0;
     config.session_storage = Arc::new(NoServerSessionStorage {});
     config.max_early_data_size = 0;
-    config.alpn_protocols = vec![endpoint.protocol(managed).to_vec()];
+    config.alpn_protocols = vec![protocol.to_vec()];
     Ok(Arc::new(config))
 }
 
@@ -107,8 +106,7 @@ impl Tls {
             listener(
                 verifier(store)?,
                 listeners.key.clone(),
-                Endpoint::Client,
-                self.epoch.is_some(),
+                Endpoint::Client.protocol(self.epoch.is_some()),
             )?
         };
         *cache = Some((policy.clone(), config.clone()));
