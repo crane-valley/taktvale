@@ -2,7 +2,7 @@
 //! Renewing a confirmation must not invalidate a current TLS connection.
 use super::super::super::super::{Member, certificates::fingerprint, checksum, digest};
 use super::super::{Authority, FILE, LIMIT, tls};
-use super::{Feed, Manifest, Position, Result, invalid};
+use super::{Feed, MAX_AGE_MS, Manifest, Position, Result, invalid};
 use crate::publication::{self, Files};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -14,7 +14,6 @@ use std::{
 mod tests;
 
 const LEASE: &str = "confirmation.json";
-pub(super) const MAX_AGE_MS: u64 = 15_000;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

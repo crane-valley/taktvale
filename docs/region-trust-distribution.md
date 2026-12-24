@@ -7,6 +7,11 @@ This is an opt-in addition to the three-voter player profile. Keep two
 healthy voters available. A transfer cannot add a voter, grant a seat,
 advance the game clock or recreate voting history.
 
+This guide uses one publisher. To keep serving and updating voter
+policies through a publisher outage, use the
+[three-publisher setup](region-trust-failover.md). Both modes use
+the same game commands and mirror confirmation lifetime.
+
 ## Contract
 
 The publisher sees the original operator-managed `voters.json`. It
@@ -183,11 +188,15 @@ A world save cannot repair it.
 
 When a voter cannot load its local trust, its next monitoring pass
 clears observations and pauses peer probes. Recovery starts a new
-sequence of observations. Two available voters can still replace an
-owner whose own identity or route remains unavailable.
+sequence of observations. If both witnesses recover before a trusted
+owner, they probe for up to 15 seconds before counting misses again.
+A working return route or an explicit withdrawal ends the wait.
+Two available voters can still replace an owner whose own identity
+or route remains unavailable.
 
-The single publisher is an availability dependency. With all copies
-expired even a healthy pair cannot continue regional gameplay.
+In this setup the single publisher is an availability dependency.
+If all copies expire, even a healthy pair cannot continue regional
+play.
 Plan a controlled replacement of the distribution credentials before
 expiry or after a suspected key compromise. Stop traffic, verify the
 source independently and enroll a new feed, then update all launch

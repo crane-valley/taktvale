@@ -18,6 +18,41 @@ fn split_tls(args: &[String]) -> (&[String], Option<&Path>, Option<&Path>) {
     }
 }
 
+#[cfg(feature = "region-tls")]
+fn trust_service(op: &str, root: &Path, params: &[String]) -> Result<Value> {
+    let (params, interval) = match params {
+        [args @ .., flag, value] if flag == "--poll-ms" => (args, value.parse()?),
+        _ => (params, 2000),
+    };
+    let input = std::io::stdin().lock();
+    let output = std::io::stdout().lock();
+    let result = match params {
+        [port, keys] if op == "trust-follow" => handoff::quorum::follow_trust(
+            root,
+            port.parse()?,
+            Path::new(keys),
+            interval,
+            input,
+            output,
+        ),
+        [one, two, three, keys] => {
+            let ports = [one.parse()?, two.parse()?, three.parse()?];
+            let serve = if op == "trust-follow" {
+                handoff::quorum::follow_redundant_trust
+            } else {
+                handoff::quorum::replicate_trust
+            };
+            serve(root, ports, Path::new(keys), interval, input, output)
+        }
+        _ => {
+            return Err(
+                "Expected distribution ports and identity followed by [--poll-ms MS]".into(),
+            );
+        }
+    }?;
+    Ok(result)
+}
+
 pub(super) fn run(args: &[String]) -> Result<Value> {
     let [op, dir, rest @ ..] = args else {
         return Err("Expected regions OP DIR ...".into());
@@ -58,23 +93,15 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             std::io::stdout().lock(),
         )?,
         #[cfg(feature = "region-tls")]
-        ("trust-follow", [port, keys, options @ ..]) => {
-            let interval = match options {
-                [] => 2000,
-                [flag, value] if flag == "--poll-ms" => value.parse()?,
-                _ => return Err("Expected [--poll-ms MS]".into()),
-            };
-            handoff::quorum::follow_trust(
-                root,
-                port.parse()?,
-                Path::new(keys),
-                interval,
-                std::io::stdin().lock(),
-                std::io::stdout().lock(),
+        ("trust-keys", [source, count, flag]) if flag == "--redundant" => {
+            handoff::quorum::provision_redundant_distribution(
+                root, Path::new(source), count.parse()?,
             )?
         }
+        #[cfg(feature = "region-tls")]
+        ("trust-follow" | "trust-replicate", params) => trust_service(op, root, params)?,
         #[cfg(not(feature = "region-tls"))]
-        ("trust-keys" | "trust-publish" | "trust-follow", _) => {
+        ("trust-keys" | "trust-publish" | "trust-follow" | "trust-replicate", _) => {
             return Err("region_tls_not_built".into());
         }
         ("voter", [revision, member, op]) if op == "revoke" => {
@@ -134,7 +161,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1, "confirmed":confirmed})
         }
         ("export", [file]) => handoff::export(root, Path::new(file))?,
-        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, trust-keys NEW_DIR SOURCE HOST_COUNT, trust-publish SOURCE PORT PUBLISHER_DIR, trust-follow MIRROR PORT HOST_DIR [--poll-ms MS], voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
+        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, trust-keys NEW_DIR SOURCE HOST_COUNT [--redundant], trust-publish SOURCE_OR_REPLICA PORT PUBLISHER_DIR, trust-replicate SOURCE PORT_1 PORT_2 PORT_3 FORWARDER_DIR [--poll-ms MS], trust-follow MIRROR PORT_1 [PORT_2 PORT_3] HOST_DIR [--poll-ms MS], voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
     };
     out["op"] = json!(op);
     out["ok"] = json!(true);

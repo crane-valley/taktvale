@@ -19,7 +19,10 @@ pub use transport::{
     change_voter_trust, create_voter_trust, provision_players, provision_tls, renew_identity,
 };
 #[cfg(feature = "region-tls")]
-pub use transport::{follow_trust, provision_distribution, publish_trust};
+pub use transport::{
+    follow_redundant_trust, follow_trust, provision_distribution, provision_redundant_distribution,
+    publish_trust, replicate_trust,
+};
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};
 use crate::{frontier::Input, party::invalid};

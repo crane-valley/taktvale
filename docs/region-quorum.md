@@ -142,7 +142,11 @@ for `b` and `c` from the setup above.
   peers reporting the same confirmed prefix and a working return route.
   If the local voter cannot load its [managed trust](region-trust-distribution.md),
   the monitor clears its observations and pauses probes until it can
-  authenticate again. A local outage alone cannot establish owner loss.
+  authenticate again. After an outage, `recovering` is true while the
+  voter waits for a trusted owner's mirror to catch up. Probes continue,
+  but missed observations do not count during that interval. It ends
+  on a working return route, an explicit withdrawal of the owner or
+  after one [confirmation lifetime](region-trust-failover.md#recover-safely).
   `owner_misses` counts consecutive missed observations for this head,
   saturating at 255. `suspect` becomes true at four misses. These signals
   help diagnose a partition. Only a committed result authorizes progress.

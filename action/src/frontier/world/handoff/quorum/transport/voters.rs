@@ -14,6 +14,7 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 pub(super) mod distribution;
@@ -22,6 +23,7 @@ use distribution::{Binding, require_confirmation};
 const FILE: &str = "voters.json";
 const LIMIT: u64 = 32 << 10;
 const MAX_KEYS: usize = 128;
+const CONFIRMATION_MS: u64 = 15_000;
 
 #[derive(Clone, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
@@ -299,6 +301,17 @@ impl Managed {
                 active: Some(tls),
             }),
         })
+    }
+
+    pub fn recovery_grace(&self, owner: Member) -> Duration {
+        if self.cache.lock().is_ok_and(|cache| {
+            let trust = &cache.epoch.trust;
+            trust.mirror.is_some() && trust.members[owner as usize] != Authority::Revoked
+        }) {
+            Duration::from_millis(CONFIRMATION_MS)
+        } else {
+            Duration::ZERO
+        }
     }
 
     pub fn status(&self) -> Value {
