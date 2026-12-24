@@ -71,6 +71,8 @@ fn a_binary_guide_indexes_the_same_road_and_fight_in_one_pass() -> Result<()> {
     let error = invoke(&["--save", replay.to_str().unwrap(), "startup", "cpu"]).unwrap_err();
     assert!(error.to_string().contains("replay_diverged"));
     assert!(invoke(&["startup", "cpu", "--serial"]).is_err());
+    assert!(invoke(&["startup", "cpu", "--late-device"]).is_err());
+    assert!(invoke(&["startup", "frame", "--late-device", "--serial"]).is_err());
     assert!(invoke(&["startup", "frame", "extra"]).is_err());
     assert!(invoke(&["startup", "present", "--serial", "extra"]).is_err());
     assert!(invoke(&["startup"]).is_err());
@@ -92,25 +94,53 @@ fn opening_a_frame_matches_serial_preparation() -> Result<()> {
             .map(String::from)
             .to_vec();
         let automatic = run(&args)?;
-        args.push("--serial".into());
+        args.push("--late-device".into());
+        let late = run(&args)?;
+        *args.last_mut().unwrap() = "--serial".into();
         let serial = run(&args)?;
         assert_eq!(serial["render"]["parallel"], false);
         assert_eq!(serial["render"]["pipeline_threads"], 1);
-        for key in ["boundary", "take", "state", "trace", "vertices"] {
-            assert_eq!(automatic[key], serial[key]);
+        for other in [&late, &serial] {
+            assert_eq!(other["render"]["early_device"], false);
+            for key in ["boundary", "take", "state", "trace", "vertices"] {
+                assert_eq!(automatic[key], other[key]);
+            }
+            for key in ["rgba_sha256", "world_bytes"] {
+                assert!(!other["render"][key].is_null());
+                assert_eq!(automatic["render"][key], other["render"][key]);
+            }
+            let adapter = |v: &Value| v["render"]["renderer"]["device"]["luid"].clone();
+            assert_eq!(adapter(&automatic), adapter(other));
         }
-        for key in ["rgba_sha256", "world_bytes"] {
-            assert!(!serial["render"][key].is_null());
-            assert_eq!(automatic["render"][key], serial["render"][key]);
-        }
-        for sample in [automatic, serial] {
-            let time = |key: &str| sample["render"]["us"][key].as_u64().unwrap();
-            assert!(time("platform") + time("pipelines") <= time("device_and_stage"));
-            assert!(time("device_and_stage").max(time("environment")) <= time("setup"));
+        for sample in [automatic, late, serial] {
+            let render = &sample["render"];
+            let time = |key: &str| render["us"][key].as_u64().unwrap();
+            let parts = [
+                "validation",
+                "dxgi_factory",
+                "adapter_selection",
+                "d3d12_create_device",
+            ];
+            assert!(parts.map(time).iter().sum::<u64>() <= time("platform"));
+            assert!((1..=128).contains(&render["device_attempts"].as_u64().unwrap()));
+            if render["early_device"] == true {
+                assert_eq!(render["parallel"], true);
+                assert!(
+                    time("platform_start") + time("platform") + time("window")
+                        <= time("before_setup")
+                );
+                assert!(time("environment") + time("platform_wait") <= time("pre_window"));
+            } else {
+                assert!(time("platform_start") >= time("before_setup"));
+                assert_eq!(time("platform"), time("platform_wait"));
+                assert!(time("platform") + time("pipelines") <= time("device_and_stage"));
+                assert!(time("environment") <= time("setup"));
+            }
+            assert!(time("device_and_stage") <= time("setup"));
             assert!(
                 time("before_setup") + time("setup") + time("draw") <= time("through_first_frame")
             );
-            assert_eq!(sample["render"]["renderer"]["warnings"], 0);
+            assert_eq!(render["renderer"]["warnings"], 0);
         }
     }
     Ok(())

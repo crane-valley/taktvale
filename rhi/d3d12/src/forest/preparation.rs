@@ -1,58 +1,11 @@
 //! Overlap device discovery with site setup and ordered PSO work with uploads.
 use super::{Platform, Upload, Variant, batch, library, pipeline::Pipeline};
-use crate::{Options, Validation};
+use crate::{Options, Validation, startup::Worker};
 use anyhow::{Result, anyhow};
 use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread::{self, JoinHandle},
+    sync::Mutex,
     time::{Duration, Instant},
 };
-
-// A failed upload must not leave driver work running after the device owner exits.
-struct Worker<T> {
-    handle: Option<JoinHandle<Result<T>>>,
-    cancel: Arc<AtomicBool>,
-}
-
-impl<T: Send + 'static> Worker<T> {
-    fn start(
-        name: &'static str,
-        build: impl FnOnce(&AtomicBool) -> Result<T> + Send + 'static,
-    ) -> Option<Self> {
-        let cancel = Arc::new(AtomicBool::new(false));
-        let signal = Arc::clone(&cancel);
-        thread::Builder::new()
-            .name(name.into())
-            .stack_size(4 << 20)
-            .spawn(move || build(&signal))
-            .ok()
-            .map(|handle| Self {
-                handle: Some(handle),
-                cancel,
-            })
-    }
-
-    fn join(mut self) -> Result<T> {
-        self.handle
-            .take()
-            .expect("startup worker")
-            .join()
-            .map_err(|_| anyhow!("Forest startup worker panicked"))?
-    }
-}
-
-impl<T> Drop for Worker<T> {
-    fn drop(&mut self) {
-        if let Some(handle) = self.handle.take() {
-            // Stop between slots and join any driver call already in flight.
-            self.cancel.store(true, Ordering::Relaxed);
-            let _ = handle.join();
-        }
-    }
-}
 
 /// A single speculative hardware open. The owner creates the queue and window resources.
 pub struct DeviceStart(Mutex<Option<Worker<(Platform, Duration)>>>);
@@ -266,23 +219,5 @@ mod tests {
         assert_eq!(overlap_budget(false, 2, 6), 2);
         assert_eq!(overlap_budget(true, 6, 1), 1);
         assert_eq!(overlap_budget(false, 0, 6), 0);
-    }
-
-    #[test]
-    fn dropped_upload_joins_and_discards_the_unpublished_result() {
-        let (sent, received) = mpsc::channel::<()>();
-        let worker = Worker::start("test", move |_| Ok(sent)).expect("start worker");
-        let signal = Arc::clone(&worker.cancel);
-        drop(worker);
-        assert!(signal.load(Ordering::Relaxed));
-        assert_eq!(received.try_recv(), Err(mpsc::TryRecvError::Disconnected));
-    }
-
-    #[test]
-    fn driver_errors_and_worker_panics_reach_the_owner() {
-        let failure = Worker::start("test", |_| Err::<(), _>(anyhow!("driver error"))).unwrap();
-        assert_eq!(failure.join().unwrap_err().to_string(), "driver error");
-        let panic = Worker::start("test", |_| -> Result<()> { panic!("worker panic") }).unwrap();
-        assert!(panic.join().unwrap_err().to_string().contains("panicked"));
     }
 }

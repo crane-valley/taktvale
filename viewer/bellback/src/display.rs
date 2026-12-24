@@ -96,7 +96,7 @@ fn ground(game: &Session) -> Result<Mesh> {
 }
 
 fn open(game: &Session, validation: Validation) -> Result<Stage> {
-    Ok(startup::load(game, None, game.scene.size, validation, false)?.0)
+    Ok(startup::load(game, None, game.scene.size, validation, false, None)?.0)
 }
 
 fn triple([x, y, z]: [f32; 3]) -> V {

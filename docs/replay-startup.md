@@ -26,6 +26,7 @@ $inputs = @('--view', 'scene.tvv', $trip.view.file_blake3_256,
             '--cooked', 'journey.tvx', $trip.file_blake3_256)
 .\taktvale-bellback.exe @inputs startup cpu
 .\taktvale-bellback.exe @inputs startup present --serial
+.\taktvale-bellback.exe @inputs startup present --late-device
 .\taktvale-bellback.exe @inputs startup present
 ```
 
@@ -38,7 +39,8 @@ $inputs = @('--view', 'scene.tvv', $trip.view.file_blake3_256,
 - `cpu_us` splits argument and view loading, source I/O and full replay,
   landmark checks and rig construction, playback creation and seek, and the
   first camera and actor data. `through_image` ends before creating the static
-  landscape or submitting any GPU work. `take` identifies the verified
+  landscape or submitting any GPU work. The first interval includes launching
+  the device worker when enabled. `take` identifies the verified
   recording. `state` and `trace` refer to the opening boundary.
 - Windows x64 `startup frame` adds a D3D12 offscreen frame at the requested
   size and sample count. It reports the pixel SHA-256 and GPU counters.
@@ -51,11 +53,11 @@ $inputs = @('--view', 'scene.tvv', $trip.view.file_blake3_256,
 - All modes start in the command runner, after collecting the OS arguments. They
   exclude OS process launch, output hashing, diagnostic queries, report
   serialization and teardown. The live clock stays stopped at the opening
-  boundary. `render.us.before_setup` includes any window setup before
-  creating the stage. `setup` includes terrain generation, D3D12 device,
-  pipeline and target creation, landscape upload and rig attachment.
-  `environment` and `device_and_stage` may overlap. Use elapsed `setup`
-  instead of summing those counters. `draw` includes HUD construction.
+  boundary. `render.us.before_setup` ends when the player starts building
+  the stage. It includes `pre_window` (early landscape and device join, if
+  enabled) and `window` (event loop and window creation for Present).
+  `setup` runs from that boundary through attachment of the rig. `draw`
+  includes HUD construction. Use `through_first_frame` for comparisons.
 - Alternate the order of paired runs. Keep the inputs, adapter, driver,
   resolution and sampling fixed. Warm each executable and output mode
   separately for a warm comparison. Report launch order and cache state
@@ -83,34 +85,53 @@ index. This removes a third simulation of the same generated commands.
 Every external save and binary trip still goes through full verification,
 including journeys with a world anchor.
 
-The player builds the same landscape on one [scoped Rust thread](https://doc.rust-lang.org/std/thread/struct.Builder.html#method.spawn_scoped)
-while the caller opens the D3D12 stage. It joins the worker before uploading
-the painted landscape, then attaches the rig. The caller owns the window,
-creates the device and submits queue work. A second scoped worker can build
-the [painted scene pipeline](../rhi/d3d12/src/stage/pipeline.rs) while the
-caller builds shadows, particles, overlays and resolve. The worker only
-uses the shared device and root signature. It never records commands. This
-follows [guidance on independent pipeline work](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/).
-The loader joins the workers even on errors. No persistent cache is added.
+The [native stage](../rhi/d3d12/src/stage.rs) supports starting one hardware
+device while the player verifies a trip. The player uses this path for
+`watch`, `play` and the automatic frame and presentation probes with an
+individual trip. After reading the view and wind, the player gives a
+[worker](../rhi/d3d12/src/startup.rs) the adapter and validation policy only.
+The caller verifies the recording, seeks, generates the landscape and joins
+the worker **before** creating the event loop or window. It consumes the
+device once. Queue, window, surface, uploads and submissions stay on the
+caller. A failure in the trip or scene joins the worker on the way out
+and preserves the input error. No scene bytes reach a device on that path.
 
-The [startup budget](../rhi/d3d12/src/startup.rs) accounts for Windows
-process affinity. Landscape generation needs two available processors and
-concurrent pipeline creation needs three, including the caller. A failed
-thread spawn falls back to the caller for that task. Validation keeps the
-pipeline calls serial. The existing forest budget and public API remain
-available. Other stage shaders keep their original order.
+The [startup budget](../rhi/d3d12/src/startup.rs) accounts for process
+affinity. A single available processor keeps setup serial. If the device
+thread cannot start, the player opens the device on demand. On this path
+a [scoped worker](https://doc.rust-lang.org/std/thread/struct.Builder.html#method.spawn_scoped)
+can still build the landscape concurrently. With three available
+processors a second thread can build the
+[painted pipeline](../rhi/d3d12/src/stage/pipeline.rs) alongside shadows,
+particles, overlays and resolve. This [independent pipeline work](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
+uses the shared device and root signature without recording commands.
+Validation keeps pipeline creation serial. WARP and other stage shaders
+continue to use the existing public API. The forest retains its separate
+startup budget and device policy.
 
-- `--serial` disables both worker paths for a single startup probe.
-- To isolate pipeline creation, set `TAKTVALE_PIPELINE_THREADS=1` for
-  the player process. This keeps the landscape worker available.
-- `render.parallel` reports landscape overlap. `render.pipeline_threads`
-  includes the caller. `render.us.platform` covers adapter selection and
-  device creation. `pipelines` covers the root signature and pipeline
-  states. Both are part of `device_and_stage`.
+- `--late-device` selects the previous order for one probe. It keeps the
+  usual landscape and pipeline workers and opens the device at stage setup.
+  `--serial` also disables those workers. The switches are mutually exclusive.
+  For pipeline testing, set `TAKTVALE_PIPELINE_THREADS=1` in the player process.
+- `render.early_device` reports use of the early device. `render.parallel`
+  reports parallel device and landscape preparation in either order.
+  `render.pipeline_threads` includes the caller. `render.device_attempts`
+  counts actual device creation calls, including rejected adapters.
+- `render.us.platform_start` is relative to command entry. `platform` covers
+  `validation`, `dxgi_factory`, `adapter_selection` and `d3d12_create_device`.
+  Selection includes enumeration and software filtering. Creation is
+  cumulative over all attempts. `platform_wait` measures the caller's
+  join or the entire synchronous open.
+- With the early device, `environment` and `platform_wait` fall inside
+  `pre_window`, and `platform` can overlap replay and terrain generation.
+  Otherwise `environment` falls inside `setup` and `platform` inside
+  `device_and_stage`. `pipelines` covers the root signature and pipeline
+  states within `device_and_stage`. These counters overlap.
 
 The game rules and the journal, trip, view and wire formats are unchanged.
-The new movement module is an [action build input](../action/build.rs), so
-the build source ID changes. [Region quorum peers](../action/src/frontier/world/handoff/quorum/network.rs)
+The earlier movement optimization added an [action build input](../action/build.rs)
+and changed the build source ID. The device scheduling change leaves the
+action inputs intact. [Region quorum peers](../action/src/frontier/world/handoff/quorum/network.rs)
 continue to require identical source IDs. Check that ID separately before
 deploying to a cluster.
 
@@ -170,6 +191,9 @@ For a comparison within one build, `--serial` only isolates the graphics
 workers. It keeps the same movement and guide implementation.
 
 ## Graphics measurements
+
+The following measurements predate early device opening. See [device
+startup](device-startup.md) for the isolated comparison.
 
 The same PC used a GeForce RTX 4070 Ti with driver 32.0.16.2147,
 1280 × 720 and four samples per pixel. Each pair ran the same camera,

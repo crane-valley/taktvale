@@ -501,7 +501,10 @@ fn run(args: &[String]) -> Result<Value> {
         "plan" | "smoke" => args.is_empty(),
         "startup" => match args {
             [mode] => matches!(mode.as_str(), "cpu" | "frame" | "present"),
-            [mode, flag] => matches!(mode.as_str(), "frame" | "present") && flag == "--serial",
+            [mode, flag] => {
+                matches!(mode.as_str(), "frame" | "present")
+                    && matches!(flag.as_str(), "--serial" | "--late-device")
+            }
             _ => false,
         },
         "watch" => args.len() <= 1,
@@ -519,7 +522,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | startup cpu | startup frame|present [--serial] | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | startup cpu | startup frame|present [--serial | --late-device] | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -548,6 +551,8 @@ fn run(args: &[String]) -> Result<Value> {
         );
         return clip::check(Path::new(&args[0]));
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let mut device = None;
     let mut draft = None;
     let (take, scene, weather) = if let (Some((file, id)), Some(path)) = (campaign, route) {
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
@@ -572,6 +577,10 @@ fn run(args: &[String]) -> Result<Value> {
         };
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
         let source = source.unwrap_or(Source::Sample);
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            device = display::startup::begin(op, args);
+        }
         let reading = std::time::Instant::now();
         let take = if scene.expedition {
             Take::expedition(&source)?
@@ -579,7 +588,16 @@ fn run(args: &[String]) -> Result<Value> {
             Take::load(&source)?
         };
         if op == "startup" {
-            return startup::run(start, reading, take, scene, weather, args);
+            return startup::run(
+                start,
+                reading,
+                take,
+                scene,
+                weather,
+                args,
+                #[cfg(all(windows, target_arch = "x86_64"))]
+                device,
+            );
         }
         (take, scene, weather)
     };
@@ -684,13 +702,13 @@ fn run(args: &[String]) -> Result<Value> {
     }
     if matches!(op, "play" | "play-smoke") {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        return display::window::takeover(&game, playback, args, op == "play-smoke");
+        return display::window::takeover(&game, playback, args, op == "play-smoke", device);
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         bail!("Live play requires Windows x64 with D3D12");
     }
     if matches!(op, "watch" | "smoke") {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        return display::window::watch(&game, playback, args.first(), op == "smoke");
+        return display::window::watch(&game, playback, args.first(), op == "smoke", device);
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         bail!("Window playback requires Windows x64 with D3D12");
     }

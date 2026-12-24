@@ -11,6 +11,7 @@ pub(super) fn run(
     scene: Scene,
     weather: Weather,
     args: &[String],
+    #[cfg(all(windows, target_arch = "x86_64"))] device: Option<taktvale_d3d12::stage::DeviceStart>,
 ) -> Result<Value> {
     let verified = Instant::now();
     taktvale_bellback::landmarks::Landmark::check_map(&scene.landmarks, &take.local().mission)?;
@@ -36,7 +37,8 @@ pub(super) fn run(
                 &image,
                 start,
                 mode == "present",
-                args.len() == 2,
+                args.get(1).is_some_and(|flag| flag == "--serial"),
+                device,
             )?
         }
         #[cfg(not(all(windows, target_arch = "x86_64")))]
