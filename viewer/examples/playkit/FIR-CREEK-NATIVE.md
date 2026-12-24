@@ -86,10 +86,12 @@ You can also validate and inspect the local files offline.
 
 The packaging tool uses the pinned native Windows x64 Rust toolchain
 and the local Cargo cache. Set TAKTVALE_DXC to the absolute path of
-the installed Windows SDK x64 dxc.exe. Run the packager from
-viewer/fir-creek with the pinned pack and a new output directory.
+the installed Windows SDK x64 dxc.exe. From the repository root,
+prepare $Artifacts and $Scratch in PowerShell as described in
+docs/artifact-retention.md. Pass the pinned pack to the launcher.
+It prints the retained directory containing the kit and its dist folder.
 
-    cargo run --frozen --release --no-default-features --example playkit -- --fir-creek-native PACK.tvf NEW_DIRECTORY
+    & $Artifacts project $Scratch . playkit fir-creek --fir-creek-native PACK.tvf
 
 The kit builds the dedicated Fir Creek player without a wgpu runtime
 dependency. The SDK compiler and its DLLs stay on the build machine.

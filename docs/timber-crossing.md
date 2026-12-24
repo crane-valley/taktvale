@@ -931,9 +931,13 @@ waypoints already visited.
 
 ### Make an offline kit
 
+From the repository root, prepare the
+[artifact launcher](artifact-retention.md#project-commands) for the tests
+and the package check. The second command prints the retained package path.
+
 ```powershell
-cargo test --frozen --release --manifest-path $Project --all-targets
-cargo run --frozen --release --manifest-path $Project --example playkit -- --timber-crossing "New crossing kit"
+& $Artifacts run $Scratch cargo crossing-tests local -- cargo test --frozen --release --manifest-path $Project --all-targets
+& $Artifacts project $Scratch . playkit timber-crossing --timber-crossing
 ```
 
 The packager builds the dedicated executable with a static CRT, copies

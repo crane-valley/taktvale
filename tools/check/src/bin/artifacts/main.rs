@@ -1,4 +1,5 @@
 //! Generation-based retention for disposable builds in a private local directory.
+mod project;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -10,15 +11,19 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitCode, ExitStatus},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime},
 };
 use store::{Group, Receipt};
 
 const USAGE: &str = "\
 artifacts run ROOT cargo|stage GROUP KEY -- PROGRAM [ARG...]
-artifacts plan|prune ROOT cargo|stage GROUP";
+artifacts plan|prune ROOT cargo|stage GROUP
+artifacts recover ROOT cargo GROUP KEY --writers-stopped
+artifacts project ROOT CHECKOUT quick|check|viewer|build-report|package|playkit [ARG...]";
 const GRACE: Duration = Duration::from_secs(24 * 60 * 60);
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -146,70 +151,149 @@ fn sweep_with(
     })
 }
 
-fn run(group: &Group, key: &str, program: &OsStr, args: &[OsString]) -> Result<()> {
-    let data = group.begin(key)?;
-    let mut cmd = Command::new(program);
-    match group.kind {
-        Kind::Cargo => {
-            cmd.env("CARGO_TARGET_DIR", &data).args(args);
-        }
-        Kind::Stage => {
-            let output = group.product(key);
-            eprintln!("Retained package directory: {}", output.display());
-            cmd.env("TAKTVALE_STAGE", &output)
-                .env("CARGO_TARGET_DIR", data.join("target"));
-            for arg in args {
-                if arg == "{stage}" {
-                    cmd.arg(&output);
-                } else {
-                    cmd.arg(arg);
-                }
-            }
-        }
+#[derive(Debug)]
+struct UnknownExit;
+
+impl std::fmt::Display for UnknownExit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Could not wait for child. Inspect unfinished generations before reuse")
     }
+}
+
+fn child_command(program: &OsStr) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.env_remove("TAKTVALE_STAGE")
+        .env_remove("CARGO_BUILD_BUILD_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR");
+    cmd
+}
+
+fn check_interrupt() -> Result<()> {
+    ensure!(!INTERRUPTED.load(Ordering::SeqCst), "Command interrupted");
+    Ok(())
+}
+
+fn launch(command: &mut Command) -> Result<ExitStatus> {
+    check_interrupt()?;
+    let status = command
+        .spawn()
+        .with_context(|| format!("Start {:?}", command.get_program()))?
+        .wait()
+        .context(UnknownExit)?;
+    check_interrupt()?;
+    Ok(status)
+}
+
+fn managed(
+    group: &Group,
+    key: &str,
+    job: impl FnOnce(&Path) -> Result<ExitStatus>,
+) -> Result<ExitStatus> {
+    check_interrupt()?;
+    let data = group.begin(key)?;
     eprintln!("Scratch directory: {}", data.display());
-    let result = cmd.spawn().with_context(|| format!("Start {program:?}"));
-    let status = match result {
-        Ok(mut child) => child.wait()?,
-        Err(e) => {
-            if let Err(seal) = group.complete(key, SystemTime::now(), false) {
-                eprintln!(
-                    "Could not record failed launch in {}: {seal:#}",
-                    data.display()
-                );
-            }
-            return Err(e);
-        }
-    };
+    #[cfg(target_os = "linux")]
+    let result = group.writer(key).and_then(|_writer| job(&data));
+    #[cfg(not(target_os = "linux"))]
+    let result = job(&data);
+    // A child whose exit could not be observed may still be writing.
+    if result.as_ref().is_err_and(|e| e.is::<UnknownExit>()) {
+        return result;
+    }
     let now = SystemTime::now();
+    if !result.as_ref().is_ok_and(ExitStatus::success) {
+        if let Err(e) = group.complete(key, now, false) {
+            eprintln!("Could not record failure in {}: {e:#}", data.display());
+        }
+        if let Ok(status) = &result {
+            eprintln!("Command failed ({status}). Retained {}", data.display());
+        }
+        return result;
+    }
     group
-        .complete(key, now, status.success())
-        .with_context(|| {
-            format!(
-                "Command exited with {status}. Could not seal {}",
-                data.display()
-            )
-        })?;
-    ensure!(
-        status.success(),
-        "Command failed ({status}). Retained {}",
-        data.display()
-    );
+        .complete(key, now, true)
+        .with_context(|| format!("Command succeeded. Could not seal {}", data.display()))?;
     match sweep(group, now, true) {
         Ok(report) => eprintln!("{}", serde_json::to_string(&report)?),
         Err(e) => eprintln!("Could not inspect scratch group: {e:#}"),
     }
-    Ok(())
+    result
 }
 
-fn main() -> Result<()> {
+fn run(group: &Group, key: &str, program: &OsStr, args: &[OsString]) -> Result<ExitStatus> {
+    let mut cmd = child_command(program);
+    managed(group, key, |data| {
+        match group.kind {
+            Kind::Cargo => {
+                cmd.env("CARGO_TARGET_DIR", data).args(args);
+            }
+            Kind::Stage => {
+                let output = group.product(key);
+                eprintln!("Retained package directory: {}", output.display());
+                cmd.env("TAKTVALE_STAGE", &output)
+                    .env("CARGO_TARGET_DIR", data.join("target"));
+                for arg in args {
+                    if arg == "{stage}" {
+                        cmd.arg(&output);
+                    } else {
+                        cmd.arg(arg);
+                    }
+                }
+            }
+        }
+        launch(&mut cmd)
+    })
+}
+
+fn exit_code(status: ExitStatus) -> ExitCode {
+    let code = status.code();
+    #[cfg(unix)]
+    let code = code.or_else(|| {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal().map(|signal| 128 + signal)
+    });
+    code.and_then(|n| u8::try_from(n).ok())
+        .map_or(ExitCode::FAILURE, ExitCode::from)
+}
+
+fn main() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|op| op == "project" || op == "run")
+    {
+        // The terminal also interrupts the foreground child. Stay alive
+        // until wait returns and the generation can be marked failed.
+        ctrlc::set_handler(|| {
+            if INTERRUPTED.swap(true, Ordering::SeqCst) {
+                std::process::exit(130);
+            }
+        })?;
+    }
+    let result = dispatch(&args);
+    if INTERRUPTED.load(Ordering::SeqCst) {
+        if let Err(error) = result {
+            eprintln!("{error:#}");
+        }
+        return Ok(ExitCode::from(130));
+    }
+    result
+}
+
+fn dispatch(args: &[OsString]) -> Result<ExitCode> {
     fn text(value: &OsStr) -> Result<&str> {
         value
             .to_str()
             .context("Expected a UTF-8 store path, kind, group or key")
     }
-    match args.as_slice() {
+    match args {
+        [op, root, checkout, task, rest @ ..] if op == "project" => project::run(
+            Path::new(text(root)?),
+            Path::new(checkout),
+            text(task)?,
+            rest,
+        )
+        .map(exit_code),
         [op, root, kind, name, key, sep, program, rest @ ..] if op == "run" && sep == "--" => {
             let key = text(key)?;
             store::validate(key)?;
@@ -219,7 +303,15 @@ fn main() -> Result<()> {
                 text(name)?,
                 true,
             )?;
-            run(&group, key, program, rest)
+            run(&group, key, program, rest).map(exit_code)
+        }
+        [op, root, kind, name, key, confirmation]
+            if op == "recover" && kind == "cargo" && confirmation == "--writers-stopped" =>
+        {
+            let group = Group::open(Path::new(text(root)?), Kind::Cargo, text(name)?, false)?;
+            group.recover(text(key)?)?;
+            eprintln!("Recorded the interrupted build as failed. Retry with the same key.");
+            Ok(ExitCode::SUCCESS)
         }
         [op, root, kind, name] if op == "plan" || op == "prune" => {
             let group = Group::open(
@@ -234,7 +326,7 @@ fn main() -> Result<()> {
                 op == "plan" || !report.entries.iter().any(|e| e.status == "cleanup-failed"),
                 "Some generations could not be removed"
             );
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         _ => bail!("{USAGE}"),
     }

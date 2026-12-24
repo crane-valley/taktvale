@@ -24,14 +24,15 @@ source on each invocation.
 ## Make a copy and play
 
 Use the [campaign kit builder](campaign-kits.md) on Windows x64. From a
-prepared source tree, choose an output directory that does not exist.
+prepared source tree, set up the
+[artifact launcher](artifact-retention.md#project-commands) at the repository root.
 
 ```powershell
 $sample = 'viewer/bellback/examples/low-tide'
-cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --campaign "$sample/campaign.json" --scene "$sample/scene.json" "Low Tide"
+& $Artifacts project $Scratch . playkit bellback --campaign "$sample/campaign.json" --scene "$sample/scene.json"
 ```
 
-Extract the verified ZIP in `Low Tide/dist`. Run `Taktvale/Start.cmd`.
+Extract the verified ZIP under `dist` in the reported folder. Run `Taktvale/Start.cmd`.
 At camp, use the left and right arrows to choose an available chapter.
 Enter takes a seat and starts paused. G hands all four seats to the guide. See the
 [player controls](../viewer/examples/playkit/CAMPAIGN.md).

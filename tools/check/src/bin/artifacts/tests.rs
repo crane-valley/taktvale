@@ -272,6 +272,121 @@ fn interrupted_rebuild_and_late_changes_cannot_be_swept() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn unobserved_exit_keeps_both_generations_unsealed() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let cargo = Group::open(root.path(), Kind::Cargo, "pack", true)?;
+    let stage = Group::open(root.path(), Kind::Stage, "pack", true)?;
+    let result = managed(&cargo, "build", |_| {
+        managed(&stage, "install", |_| {
+            Err(anyhow::anyhow!("lost child").context(UnknownExit))
+        })
+    });
+    assert!(result.unwrap_err().is::<UnknownExit>());
+    for (group, key) in [(&stage, "install"), (&cargo, "build")] {
+        assert!(group.inspect(key).is_err());
+        assert!(group.begin(key).is_err());
+        assert_eq!(sweep(group, clock(), true)?.entries[0].status, "protected");
+    }
+    Ok(())
+}
+
+#[test]
+fn automatic_keys_only_skip_unfinished_writes() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let group = Group::open(root.path(), Kind::Cargo, "dev", true)?;
+    fs::create_dir(group.path.join("g-tree"))?;
+    let unfinished = group.begin("tree-1")?;
+    assert_eq!(group.default_key("tree")?, "tree-2");
+    let warm = seed(&group, "tree-2", GRACE)?;
+    let pin = warm.with_file_name("KEEP");
+    fs::write(&pin, b"keep")?;
+    assert_eq!(group.default_key("tree")?, "tree-2");
+    assert!(group.begin("tree-2").is_err());
+    fs::remove_file(pin)?;
+    fs::write(warm.join("other.bin"), b"late change")?;
+    assert_eq!(group.default_key("tree")?, "tree-2");
+    assert!(group.begin("tree-2").is_err());
+    assert!(group.begin("tree-1").is_err());
+    assert!(unfinished.is_dir());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn completion_waits_for_a_late_compiler_but_recovery_does_not() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let cargo = Group::open(root.path(), Kind::Cargo, "dev", true)?;
+    let data = cargo.begin("retry")?;
+    let marker = fs::File::open(data.with_file_name("complete.json"))?;
+    marker.try_lock_shared()?;
+    assert!(cargo.recover("retry").is_err());
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(75));
+        let result = fs::write(data.join("object"), b"last");
+        drop(marker);
+        result
+    });
+    let result = cargo.complete("retry", SystemTime::now(), false);
+    writer.join().unwrap()?;
+    result?;
+    let record = cargo.inspect("retry")?;
+    assert_eq!(record.bytes, 4);
+    assert!(!record.success);
+    Ok(())
+}
+
+#[test]
+fn interrupted_recovery_requires_an_owned_unpinned_cargo_write() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let cargo = Group::open(root.path(), Kind::Cargo, "dev", true)?;
+    let stage = Group::open(root.path(), Kind::Stage, "dev", true)?;
+    let data = cargo.begin("retry")?;
+    fs::write(data.join("object"), "preserve")?;
+    stage.begin("retry")?;
+    assert!(stage.recover("retry").is_err());
+    let marker = data.with_file_name("complete.json");
+    let tag = fs::read(&marker)?;
+    let pin = data.with_file_name("KEEP");
+    fs::write(&pin, b"keep")?;
+    assert!(cargo.recover("retry").is_err());
+    fs::remove_file(pin)?;
+    fs::remove_file(&marker)?;
+    assert!(cargo.recover("retry").is_err());
+    fs::write(&marker, b"wrong owner")?;
+    assert!(cargo.recover("retry").is_err());
+    fs::write(&marker, tag)?;
+    let guard = fs::File::open(&marker)?;
+    guard.try_lock_shared()?;
+    assert!(cargo.recover("retry").is_err());
+    drop(guard);
+    cargo.recover("retry")?;
+    assert!(!cargo.inspect("retry")?.success);
+    assert!(cargo.recover("retry").is_err());
+    assert_eq!(
+        sweep(&cargo, SystemTime::now() + GRACE, true)?.entries[0].status,
+        "protected"
+    );
+    assert_eq!(data, cargo.begin("retry")?);
+    assert_eq!(fs::read(data.join("object"))?, b"preserve");
+    Ok(())
+}
+
+#[test]
+fn commands_isolate_cargo_overrides_and_stale_package_paths() {
+    let cmd = child_command(OsStr::new("cargo"));
+    for name in [
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
+        "TAKTVALE_STAGE",
+    ] {
+        assert!(
+            cmd.get_envs()
+                .any(|(key, value)| key == name && value.is_none())
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn rejects_redirected_root_generation_and_nested_paths() -> Result<()> {

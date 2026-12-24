@@ -78,11 +78,12 @@ For automated tours, run a [dedicated writer](settlement-session.md#reproduce-an
 
 ## Make a kit
 
-Use the same Windows build environment. Choose a fresh destination for each build.
+In the same Windows build environment, prepare the [artifact launcher](artifact-retention.md#project-commands) from the repository root. Each command prints its own retained package directory.
 
 ```powershell
-cargo run --release --locked --manifest-path $m --example playkit -- --alder-reach "Village kit"
-cargo run --release --locked --manifest-path $m --example playkit -- --settlement $brief --cameras $views "Custom kit"
+cargo fetch --locked --manifest-path $m --target x86_64-pc-windows-msvc
+& $Artifacts project $Scratch . playkit alder-reach --alder-reach
+& $Artifacts project $Scratch . playkit alder-reach --settlement $brief --cameras $views
 ```
 
 Distribute `dist/taktvale-alder-reach-x86_64-pc-windows-msvc.zip` from the chosen directory. The packager validates the compiled inputs and final cameras with the staged executable, creates fixed launchers, then checks the extracted archive. The [kit guide](../viewer/examples/playkit/HEARTHSTEAD.md) covers playback, free play, local sessions, persistence and photography. The kit includes the player and the headless settlement host. New villages read the local JSON. A changed brief only affects a new game. Keep the original archive to reproduce the shipped version.

@@ -67,11 +67,11 @@ $New = & $Fir @Edited cook $Library new-sun.tvfc | ConvertFrom-Json
 Use the dedicated player manifest and an original CC0 pack accepted
 by the [native kit](direct-forest.md#offline-kit). The kit builder does
 its own conversion, cooks the built-in scene and effects, and checks the
-extracted copy. Choose a new destination.
+extracted copy. Prepare the [artifact launcher](artifact-retention.md#project-commands)
+from the repository root. It prints the retained package directory.
 
 ```powershell
-$Kit = Join-Path $HOME 'Fir Creek cooked kit'
-cargo run --frozen --release --manifest-path $Player --example playkit -- --fir-creek-cooked $Pack $Kit
+& $Artifacts project $Scratch . playkit fir-creek --fir-creek-cooked $Pack
 ```
 
 Extract the complete ZIP under `dist` and open `Taktvale/Preview.cmd`.

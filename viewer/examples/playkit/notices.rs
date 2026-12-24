@@ -110,14 +110,14 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
         let file = item.file_name();
         let Some(name) = file.to_str() else { continue };
         if companion(name) && item.file_type()?.is_file() {
-            fs::copy(item.path(), out.join(name))?;
+            data::copy(item.path(), out.join(name))?;
             texts.push(name.to_ascii_uppercase());
         }
     }
     if terms == "CC0-1.0" {
         fs::write(out.join("CC0-1.0.txt"), include_bytes!("CC0-1.0.txt"))?;
     } else if terms == "Apache-2.0" && MISSING.contains(&id) {
-        fs::copy(root.join("LICENSE"), out.join("Apache-2.0.txt"))?;
+        data::copy(root.join("LICENSE"), out.join("Apache-2.0.txt"))?;
     } else {
         ensure!(
             texts
@@ -157,7 +157,7 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
 
 pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product) -> Result<Value> {
     for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
-        fs::copy(root.join(name), stage.join(name))?;
+        data::copy(root.join(name), stage.join(name))?;
     }
     let licenses = stage.join("licenses");
     fs::create_dir(&licenses)?;
@@ -211,7 +211,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
     }
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let dir = Path::new(sysroot.trim()).join("share/doc/rust");
-    fs::copy(
+    data::copy(
         dir.join("COPYRIGHT-library.html"),
         licenses.join("COPYRIGHT-library.html"),
     )?;
@@ -223,7 +223,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
             item.file_type()?.is_file(),
             "Unexpected compiler license path"
         );
-        fs::copy(item.path(), dest.join(item.file_name()))?;
+        data::copy(item.path(), dest.join(item.file_name()))?;
     }
     Ok(Value::Object(index))
 }

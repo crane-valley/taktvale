@@ -23,10 +23,12 @@ Use a ZIP to deliver the player, tools and notices as well.
 Use the same [Windows x64 build environment](beacon-road.md) as the
 sample kit, including the pinned Rust compiler, cached dependencies and
 `TAKTVALE_DXC` pointing to the installed x64 shader compiler. From the
-repository root, use a fresh directory and a trusted source tree.
+root of a trusted checkout, set up the
+[artifact launcher](artifact-retention.md#project-commands). It prints the
+retained output folder for each kit.
 
 ```powershell
-cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --campaign Revised.json --scene viewer/bellback/examples/trail.json "My expedition"
+& $Artifacts project $Scratch . playkit bellback --campaign Revised.json --scene viewer/bellback/examples/trail.json
 ```
 
 Send players `dist/taktvale-campaign-x86_64-pc-windows-msvc.zip` from
@@ -42,7 +44,7 @@ scene in `trail.json`, the player, the headless party tool and notices.
 The two input paths and neighboring files stay out of the ZIP. The
 launchers use fixed paths. They interpolate no chapter IDs or project
 titles. To publish the standard story with its scout orders and
-sample-specific guide, use `--beacon-road NEW_DIRECTORY`.
+sample-specific guide, replace `--campaign` and its remaining arguments with `--beacon-road`.
 
 ## Ship a binary campaign
 
@@ -52,11 +54,10 @@ Windows toolchain. Start from a JSON project or from a verified
 requires the BLAKE3-256 ID from a trusted source.
 
 ```powershell
-$manifest = 'viewer/bellback/Cargo.toml'
 $demo = 'viewer/bellback/examples/low-tide'
-cargo run --frozen --release --manifest-path $manifest --example playkit -- --expedition campaign "$demo/campaign.json" --scene "$demo/scene.json" "Low Tide"
+& $Artifacts project $Scratch . playkit bellback --expedition campaign "$demo/campaign.json" --scene "$demo/scene.json"
 # For an existing product, set $id to its trusted file ID.
-cargo run --frozen --release --manifest-path $manifest --example playkit -- --expedition book Crossing/high.tvb $id --scene Crossing/High/scene.json "High Water"
+& $Artifacts project $Scratch . playkit bellback --expedition book Crossing/high.tvb $id --scene Crossing/High/scene.json
 ```
 
 Use `dist/taktvale-campaign-book-x86_64-pc-windows-msvc.zip` inside

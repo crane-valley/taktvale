@@ -26,12 +26,20 @@ Linux builds the CPU commands only.
 
 ```sh
 cargo build --release --locked
-cargo run --release --locked --example playkit -- --bellback NEW_DIRECTORY
+```
+
+To build and verify a Windows archive, start at the repository root with
+the [artifact launcher](artifact-retention.md#project-commands). Look for
+the ZIP under `dist` in the reported package directory.
+
+```powershell
+cargo fetch --locked --manifest-path viewer/bellback/Cargo.toml --target x86_64-pc-windows-msvc
+& $Artifacts project $Scratch . playkit bellback --bellback
 ```
 
 Use the [kit guide](../viewer/examples/playkit/BELLBACK.md) on Windows.
 For a packaged trip and four [cooked views](cooked-views.md), use
-`--bellback-cooked NEW_DIRECTORY` in place of `--bellback NEW_DIRECTORY`.
+`--bellback-cooked` in place of `--bellback`.
 The [cooked kit guide](../viewer/examples/playkit/BELLBACK-COOKED.md)
 includes the export and recook commands.
 For a ready-to-edit attack and its repair, build the optional

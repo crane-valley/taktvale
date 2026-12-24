@@ -30,12 +30,17 @@ Both commands should exit successfully. The first returns six frames with final 
 
 ## Build and check
 
-Use the [pinned native toolchain](action.md#run-and-inspect), a trusted checkout and the OS archive tool. From `action/`, select a new output directory on the native filesystem. Run the [package example](../action/examples/package.rs) once per output path.
+Use the [pinned native toolchain](action.md#run-and-inspect), a trusted checkout and the OS archive tool. From the repository root, run the [managed package command](artifact-retention.md#project-commands) for your host. It tests the [package example](../action/examples/package.rs), builds the archive and checks a new installation. On Windows, prepare `$Artifacts` and `$Scratch` as shown in the linked guide.
 
-```text
-cargo +nightly-2026-08-15 test --locked --example package
-cargo +nightly-2026-08-15 run --locked --example package -- OUTPUT
+```bash
+bash tools/check.sh package
 ```
+
+```powershell
+& $Artifacts project $Scratch . package
+```
+
+Use the retained package directory printed on stderr as `OUTPUT`. Successful checks move only an identical `fresh install` copy to disposable storage. For a scripted path, set `TAKTVALE_STAGE_KEY` to a fresh name before the run. A package with key `test-a` in the default lane is stored in `taktvale-stage-action/product-test-a` under the store root.
 
 The builder targets generic x86-64 and statically links the Windows C runtime. It collects the project license and notice, dependency license texts from target-filtered Cargo metadata and the compiler's library copyright and license files. The archive's `build.json` identifies the target, compiler, flags, [action source digest](../action/build.rs) and executable SHA-256. Keep the complete archive. Only `OUTPUT/dist/` contains the distribution and its checksum. The other files are build and check evidence.
 
@@ -46,8 +51,7 @@ Every build extracts to a new directory with a space in its name and runs the in
 Use a Linux host with unprivileged user namespaces and util-linux `unshare`. Get [Ubuntu Base 24.04.5 amd64](https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/) and verify the signed checksum list with the Ubuntu archive keyring. The builder also checks the pinned image SHA-256 before extraction.
 
 ```bash
-cargo +nightly-2026-08-15 run --locked --example package -- \
-  "$HOME/crossfire-check" --clean "$HOME/ubuntu-base-24.04.5-base-amd64.tar.gz"
+bash tools/check.sh package --clean "$HOME/ubuntu-base-24.04.5-base-amd64.tar.gz"
 ```
 
 The test changes root into a fresh Ubuntu Base filesystem under new user, network, mount and PID namespaces. It supplies the archive and a standalone [Rust test program](../action/package/install.rs) with a minimal path. The program checks its user ID, extracts the archive and runs both commands. It is never part of the player package. Run this check on a developer host before accepting a new package. The regular Linux CI check exercises archive creation and extraction on the runner.
@@ -61,7 +65,7 @@ For package checks, Windows CI starts the Docker service if stopped and checks t
 The builder requests that same Windows Server Core LTSC 2025 image by digest and starts a disposable, process-isolated container as `ContainerUser` with networking disabled. The builder copies the ZIP and the same native Rust test program into the stopped container. The test checks its identity before extracting the archive. No source or toolchain directories are mounted.
 
 ```powershell
-cargo +nightly-2026-08-15 run --locked --example package -- "$env:TEMP\crossfire-check" --clean
+& $Artifacts project $Scratch . package --clean
 ```
 
 ## Acceptance evidence

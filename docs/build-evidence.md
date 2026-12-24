@@ -17,21 +17,21 @@ Keep outputs outside the source tree. One job is sufficient.
 
 ## Find affected products
 
-Build the reporter once. Run the same reporter against both revisions.
+Run the [managed reporter](artifact-retention.md#project-commands) from
+one fixed checkout against both revisions. Keep the evidence directory
+outside the managed build. The wrapper leaves stdout for the report.
 Set `before` and `after` to paths. The shell examples use a populated
 Linux development environment and two checkouts with native Git metadata.
 
 ```bash
 set -euo pipefail
 export CARGO_BUILD_JOBS=1
-out=$(mktemp -d)
-export CARGO_TARGET_DIR="$out/target"
-cargo build --frozen --manifest-path tools/check/Cargo.toml --bin build-report
-report="$CARGO_TARGET_DIR/debug/build-report"
-"$report" inventory "$before" > "$out/before.json"
-"$report" inventory "$after" > "$out/after.json"
-"$report" inputs "$out/after.json" crate:action > "$out/server-inputs.json"
-"$report" impact "$out/before.json" "$out/after.json" > "$out/impact.json"
+out=$(mktemp -d "$HOME/build-evidence.XXXXXXXX")
+report_build() { bash tools/check.sh build-report "$@"; }
+report_build inventory "$before" > "$out/before.json"
+report_build inventory "$after" > "$out/after.json"
+report_build inputs "$out/after.json" crate:action > "$out/server-inputs.json"
+report_build impact "$out/before.json" "$out/after.json" > "$out/impact.json"
 ```
 
 Each inventory reads the **current bytes** of indexed paths. A staged
@@ -45,7 +45,7 @@ also works when only the source snapshot is visible to the build host.
 mkdir "$out/snapshot"
 git archive "$rev" | tar -xf - -C "$out/snapshot"
 git ls-tree -rz --name-only "$rev" > "$out/names.nul"
-"$report" inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
+report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
 ```
 
 * Cargo metadata supplies manifests, target roots, build and development
@@ -86,7 +86,8 @@ the full record. A checksum alone cannot establish who produced it.
 
 ## Check actual builds
 
-Use a fresh target directory for each revision. The capture command builds
+Choose a fresh `TAKTVALE_BUILD_KEY` for each source revision you capture,
+even when the reporter checkout stays the same. The capture command builds
 one binary for the native x86-64 host, with locked offline dependencies,
 an explicit target, no default features and the baseline release flags
 for that OS. Add `--release` for an optimized build and `--region-tls`
@@ -95,27 +96,37 @@ also specifies the fixed features for the forest and room viewers.
 Use the same settings as the artifact under review.
 
 ```bash
-"$report" inventory . > "$out/tree.json"
-"$report" capture . taktvale-party > "$out/party.json"
-"$report" audit "$out/tree.json" "$out/party.json"
-"$report" capture . taktvale > "$out/cli.json"
-"$report" audit "$out/tree.json" "$out/cli.json"
+(
+  revision=$(git rev-parse --verify HEAD)
+  export TAKTVALE_BUILD_KEY="capture-$revision"
+  report_build inventory . > "$out/tree.json"
+  report_build capture . taktvale-party > "$out/party.json"
+  report_build audit "$out/tree.json" "$out/party.json"
+  report_build capture . taktvale > "$out/cli.json"
+  report_build audit "$out/tree.json" "$out/cli.json"
+)
 ```
 
 In PowerShell 7.4 or newer, use the Windows toolchain, configure the
-[shader compiler](direct-forest.md) and set `CARGO_TARGET_DIR` outside
-the tree. Set `$kit` to the directory **containing** a pristine
+[shader compiler](direct-forest.md) and prepare `$Artifacts` and `$Scratch`
+using the [launcher setup](artifact-retention.md#project-commands).
+Set `$Evidence` to an existing private directory outside the managed
+build. Set `$kit` to the directory **containing** a pristine
 `kit.json`. Use a matching [Bellback kit](cooked-views.md) for this example.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $env:CARGO_BUILD_JOBS = '1'
-cargo build --frozen --manifest-path tools/check/Cargo.toml --bin build-report
-$report = Join-Path $env:CARGO_TARGET_DIR 'debug/build-report.exe'
-& $report inventory . > "$env:CARGO_TARGET_DIR/tree.json"
-& $report capture . taktvale-bellback --release --kit $kit > "$env:CARGO_TARGET_DIR/client.json"
-& $report audit "$env:CARGO_TARGET_DIR/tree.json" "$env:CARGO_TARGET_DIR/client.json"
+$previousKey = $env:TAKTVALE_BUILD_KEY
+try {
+    $env:TAKTVALE_BUILD_KEY = "capture-$(git rev-parse --verify HEAD)"
+    & $Artifacts project $Scratch . build-report inventory . > "$Evidence/tree.json"
+    & $Artifacts project $Scratch . build-report capture . taktvale-bellback --release --kit $kit > "$Evidence/client.json"
+    & $Artifacts project $Scratch . build-report audit "$Evidence/tree.json" "$Evidence/client.json"
+} finally {
+    $env:TAKTVALE_BUILD_KEY = $previousKey
+}
 ```
 
 Capture includes the compiler and Cargo versions, dependency units and
@@ -170,7 +181,7 @@ build-script reads can escape this view.
 
 ```bash
 bash tools/check.sh combat
-"$report" proof "$out/tree.json" "$evidence"
+report_build proof "$out/tree.json" "$evidence"
 ```
 
 The [proof reader](../tools/check/src/bin/build-report/graph/proof.rs)
@@ -185,7 +196,7 @@ staging edges only.
 ## Compare two party builds
 
 ```bash
-"$report" compare "$out/party-a.json" "$out/party-b.json"
+report_build compare "$out/party-a.json" "$out/party-b.json"
 ```
 
 Use two `taktvale-party` captures. Check each against its own inventory
