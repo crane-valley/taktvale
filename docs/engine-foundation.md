@@ -10,8 +10,9 @@ can commit a delivery before recording its acknowledgement. A common tool
 has to preserve both meanings of progress.
 
 This document sets migration and acceptance requirements. The current
-commands and formats remain supported. The [Cargo dependency check](#build-inputs-and-dependents)
-is the first implementation step.
+commands and formats remain supported. Start with the [Cargo dependency check](#build-inputs-and-dependents).
+Use the [offline build report](build-evidence.md) for observed inputs,
+distribution checks and compatibility experiments.
 
 ## Build inputs and dependents
 
@@ -32,7 +33,14 @@ would change lock ownership and the location of build products. Measure
 fresh and incremental builds, disk use, feature selection and affected
 products before grouping roots.
 
-**Next evidence.** For each target record the manifest, lock, target triple,
+**Available evidence.** The [product graph](../tools/check/src/bin/build-report/products.json)
+adds generated data, shaders, proof staging, verification fixtures and
+distribution files to local Cargo dependencies. Compare both revisions
+and check the graph against a real [capture](build-evidence.md#check-actual-builds).
+The [first measurements](build-evidence.md#review-observations) include
+a deliberately broken packaging edge. Keep the report advisory.
+
+For each target record the manifest, lock, target triple,
 profile, features, flags, build and runtime dependencies, source inclusions,
 generated tables, SDK and shader inputs, proof staging and packaged files.
 Include the compiler, cooker and output identities. Check the list against
@@ -65,7 +73,15 @@ uses a mission digest for a different purpose. Preserve those meanings.
 | Wire and storage | Version protocols, membership records, saves, traces and cooks separately. Admit only supported readers and routes. |
 | Presentation | Identify view settings, client assets, converters and shaders. Invalidate the affected views and products independently. |
 
-Calculate the proposed admission decision alongside the existing check.
+[Compare two party builds](build-evidence.md#compare-two-party-builds)
+offline. The legacy source check misses some compiled files and includes
+tooling outside the server. Compare the computed source predicate against
+the observed receipts. A missing input, a different build environment or
+insufficient evidence needs investigation. Recheck every target and route
+before mapping approved releases to profiles. The
+[rollback rehearsal](build-evidence.md#roll-back-on-disposable-copies)
+covered local publication errors and cross-platform checkpoint exchange.
+Live admission, membership records and saves retain their current checks.
 Keep matching releases together while source identity still participates.
 Use a changed rule, collision input, numerical convention or unsupported
 protocol as a negative control. The proposed decision must reject it.

@@ -96,6 +96,15 @@ The existing Linux `ci` command compares the proposed merge's tracked Cargo mani
 
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
 
+### Trace build inputs and compare releases
+
+Use the [offline build report](build-evidence.md) to follow a change
+through Cargo, generated files, shader compilation, verification and
+installed kits. Start with `inventory` and `impact` on the old and new
+trees. List prerequisites with `inputs`. Use `capture` and `audit` for
+one actual build, `proof` for a retained combat run and `compare` for two
+party builds. Keep running the existing checks for every affected product.
+
 ## Inspect the fork from Windows
 
 The current Rattle fork supports a normal Git for Windows clone. The older compiler revision pinned by Taktvale still contains reserved Windows filenames. Inspect that revision with `git show` or use the Linux snapshot created by `prepare`. Build on the Linux filesystem so symlinks and executable bits are preserved.
