@@ -3,6 +3,7 @@
 mod monitor;
 mod network;
 mod replica;
+mod roster;
 mod route;
 mod service;
 #[cfg(test)]
@@ -11,10 +12,11 @@ mod transport;
 
 pub use route::client::RegionClient;
 pub use service::{ServeOptions, bootstrap, serve, serve_auto, serve_routed, serve_with};
-pub use transport::provision_tls;
+pub use transport::{provision_players, provision_tls};
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};
 use crate::{frontier::Input, party::invalid};
+use roster::Roster;
 use serde::{Deserialize, Serialize};
 use std::io::Result;
 
@@ -61,6 +63,7 @@ enum Change {
     Advance(u32),
     Step([u8; 4]),
     Claim,
+    Roster(Roster),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -89,6 +92,7 @@ struct Active {
     generation: u32,
     writer: String,
     tape: WorldSave,
+    roster: Option<Roster>,
 }
 
 impl Active {
@@ -104,6 +108,7 @@ impl Active {
                 generation: frame.generation,
                 writer: frame.writer,
                 tape: seed.clone(),
+                roster: None,
             },
             replay.world,
         ))
@@ -117,13 +122,22 @@ impl Active {
         if !allowed {
             return Err(invalid("wrong_owner"));
         }
+        if let Change::Roster(roster) = change {
+            roster.seats()?;
+        }
         if let Change::Advance(until) = change {
+            if self.roster.is_some() {
+                return Err(invalid("player_input_required"));
+            }
             let prefix = self.tape.expedition();
             if until <= prefix.tick || until > prefix.mission.ticks {
                 return Err(invalid("invalid_boundary"));
             }
         }
         if let Change::Step(inputs) = change {
+            if let Some(roster) = self.roster {
+                roster.check_step(inputs)?;
+            }
             for code in inputs {
                 Input::unpack(code).map_err(invalid)?;
             }
@@ -162,7 +176,7 @@ impl Active {
                 }
                 world.step(inputs).map_err(invalid)?;
             }
-            Change::Claim => {}
+            Change::Claim | Change::Roster(_) => {}
         }
         let current = region(world);
         let transfer = previous != current;
@@ -191,6 +205,10 @@ impl Active {
             generation,
             writer: entry.writer.clone(),
             tape,
+            roster: match change {
+                Change::Roster(roster) => Some(roster),
+                _ => self.roster,
+            },
         };
         Ok((entry, next))
     }

@@ -1,6 +1,6 @@
 //! TLS 1.3 with a private trust root, mandatory client authentication and
 //! separate application protocols for voting and input.
-use super::{Channel, Endpoint, Member, Result, Socket, Wire, identity, invalid};
+use super::{Channel, Endpoint, Member, Peer, Result, Socket, Wire, identity, invalid};
 use rustls::{
     ClientConfig, ClientConnection, CommonState, RootCertStore, ServerConfig, ServerConnection,
     StreamOwned,
@@ -24,6 +24,7 @@ impl Endpoint {
 
 pub(in super::super) struct Tls {
     names: identity::Names,
+    pub(super) local: Peer,
     connector: Arc<ClientConfig>,
     listeners: Option<[Arc<ServerConfig>; 2]>,
 }
@@ -46,7 +47,8 @@ impl Tls {
         verifier
             .verify_client_cert(leaf, &[], now)
             .map_err(|_| invalid("invalid_region_certificate"))?;
-        if names.role(leaf)? != member {
+        let local = names.role(leaf)?;
+        if local.member() != member {
             return Err(invalid("wrong_region_role"));
         }
         if member.is_some() {
@@ -97,12 +99,17 @@ impl Tls {
         };
         Ok(Self {
             names,
+            local,
             connector: Arc::new(client),
             listeners,
         })
     }
 
-    fn authenticate(&self, conn: &CommonState, endpoint: Endpoint) -> Result<Option<Member>> {
+    pub(super) fn players(&self) -> bool {
+        self.local.players()
+    }
+
+    fn authenticate(&self, conn: &CommonState, endpoint: Endpoint) -> Result<Peer> {
         if conn.is_handshaking() || conn.alpn_protocol() != Some(endpoint.protocol()) {
             return Err(invalid("wrong_region_protocol"));
         }
@@ -110,22 +117,30 @@ impl Tls {
             .peer_certificates()
             .and_then(|chain| chain.first())
             .ok_or_else(|| invalid("missing_region_certificate"))?;
-        self.names.role(leaf)
+        let peer = self.names.role(leaf)?;
+        if peer.players() != self.players() {
+            return Err(invalid("wrong_region_profile"));
+        }
+        Ok(peer)
     }
 
     pub(super) fn connect(&self, mut socket: Socket, target: Member) -> Result<Channel> {
-        let mut conn = ClientConnection::new(self.connector.clone(), self.names.voter(target))
-            .map_err(|_| invalid("invalid_region_route"))?;
+        let mut conn = ClientConnection::new(
+            self.connector.clone(),
+            self.names.voter(target, self.players()),
+        )
+        .map_err(|_| invalid("invalid_region_route"))?;
         conn.complete_io(&mut socket)?;
         let role = if self.listeners.is_some() {
             Endpoint::Voter
         } else {
             Endpoint::Client
         };
-        if self.authenticate(&conn, role)? != Some(target) {
+        let peer = self.authenticate(&conn, role)?;
+        if peer.member() != Some(target) {
             return Err(invalid("wrong_voter_certificate"));
         }
-        Ok(Channel::new(StreamOwned::new(conn, socket), Some(target)))
+        Ok(Channel::new(StreamOwned::new(conn, socket), peer))
     }
 
     pub(super) fn accept(&self, mut socket: Socket, endpoint: Endpoint) -> Result<Channel> {
@@ -141,7 +156,7 @@ impl Tls {
             .map_err(|_| invalid("invalid_region_listener"))?;
         conn.complete_io(&mut socket)?;
         let peer = self.authenticate(&conn, endpoint)?;
-        if peer.is_some() != (endpoint == Endpoint::Voter) {
+        if peer.member().is_some() != (endpoint == Endpoint::Voter) {
             return Err(invalid("wrong_region_role"));
         }
         Ok(Channel::new(StreamOwned::new(conn, socket), peer))
@@ -181,7 +196,7 @@ mod region_tls {
         for offset in [-91, 1] {
             let dir = scratch.0.join(offset.to_string());
             let date = time::OffsetDateTime::now_utc() + time::Duration::days(offset);
-            identity::provision_at(&dir, &cluster, date).unwrap();
+            identity::provision_at(&dir, &cluster, false, date).unwrap();
             assert!(Tls::load(&dir.join("c"), &cluster, Some(Member::C)).is_err());
             assert!(Tls::load(&dir.join("client-2"), &cluster, None).is_err());
         }
@@ -191,8 +206,11 @@ mod region_tls {
     fn rejected(server: &Tls, config: &ClientConfig, endpoint: Endpoint) -> String {
         let listener = TcpListener::bind(address(0)).unwrap();
         let addr = listener.local_addr().unwrap();
-        let mut conn =
-            ClientConnection::new(Arc::new(config.clone()), server.names.voter(Member::A)).unwrap();
+        let mut conn = ClientConnection::new(
+            Arc::new(config.clone()),
+            server.names.voter(Member::A, server.players()),
+        )
+        .unwrap();
         thread::scope(|scope| {
             let caller = scope.spawn(move || {
                 let mut tcp = TcpStream::connect(addr).unwrap();
@@ -218,7 +236,7 @@ mod region_tls {
         let scratch = Scratch::new();
         let dir = scratch.0.join("keys");
         let cluster = "5".repeat(64);
-        identity::provision(&dir, &cluster).unwrap();
+        identity::provision(&dir, &cluster, false).unwrap();
         let server = Tls::load(&dir.join("a"), &cluster, Some(Member::A)).unwrap();
         let mut peer = Tls::load(&dir.join("b"), &cluster, Some(Member::B)).unwrap();
         let mut client = Tls::load(&dir.join("client-1"), &cluster, None).unwrap();

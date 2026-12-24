@@ -2,6 +2,17 @@ use super::*;
 use std::{io::Read, net::TcpStream};
 use taktvale_action::frontier::world::handoff::quorum::RegionClient;
 
+#[cfg(feature = "region-tls")]
+#[path = "players.rs"]
+mod region_tls_players;
+
+#[derive(PartialEq)]
+enum Profile {
+    Plain,
+    Controllers,
+    Players,
+}
+
 fn launch(command: &mut Command) -> (Server, Value) {
     let mut process = command
         .stdin(Stdio::piped())
@@ -57,28 +68,38 @@ impl Group {
         restart_ms: Option<u64>,
         silent: Option<usize>,
     ) -> (Self, Vec<TcpListener>) {
-        Self::with_transport(seed, restart_ms, silent, false)
+        Self::with_transport(seed, restart_ms, silent, Profile::Plain)
     }
 
     fn with_transport(
         seed: &WorldSave,
         restart_ms: Option<u64>,
         silent: Option<usize>,
-        authenticated: bool,
+        profile: Profile,
     ) -> (Self, Vec<TcpListener>) {
         let mut held = vec![];
         let (mut fleet, peers, cluster) = Fleet::bootstrap(seed, true);
-        if authenticated {
-            let result = fleet
-                .party()
-                .args(["provision", "identities", &cluster])
-                .output()
-                .unwrap();
+        if profile != Profile::Plain {
+            let mut issue = fleet.party();
+            issue.args(["provision", "identities", &cluster]);
+            if profile == Profile::Players {
+                issue.arg("--players");
+            }
+            let result = issue.output().unwrap();
             assert!(result.status.success(), "{result:?}");
             let issued: Value = serde_json::from_slice(&result.stdout).unwrap();
             assert_eq!(issued["transport"], "mtls-1.3");
             assert_eq!(issued["cluster"], cluster);
-            assert_eq!(issued["clients"], json!(["client-1", "client-2"]));
+            if profile == Profile::Players {
+                assert_eq!(
+                    issued["players"],
+                    json!(["player-1", "player-2", "player-3", "player-4"])
+                );
+                assert_eq!(issued["steward"], "steward");
+                assert!(!fleet.dir.join("identities/client-1").exists());
+            } else {
+                assert_eq!(issued["clients"], json!(["client-1", "client-2"]));
+            }
             fleet.tls = true;
         }
         let clients = listeners();
@@ -159,6 +180,11 @@ fn a_binary_without_region_tls_never_opens_a_requested_secure_route() {
             .unwrap(),
         fleet
             .party()
+            .args(["provision", "missing", &cluster, "--players"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
             .args(["client", &cluster, "1", "2", "3", "--tls", "missing"])
             .output()
             .unwrap(),
@@ -201,8 +227,12 @@ fn region_tls_protects_the_same_client_across_failover_and_restart() {
 
 fn restart_and_cross(authenticated: bool) {
     let mut world = mission(true);
-    let mut group =
-        Group::with_transport(&world.save().unwrap(), Some(4500), None, authenticated).0;
+    let profile = if authenticated {
+        Profile::Controllers
+    } else {
+        Profile::Plain
+    };
+    let mut group = Group::with_transport(&world.save().unwrap(), Some(4500), None, profile).0;
     let (mut client, ready) = group.client();
     let expected = if authenticated {
         "mtls-1.3"
@@ -449,6 +479,12 @@ fn client_ports_are_pinned_and_cannot_claim_ownership() {
         client.run(&json!({"op":"sync"}))["message"],
         "invalid_command"
     );
+    for request in [
+        json!({"op":"roster","head":head,"grants":[{"role":"disabled"},{"role":"disabled"},{"role":"disabled"},{"role":"disabled"}]}),
+        json!({"op":"input","head":head,"seat":0,"code":4}),
+    ] {
+        assert_eq!(client.run(&request)["message"], "access_denied");
+    }
     let fresh = group.fleet.status(0);
     assert_eq!(fresh["head"], head);
     assert!(fresh["promised"].is_null());

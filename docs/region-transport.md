@@ -8,8 +8,10 @@ export, retries and rejoin. An identity error never selects plaintext.
 
 This is a loopback experiment for one placed Emberford expedition. It
 keeps the three fixed voters, two-vote rule and four-seat input format.
-A client certificate authorizes the whole party and access to its save.
-It does not identify an individual seat or a platform account.
+In the controller profile below, each client can operate the whole party
+and export its save. For individual input and revocable permissions use
+the [player profile](region-players.md) instead. Neither profile relies
+on a platform account.
 
 ## Start a protected group
 
@@ -93,12 +95,15 @@ from copies of live voting state.
 
 * A fresh bootstrap writes a version 1 voter file. After the identity,
   routes and local history validate, the first protected start publishes
-  a version 2 voter record **before binding**. Even a later port conflict
+  a version 2 controller record or a [version 3 player record](region-players.md)
+  **before binding**. Even a later port conflict
   leaves this change in place. The version and record checksum domain
   change. The game, log, outstanding vote, cluster and replay hashes stay
   intact. Credentials and TLS state never enter the record.
-* A version 2 voter refuses launch without `--tls`. Older binaries
-  reject its version. A binary built without the feature rejects
+* A version 2 voter refuses launch without `--tls`. Version 3 requires
+  a player-profile voter even after a restart. `player_profile_required`
+  means the process tried to use plaintext or a controller-profile voter
+  for a version 3 record. A binary built without the feature rejects
   provisioning and requests for TLS. The original commands without
   `--tls` still use `plaintext-loopback` for version 1 experiments.
   Clients are stateless across launches, so keep their identity option
@@ -107,16 +112,19 @@ from copies of live voting state.
   needs the feature. If a client reports `no_route`, check the identity,
   issuer, system clocks and the configured ports before retrying.
 * Each watch verifies the child's transport on startup and heartbeat.
-  Restarts reload the same directory. A missing key cannot start a
-  plaintext child. Restore the correct identity and original record
-  before restarting a halted watch.
+  It also reports `voter.observed.profile` for player groups. Restarts
+  reload the same directory. A missing key cannot start a plaintext
+  child. Restore the correct identity and original record before
+  restarting a halted watch.
 * Certificates expire 90 days after issuance. Keep system clocks correct.
   Before expiry or after any key compromise, stop all participants,
   provision a fresh set in a **different** directory for the same
-  cluster, securely redistribute the identities and update every launch
-  path. Retire the old set. This sample has no live rotation, external
-  trust store or per-client revocation. A compromised voter or altered
-  voting state requires a separate recovery decision.
+  cluster and profile. Include `--players` for player groups. Securely
+  redistribute the identities and update every launch path. Retire the
+  old set. This sample has no live rotation, external trust store or
+  online certificate revocation. Player grants can be disabled during
+  play. A compromised voter or altered voting state requires a separate
+  recovery decision.
 
 ## Trust and transport choices
 
@@ -128,8 +136,9 @@ private trust root. The [server requires a certificate](https://docs.rs/rustls/l
 under that root. Each signed DNS name under `region.invalid` encodes
 one role and the complete cluster ID in two labels. No DNS lookup or
 public certificate is involved. The voter endpoint requires a voter
-certificate matching the sender in the frame. The input endpoint only
-admits controllers. Both check their negotiated application protocol
+certificate matching the sender in the frame. The input endpoint admits
+controllers or, in a player group, the steward and individual players.
+Both check their negotiated application protocol
 even when the other endpoint trusts the same issuer.
 
 [The configuration](../action/src/frontier/world/handoff/quorum/transport/tls.rs)
@@ -182,6 +191,8 @@ The loopback drill does not test separate machines or physical LAN links.
 
 ### Local release checks
 
+These checks cover the controller profile. For the player profile, see
+[the individual access checks](region-players.md#verify).
 The Windows and Linux x64 binaries used the same action source
 fingerprint, `6a0cacf56d16266877d2ffe8fb2cb60884b6f94b8d647f5596621be0f0141a87`.
 These checks used one PC, a Linux VM and opaque loopback relays.

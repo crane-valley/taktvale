@@ -1,5 +1,5 @@
 //! Offline provisioning for one bounded cluster. The issuer key never goes on disk.
-use super::{Member, Result, invalid};
+use super::{Member, Peer, Result, invalid};
 use crate::publication;
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
@@ -19,8 +19,21 @@ use zeroize::Zeroizing;
 const KEY: &str = "region-key.pk8";
 const CERT: &str = "identity.der";
 const ROOT: &str = "authority.der";
-const LABELS: [&str; 5] = ["a", "b", "c", "client-1", "client-2"];
-const VOTERS: [Member; 3] = [Member::A, Member::B, Member::C];
+const ROLES: [(&str, Peer); 13] = [
+    ("a", Peer::Voter(Member::A)),
+    ("b", Peer::Voter(Member::B)),
+    ("c", Peer::Voter(Member::C)),
+    ("client-1", Peer::Controller),
+    ("client-2", Peer::Controller),
+    ("players-a", Peer::PlayerVoter(Member::A)),
+    ("players-b", Peer::PlayerVoter(Member::B)),
+    ("players-c", Peer::PlayerVoter(Member::C)),
+    ("steward", Peer::Steward),
+    ("player-1", Peer::Player(0)),
+    ("player-2", Peer::Player(1)),
+    ("player-3", Peer::Player(2)),
+    ("player-4", Peer::Player(3)),
+];
 
 pub(super) struct Names(Vec<ServerName<'static>>);
 
@@ -30,9 +43,9 @@ impl Names {
             return Err(invalid("invalid_cluster"));
         }
         let (left, right) = cluster.split_at(32);
-        LABELS
+        ROLES
             .iter()
-            .map(|label| {
+            .map(|(label, _)| {
                 ServerName::try_from(format!("{label}.{left}.{right}.region.invalid"))
                     .map_err(|_| invalid("invalid_region_name"))
             })
@@ -40,13 +53,17 @@ impl Names {
             .map(Self)
     }
 
-    pub fn voter(&self, member: Member) -> ServerName<'static> {
-        self.0[member as usize].clone()
+    pub fn voter(&self, member: Member, players: bool) -> ServerName<'static> {
+        let index = ROLES
+            .iter()
+            .position(|(_, peer)| peer.member() == Some(member) && peer.players() == players)
+            .expect("each profile has three voters");
+        self.0[index].clone()
     }
 
     // Called only on a chain-verified leaf. An ambiguous SAN must never give
     // a single process two voter identities or access to both listeners.
-    pub fn role(&self, leaf: &CertificateDer<'_>) -> Result<Option<Member>> {
+    pub fn role(&self, leaf: &CertificateDer<'_>) -> Result<Peer> {
         let parsed = ParsedCertificate::try_from(leaf).map_err(|_| invalid("invalid_identity"))?;
         let mut roles = self
             .0
@@ -59,7 +76,7 @@ impl Names {
         if roles.next().is_some() {
             return Err(invalid("ambiguous_region_identity"));
         }
-        Ok(VOTERS.get(index).copied())
+        Ok(ROLES[index].1)
     }
 }
 
@@ -86,11 +103,16 @@ fn publish(path: &Path, data: &[u8]) -> Result<()> {
     file.sync_all()
 }
 
-pub(super) fn provision(dir: &Path, cluster: &str) -> Result<()> {
-    provision_at(dir, cluster, OffsetDateTime::now_utc())
+pub(super) fn provision(dir: &Path, cluster: &str, players: bool) -> Result<()> {
+    provision_at(dir, cluster, players, OffsetDateTime::now_utc())
 }
 
-pub(super) fn provision_at(dir: &Path, cluster: &str, now: OffsetDateTime) -> Result<()> {
+pub(super) fn provision_at(
+    dir: &Path,
+    cluster: &str,
+    players: bool,
+    now: OffsetDateTime,
+) -> Result<()> {
     let names = Names::new(cluster)?;
     let mut ca = CertificateParams::default();
     ca.distinguished_name
@@ -105,24 +127,27 @@ pub(super) fn provision_at(dir: &Path, cluster: &str, now: OffsetDateTime) -> Re
     let issuer = Issuer::new(ca, &*issuer_key);
 
     directory(dir)?;
-    for (index, (label, name)) in LABELS.iter().zip(names.0).enumerate() {
+    for ((label, peer), name) in ROLES.into_iter().zip(names.0) {
+        if peer.players() != players {
+            continue;
+        }
         let mut params =
             CertificateParams::new(vec![name.to_str().into_owned()]).map_err(generation_error)?;
-        params.distinguished_name.push(DnType::CommonName, *label);
+        params.distinguished_name.push(DnType::CommonName, label);
         params.not_before = now - Duration::minutes(5);
         params.not_after = now + Duration::days(90);
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params
             .extended_key_usages
             .push(ExtendedKeyUsagePurpose::ClientAuth);
-        if index < VOTERS.len() {
+        if peer.member().is_some() {
             params
                 .extended_key_usages
                 .push(ExtendedKeyUsagePurpose::ServerAuth);
         }
         let key = Zeroizing::new(KeyPair::generate().map_err(generation_error)?);
         let cert = params.signed_by(&*key, &issuer).map_err(generation_error)?;
-        let identity = dir.join(label);
+        let identity = dir.join(label.strip_prefix("players-").unwrap_or(label));
         directory(&identity)?;
         publish(&identity.join(ROOT), root.der().as_ref())?;
         publish(&identity.join(CERT), cert.der().as_ref())?;

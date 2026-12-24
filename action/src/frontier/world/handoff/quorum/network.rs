@@ -114,7 +114,7 @@ impl Network {
             None => Transport::Loopback,
             Some(dir) => Transport::load(dir, &replica.cluster, Some(me))?,
         };
-        replica.require_transport(identity.is_some())?;
+        replica.require_transport(identity.is_some(), transport.players())?;
         Ok(Self {
             me,
             transport,

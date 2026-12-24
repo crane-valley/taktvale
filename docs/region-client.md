@@ -9,8 +9,10 @@ the separate [seat protocol](emberford-party.md).
 
 Use [mutual TLS](region-transport.md) to authenticate both endpoints
 and encrypt the traffic. Each child listens on two IPv4 loopback ports,
-one for peers and one for clients. A client port accepts game inputs
-and exposes the full save. The cluster ID is public metadata.
+one for peers and one for clients. To assign seats, disable a player
+or restrict access to the full save, use [individual identities](region-players.md).
+The controller and plaintext examples here allow full-party input and
+export. The cluster ID is public metadata.
 
 The commands below demonstrate the original plaintext mode on a
 trusted machine. Anyone able to reach a port is inside its trust
