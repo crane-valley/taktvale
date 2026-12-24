@@ -8,6 +8,27 @@ pub fn bazel(work: &Path) -> Command {
     cmd
 }
 
+pub fn finish(work: &Path, discard: bool) -> Result<()> {
+    if discard {
+        // The runner creates a unique workspace for each round. Let Bazel
+        // locate and synchronously remove its own output base and links.
+        let result = bazel(work).args(["clean", "--expunge"]).status();
+        if result.as_ref().is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
+        let shutdown = bazel(work).arg("shutdown").status();
+        bail!(
+            "Bazel cleanup failed in {}: {result:?}. Fallback shutdown: {shutdown:?}",
+            work.display()
+        );
+    }
+    ensure!(
+        bazel(work).arg("shutdown").status()?.success(),
+        "Bazel shutdown failed"
+    );
+    Ok(())
+}
+
 fn query(work: &Path, expr: &str, extra: &[&str]) -> Result<String> {
     let out = bazel(work)
         .args(["query", "--noimplicit_deps", "--notool_deps", expr])

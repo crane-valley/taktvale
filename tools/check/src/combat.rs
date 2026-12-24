@@ -40,9 +40,11 @@ fn compare(input: &[u8], rust: &[u8], checked: &[u8]) -> Result<(usize, usize)> 
 
 pub fn check(dir: &Path) -> Result<Value> {
     let binary = dir.join("duel");
+    let target = dir.join("action-target");
+    fs::create_dir(&target)?;
     let status = Command::new("cargo")
         .current_dir(dir.join("workspace/action"))
-        .env("CARGO_TARGET_DIR", dir.join("action-target"))
+        .env("CARGO_TARGET_DIR", target)
         .env("TAKTVALE_COMBAT_EVIDENCE", dir)
         .args([
             "test",

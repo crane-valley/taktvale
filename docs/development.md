@@ -72,6 +72,10 @@ Historical reports identify the original commit and report blob. In `input_sha25
 
 A complete run prints its evidence path. For `all`, look in `run-1` and `run-2` for the individual artifacts and in the parent for `passed.json`. A single-build suite keeps them together. Each build writes logs and rule metadata before running checks. Only a successful run writes `passed.json`. Use `tools/check.sh demo /absolute/path/to/worker` to run the [two-event fixture](room.md) against a specific archived worker. The bootstrap `status` command only reports bootstrap and smoke checks.
 
+Successful local proof rounds release their private build directories. See
+[build artifact retention](artifact-retention.md) to keep diagnostic builds,
+rotate local Cargo targets and expire disposable package checks.
+
 ### Check Cargo dependencies
 
 Run these from the repository root on the pinned Linux toolchain. The first form can populate the registry cache. Use the second with a populated cache for offline verification.
