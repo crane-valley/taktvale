@@ -22,6 +22,7 @@ use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 mod lamp;
 mod pipeline;
 mod rig;
+pub use crate::platform::DeviceCalls;
 pub use rig::Pose;
 mod settlement;
 pub use settlement::{PointLight, SettlementView, WindField};
@@ -359,9 +360,68 @@ struct Resources {
     usable: bool,
 }
 
-/// CPU wall time spent inside stage construction.
+struct Opened {
+    platform: Platform,
+    started: Instant,
+    elapsed: Duration,
+    calls: DeviceCalls,
+}
+
+impl Opened {
+    fn open(options: Options) -> Result<Self> {
+        let started = Instant::now();
+        let (platform, calls) = Platform::open_timed(options)?;
+        Ok(Self {
+            platform,
+            started,
+            elapsed: started.elapsed(),
+            calls,
+        })
+    }
+}
+
+/// One hardware open at normal validation settings. No window, queue or
+/// scene data crosses to the worker. Dropping the ticket joins it.
+pub struct DeviceStart(crate::startup::Worker<Opened>);
+
+impl DeviceStart {
+    pub fn begin() -> Option<Self> {
+        if crate::startup_parallelism() < 2 {
+            return None;
+        }
+        crate::startup::Worker::start("stage-device", |_| Opened::open(Options::default()))
+            .map(Self)
+    }
+
+    /// Finish before creating the window. Propagate failure without restarting selection.
+    pub fn finish(self) -> Result<DeviceRequest> {
+        let wait = Instant::now();
+        let opened = self.0.join()?;
+        Ok(DeviceRequest(Source::Ready(opened, wait.elapsed())))
+    }
+}
+
+enum Source {
+    Select(Options),
+    Ready(Opened, Duration),
+}
+
+/// Consume a completed device once or open it during stage construction.
+pub struct DeviceRequest(Source);
+
+impl From<Options> for DeviceRequest {
+    fn from(options: Options) -> Self {
+        Self(Source::Select(options))
+    }
+}
+
+/// CPU wall times. An early platform open can begin before stage construction.
 pub struct Preparation {
+    pub early_device: bool,
+    pub platform_started: Instant,
+    pub platform_wait: Duration,
     pub platform: Duration,
+    pub calls: DeviceCalls,
     pub pipelines: Duration,
     pub pipeline_threads: usize,
 }
@@ -419,6 +479,18 @@ impl Stage {
         settings: Settings,
         allow_worker: bool,
     ) -> Result<(Self, Preparation)> {
+        Self::prepare_with_device(window, size, scene, options.into(), settings, allow_worker)
+    }
+
+    /// Consume a one-shot request. The device alone can precede the window.
+    pub fn prepare_with_device(
+        window: Option<Box<dyn HasWindowHandle>>,
+        size: [u32; 2],
+        scene: World<'_>,
+        request: DeviceRequest,
+        settings: Settings,
+        allow_worker: bool,
+    ) -> Result<(Self, Preparation)> {
         let Settings { sampling, shading } = settings;
         let World {
             vertices: world,
@@ -444,9 +516,20 @@ impl Stage {
             matches!(lamp_shadow, 0 | 128 | 256 | 512),
             "Expected 0, 128, 256 or 512 for the lamp shadow"
         );
-        let start = Instant::now();
-        let platform = Platform::open(options)?;
-        let platform_time = start.elapsed();
+        let (opening, early_device, platform_wait) = match request.0 {
+            Source::Ready(opened, wait) => (opened, true, wait),
+            Source::Select(options) => {
+                let opened = Opened::open(options)?;
+                let elapsed = opened.elapsed;
+                (opened, false, elapsed)
+            }
+        };
+        let Opened {
+            platform,
+            started,
+            elapsed,
+            calls,
+        } = opening;
         let device = &platform.device;
         sampling.check(device)?;
         let queue = Queue::new(device)?;
@@ -468,10 +551,14 @@ impl Stage {
             sampling,
             lamp_shadow != 0,
             shading,
-            allow_worker && options.validation == crate::Validation::Off,
+            allow_worker && platform.validation == crate::Validation::Off,
         )?;
         let preparation = Preparation {
-            platform: platform_time,
+            early_device,
+            platform_started: started,
+            platform_wait,
+            platform: elapsed,
+            calls,
             pipelines: start.elapsed(),
             pipeline_threads,
         };

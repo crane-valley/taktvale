@@ -13,7 +13,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Instant};
-use taktvale_d3d12::{Presentation, Validation, stage::Stage};
+use taktvale_d3d12::{
+    Presentation, Validation,
+    stage::{DeviceStart, Stage},
+};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -51,6 +54,7 @@ struct Player<S> {
     frames: u64,
     occluded: u64,
     smoke: bool,
+    ready: Option<startup::Ready>,
     view: Option<View>,
     error: Option<anyhow::Error>,
 }
@@ -100,6 +104,7 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
             frames: 0,
             occluded: 0,
             smoke,
+            ready: None,
             view: None,
             error: None,
             session,
@@ -313,6 +318,7 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
             self.size,
             validation,
             false,
+            self.ready.take(),
         )?;
         self.view = Some(View { stage, window });
         if let Some(link) = &mut self.link {
@@ -685,6 +691,7 @@ pub(crate) fn takeover(
     play: Playback,
     args: &[String],
     smoke: bool,
+    device: Option<DeviceStart>,
 ) -> Result<Value> {
     use std::fs::File;
     let (out, where_from) = args.split_last().context("Expected a new save path")?;
@@ -692,6 +699,7 @@ pub(crate) fn takeover(
     let start = where_from.first().map(String::as_str).or(resume.as_deref());
     let mut player = Player::new(game, play, start, smoke)?;
     player.take()?;
+    player.ready = startup::prepare(game, device)?;
     let events = EventLoop::<Notice>::with_user_event().build()?;
     let mut file = File::create_new(out).context("Choose a fresh expedition save")?;
     let run = events.run_app(&mut player);
@@ -720,8 +728,10 @@ pub(crate) fn watch(
     play: Playback,
     start: Option<&String>,
     smoke: bool,
+    device: Option<DeviceStart>,
 ) -> Result<Value> {
     let mut player = Player::new(game, play, start.map(String::as_str), smoke)?;
+    player.ready = startup::prepare(game, device)?;
     EventLoop::<Notice>::with_user_event()
         .build()?
         .run_app(&mut player)?;

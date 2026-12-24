@@ -1,11 +1,25 @@
 use crate::{Adapter, Options, Validation};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::{mem::size_of, sync::OnceLock};
+use std::{
+    mem::size_of,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::Graphics::{Direct3D::*, Direct3D12::*, Dxgi::*},
     core::Interface,
 };
+
+/// Wall time of individual calls, including all attempted hardware adapters.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct DeviceCalls {
+    pub validation: Duration,
+    pub factory: Duration,
+    pub adapters: Duration,
+    pub create: Duration,
+    pub attempts: u32,
+}
 
 #[derive(Clone)]
 pub(crate) struct Platform {
@@ -53,15 +67,34 @@ fn configure(mode: Validation) -> Result<()> {
 
 impl Platform {
     pub fn open(options: Options) -> Result<Self> {
+        Ok(Self::open_timed(options)?.0)
+    }
+
+    pub fn open_timed(options: Options) -> Result<(Self, DeviceCalls)> {
+        let start = Instant::now();
         validation(options.validation)?;
+        let validated = Instant::now();
         // SAFETY: DXGI owns the adapter interfaces. Each typed output is checked
         // before use. Explicit adapter selection never falls back to WARP.
         unsafe {
             let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            let enumerating = Instant::now();
+            let mut calls = DeviceCalls {
+                validation: validated.duration_since(start),
+                factory: enumerating.duration_since(validated),
+                ..DeviceCalls::default()
+            };
+            let mut try_adapter = |adapter: &IDXGIAdapter4| {
+                let begin = Instant::now();
+                let device = create(adapter);
+                calls.create += begin.elapsed();
+                calls.attempts += 1;
+                device
+            };
             let (adapter, device) = match options.adapter {
                 Adapter::Warp => {
                     let adapter: IDXGIAdapter4 = factory.EnumWarpAdapter()?;
-                    let device = create(&adapter)?;
+                    let device = try_adapter(&adapter)?;
                     (adapter, device)
                 }
                 Adapter::Hardware => {
@@ -81,7 +114,7 @@ impl Platform {
                         {
                             continue;
                         }
-                        if let Ok(device) = create(&adapter) {
+                        if let Ok(device) = try_adapter(&adapter) {
                             choice = Some((adapter, device));
                             break;
                         }
@@ -89,12 +122,18 @@ impl Platform {
                     choice.context("No hardware D3D12 adapter with feature level 11.0 or higher")?
                 }
             };
-            Ok(Self {
-                factory,
-                adapter,
-                device,
-                validation: options.validation,
-            })
+            calls.adapters = start
+                .elapsed()
+                .saturating_sub(calls.validation + calls.factory + calls.create);
+            Ok((
+                Self {
+                    factory,
+                    adapter,
+                    device,
+                    validation: options.validation,
+                },
+                calls,
+            ))
         }
     }
 

@@ -3,14 +3,18 @@ use super::{
     Image, Mesh, Options, Playback, Session, Stage, Validation, attach, digest, finish, frame,
     ground, layers, sample, timing, world,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     sync::Arc,
     thread,
     time::{Duration, Instant},
 };
-use taktvale_d3d12::{Presentation, stage::Preparation, startup_parallelism};
+use taktvale_d3d12::{
+    Presentation,
+    stage::{DeviceRequest, DeviceStart, Preparation},
+    startup_parallelism,
+};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -18,6 +22,38 @@ use winit::{
     event_loop::{ActiveEventLoop, EventLoop},
     window::{Window, WindowId},
 };
+
+fn eager(op: &str, args: &[String]) -> bool {
+    matches!(op, "watch" | "play")
+        || (op == "startup"
+            && matches!(args, [mode] if matches!(mode.as_str(), "frame" | "present")))
+}
+
+pub(crate) fn begin(op: &str, args: &[String]) -> Option<DeviceStart> {
+    if eager(op, args) {
+        DeviceStart::begin()
+    } else {
+        None
+    }
+}
+
+pub(super) struct Ready {
+    device: DeviceRequest,
+    landscape: (Mesh, Duration),
+}
+
+fn terrain(game: &Session) -> Result<(Mesh, Duration)> {
+    let start = Instant::now();
+    let mesh = ground(game)?;
+    Ok((mesh, start.elapsed()))
+}
+
+pub(super) fn prepare(game: &Session, start: Option<DeviceStart>) -> Result<Option<Ready>> {
+    let Some(start) = start else { return Ok(None) };
+    let landscape = terrain(game)?;
+    let device = start.finish()?;
+    Ok(Some(Ready { device, landscape }))
+}
 
 pub(super) struct Setup {
     parallel: bool,
@@ -36,29 +72,37 @@ pub(super) fn load(
     size: [u32; 2],
     validation: Validation,
     serial: bool,
+    early: Option<Ready>,
 ) -> Result<(Stage, Setup)> {
     let begin = Instant::now();
-    let terrain = || -> Result<_> {
-        let start = Instant::now();
-        let mesh = ground(game)?;
-        Ok((mesh, start.elapsed()))
+    let (request, landscape) = match early {
+        Some(ready) => {
+            ensure!(
+                validation == Validation::Off && !serial,
+                "An early device requires parallel startup with validation off"
+            );
+            (ready.device, Some(ready.landscape))
+        }
+        None => {
+            let options = Options {
+                validation,
+                ..Options::default()
+            };
+            (options.into(), None)
+        }
     };
-    // Keep device, surface and queue work on the calling thread. Painted
+    // Keep the surface and queue on the calling thread. Painted
     // landscapes fit the same single page on creation and replacement.
     let device = || -> Result<_> {
         let start = Instant::now();
         let scene = &game.scene;
-        let options = Options {
-            validation,
-            ..Options::default()
-        };
         let empty = Mesh::default();
         let world = world(&empty, scene);
-        let (stage, preparation) = Stage::prepare(
+        let (stage, preparation) = Stage::prepare_with_device(
             window.map(|w| Box::new(w) as _),
             size,
             world,
-            options,
+            request,
             sample(scene),
             !serial,
         )?;
@@ -66,9 +110,12 @@ pub(super) fn load(
     };
     let ((mesh, environment), (mut stage, preparation, device), parallel) =
         thread::scope(|scope| -> Result<_> {
+            if let Some(landscape) = landscape {
+                return Ok((landscape, device()?, true));
+            }
             if !serial
                 && startup_parallelism() > 1
-                && let Ok(worker) = thread::Builder::new().spawn_scoped(scope, terrain)
+                && let Ok(worker) = thread::Builder::new().spawn_scoped(scope, || terrain(game))
             {
                 let result = device();
                 let landscape = worker
@@ -76,7 +123,7 @@ pub(super) fn load(
                     .map_err(|_| anyhow::anyhow!("Landscape worker panicked"))??;
                 Ok((landscape, result?, true))
             } else {
-                Ok((terrain()?, device()?, false))
+                Ok((terrain(game)?, device()?, false))
             }
         })?;
     let ready = Instant::now();
@@ -108,11 +155,15 @@ pub(crate) fn measure(
     start: Instant,
     present: bool,
     serial: bool,
+    device: Option<DeviceStart>,
 ) -> Result<Value> {
+    let preparing = Instant::now();
+    let early = prepare(game, device)?;
+    let window_start = Instant::now();
     let draw = |window| -> Result<Value> {
         let scene = &game.scene;
         let opened = Instant::now();
-        let (mut stage, setup) = load(game, window, scene.size, Validation::Off, serial)?;
+        let (mut stage, setup) = load(game, window, scene.size, Validation::Off, serial, early)?;
         let bound = Instant::now();
         let mut draw = frame(scene, tape.boundary(), image);
         let overlay = if scene.expedition {
@@ -151,11 +202,21 @@ pub(crate) fn measure(
         Ok(json!({
             "world_bytes":setup.world_bytes,"parallel":setup.parallel,
             "pipeline_threads":setup.preparation.pipeline_threads,
+            "device_attempts":setup.preparation.calls.attempts,
+            "early_device":setup.preparation.early_device,
             "us":{
                 "before_setup":opened.duration_since(start).as_micros(),
+                "pre_window":window_start.duration_since(preparing).as_micros(),
+                "window":opened.duration_since(window_start).as_micros(),
                 "environment":setup.environment.as_micros(),
                 "device_and_stage":setup.device.as_micros(),
                 "platform":setup.preparation.platform.as_micros(),
+                "platform_start":setup.preparation.platform_started.duration_since(start).as_micros(),
+                "platform_wait":setup.preparation.platform_wait.as_micros(),
+                "validation":setup.preparation.calls.validation.as_micros(),
+                "dxgi_factory":setup.preparation.calls.factory.as_micros(),
+                "adapter_selection":setup.preparation.calls.adapters.as_micros(),
+                "d3d12_create_device":setup.preparation.calls.create.as_micros(),
                 "pipelines":setup.preparation.pipelines.as_micros(),
                 "upload":setup.upload.as_micros(),
                 "rig":setup.rig.as_micros(),
@@ -172,13 +233,13 @@ pub(crate) fn measure(
     }
     let [w, h] = game.scene.size;
     let mut probe = Hidden {
-        draw: |event: &ActiveEventLoop| {
+        draw: Some(|event: &ActiveEventLoop| {
             let attr = Window::default_attributes()
                 .with_visible(false)
                 .with_active(false)
                 .with_inner_size(PhysicalSize::new(w, h));
             draw(Some(Arc::new(event.create_window(attr)?)))
-        },
+        }),
         result: None,
     };
     EventLoop::new()?.run_app(&mut probe)?;
@@ -186,17 +247,48 @@ pub(crate) fn measure(
 }
 
 struct Hidden<F> {
-    draw: F,
+    draw: Option<F>,
     result: Option<Result<Value>>,
 }
 
-impl<F: Fn(&ActiveEventLoop) -> Result<Value>> ApplicationHandler for Hidden<F> {
+impl<F: FnOnce(&ActiveEventLoop) -> Result<Value>> ApplicationHandler for Hidden<F> {
     fn resumed(&mut self, event: &ActiveEventLoop) {
-        if self.result.is_none() {
-            self.result = Some((self.draw)(event));
+        if let Some(draw) = self.draw.take() {
+            self.result = Some(draw(event));
         }
         event.exit();
     }
 
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_playback_and_automatic_graphics_probes_request_a_device() {
+        for op in ["watch", "play"] {
+            assert!(eager(op, &[]));
+        }
+        for op in [
+            "plan",
+            "inspect",
+            "verify",
+            "smoke",
+            "play-smoke",
+            "entry",
+            "host",
+            "join",
+        ] {
+            assert!(!eager(op, &[]), "{op}");
+        }
+        assert!(!eager("startup", &["cpu".into()]));
+        for mode in ["frame", "present"] {
+            assert!(eager("startup", &[mode.into()]));
+            for flag in ["--serial", "--late-device"] {
+                assert!(!eager("startup", &[mode.into(), flag.into()]));
+            }
+        }
+    }
 }

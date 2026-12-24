@@ -26,6 +26,16 @@ pub(super) fn light() -> Lighting {
 }
 
 #[test]
+fn a_failed_device_open_reaches_the_owner_without_retrying() {
+    let job = crate::startup::Worker::start("failed-device", |_| anyhow::bail!("driver failed"))
+        .expect("start worker");
+    assert_eq!(
+        DeviceStart(job).finish().err().unwrap().to_string(),
+        "driver failed"
+    );
+}
+
+#[test]
 fn hlsl_uniform_layout_and_cooked_entry_points() {
     let data = light().pack([1024, 512], 2048, 0, Shading::Linear).unwrap();
     let read =
@@ -109,7 +119,8 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
     let base = quad([0., 0., 0.75], 0.9, [0.5; 3], 0.);
     let actor = quad([0.375, 0., 0.25], 0.14, [0., 1., 0.], 3.);
     let hud = quad([32., 32., 0.], 4., [1., 0., 0.], 0.5);
-    let mut stage = Stage::offscreen(
+    let (mut stage, report) = Stage::prepare(
+        None,
         [65, 65],
         World {
             vertices: &base,
@@ -118,7 +129,14 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
             background: [0., 0., 0.5],
         },
         options,
+        Sampling::Single.into(),
+        true,
     )?;
+    assert!(!report.early_device);
+    assert_eq!(report.calls.attempts, 1);
+    assert_eq!(report.platform_wait, report.platform);
+    assert_eq!(report.pipeline_threads, 1);
+    assert_eq!(stage.info()?["software"], true);
     let mut frame = Frame {
         light: light(),
         actors: &[],
