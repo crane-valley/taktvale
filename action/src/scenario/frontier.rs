@@ -1,6 +1,6 @@
 pub mod campaign;
 pub mod world;
-use super::{Fault, decode};
+use super::{Fault, change, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -105,14 +105,14 @@ pub fn save_schema() -> Value {
 fn exit(g: &Game) -> u8 {
     outcome(g.state().stage)
 }
-fn outcome(stage: Stage) -> u8 {
+pub(super) fn outcome(stage: Stage) -> u8 {
     match stage {
         Stage::Won => 0,
         Stage::Frozen => 3,
         _ => 5,
     }
 }
-fn boundary(g: &Game) -> Value {
+pub(super) fn boundary(g: &Game) -> Value {
     json!({"game":g.state(),"battle":g.hunt().state(),"survey":g.survey(),"wildlife":g.wildlife().digest()})
 }
 fn inspect(mut g: Game, t: u32) -> Result<Value, Fault> {
@@ -141,30 +141,6 @@ fn game(m: Mission, key: &str) -> Result<Game, Fault> {
     Game::new(m).map_err(|e| Fault::at(e, key))
 }
 
-fn change(a: &Value, b: &Value, path: &mut String) -> Value {
-    match (a, b) {
-        (Value::Object(x), Value::Object(y)) if x.keys().eq(y.keys()) => {
-            for (k, v) in x {
-                if v != &y[k] {
-                    path.push('/');
-                    path.push_str(k);
-                    return change(v, &y[k], path);
-                }
-            }
-        }
-        (Value::Array(x), Value::Array(y)) => {
-            for i in 0..x.len().max(y.len()) {
-                if x.get(i) != y.get(i) {
-                    path.push('/');
-                    path.push_str(&i.to_string());
-                    return change(&a[i], &b[i], path);
-                }
-            }
-        }
-        _ => {}
-    }
-    json!({"path":path,"expected":a,"observed":b})
-}
 fn difference<T: PartialEq + Serialize>(tick: u32, a: T, b: T) -> Option<Value> {
     (a != b).then(|| {
         let mut d = change(&json!(a), &json!(b), &mut String::new());

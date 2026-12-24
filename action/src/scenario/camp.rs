@@ -63,14 +63,40 @@ pub fn schema() -> Value {
     object(json!({"map":map,"inputs":array(input,0,MAX_ACTIONS)}))
 }
 
+pub(super) struct History(Sha256);
+
+impl History {
+    pub(super) fn new(camp: &Camp) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"TV-camp-1");
+        hash.update(camp.map().digest());
+        Self(hash)
+    }
+
+    pub(super) fn record(
+        &mut self,
+        camp: &Camp,
+        input: Input,
+        reply: &Reply,
+    ) -> Result<(), &'static str> {
+        if !camp.ledger().balanced {
+            return Err("unbalanced_stock");
+        }
+        self.0.update(serde_json::to_vec(&(input, reply)).unwrap());
+        Ok(())
+    }
+
+    pub(super) fn digest(&self) -> String {
+        format!("{:x}", self.0.clone().finalize())
+    }
+}
+
 fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {
     if inspect.is_some_and(|n| n >= plan.inputs.len()) {
         return Err(Fault::new("invalid_index"));
     }
     let mut camp = Camp::new(plan.map).map_err(Fault::new)?;
-    let mut hash = Sha256::new();
-    hash.update(b"TV-camp-1");
-    hash.update(camp.map().digest());
+    let mut history = History::new(&camp);
     let mut counts = std::collections::BTreeMap::new();
     let mut last = None;
     let mut committed = 0usize;
@@ -80,10 +106,9 @@ fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {
         let selected = inspect == Some(index);
         let before = selected.then(|| camp.view());
         let reply = camp.apply(input);
-        if !camp.ledger().balanced {
-            return Ok((3, json!({"index":index,"reason":"unbalanced_stock"})));
+        if let Err(reason) = history.record(&camp, input, &reply) {
+            return Ok((3, json!({"index":index,"reason":reason})));
         }
-        hash.update(serde_json::to_vec(&(input, &reply)).unwrap());
         if reply.status != Status::Cached {
             for r in &reply.receipts {
                 committed += 1;
@@ -99,14 +124,14 @@ fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {
             return Ok((
                 0,
                 json!({"index":index,"input":input,"before":before,"reply":reply,"after":camp.view(),
-                "trace":format!("{:x}",hash.finalize())}),
+                "trace":history.digest()}),
             ));
         }
         last = Some(reply);
     }
     Ok((
         0,
-        json!({"trace":format!("{:x}",hash.finalize()),"final":camp.view(),"last":last,
+        json!({"trace":history.digest(),"final":camp.view(),"last":last,
         "summary":{"committed":committed,"refused":refused,"crossings":crossings,"statuses":counts}}),
     ))
 }

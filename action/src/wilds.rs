@@ -468,16 +468,46 @@ impl World {
             view::hash_body(h, a);
         }
     }
+    fn groups(&self) -> impl Iterator<Item = (Coord, &[Body], u8)> {
+        self.active
+            .iter()
+            .map(|(&k, h)| (k, h.animals.as_slice(), 1u8))
+            .chain(self.sleeping.iter().map(|(&k, v)| (k, v.as_slice(), 0u8)))
+    }
+
+    pub(crate) fn same_replay_state(&self, other: &Self) -> bool {
+        self.hash_travellers().finalize() == other.hash_travellers().finalize()
+            && self.groups().eq(other.groups())
+    }
+
     pub fn digest(&self) -> String {
         let mut h = self.hash_travellers();
-        for (&k, animals, mode) in self
-            .active
-            .iter()
-            .map(|(k, h)| (k, &h.animals, 1u8))
-            .chain(self.sleeping.iter().map(|(k, v)| (k, v, 0u8)))
-        {
+        for (k, animals, mode) in self.groups() {
             Self::hash_group(&mut h, k, animals, mode);
         }
         format!("{:x}", h.finalize())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn replay_comparison_covers_active_and_sleeping_animals() {
+    let build = || World::new(Plan::read(SAMPLE.as_bytes()).unwrap()).unwrap();
+    let mut a = build();
+    let mut b = build();
+    let key = a.active_keys().next().unwrap();
+    let check = |a: &World, b: &World, equal| {
+        assert_eq!(a.same_replay_state(b), equal);
+        assert_eq!(a.digest() == b.digest(), equal);
+    };
+    check(&a, &b, true);
+    b.active.get_mut(&key).unwrap().animals[0].id ^= 1;
+    check(&a, &b, false);
+    for world in [&mut a, &mut b] {
+        let animals = world.active.remove(&key).unwrap().animals;
+        world.sleeping.insert(key, animals);
+    }
+    check(&a, &b, false);
+    b.sleeping.get_mut(&key).unwrap()[0].id ^= 1;
+    check(&a, &b, true);
 }

@@ -106,7 +106,11 @@ Never rewind a live voter log. Use [quorum recovery](region-quorum.md#recover-af
 
 ## Shared operations for agents
 
-Start with read-only `check` and `inspect`. These are proposed operations.
+[Read-only project operations](project-operations.md) accept bounded inline
+sources. The CLI and the opt-in `mcp --projects` session share the request
+schema and replay loop. The adapters retain native rules, clocks, receipts
+and digests. They never open a store. A verified export establishes the
+recorded prefix only.
 Keep the existing [expedition project](../viewer/bellback/src/project/source.rs)
 and [settlement brief or plan](../viewer/alder-reach/src/project.rs).
 A versioned project index may select installed rules, stable IDs, relative
@@ -128,13 +132,15 @@ first verified difference from an unavailable prefix. Report the oldest
 available boundary. Inspect immutable exports or closed copies without
 opening a writable store or carrying out recovery.
 
-Upgrade the [reference client](../action/examples/trial_client.rs) before
-changing tool discovery. Exercise single and multiple pages, duplicate names,
+The [reference client](../action/examples/trial_client.rs) supports both
+catalogs. Keep [the discovery checks](../action/examples/trial_client/tests.rs)
+for single and multiple pages, duplicate names,
 stale cursors, cycles, truncated data and size limits. Preserve the existing
 catalog, ordering, schemas and permissions for older clients. Offer
 [paged discovery](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)
-separately from [result paging](../action/src/mcp.rs). Measure total bytes,
-calls and time to first useful operation before changing defaults.
+separately from [result paging](../action/src/mcp.rs). Repeat the
+[wire and latency measurements](project-operations.md#measure-discovery)
+before changing defaults.
 
 ## Recovery experiment
 
