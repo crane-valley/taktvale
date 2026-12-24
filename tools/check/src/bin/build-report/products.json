@@ -1,0 +1,343 @@
+[
+  {
+    "id": "generated:bellback.tvcp",
+    "inputs": ["action/src/hunt/bellback.physics.json", "action/build.rs"],
+    "needs": ["crate:physics/compound"]
+  },
+  {
+    "id": "crate:action",
+    "inputs": ["action/examples/", "action/compare.schema.json", "action/scenario.schema.json"],
+    "needs": ["generated:bellback.tvcp"]
+  },
+  {
+    "id": "generated:warden.tvcp",
+    "inputs": ["viewer/bellback/build.rs", "viewer/bellback/examples/warden.physics.json"],
+    "needs": ["crate:physics/compound"]
+  },
+  {
+    "id": "generated:bellback-fall.tvcp",
+    "inputs": ["viewer/bellback/build.rs", "viewer/bellback/examples/bellback-fall.physics.json"],
+    "needs": ["crate:physics/compound"]
+  },
+  {
+    "id": "generated:actors",
+    "inputs": ["tools/art/atelier.py", "viewer/src/art/"],
+    "external": ["Blender"]
+  },
+  {
+    "id": "generated:heron",
+    "inputs": ["tools/art/heron.py"],
+    "external": ["Blender"]
+  },
+  {
+    "id": "generated:strikes",
+    "inputs": ["tools/strikes/blender.py"],
+    "needs": ["crate:tools/strikes"],
+    "external": ["Blender", "source animation"]
+  },
+  {
+    "id": "shared:view",
+    "inputs": [
+      "viewer/src/",
+      "viewer/art/",
+      "viewer/vegetation/",
+      "viewer/effects/",
+      "viewer/scenes/",
+      "viewer/cameras/"
+    ],
+    "needs": ["generated:actors"]
+  },
+  {
+    "id": "crate:viewer",
+    "needs": ["shared:view", "generated:heron"]
+  },
+  {
+    "id": "crate:viewer/bellback",
+    "inputs": ["viewer/bellback/examples/"],
+    "needs": ["shared:view", "generated:warden.tvcp", "generated:bellback-fall.tvcp"]
+  },
+  {
+    "id": "crate:viewer/alder-reach",
+    "needs": ["shared:view"]
+  },
+  {
+    "id": "crate:viewer/fir-creek",
+    "needs": ["shared:view"]
+  },
+  {
+    "id": "crate:viewer/ridgewater",
+    "inputs": ["viewer/ridgewater/examples/"],
+    "needs": ["shared:view"]
+  },
+  {
+    "id": "crate:viewer/timber-crossing",
+    "inputs": ["viewer/timber-crossing/"],
+    "needs": ["shared:view"]
+  },
+  {
+    "id": "crate:tools/forest-compat",
+    "inputs": [
+      "viewer/src/forest_pack.rs",
+      "viewer/src/forest_pack/",
+      "viewer/src/expedition/gpu/backend.rs",
+      "viewer/examples/forest_pack/write.rs",
+      "viewer/examples/forest_shadow/depth.rs",
+      "viewer/Cargo.lock"
+    ]
+  },
+  {
+    "id": "crate:tools/forest-shaders",
+    "inputs": [
+      "viewer/src/expedition/gpu/woodland_shader_sources.rs",
+      "viewer/src/expedition/wind.wgsl",
+      "viewer/src/expedition/particles.wgsl",
+      "viewer/src/expedition/gpu/woodland/embers.wgsl",
+      "viewer/src/expedition/gpu/woodland/finish.wgsl",
+      "viewer/src/expedition/gpu/woodland/history.wgsl",
+      "viewer/src/expedition/gpu/woodland/indirect.wgsl",
+      "viewer/src/expedition/gpu/woodland/lamps.wgsl",
+      "viewer/src/expedition/gpu/woodland/layers.wgsl",
+      "viewer/src/expedition/gpu/woodland/view.wgsl",
+      "viewer/Cargo.lock",
+      "viewer/fir-creek/Cargo.lock"
+    ]
+  },
+  {
+    "id": "crate:rhi/d3d12",
+    "needs": ["shader:compat-probe"]
+  },
+  {
+    "id": "shader:compiler",
+    "inputs": ["rhi/d3d12/build.rs", "rhi/d3d12/Cargo.lock"],
+    "needs": ["crate:tools/forest-shaders"],
+    "external": ["dxc.exe", "dxcompiler.dll", "dxil.dll"]
+  },
+  {
+    "id": "shader:forest",
+    "needs": ["shader:compiler"]
+  },
+  {
+    "id": "shader:stage",
+    "inputs": ["rhi/d3d12/src/stage/stage.hlsl"],
+    "needs": ["shader:compiler"]
+  },
+  {
+    "id": "shader:compat-probe",
+    "inputs": [
+      "tools/forest-compat/src/coverage.wgsl",
+      "tools/forest-compat/src/fetch.wgsl",
+      "tools/forest-compat/src/gradient.wgsl",
+      "tools/forest-compat/src/sample.wgsl",
+      "tools/forest-compat/Cargo.lock",
+      "viewer/Cargo.lock"
+    ],
+    "needs": ["shader:compiler"]
+  },
+  {
+    "id": "checks:action",
+    "needs": ["archive:action"]
+  },
+  {
+    "id": "checks:formats/expedition",
+    "inputs": [
+      "viewer/bellback/examples/low-tide/campaign.json",
+      "viewer/bellback/examples/trail.json"
+    ]
+  },
+  {
+    "id": "checks:tools/assets",
+    "inputs": ["tools/forest-shaders/Cargo.lock"]
+  },
+  {
+    "id": "checks:viewer",
+    "needs": ["packer:playkit"]
+  },
+  {
+    "id": "checks:tools/check",
+    "inputs": ["docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json"]
+  },
+  {
+    "id": "proof:common",
+    "inputs": [
+      "tools/check/",
+      "host/history/",
+      "host/room/",
+      "tools/phase1.sh",
+      "tools/check.sh",
+      "tools/contact.sh",
+      "tools/movement.sh",
+      "tools/room.sh",
+      "toolchain.lock"
+    ],
+    "external": ["pinned Rattle checkout", "Bazel"]
+  },
+  {
+    "id": "proof:combat",
+    "inputs": ["rules/combat/", "tests/combat/", "action/", "physics/compound/"],
+    "needs": ["proof:common"]
+  },
+  {
+    "id": "proof:room",
+    "inputs": ["core/", "space2/", "games/"],
+    "needs": ["proof:common"]
+  },
+  {
+    "id": "proof:movement",
+    "inputs": ["tests/movement/", "tests/witness/"],
+    "needs": ["proof:room"]
+  },
+  {
+    "id": "proof:worker",
+    "inputs": ["bin/worker/", "formats/room_v1/", "tests/completion/"],
+    "needs": ["proof:room"]
+  },
+  {
+    "id": "proof:probes",
+    "inputs": ["tests/pipe_echo/", "tests/axis_bounds/"],
+    "needs": ["proof:common"],
+    "external": ["Rattle cat template"]
+  },
+  {
+    "id": "archive:action",
+    "inputs": [
+      "LICENSE",
+      "NOTICE",
+      "action/package/",
+      "action/examples/package.rs",
+      "action/tests/crossfire.trace.json"
+    ],
+    "needs": ["crate:action"],
+    "external": ["registry licenses", "platform archive tool"]
+  },
+  {
+    "id": "packer:playkit",
+    "inputs": [
+      "viewer/examples/playkit/",
+      "docs/forest-pack.md",
+      "LICENSE",
+      "NOTICE",
+      "THIRD_PARTY_NOTICES.md"
+    ],
+    "external": ["Rust and registry licenses", "platform archive tool"]
+  },
+  {
+    "id": "generated:fir-creek.tvf",
+    "inputs": ["viewer/examples/forest_pack/"],
+    "needs": ["crate:viewer", "crate:viewer/mesh-codec"],
+    "external": ["source art or TVF"]
+  },
+  {
+    "id": "generated:fir-creek.tvfc",
+    "inputs": ["viewer/scenes/fir-creek.json", "viewer/effects/fir-creek.json"],
+    "needs": ["crate:viewer/fir-creek", "generated:fir-creek.tvf"]
+  },
+  {
+    "id": "generated:journey.tvx",
+    "inputs": ["action/examples/"],
+    "needs": ["crate:formats/expedition"],
+    "external": ["project or mission"]
+  },
+  {
+    "id": "generated:campaign.tvb",
+    "inputs": ["action/examples/"],
+    "needs": ["crate:formats/expedition"],
+    "external": ["book"]
+  },
+  {
+    "id": "generated:scene.tvv",
+    "inputs": ["viewer/bellback/examples/"],
+    "needs": ["crate:viewer/bellback"],
+    "external": ["scene"]
+  },
+  {
+    "id": "generated:portable-game",
+    "needs": ["generated:scene.tvv", "generated:journey.tvx", "generated:campaign.tvb"],
+    "external": ["player template"]
+  },
+  {
+    "id": "kit:bellback",
+    "inputs": ["viewer/bellback/examples/", "action/examples/"],
+    "needs": [
+      "packer:playkit",
+      "crate:viewer/bellback",
+      "generated:strikes",
+      "generated:scene.tvv",
+      "generated:journey.tvx",
+      "checks:viewer/bellback"
+    ]
+  },
+  {
+    "id": "kit:expedition",
+    "inputs": ["viewer/bellback/examples/", "action/examples/"],
+    "needs": [
+      "packer:playkit",
+      "crate:viewer/bellback",
+      "generated:journey.tvx",
+      "generated:scene.tvv",
+      "generated:campaign.tvb",
+      "checks:viewer/bellback"
+    ],
+    "external": ["scene"]
+  },
+  {
+    "id": "kit:alder-reach",
+    "inputs": ["viewer/cameras/", "action/examples/"],
+    "needs": ["packer:playkit", "crate:viewer/alder-reach", "crate:action", "checks:viewer/alder-reach"],
+    "external": ["optional settlement brief and cameras"]
+  },
+  {
+    "id": "kit:ridgewater",
+    "inputs": ["viewer/ridgewater/examples/", "action/examples/ridgewater.json"],
+    "needs": ["packer:playkit", "crate:viewer/ridgewater", "checks:viewer/ridgewater"]
+  },
+  {
+    "id": "kit:timber-crossing",
+    "inputs": ["viewer/timber-crossing/", "action/examples/"],
+    "needs": ["packer:playkit", "crate:viewer/timber-crossing", "checks:viewer/timber-crossing"]
+  },
+  {
+    "id": "kit:fir-creek",
+    "inputs": ["viewer/scenes/fir-creek.json", "viewer/effects/fir-creek.json"],
+    "needs": [
+      "packer:playkit",
+      "crate:viewer/fir-creek",
+      "crate:viewer",
+      "generated:fir-creek.tvfc",
+      "checks:viewer/fir-creek"
+    ]
+  },
+  {
+    "id": "kit:viewer",
+    "inputs": [
+      "viewer/cameras/",
+      "viewer/effects/",
+      "viewer/scenes/",
+      "viewer/vegetation/",
+      "action/examples/"
+    ],
+    "needs": ["packer:playkit", "crate:viewer", "crate:action", "checks:viewer"],
+    "external": ["optional OBJ"]
+  },
+  {
+    "id": "generated:village.tvc",
+    "inputs": ["action/examples/"],
+    "needs": ["crate:action", "crate:viewer/bellback"],
+    "external": ["settlement brief"]
+  },
+  {
+    "id": "kit:passage",
+    "needs": [
+      "packer:playkit",
+      "kit:expedition",
+      "kit:alder-reach",
+      "generated:portable-game",
+      "generated:village.tvc"
+    ],
+    "external": ["brief", "pier", "outline", "scene"],
+    "inputs": ["docs/passage-kit.md"]
+  },
+  {
+    "id": "verification",
+    "inputs": [".github/", "tools/viewer.sh", ".gitattributes"]
+  }
+]
