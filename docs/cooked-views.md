@@ -53,8 +53,12 @@ scene and continue to reject overrides.
 
 ## Ship the views
 
+From the repository root, prepare the
+[artifact launcher](artifact-retention.md#project-commands) and use the
+cached Windows dependencies. The ZIP is under `dist` in the reported directory.
+
 ```powershell
-cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --bellback-cooked "Court and trail"
+& $Artifacts project $Scratch . playkit bellback --bellback-cooked
 ```
 
 Build on Windows x64 with [DXC configured](direct-queue.md). Each of

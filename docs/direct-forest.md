@@ -661,18 +661,18 @@ Keep the instrumentation out of performance and image comparisons.
 
 ## Offline kit
 
-From the repository root with the compiler variable set, fetch the
-dependencies once, then package from the local Cargo cache. Pass a new
-destination and the pinned pack. The [field kit checks](fir-creek.md#windows-field-kit)
-also apply here.
+From the repository root with the compiler variable set, prepare the
+[artifact launcher](artifact-retention.md#project-commands), fetch the
+dependencies once, then package the pinned pack from the local Cargo cache.
+The [field kit checks](fir-creek.md#windows-field-kit) also apply here.
 
 ```powershell
 $Player = 'viewer/fir-creek/Cargo.toml'
 cargo fetch --locked --manifest-path $Player --target x86_64-pc-windows-msvc
-cargo run --frozen --release --manifest-path $Player --no-default-features --example playkit -- --fir-creek-native $Pack "$HOME/woodland-native"
+& $Artifacts project $Scratch . playkit fir-creek --fir-creek-native $Pack
 ```
 
-The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
+The reported directory contains `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
 Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
 The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
 walking, retaking photographs and editing the JSON. All ten graphics
