@@ -19,6 +19,7 @@ mod project;
 mod road;
 mod scene;
 mod sight;
+mod startup;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -435,6 +436,7 @@ fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
 }
 
 fn run(args: &[String]) -> Result<Value> {
+    let start = std::time::Instant::now();
     if let [file] = args
         && road::game::is_game(Path::new(file))
     {
@@ -497,6 +499,11 @@ fn run(args: &[String]) -> Result<Value> {
     let args = &rest[1..];
     let args_ok = match op {
         "plan" | "smoke" => args.is_empty(),
+        "startup" => match args {
+            [mode] => matches!(mode.as_str(), "cpu" | "frame" | "present"),
+            [mode, flag] => matches!(mode.as_str(), "frame" | "present") && flag == "--serial",
+            _ => false,
+        },
         "watch" => args.len() <= 1,
         "play" | "play-smoke" => matches!(args.len(), 1 | 2),
         "entry" => args.len() == 1,
@@ -512,7 +519,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | startup cpu | startup frame|present [--serial] | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -525,6 +532,10 @@ fn run(args: &[String]) -> Result<Value> {
     ensure!(
         campaign.is_none() || (project.is_none() && source.is_none()),
         "Use one mission source"
+    );
+    ensure!(
+        op != "startup" || (campaign.is_none() && project.is_none()),
+        "Use a trip and view with startup"
     );
     if op == "clip-check" {
         ensure!(
@@ -561,11 +572,15 @@ fn run(args: &[String]) -> Result<Value> {
         };
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
         let source = source.unwrap_or(Source::Sample);
+        let reading = std::time::Instant::now();
         let take = if scene.expedition {
             Take::expedition(&source)?
         } else {
             Take::load(&source)?
         };
+        if op == "startup" {
+            return startup::run(start, reading, take, scene, weather, args);
+        }
         (take, scene, weather)
     };
     taktvale_bellback::landmarks::Landmark::check_map(&scene.landmarks, &take.local().mission)?;

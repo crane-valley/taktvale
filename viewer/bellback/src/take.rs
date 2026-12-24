@@ -350,13 +350,21 @@ fn guide(source: &Source, route: bool) -> Result<Take> {
         }
         Source::Sample => compose::example().map_err(|e| anyhow!(e))?,
     };
-    let trial = compose::compose(brief.mission, &brief.sheet)
-        .map_err(|error| anyhow!("Could not compile guide: {}", json!(error)))?;
-    let mut take = Take::from_recording(Recording::Local(trial.save), route)?;
-    if route {
-        take.resume = false;
+    let (guide, marks) = compose::compose_with(
+        brief.mission,
+        &brief.sheet,
+        Marks::start(route),
+        Marks::step,
+    )
+    .map_err(|error| anyhow!("Could not compile guide: {}", json!(error)))?;
+    Take {
+        recording: Recording::Local(guide.save),
+        placement: None,
+        marks,
+        stage: guide.stage,
+        resume: false,
     }
-    Ok(take)
+    .indexed()
 }
 
 impl Take {
@@ -369,21 +377,17 @@ impl Take {
     }
 
     pub(super) fn from_product(data: &[u8], id: &str, route: bool) -> Result<Self> {
-        let (loaded, mut marks) =
+        let (loaded, marks) =
             taktvale_expedition::replay(data, id, Marks::start(route), Marks::step)
                 .map_err(anyhow::Error::msg)?;
-        let tape = loaded.recording.local();
-        if route {
-            taktvale_bellback::journey::extents(&tape.mission)?;
-        }
-        marks.finish(tape);
-        Ok(Self {
+        Self {
             recording: loaded.recording,
             placement: loaded.placement,
             marks,
             stage: loaded.stage,
             resume: !loaded.finished,
-        })
+        }
+        .indexed()
     }
 
     #[cfg(test)]
@@ -400,7 +404,7 @@ impl Take {
     }
 
     pub fn from_recording(recording: Recording, route: bool) -> Result<Self> {
-        let (placement, mut marks, stage, resume) = match &recording {
+        let (placement, marks, stage, resume) = match &recording {
             Recording::Local(save) => {
                 let (trip, marks) = save
                     .verify_with(Marks::start(route), Marks::step)
@@ -433,18 +437,23 @@ impl Take {
                 )
             }
         };
-        let tape = recording.local();
-        if route {
-            taktvale_bellback::journey::extents(&tape.mission)?;
-        }
-        marks.finish(tape);
-        Ok(Self {
+        Self {
             recording,
             placement,
             marks,
             stage,
             resume,
-        })
+        }
+        .indexed()
+    }
+
+    fn indexed(mut self) -> Result<Self> {
+        let tape = self.recording.local();
+        if self.marks.route.is_some() {
+            taktvale_bellback::journey::extents(&tape.mission)?;
+        }
+        self.marks.finish(tape);
+        Ok(self)
     }
 
     pub fn opening(&self, resume: bool) -> Option<u32> {

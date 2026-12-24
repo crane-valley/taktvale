@@ -203,4 +203,5 @@ and trail from 11.43 to 11.48 ms. With the trip included the binary
 path was faster in 150 of 320 pairs across all five runs. Scheduling
 noise was large even with affinity fixed. The results support a smaller,
 faster view load. They do not establish a speedup for replay preparation,
-time to first frame or gameplay.
+time to first frame or gameplay. See [verified replay startup](replay-startup.md)
+for the separate end-to-end measurements.

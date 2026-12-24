@@ -23,6 +23,7 @@ pub(crate) mod compare;
 mod keys;
 mod link;
 mod reference;
+pub(crate) mod startup;
 mod story;
 pub(crate) mod window;
 
@@ -95,18 +96,7 @@ fn ground(game: &Session) -> Result<Mesh> {
 }
 
 fn open(game: &Session, validation: Validation) -> Result<Stage> {
-    let scene = &game.scene;
-    let environment = ground(game)?;
-    let stage = Stage::offscreen_sampled(
-        scene.size,
-        world(&environment, scene),
-        Options {
-            validation,
-            ..Options::default()
-        },
-        sample(scene),
-    )?;
-    attach(game, stage)
+    Ok(startup::load(game, None, game.scene.size, validation, false)?.0)
 }
 
 fn triple([x, y, z]: [f32; 3]) -> V {

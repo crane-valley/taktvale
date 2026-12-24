@@ -31,6 +31,10 @@ mod transfer;
 pub use runtime::Runtime;
 #[cfg(all(windows, feature = "stage"))]
 pub mod stage;
+#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+mod startup;
+#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+pub use startup::startup_parallelism;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]

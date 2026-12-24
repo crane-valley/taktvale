@@ -63,7 +63,7 @@ impl Position {
 }
 
 impl Bounds {
-    pub(crate) fn cells(&self) -> Result<Vec<Cell>> {
+    pub(crate) fn cell_range(&self) -> Result<[Cell; 2]> {
         let lo = Position::split(self.min)?.region;
         let hi = Position::split(self.max)?.region;
         for i in 0..3 {
@@ -71,6 +71,11 @@ impl Bounds {
                 return Err("one shape or swept probe must span at most 64 m per axis".into());
             }
         }
+        Ok([lo, hi])
+    }
+
+    pub(crate) fn cells(&self) -> Result<Vec<Cell>> {
+        let [lo, hi] = self.cell_range()?;
         let mut cells = Vec::with_capacity(8);
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {

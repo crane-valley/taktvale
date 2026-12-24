@@ -1,7 +1,7 @@
 //! Play the expedition journal without advancing on paint events.
 pub(crate) mod road;
 use super::link::{Link, Notice};
-use super::{Playback, Session, attach, finish, frame, ground, keys::Keys, layers, sample, world};
+use super::{Playback, Session, finish, frame, ground, keys::Keys, layers, startup};
 use crate::{
     Camera, Mode,
     branch::Control,
@@ -13,7 +13,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Instant};
-use taktvale_d3d12::{Options, Presentation, Validation, stage::Stage};
+use taktvale_d3d12::{Presentation, Validation, stage::Stage};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -302,26 +302,19 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
             self.size = [actual.width, actual.height];
         }
         self.active = self.smoke || window.has_focus();
-        let scene = &self.session.scene;
         let validation = if self.smoke {
             Validation::Debug
         } else {
             Validation::Off
         };
-        let stage = Stage::window_sampled(
-            window.clone(),
+        let (stage, _) = startup::load(
+            &self.session,
+            Some(window.clone()),
             self.size,
-            world(&ground(&self.session)?, scene),
-            Options {
-                validation,
-                ..Options::default()
-            },
-            sample(scene),
+            validation,
+            false,
         )?;
-        self.view = Some(View {
-            stage: attach(&self.session, stage)?,
-            window,
-        });
+        self.view = Some(View { stage, window });
         if let Some(link) = &mut self.link {
             link.start(self.camera.azimuth)?;
         }

@@ -30,7 +30,8 @@ impl Pipeline {
         sampling: Sampling,
         lamp: bool,
         shading: super::Shading,
-    ) -> Result<Self> {
+        allow_worker: bool,
+    ) -> Result<(Self, usize)> {
         ensure!(
             matches!(
                 format,
@@ -45,43 +46,69 @@ impl Pipeline {
         } else {
             PHOTO
         };
-        let depth = graphics(
-            device,
-            &root,
-            if settlement {
-                Pass::SettlementSun
-            } else {
-                Pass::Sun
-            },
-            format,
-            1,
-        )?;
+        let depth = || {
+            graphics(
+                device,
+                &root,
+                if settlement {
+                    Pass::SettlementSun
+                } else {
+                    Pass::Sun
+                },
+                format,
+                1,
+            )
+        };
         let scene_pass = match shading {
             super::Shading::Linear => Pass::Scene,
             super::Shading::Painted => Pass::Painted,
             super::Shading::Settlement => Pass::Settlement,
             super::Shading::Valley { .. } => Pass::Valley,
         };
-        let scene = graphics(device, &root, scene_pass, colour, sampling.count())?;
-        let particles = (shading == super::Shading::Painted)
-            .then(|| graphics(device, &root, Pass::Particles, colour, sampling.count()))
-            .transpose()?;
-        let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
-        let resolve = (sampling == Sampling::Four)
-            .then(|| graphics(device, &root, Pass::Resolve, format, 1))
-            .transpose()?;
-        let lamp = lamp
-            .then(|| graphics(device, &root, Pass::Lamp, format, 1))
-            .transpose()?;
-        Ok(Self {
-            root,
-            depth,
-            lamp,
-            scene,
-            particles,
-            overlay,
-            resolve,
-        })
+        let paint = || graphics(device, &root, scene_pass, colour, sampling.count());
+        let extras = || -> Result<_> {
+            let particles = (shading == super::Shading::Painted)
+                .then(|| graphics(device, &root, Pass::Particles, colour, sampling.count()))
+                .transpose()?;
+            let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
+            let resolve = (sampling == Sampling::Four)
+                .then(|| graphics(device, &root, Pass::Resolve, format, 1))
+                .transpose()?;
+            let lamp = lamp
+                .then(|| graphics(device, &root, Pass::Lamp, format, 1))
+                .transpose()?;
+            Ok((particles, overlay, resolve, lamp))
+        };
+        // On first use the painted scene takes longer than the other passes combined.
+        let serial = || -> Result<_> { Ok((depth()?, paint()?, extras()?, 1)) };
+        let (depth, scene, (particles, overlay, resolve, lamp), threads) =
+            if allow_worker && shading == super::Shading::Painted && crate::startup::limit() > 1 {
+                std::thread::scope(|scope| {
+                    let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, paint) else {
+                        return serial();
+                    };
+                    let others = depth().and_then(|d| Ok((d, extras()?)));
+                    let painted = worker
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("Painted pipeline worker panicked"))?;
+                    let (depth, rest) = others?;
+                    Ok((depth, painted?, rest, 2))
+                })?
+            } else {
+                serial()?
+            };
+        Ok((
+            Self {
+                root,
+                depth,
+                lamp,
+                scene,
+                particles,
+                overlay,
+                resolve,
+            },
+            threads,
+        ))
     }
 }
 
