@@ -75,6 +75,38 @@
     "needs": ["shared:view"]
   },
   {
+    "id": "crate:tools/forest-compat",
+    "inputs": [
+      "viewer/src/forest_pack.rs",
+      "viewer/src/forest_pack/",
+      "viewer/src/expedition/gpu/backend.rs",
+      "viewer/examples/forest_pack/write.rs",
+      "viewer/examples/forest_shadow/depth.rs",
+      "viewer/Cargo.lock"
+    ]
+  },
+  {
+    "id": "crate:tools/forest-shaders",
+    "inputs": [
+      "viewer/src/expedition/gpu/woodland_shader_sources.rs",
+      "viewer/src/expedition/wind.wgsl",
+      "viewer/src/expedition/particles.wgsl",
+      "viewer/src/expedition/gpu/woodland/embers.wgsl",
+      "viewer/src/expedition/gpu/woodland/finish.wgsl",
+      "viewer/src/expedition/gpu/woodland/history.wgsl",
+      "viewer/src/expedition/gpu/woodland/indirect.wgsl",
+      "viewer/src/expedition/gpu/woodland/lamps.wgsl",
+      "viewer/src/expedition/gpu/woodland/layers.wgsl",
+      "viewer/src/expedition/gpu/woodland/view.wgsl",
+      "viewer/Cargo.lock",
+      "viewer/fir-creek/Cargo.lock"
+    ]
+  },
+  {
+    "id": "crate:rhi/d3d12",
+    "needs": ["shader:compat-probe"]
+  },
+  {
     "id": "shader:compiler",
     "inputs": ["rhi/d3d12/build.rs", "rhi/d3d12/Cargo.lock"],
     "needs": ["crate:tools/forest-shaders"],
@@ -82,14 +114,6 @@
   },
   {
     "id": "shader:forest",
-    "inputs": [
-      "viewer/src/expedition/gpu/woodland_shader_sources.rs",
-      "viewer/src/expedition/gpu/woodland/",
-      "viewer/src/expedition/wind.wgsl",
-      "viewer/src/expedition/particles.wgsl",
-      "viewer/Cargo.lock",
-      "viewer/fir-creek/Cargo.lock"
-    ],
     "needs": ["shader:compiler"]
   },
   {
@@ -99,8 +123,34 @@
   },
   {
     "id": "shader:compat-probe",
-    "inputs": ["tools/forest-compat/src/", "tools/forest-compat/Cargo.lock", "viewer/Cargo.lock"],
+    "inputs": [
+      "tools/forest-compat/src/coverage.wgsl",
+      "tools/forest-compat/src/fetch.wgsl",
+      "tools/forest-compat/src/gradient.wgsl",
+      "tools/forest-compat/src/sample.wgsl",
+      "tools/forest-compat/Cargo.lock",
+      "viewer/Cargo.lock"
+    ],
     "needs": ["shader:compiler"]
+  },
+  {
+    "id": "checks:action",
+    "needs": ["archive:action"]
+  },
+  {
+    "id": "checks:formats/expedition",
+    "inputs": [
+      "viewer/bellback/examples/low-tide/campaign.json",
+      "viewer/bellback/examples/trail.json"
+    ]
+  },
+  {
+    "id": "checks:tools/assets",
+    "inputs": ["tools/forest-shaders/Cargo.lock"]
+  },
+  {
+    "id": "checks:viewer",
+    "needs": ["packer:playkit"]
   },
   {
     "id": "checks:tools/check",

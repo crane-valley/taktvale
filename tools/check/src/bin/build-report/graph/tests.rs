@@ -72,8 +72,7 @@ fn recipes_reject_cycles_unknown_edges_and_duplicate_ids() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<()> {
+fn recipe_fixture<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Inventory> {
     let mut graph = Inventory::default();
     let recipes: Vec<Recipe> = serde_json::from_slice(include_bytes!("../products.json"))?;
     for recipe in recipes {
@@ -83,7 +82,67 @@ fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<
             }
         }
     }
-    for name in [
+    for name in names {
+        graph.files.insert(name.into(), String::new());
+    }
+    graph.recipes(include_bytes!("../products.json"))?;
+    Ok(graph)
+}
+
+#[test]
+fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -> Result<()> {
+    let cases = [
+        (
+            "checks:formats/expedition",
+            "viewer/bellback/examples/low-tide/campaign.json",
+        ),
+        (
+            "checks:formats/expedition",
+            "viewer/bellback/examples/trail.json",
+        ),
+        ("checks:tools/assets", "tools/forest-shaders/Cargo.lock"),
+        ("checks:action", "action/package/servercore.txt"),
+        ("checks:viewer", "docs/forest-pack.md"),
+        (
+            "crate:tools/forest-compat",
+            "viewer/src/forest_pack/directory.rs",
+        ),
+        (
+            "crate:tools/forest-compat",
+            "viewer/examples/forest_shadow/depth.rs",
+        ),
+        (
+            "crate:tools/forest-shaders",
+            "viewer/src/expedition/wind.wgsl",
+        ),
+        ("crate:rhi/d3d12", "tools/forest-compat/Cargo.lock"),
+    ];
+    let graph = || recipe_fixture(cases.iter().map(|&(_, file)| file));
+    for (target, path) in cases {
+        let files = inputs(graph()?, target)?;
+        assert!(files["files"].get(path).is_some(), "{target} needs {path}");
+        let mut changed = graph()?;
+        changed.files.insert(path.into(), digest(b"updated"));
+        let report = impact(graph()?, changed)?;
+        let affected = report["affected"].as_array().unwrap();
+        assert!(
+            affected.iter().any(|id| id == target),
+            "{path} misses {target}"
+        );
+        if let Some(dir) = target.strip_prefix("checks:") {
+            let product = format!("crate:{dir}");
+            assert!(
+                !affected.iter().any(|id| id == &product),
+                "{path} leaked to {product}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<()> {
+    let graph = recipe_fixture([
         "docs/forest-pack.md",
         "docs/passage-kit.md",
         "docs/contact-results.json",
@@ -91,10 +150,7 @@ fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<
         "rhi/d3d12/src/stage/stage.hlsl",
         "rules/combat/movement",
         "viewer/bellback/examples/trail.json",
-    ] {
-        graph.files.insert(name.into(), String::new());
-    }
-    graph.recipes(include_bytes!("../products.json"))?;
+    ])?;
     let map = graph.owners()?;
     assert!(map["docs/forest-pack.md"].contains("kit:fir-creek"));
     assert!(map["docs/passage-kit.md"].contains("kit:passage"));

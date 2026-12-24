@@ -51,6 +51,11 @@ git ls-tree -rz --name-only "$rev" > "$out/names.nul"
 * Cargo metadata supplies manifests, target roots, build and development
   dependencies, features and platform conditions. The inventory takes
   the union of local edges. Each `checks:` root includes examples and tests.
+  Declare cross-project fixtures on the consuming check. For example,
+  `checks:formats/expedition` reads the Bellback campaign and trail,
+  and `checks:tools/assets` reads the shader tool's lock. Changing these
+  files reaches the tests without making them production inputs of
+  the tested crate.
   Keep running [locked resolution](development.md#check-cargo-dependencies)
   separately.
 * [Product recipes](../tools/check/src/bin/build-report/products.json)
@@ -224,12 +229,18 @@ It does not establish that a binary changed.
 
 | Before | After | Paths changed | Unknown | Potential consumers |
 | --- | --- | ---: | ---: | ---: |
-| c1a4ce9 | 6193b57 | 9 | 4 | 19 |
-| 6193b57 | 11b21db | 38 | 6 | 31 |
-| 11b21db | 07c29da | 21 | 2 | 31 |
+| c1a4ce9 | 6193b57 | 9 | 4 | 20 |
+| 6193b57 | 11b21db | 38 | 6 | 37 |
+| 11b21db | 07c29da | 21 | 2 | 30 |
 | 07c29da | 77eee55 | 32 | 7 | 42 |
 | 77eee55 | 1c4b615 | 36 | 8 | 20 |
 | 1c4b615 | 280229a | 26 | 6 | 40 |
+
+At `c1a4ce9` and `6193b57` the forest compatibility tool used
+`viewer/src/forest_pack.rs`. The embedded recipe also looks for the
+`viewer/src/forest_pack/` subtree added in [the forest cook](https://github.com/crane-valley/taktvale/pull/207).
+Those two archives report that missing pattern. The other five match
+all patterns.
 
 An earlier [move](https://github.com/crane-valley/taktvale/pull/63)
 from `action/src/camp/store/files.rs` to `action/src/publication.rs`
@@ -241,8 +252,9 @@ On a separate copy, remove `packer:playkit` from the needs of
 `kit:ridgewater`. The actual kit still exists. Its audit lost the
 connection to four source files, the three notices and license inputs
 and `viewer/examples/playkit/RIDGEWATER.md`. In another copy remove
-`viewer/src/expedition/wind.wgsl` from `shader:forest`. The same file
-remained visible through `shared:view`. Auditing the captured forest
+`viewer/src/expedition/wind.wgsl` from `crate:tools/forest-shaders`,
+a prerequisite of `shader:forest`. The same file remained visible
+through `shared:view`. Auditing the captured forest
 player identified the missing shader edge with no stale files. The
 [graph tests](../tools/check/src/bin/build-report/graph/tests.rs)
 exercise the same distinction for generated data.
@@ -321,7 +333,7 @@ also reports changes to the build recipe, wire and storage inputs.
 
 ### Roll back on disposable copies
 
-At the same revision, A and B shared the mission digest
+The A and B builds based on `77eee55` shared the mission digest
 `6e69cd28ef8bcb0ceb01b524f8a6612f9fc3bb4ee39e7ea183fee724edcc21d2`.
 For each build use the [world checkpoint commands](world-checkpoint.md#stop-during-combat-and-resume).
 Keep an uninterrupted A run and export the checkpoint at 900. Resume
