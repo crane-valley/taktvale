@@ -150,16 +150,19 @@ fn creek(uv:vec2f,p:vec3f,ray_dir:vec3f,thickness:f32,background:vec3f)->vec3f{
 }
 // Keep visibility and shafts at the centre. A neighbour can have
 // different occlusion or sit across the edge of a light shaft.
-fn filter_subpixel_detail(pixel:vec2i,centre:vec3f,scale:f32,add:vec3f)->vec3f{
+fn filter_subpixel_detail(pixel:vec2i,centre:vec3f,alpha:f32,scale:f32,add:vec3f)->vec3f{
     let size=vec2i(textureDimensions(scene));
     const taps=array<vec2i,4>(vec2i(-1,0),vec2i(1,0),vec2i(0,-1),vec2i(0,1));
     let y=luma(centre);
     var low=y;
     var high=y;
+    var min_alpha=alpha;
     var sum=vec3f(0.);
     for(var i=0u;i<4u;i++){
         let at=clamp(pixel+taps[i],vec2i(0),size-1);
-        let colour=response(textureLoad(scene,at,0).rgb*scale+add);
+        let sample=textureLoad(scene,at,0);
+        min_alpha=min(min_alpha,sample.a);
+        let colour=response(sample.rgb*scale+add);
         let value=luma(colour);
         high=max(high,value);
         low=min(low,value);
@@ -168,8 +171,14 @@ fn filter_subpixel_detail(pixel:vec2i,centre:vec3f,scale:f32,add:vec3f)->vec3f{
     let mean=sum*0.25;
     let span=high-low;
     let contrast=smoothstep(0.044,0.084+0.29*high,span);
-    let peak=smoothstep(0.24,0.846,abs(y-luma(mean))/(span+0.0001));
-    return mix(centre,mean,0.32*peak*contrast);
+    let excursion=abs(y-luma(mean))/(span+0.0001);
+    let peak=smoothstep(0.24,0.846,excursion);
+    // Partial alpha after MSAA resolve hints at a cutout in this cross.
+    // History stores depth in alpha and bypasses this spatial filter.
+    let cutout=1.-smoothstep(0.79,1.,min_alpha);
+    let extra=0.22*smoothstep(0.12,0.72,excursion)*cutout
+        *smoothstep(0.19,0.49,high);
+    return mix(centre,mean,(0.32*peak+extra)*contrast);
 }
 @fragment fn develop(v:Screen)->@location(0) vec4f{
     let uv=v.uv;
@@ -178,7 +187,8 @@ fn filter_subpixel_detail(pixel:vec2i,centre:vec3f,scale:f32,add:vec3f)->vec3f{
     let z=distance_at(vec2i(v.pos.xy));
     if g.frame.w==2.{return vec4f(response(read_scene(uv)*3.6),1.);}
     let ao=select(visibility(uv,z),1.,g.sy.w==2.);
-    var c=read_scene(uv)*ao;
+    let hdr=textureSampleLevel(scene,edge,uv,0.);
+    var c=hdr.rgb*ao;
     var water=false;
     if ray_dir.y< -0.0001{
         let d=-g.eye.y/ray_dir.y;
@@ -208,7 +218,7 @@ fn filter_subpixel_detail(pixel:vec2i,centre:vec3f,scale:f32,add:vec3f)->vec3f{
     if g.optics.y>0.{return vec4f(c*vignette,1.);}
     let mapped=response(c*vignette);
     if g.eye.w>0. && !water{
-        return vec4f(filter_subpixel_detail(vec2i(v.pos.xy),mapped,ao*vignette,(glow+shafts)*vignette),1.);
+        return vec4f(filter_subpixel_detail(vec2i(v.pos.xy),mapped,hdr.a,ao*vignette,(glow+shafts)*vignette),1.);
     }
     return vec4f(mapped,1.);
 }
