@@ -2,6 +2,9 @@
 
 Turn a [settlement brief](settlement-authoring.md) into a playable village and a pair of named shots. The four builders share one local world. A player can switch roles. A tool can edit the brief and cameras, replay them, check the result and prepare a Windows kit without opening an editor.
 
+Use the [startup probe](stage-startup.md) to compare the opening view
+and device wait for a local settlement plan.
+
 ## Run Hearthstead
 
 Use the [pinned Rust toolchain](development.md) and set `TAKTVALE_DXC` to the x64 Windows SDK compiler [at build time](bellback-stage.md). From the repository root in PowerShell, with a fresh output directory name, run the following commands.

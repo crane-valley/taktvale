@@ -119,6 +119,10 @@ impl From<Scene> for Input {
     }
 }
 impl Input {
+    pub(super) fn generates_layout(&self) -> bool {
+        self.ready.is_none()
+    }
+
     pub(super) fn open(path: &Path, expected: &str) -> Result<Self> {
         let expected =
             blake3::Hash::from_hex(expected).context("Expected a BLAKE3-256 site manifest hash")?;

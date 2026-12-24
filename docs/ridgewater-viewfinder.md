@@ -5,6 +5,9 @@ the angle and decide which shots to keep. Play uses the observations already
 delivered to a single traveler. The traveler and the herd follow the recorded
 journey. The shutter has no effect on their positions or actions.
 
+For timing and a read-only check of the opening or resumed view, use the
+[startup probe](stage-startup.md).
+
 ## First trip
 
 Extract the [field kit](ridgewater-kit.md) and run **Play.cmd** on Windows

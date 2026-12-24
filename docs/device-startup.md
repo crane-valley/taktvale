@@ -1,6 +1,6 @@
 # Opening the stage device before the window
 
-[Player commands and counters](replay-startup.md) · [Native stage](../rhi/d3d12/src/stage.rs)
+[Player commands and counters](replay-startup.md) · [Native stage](../rhi/d3d12/src/stage.rs) · [Other 3D players](stage-startup.md)
 
 ## Decision
 

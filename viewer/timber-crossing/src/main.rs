@@ -24,6 +24,9 @@ mod project;
 mod rig_data;
 mod scene;
 mod session;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/stage_startup.rs"]
+mod startup;
 mod storyboard;
 mod structures;
 mod survey;
@@ -46,7 +49,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | world save BOUNDARY NEW_DIR [--placement FILE.json] [--storage-metres N] | world inspect DIR | world advance TIP STOP DIR | world watch DIR INDEX ENTITY METRES RADIUS | world export DIR NEW.json | world fork TIP DIR TAKE.json NEW_DIR | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --world DIR | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | world save BOUNDARY NEW_DIR [--placement FILE.json] [--storage-metres N] | world inspect DIR | world advance TIP STOP DIR | world watch DIR INDEX ENTITY METRES RADIUS | world export DIR NEW.json | world fork TIP DIR TAKE.json NEW_DIR | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | startup frame|present [--late-device] | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --world DIR | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -89,13 +92,17 @@ struct Launch {
 
 impl Launch {
     fn parse(args: &[String]) -> Result<Self> {
-        let mut args = args.iter().map(String::as_str);
+        let (op, flags) = args.split_first().context(USAGE)?;
+        Self::command(op, flags)
+    }
+    fn command(op: &str, flags: &[String]) -> Result<Self> {
+        let mut args = flags.iter().map(String::as_str);
         let next = |args: &mut dyn Iterator<Item = &str>| -> Result<String> {
             Ok(args.next().context(USAGE)?.to_string())
         };
         let mut endpoint = None;
-        let mut mode = match args.next() {
-            Some(op @ ("host" | "join")) => {
+        let mut mode = match op {
+            "host" | "join" => {
                 endpoint = Some(party::Endpoint::parse(
                     op,
                     &next(&mut args)?,
@@ -103,22 +110,22 @@ impl Launch {
                 )?);
                 Mode::Play
             }
-            Some("audit") => Mode::Audit,
-            Some("world") if args.next() == Some("save") => Mode::Store(world::Save {
+            "audit" => Mode::Audit,
+            "world" if args.next() == Some("save") => Mode::Store(world::Save {
                 boundary: next(&mut args)?.parse()?,
                 dir: PathBuf::from(next(&mut args)?),
                 placement: None,
                 metres: 1,
             }),
-            Some("handoff") => Mode::Handoff(next(&mut args)?.parse()?, None, None),
-            Some("storyboard") => Mode::Storyboard(storyboard::Request::default()),
-            Some("survey") => Mode::Survey(next(&mut args)?.parse()?, None),
-            Some("probe") => Mode::Probe(next(&mut args)?.parse()?),
-            Some("coverage") => Mode::Coverage(next(&mut args)?.parse()?),
-            Some("profile") => Mode::Profile(next(&mut args)?.parse()?, next(&mut args)?.parse()?),
-            Some("shot") => Mode::Shot(next(&mut args)?.parse()?, PathBuf::from(next(&mut args)?)),
-            Some("play") => Mode::Play,
-            Some("smoke") => Mode::Smoke,
+            "handoff" => Mode::Handoff(next(&mut args)?.parse()?, None, None),
+            "storyboard" => Mode::Storyboard(storyboard::Request::default()),
+            "survey" => Mode::Survey(next(&mut args)?.parse()?, None),
+            "probe" => Mode::Probe(next(&mut args)?.parse()?),
+            "coverage" => Mode::Coverage(next(&mut args)?.parse()?),
+            "profile" => Mode::Profile(next(&mut args)?.parse()?, next(&mut args)?.parse()?),
+            "shot" => Mode::Shot(next(&mut args)?.parse()?, PathBuf::from(next(&mut args)?)),
+            "play" => Mode::Play,
+            "smoke" => Mode::Smoke,
             _ => bail!(USAGE),
         };
         let mut scene = Scene::read(scene::DEFAULT.as_bytes())?;
@@ -636,6 +643,18 @@ fn execute(args: &[String]) -> Result<Value> {
             _ => {}
         }
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let (config, probe) = if let [op, params @ ..] = args
+        && op == "startup"
+    {
+        let (probe, flags) = startup::Probe::parse(params)?;
+        let config = Launch::command("play", flags)?;
+        ensure!(config.save.is_none(), "Startup does not save a take");
+        (config, Some(probe))
+    } else {
+        (Launch::parse(args)?, None)
+    };
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
     let config = Launch::parse(args)?;
     if let Mode::Store(save) = config.mode {
         return save.run(config.source, config.scene);
@@ -669,6 +688,8 @@ fn execute(args: &[String]) -> Result<Value> {
         Mode::Probe(t) | Mode::Shot(t, _) | Mode::Profile(t, _) | Mode::Coverage(t) => t,
         _ => config.start,
     };
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let ticket = display::begin(&config, probe.as_ref().is_some_and(|p| p.late));
     let game = Session::open(&config.source, tick, config.resume, config.host)?;
     let world = field::landscape(&config.scene, &game)?;
     if let Mode::Probe(_) = config.mode {
@@ -684,7 +705,7 @@ fn execute(args: &[String]) -> Result<Value> {
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        display::run(&config, game, world)
+        display::run(&config, game, world, ticket, probe)
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {

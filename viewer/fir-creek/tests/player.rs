@@ -322,6 +322,48 @@ fn resolve_both_observers_and_reject_invalid_plans_without_opening_a_pack() {
 }
 
 #[test]
+fn startup_requires_a_pack_and_limits_the_control_to_the_probe() {
+    for args in [
+        &["creek", "startup", "--late-device"][..],
+        &["creek", "startup", "--late-device", "a", "b"],
+        &["creek", "play", "--late-device", "a"],
+    ] {
+        assert!(command(args, false).contains("startup [--late-device] PACK"));
+    }
+}
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a hardware D3D12 adapter"]
+fn startup_schedules_load_the_same_scene_and_meshes() {
+    let pack = std::env::var("TAKTVALE_TEST_FIR_CREEK_PACK").unwrap();
+    let run = |late| {
+        let mut args = vec!["--quality", "lean", "creek", "--size", "hd", "startup"];
+        if late {
+            args.push("--late-device");
+        }
+        args.push(&pack);
+        let data: Value = serde_json::from_str(&command(&args, true)).unwrap();
+        assert_eq!(data["late_device"], late);
+        assert!(data["material_load"]["device_open_ns"].is_number());
+        assert_eq!(
+            data["material_load"]["device_worker_ns"].is_number(),
+            !late && taktvale_d3d12::forest::startup_parallelism() >= 8
+        );
+        data
+    };
+    let early = run(false);
+    let late = run(true);
+    for key in ["directory_sha256", "scene", "effects", "shader", "renderer"] {
+        assert!(!early[key].is_null(), "{key}");
+        assert_eq!(early[key], late[key], "{key}");
+    }
+    for key in ["placements", "direct", "stream"] {
+        assert!(!early["end"][key].is_null(), "{key}");
+        assert_eq!(early["end"][key], late["end"][key], "{key}");
+    }
+}
+
+#[test]
 #[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a D3D12 adapter with pipeline libraries"]
 fn parallel_startup_publishes_a_complete_library_and_uses_one_reader() {
     let pack = std::env::var_os("TAKTVALE_TEST_FIR_CREEK_PACK").expect("Set the Fir Creek pack");
@@ -372,7 +414,7 @@ fn parallel_startup_publishes_a_complete_library_and_uses_one_reader() {
         assert_eq!(setup["pipeline_join_us"].is_number(), available >= 8);
         assert_eq!(
             setup["material_load"]["device_worker_ns"].is_number(),
-            available >= 12
+            available >= 8
         );
     }
     for loaded in [&warm, &serial] {

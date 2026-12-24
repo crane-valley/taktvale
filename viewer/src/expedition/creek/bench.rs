@@ -2,7 +2,7 @@ use super::*;
 use std::time::Instant;
 
 pub enum Run {
-    First(Instant),
+    First { opened: Instant, late_device: bool },
     Route(u32),
 }
 
@@ -16,8 +16,24 @@ pub fn measure(
     if let Run::Route(frames) = run {
         ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
     }
+    let late = matches!(
+        run,
+        Run::First {
+            late_device: true,
+            ..
+        }
+    );
+    if late {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        ensure!(
+            backend.native.is_some(),
+            "Late device selection requires native D3D12"
+        );
+        #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+        anyhow::bail!("Late device selection requires native D3D12");
+    }
     let start = Instant::now();
-    let site = load(scene, pack, Some(&mut backend))?;
+    let site = load(scene, pack, (!late).then_some(&mut backend))?;
     let loaded = Instant::now();
     let mesh = geometry(&site, backend, true, site.view("walk", 0)?);
     let gpu = Client::camera(&mesh, size, true)?;
@@ -33,12 +49,16 @@ pub fn measure(
     };
     let first = draw(0)?;
     let frames = match run {
-        Run::First(opened) => {
+        Run::First {
+            opened,
+            late_device,
+        } => {
             let done = opened.elapsed();
             return output(
                 json!({
                     "command":"startup","gpu":gpu.name(),"size":size,"renderer":gpu.comparison(),
                     "cooked":site.cooked.is_some(),"end":gpu.page_stats(),
+                    "late_device":late_device,"material_load":gpu.material_load(),
                     "elapsed_ns":{
                         "input":start.duration_since(opened).as_nanos(),
                         "site":loaded.duration_since(start).as_nanos(),

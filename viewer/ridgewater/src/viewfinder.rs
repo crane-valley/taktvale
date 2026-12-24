@@ -27,11 +27,11 @@ mod controls;
 
 pub fn preview(trip: &Trip, path: &Path) -> Result<Value> {
     ensure!(!path.try_exists()?, "Choose a new PNG path");
-    let book = Book::new()?;
+    let (book, ready) = photo::prepare(trip.film, &trip.camera, false, false)?;
     let cue = trip.camera.cues[0];
     let image = trip.camera.frame(trip.film, &cue, &book)?;
     let overlay = hud::draw(trip, false, None)?;
-    let mut district = District::open(image.chart, &trip.camera, &book, false, None)?;
+    let (mut district, _) = District::open(image.chart, &trip.camera, &book, false, None, ready)?;
     let (view, pose, _) = district.draw(&trip.camera, &image, cue.tick, &overlay.data)?;
     let pixels = district.stage.capture_posed(&view, pose)?;
     let info = district.finish()?;
@@ -48,6 +48,7 @@ struct Display {
 struct Finder<'a> {
     trip: Trip<'a>,
     book: Book,
+    ready: Option<photo::Ready>,
     display: Option<Display>,
     tour: Option<VecDeque<Action>>,
     failed: Option<anyhow::Error>,
@@ -83,12 +84,13 @@ impl Finder<'_> {
             .with_visible(!hidden);
         let window = Arc::new(event.create_window(attributes)?);
         let chart = self.trip.camera.cues[0].camera(self.trip.film)?.0;
-        let district = District::open(
+        let (district, _) = District::open(
             chart,
             &self.trip.camera,
             &self.book,
             hidden,
             Some(window.clone()),
+            self.ready.take(),
         )?;
         self.open_time += opened.elapsed();
         self.active = hidden || window.has_focus();
@@ -210,16 +212,46 @@ impl ApplicationHandler for Finder<'_> {
     }
 }
 
-pub fn play(mut trip: Trip, raw: &[u8], root: &Path, flags: &[String]) -> Result<Value> {
-    ensure!(!root.try_exists()?, "Choose a fresh journal directory");
-    let flags = if let [mode, source, rest @ ..] = flags
+fn resume<'a>(trip: &mut Trip, flags: &'a [String]) -> Result<&'a [String]> {
+    if let [mode, source, rest @ ..] = flags
         && mode == "--resume"
     {
         trip.replay(&trip.load(source)?)?;
-        rest
+        Ok(rest)
     } else {
-        flags
-    };
+        Ok(flags)
+    }
+}
+
+pub fn startup(mut trip: Trip, flags: &[String], probe: crate::startup::Probe) -> Result<Value> {
+    use crate::startup::Output;
+    ensure!(
+        resume(&mut trip, flags)?.is_empty(),
+        "Expected [--resume STEPS]"
+    );
+    let (book, ready) = photo::prepare(trip.film, &trip.camera, false, probe.late)?;
+    probe.run(trip.camera.size, |window, clock| {
+        let present = window.is_some();
+        let cue = trip.camera.cues[0];
+        let chart = cue.camera(trip.film)?.0;
+        let (mut district, setup) =
+            District::open(chart, &trip.camera, &book, false, window, ready)?;
+        let image = trip.camera.frame(trip.film, &cue, &book)?;
+        let overlay = hud::draw(&trip, false, None)?;
+        let (view, pose, _) = district.draw(&trip.camera, &image, cue.tick, &overlay.data)?;
+        let output = if present {
+            Output::Present(district.stage.present_posed(&view, pose)?)
+        } else {
+            Output::Pixels(district.stage.capture_posed(&view, pose)?)
+        };
+        let render = clock.report(&mut district.stage, setup, output)?;
+        Ok((trip.report()?, render))
+    })
+}
+
+pub fn play(mut trip: Trip, raw: &[u8], root: &Path, flags: &[String]) -> Result<Value> {
+    ensure!(!root.try_exists()?, "Choose a fresh journal directory");
+    let flags = resume(&mut trip, flags)?;
     let tour = match flags {
         [] => None,
         [mode, source] if mode == "--smoke" => {
@@ -232,9 +264,11 @@ pub fn play(mut trip: Trip, raw: &[u8], root: &Path, flags: &[String]) -> Result
         }
         _ => bail!("Expected play FILE BRIEF NEW_JOURNAL [--resume STEPS] [--smoke STEPS]"),
     };
+    let (book, ready) = photo::prepare(trip.film, &trip.camera, tour.is_some(), false)?;
     let mut app = Finder {
         trip,
-        book: Book::new()?,
+        book,
+        ready,
         display: None,
         tour,
         failed: None,

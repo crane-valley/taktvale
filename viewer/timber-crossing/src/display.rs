@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use taktvale_d3d12::{
     Adapter, Options, Validation,
-    stage::{Frame, Lighting, SHADER_MANIFEST, Sampling, Stage, Timings, World},
+    stage::{self, Frame, Lighting, SHADER_MANIFEST, Sampling, Stage, Timings, World},
 };
 
 mod album;
@@ -41,6 +41,32 @@ fn options(config: &Launch) -> Options {
             Validation::Off
         },
     }
+}
+
+pub(super) fn begin(config: &Launch, late: bool) -> Option<stage::DeviceStart> {
+    if config.party.is_none() && matches!(config.mode, Mode::Play | Mode::Smoke | Mode::Shot(..)) {
+        crate::startup::begin(options(config), late)
+    } else {
+        None
+    }
+}
+
+fn open(
+    config: &Launch,
+    scene: &Scene,
+    land: &Mesh,
+    window: Option<std::sync::Arc<winit::window::Window>>,
+    device: Option<stage::DeviceRequest>,
+) -> Result<(Stage, stage::Preparation)> {
+    let (stage, setup) = Stage::prepare_with_device(
+        window.map(|w| Box::new(w) as _),
+        scene.size,
+        world(land, scene),
+        device.unwrap_or_else(|| options(config).into()),
+        sampling(scene).into(),
+        true,
+    )?;
+    Ok((dress(stage)?, setup))
 }
 
 fn sampling(scene: &Scene) -> Sampling {
@@ -181,13 +207,9 @@ fn capture(
     land: &Mesh,
     actors: &actors::Cast,
     overlay: &Mesh,
+    device: Option<stage::DeviceRequest>,
 ) -> Result<(Vec<u8>, Value)> {
-    let mut stage = dress(Stage::offscreen_sampled(
-        scene.size,
-        world(land, scene),
-        options(config),
-        sampling(scene),
-    )?)?;
+    let (mut stage, _) = open(config, scene, land, None, device)?;
     let pixels = stage.capture_posed(
         &Frame {
             light: lighting(game, scene),
@@ -212,7 +234,7 @@ fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
             samples,
             ..*scene
         };
-        let (pixels, graphics) = capture(config, game, &selected, land, &actors, &overlay)?;
+        let (pixels, graphics) = capture(config, game, &selected, land, &actors, &overlay, None)?;
         views.push(json!({"size":size,"samples":samples,"graphics":graphics,
             "rgba_sha256":format!("{:x}", Sha256::digest(&pixels))}));
         Ok(crate::coverage::Image {
@@ -236,7 +258,54 @@ fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
     Ok(result)
 }
 
-pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Value> {
+fn opening(
+    config: &Launch,
+    game: &Session<'_>,
+    land: &Mesh,
+    probe: crate::startup::Probe,
+    device: Option<stage::DeviceRequest>,
+) -> Result<Value> {
+    use crate::startup::Output;
+    let scene = &config.scene;
+    probe.run(scene.size, |window, clock| {
+        let present = window.is_some();
+        let (mut stage, setup) = open(config, scene, land, window, device)?;
+        let picture = game.picture(1.);
+        let actors = config.cast_at(game, scene, config.seat, &picture)?;
+        let overlay = hud::with_party(game, scene, config.seat, true, None);
+        let frame = Frame {
+            light: lighting_at(game, scene, &picture),
+            actors: &actors.data,
+            overlay: &overlay.data,
+        };
+        let output = if present {
+            Output::Present(stage.present_posed(&frame, actors.skin())?)
+        } else {
+            Output::Pixels(stage.capture_posed(&frame, actors.skin())?)
+        };
+        let render = clock.report(&mut stage, setup, output)?;
+        let mut state = report(game, scene, land, &actors)?;
+        state["seat"] = json!(config.seat);
+        Ok((state, render))
+    })
+}
+
+pub fn run<'a>(
+    config: &'a Launch,
+    game: Session<'a>,
+    land: Mesh,
+    ticket: Option<stage::DeviceStart>,
+    probe: Option<crate::startup::Probe>,
+) -> Result<Value> {
+    let device = ticket
+        .map(|ticket| {
+            actors::book()?;
+            ticket.finish()
+        })
+        .transpose()?;
+    if let Some(probe) = probe {
+        return opening(config, &game, &land, probe, device);
+    }
     if let Mode::Coverage(_) = config.mode {
         return coverage(config, &game, &land);
     }
@@ -247,7 +316,7 @@ pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Valu
         let scene = &config.scene;
         let actors = config.cast(&game, scene, None)?;
         let overlay = hud::draw(&game, scene, None, true);
-        let (pixels, graphics) = capture(config, &game, scene, &land, &actors, &overlay)?;
+        let (pixels, graphics) = capture(config, &game, scene, &land, &actors, &overlay, device)?;
         let mut result = report(&game, scene, &land, &actors)?;
         result["graphics"] = graphics;
         result["overlay_triangles"] = json!(overlay.data.len() / 120);
@@ -256,6 +325,6 @@ pub fn run<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Valu
         write_png(path, scene.size, &pixels)?;
         Ok(result)
     } else {
-        window::play(config, game, land)
+        window::play(config, game, land, device)
     }
 }

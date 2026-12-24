@@ -401,8 +401,22 @@ pub fn run(mut args: &[String]) -> Result<()> {
             camera,
             backend,
         )?,
-        [op, pack] if op == "startup" => {
-            bench::measure(input, pack, size, bench::Run::First(opened), backend)?
+        [op, tail @ ..] if op == "startup" => {
+            let (pack, late_device) = match tail {
+                [pack] if pack != "--late-device" => (pack, false),
+                [flag, pack] if flag == "--late-device" => (pack, true),
+                _ => bail!("Expected startup [--late-device] PACK"),
+            };
+            bench::measure(
+                input,
+                pack,
+                size,
+                bench::Run::First {
+                    opened,
+                    late_device,
+                },
+                backend,
+            )?
         }
         [op, pack, count] if op == "bench" => bench::measure(
             input,
@@ -450,7 +464,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             )?
         }
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--exact] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE | --cooked SITE HASH] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | reindex PACK NEW_PACK | cook PACK NEW_SITE | compare-load SOURCE_PACK COOKED_PACK SITE HASH PAIRS | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | startup PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--exact] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE | --cooked SITE HASH] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | reindex PACK NEW_PACK | cook PACK NEW_SITE | compare-load SOURCE_PACK COOKED_PACK SITE HASH PAIRS | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | startup [--late-device] PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {
@@ -473,10 +487,11 @@ fn load_archive(
     archive: Pack,
     renderer: Option<&mut Selection>,
 ) -> Result<Arc<Site>> {
+    let input = input.into();
     if let Some(selection) = renderer {
-        selection.start_device();
+        selection.start_device(input.generates_layout());
     }
-    let (site, recipe) = input.into().assemble(archive)?;
+    let (site, recipe) = input.assemble(archive)?;
     if let Some(recipe) = recipe {
         recipe.install_cooked()?;
     }

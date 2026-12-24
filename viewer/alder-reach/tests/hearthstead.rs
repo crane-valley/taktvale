@@ -21,6 +21,31 @@ fn run(args: &[&str]) -> Result<Value> {
     Ok(serde_json::from_slice(&out.stdout)?)
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn startup_preserves_the_settlement_and_its_first_image() -> Result<()> {
+    let early = run(&["startup", "frame", "--hearthstead"])?;
+    let late = run(&["startup", "frame", "--late-device", "--hearthstead"])?;
+    assert_eq!(early["state"]["world"]["state"], FINAL);
+    assert_eq!(early["state"], late["state"]);
+    assert_eq!(
+        early["render"]["early_device"],
+        taktvale_d3d12::startup_parallelism() >= 2
+    );
+    assert_eq!(late["render"]["early_device"], false);
+    assert!(early["render"]["rgba_sha256"].is_string());
+    assert_eq!(
+        early["render"]["rgba_sha256"],
+        late["render"]["rgba_sha256"]
+    );
+    assert_eq!(
+        early["render"]["renderer"]["luid"],
+        late["render"]["renderer"]["luid"]
+    );
+    Ok(())
+}
+
 #[test]
 fn cameras_resolve_only_after_the_hearth_exists() -> Result<()> {
     let plan = run(&["plan", "--brief", BRIEF])?;

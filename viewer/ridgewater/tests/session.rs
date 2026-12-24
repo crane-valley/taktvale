@@ -49,6 +49,50 @@ impl Demo {
         v
     }
 }
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn startup_rejects_a_bad_journal_before_opening_the_finder() {
+    let trip = Demo::new("invalid startup");
+    trip.run(
+        &[
+            "startup",
+            "frame",
+            "dusk.rwv",
+            "brief.json",
+            "--resume",
+            "missing.json",
+        ],
+        2,
+    );
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn startup_matches_the_resumed_viewfinder() {
+    let trip = Demo::new("startup");
+    let preview = trip.run(
+        &["preview", "dusk.rwv", "brief.json", "demo.json", "view.png"],
+        0,
+    );
+    for late in [false, true] {
+        let mut args = vec!["startup", "frame"];
+        if late {
+            args.push("--late-device");
+        }
+        args.extend(["dusk.rwv", "brief.json", "--resume", "demo.json"]);
+        let v = trip.run(&args, 0);
+        assert_eq!(v["state"], preview["session"]);
+        assert_eq!(v["render"]["rgba_sha256"], preview["rgba_sha256"]);
+        assert_eq!(v["render"]["warnings"], 0);
+        assert_eq!(
+            v["render"]["early_device"],
+            !late && taktvale_d3d12::startup_parallelism() >= 2
+        );
+    }
+}
+
 #[test]
 fn complete_and_replay_the_journal_then_pin_each_input() {
     let trip = Demo::new("replay");
