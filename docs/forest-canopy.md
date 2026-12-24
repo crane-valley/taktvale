@@ -334,16 +334,18 @@ These comparisons cannot establish a general visual improvement.
 
 ## Subpixel detail
 
-Full with standard post processing now checks a pixel against its
+Full with standard post processing checks a pixel against its
 four immediate neighbours after tone mapping, before UI composition.
 This addresses thin moving needles against bright sky. The same
 [shader](../viewer/src/expedition/gpu/woodland/finish.wgsl) also sees
 other high-contrast detail. Each tap uses the centre's occlusion,
 vignette, bloom and shafts. Compare luminance with the local mean,
 normalizing by the local range. Reduce the weight on low contrast
-or a smooth slope. Move at most 32% toward the four-tap mean. The
-pass adds four scene reads where enabled and no render target or
-history allocation.
+or a smooth slope. The base weight moves the centre at most
+32% toward the four-tap mean. Bright
+[cutout edges](#needle-highlights-and-cutout-edges) can receive
+more smoothing. The pass adds four scene reads where enabled
+and no render target or history allocation.
 
 [Local contrast and subpixel filtering](https://developer.download.nvidia.com/assets/gamedev/files/sdk/11/FXAA_WhitePaper.pdf)
 informed this choice. We can reuse the resolved HDR scene in the
@@ -362,7 +364,75 @@ values. The same held for three frames each of Lean canopy from
 130 and Full with optical blur on sprig and embers from 167 and 140
 by day. All used stride one.
 
+### Needle highlights and cutout edges
+
+[Needle shading](../viewer/src/expedition/gpu/woodland/layers.wgsl) uses
+the two-sided normal for sun and sky reflections on sprays, twigs and
+distant crowns. The upward wrap still lights the diffuse surface. Viewed
+from below, the wrapped normal could point away from the eye and maximize
+the grazing reflection across a whole card. For sky Fresnel, move the
+view cosine toward one by 0.35 times roughness squared. This limits the
+peak for a rough bundle of needles and preserves normal incidence. A
+factor of 0.65 muted more highlights for little further improvement in
+the two daylight views.
+
+The [spatial filter](../viewer/src/expedition/gpu/woodland/finish.wgsl)
+uses the lowest resolved alpha among the centre and its four neighbours
+as a hint that a cutout edge is present. Local outliers near bright edges
+can receive up to 22 additional percentage points of smoothing. This can
+affect other cutouts such as ferns. Opaque neighbourhoods keep the original
+filter. The change reuses the same samples and targets. The mapping of
+alpha to coverage can [vary by hardware](https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-blend-state#alpha-to-coverage).
+Keep the shadow cutoff and the pack's mip coverage. Widening the opacity
+ramp increased temporal error on both views.
+
+#### Still frames
+
+Compare the Windows x64 native player at `fa6a191` with the same revision
+plus the two shader changes. Capture `canopy` and `crossing` at tick 146
+in Full daylight with the default wind, reflections on and history off.
+The test used the following cooked inputs for both stills and clips.
+
+| Input | Digest |
+| --- | --- |
+| Pack directory, SHA-256 | `9c756808b6befaa1218ead228f92a5d364704aca2cfcf8765b8b7d8fe0c9b8bd` |
+| Site manifest, BLAKE3-256 | `2d3af0e4823335082bdafc52c2b84461f61fed83d8dc155e181b7def742c20d7` |
+
+Count pixels with all three 8-bit sRGB channels above 125 and green
+more than 32 above the mean green of the four immediate neighbours.
+Regions use a top-left origin and list x, y, width and height in 720p
+pixels. Triple all four values at 2160p. The middle column isolates
+the reflection change. Bright sky and natural highlights can also
+pass this test, so the counts describe these regions only.
+
+| View and region | 720p original | 720p lighting only | 720p both | 2160p original → both |
+| --- | ---: | ---: | ---: | ---: |
+| Canopy (942, 149, 327, 492) | 7,856 | 2,345 | 1,372 | 71,532 → 8,717 |
+| Crossing (2, 57, 259, 328) | 493 | 104 | 71 | 5,262 → 690 |
+
+#### Moving branches
+
+To isolate the spatial change, build the player with the needle lighting
+change alone and again with both shaders. Use the lighting-only build for
+the 1440p reference. Follow the [clip comparison](#reproduce-the-filter-comparison)
+with Full daylight, gale wind, 720p, ticks 140 through 147 at stride one
+and history off. On a GeForce RTX 4070 Ti with driver 621.47, the same
+cooked site and mesh pack produced these full-frame measurements.
+
+| View | Mean luma error | Mean second difference | Gradient ratio | New edges weak |
+| --- | ---: | ---: | ---: | ---: |
+| Canopy | .01727 → .01681 | .02835 → .02741 | 1.068 → 1.006 | 14.86% → 14.71% |
+| Crossing | .01069 → .01063 | .00838 → .00834 | .991 → .978 | 11.85% → 12.00% |
+
+The crossing loses a little contrast on newly visible edges. A stronger
+filter in dark regions reduced temporal error further but softened
+more detail there. These short clips do not establish frame time or
+quality on other GPUs.
+
 ### Reproduce the filter comparison
+
+The measurements below describe the original spatial filter before the
+needle lighting and cutout adjustments.
 
 Build the Windows x64 [native player](direct-forest.md) at `8f8d0cb`
 and with the spatial filter. Use the same uncompressed outline pack
