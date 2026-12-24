@@ -10,6 +10,29 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 
+/// The input and reply trace shared by plan replay and durable prefix verification.
+pub struct History(Sha256);
+
+impl History {
+    pub fn new(camp: &Camp) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"TV-camp-1");
+        hash.update(camp.map().digest());
+        Self(hash)
+    }
+
+    pub fn record(&mut self, camp: &Camp, input: Input, reply: &Reply) -> Result<(), &'static str> {
+        if !camp.ledger().balanced {
+            return Err("unbalanced_stock");
+        }
+        self.0.update(serde_json::to_vec(&(input, reply)).unwrap());
+        Ok(())
+    }
+
+    pub fn digest(&self) -> String {
+        format!("{:x}", self.0.clone().finalize())
+    }
+}
 pub const SAMPLE: &str = include_str!("../examples/alder-reach.json");
 pub const MAX_BYTES: usize = 131072;
 pub const MAX_ACTIONS: usize = 2048;

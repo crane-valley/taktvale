@@ -6,14 +6,15 @@ use crate::publication as files;
 pub use construction::Construction;
 pub use freight::Delivery;
 mod image;
+mod project;
 pub mod session;
 #[cfg(test)]
 mod tests;
 
 use super::*;
 use codec::{Frame, Kind};
-use files::Files;
-impl Files {
+use files::{Files, Reader};
+impl Reader {
     fn get(&self, name: &str, kind: Kind) -> io::Result<Vec<u8>> {
         self.read(name, kind.limit())
     }
@@ -103,9 +104,12 @@ struct Recovery {
     repairs: Vec<(String, Vec<u8>)>,
 }
 
-fn recover(files: &Files, head: &Frame<Head>, group: u64) -> io::Result<Recovery> {
+fn recover(files: &Reader, head: &Frame<Head>, group: u64) -> io::Result<Recovery> {
     let origin = head.item.origin;
     let checkpoint = origin + group * GAP;
+    #[cfg(test)]
+    files::faults::point(&snapshot(group), "read_checkpoint")
+        .map_err(|_| invalid("Unreadable checkpoint"))?;
     let start: Frame<Image> = codec::decode(
         Kind::Snapshot,
         &files.get(&snapshot(group), Kind::Snapshot)?,
@@ -191,6 +195,23 @@ impl Store {
     }
     pub fn open(root: &Path) -> io::Result<Self> {
         let files = Files::acquire(root, false)?;
+        let (head, recovered) = Self::read_head(files.reader())?;
+        Ok(Self::attach(files, head, recovered))
+    }
+    fn attach(files: Files, head: Frame<Head>, recovered: Recovery) -> Self {
+        Self {
+            files,
+            image: recovered.image,
+            at: head.at,
+            origin: head.item.origin,
+            tip: head.link,
+            checkpoint: recovered.checkpoint,
+            replayed: head.at - recovered.checkpoint,
+            repairs: recovered.repairs,
+            poisoned: false,
+        }
+    }
+    fn read_head(files: &Reader) -> io::Result<(Frame<Head>, Recovery)> {
         let head: Frame<Head> = codec::decode(Kind::Head, &files.get(HEAD, Kind::Head)?)?;
         let at = head.at;
         let origin = head.item.origin;
@@ -199,20 +220,8 @@ impl Store {
         }
         let latest = (at - origin) / GAP;
         for group in (latest.saturating_sub(RETAIN - 1)..=latest).rev() {
-            match recover(&files, &head, group) {
-                Ok(r) => {
-                    return Ok(Self {
-                        files,
-                        image: r.image,
-                        at,
-                        origin,
-                        tip: head.link,
-                        checkpoint: r.checkpoint,
-                        replayed: at - r.checkpoint,
-                        repairs: r.repairs,
-                        poisoned: false,
-                    });
-                }
+            match recover(files, &head, group) {
+                Ok(r) => return Ok((head, r)),
                 Err(e)
                     if matches!(
                         e.kind(),

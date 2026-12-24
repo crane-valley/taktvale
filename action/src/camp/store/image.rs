@@ -76,6 +76,17 @@ impl Image {
             receivers: [Receiver::new(); 4],
         })
     }
+    pub fn delivered(&self) -> impl Iterator<Item = Receipt> + '_ {
+        self.camp
+            .progress()
+            .into_iter()
+            .zip(&self.receivers)
+            .filter_map(|(account, inbox)| {
+                account.next_notification.filter(|r| {
+                    r.request.id == Key(account.player, inbox.generation, inbox.through)
+                })
+            })
+    }
     pub fn delivery(&self, input: Input) -> Option<Key> {
         let Input::Ack(k) = input else {
             return None;

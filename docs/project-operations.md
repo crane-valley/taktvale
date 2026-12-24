@@ -149,7 +149,8 @@ Read the following fields on each side.
 Read `error.code` and the affected `field` when present. Compilation
 failures may include a step or cue in `error.detail`. No report can prove
 durability, delivery acknowledgements, recovery or requester identity
-from these inputs. Use the original store tools for those questions.
+from these inputs. To verify the selected history of a closed copy or
+approve a suffix, use [local project recovery](project-recovery.md).
 `project capture` returns `unsupported_operation`.
 
 ## Local MCP

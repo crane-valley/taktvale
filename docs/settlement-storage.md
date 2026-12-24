@@ -104,8 +104,9 @@ accepted exchange.
 Build with `cargo build --locked --release --bin taktvale-camp` in
 `action`. Put the release binary on the path. Each command below uses a
 separate process. Names with a new destination must be unused. The
-[agent tools](alder-reach.md) continue to run in memory. Only this
-separate host command gets filesystem paths.
+[agent tools](alder-reach.md) continue to run in memory. The host chooses
+all filesystem paths. For offline checks and an approved plan suffix on a
+closed copy, see [shared project recovery](project-recovery.md).
 
 ```sh
 taktvale-camp create village --sample

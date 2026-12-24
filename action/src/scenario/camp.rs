@@ -3,7 +3,6 @@ pub use author::brief_schema;
 
 use super::Fault;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::io::Read;
 use taktvale_action::camp::*;
 
@@ -61,34 +60,6 @@ pub fn schema() -> Value {
     let input = json!({"oneOf":[object(json!({"issue":request})),object(json!({"advance":num(1,MAX_ADVANCE.into())})),
         object(json!({"set":mode})),object(json!({"ack":key})),object(json!({"renew":object(json!({"player":num(1,4),"generation":n}))}))]});
     object(json!({"map":map,"inputs":array(input,0,MAX_ACTIONS)}))
-}
-
-pub(super) struct History(Sha256);
-
-impl History {
-    pub(super) fn new(camp: &Camp) -> Self {
-        let mut hash = Sha256::new();
-        hash.update(b"TV-camp-1");
-        hash.update(camp.map().digest());
-        Self(hash)
-    }
-
-    pub(super) fn record(
-        &mut self,
-        camp: &Camp,
-        input: Input,
-        reply: &Reply,
-    ) -> Result<(), &'static str> {
-        if !camp.ledger().balanced {
-            return Err("unbalanced_stock");
-        }
-        self.0.update(serde_json::to_vec(&(input, reply)).unwrap());
-        Ok(())
-    }
-
-    pub(super) fn digest(&self) -> String {
-        format!("{:x}", self.0.clone().finalize())
-    }
 }
 
 fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {

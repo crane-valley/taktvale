@@ -1,11 +1,12 @@
-//! Read-only operations on complete inline sources. A boundary counts applied inputs.
+//! Project operations on bounded inline sources. A boundary counts applied inputs.
 mod expedition;
 mod schema;
 mod settlement;
+mod store;
 
 use super::Fault;
 use crate::{artifact, message::Unique};
-pub(crate) use schema::request_schema;
+pub(crate) use schema::{request_schema, store_schema};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::Read;
@@ -239,23 +240,50 @@ fn run<R: Replay>(request: &Value, at: Option<u32>) -> Result<(u8, Value), Fault
     ))
 }
 
-pub fn execute(args: &[String], input: impl Read) -> Result<(u8, Value), Fault> {
-    let at = match args {
+enum Operation<'a> {
+    Replay(Option<u32>),
+    Store(store::Operation<'a>),
+}
+
+impl Operation<'_> {
+    fn execute<R: store::Source>(self, request: &Value) -> Result<(u8, Value), Fault> {
+        match self {
+            Self::Replay(at) => run::<R>(request, at),
+            Self::Store(operation) => operation.execute::<R>(request),
+        }
+    }
+}
+
+pub fn execute(
+    args: &[String],
+    input: impl Read,
+    access: &crate::Access,
+) -> Result<(u8, Value), Fault> {
+    let operation = match args {
+        [op] if op == "store-schema" => return Ok((0, schema::describe_store())),
+        [op, ..] if matches!(op.as_str(), "recover" | "write") => {
+            Operation::Store(store::Operation::parse(args, access)?)
+        }
         [op] if op == "schema" => return Ok((0, schema::describe())),
-        [op] if op == "check" => None,
-        [op, raw] if op == "inspect" => Some(
+        [op] if op == "check" => Operation::Replay(None),
+        [op, raw] if op == "inspect" => Operation::Replay(Some(
             raw.parse::<u32>()
                 .map_err(|_| Fault::new("invalid_boundary"))?,
-        ),
+        )),
         [op, ..] if op == "capture" => return Err(Fault::new("unsupported_operation")),
         _ => return Err(Fault::new("usage")),
     };
     let bytes = crate::read_input(input, MAX_BYTES as u64)?;
     let Unique(request) =
         serde_json::from_slice(&bytes).map_err(|_| Fault::new("invalid_project_request"))?;
+    let extra: &[&str] = match &operation {
+        Operation::Replay(_) => &["expected"],
+        Operation::Store(_) => &["from", "through"],
+    };
     if request.as_object().is_none_or(|m| {
-        m.keys()
-            .any(|k| !matches!(k.as_str(), "game" | "version" | "observed" | "expected"))
+        m.keys().any(|k| {
+            !matches!(k.as_str(), "game" | "version" | "observed") && !extra.contains(&k.as_str())
+        })
     }) {
         return Err(Fault::new("invalid_project_request"));
     }
@@ -263,8 +291,8 @@ pub fn execute(args: &[String], input: impl Read) -> Result<(u8, Value), Fault> 
         return Err(Fault::new("project_version"));
     }
     let result = match request["game"].as_str() {
-        Some("emberford") => run::<expedition::Expedition>(&request, at),
-        Some("alder-reach") => run::<settlement::Settlement>(&request, at),
+        Some("emberford") => operation.execute::<expedition::Expedition>(&request),
+        Some("alder-reach") => operation.execute::<settlement::Settlement>(&request),
         _ => Err(Fault::new("unsupported_game")),
     };
     match result {
@@ -272,7 +300,9 @@ pub fn execute(args: &[String], input: impl Read) -> Result<(u8, Value), Fault> 
             5,
             json!({"version":1,"error":e,"navigation_budget":frontier::NAV_BUDGET}),
         )),
-        Err(e) if e.code == "cue_unreached" => Ok((5, json!({"version":1,"error":e}))),
+        Err(e) if matches!(e.code, "cue_unreached" | "prefix_unavailable") => {
+            Ok((5, json!({"version":1,"error":e})))
+        }
         Err(e) if e.code == "composition_diverged" => Ok((1, json!({"version":1,"error":e}))),
         Err(e) if matches!(e.code, "unbalanced_stock" | "brief_failed") => {
             Ok((3, json!({"version":1,"error":e})))

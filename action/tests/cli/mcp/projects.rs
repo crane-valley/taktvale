@@ -1,6 +1,8 @@
 use super::*;
 #[path = "../../../examples/trial_client/paging.rs"]
 mod paging;
+#[path = "store.rs"]
+mod store;
 
 fn project(client: &mut Client, request: &Value, at: Option<u32>, code: i32) -> Value {
     let bytes = request.to_string();
@@ -370,11 +372,13 @@ fn no_paths_or_writes_and_no_success_for_invalid_or_incomplete_requests() {
         invoke(&["project", "check"], duplicate, 2)["error"]["code"],
         "invalid_project_request"
     );
+    // Exceed the limit by more than a typical 64 KiB pipe can buffer.
     let huge =
-        json!({"version":1,"game":"alder-reach","observed":{"plan":{"data":"x".repeat(600_000)}}});
+        json!({"version":1,"game":"alder-reach","observed":{"plan":{"data":"x".repeat(700_000)}}});
+    let schema = invoke(&["project", "schema"], &[], 0);
     assert_eq!(
-        project(&mut client, &huge, None, 2)["error"]["code"],
-        "input_limit"
+        project(&mut client, &huge, None, 2)["error"],
+        json!({"code":"input_limit","max_bytes":schema["max_bytes"]})
     );
     assert_eq!(
         client.call("project_check", json!({"request":request,"path":"other"}))["error"]["code"],

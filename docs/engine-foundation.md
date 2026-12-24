@@ -167,6 +167,13 @@ visible response. Keep a shared control loop only if it removes duplicated
 work without game-specific branches. Otherwise retain the comparison and
 the independent writers.
 
+[The local recovery comparison](project-recovery.md) keeps the native
+writers and shares [one controller](../action/src/project.rs) for lock
+selection, interval checks, exact approval, progress on failure and
+the final reread check. A separate MCP session admits a single host-approved
+write attempt. The original inline catalogs have no access to these stores.
+A matching selection after a lost reply cannot identify the caller.
+
 ## Remove dependencies and qualify the workflow
 
 1. Separate bounded [directory reads](../formats/encounter/src/wire.rs)
