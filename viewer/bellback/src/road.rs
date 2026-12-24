@@ -331,7 +331,12 @@ pub fn run(args: &[String]) -> Result<Value> {
                 select = Some(arg.as_str())
             }
             "--stop" if stop.is_none() && route.is_some() => stop = Some(arg.parse()?),
-            "--scene" if scene.is_none() => scene = Some(arg.as_str()),
+            "--scene" | "--view" if scene.is_none() => {
+                let (input, next) = crate::scene::cook::Input::parse(flag, arg, tail)?;
+                scene = Some(input);
+                rest = next;
+                continue;
+            }
             _ if connection.is_some() => break,
             _ => bail!("Unexpected road option {flag}"),
         }
@@ -349,7 +354,10 @@ pub fn run(args: &[String]) -> Result<Value> {
         )?;
         (g.book, g.scene, Some(g.info))
     } else {
-        let scene = Scene::read(&game::setting(scene)?)?;
+        let scene = match scene {
+            Some(input) => input.read()?.0,
+            None => Scene::read(&game::setting(None)?)?,
+        };
         ensure!(scene.expedition, "Expected an expedition scene");
         let book = match digest {
             Some(id) => files::product(Path::new(project), id, &scene.landmarks)?,

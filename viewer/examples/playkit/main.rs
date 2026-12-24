@@ -36,7 +36,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --fir-creek-cooked PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --copper-wake NEW_DIRECTORY or --passage BRIEF PIER OUTLINE --scene SCENE NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --fir-creek-cooked PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --copper-wake NEW_DIRECTORY or --passage BRIEF PIER OUTLINE --scene SCENE NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-cooked NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -138,7 +138,13 @@ fn programs(
         None if matches!(product, Product::Passage(_)) => &voyage[..],
         None if matches!(product, Product::Alder(_)) => &village[..],
         None if matches!(product, Product::Crossing) => &timber[..],
-        None if matches!(product, Product::Expedition(_) | Product::Book(_)) => &trip[..],
+        None if matches!(
+            product,
+            Product::Expedition(_) | Product::Book(_) | Product::CookedBellback
+        ) =>
+        {
+            &trip[..]
+        }
         None if matches!(product, Product::Road(_)) => &road[..],
         None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
@@ -260,6 +266,7 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 
 enum Product {
     Bellback,
+    CookedBellback,
     Road(Option<road::Source>),
     Expedition(expedition::Source),
     Book(road::binary::Source),
@@ -277,6 +284,7 @@ impl Product {
         matches!(
             self,
             Self::Bellback
+                | Self::CookedBellback
                 | Self::Road(_)
                 | Self::Expedition(_)
                 | Self::Book(_)
@@ -379,6 +387,7 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
             || flag == "--ridgewater"
             || flag == "--beacon-road"
             || flag == "--bellback"
+            || flag == "--bellback-cooked"
             || flag == "--bellback-workshop")
     {
         ensure!(
@@ -393,6 +402,8 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
                 Product::Road(None)
             } else if flag == "--bellback" {
                 Product::Bellback
+            } else if flag == "--bellback-cooked" {
+                Product::CookedBellback
             } else if flag == "--bellback-workshop" {
                 Product::Workshop
             } else if flag == "--ridgewater" {
@@ -437,6 +448,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         | Product::Alder(_)
         | Product::Crossing
         | Product::Bellback
+        | Product::CookedBellback
         | Product::Workshop
         | Product::Expedition(_)
         | Product::Book(_)
@@ -475,6 +487,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let native = product.native();
     let workshop = matches!(product, Product::Workshop);
     let bellback = workshop || matches!(product, Product::Bellback);
+    let cooked_bellback = matches!(product, Product::CookedBellback);
     let settlement = matches!(product, Product::Alder(_));
     let crossing = matches!(product, Product::Crossing);
     let camera = matches!(product, Product::Ridgewater);
@@ -484,6 +497,9 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let book = matches!(product, Product::Book(_));
     let voyage = matches!(product, Product::Passage(_));
     match product {
+        Product::CookedBellback => {
+            manifest["bellback"] = bellback::cooked::install(root, &stage, out)?;
+        }
         Product::Bellback | Product::Workshop => {
             manifest["bellback"] = bellback::install(root, &stage)?;
             if workshop {
@@ -539,6 +555,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         "beacon-road"
     } else if workshop {
         "bellback-workshop"
+    } else if cooked_bellback {
+        "bellback-cooked"
     } else if bellback {
         "bellback"
     } else if settlement {
@@ -576,6 +594,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         expedition::exercise(&installed, out)?;
     } else if road {
         road::exercise(&installed, out, authored)?;
+    } else if cooked_bellback {
+        bellback::cooked::exercise(&installed)?;
     } else if bellback {
         bellback::exercise(&installed, out)?;
         if workshop {
@@ -615,7 +635,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --fir-creek-cooked, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater, --alder-reach, --copper-wake, --passage, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --fir-creek-native, --fir-creek-cooked, --beacon-road, --campaign, --expedition, --bellback, --bellback-cooked, --bellback-workshop, --ridgewater, --alder-reach, --copper-wake, --passage, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }

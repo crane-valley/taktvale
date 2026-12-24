@@ -450,10 +450,10 @@ fn run(args: &[String]) -> Result<Value> {
     {
         return road::run(rest);
     }
-    if args == ["scene"] {
-        return Ok(serde_json::to_value(Scene::read(
-            scene::DEFAULT.as_bytes(),
-        )?)?);
+    if let [task, rest @ ..] = args
+        && task == "scene"
+    {
+        return scene::cook::run(rest);
     }
     let (mut source, mut scene, mut wind) = (None, None, None);
     let mut project = None;
@@ -482,7 +482,12 @@ fn run(args: &[String]) -> Result<Value> {
             }
             "--save" if source.is_none() => source = Some(Source::Recording(value.clone())),
             "--brief" if source.is_none() => source = Some(Source::Brief(value.clone())),
-            "--scene" if scene.is_none() => scene = Some(value.as_str()),
+            "--scene" | "--view" if scene.is_none() => {
+                let (input, next) = crate::scene::cook::Input::parse(flag, value, tail)?;
+                scene = Some(input);
+                rest = next;
+                continue;
+            }
             "--wind" if wind.is_none() => wind = Some(value.as_str()),
             _ => break,
         }
@@ -539,8 +544,10 @@ fn run(args: &[String]) -> Result<Value> {
             (Some(id), None) if bundled => road::game::capture(Path::new(file), id, path)?,
             _ if bundled => bail!("A .tvg file supplies its own scene"),
             (None, None) => road::draft::open(Path::new(file), path)?,
-            (Some(id), Some(p)) => road::draft::product(Path::new(file), id, Path::new(p), path)?,
-            (Some(_), None) => bail!("A campaign product needs --scene FILE for capture"),
+            (Some(id), Some(input)) => road::draft::product(Path::new(file), id, input, path)?,
+            (Some(_), None) => {
+                bail!("A campaign product needs --scene FILE or --view FILE ID for capture")
+            }
             (None, Some(_)) => bail!("A campaign project supplies its own scene"),
         };
         draft = Some(info);
@@ -550,7 +557,7 @@ fn run(args: &[String]) -> Result<Value> {
     } else {
         let scene = match scene {
             None => Scene::read(scene::DEFAULT.as_bytes())?,
-            Some(file) => Scene::read(&bytes(file, 16384)?)?,
+            Some(input) => input.read()?.0,
         };
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
         let source = source.unwrap_or(Source::Sample);

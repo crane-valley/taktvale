@@ -1,6 +1,7 @@
 //! Optional scenery anchored on collision props already present in each mission.
 mod paint;
 mod signal;
+pub use signal::{Event as SignalEvent, Signal};
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -42,7 +43,7 @@ pub struct Landmark {
     #[serde(default)]
     pub paint: Paint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    signal: Option<signal::Signal>,
+    pub signal: Option<Signal>,
 }
 
 impl Landmark {

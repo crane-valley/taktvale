@@ -44,6 +44,11 @@ To change only the view or to ship a product built on Linux, replace
 Pass the full trusted file ID from the original cook. The builder copies and
 verifies those bytes directly. No mission, cues or save are needed.
 
+The launcher also pins a separate [compiled view](cooked-views.md) in
+`scene.tvv`. The shipment retains `scene.json` for direct edits. Changes to
+it affect explicit `--scene` commands. Start and Play keep using the pinned
+view. To replace it, cook a new view or rebuild from the same trip.
+
 For either path the builder extracts the ZIP, compares
 the standalone and player results, inspects both endpoints, exports a
 save and rebuilds the same bytes. These archive checks run without a GPU.

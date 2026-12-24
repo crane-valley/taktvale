@@ -59,7 +59,7 @@ pub(super) fn survey(route: &str, data: &[u8], view: &[u8]) -> Result<(Book, Val
     let (book, report) = outline::review(data).map_err(|issue| {
         crate::project::Problem(json!({"file":route,"code":issue.code,"pointer":issue.field}))
     })?;
-    validate(&book, view)?;
+    validate(&book, crate::Scene::read(view)?)?;
     Ok((book, report))
 }
 

@@ -61,7 +61,8 @@ cargo run --frozen --release --manifest-path $manifest --example playkit -- --ex
 
 Use `dist/taktvale-campaign-book-x86_64-pc-windows-msvc.zip` inside
 the chosen output folder. `Start.cmd` and the journey's `Resume.cmd`
-pin the product ID. The ZIP includes `campaign.tvb`, `trail.json`, the
+pin the product and [view](cooked-views.md) IDs independently. The ZIP
+includes `campaign.tvb`, `scene.tvv`, the editable `trail.json`, the
 Bellback player, the expedition tool, launchers, inventory and notices.
 The player needs no chapter directory. It still embeds its project starters
 for the separate `road new` command. A recipient can export editable

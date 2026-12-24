@@ -27,17 +27,25 @@ The player runs offline. The two executables also support headless checks.
 ## Inspect and edit
 
 From PowerShell in this folder, use the ID from the verified kit. The
-simulation reads `journey.tvx` and needs no authoring files. The separate
-`scene.json` controls presentation. Copy that file before editing it.
-Keep `expedition` true to include travel.
+launchers pin the trip in `journey.tvx` and the separate view in
+`scene.tvv`. They never read the editable copy in `scene.json`. Keep
+`expedition` true to include travel. To change the view, edit a copy
+and pass it explicitly or cook and pin a new file.
 
 ```powershell
-$id = (Get-Content -Raw kit.json | ConvertFrom-Json).expedition.file_blake3_256
+$kit = (Get-Content -Raw kit.json | ConvertFrom-Json).expedition
+$id = $kit.file_blake3_256
+.\taktvale-bellback.exe --cooked journey.tvx $id --view scene.tvv $kit.view.file_blake3_256 plan
 .\taktvale-expedition.exe run journey.tvx $id
 .\taktvale-bellback.exe --cooked journey.tvx $id --scene scene.json plan
 .\taktvale-bellback.exe --cooked journey.tvx $id --scene scene.json shot 0 Departure.png
 .\taktvale-expedition.exe export journey.tvx $id Expedition.json
 .\taktvale-expedition.exe check save Expedition.json journey.tvx $id
+Copy-Item scene.json MyTrail.json
+# Edit MyTrail.json before cooking.
+$newView = .\taktvale-bellback.exe scene cook MyTrail.json MyTrail.tvv | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check MyTrail.json and choose a new output file" }
+.\taktvale-bellback.exe --cooked journey.tvx $id --view MyTrail.tvv $newView.file_blake3_256 watch
 ```
 
 To try different rules, start from the mission emitted by `inspect`.

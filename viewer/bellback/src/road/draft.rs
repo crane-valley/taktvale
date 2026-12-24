@@ -139,11 +139,10 @@ pub(crate) fn open(dir: &Path, route: &str) -> Result<(Take, Scene, Value)> {
 pub(crate) fn product(
     file: &Path,
     id: &str,
-    scene: &Path,
+    input: crate::scene::cook::Input<'_>,
     route: &str,
 ) -> Result<(Take, Scene, Value)> {
-    let data = files::read(scene, 16384)?;
-    let scene = Scene::read(&data)?;
+    let (scene, data) = input.read()?;
     ensure!(scene.expedition, "Expected an expedition scene");
     let book = files::product(file, id, &scene.landmarks)?;
     let info = json!({"book":book.id(),"file_blake3_256":id,"scene_sha256":digest(&data)});
