@@ -27,9 +27,10 @@ enum Control {
     Export,
     Sync,
     Propose { head: String, change: Change },
+    Certificate { head: String, update: super::Update },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Plan {
     Command(Change),
     Takeover(Member),
@@ -37,16 +38,16 @@ pub(super) enum Plan {
 }
 
 impl Plan {
-    fn targets(self, peer: Member) -> bool {
+    fn targets(&self, peer: Member) -> bool {
         match self {
             Self::Command(_) => true,
-            Self::Takeover(witness) | Self::Recover(witness) => witness == peer,
+            Self::Takeover(witness) | Self::Recover(witness) => *witness == peer,
         }
     }
 }
 
 impl Network {
-    fn majority(&self, parent: &str, ballot: Ballot, plan: Plan) -> Result<(Member, Round)> {
+    fn majority(&self, parent: &str, ballot: Ballot, plan: &Plan) -> Result<(Member, Round)> {
         let action = Action::Prepare {
             parent: parent.to_owned(),
             ballot,
@@ -89,10 +90,14 @@ impl Network {
             .coordinator
             .lock()
             .map_err(|_| invalid("restart_voter"))?;
-        if let Some(duplicate) = self.local()?.prior(parent, change)? {
+        if let Some(duplicate) = self.local()?.prior(parent, change.clone())? {
             return Ok(duplicate);
         }
-        let chosen = match self.decide(parent, Plan::Command(change)) {
+        if let Change::Certificate(update) = &change {
+            // Never recheck wall time when recovering an accepted value.
+            self.transport.check_update(update)?;
+        }
+        let chosen = match self.decide(parent, Plan::Command(change.clone())) {
             Err(error) => {
                 // A peer can teach us the requested decision while this
                 // very attempt is in progress, including on crash recovery.
@@ -126,7 +131,7 @@ impl Network {
 
     fn decide(&self, parent: &str, plan: Plan) -> Result<Chosen> {
         let (ballot, own) = self.local()?.start(parent)?;
-        let (peer, other) = self.majority(parent, ballot, plan)?;
+        let (peer, other) = self.majority(parent, ballot, &plan)?;
         let entry = match own.select(other)? {
             Some(entry) => entry,
             None => {
@@ -182,8 +187,27 @@ impl Network {
                 }
                 Ok(json!({"sources":sources}))
             }
+            Control::Certificate { head, update } => {
+                if !self.transport.players() {
+                    return Err(invalid("access_denied"));
+                }
+                let change = Change::Certificate(update);
+                let at = {
+                    let r = self.local()?;
+                    if r.active.owner != self.me {
+                        return Err(invalid("wrong_owner"));
+                    }
+                    if let Some(prior) = r.routed_retry(&head, change.clone())? {
+                        return Ok(prior);
+                    }
+                    r.active.head.clone()
+                };
+                self.propose(&at, change)
+            }
             Control::Propose { head, change } => {
-                if self.transport.players() || matches!(change, Change::Roster(_)) {
+                if self.transport.players()
+                    || matches!(change, Change::Roster(_) | Change::Certificate(_))
+                {
                     return Err(invalid("access_denied"));
                 }
                 self.propose(&head, change)
@@ -305,6 +329,19 @@ pub fn serve_with(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
+    serve_group(dir, member, group, ports, options, None, (input, output))
+}
+
+/// Optionally require local voter trust on both listeners and every recovery RPC.
+pub fn serve_group(
+    dir: &Path,
+    member: &str,
+    group: &str,
+    ports: [u16; 3],
+    options: ServeOptions<'_>,
+    voters: Option<&Path>,
+    (input, output): (impl BufRead, impl Write),
+) -> Result<Value> {
     let member = Member::parse(member)?;
     let replica = Replica::open(dir, member, group)?;
     if let Some((port, cluster)) = options.client {
@@ -315,7 +352,7 @@ pub fn serve_with(
             return Err(invalid("wrong_cluster"));
         }
     }
-    let mut node = Network::open(member, ports, replica, options.tls)?;
+    let mut node = Network::configured(member, ports, replica, options.tls, voters)?;
     let voter = TcpListener::bind(address(ports[member as usize]))?;
     if options.auto_failover {
         node.watch = Some(Default::default());

@@ -11,6 +11,8 @@ Use [mutual TLS](region-transport.md) to authenticate both endpoints
 and encrypt the traffic. Each child listens on two IPv4 loopback ports,
 one for peers and one for clients. To assign seats, disable a player
 or restrict access to the full save, use [individual identities](region-players.md).
+[Renew and revoke certificates](region-certificates.md) through the
+private voter pipe and reauthenticate on an existing client pipe.
 The controller and plaintext examples here allow full-party input and
 export. The cluster ID is public metadata.
 
@@ -104,7 +106,11 @@ generation is 1. A running child may still be catching up. Compare
 `voter.observed.head` with the surviving pair. The watch samples the
 private control pipe roughly once a second and separately checks for
 process exit every 200 ms. A failed health check or 30 seconds without
-a reply also triggers recovery.
+a reply also triggers recovery. In the player profile a watch also
+reports public certificate status under `voter.observed.certificates`.
+It forwards a bounded private `certificate` command to the current
+child between heartbeat exchanges. Check the receipt and current head
+after an uncertain reply.
 
 The [watch](../action/src/bin/party/frontier/regions/watch.rs) waits
 for its previous child to exit, then reuses the same executable,

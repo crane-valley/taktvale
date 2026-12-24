@@ -131,7 +131,7 @@ struct Record {
 
 impl Record {
     fn cluster(&self) -> Result<String> {
-        if !matches!(self.version, 1..=3)
+        if !matches!(self.version, 1..=4)
             || self.group.len() != 32
             || !self
                 .group
@@ -148,6 +148,7 @@ impl Record {
 
     fn digest(&self) -> String {
         let domain = match self.version {
+            4 => b"taktvale-region-voter-v4\0",
             3 => b"taktvale-region-voter-v3\0",
             2 => b"taktvale-region-voter-v2\0",
             _ => b"taktvale-region-voter-v1\0",
@@ -155,8 +156,8 @@ impl Record {
         checksum(domain, self)
     }
 
-    fn check_profile(&self, change: Change) -> Result<()> {
-        if matches!(change, Change::Roster(_)) && self.version != 3 {
+    fn check_profile(&self, change: &Change) -> Result<()> {
+        if matches!(change, Change::Roster(_) | Change::Certificate(_)) && self.version < 3 {
             return Err(invalid("player_profile_required"));
         }
         Ok(())
@@ -238,7 +239,7 @@ impl Replica {
         let cluster = record.cluster()?;
         let (mut active, mut world) = Active::seed(&cluster, &record.seed)?;
         for choice in &record.log {
-            record.check_profile(choice.vote.entry.change)?;
+            record.check_profile(&choice.vote.entry.change)?;
             choice.validate()?;
             active = active.replay(&mut world, &choice.vote.entry)?;
         }
@@ -271,8 +272,18 @@ impl Replica {
 
     // The first authenticated start upgrades this voter's local record before
     // binding either port. An old binary must also refuse a plaintext restart.
+    #[cfg(all(test, feature = "region-tls"))]
     pub fn require_transport(&mut self, secure: bool, players: bool) -> Result<()> {
-        let version = if players {
+        self.require_profile(secure, players, false)
+    }
+
+    pub fn require_profile(&mut self, secure: bool, players: bool, managed: bool) -> Result<()> {
+        if managed && !(secure && players) {
+            return Err(invalid("player_profile_required"));
+        }
+        let version = if managed {
+            4
+        } else if players {
             3
         } else if secure {
             2
@@ -280,7 +291,9 @@ impl Replica {
             1
         };
         if version < self.record.version {
-            return Err(invalid(if self.record.version == 3 {
+            return Err(invalid(if self.record.version == 4 {
+                "voter_trust_required"
+            } else if self.record.version == 3 {
                 "player_profile_required"
             } else {
                 "region_tls_required"
@@ -351,7 +364,7 @@ impl Replica {
         Ok(&log[start..])
     }
 
-    // A new grant is a fence even if a seat is later returned to the same
+    // A new grant or certificate is a fence even if a seat is later returned to the same
     // player. A retry may cross physical claims within one roster only.
     #[cfg(feature = "region-tls")]
     pub fn admit(&mut self, player: usize, head: &str, seat: u8, code: u8) -> Result<Admission> {
@@ -363,10 +376,12 @@ impl Replica {
         Input::unpack(code).map_err(invalid)?;
         let index = usize::from(seat);
         let history = self.history(head)?;
-        if history
-            .iter()
-            .any(|d| matches!(d.vote.entry.change, Change::Roster(_)))
-        {
+        if history.iter().any(|d| {
+            matches!(
+                d.vote.entry.change,
+                Change::Roster(_) | Change::Certificate(_)
+            )
+        }) {
             return Err(invalid("stale_head"));
         }
         if let Some(entry) = history
@@ -411,7 +426,7 @@ impl Replica {
 
     pub fn prior(&self, parent: &str, change: Change) -> Result<Option<Value>> {
         if parent == self.active.head {
-            self.active.check(self.record.member, change)?;
+            self.active.check(self.record.member, &change)?;
             return Ok(None);
         }
         let prior = self
@@ -453,7 +468,7 @@ impl Replica {
     }
 
     fn simulate(&mut self, actor: Member, change: Change, destination: Member) -> Result<Entry> {
-        self.record.check_profile(change)?;
+        self.record.check_profile(&change)?;
         self.trial = None;
         let mut world = match self.ready.take() {
             Some(world) => world,
@@ -477,7 +492,7 @@ impl Replica {
         if self.trial.as_ref().is_some_and(|t| &t.entry == entry) {
             return Ok(());
         }
-        if self.simulate(entry.actor, entry.change, entry.owner)? != *entry {
+        if self.simulate(entry.actor, entry.change.clone(), entry.owner)? != *entry {
             return Err(invalid("entry_mismatch"));
         }
         Ok(())
@@ -517,7 +532,7 @@ impl Replica {
             ..
         } = self.trial.take().ok_or_else(|| invalid("missing_trial"))?;
         for choice in &choices[1..] {
-            self.record.check_profile(choice.vote.entry.change)?;
+            self.record.check_profile(&choice.vote.entry.change)?;
             choice.validate()?;
             next = next.replay(&mut world, &choice.vote.entry)?;
         }

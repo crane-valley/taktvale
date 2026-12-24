@@ -4,7 +4,9 @@ use crate::party::address;
 use serde_json::Value;
 use std::net::TcpStream;
 
+mod certificates;
 mod players;
+mod voters;
 
 const WAIT: Duration = Duration::from_secs(3);
 

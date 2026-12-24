@@ -3,13 +3,20 @@
 mod identity;
 #[cfg(feature = "region-tls")]
 mod tls;
+#[cfg(feature = "region-tls")]
+mod voters;
 
-use super::{Member, Result, invalid};
+use super::{
+    Member, Result,
+    certificates::{Certificates, Update},
+    invalid,
+};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     io::{ErrorKind, Read, Write},
     net::TcpStream,
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -21,6 +28,49 @@ pub fn provision_tls(dir: &Path, cluster: &str) -> Result<()> {
 /// Issue a separate set for a steward, four named players and their voters.
 pub fn provision_players(dir: &Path, cluster: &str) -> Result<()> {
     provision(dir, cluster, true)
+}
+
+/// Generate a new local key. Only the returned public pair goes to the operator.
+pub fn renew_identity(
+    dir: &Path,
+    cluster: &str,
+    subject: &str,
+    trusted: &Path,
+) -> Result<serde_json::Value> {
+    #[cfg(feature = "region-tls")]
+    return identity::renew(dir, cluster, subject, trusted);
+    #[cfg(not(feature = "region-tls"))]
+    {
+        let _ = (dir, cluster, subject, trusted);
+        Err(invalid("region_tls_not_built"))
+    }
+}
+
+/// Start an opt-in voter directory using the original public authority.
+pub fn create_voter_trust(dir: &Path, cluster: &str, trusted: &Path) -> Result<serde_json::Value> {
+    #[cfg(feature = "region-tls")]
+    return voters::create(dir, cluster, trusted);
+    #[cfg(not(feature = "region-tls"))]
+    {
+        let _ = (dir, cluster, trusted);
+        Err(invalid("region_tls_not_built"))
+    }
+}
+
+/// Select a replacement public report and local key slot or revoke a member.
+pub fn change_voter_trust(
+    dir: &Path,
+    revision: u32,
+    member: &str,
+    install: Option<(std::num::NonZeroU32, &Path)>,
+) -> Result<serde_json::Value> {
+    #[cfg(feature = "region-tls")]
+    return voters::change(dir, revision, Member::parse(member)?, install);
+    #[cfg(not(feature = "region-tls"))]
+    {
+        let _ = (dir, revision, member, install);
+        Err(invalid("region_tls_not_built"))
+    }
 }
 
 fn provision(dir: &Path, cluster: &str, players: bool) -> Result<()> {
@@ -64,6 +114,16 @@ impl Peer {
     }
 
     #[cfg(feature = "region-tls")]
+    fn subject(self) -> Option<super::certificates::Subject> {
+        use super::certificates::Subject;
+        match self {
+            Self::Player(index) if index < 4 => Some(Subject::ALL[index]),
+            Self::Steward => Some(Subject::Steward),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "region-tls")]
     fn players(self) -> bool {
         matches!(self, Self::PlayerVoter(_) | Self::Steward | Self::Player(_))
     }
@@ -74,13 +134,15 @@ pub(super) enum Transport {
     #[default]
     Loopback,
     #[cfg(feature = "region-tls")]
-    Secure(Box<tls::Tls>),
+    Secure(Arc<tls::Tls>),
+    #[cfg(feature = "region-tls")]
+    Managed(Box<voters::Managed>),
 }
 
 impl Transport {
     pub fn load(dir: &Path, cluster: &str, member: Option<Member>) -> Result<Self> {
         #[cfg(feature = "region-tls")]
-        return Ok(Self::Secure(Box::new(tls::Tls::load(
+        return Ok(Self::Secure(Arc::new(tls::Tls::load(
             dir, cluster, member,
         )?)));
         #[cfg(not(feature = "region-tls"))]
@@ -90,20 +152,97 @@ impl Transport {
         }
     }
 
+    pub fn configured(
+        dir: &Path,
+        cluster: &str,
+        member: Option<Member>,
+        trust: Option<&Path>,
+    ) -> Result<Self> {
+        let Some(trust) = trust else {
+            return Self::load(dir, cluster, member);
+        };
+        #[cfg(feature = "region-tls")]
+        return voters::Managed::open(dir, cluster, member, trust)
+            .map(Box::new)
+            .map(Self::Managed);
+        #[cfg(not(feature = "region-tls"))]
+        {
+            let _ = trust;
+            Err(invalid("region_tls_not_built"))
+        }
+    }
+
+    #[cfg(feature = "region-tls")]
+    fn current(&self) -> Result<Arc<tls::Tls>> {
+        match self {
+            Self::Loopback => Err(invalid("region_tls_required")),
+            Self::Secure(tls) => Ok(tls.clone()),
+            Self::Managed(keys) => keys.current(),
+        }
+    }
+
     pub fn players(&self) -> bool {
         match self {
             Self::Loopback => false,
             #[cfg(feature = "region-tls")]
             Self::Secure(tls) => tls.players(),
+            #[cfg(feature = "region-tls")]
+            Self::Managed(_) => true,
         }
+    }
+
+    pub fn check_update(&self, update: &Update) -> Result<()> {
+        #[cfg(feature = "region-tls")]
+        if self.players() {
+            return self.current()?.check_update(update);
+        }
+        let _ = update;
+        Err(invalid("access_denied"))
+    }
+
+    pub fn check_replacement(&self, replacement: &Self) -> Result<()> {
+        #[cfg(feature = "region-tls")]
+        if let (Self::Secure(old), Self::Secure(new)) = (self, replacement)
+            && old.local.subject().is_some()
+            && old.local == new.local
+            && new.renewed
+            && old.voters == new.voters
+        {
+            return Ok(());
+        }
+        #[cfg(feature = "region-tls")]
+        if let (Self::Managed(old), Self::Managed(new)) = (self, replacement)
+            && old.local.subject().is_some()
+            && old.local == new.local
+            && new.renewed
+            && old.anchor == new.anchor
+            && old.permits(new)?
+        {
+            return Ok(());
+        }
+        let _ = replacement;
+        Err(invalid("wrong_replacement_identity"))
     }
 
     pub fn local_player(&self) -> Option<usize> {
         #[cfg(feature = "region-tls")]
-        if let Self::Secure(tls) = self
-            && let Peer::Player(index) = tls.local
         {
-            return Some(index);
+            let peer = match self {
+                Self::Loopback => Peer::Loopback,
+                Self::Secure(tls) => tls.local,
+                Self::Managed(keys) => keys.local,
+            };
+            if let Peer::Player(index) = peer {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    pub fn trust_status(&self) -> Option<serde_json::Value> {
+        #[cfg(feature = "region-tls")]
+        if let Self::Managed(keys) = self {
+            return Some(keys.status());
         }
         None
     }
@@ -112,7 +251,7 @@ impl Transport {
         match self {
             Self::Loopback => "plaintext-loopback",
             #[cfg(feature = "region-tls")]
-            Self::Secure(_) => "mtls-1.3",
+            Self::Secure(_) | Self::Managed(_) => "mtls-1.3",
         }
     }
 
@@ -121,8 +260,20 @@ impl Transport {
         match self {
             Self::Loopback => Ok(Channel::new(socket, Peer::Voter(member))),
             #[cfg(feature = "region-tls")]
-            Self::Secure(tls) => tls.connect(socket, member),
+            _ => self.current()?.connect(socket, member),
         }
+    }
+
+    pub fn accept_client(&self, tcp: TcpStream, policy: &Arc<Certificates>) -> Result<Channel> {
+        #[cfg(feature = "region-tls")]
+        if self.players() {
+            let socket = Socket::new(tcp, Instant::now() + Duration::from_secs(2))?;
+            return self
+                .current()?
+                .accept_with(socket, Endpoint::Client, Some(policy));
+        }
+        let _ = policy;
+        self.accept(tcp, Endpoint::Client)
     }
 
     pub fn accept(&self, tcp: TcpStream, endpoint: Endpoint) -> Result<Channel> {
@@ -134,7 +285,7 @@ impl Transport {
         match self {
             Self::Loopback => Ok(Channel::new(socket, Peer::Loopback)),
             #[cfg(feature = "region-tls")]
-            Self::Secure(tls) => tls.accept(socket, endpoint),
+            _ => self.current()?.accept(socket, endpoint),
         }
     }
 }
@@ -191,6 +342,8 @@ impl Wire for Socket {
 
 pub(super) struct Channel {
     io: Box<dyn Wire>,
+    #[cfg(feature = "region-tls")]
+    epoch: Option<Arc<voters::Epoch>>,
     pub peer: Peer,
 }
 
@@ -198,8 +351,20 @@ impl Channel {
     fn new(io: impl Wire + 'static, peer: Peer) -> Self {
         Self {
             io: Box::new(io),
+            #[cfg(feature = "region-tls")]
+            epoch: None,
             peer,
         }
+    }
+
+    fn check_epoch(&self) -> Result<()> {
+        #[cfg(feature = "region-tls")]
+        if let Some(epoch) = &self.epoch
+            && !epoch.current()?
+        {
+            return Err(invalid("voter_trust_changed"));
+        }
+        Ok(())
     }
 
     pub fn permits(&self, claimed: Member) -> bool {
@@ -215,6 +380,7 @@ impl Channel {
         }
         let mut bytes = vec![0; n];
         self.io.read_exact(&mut bytes)?;
+        self.check_epoch()?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 
@@ -226,6 +392,7 @@ impl Channel {
             return Err(invalid("frame_limit"));
         }
         bytes[..4].copy_from_slice(&(n as u32).to_le_bytes());
+        self.check_epoch()?;
         self.io.write_all(&bytes)
     }
 

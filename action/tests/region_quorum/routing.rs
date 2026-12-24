@@ -77,6 +77,16 @@ impl Group {
         silent: Option<usize>,
         profile: Profile,
     ) -> (Self, Vec<TcpListener>) {
+        Self::with_trust(seed, restart_ms, silent, profile, false)
+    }
+
+    fn with_trust(
+        seed: &WorldSave,
+        restart_ms: Option<u64>,
+        silent: Option<usize>,
+        profile: Profile,
+        managed: bool,
+    ) -> (Self, Vec<TcpListener>) {
         let mut held = vec![];
         let (mut fleet, peers, cluster) = Fleet::bootstrap(seed, true);
         if profile != Profile::Plain {
@@ -101,6 +111,15 @@ impl Group {
                 assert_eq!(issued["clients"], json!(["client-1", "client-2"]));
             }
             fleet.tls = true;
+            if managed {
+                let trust = fleet
+                    .party()
+                    .args(["trust", "trust", &cluster, "identities/a"])
+                    .output()
+                    .unwrap();
+                assert!(trust.status.success(), "{trust:?}");
+                fleet.managed = true;
+            }
         }
         let clients = listeners();
         let ports = clients.each_ref().map(|l| l.local_addr().unwrap().port());
@@ -181,6 +200,11 @@ fn a_binary_without_region_tls_never_opens_a_requested_secure_route() {
         fleet
             .party()
             .args(["provision", "missing", &cluster, "--players"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["renew", "missing", &cluster, "player-1", "trusted"])
             .output()
             .unwrap(),
         fleet
@@ -336,6 +360,8 @@ fn a_missing_voter_stops_retries_without_bootstrapping_a_new_identity() {
 }
 
 fn read_frame(stream: &mut TcpStream) -> Vec<u8> {
+    // Winsock can carry the listener's nonblocking mode into an accepted stream.
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(8)))
         .unwrap();

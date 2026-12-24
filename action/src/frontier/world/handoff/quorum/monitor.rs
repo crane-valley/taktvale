@@ -135,7 +135,6 @@ impl Network {
                 .is_some_and(|w| w.missing(&replica.active.head, Instant::now())))
     }
 
-    #[cfg(feature = "region-tls")]
     pub(super) fn confirm_grants(&self, head: &str) -> bool {
         self.me.peers().into_iter().any(|peer| {
             self.probe(peer)
@@ -146,8 +145,12 @@ impl Network {
     pub(super) fn snapshot(&self, replica: &Replica) -> Result<Value> {
         let mut status = replica.status();
         status["transport"] = json!(self.transport.name());
+        if let Some(trust) = self.transport.trust_status() {
+            status["voter_trust"] = trust;
+        }
         if self.transport.players() {
             status["profile"] = json!("players");
+            status["certificates"] = replica.active.certificates.summary();
             status["grants"] = json!(replica.active.roster.unwrap_or_default());
         }
         if let Some(watch) = self.observation()? {

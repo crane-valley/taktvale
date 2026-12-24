@@ -1,5 +1,6 @@
 //! Three independent voters for one bounded, placed expedition.
 //! The owner accepts game inputs from its private pipe or an optional local client.
+mod certificates;
 mod monitor;
 mod network;
 mod replica;
@@ -11,14 +12,19 @@ mod tests;
 mod transport;
 
 pub use route::client::RegionClient;
-pub use service::{ServeOptions, bootstrap, serve, serve_auto, serve_routed, serve_with};
-pub use transport::{provision_players, provision_tls};
+pub use service::{
+    ServeOptions, bootstrap, serve, serve_auto, serve_group, serve_routed, serve_with,
+};
+pub use transport::{
+    change_voter_trust, create_voter_trust, provision_players, provision_tls, renew_identity,
+};
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};
 use crate::{frontier::Input, party::invalid};
+use certificates::{Certificates, Update};
 use roster::Roster;
 use serde::{Deserialize, Serialize};
-use std::io::Result;
+use std::{io::Result, sync::Arc};
 
 const MAX_SLOTS: usize = 4096;
 const MAX_BATCH: u32 = 4096;
@@ -57,13 +63,14 @@ impl Member {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Change {
     Advance(u32),
     Step([u8; 4]),
     Claim,
     Roster(Roster),
+    Certificate(Update),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -93,6 +100,7 @@ struct Active {
     writer: String,
     tape: WorldSave,
     roster: Option<Roster>,
+    certificates: Arc<Certificates>,
 }
 
 impl Active {
@@ -109,12 +117,13 @@ impl Active {
                 writer: frame.writer,
                 tape: seed.clone(),
                 roster: None,
+                certificates: Arc::default(),
             },
             replay.world,
         ))
     }
 
-    fn check(&self, actor: Member, change: Change) -> Result<()> {
+    fn check(&self, actor: Member, change: &Change) -> Result<(Option<Roster>, Arc<Certificates>)> {
         let allowed = match change {
             Change::Claim => actor != self.owner,
             _ => actor == self.owner,
@@ -122,27 +131,35 @@ impl Active {
         if !allowed {
             return Err(invalid("wrong_owner"));
         }
-        if let Change::Roster(roster) = change {
-            roster.seats()?;
-        }
+        let mut roster = self.roster;
+        let certificates = match change {
+            Change::Certificate(update) => self.certificates.apply(update, &mut roster)?,
+            Change::Roster(grants) => {
+                grants.seats()?;
+                self.certificates.check_grants(*grants)?;
+                roster = Some(*grants);
+                self.certificates.clone()
+            }
+            _ => self.certificates.clone(),
+        };
         if let Change::Advance(until) = change {
             if self.roster.is_some() {
                 return Err(invalid("player_input_required"));
             }
             let prefix = self.tape.expedition();
-            if until <= prefix.tick || until > prefix.mission.ticks {
+            if *until <= prefix.tick || *until > prefix.mission.ticks {
                 return Err(invalid("invalid_boundary"));
             }
         }
         if let Change::Step(inputs) = change {
             if let Some(roster) = self.roster {
-                roster.check_step(inputs)?;
+                roster.check_step(*inputs)?;
             }
-            for code in inputs {
+            for &code in inputs {
                 Input::unpack(code).map_err(invalid)?;
             }
         }
-        Ok(())
+        Ok((roster, certificates))
     }
 
     /// Reopen and catch-up reuse one running simulation for the entire suffix.
@@ -154,7 +171,7 @@ impl Active {
         change: Change,
         destination: Member,
     ) -> Result<(Entry, Self)> {
-        self.check(actor, change)?;
+        let (roster, certificates) = self.check(actor, &change)?;
         let previous = region(world);
         match change {
             Change::Advance(until) => {
@@ -176,7 +193,7 @@ impl Active {
                 }
                 world.step(inputs).map_err(invalid)?;
             }
-            Change::Claim | Change::Roster(_) => {}
+            Change::Roster(_) | Change::Certificate(_) | Change::Claim => {}
         }
         let current = region(world);
         let transfer = previous != current;
@@ -205,16 +222,14 @@ impl Active {
             generation,
             writer: entry.writer.clone(),
             tape,
-            roster: match change {
-                Change::Roster(roster) => Some(roster),
-                _ => self.roster,
-            },
+            roster,
+            certificates,
         };
         Ok((entry, next))
     }
 
     fn replay(&self, world: &mut WorldJournal, entry: &Entry) -> Result<Self> {
-        let (actual, next) = self.run(world, entry.actor, entry.change, entry.owner)?;
+        let (actual, next) = self.run(world, entry.actor, entry.change.clone(), entry.owner)?;
         if &actual != entry {
             return Err(invalid("entry_mismatch"));
         }

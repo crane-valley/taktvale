@@ -5,6 +5,8 @@ One issuer creates three voters, one steward and four independent player
 identities. The steward can inspect the roster, replace it and export
 the save. Only a player's own certificate can supply input to its seat.
 All four grants start disabled. Keep the steward identity private.
+[Change or revoke a certificate](region-certificates.md) during play
+without moving the party or changing a save.
 
 ## Wire and storage contract
 
@@ -24,13 +26,15 @@ All four grants start disabled. Keep the steward identity private.
 * The owner combines the active seats in seat order. Unassigned seats
   wait in place. No timer supplies input on behalf of an assigned seat.
   Buffered codes are local to one head. A restart or a change of owner
-  can require a retry. A roster decision invalidates prior input heads.
+  can require a retry. A roster or certificate decision invalidates
+  prior input heads.
 * The first start with a player-profile voter upgrades its record to
-  version 3 before binding. It preserves the existing cluster, seed,
+  version 3 before binding, or version 4 with a managed voter
+  directory. It preserves the existing cluster, seed,
   decisions and outstanding vote. A pending vote from the previous
   profile may still be recovered. Before changing profiles, stop new
   inputs and let the voters agree on a head with no accepted vote.
-  Version 3 refuses the controller profile and plaintext. Earlier
+  Versions 3 and 4 refuse the controller profile and plaintext. Earlier
   binaries reject the new version.
   Existing plaintext and controller groups retain their original commands
   and record formats. Use one matching build across the group.
@@ -102,7 +106,8 @@ Players can use `status` and, with permission, `export`. Each player
 sees only its own `local.player` and `local.grant`. No client in this
 profile can use `propose`, submit a batch or claim ownership. The
 private voter pipe retains status, export and sync for operators.
-It also refuses manual proposals in this profile.
+The owner's operator can submit a certificate change on that pipe.
+It refuses manual game proposals in this profile.
 
 ## Submit one turn
 
@@ -128,8 +133,8 @@ codec](../action/src/frontier/journal.rs) accepts 0 through 62.
 Retry a pending or uncertain input with the same bytes, including after
 restart or owner loss. Only physical ownership claims may intervene.
 The first step after the supplied parent must contain that seat's code.
-A conflicting decided input returns `stale_head`. Every roster decision
-discards all pending lanes and fences old player requests, including
+A conflicting decided input returns `stale_head`. Every roster or
+certificate decision discards pending lanes and fences old requests, including
 requests from a player who subsequently regains the seat. Recheck status
 and choose the next action explicitly. Never move an old input to a new
 head automatically. A disconnected seat blocks a turn until it returns
@@ -160,13 +165,12 @@ player operations and one of the 4096 log slots per roster decision.
 This is a bounded loopback experiment. Real-time throughput, separate
 machines and storefront identity remain untested.
 
-Grants follow the stable identity labels across a coordinated
-[offline rotation](region-transport.md#upgrade-rotate-and-recover).
-Disable the corresponding grant before reassigning a credential to a
-different person. A lost player key calls for immediate disablement
-followed by rotation. If the steward key is lost or compromised, stop
-the group and rotate the full set before resuming. There is no online
-certificate revocation. This policy covers the regional expedition
+Grants follow the stable identity labels across a planned replacement.
+Revoke a lost or reassigned certificate before authorizing a new holder.
+A revoked player's seat stays vacant until the steward explicitly grants
+access again. Recover a lost steward through the owner's private pipe.
+See [renewal and reauthentication](region-certificates.md) for the
+exact commands. This policy covers the regional expedition
 client only. The separate [party protocol](emberford-party.md) retains
 its existing trust model.
 

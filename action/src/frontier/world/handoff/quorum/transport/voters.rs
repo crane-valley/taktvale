@@ -1,0 +1,327 @@
+//! Voter trust is an operator decision outside the electorate it protects.
+//! Every participant must opt in to a protected local public trust directory.
+use super::super::{
+    certificates::{Public, bytes, fingerprint},
+    digest,
+};
+use super::{Member, Peer, Result, identity, invalid, tls};
+use crate::publication::{self, Files};
+use rustls::pki_types::CertificateDer;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+const FILE: &str = "voters.json";
+const LIMIT: u64 = 32 << 10;
+const MAX_KEYS: usize = 128;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+enum Authority {
+    Original,
+    Installed { slot: NonZeroU32, pair: Public },
+    Revoked,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Manifest {
+    version: u8,
+    cluster: String,
+    anchor: String,
+    revision: u32,
+    members: [Authority; 3],
+    used: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Issued {
+    version: u8,
+    ok: bool,
+    op: String,
+    cluster: String,
+    member: Member,
+    fingerprint: String,
+    pair: Public,
+    valid_days: u32,
+}
+
+impl Manifest {
+    fn parse(data: &[u8]) -> Result<Self> {
+        let (file, seal): (Self, String) =
+            serde_json::from_slice(data).map_err(|_| invalid("invalid_voter_trust"))?;
+        if file.version != 1
+            || !digest(&file.cluster)
+            || !digest(&file.anchor)
+            || file.used.len() > MAX_KEYS
+            || !file.used.iter().all(|pin| digest(pin))
+            || seal != file.seal()
+            || serde_json::to_vec(&(&file, seal))? != data
+        {
+            return Err(invalid("invalid_voter_trust"));
+        }
+        for role in &file.members {
+            if let Authority::Installed { pair, .. } = role {
+                bytes(&pair.issuer)?;
+                if pair.anchor != file.anchor || !file.used.contains(&pair.fingerprint()?) {
+                    return Err(invalid("invalid_voter_trust"));
+                }
+            }
+        }
+        Ok(file)
+    }
+
+    fn seal(&self) -> String {
+        super::super::checksum(b"taktvale-voter-trust-v1\0", self)
+    }
+
+    fn publish(&self, store: &Files) -> Result<Value> {
+        let data = serde_json::to_vec(&(self, self.seal()))?;
+        if data.len() as u64 > LIMIT {
+            return Err(invalid("trust_limit"));
+        }
+        store.publish(FILE, &data)?;
+        let mut members = Vec::new();
+        for role in &self.members {
+            members.push(match role {
+                Authority::Original => json!("original"),
+                Authority::Revoked => json!("revoked"),
+                Authority::Installed { slot, pair } => {
+                    json!({"slot":slot,"fingerprint":pair.fingerprint()?})
+                }
+            });
+        }
+        Ok(
+            json!({"version":1,"cluster":self.cluster,"revision":self.revision,
+            "anchor":self.anchor, "members":members, "digest":fingerprint(&data)}),
+        )
+    }
+
+    pub fn matches(&self, cluster: &str, root: &[u8]) -> bool {
+        self.cluster == cluster && self.anchor == fingerprint(root)
+    }
+
+    fn key_dir(&self, dir: &Path, member: Option<Member>) -> Result<PathBuf> {
+        if let Some(id) = member {
+            match &self.members[id as usize] {
+                Authority::Installed { slot, .. } => return Ok(dir.join(slot.to_string())),
+                Authority::Revoked => return Err(invalid("voter_revoked")),
+                Authority::Original => {}
+            }
+        }
+        Ok(dir.to_owned())
+    }
+
+    pub fn issuer(&self, member: Member) -> Result<Option<CertificateDer<'static>>> {
+        match &self.members[member as usize] {
+            Authority::Installed { pair, .. } => {
+                Ok(Some(CertificateDer::from(bytes(&pair.issuer)?)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub fn replacement(&self, member: Member) -> Result<bool> {
+        match &self.members[member as usize] {
+            Authority::Original => Ok(false),
+            Authority::Installed { .. } => Ok(true),
+            Authority::Revoked => Err(invalid("voter_revoked")),
+        }
+    }
+
+    pub fn check(&self, member: Member, renewed: bool, leaf: &[u8]) -> Result<()> {
+        match &self.members[member as usize] {
+            Authority::Original if !renewed => Ok(()),
+            Authority::Installed { pair, .. } if renewed && bytes(&pair.leaf)? == leaf => Ok(()),
+            _ => Err(invalid("wrong_voter_certificate")),
+        }
+    }
+}
+
+pub(super) fn create(dir: &Path, cluster: &str, trusted: &Path) -> Result<Value> {
+    identity::Names::new(cluster)?;
+    let root = identity::anchor(trusted)?;
+    Manifest {
+        version: 1,
+        cluster: cluster.into(),
+        anchor: fingerprint(&root),
+        revision: 0,
+        members: std::array::from_fn(|_| Authority::Original),
+        used: BTreeSet::new(),
+    }
+    .publish(&Files::acquire(dir, true)?)
+}
+
+pub(super) fn change(
+    dir: &Path,
+    expected: u32,
+    member: Member,
+    install: Option<(NonZeroU32, &Path)>,
+) -> Result<Value> {
+    let store = Files::acquire(dir, false)?;
+    let mut file = Manifest::parse(&store.read(FILE, LIMIT)?)?;
+    if expected != file.revision {
+        return Err(invalid("stale_trust_revision"));
+    }
+    let current = &mut file.members[member as usize];
+    *current = if let Some((slot, report)) = install {
+        let issued: Issued = serde_json::from_slice(&publication::read(report, 4096)?)
+            .map_err(|_| invalid("invalid_voter_issue"))?;
+        if !issued.ok
+            || issued.op != "renew"
+            || issued.version != 1
+            || issued.valid_days != 90
+            || issued.cluster != file.cluster
+            || issued.pair.anchor != file.anchor
+            || issued.member != member
+            || issued.fingerprint != issued.pair.fingerprint()?
+        {
+            return Err(invalid("wrong_voter_issue"));
+        }
+        tls::validate_issued_voter(&file.cluster, member, &issued.pair)?;
+        if file.used.len() >= MAX_KEYS {
+            return Err(invalid("replacement_limit"));
+        }
+        if !file.used.insert(issued.fingerprint) {
+            return Err(invalid("certificate_reuse"));
+        }
+        Authority::Installed {
+            slot,
+            pair: issued.pair,
+        }
+    } else {
+        if matches!(current, Authority::Revoked) {
+            return Err(invalid("voter_revoked"));
+        }
+        Authority::Revoked
+    };
+    file.revision = file
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| invalid("trust_limit"))?;
+    file.publish(&store)
+}
+
+/// Retain the exact trust snapshot across an exchange. Reject an old
+/// connection even if its frame arrived after a live trust change.
+pub(super) struct Epoch {
+    path: PathBuf,
+    data: Vec<u8>,
+    pub trust: Manifest,
+}
+
+impl Epoch {
+    fn read(path: PathBuf) -> Result<Self> {
+        let data = publication::read(&path, LIMIT)?;
+        Ok(Self {
+            trust: Manifest::parse(&data)?,
+            path,
+            data,
+        })
+    }
+
+    pub fn current(&self) -> Result<bool> {
+        Ok(publication::read(&self.path, LIMIT)? == self.data)
+    }
+}
+
+struct Cached {
+    epoch: Arc<Epoch>,
+    active: Option<Arc<tls::Tls>>,
+}
+
+pub(in super::super) struct Managed {
+    dir: PathBuf,
+    cluster: String,
+    member: Option<Member>,
+    cache: Mutex<Cached>,
+    pub local: Peer,
+    pub renewed: bool,
+    pub anchor: String,
+}
+
+impl Managed {
+    pub fn open(dir: &Path, cluster: &str, member: Option<Member>, trust: &Path) -> Result<Self> {
+        let dir = publication::directory(dir)?;
+        let epoch = Arc::new(Epoch::read(publication::directory(trust)?.join(FILE))?);
+        let key = epoch.trust.key_dir(&dir, member)?;
+        let tls = Arc::new(tls::Tls::build(&key, cluster, member, Some(epoch.clone()))?);
+        Ok(Self {
+            dir,
+            cluster: cluster.into(),
+            member,
+            local: tls.local,
+            renewed: tls.renewed,
+            anchor: epoch.trust.anchor.clone(),
+            cache: Mutex::new(Cached {
+                epoch,
+                active: Some(tls),
+            }),
+        })
+    }
+
+    pub fn status(&self) -> Value {
+        let Ok(cache) = self.cache.lock() else {
+            return json!({"loaded":false});
+        };
+        json!({"revision":cache.epoch.trust.revision, "digest":fingerprint(&cache.epoch.data),
+            "loaded":cache.active.is_some() && cache.epoch.current().unwrap_or(false)})
+    }
+
+    pub fn permits(&self, candidate: &Self) -> Result<bool> {
+        let prior = self
+            .cache
+            .lock()
+            .map_err(|_| invalid("restart_voter"))?
+            .epoch
+            .clone();
+        let next = candidate
+            .cache
+            .lock()
+            .map_err(|_| invalid("restart_voter"))?
+            .epoch
+            .clone();
+        Ok(prior.path == next.path
+            && (prior.data == next.data
+                || (next.trust.revision > prior.trust.revision
+                    && next.trust.used.is_superset(&prior.trust.used))))
+    }
+
+    pub fn current(&self) -> Result<Arc<tls::Tls>> {
+        let mut cache = self.cache.lock().map_err(|_| invalid("restart_voter"))?;
+        if !cache.epoch.current()? {
+            let next = Arc::new(Epoch::read(cache.epoch.path.clone())?);
+            let old = &cache.epoch.trust;
+            if next.trust.cluster != self.cluster
+                || next.trust.anchor != self.anchor
+                || next.trust.revision <= old.revision
+                || !next.trust.used.is_superset(&old.used)
+            {
+                return Err(invalid("stale_voter_trust"));
+            }
+            cache.epoch = next;
+            cache.active = None;
+        }
+        if let Some(active) = &cache.active {
+            return Ok(active.clone());
+        }
+        let key = cache.epoch.trust.key_dir(&self.dir, self.member)?;
+        let tls = Arc::new(tls::Tls::build(
+            &key,
+            &self.cluster,
+            self.member,
+            Some(cache.epoch.clone()),
+        )?);
+        if tls.local != self.local || (self.member.is_none() && tls.renewed != self.renewed) {
+            return Err(invalid("wrong_region_identity"));
+        }
+        cache.active = Some(tls.clone());
+        Ok(tls)
+    }
+}

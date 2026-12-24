@@ -101,20 +101,32 @@ impl Network {
         Self::open(me, ports, replica, None)
     }
 
+    #[cfg(test)]
     pub fn open(
+        me: Member,
+        ports: [u16; 3],
+        replica: Replica,
+        identity: Option<&Path>,
+    ) -> Result<Self> {
+        Self::configured(me, ports, replica, identity, None)
+    }
+
+    pub fn configured(
         me: Member,
         ports: [u16; 3],
         mut replica: Replica,
         identity: Option<&Path>,
+        voters: Option<&Path>,
     ) -> Result<Self> {
         if ports.contains(&0) || (0..3).any(|n| ports[..n].contains(&ports[n])) {
             return Err(invalid("invalid_routes"));
         }
         let transport = match identity {
+            None if voters.is_some() => return Err(invalid("region_tls_required")),
             None => Transport::Loopback,
-            Some(dir) => Transport::load(dir, &replica.cluster, Some(me))?,
+            Some(dir) => Transport::configured(dir, &replica.cluster, Some(me), voters)?,
         };
-        replica.require_transport(identity.is_some(), transport.players())?;
+        replica.require_profile(identity.is_some(), transport.players(), voters.is_some())?;
         Ok(Self {
             me,
             transport,
