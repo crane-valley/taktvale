@@ -226,6 +226,9 @@ impl Device {
     pub fn name(&self) -> &str {
         self.info["adapter"]["name"].as_str().unwrap()
     }
+    pub fn material_load(&self) -> &Value {
+        &self.info["material_load"]
+    }
     pub fn comparison(&self) -> Value {
         self.renderer.clone()
     }

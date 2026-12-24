@@ -21,6 +21,9 @@ mod grove;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod photo;
 mod session;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/stage_startup.rs"]
+mod startup;
 mod terrain;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod viewfinder;
@@ -55,7 +58,7 @@ fn run(args: &[String]) -> Result<Value> {
             return Ok(json!({
                 "ok":true,"tool":"taktvale-ridgewater","photography":cfg!(all(windows,target_arch="x86_64")),
                 "observation":["reference PLAN SLOT START STOP NEW_FILE","inspect FILE","verify FILE","scout FILE TICK"],
-                "assignment":["practice FILE BRIEF STEPS [NEW_JOURNAL]","play FILE BRIEF NEW_JOURNAL [--resume STEPS]","preview FILE BRIEF STEPS NEW_PNG"],
+                "assignment":["startup frame|present [--late-device] FILE BRIEF [--resume STEPS]","practice FILE BRIEF STEPS [NEW_JOURNAL]","play FILE BRIEF NEW_JOURNAL [--resume STEPS]","preview FILE BRIEF STEPS NEW_PNG"],
                 "example_steps":serde_json::from_str::<Value>(include_str!("../examples/field-trip.json"))?,
                 "actions":["first","last","next","previous","change",{"seek":84},{"subject":2148008960u64},"track","cycle","back","orbit_left","orbit_right","higher","lower","wider","closer","reset","shutter","undo","restart"],
                 "planning":["compose FILE BRIEF","track FILE ID TICKS_CSV","check FILE SCRIPT [BRIEF]"],
@@ -65,6 +68,15 @@ fn run(args: &[String]) -> Result<Value> {
                 "kinds":["hart","hare","boar","traveller"],"motions":["rest","walk","flee"],
                 "limits":{"actions":session::LIMIT,"shots":[1,8],"radius_m":[1,37],"min_gap_ticks":[1,36000],"optional_brief_fields":["subject"],"optional_shot_fields":["from","through"]}
             }));
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        [op, params @ ..] if op == "startup" => {
+            let (probe, rest) = startup::Probe::parse(params)?;
+            let [path, brief, flags @ ..] = rest else {
+                bail!("Expected FILE BRIEF [--resume STEPS]");
+            };
+            let film = Recording::read(&bytes(path, record::MAX_BYTES)?)?;
+            return viewfinder::startup(session::Trip::start(&film, brief)?, flags, probe);
         }
         [op, dir, rest @ ..] if op == "audit" && rest.len() <= 1 => {
             let brief = rest

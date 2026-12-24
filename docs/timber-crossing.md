@@ -494,6 +494,9 @@ its recorded inputs, so use playback even if it contains a checkpoint.
 
 ## Play and photograph a take
 
+Use the [startup probe](stage-startup.md) to check the first local frame
+with or without early device creation. It never publishes a take.
+
 The [standalone player](../viewer/timber-crossing/Cargo.toml) uses the
 [Direct3D 12 stage](native-stage.md) on Windows x64. It reads a plan
 or a take directly. The default is the same built-in sample as the

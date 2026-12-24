@@ -32,6 +32,12 @@ pub trait Screen<D = DefaultDevice> {
     fn controls(&mut self) -> &mut Controls;
     fn camera(&mut self) -> &mut Camera;
     fn geometry(&self) -> &Mesh;
+    fn open_device(&mut self, window: Arc<Window>) -> Result<D>
+    where
+        D: DisplayDevice,
+    {
+        D::open(window, self.geometry())
+    }
     fn button(&mut self, key: Key) -> Result<()>;
     fn update(&mut self, elapsed: Duration) -> Result<()>;
     fn present(&self, gpu: &D) -> Result<bool>;
@@ -369,7 +375,7 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
         if self.window.is_some() {
             return;
         }
-        let setup = || -> Result<_> {
+        let mut setup = || -> Result<_> {
             let window = Arc::new(
                 event.create_window(
                     Window::default_attributes()
@@ -385,7 +391,7 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
                         .with_min_inner_size(LogicalSize::new(640., 360.)),
                 )?,
             );
-            let mut gpu = D::open(window.clone(), self.game.geometry())?;
+            let mut gpu = self.game.open_device(window.clone())?;
             if let Some(light) = self.game.start_light() {
                 gpu.set_light(light);
             }

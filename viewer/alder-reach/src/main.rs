@@ -23,6 +23,9 @@ mod online;
 #[path = "../../src/expedition/camp/places.rs"]
 mod places;
 mod project;
+#[cfg(alder_display)]
+#[path = "../../src/stage_startup.rs"]
+mod startup;
 #[path = "../../src/vector.rs"]
 mod vector;
 #[cfg(not(alder_display))]

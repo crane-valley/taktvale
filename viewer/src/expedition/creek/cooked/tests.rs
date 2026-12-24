@@ -167,7 +167,12 @@ fn validate_ranges_on_demand_and_refuse_partial_publication() -> Result<()> {
         assert!(read(&bytes, &digest).is_err());
         bytes[i] ^= 255;
     }
-    let terrain = |b: &[u8]| -> Result<Terrain> { Ok(read(b, &hash)?.ready.unwrap().terrain) };
+    assert!(Input::from(Scene::read(None)?).generates_layout());
+    let terrain = |b: &[u8]| -> Result<Terrain> {
+        let input = read(b, &hash)?;
+        assert!(!input.generates_layout());
+        Ok(input.ready.unwrap().terrain)
+    };
     terrain(&bytes)?.verify()?;
     for lean in [false, true] {
         let offset = HEADER + settings.len() + if lean { full.len() } else { 0 };

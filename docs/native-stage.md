@@ -13,6 +13,8 @@ uses this path for an interactive window, a bounded hidden window
 check, single-frame captures and short pass profiles from the same
 accepted actions. The [Ridgewater field camera](ridgewater-camera.md)
 uses the same stage with a separate valley shader.
+See [first-frame probes](stage-startup.md) for the device handoff,
+process limits and local startup comparisons.
 
 ## Inputs
 

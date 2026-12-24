@@ -33,7 +33,7 @@ fn save(
     #[cfg(not(alder_standalone))]
     let gpu = pollster::block_on(Gpu::camera(&g.terrain, size))?;
     #[cfg(alder_standalone)]
-    let gpu = Gpu::camera(&g.terrain, size)?;
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
     fs::create_dir(path).context("Choose a new capture directory")?;
     g.paused = true;
     g.frames = (g.world.tick() % 216000) as u32;
@@ -122,11 +122,11 @@ fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Re
     let n = stop.parse()?;
     #[cfg(alder_standalone)]
     let n = crate::project::boundary(stop, &plan)?;
-    let c = simulate(&plan, n)?;
+    let shots = shots.map(|s| CameraPlan::read(Path::new(s))).transpose()?;
     save(
-        Village::new(c, n as u64)?,
+        Village::replay(&plan, n, false)?,
         Path::new(path),
-        shots.map(|s| CameraPlan::read(Path::new(s))).transpose()?,
+        shots,
         Some(plan),
         None,
     )

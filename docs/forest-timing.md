@@ -618,12 +618,14 @@ also checks a changed first view and eviction.
 
 ### Material preparation before the first frame
 
-Native rendering can open the hardware device during site layout on a
-machine with at least 12 available logical CPUs and validation off. A
-worker handles adapter selection and device creation. The first caller
-joins it before creating the command queue. Later uploads create a device
-on the caller. Scene inspection, pack verification and reference renderers
-do not launch this job.
+With validation off, native rendering can open the hardware device
+while generating a site with at least eight available logical CPUs.
+A cooked site requires twelve for the same overlap. A worker handles
+adapter selection and device creation. The first caller joins it
+before creating the command queue. Later uploads create a device on
+the caller. Scene inspection, pack verification and reference renderers
+do not launch this job. See [device timing and the layout budget](stage-startup.md#fir-creek-and-the-layout-budget)
+for the `startup --late-device PACK` control and the measured trade-off.
 
 The CPU budget reserves the caller, then one thread for geometry, then
 one for the environment if at least one material worker would remain.

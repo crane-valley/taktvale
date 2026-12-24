@@ -26,10 +26,16 @@ pub(super) struct Selection {
     pub device: Option<Arc<taktvale_d3d12::forest::DeviceStart>>,
 }
 impl Selection {
-    pub fn start_device(&mut self) {
+    pub fn start_device(&mut self, _generates_layout: bool) {
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         {
-            self.device = taktvale_d3d12::forest::DeviceStart::start(self.native).map(Arc::new);
+            use taktvale_d3d12::forest::DeviceStart;
+            let ticket = if _generates_layout {
+                DeviceStart::during_layout(self.native)
+            } else {
+                DeviceStart::start(self.native)
+            };
+            self.device = ticket.map(Arc::new);
         }
     }
 
@@ -191,6 +197,14 @@ impl Client {
     }
     pub(super) fn aspect(&self) -> f32 {
         dispatch!(self, aspect())
+    }
+    pub(super) fn material_load(&self) -> Option<&Value> {
+        match self {
+            #[cfg(not(fir_creek_standalone))]
+            Self::Reference(..) => None,
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            Self::Native(gpu) => Some(gpu.material_load()),
+        }
     }
     pub(super) fn page_stats(&self) -> Value {
         dispatch!(self, page_stats())

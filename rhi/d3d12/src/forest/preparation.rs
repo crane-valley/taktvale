@@ -12,7 +12,20 @@ pub struct DeviceStart(Mutex<Option<Worker<(Platform, Duration)>>>);
 
 impl DeviceStart {
     pub fn start(validation: Option<Validation>) -> Option<Self> {
-        if validation != Some(Validation::Off) || batch::startup_parallelism() < 12 {
+        Self::begin(validation, false)
+    }
+
+    /// Generating a layout from source leaves a longer CPU interval to overlap.
+    pub fn during_layout(validation: Option<Validation>) -> Option<Self> {
+        Self::begin(validation, true)
+    }
+
+    fn eligible(validation: Option<Validation>, layout: bool, budget: usize) -> bool {
+        validation == Some(Validation::Off) && budget >= if layout { 8 } else { 12 }
+    }
+
+    fn begin(validation: Option<Validation>, layout: bool) -> Option<Self> {
+        if !Self::eligible(validation, layout, batch::startup_parallelism()) {
             return None;
         }
         let worker = Worker::start("forest-device", |_| {
@@ -195,9 +208,19 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    fn only_layout_generation_uses_the_smaller_device_budget() {
+        let hardware = Some(Validation::Off);
+        for budget in 0..=20 {
+            assert_eq!(DeviceStart::eligible(hardware, true, budget), budget >= 8);
+            assert_eq!(DeviceStart::eligible(hardware, false, budget), budget >= 12);
+        }
+    }
+
+    #[test]
     fn inspection_and_validation_skip_device_work_and_a_changed_hint_joins_it() -> Result<()> {
         for mode in [None, Some(Validation::Debug), Some(Validation::Gpu)] {
             assert!(DeviceStart::start(mode).is_none());
+            assert!(DeviceStart::during_layout(mode).is_none());
         }
         let (sent, received) = mpsc::channel::<()>();
         let worker = Worker::start("test", move |_| {

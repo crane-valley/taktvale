@@ -44,6 +44,8 @@ struct Pose {
 struct Village {
     world: Camp,
     terrain: Mesh,
+    #[cfg(alder_standalone)]
+    opening: Option<crate::gpu::Ready>,
     props: props::Lots,
     camera: Camera,
     controls: Controls,
@@ -110,6 +112,16 @@ fn simulate(p: &Plan, stop: usize) -> Result<Camp> {
 }
 
 impl Village {
+    fn replay(p: &Plan, n: usize, _late: bool) -> Result<Self> {
+        #[cfg(alder_standalone)]
+        if let Some(ticket) = Gpu::begin(_late) {
+            let mut village = Self::new(simulate(p, n)?, n as u64)?;
+            village.opening = Some(crate::gpu::Ready::prepare(ticket)?);
+            return Ok(village);
+        }
+        Self::new(simulate(p, n)?, n as u64)
+    }
+
     fn new(world: Camp, count: u64) -> Result<Self> {
         #[cfg(not(alder_standalone))]
         let terrain = alder::build(stream::load(stream::Scene::Camp)?.unwrap_or_default());
@@ -135,6 +147,8 @@ impl Village {
         Self {
             world,
             terrain,
+            #[cfg(alder_standalone)]
+            opening: None,
             props,
             camera,
             controls: Controls::empty(),
@@ -482,6 +496,10 @@ impl Village {
 
 impl Screen for Village {
     #[cfg(alder_standalone)]
+    fn open_device(&mut self, window: std::sync::Arc<winit::window::Window>) -> Result<Gpu> {
+        Gpu::window(window, &self.terrain, self.opening.take())
+    }
+    #[cfg(alder_standalone)]
     fn playback(&self) -> Option<shell::Playback> {
         Some(shell::Playback {
             fps: self.fps,
@@ -628,9 +646,6 @@ impl Screen for Village {
 }
 
 fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
-    if let Some(p) = record {
-        ensure!(!p.try_exists()?, "Provide a new recording file");
-    }
     if smoke {
         g.paused = true;
     }
@@ -674,8 +689,30 @@ fn durable(store: Store) -> Result<()> {
     launch(g, false, None)
 }
 
+#[cfg(alder_standalone)]
+fn startup(args: &[String]) -> Result<()> {
+    use crate::gpu::{H, W};
+    let (probe, args) = crate::startup::Probe::parse(args)?;
+    let p = starting(args)?;
+    let mut g = Village::replay(&p, p.inputs.len(), probe.late)?;
+    let report = probe.run([W,H], |window, clock| {
+        let present = window.is_some();
+        let (gpu, setup) = Gpu::start(window, &g.terrain, [W,H], g.opening.take())?;
+        let look = crate::lighting::get();
+        let render = g.frame(g.mode, g.lens(gpu.aspect()), !look.clean, true, |frame| {
+            gpu.opening(frame, present, setup, clock)
+        })?;
+        let state = serde_json::json!({"cursor":g.count,"world":g.world.view(),"presentation":look.record(),"geometry":gpu.stream_view()});
+        Ok((state, render))
+    })?;
+    println!("{report}");
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     match args {
+        #[cfg(alder_standalone)]
+        [op, rest @ ..] if op == "startup" => startup(rest),
         #[cfg(alder_standalone)]
         [op, addr, seat] if op == "join" || op == "join-smoke" => {
             online::join(addr, seat, op == "join-smoke")
@@ -698,7 +735,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let demo = op == "demo" || op == "smoke" && !cfg!(alder_standalone);
             let p = if demo { plan(rest)? } else { starting(rest)? };
             let n = if demo { 0 } else { p.inputs.len() };
-            let mut g = Village::new(simulate(&p, n)?, n as u64)?;
+            let mut g = Village::replay(&p, n, false)?;
             if demo {
                 g.script = Some(p);
             }
@@ -706,8 +743,12 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [op, path, rest @ ..] if op == "record" => {
             let p = starting(rest)?;
+            ensure!(
+                !Path::new(path).try_exists()?,
+                "Provide a new recording file"
+            );
             let n = p.inputs.len();
-            let mut g = Village::new(simulate(&p, n)?, n as u64)?;
+            let mut g = Village::replay(&p, n, false)?;
             g.record = Some(p);
             g.paused = true;
             launch(g, false, Some(Path::new(path)))
