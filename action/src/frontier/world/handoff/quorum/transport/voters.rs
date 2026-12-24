@@ -16,11 +16,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub(super) mod distribution;
+use distribution::{Binding, require_confirmation};
+
 const FILE: &str = "voters.json";
 const LIMIT: u64 = 32 << 10;
 const MAX_KEYS: usize = 128;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum Authority {
     Original,
@@ -28,7 +31,7 @@ enum Authority {
     Revoked,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Manifest {
     version: u8,
@@ -37,6 +40,8 @@ pub(super) struct Manifest {
     revision: u32,
     members: [Authority; 3],
     used: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mirror: Option<Binding>,
 }
 
 #[derive(Deserialize)]
@@ -56,7 +61,11 @@ impl Manifest {
     fn parse(data: &[u8]) -> Result<Self> {
         let (file, seal): (Self, String) =
             serde_json::from_slice(data).map_err(|_| invalid("invalid_voter_trust"))?;
-        if file.version != 1
+        let valid_format = match &file.mirror {
+            None => file.version == 1,
+            Some(binding) => file.version == 2 && binding.valid(),
+        };
+        if !valid_format
             || !digest(&file.cluster)
             || !digest(&file.anchor)
             || file.used.len() > MAX_KEYS
@@ -78,14 +87,27 @@ impl Manifest {
     }
 
     fn seal(&self) -> String {
-        super::super::checksum(b"taktvale-voter-trust-v1\0", self)
+        if self.mirror.is_some() {
+            super::super::checksum(b"taktvale-voter-mirror-v2\0", self)
+        } else {
+            super::super::checksum(b"taktvale-voter-trust-v1\0", self)
+        }
     }
 
-    fn publish(&self, store: &Files) -> Result<Value> {
+    fn encode(&self) -> Result<Vec<u8>> {
         let data = serde_json::to_vec(&(self, self.seal()))?;
         if data.len() as u64 > LIMIT {
             return Err(invalid("trust_limit"));
         }
+        Ok(data)
+    }
+
+    fn persist(&self, store: &Files) -> Result<()> {
+        store.publish(FILE, &self.encode()?)
+    }
+
+    fn publish(&self, store: &Files) -> Result<Value> {
+        let data = self.encode()?;
         store.publish(FILE, &data)?;
         let mut members = Vec::new();
         for role in &self.members {
@@ -154,6 +176,7 @@ pub(super) fn create(dir: &Path, cluster: &str, trusted: &Path) -> Result<Value>
         revision: 0,
         members: std::array::from_fn(|_| Authority::Original),
         used: BTreeSet::new(),
+        mirror: None,
     }
     .publish(&Files::acquire(dir, true)?)
 }
@@ -166,6 +189,9 @@ pub(super) fn change(
 ) -> Result<Value> {
     let store = Files::acquire(dir, false)?;
     let mut file = Manifest::parse(&store.read(FILE, LIMIT)?)?;
+    if file.mirror.is_some() {
+        return Err(invalid("managed_by_trust_feed"));
+    }
     if expected != file.revision {
         return Err(invalid("stale_trust_revision"));
     }
@@ -213,21 +239,30 @@ pub(super) fn change(
 pub(super) struct Epoch {
     path: PathBuf,
     data: Vec<u8>,
+    digest: String,
     pub trust: Manifest,
 }
 
 impl Epoch {
     fn read(path: PathBuf) -> Result<Self> {
         let data = publication::read(&path, LIMIT)?;
+        let trust = Manifest::parse(&data)?;
+        let digest = trust.source_digest()?;
+        require_confirmation(&path, &trust, &digest)?;
         Ok(Self {
-            trust: Manifest::parse(&data)?,
+            trust,
             path,
             data,
+            digest,
         })
     }
 
     pub fn current(&self) -> Result<bool> {
-        Ok(publication::read(&self.path, LIMIT)? == self.data)
+        if publication::read(&self.path, LIMIT)? != self.data {
+            return Ok(false);
+        }
+        require_confirmation(&self.path, &self.trust, &self.digest)?;
+        Ok(true)
     }
 }
 
@@ -270,7 +305,7 @@ impl Managed {
         let Ok(cache) = self.cache.lock() else {
             return json!({"loaded":false});
         };
-        json!({"revision":cache.epoch.trust.revision, "digest":fingerprint(&cache.epoch.data),
+        json!({"revision":cache.epoch.trust.revision, "digest":cache.epoch.digest,
             "loaded":cache.active.is_some() && cache.epoch.current().unwrap_or(false)})
     }
 
@@ -288,6 +323,7 @@ impl Managed {
             .epoch
             .clone();
         Ok(prior.path == next.path
+            && prior.trust.mirror == next.trust.mirror
             && (prior.data == next.data
                 || (next.trust.revision > prior.trust.revision
                     && next.trust.used.is_superset(&prior.trust.used))))
@@ -300,6 +336,7 @@ impl Managed {
             let old = &cache.epoch.trust;
             if next.trust.cluster != self.cluster
                 || next.trust.anchor != self.anchor
+                || next.trust.mirror != old.mirror
                 || next.trust.revision <= old.revision
                 || !next.trust.used.is_superset(&old.used)
             {

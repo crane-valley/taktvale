@@ -292,35 +292,43 @@ impl Network {
         handle: fn(&Self, TcpStream) -> Result<()>,
         supervisor: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let addr = listener.local_addr()?;
-        let stop = AtomicBool::new(false);
-        thread::scope(|scope| {
-            let _shutdown = Shutdown(&stop, addr);
-            for _ in 0..WORKERS {
-                scope.spawn(|| {
-                    while !stop.load(Ordering::Acquire) {
-                        let stream = match listener.accept() {
-                            Ok((stream, _)) => stream,
-                            Err(e)
-                                if matches!(
-                                    e.kind(),
-                                    ErrorKind::Interrupted
-                                        | ErrorKind::ConnectionAborted
-                                        | ErrorKind::ConnectionReset
-                                        | ErrorKind::TimedOut
-                                ) =>
-                            {
-                                continue;
-                            }
-                            Err(_) => break,
-                        };
-                        if !stop.load(Ordering::Acquire) {
-                            let _ = handle(self, stream);
-                        }
-                    }
-                });
-            }
-            supervisor()
-        })
+        connections(listener, |tcp| handle(self, tcp), supervisor)
     }
+}
+
+pub(super) fn connections<T>(
+    listener: TcpListener,
+    handle: impl Fn(TcpStream) -> Result<()> + Sync,
+    supervisor: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let addr = listener.local_addr()?;
+    let stop = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let _shutdown = Shutdown(&stop, addr);
+        for _ in 0..WORKERS {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Acquire) {
+                    let stream = match listener.accept() {
+                        Ok((stream, _)) => stream,
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                ErrorKind::Interrupted
+                                    | ErrorKind::ConnectionAborted
+                                    | ErrorKind::ConnectionReset
+                                    | ErrorKind::TimedOut
+                            ) =>
+                        {
+                            continue;
+                        }
+                        Err(_) => break,
+                    };
+                    if !stop.load(Ordering::Acquire) {
+                        let _ = handle(stream);
+                    }
+                }
+            });
+        }
+        supervisor()
+    })
 }

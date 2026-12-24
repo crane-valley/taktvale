@@ -13,6 +13,8 @@ one for peers and one for clients. To assign seats, disable a player
 or restrict access to the full save, use [individual identities](region-players.md).
 [Renew and revoke certificates](region-certificates.md) through the
 private voter pipe and reauthenticate on an existing client pipe.
+To follow voter key changes on a client host, use its
+[local mirror](region-trust-distribution.md) with `--voters`.
 The controller and plaintext examples here allow full-party input and
 export. The cluster ID is public metadata.
 

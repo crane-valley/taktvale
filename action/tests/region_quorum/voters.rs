@@ -1,6 +1,9 @@
 //! A local operator selects voter certificates independently of the game.
 use super::*;
 
+#[path = "distribution.rs"]
+mod distribution;
+
 fn report(group: &Group, member: &str, slot: u32) -> String {
     let dir = format!("identities/{member}");
     let file = format!("{member}-{slot}.json");

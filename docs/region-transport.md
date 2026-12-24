@@ -123,9 +123,11 @@ from copies of live voting state.
 * Certificates expire 90 days after issuance. Keep system clocks correct.
   Player groups can [renew, revoke and reauthenticate](region-certificates.md)
   without stopping the game. Configure `--voters` before play to rotate
-  voter keys as well. Retain all current trust files and approved key
-  slots when recovering. Changing the original issuer does not undo
-  individual revocations or restore earlier grants.
+  voter keys as well. For [automatic trust updates](region-trust-distribution.md)
+  pass the local mirror to each process and keep its follower running.
+  Retain all current trust files and approved key slots when recovering.
+  Changing the original issuer does not undo individual revocations
+  or restore earlier grants.
   Controller groups still require an offline rotation. Stop all
   participants, provision a fresh set for the same cluster in a different
   directory, distribute the identities privately, update every launch

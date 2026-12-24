@@ -45,6 +45,9 @@ the cluster. Upgrading the local voter record preserves world history.
 move seats, restrict exports and disable input across owner changes.
 [Certificate changes](region-certificates.md) fence partial inputs,
 retain the world clock and keep voter trust under local operator control.
+[Authenticated distribution](region-trust-distribution.md) carries the
+operator's updates to running hosts. An expired confirmation blocks
+regional exchanges without changing the decision log.
 Changes to the voter set and operation across separate machines remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five
