@@ -8,10 +8,13 @@ fn world(file: &str) -> Result<WorldSave> {
     Ok(WorldSave::read(&read(Path::new(file), MAX_WORLD_SAVE)?)?)
 }
 
-fn split_tls(args: &[String]) -> (&[String], Option<&Path>) {
+fn split_tls(args: &[String]) -> (&[String], Option<&Path>, Option<&Path>) {
     match args {
-        [rest @ .., flag, dir] if flag == "--tls" => (rest, Some(Path::new(dir))),
-        _ => (args, None),
+        [rest @ .., flag, dir, opts, voters] if flag == "--tls" && opts == "--voters" => {
+            (rest, Some(Path::new(dir)), Some(Path::new(voters)))
+        }
+        [rest @ .., flag, dir] if flag == "--tls" => (rest, Some(Path::new(dir)), None),
+        _ => (args, None, None),
     }
 }
 
@@ -36,14 +39,31 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
                 "voters":["a","b","c"],"steward":"steward",
                 "players":["player-1","player-2","player-3","player-4"],"valid_days":90})
         }
+        ("renew", [cluster, subject, trusted]) => {
+            handoff::quorum::renew_identity(root, cluster, subject, Path::new(trusted))?
+        }
+        ("trust", [cluster, trusted]) => {
+            handoff::quorum::create_voter_trust(root, cluster, Path::new(trusted))?
+        }
+        ("voter", [revision, member, op]) if op == "revoke" => {
+            handoff::quorum::change_voter_trust(root, revision.parse()?, member, None)?
+        }
+        ("voter", [revision, member, slot, report]) => handoff::quorum::change_voter_trust(
+            root,
+            revision.parse()?,
+            member,
+            Some((slot.parse()?, Path::new(report))),
+        )?,
         ("client", [a, b, c, options @ ..]) => {
-            let (extra, identity) = split_tls(options);
+            let (extra, identity, voters) = split_tls(options);
             if !extra.is_empty() {
-                return Err("Expected [--tls IDENTITY_DIR]".into());
+                return Err("Expected [--tls IDENTITY_DIR [--voters TRUST_DIR]]".into());
             }
             let ports = [a.parse()?, b.parse()?, c.parse()?];
             let mut client = match identity {
-                Some(path) => handoff::quorum::RegionClient::authenticated(dir, ports, path)?,
+                Some(path) => {
+                    handoff::quorum::RegionClient::authenticated_group(dir, ports, path, voters)?
+                }
                 None => handoff::quorum::RegionClient::new(dir, ports)?,
             };
             client.run(std::io::stdin().lock(), std::io::stdout().lock())?
@@ -53,18 +73,18 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             port.parse()?, cluster, options,
         )?,
         ("serve", [member, group, a, b, c, options @ ..]) => {
-            let (mode, tls) = split_tls(options);
+            let (mode, tls, voters) = split_tls(options);
             let (auto_failover, client) = match mode {
                 [] => (false, None),
                 [flag] if flag == "--auto-failover" => (true, None),
                 [auto, flag, port, cluster] if auto == "--auto-failover" && flag == "--client-port" =>
                     (true, Some((port.parse()?, cluster.as_str()))),
-                _ => return Err("Expected [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR]".into()),
+                _ => return Err("Expected [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]]".into()),
             };
-            handoff::quorum::serve_with(
+            handoff::quorum::serve_group(
                 root, member, group, [a.parse()?, b.parse()?, c.parse()?],
                 handoff::quorum::ServeOptions { auto_failover, client, tls },
-                std::io::stdin().lock(), std::io::stdout().lock(),
+                voters, (std::io::stdin().lock(), std::io::stdout().lock()),
             )?
         }
         ("inspect", []) => handoff::inspect(root)?,
@@ -82,7 +102,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1, "confirmed":confirmed})
         }
         ("export", [file]) => handoff::export(root, Path::new(file))?,
-        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
+        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
     };
     out["op"] = json!(op);
     out["ok"] = json!(true);

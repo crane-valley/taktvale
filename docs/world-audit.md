@@ -43,6 +43,8 @@ partition on one machine with fixed membership.
 the cluster. Upgrading the local voter record preserves world history.
 [Individual player grants](region-players.md) use the decision log to
 move seats, restrict exports and disable input across owner changes.
+[Certificate changes](region-certificates.md) fence partial inputs,
+retain the world clock and keep voter trust under local operator control.
 Changes to the voter set and operation across separate machines remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five

@@ -6,12 +6,13 @@ mod players;
 
 use super::{
     Change, Member, Result, Roster,
+    certificates::{Credential, Subject, Update},
     network::Network,
-    transport::{Endpoint, Peer},
+    transport::Peer,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::net::TcpStream;
+use std::{net::TcpStream, sync::Arc};
 
 const BUILD: &str = env!("ACTION_SOURCE");
 const REQUEST: usize = 8192;
@@ -51,13 +52,21 @@ enum Request {
     Propose { head: String, change: Change },
     Roster { head: String, grants: Roster },
     Input { head: String, seat: u8, code: u8 },
+    Revoke { head: String, subject: Subject },
 }
 
 impl Request {
     fn proposal(&self) -> Option<(&str, Change)> {
         match self {
-            Self::Propose { head, change } => Some((head, *change)),
+            Self::Propose { head, change } => Some((head, change.clone())),
             Self::Roster { head, grants } => Some((head, Change::Roster(*grants))),
+            Self::Revoke { head, subject } => Some((
+                head,
+                Change::Certificate(Update {
+                    subject: *subject,
+                    credential: Credential::Revoke,
+                }),
+            )),
             _ => None,
         }
     }
@@ -77,7 +86,10 @@ impl Request {
             #[cfg(feature = "region-tls")]
             Peer::Controller => controller,
             #[cfg(feature = "region-tls")]
-            Peer::Steward => matches!(self, Self::Status | Self::Export | Self::Roster { .. }),
+            Peer::Steward => {
+                matches!(self, Self::Status | Self::Export | Self::Roster { .. })
+                    || matches!(self, Self::Revoke{subject,..} if subject.player().is_some())
+            }
             _ => false,
         }
     }
@@ -109,22 +121,41 @@ enum Answer {
 
 impl Network {
     pub(super) fn client_request(&self, tcp: TcpStream) -> Result<()> {
-        let mut stream = self.transport.accept(tcp, Endpoint::Client)?;
+        let policy = self.local()?.active.certificates.clone();
+        let mut stream = self.transport.accept_client(tcp, &policy)?;
         let frame: Frame<Call> = stream.read(REQUEST)?;
-        let cluster = self.local()?.cluster.clone();
-        if !frame.matches(&cluster, self.me) {
-            return Err(super::invalid("wrong_endpoint"));
-        }
+        // Bind the authenticated policy and the dispatch head under the
+        // same lock. A caller can predict a later head before sending bytes.
+        let (cluster, head) = {
+            let r = self.local()?;
+            if !frame.matches(&r.cluster, self.me) {
+                return Err(super::invalid("wrong_endpoint"));
+            }
+            if !Arc::ptr_eq(&policy, &r.active.certificates) {
+                return Err(super::invalid("reauthentication_required"));
+            }
+            (r.cluster.clone(), r.active.head.clone())
+        };
         let reply = match frame.body {
             Call::Locate => {
+                let confirmed = !self.transport.players() || self.confirm_grants(&head);
                 let r = self.local()?;
-                Answer::Here(Position {
-                    head: r.active.head.clone(),
-                    slots: r.len(),
-                    owner: r.active.owner,
-                })
+                if !confirmed
+                    || (self.transport.players() && (r.pending() || r.active.head != head))
+                {
+                    Answer::Retry
+                } else {
+                    Answer::Here(Position {
+                        head: r.active.head.clone(),
+                        slots: r.len(),
+                        owner: r.active.owner,
+                    })
+                }
             }
-            Call::Execute { at, request } => self.dispatch(stream.peer, &at, request)?,
+            Call::Execute { at, request } if at == head => {
+                self.dispatch(stream.peer, &at, request)?
+            }
+            Call::Execute { .. } => Answer::Retry,
         };
         stream.reply(&Frame::new(&cluster, self.me, reply), RESPONSE)
     }
@@ -137,8 +168,14 @@ impl Network {
         if !request.permitted(peer) {
             return Ok(Answer::Rejected("access_denied".into()));
         }
+        if self.transport.players() && !self.confirm_grants(at) {
+            return Ok(Answer::Retry);
+        }
         let r = self.local()?;
-        if r.active.owner != self.me || r.active.head != at {
+        if r.active.owner != self.me
+            || r.active.head != at
+            || (self.transport.players() && r.pending())
+        {
             return Ok(Answer::Retry);
         }
         let Some((head, change)) = request.proposal() else {
@@ -148,7 +185,8 @@ impl Network {
             }
             return Ok(Answer::Done(result));
         };
-        let prior = match r.routed_retry(head, change) {
+        let policy = r.active.certificates.clone();
+        let prior = match r.routed_retry(head, change.clone()) {
             Ok(prior) => prior,
             Err(e) => return Ok(Answer::Rejected(e.to_string())),
         };
@@ -164,6 +202,9 @@ impl Network {
             }
         };
         let current = self.local()?;
+        if current.active.certificates.get(Subject::Steward) != policy.get(Subject::Steward) {
+            return Ok(Answer::Retry);
+        }
         result["local"] = self.snapshot(&current)?;
         Ok(Answer::Done(result))
     }

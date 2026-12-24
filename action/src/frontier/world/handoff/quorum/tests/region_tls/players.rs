@@ -1,5 +1,8 @@
 use super::*;
-use crate::frontier::world::handoff::quorum::roster::Grant;
+use crate::frontier::world::handoff::quorum::{
+    certificates::{Access, Credential, Subject},
+    roster::Grant,
+};
 
 fn raw(cluster: &str, head: &str, request: Value) -> Value {
     json!({"version":1,"member":"a","cluster":cluster,"build":env!("ACTION_SOURCE"),
@@ -146,6 +149,15 @@ fn a_direct_client_cannot_read_from_an_isolated_or_uncertain_owner() -> Result<(
 
 #[test]
 fn accepted_revocation_survives_owner_loss_before_any_member_learns_it() -> Result<()> {
+    recover_revocation(false)
+}
+
+#[test]
+fn certificate_revocation_survives_owner_loss_before_any_member_learns_it() -> Result<()> {
+    recover_revocation(true)
+}
+
+fn recover_revocation(certificate: bool) -> Result<()> {
     let scratch = Scratch::new();
     let [mut a, mut b, mut c] = [Member::A, Member::B, Member::C].map(|m| scratch.create(m));
     for r in [&mut a, &mut b, &mut c] {
@@ -172,7 +184,15 @@ fn accepted_revocation_survives_owner_loss_before_any_member_learns_it() -> Resu
     // replying to the steward. C still sees the old export permission.
     let (ballot, _) = a.start(&head)?;
     b.prepare(&head, ballot)?;
-    let entry = a.nominate(&head, Change::Roster(Roster::default()), Member::B)?;
+    let change = if certificate {
+        Change::Certificate(Update {
+            subject: Subject::One,
+            credential: Credential::Revoke,
+        })
+    } else {
+        Change::Roster(Roster::default())
+    };
+    let entry = a.nominate(&head, change, Member::B)?;
     let vote = Vote { ballot, entry };
     b.accept(&vote)?;
     a.accept(&vote)?;
@@ -202,10 +222,12 @@ fn accepted_revocation_survives_owner_loss_before_any_member_learns_it() -> Resu
             b.listen_at(requests, Network::client_request, || -> Result<()> {
                 let mut frame = raw(&cluster, &tip, json!({"op":"export"}));
                 frame["member"] = json!("b");
-                assert_eq!(
-                    rpc(&reader, client, Member::B, &frame)?["body"]["Rejected"],
-                    "access_denied"
-                );
+                let reply = rpc(&reader, client, Member::B, &frame);
+                if certificate {
+                    assert!(reply.is_err());
+                } else {
+                    assert_eq!(reply?["body"]["Rejected"], "access_denied");
+                }
                 Ok(())
             })?;
             let a = reopen(Member::A, "a")?;
@@ -215,6 +237,9 @@ fn accepted_revocation_survives_owner_loss_before_any_member_learns_it() -> Resu
                 assert!(!r.pending());
                 assert_eq!(r.len(), 3);
                 assert_eq!(r.active.roster, Some(Roster::default()));
+                if certificate {
+                    assert_eq!(r.active.certificates.get(Subject::One), &Access::Revoked);
+                }
                 assert_eq!(r.active.head, tip);
                 assert_eq!(r.active.tape, seed());
             }

@@ -1,5 +1,7 @@
 //! Live roster changes and individual inputs through real client processes.
 use super::*;
+#[path = "certificates.rs"]
+mod certificates;
 
 fn player(seat: u8) -> Value {
     json!({"role":"player","seat":seat,"export":false})

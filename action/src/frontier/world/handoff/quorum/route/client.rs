@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Result, Write},
     net::TcpStream,
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -27,6 +27,15 @@ pub struct RegionClient {
     observed: Option<Position>,
     switches: u64,
     transport: Transport,
+    identity: Option<PathBuf>,
+    voters: Option<PathBuf>,
+    locked: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Local {
+    Reauthenticate { slot: std::num::NonZeroU32 },
 }
 
 fn remaining(end: Instant) -> Result<Duration> {
@@ -48,14 +57,66 @@ impl RegionClient {
             observed: None,
             switches: 0,
             transport: Transport::Loopback,
+            identity: None,
+            voters: None,
+            locked: false,
         })
     }
 
     /// Require mutual TLS for discovery, dispatch and retries across all routes.
     pub fn authenticated(cluster: &str, ports: [u16; 3], identity: &Path) -> Result<Self> {
+        Self::authenticated_group(cluster, ports, identity, None)
+    }
+
+    /// With a voter directory, require that policy on every connection.
+    pub fn authenticated_group(
+        cluster: &str,
+        ports: [u16; 3],
+        identity: &Path,
+        voters: Option<&Path>,
+    ) -> Result<Self> {
         let mut client = Self::new(cluster, ports)?;
-        client.transport = Transport::load(identity, cluster, None)?;
+        client.transport = Transport::configured(identity, cluster, None, voters)?;
+        client.voters = voters.map(crate::publication::directory).transpose()?;
+        client.identity = Some(crate::publication::directory(identity)?);
         Ok(client)
+    }
+
+    /// Prove possession of another key for this subject on fresh connections.
+    /// Only local numeric subdirectories may be selected. On failure explicit
+    /// reauthentication is required before the command pipe can be used again.
+    pub fn reauthenticate(&mut self, slot: std::num::NonZeroU32) -> Result<Value> {
+        if !self.transport.players() {
+            return Err(invalid("access_denied"));
+        }
+        let base = self
+            .identity
+            .as_ref()
+            .ok_or_else(|| invalid("identity_required"))?;
+        self.locked = true;
+        let replacement = Transport::configured(
+            &base.join(slot.to_string()),
+            &self.cluster,
+            None,
+            self.voters.as_deref(),
+        )?;
+        self.transport.check_replacement(&replacement)?;
+        let mut candidate = Self {
+            cluster: self.cluster.clone(),
+            ports: self.ports,
+            last: self.last,
+            observed: self.observed.clone(),
+            switches: self.switches,
+            transport: replacement,
+            identity: self.identity.clone(),
+            voters: self.voters.clone(),
+            locked: false,
+        };
+        let mut result = candidate.send(Request::Status, BUDGET)?;
+        result["op"] = json!("reauthenticate");
+        result["slot"] = json!(slot);
+        *self = candidate;
+        Ok(result)
     }
 
     fn call(&self, member: Member, body: Call, end: Instant) -> Result<Answer> {
@@ -105,7 +166,7 @@ impl RegionClient {
             return None;
         }
         match request {
-            Request::Propose { .. } | Request::Roster { .. } => {
+            Request::Propose { .. } | Request::Roster { .. } | Request::Revoke { .. } => {
                 let chosen: Chosen = serde_json::from_value(result["chosen"].clone()).ok()?;
                 if result["applied"] != true
                     || chosen.vote.entry.change != request.proposal()?.1
@@ -161,7 +222,12 @@ impl RegionClient {
         let [b, c] = first.peers();
         let mut reports: Vec<(Member, Position)> = Vec::with_capacity(3);
         for peer in [first, b, c] {
-            let until = end.min(Instant::now() + PROBE);
+            let probe = if self.transport.players() {
+                Duration::from_secs(1)
+            } else {
+                PROBE
+            };
+            let until = end.min(Instant::now() + probe);
             let Ok(Answer::Here(view)) = self.call(peer, Call::Locate, until) else {
                 continue;
             };
@@ -180,6 +246,9 @@ impl RegionClient {
     }
 
     fn send(&mut self, request: Request, budget: Duration) -> Result<Value> {
+        if self.locked {
+            return Err(invalid("reauthentication_required"));
+        }
         if let Some((head, change)) = request.proposal()
             && (!digest(head) || change == Change::Claim)
         {
@@ -214,6 +283,9 @@ impl RegionClient {
                             "switches":self.switches, "attempts":attempts,
                             "transport":self.transport.name()
                         });
+                        if let Some(trust) = self.transport.trust_status() {
+                            result["route"]["voter_trust"] = trust;
+                        }
                         return Ok(result);
                     }
                     Ok(Answer::Rejected(reason)) => return Err(std::io::Error::other(reason)),
@@ -233,6 +305,9 @@ impl RegionClient {
     pub fn request(&mut self, bytes: &[u8]) -> Result<Value> {
         if bytes.len() > 4096 {
             return Err(invalid("command_limit"));
+        }
+        if let Ok(Local::Reauthenticate { slot }) = serde_json::from_slice(bytes) {
+            return self.reauthenticate(slot);
         }
         let request = serde_json::from_slice(bytes).map_err(|_| invalid("invalid_command"))?;
         self.send(request, BUDGET)

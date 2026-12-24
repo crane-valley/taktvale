@@ -91,6 +91,29 @@ impl Voter {
         Ok(voter)
     }
 
+    fn matches(&self, reply: &Value) -> bool {
+        reply["local"]["member"] == self.observed["member"]
+            && reply["local"]["cluster"] == self.observed["cluster"]
+            && reply["local"]["transport"] == self.observed["transport"]
+    }
+
+    // The monitor is the only writer to the child. Never consume a heartbeat
+    // as a decision or leave a late decision for the next heartbeat.
+    fn certificate(&mut self, command: &[u8]) -> Option<Value> {
+        let input = self.process.stdin.as_mut()?;
+        input.write_all(command).ok()?;
+        if !command.ends_with(b"\n") {
+            input.write_all(b"\n").ok()?;
+        }
+        let reply = self.replies.recv_timeout(TIMEOUT).ok()?;
+        if !self.matches(&reply) || !reply["ok"].is_boolean() {
+            return None;
+        }
+        self.observed = reply["local"].clone();
+        self.check = Instant::now() + HEARTBEAT;
+        Some(reply)
+    }
+
     fn healthy(&mut self) -> bool {
         if !matches!(self.process.try_wait(), Ok(None)) {
             return false;
@@ -98,12 +121,7 @@ impl Voter {
         let now = Instant::now();
         if self.waiting {
             match self.replies.try_recv() {
-                Ok(mut reply)
-                    if reply["ok"] == true
-                        && reply["local"]["member"] == self.observed["member"]
-                        && reply["local"]["cluster"] == self.observed["cluster"]
-                        && reply["local"]["transport"] == self.observed["transport"] =>
-                {
+                Ok(mut reply) if reply["ok"] == true && self.matches(&reply) => {
                     self.observed = reply["local"].take();
                     self.waiting = false;
                     self.check = now + HEARTBEAT;
@@ -151,13 +169,25 @@ fn running(voter: &Voter, generation: u64) -> Value {
     let mut status = json!({"phase":"running","generation":generation,"pid":voter.process.id(),
         "observed":{"head":local["head"],"slots":local["slots"],"owner":local["owner"],
             "monitor":local["monitor"],"transport":local["transport"]}});
+    if let Some(trust) = local.get("voter_trust") {
+        status["observed"]["voter_trust"] = trust.clone();
+    }
     if let Some(profile) = local.get("profile") {
         status["observed"]["profile"] = profile.clone();
+        status["observed"]["certificates"] = local["certificates"].clone();
     }
     status
 }
 
+struct Request {
+    generation: u64,
+    deadline: Instant,
+    bytes: Vec<u8>,
+    result: mpsc::SyncSender<Value>,
+}
+
 struct Watch<'a> {
+    requests: Receiver<Request>,
     command: Command,
     member: &'a str,
     cluster: &'a str,
@@ -181,7 +211,18 @@ impl Watch<'_> {
                     if !server.healthy() {
                         break;
                     }
-                    if pending && !server.waiting {
+                    if !server.waiting
+                        && let Ok(request) = self.requests.try_recv()
+                    {
+                        if request.generation != generation || Instant::now() >= request.deadline {
+                            continue;
+                        }
+                        let Some(reply) = server.certificate(&request.bytes) else {
+                            break;
+                        };
+                        *self.state.lock().unwrap() = running(&server, generation);
+                        let _ = request.result.try_send(reply);
+                    } else if pending && !server.waiting {
                         *self.state.lock().unwrap() = running(&server, generation);
                     }
                 }
@@ -211,18 +252,51 @@ impl Watch<'_> {
     }
 }
 
-fn control(state: &Mutex<Value>, member: &str, port: u16) -> Result<Value> {
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Control {
+    Status {},
+    Certificate {
+        #[serde(rename = "head")]
+        _head: String,
+        #[serde(rename = "update")]
+        _update: serde::de::IgnoredAny,
+    },
+}
+
+fn forward(sender: &mpsc::SyncSender<Request>, status: &Value, bytes: Vec<u8>) -> Value {
+    if status["phase"] != "running" || status["observed"]["profile"] != "players" {
+        return json!({"ok":false,"version":1,"message":"certificate_control_unavailable"});
+    }
+    let (result, receiver) = mpsc::sync_channel(1);
+    let request = Request {
+        generation: status["generation"].as_u64().unwrap_or_default(),
+        deadline: Instant::now() + TIMEOUT,
+        bytes,
+        result,
+    };
+    if sender.try_send(request).is_err() {
+        return json!({"ok":false,"version":1,"message":"certificate_control_unavailable"});
+    }
+    receiver
+        .recv_timeout(TIMEOUT * 2)
+        .unwrap_or_else(|_| json!({"ok":false,"version":1,"message":"uncertain_vote"}))
+}
+
+fn control(
+    state: &Mutex<Value>,
+    member: &str,
+    port: u16,
+    sender: mpsc::SyncSender<Request>,
+) -> Result<Value> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let mut op = "ready";
+    let snapshot = |op: &str| {
+        json!({"ok":true,"version":1,"op":op,"member":member,
+            "client_port":port,"voter":state.lock().unwrap().clone()})
+    };
+    let mut response = snapshot("ready");
     loop {
-        let status = state.lock().unwrap().clone();
-        let response = if op == "invalid" {
-            json!({"ok":false,"version":1,"message":"invalid_command"})
-        } else {
-            json!({"ok":true,"version":1,"op":op,"member":member,
-                "client_port":port,"voter":status})
-        };
         writeln!(output, "{response}")?;
         output.flush()?;
         let mut bytes = vec![];
@@ -232,10 +306,13 @@ fn control(state: &Mutex<Value>, member: &str, port: u16) -> Result<Value> {
         if bytes.len() > 4096 {
             return Err("command_limit".into());
         }
-        op = if serde_json::from_slice::<Value>(&bytes).ok() == Some(json!({"op":"status"})) {
-            "status"
-        } else {
-            "invalid"
+        response = match serde_json::from_slice(&bytes) {
+            Ok(Control::Status {}) => snapshot("status"),
+            Ok(Control::Certificate { .. }) => {
+                let status = state.lock().unwrap().clone();
+                forward(&sender, &status, bytes)
+            }
+            Err(_) => json!({"ok":false,"version":1,"message":"invalid_command"}),
         };
     }
 }
@@ -249,11 +326,15 @@ pub(super) fn run(
     cluster: &str,
     options: &[String],
 ) -> Result<Value> {
-    let (options, tls) = super::split_tls(options);
+    let (options, tls, voters) = super::split_tls(options);
     let ms = match options {
         [] => 500,
         [flag, n] if flag == "--restart-ms" => n.parse::<u64>()?,
-        _ => return Err("Expected [--restart-ms MS] [--tls IDENTITY_DIR]".into()),
+        _ => {
+            return Err(
+                "Expected [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]]".into(),
+            );
+        }
     };
     if !(250..=30000).contains(&ms) {
         return Err("Expected a delay of 250 to 30000 ms".into());
@@ -272,6 +353,9 @@ pub(super) fn run(
     if let Some(dir) = tls {
         command.arg("--tls").arg(dir);
     }
+    if let Some(trust) = voters {
+        command.arg("--voters").arg(trust);
+    }
     let transport = if tls.is_some() {
         "mtls-1.3"
     } else {
@@ -279,8 +363,10 @@ pub(super) fn run(
     };
     let voter = Voter::start(&mut command, member, cluster, transport)?;
     let state = Mutex::new(running(&voter, 1));
+    let (sender, requests) = mpsc::sync_channel(1);
     let mut watch = Watch {
         command,
+        requests,
         member,
         cluster,
         transport,
@@ -290,6 +376,6 @@ pub(super) fn run(
     thread::scope(|scope| {
         let (_lifetime, stop) = mpsc::channel();
         scope.spawn(move || watch.supervise(voter, stop));
-        control(&state, member, port)
+        control(&state, member, port, sender)
     })
 }

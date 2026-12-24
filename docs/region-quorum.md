@@ -110,8 +110,10 @@ commands above keep manual recovery. Use the same build on every member.
 Peer probes and conditional prepare messages use the same version 1
 voter files in plaintext mode. [Enabling TLS](region-transport.md#upgrade-rotate-and-recover)
 upgrades the local voter record to version 2 for controllers or
-version 3 for [individual players](region-players.md). A roster change
-consumes a decision without advancing the game. The world format is
+version 3 for [individual players](region-players.md). Enabling
+[managed voter trust](region-certificates.md#rotate-a-server-during-play)
+requires version 4. A roster or client certificate change consumes a
+decision without advancing the game. The world format is
 unchanged. No failure timer or network observation enters a checkpoint.
 
 Each member checks both configured routes in the background, including

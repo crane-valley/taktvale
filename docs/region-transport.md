@@ -99,9 +99,13 @@ from copies of live voting state.
   **before binding**. Even a later port conflict
   leaves this change in place. The version and record checksum domain
   change. The game, log, outstanding vote, cluster and replay hashes stay
-  intact. Credentials and TLS state never enter the record.
-* A version 2 voter refuses launch without `--tls`. Version 3 requires
-  a player-profile voter even after a restart. `player_profile_required`
+  intact. Public client approvals can appear in the log. Secret keys
+  and TLS session state never enter the record.
+* A version 2 voter refuses launch without `--tls`. Versions 3 and 4 require
+  a player-profile voter even after a restart. Version 4 also requires
+  [managed voter trust](region-certificates.md#rotate-a-server-during-play).
+  A missing `--voters` option yields `voter_trust_required`.
+  `player_profile_required`
   means the process tried to use plaintext or a controller-profile voter
   for a version 3 record. A binary built without the feature rejects
   provisioning and requests for TLS. The original commands without
@@ -117,13 +121,16 @@ from copies of live voting state.
   child. Restore the correct identity and original record before
   restarting a halted watch.
 * Certificates expire 90 days after issuance. Keep system clocks correct.
-  Before expiry or after any key compromise, stop all participants,
-  provision a fresh set in a **different** directory for the same
-  cluster and profile. Include `--players` for player groups. Securely
-  redistribute the identities and update every launch path. Retire the
-  old set. This sample has no live rotation, external trust store or
-  online certificate revocation. Player grants can be disabled during
-  play. A compromised voter or altered voting state requires a separate
+  Player groups can [renew, revoke and reauthenticate](region-certificates.md)
+  without stopping the game. Configure `--voters` before play to rotate
+  voter keys as well. Retain all current trust files and approved key
+  slots when recovering. Changing the original issuer does not undo
+  individual revocations or restore earlier grants.
+  Controller groups still require an offline rotation. Stop all
+  participants, provision a fresh set for the same cluster in a different
+  directory, distribute the identities privately, update every launch
+  path and retire the old set. A compromised voter or altered voting
+  state requires a separate
   recovery decision.
 
 ## Trust and transport choices

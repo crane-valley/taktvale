@@ -1,106 +1,191 @@
 //! TLS 1.3 with a private trust root, mandatory client authentication and
 //! separate application protocols for voting and input.
-use super::{Channel, Endpoint, Member, Peer, Result, Socket, Wire, identity, invalid};
+mod authorization;
+use super::{
+    super::certificates::{Public, bytes},
+    voters::Epoch,
+};
+use super::{
+    Certificates, Channel, Endpoint, Member, Peer, Result, Socket, Wire, identity, invalid,
+};
+use authorization::{Listeners, listener, roots, verifier};
+#[cfg(test)]
+use rustls::RootCertStore;
 use rustls::{
-    ClientConfig, ClientConnection, CommonState, RootCertStore, ServerConfig, ServerConnection,
-    StreamOwned,
+    ClientConfig, ClientConnection, CommonState, ServerConnection, StreamOwned,
     client::{Resumption, verify_server_cert_signed_by_trust_anchor},
     crypto::aws_lc_rs,
-    pki_types::UnixTime,
-    server::{NoServerSessionStorage, ParsedCertificate, WebPkiClientVerifier},
+    pki_types::{CertificateDer, UnixTime},
+    server::ParsedCertificate,
     sign::SingleCertAndKey,
     version::TLS13,
 };
 use std::{path::Path, sync::Arc};
 
 impl Endpoint {
-    fn protocol(self) -> &'static [u8] {
-        match self {
-            Self::Voter => b"taktvale-voter/1",
-            Self::Client => b"taktvale-input/1",
+    fn protocol(self, managed: bool) -> &'static [u8] {
+        match (self, managed) {
+            (Self::Voter, false) => b"taktvale-voter/1",
+            (Self::Client, false) => b"taktvale-input/1",
+            (Self::Voter, true) => b"taktvale-voter/2",
+            (Self::Client, true) => b"taktvale-input/2",
         }
     }
 }
 
+fn check_voter(
+    leaf: &CertificateDer<'_>,
+    store: &rustls::RootCertStore,
+    now: UnixTime,
+) -> Result<()> {
+    let parsed = ParsedCertificate::try_from(leaf).map_err(|_| invalid("invalid_identity"))?;
+    verify_server_cert_signed_by_trust_anchor(
+        &parsed,
+        store,
+        &[],
+        now,
+        aws_lc_rs::default_provider()
+            .signature_verification_algorithms
+            .all,
+    )
+    .map_err(|_| invalid("invalid_voter_certificate"))
+}
+
+pub(super) fn validate_issued_voter(cluster: &str, member: Member, pair: &Public) -> Result<()> {
+    let names = identity::Names::new(cluster)?;
+    let root = CertificateDer::from(bytes(&pair.issuer)?);
+    let leaf = CertificateDer::from(bytes(&pair.leaf)?);
+    let now = UnixTime::now();
+    let store = roots(root)?;
+    check_voter(&leaf, &store, now)?;
+    verifier(store)?
+        .verify_client_cert(&leaf, &[], now)
+        .map_err(|_| invalid("invalid_region_certificate"))?;
+    if names.role(&leaf)? != (Peer::PlayerVoter(member), true) {
+        return Err(invalid("wrong_voter_certificate"));
+    }
+    Ok(())
+}
+
+fn connector(
+    root: CertificateDer<'_>,
+    key: Arc<SingleCertAndKey>,
+    endpoint: Endpoint,
+    managed: bool,
+) -> Result<Arc<ClientConfig>> {
+    let mut client = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        .with_protocol_versions(&[&TLS13])
+        .map_err(|_| invalid("tls_configuration"))?
+        .with_root_certificates(roots(root)?)
+        .with_client_cert_resolver(key);
+    client.resumption = Resumption::disabled();
+    client.enable_early_data = false;
+    // The configured name is still checked. It need not disclose the cluster in SNI.
+    client.enable_sni = false;
+    client.alpn_protocols = vec![endpoint.protocol(managed).to_vec()];
+    Ok(Arc::new(client))
+}
+
 pub(in super::super) struct Tls {
+    epoch: Option<Arc<Epoch>>,
+    alternatives: [Option<Arc<ClientConfig>>; 3],
     names: identity::Names,
     pub(super) local: Peer,
     connector: Arc<ClientConfig>,
-    listeners: Option<[Arc<ServerConfig>; 2]>,
+    pub(super) renewed: bool,
+    pub(super) voters: CertificateDer<'static>,
+    listeners: Option<Listeners>,
 }
 
 impl Tls {
     pub(super) fn load(dir: &Path, cluster: &str, member: Option<Member>) -> Result<Self> {
+        Self::build(dir, cluster, member, None)
+    }
+
+    pub(super) fn build(
+        dir: &Path,
+        cluster: &str,
+        member: Option<Member>,
+        epoch: Option<Arc<Epoch>>,
+    ) -> Result<Self> {
         let names = identity::Names::new(cluster)?;
         let (root, cert) = identity::read(dir)?;
-        let provider = Arc::new(aws_lc_rs::default_provider());
-        let mut roots = RootCertStore::empty();
-        roots
-            .add(root)
-            .map_err(|_| invalid("invalid_region_root"))?;
-        let roots = Arc::new(roots);
-        let verifier = WebPkiClientVerifier::builder_with_provider(roots.clone(), provider.clone())
-            .build()
-            .map_err(|_| invalid("invalid_region_root"))?;
+        let local_roots = roots(root.clone())?;
         let leaf = &cert.cert[0];
         let now = UnixTime::now();
-        verifier
+        verifier(local_roots.clone())?
             .verify_client_cert(leaf, &[], now)
             .map_err(|_| invalid("invalid_region_certificate"))?;
-        let local = names.role(leaf)?;
+        let (local, renewed) = names.role(leaf)?;
         if local.member() != member {
             return Err(invalid("wrong_region_role"));
         }
-        if member.is_some() {
-            let parsed =
-                ParsedCertificate::try_from(leaf).map_err(|_| invalid("invalid_identity"))?;
-            verify_server_cert_signed_by_trust_anchor(
-                &parsed,
-                &roots,
-                &[],
-                now,
-                provider.signature_verification_algorithms.all,
-            )
-            .map_err(|_| invalid("invalid_voter_certificate"))?;
+        if let Some(id) = member {
+            check_voter(leaf, &local_roots, now)?;
+            if let Some(epoch) = &epoch {
+                epoch.trust.check(id, renewed, leaf)?;
+            } else if renewed {
+                return Err(invalid("voter_trust_required"));
+            }
         }
-
-        let key = Arc::new(SingleCertAndKey::from(cert));
-        let mut client = ClientConfig::builder_with_provider(provider.clone())
-            .with_protocol_versions(&[&TLS13])
-            .map_err(|_| invalid("tls_configuration"))?
-            .with_root_certificates(roots)
-            .with_client_cert_resolver(key.clone());
-        client.resumption = Resumption::disabled();
-        client.enable_early_data = false;
-        // The configured name is still checked. It need not disclose the cluster in SNI.
-        client.enable_sni = false;
+        let voters = if renewed {
+            identity::voters(dir)?
+        } else {
+            root
+        };
         let endpoint = if member.is_some() {
             Endpoint::Voter
         } else {
             Endpoint::Client
         };
-        client.alpn_protocols = vec![endpoint.protocol().to_vec()];
+        let key = Arc::new(SingleCertAndKey::from(cert));
+        let client = connector(voters.clone(), key.clone(), endpoint, epoch.is_some())?;
+        let mut alternatives = std::array::from_fn(|_| None);
+        let mut peers = roots(voters.clone())?;
+        if let Some(epoch) = &epoch {
+            if !local.players() || !epoch.trust.matches(cluster, &voters) {
+                return Err(invalid("wrong_voter_trust"));
+            }
+            for id in [Member::A, Member::B, Member::C] {
+                if let Some(issuer) = epoch.trust.issuer(id)? {
+                    alternatives[id as usize] =
+                        Some(connector(issuer.clone(), key.clone(), endpoint, true)?);
+                    peers
+                        .add(issuer)
+                        .map_err(|_| invalid("invalid_region_root"))?;
+                }
+            }
+        }
         let listeners = if member.is_some() {
-            let mut server = ServerConfig::builder_with_provider(provider)
-                .with_protocol_versions(&[&TLS13])
-                .map_err(|_| invalid("tls_configuration"))?
-                .with_client_cert_verifier(verifier)
-                .with_cert_resolver(key);
-            server.send_tls13_tickets = 0;
-            server.session_storage = Arc::new(NoServerSessionStorage {});
-            server.max_early_data_size = 0;
-            Some([Endpoint::Voter, Endpoint::Client].map(|role| {
-                let mut config = server.clone();
-                config.alpn_protocols = vec![role.protocol().to_vec()];
-                Arc::new(config)
-            }))
+            let original = verifier(roots(voters.clone())?)?;
+            Some(Listeners {
+                voter: listener(
+                    verifier(peers)?,
+                    key.clone(),
+                    Endpoint::Voter,
+                    epoch.is_some(),
+                )?,
+                client: listener(
+                    original.clone(),
+                    key.clone(),
+                    Endpoint::Client,
+                    epoch.is_some(),
+                )?,
+                key,
+                original,
+                cache: Default::default(),
+            })
         } else {
             None
         };
         Ok(Self {
             names,
             local,
-            connector: Arc::new(client),
+            renewed,
+            voters,
+            epoch,
+            alternatives,
+            connector: client,
             listeners,
         })
     }
@@ -109,57 +194,97 @@ impl Tls {
         self.local.players()
     }
 
-    fn authenticate(&self, conn: &CommonState, endpoint: Endpoint) -> Result<Peer> {
-        if conn.is_handshaking() || conn.alpn_protocol() != Some(endpoint.protocol()) {
+    fn authenticate<'a>(
+        &self,
+        conn: &'a CommonState,
+        endpoint: Endpoint,
+    ) -> Result<(Peer, bool, &'a CertificateDer<'a>)> {
+        if conn.is_handshaking()
+            || conn.alpn_protocol() != Some(endpoint.protocol(self.epoch.is_some()))
+        {
             return Err(invalid("wrong_region_protocol"));
         }
         let leaf = conn
             .peer_certificates()
             .and_then(|chain| chain.first())
             .ok_or_else(|| invalid("missing_region_certificate"))?;
-        let peer = self.names.role(leaf)?;
+        let (peer, renewed) = self.names.role(leaf)?;
         if peer.players() != self.players() {
             return Err(invalid("wrong_region_profile"));
         }
-        Ok(peer)
+        Ok((peer, renewed, leaf))
     }
 
     pub(super) fn connect(&self, mut socket: Socket, target: Member) -> Result<Channel> {
-        let mut conn = ClientConnection::new(
-            self.connector.clone(),
-            self.names.voter(target, self.players()),
-        )
-        .map_err(|_| invalid("invalid_region_route"))?;
+        let expected = match &self.epoch {
+            Some(epoch) if epoch.trust.replacement(target)? => self.names.replacement(target),
+            _ => self.names.voter(target, self.players()),
+        };
+        let config = self.alternatives[target as usize]
+            .as_ref()
+            .unwrap_or(&self.connector);
+        let mut conn = ClientConnection::new(config.clone(), expected)
+            .map_err(|_| invalid("invalid_region_route"))?;
         conn.complete_io(&mut socket)?;
         let role = if self.listeners.is_some() {
             Endpoint::Voter
         } else {
             Endpoint::Client
         };
-        let peer = self.authenticate(&conn, role)?;
+        let (peer, renewed, leaf) = self.authenticate(&conn, role)?;
+        if let Some(epoch) = &self.epoch {
+            epoch.trust.check(target, renewed, leaf)?;
+        }
         if peer.member() != Some(target) {
             return Err(invalid("wrong_voter_certificate"));
         }
-        Ok(Channel::new(StreamOwned::new(conn, socket), peer))
+        let mut channel = Channel::new(StreamOwned::new(conn, socket), peer);
+        channel.epoch = self.epoch.clone();
+        Ok(channel)
     }
 
-    pub(super) fn accept(&self, mut socket: Socket, endpoint: Endpoint) -> Result<Channel> {
-        let [voter, client] = self
+    pub(super) fn accept(&self, socket: Socket, endpoint: Endpoint) -> Result<Channel> {
+        self.accept_with(socket, endpoint, None)
+    }
+
+    pub(super) fn accept_with(
+        &self,
+        mut socket: Socket,
+        endpoint: Endpoint,
+        policy: Option<&Arc<Certificates>>,
+    ) -> Result<Channel> {
+        let listeners = self
             .listeners
             .as_ref()
             .ok_or_else(|| invalid("voter_required"))?;
-        let config = match endpoint {
-            Endpoint::Voter => voter,
-            Endpoint::Client => client,
+        let config = match (endpoint, policy) {
+            (Endpoint::Voter, _) => listeners.voter.clone(),
+            (Endpoint::Client, Some(current)) => self.client_listener(listeners, current)?,
+            (Endpoint::Client, None) => listeners.client.clone(),
         };
-        let mut conn = ServerConnection::new(config.clone())
-            .map_err(|_| invalid("invalid_region_listener"))?;
+        let mut conn =
+            ServerConnection::new(config).map_err(|_| invalid("invalid_region_listener"))?;
         conn.complete_io(&mut socket)?;
-        let peer = self.authenticate(&conn, endpoint)?;
+        let (peer, renewed, leaf) = self.authenticate(&conn, endpoint)?;
         if peer.member().is_some() != (endpoint == Endpoint::Voter) {
             return Err(invalid("wrong_region_role"));
         }
-        Ok(Channel::new(StreamOwned::new(conn, socket), peer))
+        if let (Some(epoch), Some(id)) = (&self.epoch, peer.member()) {
+            epoch.trust.check(id, renewed, leaf)?;
+            if !renewed {
+                listeners
+                    .original
+                    .verify_client_cert(leaf, &[], UnixTime::now())
+                    .map_err(|_| invalid("wrong_voter_certificate"))?;
+            }
+        } else if let Some(current) = policy {
+            listeners.authorize(current, peer, renewed, leaf)?;
+        } else if renewed {
+            return Err(invalid("certificate_inactive"));
+        }
+        let mut channel = Channel::new(StreamOwned::new(conn, socket), peer);
+        channel.epoch = self.epoch.clone();
+        Ok(channel)
     }
 }
 
@@ -268,7 +393,7 @@ mod region_tls {
                 .with_root_certificates(roots)
                 .with_no_client_auth();
         for role in [Endpoint::Voter, Endpoint::Client] {
-            anonymous.alpn_protocols = vec![role.protocol().to_vec()];
+            anonymous.alpn_protocols = vec![role.protocol(false).to_vec()];
             rejected(&server, &anonymous, role);
         }
     }

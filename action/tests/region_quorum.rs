@@ -65,6 +65,7 @@ struct Fleet {
     servers: [Option<Server>; 3],
     automatic: bool,
     tls: bool,
+    managed: bool,
 }
 
 fn listeners() -> [TcpListener; 3] {
@@ -112,6 +113,7 @@ impl Fleet {
             servers: [None, None, None],
             automatic,
             tls: false,
+            managed: false,
         };
         fs::write(
             fleet.dir.join("seed.json"),
@@ -142,7 +144,11 @@ impl Fleet {
 
     fn identity(&self, name: &str) -> Vec<String> {
         if self.tls {
-            vec!["--tls".into(), format!("identities/{name}")]
+            let mut args = vec!["--tls".into(), format!("identities/{name}")];
+            if self.managed {
+                args.extend(["--voters".into(), "trust".into()]);
+            }
+            args
         } else {
             vec![]
         }

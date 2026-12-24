@@ -383,7 +383,7 @@ fn an_interrupted_step_precedes_the_claim_when_the_owner_stays_down() {
             check(&c)?;
             a.listen(a_in, || {
                 check(&a)?;
-                let retry = a.propose(&input.parent, input.change)?;
+                let retry = a.propose(&input.parent, input.change.clone())?;
                 assert_eq!(retry["outcome"], "duplicate");
                 assert_eq!(retry["head"], input.head());
                 assert_ne!(retry["head"], a.local()?.active.head);
