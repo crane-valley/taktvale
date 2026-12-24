@@ -7,7 +7,7 @@ pub const EXAMPLE: &str = include_str!("../../examples/hearthstead.json");
 pub const MAX_STEPS: usize = 256;
 pub const MAX_NAME: usize = 32;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Brief {
     version: u16,
@@ -22,14 +22,14 @@ fn base_map() -> Map {
         .map
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Target {
     Seat(Id),
     Store(String),
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     Stock {

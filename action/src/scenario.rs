@@ -5,6 +5,7 @@ pub mod crossing;
 pub mod frontier;
 pub mod hunt;
 pub mod playtest;
+pub mod project;
 pub mod reduce;
 pub mod room3;
 pub mod session;
@@ -29,6 +30,8 @@ pub struct Fault {
     location: Option<(usize, usize)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<Box<Value>>,
 }
 
 impl Fault {
@@ -54,6 +57,7 @@ impl Fault {
             field: None,
             location: None,
             max_bytes: None,
+            detail: None,
         }
     }
 }
@@ -121,6 +125,30 @@ pub struct Scenario {
     goals: Vec<Goal>,
 }
 
+fn change(a: &Value, b: &Value, path: &mut String) -> Value {
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) if x.keys().eq(y.keys()) => {
+            for (k, v) in x {
+                if v != &y[k] {
+                    path.push('/');
+                    path.push_str(k);
+                    return change(v, &y[k], path);
+                }
+            }
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            for i in 0..x.len().max(y.len()) {
+                if x.get(i) != y.get(i) {
+                    path.push('/');
+                    path.push_str(&i.to_string());
+                    return change(&a[i], &b[i], path);
+                }
+            }
+        }
+        _ => {}
+    }
+    json!({"path":path,"expected":a,"observed":b})
+}
 pub fn decode<T: serde::de::DeserializeOwned + Serialize>(
     bytes: &[u8],
     code: &'static str,

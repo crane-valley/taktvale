@@ -5,7 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 default-run = "taktvale"
-include = ["src/**", "tests/**", "examples/*.json", "*.schema.json", "build.rs", "Cargo.lock", "Cargo.toml"]
+include = ["src/**", "tests/**", "examples/*.json", "examples/trial_client.rs", "examples/trial_client/**", "*.schema.json", "build.rs", "Cargo.lock", "Cargo.toml"]
 
 [[bin]]
 name = "taktvale"

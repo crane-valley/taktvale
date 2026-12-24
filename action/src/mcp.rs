@@ -1,7 +1,5 @@
 //! Local, sequential MCP over newline-delimited JSON-RPC. No client-selected paths.
-mod message;
-
-use crate::{Access, Fault, artifact, commands, response};
+use crate::{Access, Fault, artifact, commands::Catalog, message, response};
 use serde_json::{Map, Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
@@ -40,6 +38,7 @@ enum Phase {
 
 struct Session {
     phase: Phase,
+    catalog: Catalog,
     access: Access,
     snapshot: Option<Snapshot>,
 }
@@ -47,15 +46,35 @@ struct Session {
 type RpcError = (i32, &'static str);
 const PARAMS: RpcError = (-32602, "Invalid params");
 
-fn tools() -> Value {
-    let mut items = commands::tools();
-    items.push(json!({
+fn tools(catalog: Catalog, params: &Map<String, Value>) -> Result<Value, RpcError> {
+    let mut items = catalog.tools();
+    let page = json!({
         "name":"taktvale_page","description":"Fetch the next JSON fragment of the last large result by revision and next_offset. Concatenate page.json in order before parsing.",
         "inputSchema":{"type":"object","properties":{"revision":{"type":"string"},"offset":{"type":"integer","minimum":0}},
             "required":["revision","offset"],"additionalProperties":false},
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
-    }));
-    json!({"tools":items})
+    });
+    if catalog == Catalog::Standard {
+        items.push(page);
+        return if params.is_empty() {
+            Ok(json!({"tools":items}))
+        } else {
+            Err(PARAMS)
+        };
+    }
+    // Bind the continuation to this ordered catalog. Result pages have their own revision.
+    items.insert(0, page);
+    let cursor = artifact::digest(&serde_json::to_vec(&items).unwrap());
+    let rest = items.split_off(2);
+    if params.is_empty() {
+        Ok(json!({"tools":items,"nextCursor":cursor}))
+    } else if params.len() == 1
+        && params.get("cursor").and_then(Value::as_str) == Some(cursor.as_str())
+    {
+        Ok(json!({"tools":rest}))
+    } else {
+        Err(PARAMS)
+    }
 }
 
 impl Session {
@@ -98,7 +117,7 @@ impl Session {
             self.page(&args)
                 .unwrap_or_else(|fault| response(Err(fault)).1)
         } else {
-            let command = commands::find(&name).ok_or((-32602, "Unknown tool"))?;
+            let command = self.catalog.find(&name).ok_or((-32602, "Unknown tool"))?;
             let (_, data) = response(command.call(args, &self.access));
             let document = data.to_string();
             if document.len() > PAGE_BYTES {
@@ -141,15 +160,17 @@ impl Session {
             return Ok(json!({
                 "protocolVersion":VERSION,"capabilities":{"tools":{}},
                 "serverInfo":{"name":"taktvale","version":env!("CARGO_PKG_VERSION")},
-                "instructions":"Use taktvale_schema for limits. Read large results with taktvale_page before another large call. Writes require host approval of the exact ID at startup."
+                "instructions":match self.catalog {
+                    Catalog::Standard => "Use taktvale_schema for limits. Read large results with taktvale_page before another large call. Writes require host approval of the exact ID at startup.",
+                    Catalog::Projects => "Follow tools/list nextCursor for project inspection. Use inline sources only. Read large results with taktvale_page.",
+                }
             }));
         }
         if !matches!(self.phase, Phase::Ready) {
             return Err((-32002, "Not initialized"));
         }
         match method {
-            "tools/list" if params.is_empty() => Ok(tools()),
-            "tools/list" => Err(PARAMS),
+            "tools/list" => tools(self.catalog, &params),
             "tools/call" => self.call(params),
             _ => Err((-32601, "Method not found")),
         }
@@ -228,28 +249,33 @@ fn error(id: Value, (code, message): RpcError) -> Value {
 }
 
 pub fn serve(args: &[String]) -> ExitCode {
-    let access = match args {
-        [] => Access::ReadOnly,
+    let (catalog, access) = match args {
+        [] => (Catalog::Standard, Access::ReadOnly),
+        [flag] if flag == "--projects" => (Catalog::Projects, Access::ReadOnly),
         [flag, id]
             if artifact::valid_id(id)
                 && matches!(flag.as_str(), "--allow-save" | "--allow-apply") =>
         {
-            Access::Approved {
-                operation: if flag == "--allow-save" {
-                    "save"
-                } else {
-                    "apply"
+            (
+                Catalog::Standard,
+                Access::Approved {
+                    operation: if flag == "--allow-save" {
+                        "save"
+                    } else {
+                        "apply"
+                    },
+                    id: id.clone(),
                 },
-                id: id.clone(),
-            }
+            )
         }
         _ => {
-            eprintln!("Usage: taktvale mcp [--allow-save ID | --allow-apply ID]");
+            eprintln!("Usage: taktvale mcp [--projects | --allow-save ID | --allow-apply ID]");
             return ExitCode::from(2);
         }
     };
     let mut server = Session {
         phase: Phase::New,
+        catalog,
         access,
         snapshot: None,
     };

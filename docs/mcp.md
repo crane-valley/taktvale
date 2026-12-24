@@ -10,6 +10,12 @@ Build the [Rust action CLI](action.md#run-and-inspect). Configure your MCP host 
 
 The process needs no model account, network listener or project configuration file. Keep this interface out of player builds and servers. The host controls the executable, working directory and startup arguments. Protect those settings from agent edits. As with the CLI, use a trusted directory with cooperating writers.
 
+For one read-only workflow across Emberford and Alder Reach, launch with
+`["mcp", "--projects"]`. Follow `nextCursor` on `tools/list` to discover
+[project check and inspect](project-operations.md#local-mcp). This mode
+accepts inline inputs only and rejects write grants. The catalog below
+describes the default `mcp` session.
+
 ## First playtest
 
 1. Call `taktvale_playtest` with `{}`. Check for `status: "ok"` and read the returned scenario and trace. Crossfire starts with empty player inputs for this operation.

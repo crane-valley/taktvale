@@ -79,6 +79,7 @@ impl Field {
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
                  "properties":{"expected":{"$ref":"#/$defs/mission"},"observed":{"$ref":"#/$defs/mission"}}})
             }
+            Document("request") => scenario::project::request_schema(root),
             Document("world") => scenario::wilds::schema(),
             Document("query") => scenario::wilds::query_schema(),
             Document("camp_brief") => scenario::camp::brief_schema(),
@@ -652,26 +653,60 @@ const COMMANDS: &[Command] = &[
     ),
 ];
 
+const PROJECTS: &[Command] = &[
+    command(
+        "project check",
+        "Replay a sample, brief, Emberford mission, save or world_save, or Alder Reach plan. Compare optional expected against observed. Inline data only. No writes.",
+        &[Document("request")],
+        &[],
+    ),
+    command(
+        "project inspect",
+        "Inspect a boundary after N inputs, including zero. Compare optional expected through that boundary. Alder Reach accepts up to 2048 inputs. No files or writes.",
+        &[
+            Number("boundary", 0, scenario::project::MAX_BOUNDARY),
+            Document("request"),
+        ],
+        &[],
+    ),
+];
+
 pub fn operations() -> Vec<&'static str> {
     let mut names: Vec<_> = COMMANDS
         .iter()
         .map(|c| c.path.split(' ').next().unwrap())
         .collect();
     names.dedup();
+    names.push("project");
     names
 }
 
-pub fn find(name: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|c| c.name() == name)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Catalog {
+    Standard,
+    Projects,
 }
 
-pub fn tools() -> Vec<Value> {
-    COMMANDS.iter().map(Command::tool).collect()
+impl Catalog {
+    fn commands(self) -> &'static [Command] {
+        match self {
+            Self::Standard => COMMANDS,
+            Self::Projects => PROJECTS,
+        }
+    }
+
+    pub fn find(self, name: &str) -> Option<&'static Command> {
+        self.commands().iter().find(|c| c.name() == name)
+    }
+
+    pub fn tools(self) -> Vec<Value> {
+        self.commands().iter().map(Command::tool).collect()
+    }
 }
 
 // Each tool is a separate JSON Schema document. A mission can also
 // appear under an existing local definition, for example in a comparison.
-fn share_weapons(schema: &mut Value) {
+pub(crate) fn share_weapons(schema: &mut Value) {
     fn visit(node: &mut Value, definition: &mut Option<Value>) {
         if let Some(pair) = node.pointer_mut("/properties/weapons/properties")
             && let Some(light) = pair.get("light")

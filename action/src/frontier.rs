@@ -327,6 +327,14 @@ impl Game {
     pub fn trace(&self) -> String {
         format!("{:x}", self.transcript.clone().finalize())
     }
+    /// Compare the state digest inputs without serializing both parties and all herds.
+    /// Source identity and the input history are reported separately.
+    pub fn same_replay_state(&self, other: &Self) -> bool {
+        self.state() == other.state()
+            && self.hunt().state() == other.hunt().state()
+            && self.wildlife().same_replay_state(other.wildlife())
+    }
+
     pub fn digest(&self) -> String {
         let mut hash = Sha256::new();
         hash.update(b"taktvale-frontier-state-1");
