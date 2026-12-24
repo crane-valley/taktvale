@@ -63,10 +63,15 @@ For a single native shot, give the command a fresh destination.
 
     .\taktvale-3d.exe --effects fire.json creek --backend native --scene scene.json --size 2160 shot fir-creek.tvf crossing new-shot
 
-Record and repeat a short sequence with wind tracking in PowerShell.
+For an exact pixel check, record and repeat a short sequence with wind
+tracking in PowerShell. Both commands use split particle blending.
+Recapture older standard references. Any changed pixel fails the retake
+and leaves the comparison in walk-repeat/retake.json.
 
-    .\taktvale-3d.exe --effects fire.json creek --scene scene.json --temporal wind --size 1080 clip fir-creek.tvf walk 295 24 1 walk-detail
-    .\taktvale-3d.exe creek retake fir-creek.tvf walk-detail walk-repeat
+    .\taktvale-3d.exe --effects fire.json creek --exact --scene scene.json --temporal wind --size 1080 clip fir-creek.tvf walk 295 24 1 walk-detail
+    if ($LASTEXITCODE) { throw 'Reference capture failed' }
+    .\taktvale-3d.exe creek --exact retake fir-creek.tvf walk-detail walk-repeat
+    if ($LASTEXITCODE) { throw 'Exact retake failed' }
 
 Edit scene.json for the forest, cameras and lighting, fire.json
 for the campfire effects, and display.json for the FPS limit.

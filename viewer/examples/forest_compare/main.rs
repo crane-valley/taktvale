@@ -1,3 +1,5 @@
+#[path = "../../src/expedition/creek/exact.rs"]
+mod exact;
 mod experiment;
 mod gallery;
 mod images;
@@ -17,10 +19,25 @@ use std::{
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let comparison = match args.as_slice() {
+    let (exact, args) = match args.as_slice() {
+        [flag, rest @ ..] if flag == "--exact" => {
+            ensure!(
+                rest.first()
+                    .is_some_and(|op| op == "images" || op == "pack-images"),
+                "Use --exact with images or pack-images"
+            );
+            (true, rest)
+        }
+        args => (false, args),
+    };
+    let comparison = match args {
         [cmd, base, other, extra @ ..]
             if (cmd == "images" || cmd == "pack-images") && extra.len() <= 1 =>
         {
+            ensure!(
+                !args.iter().any(|arg| arg == "--exact"),
+                "Place --exact once before images or pack-images"
+            );
             images::compare(
                 if cmd == "pack-images" {
                     Subject::Pack
@@ -29,6 +46,7 @@ fn main() -> Result<()> {
                 },
                 Path::new(base),
                 Path::new(other),
+                exact,
                 extra
                     .first()
                     .map(|path| images::Output::Heatmaps(Path::new(path))),
@@ -43,6 +61,7 @@ fn main() -> Result<()> {
                 },
                 Path::new(base),
                 Path::new(other),
+                false,
                 Some(images::Output::Gallery(
                     Path::new(dir),
                     gallery::Labels::parse(labels)?,
@@ -81,12 +100,16 @@ fn main() -> Result<()> {
             Path::new(other),
         ),
         _ => bail!(
-            "Usage: forest_compare images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | gallery|pack-gallery BASE_DIR OTHER_DIR NEW_DIR [BASE_LABEL OTHER_LABEL] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability|pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H] | build-stability BASE_DIR OTHER_DIR REFERENCE_DIR [X,Y,W,H]"
+            "Usage: forest_compare [--exact] images|pack-images BASE_DIR OTHER_DIR [FRESH_HEATMAP_DIR] | gallery|pack-gallery BASE_DIR OTHER_DIR NEW_DIR [BASE_LABEL OTHER_LABEL] | timing|pack-timing BASE_TRACE.json OTHER_TRACE.json | stability|pack-stability SUBJECT_DIR REFERENCE_DIR [X,Y,W,H] | build-stability BASE_DIR OTHER_DIR REFERENCE_DIR [X,Y,W,H]"
         ),
     }?;
     let mut output = std::io::stdout().lock();
     serde_json::to_writer_pretty(&mut output, &comparison)?;
     writeln!(output)?;
+    ensure!(
+        !exact || comparison["identical"] == true,
+        "Exact image comparison failed"
+    );
     Ok(())
 }
 

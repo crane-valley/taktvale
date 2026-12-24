@@ -2,6 +2,7 @@
 mod bench;
 mod cooked;
 mod display;
+mod exact;
 mod renderer;
 pub(crate) use renderer::Client;
 use renderer::Selection;
@@ -48,9 +49,15 @@ pub fn run(mut args: &[String]) -> Result<()> {
     let mut temporal = None;
     let mut indirect = None;
     let mut split_particles = None;
+    let mut exact = false;
     let mut dxc = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
+            "--exact" if !exact => {
+                exact = true;
+                args = &args[1..];
+                continue;
+            }
             "--temporal" if temporal.is_none() => {
                 temporal = Some(match v.as_str() {
                     "wind" => true,
@@ -113,6 +120,21 @@ pub fn run(mut args: &[String]) -> Result<()> {
         args = rest;
     }
     let op = args.first().map(String::as_str).unwrap_or_default();
+    ensure!(
+        !args.iter().any(|arg| arg == "--exact"),
+        "Place --exact once before the capture command"
+    );
+    if exact {
+        ensure!(
+            matches!(op, "shot" | "album" | "clip" | "retake"),
+            "Use --exact only with shot, album, clip or retake"
+        );
+        ensure!(
+            split_particles != Some(false),
+            "Remove --particle-blend standard for an exact capture"
+        );
+        split_particles = Some(true);
+    }
     if baked.is_some() {
         ensure!(
             file.is_none() && !crate::particles::Recipe::selected(),
@@ -242,7 +264,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
     if let [op, pack, from, dir] = args
         && op == "retake"
     {
-        return report::retake(pack, Path::new(from), Path::new(dir), file, backend);
+        return report::retake(pack, Path::new(from), Path::new(dir), file, backend, exact);
     }
     if let [op, dir] = args
         && op == "check"
@@ -399,6 +421,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             Path::new(dir),
             None,
             backend,
+            exact,
         )?,
         [op, pack, dir] if op == "album" => render(
             load(input, pack, Some(&mut backend))?,
@@ -407,6 +430,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             Path::new(dir),
             None,
             backend,
+            exact,
         )?,
         [op, pack, name, first, count, stride, dir] if op == "clip" => {
             let plan = Plan::Clip {
@@ -422,10 +446,11 @@ pub fn run(mut args: &[String]) -> Result<()> {
                 Path::new(dir),
                 None,
                 backend,
+                exact,
             )?
         }
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE | --cooked SITE HASH] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | reindex PACK NEW_PACK | cook PACK NEW_SITE | compare-load SOURCE_PACK COOKED_PACK SITE HASH PAIRS | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | startup PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--exact] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE | --cooked SITE HASH] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | reindex PACK NEW_PACK | cook PACK NEW_SITE | compare-load SOURCE_PACK COOKED_PACK SITE HASH PAIRS | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | startup PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {

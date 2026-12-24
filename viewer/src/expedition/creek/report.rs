@@ -1,7 +1,7 @@
 //! Derive every filename and lens from bounded inputs, including when reading old evidence.
 use super::{
-    Arc, Client, Pack, Path, Selection, Site, animate, capture, frame, fs, geometry, load_archive,
-    scene::Scene, trail,
+    Arc, Client, Pack, Path, Selection, Site, animate, capture, exact, frame, fs, geometry,
+    load_archive, scene::Scene, trail,
 };
 use crate::{gpu::woodland, look};
 use anyhow::{Context, Result, ensure};
@@ -278,8 +278,13 @@ pub fn retake(
     dir: &Path,
     override_scene: Option<&Path>,
     backend: Selection,
+    exact: bool,
 ) -> Result<()> {
     let (before, original) = Report::read(from)?;
+    if exact {
+        exact::require_split(before.renderer.as_ref().unwrap_or(&Value::Null))
+            .context("Reference capture")?;
+    }
     let backend = if backend.indirect.is_none() && before.indirect()? {
         backend.with_draws(Some(true))?
     } else {
@@ -313,6 +318,7 @@ pub fn retake(
         dir,
         Some((from, &before, &original)),
         backend,
+        exact,
     )
 }
 
@@ -323,6 +329,7 @@ pub fn render(
     dir: &Path,
     before: Option<(&Path, &Report, &Scene)>,
     backend: Selection,
+    exact: bool,
 ) -> Result<()> {
     plan.check_history(backend.temporal.unwrap_or(false))?;
     let mut frames = plan.schedule(&site.scene, size)?;
@@ -334,6 +341,10 @@ pub fn render(
     let first = frames.first().context("Empty capture schedule")?;
     let initial = site.view(&first.camera, first.tick)?;
     let gpu = Client::camera(&geometry(&site, backend, streaming, initial), size, false)?;
+    let renderer = gpu.comparison();
+    if exact {
+        exact::require_split(&renderer).context("Current capture")?;
+    }
     fs::create_dir(dir)?;
     save(&dir.join("scene.json"), &site.scene.text()?)?;
     let look = look::save(dir, false, false)?;
@@ -367,7 +378,7 @@ pub fn render(
         binary: capture::digest(&fs::read(std::env::current_exe()?)?),
         shader: capture::digest(woodland::SOURCE.as_bytes()),
         adapter: gpu.name().to_owned(),
-        renderer: Some(gpu.comparison()),
+        renderer: Some(renderer),
         look,
         frames,
     };
@@ -393,6 +404,10 @@ pub fn render(
         &(serde_json::to_string_pretty(&report)? + "\n"),
     )?;
     println!("{result}");
+    ensure!(
+        !exact || changed == 0,
+        "Exact retake differs in {changed} frames. See retake.json"
+    );
     Ok(())
 }
 #[cfg(test)]

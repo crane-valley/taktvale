@@ -120,6 +120,102 @@ fn cooked_site_keeps_the_walk_and_rejects_stale_dependencies() {
 }
 
 #[test]
+fn exact_checks_reject_playback_and_conflicting_capture_options() {
+    for op in ["play", "tour", "trace", "check", "views"] {
+        let error = command(&["creek", "--exact", op, "missing.tvf"], false);
+        assert!(error.contains("Use --exact only with"), "{error}");
+    }
+    for args in [
+        ["creek", "shot", "missing.tvf", "crossing", "--exact"],
+        ["creek", "--exact", "--exact", "album", "missing.tvf"],
+    ] {
+        let error = command(&args, false);
+        assert!(error.contains("Place --exact once"), "{error}");
+    }
+    for op in ["shot", "album", "clip"] {
+        for options in [
+            ["--exact", "--particle-blend", "standard"],
+            ["--particle-blend", "standard", "--exact"],
+        ] {
+            let args = [&["creek"][..], &options, &[op, "missing.tvf"]].concat();
+            let error = command(&args, false);
+            assert!(
+                error.contains("Remove --particle-blend standard"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a hardware D3D12 adapter"]
+fn exact_retake_checks_the_reference_and_keeps_differences() {
+    let pack =
+        std::path::absolute(std::env::var_os("TAKTVALE_TEST_FIR_CREEK_PACK").unwrap()).unwrap();
+    let pack = pack.to_str().unwrap();
+    let root = std::env::temp_dir().join(format!("fir-exact-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let run = |args: &[&str], success| {
+        let out = Command::new(env!("CARGO_BIN_EXE_taktvale-fir-creek"))
+            .current_dir(&root)
+            .env("TAKTVALE_PIPELINE_CACHE", "off")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+    let read = |file: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(root.join(file)).unwrap()).unwrap()
+    };
+    run(&["creek", "shot", pack, "crossing", "ordinary"], true);
+    assert!(
+        read("ordinary/creek.json")["renderer"]
+            .get("particle_blend")
+            .is_none()
+    );
+    let error = run(
+        &["creek", "--exact", "retake", pack, "ordinary", "invalid"],
+        false,
+    );
+    assert!(String::from_utf8_lossy(&error.stderr).contains("Recapture both sides"));
+    assert!(!root.join("invalid").exists());
+
+    run(
+        &[
+            "--light", "night", "creek", "--exact", "--tick", "148", "shot", pack, "crossing",
+            "first",
+        ],
+        true,
+    );
+    run(
+        &["creek", "--exact", "retake", pack, "first", "repeat"],
+        true,
+    );
+    for file in ["first/creek.json", "repeat/creek.json"] {
+        let capture = read(file);
+        assert_eq!(capture["renderer"]["particle_blend"], "split-4x-v1");
+        assert_eq!(capture["look"]["light"], "night");
+    }
+    assert_eq!(read("repeat/retake.json")["changed_frames"], 0);
+    run(
+        &[
+            "--look", "first", "--light", "day", "creek", "--exact", "retake", pack, "first",
+            "changed",
+        ],
+        false,
+    );
+    assert_eq!(read("changed/retake.json")["changed_frames"], 1);
+    run(&["creek", "check", "changed"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn errors_do_not_advertise_or_fall_back_to_a_reference_renderer() {
     for group in ["cover", "wind", "trees", "look", "effects", "creek"] {
         let error = command(&[group, "invalid"], false);

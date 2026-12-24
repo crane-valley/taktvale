@@ -1,27 +1,39 @@
 # Comparing shots around the fire
 
-Use `--particle-blend split` to reduce variation between native Fir Creek
-captures. Try it if repeating an unchanged shot gives slightly different
-pixels near the fire. Leave the default `standard` for play and for
-timing the usual player.
+For an exact image check, pass `--exact` to both the native Fir Creek
+capture (`shot`, `album` or `clip`) and its `retake`. This selects split
+particle blending on both sides. Play, timing and ordinary captures
+still default to `standard`.
 
 From the [dedicated player setup](direct-forest.md#dedicated-player),
 choose fresh output directories. Use the same binary, pack and driver.
 
 ```powershell
 $View = @('--quality','lean','--light','night','--wind','gale','creek')
-& $Fir @View --size hd --validation debug --particle-blend split clip $Pack walk 752 12 4 first
+& $Fir @View --size hd --validation debug --exact clip $Pack walk 752 12 4 first
+if ($LASTEXITCODE) { throw 'Reference capture failed' }
 & $Fir creek check first
-& $Fir creek --validation debug retake $Pack first repeat
-& $Fir creek --validation debug --particle-blend standard retake $Pack first control
+if ($LASTEXITCODE) { throw 'Invalid reference' }
+& $Fir creek --validation debug --exact retake $Pack first repeat
+if ($LASTEXITCODE) { throw 'Exact retake failed' }
 ```
 
-Inspect `changed_frames` and `creek.json`. The first retake inherits
-`renderer.particle_blend = "split-4x-v1"`. The second overrides it.
-Recordings without this field use standard blending by default.
-A combined viewer must select `--backend native` for split blending.
-The renderer rejects unknown mode records, including split recordings
-attributed to a different implementation.
+A combined viewer also needs `--backend native` on both commands.
+The exact retake requires native 4× MSAA and
+`renderer.particle_blend = "split-4x-v1"` on both sides. Existing native
+split references work. Recapture a standard or unmarked reference in a
+new directory. Changing its metadata cannot change the original pixels.
+
+A single changed RGBA byte fails the exact retake after writing the
+images, `creek.json` and `retake.json`. Inspect `changed_frames` and the
+per-frame records. For two saved directories, use
+[`forest_compare --exact images`](../viewer/examples/forest_compare/usage.md#exact-image-checks).
+For cache behavior, run the [restart check](direct-forest.md#check-pixels-after-a-restart).
+
+Without `--exact`, retakes inherit the recorded blend mode and report
+differences without failing. An absent mode means standard. To measure
+the cost or visual effect of switching modes, use an explicit
+`--particle-blend standard` or `--particle-blend split` in an ordinary run.
 
 ## What changes
 
@@ -66,14 +78,36 @@ The largest RGB difference in those two controls was one 8-bit code.
 | Lean, night, direct, temporal off | 0 | 0 | 27,621 |
 | Full, dusk, indirect, wind history | 0 | 0 | 41,573 |
 
-Use `forest_compare pack-images` across pack identities and `images`
-within one pack. The directory SHA-256 digests were
+To check for a perfect match, use `forest_compare --exact pack-images`
+across pack identities and `forest_compare --exact images` within one
+pack. Omit `--exact` for the standard control. The directory SHA-256 digests were
 `b237561523f721c710bda2a4491b82d4dacde587ceb08708d4a78d0f98e175cf`
 and `33e0e6f8e50e5e49eb3700369c9a9b7344b9958a8e69719fae0f57ab4c622a45`.
 Three fresh processes per view also repeated the same pixel hash for
 `crossing` and `embers` at tick 146 with the compressed pack, Lean,
 dusk, gale, 720p and a warm graph. These checks cover one device.
 Use simulation state and input history for gameplay determinism.
+
+## Restart investigation
+
+At `07c29da`, a Full daytime crossing at tick 148 differed by one green
+and one blue code when replacing an older pipeline library. The old
+file failed the recipe check before the payload was read. The rebuilt
+library matched one created from an empty cache byte for byte.
+
+On the same RTX 4070 Ti, instrumented runs reproduced the two changes
+with the application cache disabled. In a 64 × 64 readback around the
+smoke, the camera, sprite data, background and depth matched. Four-sample
+color differed at 53 pixels before resolve, at 48 after resolve and at
+two in the final image. Disabling blending removed the difference in the
+controlled comparison. A constant nonzero color retained it. These
+observations do not identify a driver mechanism.
+
+Eight additional unmodified player runs without the application cache
+matched the reference at tick 148. One differed at a separate pixel at
+tick 146. Split blending matched across cache bypass, creation and reuse
+at all three ticks. Switching the same shot from standard to split changed
+42 pixels at tick 148, so always generate both sides in the same mode.
 
 ## Cost
 

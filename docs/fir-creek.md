@@ -250,6 +250,11 @@ shot or clip. A retake adds `retake.json` with field changes, comparison
 of sources, changed frame count and RGB errors per frame. Compare
 like hardware and builds before attributing a change to an edit.
 
+For [exact pixel verification on native D3D12](particle-blending.md),
+use `creek --exact` for both the original capture and the retake.
+Both use split particle blending. A standard reference needs a fresh
+capture. Any changed pixel fails the exact retake.
+
 ## Compare rendering choices
 
 Use [`creek workload`](forest-timing.md#indexed-draw-diagnostics) on native
