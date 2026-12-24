@@ -407,23 +407,28 @@ fn resolve_view(take: &Take, scene: &Scene, id: &str) -> Result<(u32, Camera)> {
     Ok((t, shot.view(&take.marks)))
 }
 
+fn shot_boundary(take: &Take, scene: &Scene, shot: &scene::Shot) -> Result<u32, &'static str> {
+    shot.resolve(&take.marks).ok_or_else(|| {
+        if !shot.on_map(&take.marks) {
+            "other_map"
+        } else if take.marks.at(shot.event).is_none() {
+            "missing_event"
+        } else if scene.expedition {
+            "outside_recording"
+        } else {
+            "outside_encounter"
+        }
+    })
+}
+
 fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
     scene
         .shots
         .iter()
         .map(|shot| {
-            let at = shot.resolve(&take.marks);
-            let status = if at.is_some() {
-                "ready"
-            } else if !shot.on_map(&take.marks) {
-                "other_map"
-            } else if take.marks.at(shot.event).is_none() {
-                "missing_event"
-            } else if scene.expedition {
-                "outside_recording"
-            } else {
-                "outside_encounter"
-            };
+            let result = shot_boundary(take, scene, shot);
+            let at = result.ok();
+            let status = result.err().unwrap_or("ready");
             let mut row = json!({"id":shot.id, "event":shot.event, "shift":shot.shift,
             "boundary":at, "status":status});
             if let Some(t) = at {
@@ -505,6 +510,7 @@ fn run(args: &[String]) -> Result<Value> {
         "diff" => args.len() == 2,
         "extract" => args.len() == 5,
         "sight" => matches!(args.len(), 1 | 2),
+        "sight-check" => matches!(args.len(), 1) || matches!(args, [_, flag, _] if flag == "--fit"),
         "clip-plan" | "clip-check" | "inspect" | "explain" | "verify" | "album" => args.len() == 1,
         "evade" => matches!(args.len(), 2 | 3),
         "clip" | "shot" | "zones" | "hud" | "controls" | "branch" => args.len() == 2,
@@ -512,7 +518,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | sight-check REQUEST [--fit NEW_SCENE] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -654,6 +660,14 @@ fn run(args: &[String]) -> Result<Value> {
         }
         return Ok(plan);
     }
+    if op == "sight-check" {
+        let request = bytes(&args[0], sight::check::LIMIT)?;
+        let mut result = sight::check::run(game, &request, args.get(2).map(Path::new))?;
+        if let Some(info) = draft {
+            result["draft"] = info;
+        }
+        return Ok(result);
+    }
     if op == "compare" {
         #[cfg(all(windows, target_arch = "x86_64"))]
         return display::compare::write(game, &args[0], &args[1], Path::new(&args[2]));
@@ -756,10 +770,11 @@ fn main() -> std::process::ExitCode {
     match run(&args) {
         Ok(value) => {
             println!("{value}");
-            if args
-                .first()
-                .is_some_and(|s| matches!(s.as_str(), "project" | "road"))
-                && value["ok"] == false
+            if value["ok"] == false
+                && (value["kind"] == "sight_check"
+                    || args
+                        .first()
+                        .is_some_and(|s| matches!(s.as_str(), "project" | "road")))
             {
                 std::process::ExitCode::from(3)
             } else {
