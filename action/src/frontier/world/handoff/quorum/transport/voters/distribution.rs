@@ -1,23 +1,27 @@
 //! An operator selects public voter identities in one directory. Independent
 //! authenticated hosts pull snapshots without giving a game key write access.
 mod mirror;
+mod replicas;
+mod service;
 use super::super::super::{digest, network::connections};
 use super::super::{
     Result,
-    tls::distribution::{Feed, Publisher, Subscriber, TIMEOUT},
+    tls::distribution::{Caller, Client, Feed, Publisher, TIMEOUT},
 };
-use super::{Epoch, FILE, LIMIT, Manifest, invalid};
+use super::{CONFIRMATION_MS as MAX_AGE_MS, Epoch, FILE, LIMIT, Manifest, invalid};
 use crate::{party::address, publication};
 pub(super) use mirror::{Binding, require_confirmation};
-use mirror::{MAX_AGE_MS, Mirror, now};
+use mirror::{Mirror, now};
+pub use replicas::replicate_trust;
+use replicas::{Receipt, Replica, Update};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use service::{connect, control, periodic, query_all, validate_routes};
 use std::{
-    io::{BufRead, Read, Write},
-    net::{TcpListener, TcpStream},
+    io::{BufRead, Write},
+    net::TcpListener,
     path::{Path, PathBuf},
-    sync::{Mutex, mpsc},
-    thread,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -39,7 +43,7 @@ struct Poll {
     confirmed: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Answer {
     Current(Position),
@@ -57,6 +61,15 @@ fn read_source(path: &Path) -> Result<Manifest> {
 
 /// Bootstrap independent distribution credentials and unconfirmed host mirrors.
 pub fn provision_distribution(dir: &Path, source: &Path, count: usize) -> Result<Value> {
+    provision(dir, source, count, false)
+}
+
+/// Enroll three publishers and two forwarding credentials for one operator.
+pub fn provision_redundant_distribution(dir: &Path, source: &Path, count: usize) -> Result<Value> {
+    provision(dir, source, count, true)
+}
+
+fn provision(dir: &Path, source: &Path, count: usize, replicated: bool) -> Result<Value> {
     let trust = read_source(&publication::directory(source)?.join(FILE))?;
     let at = trust.position()?;
     let feed = Feed::provision(
@@ -66,18 +79,36 @@ pub fn provision_distribution(dir: &Path, source: &Path, count: usize) -> Result
         at.revision,
         at.digest.clone(),
         count,
+        replicated,
     )?;
     for host in 1..=count {
         mirror::enroll(&dir.join(format!("mirror-{host}")), &trust, &feed, host)?;
     }
-    Ok(
-        json!({"version":1,"feed":feed.id(),"cluster":feed.cluster,"anchor":feed.anchor,
-        "revision":at.revision,"digest":at.digest,"hosts":count,"valid_days":90}),
-    )
+    let mut result = json!({"version":1,"feed":feed.id(),"cluster":feed.cluster,"anchor":feed.anchor,
+        "revision":at.revision,"digest":at.digest,"hosts":count,"valid_days":90});
+    if replicated {
+        for number in 1..=3 {
+            Replica::enroll(
+                &dir.join(format!("replica-{number}")),
+                &feed,
+                number,
+                &trust,
+            )?;
+        }
+        result["publishers"] = json!(3);
+        result["required"] = json!(2);
+        result["forwarders"] = json!(2);
+    }
+    Ok(result)
+}
+
+enum Origin {
+    Directory(PathBuf),
+    Replica(Replica),
 }
 
 struct Source {
-    file: PathBuf,
+    origin: Origin,
     trust: Manifest,
     position: Position,
     reports: Vec<Option<Instant>>,
@@ -88,9 +119,13 @@ impl Source {
         let file = publication::directory(dir)?.join(FILE);
         let trust = read_source(&file)?;
         trust.check_source(feed)?;
+        Self::new(Origin::Directory(file), trust, feed)
+    }
+
+    fn new(origin: Origin, trust: Manifest, feed: &Feed) -> Result<Self> {
         let position = trust.position()?;
         Ok(Self {
-            file,
+            origin,
             trust,
             position,
             reports: vec![None; feed.hosts.len()],
@@ -104,7 +139,10 @@ impl Source {
     }
 
     fn reload(&mut self) -> Result<()> {
-        let trust = read_source(&self.file)?;
+        let trust = match &self.origin {
+            Origin::Directory(file) => read_source(file)?,
+            Origin::Replica(replica) => return replica.verify(),
+        };
         let position = trust.position()?;
         if self.position != position {
             self.trust.check_next(&trust)?;
@@ -143,39 +181,18 @@ impl Source {
                 .then_some(index + 1)
             })
             .collect();
-        json!({"role":"publisher","transport":"mtls-1.3","feed":feed,"port":port,
+        let mut status = json!({"role":"publisher","transport":"mtls-1.3","feed":feed,"port":port,
             "available":available,"revision":self.position.revision,"digest":self.position.digest,
-            "hosts":self.reports.len(),"reported_current":reported})
+            "hosts":self.reports.len(),"reported_current":reported});
+        if let Origin::Replica(replica) = &self.origin {
+            status["publisher"] = json!(replica.number);
+        }
+        status
     }
 }
 
-fn control(
-    mut input: impl BufRead,
-    mut output: impl Write,
-    status: impl Fn() -> Result<Value>,
-) -> Result<Value> {
-    let ready = json!({"version":1,"op":"ready","ok":true,"local":status()?});
-    writeln!(output, "{ready}")?;
-    output.flush()?;
-    loop {
-        let mut line = Vec::new();
-        if input.by_ref().take(4097).read_until(b'\n', &mut line)? == 0 {
-            return Ok(json!({"version":1,"local":status()?}));
-        }
-        if line.len() > 4096 {
-            return Err(invalid("command_limit"));
-        }
-        let reply = if serde_json::from_slice::<Value>(&line).ok() == Some(json!({"op":"status"})) {
-            json!({"version":1,"op":"status","ok":true,"local":status()?})
-        } else {
-            json!({"version":1,"ok":false,"message":"invalid_command"})
-        };
-        writeln!(output, "{reply}")?;
-        output.flush()?;
-    }
-}
-
-/// Publish public trust snapshots on an independent, read-only loopback route.
+/// Serve host polls on loopback. Only the separately pinned forwarders
+/// can install snapshots in an enrolled replica.
 pub fn publish_trust(
     dir: &Path,
     port: u16,
@@ -185,46 +202,79 @@ pub fn publish_trust(
 ) -> Result<Value> {
     let publisher = Publisher::open(identity)?;
     let feed = publisher.feed.id();
-    let source = Mutex::new(Source::open(dir, &publisher.feed)?);
+    let source = Mutex::new(if publisher.feed.replicated() {
+        let (store, trust) = Replica::open(dir, &publisher.feed, publisher.number)?;
+        Source::new(Origin::Replica(store), trust, &publisher.feed)?
+    } else {
+        Source::open(dir, &publisher.feed)?
+    });
     let local = || source.lock().map_err(|_| invalid("restart_publisher"));
     let listener = TcpListener::bind(address(port))?;
     let port = listener.local_addr()?.port();
     connections(
         listener,
         |tcp| {
-            let (host, mut channel) = publisher.accept(tcp)?;
-            let poll: Poll = channel.read(POLL)?;
-            if poll.feed != feed {
-                return Err(invalid("wrong_trust_feed"));
+            let (caller, mut channel) = publisher.accept(tcp)?;
+            match caller {
+                Caller::Host(host) => {
+                    let poll: Poll = channel.read(POLL)?;
+                    if poll.feed != feed {
+                        return Err(invalid("wrong_trust_feed"));
+                    }
+                    let answer = local()?.serve(host, poll).unwrap_or(Answer::Refused);
+                    channel.reply(&answer, RESPONSE)
+                }
+                Caller::Forwarder(_) => {
+                    let update: Update = channel.read(RESPONSE)?;
+                    let receipt = local()?.store_update(update).unwrap_or(Receipt::Refused);
+                    channel.reply(&receipt, POLL)
+                }
             }
-            let answer = local()?.serve(host, poll).unwrap_or(Answer::Refused);
-            channel.reply(&answer, RESPONSE)
         },
         || control(input, output, || Ok(local()?.status(&feed, port))),
     )
 }
 
 struct Follower {
-    client: Subscriber,
+    client: Client,
+    host: usize,
     mirror: Mirror,
-    port: u16,
+    ports: Vec<u16>,
     poll_ms: u64,
     polls: u64,
     updates: u64,
     failures: u64,
+    agreeing: Vec<usize>,
+    selected: Option<usize>,
+    switches: u64,
+}
+
+// Compare complete replies from this poll only. A failure is never a vote.
+// Index i is authenticated against pin i before a response enters the array.
+fn agreement(
+    mut replies: [Option<Answer>; 3],
+    preferred: Option<usize>,
+) -> Option<(Answer, Vec<usize>, usize)> {
+    for i in 0..2 {
+        let Some(answer) = &replies[i] else { continue };
+        let votes: Vec<_> = replies
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.as_ref() == Some(answer))
+            .map(|(j, _)| j + 1)
+            .collect();
+        if votes.len() >= 2 {
+            let chosen = preferred.filter(|v| votes.contains(v)).unwrap_or(votes[0]);
+            return Some((replies[chosen - 1].take()?, votes, chosen));
+        }
+    }
+    None
 }
 
 impl Follower {
-    fn fetch(&self) -> Result<Answer> {
-        let end = Instant::now() + TIMEOUT;
-        let tcp = TcpStream::connect_timeout(&address(self.port).into(), TIMEOUT)?;
-        let mut channel = self.client.connect(tcp, end)?;
-        let request = Poll {
-            feed: self.client.feed.id(),
-            at: self.mirror.position.clone(),
-            confirmed: self.mirror.fresh(),
-        };
-        channel.request(&request, POLL, end)?;
+    fn fetch(&self, request: &Poll, index: usize, end: Instant) -> Result<Answer> {
+        let mut channel = connect(&self.client, self.ports[index], index, end)?;
+        channel.request(request, POLL, end)?;
         channel.read(RESPONSE)
     }
 
@@ -248,16 +298,32 @@ impl Follower {
 
     fn poll(&mut self) -> &'static str {
         self.polls += 1;
+        self.agreeing.clear();
         let Ok(observed) = now() else {
             self.failures += 1;
             return "clock_error";
         };
-        // The short grace period covers an unreachable endpoint. An
-        // authenticated conflict invalidates the confirmation immediately.
-        let Ok(answer) = self.fetch() else {
-            self.failures += 1;
-            return "unreachable";
+        let request = Poll {
+            feed: self.client.feed.id(),
+            at: self.mirror.position.clone(),
+            confirmed: self.mirror.fresh(),
         };
+        let (answer, votes, selected) = if self.client.feed.replicated() {
+            let responses = query_all(|index, end| self.fetch(&request, index, end).ok());
+            let Some(vote) = agreement(responses, self.selected) else {
+                self.failures += 1;
+                return "no_quorum";
+            };
+            vote
+        } else {
+            let Ok(answer) = self.fetch(&request, 0, Instant::now() + TIMEOUT) else {
+                self.failures += 1;
+                return "unreachable";
+            };
+            (answer, vec![1], 1)
+        };
+        // A minority cannot extend the last confirmation. Two matching
+        // refusals invalidate it immediately, as does a failed installation.
         if self.install(answer, observed).is_err() {
             self.failures += 1;
             if self.mirror.invalidate().is_err() {
@@ -265,15 +331,29 @@ impl Follower {
             }
             return "rejected";
         }
+        if self.selected.is_some_and(|old| old != selected) {
+            self.switches += 1;
+        }
+        self.selected = Some(selected);
+        self.agreeing = votes;
         "current"
     }
 
     fn status(&self, state: &str) -> Value {
-        json!({"role":"follower","transport":"mtls-1.3","port":self.port,
-            "feed":self.client.feed.id(),"host":self.client.host,"state":state,
+        let mut report = json!({"role":"follower","transport":"mtls-1.3",
+            "feed":self.client.feed.id(),"host":self.host,"state":state,
             "revision":self.mirror.position.revision,"digest":self.mirror.position.digest,
             "poll_ms":self.poll_ms,"max_age_ms":MAX_AGE_MS,"polls":self.polls,
-            "updates":self.updates,"failures":self.failures})
+            "updates":self.updates,"failures":self.failures});
+        if self.client.feed.replicated() {
+            report["ports"] = json!(self.ports);
+            report["agreed_by"] = json!(self.agreeing);
+            report["last_publisher"] = json!(self.selected);
+            report["switches"] = json!(self.switches);
+        } else {
+            report["port"] = json!(self.ports[0]);
+        }
+        report
     }
 }
 
@@ -286,54 +366,67 @@ pub fn follow_trust(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    if port == 0 || !(250..=5000).contains(&poll_ms) {
-        return Err(invalid("invalid_distribution_route"));
+    follow(dir, vec![port], identity, poll_ms, input, output)
+}
+
+/// Require two independent confirmations from the same three-publisher poll.
+pub fn follow_redundant_trust(
+    dir: &Path,
+    ports: [u16; 3],
+    identity: &Path,
+    poll_ms: u64,
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<Value> {
+    follow(dir, ports.to_vec(), identity, poll_ms, input, output)
+}
+
+fn follow(
+    dir: &Path,
+    ports: Vec<u16>,
+    identity: &Path,
+    poll_ms: u64,
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<Value> {
+    validate_routes(&ports, poll_ms)?;
+    let client = Client::open(identity)?;
+    let Caller::Host(host) = client.caller else {
+        return Err(invalid("expected_trust_host"));
+    };
+    if client.feed.replicated() != (ports.len() == 3) {
+        return Err(invalid("wrong_publisher_count"));
     }
-    let client = Subscriber::open(identity)?;
-    let mirror = Mirror::open(dir, &client.feed, client.host)?;
+    let mirror = Mirror::open(dir, &client.feed, host)?;
     let file = publication::directory(dir)?.join(FILE);
     let binding = mirror.binding.clone();
     let mut follower = Follower {
         client,
+        host,
         mirror,
-        port,
+        ports,
         poll_ms,
         polls: 0,
         updates: 0,
         failures: 0,
+        agreeing: vec![],
+        selected: None,
+        switches: 0,
     };
-    let status = Mutex::new(follower.status("starting"));
-    let (stop, wait) = mpsc::channel::<()>();
-    thread::scope(|scope| {
-        let shared = &status;
-        scope.spawn(move || {
-            loop {
-                let state = follower.poll();
-                let Ok(mut current) = shared.lock() else {
-                    break;
-                };
-                *current = follower.status(state);
-                drop(current);
-                if !matches!(
-                    wait.recv_timeout(Duration::from_millis(poll_ms)),
-                    Err(mpsc::RecvTimeoutError::Timeout)
-                ) {
-                    break;
-                }
-            }
-        });
-        let result = control(input, output, || {
-            let mut report = status
-                .lock()
-                .map_err(|_| invalid("restart_follower"))?
-                .clone();
+    periodic(
+        input,
+        output,
+        poll_ms,
+        follower.status("starting"),
+        move || {
+            let state = follower.poll();
+            follower.status(state)
+        },
+        |report| {
             let fresh = Epoch::read(file.clone()).is_ok_and(|epoch| {
                 epoch.trust.mirror.as_ref() == Some(&binding) && report["digest"] == epoch.digest
             });
             report["fresh"] = fresh.into();
-            Ok(report)
-        });
-        drop(stop);
-        result
-    })
+        },
+    )
 }

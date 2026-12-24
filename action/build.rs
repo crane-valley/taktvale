@@ -40,6 +40,8 @@ fn main() {
         "src/frontier/world/handoff/quorum/transport/tls/distribution.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution/mirror.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/replicas.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/service.rs",
         "src/frontier/world/handoff/store.rs",
         "src/scenario/crossing.rs",
         "src/scenario/frontier.rs",

@@ -6,7 +6,10 @@ mod tls;
 #[cfg(feature = "region-tls")]
 mod voters;
 #[cfg(feature = "region-tls")]
-pub use voters::distribution::{follow_trust, provision_distribution, publish_trust};
+pub use voters::distribution::{
+    follow_redundant_trust, follow_trust, provision_distribution, provision_redundant_distribution,
+    publish_trust, replicate_trust,
+};
 
 use super::{
     Member, Result,
@@ -249,6 +252,16 @@ impl Transport {
             return keys.current().is_ok();
         }
         true
+    }
+
+    pub fn recovery_grace(&self, owner: Member) -> Duration {
+        #[cfg(feature = "region-tls")]
+        if let Self::Managed(keys) = self {
+            return keys.recovery_grace(owner);
+        }
+        #[cfg(not(feature = "region-tls"))]
+        let _ = owner;
+        Duration::ZERO
     }
 
     pub fn trust_status(&self) -> Option<serde_json::Value> {

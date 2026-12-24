@@ -125,6 +125,8 @@ from copies of live voting state.
   without stopping the game. Configure `--voters` before play to rotate
   voter keys as well. For [automatic trust updates](region-trust-distribution.md)
   pass the local mirror to each process and keep its follower running.
+  The [redundant mode](region-trust-failover.md) also pins each of
+  three publishers and separates forwarding and polling credentials.
   Retain all current trust files and approved key slots when recovering.
   Changing the original issuer does not undo individual revocations
   or restore earlier grants.

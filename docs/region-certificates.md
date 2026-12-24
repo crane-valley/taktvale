@@ -141,20 +141,23 @@ This directory identifies keys for the same three physical participants.
 It cannot change cluster membership, replace lost durable voting state,
 issue player grants or install client certificates.
 
-A local administrator selects each replacement or withdrawal. Either
-[distribute updates automatically](region-trust-distribution.md) from
-one source or apply them manually to each independent directory as
-shown below. Only the affected voter needs a new private key. Change
-one at a time and keep two healthy voters available. A lagging host
-can still accept a withdrawn identity until it learns the change or,
-for automatic distribution, its last confirmation expires.
+A local administrator selects each replacement or withdrawal.
+Distribute updates through [one publisher](region-trust-distribution.md)
+or [three publishers](region-trust-failover.md), or apply them
+manually to each independent directory as shown below. Only the
+affected voter needs a new private key. Change one at a time and keep
+two healthy voters available. A lagging host can still accept a
+withdrawn identity until it learns the change or its last automatic
+confirmation expires. With three publishers, verify propagation to at
+least two stores and check each host before relying on a withdrawal.
 
 ## Rotate a server during play
 
 Opt in before starting the group. For manual distribution create a
 protected directory on each host using the **original** trusted
 authority. For automatic distribution create only the source directory
-and follow the [mirror setup](region-trust-distribution.md#start-the-services).
+and follow the [single](region-trust-distribution.md#start-the-services)
+or [redundant](region-trust-failover.md#enroll-a-group) setup.
 One administrator can share a local directory among test processes.
 Give participants read access only. Guard the writer and backups like
 other durable administrative state. A running process rejects older

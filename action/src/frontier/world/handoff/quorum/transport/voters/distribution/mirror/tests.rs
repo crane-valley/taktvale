@@ -176,15 +176,15 @@ fn missed_updates_must_account_for_installations_and_withdrawals() -> Result<()>
 
 #[test]
 fn bootstrap_identity_and_administrative_boundaries_are_distinct() -> Result<()> {
-    use tls::distribution::{Publisher, Subscriber};
+    use tls::distribution::{Client, Publisher};
     let lab = Lab::new()?;
     for n in [0, tls::distribution::HOSTS + 1] {
         assert!(provision_distribution(&lab.scratch.0.join("bad"), &lab.source, n).is_err());
     }
     assert!(Publisher::open(&lab.bundle.join("host-1")).is_err());
-    assert!(Subscriber::open(&lab.bundle.join("publisher")).is_err());
+    assert!(Client::open(&lab.bundle.join("publisher")).is_err());
     assert!(Publisher::open(&lab.keys.join("a")).is_err());
-    assert!(Subscriber::open(&lab.keys.join("steward")).is_err());
+    assert!(Client::open(&lab.keys.join("steward")).is_err());
     assert!(Transport::configured(&lab.bundle.join("host-1"), &lab.cluster, None, None).is_err());
     assert!(Mirror::open(&lab.mirror, &lab.feed, 2).is_err());
     assert!(Mirror::open(&lab.source, &lab.feed, 1).is_err());
@@ -206,15 +206,15 @@ fn bootstrap_identity_and_administrative_boundaries_are_distinct() -> Result<()>
 
 #[test]
 fn the_last_enrolled_host_can_open_its_own_bounded_feed() -> Result<()> {
-    use tls::distribution::{HOSTS, Publisher, Subscriber};
+    use tls::distribution::{Caller, Client, HOSTS, Publisher};
     let lab = Lab::new()?;
     let all = lab.scratch.0.join("full");
     provision_distribution(&all, &lab.source, HOSTS)?;
     let publisher = Publisher::open(&all.join("publisher"))?;
-    let last = Subscriber::open(&all.join(format!("host-{HOSTS}")))?;
-    assert_eq!(last.host, HOSTS);
+    let last = Client::open(&all.join(format!("host-{HOSTS}")))?;
+    assert_eq!(last.caller, Caller::Host(HOSTS));
     assert_eq!(publisher.feed.id(), last.feed.id());
-    let local = Mirror::open(&all.join(format!("mirror-{HOSTS}")), &last.feed, last.host)?;
+    let local = Mirror::open(&all.join(format!("mirror-{HOSTS}")), &last.feed, HOSTS)?;
     assert!(!local.fresh());
     Ok(())
 }

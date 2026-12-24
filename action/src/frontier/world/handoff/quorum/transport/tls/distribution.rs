@@ -22,10 +22,25 @@ use std::{
 use time::OffsetDateTime;
 
 const NAME: &str = "publisher.trust.invalid";
-const ALPN: &[u8] = b"taktvale-trust/1";
 const KEYS: &str = "distribution.json";
 pub const HOSTS: usize = 32;
 pub const TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Publishers {
+    Single(String),
+    Replicated {
+        servers: [String; 3],
+        forwarders: [String; 2],
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Caller {
+    Host(usize),
+    Forwarder(usize),
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,13 +51,43 @@ pub struct Feed {
     pub revision: u32,
     pub digest: String,
     issuer: String,
-    publisher: String,
+    publisher: Publishers,
     pub hosts: Vec<String>,
 }
 
 impl Feed {
     pub fn id(&self) -> String {
-        checksum(b"taktvale-trust-feed-v1\0", self)
+        let domain: &[u8] = match self.publisher {
+            Publishers::Single(_) => b"taktvale-trust-feed-v1\0",
+            Publishers::Replicated { .. } => b"taktvale-trust-feed-v2\0",
+        };
+        checksum(domain, self)
+    }
+
+    pub fn replicated(&self) -> bool {
+        matches!(self.publisher, Publishers::Replicated { .. })
+    }
+
+    fn alpn(&self) -> &'static [u8] {
+        if self.replicated() {
+            b"taktvale-trust/2"
+        } else {
+            b"taktvale-trust/1"
+        }
+    }
+
+    fn pins(&self) -> &[String] {
+        match &self.publisher {
+            Publishers::Single(pin) => std::slice::from_ref(pin),
+            Publishers::Replicated { servers, .. } => servers,
+        }
+    }
+
+    fn forwarders(&self) -> &[String] {
+        match &self.publisher {
+            Publishers::Single(_) => &[],
+            Publishers::Replicated { forwarders, .. } => forwarders,
+        }
     }
 
     pub fn provision(
@@ -52,6 +97,7 @@ impl Feed {
         revision: u32,
         digest: String,
         count: usize,
+        replicated: bool,
     ) -> Result<Self> {
         if !(1..=HOSTS).contains(&count) {
             return Err(invalid("invalid_host_count"));
@@ -59,20 +105,13 @@ impl Feed {
         let now = OffsetDateTime::now_utc();
         identity::issue(now, |root, issuer| {
             identity::directory(dir)?;
-            let mut dirs = Vec::with_capacity(count + 1);
-            let mut hosts = Vec::with_capacity(count);
-            let mut publisher = String::new();
-            for index in 0..=count {
-                let (label, name, usage) = if index == 0 {
-                    (
-                        "publisher".into(),
-                        NAME.to_owned(),
-                        ExtendedKeyUsagePurpose::ServerAuth,
-                    )
+            let mut dirs = Vec::new();
+            let mut issue = |label: String, server: bool| -> Result<String> {
+                let (name, usage) = if server {
+                    (NAME.to_owned(), ExtendedKeyUsagePurpose::ServerAuth)
                 } else {
                     (
-                        format!("host-{index}"),
-                        format!("host-{index}.trust.invalid"),
+                        format!("{label}.trust.invalid"),
                         ExtendedKeyUsagePurpose::ClientAuth,
                     )
                 };
@@ -81,15 +120,29 @@ impl Feed {
                 let pin =
                     identity::write_leaf(&location, root, issuer, now, &label, &name, vec![usage])?
                         .fingerprint()?;
-                if index == 0 {
-                    publisher = pin;
-                } else {
-                    hosts.push(pin);
-                }
                 dirs.push(location);
-            }
+                Ok(pin)
+            };
+            let publisher = if replicated {
+                Publishers::Replicated {
+                    servers: [
+                        issue("publisher-1".into(), true)?,
+                        issue("publisher-2".into(), true)?,
+                        issue("publisher-3".into(), true)?,
+                    ],
+                    forwarders: [
+                        issue("forwarder-1".into(), false)?,
+                        issue("forwarder-2".into(), false)?,
+                    ],
+                }
+            } else {
+                Publishers::Single(issue("publisher".into(), true)?)
+            };
+            let hosts = (1..=count)
+                .map(|n| issue(format!("host-{n}"), false))
+                .collect::<Result<_>>()?;
             let feed = Self {
-                version: 1,
+                version: if replicated { 2 } else { 1 },
                 cluster: cluster.into(),
                 anchor: anchor.into(),
                 revision,
@@ -111,17 +164,21 @@ impl Feed {
         let raw = publication::read(&dir.join(KEYS), 4096)?;
         let feed: Self = serde_json::from_slice(&raw).map_err(|_| invalid("invalid_trust_feed"))?;
         let (root, key) = identity::read(&dir)?;
-        let pins: BTreeSet<_> = feed.hosts.iter().collect();
-        if feed.version != 1
-            || !(1..=HOSTS).contains(&feed.hosts.len())
+        let mut pins = BTreeSet::new();
+        if !matches!(
+            (&feed.publisher, feed.version),
+            (Publishers::Single(_), 1) | (Publishers::Replicated { .. }, 2)
+        ) || !(1..=HOSTS).contains(&feed.hosts.len())
             || !digest(&feed.cluster)
             || !digest(&feed.anchor)
             || !digest(&feed.digest)
             || feed.issuer != fingerprint(&root)
-            || !digest(&feed.publisher)
-            || !feed.hosts.iter().all(|pin| digest(pin))
-            || pins.len() != feed.hosts.len()
-            || pins.contains(&feed.publisher)
+            || !feed
+                .hosts
+                .iter()
+                .chain(feed.pins())
+                .chain(feed.forwarders())
+                .all(|pin| digest(pin) && pins.insert(pin))
             || serde_json::to_vec(&feed)? != raw
         {
             return Err(invalid("invalid_trust_feed"));
@@ -129,17 +186,20 @@ impl Feed {
         Ok((feed, root, key))
     }
 
-    fn host(&self, pin: &str) -> Result<usize> {
-        self.hosts
+    fn caller(&self, pin: &str) -> Result<Caller> {
+        if let Some(n) = self.hosts.iter().position(|p| p == pin) {
+            return Ok(Caller::Host(n + 1));
+        }
+        self.forwarders()
             .iter()
             .position(|p| p == pin)
-            .map(|n| n + 1)
+            .map(|n| Caller::Forwarder(n + 1))
             .ok_or_else(|| invalid("unknown_distribution_host"))
     }
 }
 
-fn peer(conn: &CommonState) -> Result<String> {
-    if conn.is_handshaking() || conn.alpn_protocol() != Some(ALPN) {
+fn peer(conn: &CommonState, feed: &Feed) -> Result<String> {
+    if conn.is_handshaking() || conn.alpn_protocol() != Some(feed.alpn()) {
         return Err(invalid("wrong_distribution_protocol"));
     }
     let leaf = conn
@@ -151,6 +211,7 @@ fn peer(conn: &CommonState) -> Result<String> {
 
 pub struct Publisher {
     pub feed: Feed,
+    pub number: usize,
     config: Arc<ServerConfig>,
 }
 
@@ -158,55 +219,68 @@ impl Publisher {
     pub fn open(dir: &Path) -> Result<Self> {
         let (feed, root, key) = Feed::load(dir)?;
         let store = roots(root)?;
-        if fingerprint(&key.cert[0]) != feed.publisher {
-            return Err(invalid("wrong_publisher"));
-        }
+        let pin = fingerprint(&key.cert[0]);
+        let number = feed
+            .pins()
+            .iter()
+            .position(|p| *p == pin)
+            .ok_or_else(|| invalid("wrong_publisher"))?
+            + 1;
         check_server(&key.cert[0], &store, UnixTime::now())?;
         let config = listener(
             verifier(store)?,
             Arc::new(SingleCertAndKey::from(key)),
-            ALPN,
+            feed.alpn(),
         )?;
-        Ok(Self { feed, config })
+        Ok(Self {
+            feed,
+            number,
+            config,
+        })
     }
 
-    pub fn accept(&self, tcp: TcpStream) -> Result<(usize, Channel)> {
+    pub fn accept(&self, tcp: TcpStream) -> Result<(Caller, Channel)> {
         let mut socket = Socket::new(tcp, Instant::now() + TIMEOUT)?;
         let mut conn = ServerConnection::new(self.config.clone())
             .map_err(|_| invalid("invalid_trust_feed"))?;
         conn.complete_io(&mut socket)?;
-        let host = self.feed.host(&peer(&conn)?)?;
+        let caller = self.feed.caller(&peer(&conn, &self.feed)?)?;
         Ok((
-            host,
+            caller,
             Channel::new(StreamOwned::new(conn, socket), Peer::Distribution),
         ))
     }
 }
 
-pub struct Subscriber {
+pub struct Client {
     pub feed: Feed,
-    pub host: usize,
+    pub caller: Caller,
     config: Arc<ClientConfig>,
 }
 
-impl Subscriber {
+impl Client {
     pub fn open(dir: &Path) -> Result<Self> {
         let (feed, root, key) = Feed::load(dir)?;
-        let host = feed.host(&fingerprint(&key.cert[0]))?;
+        let caller = feed.caller(&fingerprint(&key.cert[0]))?;
         verifier(roots(root.clone())?)?
             .verify_client_cert(&key.cert[0], &[], UnixTime::now())
             .map_err(|_| invalid("invalid_distribution_host"))?;
-        let config = connector(root, Arc::new(SingleCertAndKey::from(key)), ALPN)?;
-        Ok(Self { feed, host, config })
+        let config = connector(root, Arc::new(SingleCertAndKey::from(key)), feed.alpn())?;
+        Ok(Self {
+            feed,
+            caller,
+            config,
+        })
     }
 
-    pub fn connect(&self, tcp: TcpStream, end: Instant) -> Result<Channel> {
+    pub fn connect(&self, tcp: TcpStream, end: Instant, index: usize) -> Result<Channel> {
         let mut socket = Socket::new(tcp, end)?;
         let name = ServerName::try_from(NAME).map_err(|_| invalid("invalid_feed_name"))?;
         let mut conn = ClientConnection::new(self.config.clone(), name)
             .map_err(|_| invalid("invalid_trust_feed"))?;
         conn.complete_io(&mut socket)?;
-        if peer(&conn)? != self.feed.publisher {
+        // Multiple ports can lead to the same process, particularly through relays.
+        if self.feed.pins().get(index) != Some(&peer(&conn, &self.feed)?) {
             return Err(invalid("wrong_publisher"));
         }
         Ok(Channel::new(

@@ -1,6 +1,9 @@
 //! The publisher, both mirrors, clients and all voters use distinct processes.
 use super::*;
 
+#[path = "redundancy.rs"]
+mod redundancy;
+
 fn command(group: &Group, args: &[&str], ok: bool) -> Value {
     let result = group.fleet.party().args(args).output().unwrap();
     let reply: Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -89,13 +92,18 @@ fn setup() -> (Group, [TcpListener; 3], [TcpListener; 3]) {
 }
 
 fn start_regions(group: &mut Group, peers: [TcpListener; 3], clients: [TcpListener; 3]) {
+    start_regions_on(group, peers, clients, [1, 1, 2]);
+}
+
+fn start_regions_on(
+    group: &mut Group,
+    peers: [TcpListener; 3],
+    clients: [TcpListener; 3],
+    hosts: [u8; 3],
+) {
     for (i, (peer, client)) in peers.into_iter().zip(clients).enumerate() {
         let label = IDS[i];
-        let mirror = if i == 2 {
-            "feed/mirror-2"
-        } else {
-            "feed/mirror-1"
-        };
+        let mirror = format!("feed/mirror-{}", hosts[i]);
         let mut command = group.fleet.party();
         command
             .args(["serve", label, label, GROUP])
@@ -108,7 +116,7 @@ fn start_regions(group: &mut Group, peers: [TcpListener; 3], clients: [TcpListen
                 "--tls",
                 &format!("identities/{label}"),
                 "--voters",
-                mirror,
+                &mirror,
             ]);
         drop((peer, client));
         let (voter, ready) = launch(&mut command);
