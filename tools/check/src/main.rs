@@ -211,6 +211,19 @@ fn exercise(dir: &Path, targets: &[&str]) -> Result<Value> {
     Ok(tests)
 }
 
+fn discard_build(suite: &str, passed: bool, keep: bool) -> bool {
+    passed && suite != "ci" && !keep
+}
+
+#[test]
+fn only_successful_local_rounds_discard_builds() {
+    assert!(discard_build("combat", true, false));
+    assert!(discard_build("all", true, false));
+    assert!(!discard_build("ci", true, false));
+    assert!(!discard_build("combat", false, false));
+    assert!(!discard_build("combat", true, true));
+}
+
 fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
     if suite == "ci" {
         locks::ci(root)?;
@@ -238,6 +251,7 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         .keep();
     println!("Evidence: {}", dest.display());
     let compiler = rattle.join("build/rattle");
+    let keep = std::env::var_os("TAKTVALE_KEEP_PROOF_BUILD").is_some();
     let mut report = json!({"revision":rev.file_name().unwrap().to_str(),"compiler_sha256":hash(&compiler)?,
         "suite":suite,"runner_sha256":hash(&std::env::current_exe()?)?,"runs":[]});
     for i in 1..=rounds {
@@ -289,9 +303,21 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
             }
             Ok(())
         })();
-        let shutdown = audit::bazel(&work).arg("shutdown").status()?;
-        result?;
-        ensure!(shutdown.success(), "Bazel shutdown failed");
+        let discard = discard_build(suite, result.is_ok(), keep);
+        let finish = audit::finish(&work, discard);
+        if let Err(e) = result {
+            if let Err(failure) = finish {
+                eprintln!(
+                    "Could not shut down Bazel in {}: {failure:#}",
+                    work.display()
+                );
+            }
+            return Err(e);
+        }
+        finish?;
+        if discard && targets.contains(&DUEL) {
+            fs::remove_dir_all(dir.join("action-target"))?;
+        }
     }
     ensure!(
         report["compiler_sha256"] == hash(&compiler)?,
