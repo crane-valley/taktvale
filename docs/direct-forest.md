@@ -30,9 +30,9 @@ An explicit `--backend native` works too. It rejects other backends and
 runtime `--dxc` overrides. It supports `creek`, `look`, `trees`, `cover`,
 `effects` and `wind`. Use the [capture workflow](fir-creek.md#photograph-retake-and-check)
 with the same JSON files for offline changes, albums and clips.
-For repeat image comparisons around fire, try
-[split particle blending](particle-blending.md). It costs an extra draw
-when particles are present. The default stays on the faster single draw.
+Use [`--exact`](particle-blending.md) when taking a reference and checking
+a repeat. Both use split particle blending, which costs an extra draw
+when particles are present. Play and ordinary captures retain the single draw.
 
 For a quick edit, start with `creek validate`. To check framing, take a
 single `--size hd` shot. For interactive debugging, use
@@ -169,11 +169,17 @@ Choose a trusted player and a new output directory in an existing parent.
 ```powershell
 $manifest = 'viewer/fir-creek/Cargo.toml'
 cargo build --release --locked --manifest-path $manifest --bin taktvale-fir-creek
-cargo run --quiet --locked --release --manifest-path $manifest --example pipeline_replay -- $Fir $Pack .\restart-full full standard 2
+cargo run --quiet --locked --release --manifest-path $manifest --example pipeline_replay -- $Fir $Pack .\restart-full full split 2
 ```
 
-The arguments after the folder select `full` or `lean`, one of `standard`,
-`split`, `history` and `history-split`, and a thread limit from 1 to 6.
+The arguments after the folder select `full` or `lean`, `split` or
+`history-split` (wind history), and a thread limit from 1 to 6.
+Every process uses [split blending](particle-blending.md), including
+the cache-disabled reference. Older invocations using `standard` or
+`history` emit a warning and select `split` or `history-split` respectively.
+These runs exercise the split library slots. Expect 23 states for Full
+or 21 for Lean, plus one for history. Use ordinary play or traces to
+inspect the separate standard slots.
 The tool launches three short offscreen processes. Each records the same
 1280 × 720 crossing at ticks 146–148, with the checked-in scene and effects.
 A private `LOCALAPPDATA` isolates their application cache. The OS and
@@ -189,7 +195,8 @@ value fails the check. A missing mode, unsupported cache or partial hit
 fails before comparison. The per-process logs and captures remain for
 inspection.
 
-The release build on that adapter with pack directory digest
+Before the check required split blending, the release build on that
+adapter with pack directory digest
 `4fce786aff66…` passed all eight combinations of quality, history and
 particle blending with two builders. Full also passed three more standard
 runs with one, two and three builders and one split-history run with one
@@ -418,8 +425,10 @@ rebuild differed from bypass by one code at tick 148. The next process
 loaded all 22 states and matched all three bypass frames. The rebuild
 image also matched a prior cache-disabled capture. In an earlier trial,
 the Lean miss at tick 146 reproduced the [three blue channel differences](#inspect-a-command-graph).
-Both observations used [standard particle blending](particle-blending.md).
-The cause remains unresolved. The check still fails on any difference.
+Both observations used standard particle blending. A
+[follow-up on the Full crossing](particle-blending.md#restart-investigation)
+localized the difference to smoke blending. The precise driver behavior
+and the cause of the earlier Lean difference remain open.
 
 ## Inspect a command graph
 
