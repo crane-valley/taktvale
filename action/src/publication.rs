@@ -104,6 +104,10 @@ pub(crate) fn directory(root: &Path) -> io::Result<PathBuf> {
 }
 
 impl Reader {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn shared(root: &Path) -> io::Result<Self> {
         let root = directory(root)?;
         let path = root.join("writer.lock");

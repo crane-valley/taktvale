@@ -1,11 +1,24 @@
-use super::super::camp::History;
 use super::*;
-use camp::{Camp, Input, Plan, Reply, brief::Brief};
+use camp::{Camp, History, Input, Plan, Reply, brief::Brief};
 
 pub(super) struct Settlement {
     camp: Camp,
     inputs: std::vec::IntoIter<Input>,
     history: History,
+}
+
+impl store::Source for Settlement {
+    type Prefix = Plan;
+
+    fn prefix(self, through: u32) -> Result<Self::Prefix, Fault> {
+        if through as usize > self.inputs.len() {
+            return Err(store::missing(self.inputs.len() as u32 + 1));
+        }
+        Ok(Plan {
+            map: self.camp.map().clone(),
+            inputs: self.inputs.take(through as usize).collect(),
+        })
+    }
 }
 
 impl Replay for Settlement {

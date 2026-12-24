@@ -5,14 +5,23 @@ fn source(name: &str, value: Value) -> Value {
     json!({"type":"object","properties":{(name):value},"required":[name],"additionalProperties":false})
 }
 
-fn game(name: &str, definition: &str) -> Value {
+fn game<R: Replay>(definition: &str, store: bool) -> Value {
     let source = json!({"$ref":format!("#/$defs/{definition}")});
-    json!({"type":"object","properties":{
-        "version":{"const":1},"game":{"const":name},"expected":source,"observed":source},
-        "required":["version","game","observed"],"additionalProperties":false})
+    let mut schema = json!({"type":"object","properties":{
+        "version":{"const":1},"game":{"const":R::GAME},"observed":source},
+        "required":["version","game","observed"],"additionalProperties":false});
+    if store {
+        for name in ["from", "through"] {
+            schema["properties"][name] = json!({"type":"integer","minimum":0,"maximum":R::MAX});
+            schema["required"].as_array_mut().unwrap().push(json!(name));
+        }
+    } else {
+        schema["properties"]["expected"] = source;
+    }
+    schema
 }
 
-pub(crate) fn request_schema(root: &mut Value) -> Value {
+fn project(root: &mut Value, store: bool) -> Value {
     let mut save = journey::save_schema();
     save["properties"]["mission"] = json!({"$ref":"#/$defs/mission"});
     let mut brief = journey::brief_schema();
@@ -26,7 +35,25 @@ pub(crate) fn request_schema(root: &mut Value) -> Value {
             source("brief",brief),source("save",json!({"$ref":"#/$defs/save"})),source("world_save",world)]},
         "settlement":{"oneOf":[sample,source("plan",village::schema()),source("brief",village::brief_schema())]}
     });
-    json!({"oneOf":[game(expedition::Expedition::GAME,"expedition"),game(settlement::Settlement::GAME,"settlement")]})
+    json!({"oneOf":[game::<expedition::Expedition>("expedition",store),game::<settlement::Settlement>("settlement",store)]})
+}
+
+pub(crate) fn request_schema(root: &mut Value) -> Value {
+    project(root, false)
+}
+
+pub(crate) fn store_schema(root: &mut Value) -> Value {
+    project(root, true)
+}
+
+pub(super) fn describe_store() -> Value {
+    let mut root = json!({});
+    let mut schema = store_schema(&mut root);
+    schema["$defs"] = root["$defs"].take();
+    crate::commands::share_weapons(&mut schema);
+    json!({"version":1,"schema":schema,"max_bytes":MAX_BYTES,
+        "operations":["recover","write"],"mcp":["mcp","--project-store","DIR"],
+        "write_requires":"host_approval","directory":"existing","automatic_retry":false})
 }
 
 pub(super) fn describe() -> Value {

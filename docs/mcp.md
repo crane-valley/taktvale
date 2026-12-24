@@ -16,6 +16,12 @@ For one read-only workflow across Emberford and Alder Reach, launch with
 accepts inline inputs only and rejects write grants. The catalog below
 describes the default `mcp` session.
 
+For a closed local store, [start a separate session](project-recovery.md#local-mcp)
+with `["mcp", "--project-store", "DIR"]`. Its tools can verify the selected
+prefix and preview the remaining work. A write attempt requires the host
+to restart it with `--allow-project-write ID`. Neither the standard tools
+nor the inline project catalog accept this permission.
+
 ## First playtest
 
 1. Call `taktvale_playtest` with `{}`. Check for `status: "ok"` and read the returned scenario and trace. Crossfire starts with empty player inputs for this operation.

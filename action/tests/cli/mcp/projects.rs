@@ -1,6 +1,8 @@
 use super::*;
 #[path = "../../../examples/trial_client/paging.rs"]
 mod paging;
+#[path = "store.rs"]
+mod store;
 
 fn project(client: &mut Client, request: &Value, at: Option<u32>, code: i32) -> Value {
     let bytes = request.to_string();

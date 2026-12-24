@@ -2,13 +2,14 @@
 use super::*;
 use crate::{
     frontier::world::MAX_WORLD_SAVE,
-    publication::{self, Files},
+    publication::{self, Files, Reader},
 };
 use std::{
     fs::File,
     io::{Seek, SeekFrom},
     path::Path,
 };
+mod project;
 #[cfg(test)]
 mod tests;
 
@@ -115,6 +116,13 @@ impl Writer {
     }
 }
 
+struct Tape {
+    base: [u8; 32],
+    first: usize,
+    data: Vec<u8>,
+    slot: usize,
+}
+
 impl Log {
     pub fn stored(&self) -> bool {
         self.disk.is_some()
@@ -155,6 +163,10 @@ impl Log {
     /// Replay the last published prefix under the directory lock.
     pub fn open(root: &Path) -> io::Result<Self> {
         let files = Files::acquire(root, false)?;
+        let (log, tape) = Self::read_tape(files.reader())?;
+        Ok(log.attach(files, tape))
+    }
+    fn read_tape(files: &Reader) -> io::Result<(Self, Tape)> {
         let start = files.read(BASE, MAX_WORLD_SAVE as u64)?;
         let base = Sha256::digest(&start).into();
         let recording = Recording::read(&start)?;
@@ -181,16 +193,27 @@ impl Log {
         if header(base, log.game(), slot) != head {
             return Err(invalid("Expedition replay mismatch"));
         }
-        log.disk = Some(Writer {
-            handle: Handle::Snapshot(data),
+        Ok((
+            log,
+            Tape {
+                base,
+                first: save.tick as usize,
+                data,
+                slot,
+            },
+        ))
+    }
+    fn attach(mut self, files: Files, tape: Tape) -> Self {
+        self.disk = Some(Writer {
+            handle: Handle::Snapshot(tape.data),
             files,
-            base,
-            first: save.tick as usize,
-            committed: at as usize,
-            slot,
+            base: tape.base,
+            first: tape.first,
+            committed: self.boundary() as usize,
+            slot: tape.slot,
             poisoned: false,
         });
-        Ok(log)
+        self
     }
     pub fn export(&self, path: &Path) -> io::Result<()> {
         self.ready()?;

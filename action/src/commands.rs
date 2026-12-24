@@ -15,6 +15,7 @@ use Field::*;
 impl Field {
     fn name(self) -> &'static str {
         match self {
+            Document("store_request") => "request",
             Text(name) | Number(name, ..) | Coordinate(name) | Document(name) => name,
             Original => "original",
         }
@@ -80,6 +81,7 @@ impl Field {
                  "properties":{"expected":{"$ref":"#/$defs/mission"},"observed":{"$ref":"#/$defs/mission"}}})
             }
             Document("request") => scenario::project::request_schema(root),
+            Document("store_request") => scenario::project::store_schema(root),
             Document("world") => scenario::wilds::schema(),
             Document("query") => scenario::wilds::query_schema(),
             Document("camp_brief") => scenario::camp::brief_schema(),
@@ -671,6 +673,21 @@ const PROJECTS: &[Command] = &[
     ),
 ];
 
+const STORE: &[Command] = &[
+    command(
+        "project recover",
+        "Verify the selected prefix of the host's store. Compare [from, through) and preview an exact write. Never publishes or retries.",
+        &[Document("store_request")],
+        &[],
+    ),
+    command(
+        "project write",
+        "Publish the approved suffix to the host's store once. Requires --allow-project-write ID. Recover after interrupted or uncertain publication.",
+        &[Document("store_request")],
+        &[],
+    ),
+];
+
 pub fn operations() -> Vec<&'static str> {
     let mut names: Vec<_> = COMMANDS
         .iter()
@@ -685,6 +702,7 @@ pub fn operations() -> Vec<&'static str> {
 pub enum Catalog {
     Standard,
     Projects,
+    Store,
 }
 
 impl Catalog {
@@ -692,6 +710,7 @@ impl Catalog {
         match self {
             Self::Standard => COMMANDS,
             Self::Projects => PROJECTS,
+            Self::Store => STORE,
         }
     }
 
@@ -756,7 +775,7 @@ impl Command {
         }
         share_weapons(&mut schema);
         json!({"name":self.name(),"description":self.description,"inputSchema":schema,
-            "annotations":{"readOnlyHint":!matches!(self.path,"save"|"windup apply"),"openWorldHint":false}})
+            "annotations":{"readOnlyHint":!matches!(self.path,"save"|"windup apply"|"project write"),"openWorldHint":false}})
     }
 
     pub fn call(

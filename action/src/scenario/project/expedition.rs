@@ -1,11 +1,45 @@
 use super::*;
-use frontier::{Commands, Events, Game, Mission, Save, Stage, compose, world::WorldSave};
+use frontier::{
+    Commands, Events, Game, Journal, Mission, Save, Stage, compose,
+    crew::{Placement, Recording},
+    world::WorldSave,
+};
 
 pub(super) struct Expedition {
     game: Game,
     tape: Option<Save>,
-    placement: Option<(Value, u64)>,
+    placement: Option<Placement>,
     checkpoint: bool,
+}
+
+impl Expedition {
+    fn next(&self, game: &Game) -> Result<Commands, &'static str> {
+        match &self.tape {
+            None => Ok(game.scripted()),
+            Some(save) => save.at(game.state().tick),
+        }
+    }
+}
+
+impl store::Source for Expedition {
+    type Prefix = Recording;
+
+    fn prefix(self, through: u32) -> Result<Self::Prefix, Fault> {
+        let mut log = Journal::new(self.game.mission().clone()).map_err(Fault::new)?;
+        for _ in 0..through {
+            if log.game().finished()
+                || self
+                    .tape
+                    .as_ref()
+                    .is_some_and(|s| s.tick == log.game().state().tick)
+            {
+                return Err(store::missing(log.game().state().tick + 1));
+            }
+            log.step(self.next(log.game()).map_err(Fault::new)?)
+                .map_err(Fault::new)?;
+        }
+        Recording::capture(log, self.placement).map_err(|_| Fault::new("invalid_recording"))
+    }
 }
 
 impl Replay for Expedition {
@@ -46,7 +80,10 @@ impl Replay for Expedition {
             "world_save" => {
                 let save = WorldSave::read(&bytes).map_err(Fault::new)?;
                 let world = save.verify().map_err(Fault::new)?;
-                placement = Some((source["anchor"].clone(), world.first_tick().0));
+                placement = Some(Placement {
+                    anchor: world.anchor(),
+                    first_tick: world.first_tick(),
+                });
                 (
                     world.game().mission().clone(),
                     Some(save.expedition().clone()),
@@ -62,7 +99,10 @@ impl Replay for Expedition {
         })
     }
     fn placement(&self) -> Option<Value> {
-        self.placement.as_ref().map(|(anchor, first)| {
+        self.placement.map(|p| {
+            let first = p.first_tick.0;
+            let origin = p.anchor.origin();
+            let anchor = json!({"region":origin.region(),"local":origin.local()});
             // Full verification checked the final tick. Every inspected prefix is earlier.
             let world = first + u64::from(self.game.state().tick);
             json!({"anchor":anchor,"first_tick":first.to_string(),"world_tick":world.to_string()})
@@ -81,10 +121,7 @@ impl Replay for Expedition {
         )
     }
     fn advance(&mut self) -> Result<(Commands, Events), &'static str> {
-        let input = match &self.tape {
-            None => self.game.scripted(),
-            Some(save) => save.at(self.game.state().tick)?,
-        };
+        let input = self.next(&self.game)?;
         Ok((input, self.game.step(input)?))
     }
     fn same_state(&self, other: &Self) -> bool {

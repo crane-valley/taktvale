@@ -163,6 +163,7 @@ impl Session {
                 "instructions":match self.catalog {
                     Catalog::Standard => "Use taktvale_schema for limits. Read large results with taktvale_page before another large call. Writes require host approval of the exact ID at startup.",
                     Catalog::Projects => "Follow tools/list nextCursor for project inspection. Use inline sources only. Read large results with taktvale_page.",
+                    Catalog::Store => "Follow tools/list nextCursor. Recover the host-selected store without writing. One write attempt requires exact host approval at startup. After interruption recover before requesting a new approval. Never retry automatically.",
                 }
             }));
         }
@@ -248,10 +249,33 @@ fn error(id: Value, (code, message): RpcError) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
+fn usage() -> ExitCode {
+    eprintln!(
+        "Usage: taktvale mcp [--projects | --project-store DIR [--allow-project-write ID] | --allow-save ID | --allow-apply ID]"
+    );
+    ExitCode::from(2)
+}
+
 pub fn serve(args: &[String]) -> ExitCode {
     let (catalog, access) = match args {
         [] => (Catalog::Standard, Access::ReadOnly),
         [flag] if flag == "--projects" => (Catalog::Projects, Access::ReadOnly),
+        [flag, root, options @ ..] if flag == "--project-store" && !root.is_empty() => {
+            let grant = match options {
+                [] => None,
+                [allow, id] if allow == "--allow-project-write" && artifact::valid_id(id) => {
+                    Some(id.clone())
+                }
+                _ => return usage(),
+            };
+            (
+                Catalog::Store,
+                Access::Store {
+                    root: root.clone(),
+                    grant: grant.into(),
+                },
+            )
+        }
         [flag, id]
             if artifact::valid_id(id)
                 && matches!(flag.as_str(), "--allow-save" | "--allow-apply") =>
@@ -268,10 +292,7 @@ pub fn serve(args: &[String]) -> ExitCode {
                 },
             )
         }
-        _ => {
-            eprintln!("Usage: taktvale mcp [--projects | --allow-save ID | --allow-apply ID]");
-            return ExitCode::from(2);
-        }
+        _ => return usage(),
     };
     let mut server = Session {
         phase: Phase::New,

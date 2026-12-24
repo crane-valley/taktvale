@@ -8,6 +8,7 @@ mod jobs;
 pub mod navigation;
 pub mod party;
 pub mod prediction;
+pub mod project;
 mod publication;
 pub mod room3;
 mod save;
