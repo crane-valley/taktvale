@@ -264,7 +264,7 @@ impl shell::Screen for Game {
         &self.stage.geometry
     }
     fn open_device(&mut self, window: std::sync::Arc<winit::window::Window>) -> Result<Gpu> {
-        self.open_renderer(Some(window))
+        self.open_renderer(Some(window), false)
     }
     fn button(&mut self, key: Key) -> Result<()> {
         self.button(key)
@@ -349,7 +349,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, startup [--late-instance] [SCENE], route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable|--translated] DIR DIR or smoke [SCENE]"
+            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, startup [--late-instance] [--serial-upload] [SCENE], route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable|--translated] DIR DIR or smoke [SCENE]"
         ),
     }
 }

@@ -17,8 +17,10 @@ scheduling after the device opens.
 
 One [worker](../rhi/d3d12/src/stage.rs) opens the platform. The caller
 joins it before creating a window or event loop and hands the result to
-the first stage only. Window creation, the command queue, presentation,
-uploads and drawing stay on the caller. Later stages open on demand.
+the first stage only. The caller owns the window, queue, command
+recording, presentation and drawing. A separate [landscape copy](warm-startup.md)
+can fill large staging buffers during queue and target setup. Check
+`render.landscape_worker` for that decision. Later stages open on demand.
 Ridgewater checks the prepared district against the camera and can still
 change districts after opening. Its viewfinder open timer excludes the
 work done before window creation.

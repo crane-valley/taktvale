@@ -95,7 +95,7 @@ impl Pipeline {
         // resource recording on this thread even if spawning fails.
         let (depth, scene, (particles, overlay, resolve, lamp), ready, timing) =
             std::thread::scope(|scope| -> Result<_> {
-                let worker = if allow_worker && crate::startup::limit() > 1 {
+                let worker = if allow_worker {
                     std::thread::Builder::new()
                         .name("stage-scene".into())
                         .spawn_scoped(scope, || {

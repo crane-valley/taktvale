@@ -32,6 +32,7 @@ name = "direct_window"
 required-features = ["native-forest"]
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-windows = { path = "../rhi/windows" }
 taktvale-d3d12 = { path = "../rhi/d3d12", optional = true, features = ["forest"] }
 
 [dev-dependencies]

@@ -10,9 +10,11 @@ const BRIEF: &str = concat!(
 const FINAL: &str = "15b7654a4174e4e32731cca0bdca1297163ed44fede35705f327b4365b2c969d";
 
 fn run(args: &[&str]) -> Result<Value> {
-    let out = Command::new(env!("CARGO_BIN_EXE_taktvale-alder"))
-        .args(args)
-        .output()?;
+    output(Command::new(env!("CARGO_BIN_EXE_taktvale-alder")).args(args))
+}
+
+fn output(command: &mut Command) -> Result<Value> {
+    let out = command.output()?;
     ensure!(
         out.status.success(),
         "{}",
@@ -25,7 +27,33 @@ fn run(args: &[&str]) -> Result<Value> {
 #[test]
 #[ignore = "Requires a hardware D3D12 device"]
 fn startup_preserves_the_settlement_and_its_first_image() -> Result<()> {
-    let early = run(&["startup", "frame", "--hearthstead"])?;
+    let opening = |limit: &str| {
+        output(
+            Command::new(env!("CARGO_BIN_EXE_taktvale-alder"))
+                .env("TAKTVALE_PIPELINE_THREADS", limit)
+                .args(["startup", "frame", "--hearthstead"]),
+        )
+    };
+    let early = opening("3")?;
+    let caller = opening("2")?;
+    assert_eq!(caller["render"]["landscape_worker"], false);
+    assert_eq!(
+        early["render"]["landscape_worker"],
+        taktvale_d3d12::startup_parallelism() >= 4
+    );
+    assert_eq!(
+        early["render"]["pipeline_threads"],
+        caller["render"]["pipeline_threads"]
+    );
+    assert_eq!(
+        early["render"]["early_device"],
+        caller["render"]["early_device"]
+    );
+    assert_eq!(early["state"], caller["state"]);
+    assert_eq!(
+        early["render"]["rgba_sha256"],
+        caller["render"]["rgba_sha256"]
+    );
     let late = run(&["startup", "frame", "--late-device", "--hearthstead"])?;
     assert_eq!(early["state"]["world"]["state"], FINAL);
     assert_eq!(early["state"], late["state"]);

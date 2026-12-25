@@ -11,6 +11,7 @@ fn resolution_inputs(dir: &str) -> Result<&'static [&'static str]> {
             "action/Cargo.toml",
             "physics/compound/Cargo.toml",
             "rhi/d3d12/Cargo.toml",
+            "rhi/windows/Cargo.toml",
             "tools/forest-shaders/Cargo.toml",
         ]),
         _ => bail!("Unsupported isolation target {dir}"),
@@ -153,6 +154,23 @@ fn products(c: &capture::Capture) -> Result<Files> {
         );
     }
     Ok(normalized)
+}
+
+#[test]
+fn ridgewater_resolves_windows_on_linux_without_staging_its_source() -> Result<()> {
+    let player = "viewer/ridgewater/src/main.rs";
+    let manifest = "rhi/windows/Cargo.toml";
+    let implementation = "rhi/windows/src/lib.rs";
+    let mut compiled = Files::from([(player.into(), digest(b"main"))]);
+    let linux = inputs("viewer/ridgewater", &compiled)?;
+    assert!(linux.contains(manifest));
+    assert!(!linux.contains(implementation));
+    compiled.insert(manifest.into(), digest(b"manifest"));
+    compiled.insert(implementation.into(), digest(b"windows"));
+    let windows = inputs("viewer/ridgewater", &compiled)?;
+    assert_eq!(windows.len(), linux.len() + 1);
+    assert!(windows.contains(implementation));
+    Ok(())
 }
 
 #[test]

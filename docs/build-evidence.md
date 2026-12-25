@@ -174,8 +174,10 @@ done
 
 `isolate` builds the named binary, checks required and forbidden source
 inputs and copies the measured local files into an empty temporary tree.
-It adds four manifest paths for Ridgewater's development and native
-resolution, counting overlaps once. The second build starts with an empty
+It includes five additional manifest paths for Ridgewater's development
+and native dependencies, counting overlaps once. The Linux build needs
+`rhi/windows/Cargo.toml` to resolve the stage dependency even though it
+compiles no Windows helper code. The second build starts with an empty
 target directory. Both builds use the same host tools and frozen registry.
 A difference in source hashes, compilation units, generated payloads or
 SDK evidence fails the command. The stage Rust wrapper uses a per-build

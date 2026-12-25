@@ -1149,6 +1149,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "taktvale-forest-shaders",
+ "taktvale-windows",
  "windows",
 ]
 
@@ -1194,6 +1195,13 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "taktvale-windows"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

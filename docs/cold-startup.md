@@ -27,7 +27,8 @@ targets and resident meshes. This uses independent
 [pipeline creation](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
 on the same device. The worker never owns a window or records commands.
 A prototype using another worker for the smaller passes gave mixed
-results across the five scenes. We kept one helper.
+results across the five scenes. We kept one pipeline helper. Large
+landscapes can now use a separate [copy worker](warm-startup.md).
 
 The first direct command list can record both landscape pages of a
 large settlement. Hearthstead exercised this path with 172,734,720 bytes
@@ -44,15 +45,16 @@ Dusk view and the long Emberford trip. Use the
 river bank, Alder Reach's Hearthstead and Timber Crossing's Cedar run.
 Choose `startup present` for a hidden window and `startup frame` for
 pixel checks. Set `TAKTVALE_PIPELINE_THREADS=1` on the child to keep
-pipeline creation serial. This leaves the separate early device policy
-in place. Use the previous binary to measure the complete change.
+pipeline creation and landscape upload preparation serial. This leaves
+the separate early device policy in place. Use the previous binary to
+measure the complete change.
 
 ## Traversal
 
 Lantern Tor and Lotus Crossing use the Vulkan player. In isolated
 preliminary calls the instance took 138–156 ms, adapter selection about
 2 ms. Parallelizing later pipeline construction saved little in a
-separate experiment. On Windows x64 the player now starts only the
+separate experiment. On Windows x64 the player starts the
 [instance](https://github.com/gfx-rs/wgpu/blob/v26.0.1/wgpu/src/api/instance.rs)
 alongside building the level. The caller creates the surface and
 selects a compatible adapter after it has a window. The worker never
@@ -78,7 +80,10 @@ after readback. `geometry_us` covers CPU game and stage preparation.
 serial creation. `renderer_us` covers the remaining renderer setup. The
 same startup policy runs for play, recording and the hidden smoke test.
 Standalone captures, route benchmarking and CPU-only editing retain
-their own timing boundaries.
+their own timing boundaries. The [warm startup probes](warm-startup.md)
+also report `mesh_worker`. Add `--serial-upload` after `startup` or
+`--late-instance` and before the optional scene path to isolate the
+cost of filling the world buffer on the caller.
 
 ## Fir Creek
 

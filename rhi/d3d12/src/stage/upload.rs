@@ -1,5 +1,8 @@
 //! CPU-written globals and dynamic triangle lists for a retired frame slot.
-use crate::resource::buffer;
+use crate::{
+    objects::{self, MeshSource},
+    resource::buffer,
+};
 use anyhow::{Context, Result, ensure};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, D3D12_HEAP_TYPE_UPLOAD,
@@ -12,6 +15,36 @@ const VERTEX_BYTES: usize = 40;
 const TRIANGLE_BYTES: usize = 3 * VERTEX_BYTES;
 const MIN_CAPACITY: usize = 64 << 10;
 const MAX_CAPACITY: usize = 32 << 20;
+
+pub(super) fn use_worker(bytes: usize, budget: usize) -> bool {
+    // The owner and the scene pipeline can already occupy two threads.
+    bytes >= (64 << 20) && budget >= 3
+}
+
+pub(super) fn with_landscape<T>(
+    device: &ID3D12Device,
+    world: &[u8],
+    parallel: bool,
+    setup: impl FnOnce() -> Result<T>,
+) -> Result<(T, Option<Vec<MeshSource>>)> {
+    if !parallel {
+        return Ok((setup()?, None));
+    }
+    let fill = objects::reserve_landscape(device, world.chunks(super::PAGE))?;
+    std::thread::scope(|scope| {
+        let Ok(worker) = std::thread::Builder::new()
+            .name("stage-landscape".into())
+            .spawn_scoped(scope, fill)
+        else {
+            return Ok((setup()?, None));
+        };
+        let state = setup();
+        let pages = worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("Landscape upload worker panicked"))?;
+        Ok((state?, Some(pages?)))
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Upload {

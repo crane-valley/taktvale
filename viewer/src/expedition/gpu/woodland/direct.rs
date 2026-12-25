@@ -212,6 +212,7 @@ impl Device {
         let mut info = backend.info()?;
         info["material_load"] = json!({
             "workers":loading.workers,
+            "placement":info["material_placement"],
             "read_prepare_upload_ns":material_ns,
             "submit_ns":material_submit_ns,
             "pipeline_owner_us":info["pipeline_us"],
