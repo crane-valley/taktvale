@@ -14,7 +14,7 @@ impl Demo {
             std::env::temp_dir().join(format!("Ridgewater finder {name} {}", std::process::id()));
         fs::create_dir(&folder).unwrap();
         let trip = Self(folder);
-        fs::write(trip.0.join("source.json"), taktvale_action::wilds::SAMPLE).unwrap();
+        fs::write(trip.0.join("source.json"), taktvale_observer::wilds::SAMPLE).unwrap();
         trip.run(
             &["reference", "source.json", "0", "0", "205", "dusk.rwv"],
             0,

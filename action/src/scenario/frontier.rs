@@ -105,16 +105,7 @@ pub fn save_schema() -> Value {
 fn exit(g: &Game) -> u8 {
     outcome(g.state().stage)
 }
-pub(super) fn outcome(stage: Stage) -> u8 {
-    match stage {
-        Stage::Won => 0,
-        Stage::Frozen => 3,
-        _ => 5,
-    }
-}
-pub(super) fn boundary(g: &Game) -> Value {
-    json!({"game":g.state(),"battle":g.hunt().state(),"survey":g.survey(),"wildlife":g.wildlife().digest()})
-}
+use super::project::expedition::{boundary, outcome};
 fn inspect(mut g: Game, t: u32) -> Result<Value, Fault> {
     g.advance_to(t).map_err(Fault::new)?;
     if g.finished() {

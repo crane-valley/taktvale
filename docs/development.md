@@ -88,7 +88,7 @@ bash tools/check.sh locks
 bash tools/check.sh locks --frozen
 ```
 
-The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#manifest-options) once per independent lockfile. Cargo resolves dependencies even at display depth zero. This catches a change in a path dependency that invalidates a different, untouched consumer. It builds no players. The two host libraries use the verification package's lock and must be selectable from that graph. A missing cached dependency can also fail a frozen check. Inspect Cargo's diagnostic before changing a lock.
+The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#manifest-options) for each independent lockfile. For the [isolated products](product-boundaries.md), it checks the exact set of local production and build packages, including transitive path dependencies. The Linux host resolves both native Linux and Windows MSVC targets. Build tools follow the host. Other roots use display depth zero, which still resolves dependencies. This catches a change in a path dependency that invalidates a different, untouched consumer. It builds no players. The two host libraries use the verification package's lock and must be selectable from that graph. A missing cached dependency can also fail a frozen check. Inspect Cargo's diagnostic before changing a lock.
 
 In a native checkout, inspect a failing root with the same toolchain. For example, with a populated Windows cache run the following commands.
 
@@ -100,6 +100,8 @@ cargo test --frozen --manifest-path viewer/ridgewater/Cargo.toml --all-targets
 For an intended dependency change, update each affected consumer with `cargo tree --offline --manifest-path PATH --depth 0` when the cache permits. Review each lock diff, check the [third-party inventory](../THIRD_PARTY_NOTICES.md) and rerun the frozen checks. Register new or moved roots in the checker. Test the product on its actual target and features, including the [kit](ridgewater-kit.md#build-and-exercise-the-archive) where applicable.
 
 The existing Linux `ci` command compares the proposed merge's tracked Cargo manifests and lockfiles with the reviewed inventory. On a pull request it resolves all roots when a manifest, lock, Cargo configuration, toolchain selection, checker or verification workflow changes. It uses both sides of renames. Scheduled and manual verification resolve all roots. Documentation-only pull requests keep the fast path. The local command uses the reviewed list so it also works on source snapshots without a usable Git index.
+
+The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library and both encounter roots. It selects suites by direct or shared source changes and runs all six on lock inputs or full verification. The `locks` command itself only checks resolution.
 
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
 

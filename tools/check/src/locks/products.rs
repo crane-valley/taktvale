@@ -1,0 +1,241 @@
+//! Enforce local package edges, including transitive build dependencies.
+//! Cargo resolves development tools into a lock even when a player omits them.
+use anyhow::{Result, ensure};
+use std::collections::BTreeSet;
+
+pub(super) struct Policy {
+    local: &'static [&'static str],
+    stage: bool,
+}
+
+pub(super) fn policy(dir: &str) -> Option<Policy> {
+    let local: &'static [&str] = match dir {
+        "action/settlement" => &["taktvale-settlement-check"],
+        "action/expedition" => &["taktvale-expedition-check", "taktvale-compound"],
+        "action/observer" => &["taktvale-observer"],
+        "formats/encounter-index" => &["taktvale-encounter-index"],
+        "formats/encounter" => &[
+            "taktvale-encounter",
+            "taktvale-encounter-index",
+            "taktvale-action",
+            "taktvale-compound",
+        ],
+        "viewer/presentation" => &["taktvale-view"],
+        "viewer/ridgewater" => &["taktvale-ridgewater", "taktvale-observer", "taktvale-view"],
+        "viewer/bellback" => &[
+            "taktvale-bellback",
+            "taktvale-view",
+            "taktvale-action",
+            "taktvale-compound",
+            "taktvale-expedition",
+            "taktvale-encounter",
+            "taktvale-encounter-index",
+        ],
+        _ => return None,
+    };
+    Some(Policy {
+        local,
+        stage: matches!(dir, "viewer/ridgewater" | "viewer/bellback"),
+    })
+}
+
+impl Policy {
+    pub(super) fn validate(&self, dir: &str, tree: &str, windows: bool) -> Result<Vec<String>> {
+        let mut required: BTreeSet<_> = self.local.iter().copied().collect();
+        if self.stage && windows {
+            required.insert("taktvale-d3d12");
+            if cfg!(windows) {
+                required.insert("taktvale-forest-shaders");
+            }
+        }
+        let mut actual = BTreeSet::new();
+        for line in tree.lines() {
+            let name = line.split_whitespace().next().unwrap_or_default();
+            ensure!(!name.is_empty(), "Missing package in {dir} tree");
+            // Path packages carry their location even with a different name.
+            let local = line
+                .split(" (")
+                .skip(1)
+                .any(|suffix| std::path::Path::new(suffix).is_absolute());
+            if local || name.starts_with("taktvale-") {
+                actual.insert(name);
+            }
+            ensure!(
+                name != "wgpu"
+                    && !name.starts_with("wgpu-")
+                    && (self.stage || !matches!(name, "winit" | "cpal" | "rodio" | "egui" | "png")),
+                "Unexpected {name} in {dir} production dependencies"
+            );
+        }
+        let missing: Vec<_> = required.difference(&actual).collect();
+        let extra: Vec<_> = actual.difference(&required).collect();
+        ensure!(
+            missing.is_empty() && extra.is_empty(),
+            "{dir} production packages differ. Missing {missing:?}, unexpected {extra:?}"
+        );
+        Ok(actual.into_iter().map(str::to_owned).collect())
+    }
+}
+
+// Keep source-sharing roots in the existing Linux job. Use the action
+// target for common dependencies, even when a change needs only one test.
+const SUITES: &[(&str, &[&str])] = &[
+    (
+        "action/settlement",
+        &[
+            "action/src/",
+            "action/examples/",
+            "action/tests/standalone/",
+        ],
+    ),
+    (
+        "action/expedition",
+        &[
+            "action/src/",
+            "action/examples/",
+            "action/tests/standalone/",
+            "physics/compound/",
+        ],
+    ),
+    ("action/observer", &["action/src/", "action/examples/"]),
+    ("formats/encounter-index", &["formats/encounter/"]),
+    (
+        "formats/encounter",
+        &[
+            "formats/encounter-index/",
+            "action/src/",
+            "action/build.rs",
+            "action/examples/",
+            "physics/compound/",
+        ],
+    ),
+    (
+        "viewer/presentation",
+        &["viewer/src/", "viewer/art/", "action/src/space3/"],
+    ),
+];
+
+fn selected(dir: &str, shared: &[&str], changes: &str) -> bool {
+    changes.split_terminator('\0').any(|path| {
+        path.strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('/'))
+            || shared.iter().any(|prefix| path.starts_with(prefix))
+    })
+}
+
+pub(super) fn exercise(root: &std::path::Path, changes: Option<&str>) -> Result<()> {
+    use std::{env, process::Command};
+    for &(dir, shared) in SUITES {
+        if changes.is_some_and(|paths| !selected(dir, shared, paths)) {
+            continue;
+        }
+        println!("Checking {dir}");
+        let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(root)
+            .args([
+                "test",
+                "--locked",
+                "--manifest-path",
+                &format!("{dir}/Cargo.toml"),
+                "--target-dir",
+                "action/target",
+            ])
+            .status()?;
+        ensure!(status.success(), "Test {dir} failed with {status}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_tests_follow_shared_files_and_both_sides_of_a_rename() {
+        let suites = |paths| {
+            SUITES
+                .iter()
+                .filter_map(|&(dir, shared)| selected(dir, shared, paths).then_some(dir))
+                .collect::<Vec<_>>()
+        };
+        assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
+        assert_eq!(suites("action/src/space3/units.rs\0").len(), 5);
+        for path in [
+            "action/build.rs",
+            "action/examples/bellback.json",
+            "action/src/lib.rs",
+            "action/src/space3.rs",
+        ] {
+            assert!(suites(path).contains(&"formats/encounter"), "{path}");
+        }
+        assert_eq!(
+            suites("action/tests/standalone/common.rs\0"),
+            ["action/settlement", "action/expedition"]
+        );
+        assert_eq!(suites("action/examples/emberford.json\0").len(), 4);
+        assert_eq!(
+            suites("formats/encounter-index/src/lib.rs\0viewer/src/vector.rs\0"),
+            [
+                "formats/encounter-index",
+                "formats/encounter",
+                "viewer/presentation"
+            ]
+        );
+    }
+
+    #[test]
+    fn checks_both_sides_of_the_boundary() {
+        let dir = "action/expedition";
+        let rule = policy(dir).unwrap();
+        let base = "taktvale-expedition-check v0.1.0 (path)\ntaktvale-compound v0.1.0 (path)\nserde v1.0.0\n";
+        let check = |tree: &str| rule.validate(dir, tree, false);
+        assert_eq!(
+            check(base).unwrap(),
+            ["taktvale-compound", "taktvale-expedition-check"]
+        );
+        check(&format!(
+            "{base}serde v1.0.0 (*)\nserde_derive v1.0.0 (proc-macro)\nsyn v1.0.0 (proc-macro) (*)"
+        ))
+        .unwrap();
+        let path = std::env::current_dir().unwrap();
+        assert!(
+            check(&format!(
+                "{base}other v1.0.0 (proc-macro) ({})",
+                path.display()
+            ))
+            .is_err()
+        );
+        assert!(check("taktvale-expedition-check v0.1.0").is_err());
+        for extra in ["taktvale-action", "taktvale-view", "winit", "wgpu-core"] {
+            assert!(check(&format!("{base}{extra} v1.0.0 (*)")).is_err());
+        }
+    }
+
+    #[test]
+    fn observer_player_cannot_link_the_encounter_or_hunt() {
+        let dir = "viewer/ridgewater";
+        let rule = policy(dir).unwrap();
+        let base = "taktvale-ridgewater v1\ntaktvale-view v1\ntaktvale-observer v1\n";
+        let mut windows = format!("{base}taktvale-d3d12 v1\n");
+        if cfg!(windows) {
+            windows.push_str("taktvale-forest-shaders v1\n");
+        }
+        assert!(rule.validate(dir, base, true).is_err());
+        assert!(rule.validate(dir, &windows, false).is_err());
+        for (tree, native) in [(base, false), (windows.as_str(), true)] {
+            rule.validate(dir, tree, native).unwrap();
+            for other in [
+                "taktvale-action",
+                "taktvale-bellback",
+                "taktvale-expedition",
+                "taktvale-encounter",
+                "taktvale-compound",
+            ] {
+                assert!(
+                    rule.validate(dir, &format!("{tree}{other} v1"), native)
+                        .is_err()
+                );
+            }
+        }
+    }
+}

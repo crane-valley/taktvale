@@ -1,6 +1,6 @@
 //! Operations on an existing directory chosen by the local host.
 use super::*;
-use crate::Access;
+use crate::{Access, artifact};
 use std::path::Path;
 use taktvale_action::project::{Failure, Report, Request, Target};
 

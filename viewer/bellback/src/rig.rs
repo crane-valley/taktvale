@@ -1,38 +1,32 @@
-use crate::{mesh::Mesh, wind::Volume};
+//! Load the encounter geometry only for the player that can draw it.
 use anyhow::Result;
+pub use rig::{Batch, Draw};
+use std::ops::{Deref, DerefMut};
+use taktvale_view::rig;
 
-#[path = "../../src/expedition/rig/core.rs"]
-mod core;
-pub use core::{Batch, Book, Draw, SOURCE};
+// Keep the existing player API without pulling the reference shader into the shared rig.
+pub const SOURCE: &str = include_str!("../../src/expedition/rig.wgsl");
 
-impl Draw {
-    pub(crate) fn place(&mut self, at: crate::math::V, basis: [crate::math::V; 3]) {
-        self.at = at;
-        self.basis = basis;
-    }
+#[derive(Default)]
+pub struct Book(rig::Book);
 
-    pub(crate) fn flex_offset(&self) -> crate::math::V {
-        self.bend
-    }
-
-    pub(crate) fn fold(&mut self) {
-        self.floor = Some(0.003);
-    }
-
-    pub(crate) fn drape(&mut self, bend: crate::math::V) {
-        self.floor = Some(0.009);
-        self.bend = bend;
+impl Book {
+    pub fn new() -> Result<Self> {
+        let mut book = rig::Book::travellers()?;
+        book.add_with(include_bytes!("../../art/bellback.tvr"), |_| {})?;
+        Ok(Self(book))
     }
 }
 
-impl Book {
-    /// Articulate only character vertices. The scene mesh uses its own buffer.
-    pub fn batch(&self, mesh: &Mesh, air: &Volume) -> Result<Batch> {
-        Batch::build(&self.ranges, mesh, air, 0)
+impl Deref for Book {
+    type Target = rig::Book;
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
+}
 
-    /// Packed index word and index count for each character part.
-    pub fn spans(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.ranges.values().copied()
+impl DerefMut for Book {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
     }
 }

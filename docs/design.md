@@ -46,7 +46,7 @@ The following rules govern new work and incremental extraction. The [foundation 
 | Development tools | Use one bounded operation and authorization contract from the CLI and local MCP. Keep the GUI optional and route player input through the same admission checks as remote input. |
 | Verification | Maintain Rattle and AnTT witnesses, reference implementations, historical fixtures and expected results independently of the product code under test. |
 
-Dependencies point from entry points through the selected project to shared services. A player must be able to reuse a view without linking another player's application. Introduce a package boundary only when a dependency check or a product build can demonstrate what it removes.
+Dependencies point from entry points through the selected project to shared services. A player must be able to reuse a view without linking another player's application. Introduce a package boundary only when a dependency check or a product build can demonstrate what it removes. The [product comparison](product-boundaries.md) measures dedicated replay checks and the shared CPU view used by Ridgewater and Bellback.
 
 Separate build provenance, portable rule and content identity, wire and storage versions, and presentation identity. Keep the current admission checks authoritative through the [compatibility comparison](engine-foundation.md#compatibility-and-rollback). These design rules change no existing format or connection policy.
 

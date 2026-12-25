@@ -3,6 +3,7 @@ use super::*;
 mod audit;
 mod proof;
 pub use audit::audit;
+pub(super) use audit::boundary;
 pub use proof::proof;
 #[cfg(test)]
 mod tests;
@@ -65,6 +66,7 @@ impl Inventory {
             .keys()
             .filter_map(|p| p.strip_suffix("/Cargo.toml").map(str::to_owned))
             .collect();
+        let mut dev_roots = Vec::new();
         for dir in &crates {
             let manifest = format!("{dir}/Cargo.toml");
             let metadata: Value =
@@ -141,7 +143,12 @@ impl Inventory {
                     crates.contains(&path),
                     "Unregistered dependency {path} in {dir}"
                 );
-                let consumer = if dep["kind"] == "dev" { &tests } else { &owner };
+                let consumer = if dep["kind"] == "dev" {
+                    dev_roots.push((owner.clone(), format!("crate:{path}")));
+                    &tests
+                } else {
+                    &owner
+                };
                 self.add(consumer, &[], &[&format!("crate:{path}")], &[]);
                 if path == "rhi/d3d12" {
                     for f in dep["features"].as_array().context("Missing features")? {
@@ -153,7 +160,26 @@ impl Inventory {
                     "features":dep["features"],"optional":dep["optional"],"default_features":dep["uses_default_features"]}));
             }
         }
+        for (owner, dev) in dev_roots {
+            self.resolution_manifests(&owner, dev);
+        }
         Ok(())
+    }
+
+    // Cargo resolves a root's example dependencies even for a frozen binary
+    // build. Walk the Cargo edges before adding any asset or recipe edges.
+    fn resolution_manifests(&mut self, owner: &str, dev: String) {
+        let mut pending = vec![dev];
+        let mut seen = Names::new();
+        while let Some(name) = pending.pop() {
+            let Some(dir) = name.strip_prefix("crate:") else {
+                continue;
+            };
+            if seen.insert(name.clone()) {
+                pending.extend(self.consumers[&name].needs.iter().cloned());
+                self.add(owner, &[&format!("{dir}/Cargo.toml")], &[], &[]);
+            }
+        }
     }
 
     fn recipes(&mut self, data: &[u8]) -> Result<()> {

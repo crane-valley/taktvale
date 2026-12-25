@@ -3,7 +3,7 @@ use crate::{math::*, mesh::*};
 use anyhow::{Result, ensure};
 use taktvale_action::{
     frontier::{self, Cell, Game, Kind, Land, Mission, Stage},
-    wilds::feed::View,
+    wilds::{self, feed::View},
 };
 #[path = "../../src/expedition/wilds/fauna.rs"]
 mod fauna;
@@ -19,6 +19,10 @@ mod land {
         pub origin: Cell,
     }
     impl Chart<'_> {
+        pub(crate) fn expedition_coats(self) -> Option<[u32; 4]> {
+            self.land.map(|_| crate::battle::models::COATS)
+        }
+
         pub fn feet(self, at: Cell) -> V {
             let [x, z] = std::array::from_fn(|i| {
                 (i64::from(at[i]) - i64::from(self.origin[i]) * i64::from(frontier::M)) as f32

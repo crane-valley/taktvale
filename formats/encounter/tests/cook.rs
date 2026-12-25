@@ -156,7 +156,9 @@ fn authenticated_records_still_need_structural_and_rule_checks() {
         (Table::Offline, 8, 5, "invalid_schedule"),
         (Table::Offline, 9, 3, "reserved_bytes"),
     ] {
-        reject(&change_range(&product, table, |r| r[at] = byte), reason);
+        let changed = change_range(&product, table, |r| r[at] = byte);
+        taktvale_encounter_index::tables(&changed, identity(&changed).unwrap()).unwrap();
+        reject(&changed, reason);
     }
     reject(
         &change_range(&product, Table::Overrides, |r| r[..24].rotate_left(12)),

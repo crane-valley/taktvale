@@ -2,8 +2,9 @@
 
 [Foundation](engine-foundation.md#build-inputs-and-dependents) · [Toolchain and locks](development.md#check-cargo-dependencies) · [Combat witness](combat.md)
 
-Use [build-report](../tools/check/src/bin/build-report/main.rs) for two questions.
-Which products might a change affect? What evidence distinguishes two
+Use [build-report](../tools/check/src/bin/build-report/main.rs) to answer three questions.
+Which products might a change affect? Which local packages does each
+bounded product need? What evidence distinguishes two
 builds of the regional server? A source ID, an executable and a world save
 answer different questions. Keep the original binaries, saves, build
 records and proof outputs.
@@ -30,6 +31,7 @@ out=$(mktemp -d "$HOME/build-evidence.XXXXXXXX")
 report_build() { bash tools/check.sh build-report "$@"; }
 report_build inventory "$before" > "$out/before.json"
 report_build inventory "$after" > "$out/after.json"
+report_build dependencies "$after" > "$out/dependencies.json"
 report_build inputs "$out/after.json" crate:action > "$out/server-inputs.json"
 report_build impact "$out/before.json" "$out/after.json" > "$out/impact.json"
 ```
@@ -51,6 +53,9 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
 * Cargo metadata supplies manifests, target roots, build and development
   dependencies, features and platform conditions. The inventory takes
   the union of local edges. Each `checks:` root includes examples and tests.
+  Resolving a package also reads its local development dependencies'
+  manifests and their normal and build dependency manifests. The package
+  tracks those definitions even when only its checks compile their code.
   Declare cross-project fixtures on the consuming check. For example,
   `checks:formats/expedition` reads the Bellback campaign and trail,
   and `checks:tools/assets` reads the shader tool's lock. Changing these
@@ -122,6 +127,7 @@ $previousKey = $env:TAKTVALE_BUILD_KEY
 try {
     $env:TAKTVALE_BUILD_KEY = "capture-$(git rev-parse --verify HEAD)"
     & $Artifacts project $Scratch . build-report inventory . > "$Evidence/tree.json"
+    & $Artifacts project $Scratch . build-report dependencies . > "$Evidence/dependencies.json"
     & $Artifacts project $Scratch . build-report capture . taktvale-bellback --release --kit $kit > "$Evidence/client.json"
     & $Artifacts project $Scratch . build-report audit "$Evidence/tree.json" "$Evidence/client.json"
 } finally {
@@ -150,6 +156,40 @@ Ambiguous binary dependency files, unknown external build paths and
 unsupported layouts require investigation. There is no general file-open
 trace. Linker and SDK internals, ambient configuration and arbitrary
 build-script reads can escape this view.
+
+### Rebuild from measured inputs
+
+For the [narrow products](product-boundaries.md), run the following from
+the trusted checkout. Keep `out` and the managed target outside the source.
+Use the same checkout for the inventory and both builds. Add `--release`
+after the binary name to compare release builds.
+
+```bash
+report_build inventory . > "$out/local.json"
+for bin in taktvale-settlement-check taktvale-expedition-check taktvale-ridgewater; do
+  report_build isolate . "$bin" > "$out/$bin.json"
+  report_build audit "$out/local.json" "$out/$bin.json"
+done
+```
+
+`isolate` builds the named binary, checks required and forbidden source
+inputs and copies the measured local files into an empty temporary tree.
+It adds four manifest paths for Ridgewater's development and native
+resolution, counting overlaps once. The second build starts with an empty
+target directory. Both builds use the same host tools and frozen registry.
+A difference in source hashes, compilation units, generated payloads or
+SDK evidence fails the command. The stage Rust wrapper uses a per-build
+directory name. Check each include against the verified manifest and
+compare every DXIL payload before ignoring that directory name.
+The executable digest in the report belongs to the second build. Executable
+byte equality is a separate question.
+
+`audit` checks every file in `isolated_inputs` for a matching hash and a
+path to the product in the inventory, including manifests used only for
+resolution. The temporary directory is removed after the check. This is
+an input test for trusted sources. A program could still use an external
+absolute path or access the network. Keep ordinary captures and installed
+kit checks for the other products.
 
 ### Generated data, proof and distribution
 

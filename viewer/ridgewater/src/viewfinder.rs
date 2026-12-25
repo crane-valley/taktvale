@@ -13,8 +13,8 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use taktvale_bellback::rig::Book;
 use taktvale_d3d12::Presentation;
+use taktvale_view::rig::Book;
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,

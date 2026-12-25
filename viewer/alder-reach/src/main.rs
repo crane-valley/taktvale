@@ -14,6 +14,7 @@ pub mod director;
 #[path = "../../src/expedition/math.rs"]
 #[allow(dead_code, reason = "Shared camera code also supports traversal views")]
 pub mod math;
+use taktvale_action::space3;
 #[cfg(not(alder_display))]
 #[path = "../../src/expedition/mode.rs"]
 mod mode;

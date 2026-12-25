@@ -5,6 +5,7 @@ pub use economy::Ledger;
 mod order;
 pub use order::Progress;
 mod regions;
+#[cfg(taktvale_suite)]
 pub mod store;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

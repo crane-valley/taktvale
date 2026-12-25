@@ -1,9 +1,14 @@
 //! A bounded 60 Hz wildlife simulation. No allocation depends on the map area.
+#[cfg(any(taktvale_suite, taktvale_observer))]
 pub mod feed;
 mod herd;
+#[cfg(taktvale_suite)]
 mod hike;
+#[cfg(any(taktvale_suite, taktvale_observer))]
 pub mod network;
+#[cfg(taktvale_suite)]
 pub mod sleep;
+#[cfg(taktvale_suite)]
 pub use hike::Hike;
 mod view;
 
@@ -13,6 +18,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 pub use view::{Query, Revision, Snapshot, Versioned};
 
+#[cfg(any(taktvale_suite, taktvale_observer))]
 pub const SAMPLE: &str = include_str!("../examples/ridgewater.json");
 pub const MAX_INPUT: usize = 65536;
 pub const MAX_REPLY: usize = 16384;
@@ -256,6 +262,7 @@ impl Dormant for BTreeMap<Coord, Vec<Body>> {
 }
 
 pub struct World {
+    #[cfg(any(taktvale_suite, taktvale_observer))]
     id: [u8; 32],
     seed: u32,
     radius: i32,
@@ -273,6 +280,7 @@ impl World {
     pub fn new(mut plan: Plan) -> Result<Self> {
         let changes = plan.prepare()?;
         let mut w = Self {
+            #[cfg(any(taktvale_suite, taktvale_observer))]
             id: changes.clone().finalize().into(),
             seed: plan.seed,
             radius: plan.radius,
@@ -389,6 +397,7 @@ impl World {
         self.stats.active_peak = self.stats.active_peak.max(self.active.len());
         Ok(())
     }
+    #[cfg(not(taktvale_observer))]
     pub(crate) fn walk_party(&mut self, steps: [[i16; 2]; 4]) -> Result<()> {
         if self.tick >= self.limit || self.players.len() != steps.len() {
             return Err("invalid_control");
@@ -475,6 +484,7 @@ impl World {
             .chain(self.sleeping.iter().map(|(&k, v)| (k, v.as_slice(), 0u8)))
     }
 
+    #[cfg(any(test, not(taktvale_observer)))]
     pub(crate) fn same_replay_state(&self, other: &Self) -> bool {
         self.hash_travellers().finalize() == other.hash_travellers().finalize()
             && self.groups().eq(other.groups())
@@ -489,7 +499,7 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(taktvale_suite, taktvale_observer)))]
 #[test]
 fn replay_comparison_covers_active_and_sleeping_animals() {
     let build = || World::new(Plan::read(SAMPLE.as_bytes()).unwrap()).unwrap();

@@ -1,17 +1,23 @@
 use sha2::{Digest, Sha256};
 use std::{env, fs, process::Command};
 
+#[path = "src/hunt/cook.rs"]
+mod cook;
+
 fn main() {
-    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let source = fs::read("src/hunt/bellback.physics.json").expect("read Bellback physics");
-    let rig = taktvale_compound::Rig::read_json(&source).expect("compile Bellback physics");
-    fs::write(out.join("bellback.tvcp"), rig.cook()).expect("write Bellback physics");
+    println!("cargo:rustc-check-cfg=cfg(taktvale_suite)");
+    println!("cargo:rustc-check-cfg=cfg(taktvale_observer)");
+    println!("cargo:rustc-cfg=taktvale_suite");
+    cook::main();
     let mut hash = Sha256::new();
     for path in [
         "Cargo.toml",
         "Cargo.lock",
         "build.rs",
         "src/lib.rs",
+        "src/protocol.rs",
+        "src/scenario/project/replay.rs",
+        "src/hunt/cook.rs",
         "src/project.rs",
         "src/frontier.rs",
         "src/frontier/crew.rs",
@@ -81,6 +87,7 @@ fn main() {
         "src/wilds/hike.rs",
         "src/wilds/view.rs",
         "src/wilds/network.rs",
+        "src/wilds/network/socket.rs",
         "src/wilds/network/server.rs",
         "src/wilds/network/client.rs",
         "src/wilds/network/record.rs",
@@ -158,6 +165,7 @@ fn main() {
         "src/save.rs",
         "src/session.rs",
         "src/space3.rs",
+        "src/space3/units.rs",
         "src/crossing.rs",
         "src/crossing/plan.rs",
         "src/crossing/replay.rs",

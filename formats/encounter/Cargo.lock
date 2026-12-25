@@ -248,6 +248,14 @@ dependencies = [
  "blake3",
  "serde_json",
  "taktvale-action",
+ "taktvale-encounter-index",
+]
+
+[[package]]
+name = "taktvale-encounter-index"
+version = "0.1.0"
+dependencies = [
+ "blake3",
 ]
 
 [[package]]

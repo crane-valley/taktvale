@@ -1,7 +1,10 @@
 //! Emberford links a streamed wildlife world, a shared camp and a single hunt.
+#[cfg(taktvale_suite)]
 pub mod campaign;
 pub mod compose;
+#[cfg(taktvale_suite)]
 pub mod contact;
+#[cfg(taktvale_suite)]
 pub mod crew;
 mod guide;
 mod journal;

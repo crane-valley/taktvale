@@ -47,7 +47,7 @@ fn validate_decoded_pixels_header_and_end_of_file() {
     assert!(pixels(&image[..n - 11], [2, 1]).is_err());
 }
 fn sample() -> (Recording, Script) {
-    use taktvale_action::wilds::{Plan, SAMPLE};
+    use taktvale_observer::wilds::{Plan, SAMPLE};
     let plan = Plan::read(SAMPLE.as_bytes()).unwrap();
     let film = Recording::read(&record::reference(plan, 0, 0, 205).unwrap()).unwrap();
     let shots = Brief::read(include_bytes!("../../examples/river-bank.json"))

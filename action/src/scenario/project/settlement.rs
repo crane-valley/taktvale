@@ -1,5 +1,9 @@
-use super::*;
+#[cfg(taktvale_suite)]
+use super::store;
+use super::{camp, replay::Replay};
+use crate::protocol::Fault;
 use camp::{Camp, History, Input, Plan, Reply, brief::Brief};
+use serde_json::{Value, json};
 
 pub(super) struct Settlement {
     camp: Camp,
@@ -7,6 +11,7 @@ pub(super) struct Settlement {
     history: History,
 }
 
+#[cfg(taktvale_suite)]
 impl store::Source for Settlement {
     type Prefix = Plan;
 

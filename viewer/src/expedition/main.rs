@@ -22,6 +22,7 @@ mod lighting;
 mod look;
 mod lotus;
 mod math;
+use taktvale_action::space3;
 mod meadow;
 mod mesh;
 mod object;

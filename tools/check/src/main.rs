@@ -2,7 +2,6 @@ mod accept;
 mod audit;
 mod combat;
 mod io;
-mod locks;
 mod movement;
 mod room;
 
@@ -10,6 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, path::Path, process::Command, time::Instant};
+use taktvale_check::locks;
 
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

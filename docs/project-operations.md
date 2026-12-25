@@ -8,6 +8,8 @@ operations run in memory. They accept no paths, code, connection settings,
 write grants or storage handles. No editor, renderer or running host is
 required. Keep the source project and any live writer separate.
 
+For a single-game deployment, the [dedicated readers](product-boundaries.md#check-one-game) accept the same v1 documents and use the same replay code. Keep the full CLI for discovery, MCP and authorized writes.
+
 ## Try both games
 
 The following commands use a shell with `taktvale` on the path.

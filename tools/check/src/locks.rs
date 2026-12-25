@@ -1,4 +1,5 @@
 //! Resolve independent Cargo roots without compiling the products.
+mod products;
 use anyhow::{Context, Result, ensure};
 use std::{collections::BTreeSet, env, path::Path, process::Command};
 
@@ -6,7 +7,11 @@ use std::{collections::BTreeSet, env, path::Path, process::Command};
 // inventory to the index, including additions and deletions in the merge.
 const ROOTS: &[&str] = &[
     "action",
+    "action/expedition",
+    "action/observer",
+    "action/settlement",
     "formats/encounter",
+    "formats/encounter-index",
     "formats/expedition",
     "physics/compound",
     "rhi/d3d12",
@@ -21,6 +26,7 @@ const ROOTS: &[&str] = &[
     "viewer/bellback",
     "viewer/fir-creek",
     "viewer/mesh-codec",
+    "viewer/presentation",
     "viewer/ridgewater",
     "viewer/timber-crossing",
 ];
@@ -48,23 +54,84 @@ fn inventory(tracked: &str) -> Result<()> {
     Ok(())
 }
 
-fn resolve(root: &Path, package: &str, frozen: bool) -> Result<()> {
+#[derive(Debug, serde::Serialize)]
+pub struct ProductionTree {
+    root: String,
+    target: &'static str,
+    local_packages: Vec<String>,
+}
+
+/// Resolve only the bounded products, offline, on this build host.
+pub fn dependencies(root: &Path) -> Result<Vec<ProductionTree>> {
+    let mut trees = Vec::new();
+    for package in ROOTS {
+        if products::policy(package).is_some() {
+            trees.extend(resolve(root, package, true)?);
+        }
+    }
+    Ok(trees)
+}
+
+fn resolve(root: &Path, package: &str, frozen: bool) -> Result<Vec<ProductionTree>> {
     let manifest = format!("{package}/Cargo.toml");
-    let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    cargo.current_dir(root).args([
-        "tree",
-        if frozen { "--frozen" } else { "--locked" },
-        "--depth",
-        "0",
-        "--manifest-path",
-        &manifest,
-    ]);
+    let tree = || {
+        let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        cargo.current_dir(root).args([
+            "tree",
+            if frozen { "--frozen" } else { "--locked" },
+            "--manifest-path",
+            &manifest,
+        ]);
+        cargo
+    };
+    let mut trees = Vec::new();
+    if let Some(policy) = products::policy(package) {
+        // The Linux job also resolves the Windows player, including target-only
+        // edges. Conditional build tools still follow the actual build host.
+        const WINDOWS: &str = "x86_64-pc-windows-msvc";
+        let targets: &[&str] = if cfg!(target_os = "linux") {
+            &["x86_64-unknown-linux-gnu", WINDOWS]
+        } else {
+            &[WINDOWS]
+        };
+        for &target in targets {
+            let data = resolution(
+                tree().args([
+                    "--target",
+                    target,
+                    "--edges",
+                    "normal,build",
+                    "--prefix",
+                    "none",
+                    "--format",
+                    "{p}",
+                ]),
+                &manifest,
+            )?;
+            let local_packages = policy
+                .validate(package, std::str::from_utf8(&data)?, target == WINDOWS)
+                .with_context(|| format!("Check {manifest} for {target}"))?;
+            trees.push(ProductionTree {
+                root: package.to_owned(),
+                target,
+                local_packages,
+            });
+        }
+        return Ok(trees);
+    }
+    let mut cargo = tree();
+    cargo.args(["--depth", "0"]);
     if package == "tools/check" {
         cargo.args(["-p", "taktvale-check"]);
         for (_, library) in VIA_CHECK {
             cargo.args(["-p", library]);
         }
     }
+    resolution(&mut cargo, &manifest)?;
+    Ok(trees)
+}
+
+fn resolution(cargo: &mut Command, manifest: &str) -> Result<Vec<u8>> {
     let output = cargo
         .output()
         .with_context(|| format!("Resolve {manifest}"))?;
@@ -74,7 +141,7 @@ fn resolve(root: &Path, package: &str, frozen: bool) -> Result<()> {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    Ok(())
+    Ok(output.stdout)
 }
 
 pub fn check(root: &Path, frozen: bool) -> Result<()> {
@@ -112,37 +179,45 @@ fn affects_locks(path: &str) -> bool {
 }
 
 pub fn ci(root: &Path) -> Result<()> {
-    if env::var_os("GITHUB_ACTIONS").is_some() {
-        inventory(&git(
+    if env::var_os("GITHUB_ACTIONS").is_none() {
+        return check(root, false);
+    }
+
+    inventory(&git(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--",
+            ":(glob)**/Cargo.toml",
+            ":(glob)**/Cargo.lock",
+        ],
+    )?)?;
+    let mut changes = None;
+    if env::var("GITHUB_EVENT_NAME").as_deref() == Ok("pull_request") {
+        let paths = git(
             root,
             &[
-                "ls-files",
+                "diff",
+                "--name-only",
+                "--no-renames",
                 "-z",
+                "HEAD^1",
+                "HEAD",
                 "--",
-                ":(glob)**/Cargo.toml",
-                ":(glob)**/Cargo.lock",
             ],
-        )?)?;
-        if env::var("GITHUB_EVENT_NAME").as_deref() == Ok("pull_request") {
-            let paths = git(
-                root,
-                &[
-                    "diff",
-                    "--name-only",
-                    "--no-renames",
-                    "-z",
-                    "HEAD^1",
-                    "HEAD",
-                    "--",
-                ],
-            )?;
-            if !paths.split_terminator('\0').any(affects_locks) {
-                println!("Cargo inventory matches. No lock inputs changed.");
-                return Ok(());
-            }
-        }
+        )?;
+        changes = Some(paths);
     }
-    check(root, false)
+    let all = changes
+        .as_ref()
+        .is_none_or(|paths| paths.split_terminator('\0').any(affects_locks));
+    if all {
+        check(root, false)?;
+    } else {
+        println!("Cargo inventory matches. No lock inputs changed.");
+    }
+    products::exercise(root, changes.as_deref().filter(|_| !all))
 }
 
 #[cfg(test)]
@@ -177,6 +252,40 @@ mod tests {
         }
         assert!(!affects_locks("docs/roadmap.md"));
         assert!(!affects_locks("viewer/src/main.rs"));
+    }
+
+    #[test]
+    fn a_locked_windows_only_path_dependency_cannot_bypass_the_check() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let package = "action/settlement";
+        for (dir, name) in [(package, "taktvale-settlement-check"), ("other", "helper")] {
+            fs::create_dir_all(root.join(dir).join("src"))?;
+            fs::write(root.join(dir).join("src/lib.rs"), "")?;
+            fs::write(
+                root.join(dir).join("Cargo.toml"),
+                format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n"),
+            )?;
+        }
+        let manifest = root.join(package).join("Cargo.toml");
+        let mut text = fs::read_to_string(&manifest)?;
+        text.push_str("[target.'cfg(windows)'.dependencies]\nhelper={path='../../other'}\n");
+        fs::write(&manifest, text)?;
+        ensure!(
+            Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+                .current_dir(root)
+                .args(["generate-lockfile", "--offline", "--manifest-path"])
+                .arg(&manifest)
+                .status()?
+                .success()
+        );
+        let error = resolve(root, package, true).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("x86_64-pc-windows-msvc") && message.contains("helper"),
+            "{message}"
+        );
+        Ok(())
     }
 
     #[test]
@@ -227,6 +336,7 @@ mod tests {
             assert_eq!(fs::read(&lock)?, before);
         }
         ensure!(generate()?.success());
-        resolve(root, "player", true)
+        resolve(root, "player", true)?;
+        Ok(())
     }
 }
