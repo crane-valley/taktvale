@@ -5,17 +5,17 @@ use crate::{
         self, Journal, Mission,
         crew::{Log, Placement, Recording},
     },
-    publication::faults,
+    publication::faults::{self, Contents, contents},
     space3::{Position as Point, WorldAnchor, WorldTick},
 };
 use std::{
-    collections::BTreeMap,
-    env,
-    ffi::OsString,
-    fs,
+    env, fs,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        LazyLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -58,16 +58,6 @@ impl Drop for Scratch {
     }
 }
 
-fn contents(path: &Path) -> BTreeMap<OsString, Vec<u8>> {
-    fs::read_dir(path)
-        .unwrap()
-        .map(|entry| {
-            let file = entry.unwrap();
-            (file.file_name(), fs::read(file.path()).unwrap())
-        })
-        .collect()
-}
-
 fn expedition(end: u32, first: u64) -> Recording {
     let mut log = Journal::new(Mission::read(frontier::SAMPLE.as_bytes()).unwrap()).unwrap();
     for _ in 0..end {
@@ -96,6 +86,22 @@ fn create_camp(path: &Path, stop: usize) {
         .run_plan(&p, stop)
         .unwrap();
 }
+
+fn checked_prefix(write: impl Fn(&Path)) -> Contents {
+    let seed = Scratch::new();
+    let [native, shared] = ["native", "shared"].map(|name| seed.path(name));
+    write(&native);
+    write(&shared);
+    // Preserve the independent writers' byte comparison before reusing a prefix.
+    let prefix = contents(&native);
+    assert_eq!(prefix, contents(&shared));
+    prefix
+}
+
+static BEFORE_CHECKPOINT: LazyLock<Contents> =
+    LazyLock::new(|| checked_prefix(|path| create_camp(path, 31)));
+static BEFORE_DELIVERY: LazyLock<Contents> =
+    LazyLock::new(|| checked_prefix(|path| create_camp(path, 35)));
 
 fn preview(target: &dyn Target, path: &Path, from: u32) -> (Position, String) {
     let before = contents(path);
@@ -134,6 +140,15 @@ const STAGES: [&str; 4] = ["partial", "flushed", "verified", "replaced"];
 fn tape_switch_and_native_append_select_the_same_placed_prefix() {
     let first = u64::MAX - 12;
     let tape = expedition(12, first);
+    let prefix = checked_prefix(|path| {
+        drop(
+            expedition(3, first)
+                .restore()
+                .unwrap()
+                .persist(path)
+                .unwrap(),
+        );
+    });
     for (file, stage) in STAGES
         .map(|stage| ("turns.tvf", stage))
         .into_iter()
@@ -142,13 +157,7 @@ fn tape_switch_and_native_append_select_the_same_placed_prefix() {
         let tmp = Scratch::new();
         let [native, shared] = ["native", "shared"].map(|name| tmp.path(name));
         for path in [&native, &shared] {
-            drop(
-                expedition(3, first)
-                    .restore()
-                    .unwrap()
-                    .persist(path)
-                    .unwrap(),
-            );
+            prefix.restore(path);
         }
         faults::install(file, stage, None);
         assert!(Log::open(&native).unwrap().append_recording(&tape).is_err());
@@ -195,7 +204,7 @@ fn delta_snapshot_and_head_interruptions_preserve_the_exact_native_selection() {
             let tmp = Scratch::new();
             let [native, shared] = ["native", "shared"].map(|name| tmp.path(name));
             for path in [&native, &shared] {
-                create_camp(path, 31);
+                BEFORE_CHECKPOINT.restore(path);
             }
             faults::install(file, stage, None);
             assert!(Store::open(&native).unwrap().run_plan(&target, 32).is_err());
@@ -240,7 +249,7 @@ fn only_the_missing_ack_is_approved_after_delivery_and_a_blind_retry_is_detectab
     let tmp = Scratch::new();
     let [native, shared] = ["native", "shared"].map(|name| tmp.path(name));
     for path in [&native, &shared] {
-        create_camp(path, 35);
+        BEFORE_DELIVERY.restore(path);
     }
     let p = plan(36);
     let target = &p;
@@ -603,7 +612,7 @@ fn process_exit_releases_the_lock_and_only_the_native_selection_survives() {
             drop(expedition(1, 9).restore().unwrap().persist(&dir).unwrap());
             (&tape, 1)
         } else {
-            create_camp(&dir, 35);
+            BEFORE_DELIVERY.restore(&dir);
             (&p, 35)
         };
         let mut child = Command::new(env::current_exe().unwrap())
@@ -660,7 +669,7 @@ fn process_exit_releases_the_lock_and_only_the_native_selection_survives() {
 fn a_failed_final_read_never_confirms_even_a_fully_selected_write() {
     let tmp = Scratch::new();
     let camp = tmp.path("camp");
-    create_camp(&camp, 35);
+    BEFORE_DELIVERY.restore(&camp);
     let journey = tmp.path("journey");
     drop(
         expedition(1, 9)
@@ -835,7 +844,7 @@ fn reject_bad_sources_before_accessing_the_store() {
 fn a_fallback_reports_repairs_without_changing_the_selected_position() {
     let tmp = Scratch::new();
     let path = tmp.path("camp");
-    create_camp(&path, 35);
+    BEFORE_DELIVERY.restore(&path);
     let read = |through| {
         let report = plan(through)
             .project(request(&path, 0, "source", None))
@@ -865,7 +874,7 @@ fn a_fallback_reports_repairs_without_changing_the_selected_position() {
 fn a_checkpoint_fallback_on_final_read_withholds_success() {
     let tmp = Scratch::new();
     let path = tmp.path("camp");
-    create_camp(&path, 31);
+    BEFORE_CHECKPOINT.restore(&path);
     let target = plan(32);
     let (_, id) = preview(&target, &path, 31);
     faults::install("checkpoint-1.tvc", "read_checkpoint", None);

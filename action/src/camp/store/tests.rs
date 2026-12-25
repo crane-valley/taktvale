@@ -1,10 +1,13 @@
 use super::*;
-use crate::publication::faults::install;
+use crate::publication::faults::{Contents, contents, install};
 use std::{
     env, fs,
     path::PathBuf,
     process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        LazyLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -33,6 +36,12 @@ impl Scratch {
     pub(super) fn open(&self) -> Store {
         Store::open(&self.path()).unwrap()
     }
+    pub(super) fn restore(&self, prefix: &Contents) -> Store {
+        prefix.restore(&self.path());
+        let store = self.open();
+        assert!(store.repairs.is_empty());
+        store
+    }
 }
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -41,6 +50,45 @@ impl Drop for Scratch {
 }
 fn sample() -> Plan {
     Plan::read(SAMPLE.as_bytes()).unwrap()
+}
+
+struct CompletedPlan {
+    files: Contents,
+    camp: Camp,
+    tip: String,
+    at: u64,
+}
+
+static COMPLETE: LazyLock<CompletedPlan> = LazyLock::new(|| {
+    let seed = Scratch::new();
+    let writer = seed.create(64);
+    // The uninterrupted writer supplies the oracle independently of recovery.
+    let (camp, tip, at) = (writer.camp().clone(), writer.tip(), writer.at);
+    drop(writer);
+    CompletedPlan {
+        files: contents(&seed.path()),
+        camp,
+        tip,
+        at,
+    }
+});
+
+#[test]
+fn restored_histories_keep_independent_locks_and_file_bytes() {
+    let a = Scratch::new();
+    let b = Scratch::new();
+    let first = a.restore(&COMPLETE.files);
+    let second = b.restore(&COMPLETE.files);
+    assert_eq!(first.camp(), &COMPLETE.camp);
+    assert_eq!(first.tip(), COMPLETE.tip);
+    assert_eq!(first.transfer().unwrap(), second.transfer().unwrap());
+    drop(first);
+    drop(second);
+    assert_eq!(contents(&a.path()), COMPLETE.files);
+    fs::write(a.path().join(HEAD), b"broken").unwrap();
+    assert!(Store::open(&a.path()).is_err());
+    assert_eq!(contents(&b.path()), COMPLETE.files);
+    assert_eq!(b.open().at, 93);
 }
 
 #[test]
@@ -89,24 +137,24 @@ fn kill_at(root: &Path, stage: &str) {
 #[test]
 fn process_loss_at_seams_and_transfers_keeps_the_committed_side() {
     let plan = sample();
-    let reference = Scratch::new();
-    let full = reference.create(64);
+    let full = &*COMPLETE;
     assert_eq!(
-        full.camp().digest(),
+        full.camp.digest(),
         "08f60fe3e2f124824b28ae567f34e7a4861a8e9c70c2b9cd76dd5dedb678154a"
     );
     assert_eq!(full.at, 93);
     for before in [8, 12, 13, 21] {
-        for stage in ["verified", "replaced"] {
-            let d = Scratch::new();
-            let old = d.create(before);
+        let verified = Scratch::new();
+        let initial = verified.create(before).camp().clone();
+        let replaced = Scratch::new();
+        contents(&verified.path()).restore(&replaced.path());
+        for (stage, d) in [("verified", verified), ("replaced", replaced)] {
             if before == 8 {
-                assert_eq!(old.camp().pending(1).unwrap().len(), 2);
-                assert_eq!(old.camp().players()[0].at, [254, 254]);
+                assert_eq!(initial.pending(1).unwrap().len(), 2);
+                assert_eq!(initial.players()[0].at, [254, 254]);
             }
-            let mut expected = old.camp().clone();
+            let mut expected = initial.clone();
             let mut retry = plan.inputs[before];
-            drop(old);
             kill_at(&d.path(), stage);
             let mut s = d.open();
             let committed = stage == "replaced";
@@ -132,8 +180,8 @@ fn process_loss_at_seams_and_transfers_keeps_the_committed_side() {
             );
             assert_eq!(fork.camp(), &committed);
             s.run_plan(&plan, 64).unwrap();
-            assert_eq!(s.tip(), full.tip());
-            assert_eq!(s.camp(), full.camp());
+            assert_eq!(s.tip(), full.tip);
+            assert_eq!(s.camp(), &full.camp);
         }
     }
 }
@@ -174,15 +222,21 @@ fn interrupted_local_notification_survives_transfer_and_repeated_ack() {
 
 #[test]
 fn injected_write_failures_leave_recoverable_heads() {
+    let plan = sample();
+    let seed = Scratch::new();
+    drop(seed.create(30));
+    let prefix = contents(&seed.path());
     for name in [delta(32), snapshot(1), HEAD.to_owned()] {
         for stage in ["partial", "flushed", "verified", "replaced"] {
             let d = Scratch::new();
-            let mut s = d.create(31);
+            let mut s = d.restore(&prefix);
+            // Commit the last good input on the writer that will fail.
+            s.run_plan(&plan, 31).unwrap();
             install(&name, stage, None);
-            let err = s.run_plan(&sample(), 32).unwrap_err();
+            let err = s.run_plan(&plan, 32).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::StorageFull);
             assert!(s.poisoned);
-            assert!(s.run_plan(&sample(), 32).is_err());
+            assert!(s.run_plan(&plan, 32).is_err());
             assert!(s.export(&d.0.join("stale")).is_err());
             drop(s);
             let mut s = d.open();
@@ -190,8 +244,10 @@ fn injected_write_failures_leave_recoverable_heads() {
                 s.cursor(),
                 31 + u64::from(name == HEAD && stage == "replaced")
             );
-            s.run_plan(&sample(), 64).unwrap();
+            s.run_plan(&plan, 64).unwrap();
             let tip = s.tip();
+            assert_eq!(tip, COMPLETE.tip);
+            assert_eq!(s.camp(), &COMPLETE.camp);
             drop(s);
             assert_eq!(d.open().tip(), tip);
         }
@@ -242,7 +298,7 @@ fn retention_survives_rollover_and_expired_generation() {
         Status::Busy
     );
     let other = Scratch::new();
-    let mut s = other.create(64);
+    let mut s = other.restore(&COMPLETE.files);
     assert_eq!(
         s.step(
             &s.tip(),
@@ -275,7 +331,7 @@ fn retention_survives_rollover_and_expired_generation() {
 #[test]
 fn rebuild_two_checkpoints_then_rotate_without_rolling_back() {
     let d = Scratch::new();
-    let mut s = d.create(64);
+    let mut s = d.restore(&COMPLETE.files);
     let mut state = s.camp().clone();
     let advance = Input::Advance(60);
     for n in 94..=159 {
@@ -318,7 +374,7 @@ fn rebuild_two_checkpoints_then_rotate_without_rolling_back() {
 #[test]
 fn rejects_broken_history_and_incompatible_storage() {
     let d = Scratch::new();
-    drop(d.create(64));
+    COMPLETE.files.restore(&d.path());
     let snap = d.path().join(snapshot(2));
     let checkpoint = fs::read(&snap).unwrap();
     fs::write(&snap, b"TVCAMP03").unwrap();
@@ -393,7 +449,7 @@ fn validates_input_history_and_refuses_to_overwrite() {
 #[test]
 fn rejects_damaged_and_impossible_archives_before_creating_a_world() {
     let d = Scratch::new();
-    let s = d.create(64);
+    let s = d.restore(&COMPLETE.files);
     let path = d.0.join("bad");
     let rejected = d.0.join("rejected");
     let check = |data: &[u8]| {
