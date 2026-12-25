@@ -569,6 +569,91 @@ fn active_relay_pairs_keep_their_reservations_until_disconnect() -> io::Result<(
 }
 
 #[test]
+fn a_restarted_host_can_reclaim_a_silent_relay_pair() -> io::Result<()> {
+    use std::net::{Shutdown, TcpListener};
+
+    let root = Scratch::new();
+    assert!(root.issue("race", "2", "private"));
+    let mut relay = root.run(&["relay", "private/relay", "--listen", LOCAL]);
+    let endpoint = relay.endpoint("relaying");
+    let listener = TcpListener::bind(LOCAL)?;
+    let entry = listener.local_addr()?.to_string();
+    let host = root.run(&["host", "private/host", "world", "--relay", &entry]);
+
+    // Forward the control connection and both reservations. Hold the relay
+    // ends open even after the host dies, as with a network black hole.
+    let mut held = Vec::new();
+    let mut pipes = Vec::new();
+    listener.set_nonblocking(true)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    while held.len() < 3 {
+        let (client, _) = match listener.accept() {
+            Ok(pair) => pair,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < until => {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let upstream = TcpStream::connect(&endpoint)?;
+        for socket in [&client, &upstream] {
+            socket.set_nonblocking(false)?;
+            socket.set_nodelay(true)?;
+            socket.set_read_timeout(Some(Duration::from_secs(30)))?;
+            socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+        }
+        for (mut src, mut dst) in [
+            (client.try_clone()?, upstream.try_clone()?),
+            (upstream.try_clone()?, client),
+        ] {
+            pipes.push(thread::spawn(move || {
+                let _ = io::copy(&mut src, &mut dst);
+            }));
+        }
+        held.push(upstream);
+    }
+    host.message("hosting");
+    let mut room = Room {
+        host,
+        relay: None,
+        endpoint,
+        method: "--relay",
+    };
+    let (_old, mut player) = root.builder(1, &room);
+    assert_eq!(player.sync()?.race.unwrap().connected, 1);
+    room.host.interrupt();
+    held[0].shutdown(Shutdown::Both)?;
+
+    // The relay processes the loss of the control stream asynchronously.
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut replacement =
+            root.run(&["resume", "private/host", "world", "--relay", &room.endpoint]);
+        match replacement.rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(line) => {
+                assert_eq!(serde_json::from_str::<Value>(&line)?["event"], "hosting");
+                room.host = replacement;
+                break;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) if Instant::now() < until => {
+                assert!(!replacement.finish());
+                thread::sleep(Duration::from_millis(100));
+            }
+            _ => panic!("The interrupted host still owns a relay seat"),
+        }
+    }
+    let (_new, mut again) = root.builder(1, &room);
+    assert_eq!(again.sync()?.race.unwrap().connected, 1);
+    assert!(player.sync().is_err());
+    room.host.stop();
+    relay.stop();
+    for pipe in pipes {
+        pipe.join().unwrap();
+    }
+    Ok(())
+}
+
+#[test]
 fn race_timber_is_reserved_even_after_an_odd_harvest() -> io::Result<()> {
     let root = Scratch::new();
     assert!(root.issue("race", "2", "private"));

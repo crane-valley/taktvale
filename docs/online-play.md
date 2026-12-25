@@ -142,7 +142,9 @@ The host reserves a control connection with a fresh session identifier
 before announcing a relayed game. A two-second heartbeat holds that
 reservation across individual seat renewals. A second authority cannot
 replace an active reservation. A lost control channel stops the host.
-Wait for the previous host to stop before resuming. This mechanism does
+Wait for the previous host to stop before resuming. An idle TCP stream
+can outlive its control session. Once the session expires, reclaiming
+that seat interrupts the old stream. This mechanism does
 not provide replicated storage or distributed host election.
 
 The original player protocols stay on loopback. The host passes the
@@ -216,13 +218,25 @@ axe. With no energy, each harvest adds just one log. An earlier version
 rejected the odd count on reopen. Test each order through the last board
 and the resulting win.
 
+Two separate tests cover interrupted acknowledgements and lost relay
+ownership. Stop a race commit after the receiver has recorded its first
+delivery but before the acknowledgement is saved. Reopen the store and
+submit the same order. It must return a duplicate with one log in the
+pack. In the second test, keep the relay ends of the seat connections
+open, kill the host and close only the control connection. Restart the
+host on the saved world and reclaim the same seat. The original player
+must disconnect. An earlier relay rejected the replacement host while
+the stale TCP pair was open on both Windows and Linux.
+
 ### Added delay
 
-In a separate test a local TCP forwarder delayed each direction of
-the relay path by 40 ms. Two guided players stopped at turn 77 and
-resumed to 240. The order of the synchronous and queued
-runs alternated. Times include startup and both sessions. Compare
-the recordings at each boundary, independent of the arrival order.
+In a separate development test a local TCP forwarder delayed each
+direction of the relay path by 40 ms. The synchronous and queued
+prototypes had action source prefixes `1445e4beddf4` and `c341cbd4ae15`.
+Both predate the final receipt check. Two guided players stopped at turn
+77 and resumed to 240. We alternated which prototype ran first.
+Times include startup and both sessions. Compare the recordings at each
+boundary, independent of the arrival order.
 
 | Pair | Synchronous (ms) | Queued (ms) |
 | --- | ---: | ---: |
@@ -235,9 +249,19 @@ respective boundaries. An earlier incomplete attempt exposed a lost
 final reply. It was excluded from timing and led to checking the
 receipt and draining the last requests before closing. These are local
 completion times for guided play. They do not measure manual input lag.
-A physical LAN, public Internet endpoint, NAT behavior, loss and jitter
-were not tested. Repeat the same checks on the target network before
-promising latency or availability.
+
+A second exercise delayed each read on one Windows player's connection
+in a local forwarding queue. In each direction use a cycle of 25, 41, 29,
+56, 33, 48, 36, 31, 61, 46, 27 and 38 ms. Every 47th read uses 185 ms
+instead. Preserve byte order. Run a race across a restart and join both
+settlement modes with a hidden Windows client. Pair the interactive expedition
+client with a guided guest, first through turn 168, then in a fresh room
+until a host pause. Both direct and relay routes retained the winner
+and produced matching recordings with both receipts at each stop.
+
+These are artificial delays on private links. A physical LAN, a public
+Internet endpoint, NAT behavior and real packet loss remain untested.
+Repeat on the target network before promising latency or availability.
 
 ### Regression commands
 

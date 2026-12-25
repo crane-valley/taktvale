@@ -289,10 +289,15 @@ impl Waiting {
     }
 }
 
+struct Pair {
+    owner: Weak<lease::Session>,
+    displaced: AtomicBool,
+}
+
 #[derive(Default)]
 struct Slot {
     pending: Option<Waiting>,
-    paired: Weak<()>,
+    paired: Weak<Pair>,
 }
 
 #[derive(Default)]
@@ -320,8 +325,13 @@ impl Matches {
         let mut slot = self.slots[usize::from(seat) - 1]
             .lock()
             .map_err(|_| invalid("Pairing interrupted"))?;
-        if slot.paired.strong_count() != 0 {
-            return Err(invalid("This relay seat is in use"));
+        if let Some(pair) = slot.paired.upgrade() {
+            if pair.owner.strong_count() != 0 {
+                return Err(invalid("This relay seat is in use"));
+            }
+            // Losing control does not mean the last response has drained.
+            // Interrupt an orphaned stream only when the seat is reclaimed.
+            pair.displaced.store(true, Ordering::Release);
         }
         let partner = slot.pending.take().filter(Waiting::alive);
         if partner
@@ -341,17 +351,21 @@ impl Matches {
             });
             return Ok(());
         };
-        // Both peers stay registered during play. A second host must not
-        // start a different world once all waiting partners have joined.
-        let lease = Arc::new(());
-        slot.paired = Arc::downgrade(&lease);
+        let pair = Arc::new(Pair {
+            owner: owner
+                .or(other.owner)
+                .ok_or_else(|| invalid("Missing host"))?,
+            displaced: AtomicBool::new(false),
+        });
+        slot.paired = Arc::downgrade(&pair);
         drop(slot);
         other.peer.sock.socket.set_nonblocking(false)?;
-        if host {
-            transport::pair(peer, other.peer)
+        let (host, player) = if host {
+            (peer, other.peer)
         } else {
-            transport::pair(other.peer, peer)
-        }
+            (other.peer, peer)
+        };
+        transport::pair(host, player, || pair.displaced.load(Ordering::Acquire))
     }
 }
 

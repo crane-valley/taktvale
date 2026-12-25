@@ -251,17 +251,21 @@ pub(super) fn play(
 fn bridge(secure: impl Side, local: TcpStream) -> io::Result<()> {
     local.set_nodelay(true)?;
     local.set_nonblocking(true)?;
-    pump(secure, local)
+    pump(secure, local, || false)
 }
 
-pub(super) fn pair(mut host: Inbox, mut player: Inbox) -> io::Result<()> {
+pub(super) fn pair(
+    mut host: Inbox,
+    mut player: Inbox,
+    displaced: impl Fn() -> bool,
+) -> io::Result<()> {
     for side in [&mut host, &mut player] {
         side.sock.wait(HANDSHAKE);
         side.write_all(&[READY])?;
         side.flush()?;
         side.sock.begin()?;
     }
-    pump(host, player)
+    pump(host, player, displaced)
 }
 
 trait Side: Read + Write {
@@ -347,10 +351,13 @@ impl Flow {
 
 // Do not read more plaintext while the previous record is backed up. Both game
 // protocols close only after their last response, without a TCP half-close.
-fn pump(mut a: impl Side, mut b: impl Side) -> io::Result<()> {
+fn pump(mut a: impl Side, mut b: impl Side, displaced: impl Fn() -> bool) -> io::Result<()> {
     let (mut ab, mut ba) = (Flow::new(), Flow::new());
     let mut idle = Instant::now();
     loop {
+        if displaced() {
+            return Err(invalid("Relay seat reclaimed by a new session"));
+        }
         let sent = ab.step(&mut a, &mut b)?;
         let received = ba.step(&mut b, &mut a)?;
         if ab.done() || ba.done() {

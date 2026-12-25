@@ -196,6 +196,37 @@ fn a_bad_delta_cannot_publish_even_a_correct_first_operation() -> io::Result<()>
     Ok(())
 }
 #[test]
+fn race_recovery_delivers_an_interrupted_receipt_exactly_once() -> io::Result<()> {
+    let d = Scratch::new();
+    let mut authority = Authority::new(d.create(0), Clock::Race)?;
+    authority.participants(3);
+    let mut out = vec![];
+    authority.respond(request(None), &mut out)?;
+    let order = request(Some(parse(&out)?.0.position));
+    crate::publication::faults::install(super::super::HEAD, "delivered", None);
+    assert!(authority.respond(order, &mut out).is_err());
+    drop(authority);
+
+    let store = d.open();
+    let status = store.camp().progress()[0];
+    assert_eq!(
+        (status.waiting, status.highest, status.acknowledged),
+        (0, 1, 0)
+    );
+    let before = store.view()["receivers"].clone();
+    assert_eq!(before[0]["through"], 1);
+    let mut recovered = Authority::new(store, Clock::Race)?;
+    recovered.start()?;
+    recovered.respond(order, &mut out)?;
+    assert_eq!(parse(&out)?.0.outcome, Outcome::Duplicate);
+    assert_eq!(recovered.store().view()["receivers"], before);
+    assert_eq!(recovered.store().camp().players()[0].pack[0], 1);
+    assert_eq!(recovered.store().camp().progress()[0].acknowledged, 1);
+    assert_eq!(recovered.store().cursor(), 2);
+    Ok(())
+}
+
+#[test]
 fn recovery_records_the_pending_ack_and_keeps_the_original_receiver() -> io::Result<()> {
     let d = Scratch::new();
     let mut authority = Authority::new(d.create(0), Clock::Live)?;
