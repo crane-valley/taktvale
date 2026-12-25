@@ -96,6 +96,38 @@ fn startup_matches_a_single_shot_at_the_selected_boundary() {
     }
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn captures_reopen_each_guide_and_never_overwrite_a_file() {
+    let lab = Scratch::new("captures");
+    let cedar = lab.run(&["shot", "58", "a.png", "--cedar", "--size", "hd"], 0);
+    let standard = lab.run(&["shot", "32", "b.png", "--size", "hd"], 0);
+    let pair = [
+        "captures", "shot", "58", "one.png", "--cedar", "--size", "hd", "--next", "shot", "32",
+        "two.png", "--size", "hd",
+    ];
+    let batch = lab.run(&pair, 0);
+    for (i, single) in [cedar, standard].into_iter().enumerate() {
+        for key in ["session", "rgba_sha256"] {
+            assert!(!single[key].is_null());
+            assert_eq!(batch["captures"][i]["report"][key], single[key]);
+        }
+    }
+    let saved = fs::read(lab.0.join("two.png")).unwrap();
+    let mut failed = pair;
+    failed[3] = "three.png";
+    let error = lab.run(&failed, 2);
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("Capture 2 failed")
+    );
+    assert!(lab.0.join("three.png").is_file());
+    assert_eq!(fs::read(lab.0.join("two.png")).unwrap(), saved);
+}
+
 #[test]
 fn create_edit_diagnose_and_replay_a_saved_plan() {
     let lab = Scratch::new("relay");

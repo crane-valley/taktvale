@@ -19,6 +19,9 @@ mod fauna;
 
 mod album;
 mod camera;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/capture_set.rs"]
+mod capture_set;
 use camera::brief::Brief;
 #[path = "../../src/expedition/blade.rs"]
 mod grove;
@@ -56,7 +59,24 @@ fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn check_capture(args: &[String]) -> Result<()> {
+    ensure!(
+        (matches!(args, [op, _, _, _] if op == "photo" || op == "shoot")
+            || matches!(args, [op, _, _, _, _] if op == "preview"))
+            && !args.iter().any(|s| s == "--debug"),
+        "Use photo, shoot or preview with a destination and no --debug"
+    );
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<Value> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let [op, jobs @ ..] = args
+        && op == "captures"
+    {
+        return capture_set::run(jobs, check_capture, run);
+    }
     match args {
         [op] if op == "--help" || op == "help" => {
             return Ok(json!({
@@ -66,7 +86,7 @@ fn run(args: &[String]) -> Result<Value> {
                 "example_steps":serde_json::from_str::<Value>(include_str!("../examples/field-trip.json"))?,
                 "actions":["first","last","next","previous","change",{"seek":84},{"subject":2148008960u64},"track","cycle","back","orbit_left","orbit_right","higher","lower","wider","closer","reset","shutter","undo","restart"],
                 "planning":["compose FILE BRIEF","track FILE ID TICKS_CSV","check FILE SCRIPT [BRIEF]"],
-                "capture":["shoot FILE BRIEF NEW_DIRECTORY [--debug]","photo FILE SCRIPT NEW_DIRECTORY [--debug]"],
+                "capture":["shoot FILE BRIEF NEW_DIRECTORY [--debug]","photo FILE SCRIPT NEW_DIRECTORY [--debug]","captures COMMAND --next COMMAND ..."],
                 "review":["audit ALBUM [BRIEF]","compare ORIGINAL RETAKE"],
                 "brief":serde_json::from_str::<Value>(include_str!("../examples/river-bank.json"))?,
                 "kinds":["hart","hare","boar","traveller"],"motions":["rest","walk","flee"],
@@ -202,6 +222,24 @@ fn photograph(
     _: Option<(&Brief, &[u8])>,
 ) -> Result<Value> {
     bail!("Photography requires Windows x64 and D3D12")
+}
+
+#[test]
+fn captures_only_open_regular_photography() {
+    for (args, ok) in [
+        ("photo film script dir", true),
+        ("shoot film brief dir", true),
+        ("preview film brief steps png", true),
+        ("photo film script dir --debug", false),
+        ("photo film script --debug", false),
+        ("preview film brief steps --debug", false),
+        ("play film brief file", false),
+        ("startup frame film brief", false),
+        ("captures a b c", false),
+    ] {
+        let args: Vec<_> = args.split_whitespace().map(String::from).collect();
+        assert_eq!(check_capture(&args).is_ok(), ok);
+    }
 }
 
 fn main() -> std::process::ExitCode {

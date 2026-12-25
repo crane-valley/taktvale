@@ -28,6 +28,7 @@ fail after the player reserves the file. The original on-demand
 path covers a single available processor, a failed thread launch and
 commands outside the direct trip path. CPU inspection and headless party
 commands never request a device.
+See [device lifetime](device-lifetime.md) for grouping captures across inputs.
 
 ## Local investigation
 

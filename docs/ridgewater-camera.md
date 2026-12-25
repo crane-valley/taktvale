@@ -4,6 +4,8 @@ Pick a traveler and an animal. Keep the observation, change the lens or the
 time of the shot and retake it without a server, an editor or a full replay.
 The [field camera](../viewer/ridgewater/src/main.rs) reads the interest set the traveler
 received, including any replacement for a lost baseline.
+On Windows x64, use [captures](device-lifetime.md#group-independent-captures)
+to run several `shoot`, `photo` or `preview` commands with one live device.
 
 The command-line tool can also make a reference recording from the original
 route. This is useful for preparing shots before a trip and for comparing

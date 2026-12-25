@@ -20,6 +20,8 @@ use std::{
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
 mod lamp;
+#[cfg(test)]
+mod lifetime;
 mod pipeline;
 mod rig;
 pub use crate::platform::DeviceCalls;
@@ -435,6 +437,29 @@ impl From<Options> for DeviceRequest {
     }
 }
 
+impl DeviceRequest {
+    fn open(self) -> Result<(Opened, bool, Duration)> {
+        Ok(match self.0 {
+            Source::Ready(opened, wait) => (opened, true, wait),
+            Source::Select(options) => {
+                let opened = Opened::open(options)?;
+                let elapsed = opened.elapsed;
+                (opened, false, elapsed)
+            }
+        })
+    }
+
+    /// Hold one device across independent offscreen jobs. Each stage still
+    /// selects its adapter. D3D12 can return the live singleton for the same
+    /// adapter without retaining any stage, queue or scene between jobs.
+    pub fn with_captures<T>(self, capture: impl FnOnce(DeviceCalls) -> Result<T>) -> Result<T> {
+        let (held, _, _) = self.open()?;
+        let result = capture(held.calls)?;
+        held.platform.healthy()?;
+        Ok(result)
+    }
+}
+
 /// CPU wall times. An early platform open can begin before stage construction.
 pub struct Preparation {
     pub early_device: bool,
@@ -542,14 +567,7 @@ impl Stage {
             matches!(lamp_shadow, 0 | 128 | 256 | 512),
             "Expected 0, 128, 256 or 512 for the lamp shadow"
         );
-        let (opening, early_device, platform_wait) = match request.0 {
-            Source::Ready(opened, wait) => (opened, true, wait),
-            Source::Select(options) => {
-                let opened = Opened::open(options)?;
-                let elapsed = opened.elapsed;
-                (opened, false, elapsed)
-            }
-        };
+        let (opening, early_device, platform_wait) = request.open()?;
         let Opened {
             hardware,
             platform,

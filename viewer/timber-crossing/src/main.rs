@@ -2,6 +2,9 @@
 mod acting;
 mod actors;
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/capture_set.rs"]
+mod capture_set;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod controls;
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod coverage;
@@ -49,7 +52,7 @@ use taktvale_action::crossing::{
     CEDAR, HEARTH, Host, MAX_BYTES, MAX_TAKE_BYTES, Mission, SAMPLE, Take,
 };
 
-const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | world save BOUNDARY NEW_DIR [--placement FILE.json] [--storage-metres N] | world inspect DIR | world advance TIP STOP DIR | world watch DIR INDEX ENTITY METRES RADIUS | world export DIR NEW.json | world fork TIP DIR TAKE.json NEW_DIR | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | startup frame|present [--late-device] | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --world DIR | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
+const USAGE: &str = "taktvale-crossing (sample | hearth | cedar | scene | schema | brief [NEW.json] | brief-schema | compose BRIEF.json [--out NEW.json] | storyboard [--tasks BRIEF.json] [--shots SHOTS.json] [--out NEW_DIRECTORY] | acting-schema | init NEW_DIRECTORY [--cedar|--watch] | audit | placement | world save BOUNDARY NEW_DIR [--placement FILE.json] [--storage-metres N] | world inspect DIR | world advance TIP STOP DIR | world watch DIR INDEX ENTITY METRES RADIUS | world export DIR NEW.json | world fork TIP DIR TAKE.json NEW_DIR | handoff INPUT [--placement FILE.json] [--svg NEW.svg] | survey TICK [--svg NEW.svg] | probe TICK | coverage TICK | profile TICK COUNT | shot TICK NEW.png | captures SHOT --next SHOT ... | startup frame|present [--late-device] | play | smoke | host PORT GUESTS | join PORT SEAT) [--project DIRECTORY | --plan PLAN.json | --take TAKE.json | --world DIR | --practice | --hearth | --cedar] [--scene SCENE.json] [--acting CUES.json] [--focus camp|fox|tree|shelter|hearth|depot|1|2|3|4] [--distance METRES] [--size hd|1080|4k] [--samples 1|4] [--path] [--clean] [--debug] [--warp] [--host offline|player|dedicated] [--start TICK] [--seat 1..4] [--save NEW.json] [--resume] [--fps 1..120] [--guide] [--stop TICK] [--background-fps 1..10] [--smoke]";
 
 fn input(path: impl AsRef<Path>, limit: usize) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -609,7 +612,26 @@ fn report(
     Ok(report)
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn check_capture(args: &[String]) -> Result<()> {
+    ensure!(
+        matches!(args, [op, _, _, ..] if op == "shot")
+            && !args
+                .iter()
+                .any(|s| matches!(s.as_str(), "--debug" | "--warp" | "--save")),
+        "Use shot without --debug, --warp or --save"
+    );
+    Ok(())
+}
+
 fn execute(args: &[String]) -> Result<Value> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let [op, jobs @ ..] = args
+        && op == "captures"
+    {
+        return capture_set::run(jobs, check_capture, execute)
+            .map_err(|e| anyhow::anyhow!("{e:#}"));
+    }
     if let [op, command, tail @ ..] = args
         && op == "world"
         && command != "save"
@@ -711,6 +733,20 @@ fn execute(args: &[String]) -> Result<Value> {
     {
         let _ = (config.seat, config.debug, config.warp, config.party);
         bail!("Rendering requires Windows x64. Use probe for CPU inspection.")
+    }
+}
+
+#[test]
+fn captures_reject_other_actions_and_devices() {
+    let shot = ["shot", "1", "new.png", "--cedar"].map(String::from);
+    check_capture(&shot).unwrap();
+    for option in ["--debug", "--warp", "--save"] {
+        let mut args = shot.to_vec();
+        args.push(option.into());
+        assert!(check_capture(&args).is_err());
+    }
+    for command in ["capture", "world", "play", "host", "join", "captures"] {
+        assert!(check_capture(&[command.into(), "1".into(), "file".into()]).is_err());
     }
 }
 

@@ -44,7 +44,12 @@ fn options(config: &Launch) -> Options {
 }
 
 pub(super) fn begin(config: &Launch, late: bool) -> Option<stage::DeviceStart> {
-    if config.party.is_none() && matches!(config.mode, Mode::Play | Mode::Smoke | Mode::Shot(..)) {
+    if config.party.is_none()
+        && matches!(
+            config.mode,
+            Mode::Play | Mode::Smoke | Mode::Shot(..) | Mode::Coverage(_)
+        )
+    {
         crate::startup::begin(options(config), late)
     } else {
         None
@@ -221,7 +226,12 @@ fn capture(
     Ok((pixels, finish(&mut stage, config)?))
 }
 
-fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
+fn coverage(
+    config: &Launch,
+    game: &Session<'_>,
+    land: &Mesh,
+    device: Option<stage::DeviceRequest>,
+) -> Result<Value> {
     let scene = &config.scene;
     let actors = config.cast(game, scene, None)?;
     let overlay = hud::draw(game, scene, None, true);
@@ -242,9 +252,21 @@ fn coverage(config: &Launch, game: &Session<'_>, land: &Mesh) -> Result<Value> {
             rgba: pixels,
         })
     };
-    let one = view(scene.size, 1)?;
-    let four = view(scene.size, 4)?;
-    let reference = view([3840, 2160], 1)?;
+    let mut render = || -> Result<_> {
+        Ok((
+            view(scene.size, 1)?,
+            view(scene.size, 4)?,
+            view([3840, 2160], 1)?,
+        ))
+    };
+    // Release the device before allocating the CPU comparison buffers.
+    let (one, four, reference) = if config.debug || config.warp {
+        render()?
+    } else {
+        device
+            .unwrap_or_else(|| options(config).into())
+            .with_captures(|_| render())?
+    };
     let luid = &views[0]["graphics"]["device"]["luid"];
     ensure!(
         !luid.is_null()
@@ -307,7 +329,7 @@ pub fn run<'a>(
         return opening(config, &game, &land, probe, device);
     }
     if let Mode::Coverage(_) = config.mode {
-        return coverage(config, &game, &land);
+        return coverage(config, &game, &land, device);
     }
     if let Mode::Profile(_, count) = config.mode {
         return profile(config, game, land, count);
