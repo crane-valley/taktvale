@@ -4,6 +4,7 @@ use super::super::super::super::{Member, certificates::fingerprint, checksum, di
 use super::super::{Authority, FILE, LIMIT, tls};
 use super::{Feed, MAX_AGE_MS, Manifest, Position, Result, invalid};
 use crate::publication::{self, Files};
+use rustls::pki_types::UnixTime;
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -125,6 +126,14 @@ impl Manifest {
     // A disconnected host can miss more than one administrative update.
     // Never infer an un-revocation or a key's return from a higher number.
     pub(super) fn check_next(&self, next: &Self) -> Result<()> {
+        self.check_next_at(next, |_| Ok(UnixTime::now()))
+    }
+
+    pub(super) fn check_next_at(
+        &self,
+        next: &Self,
+        checked_at: impl Fn(Member) -> Result<UnixTime>,
+    ) -> Result<()> {
         let steps = next.revision.saturating_sub(self.revision) as usize;
         if steps == 0
             || self.cluster != next.cluster
@@ -165,7 +174,7 @@ impl Manifest {
                     if self.used.contains(&pair.fingerprint()?) {
                         return Err(invalid("certificate_reuse"));
                     }
-                    tls::validate_issued_voter(&self.cluster, member, pair)?;
+                    tls::validate_issued_voter(&self.cluster, member, pair, checked_at(member)?)?;
                 }
                 Authority::Revoked => revoked += 1,
             }

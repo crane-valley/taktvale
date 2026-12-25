@@ -143,8 +143,9 @@ issue player grants or install client certificates.
 
 A local administrator selects each replacement or withdrawal.
 Distribute updates through [one publisher](region-trust-distribution.md)
-or [three publishers](region-trust-failover.md), or apply them
-manually to each independent directory as shown below. Only the
+or [three publishers](region-trust-failover.md). Use [three managers](region-trust-authority.md)
+to keep authorizing changes when the administrative host fails.
+Manual distribution to independent directories is also possible. Only the
 affected voter needs a new private key. Change one at a time and keep
 two healthy voters available. A lagging host can still accept a
 withdrawn identity until it learns the change or its last automatic
@@ -156,8 +157,11 @@ least two stores and check each host before relying on a withdrawal.
 Opt in before starting the group. For manual distribution create a
 protected directory on each host using the **original** trusted
 authority. For automatic distribution create only the source directory
-and follow the [single](region-trust-distribution.md#start-the-services)
-or [redundant](region-trust-failover.md#enroll-a-group) setup.
+and follow the [single](region-trust-distribution.md#start-the-services),
+[redundant](region-trust-failover.md#enroll-a-group) or
+[managed](region-trust-authority.md#enroll-once) setup. The managed
+group uses the directory only for enrollment. Use its quorum for
+subsequent changes instead of the manual commands below.
 One administrator can share a local directory among test processes.
 Give participants read access only. Guard the writer and backups like
 other durable administrative state. A running process rejects older

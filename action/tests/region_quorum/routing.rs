@@ -214,6 +214,36 @@ fn a_binary_without_region_tls_never_opens_a_requested_secure_route() {
             .unwrap(),
         fleet
             .party()
+            .args(["trust-keys", "missing", "trust", "2", "--managed"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-manager", "missing", "1", "2", "3", "manager-1"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-admin", "missing", "1", "2", "3", "inspect"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args([
+                "trust-bridge",
+                "missing",
+                "1",
+                "2",
+                "3",
+                "forwarder-1",
+                "4",
+                "5",
+                "6",
+            ])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
             .args(["trust-follow", "missing", "1", "2", "3", "host-1"])
             .output()
             .unwrap(),

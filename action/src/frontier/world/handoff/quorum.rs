@@ -15,13 +15,14 @@ pub use route::client::RegionClient;
 pub use service::{
     ServeOptions, bootstrap, serve, serve_auto, serve_group, serve_routed, serve_with,
 };
-pub use transport::{
-    change_voter_trust, create_voter_trust, provision_players, provision_tls, renew_identity,
-};
 #[cfg(feature = "region-tls")]
 pub use transport::{
-    follow_redundant_trust, follow_trust, provision_distribution, provision_redundant_distribution,
-    publish_trust, replicate_trust,
+    administer_trust, bridge_trust, checkpoint_authority, follow_redundant_trust, follow_trust,
+    inspect_authority, provision_distribution, provision_managed_distribution,
+    provision_redundant_distribution, publish_trust, replicate_trust, serve_manager,
+};
+pub use transport::{
+    change_voter_trust, create_voter_trust, provision_players, provision_tls, renew_identity,
 };
 
 use super::{WorldJournal, WorldSave, checksum, region, writer};

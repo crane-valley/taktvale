@@ -142,10 +142,24 @@ enum Delivery {
     Failed,
 }
 
+enum Upstream {
+    Local(Box<Source>),
+    Managed(Box<super::authority::Reader>),
+}
+
+impl Upstream {
+    fn current(&self) -> Option<(&Manifest, &Position)> {
+        match self {
+            Self::Local(s) => Some((&s.trust, &s.position)),
+            Self::Managed(s) => s.current(),
+        }
+    }
+}
+
 struct Forwarder {
     client: Client,
     number: usize,
-    source: Source,
+    source: Upstream,
     ports: [u16; 3],
     deliveries: [Delivery; 3],
     polls: u64,
@@ -154,22 +168,23 @@ struct Forwarder {
 impl Forwarder {
     fn send(&self, index: usize, end: Instant) -> Result<Delivery> {
         let mut channel = connect(&self.client, self.ports[index], index, end)?;
+        let (policy, position) = self
+            .source
+            .current()
+            .ok_or_else(|| invalid("no_management_quorum"))?;
         let snapshot = if self.deliveries[index] == Delivery::Stored {
             None
         } else {
-            Some(
-                String::from_utf8(self.source.trust.encode()?)
-                    .map_err(|_| invalid("invalid_voter_trust"))?,
-            )
+            Some(String::from_utf8(policy.encode()?).map_err(|_| invalid("invalid_voter_trust"))?)
         };
         let update = Update {
             feed: self.client.feed.id(),
-            at: self.source.position.clone(),
+            at: position.clone(),
             snapshot,
         };
         channel.request(&update, RESPONSE, end)?;
         Ok(match channel.read(POLL)? {
-            Receipt::Stored(at) if at == self.source.position => Delivery::Stored,
+            Receipt::Stored(at) if &at == position => Delivery::Stored,
             Receipt::Stored(_) => Delivery::Failed,
             Receipt::Refused => Delivery::Refused,
         })
@@ -177,12 +192,16 @@ impl Forwarder {
 
     fn poll(&mut self) -> &'static str {
         self.polls += 1;
-        let previous = self.source.position.clone();
-        if self.source.refresh().is_err() {
+        let previous = self.source.current().map(|(_, p)| p.clone());
+        let error = match &mut self.source {
+            Upstream::Local(s) => s.refresh().err().map(|_| "source_error"),
+            Upstream::Managed(s) => s.refresh().err().map(|_| "authority_unavailable"),
+        };
+        if let Some(reason) = error {
             self.deliveries.fill(Delivery::Idle);
-            return "source_error";
+            return reason;
         }
-        if previous != self.source.position {
+        if previous.as_ref() != self.source.current().map(|(_, p)| p) {
             self.deliveries.fill(Delivery::Idle);
         }
         self.deliveries = query_all(|index, end| self.send(index, end).unwrap_or_default());
@@ -207,11 +226,16 @@ impl Forwarder {
                 .collect::<Vec<_>>()
         };
         let confirmed = slots(Delivery::Stored);
-        json!({"role":"forwarder","transport":"mtls-1.3","feed":self.client.feed.id(),
+        let position = self.source.current().map(|(_, p)| p);
+        let mut report = json!({"role":"forwarder","transport":"mtls-1.3","feed":self.client.feed.id(),
             "forwarder":self.number,"ports":self.ports,"state":state,"polls":self.polls,
-            "revision":self.source.position.revision,"digest":self.source.position.digest,
+            "revision":position.map(|p|p.revision),"digest":position.map(|p|&p.digest),
             "quorum":confirmed.len() >= 2,"stored_by":confirmed,
-            "refused_by":slots(Delivery::Refused),"failed_routes":slots(Delivery::Failed)})
+            "refused_by":slots(Delivery::Refused),"failed_routes":slots(Delivery::Failed)});
+        if let Upstream::Managed(reader) = &self.source {
+            report["authority"] = reader.status();
+        }
+        report
     }
 }
 
@@ -229,7 +253,50 @@ pub fn replicate_trust(
     let Caller::Forwarder(number) = client.caller else {
         return Err(invalid("expected_trust_forwarder"));
     };
-    let source = Source::open(dir, &client.feed)?;
+    if client.feed.managed() {
+        return Err(invalid("requires_trust_bridge"));
+    }
+    let source = Upstream::Local(Box::new(Source::open(dir, &client.feed)?));
+    transfer(client, number, source, ports, poll_ms, input, output)
+}
+
+/// Pull matching decisions from the management group before contacting publishers.
+pub fn bridge_trust(
+    reader: &Path,
+    managers: [u16; 3],
+    identity: &Path,
+    ports: [u16; 3],
+    poll_ms: u64,
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<Value> {
+    validate_routes(&managers, poll_ms)?;
+    validate_routes(&ports, poll_ms)?;
+    let client = Client::open(identity)?;
+    let Caller::Forwarder(number) = client.caller else {
+        return Err(invalid("expected_trust_forwarder"));
+    };
+    let reader = super::authority::Reader::open(reader, managers, &client.feed, number)?;
+    transfer(
+        client,
+        number,
+        Upstream::Managed(Box::new(reader)),
+        ports,
+        poll_ms,
+        input,
+        output,
+    )
+}
+
+fn transfer(
+    client: Client,
+    number: usize,
+    source: Upstream,
+    ports: [u16; 3],
+    poll_ms: u64,
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<Value> {
     let mut worker = Forwarder {
         client,
         number,

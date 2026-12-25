@@ -52,11 +52,15 @@ fn check_server(
     .map_err(|_| invalid("invalid_voter_certificate"))
 }
 
-pub(super) fn validate_issued_voter(cluster: &str, member: Member, pair: &Public) -> Result<()> {
+pub(super) fn validate_issued_voter(
+    cluster: &str,
+    member: Member,
+    pair: &Public,
+    now: UnixTime,
+) -> Result<()> {
     let names = identity::Names::new(cluster)?;
     let root = CertificateDer::from(bytes(&pair.issuer)?);
     let leaf = CertificateDer::from(bytes(&pair.leaf)?);
-    let now = UnixTime::now();
     let store = roots(root)?;
     check_server(&leaf, &store, now)?;
     verifier(store)?
