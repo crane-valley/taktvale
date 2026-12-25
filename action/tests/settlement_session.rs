@@ -72,10 +72,17 @@ fn four_connected_builders_match_local_publication_across_a_restart() -> io::Res
     let mut start = 0;
     for end in [37, 83] {
         let mut reference = local.open()?;
-        reference.run_plan(&plan, end)?;
         live.run(Clock::Guided, |addr| {
             let mut watch = Client::join(addr, Role::Observer)?;
-            let tour = Guide::join(addr)?.run(&plan, end)?;
+            // The reference and the live host own separate durable worlds.
+            // Join at each restart boundary before comparing or reopening either.
+            let (tour, update) = thread::scope(|scope| -> io::Result<_> {
+                let offline = scope.spawn(|| reference.run_plan(&plan, end));
+                let tour = Guide::join(addr)?.run(&plan, end)?;
+                let update = watch.sync()?;
+                offline.join().unwrap()?;
+                Ok((tour, update))
+            })?;
             assert_eq!(tour.first, start as u64);
             assert_eq!(tour.end, end as u64);
             assert_eq!(tour.snapshots, 5);
@@ -83,7 +90,6 @@ fn four_connected_builders_match_local_publication_across_a_restart() -> io::Res
             assert_eq!(tour.input_count, 5 * (end - start) as u64);
             assert_eq!(tour.tip, reference.tip());
             assert_eq!(tour.state, reference.camp().digest());
-            let update = watch.sync()?;
             assert_eq!(update.delivery, Delivery::Inputs);
             assert!(
                 update
