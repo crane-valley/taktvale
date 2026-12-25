@@ -5,9 +5,12 @@ harvest and share materials in the same village, and a spectator can follow
 the ledger without opening its files. The server and the terminal clients
 use the same headless Rust binary on Windows and Linux.
 
-Use a trusted machine. The listener and clients accept only IPv4 loopback
+For multiple computers use the [authenticated room host](online-play.md).
+It can also run a two-player race with its own victory condition.
+
+Use a trusted machine for the local commands here. The listener and clients accept only IPv4 loopback
 addresses. A free seat goes to the first connection that asks for it.
-There is no authentication, encryption, remote identity or relay. Other
+The local listener provides no authentication, encryption, remote identity or relay. Other
 processes on the computer can claim seats, read the world and affect play.
 
 ## Reproduce an authored settlement

@@ -215,6 +215,12 @@ fn programs(
                 TARGET,
             ])
             .args(features.into_iter().flatten()))?)?;
+        let crates = meta["packages"]
+            .as_array()
+            .context("Missing package metadata")?;
+        if folder == "action" && matches!(product, Product::Online | Product::OnlineServer) {
+            online::server::check_packages(crates)?;
+        }
         let release = Path::new(
             meta["target_directory"]
                 .as_str()
@@ -234,13 +240,7 @@ fn programs(
             )
             .with_context(|| format!("Copy {name}"))?;
         }
-        packages.extend(
-            meta["packages"]
-                .as_array()
-                .context("Missing package metadata")?
-                .iter()
-                .cloned(),
-        );
+        packages.extend_from_slice(crates);
     }
     let licenses = notices::install(root, stage, &packages, product)?;
     Ok(

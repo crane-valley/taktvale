@@ -60,6 +60,8 @@ A plan capture embeds its inputs. `saved` records a snapshot and no original pla
 
 ## Share a village on one computer
 
+Across machines use [private play](online-play.md) for the shared village or a race.
+
 Choose a trusted PC. A [settlement session](settlement-session.md) uses IPv4 loopback only. Any local process can read the settlement and claim an open seat. There are no accounts or network authentication. Use one host per port and a separate save directory for each village.
 
 In the first terminal, start from the end of the brief. The player starts a headless writer and claims builder 1 before printing the address. A port of zero chooses an unused port. Pass the printed address to the other commands.

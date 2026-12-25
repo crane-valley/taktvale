@@ -182,6 +182,49 @@ fn wait_for(client: &mut Client, mask: u8) -> io::Result<Race> {
 }
 
 #[test]
+fn lobby_reopens_a_direct_game_through_the_relay() {
+    let root = Scratch::new();
+    let play = |answers: String, event: &str| {
+        let mut app = root.run(&["lobby"]);
+        writeln!(app.child.stdin.as_mut().unwrap(), "{answers}").unwrap();
+        for _ in 0..24 {
+            let line = app.rx.recv_timeout(Duration::from_secs(15)).unwrap();
+            // A prompt stays on the same line as the first JSON reply on piped input.
+            if let Some(start) = line.find('{') {
+                let reply: Value = serde_json::from_str(&line[start..]).unwrap();
+                assert_eq!(reply["event"], event);
+                return (app, reply);
+            }
+        }
+        panic!("Missing lobby response for {event}")
+    };
+    let private = root.0.join("room invitations");
+    let host = private.join("host");
+    let world = root.0.join("world save");
+    let (mut create, issued) = play(format!("1\n3\n\"{}\"", private.display()), "issued");
+    assert_eq!(issued["game"], "race");
+    assert_eq!(issued["seats"], 2);
+    assert!(create.finish());
+
+    let paths = format!("\"{}\"\n\"{}\"", host.display(), world.display());
+    let (mut first, direct) = play(format!("2\n{paths}\n1\n{LOCAL}"), "hosting");
+    assert_eq!(direct["relayed"], false);
+    let saved = first.stop();
+    let (mut relay, ready) = play(
+        format!("5\n\"{}\"\n{LOCAL}", private.join("relay").display()),
+        "relaying",
+    );
+    let endpoint = ready["endpoint"].as_str().unwrap();
+    let (mut second, resumed) = play(format!("3\n{paths}\n2\n{endpoint}"), "hosting");
+    assert_eq!(resumed["relayed"], true);
+    assert_eq!(resumed["cursor"], saved["cursor"]);
+    let reopened = second.stop();
+    assert_eq!(reopened["tip"], saved["tip"]);
+    assert_eq!(reopened["state"], saved["state"]);
+    relay.stop();
+}
+
+#[test]
 fn a_race_requires_both_seats_and_survives_relay_loss_and_restart() -> io::Result<()> {
     let root = Scratch::new();
     assert!(!root.issue("race", "3", "private"));

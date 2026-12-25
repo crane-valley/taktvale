@@ -2,6 +2,12 @@
 
 A player should be able to invite friends, play and save a world on a normal Windows x64 gaming PC. The first networked experiment must also run headless on Linux x64. Both modes use one authoritative server library, the same rules implementation and the same save format. The current Phase 1 proof workstation is separate from this shipping target.
 
+For a working room, follow [Direct and relayed play](online-play.md).
+Emberford and Alder Reach use a separate host process. The same Windows
+PC can run a client alongside that process. A dedicated Windows or Linux
+host and an optional relay need only the server archive. The in-process
+player host below remains a target for other adapters.
+
 ## Product boundary
 
 Use one Windows x64 client and player host. A dedicated process runs on

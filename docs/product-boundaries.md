@@ -96,7 +96,14 @@ device lifetime.
 
 Check all three [isolated builds](build-evidence.md#rebuild-from-measured-inputs)
 and run `bash tools/check.sh locks --frozen`. The production tree uses
-normal and build edges. Ridgewater's lock still includes the action suite
+normal and build edges. Default products exclude the optional room and
+regional TLS dependencies `rustls`, `rcgen` and `aws-lc-rs`. The
+[online packager](online-play.md) checks the server's own Cargo metadata
+before combining any notices with player packages. It requires those
+three dependencies, limits local crates to the action and collision
+libraries and rejects the client window, renderer and audio packages.
+
+Ridgewater's lock still includes the action suite
 for the multi-game packaging example. Cargo needs that manifest and its
 physics manifest to resolve the graph, even with the example omitted.
 The isolated player has neither source tree. On Linux, Cargo also needs the manifests

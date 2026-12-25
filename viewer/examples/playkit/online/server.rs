@@ -9,6 +9,58 @@ pub(in super::super) fn install(dir: &Path) -> Result<Value> {
     capabilities(dir)
 }
 
+pub(in super::super) fn check_packages(packages: &[Value]) -> Result<()> {
+    for package in packages {
+        let name = package["name"].as_str().context("Missing crate name")?;
+        if package["source"].is_null() {
+            ensure!(
+                matches!(name, "taktvale-action" | "taktvale-compound"),
+                "Unexpected room server crate {name}"
+            );
+        }
+        ensure!(
+            !matches!(name, "winit" | "wgpu" | "cpal" | "rodio" | "egui" | "png")
+                && !name.starts_with("wgpu-"),
+            "Client dependency in room server: {name}"
+        );
+    }
+    for required in [
+        "taktvale-action",
+        "taktvale-compound",
+        "rustls",
+        "rcgen",
+        "aws-lc-rs",
+    ] {
+        ensure!(
+            packages.iter().any(|package| package["name"] == required),
+            "Missing room dependency {required}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn check_the_room_before_combining_its_inventory_with_the_players() {
+    let mut packages = vec![
+        json!({"name":"taktvale-action"}),
+        json!({"name":"taktvale-compound"}),
+    ];
+    for name in ["rustls", "rcgen", "aws-lc-rs"] {
+        assert!(check_packages(&packages).is_err());
+        packages.push(json!({"name":name,"source":"registry"}));
+    }
+    check_packages(&packages).unwrap();
+    for unwanted in [
+        json!({"name":"taktvale-d3d12"}),
+        json!({"name":"winit","source":"registry"}),
+        json!({"name":"wgpu-hal","source":"registry"}),
+    ] {
+        packages.push(unwanted);
+        assert!(check_packages(&packages).is_err());
+        packages.pop();
+    }
+}
+
 fn check_files(dir: &Path) -> Result<()> {
     let bin = binary(ENTRY);
     for file in inventory(dir)?.keys() {

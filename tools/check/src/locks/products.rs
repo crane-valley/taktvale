@@ -73,7 +73,7 @@ impl Policy {
                 actual.insert(name);
             }
             ensure!(
-                name != "wgpu"
+                !matches!(name, "wgpu" | "rustls" | "rcgen" | "aws-lc-rs")
                     && !name.starts_with("wgpu-")
                     && (self.stage || !matches!(name, "winit" | "cpal" | "rodio" | "egui" | "png")),
                 "Unexpected {name} in {dir} production dependencies"
@@ -239,6 +239,13 @@ mod tests {
         ] {
             let policy = policy(root).unwrap();
             policy.validate(root, tree, false).unwrap();
+            for optional in ["rustls", "rcgen", "aws-lc-rs"] {
+                assert!(
+                    policy
+                        .validate(root, &format!("{tree}{optional} v1\n"), false)
+                        .is_err()
+                );
+            }
             assert!(
                 policy
                     .validate(root, &format!("{tree}{unrelated} v1\n"), false)

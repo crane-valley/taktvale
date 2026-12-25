@@ -42,11 +42,19 @@ fn tag(g: &Village, id: u32) -> String {
     }
 }
 
+fn columns(race: bool) -> impl Iterator<Item = (usize, usize)> {
+    (0..ITEMS.len())
+        .filter(move |&i| !race || ITEMS[i] != Item::Fruit)
+        .enumerate()
+}
+
 fn bag(ui: &mut Hud, g: &Village) {
     let p = g.player();
-    for (i, name) in NAMES.iter().enumerate() {
-        let x = 32. + i as f32 * 86.;
-        let active = g.item == i;
+    let race = g.racing();
+    for (slot, i) in columns(race) {
+        let name = NAMES[i];
+        let x = 32. + slot as f32 * 86.;
+        let active = !race && g.item == i;
         let edge = if active { GOLDEN } else { 0x899dad };
         ui.rect(x, 624., 81., 65., INK, if active { 0.93 } else { 0.8 });
         ui.rect(x, 624., 81., if active { 3. } else { 1. }, edge, 0.93);
@@ -108,10 +116,21 @@ fn recipes(ui: &mut Hud, g: &Village) {
     let p = g.player();
     let r = &g.world.map().recipes;
     ui.panel(732., 142., 512., 418., MINT);
-    ui.text(760., 167., 2.26, "FIELD GUIDE", MINT);
+    ui.text(
+        760.,
+        167.,
+        2.26,
+        if g.racing() {
+            "RACE GUIDE"
+        } else {
+            "FIELD GUIDE"
+        },
+        MINT,
+    );
     ui.text(760., 203., 1.6, "CRAFT", DIM);
-    for (i, name) in NAMES.iter().enumerate() {
-        ui.text(930. + i as f32 * 56., 203., 1.4, name, DIM);
+    let x = |slot: usize| 930. + slot as f32 * if g.racing() { 72. } else { 56. };
+    for (slot, i) in columns(g.racing()) {
+        ui.text(x(slot), 203., 1.4, NAMES[i], DIM);
     }
     for (i, (name, cost)) in [
         ("B   BOARD", r.board),
@@ -121,6 +140,7 @@ fn recipes(ui: &mut Hud, g: &Village) {
         ("N   CABIN", r.cabin),
     ]
     .into_iter()
+    .take(if g.racing() { 2 } else { 5 })
     .enumerate()
     {
         let y = 232. + i as f32 * 30.;
@@ -136,9 +156,10 @@ fn recipes(ui: &mut Hud, g: &Village) {
             name,
             if ready { MINT } else { TEXT },
         );
-        for (k, (&pay, have)) in cost.iter().zip(p.pack).enumerate() {
+        for (slot, k) in columns(g.racing()) {
+            let (pay, have) = (cost[k], p.pack[k]);
             ui.text(
-                930. + k as f32 * 56.,
+                x(slot),
                 y,
                 1.83,
                 &pay.to_string(),
@@ -152,18 +173,40 @@ fn recipes(ui: &mut Hud, g: &Village) {
             );
         }
     }
+    if g.racing() {
+        for (i, text) in [
+            "FIRST TO HOLD AN AXE AND TWO BOARDS WINS",
+            "GATHER TIMBER IN PAIRS BEFORE MAKING AN AXE",
+            "AN AXE DOUBLES TIMBER WHILE ENERGY LASTS",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.text(
+                760.,
+                307. + 26. * i as f32,
+                1.62,
+                text,
+                if i == 0 { GOLDEN } else { TEXT },
+            );
+        }
+    }
     for (i, line) in [
         if g.watching() {
             "1-4 FOLLOW   RIGHT DRAG ORBIT   WHEEL ZOOM"
         } else {
             "WASD MOVE    RIGHT DRAG ORBIT   WHEEL ZOOM"
         },
-        if g.watching() {
+        if g.racing() {
+            "Q TARGET    E GATHER    F2 DEPTH"
+        } else if g.watching() {
             "Q TARGET    TAB ITEM    F2 DEPTH"
         } else {
             "Q TARGET    E GATHER    F EAT    TAB ITEM"
         },
-        if g.watching() {
+        if g.racing() {
+            "B BOARD    X AXE"
+        } else if g.watching() {
             "WATCH ONLY   HOST CONTROLS TIME"
         } else if g.connected() {
             "T GIVE    R TAKE    U WAKE REGION"
@@ -191,7 +234,6 @@ fn recipes(ui: &mut Hud, g: &Village) {
         ui.text(760., 396. + i as f32 * 29., scale, line, TEXT);
     }
 }
-#[cfg(alder_standalone)]
 fn contest(ui: &mut Hud, race: store::session::Race) {
     let heading = if let Some(winner) = race.winner {
         format!("P{winner} WINS   AXE AND TWO BOARDS")
@@ -223,8 +265,8 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
     let mut ui = Hud::default();
     let p = g.player();
     let c = props::COLORS[g.seat];
-    #[cfg(alder_standalone)]
-    if let Some(race) = g.link.as_ref().and_then(|link| link.race) {
+    let locked = g.race().is_some_and(|race| !race.running());
+    if let Some(race) = g.race() {
         contest(&mut ui, race);
     }
     ui.veil([0., 27., 416., 74.], 0.9, 0.);
@@ -297,7 +339,9 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
     }
     if g.help {
         recipes(&mut ui, g);
-        if let Some(site) = g.site() {
+        if !g.racing()
+            && let Some(site) = g.site()
+        {
             pointer(
                 &mut ui,
                 lens,
@@ -306,7 +350,7 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
                 MINT,
             );
         }
-    } else if let Some((id, at)) = g.selected() {
+    } else if !locked && let Some((id, at)) = g.selected() {
         let h = if (100..FIRST_BUILDING).contains(&id) {
             0.798
         } else if id >= FIRST_BUILDING {
@@ -334,7 +378,11 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
         );
         return ui;
     }
-    ui.veil([544., 640., 736., 52.], 0., 0.89);
+    if g.racing() {
+        ui.veil([409., 640., 871., 52.], 0.5, 0.89);
+    } else {
+        ui.veil([544., 640., 736., 52.], 0., 0.89);
+    }
     #[cfg(alder_standalone)]
     let key = |k: &'static str| g.menu.legend().key(k);
     #[cfg(not(alder_standalone))]
@@ -373,6 +421,29 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
                 &paused
             },
         );
+    } else if locked {
+        ui.prompt(
+            1247.,
+            654.,
+            &[
+                (key("C"), "VIEW"),
+                (key("H"), "GUIDE"),
+                ("F4", "SETTINGS"),
+                ("ESC", "EXIT"),
+            ],
+        );
+    } else if g.racing() {
+        ui.prompt(
+            1247.,
+            654.,
+            &[
+                (key("Q"), "TARGET"),
+                (key("E"), "GATHER"),
+                (key("B"), "BOARD"),
+                (key("X"), "AXE"),
+                (key("H"), "GUIDE"),
+            ],
+        );
     } else {
         ui.prompt(
             1247.,
@@ -387,6 +458,8 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
     }
     let summary = if g.full {
         "RECORDING FULL".to_owned()
+    } else if locked {
+        String::new()
     } else if g.ttl > 0 {
         g.message.clone()
     } else if g.paused && g.connected() {

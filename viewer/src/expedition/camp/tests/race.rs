@@ -58,10 +58,24 @@ fn play(render: bool) -> Result<()> {
         choose(&mut a, 100)?;
         a.button(Key::KeyE)?;
         assert!(!a.busy());
+        assert_eq!(a.ttl, 0);
+        screen(&a, "race-wait.png")?;
         b.attach(Link::start(addr, Role::Builder(2))?.0);
         wait_for(&mut a, |g| score(g).running())?;
         assert!(score(&b).running());
         assert_eq!((a.seat, b.seat), (0, 1));
+        for g in [&mut a, &mut b] {
+            assert!(g.racing());
+            for (id, _) in g.targets() {
+                assert!(
+                    g.world.nodes().iter().any(|n| n.source.id == id
+                        && matches!(n.source.item, Item::Timber | Item::Stone))
+                );
+            }
+            let item = g.item;
+            g.button(Key::Tab)?;
+            assert_eq!(g.item, item);
+        }
         assert_eq!(a.player().pack[0], 0);
         a.button(Key::KeyH)?;
         screen(&a, "race-guide.png")?;
@@ -94,6 +108,7 @@ fn play(render: bool) -> Result<()> {
         b.button(Key::KeyE)?;
         assert!(!b.busy());
         screen(&a, "race-won.png")?;
+        screen(&b, "race-finished.png")?;
         let first = a.link.take().unwrap().finish()?;
         let other = b.link.take().unwrap().finish()?;
         assert_eq!(first.tip(), other.tip());

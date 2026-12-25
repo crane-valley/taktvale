@@ -56,9 +56,12 @@ Press **F4** to change keys or sound. Press **H** for in-game hints.
 * **Race.** Both players must be connected. Gather timber and stone. B
   makes a board from two timber. X turns a board and a stone into an axe.
   Pair loose timber before making the axe. If you have an odd amount,
-  collect one more timber first. The first builder holding one axe and
-  two boards wins. Watch the score above the village. The host orders simultaneous requests. Reopening a
-  finished save retains its result. Start a new world for a rematch.
+  collect one more timber first. With energy left, the axe doubles
+  the timber harvest. If energy runs out, gather one log at a time.
+  The first builder holding one axe and two boards wins. Watch the
+  score above the village. The host orders simultaneous requests.
+  Reopening a finished save retains its result. Start a new world
+  for a rematch.
 
 If joining fails, check the room, software versions, unused seat, host
 address, port, clock and invitation lifetime. Close a stale player process
