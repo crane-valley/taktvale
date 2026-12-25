@@ -684,6 +684,13 @@ Read `direct.setup.material_load` in a native trace.
   `setup_ns.renderer` also includes the final upload flush and
   pipeline creation. All of these precede the warmup frame.
 
+Read `direct.setup.material_placement` in a native trace or
+`material_load.placement` in `startup` for the number of placed material
+`textures`, their `heaps` and total `heap_bytes`, and the number of
+`committed` textures. The [warm startup comparison](warm-startup.md)
+explains which images can share a heap and when the upload queue can
+serve the first frame.
+
 Read `direct.setup.material_staging` for `copies`, `reused` and
 `peak_retained_bytes`. Only the current startup upload can reuse these
 buffers. A successful [fence wait](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management)

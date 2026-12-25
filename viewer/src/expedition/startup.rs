@@ -22,14 +22,22 @@ fn create_instance() -> (wgpu::Instance, Duration) {
     (instance, start.elapsed())
 }
 
-fn use_worker(late: bool, cpus: usize) -> bool {
-    cfg!(all(windows, target_arch = "x86_64")) && !late && cpus >= 2
+fn use_worker(disabled: bool, cpus: usize) -> bool {
+    cfg!(all(windows, target_arch = "x86_64")) && !disabled && cpus >= 2
+}
+
+fn worker_available(disabled: bool) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let cpus = taktvale_windows::startup_parallelism();
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let cpus = 1;
+    use_worker(disabled, cpus)
 }
 
 // The instance has no surface. Adapter selection stays with the window so the
 // presentation device must still support that particular surface.
 pub(super) fn prepare(room: Room, late: bool) -> Result<(Game, Preparation)> {
-    let early = use_worker(late, thread::available_parallelism().map_or(1, usize::from));
+    let early = worker_available(late);
     thread::scope(|scope| {
         let worker = if early {
             thread::Builder::new()
@@ -61,13 +69,19 @@ pub(super) fn prepare(room: Room, late: bool) -> Result<(Game, Preparation)> {
 }
 
 impl Game {
-    pub(super) fn open_renderer(&mut self, window: Option<Arc<Window>>) -> Result<Gpu> {
+    pub(super) fn open_renderer(
+        &mut self,
+        window: Option<Arc<Window>>,
+        serial_upload: bool,
+    ) -> Result<Gpu> {
+        let parallel = self.instance.is_some() && worker_available(serial_upload);
         pollster::block_on(Gpu::open_prepared(
             window,
             &self.stage.geometry,
             [W, H],
             false,
             self.instance.take(),
+            parallel,
         ))
     }
 }
@@ -80,7 +94,9 @@ pub(super) fn run(args: &[String]) -> Result<()> {
 fn probe(args: &[String]) -> Result<serde_json::Value> {
     let start = Instant::now();
     let late = args.first().is_some_and(|arg| arg == "--late-instance");
-    let room = room(&args[usize::from(late)..])?;
+    let args = &args[usize::from(late)..];
+    let serial_upload = args.first().is_some_and(|arg| arg == "--serial-upload");
+    let room = room(&args[usize::from(serial_upload)..])?;
     let parsed = start.elapsed();
     let (mut game, mut times) = prepare(room, late)?;
     let early = game.instance.is_some();
@@ -91,7 +107,7 @@ fn probe(args: &[String]) -> Result<serde_json::Value> {
         times.wait = elapsed;
     }
     let renderer = start.elapsed();
-    let gpu = game.open_renderer(None)?;
+    let gpu = game.open_renderer(None, serial_upload)?;
     let ready = start.elapsed();
     let pixels = game.render(gpu.aspect(), |frame| gpu.pixels(frame))?;
     let done = start.elapsed();
@@ -105,7 +121,7 @@ fn probe(args: &[String]) -> Result<serde_json::Value> {
         "backend":format!("{:?}",gpu.info.backend),"layout":game.room.layout_id(),
         "state":format!("{:x}",route_bench::initial(&game.play)?.finalize()),
         "tick":game.play.state().tick,"rgba_sha256":format!("{:x}",Sha256::digest(pixels)),
-        "early_instance":early,"room_us":parsed.as_micros(),
+        "early_instance":early,"mesh_worker":gpu.mesh_worker,"room_us":parsed.as_micros(),
         "geometry_us":times.geometry.as_micros(),"instance_us":times.instance.as_micros(),
         "instance_wait_us":times.wait.as_micros(),"renderer_us":(ready-renderer).as_micros(),
         "readback_us":(done-ready).as_micros(),"through_first_frame_us":done.as_micros()
@@ -134,25 +150,34 @@ mod tests {
             vec![concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/lotus.json").to_owned()],
         ] {
             let standard = probe(&scene)?;
-            let mut args = vec!["--late-instance".to_owned()];
-            args.extend(scene);
-            let serial = probe(&args)?;
-            assert_eq!(serial["early_instance"], false);
-            assert_eq!(serial["instance_wait_us"], serial["instance_us"]);
-            assert_eq!(serial["tick"], 0);
-            assert_eq!(serial["backend"], "Vulkan");
-            for key in [
-                "state",
-                "layout",
-                "adapter",
-                "driver",
-                "presentation",
-                "tick",
-                "size",
-                "rgba_sha256",
-            ] {
-                assert!(!serial[key].is_null(), "{key}");
-                assert_eq!(standard[key], serial[key], "{key}");
+            for late in [false, true] {
+                let mut args = Vec::new();
+                if late {
+                    args.push("--late-instance".to_owned());
+                }
+                args.push("--serial-upload".to_owned());
+                args.extend_from_slice(&scene);
+                let caller = probe(&args)?;
+                if late {
+                    assert_eq!(caller["early_instance"], false);
+                    assert_eq!(caller["instance_wait_us"], caller["instance_us"]);
+                }
+                assert_eq!(caller["mesh_worker"], false);
+                assert_eq!(caller["tick"], 0);
+                assert_eq!(caller["backend"], "Vulkan");
+                for key in [
+                    "state",
+                    "layout",
+                    "adapter",
+                    "driver",
+                    "presentation",
+                    "tick",
+                    "size",
+                    "rgba_sha256",
+                ] {
+                    assert!(!caller[key].is_null(), "{key}");
+                    assert_eq!(standard[key], caller[key], "{key}");
+                }
             }
         }
         Ok(())

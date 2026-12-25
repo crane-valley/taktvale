@@ -1541,6 +1541,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "taktvale-forest-shaders",
+ "taktvale-windows",
  "windows",
 ]
 
@@ -1593,8 +1594,16 @@ dependencies = [
  "taktvale-history",
  "taktvale-mesh-codec",
  "taktvale-room",
+ "taktvale-windows",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "taktvale-windows"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

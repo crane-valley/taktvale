@@ -55,7 +55,7 @@ impl Policy {
     pub(super) fn validate(&self, dir: &str, tree: &str, windows: bool) -> Result<Vec<String>> {
         let mut required: BTreeSet<_> = self.local.iter().copied().collect();
         if self.stage && windows {
-            required.insert("taktvale-d3d12");
+            required.extend(["taktvale-d3d12", "taktvale-windows"]);
             if cfg!(windows) {
                 required.insert("taktvale-forest-shaders");
             }
@@ -92,6 +92,7 @@ impl Policy {
 // Keep source-sharing roots in the existing Linux job. Use the action
 // target for common dependencies, even when a change needs only one test.
 const SUITES: &[(&str, &[&str])] = &[
+    ("rhi/windows", &[]),
     (
         "action/settlement",
         &[
@@ -171,6 +172,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
+        assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
         assert_eq!(suites("action/src/space3/units.rs\0").len(), 5);
         for path in [
             "action/build.rs",
@@ -255,11 +257,13 @@ mod tests {
         let dir = "viewer/ridgewater";
         let rule = policy(dir).unwrap();
         let base = "taktvale-ridgewater v1\ntaktvale-view v1\ntaktvale-observer v1\n";
-        let mut windows = format!("{base}taktvale-d3d12 v1\n");
+        let mut windows = format!("{base}taktvale-d3d12 v1\ntaktvale-windows v1\n");
         if cfg!(windows) {
             windows.push_str("taktvale-forest-shaders v1\n");
         }
         assert!(rule.validate(dir, base, true).is_err());
+        let missing = windows.replace("taktvale-windows v1\n", "");
+        assert!(rule.validate(dir, &missing, true).is_err());
         assert!(rule.validate(dir, &windows, false).is_err());
         for (tree, native) in [(base, false), (windows.as_str(), true)] {
             rule.validate(dir, tree, native).unwrap();

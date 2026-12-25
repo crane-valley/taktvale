@@ -135,6 +135,7 @@ pub struct Gpu {
     count: u32,
     targets: Attachment,
     pub info: AdapterInfo,
+    pub(super) mesh_worker: bool,
     #[cfg(feature = "fir-creek")]
     compiler: Value,
     #[cfg(feature = "fir-creek")]
@@ -269,7 +270,7 @@ impl Gpu {
         extent: [u32; 2],
         framed: bool,
     ) -> Result<Self> {
-        Self::open_prepared(window, geometry, extent, framed, None).await
+        Self::open_prepared(window, geometry, extent, framed, None, false).await
     }
 
     pub(super) async fn open_prepared(
@@ -278,6 +279,7 @@ impl Gpu {
         extent: [u32; 2],
         framed: bool,
         prepared: Option<Instance>,
+        allow_mesh_worker: bool,
     ) -> Result<Self> {
         #[cfg(feature = "fir-creek")]
         let selection = &geometry.creek_backend;
@@ -411,40 +413,13 @@ impl Gpu {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let shader = device.create_shader_module(ShaderModuleDescriptor {
-            label: Some("Expedition"),
-            source: ShaderSource::Wgsl(SOURCE.into()),
-        });
         ensure!(
             geometry.data.len() as u64 <= device.limits().max_buffer_size,
             "Scenery exceeds the adapter buffer limit. Load a mesh archive or select lean quality."
         );
-        let world = vertex_buffer(&device, &geometry.data);
         let bounce = lighting::get().bounce();
         let levels = lighting::get().levels();
-        let field = Field::new(
-            &device,
-            &shader,
-            &uniform,
-            &shadow,
-            &world,
-            if creek { 0 } else { levels },
-        )?;
-        let sun_pipeline = pipeline(&device, &shader, "shadow", None, format);
-        let hud = pipeline(&device, &shader, "hud", Some("overlay"), format);
         let post = lighting::get().finish();
-        let effects = (post != Post::Off && !creek).then(|| {
-            post::Effects::new(
-                &device,
-                &shader,
-                format,
-                &uniform,
-                &targets.depth,
-                &shadow,
-                targets.size,
-            )
-        });
-        let scene_format = if effects.is_some() { post::HDR } else { format };
         let entry = if geometry.cutaway { "follow" } else { "colour" };
         let level = water::height(geometry, lighting::get());
         let main_entry = if level.is_some() {
@@ -456,7 +431,71 @@ impl Gpu {
         } else {
             entry
         };
-        let standard = pipeline(&device, &shader, "scene", Some(main_entry), scene_format);
+        let data = &geometry.data;
+        let upload = || vertex_buffer(&device, data);
+        let module = || {
+            device.create_shader_module(ShaderModuleDescriptor {
+                label: Some("Expedition"),
+                source: ShaderSource::Wgsl(SOURCE.into()),
+            })
+        };
+        let grid = |shader: &ShaderModule, world: &Buffer| {
+            Field::new(
+                &device,
+                shader,
+                &uniform,
+                &shadow,
+                world,
+                if creek { 0 } else { levels },
+            )
+        };
+        let pipelines = |shader: &ShaderModule| {
+            let sun = pipeline(&device, shader, "shadow", None, format);
+            let hud = pipeline(&device, shader, "hud", Some("overlay"), format);
+            let effects = (post != Post::Off && !creek).then(|| {
+                post::Effects::new(
+                    &device,
+                    shader,
+                    format,
+                    &uniform,
+                    &targets.depth,
+                    &shadow,
+                    targets.size,
+                )
+            });
+            let scene_format = if effects.is_some() { post::HDR } else { format };
+            let main = pipeline(&device, shader, "scene", Some(main_entry), scene_format);
+            (sun, hud, effects, scene_format, main)
+        };
+        // Only the lighting grid needs the world buffer. Keep shader and
+        // pipeline creation on the caller while the immutable mesh is copied.
+        let (
+            shader,
+            world,
+            field,
+            (sun_pipeline, hud, effects, scene_format, standard),
+            mesh_worker,
+        ) = std::thread::scope(|scope| -> Result<_> {
+            if allow_mesh_worker
+                && !creek
+                && let Ok(worker) = std::thread::Builder::new()
+                    .name("world-buffer".into())
+                    .spawn_scoped(scope, upload)
+            {
+                let shader = module();
+                let programs = pipelines(&shader);
+                let world = worker
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("World buffer worker panicked"))?;
+                let field = grid(&shader, &world)?;
+                return Ok((shader, world, field, programs, true));
+            }
+            let shader = module();
+            let world = upload();
+            let field = grid(&shader, &world)?;
+            let programs = pipelines(&shader);
+            Ok((shader, world, field, programs, false))
+        })?;
         let air = crate::wind::gpu::Air::new(&device);
         let shadow_binding = |pipe: &RenderPipeline| {
             device.create_bind_group(&BindGroupDescriptor {
@@ -587,6 +626,7 @@ impl Gpu {
             #[cfg(feature = "fir-creek")]
             woodland: None,
             studio,
+            mesh_worker,
             effects,
             post,
             device,

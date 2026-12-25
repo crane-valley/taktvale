@@ -79,13 +79,20 @@ pub(crate) struct Queue {
 
 impl Queue {
     pub fn new(device: &ID3D12Device) -> Result<Self> {
-        // SAFETY: All descriptions and outputs remain live through the call.
-        // The auto-reset event is private to this single-queue, single-waiter API.
-        unsafe {
-            let raw: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+        // SAFETY: The direct queue descriptor remains valid for the call.
+        let raw = unsafe {
+            device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
                 Type: DIRECT,
                 ..Default::default()
-            })?;
+            })?
+        };
+        Self::attach(device, raw)
+    }
+
+    fn attach(device: &ID3D12Device, raw: ID3D12CommandQueue) -> Result<Self> {
+        // SAFETY: The device owns this queue. All outputs are live through each
+        // call. The fence and auto-reset event are private to this owner.
+        unsafe {
             let frequency = raw.GetTimestampFrequency()?;
             ensure!(frequency > 0, "Invalid D3D12 timestamp frequency");
             Ok(Self {
@@ -255,6 +262,22 @@ pub(crate) struct Lifetime<T> {
     pub queue: ManuallyDrop<Queue>,
     pub resources: ManuallyDrop<T>,
 }
+
+#[cfg(feature = "forest")]
+impl<T: Default> Lifetime<T> {
+    /// Keep the direct queue after upload. Give the renderer a new fence
+    /// and allocator ring so its first frame always starts in slot zero.
+    pub fn into_render_queue(mut self) -> Result<(Queue, T)> {
+        let queue = &self.queue;
+        ensure!(
+            !queue.recording && !queue.untracked && queue.slots.iter().all(|slot| slot.fence == 0),
+            "Retire all D3D12 upload slots before handing off the queue"
+        );
+        let render = Queue::attach(&self.platform.device, queue.raw.clone())?;
+        Ok((render, std::mem::take(&mut *self.resources)))
+    }
+}
+
 impl<T> Drop for Lifetime<T> {
     fn drop(&mut self) {
         if let Err(e) = self.queue.idle(&self.platform)

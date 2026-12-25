@@ -347,13 +347,19 @@ fn landscape_limit(shading: Shading) -> usize {
 type Resident = (ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW);
 
 fn record_mesh(device: &ID3D12Device, slot: &mut Slot, bytes: &[u8]) -> Result<Resident> {
-    let buffer = objects::mesh_buffer(device, slot, bytes)?;
+    Ok(mesh_view(
+        objects::mesh_buffer(device, slot, bytes)?,
+        bytes.len(),
+    ))
+}
+
+fn mesh_view(buffer: ID3D12Resource, bytes: usize) -> Resident {
     let view = D3D12_VERTEX_BUFFER_VIEW {
         BufferLocation: objects::address(&buffer),
-        SizeInBytes: bytes.len() as u32,
+        SizeInBytes: bytes as u32,
         StrideInBytes: STRIDE,
     };
-    Ok((buffer, view))
+    (buffer, view)
 }
 
 struct Resources {
@@ -438,6 +444,8 @@ pub struct Preparation {
     pub calls: DeviceCalls,
     pub pipelines: Duration,
     pub pipeline_threads: usize,
+    /// Whether a scoped worker wrote the initial landscape upload.
+    pub landscape_worker: bool,
     /// Owner join for a worker, or all pipeline work on the serial path.
     pub pipeline_wait: Duration,
     /// Caller-side queue, output, targets and initial mesh recording. May overlap pipelines.
@@ -488,7 +496,7 @@ impl Stage {
     }
 
     /// Open the same stage with an optional display and return startup counters.
-    /// Hardware with validation off may prepare the main scene on one worker.
+    /// Hardware with validation off may prepare pipelines and a large landscape on workers.
     pub fn prepare(
         window: Option<Box<dyn HasWindowHandle>>,
         size: [u32; 2],
@@ -552,44 +560,66 @@ impl Stage {
         let device = &platform.device;
         sampling.check(device)?;
         let format = if window.is_some() { OUTPUT } else { PHOTO };
+        let budget = if allow_worker && hardware && platform.validation == crate::Validation::Off {
+            crate::startup::limit()
+        } else {
+            1
+        };
         let prepare_resources = || -> Result<_> {
             let start = Instant::now();
-            let mut queue = Queue::new(device)?;
-            let output = if let Some(window) = window {
-                Output::Display(Surface::new(&platform, &queue, window, size)?)
-            } else {
-                Output::Capture(Photo::new(device, size, background)?)
+            let setup = || -> Result<_> {
+                let queue = Queue::new(device)?;
+                let output = if let Some(window) = window {
+                    Output::Display(Surface::new(&platform, &queue, window, size)?)
+                } else {
+                    Output::Capture(Photo::new(device, size, background)?)
+                };
+                let targets = Targets::new(
+                    device,
+                    size,
+                    shadow,
+                    lamp_shadow,
+                    sampling,
+                    background,
+                    shading == Shading::Settlement,
+                )?;
+                Ok((queue, output, targets))
             };
-            let targets = Targets::new(
-                device,
-                size,
-                shadow,
-                lamp_shadow,
-                sampling,
-                background,
-                shading == Shading::Settlement,
-            )?;
+            let parallel = upload::use_worker(world.len(), budget);
+            let ((mut queue, output, targets), prepared) =
+                upload::with_landscape(device, world, parallel, setup)?;
+            let landscape_worker = prepared.is_some();
             let mut resident = [None, None, None];
             if !world.is_empty() {
-                // The validated landscape fits at most two whole-triangle pages.
-                // Record both on the fresh slot. No GPU work is in flight yet.
                 let slot = queue.start()?;
+                let mut sources = prepared.into_iter().flatten();
                 for (layer, page) in [Layer::Landscape, Layer::Detail]
                     .into_iter()
                     .zip(world.chunks(PAGE))
                 {
-                    resident[layer as usize] = Some(record_mesh(device, slot, page)?);
+                    let mesh = match sources.next() {
+                        Some(source) => mesh_view(source.record(device, slot)?, page.len()),
+                        None => record_mesh(device, slot, page)?,
+                    };
+                    resident[layer as usize] = Some(mesh);
                 }
             }
-            Ok((queue, output, targets, resident, start.elapsed()))
+            Ok((
+                queue,
+                output,
+                targets,
+                resident,
+                landscape_worker,
+                start.elapsed(),
+            ))
         };
-        let (pipeline, (queue, output, targets, resident, resource_time), timing) =
+        let (pipeline, (queue, output, targets, resident, landscape_worker, resource_time), timing) =
             Pipeline::with_resources(
                 device,
                 format,
                 settings,
                 lamp_shadow != 0,
-                allow_worker && hardware && platform.validation == crate::Validation::Off,
+                budget > 1,
                 prepare_resources,
             )?;
         let preparation = Preparation {
@@ -600,6 +630,7 @@ impl Stage {
             calls,
             pipelines: timing.pipelines,
             pipeline_threads: timing.threads,
+            landscape_worker,
             pipeline_wait: timing.wait,
             resources: resource_time,
         };

@@ -205,6 +205,7 @@ pub(crate) fn measure(
         Ok(json!({
             "world_bytes":setup.world_bytes,"parallel":setup.parallel,
             "pipeline_threads":setup.preparation.pipeline_threads,
+            "landscape_worker":setup.preparation.landscape_worker,
             "device_attempts":setup.preparation.calls.attempts,
             "early_device":setup.preparation.early_device,
             "us":{

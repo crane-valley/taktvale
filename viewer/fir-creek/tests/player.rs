@@ -332,6 +332,20 @@ fn startup_requires_a_pack_and_limits_the_control_to_the_probe() {
     }
 }
 
+fn check_placement(placement: &Value) -> u64 {
+    let count = |key: &str| placement[key].as_u64().expect(key);
+    let heaps = count("heaps");
+    let placed = count("textures");
+    let bytes = count("heap_bytes");
+    assert!((2 * heaps..=3 * heaps).contains(&placed));
+    assert_eq!(bytes % 65536, 0);
+    assert!(bytes >= placed * 65536);
+    assert_eq!(bytes == 0, placed == 0);
+    let total = placed + count("committed");
+    assert!(total > 0);
+    total
+}
+
 #[test]
 #[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a hardware D3D12 adapter"]
 fn startup_schedules_load_the_same_scene_and_meshes() {
@@ -345,6 +359,7 @@ fn startup_schedules_load_the_same_scene_and_meshes() {
         let data: Value = serde_json::from_str(&command(&args, true)).unwrap();
         assert_eq!(data["late_device"], late);
         let load = &data["material_load"];
+        check_placement(&load["placement"]);
         assert!(load["device_open_ns"].is_number());
         assert!(load["pipeline_build_us"].is_number());
         assert!(load["pipeline_owner_us"].is_number());
@@ -405,6 +420,10 @@ fn parallel_startup_publishes_a_complete_library_and_uses_one_reader() {
         assert_eq!(data["valid_gpu_frames"], 16);
         let setup = &data["direct"]["setup"];
         assert_eq!(setup["pipelines"], 24);
+        assert_eq!(
+            check_placement(&setup["material_placement"]),
+            setup["material_staging"]["copies"]
+        );
         for (probe, trace) in [
             ("pipeline_owner_us", "pipeline_us"),
             ("pipeline_build_us", "pipeline_build_us"),

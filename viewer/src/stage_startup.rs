@@ -133,6 +133,7 @@ impl Clock {
         ensure!(warnings == 0, "D3D12 reported {warnings} warnings");
         Ok(json!({
             "early_device":setup.early_device,"pipeline_threads":setup.pipeline_threads,
+            "landscape_worker":setup.landscape_worker,
             "device_attempts":setup.calls.attempts,"renderer":stage.info()?,"warnings":warnings,
             "present":present,"rgba_sha256":rgba,
             "us":{

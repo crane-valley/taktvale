@@ -155,6 +155,12 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
     Ok(())
 }
 
+fn shared_support(name: &str, license: &Value, target: &str) -> bool {
+    license == "Apache-2.0"
+        && (matches!(name, "taktvale-mesh-codec" | "taktvale-compound")
+            || (name == "taktvale-windows" && target == "x86_64-pc-windows-msvc"))
+}
+
 pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product) -> Result<Value> {
     for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
         data::copy(root.join(name), stage.join(name))?;
@@ -169,8 +175,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
                 matches!(
                     name,
                     "taktvale-action" | "taktvale-viewer" | "taktvale-history"
-                ) || (matches!(name, "taktvale-mesh-codec" | "taktvale-compound")
-                    && p["license"] == "Apache-2.0")
+                ) || shared_support(name, &p["license"], TARGET)
                     || (matches!(product, Product::Workshop)
                         && matches!(name, "taktvale-assets" | "taktvale-strike")
                         && p["license"] == "Apache-2.0")
@@ -233,6 +238,21 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_support_is_shared_by_native_and_reference_kits() {
+        let windows = "x86_64-pc-windows-msvc";
+        let linux = "x86_64-unknown-linux-gnu";
+        let license = json!("Apache-2.0");
+        assert!(shared_support("taktvale-windows", &license, windows));
+        assert!(!shared_support("taktvale-windows", &license, linux));
+        assert!(!shared_support("taktvale-windows", &json!("MIT"), windows));
+        assert!(!shared_support("taktvale-other", &license, windows));
+        for target in [windows, linux] {
+            assert!(shared_support("taktvale-mesh-codec", &license, target));
+            assert!(shared_support("taktvale-compound", &license, target));
+        }
+    }
+
     #[test]
     fn review_unknown_terms_and_dependencies() {
         assert_eq!(

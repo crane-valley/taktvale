@@ -330,15 +330,16 @@ impl Upload {
             ambient,
         )?;
         self.flush()?;
-        let staging = std::mem::take(&mut self.inner.resources.staging).stats;
         let platform = self.inner.platform.clone();
         let device = &platform.device;
-        let queue = Queue::new(device)?;
         let variant = self.variant(lean, window.is_some());
+        let (queue, assets, staging) = {
+            let (queue, upload) = self.inner.into_render_queue()?;
+            (queue, upload.assets, upload.staging.stats)
+        };
         let surface = window
             .map(|w| Surface::new(&platform, &queue, w, size))
             .transpose()?;
-        let assets = std::mem::take(&mut self.inner.resources.assets);
         let start = Instant::now();
         let Ready {
             programs,
@@ -442,6 +443,12 @@ impl Creek {
             "pipeline_cache":s.pipeline_cache.info(),
             "pipeline_build_us":s.pipeline_build_us,
             "pipeline_join_us":s.pipeline_join_us,
+            "material_placement":{
+                "heaps":s.assets.placement.heaps,
+                "textures":s.assets.placement.textures,
+                "heap_bytes":s.assets.placement.bytes,
+                "committed":s.staging.copies - s.assets.placement.textures,
+            },
             "material_staging":{
                 "copies":s.staging.copies,
                 "reused":s.staging.reused,

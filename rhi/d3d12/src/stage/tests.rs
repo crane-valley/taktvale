@@ -36,6 +36,35 @@ fn a_failed_device_open_reaches_the_owner_without_retrying() {
 }
 
 #[test]
+fn landscape_worker_respects_the_upload_size_and_pipeline_budget() {
+    assert!(!upload::use_worker((64 << 20) - 1, 6));
+    assert!(!upload::use_worker(2 * PAGE, 2));
+    assert!(upload::use_worker(64 << 20, 3));
+    assert!(upload::use_worker(2 * PAGE, 6));
+}
+
+#[test]
+#[ignore = "run with Windows Graphics Tools on the software adapter"]
+fn prepared_landscape_joins_before_returning_an_output_error() -> Result<()> {
+    let platform = Platform::open(Options {
+        adapter: crate::Adapter::Warp,
+        validation: crate::Validation::Debug,
+    })?;
+    let world = quad([0., 0., 0.5], 0.8, [0.5; 3], 0.);
+    let result = upload::with_landscape(&platform.device, &world, true, || -> Result<()> {
+        anyhow::bail!("output failed")
+    });
+    assert_eq!(
+        result.err().context("Missing output error")?.to_string(),
+        "output failed"
+    );
+    let (_, ready) = upload::with_landscape(&platform.device, &world, true, || Ok(()))?;
+    assert_eq!(ready.context("Expected upload worker")?.len(), 1);
+    assert_eq!(platform.check_messages()?, 0);
+    Ok(())
+}
+
+#[test]
 fn only_the_settlement_can_record_two_pages_of_whole_triangles() {
     assert_eq!(PAGE % TRIANGLE, 0);
     assert_eq!(landscape_limit(Shading::Settlement), PAGE * 2);
@@ -146,6 +175,7 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
         true,
     )?;
     assert!(!report.early_device);
+    assert!(!report.landscape_worker);
     assert_eq!(report.calls.attempts, 1);
     assert_eq!(report.platform_wait, report.platform);
     assert_eq!(report.pipeline_threads, 1);

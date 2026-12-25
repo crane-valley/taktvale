@@ -99,8 +99,9 @@ and run `bash tools/check.sh locks --frozen`. The production tree uses
 normal and build edges. Ridgewater's lock still includes the action suite
 for the multi-game packaging example. Cargo needs that manifest and its
 physics manifest to resolve the graph, even with the example omitted.
-The isolated player has neither source tree. On Linux two more manifests
-resolve Windows-only stage dependencies. Check the actual Windows
+The isolated player has neither source tree. On Linux, Cargo also needs the manifests
+for the D3D12 backend, [Windows process limits](warm-startup.md) and
+shader builder to resolve the stage. Check the actual Windows
 [kit](ridgewater-kit.md#build-and-exercise-the-archive) independently.
 
 Run the [managed reporter](build-evidence.md#find-affected-products) with
@@ -112,8 +113,9 @@ reader. The settlement player must omit both expedition and encounter
 packages. A successful report lists the local packages Cargo actually resolved
 for each root and target. Linux checks both targets. On Windows the report
 also verifies the native shader compiler dependency. For Ridgewater the
-five local packages are the player, observer, view library, D3D12 backend
-and shader builder. A forbidden or missing package stops the command.
+six local packages on Windows are the player, observer, view library,
+D3D12 backend, Windows process helper and shader builder. A forbidden or
+missing package stops the command.
 
 ## Read the change impact
 
@@ -163,9 +165,11 @@ in each two-program kit unverified.
 
 In a copy of the isolated Linux player inputs, run `cargo tree --frozen
 -e normal,build --manifest-path viewer/ridgewater/Cargo.toml`. Remove
-one extra manifest at a time, including those for the Windows-only stage
-and shader builder. Each omission stopped resolution. Restoring the
-four manifests restored the same tree.
+one extra manifest at a time. At the product split, restoring all four
+manifests restored the same tree. With the shared startup check, repeat
+the test with the five current paths in [the isolation list](../tools/check/src/bin/build-report/isolate.rs).
+Omitting any one of them stopped resolution, including the Windows process
+helper on Linux.
 
 Use a disposable copy and restore it between checks. In Ridgewater's
 manifest, first make the packaging dependency on the action suite a
