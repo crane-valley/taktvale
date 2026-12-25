@@ -10,6 +10,7 @@ pub(super) struct Policy {
 
 pub(super) fn policy(dir: &str) -> Option<Policy> {
     let local: &'static [&str] = match dir {
+        "action" => &["taktvale-action", "taktvale-compound"],
         "action/settlement" => &["taktvale-settlement-check"],
         "action/expedition" => &["taktvale-expedition-check", "taktvale-compound"],
         "action/observer" => &["taktvale-observer"],
@@ -20,6 +21,14 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
             "taktvale-action",
             "taktvale-compound",
         ],
+        "formats/expedition" => &[
+            "taktvale-expedition",
+            "taktvale-encounter",
+            "taktvale-encounter-index",
+            "taktvale-action",
+            "taktvale-compound",
+        ],
+        "viewer/alder-reach" => &["taktvale-alder", "taktvale-action", "taktvale-compound"],
         "viewer/presentation" => &["taktvale-view"],
         "viewer/ridgewater" => &["taktvale-ridgewater", "taktvale-observer", "taktvale-view"],
         "viewer/bellback" => &[
@@ -35,7 +44,10 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
     };
     Some(Policy {
         local,
-        stage: matches!(dir, "viewer/ridgewater" | "viewer/bellback"),
+        stage: matches!(
+            dir,
+            "viewer/ridgewater" | "viewer/bellback" | "viewer/alder-reach"
+        ),
     })
 }
 
@@ -208,6 +220,33 @@ mod tests {
         assert!(check("taktvale-expedition-check v0.1.0").is_err());
         for extra in ["taktvale-action", "taktvale-view", "winit", "wgpu-core"] {
             assert!(check(&format!("{base}{extra} v1.0.0 (*)")).is_err());
+        }
+    }
+
+    #[test]
+    fn a_workflow_edit_cannot_mix_the_display_and_game_dependencies() {
+        let action = "taktvale-action v1\ntaktvale-compound v1\n";
+        let alder = format!("taktvale-alder v1\npng v1\n{action}");
+        let journey = format!(
+            "taktvale-expedition v1\ntaktvale-encounter v1\ntaktvale-encounter-index v1\n{action}"
+        );
+        for (root, tree, unrelated) in [
+            ("action", action, "winit"),
+            ("formats/expedition", journey.as_str(), "taktvale-alder"),
+            ("viewer/alder-reach", alder.as_str(), "taktvale-expedition"),
+        ] {
+            let policy = policy(root).unwrap();
+            policy.validate(root, tree, false).unwrap();
+            assert!(
+                policy
+                    .validate(root, &format!("{tree}{unrelated} v1\n"), false)
+                    .is_err()
+            );
+            assert!(
+                policy
+                    .validate(root, &tree.replace("taktvale-compound v1\n", ""), false)
+                    .is_err()
+            );
         }
     }
 

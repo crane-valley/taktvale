@@ -104,8 +104,12 @@ resolve Windows-only stage dependencies. Check the actual Windows
 [kit](ridgewater-kit.md#build-and-exercise-the-archive) independently.
 
 Run the [managed reporter](build-evidence.md#find-affected-products) with
-`dependencies ROOT` to check these eight production trees from an offline
-cache. A successful report lists the local packages Cargo actually resolved
+`dependencies ROOT` to check eleven production trees from an offline
+cache. The [project workflow](project-workflow.md) includes the default
+action tools, the expedition compiler and the Alder Reach player in
+addition to the eight earlier checks. The compiler needs the encounter
+reader. The settlement player must omit both expedition and encounter
+packages. A successful report lists the local packages Cargo actually resolved
 for each root and target. Linux checks both targets. On Windows the report
 also verifies the native shader compiler dependency. For Ridgewater the
 five local packages are the player, observer, view library, D3D12 backend
@@ -231,6 +235,6 @@ stay intact. Run these checks before adopting a release requirement.
    the original and edited cooks and their run or check receipts, matched
    between revisions.
 
-Keep full two-project edit, replay, recovery, clean packaging and undo,
-and the [independent trials](roadmap.md#how-to-evaluate-usability) as
-separate acceptance work.
+Use the [project workflow](project-workflow.md) to check edit, replay,
+recovery, clean packaging and undo across both games. Keep the
+[independent trials](roadmap.md#how-to-evaluate-usability) separate.

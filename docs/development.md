@@ -56,6 +56,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection, stale lock regression and a live Linux pipe control |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
 | `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
+| `tools/check.sh workflow portable NEW_DIRECTORY` | [Edit, replay, recover and undo on two projects](project-workflow.md). Run `workflow kits` on Windows x64 for the eight ZIP installations. |
 | `tools/check.sh package [--clean UBUNTU_BASE]` | [Build the action archive and verify its installation](action-package.md#build-and-check) |
 | `tools/check.sh playkit viewer [OPTIONS]` | [Build and verify a playable kit](play-kit.md#build-and-verify) |
 | `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
@@ -88,7 +89,7 @@ bash tools/check.sh locks
 bash tools/check.sh locks --frozen
 ```
 
-The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#manifest-options) for each independent lockfile. For the [isolated products](product-boundaries.md), it checks the exact set of local production and build packages, including transitive path dependencies. The Linux host resolves both native Linux and Windows MSVC targets. Build tools follow the host. Other roots use display depth zero, which still resolves dependencies. This catches a change in a path dependency that invalidates a different, untouched consumer. It builds no players. The two host libraries use the verification package's lock and must be selectable from that graph. A missing cached dependency can also fail a frozen check. Inspect Cargo's diagnostic before changing a lock.
+The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#manifest-options) for each independent lockfile. For the [isolated products](product-boundaries.md) and the [project workflow](project-workflow.md), it checks the exact set of local production and build packages, including transitive path dependencies. The Linux host resolves both native Linux and Windows MSVC targets. Build tools follow the host. Other roots use display depth zero, which still resolves dependencies. This catches a change in a path dependency that invalidates a different, untouched consumer. It builds no players. The two host libraries use the verification package's lock and must be selectable from that graph. A missing cached dependency can also fail a frozen check. Inspect Cargo's diagnostic before changing a lock.
 
 In a native checkout, inspect a failing root with the same toolchain. For example, with a populated Windows cache run the following commands.
 

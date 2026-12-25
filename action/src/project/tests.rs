@@ -523,8 +523,54 @@ fn source_grants_and_native_locks_are_specific_to_one_store() {
     assert_eq!(contents(&b), damaged);
 }
 
+// The workflow holds stdin open until it kills this test process at the
+// publication barrier. An abandoned run must not leave the writer locked.
+fn workflow_writer() {
+    use std::io;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).unwrap();
+    thread::spawn(|| {
+        let _ = io::stdin().read_line(&mut String::new());
+        std::process::exit(1);
+    });
+    let grant: Value = serde_json::from_str(&line).unwrap();
+    let req = request(
+        Path::new("world"),
+        grant["from"].as_u64().unwrap().try_into().unwrap(),
+        grant["revision"].as_str().unwrap(),
+        Some(grant["approval"].as_str().unwrap()),
+    );
+    let through = grant["through"].as_u64().unwrap();
+    let data = fs::read("common.json").unwrap();
+    let signal = Some(PathBuf::from("paused"));
+    let result = match grant["game"].as_str().unwrap() {
+        "emberford" => {
+            assert_eq!((req.from, through), (900, 902));
+            let mut log = Journal::new(Mission::read(&data).unwrap()).unwrap();
+            for _ in 0..through {
+                log.step(log.game().scripted()).unwrap();
+            }
+            let tape = Recording::capture(log, None).unwrap();
+            faults::install("turn", "selected", signal);
+            tape.project(req)
+        }
+        "alder-reach" => {
+            assert_eq!((req.from, through), (37, 38));
+            let mut prefix = Plan::read(&data).unwrap();
+            prefix.inputs.truncate(through as usize);
+            faults::install("head.tvc", "delivered", signal);
+            prefix.project(req)
+        }
+        other => panic!("Unknown workflow game {other}"),
+    };
+    panic!("Expected an interrupted write, got {result:?}");
+}
+
 #[test]
 fn paused_write() {
+    if env::var_os("TAKTVALE_PROJECT_WORKFLOW").is_some() {
+        return workflow_writer();
+    }
     let Some(dir) = env::var_os("TAKTVALE_PROJECT_TEST") else {
         return;
     };

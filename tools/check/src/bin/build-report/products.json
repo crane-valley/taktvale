@@ -455,6 +455,19 @@
     "inputs": ["docs/passage-kit.md"]
   },
   {
+    "id": "workflow:projects",
+    "inputs": [
+      "action/examples/emberford.json", "action/examples/hearthstead.json",
+      "viewer/bellback/examples/trail.json", "viewer/cameras/hearthstead.json",
+      "action/observer/Cargo.toml", "action/observer/Cargo.lock",
+      "viewer/ridgewater/Cargo.toml", "viewer/ridgewater/Cargo.lock"
+    ],
+    "needs": [
+      "checks:tools/check", "checks:action", "crate:action/settlement",
+      "crate:action/expedition", "kit:expedition", "kit:alder-reach"
+    ]
+  },
+  {
     "id": "verification",
     "inputs": [".github/", "tools/viewer.sh", ".gitattributes"]
   }

@@ -1,0 +1,401 @@
+//! One edit, playback, interruption, packaging and undo comparison for both projects.
+mod kits;
+mod measure;
+mod products;
+mod recovery;
+mod replay;
+mod runner;
+#[cfg(test)]
+mod tests;
+
+use Game::*;
+use anyhow::{Context, Result, bail, ensure};
+use runner::{Tools, call};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Instant,
+};
+
+#[derive(Clone, Copy)]
+enum Game {
+    Emberford,
+    Alder,
+}
+
+impl Game {
+    fn name(self) -> &'static str {
+        match self {
+            Emberford => "emberford",
+            Alder => "alder-reach",
+        }
+    }
+
+    fn inputs(self, tools: &Tools) -> Result<Value> {
+        let (rules, view) = match self {
+            Emberford => (
+                "action/examples/emberford.json",
+                "viewer/bellback/examples/trail.json",
+            ),
+            Alder => (
+                "action/examples/hearthstead.json",
+                "viewer/cameras/hearthstead.json",
+            ),
+        };
+        let mut source = load(&tools.checkout.join(rules))?;
+        if let Alder = self {
+            // Make the implicit project map explicit before taking the first revision.
+            let plan = products::compose(tools, &source)?;
+            source["map"] = plan["map"].clone();
+            ensure!(
+                products::compose(tools, &source)? == plan,
+                "Materializing the map changed the baseline"
+            );
+        }
+        Ok(json!({"source":source,"view":load(&tools.checkout.join(view))?}))
+    }
+
+    fn edit(self, base: &Value, change: Change) -> Result<Value> {
+        let (path, old, new) = match (self, change) {
+            (Emberford, Change::Camera) => ("/view/shots/0/camera/azimuth", -95, -94),
+            (Emberford, Change::Rule) => ("/source/boss/moves/1/damage", 35, 34),
+            (Alder, Change::Camera) => ("/view/shots/0/fov_y", 38, 39),
+            (Alder, Change::Rule) => ("/source/map/recipes/hearth/0", 1, 2),
+            _ => bail!("Expected a data edit"),
+        };
+        let mut next = base.clone();
+        let field = next
+            .pointer_mut(path)
+            .with_context(|| format!("Missing {path}"))?;
+        ensure!(*field == old, "Unexpected baseline at {path}");
+        *field = json!(new);
+        Ok(next)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Base,
+    Camera,
+    Rule,
+    Undo,
+}
+
+struct Case<'a> {
+    tools: &'a Tools,
+    game: Game,
+    dir: PathBuf,
+    inputs: Value,
+}
+
+type Files = BTreeMap<String, String>;
+
+fn ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.0
+}
+
+fn string(v: &Value) -> Result<&str> {
+    v.as_str().context("Missing string")
+}
+
+fn digest(v: &Value) -> Result<&str> {
+    let s = string(v)?;
+    ensure!(
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "Invalid digest"
+    );
+    Ok(s)
+}
+
+fn save(path: &Path, value: &Value) -> Result<()> {
+    let file = fs::File::create_new(path).with_context(|| format!("Create {}", path.display()))?;
+    use io::Write;
+    let mut writer = io::BufWriter::new(file);
+    serde_json::to_writer(&mut writer, value)?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn load(path: &Path) -> Result<Value> {
+    serde_json::from_slice(&fs::read(path).with_context(|| format!("Read {}", path.display()))?)
+        .map_err(Into::into)
+}
+
+fn hash(path: &Path) -> Result<String> {
+    let mut hasher = Sha256::new();
+    let mut file = fs::File::open(path).with_context(|| format!("Open {}", path.display()))?;
+    io::copy(&mut file, &mut hasher).with_context(|| format!("Hash {}", path.display()))?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn inventory(root: &Path) -> Result<Files> {
+    collect_files(root, false)
+}
+
+fn collect_files(root: &Path, checkout: bool) -> Result<Files> {
+    fn scan(root: &Path, dir: &Path, files: &mut Files, checkout: bool) -> Result<()> {
+        let listing = || format!("List {}", dir.display());
+        for child in fs::read_dir(dir).with_context(listing)? {
+            let child = child.with_context(listing)?;
+            let path = child.path();
+            if checkout && (child.file_name() == ".git" || child.file_name() == "target") {
+                continue;
+            }
+            let inspect = || format!("Inspect {}", path.display());
+            let kind = child.file_type().with_context(inspect)?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                ensure!(
+                    child.metadata().with_context(inspect)?.file_attributes() & 0x400 == 0,
+                    "Unexpected reparse point {}",
+                    path.display()
+                );
+            }
+            let name = path
+                .strip_prefix(root)?
+                .to_str()
+                .with_context(|| format!("Non UTF-8 name in {}", dir.display()))?
+                .replace('\\', "/");
+            if kind.is_dir() {
+                scan(root, &path, files, checkout)?;
+            } else {
+                ensure!(
+                    kind.is_file() && files.insert(name, hash(&path)?).is_none(),
+                    "Unexpected file {}",
+                    path.display()
+                );
+            }
+        }
+        Ok(())
+    }
+    let mut files = Files::new();
+    scan(root, root, &mut files, checkout)?;
+    Ok(files)
+}
+
+fn revision(inputs: &Value) -> Result<String> {
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(inputs)?)))
+}
+
+fn select(dir: &Path, id: &str) -> Result<Value> {
+    digest(&json!(id))?;
+    let bytes = fs::read(dir.join(format!("{id}.json")))?;
+    ensure!(
+        format!("{:x}", Sha256::digest(&bytes)) == id,
+        "Revision bytes changed"
+    );
+    let inputs = serde_json::from_slice(&bytes)?;
+    ensure!(revision(&inputs)? == id, "Noncanonical revision");
+    Ok(inputs)
+}
+
+fn compare(base: &Value, now: &Value, change: Change) -> Result<Value> {
+    let rule = change == Change::Rule;
+    let camera = change == Change::Camera;
+    ensure!(
+        (now["revision"] != base["revision"]) == (rule || camera)
+            && (now["replay"] != base["replay"]) == rule
+            && ["content", "trace", "source_revision"]
+                .iter()
+                .all(|k| (now["replay"][*k] != base["replay"][*k]) == rule)
+            && (now["recovery"] != base["recovery"]) == rule,
+        "Revision, playback or recovery changed unexpectedly"
+    );
+    let mut changed = vec![];
+    for (key, expected) in [("common", rule), ("display", camera)] {
+        let current = &now["products"][key];
+        ensure!(
+            current["file"].is_string()
+                && current["file"] == base["products"][key]["file"]
+                && (current["blake3"] != base["products"][key]["blake3"]) == expected
+                && (current != &base["products"][key]) == expected,
+            "Unexpected {key} invalidation"
+        );
+        if expected {
+            changed.push(current["file"].clone());
+        }
+    }
+    ensure!(
+        (now["products"]["camera"] != base["products"]["camera"]) == camera,
+        "Unexpected camera invalidation"
+    );
+    if change == Change::Undo {
+        ensure!(now == base, "Undo did not reproduce baseline");
+    }
+    Ok(json!(changed))
+}
+
+fn exercise(tools: &Tools, game: Game, root: &Path, kits: bool) -> Result<(Value, Value)> {
+    let home = root.join(game.name());
+    fs::create_dir(&home)?;
+    let base = game.inputs(tools)?;
+    let original = revision(&base)?;
+    let mut baseline = Value::Null;
+    let mut packed = Files::new();
+    let mut cases = Vec::new();
+    let mut costs = Vec::new();
+    let mut prior = Vec::new();
+    let mut request = Value::Null;
+    let mut rule_end = Value::Null;
+    for change in [Change::Base, Change::Camera, Change::Rule, Change::Undo] {
+        eprintln!("{} {change:?}", game.name());
+        let dir = home.join(format!("{change:?}").to_ascii_lowercase());
+        fs::create_dir(&dir)?;
+        let id = if change == Change::Undo {
+            original.clone()
+        } else {
+            let inputs = if change == Change::Base {
+                base.clone()
+            } else {
+                game.edit(&select(&home, &original)?, change)?
+            };
+            let id = revision(&inputs)?;
+            save(&home.join(format!("{id}.json")), &inputs)?;
+            id
+        };
+        let case = Case {
+            tools,
+            game,
+            dir,
+            inputs: select(&home, &id)?,
+        };
+        let rule = change == Change::Rule;
+        let start = Instant::now();
+        let replay = case.check(rule)?;
+        let replay_ms = ms(start);
+        let end = &replay["observed"];
+        if change == Change::Base {
+            request = case.request();
+        }
+        let diagnose = Instant::now();
+        let diagnosis = case.diagnose(&request, end, rule)?;
+        let diagnosis_ms = ms(diagnose);
+        let mut stats = measure::server(&case, &replay)?;
+        let cook = Instant::now();
+        let products = case.products(end, &mut stats)?;
+        stats["product_checks_ms"] = json!(ms(cook));
+        let timer = Instant::now();
+        let recovery = case.recover(end)?;
+        stats["recovery_ms"] = json!(ms(timer));
+        let report = json!({"revision":id,"products":products,"recovery":recovery,"diagnosis":diagnosis,
+            "replay":{"source_revision":end["revision"],"state":end["state"],"trace":end["trace"],
+                "content":end["content"],"boundary":end["position"]["boundary"],"outcome":end["outcome"]}});
+        match change {
+            Change::Base => baseline = report.clone(),
+            Change::Rule => rule_end = report["recovery"]["end"].clone(),
+            Change::Undo => {
+                stats["rewind_refused"] = case.refuse_rewind(&home.join("rule"), &rule_end, end)?
+            }
+            Change::Camera => {}
+        }
+        let invalidated = compare(&baseline, &report, change)?;
+        if kits {
+            let start = Instant::now();
+            let (kit, files) = case.package(end)?;
+            if change == Change::Base {
+                packed = files.clone();
+            }
+            let diff = kits::compare(game, change, &packed, &files)?;
+            stats["package"] = json!({"result":kit,"changed_files":diff,"wall_ms":ms(start)});
+        }
+        stats["replay_pair_ms"] = json!(replay_ms);
+        stats["diagnosis_ms"] = json!(diagnosis_ms);
+        stats["case_wall_ms"] = json!(ms(start));
+        save(&case.dir.join("evidence.json"), &report)?;
+        prior.push((case.dir.clone(), inventory(&case.dir)?, id));
+        let label = format!("{change:?}").to_ascii_lowercase();
+        cases.push(json!({"case":label,"changed_products":invalidated,"evidence":report}));
+        costs.push(json!({"case":label,"measurements":stats}));
+    }
+    for (path, files, id) in prior {
+        select(&home, &id)?;
+        ensure!(
+            inventory(&path)? == files,
+            "A later selection changed {}",
+            path.display()
+        );
+    }
+    Ok((json!(cases), json!(costs)))
+}
+
+fn verified_kits(timings: &Value, kits: bool) -> Result<usize> {
+    let mut count = 0;
+    for game in [Emberford, Alder] {
+        let rows = timings[game.name()]
+            .as_array()
+            .context("Missing project results")?;
+        let names = ["base", "camera", "rule", "undo"];
+        ensure!(rows.len() == names.len(), "Incomplete workflow");
+        for (row, name) in rows.iter().zip(names) {
+            ensure!(row["case"] == name, "Expected {name}");
+            let package = row["measurements"].get("package");
+            ensure!(
+                package.is_some() == kits,
+                "Unexpected package scope for {name}"
+            );
+            if let Some(info) = package {
+                ensure!(
+                    info["result"]["installed_checks"] == true,
+                    "Missing {name} installation"
+                );
+                count += 1;
+            }
+        }
+    }
+    Ok(count)
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let [mode, out, repo, launcher, root] = args.as_slice() else {
+        bail!("Use artifacts project ROOT CHECKOUT workflow portable|kits NEW_DIRECTORY")
+    };
+    ensure!(
+        mode == "portable" || mode == "kits",
+        "Expected portable or kits"
+    );
+    let kits = mode == "kits";
+    ensure!(
+        !kits || cfg!(all(windows, target_arch = "x86_64")),
+        "The kit comparison requires native Windows x64"
+    );
+    let checkout = Path::new(repo).canonicalize()?;
+    let output = std::path::absolute(out)?;
+    taktvale_check::workflow_paths(&checkout, Path::new(root), &output)?;
+    fs::create_dir(&output).context("Expected a fresh output directory")?;
+    let sources = collect_files(&checkout, true)?;
+    let dependencies = json!(taktvale_check::locks::dependencies(&checkout)?);
+    let (tools, builds) = Tools::build(checkout, launcher.into(), std::path::absolute(root)?)?;
+    let mut games = json!({});
+    let mut timings = json!({});
+    for game in [Emberford, Alder] {
+        let (cases, cost) = exercise(&tools, game, &output, kits).with_context(|| game.name())?;
+        games[game.name()] = cases;
+        timings[game.name()] = cost;
+    }
+    ensure!(
+        collect_files(&tools.checkout, true)? == sources,
+        "Checkout changed during the exercise"
+    );
+    ensure!(
+        dependencies == json!(taktvale_check::locks::dependencies(&tools.checkout)?),
+        "Production dependencies changed"
+    );
+    let evidence = revision(&games)?;
+    let report = json!({"version":1,"scope":mode.to_str(),"games":games,"measurements":timings,"games_sha256":evidence,
+        "builds":builds,"host":env::consts::OS,"dependencies":dependencies,
+        "checkout_files":sources.len(),"checkout_sha256":revision(&json!(sources))?,"checkout_changed":0,"kits_verified":verified_kits(&timings, kits)?});
+    save(&output.join("report.json"), &report)?;
+    println!(
+        "{}",
+        json!({"report":output.join("report.json"),"scope":mode.to_str(),"kits_verified":report["kits_verified"]})
+    );
+    Ok(())
+}
