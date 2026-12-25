@@ -131,9 +131,19 @@ impl Replica {
                 Some(next)
             }
         };
+        let race = if h.clock == Clock::Race {
+            let world = next
+                .as_ref()
+                .or(current)
+                .ok_or_else(|| invalid("Missing race world"))?;
+            Some(Race::standings(world.camp(), h.players))
+        } else {
+            None
+        };
         Ok((
             next,
             Update {
+                race,
                 outcome: h.outcome,
                 delivery: h.delivery,
                 payload_bytes: h.bytes,

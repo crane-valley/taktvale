@@ -312,6 +312,28 @@ impl Village {
         }
         #[cfg(alder_standalone)]
         if let Some(link) = &mut self.link {
+            if let Some(race) = link.race
+                && !matches!(input, Input::Issue(order) if race.allows(&self.world,order))
+            {
+                self.flash(if race.winner.is_some() {
+                    "RACE FINISHED"
+                } else if !race.running() {
+                    "WAITING FOR BOTH BUILDERS"
+                } else if matches!(
+                    input,
+                    Input::Issue(Request {
+                        task: Task::Craft(Item::Axe),
+                        ..
+                    })
+                ) && self.player().pack[Item::Axe as usize] == 0
+                    && !self.player().pack[Item::Timber as usize].is_multiple_of(2)
+                {
+                    "GATHER ONE MORE TIMBER BEFORE MAKING AN AXE"
+                } else {
+                    "RACE   GATHER TIMBER OR STONE   MAKE BOARDS AND AN AXE"
+                });
+                return Ok(());
+            }
             return link.send(input);
         }
         if let Some(h) = self.host.as_mut() {

@@ -131,6 +131,7 @@ fn licenses(root: &Path, target: &str) -> Result<Files> {
 
 fn recipe(metadata: &Value) -> &'static str {
     for (key, id) in [
+        ("online", "kit:online"),
         ("ridgewater", "kit:ridgewater"),
         ("fir_creek", "kit:fir-creek"),
         ("bellback", "kit:bellback"),
@@ -199,6 +200,57 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
             expected.insert(name.into(), actual[name].clone()).is_none() && expected == actual,
             "Kit inventory differs from installed files"
         );
+        let online = &metadata["online"];
+        if build.product == "taktvale-online"
+            || actual.contains_key(&format!("taktvale-online{}", env::consts::EXE_SUFFIX))
+            || !online.is_null()
+        {
+            let scene = source("viewer/bellback/examples/trail.json")?;
+            let room = &online["capabilities"];
+            ensure!(
+                room["event"] == "capabilities"
+                    && room["wire"] == 1
+                    && room["routes"] == json!(["direct", "relay"])
+                    && room["games"] == json!(["emberford", "alder", "race"])
+                    && room["source"]
+                        == build
+                            .action
+                            .as_ref()
+                            .context("Missing room identity")?
+                            .source
+                    && online["scene"] == scene
+                    && actual.get("trail.json") == Some(&scene)
+                    && actual.get("START-HERE.md")
+                        == Some(&source("viewer/examples/playkit/ONLINE.md")?),
+                "Stale online room, scene or guide"
+            );
+            for bin in [
+                "taktvale-online",
+                "taktvale-camp",
+                "taktvale-alder",
+                "taktvale-bellback",
+            ] {
+                let exe = format!("{bin}{}", env::consts::EXE_SUFFIX);
+                ensure!(
+                    actual.contains_key(&exe),
+                    "Missing online play kit component {exe}"
+                );
+            }
+            ensure!(
+                actual.contains_key("Start.cmd") == cfg!(windows),
+                "Unexpected room launcher selection"
+            );
+            ensure!(
+                !actual.keys().any(|name| {
+                    let leaf = name.rsplit('/').next().unwrap().to_ascii_lowercase();
+                    matches!(
+                        leaf.as_str(),
+                        "room.json" | "key.pk8" | "departure.json" | "role"
+                    )
+                }),
+                "Invitation material in a play kit"
+            );
+        }
         if !metadata["fir_creek"].is_null() {
             source("docs/forest-pack.md")?;
             if metadata["fir_creek"]["format"] == 1 {

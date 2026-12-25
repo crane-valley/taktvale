@@ -12,6 +12,7 @@ use std::{
 mod client;
 mod guide;
 mod host;
+mod race;
 mod replica;
 mod socket;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod wire;
 
 pub use client::Client;
 pub use guide::{Guide, Walkthrough};
+pub use race::Race;
 pub use replica::Replica;
 pub use socket::Server;
 
@@ -56,6 +58,7 @@ impl Role {
 pub enum Clock {
     Live,
     Guided,
+    Race,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -81,6 +84,8 @@ pub enum Delivery {
 
 #[derive(Debug, Serialize)]
 pub struct Update {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub race: Option<Race>,
     pub outcome: Outcome,
     pub delivery: Delivery,
     pub payload_bytes: usize,

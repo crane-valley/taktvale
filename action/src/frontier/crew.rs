@@ -22,11 +22,23 @@ use std::{
 };
 
 const MAGIC: &[u8; 4] = b"TVF1";
+// Only an authenticated room can opt in. One request remains on the wire
+// for each tick, but the input sampled now is committed five turns later.
+const BUFFERED: &[u8; 4] = b"TVQ1";
+const LEAD: u32 = 5;
+const GUIDED: u8 = u8::MAX;
+// Room-only replies mark a scheduled boundary or a pause without another tick.
+const LAST: u32 = 1 << 31;
+const PAUSED: u32 = u32::MAX;
 const HELLO: usize = 73;
 const ACCEPT: usize = 41;
 const READY: u8 = 1;
 const REFUSED: u8 = 2;
+const ROOM: u8 = 3;
 const SETTLE: Duration = Duration::from_millis(MAX_TICKS as u64);
+pub(crate) const FIRST_REPLY: Duration = LOBBY_BUDGET
+    .saturating_add(SETTLE)
+    .saturating_add(TIMEOUT.saturating_mul(2));
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 pub struct Traffic {

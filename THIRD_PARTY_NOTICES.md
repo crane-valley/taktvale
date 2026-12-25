@@ -38,7 +38,7 @@ Together these lockfiles contain 295 distinct external package versions, countin
 | BSD-3-Clause AND BSD-2-Clause | zstd-sys |
 | MIT | All other external packages in these lockfiles |
 
-The optional [regional transport](docs/region-transport.md) uses rustls and rcgen with AWS-LC. For a distribution with `region-tls`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
+The optional [regional transport](docs/region-transport.md) and [online rooms](docs/online-play.md) use rustls and rcgen with AWS-LC. For a distribution with `region-tls` or `online-play`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
 
 The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sys 2.2.0 with bundled [Zstandard 1.6.0](https://github.com/facebook/zstd/tree/v1.6.0). The kit builder checks the wrapper licenses and both bundled BSD texts before distribution.
 

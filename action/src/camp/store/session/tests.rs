@@ -63,6 +63,7 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
     Header {
         position,
         clock: Clock::Live,
+        players: 0,
         outcome: Outcome::Synced,
         delivery: Delivery::Snapshot,
         bytes: u32::MAX as usize,

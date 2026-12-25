@@ -145,7 +145,8 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --features region-tls --all-targets -- -D warnings
-          cargo test --locked --features region-tls
+          cargo clippy --locked --features online-play --bin taktvale-online --test online_play -- -D warnings
+          cargo test --locked --features region-tls,online-play
           cargo test --locked --release
 
       - name: Check compound collision and replay fixtures

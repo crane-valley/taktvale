@@ -176,10 +176,42 @@ fn recipes(ui: &mut Hud, g: &Village) {
         ui.text(760., 396. + i as f32 * 29., 1.65, line, TEXT);
     }
 }
+#[cfg(alder_standalone)]
+fn contest(ui: &mut Hud, race: store::session::Race) {
+    let heading = if let Some(winner) = race.winner {
+        format!("P{winner} WINS   AXE AND TWO BOARDS")
+    } else if race.running() {
+        "RACE   MAKE AN AXE AND TWO BOARDS".to_owned()
+    } else {
+        "RACE   WAITING FOR BOTH BUILDERS".to_owned()
+    };
+    ui.rect(422., 26., 436., 79., INK, 0.85);
+    ui.rect(422., 26., 436., 2., GOLDEN, 1.);
+    ui.text(448., 40., 1.90, &heading, GOLDEN);
+    for i in 0..2 {
+        let status = format!("P{}  AXE {}  BOARD {}", i + 1, race.axes[i], race.boards[i]);
+        ui.text(
+            446. + i as f32 * 205.,
+            74.,
+            1.62,
+            &status,
+            if race.connected & (1 << i) != 0 {
+                MINT
+            } else {
+                DIM
+            },
+        );
+    }
+}
+
 pub fn draw(g: &Village, lens: Lens) -> Hud {
     let mut ui = Hud::default();
     let p = g.player();
     let c = props::COLORS[g.seat];
+    #[cfg(alder_standalone)]
+    if let Some(race) = g.link.as_ref().and_then(|link| link.race) {
+        contest(&mut ui, race);
+    }
     ui.veil([0., 27., 416., 74.], 0.9, 0.);
     ui.sigil(55., 64., 22., GOLDEN);
     ui.text(92., 40., 2.66, "ALDER REACH", TEXT);

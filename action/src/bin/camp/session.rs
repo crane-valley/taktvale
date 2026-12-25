@@ -36,12 +36,14 @@ fn emit(value: Value) -> Result<()> {
 pub(super) fn serve(args: &[String]) -> Result<Value> {
     let [root, addr, flags @ ..] = args else {
         return Err(
-            "Expected serve WORLD ADDRESS [--guided] [--record NEW_PLAN [--from SOURCE]]".into(),
+            "Expected serve WORLD ADDRESS [--guided|--race] [--record NEW_PLAN [--from SOURCE]]"
+                .into(),
         );
     };
     let addr = endpoint(addr)?;
     let (clock, flags) = match flags {
         [mode, tail @ ..] if mode == "--guided" => (Clock::Guided, tail),
+        [mode, tail @ ..] if mode == "--race" => (Clock::Race, tail),
         _ => (Clock::Live, flags),
     };
     let store = Store::open(Path::new(root))?;
@@ -70,7 +72,7 @@ pub(super) fn serve(args: &[String]) -> Result<Value> {
             };
             Some((path, plan))
         }
-        _ => return Err("Expected [--guided] [--record NEW_PLAN [--from SOURCE]]".into()),
+        _ => return Err("Expected [--guided|--race] [--record NEW_PLAN [--from SOURCE]]".into()),
     };
     let mut server = Server::bind(store, addr, clock)?;
     let output = if let Some((path, plan)) = recording {
