@@ -34,12 +34,28 @@ enum Publishers {
         servers: [String; 3],
         forwarders: [String; 2],
     },
+    Managers {
+        servers: [String; 3],
+        operators: [String; 2],
+        distribution: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Caller {
     Host(usize),
     Forwarder(usize),
+    Manager(usize),
+    Operator(usize),
+    Reader(usize),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Enrollment<'a> {
+    Single,
+    Redundant,
+    Managed,
+    Managers(&'a str),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -57,11 +73,24 @@ pub struct Feed {
 
 impl Feed {
     pub fn id(&self) -> String {
-        let domain: &[u8] = match self.publisher {
-            Publishers::Single(_) => b"taktvale-trust-feed-v1\0",
-            Publishers::Replicated { .. } => b"taktvale-trust-feed-v2\0",
+        let domain: &[u8] = match self.version {
+            1 => b"taktvale-trust-feed-v1\0",
+            2 => b"taktvale-trust-feed-v2\0",
+            3 => b"taktvale-trust-feed-v3\0",
+            _ => b"taktvale-trust-authority-v1\0",
         };
         checksum(domain, self)
+    }
+
+    pub fn distribution(&self) -> Option<&str> {
+        match &self.publisher {
+            Publishers::Managers { distribution, .. } => Some(distribution),
+            _ => None,
+        }
+    }
+
+    pub fn managed(&self) -> bool {
+        self.version == 3
     }
 
     pub fn replicated(&self) -> bool {
@@ -69,24 +98,28 @@ impl Feed {
     }
 
     fn alpn(&self) -> &'static [u8] {
-        if self.replicated() {
-            b"taktvale-trust/2"
-        } else {
-            b"taktvale-trust/1"
+        match self.version {
+            1 => b"taktvale-trust/1",
+            2 => b"taktvale-trust/2",
+            3 => b"taktvale-trust/3",
+            _ => b"taktvale-trust-authority/1",
         }
     }
 
     fn pins(&self) -> &[String] {
         match &self.publisher {
             Publishers::Single(pin) => std::slice::from_ref(pin),
-            Publishers::Replicated { servers, .. } => servers,
+            Publishers::Replicated { servers, .. } | Publishers::Managers { servers, .. } => {
+                servers
+            }
         }
     }
 
-    fn forwarders(&self) -> &[String] {
+    fn writers(&self) -> &[String] {
         match &self.publisher {
             Publishers::Single(_) => &[],
             Publishers::Replicated { forwarders, .. } => forwarders,
+            Publishers::Managers { operators, .. } => operators,
         }
     }
 
@@ -97,11 +130,12 @@ impl Feed {
         revision: u32,
         digest: String,
         count: usize,
-        replicated: bool,
+        group: Enrollment<'_>,
     ) -> Result<Self> {
         if !(1..=HOSTS).contains(&count) {
             return Err(invalid("invalid_host_count"));
         }
+        let management = matches!(group, Enrollment::Managers(_));
         let now = OffsetDateTime::now_utc();
         identity::issue(now, |root, issuer| {
             identity::directory(dir)?;
@@ -115,15 +149,31 @@ impl Feed {
                         ExtendedKeyUsagePurpose::ClientAuth,
                     )
                 };
+                let mut usage = vec![usage];
+                if management && server {
+                    usage.push(ExtendedKeyUsagePurpose::ClientAuth);
+                }
                 let location = dir.join(&label);
                 let name = ServerName::try_from(name).map_err(|_| invalid("invalid_feed_name"))?;
-                let pin =
-                    identity::write_leaf(&location, root, issuer, now, &label, &name, vec![usage])?
-                        .fingerprint()?;
+                let pin = identity::write_leaf(&location, root, issuer, now, &label, &name, usage)?
+                    .fingerprint()?;
                 dirs.push(location);
                 Ok(pin)
             };
-            let publisher = if replicated {
+            let publisher = if let Enrollment::Managers(distribution) = group {
+                Publishers::Managers {
+                    servers: [
+                        issue("manager-1".into(), true)?,
+                        issue("manager-2".into(), true)?,
+                        issue("manager-3".into(), true)?,
+                    ],
+                    operators: [
+                        issue("operator-1".into(), false)?,
+                        issue("operator-2".into(), false)?,
+                    ],
+                    distribution: distribution.to_owned(),
+                }
+            } else if group != Enrollment::Single {
                 Publishers::Replicated {
                     servers: [
                         issue("publisher-1".into(), true)?,
@@ -138,11 +188,17 @@ impl Feed {
             } else {
                 Publishers::Single(issue("publisher".into(), true)?)
             };
+            let label = if management { "reader" } else { "host" };
             let hosts = (1..=count)
-                .map(|n| issue(format!("host-{n}"), false))
+                .map(|n| issue(format!("{label}-{n}"), false))
                 .collect::<Result<_>>()?;
             let feed = Self {
-                version: if replicated { 2 } else { 1 },
+                version: match group {
+                    Enrollment::Single => 1,
+                    Enrollment::Redundant => 2,
+                    Enrollment::Managed => 3,
+                    Enrollment::Managers(_) => 4,
+                },
                 cluster: cluster.into(),
                 anchor: anchor.into(),
                 revision,
@@ -165,10 +221,15 @@ impl Feed {
         let feed: Self = serde_json::from_slice(&raw).map_err(|_| invalid("invalid_trust_feed"))?;
         let (root, key) = identity::read(&dir)?;
         let mut pins = BTreeSet::new();
-        if !matches!(
-            (&feed.publisher, feed.version),
-            (Publishers::Single(_), 1) | (Publishers::Replicated { .. }, 2)
-        ) || !(1..=HOSTS).contains(&feed.hosts.len())
+        let layout = match (&feed.publisher, feed.version) {
+            (Publishers::Single(_), 1) | (Publishers::Replicated { .. }, 2 | 3) => true,
+            (Publishers::Managers { distribution, .. }, 4) => {
+                feed.hosts.len() == 2 && digest(distribution)
+            }
+            _ => false,
+        };
+        if !layout
+            || !(1..=HOSTS).contains(&feed.hosts.len())
             || !digest(&feed.cluster)
             || !digest(&feed.anchor)
             || !digest(&feed.digest)
@@ -177,7 +238,7 @@ impl Feed {
                 .hosts
                 .iter()
                 .chain(feed.pins())
-                .chain(feed.forwarders())
+                .chain(feed.writers())
                 .all(|pin| digest(pin) && pins.insert(pin))
             || serde_json::to_vec(&feed)? != raw
         {
@@ -187,13 +248,27 @@ impl Feed {
     }
 
     fn caller(&self, pin: &str) -> Result<Caller> {
-        if let Some(n) = self.hosts.iter().position(|p| p == pin) {
-            return Ok(Caller::Host(n + 1));
+        let management = self.distribution().is_some();
+        if management && let Some(i) = self.pins().iter().position(|p| p == pin) {
+            return Ok(Caller::Manager(i + 1));
         }
-        self.forwarders()
+        if let Some(i) = self.hosts.iter().position(|p| p == pin) {
+            return Ok(if management {
+                Caller::Reader(i + 1)
+            } else {
+                Caller::Host(i + 1)
+            });
+        }
+        self.writers()
             .iter()
             .position(|p| p == pin)
-            .map(|n| Caller::Forwarder(n + 1))
+            .map(|i| {
+                if management {
+                    Caller::Operator(i + 1)
+                } else {
+                    Caller::Forwarder(i + 1)
+                }
+            })
             .ok_or_else(|| invalid("unknown_distribution_host"))
     }
 }

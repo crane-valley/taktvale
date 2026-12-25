@@ -1,19 +1,20 @@
-//! An operator selects public voter identities in one directory. Independent
-//! authenticated hosts pull snapshots without giving a game key write access.
+//! Public trust from one local directory or a replicated administrative group.
+mod authority;
 mod mirror;
 mod replicas;
 mod service;
 use super::super::super::{digest, network::connections};
 use super::super::{
     Result,
-    tls::distribution::{Caller, Client, Feed, Publisher, TIMEOUT},
+    tls::distribution::{Caller, Client, Enrollment, Feed, Publisher, TIMEOUT},
 };
 use super::{CONFIRMATION_MS as MAX_AGE_MS, Epoch, FILE, LIMIT, Manifest, invalid};
 use crate::{party::address, publication};
+pub use authority::{administer_trust, checkpoint_authority, inspect_authority, serve_manager};
 pub(super) use mirror::{Binding, require_confirmation};
 use mirror::{Mirror, now};
-pub use replicas::replicate_trust;
 use replicas::{Receipt, Replica, Update};
+pub use replicas::{bridge_trust, replicate_trust};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use service::{connect, control, periodic, query_all, validate_routes};
@@ -61,15 +62,20 @@ fn read_source(path: &Path) -> Result<Manifest> {
 
 /// Bootstrap independent distribution credentials and unconfirmed host mirrors.
 pub fn provision_distribution(dir: &Path, source: &Path, count: usize) -> Result<Value> {
-    provision(dir, source, count, false)
+    provision(dir, source, count, Enrollment::Single)
 }
 
 /// Enroll three publishers and two forwarding credentials for one operator.
 pub fn provision_redundant_distribution(dir: &Path, source: &Path, count: usize) -> Result<Value> {
-    provision(dir, source, count, true)
+    provision(dir, source, count, Enrollment::Redundant)
 }
 
-fn provision(dir: &Path, source: &Path, count: usize, replicated: bool) -> Result<Value> {
+/// Bootstrap independent management and distribution groups from one seed.
+pub fn provision_managed_distribution(dir: &Path, source: &Path, count: usize) -> Result<Value> {
+    provision(dir, source, count, Enrollment::Managed)
+}
+
+fn provision(dir: &Path, source: &Path, count: usize, group: Enrollment<'_>) -> Result<Value> {
     let trust = read_source(&publication::directory(source)?.join(FILE))?;
     let at = trust.position()?;
     let feed = Feed::provision(
@@ -79,14 +85,14 @@ fn provision(dir: &Path, source: &Path, count: usize, replicated: bool) -> Resul
         at.revision,
         at.digest.clone(),
         count,
-        replicated,
+        group,
     )?;
     for host in 1..=count {
         mirror::enroll(&dir.join(format!("mirror-{host}")), &trust, &feed, host)?;
     }
     let mut result = json!({"version":1,"feed":feed.id(),"cluster":feed.cluster,"anchor":feed.anchor,
         "revision":at.revision,"digest":at.digest,"hosts":count,"valid_days":90});
-    if replicated {
+    if feed.replicated() {
         for number in 1..=3 {
             Replica::enroll(
                 &dir.join(format!("replica-{number}")),
@@ -98,6 +104,12 @@ fn provision(dir: &Path, source: &Path, count: usize, replicated: bool) -> Resul
         result["publishers"] = json!(3);
         result["required"] = json!(2);
         result["forwarders"] = json!(2);
+    }
+    if feed.managed() {
+        let management = authority::enroll(&dir.join("management"), &feed, &trust)?;
+        result["management"] = json!(management);
+        result["managers"] = json!(3);
+        result["operators"] = json!(2);
     }
     Ok(result)
 }
@@ -201,6 +213,9 @@ pub fn publish_trust(
     output: impl Write,
 ) -> Result<Value> {
     let publisher = Publisher::open(identity)?;
+    if publisher.feed.distribution().is_some() {
+        return Err(invalid("wrong_publisher"));
+    }
     let feed = publisher.feed.id();
     let source = Mutex::new(if publisher.feed.replicated() {
         let (store, trust) = Replica::open(dir, &publisher.feed, publisher.number)?;
@@ -229,6 +244,7 @@ pub fn publish_trust(
                     let receipt = local()?.store_update(update).unwrap_or(Receipt::Refused);
                     channel.reply(&receipt, POLL)
                 }
+                _ => Err(invalid("wrong_distribution_role")),
             }
         },
         || control(input, output, || Ok(local()?.status(&feed, port))),

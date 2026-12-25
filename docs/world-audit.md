@@ -50,6 +50,9 @@ operator's updates to running hosts. An expired confirmation blocks
 regional exchanges without changing the decision log.
 [Redundant publishers](region-trust-failover.md) let each host
 switch automatically when two publishers agree on the same policy.
+[Redundant managers](region-trust-authority.md) order voter key changes
+through a separate quorum. A returning manager recovers missed decisions
+without rolling back the game.
 Changes to the voter set and operation across separate machines remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five

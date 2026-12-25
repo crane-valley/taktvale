@@ -1,6 +1,9 @@
 //! Real independently pinned publishers, forwarding agents and host mirrors.
 use super::*;
 
+#[path = "management.rs"]
+mod management;
+
 fn enroll(group: &Group) -> Value {
     let created = command(
         group,

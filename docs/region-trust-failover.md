@@ -3,10 +3,11 @@
 Use this mode when a game needs to keep checking and replacing voter
 identities during a distribution outage. The normal
 [single publisher](region-trust-distribution.md) remains available.
-Both modes require `region-tls`, an operator-managed voter policy and
-a separate mirror on each receiving host. Groups that already
-use version 4 voter records can keep those records, player grants
-and saves.
+For redundant administrative decisions as well as publication, use
+[three managers](region-trust-authority.md). All modes require
+`region-tls`, an operator-managed voter policy and a separate mirror
+on each receiving host. Groups using version 4 voter records can keep
+their records, player grants and saves.
 
 ## What survives a failure
 
@@ -195,7 +196,7 @@ cannot confirm the superseded position from two intact stores. In-flight
 replies and earlier confirmations can remain usable for their bounded
 lifetime.
 
-This design retains a single ordered administrative history. Concurrent
+The `--redundant` option retains a single administrative source. Concurrent
 writers, malicious authorities, full storage rollback and proof of
 every missed revision are out of scope. A replicated write log such
 as [Raft](https://raft.github.io/raft.pdf) would require additional

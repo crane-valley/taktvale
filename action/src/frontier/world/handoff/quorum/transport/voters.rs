@@ -6,7 +6,7 @@ use super::super::{
 };
 use super::{Member, Peer, Result, identity, invalid, tls};
 use crate::publication::{self, Files};
-use rustls::pki_types::CertificateDer;
+use rustls::pki_types::{CertificateDer, UnixTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -46,7 +46,7 @@ pub(super) struct Manifest {
     mirror: Option<Binding>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Issued {
     version: u8,
@@ -111,6 +111,11 @@ impl Manifest {
     fn publish(&self, store: &Files) -> Result<Value> {
         let data = self.encode()?;
         store.publish(FILE, &data)?;
+        self.describe()
+    }
+
+    fn describe(&self) -> Result<Value> {
+        let data = self.encode()?;
         let mut members = Vec::new();
         for role in &self.members {
             members.push(match role {
@@ -190,50 +195,78 @@ pub(super) fn change(
     install: Option<(NonZeroU32, &Path)>,
 ) -> Result<Value> {
     let store = Files::acquire(dir, false)?;
-    let mut file = Manifest::parse(&store.read(FILE, LIMIT)?)?;
+    let file = Manifest::parse(&store.read(FILE, LIMIT)?)?;
     if file.mirror.is_some() {
         return Err(invalid("managed_by_trust_feed"));
     }
     if expected != file.revision {
         return Err(invalid("stale_trust_revision"));
     }
-    let current = &mut file.members[member as usize];
-    *current = if let Some((slot, report)) = install {
-        let issued: Issued = serde_json::from_slice(&publication::read(report, 4096)?)
-            .map_err(|_| invalid("invalid_voter_issue"))?;
-        if !issued.ok
-            || issued.op != "renew"
-            || issued.version != 1
-            || issued.valid_days != 90
-            || issued.cluster != file.cluster
-            || issued.pair.anchor != file.anchor
-            || issued.member != member
-            || issued.fingerprint != issued.pair.fingerprint()?
-        {
-            return Err(invalid("wrong_voter_issue"));
-        }
-        tls::validate_issued_voter(&file.cluster, member, &issued.pair)?;
-        if file.used.len() >= MAX_KEYS {
-            return Err(invalid("replacement_limit"));
-        }
-        if !file.used.insert(issued.fingerprint) {
-            return Err(invalid("certificate_reuse"));
-        }
-        Authority::Installed {
-            slot,
-            pair: issued.pair,
-        }
-    } else {
-        if matches!(current, Authority::Revoked) {
-            return Err(invalid("voter_revoked"));
-        }
-        Authority::Revoked
-    };
-    file.revision = file
-        .revision
-        .checked_add(1)
-        .ok_or_else(|| invalid("trust_limit"))?;
-    file.publish(&store)
+    Edit::read(member, install)?
+        .apply(&file, UnixTime::now())?
+        .publish(&store)
+}
+
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    member: Member,
+    install: Option<(NonZeroU32, Issued)>,
+}
+
+impl Edit {
+    fn read(member: Member, install: Option<(NonZeroU32, &Path)>) -> Result<Self> {
+        let install = match install {
+            None => None,
+            Some((slot, report)) => {
+                let issued: Issued = serde_json::from_slice(&publication::read(report, 4096)?)
+                    .map_err(|_| invalid("invalid_voter_issue"))?;
+                Some((slot, issued))
+            }
+        };
+        Ok(Self { member, install })
+    }
+
+    fn apply(&self, trust: &Manifest, now: UnixTime) -> Result<Manifest> {
+        let mut file = trust.clone();
+        let member = self.member;
+        let current = &mut file.members[member as usize];
+        *current = if let Some((slot, issued)) = self.install.clone() {
+            if !issued.ok
+                || issued.op != "renew"
+                || issued.version != 1
+                || issued.valid_days != 90
+                || issued.cluster != file.cluster
+                || issued.pair.anchor != file.anchor
+                || issued.member != member
+                || issued.fingerprint != issued.pair.fingerprint()?
+            {
+                return Err(invalid("wrong_voter_issue"));
+            }
+            tls::validate_issued_voter(&file.cluster, member, &issued.pair, now)?;
+            if file.used.len() >= MAX_KEYS {
+                return Err(invalid("replacement_limit"));
+            }
+            if !file.used.insert(issued.fingerprint) {
+                return Err(invalid("certificate_reuse"));
+            }
+            Authority::Installed {
+                slot,
+                pair: issued.pair,
+            }
+        } else {
+            if matches!(current, Authority::Revoked) {
+                return Err(invalid("voter_revoked"));
+            }
+            Authority::Revoked
+        };
+        file.revision = file
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| invalid("trust_limit"))?;
+        file.encode()?;
+        Ok(file)
+    }
 }
 
 /// Retain the exact trust snapshot across an exchange. Reject an old

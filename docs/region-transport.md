@@ -127,6 +127,9 @@ from copies of live voting state.
   pass the local mirror to each process and keep its follower running.
   The [redundant mode](region-trust-failover.md) also pins each of
   three publishers and separates forwarding and polling credentials.
+  The [managed mode](region-trust-authority.md) pins three more servers
+  for administrative decisions. Its separate issuer authenticates
+  managers, operators and read-only bridge clients.
   Retain all current trust files and approved key slots when recovering.
   Changing the original issuer does not undo individual revocations
   or restore earlier grants.

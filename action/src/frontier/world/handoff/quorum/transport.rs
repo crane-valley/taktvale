@@ -7,8 +7,9 @@ mod tls;
 mod voters;
 #[cfg(feature = "region-tls")]
 pub use voters::distribution::{
-    follow_redundant_trust, follow_trust, provision_distribution, provision_redundant_distribution,
-    publish_trust, replicate_trust,
+    administer_trust, bridge_trust, checkpoint_authority, follow_redundant_trust, follow_trust,
+    inspect_authority, provision_distribution, provision_managed_distribution,
+    provision_redundant_distribution, publish_trust, replicate_trust, serve_manager,
 };
 
 use super::{
