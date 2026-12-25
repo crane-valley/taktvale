@@ -1,16 +1,25 @@
 use super::*;
 use crate::camp::{FIRST_BUILDING, Input, Refusal, brief::Brief, store::tests::Scratch};
 use crate::frontier::campaign::{Progress, outline};
+use crate::publication::faults::{Contents, contents};
+use std::sync::LazyLock;
 
 const QUAY: &[u8] = include_bytes!("../../../../examples/copper-quay.json");
 const CONTRACT: &[u8] = include_bytes!("../../../../examples/copper-wake.json");
 
 fn village(root: &Scratch) -> Store {
-    let product = Brief::read(QUAY).unwrap().compose().unwrap();
-    let plan = product.plan;
-    let mut store = Store::create(&root.path(), plan.map.clone()).unwrap();
-    store.run_plan(&plan, plan.inputs.len()).unwrap();
-    assert_eq!(store.camp().digest(), product.state);
+    static VILLAGE: LazyLock<(Contents, String)> = LazyLock::new(|| {
+        let seed = Scratch::new();
+        let product = Brief::read(QUAY).unwrap().compose().unwrap();
+        let plan = product.plan;
+        let mut store = Store::create(&seed.path(), plan.map.clone()).unwrap();
+        store.run_plan(&plan, plan.inputs.len()).unwrap();
+        assert_eq!(store.camp().digest(), product.state);
+        drop(store);
+        (contents(&seed.path()), product.state)
+    });
+    let store = root.restore(&VILLAGE.0);
+    assert_eq!(store.camp().digest(), VILLAGE.1);
     assert_eq!(store.camp().buildings()[0].stock, [4, 2, 2, 2, 0]);
     store
 }
@@ -226,18 +235,26 @@ fn recovery_at_the_checkpoint_commits_either_zero_or_one_delivery() {
         store::{GAP, HEAD, delta, snapshot},
     };
     use crate::publication::faults::install;
-    let mut journey = None;
-    for file in [0, 1, 2, 3] {
-        let root = Scratch::new();
-        let mut s = village(&root);
+    let (prefix, before) = {
+        let seed = Scratch::new();
+        let mut s = village(&seed);
         while !(s.at + 1).is_multiple_of(GAP) {
             s.step(&s.tip(), Input::Advance(1)).unwrap();
         }
+        let tip = s.tip();
+        drop(s);
+        (contents(&seed.path()), tip)
+    };
+    let mut journey = None;
+    for file in [0, 1, 2, 3] {
+        let root = Scratch::new();
+        let mut s = root.restore(&prefix);
         let at = s.at + 1;
+        assert!(at.is_multiple_of(GAP));
+        assert_eq!(s.tip(), before);
         let book = booked(&s);
         let paid = journey.get_or_insert_with(|| finish(&book, "ferry,grove"));
         let shipment = s.delivery(&book, paid).unwrap();
-        let before = s.tip();
         let end = shipment.report()["next_tip"].as_str().unwrap().to_owned();
         match file {
             0 => install(&delta(at), "replaced", None),
