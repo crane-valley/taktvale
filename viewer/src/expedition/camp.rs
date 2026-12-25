@@ -240,6 +240,19 @@ impl Village {
             false
         }
     }
+    fn racing(&self) -> bool {
+        self.race().is_some()
+    }
+    fn race(&self) -> Option<store::session::Race> {
+        #[cfg(alder_standalone)]
+        {
+            self.link.as_ref().and_then(|link| link.race)
+        }
+        #[cfg(not(alder_standalone))]
+        {
+            None
+        }
+    }
     fn watching(&self) -> bool {
         #[cfg(alder_standalone)]
         {
@@ -331,6 +344,30 @@ impl Village {
         }
         #[cfg(alder_standalone)]
         if let Some(link) = &mut self.link {
+            if let Some(race) = link.race
+                && !matches!(input, Input::Issue(order) if race.allows(&self.world,order))
+            {
+                // The scoreboard already shows the live seat and winner state.
+                if !race.running() {
+                    return Ok(());
+                }
+                self.flash(
+                    if matches!(
+                        input,
+                        Input::Issue(Request {
+                            task: Task::Craft(Item::Axe),
+                            ..
+                        })
+                    ) && self.player().pack[Item::Axe as usize] == 0
+                        && !self.player().pack[Item::Timber as usize].is_multiple_of(2)
+                    {
+                        "GATHER ONE MORE TIMBER BEFORE MAKING AN AXE"
+                    } else {
+                        "RACE   GATHER TIMBER OR STONE   MAKE BOARDS AND AN AXE"
+                    },
+                );
+                return Ok(());
+            }
             return link.send(input);
         }
         if let Some(h) = self.host.as_mut() {
@@ -376,23 +413,25 @@ impl Village {
     }
     fn targets(&self) -> Vec<(u32, Cell)> {
         let at = self.player().at;
+        let race = self.racing();
         let mut list: Vec<_> = self
             .world
             .nodes()
             .iter()
+            .filter(|n| !race || matches!(n.source.item, Item::Timber | Item::Stone))
             .map(|n| (n.source.id, n.source.at))
             .chain(
                 self.world
                     .buildings()
                     .iter()
-                    .filter(|b| b.kind == Structure::Storehouse)
+                    .filter(|b| !race && b.kind == Structure::Storehouse)
                     .map(|b| (b.id, b.at)),
             )
             .chain(
                 self.world
                     .players()
                     .iter()
-                    .filter(|p| p.id != self.player().id)
+                    .filter(|p| !race && p.id != self.player().id)
                     .map(|p| (p.id, p.at)),
             )
             .filter(|(_, p)| near(at, *p))
@@ -623,7 +662,7 @@ impl Screen for Village {
                 self.target = 0;
             }
             Key::KeyQ => self.target = (self.target + 1) % self.targets().len().max(1),
-            Key::Tab => self.item = (self.item + 1) % ITEMS.len(),
+            Key::Tab if !self.racing() => self.item = (self.item + 1) % ITEMS.len(),
             Key::Period if self.paused && self.script.is_some() => {
                 self.next()?;
                 for p in &mut self.poses {

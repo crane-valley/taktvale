@@ -216,6 +216,14 @@ A matching selection after a lost reply cannot identify the caller.
    Monitor a real device, check silent operation and reopen the saved
    profile. Keep local settings outside the recorded world.
 
+7. [Connect the two games](online-play.md) across OS and process boundaries.
+   Compare direct and relayed cooperative expeditions at a checkpoint
+   and on return. Reclaim a disconnected seat during play. Confirm all
+   four builders see the same village and that a two-player race waits
+   for both seats and preserves its winner after recovery. Unpack the
+   dedicated server without any client assets. Record the network route
+   and distinguish a private rehearsal from an external field test.
+
 Defer a universal save format, wholesale entity system migration, dynamic
 plugins and a mandatory editor. Evaluate animation services against the
 same projects when two callers and a measurable benefit justify extraction.

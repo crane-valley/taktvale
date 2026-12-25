@@ -28,12 +28,13 @@ use taktvale_action::{
 enum Role {
     Host { port: u16, seats: u8 },
     Join { port: u16, slot: u8 },
+    Buffered { port: u16, slot: u8 },
 }
 impl Role {
     fn seat(self) -> usize {
         match self {
             Self::Host { .. } => 0,
-            Self::Join { slot, .. } => slot as usize,
+            Self::Join { slot, .. } | Self::Buffered { slot, .. } => slot as usize,
         }
     }
 }
@@ -112,8 +113,13 @@ impl Job {
         };
         let port = port.parse::<u16>()?;
         let n = n.parse::<u8>()?;
+        let (buffered, tail) = match tail {
+            [flag, more @ ..] if flag == "--buffered" && op == "join" => (true, more),
+            rest => (false, rest),
+        };
         let role = match op {
             "host" if (2..=4).contains(&n) => Role::Host { port, seats: n },
+            "join" if port != 0 && n < 4 && buffered => Role::Buffered { port, slot: n },
             "join" if port != 0 && n < 4 => Role::Join { port, slot: n },
             _ => bail!("Host 2 to 4 seats or join slot 0 to 3 on a nonzero port"),
         };
@@ -121,7 +127,7 @@ impl Job {
         let (mode, tail) = match tail {
             [flag, t @ ..] if flag == "--guide" => (Mode::Guide, t),
             [flag, t @ ..] if flag == "--smoke" => (Mode::Smoke, t),
-            [flag, path, t @ ..] if flag == "--orders" => (
+            [flag, path, t @ ..] if flag == "--orders" && !buffered => (
                 Mode::Plan(Orders::read(take, role.seat(), &bytes(path, 16384)?)?),
                 t,
             ),
@@ -227,6 +233,8 @@ impl Job {
             "finished"
         } else if self.until == Some(save.tick) {
             "limit"
+        } else if peer.paused() {
+            "host_pause"
         } else {
             "closed"
         };
@@ -240,6 +248,9 @@ impl Job {
                 "state":save.state,"trace":save.trace,"hp":fight.members.map(|m|m.hp),
                 "guardian_hp":fight.boss.hp,"rewards":fight.members.map(|m|m.rewards)}
         });
+        if matches!(self.role, Role::Buffered { .. }) {
+            report["buffered"] = json!(true);
+        }
         crate::take::describe_world(&mut report, &recording);
         Ok(report)
     }
@@ -262,7 +273,7 @@ impl Job {
         record.joined = Some(first);
         observer.ready(peer.log());
         let start = Instant::now();
-        while !peer.log().done() && self.until != Some(peer.log().boundary()) {
+        while !peer.log().done() && !peer.paused() && self.until != Some(peer.log().boundary()) {
             let tick = peer.log().boundary();
             if !self.fast && matches!(peer, Peer::Host(_)) {
                 let due = Duration::from_nanos(u64::from(tick - first) * 1_000_000_000 / 60);
@@ -286,11 +297,15 @@ impl Job {
             };
             let turn = match peer.advance(input, (!self.headless()).then_some(&stop.stopped)) {
                 Ok(turn) => turn,
-                Err(_) if stop.stopped() => break,
+                Err(_) if stop.stopped() || peer.paused() => break,
                 Err(e) => return Err(e.into()),
             };
             if let Some(command) = input {
-                ensure!(turn.commands[self.seat()] == command, "Lost local command");
+                // A buffered guest verifies the command queued for this tick
+                // in Guest::exchange. The current sample targets a later turn.
+                if !matches!(self.role, Role::Buffered { .. }) {
+                    ensure!(turn.commands[self.seat()] == command, "Lost local command");
+                }
                 record.submitted += 1;
             }
             record.players = turn.players;
@@ -316,7 +331,11 @@ impl Peer {
         Ok(match role {
             Role::Host { port, seats } => Self::Host(Host::bind(log, port, seats, true)?),
             Role::Join { port, slot } => Self::Join(Guest::connect(log, port, slot)?),
+            Role::Buffered { port, slot } => Self::Join(Guest::connect_buffered(log, port, slot)?),
         })
+    }
+    fn paused(&self) -> bool {
+        matches!(self, Self::Join(guest) if guest.paused())
     }
     fn wait(&mut self, stop: &Cancel) -> Result<bool> {
         if let Self::Host(host) = self {

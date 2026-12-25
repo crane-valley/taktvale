@@ -3,6 +3,81 @@ use crate::camp::{Item, Structure};
 use wire::{Header, RequestFrame};
 
 #[test]
+fn race_reopening_requires_playable_stocks_and_one_possible_winner() -> io::Result<()> {
+    let sample = Plan::read(crate::camp::SAMPLE.as_bytes()).unwrap();
+    let mut camp = Camp::new(sample.map).unwrap();
+    Race::check(&camp)?;
+    for pack in [
+        [7, 0, 0, 0, 0],
+        [0, 1, 0, 0, 1],
+        [0, 0, 1, 0, 0],
+        [1, 0, 0, 0, 1],
+    ] {
+        camp.players[0].pack = pack;
+        assert!(Race::check(&camp).is_err());
+    }
+    camp.players[0].pack = [0, 0, 0, 2, 1];
+    Race::check(&camp)?;
+    camp.players[1].pack = camp.players[0].pack;
+    assert!(Race::check(&camp).is_err());
+    camp.players[1].pack = [0; 5];
+    camp.zones[0].mode = Mode::Sleep;
+    assert!(Race::check(&camp).is_err());
+    camp.zones[0].mode = Mode::Active;
+    let cut = camp
+        .nodes
+        .iter_mut()
+        .find(|node| node.source.item == Item::Timber)
+        .unwrap();
+    cut.remaining = 1;
+    assert!(Race::check(&camp).is_err());
+    for node in &mut camp.nodes {
+        if node.source.item == Item::Timber {
+            node.remaining = 0;
+        }
+    }
+    assert!(Race::check(&camp).is_err());
+    Ok(())
+}
+
+#[test]
+fn an_exhausted_builder_can_resume_after_each_single_harvest() -> io::Result<()> {
+    let mut camp = Camp::new(Plan::read(crate::camp::SAMPLE.as_bytes()).unwrap().map).unwrap();
+    for (i, task) in [
+        Task::Gather(100),
+        Task::Gather(100),
+        Task::Gather(101),
+        Task::Craft(Item::Board),
+        Task::Craft(Item::Axe),
+        Task::Gather(100),
+        Task::Gather(100),
+        Task::Craft(Item::Board),
+        Task::Gather(100),
+        Task::Gather(100),
+        Task::Craft(Item::Board),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i == 5 {
+            camp.apply(Input::Advance(60_000));
+            assert_eq!(camp.players()[0].energy, 0);
+            assert_eq!(camp.players()[0].pack, [0, 0, 0, 0, 1]);
+        }
+        let order = camp.next(1, task).unwrap();
+        assert!(Race::standings(&camp, 3).allows(&camp, order));
+        assert_eq!(camp.apply(Input::Issue(order)).receipts.len(), 1);
+        camp.apply(Input::Ack(order.id));
+        if i == 5 {
+            assert_eq!(camp.players()[0].pack, [1, 0, 0, 0, 1]);
+        }
+        Race::check(&camp)?;
+    }
+    assert_eq!(Race::standings(&camp, 0).winner, Some(1));
+    Ok(())
+}
+
+#[test]
 fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
     let key = Key(2, 3, 4);
     let req = |task| Input::Issue(Request { id: key, task });
@@ -63,6 +138,7 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
     Header {
         position,
         clock: Clock::Live,
+        players: 0,
         outcome: Outcome::Synced,
         delivery: Delivery::Snapshot,
         bytes: u32::MAX as usize,
@@ -119,6 +195,37 @@ fn a_bad_delta_cannot_publish_even_a_correct_first_operation() -> io::Result<()>
     assert_eq!(new.tip(), authority.store().tip());
     Ok(())
 }
+#[test]
+fn race_recovery_delivers_an_interrupted_receipt_exactly_once() -> io::Result<()> {
+    let d = Scratch::new();
+    let mut authority = Authority::new(d.create(0), Clock::Race)?;
+    authority.participants(3);
+    let mut out = vec![];
+    authority.respond(request(None), &mut out)?;
+    let order = request(Some(parse(&out)?.0.position));
+    crate::publication::faults::install(super::super::HEAD, "delivered", None);
+    assert!(authority.respond(order, &mut out).is_err());
+    drop(authority);
+
+    let store = d.open();
+    let status = store.camp().progress()[0];
+    assert_eq!(
+        (status.waiting, status.highest, status.acknowledged),
+        (0, 1, 0)
+    );
+    let before = store.view()["receivers"].clone();
+    assert_eq!(before[0]["through"], 1);
+    let mut recovered = Authority::new(store, Clock::Race)?;
+    recovered.start()?;
+    recovered.respond(order, &mut out)?;
+    assert_eq!(parse(&out)?.0.outcome, Outcome::Duplicate);
+    assert_eq!(recovered.store().view()["receivers"], before);
+    assert_eq!(recovered.store().camp().players()[0].pack[0], 1);
+    assert_eq!(recovered.store().camp().progress()[0].acknowledged, 1);
+    assert_eq!(recovered.store().cursor(), 2);
+    Ok(())
+}
+
 #[test]
 fn recovery_records_the_pending_ack_and_keeps_the_original_receiver() -> io::Result<()> {
     let d = Scratch::new();

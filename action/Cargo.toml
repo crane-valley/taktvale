@@ -11,7 +11,13 @@ include = ["src/**", "tests/**", "examples/*.json", "examples/trial_client.rs", 
 name = "taktvale"
 path = "src/main.rs"
 
+[[bin]]
+name = "taktvale-online"
+path = "src/bin/taktvale-online.rs"
+required-features = ["online-play"]
+
 [features]
+online-play = ["dep:rcgen", "dep:rustls", "dep:time", "dep:zeroize"]
 region-tls = ["dep:rcgen", "dep:rustls", "dep:time", "dep:zeroize"]
 
 [dependencies]

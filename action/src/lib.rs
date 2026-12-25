@@ -1,11 +1,14 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
+mod admission;
 pub mod camp;
 pub mod crossing;
 pub mod frontier;
 pub mod hunt;
 mod jobs;
 pub mod navigation;
+#[cfg(feature = "online-play")]
+pub mod online;
 pub mod party;
 pub mod prediction;
 pub mod project;

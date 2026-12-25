@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 pub(super) struct Authority {
     store: Store,
     clock: Clock,
+    players: u8,
     recent: VecDeque<(Position, Input)>,
     recording: Option<Plan>,
 }
@@ -15,7 +16,11 @@ const RECEIPTS: usize = 4;
 impl Authority {
     pub fn new(store: Store, clock: Clock) -> io::Result<Self> {
         store.check()?;
+        if clock == Clock::Race {
+            Race::check(store.camp())?;
+        }
         Ok(Self {
+            players: 0,
             store,
             clock,
             recent: VecDeque::with_capacity(RECENT),
@@ -25,8 +30,19 @@ impl Authority {
     pub fn store(&self) -> &Store {
         &self.store
     }
+    pub fn participants(&mut self, players: u8) {
+        if self.clock == Clock::Race {
+            self.players = players;
+        }
+    }
+    fn race(&self) -> Race {
+        Race::standings(self.store.camp(), self.players)
+    }
+    pub fn ticking(&self) -> bool {
+        self.clock == Clock::Live || (self.clock == Clock::Race && self.race().running())
+    }
     pub fn start(&mut self) -> io::Result<()> {
-        if self.clock == Clock::Live {
+        if self.clock != Clock::Guided {
             self.deliver()?;
         }
         Ok(())
@@ -95,7 +111,7 @@ impl Authority {
         Ok(())
     }
     pub fn advance(&mut self) -> io::Result<()> {
-        if self.clock == Clock::Live {
+        if self.ticking() {
             self.step(Input::Advance(60))?;
             self.deliver()?;
         }
@@ -131,7 +147,7 @@ impl Authority {
             ) => {}
             _ => return Outcome::Forbidden,
         }
-        if self.clock == Clock::Live
+        if self.clock != Clock::Guided
             && let Input::Issue(r) = input
         {
             let camp = self.store.camp();
@@ -146,6 +162,9 @@ impl Authority {
                 } else {
                     Outcome::Conflict
                 };
+            }
+            if self.clock == Clock::Race && !self.race().allows(camp, r) {
+                return Outcome::Forbidden;
             }
             // Independent seats can act on the same view. Require an exact
             // retained prefix and enough room for the action and receipts.
@@ -167,7 +186,7 @@ impl Authority {
                 let admitted = self.admit(request.role, pos, input);
                 if admitted == Outcome::Applied {
                     self.step(input)?;
-                    if self.clock == Clock::Live {
+                    if self.clock != Clock::Guided {
                         self.deliver()?;
                     }
                 }
@@ -186,6 +205,7 @@ impl Authority {
     ) -> io::Result<()> {
         let mut header = Header {
             clock: self.clock,
+            players: self.players,
             position: self.position(),
             outcome,
             delivery: Delivery::Current,
@@ -219,6 +239,7 @@ impl Authority {
     pub fn refuse(&self, outcome: Outcome, output: &mut Vec<u8>) {
         Header {
             clock: self.clock,
+            players: self.players,
             position: self.position(),
             outcome,
             delivery: Delivery::Current,

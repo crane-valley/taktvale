@@ -91,6 +91,7 @@ impl RequestFrame {
 pub(super) struct Header {
     pub position: Position,
     pub clock: Clock,
+    pub players: u8,
     pub outcome: Outcome,
     pub delivery: Delivery,
     pub bytes: usize,
@@ -106,7 +107,12 @@ impl Header {
             Delivery::Snapshot => 1,
             Delivery::Inputs => 2,
         };
-        to[10] = u8::from(self.clock == Clock::Guided);
+        to[10] = match self.clock {
+            Clock::Live => 0,
+            Clock::Guided => 1,
+            Clock::Race => 2,
+        };
+        to[11] = self.players;
         to[12..16].copy_from_slice(&(self.bytes as u32).to_le_bytes());
         stamp(to, self.position);
     }
@@ -127,11 +133,13 @@ impl Header {
         let clock = match (b[10], b[11]) {
             (0, 0) => Clock::Live,
             (1, 0) => Clock::Guided,
+            (2, 0..=3) => Clock::Race,
             _ => return Err(invalid("Invalid session settings")),
         };
         Ok(Self {
             position: position(b),
             clock,
+            players: b[11],
             outcome,
             delivery,
             bytes,

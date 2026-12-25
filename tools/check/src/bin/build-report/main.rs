@@ -26,7 +26,7 @@ build-report inventory ROOT [TRACKED_PATHS_NUL]
 build-report dependencies ROOT
 build-report inputs INVENTORY CONSUMER
 build-report impact OLD_INVENTORY NEW_INVENTORY
-build-report capture ROOT BIN [--release] [--region-tls] [--kit DIRECTORY]
+build-report capture ROOT BIN [--release] [--region-tls|--online-play] [--kit DIRECTORY]
 build-report isolate ROOT BIN [--release]
 build-report audit INVENTORY CAPTURE
 build-report proof INVENTORY COMBAT_DIRECTORY

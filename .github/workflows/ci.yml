@@ -145,7 +145,8 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --features region-tls --all-targets -- -D warnings
-          cargo test --locked --features region-tls
+          cargo clippy --locked --features online-play --bin taktvale-online --test online_play -- -D warnings
+          cargo test --locked --features region-tls,online-play
           cargo test --locked --release
 
       - name: Check compound collision and replay fixtures
@@ -248,15 +249,16 @@ jobs:
               $targets = $plan.packages[0].targets
               $tests = @($targets | Where-Object { $_.test -and $_.kind[0] -ceq 'test' })
               # Preserve Cargo's default selection for any unrecognized manifest shape.
+              # --bins lets Cargo apply feature gates. Named integration tests must be unconditional.
               $unsupported = $targets | Where-Object {
-                $_.'required-features' -or $_.kind.Count -ne 1 -or
+                ($_.'required-features' -and $_.kind[0] -cne 'bin') -or $_.kind.Count -ne 1 -or
                 ($_.kind[0] -cin 'lib','bin' -and !$_.test) -or
                 ($_.test -and $_.kind[0] -cnotin 'lib','bin','test') -or
                 $_.name -cnotmatch '\A[a-zA-Z0-9_-]+\z'
               }
               if ($plan.packages.Count -eq 1 -and !$unsupported -and
                   ($targets | Where-Object { $_.kind[0] -ceq 'lib' -and $_.doctest }) -and
-                  ($targets | Where-Object { $_.kind[0] -ceq 'bin' }) -and
+                  ($targets | Where-Object { $_.kind[0] -ceq 'bin' -and !$_.'required-features' }) -and
                   $tests.Count -gt 1 -and $tests.name -ccontains 'region_quorum') {
                 # The library and region_quorum both reserve voter addresses across restarts.
                 $separate = @($tests | Where-Object name -CNE 'region_quorum' |

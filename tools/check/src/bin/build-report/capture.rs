@@ -29,6 +29,7 @@ pub struct Capture {
 
 pub fn product(bin: &str) -> Result<(&'static str, &'static [&'static str])> {
     Ok(match bin {
+        "taktvale-online" => ("action", &["online-play"]),
         "taktvale" | "taktvale-party" | "taktvale-camp" => ("action", &[]),
         "taktvale-settlement-check" => ("action/settlement", &[]),
         "taktvale-expedition-check" => ("action/expedition", &[]),
@@ -376,6 +377,9 @@ pub(super) fn build_in(
             "--region-tls" if dir == "action" && features.is_empty() => {
                 features.push("region-tls".into())
             }
+            "--online-play" if bin == "taktvale-camp" && features.is_empty() => {
+                features.push("online-play".into())
+            }
             "--kit" if kit.is_none() => {
                 kit = Some(Path::new(opts.next().context("Expected kit directory")?))
             }
@@ -447,7 +451,7 @@ pub(super) fn build_in(
             .as_ref()
             .context("Missing action build identity")?
             .source;
-        if bin == "taktvale-party" || bin == "taktvale" {
+        if matches!(bin, "taktvale-party" | "taktvale" | "taktvale-online") {
             ensure!(
                 fs::read(exe)?
                     .windows(source.len())

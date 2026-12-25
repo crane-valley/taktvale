@@ -1,5 +1,9 @@
 # A local expedition party
 
+For a LAN or Internet game with the stock mission, use
+[the private play kit](online-play.md). The local commands below
+remain available for trusted experiments with custom missions.
+
 Play [Emberford](emberford.md) with two to four participants or test an edited mission with one independent process per remote seat. This experiment uses trusted IPv4 loopback on **one computer**. Do not expose it through a port forward. Guests have no account identity or authenticated channel. Anyone on the machine with the mission and prefix can request a free seat.
 
 Build `taktvale-party` in `action` with `cargo build --locked --release --bin taktvale-party`. For the optional window, build `taktvale-3d` in `viewer` with `cargo build --locked --release --no-default-features --bin taktvale-3d`. Put the binaries on the path. No studio, editor session, display or GPU is required for the lab and server commands.

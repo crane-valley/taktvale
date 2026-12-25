@@ -1,6 +1,10 @@
 use super::*;
 use std::{env, fs, path::PathBuf};
 
+#[cfg(alder_standalone)]
+#[path = "tests/race.rs"]
+mod race;
+
 fn fresh() -> Result<Village> {
     let p = starting(&[])?;
     Ok(Village::with_terrain(simulate(&p, 0)?, 0, Mesh::default()))

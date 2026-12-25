@@ -106,6 +106,13 @@ Test independent job completion times, visual streaming, paced long runs
 and graphics contention separately. Local loopback tests cannot cover physical LAN, relay, host
 invitation or cross-machine failures.
 
+The [private room tests](online-play.md#verification) use Windows and
+a Linux guest on the same host, distinct processes and an address on
+the guest's private network. They cover direct connections and outbound
+relay pairing, including a separate dedicated installation. Repeat the
+same procedure across physical hosts and a public Internet route before
+making claims about those networks.
+
 ## Check the build boundary
 
 Use the pinned compiler on each native host. From the repository root,

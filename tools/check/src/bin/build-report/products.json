@@ -404,6 +404,24 @@
     "external": ["scene"]
   },
   {
+    "id": "kit:online-server",
+    "inputs": ["action/examples/"],
+    "needs": ["packer:playkit", "crate:action", "checks:action"]
+  },
+  {
+    "id": "kit:online",
+    "inputs": ["viewer/bellback/examples/trail.json", "action/examples/"],
+    "needs": [
+      "packer:playkit",
+      "crate:viewer/bellback",
+      "crate:viewer/alder-reach",
+      "crate:action",
+      "checks:action",
+      "checks:viewer/alder-reach",
+      "checks:viewer/bellback"
+    ]
+  },
+  {
     "id": "kit:alder-reach",
     "inputs": ["viewer/cameras/", "action/examples/"],
     "needs": ["packer:playkit", "crate:viewer/alder-reach", "crate:action", "checks:viewer/alder-reach"],
