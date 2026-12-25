@@ -13,8 +13,9 @@ This document sets migration and acceptance requirements. The current
 commands and formats remain supported. Start with the [Cargo dependency check](#build-inputs-and-dependents).
 Use the [offline build report](build-evidence.md) for observed inputs,
 distribution checks and compatibility experiments. The [product comparison](product-boundaries.md)
-covers bounded reads, two dedicated checks and the shared view. Next
-qualify one edit, recovery and undo procedure on both projects.
+covers bounded reads, two dedicated checks and the shared view. Use the
+[project workflow](project-workflow.md) to repeat a change through
+replay, recovery, package verification and undo on both projects.
 
 ## Build inputs and dependents
 
@@ -193,11 +194,13 @@ A matching selection after a lost reply cannot identify the caller.
    encounter and expedition readers. Compare both players' state and images.
    Use [Fir Creek](forest-timing.md) for fixed-route streaming and rendering
    comparisons. Keep capped display, queued work and synchronous timings separate.
-4. Run the same script on the two projects. Change a camera and an admitted
-   rule input separately. Check the first affected event, dependent products,
-   common bytes and display-only invalidations. Restore across a stage change
-   or delivery, build clean kits and repeat after undo. Undo selects an older
-   project revision without rewinding a live world.
+4. Run [the two projects](project-workflow.md#run-the-comparison) with
+   `workflow kits` on Windows x64. Repeat the portable checks on Linux.
+   Change a camera and an admitted rule input separately. Check the first
+   affected event, dependent products, common bytes and display changes.
+   Restore across a stage change or delivery, build clean kits and repeat
+   after undo. Undo selects an older project revision without rewinding
+   a live world.
 5. Record engine files edited, artifacts invalidated, bytes recooked, build
    and startup cost, peak memory, time to the first correct diagnosis and
    time to replay. Require zero engine edits for supported data changes,

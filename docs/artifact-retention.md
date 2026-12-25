@@ -23,6 +23,7 @@ to relocate the managed outputs. Neither the old `check-target` and
 | `bash tools/check.sh quick`, locks, worker and proof commands | `check` | |
 | `bash tools/viewer.sh WORKER` | `viewer` | |
 | `bash tools/check.sh build-report ...` | `report` | |
+| [`bash tools/check.sh workflow portable NEW_DIRECTORY`](project-workflow.md) | `workflow` | |
 | `bash tools/check.sh package [--clean UBUNTU_BASE]` | `action` | `action` |
 | `bash tools/check.sh playkit CRATE [OPTIONS]` | `playkit` | `playkit` |
 
@@ -40,6 +41,10 @@ cargo build --locked --manifest-path tools/check/Cargo.toml --bin artifacts --ta
 $Artifacts = Join-Path $ToolTarget 'debug/artifacts.exe'
 ```
 
+The Windows [workflow kit pass](project-workflow.md#run-the-comparison)
+uses the `workflow` Cargo group plus the `playkit` Cargo and stage groups.
+Keep its evidence directory outside those groups.
+
 For example, to build and check the action package and inspect its stage,
 run the following commands after setup.
 
@@ -49,7 +54,8 @@ run the following commands after setup.
 ```
 
 The native form is `artifacts project ROOT CHECKOUT TASK [ARG...]`.
-Use `package`, `playkit` or `build-report` on either host. Paths in arguments
+Use `package`, `playkit`, `workflow portable` or `build-report` on either host.
+Paths in arguments
 are relative to the calling directory. Use the Linux scripts for the
 pinned proof environment, build lock and viewer runtime. `quick` holds one
 generation through format, lint and test. `locks --frozen` also freezes

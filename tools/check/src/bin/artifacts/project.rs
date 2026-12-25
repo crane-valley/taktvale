@@ -9,7 +9,7 @@ struct Recipe {
     after_output: Option<Vec<OsString>>,
 }
 
-fn recipe(project: &Path, task: &str, args: &[OsString]) -> Result<Recipe> {
+fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<Recipe> {
     let cargo = |dir: &str, verb: &str, flags: &[&str]| {
         let mut cmd = child_command(&env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         cmd.arg(verb)
@@ -85,6 +85,21 @@ fn recipe(project: &Path, task: &str, args: &[OsString]) -> Result<Recipe> {
             }
             single("viewer", cmd, args)
         }
+        ("workflow", [mode, output]) if mode == "portable" || mode == "kits" => {
+            taktvale_check::workflow_paths(project, root, Path::new(output))?;
+            single(
+                "workflow",
+                cargo(check, "run", &["--frozen", "--bin", "project-workflow"]),
+                &[
+                    mode.clone(),
+                    output.clone(),
+                    project.into(),
+                    env::current_exe()?.into_os_string(),
+                    root.into(),
+                ],
+            )
+        }
+        ("workflow", _) => bail!("Expected workflow portable|kits NEW_DIRECTORY"),
         ("build-report", _) => single(
             "report",
             cargo(check, "run", &["--frozen", "--bin", "build-report"]),
@@ -170,7 +185,7 @@ pub(super) fn run(
     args: &[OsString],
 ) -> Result<ExitStatus> {
     let project = std::path::absolute(checkout)?;
-    let mut recipe = recipe(&project, task, args)?;
+    let mut recipe = recipe(root, &project, task, args)?;
     let requested = setting("TAKTVALE_BUILD_KEY")?;
     let name = match setting("TAKTVALE_BUILD_LANE")? {
         Some(lane) => format!("{}-{lane}", recipe.group),
