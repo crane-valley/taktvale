@@ -338,3 +338,77 @@ fn a_network_window_obeys_its_assigned_seat_and_displays_remote_work() -> Result
     assert_eq!(store.camp().players()[0].pack[0], 1);
     Ok(())
 }
+
+#[cfg(alder_standalone)]
+#[test]
+fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Result<()> {
+    use Key::*;
+    let mut g = fresh()?;
+    g.controls.keys.insert(KeyW);
+    let before = g.world.digest();
+    for key in [
+        F4, ArrowDown, ArrowDown, ArrowDown, ArrowDown, ArrowDown, ArrowDown, Enter, KeyI, Escape,
+    ] {
+        assert_eq!(g.translate(key, true), None);
+        assert!(g.controls.keys.is_empty());
+    }
+    assert_eq!(before, g.world.digest());
+    assert_eq!(g.translate(KeyI, true), Some(KeyE));
+    assert_eq!(g.translate(KeyE, true), Some(KeyI));
+    assert_eq!(g.translate(F4, true), None);
+    assert_eq!(g.translate(F4, false), None);
+    assert_eq!(g.translate(F4, true), None);
+    assert_eq!(g.translate(KeyW, true), Some(KeyW));
+    g.controls.keys.insert(KeyW);
+    assert_eq!(g.translate(F4, false), None);
+    assert!(g.controls.keys.remove(&KeyW));
+    choose(&mut g, 100)?;
+    g.record = Some(starting(&[])?);
+    let command = g.translate(KeyI, true).unwrap();
+    g.button(command)?;
+    assert_eq!(g.count, 2);
+    let plan = g.record.as_ref().unwrap();
+    assert!(matches!(plan.inputs.as_slice(),
+        [Input::Issue(r),Input::Ack(k)] if r.task==Task::Gather(100) && *k==r.id));
+    assert_eq!(simulate(plan, 2)?, g.world);
+    assert_ne!(g.world.digest(), before);
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires hardware D3D12"]
+fn player_settings_readback() -> Result<()> {
+    use Key::*;
+    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    let state = g.world.digest();
+    let size = [1280, 720];
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let lens = g.lens(16. / 9.);
+    let world = g.frame(Mode::Colour, lens, false, false, |f| gpu.pixels(f))?;
+    let depth = g.frame(Mode::Depth, lens, false, false, |f| gpu.pixels(f))?;
+    for view in [&world, &depth] {
+        let mut levels = [false; 256];
+        for pixel in view.as_chunks::<4>().0 {
+            levels[usize::from(pixel[1])] = true;
+        }
+        assert!(levels.iter().filter(|&&used| used).count() > 32);
+    }
+    let plain = g.frame(Mode::Colour, lens, true, true, |f| gpu.pixels(f))?;
+    for key in [F4, ArrowLeft, ArrowUp, Enter, KeyI] {
+        assert!(g.translate(key, true).is_none());
+    }
+    g.hide = true;
+    let pixels = g.frame(Mode::Colour, lens, true, true, |f| gpu.pixels(f))?;
+    assert_eq!(
+        pixels,
+        g.frame(Mode::Colour, lens, true, false, |f| gpu.pixels(f))?
+    );
+    gpu.finish()?;
+    assert!(pixels.iter().zip(plain).filter(|(a, b)| **a != *b).count() > 100_000);
+    if let Some(dir) = env::var_os("TAKTVALE_SETTINGS_IMAGES") {
+        crate::capture::png_at(&PathBuf::from(dir).join("alder.png"), &pixels, size)?;
+    }
+    assert_eq!(state, g.world.digest());
+    Ok(())
+}

@@ -1,4 +1,7 @@
-//! Windows process limits shared by the native and reference renderers.
+//! Windows host services. Dedicated servers do not depend on this crate.
+
+#[cfg(all(windows, feature = "sound"))]
+pub mod sound;
 
 #[cfg(any(test, windows))]
 fn process_budget(estimate: usize, mask: usize) -> usize {

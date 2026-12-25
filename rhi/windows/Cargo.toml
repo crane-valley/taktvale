@@ -5,6 +5,9 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[features]
+sound = ["windows/Win32_Media_Audio_XAudio2", "windows/Win32_System_Com", "windows/implement"]
+
 [lib]
 path = "src/lib.rs"
 

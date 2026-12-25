@@ -18,6 +18,9 @@ mod motion;
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
 mod party;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/player_services.rs"]
+mod player_services;
 mod project;
 mod road;
 mod scene;
@@ -137,6 +140,19 @@ impl Session {
         })
     }
 
+    fn followed_seat(&self, playback: &Playback, camera: Camera) -> usize {
+        match camera.subject {
+            Some(a)
+                if a.site.is_none()
+                    || playback.trip.game().state().stage
+                        != taktvale_action::frontier::Stage::Encounter =>
+            {
+                a.slot as usize
+            }
+            _ => self.scene.seat,
+        }
+    }
+
     fn prepare(&self, playback: &Playback, camera: Camera, size: [u32; 2]) -> Result<Image> {
         self.build(playback, camera, size, Mode::Colour, self.scene.indicators)
     }
@@ -162,16 +178,7 @@ impl Session {
         fixed: Option<Lens>,
     ) -> Result<Image> {
         let hunt = playback.trip.game().hunt();
-        let seat = match camera.subject {
-            Some(a)
-                if a.site.is_none()
-                    || playback.trip.game().state().stage
-                        != taktvale_action::frontier::Stage::Encounter =>
-            {
-                a.slot as usize
-            }
-            _ => self.scene.seat,
-        };
+        let seat = self.followed_seat(playback, camera);
         let trip = self
             .scene
             .expedition

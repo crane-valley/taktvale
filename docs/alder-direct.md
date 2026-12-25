@@ -5,6 +5,9 @@ Turn a [settlement brief](settlement-authoring.md) into a playable village and a
 Use the [startup probe](stage-startup.md) to compare the opening view
 and device wait for a local settlement plan.
 
+In a visible game, press **F4** for [key bindings and sound](player-services.md).
+The village keeps running while the panel is open.
+
 ## Run Hearthstead
 
 Use the [pinned Rust toolchain](development.md) and set `TAKTVALE_DXC` to the x64 Windows SDK compiler [at build time](bellback-stage.md). From the repository root in PowerShell, with a fresh output directory name, run the following commands.

@@ -211,7 +211,11 @@ A matching selection after a lost reply cannot identify the caller.
    independent CLI users on Windows and reproduction on both hosts.
    Repeat affected tasks when the tools or rules change.
 
+6. Play both installed games with [the shared control and sound services](player-services.md).
+   Change a binding, leave the panel and verify the same logical action.
+   Monitor a real device, check silent operation and reopen the saved
+   profile. Keep local settings outside the recorded world.
+
 Defer a universal save format, wholesale entity system migration, dynamic
-plugins and a mandatory editor. Evaluate shared input binding, UI, sound
-and animation services against the same projects when two callers and a
-measurable benefit justify extraction.
+plugins and a mandatory editor. Evaluate animation services against the
+same projects when two callers and a measurable benefit justify extraction.
