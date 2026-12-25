@@ -193,6 +193,9 @@ GPU. Product lengths count bytes emitted for verification. The changed
 file sets describe invalidations. The runner deliberately regenerates
 unchanged data to check it.
 
-This exercise covers local process loss and installation. Power loss,
-live server migration, visual image quality and the [independent agent
-trials](roadmap.md#how-to-evaluate-usability) remain separate checks.
+The [independent trials](agent-trials/projects/README.md) use this run
+as a control. The [audit command](agent-trials/projects/reproduce.md#check-a-closed-attempt)
+replays submitted inputs and recovers a fresh copy of each interrupted
+world. Review the journal, decisions and archive members separately.
+Power loss, live server migration and visual image quality remain
+separate checks.
