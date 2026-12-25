@@ -159,9 +159,12 @@ fn a_lost_administration_host_does_not_prevent_live_withdrawal_or_replacement() 
     };
     run_admin(&mut checkpoint(&revoked), false);
     assert!(!group.fleet.dir.join("next-seed").exists());
-    // A publisher majority can still confirm the last decision.
+    // The successful withdrawal survives a prolonged outage. Two live
+    // publishers cannot keep confirming it without two managers.
     for host in &mut hosts {
-        confirmed(host, &revoked, &[2, 3]);
+        let timed_out = wait(host, |v| v["state"] == "no_quorum" && v["fresh"] == false);
+        assert_eq!(timed_out["revision"], revoked["revision"]);
+        assert_eq!(timed_out["digest"], revoked["digest"]);
     }
     let mut first = manager(&group, up, 1);
     wait(&mut first, |s| s["digest"] == revoked["digest"]);
@@ -205,6 +208,142 @@ fn a_lost_administration_host_does_not_prevent_live_withdrawal_or_replacement() 
     }
     for service in [standby, other, last, first, second, third] {
         stop(service);
+    }
+}
+
+#[test]
+fn managed_publishers_start_without_authority_even_with_matching_durable_snapshots() {
+    let (group, _peers, _clients) = setup();
+    let seed = managed(&group);
+    let (down, publishers) = publish_all(&group);
+    let mut host = service(&group, down, 1, false);
+    let initial = wait(&mut host, |v| v["polls"] != 0);
+    assert_eq!(initial["fresh"], false, "{initial}");
+    assert_eq!(initial["state"], "no_quorum");
+    let (up, _managers) = start(&group);
+    let bridge = bridge(&group, up, down, 1);
+    confirmed(&mut host, &seed, &[1, 2, 3]);
+    drop((host, bridge, publishers));
+}
+
+#[test]
+fn an_isolated_publication_group_expires_then_catches_up_without_restarting_the_game() {
+    let (mut group, peers, clients) = setup();
+    let seed = managed(&group);
+    let (up, _managers) = start(&group);
+    let (down, mut publishers) = publish_all(&group);
+    let sender = bridge(&group, up, down, 1);
+    let mut host = service(&group, down, 1, false);
+    confirmed(&mut host, &seed, &[1, 2, 3]);
+    start_regions_on(&mut group, peers, clients, [1; 3]);
+    let (mut admin, ready) = client(&group, "steward", 1);
+    let original = &ready["local"]["head"];
+    let save = group.fleet.export(0);
+
+    // Leave all three publishers, the follower and the game running.
+    // They cannot see the withdrawal, even though all three managers agree.
+    stop(sender);
+    let mut command = proposed(&group, up, 1, &seed, &["c", "revoke"]);
+    let revoked = run_admin(&mut command, true);
+    let expired = wait(&mut host, |v| {
+        v["fresh"] == false && v["state"] == "no_quorum"
+    });
+    assert_eq!(expired["digest"], seed["digest"]);
+    assert_eq!(expired["agreed_by"], json!([]));
+    for publisher in &mut publishers {
+        let local = wait(publisher, |v| v["authority_fresh"] == false);
+        assert_eq!(local["available"], false);
+        assert_eq!(local["reported_current"], json!([]));
+    }
+    for i in 0..3 {
+        let local = group.fleet.observe(i, |s| s["monitor"].is_null());
+        assert_eq!(local["voter_trust"]["loaded"], false);
+        assert_eq!(local["head"], *original);
+        assert_eq!(group.fleet.export(i), save);
+    }
+    assert_eq!(
+        group.fleet.server(0).run(&json!({"op":"sync"}))["ok"],
+        false
+    );
+
+    let _restored = bridge(&group, up, down, 2);
+    confirmed(&mut host, &revoked, &[1, 2, 3]);
+    group
+        .fleet
+        .observe(0, |s| s["monitor"]["matched"] == json!(["b"]));
+    let current = admin.run(&json!({"op":"status"}));
+    assert_eq!(current["local"]["head"], *original, "{current}");
+    assert_eq!(
+        current["local"]["voter_trust"]["revision"],
+        revoked["revision"]
+    );
+    assert_eq!(
+        group.fleet.server(2).run(&json!({"op":"sync"}))["ok"],
+        false
+    );
+    let grant = admin.run(&assign(original, [player(0), idle(), idle(), idle()]));
+    assert_eq!(grant["applied"], true, "{grant}");
+    let (mut player, _) = client(&group, "player-1", 1);
+    let turn = player.run(&input(&grant["head"], 0, 4));
+    assert_eq!(turn["applied"], true, "{turn}");
+    let duplicate = player.run(&input(&grant["head"], 0, 4));
+    assert_eq!(duplicate["outcome"], "duplicate", "{duplicate}");
+    assert_eq!(duplicate["head"], turn["head"]);
+    let mut expected = mission(false);
+    expected.step([Input::unpack(4).unwrap(); 4]).unwrap();
+    assert_eq!(group.fleet.export(0), expected.save().unwrap());
+    assert_eq!(group.fleet.export(1), expected.save().unwrap());
+    assert_eq!(group.fleet.export(2), save);
+}
+
+#[test]
+fn a_crashed_voter_waits_for_its_follower_then_rejoins_under_the_same_watch() {
+    let (mut group, peers, clients) = setup();
+    let seed = managed(&group);
+    let (up, _managers) = start(&group);
+    let (down, _publishers) = publish_all(&group);
+    let _sender = bridge(&group, up, down, 1);
+    let mut first = service(&group, down, 1, false);
+    let mut second = service(&group, down, 2, false);
+    confirmed(&mut first, &seed, &[1, 2, 3]);
+    confirmed(&mut second, &seed, &[1, 2, 3]);
+    run_regions(&mut group, peers, clients, [1, 2, 2], Some(16_000));
+    let (mut admin, ready) = client(&group, "steward", 2);
+
+    // A first loses its follower, then fails to persist a promise. By
+    // the first restart its last confirmation has necessarily expired.
+    stop(first);
+    let blocker = group.fleet.dir.join("a/staging.tmp");
+    fs::create_dir(&blocker).unwrap();
+    admin.send(&assign(
+        &ready["local"]["head"],
+        [player(0), idle(), idle(), idle()],
+    ));
+    let watch = group.watch.as_mut().unwrap();
+    watch.wait("backoff", 1);
+    fs::remove_dir(blocker).unwrap();
+    let moved = admin.read();
+    assert_eq!(moved["applied"], true, "{moved}");
+    assert_eq!(moved["route"]["member"], "b");
+    let pending = watch.wait("waiting_for_trust", 1);
+    assert_eq!(pending["attempt"], 1);
+    assert!(pending.get("pid").is_none());
+    assert!(TcpStream::connect(("127.0.0.1", group.ports[0])).is_err());
+
+    let mut first = service(&group, down, 1, false);
+    confirmed(&mut first, &seed, &[1, 2, 3]);
+    let watch = group.watch.as_mut().unwrap();
+    let end = Instant::now() + Duration::from_secs(22);
+    loop {
+        let observed = &watch.wait("running", 2)["observed"];
+        if observed["rejoin"]["state"] == "matched" {
+            assert_eq!(observed["rejoin"]["remaining"], 0);
+            assert_eq!(observed["head"], moved["head"]);
+            assert_eq!(observed["owner"], "b");
+            break;
+        }
+        assert!(Instant::now() < end, "{observed}");
+        thread::sleep(Duration::from_millis(100));
     }
 }
 

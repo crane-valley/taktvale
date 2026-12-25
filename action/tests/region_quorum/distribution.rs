@@ -101,27 +101,42 @@ fn start_regions_on(
     clients: [TcpListener; 3],
     hosts: [u8; 3],
 ) {
+    run_regions(group, peers, clients, hosts, None);
+}
+
+fn run_regions(
+    group: &mut Group,
+    peers: [TcpListener; 3],
+    clients: [TcpListener; 3],
+    hosts: [u8; 3],
+    restart_owner_ms: Option<u64>,
+) {
     for (i, (peer, client)) in peers.into_iter().zip(clients).enumerate() {
         let label = IDS[i];
         let mirror = format!("feed/mirror-{}", hosts[i]);
         let mut command = group.fleet.party();
+        let restart = restart_owner_ms.filter(|_| i == 0);
+        let mode = if restart.is_some() { "watch" } else { "serve" };
         command
-            .args(["serve", label, label, GROUP])
-            .args(group.fleet.ports.map(|p| p.to_string()))
-            .args([
-                "--auto-failover",
-                "--client-port",
-                &group.ports[i].to_string(),
-                &group.cluster,
-                "--tls",
-                &format!("identities/{label}"),
-                "--voters",
-                &mirror,
-            ]);
+            .args([mode, label, label, GROUP])
+            .args(group.fleet.ports.map(|p| p.to_string()));
+        if restart.is_none() {
+            command.args(["--auto-failover", "--client-port"]);
+        }
+        command.arg(group.ports[i].to_string()).arg(&group.cluster);
+        if let Some(ms) = restart {
+            command.arg("--restart-ms").arg(ms.to_string());
+        }
+        command.args(["--tls", &format!("identities/{label}"), "--voters", &mirror]);
         drop((peer, client));
         let (voter, ready) = launch(&mut command);
-        assert_eq!(ready["local"]["voter_trust"]["loaded"], true);
-        group.fleet.servers[i] = Some(voter);
+        if restart.is_some() {
+            assert_eq!(ready["voter"]["observed"]["voter_trust"]["loaded"], true);
+            group.watch = Some(Watch(voter));
+        } else {
+            assert_eq!(ready["local"]["voter_trust"]["loaded"], true);
+            group.fleet.servers[i] = Some(voter);
+        }
     }
 }
 

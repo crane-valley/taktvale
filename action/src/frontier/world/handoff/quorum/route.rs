@@ -138,7 +138,7 @@ impl Network {
         };
         let reply = match frame.body {
             Call::Locate => {
-                let confirmed = !self.transport.players() || self.confirm_grants(&head);
+                let confirmed = !self.transport.players() || self.confirm_head(&head);
                 let r = self.local()?;
                 if !confirmed
                     || (self.transport.players() && (r.pending() || r.active.head != head))
@@ -168,14 +168,13 @@ impl Network {
         if !request.permitted(peer) {
             return Ok(Answer::Rejected("access_denied".into()));
         }
-        if self.transport.players() && !self.confirm_grants(at) {
+        // Discovery may have preceded a partition. Fence even a direct
+        // controller export or a retry receipt at the execution endpoint.
+        if !self.confirm_head(at) {
             return Ok(Answer::Retry);
         }
         let r = self.local()?;
-        if r.active.owner != self.me
-            || r.active.head != at
-            || (self.transport.players() && r.pending())
-        {
+        if r.active.owner != self.me || r.active.head != at || r.pending() {
             return Ok(Answer::Retry);
         }
         let Some((head, change)) = request.proposal() else {

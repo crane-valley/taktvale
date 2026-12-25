@@ -1,7 +1,7 @@
 //! Timing only nominates a proposer. The confirmed prefix and the usual
 //! two durable votes still decide every transfer and every game input.
 use super::{
-    Member, Result, invalid, network::Network, replica::Replica, service::Plan,
+    MAX_SLOTS, Member, Result, digest, invalid, network::Network, replica::Replica, service::Plan,
     transport::Transport,
 };
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,12 @@ pub(super) struct Pulse {
     accepted: bool,
     reverse: bool,
     missing: bool,
+}
+
+impl Pulse {
+    pub(super) fn valid(&self) -> bool {
+        self.slots <= MAX_SLOTS && digest(&self.head)
+    }
 }
 
 #[cfg(test)]
@@ -67,6 +73,7 @@ pub(super) struct Watch {
     matched: Vec<Member>,
     misses: u8,
     pending: bool,
+    seen_slots: usize,
 }
 
 impl Watch {
@@ -172,7 +179,7 @@ impl Network {
                 .is_some_and(|w| w.missing(&replica.active.head, Instant::now())))
     }
 
-    pub(super) fn confirm_grants(&self, head: &str) -> bool {
+    pub(super) fn confirm_head(&self, head: &str) -> bool {
         self.me.peers().into_iter().any(|peer| {
             self.probe(peer)
                 .is_some_and(|pulse| pulse.head == head && !pulse.accepted)
@@ -192,7 +199,22 @@ impl Network {
         }
         if let Some(watch) = self.observation()? {
             let now = Instant::now();
-            status["monitor"] = if watch.fresh(now) && watch.head == replica.active.head {
+            let observed = watch.fresh(now) && watch.head == replica.active.head;
+            let target = watch.seen_slots.max(replica.len());
+            let state = if status["voter_trust"]["loaded"] == false {
+                "trust_unavailable"
+            } else if target > replica.len() {
+                "catching_up"
+            } else if !observed {
+                "observing"
+            } else if watch.matched.is_empty() {
+                "isolated"
+            } else {
+                "matched"
+            };
+            status["rejoin"] = json!({"state":state, "observed_slots":target,
+                "remaining":target-replica.len()});
+            status["monitor"] = if observed {
                 json!({"matched":watch.matched, "owner_misses":watch.misses,
                        "suspect":watch.missing(&replica.active.head, now),
                        "recovering":matches!(watch.recovery, Recovery::Waiting(_))})
@@ -211,8 +233,14 @@ impl Network {
         if sources[1].0 <= slots {
             return Ok(false);
         }
+        if let Some(mut watch) = self.observation()? {
+            // Retain the largest advertised prefix across interrupted
+            // transfers. This is a diagnostic, never a vote.
+            watch.seen_slots = watch.seen_slots.max(sources[1].0);
+            watch.sampled = None;
+        }
         for (length, member) in sources.into_iter().rev() {
-            if length > slots && self.pull(member).is_ok() {
+            if length > slots && self.pull_page(member, Some(length)).is_ok() {
                 return Ok(true);
             }
         }
@@ -227,6 +255,7 @@ impl Network {
             if let Some(mut watch) = self.observation()? {
                 *watch = Watch {
                     recovery: Recovery::Paused,
+                    seen_slots: watch.seen_slots,
                     ..Watch::default()
                 };
             }

@@ -35,6 +35,8 @@ struct Confirmation {
     binding: Binding,
     digest: String,
     observed_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    continuous_from_ms: Option<u64>,
 }
 
 pub(super) fn now() -> Result<u64> {
@@ -50,17 +52,20 @@ fn recent(observed: u64, at: u64) -> bool {
 }
 
 impl Confirmation {
-    fn checked(raw: &[u8], binding: &Binding, digest: &str) -> Result<u64> {
+    fn checked(raw: &[u8], binding: &Binding, digest: &str) -> Result<Self> {
         let (proof, _): (Confirmation, String) =
             serde_json::from_slice(raw).map_err(|_| invalid("voter_trust_unconfirmed"))?;
         if proof.binding != *binding
             || proof.digest != digest
+            || proof
+                .continuous_from_ms
+                .is_some_and(|first| first > proof.observed_ms)
             || proof.encode()? != raw
             || !recent(proof.observed_ms, now()?)
         {
             return Err(invalid("voter_trust_unconfirmed"));
         }
-        Ok(proof.observed_ms)
+        Ok(proof)
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -75,13 +80,13 @@ pub(in super::super) fn require_confirmation(
     path: &Path,
     trust: &Manifest,
     digest: &str,
-) -> Result<()> {
+) -> Result<Option<u64>> {
     if let Some(binding) = &trust.mirror {
         let raw = publication::read(&path.with_file_name(LEASE), 512)
             .map_err(|_| invalid("voter_trust_unconfirmed"))?;
-        Confirmation::checked(&raw, binding, digest)?;
+        return Ok(Confirmation::checked(&raw, binding, digest)?.continuous_from_ms);
     }
-    Ok(())
+    Ok(None)
 }
 
 impl Manifest {
@@ -198,6 +203,7 @@ pub(super) fn enroll(dir: &Path, base: &Manifest, feed: &Feed, host: usize) -> R
 pub(super) struct Mirror {
     store: Files,
     pub(super) binding: Binding,
+    managed: bool,
     trust: Manifest,
     pub position: Position,
 }
@@ -219,6 +225,7 @@ impl Mirror {
         Ok(Self {
             store,
             binding,
+            managed: feed.managed(),
             trust,
             position,
         })
@@ -231,9 +238,11 @@ impl Mirror {
         Ok(())
     }
 
-    fn confirmed(&self) -> Option<u64> {
+    fn confirmed(&self) -> Option<Confirmation> {
         let raw = self.store.read(LEASE, 512).ok()?;
-        Confirmation::checked(&raw, &self.binding, &self.position.digest).ok()
+        Confirmation::checked(&raw, &self.binding, &self.position.digest)
+            .ok()
+            .filter(|proof| proof.continuous_from_ms.is_some() == self.managed)
     }
 
     fn unchanged(&self) -> Result<bool> {
@@ -265,14 +274,28 @@ impl Mirror {
             }
             result?;
         }
-        if self
-            .confirmed()
-            .is_none_or(|old| observed.saturating_sub(old) >= MAX_AGE_MS / 3 || observed < old)
-        {
+        let prior = self.confirmed();
+        let at = now()?;
+        if prior.as_ref().is_none_or(|old| {
+            // A small advance matters near expiry. Repeated relays of
+            // the same observation must not move the proof backwards.
+            let last = old.observed_ms;
+            observed.saturating_sub(last) >= MAX_AGE_MS / 3
+                || (!self.managed && observed < last)
+                || (self.managed
+                    && observed > last
+                    && at.saturating_sub(last) >= 2 * MAX_AGE_MS / 3)
+        }) {
+            // A renewal may keep a connection, but a gap fences it even
+            // when the next confirmed policy has exactly the same bytes.
+            let continuous_from_ms = self
+                .managed
+                .then(|| prior.and_then(|p| p.continuous_from_ms).unwrap_or(observed));
             let proof = Confirmation {
                 binding: self.binding.clone(),
                 digest: self.position.digest.clone(),
                 observed_ms: observed,
+                continuous_from_ms,
             };
             self.store.publish(LEASE, &proof.encode()?)?;
         }

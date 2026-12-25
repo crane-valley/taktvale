@@ -337,7 +337,7 @@ impl Replica {
         self.record.log.len()
     }
 
-    pub fn suffix(&self, at: usize, head: &str) -> Result<Vec<Chosen>> {
+    pub fn suffix(&self, at: usize, head: &str) -> Result<&[Chosen]> {
         if at > self.len() {
             return Err(invalid("behind"));
         }
@@ -349,7 +349,7 @@ impl Replica {
         if parent != head {
             return Err(invalid("different_prefix"));
         }
-        Ok(self.record.log[at..].to_vec())
+        Ok(&self.record.log[at..])
     }
 
     fn history(&self, head: &str) -> Result<&[Chosen]> {

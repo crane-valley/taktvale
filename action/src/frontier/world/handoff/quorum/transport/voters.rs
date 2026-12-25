@@ -275,6 +275,7 @@ pub(super) struct Epoch {
     path: PathBuf,
     data: Vec<u8>,
     digest: String,
+    continuous_from_ms: Option<u64>,
     pub trust: Manifest,
 }
 
@@ -283,12 +284,13 @@ impl Epoch {
         let data = publication::read(&path, LIMIT)?;
         let trust = Manifest::parse(&data)?;
         let digest = trust.source_digest()?;
-        require_confirmation(&path, &trust, &digest)?;
+        let continuous_from_ms = require_confirmation(&path, &trust, &digest)?;
         Ok(Self {
             trust,
             path,
             data,
             digest,
+            continuous_from_ms,
         })
     }
 
@@ -296,8 +298,7 @@ impl Epoch {
         if publication::read(&self.path, LIMIT)? != self.data {
             return Ok(false);
         }
-        require_confirmation(&self.path, &self.trust, &self.digest)?;
-        Ok(true)
+        Ok(require_confirmation(&self.path, &self.trust, &self.digest)? == self.continuous_from_ms)
     }
 }
 
@@ -383,7 +384,7 @@ impl Managed {
             if next.trust.cluster != self.cluster
                 || next.trust.anchor != self.anchor
                 || next.trust.mirror != old.mirror
-                || next.trust.revision <= old.revision
+                || (next.data != cache.epoch.data && next.trust.revision <= old.revision)
                 || !next.trust.used.is_superset(&old.used)
             {
                 return Err(invalid("stale_voter_trust"));

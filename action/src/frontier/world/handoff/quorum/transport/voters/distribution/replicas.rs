@@ -1,6 +1,7 @@
 //! The operator replicates one sequence of public voter policies. A publisher
 //! acknowledges a new position only after its own directory is durable.
 use super::super::super::super::checksum;
+use super::freshness::{Age, Timed};
 use super::{
     Caller, Client, Feed, Manifest, POLL, Position, RESPONSE, Result, Source, connect, invalid,
     periodic, query_all, validate_routes,
@@ -100,6 +101,25 @@ pub(super) enum Receipt {
 }
 
 impl Source {
+    pub(super) fn store_confirmation(
+        &mut self,
+        received: Age,
+        update: Timed<Update>,
+    ) -> Result<Receipt> {
+        let observation = received.including(update.age_ms);
+        observation.ms()?;
+        let receipt = self.store_update(update.value)?;
+        let age = observation.ms()?;
+        if self
+            .observation
+            .and_then(|old| old.ms().ok())
+            .is_none_or(|old| age < old)
+        {
+            self.observation = Some(observation);
+        }
+        Ok(receipt)
+    }
+
     pub(super) fn store_update(&mut self, update: Update) -> Result<Receipt> {
         self.refresh()?;
         let super::Origin::Replica(store) = &mut self.origin else {
@@ -121,6 +141,7 @@ impl Source {
             }
             self.trust.check_next(&next)?;
             self.reports.fill(None);
+            self.observation = None;
             store.replace(&next)?;
             self.trust = next;
             self.position = update.at;
@@ -166,7 +187,7 @@ struct Forwarder {
 }
 
 impl Forwarder {
-    fn send(&self, index: usize, end: Instant) -> Result<Delivery> {
+    fn send(&self, index: usize, end: Instant, observation: Age) -> Result<Delivery> {
         let mut channel = connect(&self.client, self.ports[index], index, end)?;
         let (policy, position) = self
             .source
@@ -182,7 +203,20 @@ impl Forwarder {
             at: position.clone(),
             snapshot,
         };
-        channel.request(&update, RESPONSE, end)?;
+        if self.client.feed.managed() {
+            // Sample after the TLS handshake. The publisher's receive
+            // timer already covers the remaining trip and queueing.
+            channel.request(
+                &Timed {
+                    age_ms: observation.ms()?,
+                    value: update,
+                },
+                RESPONSE,
+                end,
+            )?;
+        } else {
+            channel.request(&update, RESPONSE, end)?;
+        }
         Ok(match channel.read(POLL)? {
             Receipt::Stored(at) if &at == position => Delivery::Stored,
             Receipt::Stored(_) => Delivery::Failed,
@@ -193,6 +227,7 @@ impl Forwarder {
     fn poll(&mut self) -> &'static str {
         self.polls += 1;
         let previous = self.source.current().map(|(_, p)| p.clone());
+        let observation = Age::start();
         let error = match &mut self.source {
             Upstream::Local(s) => s.refresh().err().map(|_| "source_error"),
             Upstream::Managed(s) => s.refresh().err().map(|_| "authority_unavailable"),
@@ -204,7 +239,8 @@ impl Forwarder {
         if previous.as_ref() != self.source.current().map(|(_, p)| p) {
             self.deliveries.fill(Delivery::Idle);
         }
-        self.deliveries = query_all(|index, end| self.send(index, end).unwrap_or_default());
+        self.deliveries =
+            query_all(|index, end| self.send(index, end, observation).unwrap_or_default());
         match self
             .deliveries
             .iter()
