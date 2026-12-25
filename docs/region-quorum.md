@@ -257,7 +257,13 @@ as in [Raft](https://raft.github.io/raft.pdf) or an integration such as
 merits comparison for continuous traffic and changing membership. The
 small fixed group keeps existing Rust dependencies and the replay oracle,
 at the cost of owning the voting logic and its failure tests. No speed
-advantage or formal proof is claimed.
+advantage is claimed.
+
+The [Rattle agreement proof](region-consensus.md) covers arbitrary
+finite histories in this fixed group under explicit assumptions about
+durable promises, proposal identity and learning. It proves agreement,
+proposal provenance and consistency of learned prefixes. Separate
+Rust tests compare ballot ordering, vote eligibility and recovery.
 
 ## Verify
 

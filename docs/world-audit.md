@@ -55,6 +55,9 @@ through a separate quorum. A returning manager recovers missed decisions
 without rolling back the game. [Partition recovery](region-partitions.md)
 expires old managed approvals even when publishers remain reachable.
 Regional voters resume from their last verified page after a second cut.
+[Regional agreement](region-consensus.md) proves that the fixed-group
+voting model preserves decisions and the common prefix of learned logs.
+The storage and network implementations still need separate verification.
 Changes to the voter set and operation across separate machines remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five

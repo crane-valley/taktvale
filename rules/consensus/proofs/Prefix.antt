@@ -1,0 +1,26 @@
+from Rattle.consensus.specs use Same, Shared, Prefixes
+from Rattle.consensus.crate.proofs.Agreement use agree, order
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
+from native.Nat use eq-or-lt_of_le
+from std.Path use ◌∙◌, sym, subst, ◌≡◌
+from std.Logic use inl, inr
+
+-- At the first possible divergence both entries have the same parent.
+common : {V : Type 0} (l r : ℕ → V) (m n : ℕ) → Shared l r m n →
+    (count : ℕ) → count ≤ m → count ≤ n → Same l r count
+common l r m n source zero lm rn i below = absurd omega
+common l r m n source (suc count) lm rn i below =
+    let before = common l r m n source count omega omega in
+    elim (eq-or-lt_of_le {n = i} {m = count} omega) [
+        inl equal ↦
+            let slot = source count omega omega before in
+            let same = agree slot.0 slot.1 slot.2 slot.3 slot.4 slot.5 slot.6 slot.7 in
+            subst (λ j. l j ≡ r j) (sym equal) (slot.8 ∙ same ∙ sym slot.9) |
+        inr earlier ↦ before i earlier
+    ]
+
+pub prefixes : {V : Type 0} → Prefixes V
+prefixes l r m n source = elim (order m n) [
+    inl le ↦ inl (le, common l r m n source m omega le) |
+    inr ge ↦ inr (ge, common l r m n source n ge omega)
+]

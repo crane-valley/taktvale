@@ -45,13 +45,13 @@ case ${1:-} in
     export TAKTVALE_VIEWER_RUNTIME="$home/viewer-runtime/usr"
     set -- viewer "${2:-$home/viewer-worker}" "${@:3}"
     ;;
-  probes|contact|movement|room|combat|all)
+  probes|contact|movement|room|combat|consensus|all)
     exec 9>"$home/run.lock"
     flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
     bash "$project/tools/phase1.sh" check
     cmp "$rattle/build/stage5/rattle" "$rattle/build/rattle"
     set -- check "$1" "$project" "$rattle" "$BAZEL_JOBS"
     ;;
-  *) echo 'Usage: bash tools/check.sh quick | artifacts ... | build-report ... | workflow portable|kits NEW_DIRECTORY | package [--clean UBUNTU_BASE] | playkit CRATE [OPTIONS] | viewer [WORKER [ARGS...]] | locks [--frozen] | probes | contact | movement | room | combat | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/check.sh quick | artifacts ... | build-report ... | workflow portable|kits NEW_DIRECTORY | package [--clean UBUNTU_BASE] | playkit CRATE [OPTIONS] | viewer [WORKER [ARGS...]] | locks [--frozen] | probes | contact | movement | room | combat | consensus | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
 esac
 artifacts project "$root" "$project" "$@"
