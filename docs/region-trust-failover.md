@@ -7,7 +7,9 @@ For redundant administrative decisions as well as publication, use
 [three managers](region-trust-authority.md). All modes require
 `region-tls`, an operator-managed voter policy and a separate mirror
 on each receiving host. Groups using version 4 voter records can keep
-their records, player grants and saves.
+their records, player grants and saves. This guide covers forwarding
+from a protected directory. For the time limit on a managed feed,
+see [partition recovery](region-partitions.md).
 
 ## What survives a failure
 

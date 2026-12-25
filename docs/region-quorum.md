@@ -118,9 +118,12 @@ unchanged. No failure timer or network observation enters a checkpoint.
 
 Each member checks both configured routes in the background, including
 when there are no supervisor commands. A returning server pulls missing
-decisions and replays them before publishing its new prefix. A restart
-uses the original directory, identity, group and command. It never
-recreates the voter or automatically takes ownership back.
+decisions in pages of up to 32. It replays each full page before
+publishing that prefix. After a [long partition](region-partitions.md)
+or another interruption, the next fetch starts at the last saved
+boundary. A restart uses the original directory, identity, group and
+command. It never recreates the voter or automatically takes ownership
+back.
 
 If both followers repeatedly lose contact with the owner at the same
 head, only the next member in cyclic order attempts a claim. Its witness
@@ -137,7 +140,11 @@ for `b` and `c` from the setup above.
 & $party frontier regions serve node-a a $group 34101 34102 34103 --auto-failover
 ```
 
-* Read `{"op":"status"}`. In automatic mode `local.monitor` is null
+* Read `{"op":"status"}`. Automatic mode reports `local.rejoin.state`,
+  `observed_slots` and `remaining`. The latter counts decisions still
+  missing from the largest advertised prefix. A zero can also mean no
+  newer peer has been heard. Check `matched` and compare heads.
+  In automatic mode `local.monitor` is null
   until a fresh observation for this head is available. `matched` lists
   peers reporting the same confirmed prefix and a working return route.
   If the local voter cannot load its [managed trust](region-trust-distribution.md),

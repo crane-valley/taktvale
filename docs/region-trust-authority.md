@@ -41,11 +41,11 @@ existing mutually authenticated [TLS 1.3](https://www.rfc-editor.org/rfc/rfc9846
 transport. A manager, an operator and a bridge reader have different
 permissions. The managed distribution feed cannot silently switch to
 a local directory. Single-publisher and redundant-publisher deployments
-retain their protocols. No game vote, simulation step, world save or
-proof assumes that a manager can be reached. Existing games can keep
-using the last policy while enough publishers confirm it. A locally
-requested withdrawal is effective at a host only once that host receives
-it or can no longer use the old policy.
+retain their protocols. A managed host must have both a publisher pair
+and a management observation within [one 15-second lifetime](region-partitions.md).
+An approved withdrawal takes effect at a host once that host receives
+it or can no longer use the old policy. Clocks and management messages
+stay outside the game save, simulation and decision log.
 
 ## Enroll once
 
@@ -86,12 +86,14 @@ either enrolled forwarder to submit a valid snapshot. The forwarder
 checks the management majority. Publishers do not independently
 verify its votes.
 
-A managed feed uses the separate `taktvale-trust/3` protocol. Only its
-paired management group uses `taktvale-trust-authority/1`. A bridge
-checks the distribution ID and its reader and forwarding slot numbers.
+A managed feed uses the separate `taktvale-trust/3.1` protocol. Only its
+paired management group uses `taktvale-trust-authority/2`. To upgrade
+an existing managed group follow the [coordinated restart](region-partitions.md#upgrade-a-managed-group).
+A bridge checks the distribution ID and its reader and forwarding
+slot numbers.
 The local-directory `trust-replicate` command refuses managed feeds.
-Switching an existing deployment requires a coordinated cutover to new
-identities, mirrors and launch paths. Retire the previous distribution
+Switching from a file source to managed operation requires a coordinated
+cutover to new identities, mirrors and launch paths. Retire the previous distribution
 processes and never mix feeds. The new mode does not convert old
 replica or mirror directories in place.
 
@@ -133,8 +135,10 @@ each private pipe. Check the returned `local` values.
    `authority_unavailable`, the displayed position can be from the
    last successful read. No destination is listed as confirmed.
 3. Check the expected position on at least two publishers and on
-   **every** required follower. Require `state` equal to `current` and
-   `fresh` equal to `true` on the latter. Start the game servers,
+   **every** required follower. Require `available` and `authority_fresh`
+   on publishers and check their `authority_age_ms` against `max_age_ms`.
+   Require `state` equal to `current` and `fresh` equal to `true` on
+   followers. Start the game servers,
    watches and clients with `--tls IDENTITY_DIR --voters MIRROR_DIR`
    using their host's mirror. Keep the game voter quorum separate.
 
@@ -199,12 +203,13 @@ rejoined.
   `stale_trust_revision` as a reason to inspect and obtain a new
   decision from the operator.
 - **Two managers are unavailable.** A single manager cannot confirm a
-  read or a new write. A bridge suspends delivery. Two publishers can
-  continue confirming the last replicated policy. The host's 15-second
-  [confirmation limit](region-trust-failover.md#recover-safely)
-  bounds loss of contact with publishers, not administrative delivery
-  time. Isolate an affected identity or stop traffic if an urgent
-  withdrawal cannot reach the required hosts.
+  read or a new write. A manager with an outstanding acceptance withholds
+  its public read until a decision resolves that vote. Bridges without
+  two agreeing reads suspend delivery. Even three live publishers
+  cannot renew a policy after the last observation expires. Keep the
+  processes running. When a majority returns, verify the current
+  digest at each layer and check [automatic rejoin](region-partitions.md).
+  If a withdrawal cannot wait for expiry, isolate the affected endpoint.
 - **A manager returns.** Restart it with its own latest intact state,
   identity and routes. It can pull missed decisions or receive an
   update from an outgoing peer. A pending vote triggers a fresh
@@ -316,7 +321,8 @@ with the managed feed. Keep the enrollment directory unchanged.
    2 and 3. Retry via operator 2. Check C takes ownership at 901.
 3. At 902 stop manager 2 as well. Expect bridge 2 to suspend updates.
    The remaining manager cannot confirm an inspection or install a
-   replacement. Check both followers still see the withdrawal.
+   replacement. After expiry both followers retain the withdrawal
+   and report `fresh: false`. Confirm that play has paused.
 4. Restart manager 1. After it catches up, install B in slot 7 through
    managers 1 and 3. Repeat the earlier withdrawal and check for its
    original receipt and the newer current position. Checkpoint with
@@ -354,6 +360,10 @@ All three reported the same policy at revision 1.
 
 ### Observed results
 
+These observations used the original managed protocols before the
+[partition drill](region-partitions.md#mixed-operating-systems) introduced
+the end-to-end limit.
+
 Windows and Linux release builds with `region-tls` used 203 inputs
 and action source
 `836b1c90454f71dcea4a26df522bd2fa59fb6301967601c2c0c717943cd4a23e`.
@@ -380,6 +390,7 @@ follower. The older executable used action source
 `39584058fcc4d86d4eae758e7cfc058af1015f8a38daecb1a1821382c43c45f7`.
 The earlier forwarder refused the managed feed.
 
-The trials used independent processes and loopback relays on one
-physical machine. Physical LAN links, long partitions, disk power loss
-and faulty or malicious administrators remain outside these checks.
+The original trials used independent processes and loopback relays on
+one physical machine. [Later tests](region-partitions.md#observed-results)
+cover repeated partitions. Physical LAN links, disk power loss and faulty
+or malicious administrators remain outside these checks.

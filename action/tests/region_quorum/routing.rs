@@ -351,6 +351,7 @@ fn restart_and_cross(authenticated: bool) {
     assert_eq!(group.fleet.export(1), world.save().unwrap());
     let restarted = watch.wait("running", 2);
     assert_eq!(restarted["observed"]["transport"], expected);
+    assert!(restarted["observed"]["rejoin"]["remaining"].is_u64());
 
     // The restarted A is now the only possible witness and destination.
     group.fleet.servers[2] = None;

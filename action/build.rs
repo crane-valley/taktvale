@@ -51,6 +51,7 @@ fn main() {
         "src/frontier/world/handoff/quorum/transport/voters/distribution/authority/client.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution/authority/node.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution/authority/store.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/freshness.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution/mirror.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution/replicas.rs",
         "src/frontier/world/handoff/quorum/transport/voters/distribution/service.rs",

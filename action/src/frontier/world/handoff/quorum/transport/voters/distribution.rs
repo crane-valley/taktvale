@@ -1,5 +1,6 @@
 //! Public trust from one local directory or a replicated administrative group.
 mod authority;
+mod freshness;
 mod mirror;
 mod replicas;
 mod service;
@@ -11,9 +12,10 @@ use super::super::{
 use super::{CONFIRMATION_MS as MAX_AGE_MS, Epoch, FILE, LIMIT, Manifest, invalid};
 use crate::{party::address, publication};
 pub use authority::{administer_trust, checkpoint_authority, inspect_authority, serve_manager};
+use freshness::{Age, Timed};
 pub(super) use mirror::{Binding, require_confirmation};
 use mirror::{Mirror, now};
-use replicas::{Receipt, Replica, Update};
+use replicas::{Receipt, Replica};
 pub use replicas::{bridge_trust, replicate_trust};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -124,6 +126,7 @@ struct Source {
     trust: Manifest,
     position: Position,
     reports: Vec<Option<Instant>>,
+    observation: Option<Age>,
 }
 
 impl Source {
@@ -141,6 +144,7 @@ impl Source {
             trust,
             position,
             reports: vec![None; feed.hosts.len()],
+            observation: None,
         })
     }
 
@@ -181,8 +185,24 @@ impl Source {
         Ok(Answer::Snapshot(snapshot))
     }
 
-    fn status(&mut self, feed: &str, port: u16) -> Value {
-        let available = self.refresh().is_ok();
+    fn authority_age(&mut self) -> Result<u64> {
+        self.observation
+            .ok_or_else(|| invalid("no_management_confirmation"))
+            .and_then(Age::ms)
+            .inspect_err(|_| {
+                self.observation = None;
+                self.reports.fill(None);
+            })
+    }
+
+    fn status(&mut self, feed: &Feed, port: u16) -> Value {
+        let managed = feed.managed();
+        let age = if managed {
+            self.authority_age().ok()
+        } else {
+            None
+        };
+        let available = self.refresh().is_ok() && (!managed || age.is_some());
         let reported: Vec<_> = self
             .reports
             .iter()
@@ -193,9 +213,14 @@ impl Source {
                 .then_some(index + 1)
             })
             .collect();
-        let mut status = json!({"role":"publisher","transport":"mtls-1.3","feed":feed,"port":port,
+        let mut status = json!({"role":"publisher","transport":"mtls-1.3","feed":feed.id(),"port":port,
             "available":available,"revision":self.position.revision,"digest":self.position.digest,
             "hosts":self.reports.len(),"reported_current":reported});
+        if managed {
+            status["authority_fresh"] = json!(age.is_some());
+            status["authority_age_ms"] = json!(age);
+            status["max_age_ms"] = json!(MAX_AGE_MS);
+        }
         if let Origin::Replica(replica) = &self.origin {
             status["publisher"] = json!(replica.number);
         }
@@ -229,6 +254,7 @@ pub fn publish_trust(
     connections(
         listener,
         |tcp| {
+            let received = Age::start();
             let (caller, mut channel) = publisher.accept(tcp)?;
             match caller {
                 Caller::Host(host) => {
@@ -236,18 +262,37 @@ pub fn publish_trust(
                     if poll.feed != feed {
                         return Err(invalid("wrong_trust_feed"));
                     }
-                    let answer = local()?.serve(host, poll).unwrap_or(Answer::Refused);
-                    channel.reply(&answer, RESPONSE)
+                    if publisher.feed.managed() {
+                        let response = {
+                            let mut source = local()?;
+                            source.authority_age()?;
+                            let value = source.serve(host, poll).unwrap_or(Answer::Refused);
+                            Timed {
+                                age_ms: source.authority_age()?,
+                                value,
+                            }
+                        };
+                        channel.reply(&response, RESPONSE)
+                    } else {
+                        let answer = local()?.serve(host, poll).unwrap_or(Answer::Refused);
+                        channel.reply(&answer, RESPONSE)
+                    }
                 }
                 Caller::Forwarder(_) => {
-                    let update: Update = channel.read(RESPONSE)?;
-                    let receipt = local()?.store_update(update).unwrap_or(Receipt::Refused);
+                    let result = if publisher.feed.managed() {
+                        let update = channel.read(RESPONSE)?;
+                        local()?.store_confirmation(received, update)
+                    } else {
+                        let update = channel.read(RESPONSE)?;
+                        local()?.store_update(update)
+                    };
+                    let receipt = result.unwrap_or(Receipt::Refused);
                     channel.reply(&receipt, POLL)
                 }
                 _ => Err(invalid("wrong_distribution_role")),
             }
         },
-        || control(input, output, || Ok(local()?.status(&feed, port))),
+        || control(input, output, || Ok(local()?.status(&publisher.feed, port))),
     )
 }
 
@@ -288,10 +333,17 @@ fn agreement(
 }
 
 impl Follower {
-    fn fetch(&self, request: &Poll, index: usize, end: Instant) -> Result<Answer> {
+    fn fetch(&self, request: &Poll, index: usize, end: Instant) -> Result<Timed<Answer>> {
         let mut channel = connect(&self.client, self.ports[index], index, end)?;
         channel.request(request, POLL, end)?;
-        channel.read(RESPONSE)
+        if self.client.feed.managed() {
+            channel.read(RESPONSE)
+        } else {
+            Ok(Timed {
+                age_ms: 0,
+                value: channel.read(RESPONSE)?,
+            })
+        }
     }
 
     fn install(&mut self, answer: Answer, observed: u64) -> Result<()> {
@@ -324,9 +376,9 @@ impl Follower {
             at: self.mirror.position.clone(),
             confirmed: self.mirror.fresh(),
         };
-        let (answer, votes, selected) = if self.client.feed.replicated() {
+        let (answer, votes, selected, age_ms) = if self.client.feed.replicated() {
             let responses = query_all(|index, end| self.fetch(&request, index, end).ok());
-            let Some(vote) = agreement(responses, self.selected) else {
+            let Some(vote) = freshness::majority(responses, self.selected) else {
                 self.failures += 1;
                 return "no_quorum";
             };
@@ -336,7 +388,13 @@ impl Follower {
                 self.failures += 1;
                 return "unreachable";
             };
-            (answer, vec![1], 1)
+            (answer.value, vec![1], 1, 0)
+        };
+        // The publisher sampled after this poll started. Deduct its
+        // upstream age from our local start, never the arrival time.
+        let Some(observed) = observed.checked_sub(age_ms) else {
+            self.failures += 1;
+            return "clock_error";
         };
         // A minority cannot extend the last confirmation. Two matching
         // refusals invalidate it immediately, as does a failed installation.

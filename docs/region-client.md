@@ -79,8 +79,11 @@ sync a voter or restart a process.
   contacts the configured endpoints, preferring the last successful one.
   It requires the same owner, head and decision count from two distinct
   members including the owner, and rejects regression below its last
-  observed position. This guides routing. A status or export can go
-  stale. Only a decision with two durable votes confirms an input.
+  observed position. Before execution the owner checks for a second
+  member at the same head with no pending acceptance. This also covers
+  controller exports and duplicate receipts after discovery. A status
+  or export can still go stale. Only a decision with two durable votes
+  confirms an input.
 * Keep the original head and exact change until there is a receipt.
   A timeout, broken socket or change of owner triggers rediscovery.
   The client allows 200 ms per discovery probe, three seconds per
@@ -104,7 +107,8 @@ sync a voter or restart a process.
 Send `{"op":"status"}` to a watch. The response shows the child PID,
 the generation and its last observed transport, head, owner, decision count and
 [monitor](region-quorum.md#automatic-failover-and-rejoin). The initial
-generation is 1. A running child may still be catching up. Compare
+generation is 1. A running child may still be catching up. Check
+[`voter.observed.rejoin`](region-partitions.md#read-the-status) and compare
 `voter.observed.head` with the surviving pair. The watch samples the
 private control pipe roughly once a second and separately checks for
 process exit every 200 ms. A failed health check or 30 seconds without
@@ -126,6 +130,14 @@ time to transfer ownership before restart. The first delay accepts
 or repeated short runs, `halted` requires operator intervention.
 Preserve all original files. A missing or invalid record cannot be
 replaced safely by starting from the seed.
+
+If a restart after a running child returns `voter_trust_unconfirmed`,
+the watch reports `waiting_for_trust` with the same attempt and
+generation. Keep the follower running. No voter listens during this
+wait. The watch retries after 2 seconds and doubles the delay up to
+30 seconds. A usable confirmation lets the replacement start. Check
+persistent failures for a damaged or missing mirror confirmation. Other
+startup errors still count toward the restart limit.
 
 A short outage can end before the ownership monitor elects a successor.
 A longer one can move the party while the child is down. On rejoin

@@ -52,7 +52,7 @@ impl Network {
         // A client may contact a partitioned former owner directly. A read
         // needs a second matching voter without a later accepted decision.
         // Recheck this prefix after the RPC without locking across the call.
-        if !self.confirm_grants(at) {
+        if !self.confirm_head(at) {
             return Ok(Answer::Retry);
         }
         let mut r = self.local()?;

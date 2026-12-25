@@ -48,12 +48,12 @@ fn a_stalled_acceptance_is_completed_even_when_only_the_other_node_can_connect()
     }
     let expected = head.advance(&chosen)?.at()?;
     one_way(&setup, |one, two| {
-        // Only the seed can be read until a voting round finishes.
+        // An unlearned withdrawal fences both a snapshot and a renewal.
         let mut recovery = Recovery::default();
         one.maintain(&mut recovery)?;
         assert_eq!(one.local()?.read()?.head.at()?, at);
-        assert!(matches!(two.public(None, true)?, Answer::Refused));
-        assert!(matches!(two.public(None, false)?, Answer::Snapshot(_)));
+        assert!(matches!(two.public(None)?, Answer::Refused));
+        assert!(matches!(two.public(Some(at.clone()))?, Answer::Refused));
         assert_eq!(two.local()?.read()?.head.at()?, at);
         for _ in 0..6 {
             one.maintain(&mut recovery)?;
@@ -63,7 +63,7 @@ fn a_stalled_acceptance_is_completed_even_when_only_the_other_node_can_connect()
         }
         assert_eq!(one.local()?.read()?.head.at()?, expected);
         assert_eq!(two.local()?.read()?.head.at()?, expected);
-        assert!(matches!(two.public(None, true)?, Answer::Snapshot(_)));
+        assert!(matches!(two.public(None)?, Answer::Snapshot(_)));
         Ok(())
     })?;
     for n in [1, 2] {

@@ -8,7 +8,7 @@ use crate::{
     publication::faults,
     space3::{METRE, Position, WorldAnchor, WorldTick},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     env, fs, io,
     net::TcpListener,
@@ -411,6 +411,110 @@ fn a_restarted_owner_finishes_pending_input_without_a_takeover_or_retry() {
         })
     })
     .unwrap();
+}
+
+#[test]
+fn interrupted_rejoin_resumes_at_a_verified_page_and_never_rewinds() -> Result<()> {
+    use network::PAGE;
+    let dir = Scratch::new();
+    let [mut a, mut b, c] = [Member::A, Member::B, Member::C].map(|m| dir.create(m));
+    let cluster = a.cluster.clone();
+    let (mut active, mut journal) = Active::seed(&cluster, &seed())?;
+    let (ballot, _) = a.start(&cluster)?;
+    let mut history = Vec::new();
+    for i in 0..(2 * PAGE + 7) {
+        let (actor, change) = match i {
+            0 => (Member::B, Change::Claim),
+            PAGE => (Member::A, Change::Claim),
+            _ => (active.owner, Change::Step([4; 4])),
+        };
+        let (entry, next) = active.run(&mut journal, actor, change, actor.peers()[0])?;
+        history.push(Chosen {
+            vote: Vote { ballot, entry },
+            witness: Member::B,
+        });
+        active = next;
+    }
+    a.learn(&history)?;
+    b.learn(&history)?;
+    let (ports, [a_in, b_in, spare]) = reserve();
+    drop(spare);
+    let mut c = Network::new(Member::C, ports, c)?;
+    c.watch = Some(Default::default());
+    let target = history.len();
+    let sources = [(target, Member::A), (target, Member::B)];
+    Network::new(Member::B, ports, b)?.listen(b_in, || -> Result<()> {
+        assert!(c.catch_up(sources)?);
+        let r = c.local()?;
+        assert_eq!(r.len(), PAGE);
+        assert_eq!(r.active.head, history[PAGE - 1].vote.entry.head());
+        let status = c.snapshot(&r)?;
+        assert_eq!(status["rejoin"]["state"], "catching_up");
+        assert_eq!(status["rejoin"]["remaining"], target - PAGE);
+        Ok(())
+    })?;
+    assert!(c.catch_up(sources).is_err());
+    drop(c);
+
+    let mut partial = dir.reopen(Member::C);
+    let restored = partial.status();
+    let mut bad = history[PAGE..2 * PAGE].to_vec();
+    bad.last_mut().unwrap().vote.entry.tip = cluster;
+    assert!(partial.learn(&bad).is_err());
+    assert_eq!(partial.status(), restored);
+    let mut c = Network::new(Member::C, ports, partial)?;
+    c.watch = Some(Default::default());
+    let a = Network::new(Member::A, ports, a)?;
+    a.listen(a_in, || -> Result<()> {
+        assert!(c.pull_page(Member::A, Some(target + 1)).is_err());
+        assert_eq!(c.local()?.len(), PAGE);
+        assert!(c.catch_up(sources)?);
+        assert_eq!(c.local()?.len(), 2 * PAGE);
+        // A manual fetch can also stop at an earlier observed target.
+        assert_eq!(c.pull_page(Member::A, Some(target - 1))?, None);
+        assert_eq!(c.local()?.len(), target - 1);
+        c.pull(Member::A)?;
+        assert!(!c.catch_up(sources)?);
+        let r = c.local()?;
+        assert_eq!(r.active.head, active.head);
+        assert_eq!(r.active.tape, journal.save().map_err(invalid)?);
+        assert_eq!(c.snapshot(&r)?["rejoin"]["remaining"], 0);
+        Ok(())
+    })?;
+    drop(c);
+    assert_eq!(dir.reopen(Member::C).active.head, active.head);
+    Ok(())
+}
+
+#[test]
+fn a_direct_controller_cannot_export_after_the_owner_loses_its_witness() -> Result<()> {
+    use std::net::TcpStream;
+    let dir = Scratch::new();
+    let ([a, b, c, client], [a_in, b_in, spare, requests]) = reserve();
+    drop(spare);
+    let ports = [a, b, c];
+    let owner = Network::new(Member::A, ports, dir.create(Member::A))?;
+    let witness = Network::new(Member::B, ports, dir.create(Member::B))?;
+    let root = owner.local()?.cluster.clone();
+    let frame = json!({"version":1, "member":"a", "cluster":root, "build":env!("ACTION_SOURCE"),
+        "body":{"Execute":{"at":root, "request":{"op":"export"}}}});
+    let read = || -> Result<Value> {
+        let tcp = TcpStream::connect(crate::party::address(client))?;
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut wire = transport::Transport::Loopback.connect(tcp, Member::A, end)?;
+        wire.request(&frame, 8192, end)?;
+        wire.read(1 << 20)
+    };
+    owner.listen(a_in, || {
+        owner.listen_at(requests, Network::client_request, || {
+            witness.listen(b_in, || -> Result<()> {
+                assert_eq!(read()?["body"]["Done"]["world_save"], json!(seed()));
+                Ok(())
+            })?;
+            assert_eq!(read()?["body"], "Retry");
+            Ok(())
+        })
+    })
 }
 
 #[test]

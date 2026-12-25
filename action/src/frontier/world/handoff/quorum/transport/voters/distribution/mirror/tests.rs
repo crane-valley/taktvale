@@ -19,6 +19,9 @@ struct Lab {
 
 impl Lab {
     fn new() -> Result<Self> {
+        Self::enroll(false)
+    }
+    fn enroll(managed: bool) -> Result<Self> {
         let scratch = Scratch::new();
         let keys = scratch.0.join("private");
         let cluster = "a".repeat(64);
@@ -26,8 +29,14 @@ impl Lab {
         let source = scratch.0.join("source");
         create_voter_trust(&source, &cluster, &keys.join("a"))?;
         let bundle = scratch.0.join("bundle");
-        provision_distribution(&bundle, &source, 2)?;
-        let feed = tls::distribution::Publisher::open(&bundle.join("publisher"))?.feed;
+        let publisher = if managed {
+            super::super::provision_managed_distribution(&bundle, &source, 2)?;
+            "publisher-1"
+        } else {
+            provision_distribution(&bundle, &source, 2)?;
+            "publisher"
+        };
+        let feed = tls::distribution::Publisher::open(&bundle.join(publisher))?.feed;
         let mirror = bundle.join("mirror-1");
         Ok(Self {
             scratch,
@@ -146,6 +155,42 @@ fn live_confirmation_survives_a_restart_and_is_repaired_only_after_a_poll() -> R
 }
 
 #[test]
+fn a_managed_gap_invalidates_an_old_connection_even_at_the_same_revision() -> Result<()> {
+    use super::super::Epoch;
+    let lab = Lab::enroll(true)?;
+    let mut receiver = lab.subscriber()?;
+    let file = lab.mirror.join(FILE);
+    let first = now()? - MAX_AGE_MS / 2;
+    receiver.apply(None, first)?;
+    let game = lab.game(1)?;
+    let prior = Epoch::read(file.clone())?;
+    receiver.apply(None, now()?)?;
+    assert!(prior.current()?);
+    receiver.invalidate()?;
+    assert!(prior.current().is_err());
+    receiver.apply(None, now()?)?;
+    assert!(!prior.current()?);
+    assert!(game.can_probe());
+    assert!(Epoch::read(file)?.current()?);
+    Ok(())
+}
+
+#[test]
+fn a_small_real_advance_near_expiry_does_not_force_a_new_session() -> Result<()> {
+    let lab = Lab::enroll(true)?;
+    let mut receiver = lab.subscriber()?;
+    let first = now()? - 11_000;
+    receiver.apply(None, first)?;
+    let next = first + 2_000;
+    receiver.apply(None, next)?;
+    receiver.apply(None, first)?;
+    let latest = receiver.confirmed().unwrap();
+    assert_eq!(latest.observed_ms, next);
+    assert_eq!(latest.continuous_from_ms, Some(first));
+    Ok(())
+}
+
+#[test]
 fn missed_updates_must_account_for_installations_and_withdrawals() -> Result<()> {
     let lab = Lab::new()?;
     let original = lab.policy()?;
@@ -231,8 +276,7 @@ fn restoring_identical_source_bytes_cannot_restore_old_host_reports() -> Result<
         at: at.clone(),
         confirmed,
     };
-    let reports =
-        |source: &mut Source| source.status(&lab.feed.id(), 1)["reported_current"].clone();
+    let reports = |source: &mut Source| source.status(&lab.feed, 1)["reported_current"].clone();
 
     publisher.serve(1, poll(true))?;
     assert_eq!(reports(&mut publisher), serde_json::json!([1]));

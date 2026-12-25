@@ -46,7 +46,12 @@ impl Drop for Voter {
 }
 
 impl Voter {
-    fn start(command: &mut Command, member: &str, cluster: &str, transport: &str) -> Result<Self> {
+    fn start(
+        command: &mut Command,
+        member: &str,
+        cluster: &str,
+        transport: &str,
+    ) -> Result<Option<Self>> {
         let (send, replies) = mpsc::sync_channel(2);
         let now = Instant::now();
         let mut voter = Self {
@@ -76,6 +81,13 @@ impl Voter {
                 }
             })?;
         let ready = voter.replies.recv_timeout(TIMEOUT)?;
+        if ready["ok"] == false
+            && ready["version"] == 1
+            && ready["error"] == "frontier"
+            && ready["message"] == "voter_trust_unconfirmed"
+        {
+            return Ok(None);
+        }
         if ready["ok"] != true
             || ready["op"] != "ready"
             || ready["local"]["member"] != member
@@ -88,7 +100,7 @@ impl Voter {
         voter.observed = ready["local"].clone();
         voter.started = Instant::now();
         voter.check = voter.started + HEARTBEAT;
-        Ok(voter)
+        Ok(Some(voter))
     }
 
     fn matches(&self, reply: &Value) -> bool {
@@ -168,7 +180,7 @@ fn running(voter: &Voter, generation: u64) -> Value {
     let local = &voter.observed;
     let mut status = json!({"phase":"running","generation":generation,"pid":voter.process.id(),
         "observed":{"head":local["head"],"slots":local["slots"],"owner":local["owner"],
-            "monitor":local["monitor"],"transport":local["transport"]}});
+            "monitor":local["monitor"],"rejoin":local["rejoin"],"transport":local["transport"]}});
     if let Some(trust) = local.get("voter_trust") {
         status["observed"]["voter_trust"] = trust.clone();
     }
@@ -241,12 +253,24 @@ impl Watch<'_> {
             if !matches!(stop.recv_timeout(delay), Err(RecvTimeoutError::Timeout)) {
                 return;
             }
-            if let Ok(next) =
+            // After a crash a follower may need longer than the whole
+            // restart budget to see its quorum. Keep the listener closed.
+            let mut retry = Duration::from_secs(2);
+            while let Ok(started) =
                 Voter::start(&mut self.command, self.member, self.cluster, self.transport)
             {
-                generation += 1;
-                *self.state.lock().unwrap() = running(&next, generation);
-                current = Some(next);
+                if let Some(next) = started {
+                    generation += 1;
+                    *self.state.lock().unwrap() = running(&next, generation);
+                    current = Some(next);
+                    break;
+                }
+                *self.state.lock().unwrap() = json!({"phase":"waiting_for_trust",
+                    "generation":generation,"attempt":failures,"delay_ms":retry.as_millis()});
+                if !matches!(stop.recv_timeout(retry), Err(RecvTimeoutError::Timeout)) {
+                    return;
+                }
+                retry = (retry * 2).min(TIMEOUT);
             }
         }
     }
@@ -361,7 +385,7 @@ pub(super) fn run(
     } else {
         "plaintext-loopback"
     };
-    let voter = Voter::start(&mut command, member, cluster, transport)?;
+    let voter = Voter::start(&mut command, member, cluster, transport)?.ok_or("voter_not_ready")?;
     let state = Mutex::new(running(&voter, 1));
     let (sender, requests) = mpsc::sync_channel(1);
     let mut watch = Watch {

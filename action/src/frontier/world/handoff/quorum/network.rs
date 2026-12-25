@@ -1,7 +1,7 @@
 //! One length-delimited request per connection on loopback routes.
 //! No voter lock is held across a peer call.
 use super::{
-    Member, Result, checksum, invalid,
+    MAX_SLOTS, Member, Result, checksum, invalid,
     monitor::{Pulse, Watch},
     replica::{Ballot, Chosen, Replica, Round, Vote},
     transport::{Endpoint, Transport},
@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) const PAGE: usize = 32;
 const WORKERS: usize = 4;
 const PROBE: Duration = Duration::from_millis(200);
 const CONNECT: Duration = Duration::from_millis(750);
@@ -41,7 +42,11 @@ struct Message<T> {
 #[serde(deny_unknown_fields)]
 enum Query {
     Probe,
-    Fetch { slots: usize, head: String },
+    Fetch {
+        slots: usize,
+        head: String,
+        through: Option<usize>,
+    },
     Refresh,
     Check(String),
     Poll(String),
@@ -62,7 +67,10 @@ pub(super) enum Action {
 #[serde(deny_unknown_fields)]
 pub(super) enum Reply {
     Pulse(Pulse),
-    Suffix(Vec<Chosen>),
+    Suffix {
+        through: usize,
+        entries: Vec<Chosen>,
+    },
     Current,
     Intent(Action),
     Round(Round),
@@ -186,23 +194,49 @@ impl Network {
 
     pub fn probe(&self, peer: Member) -> Option<Pulse> {
         match self.call(peer, Query::Probe) {
-            Ok(Reply::Pulse(pulse)) => Some(pulse),
+            Ok(Reply::Pulse(pulse)) if pulse.valid() => Some(pulse),
             _ => None,
         }
     }
 
+    // A supervisor sync targets the prefix seen on its first fetch.
+    // Never chase a live writer or hold a voter lock across network IO.
     pub fn pull(&self, peer: Member) -> Result<()> {
-        let query = {
+        let mut goal = None;
+        while let Some(through) = self.pull_page(peer, goal)? {
+            goal = Some(through);
+        }
+        Ok(())
+    }
+
+    pub(super) fn pull_page(&self, peer: Member, goal: Option<usize>) -> Result<Option<usize>> {
+        let (slots, head) = {
             let replica = self.local()?;
-            Query::Fetch {
-                slots: replica.len(),
-                head: replica.active.head.clone(),
-            }
+            (replica.len(), replica.active.head.clone())
         };
-        let Reply::Suffix(entries) = self.call(peer, query)? else {
+        if goal.is_some_and(|end| end <= slots) {
+            return Ok(None);
+        }
+        let query = Query::Fetch {
+            slots,
+            head,
+            through: goal,
+        };
+        let Reply::Suffix { through, entries } = self.call(peer, query)? else {
             return Err(invalid("unavailable_prefix"));
         };
-        self.local()?.learn(&entries)
+        if !(slots..=MAX_SLOTS).contains(&through)
+            || goal.is_some_and(|end| end != through)
+            || entries.len() != PAGE.min(through - slots)
+        {
+            return Err(invalid("invalid_suffix_page"));
+        }
+        let mut replica = self.local()?;
+        if replica.len() != slots {
+            return Err(invalid("stale_head"));
+        }
+        replica.learn(&entries)?;
+        Ok((replica.len() < through).then_some(through))
     }
 
     pub fn refresh(&self, peer: Member) -> Result<()> {
@@ -225,9 +259,30 @@ impl Network {
     fn handle(&self, peer: Member, query: Query) -> Result<Reply> {
         match query {
             Query::Probe => Ok(Reply::Pulse(self.pulse(peer)?)),
-            Query::Fetch { slots, head } => Ok(Reply::Suffix(self.local()?.suffix(slots, &head)?)),
+            Query::Fetch {
+                slots,
+                head,
+                through,
+            } => {
+                let replica = self.local()?;
+                let through = through.unwrap_or(replica.len());
+                if !(slots..=replica.len()).contains(&through) {
+                    return Err(invalid("unavailable_prefix"));
+                }
+                let suffix = replica.suffix(slots, &head)?;
+                let entries = suffix[..PAGE.min(through - slots)].to_vec();
+                Ok(Reply::Suffix { through, entries })
+            }
             Query::Refresh => {
-                self.pull(peer)?;
+                if self.watch.is_some() {
+                    // The monitor continues a long transfer. A notification
+                    // consumes one page and never acknowledges a partial copy.
+                    if self.pull_page(peer, None)?.is_some() {
+                        return Ok(Reply::Refused);
+                    }
+                } else {
+                    self.pull(peer)?;
+                }
                 Ok(Reply::Current)
             }
             Query::Check(key) => {

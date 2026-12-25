@@ -286,12 +286,12 @@ impl Manager {
         report["accepted"] = json!(state.accepted.as_ref().map(|v| v.ballot));
     }
 
-    fn public(&self, at: Option<Position>, checkpoint: bool) -> Result<Answer> {
+    fn public(&self, at: Option<Position>) -> Result<Answer> {
         let store = self.local()?;
         let state = store.read()?;
         // A majority may have accepted a change before anyone announced it.
-        // A manager with such a vote cannot attest to a cutover position.
-        if checkpoint && state.accepted.is_some() {
+        // Neither a new confirmation nor a checkpoint can use that old head.
+        if state.accepted.is_some() {
             return Ok(Answer::Refused);
         }
         let policy = &state.head.policy;
@@ -329,11 +329,11 @@ impl Manager {
                 }
                 match msg.request {
                     Request::Read(at) => {
-                        let reply = self.public(at, false).unwrap_or(Answer::Refused);
+                        let reply = self.public(at).unwrap_or(Answer::Refused);
                         channel.reply(&reply, RESPONSE)
                     }
                     Request::Checkpoint if matches!(caller, Caller::Operator(_)) => {
-                        let reply = self.public(None, true).unwrap_or(Answer::Refused);
+                        let reply = self.public(None).unwrap_or(Answer::Refused);
                         channel.reply(&reply, RESPONSE)
                     }
                     Request::Decide(command) if matches!(caller, Caller::Operator(_)) => {

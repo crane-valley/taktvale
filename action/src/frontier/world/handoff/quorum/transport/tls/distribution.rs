@@ -101,8 +101,8 @@ impl Feed {
         match self.version {
             1 => b"taktvale-trust/1",
             2 => b"taktvale-trust/2",
-            3 => b"taktvale-trust/3",
-            _ => b"taktvale-trust-authority/1",
+            3 => b"taktvale-trust/3.1",
+            _ => b"taktvale-trust-authority/2",
         }
     }
 

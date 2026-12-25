@@ -12,7 +12,8 @@ policies through a publisher outage, use the
 [three-publisher setup](region-trust-failover.md). Use a
 [management quorum](region-trust-authority.md) to keep authorizing
 changes through loss of the original administrative host as well.
-All three modes use the same game commands and mirror confirmation lifetime.
+All three modes use the same game commands. Managed feeds deduct
+[upstream time](region-partitions.md) from the 15-second lifetime.
 
 ## Contract
 
