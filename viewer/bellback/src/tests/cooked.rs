@@ -87,6 +87,52 @@ fn a_binary_guide_indexes_the_same_road_and_fight_in_one_pass() -> Result<()> {
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 #[ignore = "needs a D3D12 device"]
+fn captures_match_independent_trip_views() -> Result<()> {
+    let dir = env::temp_dir().join(format!("bellback captures {}", process::id()));
+    fs::create_dir(&dir)?;
+    let mut commands = vec!["captures".to_owned()];
+    let mut expected = Vec::new();
+    for (name, op, frame) in [("dusk", "zones", "flare"), ("trail", "hud", "900")] {
+        let scene = format!("{}/examples/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let original = dir.join(format!("{name}.png"));
+        let mut args = ["--scene", &scene, op, frame, original.to_str().unwrap()].map(String::from);
+        expected.push(run(&args)?);
+        if expected.len() > 1 {
+            commands.push("--next".into());
+        }
+        args[4] = dir.join(format!("set {name}.png")).to_str().unwrap().into();
+        commands.extend(args);
+    }
+    let result = run(&commands)?;
+    let captures = result["captures"].as_array().unwrap();
+    assert_eq!(captures.len(), expected.len());
+    for (capture, mut single) in captures.iter().zip(expected) {
+        let mut report = capture["report"].clone();
+        assert_eq!(report["render"]["renderer"]["warnings"], 0);
+        for v in [&mut single, &mut report] {
+            v["render"]["gpu"] = Value::Null;
+            for node in v["render"]["renderer"]["device"]["capabilities"]["nodes"]
+                .as_array_mut()
+                .unwrap()
+            {
+                node["video_memory"] = Value::Null;
+            }
+        }
+        assert_eq!(report, single);
+    }
+    for name in ["dusk", "trail"] {
+        assert_eq!(
+            fs::read(dir.join(format!("{name}.png")))?,
+            fs::read(dir.join(format!("set {name}.png")))?
+        );
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "needs a D3D12 device"]
 fn opening_a_frame_matches_serial_preparation() -> Result<()> {
     for scene in ["dusk", "trail"] {
         let path = format!("{}/examples/{scene}.json", env!("CARGO_MANIFEST_DIR"));

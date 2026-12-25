@@ -2,6 +2,9 @@
 mod accents;
 mod arena;
 mod branch;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/capture_set.rs"]
+mod capture_set;
 mod clip;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
@@ -435,7 +438,43 @@ fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
         .collect()
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn check_capture(args: &[String]) -> Result<()> {
+    let request = request(args)?;
+    ensure!(
+        matches!(request.op, "shot" | "zones" | "hud" | "controls"),
+        "Use shot, zones, hud or controls"
+    );
+    Ok(())
+}
+
+#[test]
+fn captures_use_the_actual_command_after_the_trip_flags() {
+    for (args, ok) in [
+        ("shot 1 new.png", true),
+        ("--view file id --cooked film id hud event file", true),
+        ("--project path zones 1 new.png", true),
+        ("--wind breeze controls 0 out.png", true),
+        ("--project shot play 1 new.png", false),
+        ("--view view shot host port seats new.png", false),
+        ("--scene shot watch", false),
+        ("road launch shot out.png", false),
+        ("verify 1", false),
+        ("captures shot 1 file", false),
+        ("shot 1", false),
+    ] {
+        let request: Vec<_> = args.split_whitespace().map(String::from).collect();
+        assert_eq!(check_capture(&request).is_ok(), ok, "{args}");
+    }
+}
+
 fn run(args: &[String]) -> Result<Value> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let [op, jobs @ ..] = args
+        && op == "captures"
+    {
+        return capture_set::run(jobs, check_capture, run);
+    }
     let start = std::time::Instant::now();
     if let [file] = args
         && road::game::is_game(Path::new(file))
@@ -457,6 +496,22 @@ fn run(args: &[String]) -> Result<Value> {
     {
         return scene::cook::run(rest);
     }
+    trip(start, request(args)?)
+}
+
+struct Request<'a> {
+    source: Option<Source>,
+    scene: Option<scene::cook::Input<'a>>,
+    wind: Option<&'a str>,
+    project: Option<&'a str>,
+    campaign: Option<(&'a str, Option<&'a str>)>,
+    route: Option<&'a str>,
+    bundled: bool,
+    op: &'a str,
+    args: &'a [String],
+}
+
+fn request(args: &[String]) -> Result<Request<'_>> {
     let (mut source, mut scene, mut wind) = (None, None, None);
     let mut project = None;
     let (mut campaign, mut route) = (None, None);
@@ -522,7 +577,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | startup cpu | startup frame|present [--serial | --late-device] | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | startup cpu | startup frame|present [--serial | --late-device] | inspect FRAME | sight FRAME [TARGET] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | captures COMMAND --next COMMAND ... | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -540,6 +595,31 @@ fn run(args: &[String]) -> Result<Value> {
         op != "startup" || (campaign.is_none() && project.is_none()),
         "Use a trip and view with startup"
     );
+    Ok(Request {
+        source,
+        scene,
+        wind,
+        project,
+        campaign,
+        route,
+        bundled,
+        op,
+        args,
+    })
+}
+
+fn trip(start: std::time::Instant, request: Request<'_>) -> Result<Value> {
+    let Request {
+        source,
+        scene,
+        wind,
+        project,
+        campaign,
+        route,
+        bundled,
+        op,
+        args,
+    } = request;
     if op == "clip-check" {
         ensure!(
             campaign.is_none()

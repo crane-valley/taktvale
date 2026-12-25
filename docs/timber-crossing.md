@@ -494,6 +494,9 @@ its recorded inputs, so use playback even if it contains a checkpoint.
 
 ## Play and photograph a take
 
+On Windows x64, [captures](device-lifetime.md#group-independent-captures)
+groups independent `shot` commands, including different guides and cameras.
+
 Use the [startup probe](stage-startup.md) to check the first local frame
 with or without early device creation. It never publishes a take.
 
@@ -833,7 +836,10 @@ and cannot predict a frame rate in a window.
 
 Use `coverage TICK` to compare one and four samples at 1280 × 720
 against a 3840 × 2160 single-sample reference. It renders three clean
-views without saving images. `views` identifies each capture and its
+views without saving images. Ordinary hardware captures retain the
+device across all three views and release it before the CPU comparison.
+Debug and software runs still open on demand.
+`views` identifies each capture and its
 RGBA digest. Each 3 × 3 reference block is averaged in linear light.
 `coverage.one` and `coverage.four` report errors over all pixels and
 over a common subset. This subset contains pixels whose downsampled

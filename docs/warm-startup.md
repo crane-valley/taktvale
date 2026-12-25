@@ -4,6 +4,8 @@ A warm restart here opens a fresh process at an executable path already
 used with the same content. There is no resident engine process. Each
 launch still opens its own device and loads a playable scene. See
 [first launches](cold-startup.md) for the separate fresh-path experiment.
+[Device lifetime](device-lifetime.md) investigates the cost inside the
+creation call and how to avoid paying it again between captures.
 
 ## Where the time went
 

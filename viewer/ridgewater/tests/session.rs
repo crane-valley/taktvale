@@ -93,6 +93,48 @@ fn startup_matches_the_resumed_viewfinder() {
     }
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn captures_match_fresh_previews_across_a_camera_change() {
+    let trip = Demo::new("captures");
+    trip.write(
+        "wide.json",
+        &serde_json::json!({"version":1, "steps":["wider"]}),
+    );
+    let preview = |steps, png| ["preview", "dusk.rwv", "brief.json", steps, png];
+    let mut jobs = vec!["captures"];
+    let mut expected = Vec::new();
+    for (step, original, grouped) in [
+        ("demo.json", "a.png", "first.png"),
+        ("wide.json", "b.png", "second.png"),
+    ] {
+        expected.push(trip.run(&preview(step, original), 0));
+        if expected.len() > 1 {
+            jobs.push("--next");
+        }
+        jobs.extend(preview(step, grouped));
+    }
+    let result = trip.run(&jobs, 0);
+    let captures = result["captures"].as_array().unwrap();
+    assert_eq!(captures.len(), 2);
+    for (row, mut single) in captures.iter().zip(expected) {
+        let mut report = row["report"].clone();
+        assert_eq!(report["stage"]["warnings"], 0);
+        for v in [&mut single, &mut report] {
+            for node in v["stage"]["device"]["capabilities"]["nodes"]
+                .as_array_mut()
+                .unwrap()
+            {
+                node["video_memory"] = Value::Null;
+            }
+        }
+        assert_eq!(report, single);
+    }
+    assert_eq!(trip.read("first.png"), trip.read("a.png"));
+    assert_eq!(trip.read("second.png"), trip.read("b.png"));
+}
+
 #[test]
 fn complete_and_replay_the_journal_then_pin_each_input() {
     let trip = Demo::new("replay");

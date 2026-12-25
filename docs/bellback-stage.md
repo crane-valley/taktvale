@@ -16,6 +16,8 @@ goals, then export a map, a starting checkpoint and the full replay.
 
 To measure a single replay, use [startup](replay-startup.md). Compare
 full verification, the first offscreen frame and a hidden presentation.
+Use [captures](device-lifetime.md#group-independent-captures) to compare
+independent recordings, camera settings or overlays in one Windows process.
 
 ## Make a take
 
