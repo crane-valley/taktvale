@@ -23,6 +23,9 @@ mod online;
 #[cfg(not(alder_display))]
 #[path = "../../src/expedition/camp/places.rs"]
 mod places;
+#[cfg(alder_display)]
+#[path = "../../src/player_services.rs"]
+mod player_services;
 mod project;
 #[cfg(alder_display)]
 #[path = "../../src/stage_startup.rs"]

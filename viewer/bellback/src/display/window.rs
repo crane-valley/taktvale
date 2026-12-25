@@ -1,7 +1,9 @@
 //! Play the expedition journal without advancing on paint events.
 pub(crate) mod road;
+mod settings;
 use super::link::{Link, Notice};
 use super::{Playback, Session, finish, frame, ground, keys::Keys, layers, startup};
+use crate::player_services::Menu;
 use crate::{
     Camera, Mode,
     branch::Control,
@@ -42,6 +44,7 @@ struct Player<S> {
     guide: bool,
     link: Option<Link>,
     keys: Keys,
+    menu: Menu,
     hints: bool,
     active: bool,
     marks: bool,
@@ -79,6 +82,7 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
         };
         tape.seek(&session.take, at)?;
         Ok(Self {
+            menu: Menu::silent(settings::BINDINGS),
             tape,
             first,
             last,
@@ -193,10 +197,17 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                     Some(crate::branch::steer(game, self.session.scene.seat, input)?)
                 };
                 control.turn(&mut self.tape, input)?;
+                settings::committed(&mut self.menu, &self.tape, self.session.scene.seat);
             }
         } else {
             let t = (self.tape.boundary() + steps).min(self.last);
-            self.tape.seek(&self.session.take, t)?;
+            self.tape.seek_observed(&self.session.take, t, |row| {
+                settings::committed(
+                    &mut self.menu,
+                    row,
+                    self.session.followed_seat(row, self.camera),
+                );
+            })?;
         }
         Ok(())
     }
@@ -302,6 +313,9 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
             .with_active(!self.smoke)
             .with_visible(!self.smoke);
         let window = Arc::new(event.create_window(attr)?);
+        if !self.smoke {
+            self.menu.start("emberford.json");
+        }
         let actual = window.inner_size();
         if !self.smoke && actual.width > 0 && actual.height > 0 {
             self.size = [actual.width, actual.height];
@@ -363,11 +377,26 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                 event: k,
                 is_synthetic: false,
                 ..
-            } if self.active && !k.repeat => match k.physical_key {
-                PhysicalKey::Code(KeyCode::Escape) if k.state.is_pressed() => event.exit(),
-                PhysicalKey::Code(key) => self.input(key, k.state.is_pressed())?,
-                _ => {}
-            },
+            } if self.active && !k.repeat => {
+                if let PhysicalKey::Code(key) = k.physical_key {
+                    let down = k.state.is_pressed();
+                    let was_open = self.menu.visible();
+                    match self.menu.input(key, down) {
+                        None => {
+                            if was_open != self.menu.visible() {
+                                self.release();
+                            }
+                            self.pacer.invalidate();
+                        }
+                        Some(KeyCode::Escape) if down => event.exit(),
+                        Some(code) => self.input(code, down)?,
+                    }
+                }
+            }
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::CursorMoved { .. }
+                if self.menu.visible() => {}
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
@@ -521,23 +550,30 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
         let party = self.link.as_ref().map(Link::status);
         let overland = self.session.scene.expedition
             && self.tape.trip.game().state().stage != taktvale_action::frontier::Stage::Encounter;
-        let overlay = (live || party.is_some() || overland).then(|| {
-            hud::draw(
-                &self.tape,
-                image.seat,
-                self.size,
-                self.paused,
-                self.hints,
-                (
-                    match party {
-                        Some(p) => hud::Driver::Party(p),
-                        None if live => hud::Driver::Solo { guide: self.guide },
-                        None => hud::Driver::Replay,
+        let overlay = if self.menu.visible() {
+            Some(hud::settings(&self.menu, self.size))
+        } else {
+            (live || party.is_some() || overland).then(|| {
+                hud::draw_bound(
+                    &self.tape,
+                    image.seat,
+                    self.size,
+                    self.paused,
+                    hud::Hints {
+                        visible: self.hints,
+                        keys: self.menu.legend(),
                     },
-                    self.camera.azimuth,
-                ),
-            )
-        });
+                    (
+                        match party {
+                            Some(p) => hud::Driver::Party(p),
+                            None if live => hud::Driver::Solo { guide: self.guide },
+                            None => hud::Driver::Replay,
+                        },
+                        self.camera.azimuth,
+                    ),
+                )
+            })
+        };
         let ended = self.done();
         self.present(t, &image, overlay.as_ref())?;
         if !self.smoke {
@@ -561,6 +597,7 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
             } else {
                 "Watch"
             };
+            let keys = self.menu.legend();
             if let Some(s) = party {
                 let mode = if ended {
                     "Saved"
@@ -571,11 +608,20 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                 } else {
                     "Play"
                 };
-                view.window.set_title(&format!("Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {label}  ·  G toggle guide   H keys   Esc leave",self.session.scene.seat+1));
+                view.window.set_title(&format!(
+                    "Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {label}  ·  {}",
+                    self.session.scene.seat + 1,
+                    keys.text("G toggle guide   H keys   F4 settings   Esc leave")
+                ));
             } else if live {
-                view.window.set_title(&format!("Taktvale  /  {title}  ·  {status} {t}  ·  {label}  ·  G toggle guide   Tab pause   H keys   Esc save and exit"));
+                view.window.set_title(&format!(
+                    "Taktvale  /  {title}  ·  {status} {t}  ·  {label}  ·  {}",
+                    keys.text(
+                        "G toggle guide   TAB pause   H keys   F4 settings   Esc save and exit"
+                    )
+                ));
             } else {
-                view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   Space pause   ← → step   1–9 shots   F3 contacts   V markers   R replay",self.last));
+                view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   {}",self.last,keys.text("SPACE pause   ← → step   1–9 shots   F3 contacts   F4 settings   V markers   R replay")));
             }
         }
         Ok(())
@@ -618,10 +664,16 @@ impl<S: std::ops::Deref<Target = Session>> ApplicationHandler<Notice> for Player
             return;
         }
         if let Some(link) = &mut self.link {
+            let new_row = self.active && matches!(notice, Notice::Row { .. });
             match link.update(notice, &mut self.tape) {
                 Ok(false) => event.exit(),
                 Ok(true) if self.smoke && link.ended => event.exit(),
-                Ok(true) => self.pacer.invalidate(),
+                Ok(true) => {
+                    if new_row {
+                        settings::committed(&mut self.menu, &self.tape, self.session.scene.seat);
+                    }
+                    self.pacer.invalidate();
+                }
                 Err(e) => self.stop(event, e),
             }
         }
@@ -760,6 +812,59 @@ mod tests {
     use super::*;
     use crate::{Book, Scene, Source, Take, Weather, scene};
     #[test]
+    fn replay_observers_follow_each_new_tick_once() -> Result<()> {
+        let take = Take::expedition(&Source::Sample)?;
+        let mut playback = Playback::new(&take)?;
+        let mut observed = vec![];
+        for boundary in [3, 3, 7] {
+            playback.seek_observed(&take, boundary, |p| observed.push(p.boundary()))?;
+        }
+        assert_eq!(observed, (1..=7).collect::<Vec<_>>());
+        let trace = playback.trip.save().trace;
+        playback.seek(&take, 2)?;
+        playback.seek(&take, 7)?;
+        assert_eq!(trace, playback.trip.save().trace);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires hardware D3D12"]
+    fn player_settings_readback() -> Result<()> {
+        use KeyCode::*;
+        let mut scene = Scene::read(include_bytes!("../../examples/trail.json"))?;
+        scene.size = [1280, 720];
+        let game = Session::new(
+            Take::expedition(&Source::Sample)?,
+            scene,
+            Weather::read("calm")?,
+        )?;
+        let mut player = Player::new(&game, game.playback(&game.take)?, Some("hearth"), false)?;
+        let state = player.tape.trip.game().digest();
+        for key in [F4, ArrowRight, ArrowDown, Enter, KeyI] {
+            assert!(player.menu.input(key, true).is_none());
+        }
+        let size = game.scene.size;
+        let overlay = hud::settings(&player.menu, size);
+        let image = game.prepare(&player.tape, player.camera, size)?;
+        let mut stage = super::super::open(&game, Validation::Debug)?;
+        let mut draw = frame(&game.scene, player.tape.boundary(), &image);
+        let plain = stage.capture_posed(&draw, layers(&image))?;
+        draw.overlay = &overlay.data;
+        let pixels = stage.capture_posed(&draw, layers(&image))?;
+        finish(&mut stage)?;
+        assert!(pixels.iter().zip(plain).filter(|(a, b)| **a != *b).count() > 100_000);
+        if let Some(dir) = std::env::var_os("TAKTVALE_SETTINGS_IMAGES") {
+            super::super::save(
+                &std::path::Path::new(&dir).join("emberford.png"),
+                size,
+                &pixels,
+            )?;
+        }
+        assert_eq!(state, player.tape.trip.game().digest());
+        Ok(())
+    }
+
+    #[test]
     fn manual_travel_switches_seats_from_a_cut_and_guides_across_both_transitions() -> Result<()> {
         let game = Session::new(
             Take::expedition(&Source::Sample)?,
@@ -768,6 +873,7 @@ mod tests {
         )?;
         let mut player = Player::new(&game, game.playback(&game.take)?, Some("hearth"), false)?;
         assert_eq!(player.camera.subject.unwrap().slot, 2);
+        assert_eq!(game.followed_seat(&player.tape, player.camera), 2);
         player.take()?;
         assert!(player.camera.subject.is_none());
         player.input(KeyCode::KeyG, true)?;

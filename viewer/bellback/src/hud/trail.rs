@@ -51,7 +51,7 @@ pub(super) fn draw(
     seat: usize,
     [w, h]: [f32; 2],
     paused: bool,
-    hints: bool,
+    hints: super::Hints<'_>,
     status: (Driver, f32),
 ) -> Mesh {
     let (driver, azimuth) = status;
@@ -192,19 +192,21 @@ pub(super) fn draw(
             game,
             seat,
             azimuth,
+            hints,
             panel_x,
             if linked.is_some() { 104. } else { 82. },
         );
     }
-    if hints {
+    if hints.visible {
         match driver {
             Driver::Replay => {
                 let x = w - 451.;
                 p.plaque(x, h - 54., 429., 32.);
-                p.text(
-                    x + 15.,
-                    h - 43.,
+                hints.line(
+                    &mut p,
+                    [x + 15., h - 43.],
                     11.,
+                    400.,
                     "TAB PLAY / PAUSE   LEFT / RIGHT STEP",
                     CREAM,
                 );
@@ -213,13 +215,13 @@ pub(super) fn draw(
                 let x = w - 451.;
                 p.plaque(x, h - 72., 429., 50.);
                 let controls = format!("WASD MOVE  E USE  Q EAT  {}", driver.handoff());
-                p.text(x + 15., h - 61., 10., &controls, CREAM);
+                hints.line(&mut p, [x + 15., h - 61.], 10., 400., &controls, CREAM);
                 let info = if matches!(driver, Driver::Solo { .. }) {
                     "TAB PAUSE   H HELP   ESC SAVE"
                 } else {
                     "H HELP   ESC SAVE"
                 };
-                p.text(x + 15., h - 40., 10., info, JADE);
+                hints.line(&mut p, [x + 15., h - 40.], 10., 400., info, JADE);
             }
         }
     }
@@ -256,10 +258,18 @@ fn prompt(game: &Game, seat: usize) -> Option<&'static str> {
     })
 }
 
-fn waypoint(p: &mut Panel, game: &Game, seat: usize, azimuth: f32, x: f32, y: f32) {
+fn waypoint(
+    p: &mut Panel,
+    game: &Game,
+    seat: usize,
+    azimuth: f32,
+    hints: super::Hints<'_>,
+    x: f32,
+    y: f32,
+) {
     if let Some(text) = prompt(game, seat) {
         p.plaque(x - 6., y + 59., 195., 32.);
-        p.text(x + 8., y + 69., 11., text, JADE);
+        hints.line(p, [x + 8., y + 69.], 11., 173., text, JADE);
     }
     let target = game.next_point(seat).or_else(|| {
         game.next_site(seat)

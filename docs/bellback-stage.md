@@ -19,6 +19,9 @@ full verification, the first offscreen frame and a hidden presentation.
 Use [captures](device-lifetime.md#group-independent-captures) to compare
 independent recordings, camera settings or overlays in one Windows process.
 
+Press **F4** in a visible session to [change controls or sound](player-services.md).
+The menu applies to both the court and the full expedition.
+
 ## Make a take
 
 In `viewer/bellback`, use the pinned toolchain. Windows builds need

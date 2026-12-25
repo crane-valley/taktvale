@@ -553,7 +553,8 @@ float4 painted_ps(Surface surface) : SV_Target {
 }
 
 float4 settlement_ps(Surface surface) : SV_Target {
-    float depth = rcp(max(1.e-6,surface.clip.w));
+    // Measure forward distance in metres, including for centroid samples at edges.
+    float depth = surface.material == 20 ? 32 : max(0, dot(clip_w, float4(surface.world,1)));
     if (ground_contacts[14].x > 0) {
         float t = saturate(depth/32);
         float3 c = lerp(float3(0.006,0.025,0.09),float3(0.026,0.64,0.69),smoothstep(0,0.68,t));
