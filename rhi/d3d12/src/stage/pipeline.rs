@@ -4,7 +4,11 @@ use super::{
     SCENE_VS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling, VALLEY_PS,
 };
 use anyhow::{Context, Result, ensure};
-use std::{mem::ManuallyDrop, slice};
+use std::{
+    mem::ManuallyDrop,
+    slice,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::{BOOL, FALSE, TRUE},
@@ -23,15 +27,23 @@ pub(super) struct Pipeline {
     pub resolve: Option<ID3D12PipelineState>,
 }
 
+pub(super) struct Setup {
+    pub pipelines: Duration,
+    pub wait: Duration,
+    pub threads: usize,
+}
+
 impl Pipeline {
-    pub fn new(
+    pub(super) fn with_resources<T>(
         device: &ID3D12Device,
         format: DXGI_FORMAT,
-        sampling: Sampling,
+        settings: super::Settings,
         lamp: bool,
-        shading: super::Shading,
         allow_worker: bool,
-    ) -> Result<(Self, usize)> {
+        resources: impl FnOnce() -> Result<T>,
+    ) -> Result<(Self, T, Setup)> {
+        let start = Instant::now();
+        let super::Settings { sampling, shading } = settings;
         ensure!(
             matches!(
                 format,
@@ -65,7 +77,7 @@ impl Pipeline {
             super::Shading::Settlement => Pass::Settlement,
             super::Shading::Valley { .. } => Pass::Valley,
         };
-        let paint = || graphics(device, &root, scene_pass, colour, sampling.count());
+        let compile_scene = || graphics(device, &root, scene_pass, colour, sampling.count());
         let extras = || -> Result<_> {
             let particles = (shading == super::Shading::Painted)
                 .then(|| graphics(device, &root, Pass::Particles, colour, sampling.count()))
@@ -79,24 +91,57 @@ impl Pipeline {
                 .transpose()?;
             Ok((particles, overlay, resolve, lamp))
         };
-        // On first use the painted scene takes longer than the other passes combined.
-        let serial = || -> Result<_> { Ok((depth()?, paint()?, extras()?, 1)) };
-        let (depth, scene, (particles, overlay, resolve, lamp), threads) =
-            if allow_worker && shading == super::Shading::Painted && crate::startup::limit() > 1 {
-                std::thread::scope(|scope| {
-                    let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, paint) else {
-                        return serial();
-                    };
-                    let others = depth().and_then(|d| Ok((d, extras()?)));
-                    let painted = worker
-                        .join()
-                        .map_err(|_| anyhow::anyhow!("Painted pipeline worker panicked"))?;
-                    let (depth, rest) = others?;
-                    Ok((depth, painted?, rest, 2))
-                })?
-            } else {
-                serial()?
-            };
+        // Give the longest compile a head start. Keep the window, queue and
+        // resource recording on this thread even if spawning fails.
+        let (depth, scene, (particles, overlay, resolve, lamp), ready, timing) =
+            std::thread::scope(|scope| -> Result<_> {
+                let worker = if allow_worker && crate::startup::limit() > 1 {
+                    std::thread::Builder::new()
+                        .name("stage-scene".into())
+                        .spawn_scoped(scope, || {
+                            compile_scene().map(|scene| (scene, start.elapsed()))
+                        })
+                        .ok()
+                } else {
+                    None
+                };
+                let Some(worker) = worker else {
+                    let (d, scene, rest) = (depth()?, compile_scene()?, extras()?);
+                    let pipelines = start.elapsed();
+                    return Ok((
+                        d,
+                        scene,
+                        rest,
+                        resources()?,
+                        Setup {
+                            pipelines,
+                            wait: pipelines,
+                            threads: 1,
+                        },
+                    ));
+                };
+                // Join on every Result path, including resource creation failures.
+                let others =
+                    depth().and_then(|d| Ok((d, extras()?, start.elapsed(), resources()?)));
+                let wait = Instant::now();
+                let scene_result = worker
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("Stage pipeline worker panicked"))?;
+                let wait = wait.elapsed();
+                let (d, rest, owner, ready) = others?;
+                let (scene, compiled) = scene_result?;
+                Ok((
+                    d,
+                    scene,
+                    rest,
+                    ready,
+                    Setup {
+                        pipelines: owner.max(compiled),
+                        wait,
+                        threads: 2,
+                    },
+                ))
+            })?;
         Ok((
             Self {
                 root,
@@ -107,7 +152,8 @@ impl Pipeline {
                 overlay,
                 resolve,
             },
-            threads,
+            ready,
+            timing,
         ))
     }
 }

@@ -269,6 +269,16 @@ impl Gpu {
         extent: [u32; 2],
         framed: bool,
     ) -> Result<Self> {
+        Self::open_prepared(window, geometry, extent, framed, None).await
+    }
+
+    pub(super) async fn open_prepared(
+        window: Option<Arc<Window>>,
+        geometry: &Mesh,
+        extent: [u32; 2],
+        framed: bool,
+        prepared: Option<Instance>,
+    ) -> Result<Self> {
         #[cfg(feature = "fir-creek")]
         let selection = &geometry.creek_backend;
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
@@ -280,7 +290,16 @@ impl Gpu {
         let (expected_backend, descriptor) = selection.descriptor();
         #[cfg(not(feature = "fir-creek"))]
         let (expected_backend, descriptor) = (Backend::Vulkan, backend::vulkan());
-        let instance = Instance::new(&descriptor);
+        let instance = match prepared {
+            Some(instance) => {
+                ensure!(
+                    expected_backend == Backend::Vulkan,
+                    "Expected a Vulkan scene"
+                );
+                instance
+            }
+            None => Instance::new(&descriptor),
+        };
         let surface = window
             .as_ref()
             .map(|w| instance.create_surface(w.clone()))

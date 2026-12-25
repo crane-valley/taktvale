@@ -38,6 +38,7 @@ mod route_bench;
 mod sanctum;
 mod shell;
 mod shrine;
+mod startup;
 mod stream;
 mod studio;
 mod study;
@@ -76,6 +77,7 @@ fn room(file: &[String]) -> Result<Room> {
 struct Game {
     room: Room,
     stage: Stage,
+    instance: Option<wgpu::Instance>,
     play: Play,
     camera: Camera,
     mode: Mode,
@@ -96,6 +98,7 @@ impl Game {
         Ok(Self {
             room,
             stage,
+            instance: None,
             play,
             camera: Camera::new(View::Orbit),
             mode: Mode::Colour,
@@ -259,6 +262,9 @@ impl shell::Screen for Game {
     fn geometry(&self) -> &mesh::Mesh {
         &self.stage.geometry
     }
+    fn open_device(&mut self, window: std::sync::Arc<winit::window::Window>) -> Result<Gpu> {
+        self.open_renderer(Some(window))
+    }
     fn button(&mut self, key: Key) -> Result<()> {
         self.button(key)
     }
@@ -274,9 +280,11 @@ impl shell::Screen for Game {
 }
 
 fn play(room: Room, smoke: bool, record: Option<&Path>) -> Result<()> {
-    let mut game = Game::new(room)?;
     if let Some(path) = record {
         ensure!(!path.try_exists()?, "Provide a new file to record a route");
+    }
+    let (mut game, _) = startup::prepare(room, false)?;
+    if record.is_some() {
         game.recording = Some(record::Tape::default());
         game.paused = true;
     }
@@ -320,6 +328,7 @@ fn main() -> Result<()> {
         [op, rest @ ..] if op == "wilds" => wilds::run(rest),
         [op, rest @ ..] if op == "camp" => camp::run(rest),
         [op, rest @ ..] if op == "hunt" => battle::run(rest),
+        [op, rest @ ..] if op == "startup" => startup::run(rest),
         [op, rest @ ..] if op == "route-bench" => route_bench::run(room(rest)?),
         [] => play(room(&[])?, false, None),
         [op, rest @ ..] if op == "play" => play(room(rest)?, false, None),
@@ -339,7 +348,7 @@ fn main() -> Result<()> {
             capture::compare(Path::new(a), Path::new(b), true)
         }
         _ => bail!(
-            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable|--translated] DIR DIR or smoke [SCENE]"
+            "Expected look, trees, cover, effects, wind, studio, mesh, frontier, wilds, shots, study, lighting-lab, reflection-lab, water-lab, grid-lab, relay-lab, sun-lab, post-lab, camp, hunt, startup [--late-instance] [SCENE], route-bench [SCENE], play [SCENE], record NEW_FILE [SCENE], capture TICK NEW_DIR [SCENE], compare [--portable|--translated] DIR DIR or smoke [SCENE]"
         ),
     }
 }

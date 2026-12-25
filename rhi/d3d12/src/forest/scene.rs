@@ -269,8 +269,9 @@ impl Upload {
             &mut resources.staging,
         )?;
         self.bytes += size;
-        // Bound the staging peak during the initial load. No frame has started.
-        if self.bytes >= 48 << 20 {
+        // Retire complete materials often enough to reuse the common staging
+        // sizes. A single material can exceed this submission threshold.
+        if self.bytes >= 16 << 20 {
             self.flush()?;
             self.inner.queue.start()?;
         }
@@ -358,6 +359,7 @@ impl Upload {
         let targets = Targets::new(device, size, lean, surface.is_none(), self.temporal)?;
         let tables = Tables::new(device, &assets, &slots, &targets)?;
         let resources = State {
+            material_flags: assets.upload_flags(device)?,
             assets,
             programs,
             accumulate,
@@ -396,6 +398,7 @@ impl Upload {
 
 struct State {
     assets: Assets,
+    material_flags: ID3D12Resource,
     programs: Vec<Pipeline>,
     accumulate: Option<Pipeline>,
     history: history::History,

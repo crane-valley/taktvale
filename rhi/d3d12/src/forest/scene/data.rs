@@ -13,7 +13,7 @@ pub(super) struct SurfaceMaps {
     pub normal_source: u8,
     pub layered: bool,
     pub solid: bool,
-    pub flags: ID3D12Resource,
+    pub flags: [u8; 16],
 }
 
 #[derive(Default)]
@@ -40,7 +40,23 @@ fn flat_normal(normal: &[u8], expected: usize, layers: u32) -> bool {
         && normal[16..] == normal[..normal.len() - 16]
 }
 
+pub(super) const FLAGS_STEP: usize = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT as usize;
+
+fn pack_flags(flags: impl ExactSizeIterator<Item = [u8; 16]>) -> Vec<u8> {
+    let mut bytes = vec![0; flags.len() * FLAGS_STEP];
+    for (slot, value) in bytes.as_chunks_mut::<FLAGS_STEP>().0.iter_mut().zip(flags) {
+        slot[..value.len()].copy_from_slice(&value);
+    }
+    bytes
+}
+
 impl Assets {
+    // Build a single upload after reordering the sets into descriptor order.
+    pub fn upload_flags(&self, device: &ID3D12Device) -> Result<ID3D12Resource> {
+        let bytes = pack_flags(self.sets.iter().map(|set| set.flags));
+        upload_buffer(device, &bytes)
+    }
+
     pub fn material(
         &mut self,
         d: &ID3D12Device,
@@ -106,7 +122,6 @@ impl Assets {
         };
         let maps = [base, bump, arm];
         let solid = f32::from_le_bytes(flags[..4].try_into().unwrap()) == 0.;
-        let flags = upload_buffer(d, &flags)?;
         self.bytes += input.maps.iter().map(|p| p.len() as u64).sum::<u64>();
         self.by_name.insert(key.to_owned(), self.sets.len());
         self.sets.push(SurfaceMaps {
@@ -611,6 +626,16 @@ impl SlotData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn material_constants_follow_descriptor_order_through_the_last_slot() {
+        let bytes = pack_flags((0..=u8::MAX).rev().map(|index| [index; 16]));
+        assert_eq!(bytes.len(), 256 * 256);
+        for (index, slot) in bytes.as_chunks::<256>().0.iter().enumerate() {
+            assert_eq!(slot[..16], [255 - index as u8; 16]);
+            assert!(slot[16..].iter().all(|&byte| byte == 0));
+        }
+    }
+
     #[test]
     fn flat_requires_a_complete_constant_single_layer_chain() {
         let mut bytes = FLAT.repeat(5);
