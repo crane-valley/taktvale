@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+mod History
+mod Agreement
+mod Prefix
+mod Recovery
+
+from Rattle.consensus.crate.proofs.Recovery use recover
+from Rattle.consensus.crate.proofs.Agreement use agree, preserve, valid
+from Rattle.consensus.crate.proofs.Prefix use prefixes
+from Rattle.consensus.crate.needs use highest-returns-clause-agreement-goal,
+    highest-returns-clause-validity-goal, highest-returns-clause-prefixes-goal,
+    highest-returns-clause-recovery-goal, highest-returns-clause-preservation-goal
+
+pub highest-returns-clause-preservation {𝓁} : highest-returns-clause-preservation-goal {𝓁}
+highest-returns-clause-preservation _ = preserve
+
+pub highest-returns-clause-agreement {𝓁} : highest-returns-clause-agreement-goal {𝓁}
+highest-returns-clause-agreement _ = agree
+
+pub highest-returns-clause-validity {𝓁} : highest-returns-clause-validity-goal {𝓁}
+highest-returns-clause-validity _ = valid
+
+pub highest-returns-clause-prefixes {𝓁} : highest-returns-clause-prefixes-goal {𝓁}
+highest-returns-clause-prefixes _ = prefixes
+
+pub highest-returns-clause-recovery {𝓁} : highest-returns-clause-recovery-goal {𝓁}
+highest-returns-clause-recovery _ = recover

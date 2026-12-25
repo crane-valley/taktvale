@@ -27,6 +27,12 @@ votes cannot give another caller a free choice at that revision.
 The next manager can recover a pending edit even when the original
 caller never received a reply.
 
+The [regional agreement model](region-consensus.md) treats an accepted
+edit and its original validation time as a single value. Its proof
+applies to a fixed group of three managers. Each manager must preserve
+that whole value during recovery. Trust expiry, authorization and the
+publisher protocol are separate obligations.
+
 This is a fixed three-member group with trusted managers, crash recovery
 and protected stable storage. Reconfiguration, malicious managers and
 restoring voting storage to an earlier point are outside this model.

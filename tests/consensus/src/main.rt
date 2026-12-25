@@ -1,0 +1,42 @@
+//! Differential test framing only. Zero denotes no promise or vote.
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn main() -> u8 {
+    let mut input = io::stdin();
+    let mut output = io::stdout();
+    let mut tag = [0u8; 1];
+    let mut members = [0u8; 2];
+    let mut left = [0u8; 8];
+    let mut right = [0u8; 8];
+    loop {
+        if input.read_exact(&mut tag).is_err() {
+            return 1;
+        }
+        if tag[0] == 0 {
+            return if output.flush().is_ok() { 0 } else { 1 };
+        }
+        if tag[0] != 1 {
+            return 2;
+        }
+        if input.read_exact(&mut members).is_err() ||
+            input.read_exact(&mut left).is_err() || input.read_exact(&mut right).is_err() {
+            return 1;
+        }
+        let x = (u64::from_le_bytes(left), members[0]);
+        let y = (u64::from_le_bytes(right), members[1]);
+        if x.1 > 2 || y.1 > 2 || (x.0 == 0 && x.1 != 0) || (y.0 == 0 && y.1 != 0) {
+            return 2;
+        }
+        let promise = if consensus::newer(y, x) { 1u8 } else { 0 };
+        let vote = if y.0 != 0 && consensus::matches(x, y) { 1u8 } else { 0 };
+        let selected = consensus::highest(x, y);
+        let source = if selected.0 == 0 { 0u8 }
+            else if consensus::matches(selected, y) { 2 } else { 1 };
+        if output.write_all(&[promise, vote, source]).is_err() {
+            return 1;
+        }
+    }
+}

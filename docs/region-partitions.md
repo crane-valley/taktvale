@@ -218,5 +218,7 @@ reopened the same management and publisher records and refused old
 callers. Matching builds confirmed the same policy on all three
 publishers before and after the upgrade.
 
-These tests used one physical computer. Physical LANs, long-running
-soaks, power loss and formal verification of consensus remain open.
+These tests used one physical computer. The [Rattle proof](region-consensus.md)
+covers agreement of the voting model even when replies are lost.
+Physical LANs, long-running soaks, power loss and verification of the
+Rust implementation against that model remain open.

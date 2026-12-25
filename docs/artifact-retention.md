@@ -4,7 +4,7 @@ Keep source trees, saved games, captures, logs, proof records and published kits
 
 ## Proof runs
 
-After a successful local round, the checker calls Bazel's synchronous `clean --expunge` in that round's newly created workspace. Bazel owns the [output base and convenience links](https://bazel.build/remote/output-directories). Each round already uses a fresh workspace, so keeping the old output base would consume space without warming the next round. The combat runner also releases its private `action-target` after comparison and controls. A cleanup error fails the run before publication of `passed.json`.
+After a successful local round, the checker calls Bazel's synchronous `clean --expunge` in that round's newly created workspace. Bazel owns the [output base and convenience links](https://bazel.build/remote/output-directories). Each round already uses a fresh workspace, so keeping the old output base would consume space without warming the next round. Rounds that compare combat or [consensus](region-consensus.md) decisions with Rust also release their private `action-target` after comparison and controls. A cleanup error fails the run before publication of `passed.json`.
 
 The checker retains staged inputs, binaries, theorems, verdicts, rule metadata, logs and comparison data. An unsuccessful proof round requests server shutdown and keeps that round's build files for diagnosis. Setting `TAKTVALE_KEEP_PROOF_BUILD` to any value also retains intermediate files on success. Unset it to restore cleanup. The CI suite continues to use shutdown on the disposable runner. Bootstrap outputs, shared dependency caches and previous runs are outside this cleanup.
 
