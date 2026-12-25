@@ -229,7 +229,8 @@ fn stopped_report(mut end: Value, active: link::Active) -> io::Result<()> {
     if active.interrupted() {
         end["relay_lost"] = json!(true);
     }
-    let drained = active.drain();
+    let (drained, errors) = active.drain();
+    end["transport_errors"] = json!(errors);
     if !drained {
         eprintln!(
             "The world is saved. Some players may need to reconnect to retrieve the last state."
@@ -327,13 +328,26 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
     let prepared = launch
         .then(|| transport::prepare(&id, &endpoint, relayed))
         .transpose()?;
+    // With play the host already holds this slot. Reserve a round trip for
+    // the start byte. Bare join has no reservation until the client arrives.
+    let deadline = Instant::now()
+        + if launch {
+            transport::LAUNCH
+        } else {
+            Duration::from_secs(120)
+        };
     let mut app = Starting(if launch {
         Some(player(&id, dir, port, options, relayed)?)
     } else {
         None
     });
-    let deadline = Instant::now() + Duration::from_secs(120);
     let stream = loop {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Local player did not start in time",
+            ));
+        }
         match listener.accept() {
             Ok((stream, _)) => break stream,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
@@ -343,9 +357,6 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
             && child.try_wait()?.is_some()
         {
             return Err(invalid("Player stopped before joining"));
-        }
-        if Instant::now() >= deadline {
-            return Err(io::ErrorKind::TimedOut.into());
         }
         thread::sleep(Duration::from_millis(5));
     };

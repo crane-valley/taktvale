@@ -399,6 +399,11 @@
     "external": ["scene"]
   },
   {
+    "id": "kit:online-server",
+    "inputs": ["action/examples/"],
+    "needs": ["packer:playkit", "crate:action", "checks:action"]
+  },
+  {
     "id": "kit:online",
     "inputs": ["viewer/bellback/examples/trail.json", "action/examples/"],
     "needs": [

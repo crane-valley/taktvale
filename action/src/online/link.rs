@@ -10,7 +10,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc, Mutex, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{SyncSender, sync_channel},
     },
     thread::{self, JoinHandle},
@@ -52,11 +52,11 @@ impl Handshakes {
 #[derive(Clone)]
 struct Queue {
     tx: SyncSender<(TcpStream, Permit)>,
-    open: Weak<AtomicBool>,
+    open: Weak<AtomicUsize>,
 }
 
 pub(super) struct Active {
-    clean: Arc<AtomicBool>,
+    errors: Arc<AtomicUsize>,
     lost: Arc<AtomicBool>,
 }
 
@@ -67,15 +67,15 @@ impl Active {
 
     // Drop the game and its admission queue first. Only established tunnels
     // retain this marker, so unused relay reservations never delay shutdown.
-    pub fn drain(self) -> bool {
+    pub fn drain(self) -> (bool, usize) {
         let until = Instant::now() + Duration::from_secs(5);
-        while Arc::strong_count(&self.clean) > 1 {
+        while Arc::strong_count(&self.errors) > 1 {
             if Instant::now() >= until {
-                return false;
+                return (false, self.errors.load(Ordering::Acquire));
             }
             thread::sleep(Duration::from_millis(2));
         }
-        self.clean.load(Ordering::Acquire) && !self.interrupted()
+        (!self.interrupted(), self.errors.load(Ordering::Acquire))
     }
 }
 
@@ -116,7 +116,7 @@ fn admit(
         .map_err(|_| invalid("Game admission queue full"))?;
     let result = transport::play(channel, local);
     if result.is_err() {
-        active.store(false, Ordering::Release);
+        active.fetch_add(1, Ordering::Release);
     }
     result
 }
@@ -130,9 +130,13 @@ fn listen(
     let mut handshakes = Handshakes::default();
     let mut workers: Vec<JoinHandle<()>> = Vec::new();
     listener.set_nonblocking(true)?;
+    let mut retrying = false;
     while !stop() {
         let (socket, remote) = match listener.accept() {
-            Ok(pair) => pair,
+            Ok(pair) => {
+                retrying = false;
+                pair
+            }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(10));
                 continue;
@@ -147,7 +151,19 @@ fn listen(
             {
                 continue;
             }
-            Err(e) => return Err(e),
+            Err(e) if matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported) => {
+                return Err(e);
+            }
+            // accept can report per-connection network errors or a transient
+            // limit on open handles. Preserve the already authenticated pairs.
+            Err(e) => {
+                if !retrying {
+                    eprintln!("Room listener will retry: {e}");
+                }
+                retrying = true;
+                thread::sleep(Duration::from_millis(250));
+                continue;
+            }
         };
         workers.retain(|job| !job.is_finished());
         if workers.len() >= WORKERS {
@@ -158,14 +174,18 @@ fn listen(
             continue;
         };
         let work = task.clone();
-        workers.push(
-            thread::Builder::new()
-                .name("play-peer".into())
-                .spawn(move || {
-                    // A rejected or interrupted handshake must not stop a game.
-                    let _ = Wire::new(socket).and_then(|raw| work(raw, slot));
-                })?,
-        );
+        match thread::Builder::new()
+            .name("play-peer".into())
+            .spawn(move || {
+                // A rejected or interrupted handshake must not stop a game.
+                let _ = Wire::new(socket).and_then(|raw| work(raw, slot));
+            }) {
+            Ok(job) => workers.push(job),
+            Err(e) => {
+                eprintln!("Unable to admit a new peer: {e}");
+                thread::sleep(Duration::from_millis(250));
+            }
+        }
     }
     Ok(())
 }
@@ -178,13 +198,13 @@ impl Entrance {
     pub fn open(self, id: Arc<Identity>) -> io::Result<(Admission, Active, SocketAddr)> {
         id.require(HOST)?;
         let active = Active {
-            clean: Arc::new(AtomicBool::new(true)),
+            errors: Arc::new(AtomicUsize::new(0)),
             lost: Arc::new(AtomicBool::new(false)),
         };
         let (tx, receiver) = sync_channel(8);
         let queue = Queue {
             tx,
-            open: Arc::downgrade(&active.clean),
+            open: Arc::downgrade(&active.errors),
         };
         let endpoint;
         match self {

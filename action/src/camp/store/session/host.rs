@@ -16,13 +16,8 @@ const RECEIPTS: usize = 4;
 impl Authority {
     pub fn new(store: Store, clock: Clock) -> io::Result<Self> {
         store.check()?;
-        if clock == Clock::Race
-            && store.camp().map()
-                != &Plan::read(crate::camp::SAMPLE.as_bytes())
-                    .map_err(invalid)?
-                    .map
-        {
-            return Err(invalid("The race requires the Alder Reach map"));
+        if clock == Clock::Race {
+            Race::check(store.camp())?;
         }
         Ok(Self {
             players: 0,

@@ -1,6 +1,7 @@
 //! Build a neutral play kit. All invitations stay outside the archive.
 use super::*;
 mod race;
+pub(super) mod server;
 use std::{
     io::{BufRead, BufReader},
     process::Child,
@@ -12,19 +13,26 @@ use std::{
 const ENTRY: &str = "taktvale-online";
 const START: &str = "@echo off\r\nsetlocal\r\npushd \"%~dp0\" || exit /b 1\r\n.\\taktvale-online.exe lobby\r\nset RESULT=%ERRORLEVEL%\r\npopd\r\npause\r\nexit /b %RESULT%\r\n";
 
-fn check(dir: &Path) -> Result<Value> {
+fn capabilities(dir: &Path) -> Result<Value> {
     let report: Value = serde_json::from_slice(&run(payload::client(dir, ENTRY).arg("info"))?)?;
-    let alder: Value = serde_json::from_slice(&run(payload::client(dir, "taktvale-alder")
-        .args(["inspect", "0"])
-        .env_remove("TAKTVALE_DXC"))?)?;
     ensure!(
         report["event"] == "capabilities"
             && report["wire"] == 1
             && report["games"] == json!(["emberford", "alder", "race"])
             && report["routes"] == json!(["direct", "relay"])
-            && report["source"].as_str().is_some_and(|s| s.len() == 64)
-            && alder["cursor"] == 0
-            && alder["world"]["state"].is_string(),
+            && report["source"].as_str().is_some_and(|s| s.len() == 64),
+        "Unexpected room capabilities"
+    );
+    Ok(report)
+}
+
+fn check(dir: &Path) -> Result<Value> {
+    let report = capabilities(dir)?;
+    let alder: Value = serde_json::from_slice(&run(payload::client(dir, "taktvale-alder")
+        .args(["inspect", "0"])
+        .env_remove("TAKTVALE_DXC"))?)?;
+    ensure!(
+        alder["cursor"] == 0 && alder["world"]["state"].is_string(),
         "Unexpected play kit capabilities"
     );
     if cfg!(windows) {
@@ -137,6 +145,7 @@ fn exercise_room(dir: &Path, out: &Path, private: &Path) -> Result<()> {
     host.finish()?;
     ensure!(
         stopped["drained"] == true
+            && stopped["transport_errors"] == 0
             && stopped["cursor"] == 24
             && stopped["traffic"]["joined"] == 2
             && stopped["traffic"]["lost"] == 0,
@@ -185,10 +194,16 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         village["world"]["state"] == meta["online"]["initial"],
         "Initial village differs"
     );
+    with_private(out, |private| {
+        exercise_room(dir, out, private)?;
+        race::exercise(dir, out, private)
+    })
+}
+
+fn with_private(out: &Path, run: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let private = out.join("invitations");
     fs::create_dir(&private)?;
-    let checked =
-        exercise_room(dir, out, &private).and_then(|()| race::exercise(dir, out, &private));
+    let checked = run(&private);
     fs::remove_dir_all(&private)?;
     checked
 }

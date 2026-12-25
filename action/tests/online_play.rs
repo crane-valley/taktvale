@@ -409,6 +409,74 @@ fn a_player_can_reclaim_a_lobby_seat_after_losing_a_connection() -> io::Result<(
 }
 
 #[test]
+fn an_expedition_seat_can_rejoin_while_the_other_player_keeps_advancing() -> io::Result<()> {
+    let root = Scratch::new();
+    assert!(root.issue("emberford", "2", "private"));
+    let new_log = || Log::new(Mission::read(SAMPLE.as_bytes()).unwrap());
+    for (verb, relay) in [("host", false), ("resume", true)] {
+        let mut room = root.start(verb, relay, &[]);
+        let connect = if relay {
+            Guest::connect_buffered
+        } else {
+            Guest::connect
+        };
+        let (mut a, addr1) = root.connect("private/player-1", &room);
+        let (mut b, addr2) = root.connect("private/player-2", &room);
+        let mut one = connect(new_log()?, addr1.port(), 0)?;
+        let mut two = connect(new_log()?, addr2.port(), 1)?;
+        let (gap, observed) = mpsc::sync_channel(1);
+        let first = thread::spawn(move || -> io::Result<Guest> {
+            let mut absent = false;
+            loop {
+                match one.advance(None) {
+                    Ok(turn) if turn.players == 1 && !absent => {
+                        absent = true;
+                        gap.send(one.log().boundary()).unwrap();
+                    }
+                    Ok(_) => {}
+                    Err(_) if one.paused() => return Ok(one),
+                    Err(err) => return Err(err),
+                }
+            }
+        });
+        for _ in 0..5 {
+            assert_eq!(two.advance(None)?.players, 3);
+        }
+        b.interrupt();
+        drop(two);
+        let missing = observed.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (mut replacement, addr) = root.connect("private/player-2", &room);
+        let mut again = connect(new_log()?, addr.port(), 1)?;
+        let joined = again.log().boundary();
+        assert!(joined >= missing);
+        assert_eq!(again.binding(), 2);
+        for _ in 0..7 {
+            assert_eq!(again.advance(None)?.players, 3);
+        }
+        writeln!(room.host.child.stdin.take().unwrap(), "stop")?;
+        while let Ok(turn) = again.advance(None) {
+            assert_eq!(turn.players, 3);
+        }
+        assert!(again.paused());
+        let retained = first.join().unwrap()?;
+        assert_eq!(retained.binding(), 1);
+        assert_eq!(retained.log().save(), again.log().save());
+        let report = room.host.message("stopped");
+        assert_eq!(report["cursor"], again.log().boundary());
+        assert_eq!(report["traffic"]["joined"], 3);
+        assert_eq!(report["traffic"]["lost"], 1);
+        assert_eq!(report["traffic"]["receipts"], 2);
+        assert_eq!(report["drained"], true);
+        assert!(room.host.finish() && a.finish() && replacement.finish());
+        assert_eq!(
+            Log::open(&root.0.join("world/emberford"))?.save(),
+            again.log().save()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn an_invite_binds_the_issuer_the_game_and_one_key() -> io::Result<()> {
     let root = Scratch::new();
     assert!(root.issue("alder", "2", "private"));

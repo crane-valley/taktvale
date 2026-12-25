@@ -140,7 +140,9 @@ pub(super) fn exercise(dir: &Path, out: &Path, private: &Path) -> Result<()> {
     two.leave()?;
     let saved = host.stop()?;
     ensure!(
-        saved["drained"] == true && saved["tip"] == last["current"]["tip"],
+        saved["drained"] == true
+            && saved["transport_errors"] == 0
+            && saved["tip"] == last["current"]["tip"],
         "Race result missing from save"
     );
     relay.stop()?;

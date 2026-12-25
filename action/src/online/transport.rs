@@ -12,6 +12,7 @@ use std::{
 };
 
 pub(super) const HANDSHAKE: Duration = Duration::from_secs(6);
+pub(super) const LAUNCH: Duration = Duration::from_secs(20);
 // An early player may be silent for the entire lobby and replay budget.
 const IDLE: Duration = crate::frontier::crew::FIRST_REPLY.saturating_add(STALLED);
 const STALLED: Duration = Duration::from_secs(12);
@@ -225,7 +226,7 @@ pub(super) fn prepare(
 
 pub(super) fn start(guest: &mut StreamOwned<ServerConnection, Route>) -> io::Result<()> {
     ready(guest)?;
-    guest.sock.wire().wait(Duration::from_secs(25));
+    guest.sock.wire().wait(LAUNCH + HANDSHAKE);
     let mut byte = [0];
     guest.read_exact(&mut byte)?;
     if byte != [READY] {

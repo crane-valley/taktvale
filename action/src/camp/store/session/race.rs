@@ -10,8 +10,64 @@ pub struct Race {
     pub winner: Option<Id>,
 }
 
+const WOOD: u16 = 2 * (Race::BOARDS as u16 + 1);
+fn timber(pack: Stock) -> u16 {
+    u16::from(pack[Item::Timber as usize])
+        + 2 * (u16::from(pack[Item::Board as usize]) + u16::from(pack[Item::Axe as usize]))
+}
+
 impl Race {
     pub const BOARDS: u8 = 2;
+    // A local operator can also select the race clock on an existing store.
+    // Check the assumptions used by the material limits after every reopen.
+    pub(super) fn check(camp: &Camp) -> io::Result<()> {
+        let map = Plan::read(crate::camp::SAMPLE.as_bytes())
+            .map_err(invalid)?
+            .map;
+        let bad = || invalid("Use a fresh Alder Reach settlement or resume a compatible race");
+        if camp.map() != &map
+            || !camp.buildings().is_empty()
+            || camp.regions().iter().any(|zone| zone.mode != Mode::Active)
+            || camp
+                .progress()
+                .iter()
+                .any(|p| p.waiting != 0 || p.generation != 1 || p.player > 2 && p.highest != 0)
+        {
+            return Err(bad());
+        }
+        let (mut wood_needed, mut stone_needed, mut winners) = (0, 0, 0);
+        for player in &camp.players()[..2] {
+            let pack = player.pack;
+            let [loose, stone, fruit, boards, axes] = pack;
+            if fruit != 0
+                || timber(pack) > WOOD
+                || u16::from(stone) + u16::from(axes) > 1
+                || axes != 0 && !loose.is_multiple_of(2)
+            {
+                return Err(bad());
+            }
+            wood_needed += WOOD - timber(pack);
+            stone_needed += u16::from(1 - stone - axes);
+            if axes == 1 && boards >= Self::BOARDS {
+                winners += 1;
+            }
+        }
+        let remaining = |item| {
+            camp.nodes()
+                .iter()
+                .filter(|node| node.source.item == item)
+                .map(|node| u16::from(node.remaining))
+                .sum::<u16>()
+        };
+        if winners > 1
+            || remaining(Item::Timber) < wood_needed
+            || remaining(Item::Stone) < stone_needed
+        {
+            return Err(bad());
+        }
+        Ok(())
+    }
+
     pub fn standings(camp: &Camp, connected: u8) -> Self {
         let stock = |n: usize| camp.players()[n].pack;
         let boards = std::array::from_fn(|i| stock(i)[Item::Board as usize]);
@@ -45,12 +101,7 @@ impl Race {
                 .iter()
                 .find(|source| source.id == n)
                 .is_some_and(|source| match source.item {
-                    Item::Timber => {
-                        u16::from(pack[Item::Timber as usize])
-                            + 2 * (u16::from(pack[Item::Board as usize])
-                                + u16::from(pack[Item::Axe as usize]))
-                            < 6
-                    }
+                    Item::Timber => timber(pack) < WOOD,
                     Item::Stone => pack[Item::Stone as usize] == 0 && pack[Item::Axe as usize] == 0,
                     _ => false,
                 }),

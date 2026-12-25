@@ -3,6 +3,37 @@ use crate::camp::{Item, Structure};
 use wire::{Header, RequestFrame};
 
 #[test]
+fn race_reopening_requires_playable_stocks_and_one_possible_winner() -> io::Result<()> {
+    let sample = Plan::read(crate::camp::SAMPLE.as_bytes()).unwrap();
+    let mut camp = Camp::new(sample.map).unwrap();
+    Race::check(&camp)?;
+    for pack in [
+        [7, 0, 0, 0, 0],
+        [0, 1, 0, 0, 1],
+        [0, 0, 1, 0, 0],
+        [1, 0, 0, 0, 1],
+    ] {
+        camp.players[0].pack = pack;
+        assert!(Race::check(&camp).is_err());
+    }
+    camp.players[0].pack = [0, 0, 0, 2, 1];
+    Race::check(&camp)?;
+    camp.players[1].pack = camp.players[0].pack;
+    assert!(Race::check(&camp).is_err());
+    camp.players[1].pack = [0; 5];
+    camp.zones[0].mode = Mode::Sleep;
+    assert!(Race::check(&camp).is_err());
+    camp.zones[0].mode = Mode::Active;
+    for node in &mut camp.nodes {
+        if node.source.item == Item::Timber {
+            node.remaining = 0;
+        }
+    }
+    assert!(Race::check(&camp).is_err());
+    Ok(())
+}
+
+#[test]
 fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
     let key = Key(2, 3, 4);
     let req = |task| Input::Issue(Request { id: key, task });

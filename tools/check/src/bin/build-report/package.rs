@@ -131,6 +131,7 @@ fn licenses(root: &Path, target: &str) -> Result<Files> {
 
 fn recipe(metadata: &Value) -> &'static str {
     for (key, id) in [
+        ("online_server", "kit:online-server"),
         ("online", "kit:online"),
         ("ridgewater", "kit:ridgewater"),
         ("fir_creek", "kit:fir-creek"),
@@ -201,12 +202,18 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
             "Kit inventory differs from installed files"
         );
         let online = &metadata["online"];
+        let server = &metadata["online_server"];
         if build.product == "taktvale-online"
             || actual.contains_key(&format!("taktvale-online{}", env::consts::EXE_SUFFIX))
             || !online.is_null()
+            || !server.is_null()
         {
-            let scene = source("viewer/bellback/examples/trail.json")?;
-            let room = &online["capabilities"];
+            let dedicated = !server.is_null();
+            let room = if dedicated {
+                server
+            } else {
+                &online["capabilities"]
+            };
             ensure!(
                 room["event"] == "capabilities"
                     && room["wire"] == 1
@@ -217,29 +224,54 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                             .action
                             .as_ref()
                             .context("Missing room identity")?
-                            .source
-                    && online["scene"] == scene
-                    && actual.get("trail.json") == Some(&scene)
-                    && actual.get("START-HERE.md")
-                        == Some(&source("viewer/examples/playkit/ONLINE.md")?),
-                "Stale online room, scene or guide"
+                            .source,
+                "Stale online room capabilities"
             );
-            for bin in [
-                "taktvale-online",
-                "taktvale-camp",
-                "taktvale-alder",
-                "taktvale-bellback",
-            ] {
-                let exe = format!("{bin}{}", env::consts::EXE_SUFFIX);
+            if dedicated {
+                let entry = format!("taktvale-online{}", env::consts::EXE_SUFFIX);
                 ensure!(
-                    actual.contains_key(&exe),
-                    "Missing online play kit component {exe}"
+                    online.is_null()
+                        && build.product == "taktvale-online"
+                        && actual.get("START-HERE.md")
+                            == Some(&source("viewer/examples/playkit/ONLINE-SERVER.md")?)
+                        && actual.keys().all(|file| file == &entry
+                            || file.starts_with("licenses/")
+                            || matches!(
+                                file.as_str(),
+                                "LICENSE"
+                                    | "NOTICE"
+                                    | "THIRD_PARTY_NOTICES.md"
+                                    | "kit.json"
+                                    | "START-HERE.md"
+                            )),
+                    "Unexpected dedicated room installation"
+                );
+            } else {
+                let scene = source("viewer/bellback/examples/trail.json")?;
+                ensure!(
+                    online["scene"] == scene
+                        && actual.get("trail.json") == Some(&scene)
+                        && actual.get("START-HERE.md")
+                            == Some(&source("viewer/examples/playkit/ONLINE.md")?),
+                    "Stale online room, scene or guide"
+                );
+                for bin in [
+                    "taktvale-online",
+                    "taktvale-camp",
+                    "taktvale-alder",
+                    "taktvale-bellback",
+                ] {
+                    let exe = format!("{bin}{}", env::consts::EXE_SUFFIX);
+                    ensure!(
+                        actual.contains_key(&exe),
+                        "Missing online play kit component {exe}"
+                    );
+                }
+                ensure!(
+                    actual.contains_key("Start.cmd") == cfg!(windows),
+                    "Unexpected room launcher selection"
                 );
             }
-            ensure!(
-                actual.contains_key("Start.cmd") == cfg!(windows),
-                "Unexpected room launcher selection"
-            );
             ensure!(
                 !actual.keys().any(|name| {
                     let leaf = name.rsplit('/').next().unwrap().to_ascii_lowercase();

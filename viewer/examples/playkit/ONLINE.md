@@ -37,8 +37,9 @@ choose the relay option and enter its reachable name and port. Both sides
 dial out. The relay pairs matching slots. The host still owns the world.
 No hosted relay, matchmaking or router configuration comes with the kit.
 Keep local computers private. Local programs can reach the player's short
-loopback connection. If a relay stops, rejoin after it returns or reopen
-the world with a new host command. A private endpoint can also be used
+loopback connection. If the relay stops, wait for the host to save and
+exit. Restart the relay, choose **3** on the host to resume, then have
+each player choose **4**. A private endpoint can also be used
 for a rehearsal. Do not publish the installation directory as a file share.
 
 ## Controls
@@ -56,8 +57,7 @@ Press **F4** to change keys or sound. Press **H** for in-game hints.
   makes a board from two timber. X turns a board and a stone into an axe.
   Pair loose timber before making the axe. If you have an odd amount,
   collect one more timber first. The first builder holding one axe and
-  two boards wins. Watch the score
-  above the village. The host orders simultaneous requests. Reopening a
+  two boards wins. Watch the score above the village. The host orders simultaneous requests. Reopening a
   finished save retains its result. Start a new world for a rematch.
 
 If joining fails, check the room, software versions, unused seat, host

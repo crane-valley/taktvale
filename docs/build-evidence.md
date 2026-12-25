@@ -98,7 +98,10 @@ an explicit target, no default features and the baseline release flags
 for that OS. Add `--release` for an optimized build and `--region-tls`
 for the optional regional transport. For a [private play kit](online-play.md),
 capture `taktvale-online`, `taktvale-camp --online-play`, `taktvale-bellback`
-and `taktvale-alder` separately against the same installation. The
+and `taktvale-alder` separately against the same installation. For the
+dedicated `--online-server` archive, capture just `taktvale-online`.
+The check rejects the scene, a player binary or another payload outside
+the server inventory. The
 [product list](../tools/check/src/bin/build-report/capture.rs) selects the
 room service feature automatically and specifies the forest and room viewers.
 Use the same settings as the artifact under review.

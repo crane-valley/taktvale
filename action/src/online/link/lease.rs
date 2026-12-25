@@ -31,7 +31,7 @@ pub(super) fn monitor(
     let mut control = transport::register(id, addresses, 0, &session)?;
     let endpoint = control.sock.socket.peer_addr()?;
     let lost = active.lost.clone();
-    let live = Arc::downgrade(&active.clean);
+    let live = Arc::downgrade(&active.errors);
     thread::Builder::new()
         .name("play-room".into())
         .spawn(move || {
