@@ -791,6 +791,70 @@ fn painted_particles_use_scene_depth_preserve_alpha_and_leave_the_hud_in_front()
 
 #[test]
 #[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_settlement_cutaway_keeps_the_target_and_measures_forward_metres() -> Result<()> {
+    let front = quad([0., 0., 3.], 2.4, [0.89, 0.21, 0.07], 7.);
+    let village = quad([0., 0., 12.], 14., [0.1, 0.63, 0.37], 1.);
+    let mut lighting = light();
+    lighting.eye = [0.; 3];
+    lighting.clip[2] = [0., 0., 1., -0.05];
+    lighting.clip[3] = [0., 0., 1., 0.];
+    let bare = Frame {
+        light: lighting,
+        actors: &[],
+        overlay: &[],
+    };
+    let covered = Frame {
+        actors: &front,
+        ..bare
+    };
+    let focus = SettlementView {
+        focus: Some([0., 0., 12.]),
+        ..Default::default()
+    };
+    let depth = SettlementView {
+        depth: true,
+        ..Default::default()
+    };
+    let sample = |image: &[u8], x: usize| -> [u8; 4] {
+        let start = 4 * (32 * 65 + x);
+        image[start..start + 4].try_into().unwrap()
+    };
+    for sampling in [Sampling::Single, Sampling::Four] {
+        let mut stage = Stage::offscreen_sampled(
+            [65, 65],
+            World {
+                vertices: &village,
+                shadow: 512,
+                lamp_shadow: 0,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+            Settings {
+                sampling,
+                shading: Shading::Settlement,
+            },
+        )?;
+        let landscape = stage.capture(&bare)?;
+        let visible = stage.capture_settlement(&bare, Pose::default(), &focus)?;
+        assert_eq!(visible, landscape);
+        let wall = stage.capture(&covered)?;
+        let through = stage.capture_settlement(&covered, Pose::default(), &focus)?;
+        assert_ne!(sample(&wall, 32), sample(&through, 32));
+        assert!(sample(&through, 32)[1] > sample(&through, 32)[0]);
+        assert_eq!(sample(&wall, 50), sample(&through, 50));
+        let far = stage.capture_settlement(&bare, Pose::default(), &depth)?;
+        let near = stage.capture_settlement(&covered, Pose::default(), &depth)?;
+        assert!(sample(&far, 32)[1] > sample(&near, 32)[1] + 40);
+        assert_eq!(stage.finish()?, 0);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
 fn warp_replaces_scenery_without_stale_shadows_or_early_release() -> Result<()> {
     let ground = quad([0., 0., 0.75], 0.95, [0.46, 0.61, 0.33], 1.);
     let building = quad([0., 0., 0.35], 0.26, [0.94, 0.23, 0.1], 7.);

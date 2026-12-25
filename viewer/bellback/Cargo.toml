@@ -17,6 +17,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-windows = { path = "../../rhi/windows", features = ["sound"] }
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 png = "0.18"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }

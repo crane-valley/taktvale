@@ -165,6 +165,15 @@ fn expiry_blocks_new_approval_but_cannot_strand_a_chosen_installation() -> Resul
 
 #[test]
 fn the_highest_accepted_edit_survives_an_opposing_operator_and_lost_proposer() -> Result<()> {
+    // The higher ballot can break a tie on its proposer. Recover with
+    // either the older or the newer vote local and the third manager lost.
+    for (older, round) in [(1, 2), (1, 1), (2, 1)] {
+        recover_pair(older, round)?;
+    }
+    Ok(())
+}
+
+fn recover_pair(older: usize, round: u64) -> Result<()> {
     let setup = Setup::new()?;
     let head = setup.open(1)?.read()?.head.clone();
     let at = head.at()?;
@@ -172,23 +181,15 @@ fn the_highest_accepted_edit_survives_an_opposing_operator_and_lost_proposer() -
     let chosen = revoke(&at, "b")?;
     record(
         &setup,
-        1,
+        older,
         Ballot {
             round: 1,
-            manager: 1,
+            manager: older,
         },
         &old,
     )?;
-    for n in [2, 3] {
-        record(
-            &setup,
-            n,
-            Ballot {
-                round: 2,
-                manager: 3,
-            },
-            &chosen,
-        )?;
+    for n in [3 - older, 3] {
+        record(&setup, n, Ballot { round, manager: 3 }, &chosen)?;
     }
     one_way(&setup, |one, two| {
         assert!(matches!(one.decide(old)?, Outcome::Conflict));

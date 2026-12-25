@@ -204,6 +204,8 @@ fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<
         "viewer/src/expedition/wind.wgsl",
         "rhi/d3d12/src/stage/stage.hlsl",
         "rules/combat/movement",
+        "rules/consensus/proofs/Agreement.antt",
+        "tests/consensus/src/main.rt",
         "viewer/bellback/examples/trail.json",
     ])?;
     let map = graph.owners()?;
@@ -213,6 +215,13 @@ fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<
     assert!(map["viewer/src/expedition/wind.wgsl"].contains("shader:forest"));
     assert!(map["rhi/d3d12/src/stage/stage.hlsl"].contains("shader:stage"));
     assert!(map["rules/combat/movement"].contains("proof:combat"));
+    for path in [
+        "rules/consensus/proofs/Agreement.antt",
+        "tests/consensus/src/main.rt",
+    ] {
+        assert!(map[path].contains("proof:consensus"));
+        assert!(!map[path].contains("proof:combat"));
+    }
     let camera = &map["viewer/bellback/examples/trail.json"];
     for product in [
         "generated:scene.tvv",

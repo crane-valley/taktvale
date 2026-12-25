@@ -125,7 +125,17 @@ fn recipes(ui: &mut Hud, g: &Village) {
     {
         let y = 232. + i as f32 * 30.;
         let ready = cost.iter().zip(p.pack).all(|(&a, b)| a <= b);
-        ui.text(760., y, 1.83, name, if ready { MINT } else { TEXT });
+        #[cfg(alder_standalone)]
+        let label = g.menu.legend().text(name);
+        #[cfg(alder_standalone)]
+        let name = label.as_ref();
+        ui.text(
+            760.,
+            y,
+            1.83_f32.min(156. / (6. * name.len() as f32)),
+            name,
+            if ready { MINT } else { TEXT },
+        );
         for (k, (&pay, have)) in cost.iter().zip(p.pack).enumerate() {
             ui.text(
                 930. + k as f32 * 56.,
@@ -168,12 +178,17 @@ fn recipes(ui: &mut Hud, g: &Village) {
         #[cfg(not(alder_standalone))]
         "F1 HUD    F5 LIGHT    F6 BOUNCE    ESC EXIT",
         #[cfg(alder_standalone)]
-        "F1 HUD  F5 LIGHT  F6 FILL  F11 FPS  ESC EXIT",
+        "F1 HUD  F4 SETTINGS  F5 LIGHT  F6 FILL  F11 FPS  ESC EXIT",
     ]
     .into_iter()
     .enumerate()
     {
-        ui.text(760., 396. + i as f32 * 29., 1.65, line, TEXT);
+        #[cfg(alder_standalone)]
+        let label = g.menu.legend().text(line);
+        #[cfg(alder_standalone)]
+        let line = label.as_ref();
+        let scale = 1.65_f32.min(464. / (6. * line.len() as f32));
+        ui.text(760., 396. + i as f32 * 29., scale, line, TEXT);
     }
 }
 #[cfg(alder_standalone)]
@@ -320,15 +335,19 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
         return ui;
     }
     ui.veil([544., 640., 736., 52.], 0., 0.89);
+    #[cfg(alder_standalone)]
+    let key = |k: &'static str| g.menu.legend().key(k);
+    #[cfg(not(alder_standalone))]
+    let key = |k: &'static str| k;
     if g.watching() && !g.paused {
         ui.prompt(
             1247.,
             654.,
             &[
                 ("1-4", "FOLLOW"),
-                ("C", "VIEW"),
+                (key("C"), "VIEW"),
                 ("F1", "HUD"),
-                ("H", "GUIDE"),
+                (key("H"), "GUIDE"),
             ],
         );
     } else if g.script.is_some() {
@@ -336,21 +355,22 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
             1247.,
             654.,
             &[
-                ("P", "PLAY"),
+                (key("P"), "PLAY"),
                 (".", "STEP"),
                 ("1-4", "PLAYER"),
-                ("C", "VIEW"),
-                ("H", "GUIDE"),
+                (key("C"), "VIEW"),
+                (key("H"), "GUIDE"),
             ],
         );
     } else if g.paused {
+        let paused = [(key("P"), "CONTINUE"), (key("H"), "GUIDE")];
         ui.prompt(
             1247.,
             654.,
             if g.full {
                 &[("ESC", "SAVE RECORDING")]
             } else {
-                &[("P", "CONTINUE"), ("H", "GUIDE")]
+                &paused
             },
         );
     } else {
@@ -358,10 +378,10 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
             1247.,
             654.,
             &[
-                ("Q", "TARGET"),
-                ("E", "GATHER"),
-                ("TAB", "ITEM"),
-                ("H", "GUIDE"),
+                (key("Q"), "TARGET"),
+                (key("E"), "GATHER"),
+                (key("TAB"), "ITEM"),
+                (key("H"), "GUIDE"),
             ],
         );
     }
@@ -381,6 +401,14 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
         "P TO BEGIN".to_owned()
     } else {
         String::new()
+    };
+    #[cfg(alder_standalone)]
+    let summary = match summary.as_str() {
+        "BLOCKED   U TO LOAD REGION" | "WAITING   U TO LOAD" | "P TO BEGIN" => {
+            g.menu.legend().text(&summary)
+        }
+        "Q TO SELECT A TARGET" => format!("{} TO SELECT A TARGET", g.menu.legend().key("Q")).into(),
+        _ => std::borrow::Cow::Borrowed(summary.as_str()),
     };
     if !summary.is_empty() {
         let x = 640. - summary.len() as f32 * 5.33;

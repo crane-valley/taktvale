@@ -601,6 +601,15 @@ impl Playback {
     }
 
     pub fn seek(&mut self, take: &Take, t: u32) -> Result<()> {
+        self.seek_observed(take, t, |_| {})
+    }
+
+    pub fn seek_observed(
+        &mut self,
+        take: &Take,
+        t: u32,
+        mut advanced: impl FnMut(&Self),
+    ) -> Result<()> {
         ensure!(
             take.marks.visible(t),
             "Boundary {t} is outside the recorded view. Run plan to list boundaries"
@@ -617,6 +626,7 @@ impl Playback {
         }
         while self.boundary() < t {
             self.advance(take.local().at(self.boundary()).map_err(|e| anyhow!(e))?)?;
+            advanced(self);
         }
         ensure!(
             take.marks.route.is_some() || self.trip.game().state().stage == Stage::Encounter,

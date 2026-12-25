@@ -14,6 +14,9 @@ mod panel;
 pub(crate) mod places;
 #[path = "camp/props.rs"]
 mod props;
+#[cfg(alder_standalone)]
+#[path = "camp/settings.rs"]
+mod settings;
 #[path = "camp/still.rs"]
 mod still;
 #[cfg(test)]
@@ -42,6 +45,8 @@ struct Pose {
     from: V,
 }
 struct Village {
+    #[cfg(alder_standalone)]
+    menu: crate::player_services::Menu,
     world: Camp,
     terrain: Mesh,
     #[cfg(alder_standalone)]
@@ -152,6 +157,8 @@ impl Village {
             props,
             camera,
             controls: Controls::empty(),
+            #[cfg(alder_standalone)]
+            menu: crate::player_services::Menu::silent(settings::BINDINGS),
             poses,
             seat: 0,
             target: 0,
@@ -288,6 +295,18 @@ impl Village {
     }
     fn feedback(&mut self, input: Input, reply: &Reply) {
         if let Some(r) = reply.receipts.first() {
+            #[cfg(alder_standalone)]
+            if reply.status == Status::Committed {
+                use crate::player_services::Cue;
+                self.menu.cue(match r.effect {
+                    Effect::Moved => Cue::Step,
+                    Effect::Harvested { .. } | Effect::Transferred { .. } | Effect::Ate => {
+                        Cue::Gather
+                    }
+                    Effect::Crafted(_) | Effect::Built(_) => Cue::Build,
+                    Effect::Refused(_) => Cue::Warn,
+                });
+            }
             if !matches!(r.effect, Effect::Moved) {
                 self.poses[r.request.id.0 as usize - 1].work = 21;
                 self.flash(panel::describe(r));
@@ -505,6 +524,12 @@ impl Village {
         } else {
             vec![]
         };
+        #[cfg(alder_standalone)]
+        let overlay = if self.menu.visible() {
+            settings::overlay(&self.menu)
+        } else {
+            overlay
+        };
         draw(&Frame {
             lens,
             focus: self.focus(),
@@ -533,7 +558,14 @@ impl Screen for Village {
         gpu.finish()
     }
     fn title(&self) -> &'static str {
-        "Taktvale  |  Alder Reach"
+        #[cfg(alder_standalone)]
+        {
+            "Taktvale  |  Alder Reach  |  F4 settings"
+        }
+        #[cfg(not(alder_standalone))]
+        {
+            "Taktvale  |  Alder Reach"
+        }
     }
     fn tick(&self) -> u32 {
         self.frames
@@ -546,6 +578,19 @@ impl Screen for Village {
     }
     fn geometry(&self) -> &Mesh {
         &self.terrain
+    }
+    #[cfg(alder_standalone)]
+    fn settings_open(&self) -> bool {
+        self.menu.visible()
+    }
+    #[cfg(alder_standalone)]
+    fn translate(&mut self, key: Key, pressed: bool) -> Option<Key> {
+        let visible = self.menu.visible();
+        let action = self.menu.input(key, pressed);
+        if self.menu.visible() != visible {
+            self.blur();
+        }
+        action
     }
     fn button(&mut self, key: Key) -> Result<()> {
         match key {
@@ -670,6 +715,10 @@ impl Screen for Village {
 fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     if smoke {
         g.paused = true;
+    }
+    #[cfg(alder_standalone)]
+    if !smoke {
+        g.menu.start("alder-reach.json");
     }
     let mut g = shell::run(g, smoke)?;
     if let Some(host) = &mut g.host

@@ -1,0 +1,116 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, max
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The runtime compares pairs. Only the model computes this unbounded rank.
+-- A real ballot has a positive round and one of the three member numbers.
+abbrev pub rank : (ℕ × ℕ) → ℕ
+rank b = b.0 + b.0 + b.0 + b.1
+
+abbrev pub top : (ℕ × ℕ) → (ℕ × ℕ) → ℕ
+top x y = max (rank x) (rank y)
+
+pub data Member : Type 0 where
+    a b c : Member
+
+pub data Pair : Type 0 where
+    ab bc ca : Pair
+
+abbrev pub first : Pair → Member
+first ab = a
+first bc = b
+first ca = c
+
+abbrev pub second : Pair → Member
+second ab = b
+second bc = c
+second ca = a
+
+-- A history records changes to one voter's durable state at one slot.
+-- A lost reply, a duplicate or a restart need not add an event.
+pub data History : Type 0 where
+    empty : History
+    prepare : History → ℕ → History
+    accept : History → ℕ → History
+
+abbrev pub promised : History → ℕ
+promised empty = 0
+promised (prepare h n) = n
+promised (accept h n) = promised h
+
+abbrev pub last : History → ℕ
+last empty = 0
+last (prepare h n) = last h
+last (accept h n) = n
+
+abbrev pub Legal : History → Type 0
+Legal empty = Unit {0}
+Legal (prepare h n) = Legal h × promised h < n
+Legal (accept h n) = Legal h × 0 < n × promised h ≡ n
+
+abbrev pub Voted : History → ℕ → Type 0
+Voted empty k = ⊥
+Voted (prepare h n) k = Voted h k
+Voted (accept h n) k = (k ≡ n) ⊎ Voted h k
+
+-- A promise reports the last accepted ballot at that instant, not at delivery.
+abbrev pub Report : History → ℕ → ℕ → Type 0
+Report empty n r = ⊥
+Report (prepare h m) n r = ((n ≡ m) × (r ≡ last h)) ⊎ Report h n r
+Report (accept h m) n r = Report h n r
+
+abbrev pub Logs : Type 0
+Logs = Member → History
+
+abbrev pub Chosen : Logs → ℕ → Type 0
+Chosen log k = (p : Pair) × Voted (log (first p)) k × Voted (log (second p)) k
+
+-- One value per ballot. A third reply is harmless when the selected pair
+-- includes the maximum. The accept pair may differ from the prepare pair.
+abbrev pub Issued : {V : Type 0} → Logs → (ℕ → V) → (ℕ → V) → ℕ → Type 0
+Issued log fresh value n =
+    (p : Pair) × (x : ℕ) × (y : ℕ) ×
+    Report (log (first p)) n x × Report (log (second p)) n y ×
+    (max x y ≡ 0 → value n ≡ fresh n) ×
+    (0 < max x y → value n ≡ value (max x y))
+
+abbrev pub Run : {V : Type 0} → Logs → (ℕ → V) → (ℕ → V) → Type 0
+Run log fresh value =
+    ((i : Member) → Legal (log i)) ×
+    ((i : Member) (n : ℕ) → Voted (log i) n → Issued log fresh value n)
+
+abbrev pub Preservation : Type 0 → Type 0
+Preservation V = (log : Logs) (fresh value : ℕ → V) → Run log fresh value →
+    (k n : ℕ) → k ≤ n → Chosen log k → Issued log fresh value n → value n ≡ value k
+
+abbrev pub Agreement : Type 0 → Type 0
+Agreement V = (log : Logs) (fresh value : ℕ → V) → Run log fresh value →
+    (k n : ℕ) → Chosen log k → Chosen log n → value k ≡ value n
+
+abbrev pub Initial : Logs → ℕ → Type 0
+Initial log n = (p : Pair) × Report (log (first p)) n 0 × Report (log (second p)) n 0
+
+abbrev pub Validity : Type 0 → Type 0
+Validity V = (log : Logs) (fresh value : ℕ → V) → Run log fresh value →
+    (k : ℕ) → Chosen log k →
+    (n : ℕ) × (0 < n) × (n ≤ k) × Initial log n × (value k ≡ fresh n)
+
+abbrev pub Same : {V : Type 0} → (ℕ → V) → (ℕ → V) → ℕ → Type 0
+Same l r count = (i : ℕ) → i < count → l i ≡ r i
+
+-- Only a common prefix has to identify a common decision instance.
+-- A learned entry needs a witness in that instance, even after a restart.
+abbrev pub Shared : {V : Type 0} → (ℕ → V) → (ℕ → V) → ℕ → ℕ → Type 0
+Shared {V} l r m n = (i : ℕ) → i < m → i < n → Same l r i →
+    (log : Logs) × (fresh : ℕ → V) × (value : ℕ → V) × Run log fresh value ×
+    (x : ℕ) × (y : ℕ) × Chosen log x × Chosen log y ×
+    (l i ≡ value x) × (r i ≡ value y)
+
+abbrev pub Prefixes : Type 0 → Type 0
+Prefixes V = (l r : ℕ → V) (m n : ℕ) → Shared l r m n →
+    ((m ≤ n) × Same l r m) ⊎ ((n ≤ m) × Same l r n)
+
+abbrev pub Recovery : (V : Type 0) → V → V → Type 0
+Recovery V old new =
+    (log : Logs) × (fresh : ℕ → V) × (value : ℕ → V) × Run log fresh value ×
+    Chosen log 3 × Chosen log 7 × (fresh 3 ≡ old) × (fresh 7 ≡ new) × (value 7 ≡ old)

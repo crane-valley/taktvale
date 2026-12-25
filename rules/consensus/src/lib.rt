@@ -1,0 +1,40 @@
+#![targets("x86_64-linux")]
+
+pub type Ballot = (u64, u8);
+
+#[total]
+pub fn newer(x: Ballot, y: Ballot) -> bool
+    requires { x.1 ≤ 2 × y.1 ≤ 2 }
+    ensures order {
+        (result ≡ true → specs.rank y < specs.rank x) ×
+        (result ≡ false → specs.rank x ≤ specs.rank y)
+    }
+{
+    x.0 > y.0 || (x.0 == y.0 && x.1 > y.1)
+}
+
+#[total]
+pub fn matches(promise: Ballot, vote: Ballot) -> bool
+    requires { promise.1 ≤ 2 × vote.1 ≤ 2 }
+    ensures equal {
+        (result ≡ true → specs.rank vote ≡ specs.rank promise) ×
+        (result ≡ false → specs.rank vote ≡ specs.rank promise → ⊥)
+    }
+{
+    vote.0 == promise.0 && vote.1 == promise.1
+}
+
+#[total]
+pub fn highest(x: Ballot, y: Ballot) -> Ballot
+    requires { x.1 ≤ 2 × y.1 ≤ 2 }
+    ensures member { result.1 ≤ 2 }
+    ensures source { result ≡ x ⊎ result ≡ y }
+    ensures selected { specs.rank result ≡ specs.top x y }
+    ensures preservation { specs.Preservation (List ℕ) }
+    ensures agreement { specs.Agreement (List ℕ) }
+    ensures validity { specs.Validity (List ℕ) }
+    ensures prefixes { specs.Prefixes (List ℕ) }
+    ensures recovery { (old new : List ℕ) → specs.Recovery (List ℕ) old new }
+{
+    if newer(x, y) { x } else { y }
+}

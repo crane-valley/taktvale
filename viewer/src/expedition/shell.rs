@@ -38,6 +38,10 @@ pub trait Screen<D = DefaultDevice> {
     {
         D::open(window, self.geometry())
     }
+    #[cfg(alder_standalone)]
+    fn translate(&mut self, key: Key, pressed: bool) -> Option<Key>;
+    #[cfg(alder_standalone)]
+    fn settings_open(&self) -> bool;
     fn button(&mut self, key: Key) -> Result<()>;
     fn update(&mut self, elapsed: Duration) -> Result<()>;
     fn present(&self, gpu: &D) -> Result<bool>;
@@ -191,8 +195,23 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                     w.request_redraw();
                 }
             }
+            #[cfg(alder_standalone)]
+            WindowEvent::KeyboardInput {
+                is_synthetic: true, ..
+            } => {}
             WindowEvent::KeyboardInput { event: k, .. } => {
                 if let PhysicalKey::Code(code) = k.physical_key {
+                    #[cfg(alder_standalone)]
+                    let code = {
+                        if k.repeat || !self.active {
+                            return Ok(());
+                        }
+                        let Some(action) = g.translate(code, k.state.is_pressed()) else {
+                            self.pacer.invalidate();
+                            return Ok(());
+                        };
+                        action
+                    };
                     if k.state == ElementState::Released {
                         g.controls().keys.remove(&code);
                     } else if code == Key::Escape {
@@ -234,6 +253,11 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                     }
                 }
             }
+            #[cfg(alder_standalone)]
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::CursorMoved { .. }
+                if g.settings_open() => {}
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Right,

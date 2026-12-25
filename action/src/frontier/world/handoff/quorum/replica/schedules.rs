@@ -110,3 +110,121 @@ fn two_proposers_and_every_recovery_pair() {
     }
     assert_eq!(schedules, 3 * 2 * 2 * 2 * 70);
 }
+
+// Each label is distinct so the recovered entry identifies its source.
+// The promise, vote and adoption columns are independent queries.
+fn sample(ballot: Ballot) -> Vote {
+    Vote {
+        ballot,
+        entry: Entry {
+            parent: String::new(),
+            actor: ballot.member,
+            change: Change::Claim,
+            owner: ballot.member,
+            boundary: 0,
+            writer: ballot.number.to_string(),
+            tip: String::new(),
+        },
+    }
+}
+
+#[test]
+fn ballot_reference() {
+    use std::io::Write;
+
+    let absent = Ballot {
+        number: 0,
+        member: Member::A,
+    };
+    let mut cases = vec![None];
+    for number in [1, 2, (1 << 32) - 1, 1 << 32, u64::MAX - 1, u64::MAX] {
+        cases.extend(MEMBERS.map(|member| Some(Ballot { number, member })));
+    }
+    let mut input = Vec::new();
+    let mut output = Vec::new();
+    for &x in &cases {
+        for &y in &cases {
+            let a = x.unwrap_or(absent);
+            let b = y.unwrap_or(absent);
+            input.extend([1, a.member as u8, b.member as u8]);
+            input.extend(a.number.to_le_bytes());
+            input.extend(b.number.to_le_bytes());
+
+            let round = Round {
+                promised: x,
+                accepted: None,
+            };
+            let mut next = round.clone();
+            let promised = next.promise(b);
+            assert_eq!(promised.is_err(), y.is_none());
+            assert_eq!(next.promised, x.max(y));
+            let last = x.max(y).map_or(0, |v| v.number);
+            match last.checked_add(1) {
+                Some(number) => assert_eq!(
+                    next.next(Member::A).unwrap(),
+                    Ballot {
+                        number,
+                        member: Member::A
+                    }
+                ),
+                None => assert!(next.next(Member::A).is_err()),
+            }
+            let vote = sample(b);
+            let decision = round.needs_vote(&vote);
+            // Ok(false) would acknowledge a vote as already durable on an empty replica.
+            assert!(!matches!(decision, Ok(false)));
+            let eligible = decision.is_ok();
+            assert_eq!(eligible, x == y && y.is_some());
+
+            // A common promise must not tie two different prior acceptances.
+            let report = |ballot: Option<Ballot>| Round {
+                promised: Some(Ballot {
+                    number: u64::MAX,
+                    member: Member::C,
+                }),
+                accepted: ballot.map(sample),
+            };
+            let chosen = report(x).select(report(y)).unwrap();
+            assert_eq!(chosen, x.max(y).map(|n| sample(n).entry));
+            let source = match chosen {
+                None => 0,
+                Some(entry) if entry == vote.entry => 2,
+                Some(_) => 1,
+            };
+            output.extend([
+                u8::from(promised.unwrap_or(false)),
+                u8::from(eligible),
+                source,
+            ]);
+
+            if eligible {
+                let recorded = Round {
+                    accepted: Some(vote.clone()),
+                    ..round
+                };
+                assert!(!recorded.needs_vote(&vote).unwrap());
+                let mut conflict = vote;
+                conflict.entry.writer.clear();
+                assert!(recorded.needs_vote(&conflict).is_err());
+                assert!(
+                    recorded
+                        .clone()
+                        .select(Round {
+                            accepted: Some(conflict),
+                            ..recorded
+                        })
+                        .is_err()
+                );
+            }
+        }
+    }
+    input.push(0);
+    if let Some(dir) = std::env::var_os("TAKTVALE_CONSENSUS_EVIDENCE") {
+        for (name, bytes) in [("ballots.in", input), ("ballots.rust", output)] {
+            std::fs::File::create_new(Path::new(&dir).join(name))
+                .unwrap()
+                .write_all(&bytes)
+                .unwrap();
+        }
+    }
+}

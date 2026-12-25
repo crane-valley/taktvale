@@ -27,12 +27,18 @@ fn invoke_in(args: &[&str], input: &[u8], code: i32, dir: Option<&std::path::Pat
     assert!(output.stderr.is_empty());
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     if let Err(err) = sent {
-        // The bounded reader stops after the first excess byte, even if the pipe is still full.
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
-        assert_eq!(code, 2);
-        assert_eq!(result["error"]["code"], "input_limit");
-        let limit = result["error"]["max_bytes"].as_u64().unwrap();
-        assert!(input.len() as u64 > limit);
+        if matches!(args, ["--read-only", "project", "write", _, _]) {
+            // The access check can reject this command before reading any input.
+            assert_eq!(code, 4);
+            assert_eq!(result["error"]["code"], "write_denied");
+        } else {
+            // The bounded reader stops after the first excess byte, even if the pipe is still full.
+            assert_eq!(code, 2);
+            assert_eq!(result["error"]["code"], "input_limit");
+            let limit = result["error"]["max_bytes"].as_u64().unwrap();
+            assert!(input.len() as u64 > limit);
+        }
     }
     assert_eq!(result["api"], 1);
     assert_eq!(
