@@ -24,12 +24,56 @@ fn race_reopening_requires_playable_stocks_and_one_possible_winner() -> io::Resu
     camp.zones[0].mode = Mode::Sleep;
     assert!(Race::check(&camp).is_err());
     camp.zones[0].mode = Mode::Active;
+    let cut = camp
+        .nodes
+        .iter_mut()
+        .find(|node| node.source.item == Item::Timber)
+        .unwrap();
+    cut.remaining = 1;
+    assert!(Race::check(&camp).is_err());
     for node in &mut camp.nodes {
         if node.source.item == Item::Timber {
             node.remaining = 0;
         }
     }
     assert!(Race::check(&camp).is_err());
+    Ok(())
+}
+
+#[test]
+fn an_exhausted_builder_can_resume_after_each_single_harvest() -> io::Result<()> {
+    let mut camp = Camp::new(Plan::read(crate::camp::SAMPLE.as_bytes()).unwrap().map).unwrap();
+    for (i, task) in [
+        Task::Gather(100),
+        Task::Gather(100),
+        Task::Gather(101),
+        Task::Craft(Item::Board),
+        Task::Craft(Item::Axe),
+        Task::Gather(100),
+        Task::Gather(100),
+        Task::Craft(Item::Board),
+        Task::Gather(100),
+        Task::Gather(100),
+        Task::Craft(Item::Board),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i == 5 {
+            camp.apply(Input::Advance(60_000));
+            assert_eq!(camp.players()[0].energy, 0);
+            assert_eq!(camp.players()[0].pack, [0, 0, 0, 0, 1]);
+        }
+        let order = camp.next(1, task).unwrap();
+        assert!(Race::standings(&camp, 3).allows(&camp, order));
+        assert_eq!(camp.apply(Input::Issue(order)).receipts.len(), 1);
+        camp.apply(Input::Ack(order.id));
+        if i == 5 {
+            assert_eq!(camp.players()[0].pack, [1, 0, 0, 0, 1]);
+        }
+        Race::check(&camp)?;
+    }
+    assert_eq!(Race::standings(&camp, 0).winner, Some(1));
     Ok(())
 }
 

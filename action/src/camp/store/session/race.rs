@@ -42,7 +42,8 @@ impl Race {
             if fruit != 0
                 || timber(pack) > WOOD
                 || u16::from(stone) + u16::from(axes) > 1
-                || axes != 0 && !loose.is_multiple_of(2)
+                // Exhausted builders keep the axe but can only collect one log at a time.
+                || axes != 0 && player.energy > 0 && !loose.is_multiple_of(2)
             {
                 return Err(bad());
             }
@@ -52,16 +53,19 @@ impl Race {
                 winners += 1;
             }
         }
-        let remaining = |item| {
-            camp.nodes()
-                .iter()
-                .filter(|node| node.source.item == item)
-                .map(|node| u16::from(node.remaining))
-                .sum::<u16>()
-        };
+        let stone = camp
+            .nodes()
+            .iter()
+            .filter(|node| node.source.item == Item::Stone)
+            .map(|node| u16::from(node.remaining))
+            .sum::<u16>();
+        // Each timber source starts with enough wood for both players. Reject a
+        // foreign store that could give an active axe only one log on a cut.
         if winners > 1
-            || remaining(Item::Timber) < wood_needed
-            || remaining(Item::Stone) < stone_needed
+            || camp.nodes().iter().any(|node| {
+                node.source.item == Item::Timber && u16::from(node.remaining) < wood_needed
+            })
+            || stone < stone_needed
         {
             return Err(bad());
         }
