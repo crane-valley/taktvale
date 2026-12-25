@@ -66,6 +66,16 @@ impl Drop for Temp {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+// Each host owns a different output directory and an ephemeral listener.
+fn compare_hosts(seats: u32, run: impl Fn(&str, u32) -> Vec<u8> + Sync) {
+    thread::scope(|scope| {
+        let player = scope.spawn(|| run("player", seats - 1));
+        let dedicated = run("dedicated", seats);
+        assert_eq!(player.join().unwrap(), dedicated);
+    });
+}
+
 #[test]
 fn independent_processes_confirm_the_same_record_after_rejoining() {
     let dir = std::env::temp_dir().join(format!("taktvale-party-{}", std::process::id()));
@@ -76,8 +86,7 @@ fn independent_processes_confirm_the_same_record_after_rejoining() {
     script.boss.health = 300;
     let file = root.0.join("scene.json");
     fs::write(&file, serde_json::to_vec(&script).unwrap()).unwrap();
-    let mut reference = None;
-    for (mode, receipts) in [("player", 3), ("dedicated", 4)] {
+    compare_hosts(4, |mode, receipts| {
         let path = root.0.join(mode);
         let result = Command::new(env!("CARGO_BIN_EXE_taktvale-party"))
             .args(["lab", mode, "4"])
@@ -101,9 +110,8 @@ fn independent_processes_confirm_the_same_record_after_rejoining() {
         let restored = Timeline::load(&record).unwrap();
         assert!(restored.save(&record).is_err());
         assert_eq!(restored.digest(), report["trace"]);
-        let data = fs::read(record).unwrap();
-        assert_eq!(&data, reference.get_or_insert_with(|| data.clone()));
-    }
+        fs::read(record).unwrap()
+    });
 }
 
 #[test]
@@ -152,9 +160,8 @@ fn expedition_rejoins_mid_battle_and_receipts_match_every_report() {
     let dir = std::env::temp_dir().join(format!("taktvale-crew-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let root = Temp(dir);
-    let mut sample = None;
     let binary = env!("CARGO_BIN_EXE_taktvale-party");
-    for (mode, friends) in [("player", 1), ("dedicated", 2)] {
+    compare_hosts(2, |mode, friends| {
         let path = root.0.join(mode);
         let run = Command::new(binary)
             .args(["frontier", "lab", mode, "2"])
@@ -174,7 +181,6 @@ fn expedition_rejoins_mid_battle_and_receipts_match_every_report() {
         assert_eq!(report["run"]["stage"], "won");
         assert_eq!(report["run"]["rewards"], serde_json::json!([1, 1, 1, 1]));
         let record = fs::read(path.join("save.json")).unwrap();
-        assert_eq!(&record, sample.get_or_insert_with(|| record.clone()));
         let save = Save::read(&record).unwrap();
         assert_eq!(save.verify().unwrap().game().report(), report["run"]);
         assert_eq!(
@@ -183,7 +189,8 @@ fn expedition_rejoins_mid_battle_and_receipts_match_every_report() {
                 .tick,
             465
         );
-    }
+        record
+    });
     for gap in [["0", "2", "5"], ["1", "3", "3"], ["1", "963", "3800"]] {
         let path = root.0.join("invalid");
         let result = Command::new(binary)
