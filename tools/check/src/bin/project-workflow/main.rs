@@ -1,4 +1,5 @@
 //! One edit, playback, interruption, packaging and undo comparison for both projects.
+mod audit;
 mod kits;
 mod measure;
 mod products;
@@ -354,8 +355,23 @@ fn verified_kits(timings: &Value, kits: bool) -> Result<usize> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [mode, route, game, reference, attempt, bin] = args.as_slice()
+        && mode == "audit"
+    {
+        let result = audit::check(
+            route.to_str().context("Expected a route")?,
+            game.to_str().context("Expected a game")?,
+            Path::new(reference),
+            Path::new(attempt),
+            Path::new(bin),
+        )?;
+        println!("{result}");
+        return Ok(());
+    }
     let [mode, out, repo, launcher, root] = args.as_slice() else {
-        bail!("Use artifacts project ROOT CHECKOUT workflow portable|kits NEW_DIRECTORY")
+        bail!(
+            "Use artifacts project ROOT CHECKOUT workflow portable|kits NEW_DIRECTORY or project-workflow audit common|native GAME REFERENCE ATTEMPT TRUSTED_BIN"
+        )
     };
     ensure!(
         mode == "portable" || mode == "kits",

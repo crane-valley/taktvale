@@ -207,6 +207,9 @@ A matching selection after a lost reply cannot identify the caller.
    zero new unrelated dependencies, zero unexplained differences and no
    successful result for a skipped or unsupported operation. Then use the
    [agent acceptance protocol](roadmap.md#how-to-evaluate-usability).
+   The [two-project trials](agent-trials/projects/README.md) cover
+   independent CLI users on Windows and reproduction on both hosts.
+   Repeat affected tasks when the tools or rules change.
 
 Defer a universal save format, wholesale entity system migration, dynamic
 plugins and a mandatory editor. Evaluate shared input binding, UI, sound

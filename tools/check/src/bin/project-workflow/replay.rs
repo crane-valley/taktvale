@@ -1,13 +1,17 @@
 //! Keep content identity, a change of state, and the first changed public event distinct.
 use super::*;
 
+pub(super) fn request(game: Game, source: &Value) -> Value {
+    let observed = match game {
+        Emberford => json!({"mission":source}),
+        Alder => json!({"brief":source}),
+    };
+    json!({"version":1,"game":game.name(),"observed":observed})
+}
+
 impl Case<'_> {
     pub fn request(&self) -> Value {
-        let source = match self.game {
-            Emberford => json!({"mission":self.inputs["source"]}),
-            Alder => json!({"brief":self.inputs["source"]}),
-        };
-        json!({"version":1,"game":self.game.name(),"observed":source})
+        request(self.game, &self.inputs["source"])
     }
 
     fn replay(&self, doc: &Value, at: Option<u64>, different: bool) -> Result<Value> {
