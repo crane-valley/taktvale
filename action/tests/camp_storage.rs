@@ -5,6 +5,7 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Command, Stdio},
+    thread,
     time::SystemTime,
 };
 
@@ -96,7 +97,12 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
     let ack = lab.run(&["notify", "destination", tip, "2"], "", true);
     assert_eq!(ack["acknowledgements"], 2);
     lab.run(&["run", "destination", "64", "--sample"], "", false);
-    lab.run(&["run", "source", "64", "--sample"], "", true);
+    fs::write(lab.0.join("plan"), taktvale_action::camp::SAMPLE).unwrap();
+    let upgraded = thread::scope(|scope| {
+        let independent = scope.spawn(|| lab.run(&["upgrade", "plan", "upgraded"], "", true));
+        lab.run(&["run", "source", "64", "--sample"], "", true);
+        independent.join().unwrap()
+    });
     let done = lab.run(&["inspect", "source"], "", true);
     assert_eq!(done["cursor"], 64);
     assert_eq!(done["ordinal"], 93);
@@ -108,8 +114,6 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
         format!("{:x}", Sha256::digest(data)),
         "4942cbadef2e74a1a4b00334c787668ed47ba2d168e3c6cc3a6908786ac38331"
     );
-    fs::write(lab.0.join("plan"), taktvale_action::camp::SAMPLE).unwrap();
-    let upgraded = lab.run(&["upgrade", "plan", "upgraded"], "", true);
     assert_eq!(upgraded["tip"], done["tip"]);
 }
 
