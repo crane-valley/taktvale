@@ -1,14 +1,21 @@
-use super::*;
-use frontier::{
-    Commands, Events, Game, Journal, Mission, Save, Stage, compose,
-    crew::{Placement, Recording},
-    world::WorldSave,
-};
+#[cfg(taktvale_suite)]
+use super::store;
+use super::{frontier, replay::Replay};
+use crate::protocol::Fault;
+#[cfg(not(taktvale_suite))]
+use crate::space3::{WorldAnchor, WorldTick};
+#[cfg(taktvale_suite)]
+use frontier::{Journal, crew::Recording};
+use serde_json::{Value, json};
+#[cfg(taktvale_suite)]
+use taktvale_action::space3::{WorldAnchor, WorldTick};
+
+use frontier::{Commands, Events, Game, Mission, Save, Stage, compose, world::WorldSave};
 
 pub(super) struct Expedition {
     game: Game,
     tape: Option<Save>,
-    placement: Option<Placement>,
+    placement: Option<(WorldAnchor, WorldTick)>,
     checkpoint: bool,
 }
 
@@ -21,6 +28,7 @@ impl Expedition {
     }
 }
 
+#[cfg(taktvale_suite)]
 impl store::Source for Expedition {
     type Prefix = Recording;
 
@@ -38,7 +46,12 @@ impl store::Source for Expedition {
             log.step(self.next(log.game()).map_err(Fault::new)?)
                 .map_err(Fault::new)?;
         }
-        Recording::capture(log, self.placement).map_err(|_| Fault::new("invalid_recording"))
+        Recording::capture(
+            log,
+            self.placement
+                .map(|(anchor, first_tick)| frontier::crew::Placement { anchor, first_tick }),
+        )
+        .map_err(|_| Fault::new("invalid_recording"))
     }
 }
 
@@ -48,6 +61,7 @@ impl Replay for Expedition {
     const GAME: &'static str = "emberford";
     const POSITION: &'static str = "tick";
     const MAX: u32 = frontier::MAX_TICKS;
+    const NAV_BUDGET: Option<u32> = Some(frontier::NAV_BUDGET);
     const SAMPLE: (&'static str, &'static str) = ("mission", frontier::SAMPLE);
 
     fn open(kind: &str, source: &Value) -> Result<Self, Fault> {
@@ -60,7 +74,7 @@ impl Replay for Expedition {
                     return Err(Fault::new("input_limit"));
                 }
                 let brief: compose::Brief =
-                    super::super::decode(&bytes, "invalid_expedition_brief")?;
+                    crate::protocol::decode(&bytes, "invalid_expedition_brief")?;
                 if serde_json::to_vec(&brief.sheet).unwrap().len() > compose::MAX_BYTES {
                     return Err(Fault::new("input_limit"));
                 }
@@ -80,10 +94,7 @@ impl Replay for Expedition {
             "world_save" => {
                 let save = WorldSave::read(&bytes).map_err(Fault::new)?;
                 let world = save.verify().map_err(Fault::new)?;
-                placement = Some(Placement {
-                    anchor: world.anchor(),
-                    first_tick: world.first_tick(),
-                });
+                placement = Some((world.anchor(), world.first_tick()));
                 (
                     world.game().mission().clone(),
                     Some(save.expedition().clone()),
@@ -99,9 +110,9 @@ impl Replay for Expedition {
         })
     }
     fn placement(&self) -> Option<Value> {
-        self.placement.map(|p| {
-            let first = p.first_tick.0;
-            let origin = p.anchor.origin();
+        self.placement.map(|(anchor, first_tick)| {
+            let first = first_tick.0;
+            let origin = anchor.origin();
             let anchor = json!({"region":origin.region(),"local":origin.local()});
             // Full verification checked the final tick. Every inspected prefix is earlier.
             let world = first + u64::from(self.game.state().tick);
@@ -134,7 +145,7 @@ impl Replay for Expedition {
         self.game.trace()
     }
     fn view(&self) -> Value {
-        super::super::frontier::boundary(&self.game)
+        boundary(&self.game)
     }
     fn outcome(&self) -> (&'static str, u8) {
         if self.checkpoint {
@@ -146,9 +157,20 @@ impl Replay for Expedition {
             Stage::Frozen => "frozen",
             _ => "unfinished",
         };
-        (name, super::super::frontier::outcome(stage))
+        (name, outcome(stage))
     }
     fn verified_inputs(&self) -> u32 {
         self.tape.as_ref().map_or(0, |s| s.tick)
     }
+}
+
+pub(crate) fn outcome(stage: Stage) -> u8 {
+    match stage {
+        Stage::Won => 0,
+        Stage::Frozen => 3,
+        _ => 5,
+    }
+}
+pub(crate) fn boundary(g: &Game) -> Value {
+    json!({"game":g.state(),"battle":g.hunt().state(),"survey":g.survey(),"wildlife":g.wildlife().digest()})
 }

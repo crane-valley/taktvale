@@ -7,6 +7,7 @@ publish = false
 include = ["src/**", "tests/**", "examples/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+taktvale-view = { path = "../presentation" }
 taktvale-action = { path = "../../action" }
 taktvale-expedition = { path = "../../formats/expedition" }
 taktvale-compound = { path = "../../physics/compound" }

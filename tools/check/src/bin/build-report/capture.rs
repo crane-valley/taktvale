@@ -23,11 +23,16 @@ pub struct Capture {
     pub shaders: Vec<Value>,
     pub action: Option<region::Legacy>,
     pub kit: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolated_inputs: Option<Files>,
 }
 
 pub fn product(bin: &str) -> Result<(&'static str, &'static [&'static str])> {
     Ok(match bin {
         "taktvale" | "taktvale-party" | "taktvale-camp" => ("action", &[]),
+        "taktvale-settlement-check" => ("action/settlement", &[]),
+        "taktvale-expedition-check" => ("action/expedition", &[]),
+        "taktvale-encounter" => ("formats/encounter", &[]),
         "taktvale-bellback" => ("viewer/bellback", &[]),
         "taktvale-alder" => ("viewer/alder-reach", &[]),
         "taktvale-crossing" => ("viewer/timber-crossing", &[]),
@@ -351,6 +356,15 @@ impl Capture {
 }
 
 pub fn build(root: &Path, bin: &str, options: &[String]) -> Result<Capture> {
+    build_in(root, bin, options, None)
+}
+
+pub(super) fn build_in(
+    root: &Path,
+    bin: &str,
+    options: &[String],
+    target_dir: Option<&Path>,
+) -> Result<Capture> {
     let (dir, required) = product(bin)?;
     let mut features: Vec<String> = required.iter().map(|s| s.to_string()).collect();
     let mut kit = None;
@@ -396,6 +410,9 @@ pub fn build(root: &Path, bin: &str, options: &[String]) -> Result<Capture> {
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env("RUSTFLAGS", flags)
         .stderr(std::process::Stdio::inherit());
+    if let Some(dir) = target_dir {
+        command.arg("--target-dir").arg(dir);
+    }
     if release {
         command.arg("--release");
     }

@@ -1,13 +1,98 @@
 [
   {
     "id": "generated:bellback.tvcp",
-    "inputs": ["action/src/hunt/bellback.physics.json", "action/build.rs"],
+    "inputs": ["action/src/hunt/bellback.physics.json", "action/src/hunt/cook.rs"],
     "needs": ["crate:physics/compound"]
   },
   {
     "id": "crate:action",
     "inputs": ["action/examples/", "action/compare.schema.json", "action/scenario.schema.json"],
     "needs": ["generated:bellback.tvcp"]
+  },
+  {
+    "id": "shared:project-check",
+    "inputs": [
+      "action/src/check.rs",
+      "action/src/protocol.rs",
+      "action/src/scenario/project/replay.rs",
+      "action/src/mcp/message.rs"
+    ]
+  },
+  {
+    "id": "shared:wildlife",
+    "inputs": [
+      "action/src/wilds.rs",
+      "action/src/wilds/herd.rs",
+      "action/src/wilds/view.rs",
+      "action/src/space3/units.rs"
+    ]
+  },
+  {
+    "id": "crate:action/settlement",
+    "inputs": [
+      "action/src/settlement_check.rs",
+      "action/src/camp.rs",
+      "action/src/camp/brief.rs",
+      "action/src/camp/brief/work.rs",
+      "action/src/camp/economy.rs",
+      "action/src/camp/order.rs",
+      "action/src/camp/regions.rs",
+      "action/src/scenario/project/settlement.rs",
+      "action/examples/alder-reach.json",
+      "action/examples/hearthstead.json"
+    ],
+    "needs": ["shared:project-check"]
+  },
+  {
+    "id": "crate:action/expedition",
+    "inputs": [
+      "action/src/expedition_check.rs",
+      "action/src/scenario/project/expedition.rs",
+      "action/src/frontier.rs",
+      "action/src/frontier/compose.rs",
+      "action/src/frontier/field.rs",
+      "action/src/frontier/guide.rs",
+      "action/src/frontier/journal.rs",
+      "action/src/frontier/land.rs",
+      "action/src/frontier/mission.rs",
+      "action/src/frontier/report.rs",
+      "action/src/frontier/world.rs",
+      "action/src/frontier/world/record.rs",
+      "action/src/hunt.rs",
+      "action/src/hunt/control.rs",
+      "action/src/hunt/data.rs",
+      "action/src/hunt/guardian.rs",
+      "action/src/hunt/phases.rs",
+      "action/src/hunt/strike.rs",
+      "action/src/hunt/transcript.rs",
+      "action/src/space3.rs",
+      "action/examples/emberford.json",
+      "action/examples/emberford-cues.json"
+    ],
+    "needs": ["shared:project-check", "shared:wildlife", "generated:bellback.tvcp"]
+  },
+  {
+    "id": "crate:action/observer",
+    "inputs": [
+      "action/src/observer.rs",
+      "action/src/wilds/feed.rs",
+      "action/src/wilds/network.rs",
+      "action/src/wilds/network/record.rs",
+      "action/examples/ridgewater.json"
+    ],
+    "needs": ["shared:wildlife"]
+  },
+  {
+    "id": "checks:action/observer",
+    "inputs": ["action/src/wilds/network/record/tests.rs"]
+  },
+  {
+    "id": "checks:action/settlement",
+    "inputs": ["action/tests/standalone/common.rs"]
+  },
+  {
+    "id": "checks:action/expedition",
+    "inputs": ["action/tests/standalone/common.rs"]
   },
   {
     "id": "generated:warden.tvcp",
@@ -65,9 +150,38 @@
     "needs": ["shared:view"]
   },
   {
+    "id": "crate:viewer/presentation",
+    "inputs": [
+      "action/src/space3/units.rs",
+      "viewer/art/warden.tvr",
+      "viewer/src/parts.rs",
+      "viewer/src/rig_data.rs",
+      "viewer/src/vector.rs",
+      "viewer/src/expedition/actor_pose.rs",
+      "viewer/src/expedition/math.rs",
+      "viewer/src/expedition/mesh_geometry.rs",
+      "viewer/src/expedition/mode.rs",
+      "viewer/src/expedition/shapes.rs",
+      "viewer/src/expedition/particles/source.rs",
+      "viewer/src/expedition/rig/core.rs",
+      "viewer/src/expedition/wilds/land/basin.rs",
+      "viewer/src/expedition/wind/field.rs",
+      "viewer/src/expedition/wind/phase.rs"
+    ],
+    "needs": ["generated:actors"]
+  },
+  {
     "id": "crate:viewer/ridgewater",
-    "inputs": ["viewer/ridgewater/examples/"],
-    "needs": ["shared:view"]
+    "inputs": [
+      "viewer/ridgewater/examples/",
+      "viewer/src/stage_startup.rs",
+      "viewer/src/expedition/blade.rs",
+      "viewer/src/expedition/landscape/highlands.rs",
+      "viewer/src/expedition/shell/panel.rs",
+      "viewer/src/expedition/strokes.rs",
+      "viewer/src/expedition/wilds/fauna.rs",
+      "viewer/src/expedition/wilds/land/ruins.rs"
+    ]
   },
   {
     "id": "crate:viewer/timber-crossing",

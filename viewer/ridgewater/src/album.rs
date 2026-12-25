@@ -7,8 +7,8 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, io::Cursor, path::Path};
-use taktvale_action::wilds::network::record::{self, Recording};
-use taktvale_bellback::rig::Book;
+use taktvale_observer::wilds::network::record::{self, Recording};
+use taktvale_view::rig::Book;
 
 mod compare;
 pub(crate) mod notes;
@@ -145,7 +145,7 @@ fn read(root: &Path, brief: Option<&Brief>) -> Result<Album> {
             && hex(&manifest["shader"]["digest"]),
         "Invalid build identifiers"
     );
-    let art = Book::new()?;
+    let art = Book::travellers()?;
     let mut prior = None;
     let mut pass_count = 0;
     for (i, (cue, row)) in script.cues.iter().zip(rows).enumerate() {

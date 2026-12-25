@@ -116,7 +116,11 @@ All multibyte values are little-endian. All numbers are unsigned unless
 marked signed. Units and ticks follow the selected combat rules. Each file
 has a 352-byte index followed by seven contiguous tables, with no gaps
 or trailing bytes. The maximum file length is 7,816 bytes. Use the
-[codec](src/recipe.rs) and [wire reader](src/wire.rs) together.
+[codec](src/recipe.rs), [writer](src/wire.rs) and
+[standalone directory reader](../encounter-index/src/lib.rs) together.
+The reader can check the directory and selected ranges without loading
+game rules. For playback, keep the [semantic checks](src/lib.rs) on the
+full encounter and its dependencies before accepting it.
 
 - The prefix is ASCII `TVENCT01`, total file size (u32), table count 7
   (u16) and zero flags (u16).

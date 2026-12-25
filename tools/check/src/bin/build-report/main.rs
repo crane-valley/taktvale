@@ -1,6 +1,7 @@
 //! Offline diagnostics for trusted checkouts. Reports never grant access or skip work.
 mod capture;
 mod graph;
+mod isolate;
 mod package;
 mod region;
 mod shaders;
@@ -22,9 +23,11 @@ type Files = BTreeMap<String, String>;
 type Names = BTreeSet<String>;
 const USAGE: &str = "\
 build-report inventory ROOT [TRACKED_PATHS_NUL]
+build-report dependencies ROOT
 build-report inputs INVENTORY CONSUMER
 build-report impact OLD_INVENTORY NEW_INVENTORY
 build-report capture ROOT BIN [--release] [--region-tls] [--kit DIRECTORY]
+build-report isolate ROOT BIN [--release]
 build-report audit INVENTORY CAPTURE
 build-report proof INVENTORY COMBAT_DIRECTORY
 build-report compare OLD_CAPTURE NEW_CAPTURE";
@@ -146,11 +149,19 @@ fn run(args: &[String]) -> Result<Value> {
             "inventory",
             graph::inventory(&Path::new(root).canonicalize()?, rest.first())?,
         ),
+        [op, root] if op == "dependencies" => wrap(
+            "dependencies",
+            taktvale_check::locks::dependencies(&Path::new(root).canonicalize()?)?,
+        ),
         [op, inventory, id] if op == "inputs" => graph::inputs(load(inventory, "inventory")?, id),
         [op, a, b] if op == "impact" => graph::impact(load(a, "inventory")?, load(b, "inventory")?),
         [op, root, bin, rest @ ..] if op == "capture" => wrap(
             "capture",
             capture::build(&Path::new(root).canonicalize()?, bin, rest)?,
+        ),
+        [op, root, bin, rest @ ..] if op == "isolate" => wrap(
+            "capture",
+            isolate::build(&Path::new(root).canonicalize()?, bin, rest)?,
         ),
         [op, inventory, capture] if op == "audit" => {
             graph::audit(load(inventory, "inventory")?, load(capture, "capture")?)

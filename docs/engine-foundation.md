@@ -12,7 +12,9 @@ has to preserve both meanings of progress.
 This document sets migration and acceptance requirements. The current
 commands and formats remain supported. Start with the [Cargo dependency check](#build-inputs-and-dependents).
 Use the [offline build report](build-evidence.md) for observed inputs,
-distribution checks and compatibility experiments.
+distribution checks and compatibility experiments. The [product comparison](product-boundaries.md)
+covers bounded reads, two dedicated checks and the shared view. Next
+qualify one edit, recovery and undo procedure on both projects.
 
 ## Build inputs and dependents
 
@@ -176,16 +178,17 @@ A matching selection after a lost reply cannot identify the caller.
 
 ## Remove dependencies and qualify the workflow
 
-1. Separate bounded [directory reads](../formats/encounter/src/wire.rs)
-   from [rule admission](../formats/encounter/src/lib.rs). Every playable
+1. Keep bounded [directory reads](../formats/encounter-index/src/lib.rs)
+   separate from [rule admission](../formats/encounter/src/lib.rs). Every playable
    path must still validate rules, dependencies and replay. Reject overlapping,
    truncated or stale ranges before publication.
-2. Build the smallest independent settlement check, then the expedition
-   with its actual hunt and wildlife dependencies. Keep old CLI entry points.
+2. Build the [settlement](../action/settlement/Cargo.toml) and
+   [expedition](../action/expedition/Cargo.toml) checks independently.
+   Retain hunt and wildlife for the expedition. Keep old CLI entry points.
    Build each dedicated product with unrelated sources and client assets
    absent. Follow the [target checks](engine-targets.md#check-the-build-boundary).
-3. Give Ridgewater and Bellback a shared view interface. Start with rig and
-   view math. Move terrain and wildlife only with matching tests. Require
+3. Keep the [view library](../viewer/presentation/src/lib.rs) independent
+   of either player. Check rigs, projections, terrain and wildlife. Require
    Ridgewater's production graph to omit the Bellback player and unrelated
    encounter and expedition readers. Compare both players' state and images.
    Use [Fir Creek](forest-timing.md) for fixed-route streaming and rendering

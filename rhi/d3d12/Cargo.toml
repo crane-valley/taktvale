@@ -6,6 +6,9 @@ license = "Apache-2.0"
 publish = false
 include = ["src/**", "examples/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
+[lib]
+path = "src/lib.rs"
+
 [features]
 forest = ["dep:blake3", "dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
 compat-probe = ["dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]

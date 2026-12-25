@@ -7,11 +7,15 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-use taktvale_action::wilds::{
+use taktvale_observer::wilds;
+use taktvale_observer::wilds::{
     MAX_INPUT, Plan,
     network::record::{self, Recording},
 };
-use taktvale_bellback::{math, mesh};
+use taktvale_view::{actors, math, mesh};
+use terrain as land;
+#[path = "../../src/expedition/wilds/fauna.rs"]
+mod fauna;
 
 mod album;
 mod camera;

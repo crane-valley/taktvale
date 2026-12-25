@@ -11,12 +11,16 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 png = "0.18"
-taktvale-action = { path = "../../action" }
-taktvale-bellback = { path = "../bellback" }
+taktvale-observer = { path = "../../action/observer" }
+taktvale-view = { path = "../presentation" }
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[dev-dependencies]
+# The multi-product packaging example also prepares headless records.
+taktvale-action = { path = "../../action" }
 
 [[example]]
 name = "playkit"

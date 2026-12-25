@@ -4,9 +4,11 @@ mod compare;
 mod mcp;
 #[path = "mcp/message.rs"]
 mod message;
+mod protocol;
 mod scenario;
 mod windup;
 
+use protocol::read_input;
 use scenario::{Fault, Scenario, playtest, reduce::MAX_ATTEMPTS};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
@@ -15,18 +17,6 @@ use std::process::ExitCode;
 const SAMPLE: &str = include_str!("../examples/crossfire.json");
 const SCHEMA: &str = include_str!("../scenario.schema.json");
 const MAX_BYTES: u64 = 65536;
-
-fn read_input(input: impl Read, limit: u64) -> Result<Vec<u8>, Fault> {
-    let mut bytes = Vec::new();
-    input
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Fault::new("input_read"))?;
-    if bytes.len() as u64 > limit {
-        return Err(Fault::input_limit(limit));
-    }
-    Ok(bytes)
-}
 
 enum Access {
     Store {
@@ -237,32 +227,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
 }
 
 fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
-    let (code, mut result) = outcome.unwrap_or_else(|err| {
-        let code = match err.code {
-            "storage_write" => 1,
-            "artifact_exists"
-            | "artifact_mismatch"
-            | "invalid_artifact_id"
-            | "storage_denied"
-            | "write_denied"
-            | "stale_page"
-            | "preview_mismatch"
-            | "stale_undo"
-            | "revision_conflict"
-            | "history_limit" => 4,
-            _ => 2,
-        };
-        (code, json!({"error":err}))
-    });
-    result["api"] = json!(1);
-    result["status"] = json!(match code {
-        0 => "ok",
-        1 => "error",
-        2 => "invalid",
-        4 => "refused",
-        5 => "incomplete",
-        _ => "failed",
-    });
+    let (code, mut result) = protocol::response(outcome);
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
             "taktvale mcp [--projects | --project-store DIR [--allow-project-write ID] | --allow-save ID | --allow-apply ID] | taktvale [--read-only] project (schema | check | inspect BOUNDARY | store-schema | recover DIR) | taktvale project write DIR ID | sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | crossing (sample [hearth|frostbank|cedar] | brief | compose | schema | run [--sample] | audit [--sample | take] | survey TICK [--sample] | survey take TICK | handoff TICK [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | compare | record TICK [--sample] | extend | playback TICK | retake) | frontier (campaign (outline | compose [project] | sample | schema | check [ROUTE]) | world (schema | checkpoint [--sample] | resume [BOUNDARY]) | sample | brief | compose | schema | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | explain BOUNDARY | evade BOUNDARY SLOT | profile BOUNDARY | resume | compare) | wilds (sample | schema | run [--sample] | query) | camp (sample | brief | compose | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | place X Y Z [FIRST_TICK] [--sample] | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"

@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 use taktvale_bellback::{
-    math::{Lens, V, Y, Z},
+    math::{V, Y, Z},
     mesh::Mesh,
 };
 use taktvale_d3d12::{
@@ -105,14 +105,7 @@ fn triple([x, y, z]: [f32; 3]) -> V {
 
 fn light(scene: &Scene, t: u32, image: &Image) -> Lighting {
     let l = image.lens;
-    let row = |v: V, b: f32| [v.0, v.1, v.2, b - v.dot(l.eye)];
-    let z = Lens::FAR / (Lens::FAR - Lens::NEAR);
-    let clip = [
-        row(l.right * (l.focal / l.aspect), 0.),
-        row(l.up * l.focal, 0.),
-        row(l.forward * z, -Lens::NEAR * z),
-        row(l.forward, 0.),
-    ];
+    let clip = l.clip();
     let sun = triple(scene.lighting.toward_sun).unit();
     let side = (-sun).cross(if sun.1 > 0.985 { Z } else { Y }).unit();
     let vertical = side.cross(-sun);

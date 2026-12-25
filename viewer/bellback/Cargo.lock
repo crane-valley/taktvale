@@ -1146,6 +1146,7 @@ dependencies = [
  "taktvale-compound",
  "taktvale-d3d12",
  "taktvale-expedition",
+ "taktvale-view",
  "winit",
 ]
 
@@ -1175,6 +1176,14 @@ dependencies = [
  "blake3",
  "serde_json",
  "taktvale-action",
+ "taktvale-encounter-index",
+]
+
+[[package]]
+name = "taktvale-encounter-index"
+version = "0.1.0"
+dependencies = [
+ "blake3",
 ]
 
 [[package]]
@@ -1195,6 +1204,15 @@ dependencies = [
  "blake3",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "taktvale-view"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,11 +1,12 @@
 use super::{
     Result, Table,
-    wire::{TABLES, number, word},
+    wire::{number, word},
 };
 use taktvale_action::hunt::{
     Button, Command, Creature, Move, Offline, Override, Pattern, PhasePlan, Script, Shift, Weapon,
     Weapons,
 };
+use taktvale_encounter_index::TABLES;
 
 fn button(value: Button) -> u8 {
     match value {

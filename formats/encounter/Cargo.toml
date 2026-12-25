@@ -9,6 +9,7 @@ publish = false
 unsafe_code = "forbid"
 
 [dependencies]
+taktvale-encounter-index = { path = "../encounter-index" }
 blake3 = "=1.8.9"
 serde_json = "=1.0.157"
 taktvale-action = { path = "../../action" }

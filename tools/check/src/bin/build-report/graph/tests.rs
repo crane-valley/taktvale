@@ -90,6 +90,53 @@ fn recipe_fixture<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Invent
 }
 
 #[test]
+fn resolving_example_dependencies_only_adds_their_manifests() -> Result<()> {
+    let mut graph = Inventory::default();
+    let manifests = ["action/Cargo.toml", "physics/compound/Cargo.toml"];
+    let code = ["action/src/hunt.rs", "physics/compound/src/lib.rs"];
+    for path in manifests.into_iter().chain(code) {
+        graph.files.insert(path.into(), digest(b"source"));
+    }
+    let player = "crate:viewer/ridgewater";
+    graph.add(player, &[], &[], &[]);
+    graph.add("checks:viewer/ridgewater", &[], &["crate:action"], &[]);
+    graph.add(
+        "crate:action",
+        &["action/"],
+        &["crate:physics/compound"],
+        &[],
+    );
+    graph.add("crate:physics/compound", &["physics/compound/"], &[], &[]);
+    graph.resolution_manifests(player, "crate:action".into());
+    let owners = graph.owners()?;
+    for path in manifests {
+        assert!(owners[path].contains(player));
+    }
+    for path in code {
+        assert!(!owners[path].contains(player));
+        assert!(owners[path].contains("checks:viewer/ridgewater"));
+    }
+    Ok(())
+}
+
+#[test]
+fn isolated_builds_report_undeclared_resolution_inputs() -> Result<()> {
+    let mut graph = Inventory::default();
+    let file = "action/Cargo.toml";
+    let hash = digest(b"manifest");
+    graph.files.insert(file.into(), hash.clone());
+    graph.add("crate:viewer/ridgewater", &[], &[], &[]);
+    let build = capture::Capture {
+        product: "taktvale-ridgewater".into(),
+        isolated_inputs: Some(Files::from([(file.into(), hash)])),
+        ..Default::default()
+    };
+    let result = audit(graph, build)?;
+    assert_eq!(result["undeclared"], json!([file]));
+    Ok(())
+}
+
+#[test]
 fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -> Result<()> {
     let cases = [
         (
@@ -201,6 +248,45 @@ fn independent_observation_catches_a_missing_edge_and_stale_bytes() -> Result<()
 }
 
 #[test]
+fn isolation_discloses_missing_stale_and_extra_files() -> Result<()> {
+    let mut graph = fixture();
+    let mut c = capture::Capture {
+        product: "taktvale-settlement-check".into(),
+        ..Default::default()
+    };
+    for path in [
+        "toolchain.lock",
+        "action/settlement/Cargo.toml",
+        "action/settlement/Cargo.lock",
+        "action/src/settlement_check.rs",
+        "action/src/camp.rs",
+        "action/src/scenario/project/settlement.rs",
+        "action/src/scenario/project/replay.rs",
+    ] {
+        graph.files.insert(path.into(), digest(path.as_bytes()));
+        c.inputs.insert(path.into(), digest(path.as_bytes()));
+        graph.add("crate:action/settlement", &[path], &[], &[]);
+    }
+    c.packages
+        .push(json!({"target":"taktvale-settlement-check"}));
+    c.bin_inputs.insert("action/src/settlement_check.rs".into());
+    let mut staged = c.inputs.clone();
+    staged.remove("action/src/camp.rs");
+    staged.insert("toolchain.lock".into(), "stale".into());
+    staged.insert("extra.md".into(), digest(b"extra.md"));
+    c.isolated_inputs = Some(staged);
+    let report = audit(graph, c)?;
+    assert_eq!(report["ok"], false);
+    assert_eq!(
+        report["missing"],
+        json!(["isolation input action/src/camp.rs"])
+    );
+    assert_eq!(report["stale"], json!(["toolchain.lock"]));
+    assert_eq!(report["forbidden"], json!(["isolation input extra.md"]));
+    Ok(())
+}
+
+#[test]
 fn older_snapshots_report_missing_roots_but_a_reviewed_graph_rejects_them() -> Result<()> {
     let data = br#"[{"id":"kit:camp","needs":["crate:later"]}]"#;
     assert!(Inventory::default().recipes(data).is_err());
@@ -239,4 +325,153 @@ fn mixed_sources_cannot_hide_a_missing_generator_edge() -> Result<()> {
         json!([format!("{json} -> generated:bellback.tvcp")])
     );
     Ok(())
+}
+
+#[test]
+fn a_headless_entry_cannot_replace_a_whole_game_or_skip_a_rule() -> Result<()> {
+    let script = "action/src/hunt/cook.rs";
+    let body = "action/src/hunt/bellback.physics.json";
+    let shared = "action/src/scenario/project/replay.rs";
+    let camp = "action/src/camp/economy.rs";
+    let trip = "action/src/frontier/field.rs";
+    let rules = "action/src/hunt/strike.rs";
+    let wildlife = "action/src/wilds/herd.rs";
+    let paths = [
+        script,
+        body,
+        shared,
+        camp,
+        trip,
+        rules,
+        wildlife,
+        "action/build.rs",
+        "action/src/frontier/world/handoff.rs",
+    ];
+    let graph = recipe_fixture(paths)?;
+    let consumers = graph.owners()?;
+    for (name, present, absent) in [
+        (
+            "crate:action/settlement",
+            &[shared, camp][..],
+            &[trip, rules, wildlife, script, body][..],
+        ),
+        (
+            "crate:action/expedition",
+            &[shared, trip, rules, wildlife, script, body][..],
+            &[
+                camp,
+                "action/build.rs",
+                "action/src/frontier/world/handoff.rs",
+            ][..],
+        ),
+        (
+            "crate:action/observer",
+            &[wildlife][..],
+            &[trip, rules, shared, camp][..],
+        ),
+    ] {
+        for path in present {
+            assert!(consumers[*path].contains(name), "{name} needs {path}");
+        }
+        for path in absent {
+            assert!(
+                !consumers.get(*path).is_some_and(|set| set.contains(name)),
+                "{name} acquired {path}"
+            );
+        }
+    }
+    let mut captured = capture::Capture::default();
+    captured
+        .inputs
+        .insert("viewer/art/bellback.tvr".into(), String::new());
+    captured.compiled.insert("action".into(), Names::new());
+    let (missing, unexpected) = boundary(&captured, "viewer/ridgewater");
+    assert!(missing.contains("viewer/art/warden.tvr"));
+    assert!(unexpected.contains("viewer/art/bellback.tvr"));
+    assert!(unexpected.contains("action"));
+    let (missing, unexpected) = boundary(&captured, "action/expedition");
+    assert!(missing.contains("action/src/hunt.rs"));
+    assert!(unexpected.contains("viewer/art/bellback.tvr"));
+    Ok(())
+}
+
+#[test]
+fn camera_and_observation_depend_on_the_view_but_not_the_encounter() -> Result<()> {
+    let rig = "viewer/src/rig_data.rs";
+    let camera = "viewer/src/expedition/math.rs";
+    let player = "viewer/art/warden.tvr";
+    let beast = "viewer/art/bellback.tvr";
+    let actors = "viewer/src/expedition/wilds/fauna.rs";
+    let shader = "viewer/src/expedition/rig.wgsl";
+    let mut graph = recipe_fixture([rig, camera, player, beast, actors, shader])?;
+    // These edges normally come from Cargo metadata.
+    graph.add(
+        "crate:viewer/ridgewater",
+        &[],
+        &["crate:viewer/presentation"],
+        &[],
+    );
+    graph.add(
+        "crate:viewer/bellback",
+        &[],
+        &["crate:viewer/presentation"],
+        &[],
+    );
+    let owners = graph.owners()?;
+    for path in [rig, camera, player, actors] {
+        assert!(owners[path].contains("crate:viewer/ridgewater"));
+        assert!(owners[path].contains("crate:viewer/bellback"));
+    }
+    for path in [beast, shader] {
+        assert!(owners[path].contains("crate:viewer/bellback"));
+        assert!(!owners[path].contains("crate:viewer/ridgewater"));
+        assert!(!owners[path].contains("crate:viewer/presentation"));
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_host_code_cannot_hide_in_a_reader() {
+    for dir in [
+        "action/settlement",
+        "action/expedition",
+        "viewer/ridgewater",
+    ] {
+        let mut c = capture::Capture::default();
+        let mut banned = vec![
+            "action/src/artifact.rs",
+            "action/src/party/client.rs",
+            "action/src/mcp.rs",
+            "action/src/mcp/tools.rs",
+            "action/src/project.rs",
+            "action/src/project/write.rs",
+            "action/src/scenario/project/store.rs",
+            "action/src/bin/host.rs",
+        ];
+        match dir {
+            "action/expedition" => banned.extend([
+                "action/src/frontier/campaign.rs",
+                "action/src/frontier/contact.rs",
+                "action/src/wilds/feed.rs",
+                "action/src/wilds/hike.rs",
+                "action/src/wilds/sleep.rs",
+            ]),
+            "action/settlement" => banned.push("action/src/camp/store.rs"),
+            _ => banned.extend([
+                "action/src/wilds/network/socket.rs",
+                "viewer/src/expedition/rig.wgsl",
+            ]),
+        }
+        for path in &banned {
+            c.inputs.insert(path.to_string(), String::new());
+        }
+        c.inputs
+            .insert("action/src/mcp/message.rs".into(), String::new());
+        let (_, found) = boundary(&c, dir);
+        assert_eq!(
+            found,
+            banned.into_iter().map(String::from).collect(),
+            "{dir}"
+        );
+    }
 }

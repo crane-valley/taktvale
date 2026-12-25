@@ -9,26 +9,19 @@ use crate::{
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
-use taktvale_action::wilds::network::record::Recording;
-use taktvale_bellback::{
-    math::{Lens, V, Y, Z},
-    rig::Book,
-};
 use taktvale_d3d12::{
     Options, Validation,
     stage::{self, Lighting, Pose, SHADER_MANIFEST, Sampling, Settings, Shading, Stage, World},
 };
+use taktvale_observer::wilds::network::record::Recording;
+use taktvale_view::{
+    math::{V, Y, Z},
+    rig::Book,
+};
 
 fn light(script: &Script, image: &Frame, tick: u32) -> Lighting {
     let lens = image.lens;
-    let row = |v: V, depth: f32| [v.0, v.1, v.2, depth - v.dot(lens.eye)];
-    let z = Lens::FAR / (Lens::FAR - Lens::NEAR);
-    let clip = [
-        row(lens.right * (lens.focal / lens.aspect), 0.),
-        row(lens.up * lens.focal, 0.),
-        row(lens.forward * z, -Lens::NEAR * z),
-        row(lens.forward, 0.),
-    ];
+    let clip = lens.clip();
     let l = script.lighting;
     let sun = vector(l.toward_sun).unit();
     let x = (-sun).cross(if sun.1 > 0.985 { Z } else { Y }).unit();
@@ -104,7 +97,7 @@ pub(crate) fn prepare(
     late: bool,
 ) -> Result<(Book, Option<Ready>)> {
     let ticket = crate::startup::begin(options(debug), late);
-    let book = Book::new()?;
+    let book = Book::travellers()?;
     let Some(ticket) = ticket else {
         return Ok((book, None));
     };
