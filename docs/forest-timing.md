@@ -673,6 +673,12 @@ Read `direct.setup.material_load` in a native trace.
   and the initial [pipeline launch](direct-forest.md#pipeline-library).
   Material preparation can overlap both of those steps. Time spent on
   background pipelines can overlap the material loop.
+  `submit_ns` measures the calls to upload each material within this
+  interval, including any intermediate flush. `pipeline_owner_us`,
+  `pipeline_build_us` and `pipeline_join_us` mirror the [pipeline
+  counters](direct-forest.md#pipeline-library) in the one-frame probe.
+  See [first launches](cold-startup.md#fir-creek) for a comparison with
+  fresh executables and input files.
 - `environment_parallel` reports whether a worker started.
   `environment_wait_ns` measures the join or serial preparation.
   `setup_ns.renderer` also includes the final upload flush and
@@ -687,8 +693,10 @@ existing queue lifetime guard. The next upload must match the exact
 including padding. Each copy uses the new texture's layout. Idle
 buffers are capped at 8 MiB each and 32 MiB total, charged in 64 KiB
 units. This cap excludes the active batch. The last flush releases the
-pool before the owner collects the pipelines. Mesh, wind, sky, ambient and
-readback buffers keep their own lifetimes.
+pool before the owner collects the pipelines. Upload submits after a
+whole material brings the batch to at least 16 MiB of input planes. The
+renderer packs the material constants into one buffer in final descriptor
+order. Mesh, wind, sky, ambient and readback buffers keep their own lifetimes.
 
 See [constant normal maps](forest-canopy.md) for the distinction between
 source bytes, bytes sent to textures and memory reported by DXGI.
@@ -794,9 +802,11 @@ with temporal wind and split particles. That gives ten matching pairs.
 An earlier instrumented trial on `86f256b` compared the same early
 reads with one or two outstanding upload batches, without buffer reuse.
 The Full medians in two four-pair runs were 557 → 556 ms and
-514 → 521 ms. We kept the 48 MiB submission threshold and
-wait for each batch before reusing any buffer. Retest on lower-core
-CPUs, other GPUs and cold storage before generalizing these results.
+514 → 521 ms. That build kept the 48 MiB submission threshold and
+waited for each batch before reusing any buffer. The [first-launch
+comparison](cold-startup.md#fir-creek) revisits the threshold with
+reuse enabled. Retest on lower-core CPUs, other GPUs and cold storage
+before generalizing these results.
 
 ### First-frame mesh batches
 

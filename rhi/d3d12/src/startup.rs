@@ -1,4 +1,4 @@
-//! Startup budgets and workers shared by the native forest and painted stages.
+//! Startup budgets and workers shared by the native forest and stages.
 use anyhow::{Result, anyhow};
 use std::{
     env,

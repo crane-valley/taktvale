@@ -93,11 +93,11 @@ pub(super) fn load(
     };
     // Keep the surface and queue on the calling thread. Painted
     // landscapes fit the same single page on creation and replacement.
-    let device = || -> Result<_> {
+    let prepared = landscape.is_some();
+    let device = |initial: &Mesh| -> Result<_> {
         let start = Instant::now();
         let scene = &game.scene;
-        let empty = Mesh::default();
-        let world = world(&empty, scene);
+        let world = world(initial, scene);
         let (stage, preparation) = Stage::prepare_with_device(
             window.map(|w| Box::new(w) as _),
             size,
@@ -111,24 +111,27 @@ pub(super) fn load(
     let ((mesh, environment), (mut stage, preparation, device), parallel) =
         thread::scope(|scope| -> Result<_> {
             if let Some(landscape) = landscape {
-                return Ok((landscape, device()?, true));
+                let opened = device(&landscape.0)?;
+                return Ok((landscape, opened, true));
             }
             if !serial
                 && startup_parallelism() > 1
                 && let Ok(worker) = thread::Builder::new().spawn_scoped(scope, || terrain(game))
             {
-                let result = device();
+                let result = device(&Mesh::default());
                 let landscape = worker
                     .join()
                     .map_err(|_| anyhow::anyhow!("Landscape worker panicked"))??;
                 Ok((landscape, result?, true))
             } else {
-                Ok((terrain(game)?, device()?, false))
+                Ok((terrain(game)?, device(&Mesh::default())?, false))
             }
         })?;
     let ready = Instant::now();
     let world_bytes = mesh.data.len();
-    stage.replace_painted(&mesh.data)?;
+    if !prepared {
+        stage.replace_painted(&mesh.data)?;
+    }
     drop(mesh);
     let uploaded = Instant::now();
     let stage = attach(game, stage)?;
@@ -218,6 +221,8 @@ pub(crate) fn measure(
                 "adapter_selection":setup.preparation.calls.adapters.as_micros(),
                 "d3d12_create_device":setup.preparation.calls.create.as_micros(),
                 "pipelines":setup.preparation.pipelines.as_micros(),
+                "pipeline_wait":setup.preparation.pipeline_wait.as_micros(),
+                "resources":setup.preparation.resources.as_micros(),
                 "upload":setup.upload.as_micros(),
                 "rig":setup.rig.as_micros(),
                 "setup":setup.total.as_micros(),

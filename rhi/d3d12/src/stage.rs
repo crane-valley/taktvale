@@ -344,13 +344,25 @@ fn landscape_limit(shading: Shading) -> usize {
     }
 }
 
+type Resident = (ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW);
+
+fn record_mesh(device: &ID3D12Device, slot: &mut Slot, bytes: &[u8]) -> Result<Resident> {
+    let buffer = objects::mesh_buffer(device, slot, bytes)?;
+    let view = D3D12_VERTEX_BUFFER_VIEW {
+        BufferLocation: objects::address(&buffer),
+        SizeInBytes: bytes.len() as u32,
+        StrideInBytes: STRIDE,
+    };
+    Ok((buffer, view))
+}
+
 struct Resources {
     pipeline: Pipeline,
     shading: Shading,
     contacts: Option<[u8; 256]>,
     targets: Targets,
     output: Output,
-    resident: [Option<(ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW)>; 3],
+    resident: [Option<Resident>; 3],
     uploads: [Upload; IN_FLIGHT],
     rig: Option<rig::Rig>,
     posed: [bool; IN_FLIGHT],
@@ -361,6 +373,7 @@ struct Resources {
 }
 
 struct Opened {
+    hardware: bool,
     platform: Platform,
     started: Instant,
     elapsed: Duration,
@@ -375,6 +388,7 @@ impl Opened {
             platform,
             started,
             elapsed: started.elapsed(),
+            hardware: options.adapter == crate::Adapter::Hardware,
             calls,
         })
     }
@@ -424,6 +438,10 @@ pub struct Preparation {
     pub calls: DeviceCalls,
     pub pipelines: Duration,
     pub pipeline_threads: usize,
+    /// Owner join for a worker, or all pipeline work on the serial path.
+    pub pipeline_wait: Duration,
+    /// Caller-side queue, output, targets and initial mesh recording. May overlap pipelines.
+    pub resources: Duration,
 }
 
 pub struct Stage(Lifetime<Resources>);
@@ -470,7 +488,7 @@ impl Stage {
     }
 
     /// Open the same stage with an optional display and return startup counters.
-    /// Only the painted stage may use a second pipeline thread.
+    /// Hardware with validation off may prepare the main scene on one worker.
     pub fn prepare(
         window: Option<Box<dyn HasWindowHandle>>,
         size: [u32; 2],
@@ -525,6 +543,7 @@ impl Stage {
             }
         };
         let Opened {
+            hardware,
             platform,
             started,
             elapsed,
@@ -532,42 +551,16 @@ impl Stage {
         } = opening;
         let device = &platform.device;
         sampling.check(device)?;
-        let queue = Queue::new(device)?;
-        let (output, format) = if let Some(window) = window {
-            (
-                Output::Display(Surface::new(&platform, &queue, window, size)?),
-                OUTPUT,
-            )
-        } else {
-            (
-                Output::Capture(Photo::new(device, size, background)?),
-                PHOTO,
-            )
-        };
-        let start = Instant::now();
-        let (pipeline, pipeline_threads) = Pipeline::new(
-            device,
-            format,
-            sampling,
-            lamp_shadow != 0,
-            shading,
-            allow_worker && platform.validation == crate::Validation::Off,
-        )?;
-        let preparation = Preparation {
-            early_device,
-            platform_started: started,
-            platform_wait,
-            platform: elapsed,
-            calls,
-            pipelines: start.elapsed(),
-            pipeline_threads,
-        };
-        let resources = Resources {
-            shading,
-            contacts: matches!(shading, Shading::Valley { .. } | Shading::Settlement)
-                .then_some([0; 256]),
-            pipeline,
-            targets: Targets::new(
+        let format = if window.is_some() { OUTPUT } else { PHOTO };
+        let prepare_resources = || -> Result<_> {
+            let start = Instant::now();
+            let mut queue = Queue::new(device)?;
+            let output = if let Some(window) = window {
+                Output::Display(Surface::new(&platform, &queue, window, size)?)
+            } else {
+                Output::Capture(Photo::new(device, size, background)?)
+            };
+            let targets = Targets::new(
                 device,
                 size,
                 shadow,
@@ -575,10 +568,50 @@ impl Stage {
                 sampling,
                 background,
                 shading == Shading::Settlement,
-            )?,
+            )?;
+            let mut resident = [None, None, None];
+            if !world.is_empty() {
+                // The validated landscape fits at most two whole-triangle pages.
+                // Record both on the fresh slot. No GPU work is in flight yet.
+                let slot = queue.start()?;
+                for (layer, page) in [Layer::Landscape, Layer::Detail]
+                    .into_iter()
+                    .zip(world.chunks(PAGE))
+                {
+                    resident[layer as usize] = Some(record_mesh(device, slot, page)?);
+                }
+            }
+            Ok((queue, output, targets, resident, start.elapsed()))
+        };
+        let (pipeline, (queue, output, targets, resident, resource_time), timing) =
+            Pipeline::with_resources(
+                device,
+                format,
+                settings,
+                lamp_shadow != 0,
+                allow_worker && hardware && platform.validation == crate::Validation::Off,
+                prepare_resources,
+            )?;
+        let preparation = Preparation {
+            early_device,
+            platform_started: started,
+            platform_wait,
+            platform: elapsed,
+            calls,
+            pipelines: timing.pipelines,
+            pipeline_threads: timing.threads,
+            pipeline_wait: timing.wait,
+            resources: resource_time,
+        };
+        let resources = Resources {
+            shading,
+            contacts: matches!(shading, Shading::Valley { .. } | Shading::Settlement)
+                .then_some([0; 256]),
+            pipeline,
+            targets,
             output,
             background,
-            resident: [None, None, None],
+            resident,
             uploads: std::array::from_fn(|_| Upload::default()),
             rig: None,
             posed: [false; IN_FLIGHT],
@@ -592,12 +625,8 @@ impl Stage {
             resources: ManuallyDrop::new(resources),
         });
         if !world.is_empty() {
-            // Preserve order across the split. Both pages end on triangle boundaries.
-            let (base, detail) = world.split_at(world.len().min(PAGE));
-            stage.upload_world(base)?;
-            if !detail.is_empty() {
-                stage.upload_resident(detail, Layer::Detail)?;
-            }
+            // The lifetime now owns every referenced object, including on a failed signal.
+            stage.0.queue.submit()?;
         }
         Ok((stage, preparation))
     }
@@ -664,13 +693,7 @@ impl Stage {
         let uploaded = if world.is_empty() {
             None
         } else {
-            let buffer = objects::mesh_buffer(&platform.device, slot, world)?;
-            let view = D3D12_VERTEX_BUFFER_VIEW {
-                BufferLocation: objects::address(&buffer),
-                SizeInBytes: world.len() as u32,
-                StrideInBytes: STRIDE,
-            };
-            Some((buffer, view))
+            Some(record_mesh(&platform.device, slot, world)?)
         };
         let layer = &mut r.resident[target as usize];
         if let Some((prior, _)) = std::mem::replace(layer, uploaded) {

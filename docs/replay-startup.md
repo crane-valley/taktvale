@@ -105,9 +105,10 @@ processors a second thread can build the
 [painted pipeline](../rhi/d3d12/src/stage/pipeline.rs) alongside shadows,
 particles, overlays and resolve. This [independent pipeline work](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
 uses the shared device and root signature without recording commands.
-Validation keeps pipeline creation serial. WARP and other stage shaders
-continue to use the existing public API. The forest retains its separate
-startup budget and device policy.
+Validation and WARP keep pipeline creation serial. On the early path the
+caller can record the ready landscape during the scene compile. See
+[first launches](cold-startup.md) for the other stages and the separate
+forest policy.
 
 - `--late-device` selects the previous order for one probe. It keeps the
   usual landscape and pipeline workers and opens the device at stage setup.
@@ -126,7 +127,11 @@ startup budget and device policy.
   `pre_window`, and `platform` can overlap replay and terrain generation.
   Otherwise `environment` falls inside `setup` and `platform` inside
   `device_and_stage`. `pipelines` covers the root signature and pipeline
-  states within `device_and_stage`. These counters overlap.
+  states within `device_and_stage`. `resources` includes recording any
+  initial landscape. `pipeline_wait` measures joining the scene worker or
+  all pipeline work on the serial path. These counters overlap. The separate
+  `upload` interval covers a deferred landscape replacement and release of
+  the CPU mesh. An early landscape needs only the release there.
 
 The game rules and the journal, trip, view and wire formats are unchanged.
 The earlier movement optimization added an [action build input](../action/build.rs)

@@ -156,6 +156,7 @@ impl Device {
         let mut device_ns = 0;
         let mut device_worker_ns = None;
         let mut pipeline_start_ns = 0;
+        let mut material_submit_ns = 0;
         let ready = startup::run(
             startup::Task::Environment,
             workers,
@@ -176,6 +177,7 @@ impl Device {
                 };
                 maps::materials(&site.pack, lean, available, open, |upload, m| {
                     texture_bytes += m.planes.iter().map(|p| p.len() as u64).sum::<u64>();
+                    let submit = Instant::now();
                     upload
                         .material(forest::Material {
                             key: m.key,
@@ -185,7 +187,9 @@ impl Device {
                             maps: m.planes,
                             flags: m.flags,
                         })
-                        .with_context(|| format!("Uploading {}", m.key))
+                        .with_context(|| format!("Uploading {}", m.key))?;
+                    material_submit_ns += submit.elapsed().as_nanos();
+                    Ok(())
                 })
             },
         )?;
@@ -209,6 +213,10 @@ impl Device {
         info["material_load"] = json!({
             "workers":loading.workers,
             "read_prepare_upload_ns":material_ns,
+            "submit_ns":material_submit_ns,
+            "pipeline_owner_us":info["pipeline_us"],
+            "pipeline_build_us":info["pipeline_build_us"],
+            "pipeline_join_us":info["pipeline_join_us"],
             "peak_reserved_bytes":loading.peak,
             "reused_archive_bytes":loading.reused_archive_bytes,
             "early_ground":loading.early_ground,

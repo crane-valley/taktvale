@@ -36,6 +36,19 @@ fn a_failed_device_open_reaches_the_owner_without_retrying() {
 }
 
 #[test]
+fn only_the_settlement_can_record_two_pages_of_whole_triangles() {
+    assert_eq!(PAGE % TRIANGLE, 0);
+    assert_eq!(landscape_limit(Shading::Settlement), PAGE * 2);
+    for shading in [
+        Shading::Painted,
+        Shading::Linear,
+        Shading::Valley { origin_m: [0; 2] },
+    ] {
+        assert_eq!(landscape_limit(shading), PAGE);
+    }
+}
+
+#[test]
 fn hlsl_uniform_layout_and_cooked_entry_points() {
     let data = light().pack([1024, 512], 2048, 0, Shading::Linear).unwrap();
     let read =
@@ -136,6 +149,8 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
     assert_eq!(report.calls.attempts, 1);
     assert_eq!(report.platform_wait, report.platform);
     assert_eq!(report.pipeline_threads, 1);
+    assert_eq!(report.pipeline_wait, report.pipelines);
+    assert!(report.resources > Duration::ZERO);
     assert_eq!(stage.info()?["software"], true);
     let mut frame = Frame {
         light: light(),

@@ -183,6 +183,7 @@ struct ContextState<'a> {
     post: tables::PostTables,
     tables: &'a Tables,
     assets: &'a Assets,
+    material_flags: u64,
     draws: &'a [Packets; 5],
     batches: Option<(&'a Indirect, usize)>,
     probe: Option<&'a Probe>,
@@ -336,7 +337,8 @@ impl ContextState<'_> {
             StrideInBytes: 64,
         };
         // SAFETY: Packets reference bounds-checked page slices and instance
-        // ranges. The lifetime of the referenced buffers covers this submission.
+        // ranges. Material indices address the same immutable, aligned slots as
+        // the descriptor tables. All referenced buffers live through submission.
         unsafe {
             list.IASetVertexBuffers(1, Some(&[inst]));
             let mut bind = |material: usize, class: SurfaceClass| {
@@ -345,6 +347,7 @@ impl ContextState<'_> {
                 } else {
                     self.tables.model[material][self.gi]
                 };
+                let flags = self.material_flags + (material * data::FLAGS_STEP) as u64;
                 let material = &self.assets.sets[material];
                 let variant = match (pass, class) {
                     (Pass::Shadow, _) if material.solid => Pass::SolidShadow,
@@ -362,7 +365,6 @@ impl ContextState<'_> {
                         pipeline
                     }
                 };
-                let flags = address(&material.flags);
                 list.SetGraphicsRootConstantBufferView(
                     p.bindings.material.expect("Model flags"),
                     flags,
@@ -726,6 +728,7 @@ pub(super) fn record(
         post: s.tables.post[s.history.next],
         tables: &s.tables,
         assets: &s.assets,
+        material_flags: address(&s.material_flags),
         draws: &s.packets,
         batches: s.commands.as_ref().map(|commands| (commands, i)),
         probe: s.probe.as_ref(),

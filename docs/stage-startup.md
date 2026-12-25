@@ -4,6 +4,8 @@
 works for three other players using the [native stage](native-stage.md).
 The device still uses the same adapter policy. Starting its creation
 while the CPU prepares the scene can shorten the wait before drawing.
+See [first launches](cold-startup.md) for pipeline, mesh and texture
+scheduling after the device opens.
 
 ## Who opens the device
 
@@ -84,6 +86,12 @@ Each invocation prints one JSON object. Compare the following fields.
   open. These intervals overlap. Subtracting the wait from platform
   time is an estimate of work hidden by the schedule, with thread
   overhead included in the wait.
+- `resources` covers the queue, output, targets and initial mesh recording.
+  `pipelines` includes the root signature and ends when the last pipeline
+  finishes. `pipeline_wait` times the final join or all pipeline work in
+  serial mode. Resource recording can overlap the scene pipeline. To keep
+  device timing separate, use the same `TAKTVALE_PIPELINE_THREADS` value
+  in both runs. Set it to `1` to keep pipeline work on the caller.
 
 ## Local startup measurements
 

@@ -146,6 +146,8 @@ impl Clock {
                 "adapter_selection":setup.calls.adapters.as_micros(),
                 "d3d12_create_device":setup.calls.create.as_micros(),
                 "pipelines":setup.pipelines.as_micros(),
+                "pipeline_wait":setup.pipeline_wait.as_micros(),
+                "resources":setup.resources.as_micros(),
                 "through_first_frame":done.duration_since(self.start).as_micros(),
             }
         }))

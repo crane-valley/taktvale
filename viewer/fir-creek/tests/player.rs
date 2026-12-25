@@ -344,7 +344,13 @@ fn startup_schedules_load_the_same_scene_and_meshes() {
         args.push(&pack);
         let data: Value = serde_json::from_str(&command(&args, true)).unwrap();
         assert_eq!(data["late_device"], late);
-        assert!(data["material_load"]["device_open_ns"].is_number());
+        let load = &data["material_load"];
+        assert!(load["device_open_ns"].is_number());
+        assert!(load["pipeline_build_us"].is_number());
+        assert!(load["pipeline_owner_us"].is_number());
+        assert!(
+            load["submit_ns"].as_u64().unwrap() <= load["read_prepare_upload_ns"].as_u64().unwrap()
+        );
         assert_eq!(
             data["material_load"]["device_worker_ns"].is_number(),
             !late && taktvale_d3d12::forest::startup_parallelism() >= 8
@@ -399,6 +405,13 @@ fn parallel_startup_publishes_a_complete_library_and_uses_one_reader() {
         assert_eq!(data["valid_gpu_frames"], 16);
         let setup = &data["direct"]["setup"];
         assert_eq!(setup["pipelines"], 24);
+        for (probe, trace) in [
+            ("pipeline_owner_us", "pipeline_us"),
+            ("pipeline_build_us", "pipeline_build_us"),
+            ("pipeline_join_us", "pipeline_join_us"),
+        ] {
+            assert_eq!(setup["material_load"].get(probe), Some(&setup[trace]));
+        }
         assert!(setup["pipeline_build_us"].is_number());
         setup.clone()
     };
