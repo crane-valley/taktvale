@@ -78,10 +78,14 @@ fn separate_store_catalog_shares_the_cli_schema_and_cannot_widen_a_grant() {
         host.call("project_recover", json!({"request":req,"path":"other"}))["error"]["code"],
         "unknown_argument"
     );
+    // Keep the request valid but exceed a typical pipe buffer so the writer
+    // can observe the early refusal even when it runs first.
+    let mut denied = req.to_string().into_bytes();
+    denied.resize(256 * 1024, b' ');
     assert_eq!(
         invoke_in(
             &["--read-only", "project", "write", "store", id],
-            req.to_string().as_bytes(),
+            &denied,
             4,
             Some(&tmp.0)
         )["error"]["code"],

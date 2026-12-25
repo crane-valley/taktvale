@@ -135,6 +135,9 @@ pub fn audit(work: &Path, dest: &Path, targets: &[&str]) -> Result<Value> {
     if binaries.contains(DUEL) {
         edge(DUEL, "//rules/combat:combat")?;
     }
+    if binaries.contains(BALLOTS) {
+        edge(BALLOTS, "//rules/consensus:consensus")?;
+    }
     if binaries.contains(ROOM) {
         edge(ROOM, "//core/timeline:timeline")?;
         edge(ROOM, "//space2/tiles:tiles")?;
@@ -267,6 +270,63 @@ pub fn controls(
             passed.push(case);
         }
     }
+    if targets.contains(&BALLOTS) {
+        let path = work.join("rules/consensus/specs/Lib.antt");
+        let source = fs::read_to_string(&path)?;
+        for (case, before, after, proof, diagnostic) in [
+            (
+                "duplicate-voter",
+                "second ab = b",
+                "second ab = a",
+                "Agreement",
+                "meet P Q ab bc",
+            ),
+            (
+                "forgotten-promise",
+                "Legal h × promised h < n",
+                "Legal h × 0 < n",
+                "History",
+                "ceiling (prepare h n)",
+            ),
+            (
+                "free-adoption",
+                "value n ≡ value (max x y)",
+                "value n ≡ value n",
+                "Agreement",
+                "proposal.6 pos ∙ inherit",
+            ),
+            (
+                "unconstrained-request",
+                "value n ≡ fresh n",
+                "value n ≡ value n",
+                "Agreement",
+                "proposal.5 none",
+            ),
+            (
+                "unwitnessed-entry",
+                "r i ≡ value y",
+                "r i ≡ r i",
+                "Prefix",
+                "slot.8 ∙ same ∙ sym slot.9",
+            ),
+        ] {
+            ensure!(source.matches(before).count() == 1, "Cannot apply {case}");
+            let log = dest.join(format!("{case}.log"));
+            fs::write(&path, source.replace(before, after))?;
+            let result = build(work, jobs, &[BALLOTS], &log);
+            fs::write(&path, &source)?;
+            let text = fs::read_to_string(&log)?;
+            ensure!(
+                result? == Some(1)
+                    && text.contains("error:")
+                    && text.contains(&format!("--> rules/consensus/proofs/{proof}.antt:"))
+                    && text.contains(diagnostic),
+                "Unexpected diagnostic for {case}, see {}",
+                log.display()
+            );
+            passed.push(case);
+        }
+    }
     for &(target, case, path, before, after, function, clause) in EDITS {
         if !targets.contains(&target) {
             continue;
@@ -313,6 +373,24 @@ const FRAMES: &str = "formats/room_v1/frames/src/lib.rt";
 const CODEC: &str = "formats/room_v1/codec/src/lib.rt";
 const SWEEP: &str = "space2/sweep/src/lib.rt";
 const EDITS: &[Edit] = &[
+    (
+        BALLOTS,
+        "ballot-adoption",
+        "rules/consensus/src/lib.rt",
+        "if newer(x, y) { x } else { y }",
+        "if newer(x, y) { y } else { x }",
+        "highest",
+        "selected",
+    ),
+    (
+        BALLOTS,
+        "ballot-order",
+        "rules/consensus/src/lib.rt",
+        "x.1 > y.1",
+        "x.1 < y.1",
+        "newer",
+        "order",
+    ),
     (
         DUEL,
         "repeat-hit",

@@ -295,6 +295,11 @@
     "needs": ["proof:common"]
   },
   {
+    "id": "proof:consensus",
+    "inputs": ["rules/consensus/", "tests/consensus/", "action/", "physics/compound/"],
+    "needs": ["proof:common"]
+  },
+  {
     "id": "proof:room",
     "inputs": ["core/", "space2/", "games/"],
     "needs": ["proof:common"]
