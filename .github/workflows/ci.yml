@@ -195,6 +195,8 @@ jobs:
       contents: read
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
+      # No edited sources to recompile on this disposable runner.
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -236,12 +238,29 @@ jobs:
               docker pull --quiet $image
             }
           }
-          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
-          if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
-          cargo test --locked
-          cargo test --locked --release
-          if ($null -ne $pull) {
-            Receive-Job -Job $pull -Wait -AutoRemoveJob -ErrorAction Stop
+          $release = $null
+          try {
+            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+            if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
+            # Build release tests during the debug run where there is CPU headroom.
+            # Keep execution sequential across profiles to isolate the socket tests.
+            if ([Environment]::ProcessorCount -ge 4) {
+              cargo test --locked --no-run
+              $release = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
+                $ErrorActionPreference = 'Stop'
+                $PSNativeCommandUseErrorActionPreference = $true
+                [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
+                # Cargo writes progress to stderr. Return it as ordinary job output.
+                cargo test --locked --release --no-run 2>&1 | ForEach-Object { "$_" }
+              }
+            }
+            cargo test --locked
+            if ($null -ne $release) { Receive-Job -Job $release -Wait -ErrorAction Stop }
+            cargo test --locked --release
+            if ($null -ne $pull) { Receive-Job -Job $pull -Wait -ErrorAction Stop }
+          } finally {
+            if ($null -ne $release) { Remove-Job -Job $release -Force }
+            if ($null -ne $pull) { Remove-Job -Job $pull -Force }
           }
 
       - name: Install the Windows archive on clean Server Core

@@ -124,7 +124,13 @@ Every pull request into `main` runs **Taktvale CI** against the proposed merge. 
 
 Pull requests that change the viewer, host, viewer launcher or shared packaging helper in `action/package/data.rs` also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
 
-The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows for changes under `action/` or to the CI workflow, toolchain lock or Git attributes. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
+The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows when a pull request touches `action/`, `physics/compound/`, `.github/workflows/ci.yml`, `toolchain.lock` or `.gitattributes`. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
+
+Windows CI disables [incremental compilation](https://doc.rust-lang.org/cargo/reference/profiles.html#incremental) on the disposable runner. On runners with at least four logical processors, Cargo prepares the release tests with [`--no-run`](https://doc.rust-lang.org/cargo/commands/cargo-test.html#test-options) while the debug suite runs. The compiler uses the [idle priority class](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities#priority-class) so the tests take precedence. Smaller runners build and test each profile in turn.
+
+Both `cargo test --locked` and `cargo test --locked --release` run in full, including documentation tests. They run in sequence to keep their socket tests separate. A failed build or test fails the job.
+
+The [Windows package check](action-package.md#windows) builds a separate executable with a statically linked C runtime and verifies a clean installation on Server Core. It runs on manual dispatch and on pull requests that change `action/package/`, `action/examples/package.rs` or `.github/workflows/ci.yml`.
 
 Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all nine executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 
