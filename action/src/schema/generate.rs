@@ -129,52 +129,49 @@ impl Frame {
     fn emit(&self, name: &str, out: &mut String) {
         let mut members = String::new();
         let mut encode = String::new();
+        let mut read = String::new();
         let mut decode = String::new();
-        let mut checks = String::new();
         for field in &self.fields {
             let key = &field.name;
             let i = field.offset;
-            let end = i + 4;
             writeln!(members, "    // Field {} at {i} ({key})", field.id).unwrap();
-            let ty = match &field.kind {
-                Kind::Zero8 | Kind::Zero32 => {
-                    let n = if matches!(field.kind, Kind::Zero8) {
-                        1
-                    } else {
-                        4
-                    };
-                    writeln!(checks, "        if bytes[{i}..{}] != [0; {n}] {{ return Err(DecodeError::Reserved); }}", i+n).unwrap();
-                    continue;
+            let method = match field.kind {
+                Kind::U32 | Kind::Zero32 => "u32",
+                _ => "byte",
+            };
+            if matches!(field.kind, Kind::Zero8 | Kind::Zero32) {
+                writeln!(encode, "        __out.{method}(0)?;").unwrap();
+                writeln!(
+                    read,
+                    "        if __in.{method}()? != 0 {{ return Err(DecodeError::Reserved); }}"
+                )
+                .unwrap();
+                continue;
+            }
+            writeln!(read, "        let r#{key} = __in.{method}()?;").unwrap();
+            let ty = if let Kind::Enum8(tags) = &field.kind {
+                let ty = enum_name(name, key);
+                writeln!(out, "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\n#[repr(u8)]\npub(crate) enum {ty} {{").unwrap();
+                writeln!(encode, "        __out.byte(self.r#{key} as u8)?;").unwrap();
+                writeln!(decode, "            r#{key}: match r#{key} {{").unwrap();
+                for Tag { name, value } in tags {
+                    writeln!(out, "    {name} = {value},").unwrap();
+                    writeln!(decode, "                {value} => {ty}::{name},").unwrap();
                 }
-                Kind::U32 => {
-                    writeln!(
-                        encode,
-                        "        bytes[{i}..{end}].copy_from_slice(&self.r#{key}.to_le_bytes());"
-                    )
-                    .unwrap();
-                    writeln!(decode, "            r#{key}: u32::from_le_bytes(bytes[{i}..{end}].try_into().unwrap()),").unwrap();
-                    "u32".into()
+                out.push_str("}\n");
+                decode.push_str(
+                    "                _ => return Err(DecodeError::Tag),\n            },\n",
+                );
+                ty
+            } else {
+                writeln!(encode, "        __out.{method}(self.r#{key})?;").unwrap();
+                writeln!(decode, "            r#{key},").unwrap();
+                if matches!(field.kind, Kind::U32) {
+                    "u32"
+                } else {
+                    "u8"
                 }
-                Kind::U8 => {
-                    writeln!(encode, "        bytes[{i}] = self.r#{key};").unwrap();
-                    writeln!(decode, "            r#{key}: bytes[{i}],").unwrap();
-                    "u8".into()
-                }
-                Kind::Enum8(tags) => {
-                    let ty = enum_name(name, key);
-                    writeln!(out, "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\n#[repr(u8)]\npub(crate) enum {ty} {{").unwrap();
-                    writeln!(encode, "        bytes[{i}] = self.r#{key} as u8;").unwrap();
-                    writeln!(decode, "            r#{key}: match bytes[{i}] {{").unwrap();
-                    for Tag { name, value } in tags {
-                        writeln!(out, "    {name} = {value},").unwrap();
-                        writeln!(decode, "                {value} => {ty}::{name},").unwrap();
-                    }
-                    out.push_str("}\n");
-                    decode.push_str(
-                        "                _ => return Err(DecodeError::Tag),\n            },\n",
-                    );
-                    ty
-                }
+                .into()
             };
             writeln!(members, "    pub(crate) r#{key}: {ty},").unwrap();
         }
@@ -185,13 +182,17 @@ pub(crate) struct {name} {{
 {members}}}
 impl {name} {{
     pub(crate) const BYTES: usize = {};
-    pub(crate) fn encode(self) -> [u8; Self::BYTES] {{
-        let mut bytes = [0; Self::BYTES];
-{encode}        bytes
+    pub(crate) fn encode(self) -> crate::binary::WriteResult<[u8; Self::BYTES]> {{
+        crate::binary::fixed(|out| self.write(out))
+    }}
+    pub(crate) fn write(self, __out: &mut crate::binary::Writer<'_>) -> crate::binary::WriteResult<()> {{
+{encode}        Ok(())
     }}
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {{
         if bytes.len() != Self::BYTES {{ return Err(DecodeError::Length); }}
-{checks}        Ok(Self {{
+        let mut __in = crate::binary::Reader::new(bytes);
+{read}        __in.finish()?;
+        Ok(Self {{
 {decode}        }})
     }}
 }}",
@@ -214,7 +215,7 @@ pub fn generate(source: &str) -> Result<String, String> {
         .sort_by(|a, b| (&a.name, a.version).cmp(&(&b.name, b.version)));
     let mut types = BTreeSet::new();
     let mut out = String::from(
-        "// Generated from frames.json\n#[derive(Debug, Eq, PartialEq)]\npub(crate) enum DecodeError { Length, Tag, Reserved }\n",
+        "// Generated from frames.json\n#[derive(Debug, Eq, PartialEq)]\npub(crate) enum DecodeError { Length, Tag, Reserved }\nimpl From<crate::binary::Bounds> for DecodeError {\n    fn from(_: crate::binary::Bounds) -> Self { Self::Length }\n}\n",
     );
     for frame in &mut schema.frames {
         let name = format!("{}V{}", frame.name, frame.version);

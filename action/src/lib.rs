@@ -1,6 +1,7 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
 mod admission;
+mod binary;
 pub mod camp;
 pub mod crossing;
 mod frames {

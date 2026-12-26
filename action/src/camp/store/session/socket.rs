@@ -224,7 +224,7 @@ impl Server {
             active = true;
             if let Some(outcome) = reject {
                 let peer = &mut self.peers[i];
-                self.authority.refuse(outcome, &mut peer.output);
+                self.authority.refuse(outcome, &mut peer.output)?;
                 peer.close = true;
             } else {
                 self.peers[i].role = Some(role);

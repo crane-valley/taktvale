@@ -78,6 +78,13 @@ to submit it and checks on related fields. Preserve historical bytes and pin
 the mapping with examples independent of the generator. Keep schema language,
 record version, negotiated protocol and build identity separate.
 
+Use [borrowed, checked byte slices](wire-schema.md#checked-binary-io) for
+the fixed fields and session envelopes. Validate counts against a protocol
+limit and the available bytes before reserving memory. Resolve indices
+against the supplied table. Return a complete fixed record or the occupied
+prefix of a bounded buffer. Send it only after successful encoding. Keep
+partial network transfers, deadlines and recovery with the stream owner.
+
 For larger worlds, evaluate a second path for replaceable observations.
 Filter and prioritize by connection, compare quantized values with the last
 acknowledged baseline and budget a fresh snapshot when that baseline expires.

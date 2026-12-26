@@ -21,6 +21,7 @@ fn main() {
         "Cargo.lock",
         "build.rs",
         "src/lib.rs",
+        "src/binary.rs",
         "src/schema/generate.rs",
         "src/schema/frames.json",
         "src/admission.rs",

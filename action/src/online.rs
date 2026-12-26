@@ -195,7 +195,7 @@ fn host(
             }
         }
         if !server.log().done() && until != Some(server.log().boundary()) {
-            server.pause();
+            server.pause()?;
         }
         let end = json!({"event":"stopped","game":game,"cursor":server.log().boundary(),
             "state":server.log().game().digest(),"traffic":server.traffic()});

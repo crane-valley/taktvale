@@ -1,5 +1,6 @@
 //! Version one uses a fixed request and bounded response over a single ordered stream.
 use super::*;
+use crate::binary::{self, Reader, Writer};
 mod input;
 pub(super) const INPUT: usize = input::BYTES;
 pub(super) const HEADER: usize = 56;
@@ -16,18 +17,20 @@ const RESULTS: [Outcome; 8] = [
     Outcome::OutOfOrder,
 ];
 
-fn position(b: &[u8]) -> Position {
-    Position {
-        revision: u64::from_le_bytes(b[16..24].try_into().unwrap()),
-        tip: b[24..56].try_into().unwrap(),
-    }
+fn position(fields: &mut Reader<'_>) -> io::Result<Position> {
+    Ok(Position {
+        revision: fields.u64()?,
+        tip: fields.array()?,
+    })
 }
-fn stamp(b: &mut [u8], pos: Position) {
-    b[16..24].copy_from_slice(&pos.revision.to_le_bytes());
-    b[24..56].copy_from_slice(&pos.tip);
+
+fn stamp(out: &mut Writer<'_>, pos: Position) -> binary::WriteResult<()> {
+    out.u64(pos.revision)?;
+    out.put(&pos.tip)
 }
-fn version(b: &[u8]) -> io::Result<()> {
-    if !b.starts_with(MAGIC) {
+
+fn version(fields: &mut Reader<'_>) -> io::Result<()> {
+    if fields.take(MAGIC.len())? != MAGIC {
         return Err(invalid("Unsupported settlement session version"));
     }
     Ok(())
@@ -42,40 +45,56 @@ pub(super) struct RequestFrame {
 
 impl RequestFrame {
     pub fn encode(self) -> io::Result<[u8; REQUEST]> {
-        let mut data = [0; REQUEST];
-        data[..8].copy_from_slice(MAGIC);
-        data[8] = match self.role {
+        let seat = match self.role {
             Role::Observer => 0,
             Role::Builder(id @ 1..=4) => id as u8,
             Role::Builder(_) => return Err(invalid("Invalid settlement seat")),
             Role::Director => 5,
         };
-        if let Some(from) = self.from {
-            data[9] = 1;
-            stamp(&mut data, from);
-        }
-        if let Some(input) = self.input {
-            if self.from.is_none() || !input.valid() {
-                return Err(invalid("Invalid settlement submission"));
+        let kind = match (self.from, self.input) {
+            (None, None) => 0,
+            (Some(_), None) => 1,
+            (Some(_), Some(value)) if value.valid() => 2,
+            _ => return Err(invalid("Invalid settlement submission")),
+        };
+        binary::fixed(|out| {
+            out.put(MAGIC)?;
+            out.byte(seat)?;
+            out.byte(kind)?;
+            out.put(&[0; 6])?;
+            if let Some(from) = self.from {
+                stamp(out, from)?;
+            } else {
+                out.put(&[0; 40])?;
             }
-            data[9] = 2;
-            data[HEADER..].copy_from_slice(&input::encode(input));
-        }
-        Ok(data)
+            if let Some(value) = self.input {
+                input::frame(value).write(out)
+            } else {
+                out.put(&[0; INPUT])
+            }
+        })
+        .map_err(Into::into)
     }
+
     pub fn decode(b: &[u8; REQUEST]) -> io::Result<Self> {
-        version(b)?;
-        let role = match b[8] {
+        let mut fields = Reader::new(b);
+        version(&mut fields)?;
+        let role = match fields.byte()? {
             0 => Role::Observer,
-            1..=4 => Role::Builder(u32::from(b[8])),
+            id @ 1..=4 => Role::Builder(u32::from(id)),
             5 => Role::Director,
             _ => return Err(invalid("Unknown settlement seat")),
         };
+        let kind = fields.byte()?;
+        fields.take(6)?;
+        let base = position(&mut fields)?;
+        let body = fields.take(INPUT)?;
+        fields.finish()?;
         let message = Self {
             role,
-            from: (b[9] != 0).then(|| position(b)),
-            input: if b[9] == 2 {
-                Some(input::decode(&b[HEADER..])?)
+            from: (kind != 0).then_some(base),
+            input: if kind == 2 {
+                Some(input::decode(body)?)
             } else {
                 None
             },
@@ -97,58 +116,89 @@ pub(super) struct Header {
     pub bytes: usize,
 }
 impl Header {
-    pub fn write(self, to: &mut Vec<u8>) {
-        to.clear();
-        to.resize(HEADER, 0);
-        to[..8].copy_from_slice(MAGIC);
-        to[8] = RESULTS.iter().position(|&k| k == self.outcome).unwrap() as u8;
-        to[9] = match self.delivery {
-            Delivery::Current => 0,
-            Delivery::Snapshot => 1,
-            Delivery::Inputs => 2,
-        };
-        to[10] = match self.clock {
-            Clock::Live => 0,
-            Clock::Guided => 1,
-            Clock::Race => 2,
-        };
-        to[11] = self.players;
-        to[12..16].copy_from_slice(&(self.bytes as u32).to_le_bytes());
-        stamp(to, self.position);
+    fn validate(&self) -> io::Result<u32> {
+        let bytes =
+            u32::try_from(self.bytes).map_err(|_| invalid("Unexpected settlement payload size"))?;
+        match self.delivery {
+            Delivery::Current if bytes == 0 => {}
+            Delivery::Snapshot if bytes > 0 && u64::from(bytes) <= Kind::Transfer.limit() => {}
+            Delivery::Inputs
+                if bytes > 0
+                    && self.bytes.is_multiple_of(INPUT)
+                    && self.bytes <= INPUT * RECENT => {}
+            _ => return Err(invalid("Unexpected settlement payload size")),
+        }
+        match (self.clock, self.players) {
+            (Clock::Live | Clock::Guided, 0) | (Clock::Race, 0..=3) => Ok(bytes),
+            _ => Err(invalid("Invalid session settings")),
+        }
     }
+
+    pub fn write(self, to: &mut Vec<u8>) -> io::Result<()> {
+        let bytes = self.validate()?;
+        let outcome = RESULTS
+            .iter()
+            .position(|&k| k == self.outcome)
+            .ok_or_else(|| invalid("Unknown settlement response"))?;
+        let header = binary::fixed::<HEADER>(|out| {
+            out.put(MAGIC)?;
+            out.byte(outcome as u8)?;
+            out.byte(match self.delivery {
+                Delivery::Current => 0,
+                Delivery::Snapshot => 1,
+                Delivery::Inputs => 2,
+            })?;
+            out.byte(match self.clock {
+                Clock::Live => 0,
+                Clock::Guided => 1,
+                Clock::Race => 2,
+            })?;
+            out.byte(self.players)?;
+            out.u32(bytes)?;
+            stamp(out, self.position)
+        })?;
+        to.clear();
+        to.extend_from_slice(&header);
+        Ok(())
+    }
+
     pub fn read(b: &[u8; HEADER]) -> io::Result<Self> {
-        version(b)?;
-        let bytes = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
-        let delivery = match b[9] {
-            0 if bytes == 0 => Delivery::Current,
-            1 if bytes > 0 && bytes as u64 <= Kind::Transfer.limit() => Delivery::Snapshot,
-            2 if bytes > 0 && bytes.is_multiple_of(INPUT) && bytes <= INPUT * RECENT => {
-                Delivery::Inputs
-            }
+        let mut fields = Reader::new(b);
+        version(&mut fields)?;
+        let outcome = fields
+            .lookup(&RESULTS)
+            .map_err(|_| invalid("Unknown settlement response"))?;
+        let delivery = match fields.byte()? {
+            0 => Delivery::Current,
+            1 => Delivery::Snapshot,
+            2 => Delivery::Inputs,
             _ => return Err(invalid("Unexpected settlement payload size")),
         };
-        let Some(&outcome) = RESULTS.get(b[8] as usize) else {
-            return Err(invalid("Unknown settlement response"));
-        };
-        let clock = match (b[10], b[11]) {
-            (0, 0) => Clock::Live,
-            (1, 0) => Clock::Guided,
-            (2, 0..=3) => Clock::Race,
+        let clock = match fields.byte()? {
+            0 => Clock::Live,
+            1 => Clock::Guided,
+            2 => Clock::Race,
             _ => return Err(invalid("Invalid session settings")),
         };
-        Ok(Self {
-            position: position(b),
-            clock,
-            players: b[11],
+        let header = Self {
             outcome,
             delivery,
-            bytes,
-        })
+            clock,
+            players: fields.byte()?,
+            bytes: fields.u32()? as usize,
+            position: position(&mut fields)?,
+        };
+        fields.finish()?;
+        header.validate()?;
+        Ok(header)
     }
 }
-pub(super) fn push(to: &mut Vec<u8>, value: Input) {
-    to.extend_from_slice(&input::encode(value))
+
+pub(super) fn push(to: &mut Vec<u8>, value: Input) -> io::Result<()> {
+    to.extend_from_slice(&input::frame(value).encode()?);
+    Ok(())
 }
+
 pub(super) fn operation(b: &[u8]) -> io::Result<Input> {
     input::decode(b)
 }

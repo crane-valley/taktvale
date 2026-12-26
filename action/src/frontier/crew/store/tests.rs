@@ -364,7 +364,7 @@ fn process_loss_brackets_the_commit_and_guest_reply() {
         let mut stream = TcpStream::connect(address(port)).unwrap();
         configure(&stream).unwrap();
         stream
-            .write_all(&before.restore().unwrap().hello(1))
+            .write_all(&before.restore().unwrap().hello(1, false).unwrap())
             .unwrap();
         let acceptance = take::<ACCEPT>(&mut stream).unwrap();
         assert_eq!(acceptance[0], READY);
