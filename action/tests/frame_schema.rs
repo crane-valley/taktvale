@@ -1,6 +1,12 @@
 //! Exercise the same schema compiler that produced the library under test.
+#[path = "frame_schema/compat.rs"]
+mod compat;
+#[path = "frame_schema/evolution.rs"]
+mod evolution;
 #[path = "../src/schema/generate.rs"]
 mod schema;
+#[path = "frame_schema/trial.rs"]
+mod trial;
 
 use schema::generate;
 use serde_json::{Value, json};
@@ -12,26 +18,9 @@ fn frames() -> Value {
     serde_json::from_str(SOURCE).unwrap()
 }
 
-// Give the indexed mutation cases stable targets even when the schema is reordered or extended.
+// Keep indexed mutations tied to the frozen examples as the product evolves.
 fn examples() -> Value {
-    let mut source = frames();
-    let list = source["frames"].as_array_mut().unwrap();
-    list.retain(|r| {
-        r["version"] == 1 && (r["name"] == "ExpeditionSubmission" || r["name"] == "SettlementInput")
-    });
-    list.sort_by_key(|r| r["name"].to_string());
-    for record in list {
-        let fields = record["fields"].as_array_mut().unwrap();
-        fields.sort_by_key(|f| f["offset"].as_u64().unwrap());
-        for field in fields {
-            if let Some(tags) = field.pointer_mut("/type/enum8") {
-                tags.as_array_mut()
-                    .unwrap()
-                    .sort_by_key(|t| t["value"].as_u64().unwrap());
-            }
-        }
-    }
-    source
+    serde_json::from_str(compat::PUBLISHED).unwrap()
 }
 
 #[test]
