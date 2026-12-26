@@ -2,7 +2,7 @@
 use super::*;
 use crate::binary::{self, Reader, Writer};
 mod input;
-pub(super) const INPUT: usize = input::BYTES;
+pub const INPUT: usize = input::BYTES;
 pub(super) const HEADER: usize = 56;
 pub(super) const REQUEST: usize = HEADER + INPUT;
 const MAGIC: &[u8; 8] = b"TVJOIN01";
@@ -199,6 +199,15 @@ pub(super) fn push(to: &mut Vec<u8>, value: Input) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn operation(b: &[u8]) -> io::Result<Input> {
+/// Use the same canonical body for a cooked operation and a live input.
+pub fn encode_input(value: Input) -> io::Result<[u8; INPUT]> {
+    if !value.valid() {
+        return Err(invalid("Invalid settlement operation"));
+    }
+    Ok(input::frame(value).encode()?)
+}
+
+/// Decode exactly one canonical settlement body, including all reserved bytes.
+pub fn operation(b: &[u8]) -> io::Result<Input> {
     input::decode(b)
 }

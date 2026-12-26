@@ -1,6 +1,7 @@
 mod atlas;
 mod book_cli;
 mod check;
+mod range_cli;
 
 use serde_json::{Value, json};
 use std::{env, ffi::OsStr, fs::File, io::Read, path::Path, process::ExitCode};
@@ -72,7 +73,7 @@ fn execute() -> Result<(u8, Value)> {
     let value = match args.as_slice() {
         [op] if op == "schema" || op == "--help" => json!({
             "version":1,"format":FORMAT,"max_product_bytes":MAX_PRODUCT,"identity":"file_blake3_256",
-            "sources":["mission","brief","save"],"book":book_cli::schema(),
+            "sources":["mission","brief","save"],"book":book_cli::schema(),"ranges":range_cli::schema(),
             "operations":{
                 "cook":["kind","source","new_file"],"run":["file","id"],
                 "check":["kind","source","file","id"],"inspect":["file","id"],
@@ -80,6 +81,7 @@ fn execute() -> Result<(u8, Value)> {
                 "cut":["file","id","boundary","new_save"]
             },"exit":{"0":"ok","2":"error","3":"mismatch"}
         }),
+        [op, rest @ ..] if op == "ranges" => range_cli::execute(rest)?,
         [op, rest @ ..] if op == "book" => return book_cli::execute(rest),
         [op, kind, path, new] if op == "cook" => {
             let save = source(kind, path)?;

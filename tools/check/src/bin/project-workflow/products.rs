@@ -15,7 +15,71 @@ impl Case<'_> {
             Alder => self.settlement(end, stats)?,
         };
         check_camera(self.game, view, &camera)?;
+        stats["range"] = self.range(&common, end)?;
         Ok(json!({"common":common,"display":display,"camera":camera}))
+    }
+
+    fn range(&self, common: &Value, end: &Value) -> Result<Value> {
+        let run = |args: &[&str]| {
+            call(
+                self.tools
+                    .cmd("taktvale-expedition")
+                    .current_dir(&self.dir)
+                    .arg("ranges")
+                    .args(args),
+                None,
+                0,
+            )
+        };
+        let (cooked, at) = match self.game {
+            Emberford => (common.clone(), 1231u64),
+            Alder => {
+                let cook = run(&["cook-plan", "common.json", "plan.tvplan"])?;
+                let plan = product(&self.dir, "plan.tvplan")?;
+                let id = digest(&plan["blake3"])?;
+                let replay = run(&["run-plan", "plan.tvplan", id])?;
+                ensure!(
+                    cook["file_blake3_256"] == id
+                        && cook["bytes"] == plan["bytes"]
+                        && replay["operations"] == end["position"]["boundary"]
+                        && replay["map"] == end["content"]
+                        && replay["state"] == end["state"]
+                        && replay["trace"] == end["trace"],
+                    "Cooked settlement replay changed"
+                );
+                (plan, 70)
+            }
+        };
+        let name = string(&cooked["file"])?;
+        let id = digest(&cooked["blake3"])?;
+        let receipt = run(&["index", name, id, "inputs.tvspan"])?;
+        let index = product(&self.dir, "inputs.tvspan")?;
+        let pin = digest(&index["blake3"])?;
+        ensure!(
+            receipt["product_blake3_256"] == id
+                && receipt["product_bytes"] == cooked["bytes"]
+                && receipt["index_blake3_256"] == pin
+                && receipt["bytes"] == index["bytes"]
+                && receipt["inputs"] == end["position"]["boundary"],
+            "Wrong input directory"
+        );
+        let read = run(&["input", name, "inputs.tvspan", pin, &at.to_string()])?;
+        let observed = self.inspect(at + 1)?;
+        let n = read["range"]["bytes"]
+            .as_u64()
+            .context("Missing page length")?;
+        ensure!(
+            read["whole_product_verified"] == false
+                && read["indexed_product_blake3_256"] == id
+                && read["position"] == at
+                && observed["transition"]["index"] == at
+                && !read["input"].is_null()
+                && read["input"] == observed["transition"]["input"]
+                && n > 0
+                && n < cooked["bytes"].as_u64().context("Missing product length")?,
+            "Selected page differs from replay at {at}"
+        );
+        Ok(json!({"index":index, "product":cooked, "position":at, "page_bytes":n}))
     }
 
     fn expedition(&self, end: &Value, stats: &mut Value) -> Result<(Value, Value, Value)> {

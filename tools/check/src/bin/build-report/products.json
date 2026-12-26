@@ -259,6 +259,8 @@
   {
     "id": "checks:formats/expedition",
     "inputs": [
+      "action/tests/frame_schema/published/emberford.json",
+      "action/tests/frame_schema/published/hearthstead.json",
       "viewer/bellback/examples/low-tide/campaign.json",
       "viewer/bellback/examples/trail.json"
     ]

@@ -91,6 +91,12 @@ fn published_hearthstead_inputs_replay_through_the_live_codec() -> io::Result<()
         wire::push(&mut bytes, input)?;
     }
     let (records, remainder) = bytes.as_chunks::<24>();
+    assert_eq!(INPUT_BYTES, 24);
+    for (&op, record) in plan.inputs.iter().zip(records) {
+        assert_eq!(encode_input(op)?.as_slice(), record);
+        assert_eq!(decode_input(record)?, op);
+    }
+    assert!(encode_input(Input::Advance(0)).is_err());
     assert_eq!(records.len(), plan.inputs.len());
     assert!(remainder.is_empty());
     assert_eq!(
