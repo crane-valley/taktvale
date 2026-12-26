@@ -139,6 +139,11 @@ readback in correctness trials separately from normal delivery.
 
 ## History and compatibility
 
+The [shared schema](wire-schema.md) first describes two fixed network inputs.
+Use the same stable field identities when projecting a record into another
+format. Specify range ownership and reference validation in the cook itself.
+A generated network record alone cannot describe a save or a mapped asset.
+
 Keep authoring schema, cook format, gameplay rules, save, trace and network
 versions independent. For an old replay preserve its canonical input bytes,
 event order, numeric rules, framing, hash domains and content dependencies.

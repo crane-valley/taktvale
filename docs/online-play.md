@@ -16,6 +16,11 @@ still use the [local expedition](emberford-party.md) and [settlement](alder-play
 tools. Cross-machine invitations for arbitrary edited data would also need
 an agreed content identity and a bounded distribution path.
 
+The [generated input layouts](wire-schema.md) cover expedition submissions
+and village operations. Their wire bytes are unchanged. Room identity also
+includes the action source digest. Rebuild and distribute matching clients
+and servers together when that digest changes.
+
 ## Install and invite
 
 Build the Windows x64 play kit with the [managed launcher](artifact-retention.md)

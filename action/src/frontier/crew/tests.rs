@@ -45,6 +45,37 @@ fn compact_records_cover_all_legal_controls() {
     );
 }
 
+#[test]
+fn fixed_submission_bytes_preserve_control_zero_and_the_buffered_exception() {
+    let binding = 0x12345678;
+    let tick = 0x90abcdef;
+    for code in 0..=255 {
+        let bytes = [0x78, 0x56, 0x34, 0x12, 0xef, 0xcd, 0xab, 0x90, code];
+        if code < 63 {
+            let command = Input::unpack(code).unwrap();
+            assert_eq!(submission(binding, tick, command).unwrap(), bytes);
+            assert_eq!(admit(binding, tick, bytes).unwrap(), command);
+            assert_eq!(
+                admit_submission(binding, tick, bytes, Some(one())).unwrap(),
+                command
+            );
+        } else {
+            assert!(admit(binding, tick, bytes).is_err());
+            let buffered = admit_submission(binding, tick, bytes, Some(one()));
+            if code == 255 {
+                assert_eq!(buffered.unwrap(), one());
+            } else {
+                assert!(buffered.is_err());
+            }
+        }
+        for (b, t) in [(binding + 1, tick), (binding, tick + 1)] {
+            let err = admit_submission(b, t, bytes, Some(one())).unwrap_err();
+            assert_eq!(err.to_string(), "Stale expedition binding or turn");
+        }
+    }
+    assert_eq!(Input::default().code(), Ok(4));
+}
+
 fn one() -> Input {
     Input {
         x: 1,

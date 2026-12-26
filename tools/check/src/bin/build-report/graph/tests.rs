@@ -196,6 +196,38 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
 }
 
 #[test]
+fn generated_wire_code_is_only_required_for_products_using_the_suite() -> Result<()> {
+    let graph = recipe_fixture(["action/build.rs", region::SCHEMA, region::GENERATOR])?;
+    let owners = graph.owners()?;
+    for path in ["action/build.rs", region::SCHEMA, region::GENERATOR] {
+        assert!(owners[path].contains("generated:frames.rs"));
+        assert!(owners[path].contains("crate:action"));
+        for product in [
+            "crate:action/settlement",
+            "crate:action/expedition",
+            "crate:action/observer",
+        ] {
+            assert!(!owners[path].contains(product));
+        }
+    }
+    let mut build = capture::Capture {
+        product: "taktvale".into(),
+        ..Default::default()
+    };
+    for path in ["action/build.rs", region::SCHEMA, region::GENERATOR] {
+        build.inputs.insert(path.into(), graph.files[path].clone());
+    }
+    let report = audit(graph, build)?;
+    assert!(
+        report["missing"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("generated:frames.rs"))
+    );
+    Ok(())
+}
+
+#[test]
 fn package_credits_and_shader_dependencies_are_independent_of_cargo() -> Result<()> {
     let graph = recipe_fixture([
         "docs/forest-pack.md",

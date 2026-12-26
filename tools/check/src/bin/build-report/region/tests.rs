@@ -118,6 +118,33 @@ fn contract_changes_and_tooling_that_enters_the_binary_are_visible() -> Result<(
 }
 
 #[test]
+fn frame_sources_and_generated_code_are_wire_evidence() -> Result<()> {
+    let mut c = example();
+    for path in [SCHEMA, GENERATOR] {
+        c.inputs.insert(path.into(), digest(path.as_bytes()));
+        c.action.as_mut().unwrap().ordered_inputs.push(path.into());
+        c.watched.get_mut("action").unwrap().insert(path.into());
+        c.script_inputs
+            .get_mut("action")
+            .unwrap()
+            .insert(path.into());
+    }
+    c.generated.insert(FRAMES.into(), digest(b"generated"));
+    assert!(reliable(&c));
+    let p = profile(&c);
+    assert!(p.unknown.is_empty());
+    for path in [SCHEMA, GENERATOR, FRAMES] {
+        assert!(p.wire.contains_key(path));
+    }
+    c.generated.remove(FRAMES);
+    assert!(!reliable(&c));
+    c.generated.insert(FRAMES.into(), digest(b"generated"));
+    c.script_inputs.get_mut("action").unwrap().remove(SCHEMA);
+    assert!(!reliable(&c));
+    Ok(())
+}
+
+#[test]
 fn missing_or_unreviewed_build_evidence_cannot_match() -> Result<()> {
     let mut a = example();
     a.inputs.remove("action/src/space3.rs");

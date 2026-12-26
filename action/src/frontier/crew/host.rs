@@ -231,16 +231,13 @@ impl Host {
                 continue;
             }
             if let Some(link) = &mut self.held[i] {
-                let result = read_before::<9>(&mut link.stream, end).and_then(|mut b| {
-                    if link.buffered && b[8] == GUIDED {
-                        b[8] = c.code().map_err(invalid)?;
-                    }
-                    admit(link.binding, tick, b)
+                let result = read_before::<SUBMISSION>(&mut link.stream, end).and_then(|bytes| {
+                    admit_submission(link.binding, tick, bytes, link.buffered.then_some(*c))
                 });
                 match result {
                     Ok(input) => {
                         *c = input;
-                        self.traffic.received += 9;
+                        self.traffic.received += SUBMISSION as u64;
                         continue;
                     }
                     Err(_) => self.lose(i),
@@ -258,8 +255,8 @@ impl Host {
             if let Some(link) = &mut self.held[i] {
                 let count =
                     left.min(u32::from(include_current) + if link.buffered { LEAD } else { 0 });
-                if (0..count).all(|_| read_before::<9>(&mut link.stream, end).is_ok()) {
-                    self.traffic.received += 9 * u64::from(count);
+                if (0..count).all(|_| read_before::<SUBMISSION>(&mut link.stream, end).is_ok()) {
+                    self.traffic.received += SUBMISSION as u64 * u64::from(count);
                 } else {
                     self.lose(i);
                 }

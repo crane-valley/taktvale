@@ -5,9 +5,13 @@
     "needs": ["crate:physics/compound"]
   },
   {
+    "id": "generated:frames.rs",
+    "inputs": ["action/build.rs", "action/src/schema/frames.json", "action/src/schema/generate.rs"]
+  },
+  {
     "id": "crate:action",
     "inputs": ["action/examples/", "action/compare.schema.json", "action/scenario.schema.json"],
-    "needs": ["generated:bellback.tvcp"]
+    "needs": ["generated:bellback.tvcp", "generated:frames.rs"]
   },
   {
     "id": "shared:project-check",

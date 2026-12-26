@@ -1,6 +1,6 @@
 # Taktvale engine design
 
-Design 0.7 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.8 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
@@ -61,6 +61,29 @@ The [shared simulation](engine-targets.md) owns collision, navigation, AI, resou
 The [binary cook](runtime-data.md) produces a portable common product and optional client products that name its identity. Resolve stable authoring IDs to checked, product-local numeric references at cook time. A saved command can outlive a build. Keep its versioned identity independent of table order, pointer width, compression and GPU layout. Apply the same distinction to the [clock and coordinate conventions](world-conventions.md).
 
 Separate cold metadata, frequently accessed simulation fields and bulk payloads. Make invariant checks explicit at import, publication and load. The tick consumes already validated records. It does not resolve paths, traverse an asset graph or wait on presentation work. A storage completion makes bytes available. Only an agreed simulation boundary can activate new gameplay data. Preserve existing history encodings until a separately versioned path passes the [migration gates](roadmap.md#runtime-data-and-binary-cooking).
+
+### Shared schemas and serialization
+
+Use one reviewed description of each logical record. Give each field a stable
+number, a name, a meaning and an explicit representation for each supported
+use. Editors keep readable JSON. The cook resolves references and prepares
+data for bounded reads. Network peers exchange the agreed projection for
+their protocol version. A record can support just one of these projections.
+Keep transport, replication policy and authorization outside the codecs.
+
+Start with [two fixed input bodies](wire-schema.md). Generate Rust types,
+widths, operation tags and checked readers and writers from a common schema at
+build time. The game adapters retain the meaning of a control, the authority
+to submit it and checks on related fields. Preserve historical bytes and pin
+the mapping with examples independent of the generator. Keep schema language,
+record version, negotiated protocol and build identity separate.
+
+For larger worlds, evaluate a second path for replaceable observations.
+Filter and prioritize by connection, compare quantized values with the last
+acknowledged baseline and budget a fresh snapshot when that baseline expires.
+A lost update must never discard an accepted command or invent a receipt.
+Advance through the [serialization gates](roadmap.md#serialization-and-replication)
+using the same two games.
 
 ### What the core can assume
 
