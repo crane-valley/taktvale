@@ -117,8 +117,8 @@ by value. The tests regenerate after reordering and compare with the exact
 build output. They pin version-one IDs and check a second layout alongside
 the original. The game tests exercise all 256 control values, all 11 orders,
 truncation, extra bytes, unknown tags and reserved fields. These checks run
-inside existing jobs. Comparing arbitrary schema revisions and migrating
-between them are [later steps](roadmap.md#serialization-and-replication).
+inside existing jobs. See [Check a schema change](#check-a-schema-change)
+for the release policy and the migration exercise.
 
 The [build report](build-evidence.md) tracks the schema, compiler and
 emitted code. The suite's `ACTION_SOURCE` covers the input files. The
@@ -126,6 +126,83 @@ emitted code. The suite's `ACTION_SOURCE` covers the input files. The
 digest, so even a harmless source edit can separate two builds. Deploy a
 matching set of peers. Never use byte equality alone to relax admission.
 The standalone game checks have no session codecs.
+
+## Check a schema change
+
+The [comparison](../action/tests/frame_schema/compat.rs) runs inside the
+existing action suite. It validates both inputs with the build compiler
+before checking history. In a Linux pull request run it also reads
+`HEAD^1:action/src/schema/frames.json` from the local merge checkout. This
+catches edits to a published record even when the proposed change replaces
+the reference file too. Windows and offline tests use the same
+[release snapshots](../action/tests/frame_schema/evolution.rs) with pinned
+SHA-256 digests. No check downloads a schema.
+
+To try a proposal before editing the build input, give the test an absolute
+path. Cargo runs the test in the action directory. By default the reference
+is the latest snapshot and the candidate is the product schema. Set
+`TAKTVALE_SCHEMA_BASE` to compare against another file.
+
+```sh
+TAKTVALE_SCHEMA_CANDIDATE="$PWD/proposal.json" \
+  cargo test --locked --manifest-path action/Cargo.toml --test frame_schema \
+  -- evolution::compare_layouts --exact --nocapture
+```
+
+* A published name and version must still identify exactly the same layout.
+  Even a free tag added to an existing closed enum would break old readers.
+  Whitespace, object key order and declaration order do not matter.
+* Append versions above the highest published version of the same name.
+  Within a family, keep each field ID, name and encoding tied together.
+  The same rule binds names and values inside a particular enum field.
+  Omitting a symbol in a later declared version reserves both its number
+  and its name permanently. Skipping a version number retires nothing.
+* A successful comparison reports the count of additional layouts.
+  To publish one, retain all earlier declarations, append a complete
+  snapshot and digest to `RELEASES`, and add independent byte vectors
+  and a migration test. The product check rejects unrecorded additions.
+  Review the meaning of each field separately. A semantic change can
+  leave the schema identical.
+
+The regression suite mutates each of the 12 V1 fields by ID, name and
+same-width representation and each of the 11 tags by name and value.
+It tries each edit both in place and in a new version beside the original.
+All 116 cases must compile as valid schemas and fail the history check.
+This separates structural compatibility from syntax validation.
+
+### Cross-version exercise
+
+The [trial](../action/tests/frame_schema/trial.rs) generates two sets of
+Rust codecs from the frozen V1 schema and a test-only extension. It
+compiles the [exchange](../action/tests/frame_schema/exchange.rs) with
+the host `rustc` in a temporary directory under Cargo's `OUT_DIR`.
+User-supplied comparison files are data only. Both codecs use today's
+compiler. Independent V1 byte examples and the following saved inputs
+guard against the same mistake in both implementations.
+
+For each game, an explicit version selects the reader. The extension
+adds a presence byte and a little-endian `u32`. Upgrading V1 supplies
+absence with a zero payload. Explicit zero and a nonzero value both
+survive an edit to another field. Unknown versions and tags, extra
+bytes and hidden data under an absent flag fail. The old reader
+rejects the wider record. Only absence permits lossless downgrade.
+A two-order upgrade fails on the retired `Renew` tag and both original
+orders still replay through the V1 codecs.
+
+The [saved inputs](../action/tests/frame_schema/published/) come from
+`c91c028`. Preserve the `save` from
+`taktvale --read-only frontier checkpoint 3518 --sample` and the `plan`
+from `taktvale --read-only camp compose < action/examples/hearthstead.json`.
+Run the library tests with `cargo test --locked --manifest-path action/Cargo.toml --lib -- published_`.
+
+| V1 replay | Bytes checked before replay | Required result |
+| --- | --- | --- |
+| Emberford | 3,518 turns × 4 submissions, binding 1 | The full save matches, including the history. |
+| Alder Reach | 83 Hearthstead operations | All operations, cursor 83, revision 124, final history tip and state digest match. |
+
+Both hosts verify the same pinned wire digests. Neither game ships V2.
+A real upgrade needs its own version selector, semantic checks, rollback
+evidence and a separate admission decision.
 
 ## Cost of the checked fields
 

@@ -78,6 +78,13 @@ to submit it and checks on related fields. Preserve historical bytes and pin
 the mapping with examples independent of the generator. Keep schema language,
 record version, negotiated protocol and build identity separate.
 
+Check [schema changes](wire-schema.md#check-a-schema-change) against the
+published layouts and the target branch. Preserve each version in full
+and reserve retired numbers and names within their scope. Test both
+directions of a conversion with explicit presence, edits and replay.
+Refuse a conversion that would silently drop a value. Keep the original
+record available for recovery.
+
 Use [borrowed, checked byte slices](wire-schema.md#checked-binary-io) for
 the fixed fields and session envelopes. Validate counts against a protocol
 limit and the available bytes before reserving memory. Resolve indices

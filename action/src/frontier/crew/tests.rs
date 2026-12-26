@@ -46,6 +46,36 @@ fn compact_records_cover_all_legal_controls() {
 }
 
 #[test]
+fn published_emberford_inputs_replay_through_the_live_codec() -> io::Result<()> {
+    let old = Save::read(include_bytes!(
+        "../../../tests/frame_schema/published/emberford.json"
+    ))
+    .map_err(invalid)?;
+    assert_eq!(old.tick, 3518);
+    let mut replay = Log::new(old.mission.clone())?;
+    let mut hash = Sha256::new();
+    for tick in 0..old.tick {
+        let mut commands = old.at(tick).map_err(invalid)?;
+        for command in &mut commands {
+            // Saved lanes contain controls, not connection generations.
+            let body = submission(1, tick, *command)?;
+            hash.update(body);
+            *command = admit(1, tick, body)?;
+        }
+        replay.commit(Turn {
+            commands,
+            players: 15,
+        })?;
+    }
+    assert_eq!(
+        format!("{:x}", hash.finalize()),
+        "2ef40549164700abbd0a4454b86b507e3c1c8ff344dceb76ae458859cd8a724d"
+    );
+    assert_eq!(replay.save(), old);
+    Ok(())
+}
+
+#[test]
 fn fixed_submission_bytes_preserve_control_zero_and_the_buffered_exception() {
     let binding = 0x12345678;
     let tick = 0x90abcdef;

@@ -78,6 +78,48 @@ fn an_exhausted_builder_can_resume_after_each_single_harvest() -> io::Result<()>
 }
 
 #[test]
+fn published_hearthstead_inputs_replay_through_the_live_codec() -> io::Result<()> {
+    use sha2::{Digest, Sha256};
+
+    let plan = Plan::read(include_bytes!(
+        "../../../../tests/frame_schema/published/hearthstead.json"
+    ))
+    .map_err(invalid)?;
+    assert_eq!(plan.inputs.len(), 83);
+    let mut bytes = Vec::new();
+    for &input in &plan.inputs {
+        wire::push(&mut bytes, input)?;
+    }
+    let (records, remainder) = bytes.as_chunks::<24>();
+    assert_eq!(records.len(), plan.inputs.len());
+    assert!(remainder.is_empty());
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&bytes)),
+        "2ba50c4d71a8accc504e1fe184a1396183c8f635f88aa7ab1ac9610ee2e216af"
+    );
+    let inputs = records
+        .iter()
+        .map(|record| wire::operation(record))
+        .collect::<io::Result<Vec<_>>>()?;
+    assert_eq!(inputs, plan.inputs);
+    let replay = Replica::play(Plan {
+        map: plan.map,
+        inputs,
+    })?;
+    assert_eq!(replay.cursor(), 83);
+    assert_eq!(replay.revision(), 124);
+    assert_eq!(
+        replay.tip().to_string(),
+        "3067b1576f448fe05a90a4fea3dac63cf9d5e9cfe572322446735b0747f5f6b9"
+    );
+    assert_eq!(
+        replay.camp().digest().to_string(),
+        "15b7654a4174e4e32731cca0bdca1297163ed44fede35705f327b4365b2c969d"
+    );
+    Ok(())
+}
+
+#[test]
 fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
     let key = Key(2, 3, 4);
     let req = |task| Input::Issue(Request { id: key, task });
