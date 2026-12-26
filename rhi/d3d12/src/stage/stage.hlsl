@@ -197,7 +197,7 @@ float lamp_sample(float3 p, float bias) {
     return lamp_depth.SampleCmpLevelZero(depth_filter, p, lamp_z(d) / d);
 }
 
-float lamp_visibility(float3 to_lamp, float3 normal, float spread) {
+float lamp_visibility(float3 to_lamp, float3 normal, float spread, bool settlement) {
     float3 ray = -to_lamp;
     float3 axis = abs(ray);
     float z = max(max(axis.x, axis.y), axis.z);
@@ -219,8 +219,13 @@ float lamp_visibility(float3 to_lamp, float3 normal, float spread) {
         float2(-0.8224, 0.3395), float2(0.3965, -0.8472), float2(0.2930, 0.9341)
     };
     float total = 0;
-    [unroll] for (int i = 0; i < 12; ++i) {
-        total += lamp_sample(p + disk[i].x * u + disk[i].y * v, bias);
+    // Alder's large lit surfaces benefit from issuing the taps together.
+    // Keep one comparison in the other pixel shaders to reduce PSO setup.
+    const int group = settlement ? 12 : 1;
+    [loop] for (int start = 0; start < 12; start += group) {
+        [unroll] for (int i = start; i < start + group; ++i) {
+            total += lamp_sample(p + disk[i].x * u + disk[i].y * v, bias);
+        }
     }
     return total / 12;
 }
@@ -317,12 +322,11 @@ float3 valley_point(float3 p) {
     return p;
 }
 
-float3 weathered(float3 p, float3 n, float3 base, float dist) {
+float3 weathered(float3 p, float3 n, float3 mortar) {
     float2 q = p.xz + float2(0.73,0.53) * p.y;
     float cloud = veil(q * 1.8);
     float lichen = saturate(0.61 * cloud + 0.39 * veil(q * 14.6 + cloud) + n.y * 0.14
         + 0.22 * (1 - smoothstep(0.12,1.05,p.y)));
-    float3 mortar = stone(base * float3(0.69,0.64,0.70),p,dist);
     float3 moss = float3(0.098,0.155,0.037) * (0.3 + veil(q * 33.4) + 0.4 * cloud);
     return lerp(mortar,moss,smoothstep(0.62,0.79,lichen));
 }
@@ -414,7 +418,7 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
         // toward the light on either side of their two-sided caster.
         float3 bias_normal = m == 4 && dot(to_lamp, n) < 0 ? -n : n;
         float spread = settlement ? ground_contacts[13].w : 0;
-        float visible = lamp_visibility(to_lamp, bias_normal, spread);
+        float visible = lamp_visibility(to_lamp, bias_normal, spread, settlement);
         nearby *= settlement ? lerp(0.075,1.0,visible) : visible;
     }
     if (settlement) {
@@ -436,13 +440,20 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
             float detail = veil(earth*38) - 0.5;
             base *= 1.0 + 0.34*patches + 0.22*detail*(1 - smoothstep(3,14,dist));
         }
-        if (m == 0) base = stone(base, texture_pos, dist);
-        if (valley && m == 14) base = weathered(texture_pos,n,base,dist);
         if (m == 6 || m == 8 || m >= 19) base *= base;
-        if (m == 40) {
-            float rock = 1.0 - smoothstep(0.48, 0.82, n.y);
-            float3 slope = stone(base * float3(1.02, 1.12, 1.36), texture_pos, dist);
-            base = lerp(meadow(base, texture_pos, dist), slope, rock);
+        // Share the inlined stone noise across the slab, trail and masonry.
+        if (m == 0 || m == 40 || (valley && m == 14)) {
+            float3 tint = m == 40 ? base * float3(1.02, 1.12, 1.36) : base;
+            if (valley && m == 14) tint *= float3(0.69, 0.64, 0.70);
+            float3 rock = stone(tint, texture_pos, dist);
+            if (m == 40) {
+                float slope = 1.0 - smoothstep(0.48, 0.82, n.y);
+                base = lerp(meadow(base, texture_pos, dist), rock, slope);
+            } else if (valley && m == 14) {
+                base = weathered(texture_pos, n, rock);
+            } else {
+                base = rock;
+            }
         }
     }
     float rim = 1 - saturate(dot(n,v));

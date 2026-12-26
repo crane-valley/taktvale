@@ -45,6 +45,7 @@ pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8
     let version = String::from_utf8(run_dxc(dxc.command().arg("--version"))?.stdout)?;
     ensure!(!version.trim().is_empty(), "Missing DXC version");
     let mut entries = Vec::new();
+    let mut bytecode = blake3::Hasher::new();
     let mut include = String::new();
     for (entry, profile) in ENTRIES {
         let file = format!("{entry}.dxil");
@@ -62,6 +63,8 @@ pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8
             bytes.starts_with(b"DXBC"),
             "Invalid shader container for {entry}"
         );
+        bytecode.update(blake3::hash(entry.as_bytes()).as_bytes());
+        bytecode.update(blake3::hash(&bytes).as_bytes());
         entries.push(json!({"name":entry,"profile":profile,"dxil":derived(&file,&bytes)}));
         writeln!(
             include,
@@ -89,6 +92,11 @@ pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8
     writeln!(
         include,
         "pub const SHADER_MANIFEST:&str=include_str!(\"{name}/manifest.json\");"
+    )?;
+    writeln!(
+        include,
+        "const STAGE_DXIL_KEY: [u8; 32] = {:?};",
+        bytecode.finalize().as_bytes()
     )?;
     let staged = temp.join("stage_dxil.rs");
     fs::write(&staged, include)?;

@@ -534,6 +534,11 @@ pub struct Preparation {
     pub platform: Duration,
     pub calls: DeviceCalls,
     pub pipelines: Duration,
+    /// Main scene graphics PSO construction alone, on either thread.
+    pub scene_pipeline: Duration,
+    /// From pipeline setup start to the caller's resource preparation.
+    /// Includes the scene PSO when using the serial path.
+    pub pipeline_owner: Duration,
     pub pipeline_threads: usize,
     pub direct_queue: QueueTiming,
     /// Whether a scoped worker wrote the initial landscape upload.
@@ -652,6 +657,14 @@ impl Stage {
         } else {
             1
         };
+        let cache = if hardware {
+            crate::library::Cache::open(
+                &platform,
+                pipeline::recipe(settings, format, lamp_shadow != 0),
+            )
+        } else {
+            crate::library::Cache::bypass("disabled")
+        };
         let prepare_resources = || -> Result<_> {
             let start = Instant::now();
             let setup = || -> Result<_> {
@@ -711,6 +724,7 @@ impl Stage {
             settings,
             lamp_shadow != 0,
             budget > 1,
+            cache,
             prepare_resources,
         )?;
         let preparation = Preparation {
@@ -720,6 +734,8 @@ impl Stage {
             platform: elapsed,
             calls,
             pipelines: timing.pipelines,
+            scene_pipeline: timing.scene,
+            pipeline_owner: timing.owner,
             pipeline_threads: timing.threads,
             direct_queue,
             landscape_worker,
@@ -859,6 +875,11 @@ impl Stage {
         )?);
         inner.queue.submit()?;
         Ok(self)
+    }
+
+    /// Snapshot of graphics PSO reuse and any outstanding device-local write.
+    pub fn pipeline_cache(&self) -> Value {
+        self.0.resources.pipeline.report.info()
     }
 
     pub fn info(&self) -> Result<Value> {

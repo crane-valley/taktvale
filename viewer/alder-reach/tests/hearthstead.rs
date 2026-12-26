@@ -112,6 +112,13 @@ fn window_queue_keeps_the_same_adapter_and_village_under_a_thread_cap() -> Resul
             Some("submitted" | "occluded")
         ));
         let us = &report["us"];
+        let pipelines = us["pipelines"].as_u64().unwrap();
+        assert!(us["pipeline_owner"].as_u64().unwrap() <= pipelines);
+        assert!(us["scene_pipeline"].as_u64().unwrap() <= pipelines);
+        assert_eq!(
+            report["pipeline_cache"]["threads"],
+            report["pipeline_threads"]
+        );
         let wait = us["queue_wait"].as_u64().expect("Missing queue wait");
         assert!(wait <= us["resources"].as_u64().unwrap());
         if report["queue_worker"] == false {

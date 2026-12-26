@@ -350,6 +350,9 @@ during one Bellback run. Alder Reach improved after open in 3/4
 and Bellback in 0/4. This control found **no reliable reduction**
 in total launch time on new paths. When pipeline creation dominates,
 the shorter queue wait can simply expose more of the pipeline wait.
+See [first graphics pipelines](stage-pipelines.md) for an isolated
+path experiment and a follow-up with smaller shaders and a local
+pipeline library.
 
 ### Other schedules
 

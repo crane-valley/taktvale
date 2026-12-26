@@ -133,6 +133,7 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 15);
+    let mut dxil = blake3::Hasher::new();
     for (entry, code) in entries.iter().zip([
         SUN_VS,
         LAMP_VS,
@@ -152,7 +153,10 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
+        dxil.update(blake3::hash(entry["name"].as_str().unwrap().as_bytes()).as_bytes());
+        dxil.update(blake3::hash(code).as_bytes());
     }
+    assert_eq!(dxil.finalize().as_bytes(), &STAGE_DXIL_KEY);
 }
 
 fn quad([x, y, z]: [f32; 3], r: f32, rgb: [f32; 3], material: f32) -> Vec<u8> {
@@ -215,6 +219,9 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
     assert_eq!(report.platform_wait, report.platform);
     assert_eq!(report.pipeline_threads, 1);
     assert_eq!(report.pipeline_wait, report.pipelines);
+    assert_eq!(report.pipeline_owner, report.pipelines);
+    assert!(report.scene_pipeline <= report.pipelines);
+    assert_eq!(stage.pipeline_cache()["source"], "disabled");
     assert!(report.resources > Duration::ZERO);
     assert_eq!(stage.info()?["software"], true);
     let mut frame = Frame {

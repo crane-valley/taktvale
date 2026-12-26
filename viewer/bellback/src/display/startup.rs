@@ -212,6 +212,7 @@ pub(crate) fn measure(
         Ok(json!({
             "world_bytes":setup.world_bytes,"parallel":setup.parallel,
             "pipeline_threads":setup.preparation.pipeline_threads,
+            "pipeline_cache":stage.pipeline_cache(),
             "landscape_worker":setup.preparation.landscape_worker,
             "queue_worker":setup.preparation.direct_queue.worker,
             "device_attempts":setup.preparation.calls.attempts,
@@ -232,6 +233,8 @@ pub(crate) fn measure(
                 "create_command_queue":setup.preparation.direct_queue.create.as_micros(),
                 "queue_wait":setup.preparation.direct_queue.wait.as_micros(),
                 "pipelines":setup.preparation.pipelines.as_micros(),
+                "scene_pipeline":setup.preparation.scene_pipeline.as_micros(),
+                "pipeline_owner":setup.preparation.pipeline_owner.as_micros(),
                 "pipeline_wait":setup.preparation.pipeline_wait.as_micros(),
                 "resources":setup.preparation.resources.as_micros(),
                 "upload":setup.upload.as_micros(),
