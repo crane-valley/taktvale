@@ -48,10 +48,17 @@ fn terrain(game: &Session) -> Result<(Mesh, Duration)> {
     Ok((mesh, start.elapsed()))
 }
 
-pub(super) fn prepare(game: &Session, start: Option<DeviceStart>) -> Result<Option<Ready>> {
+pub(super) fn prepare(
+    game: &Session,
+    start: Option<DeviceStart>,
+    present: bool,
+) -> Result<Option<Ready>> {
     let Some(start) = start else { return Ok(None) };
     let landscape = terrain(game)?;
-    let device = start.finish()?;
+    let mut device = start.finish()?;
+    if present {
+        device.start_window_queue();
+    }
     Ok(Some(Ready { device, landscape }))
 }
 
@@ -91,7 +98,7 @@ pub(super) fn load(
             (options.into(), None)
         }
     };
-    // Keep the surface and queue on the calling thread. Painted
+    // Keep surface setup and submission on the calling thread. Painted
     // landscapes fit the same single page on creation and replacement.
     let prepared = landscape.is_some();
     let device = |initial: &Mesh| -> Result<_> {
@@ -161,7 +168,7 @@ pub(crate) fn measure(
     device: Option<DeviceStart>,
 ) -> Result<Value> {
     let preparing = Instant::now();
-    let early = prepare(game, device)?;
+    let early = prepare(game, device, present)?;
     let window_start = Instant::now();
     let draw = |window| -> Result<Value> {
         let scene = &game.scene;
@@ -206,6 +213,7 @@ pub(crate) fn measure(
             "world_bytes":setup.world_bytes,"parallel":setup.parallel,
             "pipeline_threads":setup.preparation.pipeline_threads,
             "landscape_worker":setup.preparation.landscape_worker,
+            "queue_worker":setup.preparation.direct_queue.worker,
             "device_attempts":setup.preparation.calls.attempts,
             "early_device":setup.preparation.early_device,
             "us":{
@@ -221,6 +229,8 @@ pub(crate) fn measure(
                 "dxgi_factory":setup.preparation.calls.factory.as_micros(),
                 "adapter_selection":setup.preparation.calls.adapters.as_micros(),
                 "d3d12_create_device":setup.preparation.calls.create.as_micros(),
+                "create_command_queue":setup.preparation.direct_queue.create.as_micros(),
+                "queue_wait":setup.preparation.direct_queue.wait.as_micros(),
                 "pipelines":setup.preparation.pipelines.as_micros(),
                 "pipeline_wait":setup.preparation.pipeline_wait.as_micros(),
                 "resources":setup.preparation.resources.as_micros(),

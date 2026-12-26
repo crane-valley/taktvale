@@ -10,6 +10,8 @@ with an already used executable path. This interval starts **after**
 factory creation and adapter selection. It ends **before** the queue,
 pipelines, scene uploads and the first frame. No replay or shader
 optimization by itself makes that call return sooner.
+See the [first-device investigation](first-device.md) for the opening
+thread's call stacks and the single-launch window optimization.
 
 On the ordinary [D3D12 creation path](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-d3d12createdevice),
 devices are singletons per adapter in a process. D3D12 identifies the

@@ -320,9 +320,18 @@ pub fn run<'a>(
     probe: Option<crate::startup::Probe>,
 ) -> Result<Value> {
     let device = ticket
-        .map(|ticket| {
+        .map(|ticket| -> Result<_> {
             actors::book()?;
-            ticket.finish()
+            let mut request = ticket.finish()?;
+            if probe
+                .as_ref()
+                .map_or(matches!(config.mode, Mode::Play | Mode::Smoke), |p| {
+                    p.present
+                })
+            {
+                request.start_window_queue();
+            }
+            Ok(request)
         })
         .transpose()?;
     if let Some(probe) = probe {

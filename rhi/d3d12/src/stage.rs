@@ -380,7 +380,54 @@ struct Resources {
     usable: bool,
 }
 
+/// Wall times for the first direct queue. The owner waits for a worker or
+/// spends the whole call on its own thread.
+#[derive(Debug)]
+pub struct QueueTiming {
+    pub worker: bool,
+    pub create: Duration,
+    pub wait: Duration,
+}
+
+type PendingQueue = crate::startup::Worker<(ID3D12CommandQueue, Duration)>;
+
+fn create_direct(device: &ID3D12Device) -> Result<(ID3D12CommandQueue, Duration)> {
+    let start = Instant::now();
+    let raw = Queue::create_direct(device)?;
+    Ok((raw, start.elapsed()))
+}
+
+fn prepare_direct(
+    device: &ID3D12Device,
+    pending: Option<PendingQueue>,
+) -> Result<(Queue, QueueTiming)> {
+    let (raw, timing) = if let Some(worker) = pending {
+        let start = Instant::now();
+        let (raw, create) = worker.join()?;
+        (
+            raw,
+            QueueTiming {
+                worker: true,
+                create,
+                wait: start.elapsed(),
+            },
+        )
+    } else {
+        let (raw, create) = create_direct(device)?;
+        (
+            raw,
+            QueueTiming {
+                worker: false,
+                create,
+                wait: create,
+            },
+        )
+    };
+    Ok((Queue::attach(device, raw)?, timing))
+}
+
 struct Opened {
+    direct: Option<PendingQueue>,
     hardware: bool,
     platform: Platform,
     started: Instant,
@@ -396,15 +443,21 @@ impl Opened {
             platform,
             started,
             elapsed: started.elapsed(),
+            direct: None,
             hardware: options.adapter == crate::Adapter::Hardware,
             calls,
         })
     }
 }
 
-/// One hardware open at normal validation settings. No window, queue or
-/// scene data crosses to the worker. Dropping the ticket joins it.
+/// One speculative hardware open with validation off. Dropping the ticket
+/// joins it. The worker never creates a queue or a window.
 pub struct DeviceStart(crate::startup::Worker<Opened>);
+
+fn queue_worker(budget: usize) -> bool {
+    // The owner can already have a scene compiler and a landscape copy in flight.
+    budget >= 4
+}
 
 impl DeviceStart {
     pub fn begin() -> Option<Self> {
@@ -438,6 +491,19 @@ impl From<Options> for DeviceRequest {
 }
 
 impl DeviceRequest {
+    /// Start creating the direct queue only after the caller has accepted the
+    /// scene. Keep DXGI, fence events and command recording on the owner.
+    pub fn start_window_queue(&mut self) {
+        if let Source::Ready(opened, _) = &mut self.0
+            && opened.direct.is_none()
+            && queue_worker(crate::startup::limit())
+        {
+            let device = opened.platform.device.clone();
+            opened.direct =
+                crate::startup::Worker::start("stage-queue", move |_| create_direct(&device));
+        }
+    }
+
     fn open(self) -> Result<(Opened, bool, Duration)> {
         Ok(match self.0 {
             Source::Ready(opened, wait) => (opened, true, wait),
@@ -469,11 +535,12 @@ pub struct Preparation {
     pub calls: DeviceCalls,
     pub pipelines: Duration,
     pub pipeline_threads: usize,
+    pub direct_queue: QueueTiming,
     /// Whether a scoped worker wrote the initial landscape upload.
     pub landscape_worker: bool,
     /// Owner join for a worker, or all pipeline work on the serial path.
     pub pipeline_wait: Duration,
-    /// Caller-side queue, output, targets and initial mesh recording. May overlap pipelines.
+    /// Caller-side queue wait, setup, output, targets and initial mesh recording.
     pub resources: Duration,
 }
 
@@ -533,7 +600,8 @@ impl Stage {
         Self::prepare_with_device(window, size, scene, options.into(), settings, allow_worker)
     }
 
-    /// Consume a one-shot request. The device alone can precede the window.
+    /// Consume a one-shot request, including any pending queue for the first window.
+    /// `allow_worker` controls additional workers started within this call.
     pub fn prepare_with_device(
         window: Option<Box<dyn HasWindowHandle>>,
         size: [u32; 2],
@@ -569,6 +637,7 @@ impl Stage {
         );
         let (opening, early_device, platform_wait) = request.open()?;
         let Opened {
+            direct,
             hardware,
             platform,
             started,
@@ -586,7 +655,7 @@ impl Stage {
         let prepare_resources = || -> Result<_> {
             let start = Instant::now();
             let setup = || -> Result<_> {
-                let queue = Queue::new(device)?;
+                let (queue, direct_queue) = prepare_direct(device, direct)?;
                 let output = if let Some(window) = window {
                     Output::Display(Surface::new(&platform, &queue, window, size)?)
                 } else {
@@ -601,10 +670,10 @@ impl Stage {
                     background,
                     shading == Shading::Settlement,
                 )?;
-                Ok((queue, output, targets))
+                Ok((queue, output, targets, direct_queue))
             };
             let parallel = upload::use_worker(world.len(), budget);
-            let ((mut queue, output, targets), prepared) =
+            let ((mut queue, output, targets, direct_queue), prepared) =
                 upload::with_landscape(device, world, parallel, setup)?;
             let landscape_worker = prepared.is_some();
             let mut resident = [None, None, None];
@@ -628,18 +697,22 @@ impl Stage {
                 targets,
                 resident,
                 landscape_worker,
+                direct_queue,
                 start.elapsed(),
             ))
         };
-        let (pipeline, (queue, output, targets, resident, landscape_worker, resource_time), timing) =
-            Pipeline::with_resources(
-                device,
-                format,
-                settings,
-                lamp_shadow != 0,
-                budget > 1,
-                prepare_resources,
-            )?;
+        let (
+            pipeline,
+            (queue, output, targets, resident, landscape_worker, direct_queue, resource_time),
+            timing,
+        ) = Pipeline::with_resources(
+            device,
+            format,
+            settings,
+            lamp_shadow != 0,
+            budget > 1,
+            prepare_resources,
+        )?;
         let preparation = Preparation {
             early_device,
             platform_started: started,
@@ -648,6 +721,7 @@ impl Stage {
             calls,
             pipelines: timing.pipelines,
             pipeline_threads: timing.threads,
+            direct_queue,
             landscape_worker,
             pipeline_wait: timing.wait,
             resources: resource_time,

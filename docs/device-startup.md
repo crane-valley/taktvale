@@ -9,7 +9,9 @@ and opens a D3D12 device while the caller verifies the trip and builds
 the opening landscape. The player joins the worker before creating the
 event loop and consumes its result once. This order avoids racing window
 creation against device creation.
-It also keeps the [DXGI message pump and swap chain](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/d3d10-graphics-programming-guide-dxgi#multithread-considerations)
+A [single launch](first-device.md#a-single-launch) can now prepare the
+first command queue during window creation. This keeps the
+[DXGI message pump and swap chain](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/d3d10-graphics-programming-guide-dxgi#multithread-considerations)
 on their original thread.
 
 The [selection loop](../rhi/d3d12/src/platform.rs) still requests
@@ -74,8 +76,11 @@ cooked kits compare these probes using the same executable at the same path.
 .\taktvale-bellback.exe @inputs startup frame
 ```
 
-Keep the landscape and pipeline workers enabled in the control. Use
-`--serial` separately for a correctness check. Require a matching adapter
+For a device-only comparison use `TAKTVALE_PIPELINE_THREADS=3` in both
+runs. This permits a scene pipeline and a large landscape copy while
+keeping the queue on the caller. With the default budget an early open
+can also start a queue worker. See the [queue counters](stage-startup.md#compare-schedules).
+Use `--serial` separately for a correctness check. Require a matching adapter
 LUID, renderer settings, recording identity, opening boundary, state,
 trace, world size and posed vertex count. Compare the RGBA SHA-256 for
 `frame`. Check `present` for a submitted frame and record any occlusion.

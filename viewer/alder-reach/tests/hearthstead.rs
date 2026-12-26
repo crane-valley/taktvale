@@ -62,6 +62,11 @@ fn startup_preserves_the_settlement_and_its_first_image() -> Result<()> {
         taktvale_d3d12::startup_parallelism() >= 2
     );
     assert_eq!(late["render"]["early_device"], false);
+    for frame in [&early, &caller, &late] {
+        assert_eq!(frame["render"]["queue_worker"], false);
+        let us = &frame["render"]["us"];
+        assert_eq!(us["create_command_queue"], us["queue_wait"]);
+    }
     assert!(early["render"]["rgba_sha256"].is_string());
     assert_eq!(
         early["render"]["rgba_sha256"],
@@ -71,6 +76,48 @@ fn startup_preserves_the_settlement_and_its_first_image() -> Result<()> {
         early["render"]["renderer"]["luid"],
         late["render"]["renderer"]["luid"]
     );
+    Ok(())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device and a desktop"]
+fn window_queue_keeps_the_same_adapter_and_village_under_a_thread_cap() -> Result<()> {
+    let opening = |limit: &str| {
+        output(
+            Command::new(env!("CARGO_BIN_EXE_taktvale-alder"))
+                .env("TAKTVALE_PIPELINE_THREADS", limit)
+                .args(["startup", "present", "--hearthstead"]),
+        )
+    };
+    let caller = opening("3")?;
+    let parallel = opening("4")?;
+    assert_eq!(caller["state"]["world"]["state"], FINAL);
+    assert_eq!(caller["state"], parallel["state"]);
+    let a = &caller["render"];
+    let b = &parallel["render"];
+    assert!(a["renderer"]["luid"].is_string());
+    assert_eq!(a["renderer"]["luid"], b["renderer"]["luid"]);
+    assert_eq!(a["pipeline_threads"], b["pipeline_threads"]);
+    assert_eq!(a["landscape_worker"], b["landscape_worker"]);
+    assert_eq!(a["queue_worker"], false);
+    assert_eq!(
+        b["queue_worker"],
+        taktvale_d3d12::startup_parallelism() >= 5
+    );
+    for report in [a, b] {
+        assert_eq!(report["device_attempts"], 1);
+        assert!(matches!(
+            report["present"].as_str(),
+            Some("submitted" | "occluded")
+        ));
+        let us = &report["us"];
+        let wait = us["queue_wait"].as_u64().expect("Missing queue wait");
+        assert!(wait <= us["resources"].as_u64().unwrap());
+        if report["queue_worker"] == false {
+            assert_eq!(us["create_command_queue"], wait);
+        }
+    }
     Ok(())
 }
 

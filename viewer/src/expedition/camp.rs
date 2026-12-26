@@ -737,6 +737,10 @@ fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     if !smoke {
         g.menu.start("alder-reach.json");
     }
+    #[cfg(alder_standalone)]
+    if let Some(opening) = &mut g.opening {
+        opening.start_window_queue();
+    }
     let mut g = shell::run(g, smoke)?;
     if let Some(host) = &mut g.host
         && let Some(result) = host.finish()?
@@ -783,6 +787,11 @@ fn startup(args: &[String]) -> Result<()> {
     let (probe, args) = crate::startup::Probe::parse(args)?;
     let p = starting(args)?;
     let mut g = Village::replay(&p, p.inputs.len(), probe.late)?;
+    if probe.present
+        && let Some(opening) = &mut g.opening
+    {
+        opening.start_window_queue();
+    }
     let report = probe.run([W,H], |window, clock| {
         let present = window.is_some();
         let (gpu, setup) = Gpu::start(window, &g.terrain, [W,H], g.opening.take())?;

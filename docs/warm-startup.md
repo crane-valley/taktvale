@@ -63,9 +63,11 @@ uses the regular startup commands.
 
 On a native hardware stage with validation off, the
 [landscape worker](../rhi/d3d12/src/stage/upload.rs)
-can fill upload buffers while the owner creates the queue, output and
-targets. The owner reserves the buffers first. Moving allocation to
-the worker as well made Alder Reach slower in four of five pilot pairs.
+can fill upload buffers while the owner sets up queue state, output and
+targets. A [separate worker](first-device.md#a-single-launch) can start
+the queue earlier for a window. The owner reserves the upload buffers
+first. Moving allocation to the worker as well made Alder Reach slower
+in four of five pilot pairs.
 The owner joins the copy before recording and submitting GPU commands.
 The path requires at least 64 MiB of landscape data and a thread budget
 of at least three, including the owner and the pipeline helper. The

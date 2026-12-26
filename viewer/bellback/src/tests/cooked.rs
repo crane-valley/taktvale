@@ -161,6 +161,9 @@ fn opening_a_frame_matches_serial_preparation() -> Result<()> {
         for sample in [automatic, late, serial] {
             let render = &sample["render"];
             let time = |key: &str| render["us"][key].as_u64().unwrap();
+            assert!(time("queue_wait") <= time("resources"));
+            assert_eq!(render["queue_worker"], false);
+            assert_eq!(time("queue_wait"), time("create_command_queue"));
             let parts = [
                 "validation",
                 "dxgi_factory",

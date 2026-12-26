@@ -91,8 +91,8 @@ impl Pipeline {
                 .transpose()?;
             Ok((particles, overlay, resolve, lamp))
         };
-        // Give the longest compile a head start. Keep the window, queue and
-        // resource recording on this thread even if spawning fails.
+        // Give the longest compile a head start. Keep window setup and
+        // command recording on this thread even if spawning fails.
         let (depth, scene, (particles, overlay, resolve, lamp), ready, timing) =
             std::thread::scope(|scope| -> Result<_> {
                 let worker = if allow_worker {

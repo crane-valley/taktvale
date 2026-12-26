@@ -229,7 +229,12 @@ pub fn startup(mut trip: Trip, flags: &[String], probe: crate::startup::Probe) -
         resume(&mut trip, flags)?.is_empty(),
         "Expected [--resume STEPS]"
     );
-    let (book, ready) = photo::prepare(trip.film, &trip.camera, false, probe.late)?;
+    let (book, mut ready) = photo::prepare(trip.film, &trip.camera, false, probe.late)?;
+    if probe.present
+        && let Some(opening) = &mut ready
+    {
+        opening.start_window_queue();
+    }
     probe.run(trip.camera.size, |window, clock| {
         let present = window.is_some();
         let cue = trip.camera.cues[0];
@@ -264,7 +269,10 @@ pub fn play(mut trip: Trip, raw: &[u8], root: &Path, flags: &[String]) -> Result
         }
         _ => bail!("Expected play FILE BRIEF NEW_JOURNAL [--resume STEPS] [--smoke STEPS]"),
     };
-    let (book, ready) = photo::prepare(trip.film, &trip.camera, tour.is_some(), false)?;
+    let (book, mut ready) = photo::prepare(trip.film, &trip.camera, tour.is_some(), false)?;
+    if let Some(opening) = &mut ready {
+        opening.start_window_queue();
+    }
     let mut app = Finder {
         trip,
         book,

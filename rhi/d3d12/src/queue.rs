@@ -79,17 +79,20 @@ pub(crate) struct Queue {
 
 impl Queue {
     pub fn new(device: &ID3D12Device) -> Result<Self> {
+        Self::attach(device, Self::create_direct(device)?)
+    }
+
+    pub(crate) fn create_direct(device: &ID3D12Device) -> Result<ID3D12CommandQueue> {
         // SAFETY: The direct queue descriptor remains valid for the call.
-        let raw = unsafe {
+        Ok(unsafe {
             device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
                 Type: DIRECT,
                 ..Default::default()
             })?
-        };
-        Self::attach(device, raw)
+        })
     }
 
-    fn attach(device: &ID3D12Device, raw: ID3D12CommandQueue) -> Result<Self> {
+    pub(crate) fn attach(device: &ID3D12Device, raw: ID3D12CommandQueue) -> Result<Self> {
         // SAFETY: The device owns this queue. All outputs are live through each
         // call. The fence and auto-reset event are private to this owner.
         unsafe {

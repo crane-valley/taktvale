@@ -1,4 +1,4 @@
-//! Run each ignored test alone in a fresh process without a window, queue or scene.
+//! Run each ignored test alone in a fresh process without a window or scene.
 use super::*;
 use serde_json::json;
 use windows::Win32::System::Threading::{
@@ -87,4 +87,31 @@ fn hardware() -> Result<()> {
 #[ignore = "run alone with the Windows software adapter"]
 fn warp() -> Result<()> {
     compare(crate::Adapter::Warp)
+}
+
+#[test]
+#[ignore = "run alone on D3D12 hardware"]
+fn first_queue() -> Result<()> {
+    let (platform, first) = open(crate::Adapter::Hardware)?;
+    let device = &platform.device;
+    let (before, cpu) = counters()?;
+    let (raw, create) = create_direct(device)?;
+    let (after, used) = counters()?;
+    let start = Instant::now();
+    let queue = Queue::attach(device, raw)?;
+    let attach = start.elapsed();
+    platform.healthy()?;
+    println!(
+        "{}",
+        json!({
+            "adapter":platform.describe()?,
+            "first":first,
+            "create_command_queue_us":create.as_micros(),
+            "queue_thread_cpu_us":(used - cpu) / 10,
+            "queue_process_reads":after.ReadOperationCount - before.ReadOperationCount,
+            "attach_us":attach.as_micros(),
+            "timestamp_hz":queue.frequency,
+        })
+    );
+    Ok(())
 }

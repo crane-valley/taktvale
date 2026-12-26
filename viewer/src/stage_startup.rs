@@ -29,7 +29,7 @@ pub fn begin(options: Options, late: bool) -> Option<DeviceStart> {
 
 pub struct Probe {
     start: Instant,
-    present: bool,
+    pub present: bool,
     pub late: bool,
 }
 
@@ -134,6 +134,7 @@ impl Clock {
         Ok(json!({
             "early_device":setup.early_device,"pipeline_threads":setup.pipeline_threads,
             "landscape_worker":setup.landscape_worker,
+            "queue_worker":setup.direct_queue.worker,
             "device_attempts":setup.calls.attempts,"renderer":stage.info()?,"warnings":warnings,
             "present":present,"rgba_sha256":rgba,
             "us":{
@@ -146,6 +147,8 @@ impl Clock {
                 "dxgi_factory":setup.calls.factory.as_micros(),
                 "adapter_selection":setup.calls.adapters.as_micros(),
                 "d3d12_create_device":setup.calls.create.as_micros(),
+                "create_command_queue":setup.direct_queue.create.as_micros(),
+                "queue_wait":setup.direct_queue.wait.as_micros(),
                 "pipelines":setup.pipelines.as_micros(),
                 "pipeline_wait":setup.pipeline_wait.as_micros(),
                 "resources":setup.resources.as_micros(),
