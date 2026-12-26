@@ -6,6 +6,11 @@ Use the same file in a headless check on Windows or Linux and in the
 capture a shot and export a normal save. Keep the source and the trusted
 file ID. The distribution format is optional.
 
+To inspect a single four-seat input without replaying the rest, build
+a [range index](../../docs/cooked-ranges.md) from the verified product.
+The same tool can query an Alder Reach plan or extract the two sections
+of a portable game independently.
+
 For branching adventures, see [cook a campaign](CAMPAIGN.md). It keeps
 the route graph, depot and reusable mission templates in a separate product.
 

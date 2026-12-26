@@ -98,6 +98,17 @@ The resolved focal length and trailhead orientation must match the
 selected inputs within `1e-5` for the floating-point projection and
 basis. All comparisons of file contents, states and traces are exact.
 
+The [range check](cooked-ranges.md) also cooks the settlement plan and
+checks its map, final state and history. In both games it builds a separate
+`inputs.tvspan`, checks the receipt against the actual file and reads the
+input at the comparison point above. The record must match both project
+readers. A camera edit and undo keep the original index ID. A rule edit
+changes it, even when the selected operation happens to be identical.
+Each case records the product, index, position and page size under
+`measurements[game][i].measurements.range` in the report. The optional
+artifacts stay outside the shipped kits and the original game comparison
+digest.
+
 ## Interrupt and recover
 
 For each case a native party or settlement process advances an uninterrupted

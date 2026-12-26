@@ -3,6 +3,8 @@ pub mod book;
 pub mod game;
 mod mission;
 mod output;
+pub mod plan;
+pub mod ranges;
 mod record;
 mod terrain;
 mod turns;

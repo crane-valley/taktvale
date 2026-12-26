@@ -141,6 +141,14 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
     let cases = [
         (
             "checks:formats/expedition",
+            "action/tests/frame_schema/published/emberford.json",
+        ),
+        (
+            "checks:formats/expedition",
+            "action/tests/frame_schema/published/hearthstead.json",
+        ),
+        (
+            "checks:formats/expedition",
             "viewer/bellback/examples/low-tide/campaign.json",
         ),
         (

@@ -24,6 +24,7 @@ pub use guide::{Guide, Walkthrough};
 pub use race::Race;
 pub use replica::Replica;
 pub use socket::Server;
+pub use wire::{INPUT as INPUT_BYTES, encode_input, operation as decode_input};
 
 const RECENT: usize = 96;
 const TIMEOUT: Duration = Duration::from_secs(5);

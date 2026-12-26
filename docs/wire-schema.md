@@ -335,8 +335,9 @@ before changing defaults.
   [canonical encoding](https://protobuf.dev/programming-guides/serialization-not-canonical/).
 * [FlatBuffers verification](https://flatbuffers.dev/languages/rust/) and
   [schema evolution](https://flatbuffers.dev/evolution/) guide the
-  [cook](runtime-data.md) experiment. Check offsets, alignment and lifetime
-  before exposing borrowed data. Compare with decoding only the needed ranges.
+  [cooked range reader](cooked-ranges.md). It validates the directory before
+  exposing any ranges, supports unaligned slices and keeps a borrowed view
+  tied to its storage. The optional settlement cook reuses the V1 body.
 * Unreal Engine's [structured archive](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Core/FStructuredArchive)
   separates record structure from formatting. [Iris](https://dev.epicgames.com/documentation/en-us/unreal-engine/introduction-to-iris-in-unreal-engine)
   also separates the simulation from a quantized representation. Evaluate

@@ -245,6 +245,7 @@ fn exercise(tools: &Tools, game: Game, root: &Path, kits: bool) -> Result<(Value
     let mut prior = Vec::new();
     let mut request = Value::Null;
     let mut rule_end = Value::Null;
+    let mut base_index = Value::Null;
     for change in [Change::Base, Change::Camera, Change::Rule, Change::Undo] {
         eprintln!("{} {change:?}", game.name());
         let dir = home.join(format!("{change:?}").to_ascii_lowercase());
@@ -282,6 +283,14 @@ fn exercise(tools: &Tools, game: Game, root: &Path, kits: bool) -> Result<(Value
         let cook = Instant::now();
         let products = case.products(end, &mut stats)?;
         stats["product_checks_ms"] = json!(ms(cook));
+        let index = &stats["range"]["index"];
+        if change == Change::Base {
+            base_index = index.clone();
+        }
+        ensure!(
+            (index["blake3"] != base_index["blake3"]) == rule,
+            "Unexpected cooked input index change"
+        );
         let timer = Instant::now();
         let recovery = case.recover(end)?;
         stats["recovery_ms"] = json!(ms(timer));

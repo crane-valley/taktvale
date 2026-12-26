@@ -92,6 +92,12 @@ against the supplied table. Return a complete fixed record or the occupied
 prefix of a bounded buffer. Send it only after successful encoding. Keep
 partial network transfers, deadlines and recovery with the stream owner.
 
+For [cooked queries](cooked-ranges.md), pin the range directory separately.
+Validate its complete layout, then borrow a verified page from resident
+bytes or caller-owned scratch. Keep a partial answer out of admission.
+Bind a client scene to the expected common file ID. A headless host can
+verify and load the common file without loading the scene.
+
 For larger worlds, evaluate a second path for replaceable observations.
 Filter and prioritize by connection, compare quantized values with the last
 acknowledged baseline and budget a fresh snapshot when that baseline expires.
