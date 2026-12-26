@@ -115,7 +115,45 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
             generation: 3,
         },
     ];
-    for input in inputs {
+    // Published TVJOIN01 bodies. Compare the two directions independently.
+    let legacy: [[u8; 24]; 11] = [
+        [
+            1, 248, 7, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0,
+        ],
+        [
+            3, 4, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            4, 3, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 1, 255, 1, 0, 0, 0, 0,
+        ],
+        [
+            5, 2, 7, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            6, 3, 1, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 18, 39, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            7, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            8, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 88, 2, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            10, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            11, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+    ];
+    assert_eq!(legacy.len(), inputs.len());
+    for (input, body) in inputs.into_iter().zip(legacy) {
+        assert_eq!(wire::operation(&body)?, input);
         let frame = RequestFrame {
             role: Role::Builder(2),
             from: Some(position),
@@ -123,6 +161,7 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
         };
         let mut bytes = frame.encode()?;
         assert_eq!(bytes.len(), 80);
+        assert_eq!(&bytes[56..], &body);
         let parsed = RequestFrame::decode(&bytes)?;
         assert_eq!(
             (parsed.input, parsed.role, parsed.from),
@@ -133,6 +172,20 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
             assert!(RequestFrame::decode(&bytes).is_err());
             bytes[i] ^= 1;
         }
+    }
+    for size in 0..24 {
+        assert!(wire::operation(&legacy[0][..size]).is_err());
+    }
+    assert!(wire::operation(&[0; 25]).is_err());
+    for i in [1, 2, 3, 16, 17, 18, 19, 20, 21, 22, 23] {
+        let mut ack = legacy[7];
+        ack[i] = 1;
+        assert!(wire::operation(&ack).is_err());
+    }
+    for tag in (0..=255).filter(|t| !(1..=11).contains(t)) {
+        let mut ack = legacy[7];
+        ack[0] = tag;
+        assert!(wire::operation(&ack).is_err());
     }
     let mut bad = Vec::new();
     Header {

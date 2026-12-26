@@ -132,6 +132,7 @@ fn profile(c: &Capture) -> Profile {
             || path.starts_with("action/src/crossing/lobby")
             || path.starts_with("action/src/party")
             || path.starts_with("action/src/wire")
+            || matches!(path.as_str(), SCHEMA | GENERATOR)
             || path == "action/src/bin/taktvale-party.rs"
         {
             &mut p.wire
@@ -148,6 +149,8 @@ fn profile(c: &Capture) -> Profile {
     for (path, hash) in &c.generated {
         if path == "action/bellback.tvcp" {
             p.content.insert(path.clone(), hash.clone());
+        } else if path == FRAMES {
+            p.wire.insert(path.clone(), hash.clone());
         } else {
             p.unknown.insert(path.clone());
         }
@@ -260,9 +263,30 @@ const REQUIRED: &[&str] = &[
     "toolchain.lock",
 ];
 
+pub const SCHEMA: &str = "action/src/schema/frames.json";
+pub const GENERATOR: &str = "action/src/schema/generate.rs";
+pub const FRAMES: &str = "action/frames.rs";
+
+// Captures predating the first schema have none of these entries.
+pub fn uses_frames(c: &Capture) -> bool {
+    c.inputs.contains_key(SCHEMA)
+        || c.inputs.contains_key(GENERATOR)
+        || c.generated.contains_key(FRAMES)
+}
+
 pub fn reliable(c: &Capture) -> bool {
     REQUIRED.iter().all(|p| c.inputs.contains_key(*p))
         && c.generated.contains_key("action/bellback.tvcp")
+        && (!uses_frames(c)
+            || (c.generated.contains_key(FRAMES)
+                && [SCHEMA, GENERATOR].iter().all(|&path| {
+                    c.watched
+                        .get("action")
+                        .is_some_and(|set| set.contains(path))
+                        && c.script_inputs
+                            .get("action")
+                            .is_some_and(|set| set.contains(path))
+                })))
         && c.sdk.is_empty()
         && c.shaders.is_empty()
         && c.action.as_ref().is_some_and(|legacy| {

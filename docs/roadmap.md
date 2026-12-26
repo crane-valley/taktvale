@@ -1,6 +1,6 @@
 # Taktvale development roadmap
 
-Plan 0.7 · [Engine design](design.md) · [Overview](../README.md)
+Plan 0.8 · [Engine design](design.md) · [Overview](../README.md)
 
 **Priority.** Consolidate the [engine foundation](#engine-foundation) using the current games. Freeze the set of samples, including variants. Use existing recordings and small test fixtures for new coverage. Keep the [seven phases](#seven-phases) as product acceptance criteria. The work below determines implementation order.
 
@@ -20,6 +20,7 @@ Use [Emberford and Alder Reach](engine-foundation.md) to test the engine on two 
 | 6 | Qualify the complete workflow | [Verify an edit through replay, recovery, packaging and undo](project-workflow.md) on both products. Require [at least two unaided completions in three attempts](#how-to-evaluate-usability) per task and zero false passes. See the [two-project results](agent-trials/projects/README.md). |
 | 7 | Share the player controls | Verify [input mapping, the settings panel and sound](player-services.md) in both Windows players. Check defaults, rebinding, device loss and recovery without changing replay data. |
 | 8 | Play across a network | Rehearse [private co-op and competitive play](online-play.md) over direct TCP and an outbound relay. Windows and a Linux guest cover both paths, seat checks, rejoining during play and saved results. Repeat on a physical LAN and a public Internet route to measure field behavior. |
+| 9 | Generate shared record layouts | [Compile the two existing input bodies](wire-schema.md) from a single schema. Check the old bytes, malformed inputs, generated dependencies and host agreement before expanding coverage. |
 
 The two local adapters now check the selected history before and after a write. The [interruption tests](project-recovery.md#repeat-the-comparison) cover process loss, incomplete publication, lost replies and a pending delivery. Request attribution remains unknown. The [dedicated readers and shared view](product-boundaries.md) now separate settlement, expedition and observation. The [workflow runner](project-workflow.md) tests a camera change, a rule change, process loss and undo on each project. Its Windows kit run checks eight installations. In the [registered trials](agent-trials/projects/README.md), all three independent agents using the common CLI completed both projects without help. Their replays and recovered worlds matched on Windows and Linux. Keep live server migration and power loss as separate checks.
 
@@ -71,6 +72,19 @@ nonzero failure exits. A GUI remains optional for these tasks.
 The [selection policy](../AGENTS.md#technology-selection) applies to
 each significant choice. Treat proposed thresholds and SDK versions
 as test inputs until the corresponding checks have run.
+
+## Serialization and replication
+
+The first [schema and generator](wire-schema.md) serve Emberford and
+Alder Reach. Use those games throughout. Keep each new format optional
+until its reader, upgrade and rollback checks pass.
+
+1. **Define common schemas and generate code.** The action build now emits both Rust codecs. Pin the 9-byte submission and 24-byte order, every operation tag and all reserved bytes. Require deterministic generation, rejection of ambiguous layouts and the same results on Windows and Linux.
+2. **Share checked binary I/O.** Extract bounded readers and writers as more records need them. Exercise truncation, oversized counts, invalid references and partial writes. Compare allocation and CPU cost with the current fixed arrays.
+3. **Automate schema evolution checks.** Compare published layouts with a candidate, reserve removed IDs and define explicit presence, default and unknown-field rules. Exercise old and new readers and writers in both directions, including read-modify-write, saved replays and a rejected upgrade. Keep admission closed until the compatibility policy is separately verified.
+4. **Read cooked ranges in place.** Use the [binary cook](#runtime-data-and-binary-cooking) to test validated offsets, alignment, lifetime and common versus client ownership. Compare selective access with full decoding under identical content and storage conditions.
+5. **Replicate changes per connection.** Prototype relevance filters, quantization, change masks and acknowledged baselines for observations. Bound bytes and retained state per peer. Test reordering, loss, reconnect, baseline eviction and full resynchronization while replaying the exact command stream.
+6. **Qualify on real workloads.** Record baselines at each step and compare end to end on the same recordings. Include CPU time, allocations, peak memory, payload and transport bytes, recovery time, image or state error, and editing and rebuild cost. Measure LAN and Internet routes separately from local guest trials.
 
 ## Runtime data and binary cooking
 

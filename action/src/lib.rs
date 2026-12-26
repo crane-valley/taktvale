@@ -3,6 +3,9 @@
 mod admission;
 pub mod camp;
 pub mod crossing;
+mod frames {
+    include!(concat!(env!("OUT_DIR"), "/frames.rs"));
+}
 pub mod frontier;
 pub mod hunt;
 mod jobs;

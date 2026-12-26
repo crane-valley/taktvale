@@ -1,11 +1,14 @@
 //! Check the reviewed product graph against an independently built artifact.
 use super::{capture::Capture, *};
 
-fn required(c: &Capture) -> Result<Vec<(&'static str, &'static str)>> {
+fn required(c: &Capture, graph: &Inventory) -> Result<Vec<(&'static str, &'static str)>> {
     let (dir, _) = capture::product(&c.product)?;
     let mut required = Vec::new();
     if dir == "action" || c.compiled.contains_key("action") {
         required.push(("generated:bellback.tvcp", "action/bellback.tvcp"));
+        if graph.files.contains_key(region::SCHEMA) || region::uses_frames(c) {
+            required.push(("generated:frames.rs", region::FRAMES));
+        }
     }
     if dir == "action/expedition" {
         required.push(("generated:bellback.tvcp", "action/expedition/bellback.tvcp"));
@@ -146,6 +149,8 @@ pub(crate) fn boundary(c: &Capture, dir: &str) -> (Names, Names) {
         for name in c.inputs.keys().chain(c.generated.keys()) {
             let host = [
                 "action/build.rs",
+                "action/src/schema/",
+                region::FRAMES,
                 "action/src/party",
                 "action/src/bin/",
                 "action/src/artifact",
@@ -265,8 +270,9 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
     if c.product == "taktvale-party" && !region::reliable(&c) {
         missing.insert("regional evidence".into());
     }
-    for (recipe, path) in required(&c)? {
+    for (recipe, path) in required(&c, &graph)? {
         let inputs: &[&str] = match recipe {
+            "generated:frames.rs" => &["action/build.rs", region::SCHEMA, region::GENERATOR],
             "generated:bellback.tvcp" if graph.files.contains_key("action/src/hunt/cook.rs") => &[
                 "action/src/hunt/bellback.physics.json",
                 "action/src/hunt/cook.rs",

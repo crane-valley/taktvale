@@ -3,18 +3,26 @@ use std::{env, fs, process::Command};
 
 #[path = "src/hunt/cook.rs"]
 mod cook;
+#[path = "src/schema/generate.rs"]
+mod schema;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(taktvale_suite)");
     println!("cargo:rustc-check-cfg=cfg(taktvale_observer)");
     println!("cargo:rustc-cfg=taktvale_suite");
     cook::main();
+    let frames = schema::generate(include_str!("src/schema/frames.json"))
+        .expect("validate the fixed wire schema");
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(out.join("frames.rs"), frames).expect("write wire codecs");
     let mut hash = Sha256::new();
     for path in [
         "Cargo.toml",
         "Cargo.lock",
         "build.rs",
         "src/lib.rs",
+        "src/schema/generate.rs",
+        "src/schema/frames.json",
         "src/admission.rs",
         "src/online.rs",
         "src/online/identity.rs",

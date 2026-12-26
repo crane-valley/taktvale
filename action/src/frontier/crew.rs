@@ -6,6 +6,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 use super::{Commands, Game, Input, Journal, MAX_TICKS, Mission, Save};
+use crate::frames::ExpeditionSubmissionV1 as Submission;
 use crate::party::{
     LOBBY_BUDGET, TIMEOUT, TURN_BUDGET, address, configure, invalid, read_before, take,
 };
@@ -84,18 +85,36 @@ impl Turn {
     }
 }
 
-pub fn submission(binding: u32, tick: u32, input: Input) -> io::Result<[u8; 9]> {
-    let mut bytes = [0; 9];
-    bytes[..4].copy_from_slice(&binding.to_le_bytes());
-    bytes[4..8].copy_from_slice(&tick.to_le_bytes());
-    bytes[8] = input.code().map_err(invalid)?;
-    Ok(bytes)
+const SUBMISSION: usize = Submission::BYTES;
+
+pub fn submission(binding: u32, tick: u32, input: Input) -> io::Result<[u8; SUBMISSION]> {
+    Ok(Submission {
+        binding,
+        tick,
+        code: input.code().map_err(invalid)?,
+    }
+    .encode())
 }
-pub fn admit(binding: u32, tick: u32, bytes: [u8; 9]) -> io::Result<Input> {
-    if bytes[..4] != binding.to_le_bytes() || bytes[4..8] != tick.to_le_bytes() {
+
+pub fn admit(binding: u32, tick: u32, bytes: [u8; SUBMISSION]) -> io::Result<Input> {
+    admit_submission(binding, tick, bytes, None)
+}
+
+fn admit_submission(
+    binding: u32,
+    tick: u32,
+    bytes: [u8; SUBMISSION],
+    guide: Option<Input>,
+) -> io::Result<Input> {
+    let frame = Submission::decode(&bytes).map_err(|_| invalid("Invalid expedition submission"))?;
+    if frame.binding != binding || frame.tick != tick {
         return Err(invalid("Stale expedition binding or turn"));
     }
-    Input::unpack(bytes[8]).map_err(invalid)
+    let code = match (frame.code, guide) {
+        (GUIDED, Some(input)) => input.code().map_err(invalid)?,
+        (code, _) => code,
+    };
+    Input::unpack(code).map_err(invalid)
 }
 
 pub struct Log {

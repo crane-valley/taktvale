@@ -1,31 +1,37 @@
 //! All operation codes and byte positions are independent of Rust enum layouts.
 use super::*;
 use crate::camp::{Item, Structure};
+use crate::frames::{DecodeError, SettlementInputV1 as Frame, SettlementInputV1Tag as Op};
 
-pub(super) const BYTES: usize = 24;
+pub(super) const BYTES: usize = Frame::BYTES;
 
 pub(super) fn encode(input: Input) -> [u8; BYTES] {
-    let mut out = [0; BYTES];
     let zero = Key(0, 0, 0);
     let (tag, key, object, meta, count) = match input {
         Input::Issue(Request { id, task }) => match task {
-            Task::Walk([x, z]) => (1, id, 0, x as u8, z as u8),
-            Task::Gather(target) => (2, id, target, 0, 0),
-            Task::Craft(item) => (3, id, 0, goods(item), 0),
+            Task::Walk([x, z]) => (Op::Walk, id, 0, x as u8, z as u8),
+            Task::Gather(target) => (Op::Gather, id, target, 0, 0),
+            Task::Craft(item) => (Op::Craft, id, 0, goods(item), 0),
             Task::Build { kind, at: [x, z] } => {
                 let building = match kind {
                     Structure::Hearth => 1,
                     Structure::Storehouse => 2,
                     Structure::Cabin => 3,
                 };
-                (4, id, u32::from(x) | (u32::from(z) << 16), building, 0)
+                (
+                    Op::Build,
+                    id,
+                    u32::from(x) | (u32::from(z) << 16),
+                    building,
+                    0,
+                )
             }
-            Task::Give { to, item, count } => (5, id, to, goods(item), count),
-            Task::Take { from, item, count } => (6, id, from, goods(item), count),
-            Task::Eat => (7, id, 0, 0, 0),
+            Task::Give { to, item, count } => (Op::Give, id, to, goods(item), count),
+            Task::Take { from, item, count } => (Op::Take, id, from, goods(item), count),
+            Task::Eat => (Op::Eat, id, 0, 0, 0),
         },
-        Input::Ack(id) => (8, id, 0, 0, 0),
-        Input::Advance(n) => (9, zero, n, 0, 0),
+        Input::Ack(id) => (Op::Ack, id, 0, 0, 0),
+        Input::Advance(n) => (Op::Advance, zero, n, 0, 0),
         Input::Set { chunk, mode } => {
             let code = match mode {
                 Mode::Active => 1,
@@ -33,20 +39,20 @@ pub(super) fn encode(input: Input) -> [u8; BYTES] {
                 Mode::Sleep => 3,
                 Mode::Unloaded => 4,
             };
-            (10, zero, 0, chunk, code)
+            (Op::Set, zero, 0, chunk, code)
         }
-        Input::Renew { player, generation } => (11, Key(player, generation, 0), 0, 0, 0),
+        Input::Renew { player, generation } => (Op::Renew, Key(player, generation, 0), 0, 0, 0),
     };
-    out[..3].copy_from_slice(&[tag, meta, count]);
-    for (field, value) in out[4..20]
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip([key.0, key.1, key.2, object])
-    {
-        *field = value.to_le_bytes();
+    Frame {
+        tag,
+        meta,
+        count,
+        player: key.0,
+        generation: key.1,
+        number: key.2,
+        object,
     }
-    out
+    .encode()
 }
 fn goods(item: Item) -> u8 {
     match item {
@@ -68,23 +74,28 @@ fn item(code: u8) -> io::Result<Item> {
     }
 }
 pub(super) fn decode(bytes: &[u8]) -> io::Result<Input> {
-    let parts: &[u8; BYTES] = bytes
-        .try_into()
-        .map_err(|_| invalid("Expected one settlement input"))?;
-    let [_, player, generation, number, object, _] = parts
-        .as_chunks::<4>()
-        .0
-        .first_chunk::<6>()
-        .unwrap()
-        .map(u32::from_le_bytes);
+    let Frame {
+        tag,
+        meta,
+        count,
+        player,
+        generation,
+        number,
+        object,
+    } = Frame::decode(bytes).map_err(|err| {
+        invalid(match err {
+            DecodeError::Length => "Expected one settlement input",
+            DecodeError::Tag => "Unknown settlement operation",
+            DecodeError::Reserved => "Invalid or noncanonical settlement operation",
+        })
+    })?;
     let id = Key(player, generation, number);
-    let [tag, meta, count] = *parts.first_chunk::<3>().unwrap();
     let order = |task| Input::Issue(Request { id, task });
     let input = match tag {
-        1 => order(Task::Walk([meta as i8, count as i8])),
-        2 => order(Task::Gather(object)),
-        3 => order(Task::Craft(item(meta)?)),
-        4 => order(Task::Build {
+        Op::Walk => order(Task::Walk([meta as i8, count as i8])),
+        Op::Gather => order(Task::Gather(object)),
+        Op::Craft => order(Task::Craft(item(meta)?)),
+        Op::Build => order(Task::Build {
             at: [object as u16, (object >> 16) as u16],
             kind: match meta {
                 1 => Structure::Hearth,
@@ -93,20 +104,20 @@ pub(super) fn decode(bytes: &[u8]) -> io::Result<Input> {
                 _ => return Err(invalid("Invalid building type")),
             },
         }),
-        5 => order(Task::Give {
+        Op::Give => order(Task::Give {
             to: object,
             item: item(meta)?,
             count,
         }),
-        6 => order(Task::Take {
+        Op::Take => order(Task::Take {
             from: object,
             item: item(meta)?,
             count,
         }),
-        7 => order(Task::Eat),
-        8 => Input::Ack(id),
-        9 => Input::Advance(object),
-        10 => Input::Set {
+        Op::Eat => order(Task::Eat),
+        Op::Ack => Input::Ack(id),
+        Op::Advance => Input::Advance(object),
+        Op::Set => Input::Set {
             chunk: meta,
             mode: match count {
                 1 => Mode::Active,
@@ -116,10 +127,9 @@ pub(super) fn decode(bytes: &[u8]) -> io::Result<Input> {
                 _ => return Err(invalid("Invalid region mode")),
             },
         },
-        11 => Input::Renew { player, generation },
-        _ => return Err(invalid("Unknown settlement operation")),
+        Op::Renew => Input::Renew { player, generation },
     };
-    if !input.valid() || &encode(input) != parts {
+    if !input.valid() || encode(input) != bytes {
         return Err(invalid("Invalid or noncanonical settlement operation"));
     }
     Ok(input)

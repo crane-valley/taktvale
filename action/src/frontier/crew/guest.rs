@@ -157,7 +157,7 @@ impl Guest {
             let input = local.unwrap_or_else(|| self.log.game().scripted()[self.slot]);
             self.stream
                 .write_all(&submission(self.binding, tick, input)?)?;
-            self.traffic.sent += 9;
+            self.traffic.sent += SUBMISSION as u64;
             return Ok(input);
         };
 
@@ -170,12 +170,17 @@ impl Guest {
             } else {
                 local.map(|_| Input::default())
             };
-            let mut packet = submission(self.binding, at, command.unwrap_or_default())?;
-            if command.is_none() {
-                packet[8] = GUIDED;
-            }
+            let packet = match command {
+                Some(input) => submission(self.binding, at, input)?,
+                None => Submission {
+                    binding: self.binding,
+                    tick: at,
+                    code: GUIDED,
+                }
+                .encode(),
+            };
             self.stream.write_all(&packet)?;
-            self.traffic.sent += 9;
+            self.traffic.sent += SUBMISSION as u64;
             queue.push_back(command);
         }
         let expected = queue
