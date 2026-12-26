@@ -6,6 +6,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 use super::{Commands, Game, Input, Journal, MAX_TICKS, Mission, Save};
+use crate::binary::{self, Reader};
 use crate::frames::ExpeditionSubmissionV1 as Submission;
 use crate::party::{
     LOBBY_BUDGET, TIMEOUT, TURN_BUDGET, address, configure, invalid, read_before, take,
@@ -88,12 +89,13 @@ impl Turn {
 const SUBMISSION: usize = Submission::BYTES;
 
 pub fn submission(binding: u32, tick: u32, input: Input) -> io::Result<[u8; SUBMISSION]> {
-    Ok(Submission {
+    Submission {
         binding,
         tick,
         code: input.code().map_err(invalid)?,
     }
-    .encode())
+    .encode()
+    .map_err(Into::into)
 }
 
 pub fn admit(binding: u32, tick: u32, bytes: [u8; SUBMISSION]) -> io::Result<Input> {
@@ -200,14 +202,19 @@ impl Log {
         }
         Some(hash.finalize().into())
     }
-    fn hello(&self, slot: u8) -> [u8; HELLO] {
-        let mut bytes = [0; HELLO];
-        bytes[..4].copy_from_slice(MAGIC);
-        bytes[4] = slot;
-        bytes[5..37].copy_from_slice(&self.id);
-        bytes[37..41].copy_from_slice(&self.boundary().to_le_bytes());
-        bytes[41..].copy_from_slice(&self.prefix(self.boundary()).unwrap());
-        bytes
+    fn hello(&self, slot: u8, buffered: bool) -> io::Result<[u8; HELLO]> {
+        let tick = self.boundary();
+        let prefix = self
+            .prefix(tick)
+            .ok_or_else(|| invalid("Missing expedition history"))?;
+        binary::fixed(|out| {
+            out.put(if buffered { BUFFERED } else { MAGIC })?;
+            out.byte(slot)?;
+            out.put(&self.id)?;
+            out.u32(tick)?;
+            out.put(&prefix)
+        })
+        .map_err(Into::into)
     }
     fn commit(&mut self, turn: Turn) -> io::Result<[u8; 4]> {
         self.ready()?;

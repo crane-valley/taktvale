@@ -79,19 +79,18 @@ impl Guest {
         log.require_turn()?;
         let mut stream = TcpStream::connect_timeout(&address(port).into(), TIMEOUT)?;
         configure(&stream)?;
-        let mut hello = log.hello(slot);
-        if buffered {
-            hello[..4].copy_from_slice(BUFFERED);
-        }
-        stream.write_all(&hello)?;
+        stream.write_all(&log.hello(slot, buffered)?)?;
         let [accepted] = take::<1>(&mut stream)?;
         let room = accepted == ROOM;
         if !room && (accepted != READY || buffered) {
             return Err(invalid("Expedition seat, mission or history rejected"));
         }
-        let header = take::<40>(&mut stream)?;
-        let binding = u32::from_le_bytes(header[..4].try_into().unwrap());
-        let to = u32::from_le_bytes(header[4..8].try_into().unwrap());
+        let header = take::<{ ACCEPT - 1 }>(&mut stream)?;
+        let mut fields = Reader::new(&header);
+        let binding = fields.u32()?;
+        let to = fields.u32()?;
+        let stamp = fields.array::<32>()?;
+        fields.finish()?;
         if binding == 0 || to < log.boundary() || to >= log.game().mission().ticks {
             return Err(invalid("Invalid expedition resume header"));
         }
@@ -101,7 +100,7 @@ impl Guest {
         for row in rows {
             log.commit(Turn::decode(row)?)?;
         }
-        if log.done() || log.stamp() != header[8..] {
+        if log.done() || log.stamp() != stamp {
             return Err(invalid("Expedition state mismatch on join"));
         }
         stream.set_read_timeout(Some(FIRST_REPLY))?;
@@ -177,7 +176,7 @@ impl Guest {
                     tick: at,
                     code: GUIDED,
                 }
-                .encode(),
+                .encode()?,
             };
             self.stream.write_all(&packet)?;
             self.traffic.sent += SUBMISSION as u64;
@@ -227,13 +226,16 @@ impl Guest {
             self.stream
                 .set_read_timeout(Some(SETTLE + TIMEOUT * 2 + TURN_BUDGET))?;
         }
-        let reply = u32::from_le_bytes(data[..4].try_into().unwrap());
-        if self.room && reply == PAUSED && data[4..] == tick.to_le_bytes() {
+        let mut fields = Reader::new(&data);
+        let reply = fields.u32()?;
+        let body = fields.array::<4>()?;
+        fields.finish()?;
+        if self.room && reply == PAUSED && body == tick.to_le_bytes() {
             self.verify(stop, true)?;
             return Err(ErrorKind::ConnectionAborted.into());
         }
         let pause = self.room && reply == (tick | LAST);
-        let turn = Turn::decode(data[4..].try_into().unwrap())?;
+        let turn = Turn::decode(body)?;
         if reply != tick && !pause
             || turn.players & (1 << self.slot) == 0
             || turn.commands[self.slot] != input

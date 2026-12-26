@@ -397,4 +397,95 @@ mod tests {
             assert_eq!(sink.flushes, 1);
         }
     }
+
+    #[test]
+    fn stream_errors_do_not_retry_sent_bytes_or_flush_partial_messages() {
+        #[derive(Default)]
+        struct Sink {
+            data: Vec<u8>,
+            remaining: usize,
+            interrupted: bool,
+            flushes: usize,
+        }
+
+        impl io::Write for Sink {
+            fn write(&mut self, src: &[u8]) -> io::Result<usize> {
+                if !self.interrupted && !self.data.is_empty() {
+                    self.interrupted = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let n = self.remaining.min(src.len()).min(2);
+                self.data.extend_from_slice(&src[..n]);
+                self.remaining -= n;
+                Ok(n)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.flushes += 1;
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+        }
+
+        let mut buf = [0; Request::MAX_ENCODED];
+        let expected = command().encode_into(&mut buf).unwrap();
+        for stop in 0..=expected.len() {
+            let mut sink = Sink {
+                remaining: stop,
+                ..Sink::default()
+            };
+            let error = command().send(&mut sink).unwrap_err().kind();
+            assert_eq!(sink.data, &expected[..stop]);
+            if stop == expected.len() {
+                assert!(sink.interrupted);
+                assert_eq!(error, io::ErrorKind::BrokenPipe);
+                assert_eq!(sink.flushes, 1);
+            } else {
+                assert_eq!(error, io::ErrorKind::WriteZero);
+                assert_eq!(sink.flushes, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_actor_references_and_short_buffers_never_publish_a_frame() {
+        let mut storage = [0x5a; Response::MAX_ENCODED];
+        let state = crate::Arena::default().save();
+        for actor in [Id(0, 0), Id(crate::SLOTS as u8, 1), Id(u8::MAX, u16::MAX)] {
+            let joined = Response::Joined {
+                actor,
+                session: 1,
+                boundary: 0,
+                state,
+            };
+            assert_eq!(
+                joined.encode_into(&mut storage).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(storage[..2], [0x5a; 2]);
+            let mut bytes = vec![];
+            Response::Joined {
+                actor: Id(0, 1),
+                session: 1,
+                boundary: 0,
+                state,
+            }
+            .send(&mut bytes)
+            .unwrap();
+            bytes[3] = actor.0;
+            bytes[4..6].copy_from_slice(&actor.1.to_le_bytes());
+            assert_eq!(
+                Response::decode(&bytes).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        for n in 0..Request::MAX_ENCODED {
+            storage.fill(0x5a);
+            assert_eq!(
+                command().encode_into(&mut storage[..n]).unwrap_err().kind(),
+                io::ErrorKind::WriteZero
+            );
+            assert_eq!(storage[..2], [0x5a; 2]);
+            assert!(storage[n..].iter().all(|&b| b == 0x5a));
+        }
+    }
 }

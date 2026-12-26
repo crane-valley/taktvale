@@ -187,19 +187,144 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
         ack[0] = tag;
         assert!(wire::operation(&ack).is_err());
     }
-    let mut bad = Vec::new();
-    Header {
-        position,
-        clock: Clock::Live,
-        players: 0,
-        outcome: Outcome::Synced,
-        delivery: Delivery::Snapshot,
-        bytes: u32::MAX as usize,
-    }
-    .write(&mut bad);
-    assert!(Header::read(&bad.try_into().unwrap()).is_err());
     assert!(endpoint("0.0.0.0:0").is_err());
     assert!(endpoint("example.invalid:7").is_err());
+    Ok(())
+}
+
+#[test]
+fn a_short_settlement_write_stops_at_the_last_complete_field() {
+    use crate::{binary::Writer, frames::SettlementInputV1};
+    let bytes = [
+        5, 2, 7, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let order = SettlementInputV1::decode(&bytes).unwrap();
+    for room in 0..=bytes.len() {
+        let mut buf = [0xa5; 26];
+        let mut out = Writer::new(&mut buf[1..1 + room]);
+        let result = order.write(&mut out);
+        if room == bytes.len() {
+            result.unwrap();
+        } else {
+            assert_eq!(result, Err(io::ErrorKind::WriteZero));
+        }
+        // Four single bytes precede five little-endian words.
+        let used = if room < 4 { room } else { room / 4 * 4 };
+        assert_eq!(out.written(), &bytes[..used]);
+        assert_eq!(buf[0], 0xa5);
+        assert!(buf[1 + used..].iter().all(|&b| b == 0xa5));
+    }
+}
+
+#[test]
+fn settlement_layout_checks_length_then_padding_before_the_operation_tag() {
+    use crate::frames::{DecodeError, SettlementInputV1 as Frame};
+    for tag in 0..=255 {
+        for mask in 0..32 {
+            let mut bytes = [0; 24];
+            bytes[0] = tag;
+            for (bit, index) in [3, 20, 21, 22, 23].into_iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    bytes[index] = 1;
+                }
+            }
+            assert_eq!(Frame::decode(&bytes[..23]), Err(DecodeError::Length));
+            let decoded = Frame::decode(&bytes);
+            if mask != 0 {
+                assert_eq!(decoded, Err(DecodeError::Reserved));
+            } else if (1..=11).contains(&tag) {
+                assert_eq!(decoded.unwrap().encode().unwrap(), bytes);
+            } else {
+                assert_eq!(decoded, Err(DecodeError::Tag));
+            }
+        }
+    }
+}
+
+#[test]
+fn response_headers_enforce_the_same_bounds_in_both_directions() -> io::Result<()> {
+    let header = Header {
+        position: Position {
+            revision: 0x0102_0304_0506_0708,
+            tip: [0xab; 32],
+        },
+        clock: Clock::Race,
+        players: 3,
+        outcome: Outcome::Applied,
+        delivery: Delivery::Current,
+        bytes: 0,
+    };
+    let max = Kind::Transfer.limit() as usize;
+    let mut bytes = vec![0xa5];
+    for (delivery, tag, size) in [
+        (Delivery::Current, 0, 0),
+        (Delivery::Inputs, 2, 24),
+        (Delivery::Inputs, 2, 24 * RECENT),
+        (Delivery::Snapshot, 1, 1),
+        (Delivery::Snapshot, 1, max),
+    ] {
+        Header {
+            delivery,
+            bytes: size,
+            ..header
+        }
+        .write(&mut bytes)?;
+        let mut expected = b"TVJOIN01".to_vec();
+        expected.extend([1, tag, 2, 3]);
+        expected.extend((size as u32).to_le_bytes());
+        expected.extend([8, 7, 6, 5, 4, 3, 2, 1]);
+        expected.extend([0xab; 32]);
+        assert_eq!(bytes, expected);
+        let read = Header::read(bytes.as_slice().try_into().unwrap())?;
+        assert_eq!(
+            (read.position, read.clock, read.players),
+            (header.position, Clock::Race, 3)
+        );
+        assert_eq!(
+            (read.outcome, read.delivery, read.bytes),
+            (Outcome::Applied, delivery, size)
+        );
+    }
+    let original = bytes.clone();
+    for (delivery, tag, size) in [
+        (Delivery::Current, 0, 1),
+        (Delivery::Inputs, 2, 0),
+        (Delivery::Inputs, 2, 23),
+        (Delivery::Inputs, 2, 25),
+        (Delivery::Inputs, 2, 24 * (RECENT + 1)),
+        (Delivery::Snapshot, 1, 0),
+        (Delivery::Snapshot, 1, max + 1),
+        (Delivery::Snapshot, 1, usize::MAX),
+    ] {
+        assert!(
+            Header {
+                delivery,
+                bytes: size,
+                ..header
+            }
+            .write(&mut bytes)
+            .is_err()
+        );
+        assert_eq!(bytes, original);
+        let mut bad = original.clone();
+        bad[9] = tag;
+        bad[12..16].copy_from_slice(&(size as u32).to_le_bytes());
+        assert!(Header::read(&bad.try_into().unwrap()).is_err());
+    }
+    for i in [0, 8, 9, 10, 11] {
+        let mut bad = original.clone();
+        bad[i] = u8::MAX;
+        assert!(Header::read(&bad.try_into().unwrap()).is_err());
+    }
+    assert!(
+        Header {
+            clock: Clock::Live,
+            ..header
+        }
+        .write(&mut bytes)
+        .is_err()
+    );
+    assert_eq!(bytes, original);
     Ok(())
 }
 

@@ -5,7 +5,7 @@ use crate::frames::{DecodeError, SettlementInputV1 as Frame, SettlementInputV1Ta
 
 pub(super) const BYTES: usize = Frame::BYTES;
 
-pub(super) fn encode(input: Input) -> [u8; BYTES] {
+pub(super) fn frame(input: Input) -> Frame {
     let zero = Key(0, 0, 0);
     let (tag, key, object, meta, count) = match input {
         Input::Issue(Request { id, task }) => match task {
@@ -52,7 +52,6 @@ pub(super) fn encode(input: Input) -> [u8; BYTES] {
         number: key.2,
         object,
     }
-    .encode()
 }
 fn goods(item: Item) -> u8 {
     match item {
@@ -129,7 +128,7 @@ pub(super) fn decode(bytes: &[u8]) -> io::Result<Input> {
         },
         Op::Renew => Input::Renew { player, generation },
     };
-    if !input.valid() || encode(input) != bytes {
+    if !input.valid() || frame(input).encode()? != bytes {
         return Err(invalid("Invalid or noncanonical settlement operation"));
     }
     Ok(input)

@@ -212,13 +212,13 @@ impl Authority {
             bytes: 0,
         };
         match from.and_then(|pos| self.after(pos)) {
-            Some(0) => header.write(output),
+            Some(0) => header.write(output)?,
             Some(n) => {
                 header.delivery = Delivery::Inputs;
-                header.bytes = wire::INPUT * n;
-                header.write(output);
+                header.bytes = crate::binary::byte_len(n, RECENT, wire::INPUT)?;
+                header.write(output)?;
                 for &(_, input) in self.recent.iter().skip(self.recent.len() - n) {
-                    wire::push(output, input);
+                    wire::push(output, input)?;
                 }
             }
             None => {
@@ -230,13 +230,13 @@ impl Authority {
                 )?;
                 header.delivery = Delivery::Snapshot;
                 header.bytes = bytes.len();
-                header.write(output);
+                header.write(output)?;
                 output.extend_from_slice(&bytes);
             }
         }
         Ok(())
     }
-    pub fn refuse(&self, outcome: Outcome, output: &mut Vec<u8>) {
+    pub fn refuse(&self, outcome: Outcome, output: &mut Vec<u8>) -> io::Result<()> {
         Header {
             clock: self.clock,
             players: self.players,
@@ -245,6 +245,6 @@ impl Authority {
             delivery: Delivery::Current,
             bytes: 0,
         }
-        .write(output);
+        .write(output)
     }
 }

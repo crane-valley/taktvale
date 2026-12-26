@@ -106,18 +106,23 @@ impl Host {
         } = g;
         configure(&stream)?;
         self.traffic.received += HELLO as u64;
-        let seat = bytes[4] as usize;
-        let from = u32::from_le_bytes(bytes[37..41].try_into().unwrap());
-        let buffered = &bytes[..4] == BUFFERED && assigned.is_some();
-        if (!buffered && &bytes[..4] != MAGIC)
+        let mut fields = Reader::new(&bytes);
+        let version = fields.array::<4>()?;
+        let seat = usize::from(fields.byte()?);
+        let mission = fields.array::<32>()?;
+        let from = fields.u32()?;
+        let prefix = fields.array::<32>()?;
+        fields.finish()?;
+        let buffered = &version == BUFFERED && assigned.is_some();
+        if (!buffered && &version != MAGIC)
             || seat >= 4
             || assigned
                 .as_ref()
                 .is_some_and(|id| id.closed() || usize::from(id.seat) != seat + 1)
             || self.invited & (1 << seat) == 0
             || self.held[seat].is_some()
-            || bytes[5..37] != self.log.id
-            || self.log.prefix(from).is_none_or(|h| h != bytes[41..])
+            || mission != self.log.id
+            || self.log.prefix(from) != Some(prefix)
         {
             stream.write_all(&[REFUSED])?;
             self.traffic.sent += 1;
@@ -126,13 +131,18 @@ impl Host {
         let binding = self.generation[seat]
             .checked_add(1)
             .ok_or_else(|| invalid("Seat generation exceeded"))?;
-        let mut reply = [0; ACCEPT];
-        reply[0] = if assigned.is_some() { ROOM } else { READY };
-        reply[1..5].copy_from_slice(&binding.to_le_bytes());
-        reply[5..9].copy_from_slice(&self.log.boundary().to_le_bytes());
-        reply[9..].copy_from_slice(&self.log.stamp());
+        let suffix = self
+            .log
+            .rows
+            .get(from as usize..)
+            .ok_or_else(|| invalid("Missing expedition history"))?;
+        let reply = binary::fixed::<ACCEPT>(|out| {
+            out.byte(if assigned.is_some() { ROOM } else { READY })?;
+            out.u32(binding)?;
+            out.u32(self.log.boundary())?;
+            out.put(&self.log.stamp())
+        })?;
         stream.write_all(&reply)?;
-        let suffix = &self.log.rows[from as usize..];
         stream.write_all(suffix.as_flattened())?;
         self.traffic.sent += (ACCEPT + 4 * suffix.len()) as u64;
         self.traffic.catchup += suffix.len() as u64;
@@ -264,7 +274,16 @@ impl Host {
         }
     }
 
-    fn send(&mut self, packet: &[u8], receipt: bool) {
+    fn send(&mut self, reply: u32, body: [u8; 4], receipt: bool) -> io::Result<()> {
+        let stamp = (receipt || self.log.checkpoint()).then(|| self.log.stamp());
+        let mut storage = [0; 40];
+        let mut out = binary::Writer::new(&mut storage);
+        out.u32(reply)?;
+        out.put(&body)?;
+        if let Some(value) = stamp {
+            out.put(&value)?;
+        }
+        let packet = out.written();
         for i in 0..4 {
             if let Some(link) = &mut self.held[i] {
                 if link.stream.write_all(packet).is_err() {
@@ -278,7 +297,7 @@ impl Host {
             let end = Instant::now() + TIMEOUT;
             for i in 0..4 {
                 if let Some(link) = &mut self.held[i] {
-                    if read_before::<32>(&mut link.stream, end).is_ok_and(|ack| ack == packet[8..])
+                    if read_before::<32>(&mut link.stream, end).is_ok_and(|ack| Some(ack) == stamp)
                     {
                         self.traffic.received += 32;
                         self.traffic.receipts += 1;
@@ -288,16 +307,13 @@ impl Host {
                 }
             }
         }
+        Ok(())
     }
 
     #[cfg(feature = "online-play")]
-    pub(crate) fn pause(&mut self) {
+    pub(crate) fn pause(&mut self) -> io::Result<()> {
         self.discard_pending(true);
-        let mut packet = [0; 40];
-        packet[..4].copy_from_slice(&PAUSED.to_le_bytes());
-        packet[4..8].copy_from_slice(&self.log.boundary().to_le_bytes());
-        packet[8..].copy_from_slice(&self.log.stamp());
-        self.send(&packet, true);
+        self.send(PAUSED, self.log.boundary().to_le_bytes(), true)
     }
 
     pub fn advance(&mut self, local: Option<Input>) -> io::Result<Turn> {
@@ -331,17 +347,8 @@ impl Host {
         if self.log.done() || pause {
             self.discard_pending(false);
         }
-        let mut packet = [0; 40];
         let reply = if pause { tick | LAST } else { tick };
-        packet[..4].copy_from_slice(&reply.to_le_bytes());
-        packet[4..8].copy_from_slice(&bytes);
-        let len = if self.log.checkpoint() || pause {
-            packet[8..].copy_from_slice(&self.log.stamp());
-            40
-        } else {
-            8
-        };
-        self.send(&packet[..len], self.log.done() || pause);
+        self.send(reply, bytes, self.log.done() || pause)?;
         Ok(turn)
     }
 }

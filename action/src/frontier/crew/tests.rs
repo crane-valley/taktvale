@@ -149,12 +149,30 @@ fn reject_request(host: &mut Host, msg: [u8; HELLO]) {
     assert_eq!(take::<1>(&mut s).unwrap(), [REFUSED]);
 }
 #[test]
+fn both_greetings_preserve_the_mission_and_replay_prefix() -> io::Result<()> {
+    let mut log = short();
+    let row = log.commit(Turn {
+        commands: Commands::default(),
+        players: 3,
+    })?;
+    for (version, buffered) in [(b"TVF1", false), (b"TVQ1", true)] {
+        let mut expected = version.to_vec();
+        expected.push(2);
+        expected.extend(log.id);
+        expected.extend([1, 0, 0, 0]);
+        expected.extend(Sha256::digest(&row[..3]));
+        assert_eq!(log.hello(2, buffered)?.as_slice(), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn stale_or_partial_greetings_do_not_displace_a_live_seat() {
     let mut host = Host::bind(short(), 0, 2, true).unwrap();
     let port = host.port().unwrap();
     let mut slow = TcpStream::connect(address(port)).unwrap();
     slow.write_all(MAGIC).unwrap();
-    let hello = short().hello(1);
+    let hello = short().hello(1, false).unwrap();
     for i in [0, 4, 5, 36, 37, 41, 72] {
         let mut msg = hello;
         msg[i] ^= 1;
@@ -178,7 +196,7 @@ fn stale_or_partial_greetings_do_not_displace_a_live_seat() {
             players: 3,
         })
         .unwrap();
-    reject_request(&mut host, changed.hello(1));
+    reject_request(&mut host, changed.hello(1, false).unwrap());
 }
 
 #[test]
@@ -190,7 +208,10 @@ fn guests_verify_their_own_command_and_the_host_state() {
             let (mut s, _) = listener.accept().unwrap();
             configure(&s).unwrap();
             let game = short();
-            assert_eq!(take::<HELLO>(&mut s).unwrap(), game.hello(2));
+            assert_eq!(
+                take::<HELLO>(&mut s).unwrap(),
+                game.hello(2, false).unwrap()
+            );
             let mut ready = [0; ACCEPT];
             ready[0] = READY;
             ready[1] = 1;
@@ -269,7 +290,7 @@ fn hello_requires_the_same_world_even_when_every_command_is_identical() {
     for different in [local, situated(0, first), situated(-1, first + 1)] {
         assert_eq!(different.save(), host.log().save());
         assert_ne!(different.stamp(), host.log().stamp());
-        reject_request(&mut host, different.hello(1));
+        reject_request(&mut host, different.hello(1, false).unwrap());
     }
     assert_eq!(host.connected(), 0);
     assert_eq!(host.traffic().rejected, 3);
