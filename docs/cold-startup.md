@@ -22,8 +22,10 @@ motivated moving independent preparation under the main compile.
 On hardware with validation off and at least three logical processors
 available, the [stage](../rhi/d3d12/src/stage.rs) can compile the main
 scene on one [worker](../rhi/d3d12/src/stage/pipeline.rs). The caller
-builds the other pipelines and prepares the queue, surface or capture,
-targets and resident meshes. This uses independent
+builds the other pipelines and prepares queue state, the surface or
+capture, targets and resident meshes. For a window the
+[raw queue](first-device.md#a-single-launch) can already be in progress.
+This uses independent
 [pipeline creation](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
 on the same device. The worker never owns a window or records commands.
 A prototype using another worker for the smaller passes gave mixed

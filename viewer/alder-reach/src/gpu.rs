@@ -59,6 +59,10 @@ impl Ready {
         let device = start.finish()?;
         Ok(Self { device, book })
     }
+
+    pub(crate) fn start_window_queue(&mut self) {
+        self.device.start_window_queue();
+    }
 }
 
 impl Gpu {

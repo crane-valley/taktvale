@@ -17,8 +17,10 @@ scheduling after the device opens.
 
 One [worker](../rhi/d3d12/src/stage.rs) opens the platform. The caller
 joins it before creating a window or event loop and hands the result to
-the first stage only. The caller owns the window, queue, command
-recording, presentation and drawing. A separate [landscape copy](warm-startup.md)
+the first stage only. A [window queue worker](first-device.md#a-single-launch)
+can create the first raw command queue during window setup. The caller owns
+the window, queue state, command recording, presentation and drawing.
+A separate [landscape copy](warm-startup.md)
 can fill large staging buffers during queue and target setup. Check
 `render.landscape_worker` for that decision. Later stages open on demand.
 Ridgewater checks the prepared district against the camera and can still
@@ -88,12 +90,17 @@ Each invocation prints one JSON object. Compare the following fields.
   open. These intervals overlap. Subtracting the wait from platform
   time is an estimate of work hidden by the schedule, with thread
   overhead included in the wait.
-- `resources` covers the queue, output, targets and initial mesh recording.
+- `render.queue_worker` indicates whether the first direct queue was
+  created on another thread. `create_command_queue` times the call.
+  `queue_wait` covers the join or the whole call on the serial path.
+  Neither timer includes attaching fences or recording commands.
+- `resources` covers the queue wait, queue state, output, targets and initial mesh recording.
   `pipelines` includes the root signature and ends when the last pipeline
   finishes. `pipeline_wait` times the final join or all pipeline work in
   serial mode. Resource recording can overlap the scene pipeline. To keep
-  device timing separate, use the same `TAKTVALE_PIPELINE_THREADS` value
-  in both runs. Set it to `1` to keep pipeline work on the caller.
+  queue creation on the caller when comparing device schedules, set
+  `TAKTVALE_PIPELINE_THREADS=3` for both runs. A cap of `1` keeps pipeline
+  work and the initial landscape copy on the caller as well.
 
 ## Local startup measurements
 

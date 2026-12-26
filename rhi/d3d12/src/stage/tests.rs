@@ -36,6 +36,14 @@ fn a_failed_device_open_reaches_the_owner_without_retrying() {
 }
 
 #[test]
+fn the_queue_reserves_space_for_both_existing_workers() {
+    assert!(!queue_worker(1));
+    assert!(!queue_worker(3));
+    assert!(queue_worker(4));
+    assert!(queue_worker(6));
+}
+
+#[test]
 fn landscape_worker_respects_the_upload_size_and_pipeline_budget() {
     assert!(!upload::use_worker((64 << 20) - 1, 6));
     assert!(!upload::use_worker(2 * PAGE, 2));
@@ -60,6 +68,30 @@ fn prepared_landscape_joins_before_returning_an_output_error() -> Result<()> {
     );
     let (_, ready) = upload::with_landscape(&platform.device, &world, true, || Ok(()))?;
     assert_eq!(ready.context("Expected upload worker")?.len(), 1);
+    assert_eq!(platform.check_messages()?, 0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "run with Windows Graphics Tools on the software adapter"]
+fn a_failed_queue_is_not_replaced_by_an_on_demand_queue() -> Result<()> {
+    let platform = Platform::open(Options {
+        adapter: crate::Adapter::Warp,
+        validation: crate::Validation::Debug,
+    })?;
+    let worker = crate::startup::Worker::start("failed-queue", |_| anyhow::bail!("queue failed"))
+        .context("Start test worker")?;
+    let failure = prepare_direct(&platform.device, Some(worker))
+        .err()
+        .context("Expected the original queue error")?;
+    assert_eq!(failure.to_string(), "queue failed");
+    let device = platform.device.clone();
+    let success = crate::startup::Worker::start("test-queue", move |_| create_direct(&device))
+        .context("Start test worker")?;
+    let (queue, timing) = prepare_direct(&platform.device, Some(success))?;
+    assert!(timing.worker);
+    assert!(queue.frequency > 0);
+    drop(queue);
     assert_eq!(platform.check_messages()?, 0);
     Ok(())
 }
@@ -175,6 +207,9 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
         true,
     )?;
     assert!(!report.early_device);
+    assert!(!report.direct_queue.worker);
+    assert_eq!(report.direct_queue.wait, report.direct_queue.create);
+    assert!(report.direct_queue.wait <= report.resources);
     assert!(!report.landscape_worker);
     assert_eq!(report.calls.attempts, 1);
     assert_eq!(report.platform_wait, report.platform);

@@ -79,6 +79,12 @@ pub(crate) struct Ready {
     device: stage::DeviceRequest,
 }
 
+impl Ready {
+    pub(super) fn start_window_queue(&mut self) {
+        self.device.start_window_queue();
+    }
+}
+
 fn options(debug: bool) -> Options {
     Options {
         validation: if debug {
