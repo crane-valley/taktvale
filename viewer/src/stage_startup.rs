@@ -133,6 +133,7 @@ impl Clock {
         ensure!(warnings == 0, "D3D12 reported {warnings} warnings");
         Ok(json!({
             "early_device":setup.early_device,"pipeline_threads":setup.pipeline_threads,
+            "pipeline_cache":stage.pipeline_cache(),
             "landscape_worker":setup.landscape_worker,
             "queue_worker":setup.direct_queue.worker,
             "device_attempts":setup.calls.attempts,"renderer":stage.info()?,"warnings":warnings,
@@ -150,6 +151,8 @@ impl Clock {
                 "create_command_queue":setup.direct_queue.create.as_micros(),
                 "queue_wait":setup.direct_queue.wait.as_micros(),
                 "pipelines":setup.pipelines.as_micros(),
+                "scene_pipeline":setup.scene_pipeline.as_micros(),
+                "pipeline_owner":setup.pipeline_owner.as_micros(),
                 "pipeline_wait":setup.pipeline_wait.as_micros(),
                 "resources":setup.resources.as_micros(),
                 "through_first_frame":done.duration_since(self.start).as_micros(),

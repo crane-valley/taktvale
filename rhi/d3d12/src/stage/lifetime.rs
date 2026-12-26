@@ -5,7 +5,7 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetProcessIoCounters, GetThreadTimes, IO_COUNTERS,
 };
 
-fn counters() -> Result<(IO_COUNTERS, u64)> {
+pub(super) fn counters() -> Result<(IO_COUNTERS, u64)> {
     let mut io = IO_COUNTERS::default();
     let (mut creation, mut exit, mut kernel, mut user) = Default::default();
     // SAFETY: Both pseudo-handles refer to the caller and all outputs are distinct and live.
@@ -24,7 +24,7 @@ fn counters() -> Result<(IO_COUNTERS, u64)> {
     Ok((io, ticks[0] + ticks[1]))
 }
 
-fn open(adapter: crate::Adapter) -> Result<(Platform, Value)> {
+pub(super) fn open(adapter: crate::Adapter) -> Result<(Platform, Value)> {
     let (before, cpu) = counters()?;
     let start = Instant::now();
     let (platform, calls) = Platform::open_timed(Options {

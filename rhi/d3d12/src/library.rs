@@ -1,10 +1,7 @@
-//! Optional, device-local pipeline library for a single forest initialization.
-mod disk;
-#[cfg(test)]
-mod tests;
+//! Bounded, device-local D3D12 libraries for native renderers.
+pub(super) mod disk;
 
-use super::{FOREST_DXIL_KEY, Platform, Variant};
-use crate::Validation;
+use crate::{Validation, platform::Platform};
 use anyhow::{Result, ensure};
 use disk::Entry;
 use serde_json::{Value, json};
@@ -29,41 +26,21 @@ type State = ID3D12PipelineState;
 struct Loaded {
     library: Library,
     _bytes: Vec<u8>,
+    #[cfg(feature = "stage")]
+    hits: std::sync::atomic::AtomicUsize,
 }
 
 struct Save {
     device: ID3D12Device1,
     file: Entry,
-    states: Vec<State>,
+    prefix: &'static str,
+    states: Vec<(usize, State)>,
 }
 
 pub(super) struct Cache {
     loaded: Option<Loaded>,
     save: Option<Save>,
     report: Report,
-}
-
-// Cold jobs record every state as it is created, including both particle masks.
-// Only the serial path can read a library or advance its name index.
-pub(super) enum States<'a> {
-    Library(&'a mut Cache),
-    Record(&'a mut Vec<State>),
-}
-
-impl States<'_> {
-    pub(super) fn state(
-        &mut self,
-        create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
-    ) -> WinResult<State> {
-        match self {
-            Self::Library(cache) => cache.state(create),
-            Self::Record(states) => {
-                let state = create(None)?;
-                states.push(state.clone());
-                Ok(state)
-            }
-        }
-    }
 }
 
 pub(super) struct Report {
@@ -100,17 +77,24 @@ impl Drop for Report {
     }
 }
 
-impl Variant {
-    fn entry(self, dir: &Path, adapter: [u32; 4], driver: i64) -> Entry {
-        let slot = u8::from(self.full)
-            | u8::from(self.temporal) << 1
-            | u8::from(self.split_particles) << 2
-            | u8::from(self.format == crate::surface::OUTPUT) << 3;
+#[derive(Clone, Copy)]
+pub(super) struct Recipe {
+    pub directory: &'static str,
+    pub prefix: &'static str,
+    pub revision: &'static [u8],
+    pub shaders: [u8; 32],
+    pub slot: u8,
+    pub format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
+}
+
+impl Recipe {
+    pub fn entry(self, dir: &Path, adapter: [u32; 4], driver: i64) -> Entry {
+        let slot = self.slot;
         // Bump the recipe for changes in pass order, root layout or state defaults.
         // D3D12 also checks the complete live descriptor at each load.
         let mut key = blake3::Hasher::new();
-        key.update(b"Fir Creek PSO recipe 2");
-        key.update(&FOREST_DXIL_KEY);
+        key.update(self.revision);
+        key.update(&self.shaders);
         key.update(&[slot]);
         key.update(&self.format.0.to_le_bytes());
         for field in adapter {
@@ -141,7 +125,7 @@ impl Cache {
         }
     }
 
-    pub(super) fn open(platform: &Platform, variant: Variant) -> Self {
+    pub(super) fn open(platform: &Platform, recipe: impl Into<Recipe>) -> Self {
         if platform.validation != Validation::Off
             || env::var_os("TAKTVALE_PIPELINE_CACHE").is_some_and(|v| v == "off")
         {
@@ -151,10 +135,12 @@ impl Cache {
         else {
             return Self::bypass("unavailable");
         };
-        Self::at(platform, variant, &dir).unwrap_or_else(|_| Self::bypass("unsupported"))
+        let recipe = recipe.into();
+        Self::at(platform, recipe, &dir.join(recipe.directory))
+            .unwrap_or_else(|_| Self::bypass("unsupported"))
     }
 
-    fn at(platform: &Platform, variant: Variant, dir: &Path) -> Result<Self> {
+    pub(super) fn at(platform: &Platform, recipe: impl Into<Recipe>, dir: &Path) -> Result<Self> {
         let start = Instant::now();
         let device = platform.device.cast::<ID3D12Device1>()?;
         let mut cache = D3D12_FEATURE_DATA_SHADER_CACHE::default();
@@ -176,7 +162,8 @@ impl Cache {
                 platform.adapter.CheckInterfaceSupport(&IDXGIDevice::IID)?,
             )
         };
-        let file = variant.entry(
+        let recipe = recipe.into();
+        let file = recipe.entry(
             dir,
             [
                 adapter.VendorId,
@@ -197,6 +184,8 @@ impl Cache {
                         result.loaded = Some(Loaded {
                             library,
                             _bytes: bytes,
+                            #[cfg(feature = "stage")]
+                            hits: Default::default(),
                         });
                         result.report.source = "hit";
                     }
@@ -211,15 +200,18 @@ impl Cache {
         result.save = Some(Save {
             device,
             file,
+            prefix: recipe.prefix,
             states: Vec::new(),
         });
         Ok(result)
     }
 
+    #[cfg(feature = "forest")]
     pub(super) fn can_overlap(&self) -> bool {
         self.loaded.is_some() || self.is_miss()
     }
 
+    #[cfg(feature = "forest")]
     pub(super) fn is_miss(&self) -> bool {
         self.report.source == "miss"
             && self.loaded.is_none()
@@ -229,17 +221,19 @@ impl Cache {
                 .is_some_and(|save| save.states.is_empty())
     }
 
+    #[cfg(feature = "forest")]
     pub(super) fn record(&mut self, threads: usize, states: Vec<State>) -> Result<()> {
         ensure!(self.is_miss(), "Expected an empty pipeline library");
         let Some(save) = &mut self.save else {
             anyhow::bail!("Missing pipeline library destination");
         };
-        save.states = states;
+        save.states = states.into_iter().enumerate().collect();
         self.report.threads = threads;
         Ok(())
     }
 
-    fn state(
+    #[cfg(feature = "forest")]
+    pub(super) fn state(
         &mut self,
         create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
     ) -> WinResult<State> {
@@ -247,7 +241,7 @@ impl Cache {
             return create(None);
         };
         let state = if let Some(read) = &self.loaded {
-            let name = name(save.states.len());
+            let name = name(save.prefix, save.states.len());
             match create(Some((&read.library, PCWSTR(name.as_ptr())))) {
                 Ok(state) => {
                     self.report.hits += 1;
@@ -264,19 +258,79 @@ impl Cache {
         } else {
             create(None)?
         };
-        save.states.push(state.clone());
+        save.states.push((save.states.len(), state.clone()));
         Ok(state)
     }
 
-    pub(super) fn finish(mut self) -> Report {
+    #[cfg(feature = "forest")]
+    pub(super) fn finish(self) -> Report {
+        self.publish(true)
+    }
+
+    #[cfg(all(test, feature = "forest"))]
+    pub(super) fn progress(&self) -> Value {
+        let mut info = self.report.info();
+        info["loaded"] = self.loaded.is_some().into();
+        info["recorded"] = self.save.as_ref().map_or(0, |s| s.states.len()).into();
+        info
+    }
+
+    #[cfg(feature = "stage")]
+    pub(super) fn indexed(
+        &self,
+        index: usize,
+        create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
+    ) -> WinResult<State> {
+        // Stage construction assigns one unique index to each concurrent pass.
+        if let (Some(read), Some(save)) = (&self.loaded, &self.save) {
+            let name = name(save.prefix, index);
+            if let Ok(state) = create(Some((&read.library, PCWSTR(name.as_ptr())))) {
+                read.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Ok(state);
+            }
+        }
+        create(None)
+    }
+
+    #[cfg(feature = "stage")]
+    pub(super) fn finish_indexed<'a>(
+        mut self,
+        threads: usize,
+        states: impl IntoIterator<Item = (usize, &'a State)> + Clone,
+    ) -> Report {
+        self.report.threads = threads;
+        if let Some(read) = &self.loaded {
+            self.report.hits = read.hits.load(std::sync::atomic::Ordering::Relaxed);
+            if self.report.hits == states.clone().into_iter().count() {
+                return self.report;
+            }
+            // Rebuild a partial library from every live state, including hits.
+            self.report.source = "rejected";
+            self.loaded = None;
+        }
+        if let Some(save) = &mut self.save {
+            save.states.extend(
+                states
+                    .into_iter()
+                    .map(|(index, state)| (index, state.clone())),
+            );
+        }
+        self.publish(threads > 1)
+    }
+
+    fn publish(mut self, background: bool) -> Report {
         if self.loaded.is_none()
             && let Some(save) = self.save
         {
             let outcome = Arc::new(OnceLock::new());
             self.report.written = Some(outcome.clone());
             let result = outcome.clone();
+            if !background {
+                let _ = outcome.set(save.publish().ok());
+                return self.report;
+            }
             match thread::Builder::new()
-                .name("forest-pso-save".into())
+                .name(format!("{}-pso-save", save.prefix))
                 .spawn(move || {
                     let _ = result.set(save.publish().ok());
                 }) {
@@ -290,8 +344,8 @@ impl Cache {
     }
 }
 
-fn name(index: usize) -> Vec<u16> {
-    format!("forest-{index}\0").encode_utf16().collect()
+fn name(prefix: &str, index: usize) -> Vec<u16> {
+    format!("{prefix}-{index}\0").encode_utf16().collect()
 }
 
 impl Save {
@@ -312,8 +366,8 @@ impl Save {
             ensure!(!raw.is_null(), "Missing pipeline library");
             Library::from_raw(raw)
         };
-        for (index, state) in self.states.iter().enumerate() {
-            let name = name(index);
+        for (index, state) in &self.states {
+            let name = name(self.prefix, *index);
             // SAFETY: The unique terminated name and same-device state live through the call.
             unsafe {
                 library.StorePipeline(PCWSTR(name.as_ptr()), state)?;

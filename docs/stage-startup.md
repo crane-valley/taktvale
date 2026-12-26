@@ -101,6 +101,9 @@ Each invocation prints one JSON object. Compare the following fields.
   queue creation on the caller when comparing device schedules, set
   `TAKTVALE_PIPELINE_THREADS=3` for both runs. A cap of `1` keeps pipeline
   work and the initial landscape copy on the caller as well.
+  Check [stage pipeline reuse](stage-pipelines.md#which-wait-grew)
+  for the scene and caller intervals. Record `render.pipeline_cache`
+  and keep the library condition fixed when comparing schedules.
 
 ## Local startup measurements
 

@@ -14,7 +14,9 @@ check, single-frame captures and short pass profiles from the same
 accepted actions. The [Ridgewater field camera](ridgewater-camera.md)
 uses the same stage with a separate valley shader.
 See [first-frame probes](stage-startup.md) for the device handoff,
-process limits and local startup comparisons.
+process limits and local startup comparisons. See [stage pipeline
+libraries](stage-pipelines.md) for application cache controls, failure
+handling and tests on new executable paths.
 
 ## Inputs
 

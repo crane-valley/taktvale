@@ -12,7 +12,7 @@ path = "src/lib.rs"
 [features]
 forest = ["dep:blake3", "dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
 compat-probe = ["dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
-stage = ["dep:taktvale-forest-shaders"]
+stage = ["dep:blake3", "dep:taktvale-forest-shaders"]
 
 [target.'cfg(windows)'.build-dependencies]
 taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true, default-features = false }

@@ -3,6 +3,7 @@ use super::{
     HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS,
     SCENE_VS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling, VALLEY_PS,
 };
+use crate::library::{Cache, Recipe, Report};
 use anyhow::{Context, Result, ensure};
 use std::{
     mem::ManuallyDrop,
@@ -17,8 +18,12 @@ use windows::{
     core::{PCSTR, s},
 };
 
+#[cfg(test)]
+mod tests;
+
 pub(super) struct Pipeline {
     pub root: ID3D12RootSignature,
+    pub(super) report: Report,
     pub depth: ID3D12PipelineState,
     pub lamp: Option<ID3D12PipelineState>,
     pub scene: ID3D12PipelineState,
@@ -29,8 +34,30 @@ pub(super) struct Pipeline {
 
 pub(super) struct Setup {
     pub pipelines: Duration,
+    pub scene: Duration,
+    pub owner: Duration,
     pub wait: Duration,
     pub threads: usize,
+}
+
+pub(super) fn recipe(settings: super::Settings, format: DXGI_FORMAT, lamp: bool) -> Recipe {
+    let style = match settings.shading {
+        super::Shading::Linear => 0,
+        super::Shading::Painted => 1,
+        super::Shading::Settlement => 2,
+        super::Shading::Valley { .. } => 3,
+    };
+    Recipe {
+        directory: "Stage",
+        prefix: "stage",
+        revision: b"Stage PSO recipe 1",
+        shaders: super::STAGE_DXIL_KEY,
+        slot: style
+            | u8::from(settings.sampling == Sampling::Four) << 2
+            | u8::from(lamp) << 3
+            | u8::from(format == crate::surface::OUTPUT) << 4,
+        format,
+    }
 }
 
 impl Pipeline {
@@ -40,6 +67,7 @@ impl Pipeline {
         settings: super::Settings,
         lamp: bool,
         allow_worker: bool,
+        cache: Cache,
         resources: impl FnOnce() -> Result<T>,
     ) -> Result<(Self, T, Setup)> {
         let start = Instant::now();
@@ -58,37 +86,38 @@ impl Pipeline {
         } else {
             PHOTO
         };
-        let depth = || {
-            graphics(
-                device,
-                &root,
-                if settlement {
-                    Pass::SettlementSun
-                } else {
-                    Pass::Sun
-                },
-                format,
-                1,
-            )
+        let depth_pass = if settlement {
+            Pass::SettlementSun
+        } else {
+            Pass::Sun
         };
+        let create = |pass, target, count| graphics(device, &root, pass, target, count, &cache);
+        let depth = || create(depth_pass, format, 1);
         let scene_pass = match shading {
             super::Shading::Linear => Pass::Scene,
             super::Shading::Painted => Pass::Painted,
             super::Shading::Settlement => Pass::Settlement,
             super::Shading::Valley { .. } => Pass::Valley,
         };
-        let compile_scene = || graphics(device, &root, scene_pass, colour, sampling.count());
+        let compile_scene = || -> Result<_> {
+            let begin = Instant::now();
+            let scene = create(scene_pass, colour, sampling.count())?;
+            let done = Instant::now();
+            Ok((
+                scene,
+                done.duration_since(begin),
+                done.duration_since(start),
+            ))
+        };
         let extras = || -> Result<_> {
             let particles = (shading == super::Shading::Painted)
-                .then(|| graphics(device, &root, Pass::Particles, colour, sampling.count()))
+                .then(|| create(Pass::Particles, colour, sampling.count()))
                 .transpose()?;
-            let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
+            let overlay = create(Pass::Overlay, colour, sampling.count())?;
             let resolve = (sampling == Sampling::Four)
-                .then(|| graphics(device, &root, Pass::Resolve, format, 1))
+                .then(|| create(Pass::Resolve, format, 1))
                 .transpose()?;
-            let lamp = lamp
-                .then(|| graphics(device, &root, Pass::Lamp, format, 1))
-                .transpose()?;
+            let lamp = lamp.then(|| create(Pass::Lamp, format, 1)).transpose()?;
             Ok((particles, overlay, resolve, lamp))
         };
         // Give the longest compile a head start. Keep window setup and
@@ -98,15 +127,13 @@ impl Pipeline {
                 let worker = if allow_worker {
                     std::thread::Builder::new()
                         .name("stage-scene".into())
-                        .spawn_scoped(scope, || {
-                            compile_scene().map(|scene| (scene, start.elapsed()))
-                        })
+                        .spawn_scoped(scope, compile_scene)
                         .ok()
                 } else {
                     None
                 };
                 let Some(worker) = worker else {
-                    let (d, scene, rest) = (depth()?, compile_scene()?, extras()?);
+                    let (d, (scene, scene_time, _), rest) = (depth()?, compile_scene()?, extras()?);
                     let pipelines = start.elapsed();
                     return Ok((
                         d,
@@ -115,6 +142,8 @@ impl Pipeline {
                         resources()?,
                         Setup {
                             pipelines,
+                            scene: scene_time,
+                            owner: pipelines,
                             wait: pipelines,
                             threads: 1,
                         },
@@ -129,7 +158,7 @@ impl Pipeline {
                     .map_err(|_| anyhow::anyhow!("Stage pipeline worker panicked"))?;
                 let wait = wait.elapsed();
                 let (d, rest, owner, ready) = others?;
-                let (scene, compiled) = scene_result?;
+                let (scene, scene_time, compiled) = scene_result?;
                 Ok((
                     d,
                     scene,
@@ -137,14 +166,31 @@ impl Pipeline {
                     ready,
                     Setup {
                         pipelines: owner.max(compiled),
+                        scene: scene_time,
+                        owner,
                         wait,
                         threads: 2,
                     },
                 ))
             })?;
+        let states = [
+            (depth_pass, Some(&depth)),
+            (scene_pass, Some(&scene)),
+            (Pass::Particles, particles.as_ref()),
+            (Pass::Overlay, Some(&overlay)),
+            (Pass::Resolve, resolve.as_ref()),
+            (Pass::Lamp, lamp.as_ref()),
+        ];
+        let report = cache.finish_indexed(
+            timing.threads,
+            states
+                .into_iter()
+                .filter_map(|(pass, state)| state.map(|s| (pass as usize, s))),
+        );
         Ok((
             Self {
                 root,
+                report,
                 depth,
                 lamp,
                 scene,
@@ -290,6 +336,7 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Discriminants are library names. Bump the recipe before changing their order.
 enum Pass {
     Sun,
     SettlementSun,
@@ -384,6 +431,7 @@ fn graphics(
     pass: Pass,
     format: DXGI_FORMAT,
     samples: u32,
+    cache: &Cache,
 ) -> Result<ID3D12PipelineState> {
     let (vs, ps) = pass.shaders();
     let input = input_layout();
@@ -454,9 +502,16 @@ fn graphics(
         },
         ..Default::default()
     };
-    // SAFETY: DXIL is static and the input descriptors and root signature
-    // remain live until the synchronous PSO creation completes.
-    let state = unsafe { device.CreateGraphicsPipelineState(&desc) };
+    let state = cache.indexed(pass as usize, |entry| {
+        // SAFETY: The descriptor and any library name live through the synchronous
+        // call. Only the scene pass can run on the worker, with its own name.
+        unsafe {
+            match entry {
+                Some((library, name)) => library.LoadGraphicsPipeline(name, &desc),
+                None => device.CreateGraphicsPipelineState(&desc),
+            }
+        }
+    });
     drop(ManuallyDrop::into_inner(desc.pRootSignature));
     state.with_context(|| format!("Create stage {pass:?} pipeline"))
 }

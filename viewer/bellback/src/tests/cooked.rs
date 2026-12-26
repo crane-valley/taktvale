@@ -187,8 +187,15 @@ fn opening_a_frame_matches_serial_preparation() -> Result<()> {
             }
             assert!(time("resources") + time("pipeline_wait") <= time("device_and_stage"));
             assert!(time("pipelines") <= time("device_and_stage"));
+            assert!(time("scene_pipeline") <= time("pipelines"));
+            assert!(time("pipeline_owner") <= time("pipelines"));
+            assert_eq!(
+                render["pipeline_cache"]["threads"],
+                render["pipeline_threads"]
+            );
             if render["pipeline_threads"] == 1 {
                 assert_eq!(time("pipelines"), time("pipeline_wait"));
+                assert_eq!(time("pipelines"), time("pipeline_owner"));
             }
             assert!(time("device_and_stage") <= time("setup"));
             assert!(
