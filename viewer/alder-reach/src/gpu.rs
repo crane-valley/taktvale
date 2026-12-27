@@ -109,12 +109,13 @@ impl Gpu {
             }
             None => (rig::load()?, Self::options().into()),
         };
-        let (stage, preparation) = Stage::prepare_with_device(
+        let (stage, preparation) = Stage::prepare_with_materials(
             window.map(|w| Box::new(w) as _),
             size,
             world,
             request,
             settings,
+            stage::Materials::NoTrail,
             true,
         )?;
         let stage = stage.with_rig(&book.bytes, &book.spans().collect::<Vec<_>>())?;

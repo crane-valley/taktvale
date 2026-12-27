@@ -213,6 +213,7 @@ mod tests {
                 let vertex = &tri[40 * i..40 * (i + 1)];
                 let f = |j: usize| f32::from_ne_bytes(vertex[j..j + 4].try_into().unwrap());
                 assert!((0..40).step_by(4).all(|j| f(j).is_finite()));
+                assert!(!matches!(f(36), 40. | 41.), "trail material on the court");
                 V(f(0), f(4), f(8))
             });
             assert!(vertices.iter().all(|v| v.0.hypot(v.2) <= 130.));

@@ -1,10 +1,5 @@
 use super::*;
-use crate::{
-    Options,
-    platform::Platform,
-    stage::{Settings, Shading},
-    surface::OUTPUT,
-};
+use crate::{Options, platform::Platform, surface::OUTPUT};
 use std::{
     collections::HashSet,
     env, fs,
@@ -32,7 +27,8 @@ fn every_stage_recipe_is_bounded_and_tracks_bytecode_but_not_world_position() {
         };
         let format = if bits & 16 != 0 { OUTPUT } else { PHOTO };
         let lamp = bits & 8 != 0;
-        let variant = recipe(settings, format, lamp);
+        let program = Program::new(settings, lamp, Materials::All);
+        let variant = program.recipe(format);
         assert_eq!(variant.slot, bits);
         let file = variant.entry(dir, [1; 4], 2);
         assert!(paths.insert(file.path));
@@ -42,6 +38,19 @@ fn every_stage_recipe_is_bounded_and_tracks_bytecode_but_not_world_position() {
         assert_ne!(changed.entry(dir, [1; 4], 2).key, file.key);
         assert_ne!(variant.entry(dir, [0; 4], 2).key, file.key);
         assert_ne!(variant.entry(dir, [1; 4], 3).key, file.key);
+        for materials in [Materials::NoSky, Materials::NoTrail] {
+            let selected = Program::new(settings, lamp, materials);
+            let alt = selected.recipe(format);
+            let entry = alt.entry(dir, [1; 4], 2);
+            if selected.scene == program.scene {
+                assert_eq!(alt.slot, bits);
+                assert_eq!(entry.key, file.key);
+            } else {
+                assert_eq!(alt.slot, bits | 32);
+                assert!(paths.insert(entry.path));
+                assert!(keys.insert(entry.key));
+            }
+        }
         if bits & 3 == 3 {
             let other = Settings {
                 shading: Shading::Valley {
@@ -50,10 +59,53 @@ fn every_stage_recipe_is_bounded_and_tracks_bytecode_but_not_world_position() {
                 ..settings
             };
             assert_eq!(
-                recipe(other, format, lamp).entry(dir, [1; 4], 2).key,
+                Program::new(other, lamp, Materials::All)
+                    .recipe(format)
+                    .entry(dir, [1; 4], 2)
+                    .key,
                 file.key
             );
         }
+    }
+    assert_eq!(paths.len(), 52);
+}
+
+#[test]
+fn reduced_material_sets_keep_the_matching_vertex_shader_and_light_mode() {
+    let valley = Shading::Valley { origin_m: [1, 2] };
+    let select = |shading, lamp, materials| {
+        Program::new(
+            Settings {
+                shading,
+                sampling: Sampling::Four,
+            },
+            lamp,
+            materials,
+        )
+        .scene
+    };
+    use Materials::{All, NoSky, NoTrail};
+    for (shading, lamp, materials, expected) in [
+        (Shading::Linear, true, All, Pass::Scene),
+        (Shading::Linear, true, NoSky, Pass::LinearGround),
+        (Shading::Linear, false, NoSky, Pass::LinearPlain),
+        (Shading::Painted, true, NoTrail, Pass::Painted),
+        (Shading::Painted, false, All, Pass::PaintedTrail),
+        (Shading::Painted, false, NoTrail, Pass::PaintedCourt),
+        (Shading::Settlement, true, All, Pass::Settlement),
+        (Shading::Settlement, true, NoTrail, Pass::SettlementLocal),
+        (Shading::Settlement, false, NoTrail, Pass::SettlementLocal),
+        (valley, true, All, Pass::Valley),
+        (valley, false, All, Pass::ValleyTrail),
+    ] {
+        let pass = select(shading, lamp, materials);
+        assert_eq!(pass, expected);
+        let vs = if shading == Shading::Settlement {
+            SETTLEMENT_VS
+        } else {
+            SCENE_VS
+        };
+        assert_eq!(pass.shaders().0, vs);
     }
 }
 
@@ -135,32 +187,21 @@ fn stage_recovers_missing_passes_and_corruption_across_serial_and_parallel_opens
         shading: Shading::Painted,
         sampling: Sampling::Four,
     };
-    let variant = recipe(settings, PHOTO, true);
+    let program = Program::new(settings, true, Materials::All);
+    let variant = program.recipe(PHOTO);
     let file = variant.entry(&temp.0, [0; 4], 0).path;
     let open = || Cache::at(&platform, variant, &temp.0);
     let build = |cache, worker| {
-        let (pipeline, (), timing) = Pipeline::with_resources(
-            &platform.device,
-            PHOTO,
-            settings,
-            true,
-            worker,
-            cache,
-            || Ok(()),
-        )?;
+        let (pipeline, (), timing) =
+            Pipeline::with_resources(&platform.device, PHOTO, program, worker, cache, || Ok(()))?;
         assert_eq!(timing.threads, if worker { 2 } else { 1 });
         Ok::<_, anyhow::Error>(pipeline)
     };
     // A failed resource setup must not publish a speculative library.
-    let failure = Pipeline::with_resources::<()>(
-        &platform.device,
-        PHOTO,
-        settings,
-        true,
-        true,
-        open()?,
-        || anyhow::bail!("setup failed"),
-    );
+    let failure =
+        Pipeline::with_resources::<()>(&platform.device, PHOTO, program, true, open()?, || {
+            anyhow::bail!("setup failed")
+        });
     assert!(matches!(failure, Err(ref e) if e.to_string() == "setup failed"));
     assert!(!file.exists());
     let plain = build(Cache::bypass("disabled"), false)?;
@@ -193,5 +234,35 @@ fn stage_recovers_missing_passes_and_corruption_across_serial_and_parallel_opens
     assert_eq!(recovery.report.info()["save"], "stored");
     drop(recovery);
     verify(true)?;
+    platform.healthy()
+}
+
+#[test]
+#[ignore = "requires a hardware adapter with D3D12 pipeline libraries"]
+fn court_and_trail_coexist_in_the_same_cache_directory() -> Result<()> {
+    let dir = env::temp_dir().join(format!("stage-materials-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let temp = Scratch(dir);
+    let platform = Platform::open(Options::default())?;
+    let settings = Settings {
+        shading: Shading::Painted,
+        sampling: Sampling::Four,
+    };
+    for warm in [false, true] {
+        for materials in [Materials::All, Materials::NoTrail] {
+            let program = Program::new(settings, false, materials);
+            let cache = Cache::at(&platform, program.recipe(PHOTO), &temp.0)?;
+            let (pipeline, (), _) =
+                Pipeline::with_resources(&platform.device, PHOTO, program, warm, cache, || Ok(()))?;
+            let report = pipeline.report.info();
+            if warm {
+                assert_eq!(report["source"], "hit");
+                assert_eq!(report["hits"], 5);
+            } else {
+                assert_eq!(report["source"], "miss");
+                assert_eq!(report["save"], "stored");
+            }
+        }
+    }
     platform.healthy()
 }

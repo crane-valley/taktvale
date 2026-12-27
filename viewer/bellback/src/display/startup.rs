@@ -12,7 +12,7 @@ use std::{
 };
 use taktvale_d3d12::{
     Presentation,
-    stage::{DeviceRequest, DeviceStart, Preparation},
+    stage::{DeviceRequest, DeviceStart, Materials, Preparation},
     startup_parallelism,
 };
 use winit::{
@@ -105,12 +105,18 @@ pub(super) fn load(
         let start = Instant::now();
         let scene = &game.scene;
         let world = world(initial, scene);
-        let (stage, preparation) = Stage::prepare_with_device(
+        let materials = if scene.expedition {
+            Materials::All
+        } else {
+            Materials::NoTrail
+        };
+        let (stage, preparation) = Stage::prepare_with_materials(
             window.map(|w| Box::new(w) as _),
             size,
             world,
             request,
             sample(scene),
+            materials,
             !serial,
         )?;
         Ok((stage, preparation, start.elapsed()))

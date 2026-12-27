@@ -63,12 +63,13 @@ fn open(
     window: Option<std::sync::Arc<winit::window::Window>>,
     device: Option<stage::DeviceRequest>,
 ) -> Result<(Stage, stage::Preparation)> {
-    let (stage, setup) = Stage::prepare_with_device(
+    let (stage, setup) = Stage::prepare_with_materials(
         window.map(|w| Box::new(w) as _),
         scene.size,
         world(land, scene),
         device.unwrap_or_else(|| options(config).into()),
         sampling(scene).into(),
+        stage::Materials::NoSky,
         true,
     )?;
     Ok((dress(stage)?, setup))
@@ -170,12 +171,7 @@ fn finish(stage: &mut Stage, config: &Launch) -> Result<Value> {
 fn profile(config: &Launch, mut game: Session<'_>, land: Mesh, count: u32) -> Result<Value> {
     const WARMUP: u32 = 4;
     let scene = &config.scene;
-    let mut stage = dress(Stage::offscreen_sampled(
-        scene.size,
-        world(&land, scene),
-        options(config),
-        sampling(scene),
-    )?)?;
+    let (mut stage, _) = open(config, scene, &land, None, None)?;
     let first = game.tick();
     let mut frames = Vec::with_capacity(count as usize);
     for i in 0..count {

@@ -7,6 +7,8 @@ shaders. A second copy or a new build with compatible bytecode
 can also load a library written by the first process. This works
 across directories, executable names and, for the same variant, games.
 The server, save files and distributable kits never need that library.
+See [first use without a library](stage-materials.md) for the current
+material choices and comparisons with an empty application cache.
 
 ## Which wait grew?
 
@@ -66,7 +68,7 @@ or assign the observed behavior to either layer.
 [NVIDIA's PSO guidance](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
 explains how creation can involve additional compilation.
 
-To repeat with the current shader, build the ignored native test on
+To repeat with the general Painted shader, build the ignored native test on
 Windows x64 with the [stage prerequisites](native-stage.md#build-and-check).
 Use the test executable printed by Cargo. Run one test per process,
 then copy exactly that executable to an unused directory and repeat.
@@ -83,7 +85,7 @@ Compare `first` with `while_held`. Check the adapter, driver, DXIL size
 and opening times separately. Thread CPU readings can round to zero.
 Process read counts include other threads and do not identify files.
 
-On the host below the current test reported
+On the host below, the test from `05f2d0b` reported
 [shader cache flags](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_shader_cache_support_flags)
 `0x7f`. Support describes available mechanisms. The flags cannot tell
 which cache served an individual call. The revised 26,108-byte Painted
@@ -92,6 +94,9 @@ a directory change, 91.12 ms after a rename and 2.31 ms back at the
 original path. This single sequence is a reproduction check.
 
 ## Reduce work without a saved library
+
+The first revision in `05f2d0b` used the following changes.
+See [material selection](stage-materials.md) for its successor.
 
 The pixel shader computes the shared stone function once in source for
 slabs, trails and weathered masonry, selecting the tint and post-process
@@ -130,14 +135,16 @@ implementation. It keeps a separate namespace and an independent recipe.
 
 - The per-user location is
   `%LOCALAPPDATA%\Taktvale\PipelineCache\Stage\00.bin` through
-  `1f.bin`. The 32 slots distinguish four styles, single or 4x
-  sampling, lamp shadows on or off, and RGBA or BGRA output.
-  Changing the Valley origin does not change the PSOs.
+  `3e.bin` with gaps. In the 52 reachable slots, bits 0–1 select
+  the style, bit 2 selects 4x sampling, bit 3 records a lamp shadow,
+  bit 4 selects BGRA and bit 5 selects a reduced material
+  set. Changing the Valley origin does not change the PSOs.
 - The key covers the recipe revision, the ordered names and bytes of
-  the 15 stage DXIL entries, slot, target format, adapter identifiers
+  all 21 stage DXIL entries, slot, target format, adapter identifiers
   and driver version. A changed entry invalidates the set. Bump the
   recipe when changing pass numbers, root layout or state defaults.
   The rig compute pipeline is outside the graphics library.
+  The second recipe rejects older keys on the next access to a slot.
 - Each file holds a 72-byte header and up to 16 MiB of local driver
   data. The length, key and BLAKE3 digest detect stale or damaged
   files. Treat the directory as trusted local storage. A checksum
@@ -155,7 +162,9 @@ implementation. It keeps a separate namespace and an independent recipe.
 
 Check `render.pipeline_cache.source` for `hit`, `miss`, `invalid`,
 `rejected`, `disabled`, `unsupported` or `unavailable`. Inspect `hits`
-even after a partial load. Byte counts exclude the header. A `pending`
+even after a partial load. `slot` is the decimal file index, even
+when caching is disabled. `scene_dxil_bytes` measures the selected
+scene pixel shader. Library byte counts exclude the header. A `pending`
 save is a snapshot, so confirm publication with a subsequent process.
 Set `TAKTVALE_PIPELINE_CACHE=off` in the child to bypass reads and writes.
 Validation and software devices bypass this stage cache as well.
@@ -199,6 +208,9 @@ cargo test --locked --release --manifest-path rhi/d3d12/Cargo.toml --features st
 ```
 
 ## Local results
+
+These measurements use the original library recipe. See the
+[follow-up](stage-materials.md) for the current shader set.
 
 The Windows x64 host used a Core i5-13500 and a GeForce RTX 4070 Ti
 with driver 32.0.16.2147. All five opening scenes ran at 1280 × 720
