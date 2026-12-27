@@ -132,7 +132,7 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 15);
+    assert_eq!(entries.len(), 21);
     let mut dxil = blake3::Hasher::new();
     for (entry, code) in entries.iter().zip([
         SUN_VS,
@@ -150,6 +150,12 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
         SETTLEMENT_SUN_VS,
         VALLEY_PS,
         PARTICLE_PS,
+        LINEAR_GROUND_PS,
+        PAINTED_TRAIL_PS,
+        PAINTED_COURT_PS,
+        SETTLEMENT_LOCAL_PS,
+        VALLEY_TRAIL_PS,
+        LINEAR_PLAIN_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
@@ -185,6 +191,99 @@ fn quad([x, y, z]: [f32; 3], r: f32, rgb: [f32; 3], material: f32) -> Vec<u8> {
         }
     }
     bytes
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_reduced_material_sets_match_the_complete_scene() -> Result<()> {
+    let mut vertices = Vec::new();
+    let tags = [
+        0., 1., 2., 3., 4., 6., 7., 8., 9., 11., 12., 15., 19., 21., 23., 25.,
+    ];
+    for (i, material) in tags.into_iter().enumerate() {
+        let x = (i % 4) as f32 * 0.5 - 0.75;
+        let y = (i / 4) as f32 * 0.5 - 0.75;
+        vertices.extend(quad([x, y, 0.55], 0.22, [0.57, 0.72, 0.63], material));
+    }
+    let actor = quad([-0.1, 0., 0.3], 0.16, [0.8, 0.4, 0.3], 7.);
+    let mut lighting = light();
+    lighting.emission = [0.75, 0.7, 0.5];
+    lighting.lamp_radius = 2.0;
+    let trail = [
+        quad([-0.25, 0.25, 0.35], 0.22, [0.25, 0.82, 0.42], 40.),
+        quad([-0.25, 0.75, 0.35], 0.22, [0.18, 0.6, 0.8], 41.),
+        quad([0.25, -0.75, 0.35], 0.22, [0.6, 0.62, 0.8], 27.),
+    ]
+    .concat();
+    let valley = Shading::Valley {
+        origin_m: [1536, -1],
+    };
+    let lit = Frame {
+        light: lighting,
+        actors: &actor,
+        overlay: &[],
+    };
+    let outside = Frame {
+        light: light(),
+        actors: &trail,
+        overlay: &[],
+    };
+    // The last two pairs disable the lamp in both draws so the full
+    // pipeline with a cube map should match the one without a cube.
+    for (shading, reference_shadow, lamp_shadow, reduced, frame) in [
+        (Shading::Linear, 128, 128, Materials::NoSky, &lit),
+        (Shading::Linear, 0, 0, Materials::NoSky, &lit),
+        (Shading::Painted, 0, 0, Materials::NoTrail, &lit),
+        (Shading::Settlement, 128, 128, Materials::NoTrail, &lit),
+        (Shading::Settlement, 0, 0, Materials::NoTrail, &lit),
+        (Shading::Painted, 128, 0, Materials::All, &outside),
+        (valley, 128, 0, Materials::All, &outside),
+    ] {
+        let draw = |materials, lamp_shadow| -> Result<_> {
+            let (mut stage, _) = Stage::prepare_with_materials(
+                None,
+                [65, 65],
+                World {
+                    vertices: &vertices,
+                    shadow: 512,
+                    lamp_shadow,
+                    background: [0.; 3],
+                },
+                Options {
+                    adapter: crate::Adapter::Warp,
+                    validation: crate::Validation::Debug,
+                }
+                .into(),
+                Settings {
+                    sampling: Sampling::Four,
+                    shading,
+                },
+                materials,
+                false,
+            )?;
+            let cache = stage.pipeline_cache();
+            assert_eq!(cache["source"], "disabled");
+            assert_eq!(
+                cache["slot"].as_u64().unwrap() & 32 != 0,
+                materials != Materials::All
+            );
+            assert!(cache["scene_dxil_bytes"].as_u64().unwrap() > 0);
+            let image = stage.capture(frame)?;
+            assert_eq!(stage.finish()?, 0);
+            Ok(image)
+        };
+        let baseline = draw(Materials::All, reference_shadow)?;
+        let selected = draw(reduced, lamp_shadow)?;
+        assert!(baseline.as_chunks::<4>().0.iter().any(|p| p[1] > 20));
+        assert_eq!(baseline.len(), selected.len());
+        let peak = baseline
+            .iter()
+            .zip(selected)
+            .map(|(a, b)| a.abs_diff(b))
+            .max();
+        assert_eq!(peak, Some(0), "{shading:?}");
+    }
+    Ok(())
 }
 
 #[test]

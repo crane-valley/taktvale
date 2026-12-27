@@ -200,6 +200,18 @@ impl From<Sampling> for Settings {
     }
 }
 
+/// Material tags that the caller can rule out for the entire stage, including
+/// replacement meshes, actors and rig parts. Use `All` for open-ended content.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Materials {
+    #[default]
+    All,
+    /// The background clear is visible wherever geometry ends. No sky triangle (20).
+    NoSky,
+    /// No meadow (40) or flowing trail water (41). Ordinary water (2) is available.
+    NoTrail,
+}
+
 pub struct World<'a> {
     pub vertices: &'a [u8],
     pub shadow: u32,
@@ -615,6 +627,28 @@ impl Stage {
         settings: Settings,
         allow_worker: bool,
     ) -> Result<(Self, Preparation)> {
+        Self::prepare_with_materials(
+            window,
+            size,
+            scene,
+            request,
+            settings,
+            Materials::All,
+            allow_worker,
+        )
+    }
+
+    /// Select a smaller scene shader when the declared material set allows it.
+    /// Keep the same declaration when replacing terrain or attaching a rig.
+    pub fn prepare_with_materials(
+        window: Option<Box<dyn HasWindowHandle>>,
+        size: [u32; 2],
+        scene: World<'_>,
+        request: DeviceRequest,
+        settings: Settings,
+        materials: Materials,
+        allow_worker: bool,
+    ) -> Result<(Self, Preparation)> {
         let Settings { sampling, shading } = settings;
         let World {
             vertices: world,
@@ -657,11 +691,9 @@ impl Stage {
         } else {
             1
         };
+        let program = pipeline::Program::new(settings, lamp_shadow != 0, materials);
         let cache = if hardware {
-            crate::library::Cache::open(
-                &platform,
-                pipeline::recipe(settings, format, lamp_shadow != 0),
-            )
+            crate::library::Cache::open(&platform, program.recipe(format))
         } else {
             crate::library::Cache::bypass("disabled")
         };
@@ -721,8 +753,7 @@ impl Stage {
         ) = Pipeline::with_resources(
             device,
             format,
-            settings,
-            lamp_shadow != 0,
+            program,
             budget > 1,
             cache,
             prepare_resources,
@@ -879,7 +910,11 @@ impl Stage {
 
     /// Snapshot of graphics PSO reuse and any outstanding device-local write.
     pub fn pipeline_cache(&self) -> Value {
-        self.0.resources.pipeline.report.info()
+        let pipeline = &self.0.resources.pipeline;
+        let mut info = pipeline.report.info();
+        info["slot"] = pipeline.slot.into();
+        info["scene_dxil_bytes"] = pipeline.scene_dxil_bytes.into();
+        info
     }
 
     pub fn info(&self) -> Result<Value> {

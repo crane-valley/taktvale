@@ -224,6 +224,24 @@ fn four_builders_share_the_fair_and_finish_with_empty_outboxes() -> Result<()> {
     Ok(())
 }
 
+#[cfg(alder_standalone)]
+#[test]
+fn local_village_shader_covers_the_generated_materials() -> Result<()> {
+    let village = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    let moving = props::compose(&village, Mode::Colour, true);
+    for data in [
+        &village.terrain.data,
+        village.props.data.as_ref(),
+        &moving.data,
+    ] {
+        for vertex in data.as_chunks::<40>().0 {
+            let tag = f32::from_ne_bytes(vertex[36..].try_into().unwrap());
+            assert!(!matches!(tag, 40. | 41.), "trail material in the village");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn maximum_lots_fit_the_moving_geometry_allocation() -> Result<()> {
     let mut p = starting(&[])?;

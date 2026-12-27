@@ -1,6 +1,5 @@
 use super::{
-    Frame, Launch, Mesh, Scene, Session, Stage, actors::Cast, finish, lighting, options, sampling,
-    world, write_png,
+    Frame, Launch, Mesh, Scene, Session, Stage, actors::Cast, finish, lighting, write_png,
 };
 use crate::{
     publish,
@@ -22,12 +21,7 @@ impl<'a> Album<'a> {
     pub fn open(root: &'a Path, config: &Launch, land: &Mesh, count: usize) -> Result<Self> {
         let scene = &config.scene;
         fs::create_dir(root).context("Choose a new storyboard folder under an existing parent")?;
-        let stage = super::dress(Stage::offscreen_sampled(
-            scene.size,
-            world(land, scene),
-            options(config),
-            sampling(scene),
-        )?)?;
+        let (stage, _) = super::open(config, scene, land, None, None)?;
         Ok(Self {
             root,
             stage,

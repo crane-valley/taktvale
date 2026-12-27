@@ -134,6 +134,20 @@ fn validate_scene_before_building_meshes() -> Result<()> {
 }
 
 #[test]
+fn ground_shader_never_receives_a_sky_triangle() -> Result<()> {
+    let config = Launch::parse(&args("play --path"))?;
+    let game = Session::open(&config.source, 35, false, Host::Offline)?;
+    let landscape = field::landscape(&config.scene, &game)?;
+    let actors = actors::draw(&game, None, true);
+    for data in [&landscape.data, &actors.data] {
+        for vertex in data.as_chunks::<40>().0 {
+            assert_ne!(f32::from_ne_bytes(vertex[36..].try_into().unwrap()), 20.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn camera_and_animated_meshes_rebuild_at_every_edit_boundary() -> Result<()> {
     let config = Launch::parse(&args("play --path"))?;
     let scene = config.scene;

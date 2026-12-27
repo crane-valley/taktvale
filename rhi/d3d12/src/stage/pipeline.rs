@@ -1,7 +1,9 @@
 //! Pipeline state for the native procedural stage.
 use super::{
-    HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS,
-    SCENE_VS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling, VALLEY_PS,
+    HUD_PS, HUD_VS, LAMP_VS, LINEAR_GROUND_PS, LINEAR_PLAIN_PS, Materials, PAINTED_COURT_PS,
+    PAINTED_PS, PAINTED_TRAIL_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS,
+    SETTLEMENT_LOCAL_PS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling,
+    Settings, Shading, VALLEY_PS, VALLEY_TRAIL_PS,
 };
 use crate::library::{Cache, Recipe, Report};
 use anyhow::{Context, Result, ensure};
@@ -24,6 +26,8 @@ mod tests;
 pub(super) struct Pipeline {
     pub root: ID3D12RootSignature,
     pub(super) report: Report,
+    pub(super) slot: u8,
+    pub(super) scene_dxil_bytes: usize,
     pub depth: ID3D12PipelineState,
     pub lamp: Option<ID3D12PipelineState>,
     pub scene: ID3D12PipelineState,
@@ -40,23 +44,49 @@ pub(super) struct Setup {
     pub threads: usize,
 }
 
-pub(super) fn recipe(settings: super::Settings, format: DXGI_FORMAT, lamp: bool) -> Recipe {
-    let style = match settings.shading {
-        super::Shading::Linear => 0,
-        super::Shading::Painted => 1,
-        super::Shading::Settlement => 2,
-        super::Shading::Valley { .. } => 3,
-    };
-    Recipe {
-        directory: "Stage",
-        prefix: "stage",
-        revision: b"Stage PSO recipe 1",
-        shaders: super::STAGE_DXIL_KEY,
-        slot: style
-            | u8::from(settings.sampling == Sampling::Four) << 2
-            | u8::from(lamp) << 3
-            | u8::from(format == crate::surface::OUTPUT) << 4,
-        format,
+/// Freeze shader selection before opening the matching pipeline library.
+#[derive(Clone, Copy)]
+pub(super) struct Program {
+    settings: Settings,
+    lamp: bool,
+    scene: Pass,
+    slot: u8,
+}
+
+impl Program {
+    pub(super) fn new(settings: Settings, lamp: bool, materials: Materials) -> Self {
+        // Bit 5 distinguishes reduced material sets. The lamp bit already
+        // separates the no-cube shader from its shadow-capable counterpart.
+        const REDUCED: u8 = 1 << 5;
+        let (scene, style) = match (settings.shading, lamp, materials) {
+            (Shading::Linear, false, Materials::NoSky) => (Pass::LinearPlain, REDUCED),
+            (Shading::Linear, true, Materials::NoSky) => (Pass::LinearGround, REDUCED),
+            (Shading::Linear, _, _) => (Pass::Scene, 0),
+            (Shading::Painted, false, Materials::NoTrail) => (Pass::PaintedCourt, 1 | REDUCED),
+            (Shading::Painted, false, _) => (Pass::PaintedTrail, 1),
+            (Shading::Painted, true, _) => (Pass::Painted, 1),
+            (Shading::Settlement, _, Materials::NoTrail) => (Pass::SettlementLocal, 2 | REDUCED),
+            (Shading::Settlement, _, _) => (Pass::Settlement, 2),
+            (Shading::Valley { .. }, false, _) => (Pass::ValleyTrail, 3),
+            (Shading::Valley { .. }, true, _) => (Pass::Valley, 3),
+        };
+        Self {
+            settings,
+            lamp,
+            scene,
+            slot: style | u8::from(settings.sampling == Sampling::Four) << 2 | u8::from(lamp) << 3,
+        }
+    }
+
+    pub(super) fn recipe(self, format: DXGI_FORMAT) -> Recipe {
+        Recipe {
+            directory: "Stage",
+            prefix: "stage",
+            revision: b"Stage PSO recipe 2",
+            shaders: super::STAGE_DXIL_KEY,
+            slot: self.slot | u8::from(format == crate::surface::OUTPUT) << 4,
+            format,
+        }
     }
 }
 
@@ -64,14 +94,18 @@ impl Pipeline {
     pub(super) fn with_resources<T>(
         device: &ID3D12Device,
         format: DXGI_FORMAT,
-        settings: super::Settings,
-        lamp: bool,
+        program: Program,
         allow_worker: bool,
         cache: Cache,
         resources: impl FnOnce() -> Result<T>,
     ) -> Result<(Self, T, Setup)> {
         let start = Instant::now();
-        let super::Settings { sampling, shading } = settings;
+        let Program {
+            settings: Settings { sampling, shading },
+            lamp,
+            scene: scene_pass,
+            ..
+        } = program;
         ensure!(
             matches!(
                 format,
@@ -79,7 +113,7 @@ impl Pipeline {
             ),
             "Unsupported stage sRGB target format {format:?}"
         );
-        let settlement = shading == super::Shading::Settlement;
+        let settlement = shading == Shading::Settlement;
         let root = root(device, settlement)?;
         let colour = if sampling == Sampling::Single {
             format
@@ -93,12 +127,6 @@ impl Pipeline {
         };
         let create = |pass, target, count| graphics(device, &root, pass, target, count, &cache);
         let depth = || create(depth_pass, format, 1);
-        let scene_pass = match shading {
-            super::Shading::Linear => Pass::Scene,
-            super::Shading::Painted => Pass::Painted,
-            super::Shading::Settlement => Pass::Settlement,
-            super::Shading::Valley { .. } => Pass::Valley,
-        };
         let compile_scene = || -> Result<_> {
             let begin = Instant::now();
             let scene = create(scene_pass, colour, sampling.count())?;
@@ -110,7 +138,7 @@ impl Pipeline {
             ))
         };
         let extras = || -> Result<_> {
-            let particles = (shading == super::Shading::Painted)
+            let particles = (shading == Shading::Painted)
                 .then(|| create(Pass::Particles, colour, sampling.count()))
                 .transpose()?;
             let overlay = create(Pass::Overlay, colour, sampling.count())?;
@@ -191,6 +219,8 @@ impl Pipeline {
             Self {
                 root,
                 report,
+                slot: program.recipe(format).slot,
+                scene_dxil_bytes: scene_pass.shaders().1.expect("Scene pixel shader").len(),
                 depth,
                 lamp,
                 scene,
@@ -348,6 +378,12 @@ enum Pass {
     Particles,
     Overlay,
     Resolve,
+    LinearGround,
+    PaintedTrail,
+    PaintedCourt,
+    SettlementLocal,
+    ValleyTrail,
+    LinearPlain,
 }
 
 impl Pass {
@@ -363,6 +399,12 @@ impl Pass {
             Self::Particles => (SCENE_VS, Some(PARTICLE_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
             Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
+            Self::LinearGround => (SCENE_VS, Some(LINEAR_GROUND_PS)),
+            Self::PaintedTrail => (SCENE_VS, Some(PAINTED_TRAIL_PS)),
+            Self::PaintedCourt => (SCENE_VS, Some(PAINTED_COURT_PS)),
+            Self::SettlementLocal => (SETTLEMENT_VS, Some(SETTLEMENT_LOCAL_PS)),
+            Self::ValleyTrail => (SCENE_VS, Some(VALLEY_TRAIL_PS)),
+            Self::LinearPlain => (SCENE_VS, Some(LINEAR_PLAIN_PS)),
         }
     }
 }
