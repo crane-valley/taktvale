@@ -5,8 +5,10 @@ Turn a [settlement brief](settlement-authoring.md) into a playable village and a
 Use the [startup probe](stage-startup.md) to compare the opening view
 and device wait for a local settlement plan.
 
-In a visible game, press **F4** for [key bindings and sound](player-services.md).
-The village keeps running while the panel is open.
+In a visible game, open [settings](player-services.md) with **F4**, Xbox
+**Menu** or DualSense **Options**. The village keeps running while the
+panel is open. Use Preferences for language, display, FPS and focus policy.
+Focus loss pauses local play by default. It cannot pause a remote host.
 
 ## Run Hearthstead
 

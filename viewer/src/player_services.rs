@@ -1,17 +1,45 @@
-//! Local player settings. Only translated controls reach a game.
+//! Client settings. Only action transitions reach the game.
 #[path = "player_services/effects.rs"]
 mod effects;
+#[path = "player_services/overlay.rs"]
+mod overlay;
+#[path = "player_services/pad.rs"]
+mod pad;
+#[path = "player_services/panel.rs"]
+mod panel;
+#[path = "player_services/preferences.rs"]
+mod preferences;
 #[path = "player_services/profile.rs"]
 mod profile;
+#[path = "player_services/strings.rs"]
+mod strings;
+#[cfg(test)]
+#[path = "player_services/tests.rs"]
+mod tests;
 
 pub(crate) use effects::Cue;
 use effects::Effects;
+pub(crate) use pad::Slot;
+use preferences::OPTIONS;
 pub(crate) use profile::Legend;
 use profile::{LocalFile, Profile};
 use std::path::PathBuf;
-use winit::keyboard::KeyCode::{self, *};
+pub(crate) use strings::Text;
+use taktvale_windows::player::{
+    Activity, Controllers, Inactive, Language, pad::Family, system_language,
+};
+use winit::{
+    keyboard::KeyCode::{self, *},
+    window::{Fullscreen, Window},
+};
 
-pub(crate) type Bindings = &'static [(KeyCode, &'static str)];
+pub(crate) type Bindings = &'static [(KeyCode, Text, Slot)];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Capture {
+    Key,
+    Pad,
+}
 
 pub(crate) struct Menu {
     actions: Bindings,
@@ -21,13 +49,16 @@ pub(crate) struct Menu {
     sound: Effects,
     open: bool,
     row: usize,
-    capture: bool,
-    status: &'static str,
-}
-
-pub(crate) trait Canvas {
-    fn fill(&mut self, rect: [f32; 4], colour: u32, alpha: f32);
-    fn label(&mut self, x: f32, y: f32, height: f32, text: &str, colour: u32);
+    capture: Option<Capture>,
+    status: Text,
+    options: bool,
+    system: Language,
+    quit: bool,
+    online: bool,
+    held: Vec<KeyCode>,
+    pad: pad::Pad,
+    panel: panel::Panel,
+    geometry: overlay::Geometry,
 }
 
 impl Menu {
@@ -40,16 +71,28 @@ impl Menu {
             sound: Effects::default(),
             open: false,
             row: 0,
-            capture: false,
-            status: "",
+            capture: None,
+            status: Text::Live,
+            options: false,
+            system: Language::English,
+            online: false,
+            quit: false,
+            held: Vec::new(),
+            pad: pad::Pad::default(),
+            panel: panel::Panel::default(),
+            geometry: overlay::Geometry::default(),
         }
     }
 
-    pub fn start(&mut self, filename: &str) {
+    pub fn start(&mut self, filename: &str, online: bool) {
         self.live = true;
+        self.online = online;
+        let storefront = std::env::var("TAKTVALE_STEAM_LANGUAGE").ok();
+        self.system = system_language(storefront.as_deref());
+        self.pad.reader = Some(Controllers::open());
         let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         let Some(dir) = dir.filter(|p| p.is_absolute()) else {
-            self.status = "LOCAL SETTINGS UNAVAILABLE";
+            self.status = Text::BadFile;
             return;
         };
         match LocalFile::open(dir.join("Taktvale").join("players").join(filename)) {
@@ -57,7 +100,7 @@ impl Menu {
                 self.profile = profile;
                 self.file = Some(file);
             }
-            Err(_) => self.status = "CHECK SETTINGS FILE    DEFAULTS IN USE",
+            Err(_) => self.status = Text::BadFile,
         }
     }
 
@@ -67,44 +110,152 @@ impl Menu {
         }
     }
 
+    fn language(&self) -> Language {
+        Language::from_tag(&self.profile.preferences.language).unwrap_or(self.system)
+    }
+    fn family(&self) -> Family {
+        self.profile.preferences.controller.prompts(self.pad.family)
+    }
+    pub fn mouse(&mut self) -> bool {
+        std::mem::take(&mut self.pad.last_pad)
+    }
+
+    pub fn drag(&self, dragging: bool, pressed: bool) -> bool {
+        self.profile.preferences.modifier(dragging, pressed)
+    }
+    pub fn sensitivity(&self) -> f32 {
+        f32::from(self.profile.preferences.sensitivity) / 100.
+    }
     pub fn legend(&self) -> Legend<'_> {
-        self.profile.legend()
+        if self.pad.last_pad {
+            Legend::pad(&self.profile, self.actions, self.family())
+        } else {
+            self.profile.legend()
+        }
     }
 
     pub fn visible(&self) -> bool {
         self.open
     }
+    pub fn exiting(&self) -> bool {
+        self.quit
+    }
 
-    /// Consumed keys return None. Callers clear previous movement on entry.
+    pub fn activity(
+        &self,
+        focused: bool,
+        visible: bool,
+        suspended: bool,
+        fps: Option<u16>,
+    ) -> Activity {
+        let prefs = &self.profile.preferences;
+        let fps = fps.into_iter().chain(prefs.frame_cap).min();
+        Inactive::from(prefs.background).activity(focused, visible, suspended, fps)
+    }
+
+    pub fn display(&self, window: &Window) {
+        let full = self.profile.preferences.borderless;
+        // Restoring the saved Win32 placement can show a deliberately hidden window.
+        if window.fullscreen().is_some() != full
+            && window.is_visible() != Some(false)
+            && window.is_minimized() != Some(true)
+        {
+            window.set_fullscreen(full.then(|| Fullscreen::Borderless(window.current_monitor())));
+        }
+    }
+
+    pub fn blur(&mut self) {
+        self.held.clear();
+        self.pad.reset();
+        self.panel.pointer = None;
+        if self.capture.take().is_some() || self.status == Text::Confirm {
+            self.status = Text::Live;
+        }
+    }
+
+    fn toggle(&mut self) {
+        if self.capture.take().is_some() || self.status == Text::Confirm {
+            self.status = Text::Live;
+        }
+        self.open = !self.open;
+        if !self.open {
+            self.geometry = overlay::Geometry::default();
+        }
+        self.held.clear();
+        self.pad.reset();
+        self.panel.pointer = None;
+    }
+
+    /// Aggregate sources before dispatch, so releasing one input does not
+    /// stop an action still held on the other.
     pub fn input(&mut self, key: KeyCode, pressed: bool) -> Option<KeyCode> {
+        if pressed {
+            self.pad.last_pad = false;
+        }
         if key == F4 || self.open && key == Escape {
             if pressed {
-                if self.capture {
-                    self.capture = false;
-                    self.status = "BINDING CANCELLED";
-                }
-                self.open = !self.open;
+                self.toggle()
             }
             return None;
         }
-        if !self.open {
-            return Some(self.profile.key(key));
-        }
-        if !pressed {
+        if self.open {
+            if pressed && self.capture != Some(Capture::Pad) {
+                self.command(key, Capture::Key);
+            }
             return None;
         }
-        let rows = self.actions.len() + 1;
-        if self.capture {
+        let action = self.profile.key(key);
+        self.held.retain(|&k| k != action);
+        if pressed {
+            self.held.push(action)
+        }
+        (!self.pad.holds(action)).then_some(action)
+    }
+
+    fn command(&mut self, key: KeyCode, source: Capture) {
+        if key == Escape {
+            self.toggle();
+            return;
+        }
+        if self.capture == Some(Capture::Key) {
             if !self.profile.bind(self.actions[self.row - 1].0, key) {
-                self.status = "USE A LETTER  SPACE  TAB  OR SHIFT";
-                return None;
+                return;
             }
-            self.capture = false;
-            self.status = "KEYS SWAPPED";
+            self.capture = None;
+            self.status = Text::Edited;
         } else {
+            let confirmed = self.status == Text::Confirm && key == Enter;
+            if self.status == Text::Confirm {
+                self.status = Text::Live;
+            }
+            let rows = if self.options {
+                OPTIONS.len()
+            } else {
+                self.actions.len() + 1
+            };
             match key {
+                Tab | PageUp | PageDown => {
+                    self.options = !self.options;
+                    self.row = 0;
+                }
                 ArrowDown => self.row = (self.row + 1) % rows,
                 ArrowUp => self.row = (self.row + rows - 1) % rows,
+                ArrowLeft | ArrowRight | Enter if self.options => {
+                    let option = OPTIONS[self.row];
+                    if option == Text::Exit {
+                        if confirmed {
+                            self.quit = true;
+                        } else if key == Enter {
+                            self.status = Text::Confirm;
+                        }
+                    } else {
+                        self.profile.preferences.change(option, key != ArrowLeft);
+                        self.status = Text::Edited;
+                        if option == Text::Controller {
+                            self.pad.reset();
+                        }
+                    }
+                }
                 ArrowLeft | ArrowRight => {
                     self.row = 0;
                     self.profile.volume = if key == ArrowLeft {
@@ -112,15 +263,23 @@ impl Menu {
                     } else {
                         (self.profile.volume + 10).min(100)
                     };
-                    self.status = "VOLUME CHANGED";
+                    self.status = Text::Edited;
                 }
                 Enter if self.row > 0 => {
-                    self.capture = true;
-                    self.status = "PRESS A NEW KEY TO SWAP";
+                    if source == Capture::Pad && self.actions[self.row - 1].2.index().is_none() {
+                        return;
+                    }
+                    self.capture = Some(source);
+                    self.status = if source == Capture::Key {
+                        Text::Rebind
+                    } else {
+                        Text::PadBind
+                    };
                 }
                 Delete => {
                     self.profile = Profile::default();
-                    self.status = "DEFAULTS RESTORED";
+                    self.pad.reset();
+                    self.status = Text::Edited;
                 }
                 KeyS => {
                     self.status = if self
@@ -128,135 +287,16 @@ impl Menu {
                         .as_mut()
                         .is_some_and(|f| f.save(&self.profile).is_ok())
                     {
-                        "SAVED ON THIS PC"
+                        Text::Saved
                     } else {
-                        "NOT SAVED    CHECK LOCAL SETTINGS"
+                        Text::Failed
                     };
                 }
-                _ => return None,
+                _ => return,
             }
         }
         if self.live {
             self.sound.play(Cue::Select, self.profile.volume);
         }
-        None
-    }
-
-    pub fn draw(&self, canvas: &mut impl Canvas) {
-        if !self.open {
-            return;
-        }
-        const GOLD: u32 = 0xffc16c;
-        const MINT: u32 = 0x9be4d1;
-        const TEXT: u32 = 0xfff5db;
-        const MUTED: u32 = 0xb4cbd3;
-        canvas.fill([316., 55., 648., 610.], 0x0b1823, 0.98);
-        canvas.fill([316., 55., 648., 4.], GOLD, 1.);
-        canvas.label(357., 85., 22., "PLAYER SETTINGS", TEXT);
-        canvas.label(816., 91., 14., "F4 CLOSE", MINT);
-        canvas.label(
-            358.,
-            146.,
-            15.,
-            "EFFECTS",
-            if self.row == 0 { GOLD } else { TEXT },
-        );
-        canvas.fill([504., 149., 287., 9.], 0x334654, 1.);
-        if self.profile.volume > 0 {
-            canvas.fill(
-                [504., 149., 2.87 * self.profile.volume as f32, 9.],
-                MINT,
-                1.,
-            );
-        }
-        let volume = if self.profile.volume == 0 {
-            "MUTED".to_owned()
-        } else if self.sound.unavailable() {
-            "OFFLINE".to_owned()
-        } else {
-            self.profile.volume.to_string()
-        };
-        canvas.label(818., 146., 15., &volume, TEXT);
-        let action = if self.row > 0 && self.actions.len() > 7 {
-            format!("ACTION   {} / {}", self.row, self.actions.len())
-        } else {
-            "ACTION".to_owned()
-        };
-        canvas.label(358., 185., 12., &action, MUTED);
-        canvas.label(660., 185., 12., "DEFAULT", MUTED);
-        canvas.label(813., 185., 12., "CURRENT", MUTED);
-        let start = self
-            .row
-            .saturating_sub(4)
-            .min(self.actions.len().saturating_sub(7));
-        for (i, &(code, name)) in self.actions.iter().enumerate().skip(start).take(7) {
-            let y = 223. + (i - start) as f32 * 42.;
-            let selected = self.row == i + 1;
-            if selected {
-                canvas.fill([347., y - 10., 578., 34.], 0x294551, 1.);
-                canvas.fill([344., y - 10., 3., 34.], GOLD, 1.);
-            }
-            canvas.label(358., y, 14., name, if selected { GOLD } else { TEXT });
-            canvas.label(660., y, 14., Profile::default().label(code), MUTED);
-            canvas.label(
-                813.,
-                y,
-                14.,
-                if self.capture && selected {
-                    "..."
-                } else {
-                    self.profile.label(code)
-                },
-                MINT,
-            );
-        }
-        canvas.fill([356., 516., 568., 1.], 0x344957, 1.);
-        canvas.label(
-            358.,
-            538.,
-            13.,
-            "UP DOWN  SELECT    LEFT RIGHT  VOLUME",
-            MUTED,
-        );
-        canvas.label(
-            358.,
-            566.,
-            13.,
-            "ENTER  BIND    DEL  RESET    S  SAVE",
-            TEXT,
-        );
-        canvas.label(
-            358.,
-            611.,
-            13.,
-            if self.status.is_empty() {
-                "SESSION CONTINUES DURING SETUP"
-            } else {
-                self.status
-            },
-            GOLD,
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn menu_captures_releases_and_preserves_an_escape_route() {
-        let mut m = Menu::silent(&[(KeyW, "NORTH"), (KeyE, "USE")]);
-        for key in [F4, ArrowDown, Enter, F3, KeyE] {
-            assert_eq!(m.input(key, true), None);
-            assert_eq!(m.input(key, false), None);
-        }
-        assert_eq!(m.input(Escape, true), None);
-        assert_eq!(m.input(Escape, true), Some(Escape));
-        assert_eq!(m.input(KeyE, true), Some(KeyW));
-        assert_eq!(m.input(KeyW, false), Some(KeyE));
-        for key in [F4, Delete, F4] {
-            m.input(key, true);
-        }
-        assert_eq!(m.input(KeyE, true), Some(KeyE));
     }
 }

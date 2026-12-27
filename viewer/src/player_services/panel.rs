@@ -1,0 +1,487 @@
+use super::{
+    Capture, Menu, Text,
+    overlay::{Canvas, logical},
+    preferences::{Background, Controller, OPTIONS},
+    strings::{NAMES, action_count},
+};
+use std::cell::RefCell;
+use taktvale_windows::player::{
+    Language,
+    pad::{Button, Family},
+    text::{self, Mask},
+};
+use winit::{
+    event::{MouseButton, MouseScrollDelta, WindowEvent},
+    keyboard::KeyCode::*,
+};
+
+const GOLD: u32 = 0xffc575;
+const MINT: u32 = 0x9ce4d0;
+const TEXT: u32 = 0xf2f7f5;
+const MUTED: u32 = 0xafc5cb;
+const OPTION_TOP: f32 = 135.;
+const OPTION_STEP: f32 = 44.;
+const FIRST: f32 = 209.;
+const STEP: f32 = 46.;
+const HEIGHT: f32 = 46.;
+
+type Entry = (Language, String, u16, Option<Mask>);
+
+#[derive(Default)]
+pub(super) struct Panel {
+    cache: RefCell<Vec<Entry>>,
+    pub pointer: Option<[f32; 2]>,
+}
+
+struct Painter<'a> {
+    canvas: &'a mut Canvas,
+    language: Language,
+    scale: f32,
+    panel: &'a Panel,
+}
+
+impl Painter<'_> {
+    fn word(&mut self, rect: [f32; 3], height: f32, text: Text, tint: u32) {
+        self.line(
+            rect,
+            height,
+            text.get(self.language),
+            text.get(Language::English),
+            tint,
+        )
+    }
+
+    fn literal(&mut self, rect: [f32; 3], height: f32, label: &str, tint: u32) {
+        self.line(rect, height, label, label, tint)
+    }
+
+    fn button(
+        &mut self,
+        [mut x, y, mut w]: [f32; 3],
+        height: f32,
+        device: Family,
+        key: Button,
+        layer: bool,
+    ) {
+        let size = height * self.scale;
+        if layer {
+            let prefix = if device == Family::Xbox {
+                "LT +"
+            } else {
+                "L2 +"
+            };
+            self.literal([x, y, 2.5 * size], height, prefix, MINT);
+            x += 2.7 * size;
+            w -= 2.7 * size;
+        }
+        if device == Family::DualSense && self.canvas.face(key, [x, y], size, MINT) {
+            return;
+        }
+        self.line(
+            [x, y, w],
+            height,
+            key.symbol(device),
+            key.label(device),
+            MINT,
+        )
+    }
+
+    fn line(
+        &mut self,
+        [x, y, width]: [f32; 3],
+        height: f32,
+        value: &str,
+        fallback: &str,
+        tint: u32,
+    ) {
+        let height = (height * self.scale).round() as u16;
+        let mut entries = self.panel.cache.borrow_mut();
+        let mut language = self.language;
+        let mut label = value;
+        let mask = loop {
+            let found = entries
+                .iter()
+                .position(|(l, s, h, _)| (*l, *h) == (language, height) && s == label);
+            let i = found.unwrap_or_else(|| {
+                if entries.len() == 128 {
+                    entries.clear();
+                }
+                entries.push((
+                    language,
+                    label.to_owned(),
+                    height,
+                    text::label(language, label, height),
+                ));
+                entries.len() - 1
+            });
+            if let Some(mask) = &entries[i].3 {
+                break mask;
+            }
+            if language == Language::English && label == fallback {
+                self.canvas.fallback([x, y, width], fallback, tint);
+                return;
+            }
+            language = Language::English;
+            label = fallback;
+        };
+        let scale = (width / f32::from(mask.width))
+            .min(39. / f32::from(mask.height))
+            .min(1.);
+        let top = y - (f32::from(mask.height) * scale / 2.).round();
+        for run in &mask.runs {
+            self.canvas.fill(
+                [
+                    x + f32::from(run.x) * scale,
+                    top + f32::from(run.y) * scale,
+                    f32::from(run.width) * scale,
+                    scale,
+                ],
+                tint,
+                f32::from(run.coverage) / 8.,
+            );
+        }
+    }
+}
+
+impl Menu {
+    fn start_row(&self) -> usize {
+        self.row
+            .saturating_sub(4)
+            .min(self.actions.len().saturating_sub(7))
+    }
+
+    pub(super) fn message(&self) -> Text {
+        if matches!(self.status, Text::Live | Text::Edited)
+            && self.options
+            && OPTIONS[self.row] == Text::Controller
+            && self.profile.preferences.controller == Controller::DualSense
+            && self.pad.reader.as_ref().is_some_and(|c| !c.raw_available())
+        {
+            Text::Missing
+        } else if self.online && self.status == Text::Live {
+            Text::Online
+        } else {
+            self.status
+        }
+    }
+
+    pub(super) fn draw(&self, canvas: &mut Canvas) {
+        if !self.open {
+            return;
+        }
+        let language = self.language();
+        let p = &self.profile.preferences;
+        let mut paint = Painter {
+            canvas,
+            language,
+            scale: f32::from(p.text_size) / 100.,
+            panel: &self.panel,
+        };
+        paint.canvas.fill([134., 35., 1012., 650.], 0x0a1822, 0.985);
+        paint.canvas.fill([134., 35., 1012., 4.], GOLD, 1.);
+        let device = self.family();
+        let shortcut = |paint: &mut Painter<'_>, rect, keyboard, key| {
+            if self.pad.last_pad {
+                paint.button(rect, 16., device, key, false);
+            } else {
+                paint.literal(rect, 16., keyboard, MINT);
+            }
+        };
+        for (x, tab, active) in [
+            (168., Text::Controls, !self.options),
+            (500., Text::Options, self.options),
+        ] {
+            paint.word([x, 85., 310.], 24., tab, if active { TEXT } else { MUTED });
+            if active {
+                paint.canvas.fill([x, 109., 284., 3.], MINT, 1.)
+            }
+        }
+        shortcut(&mut paint, [845., 85., 96.], "Tab", Button::RightBumper);
+        paint.word([945., 85., 174.], 16., Text::Tab, MUTED);
+        if self.options {
+            for (i, &item) in OPTIONS.iter().enumerate() {
+                let y = OPTION_TOP + (i as f32 + 0.5) * OPTION_STEP;
+                let active = self.row == i;
+                if active {
+                    paint.canvas.fill([151., y - 21., 978., 42.], 0x254653, 1.)
+                }
+                paint.word([176., y, 399.], 21., item, if active { GOLD } else { TEXT });
+                if active && item != Text::Exit {
+                    paint.literal([598., y, 28.], 22., "<", GOLD);
+                    paint.literal([1086., y, 28.], 22., ">", GOLD);
+                }
+                let field = [643., y, 430.];
+                let caption = match item {
+                    Text::Language if p.language == "system" => Some(Text::System),
+                    Text::Display => Some(if p.borderless {
+                        Text::Borderless
+                    } else {
+                        Text::Window
+                    }),
+                    Text::Inactive => Some(match p.background {
+                        Background::Pause => Text::Stop,
+                        Background::Continue => Text::Continue,
+                        Background::Reduce => Text::Reduce,
+                    }),
+                    Text::Controller if p.controller == Controller::Auto => Some(Text::Auto),
+                    Text::Mode => Some(if p.toggle { Text::Toggle } else { Text::Hold }),
+                    Text::FrameCap if p.frame_cap.is_none() => Some(Text::ByGame),
+                    Text::Exit if self.status == Text::Confirm => Some(Text::Confirm),
+                    _ => None,
+                };
+                if let Some(caption) = caption {
+                    paint.word(field, 20., caption, MINT);
+                } else {
+                    match item {
+                        Text::Language => {
+                            paint.line(field, 20., NAMES.get(language), language.tag(), MINT)
+                        }
+                        Text::Controller => paint.literal(
+                            field,
+                            20.,
+                            match p.controller {
+                                Controller::Xbox => "Xbox / XInput",
+                                Controller::DualSense => "DualSense",
+                                _ => "DualSense / Steam Input",
+                            },
+                            MINT,
+                        ),
+                        Text::FrameCap => {
+                            if let Some(fps) = p.frame_cap {
+                                paint.literal(field, 20., &format!("{fps} FPS"), MINT)
+                            }
+                        }
+                        Text::Size => paint.literal(field, 20., &format!("{}%", p.text_size), MINT),
+                        Text::Sensitivity => {
+                            paint.literal(field, 20., &format!("{}%", p.sensitivity), MINT)
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        } else {
+            if self.row == 0 {
+                paint.canvas.fill([151., 124., 978., 42.], 0x254653, 1.)
+            }
+            paint.word(
+                [176., 145., 384.],
+                19.,
+                Text::Volume,
+                if self.row == 0 { GOLD } else { TEXT },
+            );
+            paint.canvas.fill([583., 142., 304., 7.], 0x385764, 1.);
+            if self.profile.volume != 0 {
+                paint.canvas.fill(
+                    [583., 142., 3.04 * f32::from(self.profile.volume), 7.],
+                    MINT,
+                    1.,
+                )
+            }
+            let value = [918., 145., 195.];
+            if self.profile.volume == 0 {
+                paint.word(value, 17., Text::Muted, TEXT);
+            } else if self.sound.unavailable() {
+                paint.word(value, 17., Text::Offline, TEXT);
+            } else {
+                paint.literal(value, 18., &format!("{}%", self.profile.volume), TEXT);
+            }
+            paint.line(
+                [176., 187., 257.],
+                16.,
+                &action_count(language, self.actions.len()),
+                &action_count(Language::English, self.actions.len()),
+                MUTED,
+            );
+            paint.literal(
+                [448., 187., 101.],
+                16.,
+                &format!("{} / {}", self.row, self.actions.len()),
+                MUTED,
+            );
+            paint.word([583., 187., 242.], 16., Text::Keyboard, MUTED);
+            paint.literal(
+                [857., 187., 252.],
+                16.,
+                if device == Family::Xbox {
+                    "Xbox"
+                } else {
+                    "DualSense"
+                },
+                MUTED,
+            );
+            let start = self.start_row();
+            for (i, &(code, name, slot)) in self.actions.iter().enumerate().skip(start).take(7) {
+                let y = FIRST + (i - start) as f32 * STEP;
+                let selected = i + 1 == self.row;
+                if selected {
+                    paint
+                        .canvas
+                        .fill([151., y, 978., HEIGHT - 2.], 0x254653, 1.);
+                    paint.canvas.fill([151., y, 4., HEIGHT - 2.], GOLD, 1.);
+                }
+                let y = y + 21.;
+                paint.word(
+                    [176., y, 390.],
+                    20.,
+                    name,
+                    if selected { GOLD } else { TEXT },
+                );
+                let capturing = |kind| selected && self.capture == Some(kind);
+                paint.literal(
+                    [583., y, 234.],
+                    19.,
+                    if capturing(Capture::Key) {
+                        "..."
+                    } else {
+                        self.profile.label(code)
+                    },
+                    MINT,
+                );
+                let rect = [857., y, 252.];
+                if capturing(Capture::Pad) {
+                    paint.literal(rect, 19., "...", MINT);
+                } else if let Some((key, layer)) = slot.binding(p) {
+                    paint.button(rect, 19., device, key, layer);
+                } else {
+                    paint.word(rect, 18., Text::Stick, MINT)
+                }
+            }
+        }
+        paint.canvas.fill([165., 544., 950., 1.], 0x344957, 1.);
+        let commands = [
+            ("Enter", Button::South, Text::Change),
+            ("Del", Button::West, Text::Reset),
+            ("S", Button::North, Text::Save),
+            ("Esc", Button::East, Text::Close),
+        ];
+        for (i, (key, b, text)) in commands.iter().enumerate() {
+            let x = 166. + i as f32 * 242.;
+            shortcut(&mut paint, [x, 578., 74.], key, *b);
+            paint.word([x + 79., 578., 155.], 16., *text, TEXT);
+        }
+        paint.word([168., 636., 942.], 18., self.message(), GOLD);
+    }
+
+    pub fn pointer(&mut self, event: &WindowEvent, size: [u32; 2]) -> bool {
+        if !self.open {
+            return false;
+        }
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                self.panel.pointer = Some(logical(size, position.x, position.y));
+                return false;
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.panel.pointer = None;
+                return false;
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } if state.is_pressed() => {
+                if let Some(point) = self.panel.pointer {
+                    self.click(point)
+                }
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Right,
+                state,
+                ..
+            } if state.is_pressed() => self.toggle(),
+            WindowEvent::MouseWheel { delta, .. } if self.capture.is_none() => {
+                let direction = match delta {
+                    MouseScrollDelta::LineDelta(_, v) => *v,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                };
+                if direction != 0. {
+                    self.command(
+                        if direction > 0. { ArrowUp } else { ArrowDown },
+                        Capture::Key,
+                    );
+                }
+            }
+            _ => return false,
+        }
+        self.pad.last_pad = false;
+        true
+    }
+
+    fn click(&mut self, [x, y]: [f32; 2]) {
+        if !(151.0..1129.0).contains(&x) {
+            return;
+        }
+        if (554.0..604.).contains(&y) {
+            let i = ((x - 160.).max(0.) / 242.) as usize;
+            if let Some(&key) = [Enter, Delete, KeyS, Escape].get(i)
+                && (key == Escape || self.capture.is_none())
+            {
+                self.command(key, Capture::Key);
+            }
+        } else if self.capture.is_none() {
+            if (58.0..115.).contains(&y) {
+                if x >= 834. || (x >= 482.) != self.options {
+                    self.command(Tab, Capture::Key);
+                }
+            } else if self.options
+                && (OPTION_TOP..OPTION_TOP + OPTIONS.len() as f32 * OPTION_STEP).contains(&y)
+            {
+                self.row = ((y - OPTION_TOP) / OPTION_STEP) as usize;
+                self.command(
+                    if OPTIONS[self.row] == Text::Exit {
+                        Enter
+                    } else if x < 640. {
+                        ArrowLeft
+                    } else {
+                        ArrowRight
+                    },
+                    Capture::Key,
+                );
+            } else if !self.options && (124.0..166.).contains(&y) {
+                self.row = 0;
+                if (568.0..=902.).contains(&x) {
+                    self.profile.volume = (((x - 583.) / 30.4).round().clamp(0., 10.) as u8) * 10;
+                    self.status = Text::Edited;
+                }
+            } else if !self.options && (FIRST..FIRST + 7. * STEP).contains(&y) {
+                let i = self.start_row() + ((y - FIRST) / STEP) as usize;
+                if i < self.actions.len() {
+                    self.row = i + 1;
+                    if x >= 564. {
+                        self.command(
+                            Enter,
+                            if x >= 840. {
+                                Capture::Pad
+                            } else {
+                                Capture::Key
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn clicks_select_the_drawn_controls_and_keep_out_of_gameplay() {
+    let mut menu = Menu::silent(&[(KeyE, Text::Use, super::Slot::South)]);
+    assert_eq!(menu.input(F4, true), None);
+    menu.click([172., 145.]);
+    assert_eq!(menu.profile.volume, 50);
+    menu.click([887., 145.]);
+    assert_eq!(menu.profile.volume, 100);
+    menu.click([600., 230.]);
+    assert_eq!(menu.input(KeyI, true), None);
+    menu.click([550., 89.]);
+    assert!(menu.options);
+    menu.click([1030., 201.]);
+    assert!(menu.profile.preferences.borderless);
+    menu.click([1030., 465.]);
+    assert_eq!(menu.profile.preferences.frame_cap, Some(30));
+    menu.click([1130., 509.]);
+    assert!(!menu.exiting());
+    menu.click([920., 578.]);
+    assert!(!menu.visible());
+    assert_eq!(menu.input(KeyI, true), Some(KeyE));
+}

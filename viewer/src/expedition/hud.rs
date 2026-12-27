@@ -14,7 +14,7 @@ const MINT: u32 = 0x93ffde;
 const PALE: u32 = 0xceebe4;
 
 #[path = "strokes.rs"]
-mod strokes;
+pub(crate) mod strokes;
 use strokes::{grid, outline};
 
 #[derive(Default)]

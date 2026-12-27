@@ -450,7 +450,8 @@ struct Opened {
 impl Opened {
     fn open(options: Options) -> Result<Self> {
         let started = Instant::now();
-        let (platform, calls) = Platform::open_timed(options)?;
+        let (platform, calls) =
+            Platform::open_matching(options, crate::capabilities::require_stage_shaders)?;
         Ok(Self {
             platform,
             started,

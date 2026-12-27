@@ -71,13 +71,21 @@ impl Platform {
     }
 
     pub fn open_timed(options: Options) -> Result<(Self, DeviceCalls)> {
+        Self::open_matching(options, |_| Ok(()))
+    }
+
+    pub(crate) fn open_matching(
+        options: Options,
+        require: impl Fn(&ID3D12Device) -> Result<()>,
+    ) -> Result<(Self, DeviceCalls)> {
         let start = Instant::now();
         validation(options.validation)?;
         let validated = Instant::now();
         // SAFETY: DXGI owns the adapter interfaces. Each typed output is checked
         // before use. Explicit adapter selection never falls back to WARP.
         unsafe {
-            let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))
+                .context("Could not open DXGI 1.6. Check Windows and the graphics driver.")?;
             let enumerating = Instant::now();
             let mut calls = DeviceCalls {
                 validation: validated.duration_since(start),
@@ -95,10 +103,12 @@ impl Platform {
                 Adapter::Warp => {
                     let adapter: IDXGIAdapter4 = factory.EnumWarpAdapter()?;
                     let device = try_adapter(&adapter)?;
+                    require(&device)?;
                     (adapter, device)
                 }
                 Adapter::Hardware => {
                     let mut choice = None;
+                    let mut unsupported = None;
                     for index in 0..128 {
                         let adapter: IDXGIAdapter4 = match factory
                             .EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
@@ -115,11 +125,21 @@ impl Platform {
                             continue;
                         }
                         if let Ok(device) = try_adapter(&adapter) {
+                            if let Err(error) = require(&device) {
+                                unsupported.get_or_insert(error);
+                                continue;
+                            }
                             choice = Some((adapter, device));
                             break;
                         }
                     }
-                    choice.context("No hardware D3D12 adapter with feature level 11.0 or higher")?
+                    choice.ok_or_else(|| {
+                        unsupported.unwrap_or_else(|| {
+                            anyhow::anyhow!(
+                                "No hardware D3D12 adapter with feature level 11.0 or higher"
+                            )
+                        })
+                    })?
                 }
             };
             calls.adapters = start

@@ -227,7 +227,24 @@ fn recipes(ui: &mut Hud, g: &Village) {
     .enumerate()
     {
         #[cfg(alder_standalone)]
-        let label = g.menu.legend().text(line);
+        let label = {
+            let keys = g.menu.legend();
+            let line = match i {
+                0 if g.watching() => keys.choose(
+                    line,
+                    "1-4 FOLLOW    RIGHT STICK LOOK    LT+LB/RB ZOOM",
+                    "1-4 FOLLOW    RIGHT STICK LOOK    L2+L1/R1 ZOOM",
+                ),
+                0 => keys.choose(
+                    line,
+                    "WASD MOVE    RIGHT STICK LOOK    LT+LB/RB ZOOM",
+                    "WASD MOVE    RIGHT STICK LOOK    L2+L1/R1 ZOOM",
+                ),
+                4 => keys.when_gamepad(line, "F4 SETTINGS AND EXIT"),
+                _ => line,
+            };
+            keys.text(line)
+        };
         #[cfg(alder_standalone)]
         let line = label.as_ref();
         let scale = 1.65_f32.min(464. / (6. * line.len() as f32));
@@ -392,7 +409,7 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
             1247.,
             654.,
             &[
-                ("1-4", "FOLLOW"),
+                (key("1-4"), "FOLLOW"),
                 (key("C"), "VIEW"),
                 ("F1", "HUD"),
                 (key("H"), "GUIDE"),
@@ -404,8 +421,8 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
             654.,
             &[
                 (key("P"), "PLAY"),
-                (".", "STEP"),
-                ("1-4", "PLAYER"),
+                (key("."), "STEP"),
+                (key("1-4"), "PLAYER"),
                 (key("C"), "VIEW"),
                 (key("H"), "GUIDE"),
             ],
@@ -428,7 +445,7 @@ pub fn draw(g: &Village, lens: Lens) -> Hud {
             &[
                 (key("C"), "VIEW"),
                 (key("H"), "GUIDE"),
-                ("F4", "SETTINGS"),
+                (key("F4"), "SETTINGS"),
                 ("ESC", "EXIT"),
             ],
         );

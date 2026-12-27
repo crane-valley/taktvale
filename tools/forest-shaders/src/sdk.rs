@@ -99,6 +99,15 @@ impl Dxc {
     }
 }
 
+pub(super) fn create_shader_dir(path: &Path) -> Result<PathBuf> {
+    fs::create_dir(path)
+        .with_context(|| format!("create fresh output directory {}", path.display()))?;
+    // DXC can fail without diagnostics once a generated filename exceeds MAX_PATH.
+    // Canonicalize the existing directory so both input and output use verbatim paths.
+    path.canonicalize()
+        .context("resolve the DXC output directory")
+}
+
 fn read(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).with_context(|| format!("read the SDK toolchain file {}", path.display()))
 }
@@ -117,4 +126,41 @@ fn companion(executable: &Path, name: &str) -> Result<PathBuf> {
         "The SDK companion {name} must be beside dxc.exe"
     );
     Ok(path)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "requires the Windows SDK x64 DXC"]
+fn dxc_reads_and_writes_beyond_max_path() -> Result<()> {
+    let exe = env::var_os("TAKTVALE_DXC").context("set TAKTVALE_DXC to the SDK compiler")?;
+    let dxc = Dxc::from_sdk(Path::new(&exe))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let root = env::temp_dir().join(format!("taktvale-dxc-{}-{stamp}", std::process::id()));
+    fs::create_dir(&root)?;
+    let result = (|| -> Result<()> {
+        let nested = root.join("a".repeat(130));
+        fs::create_dir(&nested)?;
+        let dir = create_shader_dir(&nested.join("b".repeat(130)))?;
+        let input = dir.join("stage.hlsl");
+        let output = dir.join("settlement_sun_vs.dxil");
+        fs::write(
+            &input,
+            "float4 main(float4 p : POSITION) : SV_Position { return p; }",
+        )?;
+        super::run_dxc(
+            dxc.command()
+                .args(["-T", "vs_6_0", "-E", "main", "-Fo"])
+                .arg(&output)
+                .arg(&input),
+        )?;
+        ensure!(
+            fs::read(output)?.starts_with(b"DXBC"),
+            "Invalid shader container"
+        );
+        Ok(())
+    })();
+    fs::remove_dir_all(&root)?;
+    result
 }

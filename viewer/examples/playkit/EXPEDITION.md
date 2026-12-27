@@ -4,6 +4,14 @@ Extract the complete folder to a writable location on Windows x64. Use a
 Direct3D 12 GPU. Verify the archive against the publisher's digest first.
 The player runs offline. The two executables also support headless checks.
 
+Open settings with **F4**, Xbox **Menu** or DualSense **Options**.
+Use Tab or a shoulder button for Preferences. Choose one of ten menu
+languages, windowed or borderless display, a frame limit and what happens
+when you switch away. Local time pauses by default. A remote host keeps
+running. Choose **DualSense / Steam Input** for PlayStation labels on a
+translated pad. Save with S, Y or Triangle to keep changes on this PC.
+To quit with a controller, confirm Exit twice in Preferences.
+
 ## Watch or play
 
 - **Start.cmd** replays the four recorded seats. Press Space to pause,

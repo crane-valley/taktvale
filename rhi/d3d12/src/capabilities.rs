@@ -203,6 +203,47 @@ fn shader_model_version(model: D3D_SHADER_MODEL) -> Option<String> {
     (model != D3D_SHADER_MODEL_NONE).then(|| format!("{}.{}", model.0 >> 4, model.0 & 0xf))
 }
 
+#[cfg(feature = "stage")]
+pub(crate) fn require_stage_shaders(device: &ID3D12Device) -> anyhow::Result<()> {
+    // Only ask for the model used by the shipped stage pipelines.
+    let result = check(
+        device,
+        D3D12_FEATURE_DATA_SHADER_MODEL {
+            HighestShaderModel: D3D_SHADER_MODEL_6_0,
+        },
+    );
+    stage_support(result.map(|data| data.HighestShaderModel))
+}
+
+#[cfg(feature = "stage")]
+fn stage_support(model: Result<D3D_SHADER_MODEL, HRESULT>) -> anyhow::Result<()> {
+    let model = model.map_err(|code| {
+        anyhow::anyhow!("Cannot verify Shader Model 6.0 for the D3D12 stage ({code:?}). Check Windows and the graphics driver.")
+    })?;
+    anyhow::ensure!(
+        model.0 >= D3D_SHADER_MODEL_6_0.0,
+        "The D3D12 stage requires Shader Model 6.0. The adapter reports {}.",
+        shader_model_version(model)
+            .as_deref()
+            .unwrap_or("no shader support")
+    );
+    Ok(())
+}
+
+#[cfg(all(test, feature = "stage"))]
+#[test]
+fn stage_requires_its_shader_model_even_when_device_creation_succeeded() {
+    stage_support(Ok(D3D_SHADER_MODEL_6_0)).unwrap();
+    stage_support(Ok(D3D_SHADER_MODEL_6_7)).unwrap();
+    let below = stage_support(Ok(D3D_SHADER_MODEL_5_1))
+        .unwrap_err()
+        .to_string();
+    assert!(below.contains("6.0") && below.contains("5.1"));
+    assert!(stage_support(Ok(D3D_SHADER_MODEL_NONE)).is_err());
+    let failed = stage_support(Err(E_INVALIDARG)).unwrap_err().to_string();
+    assert!(failed.contains("Cannot verify") && failed.contains("6.0"));
+}
+
 fn direct_descriptor_indexing(
     shader: Result<(D3D_SHADER_MODEL, D3D_SHADER_MODEL), HRESULT>,
     binding: Result<D3D12_RESOURCE_BINDING_TIER, HRESULT>,

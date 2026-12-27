@@ -2,6 +2,14 @@
 
 Extract the entire folder to a writable location on Windows x64. The player uses Direct3D 12. It contains the builder models and terrain and needs no compiler, editor, account or external asset downloads.
 
+Open settings with **F4**, Xbox **Menu** or DualSense **Options**.
+Use Tab or a shoulder button for Preferences. Choose one of ten menu
+languages, windowed or borderless display, a frame limit and what happens
+when you switch away. Local time pauses by default. A remote host keeps
+running. Choose **DualSense / Steam Input** for PlayStation labels on a
+translated pad. Save with S, Y or Triangle to keep changes on this PC.
+To quit with a controller, confirm Exit twice in Preferences.
+
 | Open | What happens |
 | --- | --- |
 | Start.cmd | Watch four builders follow the brief at dusk. After the last input the demo pauses. You can still turn the camera and switch builders. |

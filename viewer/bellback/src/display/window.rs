@@ -212,31 +212,39 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
         Ok(())
     }
 
+    fn activity(&self) -> taktvale_windows::player::Activity {
+        let visible = self.pacer.available(true)
+            && !self
+                .view
+                .as_ref()
+                .is_some_and(|v| v.window.is_minimized() == Some(true));
+        self.menu.activity(
+            self.active,
+            visible,
+            self.pacer.suspended,
+            Some(self.session.scene.fps),
+        )
+    }
+
     fn state(&self) -> pacing::Playback {
+        let activity = self.activity();
         pacing::Playback {
-            fps: Some(if self.smoke {
-                30
-            } else {
-                self.session.scene.fps
-            }),
+            fps: if self.smoke { Some(30) } else { activity.fps },
             paused: self.link.is_some()
-                || (!self.smoke && (!self.active || self.paused || self.done())),
+                || (!self.smoke && (!activity.simulate || self.paused || self.done())),
         }
     }
 
     fn wake(&self, now: Instant) -> Wake {
-        if self.link.is_some() && (!self.active || (self.smoke && self.frames >= 6)) {
+        if self.smoke && self.link.is_some() && self.frames >= 6 {
             return Wake::Idle;
         }
-        let visible = self.smoke
-            || !self
-                .view
-                .as_ref()
-                .is_some_and(|v| v.window.is_minimized() == Some(true));
-        self.pacer.wake(now, visible, self.state())
+        self.pacer
+            .wake(now, self.smoke || self.activity().present, self.state())
     }
 
     fn release(&mut self) {
+        self.menu.blur();
         self.clock.reset();
         self.keys = Keys::default();
         if let Some(link) = &self.link {
@@ -314,7 +322,8 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
             .with_visible(!self.smoke);
         let window = Arc::new(event.create_window(attr)?);
         if !self.smoke {
-            self.menu.start("emberford.json");
+            self.menu.start("emberford.json", self.link.is_some());
+            self.menu.display(&window);
         }
         let actual = window.inner_size();
         if !self.smoke && actual.width > 0 && actual.height > 0 {
@@ -356,6 +365,22 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
 
     fn handle(&mut self, event: &ActiveEventLoop, message: WindowEvent) -> Result<()> {
         if self.smoke {
+            return Ok(());
+        }
+        if self.active
+            && matches!(
+                message,
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+            )
+            && self.menu.mouse()
+        {
+            self.pacer.invalidate();
+        }
+        if self.active && self.menu.visible() && self.menu.pointer(&message, self.size) {
+            if !self.menu.visible() {
+                self.release();
+            }
+            self.pacer.invalidate();
             return Ok(());
         }
         match message {
@@ -402,15 +427,18 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                 button: MouseButton::Left,
                 ..
             } if self.active => {
-                self.drag = state == ElementState::Pressed;
+                self.drag = self.menu.drag(self.drag, state == ElementState::Pressed);
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::CursorMoved { position, .. } if self.active => {
                 if let Some([x, y]) = self.cursor.replace([position.x, position.y])
                     && self.drag
                 {
+                    let sensitivity = self.menu.sensitivity();
                     let c = &mut self.camera;
-                    c.azimuth = (c.azimuth - (position.x - x) as f32 * 0.24).rem_euclid(360.);
-                    c.elevation = (c.elevation + (position.y - y) as f32 * 0.18).clamp(0., 85.);
+                    c.azimuth =
+                        (c.azimuth - (position.x - x) as f32 * 0.24 * sensitivity).rem_euclid(360.);
+                    c.elevation =
+                        (c.elevation + (position.y - y) as f32 * 0.18 * sensitivity).clamp(0., 85.);
                     if let Some(link) = &self.link {
                         link.orbit(c.azimuth);
                     }
@@ -520,7 +548,10 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
     ) -> Result<()> {
         let view = self.view.as_mut().context("Missing window")?;
         let mut draw = frame(&self.session.scene, t, image);
-        if let Some(mesh) = overlay {
+        let panel = self.menu.visible().then(|| self.menu.overlay(self.size));
+        if let Some(bytes) = &panel {
+            draw.overlay = bytes;
+        } else if let Some(mesh) = overlay {
             draw.overlay = &mesh.data;
         }
         let status = if self.zones || image.batch.vertices == 0 {
@@ -550,30 +581,26 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
         let party = self.link.as_ref().map(Link::status);
         let overland = self.session.scene.expedition
             && self.tape.trip.game().state().stage != taktvale_action::frontier::Stage::Encounter;
-        let overlay = if self.menu.visible() {
-            Some(hud::settings(&self.menu, self.size))
-        } else {
-            (live || party.is_some() || overland).then(|| {
-                hud::draw_bound(
-                    &self.tape,
-                    image.seat,
-                    self.size,
-                    self.paused,
-                    hud::Hints {
-                        visible: self.hints,
-                        keys: self.menu.legend(),
+        let overlay = (!self.menu.visible() && (live || party.is_some() || overland)).then(|| {
+            hud::draw_bound(
+                &self.tape,
+                image.seat,
+                self.size,
+                self.paused,
+                hud::Hints {
+                    visible: self.hints,
+                    keys: self.menu.legend(),
+                },
+                (
+                    match party {
+                        Some(p) => hud::Driver::Party(p),
+                        None if live => hud::Driver::Solo { guide: self.guide },
+                        None => hud::Driver::Replay,
                     },
-                    (
-                        match party {
-                            Some(p) => hud::Driver::Party(p),
-                            None if live => hud::Driver::Solo { guide: self.guide },
-                            None => hud::Driver::Replay,
-                        },
-                        self.camera.azimuth,
-                    ),
-                )
-            })
-        };
+                    self.camera.azimuth,
+                ),
+            )
+        });
         let ended = self.done();
         self.present(t, &image, overlay.as_ref())?;
         if !self.smoke {
@@ -611,28 +638,103 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                 view.window.set_title(&format!(
                     "Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {label}  ·  {}",
                     self.session.scene.seat + 1,
-                    keys.text("G toggle guide   H keys   F4 settings   Esc leave")
+                    keys.text(keys.when_gamepad(
+                        "G toggle guide   H keys   F4 settings   Esc leave",
+                        "G toggle guide   H keys   F4 settings or leave"
+                    ))
                 ));
             } else if live {
                 view.window.set_title(&format!(
                     "Taktvale  /  {title}  ·  {status} {t}  ·  {label}  ·  {}",
-                    keys.text(
-                        "G toggle guide   TAB pause   H keys   F4 settings   Esc save and exit"
-                    )
+                    keys.text(keys.when_gamepad(
+                        "G toggle guide   TAB pause   H keys   F4 settings   Esc save and exit",
+                        "G toggle guide   TAB pause   H keys   F4 settings or exit"
+                    ))
                 ));
             } else {
-                view.window.set_title(&format!("Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   {}",self.last,keys.text("SPACE pause   ← → step   1–9 shots   F3 contacts   F4 settings   V markers   R replay")));
+                let replay = keys.choose(
+                    "SPACE pause   ← → step   1–9 shots   F3 contacts   F4 settings   V markers   R replay",
+                    "SPACE pause   LT+LS/RS step   1-4 shots   F4 settings   V markers   R replay",
+                    "SPACE pause   L2+L3/R3 step   1-4 shots   F4 settings   V markers   R replay",
+                );
+                view.window.set_title(&format!(
+                    "Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   {}",
+                    self.last,
+                    keys.text(replay)
+                ));
             }
         }
         Ok(())
     }
+    fn controls(&mut self, board: bool) -> Result<Option<KeyCode>> {
+        if self.smoke || self.view.is_none() {
+            return Ok(None);
+        }
+        let mut choice = None;
+        if self.active && self.pacer.available(true) {
+            let update = self.menu.poll(Instant::now(), board);
+            if update.clear {
+                self.release();
+            }
+            if update.redraw {
+                self.pacer.invalidate();
+            }
+            for (key, down) in update.keys {
+                if board {
+                    if down {
+                        choice = Some(key)
+                    }
+                } else {
+                    self.input(key, down)?;
+                    // These live transitions clear all holds, including this report.
+                    if down
+                        && self.control.is_some()
+                        && self.link.is_none()
+                        && matches!(key, KeyCode::Tab | KeyCode::KeyG)
+                    {
+                        break;
+                    }
+                }
+            }
+            if !board && (update.look != [0.; 2] || update.zoom != 0.) {
+                let c = &mut self.camera;
+                c.azimuth = (c.azimuth - update.look[0] * 142.).rem_euclid(360.);
+                c.elevation = (c.elevation - update.look[1] * 98.).clamp(0., 85.);
+                c.distance = (c.distance * 0.89_f32.powf(update.zoom)).clamp(1., 40.);
+                if let Some(link) = &self.link {
+                    link.orbit(c.azimuth);
+                }
+                self.pacer.invalidate();
+            }
+        }
+        self.menu.display(&self.view.as_ref().unwrap().window);
+        Ok(choice)
+    }
+
+    fn background_step(&mut self, now: Instant) -> Result<Option<Instant>> {
+        if self.smoke || self.active && self.activity().present || self.state().paused {
+            return Ok(None);
+        }
+        // A minimized window may receive no WM_PAINT at all.
+        let steps = self.clock.turns(now, 60);
+        if steps > 0 {
+            self.advance(steps)?;
+        }
+        Ok(Some(now + std::time::Duration::from_nanos(16_666_667)))
+    }
+
     fn schedule(&mut self, event: &ActiveEventLoop) -> Result<()> {
         if self.view.is_none() || event.exiting() {
             return Ok(());
         }
+        if self.menu.exiting() {
+            event.exit();
+            return Ok(());
+        }
+        let maintenance = self.background_step(Instant::now())?;
         loop {
             let wake = self.wake(Instant::now());
-            event.set_control_flow(match wake {
+            let mut policy = match wake {
                 Wake::Idle => ControlFlow::Wait,
                 Wake::At(due) => ControlFlow::WaitUntil(due),
                 Wake::Draw if self.smoke => {
@@ -647,7 +749,14 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                     self.view.as_ref().unwrap().window.request_redraw();
                     ControlFlow::Wait
                 }
-            });
+            };
+            if let Some(next) = maintenance {
+                policy = Menu::wake_by(policy, next);
+            }
+            if self.active && self.pacer.available(true) {
+                policy = self.menu.deadline(policy)
+            }
+            event.set_control_flow(policy);
             return Ok(());
         }
     }
@@ -695,7 +804,9 @@ impl<S: std::ops::Deref<Target = Session>> ApplicationHandler<Notice> for Player
         }
     }
     fn about_to_wait(&mut self, event: &ActiveEventLoop) {
-        if let Err(e) = self.schedule(event) {
+        if !event.exiting()
+            && let Err(e) = self.controls(false).and_then(|_| self.schedule(event))
+        {
             self.stop(event, e);
         }
     }
@@ -812,6 +923,63 @@ mod tests {
     use super::*;
     use crate::{Book, Scene, Source, Take, Weather, scene};
     #[test]
+    fn background_replay_decouples_the_clock_from_presentation() -> Result<()> {
+        use KeyCode::*;
+        use std::time::Duration;
+        let game = Session::new(
+            Take::expedition(&Source::Sample)?,
+            Scene::read(include_bytes!("../../examples/trail.json"))?,
+            Weather::read("calm")?,
+        )?;
+        let mut reference = game.playback(&game.take)?;
+        for choice in 0..=2 {
+            let mut p = Player::new(&game, game.playback(&game.take)?, None, false)?;
+            for key in [F4, Tab, ArrowDown, ArrowDown] {
+                p.menu.input(key, true);
+            }
+            for _ in 0..choice {
+                p.menu.input(ArrowRight, true);
+            }
+            p.menu.input(F4, true);
+            let run = choice != 0;
+            assert!(!p.active);
+            assert_eq!(p.activity().present, run);
+            assert_eq!(
+                p.state().fps,
+                Some(if choice == 2 {
+                    game.scene.fps.min(15)
+                } else {
+                    game.scene.fps
+                })
+            );
+            let now = Instant::now();
+            for second in 0..=2 {
+                p.pacer.occluded = second == 2;
+                assert_eq!(
+                    p.background_step(now + Duration::from_secs(second))?
+                        .is_some(),
+                    run
+                );
+                assert_eq!(p.activity().present, run && !p.pacer.occluded);
+                let at = p.first + if run { second as u32 * 60 } else { 0 };
+                assert_eq!(p.tape.boundary(), at);
+                reference.seek(&game.take, at)?;
+                assert_eq!(p.tape.trip.save().trace, reference.trip.save().trace);
+            }
+            p.pacer.suspended = true;
+            assert!(p.background_step(now + Duration::from_secs(3))?.is_none());
+            p.pacer.suspended = false;
+            p.pacer.occluded = false;
+            p.active = true;
+            p.release();
+            assert!(p.background_step(now + Duration::from_secs(5))?.is_none());
+            assert_eq!(p.clock.turns(now + Duration::from_secs(5), 60), 0);
+            assert_eq!(p.state().fps, Some(game.scene.fps));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn replay_observers_follow_each_new_tick_once() -> Result<()> {
         let take = Take::expedition(&Source::Sample)?;
         let mut playback = Playback::new(&take)?;
@@ -832,7 +1000,12 @@ mod tests {
     fn player_settings_readback() -> Result<()> {
         use KeyCode::*;
         let mut scene = Scene::read(include_bytes!("../../examples/trail.json"))?;
-        scene.size = [1280, 720];
+        let capture = std::env::var_os("TAKTVALE_SETTINGS_IMAGES");
+        scene.size = if capture.is_some() {
+            [1920, 1080]
+        } else {
+            [1280, 720]
+        };
         let game = Session::new(
             Take::expedition(&Source::Sample)?,
             scene,
@@ -844,22 +1017,37 @@ mod tests {
             assert!(player.menu.input(key, true).is_none());
         }
         let size = game.scene.size;
-        let overlay = hud::settings(&player.menu, size);
+        let overlay = player.menu.overlay(size);
         let image = game.prepare(&player.tape, player.camera, size)?;
         let mut stage = super::super::open(&game, Validation::Debug)?;
         let mut draw = frame(&game.scene, player.tape.boundary(), &image);
         let plain = stage.capture_posed(&draw, layers(&image))?;
-        draw.overlay = &overlay.data;
+        draw.overlay = &overlay;
         let pixels = stage.capture_posed(&draw, layers(&image))?;
-        finish(&mut stage)?;
-        assert!(pixels.iter().zip(plain).filter(|(a, b)| **a != *b).count() > 100_000);
-        if let Some(dir) = std::env::var_os("TAKTVALE_SETTINGS_IMAGES") {
+        assert!(pixels.iter().zip(&plain).filter(|(a, b)| a != b).count() > 100_000);
+        if let Some(dir) = capture {
             super::super::save(
                 &std::path::Path::new(&dir).join("emberford.png"),
                 size,
                 &pixels,
             )?;
+            for language in taktvale_windows::player::Language::ALL {
+                let mut captures = Vec::new();
+                for (page, options) in [("controls", false), ("options", true)] {
+                    player.menu.preview(language, options);
+                    let geometry = player.menu.overlay(size);
+                    let mut draw = frame(&game.scene, player.tape.boundary(), &image);
+                    draw.overlay = &geometry;
+                    let screen = stage.capture_posed(&draw, layers(&image))?;
+                    assert!(screen != plain && screen != pixels);
+                    let file = format!("emberford-{}-{page}.png", language.tag());
+                    super::super::save(&std::path::Path::new(&dir).join(file), size, &screen)?;
+                    captures.push(screen);
+                }
+                assert!(captures[0] != captures[1]);
+            }
         }
+        finish(&mut stage)?;
         assert_eq!(state, player.tape.trip.game().digest());
         Ok(())
     }
@@ -907,6 +1095,68 @@ mod tests {
         assert_eq!(r["end"]["boundary"], 1624);
         assert_eq!(r["manual"]["inputs"], 1);
         assert_eq!(r["manual"]["interactions"]["delivered"], 1);
+        Ok(())
+    }
+
+    #[test]
+    fn both_gamepads_and_the_keyboard_record_the_same_light_attack() -> Result<()> {
+        use taktvale_windows::player::pad::{Family, State};
+        let game = Session {
+            take: Take::load(&Source::Sample)?,
+            scene: Scene::read(scene::DEFAULT.as_bytes())?,
+            book: Book::new()?,
+            weather: Weather::read("calm")?,
+        };
+        let attack = |pad| -> Result<_> {
+            let mut p = Player::new(&game, game.playback(&game.take)?, Some("draw"), false)?;
+            p.take()?;
+            p.active = true;
+            for held in [false, true, true, false] {
+                if let Some(family) = pad {
+                    let frame = match family {
+                        Family::Xbox => State::xinput(if held { 0x200 } else { 0 }, [0; 2], [0; 4]),
+                        Family::DualSense => State::dualsense(&[
+                            1,
+                            128,
+                            128,
+                            128,
+                            128,
+                            8,
+                            u8::from(held) * 2,
+                            0,
+                            0,
+                            0,
+                        ])
+                        .unwrap(),
+                    };
+                    for (key, down) in p
+                        .menu
+                        .process(Some(family), frame, Instant::now(), false)
+                        .keys
+                    {
+                        p.input(key, down)?;
+                    }
+                } else if p.tape.boundary() == 948 && held {
+                    p.input(KeyCode::KeyJ, true)?;
+                } else if !held {
+                    p.input(KeyCode::KeyJ, false)?;
+                }
+                if !p.paused {
+                    p.advance(1)?;
+                }
+            }
+            let save = p.tape.trip.save();
+            assert_eq!(p.tape.boundary(), 951);
+            assert_eq!(
+                save.at(948).unwrap()[0].button,
+                taktvale_action::frontier::Button::Light
+            );
+            Ok(save.trace)
+        };
+        let reference = attack(None)?;
+        for family in [Family::Xbox, Family::DualSense] {
+            assert_eq!(attack(Some(family))?, reference);
+        }
         Ok(())
     }
 

@@ -211,10 +211,11 @@ A matching selection after a lost reply cannot identify the caller.
    independent CLI users on Windows and reproduction on both hosts.
    Repeat affected tasks when the tools or rules change.
 
-6. Play both installed games with [the shared control and sound services](player-services.md).
-   Change a binding, leave the panel and verify the same logical action.
-   Monitor a real device, check silent operation and reopen the saved
-   profile. Keep local settings outside the recorded world.
+6. Play both installed games with [the shared player services](player-services.md).
+   Change a binding and verify the same logical action with a keyboard or
+   controller. Switch language and display mode, verify all focus policies
+   and reopen the saved profile. Exercise reconnects and silent operation
+   on real devices. Keep local settings outside the recorded world.
 
 7. [Connect the two games](online-play.md) across OS and process boundaries.
    Compare direct and relayed cooperative expeditions at a checkpoint

@@ -13,6 +13,9 @@ pub struct Frame<'a> {
     pub mode: Mode,
     pub moving: &'a Mesh,
     pub overlay: &'a [u8],
+    #[cfg(not(fir_creek_standalone))]
+    #[cfg(alder_standalone)]
+    pub(crate) settings: Option<&'a crate::player_services::Menu>,
 }
 
 pub fn distribution(mut times: Vec<u64>) -> Value {

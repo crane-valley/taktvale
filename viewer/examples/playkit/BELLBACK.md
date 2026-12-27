@@ -4,6 +4,14 @@ Unzip the entire Taktvale folder on a Windows x64 PC with a Direct3D 12
 GPU. Use a folder you can write to. This kit includes the round trip,
 compiled shaders, mission and four-seat recording. It works offline.
 
+Open settings with **F4**, Xbox **Menu** or DualSense **Options**.
+Use Tab or a shoulder button for Preferences. Choose one of ten menu
+languages, windowed or borderless display, a frame limit and what happens
+when you switch away. Local time pauses by default. A remote host keeps
+running. Choose **DualSense / Steam Input** for PlayStation labels on a
+translated pad. Save with S, Y or Triangle to keep changes on this PC.
+To quit with a controller, confirm Exit twice in Preferences.
+
 Open the **Cinder Bend** folder for a second expedition with an
 editable four-seat project and an offline route map. Its README
 covers the launchers, mission, cameras and wind.

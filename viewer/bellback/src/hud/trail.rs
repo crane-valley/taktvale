@@ -202,14 +202,7 @@ pub(super) fn draw(
             Driver::Replay => {
                 let x = w - 451.;
                 p.plaque(x, h - 54., 429., 32.);
-                hints.line(
-                    &mut p,
-                    [x + 15., h - 43.],
-                    11.,
-                    400.,
-                    "TAB PLAY / PAUSE   LEFT / RIGHT STEP",
-                    CREAM,
-                );
+                hints.line(&mut p, [x + 15., h - 43.], 11., 400., hints.step(), CREAM);
             }
             Driver::Solo { .. } | Driver::Party(_) => {
                 let x = w - 451.;
@@ -221,6 +214,9 @@ pub(super) fn draw(
                 } else {
                     "H HELP   ESC SAVE"
                 };
+                let info = hints
+                    .keys
+                    .when_gamepad(info, "H HELP    F4 SETTINGS / EXIT");
                 hints.line(&mut p, [x + 15., h - 40.], 10., 400., info, JADE);
             }
         }
