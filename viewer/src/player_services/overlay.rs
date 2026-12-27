@@ -91,6 +91,21 @@ pub(super) struct Canvas {
 }
 
 impl Canvas {
+    pub fn density(&self) -> f32 {
+        self.transform.scale
+    }
+
+    pub fn snap(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let Fit {
+            scale,
+            offset: [u, v],
+        } = self.transform;
+        [
+            ((u + x * scale).round() - u) / scale,
+            ((v + y * scale).round() - v) / scale,
+        ]
+    }
+
     // The stage takes linear RGB. Match the square-law conversion used by
     // the settlement HUD so both clients have the same menu contrast.
     fn quad(&mut self, points: [[f32; 2]; 4], colour: u32, alpha: f32) {
@@ -196,9 +211,22 @@ fn settings_stay_centred_without_stretching() {
         [1280, 800],
         [640, 480],
         [1920, 1080],
+        [3840, 2160],
+        [1366, 768],
     ] {
         let fit = Fit::new([w, h]);
         assert!(fit.offset.iter().all(|&o| o >= -0.001));
+        let c = Canvas {
+            transform: Fit::new([w, h]),
+            vertices: Vec::new(),
+        };
+        let [a, b] = c.snap([467.35, 179.77]);
+        for pixel in [
+            a * c.density() + fit.offset[0],
+            b * c.density() + fit.offset[1],
+        ] {
+            assert!((pixel - pixel.round()).abs() < 0.001);
+        }
         for [x, y] in [[0., 0.], [640., 360.], [1128., 604.], [1280., 720.]] {
             let point = logical(
                 [w, h],

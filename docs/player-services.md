@@ -16,8 +16,11 @@ immediately. **Save** them before exiting to keep them across restarts.
 | Rebind a selected action | Enter or click its key column, then a physical key | A, then a button | Cross, then a button |
 | Save outside an exchange | S | Y | Triangle |
 | Reset all settings for this session | Delete | X | Square |
-| Close or cancel a pending exchange | F4, Esc or right click | Menu | Options |
+| Close, including during a button exchange | F4, Esc or right click | Menu | Options |
 | Quit from Preferences | Confirm Exit twice | A twice | Cross twice |
+
+Closing the panel cancels a pending exchange. B or Circle also closes the
+panel except while choosing a new pad button, when it assigns that button.
 
 Keyboard rebinding swaps physical positions from A through Z, Space, Tab
 or either Shift. Pad rebinding swaps button slots separately, including
@@ -59,6 +62,19 @@ can bypass composition in a borderless window. No exclusive mode is offered.
 Revisit it if a particular driver and display show a repeatable advantage
 in frame times or latency with the same resolution, refresh, sync policy
 and workload. The window tests do not measure scanout or prove a speedup.
+
+Inspect the installed executables with `dumpbin /dependents` on the build
+machine. The Windows [kit builder](../viewer/examples/playkit/main.rs) sets
+`+crt-static`. Neither x64 kit player imports `VCRUNTIME140.dll` directly.
+Ordinary development builds can depend on it. If the shipping binaries
+need the shared [x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170),
+select a version at least as recent as the build tools in Steam's
+[Common Redistributables](https://partner.steamgames.com/doc/features/common_redist).
+Test first launch and an offline restart on a clean Windows installation
+without a developer SDK.
+[XInput 1.4](https://learn.microsoft.com/en-us/windows/win32/xinput/xinput-versions)
+and [XAudio 2.9](https://learn.microsoft.com/en-us/windows/win32/xaudio2/xaudio2-versions)
+are Windows components on both target versions.
 
 ## One controller per local player
 
@@ -214,6 +230,9 @@ cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml player_setting
 
 Point `TAKTVALE_DXC` at the installed x64 Windows SDK compiler. The DXC
 check uses long file paths like those under a nested release target.
+The compiler receives verbatim paths. The MSVC linker can still reject
+a long library path. Use a short [managed build root or Cargo key](artifact-retention.md)
+if linking fails with LNK1104 on an existing dependency at that limit.
 Each filtered command must report one passed test. A zero-test exit
 does not qualify the adapter. The endpoint check queues silence. A real listening test is separate.
 Run the window test on a disposable Windows desktop. It opens a temporary

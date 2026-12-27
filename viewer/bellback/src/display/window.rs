@@ -781,7 +781,9 @@ impl<S: std::ops::Deref<Target = Session>> ApplicationHandler<Notice> for Player
                     if new_row {
                         settings::committed(&mut self.menu, &self.tape, self.session.scene.seat);
                     }
-                    self.pacer.invalidate();
+                    if self.smoke || self.activity().simulate {
+                        self.pacer.invalidate();
+                    }
                 }
                 Err(e) => self.stop(event, e),
             }
@@ -943,7 +945,8 @@ mod tests {
             p.menu.input(F4, true);
             let run = choice != 0;
             assert!(!p.active);
-            assert_eq!(p.activity().present, run);
+            assert!(p.activity().present);
+            assert_eq!(p.activity().simulate, run);
             assert_eq!(
                 p.state().fps,
                 Some(if choice == 2 {
@@ -953,6 +956,16 @@ mod tests {
                 })
             );
             let now = Instant::now();
+            // The first paint and a resize each need one frame while paused.
+            if !run {
+                for second in 0..2 {
+                    let at = now + Duration::from_secs(second);
+                    assert_eq!(p.wake(at), Wake::Draw);
+                    p.pacer.began(at, p.state());
+                    assert_eq!(p.wake(at + Duration::from_secs(1)), Wake::Idle);
+                    p.pacer.invalidate();
+                }
+            }
             for second in 0..=2 {
                 p.pacer.occluded = second == 2;
                 assert_eq!(
@@ -960,7 +973,7 @@ mod tests {
                         .is_some(),
                     run
                 );
-                assert_eq!(p.activity().present, run && !p.pacer.occluded);
+                assert_eq!(p.activity().present, !p.pacer.occluded);
                 let at = p.first + if run { second as u32 * 60 } else { 0 };
                 assert_eq!(p.tape.boundary(), at);
                 reference.seek(&game.take, at)?;

@@ -94,7 +94,11 @@ impl Painter<'_> {
         fallback: &str,
         tint: u32,
     ) {
-        let height = (height * self.scale).round() as u16;
+        // Rasterize for the actual back buffer. One mask pixel maps to one
+        // output pixel unless a row needs to shrink or hits the size bound.
+        let density = self.canvas.density();
+        let wanted = height * self.scale * density;
+        let height = wanted.round().clamp(10., 96.) as u16;
         let mut entries = self.panel.cache.borrow_mut();
         let mut language = self.language;
         let mut label = value;
@@ -124,10 +128,17 @@ impl Painter<'_> {
             language = Language::English;
             label = fallback;
         };
+        let pixel = if (10.0..=96.0).contains(&wanted) {
+            density.recip()
+        } else {
+            wanted / (f32::from(height) * density)
+        };
         let scale = (width / f32::from(mask.width))
             .min(39. / f32::from(mask.height))
-            .min(1.);
-        let top = y - (f32::from(mask.height) * scale / 2.).round();
+            .min(pixel);
+        let [x, top] = self
+            .canvas
+            .snap([x, y - f32::from(mask.height) * scale / 2.]);
         for run in &mask.runs {
             self.canvas.fill(
                 [
@@ -165,6 +176,15 @@ impl Menu {
         }
     }
 
+    fn close_button(&self) -> Button {
+        // East is a binding candidate while listening for a button.
+        if self.capture == Some(Capture::Pad) {
+            Button::Menu
+        } else {
+            Button::East
+        }
+    }
+
     pub(super) fn draw(&self, canvas: &mut Canvas) {
         if !self.open {
             return;
@@ -196,8 +216,10 @@ impl Menu {
                 paint.canvas.fill([x, 109., 284., 3.], MINT, 1.)
             }
         }
-        shortcut(&mut paint, [845., 85., 96.], "Tab", Button::RightBumper);
-        paint.word([945., 85., 174.], 16., Text::Tab, MUTED);
+        if self.capture.is_none() {
+            shortcut(&mut paint, [845., 85., 96.], "Tab", Button::RightBumper);
+            paint.word([945., 85., 174.], 16., Text::Tab, MUTED);
+        }
         if self.options {
             for (i, &item) in OPTIONS.iter().enumerate() {
                 let y = OPTION_TOP + (i as f32 + 0.5) * OPTION_STEP;
@@ -352,9 +374,12 @@ impl Menu {
             ("Enter", Button::South, Text::Change),
             ("Del", Button::West, Text::Reset),
             ("S", Button::North, Text::Save),
-            ("Esc", Button::East, Text::Close),
+            ("Esc", self.close_button(), Text::Close),
         ];
         for (i, (key, b, text)) in commands.iter().enumerate() {
+            if self.capture.is_some() && *key != "Esc" {
+                continue;
+            }
             let x = 166. + i as f32 * 242.;
             shortcut(&mut paint, [x, 578., 74.], key, *b);
             paint.word([x + 79., 578., 155.], 16., *text, TEXT);
@@ -460,6 +485,50 @@ impl Menu {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn the_button_offered_to_close_a_pad_exchange_never_becomes_a_binding() {
+    use super::Slot;
+    use std::time::Instant;
+    use taktvale_windows::player::pad::State;
+    for family in [Family::Xbox, Family::DualSense] {
+        let mut menu = Menu::silent(&[
+            (KeyE, Text::Use, Slot::South),
+            (KeyQ, Text::Eat, Slot::East),
+        ]);
+        let mut press = |mask| {
+            for bits in [0, mask, 0] {
+                menu.process(
+                    Some(family),
+                    State::xinput(bits, [0; 2], [0; 4]),
+                    Instant::now(),
+                    false,
+                );
+            }
+        };
+        for mask in [16, 2, 0x1000] {
+            press(mask);
+        }
+        assert!(menu.capture == Some(Capture::Pad));
+        assert_eq!(menu.close_button(), Button::Menu);
+        assert_eq!(
+            menu.close_button().label(family),
+            if family == Family::Xbox {
+                "Menu"
+            } else {
+                "Options"
+            }
+        );
+        menu.process(
+            Some(family),
+            State::xinput(16, [0; 2], [0; 4]),
+            Instant::now(),
+            false,
+        );
+        assert!(!menu.visible());
+        assert_eq!(menu.profile, super::Profile::default());
     }
 }
 

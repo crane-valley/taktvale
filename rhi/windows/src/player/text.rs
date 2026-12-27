@@ -57,7 +57,7 @@ impl Drop for Surface {
 /// Rasterize a bounded, left-to-right BMP string. None means unsupported
 /// input, unavailable glyphs or a GDI failure. Callers can fall back by row.
 pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
-    if !(10..=64).contains(&height)
+    if !(10..=96).contains(&height)
         || text.is_empty()
         || text.len() > 1024
         || text.chars().any(|c| c.is_control() || c.len_utf16() != 1)
@@ -111,7 +111,7 @@ pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
         let mut size = SIZE::default();
         if !GetTextExtentPoint32W(dc, &units, &mut size).as_bool()
             || !(1..=4092).contains(&size.cx)
-            || !(1..=128).contains(&size.cy)
+            || !(1..=192).contains(&size.cy)
         {
             return None;
         }

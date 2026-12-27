@@ -165,6 +165,8 @@ pub enum Inactive {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Activity {
     pub simulate: bool,
+    /// A visible window can paint an invalidated frame even when local
+    /// time is paused. Only schedule continuous draws while simulating.
     pub present: bool,
     pub fps: Option<u16>,
 }
@@ -181,7 +183,7 @@ impl Inactive {
         let simulate = !suspended && (foreground || self != Self::Pause);
         Activity {
             simulate,
-            present: visible && simulate,
+            present: visible && !suspended,
             fps: if !foreground && self == Self::Reduce {
                 Some(fps.unwrap_or(15).min(15))
             } else {
@@ -256,7 +258,7 @@ mod tests {
                                 a.simulate,
                                 !suspended && (focused && visible || policy != Pause)
                             );
-                            assert_eq!(a.present, a.simulate && visible);
+                            assert_eq!(a.present, !suspended && visible);
                             assert_eq!(
                                 a.fps,
                                 if policy == Reduce && !(focused && visible) {

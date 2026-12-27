@@ -65,7 +65,7 @@ impl Controllers {
         self.slot = None;
         self.scan = None;
         if self.window.is_some() {
-            REPORTS.with(|cell| *cell.borrow_mut() = Reports::default());
+            REPORTS.with(|cell| cell.borrow_mut().pending.clear());
         }
     }
 
@@ -140,12 +140,16 @@ impl Reports {
             return;
         }
         // Keep short button taps, coalesce stick noise and cap the backlog.
-        if self.device.is_none() || state.buttons() != self.state.buttons() {
+        if !self.disconnected && (self.device.is_none() || state.buttons() != self.state.buttons())
+        {
             if self.pending.len() == 32 {
+                // Re-arm from the latest sample only. A stale neutral transition
+                // must not make the next held button look like a new press.
                 self.pending.clear();
                 self.disconnected = true;
+            } else {
+                self.pending.push_back(state);
             }
-            self.pending.push_back(state);
         }
         self.device = Some(id);
         self.last = Some(now);
@@ -390,12 +394,50 @@ mod tests {
     }
 
     #[test]
+    fn overflow_and_reconnect_do_not_replay_a_stale_neutral_report() {
+        let mut r = Reports::default();
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        for _ in 0..17 {
+            r.push(1, rest, now);
+            r.push(1, press, now);
+        }
+        assert_eq!(r.take(now), None);
+        assert_eq!(r.take(now), Some((1, press)));
+        r.remove(1);
+        r.push(2, rest, now);
+        r.push(2, press, now);
+        assert_eq!(r.take(now), None);
+        assert_eq!(r.take(now), Some((2, press)));
+    }
+
+    #[test]
     fn subscription_lives_only_on_the_owning_thread_and_never_replaces_a_gamepad() {
         if registration() != Some(None) {
             return;
         }
-        let first = Controllers::open();
+        let mut first = Controllers::open();
         assert!(first.raw_available());
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        let connected = (Some(Family::DualSense), rest);
+        let send = |s| REPORTS.with(|cell| cell.borrow_mut().push(42, s, now));
+        send(rest);
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        send(rest);
+        send(press);
+        first.reset();
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        send(rest);
+        send(press);
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        assert_eq!(
+            first.sample(now, Input::DualSense),
+            (Some(Family::DualSense), press)
+        );
         let other = Controllers::open();
         assert!(!other.raw_available());
         drop(first);

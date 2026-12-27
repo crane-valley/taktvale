@@ -27,6 +27,16 @@ use winit::{
     window::{Window, WindowId},
 };
 
+#[cfg(alder_standalone)]
+impl Playback {
+    fn for_window(self, activity: taktvale_windows::player::Activity) -> Self {
+        Self {
+            paused: self.paused || !activity.simulate,
+            fps: activity.fps,
+        }
+    }
+}
+
 pub trait Screen<D = DefaultDevice> {
     fn title(&self) -> &'static str;
     fn controls(&mut self) -> &mut Controls;
@@ -177,10 +187,7 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 activity.present,
                 activity.simulate,
                 service,
-                Playback {
-                    fps: activity.fps,
-                    ..state
-                },
+                state.for_window(activity),
             )
         };
         #[cfg(not(alder_standalone))]
@@ -229,25 +236,19 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
         let before = g.playback().filter(|_| !self.smoke && !g.hidden());
         let available = self.pacer.available(self.active);
         #[cfg(alder_standalone)]
-        let (draw, before) = if let Some(state) = before {
-            let a = g.menu().activity(
+        let (draw, paint) = if let Some(state) = before {
+            let activity = g.menu().activity(
                 self.active,
                 self.pacer.available(true),
                 self.pacer.suspended,
                 state.fps,
             );
-            (
-                a.present,
-                Some(Playback {
-                    fps: a.fps,
-                    ..state
-                }),
-            )
+            (activity.present, Some(state.for_window(activity)))
         } else {
             (self.active, before)
         };
         #[cfg(not(alder_standalone))]
-        let draw = self.active;
+        let (draw, paint) = (self.active, before);
         #[cfg(alder_standalone)]
         if matches!(
             action,
@@ -258,6 +259,9 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
         ) {
             if !available {
                 return Ok(());
+            }
+            if matches!(action, WindowEvent::CursorLeft { .. }) {
+                g.controls().cursor = None;
             }
             if matches!(
                 action,
@@ -434,7 +438,7 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
             }
             WindowEvent::RedrawRequested if draw && (!self.smoke || self.frames < 9) => {
                 let now = Instant::now();
-                if let Some(state) = before {
+                if let Some(state) = paint {
                     if self.pacer.wake(now, draw, state) != Wake::Draw {
                         return Ok(());
                     }
@@ -483,6 +487,8 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 }
                 g.update(if self.smoke {
                     Duration::from_millis(100)
+                } else if paint.is_some_and(|s| s.paused) {
+                    Duration::ZERO
                 } else {
                     elapsed
                 })?;
@@ -568,7 +574,7 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
             Ok((window, gpu)) => {
                 self.game.display_changed(&window);
                 #[cfg(alder_standalone)]
-                if !self.smoke {
+                if !self.smoke && !self.game.hidden() {
                     self.active = window.has_focus();
                     self.game.menu().display(&window);
                 }
@@ -613,6 +619,30 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
             event.exit();
         }
     }
+}
+
+#[cfg(alder_standalone)]
+#[test]
+fn an_inactive_window_can_repaint_without_advancing_the_recording() {
+    use taktvale_windows::player::Inactive;
+    let mut p = Pacer::default();
+    let state = Playback {
+        fps: Some(60),
+        paused: false,
+    };
+    let a = Inactive::Pause.activity(false, true, false, state.fps);
+    let paint = state.for_window(a);
+    let now = Instant::now();
+    assert!(paint.paused);
+    assert_eq!(p.wake(now, a.present, paint), Wake::Draw);
+    p.began(now, paint);
+    let later = now + Duration::from_secs(1);
+    assert_eq!(p.wake(later, a.present, paint), Wake::Idle);
+    p.invalidate();
+    assert_eq!(p.wake(later, a.present, paint), Wake::Draw);
+    let again = Inactive::Pause.activity(true, true, false, state.fps);
+    assert!(!state.for_window(again).paused);
+    assert!(paint.for_window(again).paused);
 }
 
 #[cfg(not(fir_creek_standalone))]

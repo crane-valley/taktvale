@@ -203,6 +203,12 @@ impl Menu {
             }
         );
         assert!(selected.pad.last_pad);
+        // Leave at least half the 32 MiB upload slot for the scene and effects.
+        let size = selected.overlay([3840, 2160]).len();
+        assert!(
+            size < 16 << 20,
+            "{language:?} options={options} bytes={size}"
+        );
         *self = selected;
     }
 }

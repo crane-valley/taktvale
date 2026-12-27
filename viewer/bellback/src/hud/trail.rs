@@ -210,13 +210,15 @@ pub(super) fn draw(
                 let controls = format!("WASD MOVE  E USE  Q EAT  {}", driver.handoff());
                 hints.line(&mut p, [x + 15., h - 61.], 10., 400., &controls, CREAM);
                 let info = if matches!(driver, Driver::Solo { .. }) {
-                    "TAB PAUSE   H HELP   ESC SAVE"
+                    hints.keys.when_gamepad(
+                        "TAB PAUSE   H HELP   ESC SAVE",
+                        "TAB PAUSE   H HELP   F4 EXIT",
+                    )
                 } else {
-                    "H HELP   ESC SAVE"
+                    hints
+                        .keys
+                        .when_gamepad("H HELP   ESC SAVE", "H HELP   F4 SETTINGS / EXIT")
                 };
-                let info = hints
-                    .keys
-                    .when_gamepad(info, "H HELP    F4 SETTINGS / EXIT");
                 hints.line(&mut p, [x + 15., h - 40.], 10., 400., info, JADE);
             }
         }
