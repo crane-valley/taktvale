@@ -103,6 +103,12 @@ window and independent rebuilds before changing the default kit.
 4. **Stream a real route.** Replay the same demand with ordinary asynchronous reads, uncompressed and compressed ranges, CPU and supported GPU decoding and DirectStorage. Measure validated data ready for use, transfer and residency, tail latency, camera motion and image differences. Inject late, cancelled and corrupt reads. Check deterministic activation and recovery.
 5. **Decide by target.** Retain a portable path. Publish the comparison and a rollback procedure for each changed default. Admit new binary history versions separately from asset formats. Re-run the [agent trials](#coding-agent-acceptance) for differential edits, failure diagnosis and old replay reproduction.
 
+### Procedural surface materials
+
+- The [engine cook library](procedural-materials.md#measured-comparison) generates repeatable tiles without a graphics device. An opt-in Fir Creek ground recipe passed seam and archive checks. Windows and Linux produced identical packs. Four rendered comparisons showed a lighter foreground, so scans remain the default.
+- Before widening adoption, test an independently authored second material family and another project's encoder. Measure build cost, visual repetition, lighting response and motion at mip transitions. Retain scans until art review supports a change.
+- Add recipe import and incremental cache reuse only with versioned inputs, invalidation tests and rollback to the previous product. Track GPU generation separately if measured cook cost warrants it.
+
 ## Large world migration
 
 Start with the [code audit](world-audit.md). Apply the

@@ -353,7 +353,7 @@
   {
     "id": "generated:fir-creek.tvf",
     "inputs": ["viewer/examples/forest_pack/"],
-    "needs": ["crate:viewer", "crate:viewer/mesh-codec"],
+    "needs": ["crate:viewer", "crate:viewer/mesh-codec", "crate:materials/procedural"],
     "external": ["source art or TVF"]
   },
   {

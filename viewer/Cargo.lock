@@ -1569,6 +1569,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktvale-procedural"
+version = "0.1.0"
+
+[[package]]
 name = "taktvale-room"
 version = "0.1.0"
 dependencies = [
@@ -1593,6 +1597,7 @@ dependencies = [
  "taktvale-d3d12",
  "taktvale-history",
  "taktvale-mesh-codec",
+ "taktvale-procedural",
  "taktvale-room",
  "taktvale-windows",
  "wgpu",

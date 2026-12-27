@@ -90,6 +90,16 @@ fn recipe_fixture<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Invent
 }
 
 #[test]
+fn generated_materials_are_an_offline_pack_input() -> Result<()> {
+    let graph = recipe_fixture([])?;
+    let affected = graph.dependents(&Names::from(["crate:materials/procedural".into()]));
+    assert!(affected.contains("generated:fir-creek.tvf"));
+    assert!(affected.contains("generated:fir-creek.tvfc"));
+    assert!(!affected.contains("crate:viewer/fir-creek"));
+    Ok(())
+}
+
+#[test]
 fn resolving_example_dependencies_only_adds_their_manifests() -> Result<()> {
     let mut graph = Inventory::default();
     let manifests = ["action/Cargo.toml", "physics/compound/Cargo.toml"];

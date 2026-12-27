@@ -54,6 +54,10 @@ A failed cook may leave an incomplete file. Only use a pack after
 After the full check, [start Fir Creek](fir-creek.md) with the resulting
 file. The player opens a local file and never invokes the packer.
 
+For an optional [procedural surface comparison](procedural-materials.md#fir-creek-comparison),
+use `recook-trail PACK NEW_PACK SEED` or append `--procedural-trail SEED`
+to either source cook command. The default still uses the scanned ground.
+
 ## What the packer builds
 
 - Read static glTF 2.0 mesh primitives from the pinned buffers in metres.
