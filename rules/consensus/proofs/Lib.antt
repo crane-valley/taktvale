@@ -7,6 +7,18 @@ mod History
 mod Agreement
 mod Prefix
 mod Recovery
+mod Quorums
+mod Membership
+mod Reconfigure
+mod Reachable
+
+from Rattle.consensus.crate.proofs.Quorums use intersect
+from Rattle.consensus.crate.proofs.Reachable use realize
+from Rattle.consensus.crate.proofs.Membership use decide, provenance
+from Rattle.consensus.crate.proofs.Reconfigure use reconfigure
+from Rattle.consensus.crate.needs use quorum-returns-clause-intersection-goal,
+    quorum-returns-clause-unique-goal, quorum-returns-clause-reconfiguration-goal,
+    quorum-returns-clause-realizable-goal, quorum-returns-clause-provenance-goal
 
 from Rattle.consensus.crate.proofs.Recovery use recover
 from Rattle.consensus.crate.proofs.Agreement use agree, preserve, valid
@@ -29,3 +41,18 @@ highest-returns-clause-prefixes _ = prefixes
 
 pub highest-returns-clause-recovery {𝓁} : highest-returns-clause-recovery-goal {𝓁}
 highest-returns-clause-recovery _ = recover
+
+pub quorum-returns-clause-intersection {𝓁} : quorum-returns-clause-intersection-goal {𝓁}
+quorum-returns-clause-intersection _ = intersect
+
+pub quorum-returns-clause-unique {𝓁} : quorum-returns-clause-unique-goal {𝓁}
+quorum-returns-clause-unique _ = decide
+
+pub quorum-returns-clause-provenance {𝓁} : quorum-returns-clause-provenance-goal {𝓁}
+quorum-returns-clause-provenance _ = provenance
+
+pub quorum-returns-clause-reconfiguration {𝓁} : quorum-returns-clause-reconfiguration-goal {𝓁}
+quorum-returns-clause-reconfiguration _ = reconfigure
+
+pub quorum-returns-clause-realizable {𝓁} : quorum-returns-clause-realizable-goal {𝓁}
+quorum-returns-clause-realizable _ = realize

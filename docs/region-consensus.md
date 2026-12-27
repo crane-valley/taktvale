@@ -12,6 +12,8 @@ The two groups make independent decisions. The Rust implementations have
 separate tests against the model. The proof introduces no runtime dependency,
 protocol change or migration of stored votes.
 
+See [changing voters](#changing-voters) for the separate dynamic pool model.
+
 ## Contract
 
 Fix the group, enrollment and parent of a decision. The value is the
@@ -108,6 +110,64 @@ The mapping is a review and test obligation. Rattle does not verify the
 Rust source, persistence and flush behavior, network authentication,
 the learner's validation code or deterministic game replay.
 
+## Changing voters
+
+The [pool](region-membership.md) runs one election per learned parent.
+A position can hold gameplay, a new owner or an edit to the voter set.
+The value includes the entire edit. Each later position uses the
+electorate obtained by replaying the earlier values. The argument works
+for any deterministic update function, including a change that leaves
+the voters untouched. It requires one common initial configuration.
+There is no assumed intersection **between** configurations.
+
+The postconditions on [`quorum`](../rules/consensus/src/lib.rt) cover
+arbitrary finite widths and log lengths. The concrete type for values is
+again `List ℕ`. These claims extend the crash and faithful learning
+assumptions above. Each identity has one legal history for a particular
+parent. Each ballot has one issued value. Reports in a prepare majority
+have an actual maximum, and a positive maximum forces adoption.
+When the maximum is zero, the proposer uses that ballot's request.
+Application rules, including who may propose an edit, are checked in Rust.
+
+1. [Quorums](../rules/consensus/proofs/Quorums.antt) uses one indicator
+   per identity to represent voters and replies. Each reply must
+   fit inside the corresponding voter weight. Induction over the width
+   finds a shared identity or bounds the combined count by the size of
+   the electorate. Two strict majorities contradict the latter bound.
+   This also covers nonnegative integer weights. The runtime counts
+   each distinct active identity once.
+2. [Membership](../rules/consensus/proofs/Membership.antt) intersects
+   the prepare set with a prior decision. The shared voter's durable
+   report bounds that earlier ballot. The maximum report comes from a
+   current voter, reflects a real acceptance when positive, and is
+   strictly below the new ballot. Induction along these reports proves
+   one value for every pair of decisions at the same parent. A second
+   descent traces every chosen value back to a positive ballot whose
+   prepare quorum reported no prior votes. The chosen value equals
+   that ballot's request, even after several rounds of recovery.
+3. [Reconfigure](../rules/consensus/proofs/Reconfigure.antt) lets each
+   learner count its witnesses against its **own** reconstructed voter
+   set. At count zero both start from the seed. Matching earlier values
+   identify one voting instance. The induction hypothesis equates the
+   two electorates, so the one-position result equates the chosen
+   values. Applying the update yields matching next electorates as well.
+   The result covers every count through the shorter log, including
+   the voter set immediately after the last common entry.
+4. [Reachable](../rules/consensus/proofs/Reachable.antt) constructs a
+   learning witness for every command sequence with a nonempty electorate
+   before each decision. Current voters prepare and accept and everyone
+   else is silent. This demonstrates that the premises admit repeated
+   reconfiguration. It is an existence proof with no progress bound.
+
+Rust rejects duplicate, unordered and ineligible witness IDs before
+counting a certificate. On restart or catch-up it verifies the chain
+before granting a vote at the new head. The model shares one history
+per identity at matching prefixes, even after process loss. It assumes
+a faithful link from a learned decision to the actual votes. A damaged
+or rolled-back disk, a forged witness list, two copies of an identity,
+or a speculative proposal beyond a still undecided parent falls outside
+that link. The proof covers neither cryptography nor Rust I/O.
+
 ## Reproduce
 
 Run in the [pinned Linux environment](development.md#verification-commands).
@@ -150,7 +210,19 @@ test I/O. The runner tests framing and comparison separately from the
 voting proof. Truncated cases, unknown tags, members outside the group
 and malformed absence markers must fail.
 
-Seven negative controls edit the isolated build inputs. Each must fail
+The separate pool corpus (`pool.in`, `pool.rust`, `pool.rattle`)
+keeps the original cases intact. Tag 3 compares all 1,039 valid threshold
+pairs for electorates of size 0 through 31, 254 and 255. Tag 4 exercises
+all 31 × 31 ordered server IDs with eight pairs of positive rounds
+including equal values, the 32-bit boundary and the last two 64-bit
+values. The 7,688 comparisons check promise ordering, equality and the
+source of the highest prior ballot. The mathematical rank is
+`32 × round + id`. The comparator never evaluates that product in
+machine arithmetic. The runner checks both input fingerprints, the
+exact output lengths and every output byte. Invalid group sizes in live
+configurations and duplicate witnesses have separate Rust tests.
+
+Fourteen negative controls edit the isolated build inputs. Each must fail
 at its expected proof or contract, and the runner restores the input
 before checking the next case.
 
@@ -163,6 +235,13 @@ before checking the next case.
 | Disconnect the learned entry from its vote | Prefix agreement loses an equality |
 | Return the smaller prior ballot | The executable selection violates the maximum rule |
 | Reverse the member tie-break | The executable ballot order disagrees with its rank |
+| Let a half count as a majority | Two disjoint sets can cover the electorate |
+| Allow replies outside the current voters | The count bound no longer follows |
+| Drop the pool adoption rule | A higher ballot can change a prior choice |
+| Disconnect a pool value from an empty round's request | A recovered choice loses its origin |
+| Count the second learner's votes against the seed | The inductive step cannot identify the two electorates |
+| Reverse the pool member tie-break | The result disagrees with the 32-wide ballot rank |
+| Count ties in executable quorum code | The strict threshold contract fails |
 
 Run the implementation checks separately. The game tests also cover
 same-ballot conflicts, replays, exhaustion and 1,680 interleavings of
@@ -176,7 +255,8 @@ cargo test --locked --manifest-path action/Cargo.toml --features region-tls --li
 ```
 
 To compare another host, set `TAKTVALE_CONSENSUS_EVIDENCE` to a new,
-empty directory before running the game test. Compare both files
-against the Linux evidence byte for byte. These are finite checks of
+empty directory before running the game test. Compare `ballots.in`,
+`ballots.rust`, `pool.in` and `pool.rust` against the Linux evidence byte
+for byte. These are finite checks of
 production predicates and a recovery path. Physical LAN behavior and
 power-loss durability still require separate trials.

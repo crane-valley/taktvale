@@ -66,7 +66,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/viewer.sh WORKER` | [Play, edit and replay](viewer.md) on WSLg or Linux with X11 and Vulkan |
 | `tools/check.sh accept WORKER` | [Fixed-seed comparisons and timing](viewer.md#latency) on an idle machine |
 | `tools/check.sh combat` | [Stationary combat](combat.md), Rust replay comparison and two proof regressions |
-| `tools/check.sh consensus` | [Regional agreement](region-consensus.md), 361 Rust ballot pairs and seven proof regressions |
+| `tools/check.sh consensus` | [Fixed and changing voters](region-consensus.md), 8,049 ballot pairs, 1,039 thresholds and 14 proof regressions |
 | `tools/check.sh all` | All ten executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.

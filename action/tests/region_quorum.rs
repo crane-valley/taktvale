@@ -18,6 +18,9 @@ use taktvale_action::{
     space3::{METRE, Position, WorldAnchor, WorldTick},
 };
 
+#[cfg(feature = "region-tls")]
+#[path = "region_quorum/membership.rs"]
+mod membership;
 #[path = "../src/frontier/world/handoff/quorum/tests/ports.rs"]
 mod ports;
 #[path = "region_quorum/routing.rs"]

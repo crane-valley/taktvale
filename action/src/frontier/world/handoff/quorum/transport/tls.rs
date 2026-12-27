@@ -2,6 +2,7 @@
 //! separate application protocols for voting and input.
 mod authorization;
 pub(super) mod distribution;
+pub(super) mod membership;
 use super::{
     super::certificates::{Public, bytes},
     voters::Epoch,

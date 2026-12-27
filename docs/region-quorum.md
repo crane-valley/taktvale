@@ -8,6 +8,9 @@ confirmed. Any surviving pair can finish an interrupted decision.
 To restart failed voters and follow the owner from one client, use
 [supervised servers](region-client.md) after the bootstrap step below.
 
+To add and retire voters during play, create a separate
+[dynamic pool](region-membership.md).
+
 Use [mutual TLS](region-transport.md) for authenticated and encrypted
 voter and input traffic. All listeners bind only IPv4 loopback.
 The commands below use the original plaintext mode. Only run them
@@ -214,9 +217,9 @@ A write or readback error disables the voter until restart. Each directory
 has an exclusive lock and one checksummed image published by the existing
 [local file protocol](../action/src/publication.rs). Never clone, roll back
 or bootstrap a missing voter under a used identity. An older voter image
-can forget a promise and violate safety. Quarantine a lost disk. Membership
-changes, disk replacement, snapshot compaction, power-loss durability and
-long-running service recovery need a separate protocol. Keep the original
+can forget a promise and violate safety. Quarantine a lost disk. Use a new pool
+for membership changes. Disk replacement, snapshot compaction, power-loss
+durability and long-running service recovery need a separate protocol. Keep the original
 [local transfer commands](expedition-handoff.md) and their files separate.
 
 ## Decision and limits

@@ -38,3 +38,30 @@ pub fn highest(x: Ballot, y: Ballot) -> Ballot
 {
     if newer(x, y) { x } else { y }
 }
+
+#[total]
+pub fn outranks(x: Ballot, y: Ballot) -> bool
+    requires { x.1 ≤ 31 × y.1 ≤ 31 }
+    ensures order {
+        (result ≡ true → specs.pool-rank y < specs.pool-rank x) ×
+        (result ≡ false → specs.pool-rank x ≤ specs.pool-rank y)
+    }
+{
+    x.0 > y.0 || (x.0 == y.0 && y.1 < x.1)
+}
+
+#[total]
+pub fn quorum(eligible: u8, replies: u8) -> bool
+    requires { replies ≤ eligible }
+    ensures majority {
+        (result ≡ true → eligible < replies + replies) ×
+        (result ≡ false → replies + replies ≤ eligible)
+    }
+    ensures intersection { specs.Intersection }
+    ensures unique { specs.Unique (List ℕ) }
+    ensures provenance { specs.Provenance (List ℕ) }
+    ensures reconfiguration { specs.Reconfiguration (List ℕ) }
+    ensures realizable { specs.Realizable (List ℕ) }
+{
+    replies > eligible - replies
+}

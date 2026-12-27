@@ -23,8 +23,8 @@ use std::{
 pub(super) const PAGE: usize = 32;
 const WORKERS: usize = 4;
 const PROBE: Duration = Duration::from_millis(200);
-const CONNECT: Duration = Duration::from_millis(750);
-const RPC: Duration = Duration::from_secs(20);
+pub(super) const CONNECT: Duration = Duration::from_millis(750);
+pub(super) const RPC: Duration = Duration::from_secs(20);
 const REQUEST: usize = 2048;
 const RESPONSE: usize = 4 << 20;
 

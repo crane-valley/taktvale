@@ -275,6 +275,41 @@ pub fn controls(
         let source = fs::read_to_string(&path)?;
         for (case, before, after, proof, diagnostic) in [
             (
+                "pool-half",
+                "size voters w < size replies w + size replies w",
+                "size voters w ≤ size replies w + size replies w",
+                "Quorums",
+                "inl fits ↦ absurd omega",
+            ),
+            (
+                "pool-outsider",
+                "replies i ≤ voters i",
+                "replies i ≤ replies i",
+                "Quorums",
+                "account w voters p q left right",
+            ),
+            (
+                "pool-free-adoption",
+                "entry n ≡ entry (reports best)",
+                "entry n ≡ entry n",
+                "Membership",
+                "proposal.8 pos ∙ inherit",
+            ),
+            (
+                "pool-free-request",
+                "entry n ≡ request n",
+                "entry n ≡ entry n",
+                "Membership",
+                "proposal.9 none",
+            ),
+            (
+                "pool-wrong-roster",
+                "Decision w (roster change seed r i) log a2",
+                "Decision w seed log a2",
+                "Reconfigure",
+                "sym before.1",
+            ),
+            (
                 "duplicate-voter",
                 "second ab = b",
                 "second ab = a",
@@ -373,6 +408,24 @@ const FRAMES: &str = "formats/room_v1/frames/src/lib.rt";
 const CODEC: &str = "formats/room_v1/codec/src/lib.rt";
 const SWEEP: &str = "space2/sweep/src/lib.rt";
 const EDITS: &[Edit] = &[
+    (
+        BALLOTS,
+        "pool-order",
+        "rules/consensus/src/lib.rt",
+        "y.1 < x.1",
+        "y.1 > x.1",
+        "outranks",
+        "order",
+    ),
+    (
+        BALLOTS,
+        "pool-threshold",
+        "rules/consensus/src/lib.rt",
+        "replies > eligible - replies",
+        "replies >= eligible - replies",
+        "quorum",
+        "majority",
+    ),
     (
         BALLOTS,
         "ballot-adoption",

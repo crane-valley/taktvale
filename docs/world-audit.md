@@ -58,7 +58,11 @@ Regional voters resume from their last verified page after a second cut.
 [Regional agreement](region-consensus.md) proves that the fixed-group
 voting model preserves decisions and the common prefix of learned logs.
 The storage and network implementations still need separate verification.
-Changes to the voter set and operation across separate machines remain open.
+A separate [dynamic pool](region-membership.md) adds and retires game
+servers without changing the world clock. [Reconfiguration](region-consensus.md#changing-voters)
+covers majority intersection and agreement on learned values and derived
+voter sets. Changing the trust managers and running across machines
+remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five
 residents, loads and collision support on a separate cell grid. Two

@@ -219,12 +219,87 @@ fn ballot_reference() {
         }
     }
     input.push(0);
+    let (additional, decisions) = membership_reference();
     if let Some(dir) = std::env::var_os("TAKTVALE_CONSENSUS_EVIDENCE") {
-        for (name, bytes) in [("ballots.in", input), ("ballots.rust", output)] {
+        for (name, bytes) in [
+            ("ballots.in", input),
+            ("ballots.rust", output),
+            ("pool.in", additional),
+            ("pool.rust", decisions),
+        ] {
             std::fs::File::create_new(Path::new(&dir).join(name))
                 .unwrap()
                 .write_all(&bytes)
                 .unwrap();
         }
     }
+}
+
+// Exercise all pre-enrolled server numbers, including ties in the round
+// and the final representable ballot. Keep the legacy corpus independent.
+fn membership_reference() -> (Vec<u8>, Vec<u8>) {
+    let mut input = Vec::new();
+    let mut output = Vec::new();
+    for eligible in (0..=31u8).chain([254, 255]) {
+        for replies in 0..=eligible {
+            input.extend([3, eligible, replies]);
+            let result = majority(usize::from(eligible), usize::from(replies));
+            assert_eq!(result, u16::from(replies) * 2 > u16::from(eligible));
+            output.push(u8::from(result));
+        }
+    }
+    let big = 1u64 << 32;
+    for (left, right) in [
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (big - 1, big),
+        (big, big - 1),
+        (u64::MAX - 1, u64::MAX),
+        (u64::MAX, u64::MAX - 1),
+        (u64::MAX, u64::MAX),
+    ] {
+        for i in 1u8..=31 {
+            for j in 1u8..=31 {
+                input.extend([4, i, j]);
+                input.extend(left.to_le_bytes());
+                input.extend(right.to_le_bytes());
+                let x = Ballot {
+                    number: left,
+                    member: i,
+                };
+                let y = Ballot {
+                    number: right,
+                    member: j,
+                };
+                let mut round = Round::<u8, u8> {
+                    promised: Some(x),
+                    accepted: None,
+                };
+                let matches = round
+                    .needs_vote(&Vote {
+                        ballot: y,
+                        entry: 1,
+                    })
+                    .is_ok();
+                let raised = round.promise(y).unwrap();
+                let report = |ballot| Round {
+                    promised: Some(ballot),
+                    accepted: Some(Vote {
+                        ballot,
+                        entry: ballot,
+                    }),
+                };
+                let recovered = Round::highest([report(x), report(y)]).unwrap().unwrap();
+                assert_eq!(recovered, x.max(y));
+                output.extend([
+                    u8::from(raised),
+                    u8::from(matches),
+                    if recovered == y { 2 } else { 1 },
+                ]);
+            }
+        }
+    }
+    input.push(0);
+    (input, output)
 }
