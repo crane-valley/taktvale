@@ -62,6 +62,10 @@ The [binary cook](runtime-data.md) produces a portable common product and option
 
 Separate cold metadata, frequently accessed simulation fields and bulk payloads. Make invariant checks explicit at import, publication and load. The tick consumes already validated records. It does not resolve paths, traverse an asset graph or wait on presentation work. A storage completion makes bytes available. Only an agreed simulation boundary can activate new gameplay data. Preserve existing history encodings until a separately versioned path passes the [migration gates](roadmap.md#runtime-data-and-binary-cooking).
 
+### Procedural materials
+
+An offline [material generator](procedural-materials.md) takes an ordered recipe, seed and tile size. The engine owns periodic fields, bounded work and the derivation of colour, normals and surface properties. Projects own recipes, compression, artistic approval and the choice between generated and imported surfaces. Keep generator inputs in the cook dependency graph and identify the shipped material by its final bytes. Changing a surface invalidates dependent client products without introducing a simulation input or requiring a generator on the target.
+
 ### Shared schemas and serialization
 
 Use one reviewed description of each logical record. Give each field a stable

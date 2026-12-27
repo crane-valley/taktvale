@@ -160,6 +160,34 @@ impl Index {
 impl Pack {
     /// Offline conversion. Publish a new verified pack without recompressing any mesh.
     pub fn reindex(&self, target: &Path) -> Result<serde_json::Value> {
+        self.publish_index(target, None)
+    }
+
+    /// Offline recook of one opaque surface, preserving all other payloads and offsets.
+    pub fn replace_surface(
+        mut self,
+        name: &str,
+        bytes: &[u8],
+        target: &Path,
+    ) -> Result<serde_json::Value> {
+        let surface = self.index.materials.get(name).context("Missing surface")?;
+        ensure!(
+            !surface.cutout && surface.region.length == bytes.len() as u64,
+            "Incompatible surface"
+        );
+        // The output verification covers every range except the discarded input.
+        self.read(&surface.region)?;
+        let start = surface.region.start;
+        self.index.materials.get_mut(name).unwrap().region.digest =
+            format!("{:x}", Sha256::digest(bytes));
+        self.publish_index(target, Some((start, bytes)))
+    }
+
+    fn publish_index(
+        &self,
+        target: &Path,
+        replacement: Option<(u64, &[u8])>,
+    ) -> Result<serde_json::Value> {
         let index = self.index.binary(self.payload_bytes)?;
         let size = index.len() as u64;
         ensure!(
@@ -177,6 +205,11 @@ impl Pack {
                 reader.seek(SeekFrom::Start(0))?;
                 let copied = std::io::copy(&mut (&mut *reader).take(self.payload_bytes), file)?;
                 ensure!(copied == self.payload_bytes, "Short source pack");
+                if let Some((start, bytes)) = replacement {
+                    file.seek(SeekFrom::Start(start))?;
+                    file.write_all(bytes)?;
+                    file.seek(SeekFrom::Start(self.payload_bytes))?;
+                }
                 file.write_all(&index)?;
                 file.write_all(&(size as u32).to_le_bytes())?;
                 file.write_all(&digest)?;

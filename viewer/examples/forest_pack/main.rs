@@ -9,6 +9,7 @@ mod library;
 mod material;
 mod mesh;
 mod needles;
+mod procedural;
 mod sources;
 #[path = "../../src/vector.rs"]
 pub mod vector;
@@ -33,11 +34,20 @@ fn main() -> Result<()> {
         [op, source, target] if op == "reindex" => {
             archive::Pack::open(Path::new(source))?.reindex(Path::new(target))?
         }
+        [op, source, target, seed] if op == "recook-trail" => {
+            procedural::recook(Path::new(source), Path::new(target), seed.parse()?)?
+        }
         [op, source, target] if op == "compress" => {
             write::compress(Path::new(source), Path::new(target))?
         }
         [op, folder, target, options @ ..] if matches!(op.as_str(), "cook" | "cook-compressed") => {
             let src = sources::Sources::new(Path::new(folder))?;
+            let (options, seed) = match options {
+                [rest @ .., flag, seed] if flag == "--procedural-trail" => {
+                    (rest, Some(seed.parse()?))
+                }
+                _ => (options, None),
+            };
             let crowns = distant::Crowns::parse(options)?;
             let path = Path::new(target);
             let mut out = if op == "cook-compressed" {
@@ -46,12 +56,12 @@ fn main() -> Result<()> {
                 write::Writer::start(path)?
             };
             environment::bake(&src, &mut out)?;
-            material::terrain(&src, &mut out)?;
+            material::terrain(&src, &mut out, seed)?;
             library::bake(&src, &mut out, crowns)?;
             out.finish(path)?.summary()
         }
         _ => bail!(
-            "Expected list | fetch CACHE | verify CACHE | cook|cook-compressed CACHE NEW_PACK [sheets|bands|outline|branches] | compress PACK NEW_PACK | reindex PACK NEW_PACK | check PACK"
+            "Expected list | fetch CACHE | verify CACHE | cook|cook-compressed CACHE NEW_PACK [sheets|bands|outline|branches] [--procedural-trail SEED] | recook-trail PACK NEW_PACK SEED | compress PACK NEW_PACK | reindex PACK NEW_PACK | check PACK"
         ),
     };
     println!("{result}");

@@ -92,6 +92,7 @@ impl Policy {
 // Keep source-sharing roots in the existing Linux job. Use the action
 // target for common dependencies, even when a change needs only one test.
 const SUITES: &[(&str, &[&str])] = &[
+    ("materials/procedural", &[]),
     ("rhi/windows", &[]),
     (
         "action/settlement",
@@ -173,6 +174,10 @@ mod tests {
         };
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
         assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
+        assert_eq!(
+            suites("materials/procedural/src/lib.rs\0"),
+            ["materials/procedural"]
+        );
         assert_eq!(suites("action/src/space3/units.rs\0").len(), 5);
         for path in [
             "action/build.rs",

@@ -13,6 +13,7 @@ const ROOTS: &[&str] = &[
     "formats/encounter",
     "formats/encounter-index",
     "formats/expedition",
+    "materials/procedural",
     "physics/compound",
     "rhi/d3d12",
     "rhi/windows",
