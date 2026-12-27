@@ -223,6 +223,8 @@ impl Menu {
     pub(crate) fn preview(&mut self, language: Language, options: bool) {
         assert!(!self.live);
         let mut selected = Menu::silent(self.actions);
+        selected.reader = std::mem::take(&mut self.reader);
+        selected.reader.close();
         for key in [F4, Tab] {
             selected.input(key, true);
         }
@@ -472,4 +474,164 @@ fn a_paused_window_keeps_polling_after_its_menu_resets_input() {
         assert!(first <= Instant::now());
         m.blur();
     }
+}
+
+fn notes() -> Menu {
+    use crate::game_text::{Gender, Message as M};
+    Menu::silent(SAMPLE).with_dialogue(
+        M::Tale,
+        &[
+            (
+                M::VoiceOne,
+                M::Telling {
+                    actor: Gender::Female,
+                    count: 22,
+                },
+            ),
+            (M::VoiceTwo, M::Answer),
+        ],
+    )
+}
+
+#[test]
+fn turning_pages_preserves_bindings_and_blocks_gameplay() {
+    let mut menu = notes();
+    assert_eq!(menu.input(F1, true), Some(F1));
+    menu.input(F1, false);
+    for key in [F4, ArrowDown, F1] {
+        assert_eq!(menu.input(key, true), None);
+    }
+    let profile = menu.profile.clone();
+    assert!(menu.reader.position.is_some());
+    let first = menu.overlay([1280, 720]);
+    for key in [KeyS, Delete, Tab, ArrowLeft, PageUp, KeyW] {
+        assert!(menu.input(key, true).is_none());
+        assert!(menu.input(key, false).is_none());
+    }
+    assert_eq!(first, menu.overlay([1280, 720]));
+    menu.input(PageDown, true);
+    let next = menu.overlay([1280, 720]);
+    assert_ne!(first, next);
+    assert!(std::rc::Rc::ptr_eq(&next, &menu.overlay([1280, 720])));
+    menu.input(End, true);
+    let last = menu.overlay([1280, 720]);
+    menu.input(Enter, true);
+    assert_eq!(last, menu.overlay([1280, 720]));
+    menu.input(Home, true);
+    assert_eq!(first, menu.overlay([1280, 720]));
+    menu.input(Escape, true);
+    assert!(menu.reader.position.is_none() && menu.visible());
+    assert_eq!(menu.profile, profile);
+    assert_eq!(menu.row, 1);
+    menu.input(Enter, true);
+    assert!(menu.capture == Some(Capture::Key));
+    menu.input(F1, true);
+    assert!(menu.reader.position.is_none());
+    menu.input(F4, true);
+    assert!(!menu.visible());
+}
+
+#[test]
+fn each_controller_opens_reads_and_returns_without_sending_actions() {
+    for family in [Family::DualSense, Family::Xbox] {
+        let mut menu = notes();
+        let press = |menu: &mut Menu, mask| {
+            for bits in [0, mask, 0] {
+                let update = menu.process(
+                    Some(family),
+                    State::xinput(bits, [0; 2], [0; 4]),
+                    Instant::now(),
+                    false,
+                );
+                assert!(update.keys.is_empty());
+            }
+        };
+        press(&mut menu, 0x10);
+        press(&mut menu, 0x80);
+        assert!(menu.reader.position.is_some() && menu.visible());
+        let first = menu.overlay([1280, 720]);
+        press(&mut menu, 8);
+        assert_ne!(first, menu.overlay([1280, 720]));
+        press(&mut menu, 4);
+        assert_eq!(first, menu.overlay([1280, 720]));
+        press(&mut menu, 0x2000);
+        assert!(menu.reader.position.is_none() && menu.visible());
+        press(&mut menu, 0x2000);
+        assert!(!menu.visible());
+        assert_eq!(menu.profile, Profile::default());
+    }
+}
+
+impl Menu {
+    // Check the actual paginated text and traverse the real page input.
+    pub(crate) fn open_test_notes(
+        &mut self,
+        language: Language,
+        size: [u32; 2],
+        percent: u8,
+    ) -> usize {
+        self.hud_language(language);
+        self.test_text_size(percent);
+        self.input(F4, true);
+        self.input(F1, true);
+        let density = (size[0] as f32 / 1280.).min(size[1] as f32 / 720.);
+        let (book, index) = self
+            .reader
+            .view(language, density, f32::from(percent) / 100.)
+            .unwrap();
+        assert_eq!(index, 0);
+        assert_eq!(book.language, language, "Font fallback for {language:?}");
+        assert!(book.pixels > 0 && book.pages.len() >= 3);
+        for page in &book.pages {
+            for title in [book.title, page.speaker] {
+                let mask = self
+                    .panel
+                    .fonts
+                    .get(language, &title.render(language.tag()), book.pixels)
+                    .unwrap();
+                assert!(!mask.runs.is_empty());
+            }
+            for line in page.lines.iter().filter(|s| !s.is_empty()) {
+                let mask = self.panel.fonts.get(language, line, book.pixels).unwrap();
+                assert!(!mask.runs.is_empty());
+                assert!(f32::from(mask.width) * book.scale <= reader::WIDTH + 0.01);
+                assert!(f32::from(mask.height) * book.scale <= book.step);
+            }
+        }
+        book.pages.len()
+    }
+
+    pub(crate) fn close_test_notes(&mut self) {
+        self.input(Escape, true);
+        assert!(self.visible() && self.reader.position.is_none());
+        self.input(F4, true);
+        assert!(!self.visible());
+    }
+}
+
+#[test]
+#[ignore = "requires fonts for all ten languages"]
+fn localized_dialogue_fonts() {
+    let mut menu = notes();
+    let mut peak = 0;
+    for language in Language::ALL {
+        for (size, percent) in [([1024, 576], 100), ([1280, 800], 115), ([3840, 2160], 130)] {
+            let pages = menu.open_test_notes(language, size, percent);
+            let mut previous = None;
+            for i in 0..pages {
+                let overlay = menu.overlay(size);
+                peak = peak.max(overlay.len());
+                assert!(
+                    !overlay.is_empty() && overlay.len() < 16 << 20,
+                    "{language:?} {size:?} {i}: {} bytes",
+                    overlay.len()
+                );
+                assert_ne!(previous.as_ref(), Some(&overlay));
+                previous = Some(overlay);
+                menu.input(PageDown, true);
+            }
+            menu.close_test_notes();
+        }
+    }
+    println!("Peak dialogue overlay bytes {peak}");
 }

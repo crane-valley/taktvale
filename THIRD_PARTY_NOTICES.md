@@ -19,14 +19,14 @@ The optional [forest pack](docs/forest-pack.md#credits-and-terms) uses models, t
 Each independent Cargo root has a lockfile that identifies exact package versions and checksums.
 
 - Rules and formats include [action](action/Cargo.lock), [settlement check](action/settlement/Cargo.lock), [expedition check](action/expedition/Cargo.lock), [observer](action/observer/Cargo.lock), [compound collision](physics/compound/Cargo.lock), [encounter directory](formats/encounter-index/Cargo.lock), [encounter](formats/encounter/Cargo.lock) and [expedition](formats/expedition/Cargo.lock).
-- Development tools include [verification](tools/check/Cargo.lock), [local assets](tools/assets/Cargo.lock), [collision replay](tools/collision-lab/Cargo.lock), [forest compatibility](tools/forest-compat/Cargo.lock), [offline shaders](tools/forest-shaders/Cargo.lock) and [strike authoring](tools/strikes/Cargo.lock).
+- Development tools include [localization](localization/Cargo.lock), [verification](tools/check/Cargo.lock), [local assets](tools/assets/Cargo.lock), [collision replay](tools/collision-lab/Cargo.lock), [forest compatibility](tools/forest-compat/Cargo.lock), [offline shaders](tools/forest-shaders/Cargo.lock) and [strike authoring](tools/strikes/Cargo.lock).
 - Rendering and players include the [viewer](viewer/Cargo.lock), [D3D12](rhi/d3d12/Cargo.lock), [Windows process limits](rhi/windows/Cargo.lock), [mesh codec](viewer/mesh-codec/Cargo.lock), [shared presentation](viewer/presentation/Cargo.lock), [Alder Reach](viewer/alder-reach/Cargo.lock), [Bellback](viewer/bellback/Cargo.lock), [Fir Creek](viewer/fir-creek/Cargo.lock), [Ridgewater](viewer/ridgewater/Cargo.lock) and [Timber Crossing](viewer/timber-crossing/Cargo.lock).
 
-Together these lockfiles contain 295 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action, compound collision and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+Together these lockfiles contain 296 distinct external package versions, counting optional and platform-specific dependencies once per version. The 3D viewer also links the in-tree action, compound collision and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
-| Apache-2.0 | ab_glyph, ab_glyph_rasterizer, blake3, codespan-reporting, constant_time_eq, gethostname, owned_ttf_parser, spirv, winit |
+| Apache-2.0 | ab_glyph, ab_glyph_rasterizer, blake3, codespan-reporting, constant_time_eq, gethostname, owned_ttf_parser, spirv, unicode-linebreak, winit |
 | Apache-2.0 AND MIT | dpi |
 | MIT AND Unicode-3.0 | unicode-ident |
 | ISC | libloading, rustls-webpki, untrusted |
@@ -46,7 +46,7 @@ The opt-in Windows DX12 comparison adds gpu-allocator 0.27.0, presser 0.3.1 and 
 
 The [Windows platform checks](docs/direct-queue.md) use the existing windows 0.58 bindings. The optional shader build, the native forest and stage pipeline caches and the Fir Creek site cook and loader use blake3 1.8.9 and constant_time_eq 0.6.2 under the Apache-2.0 option. DXC and its companion libraries come from the operator's installed SDK. The application embeds the compiled shaders.
 
-The studio rasterizes text with ab_glyph and the host's installed fonts. Font files are not included in the repository or the kit.
+The dialogue layout feature uses unicode-linebreak 0.1.5 and unicode-segmentation 1.14.0. The offline preview uses unicode-width 0.2.3. The studio rasterizes text with ab_glyph and the host's installed fonts. Font files are not included in the repository or the kit.
 
 When a lockfile or build target changes, inspect the resolved packages and their license files again. For each distributed build, include the applicable copyright and permission notices from the actual sources, including the Unicode data notice where applicable. Check the Rust runtime and any bundled native libraries separately.
 

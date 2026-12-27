@@ -1,5 +1,4 @@
-//! Small single-line labels for the settings overlay. Cache the masks in
-//! the client and release the GDI resources before returning from a miss.
+//! Measure and rasterize text with the same font, DC settings and side padding.
 use super::Language;
 use windows::{
     Win32::{
@@ -54,67 +53,111 @@ impl Drop for Surface {
     }
 }
 
-/// Rasterize a bounded, left-to-right BMP string. None means unsupported
-/// input, unavailable glyphs or a GDI failure. Callers can fall back by row.
-pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
-    if !(10..=96).contains(&height)
-        || text.is_empty()
-        || text.len() > 1024
+/// A private measurement DC for one font. Reuse it for all width probes in
+/// a paragraph. This allocates no bitmaps and uses the same padding as label.
+pub struct Metrics(Surface);
+
+impl Metrics {
+    pub fn new(language: Language, height: u16) -> Option<Self> {
+        if !(10..=96).contains(&height) {
+            return None;
+        }
+        // SAFETY: The private DC and selected font are owned by Surface.
+        // The face name is a static wide string.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return None;
+            }
+            let mut surface = Surface {
+                dc,
+                font: HFONT::default(),
+                bitmap: HBITMAP::default(),
+            };
+            surface.font = CreateFontW(
+                -i32::from(height),
+                0,
+                0,
+                0,
+                FW_SEMIBOLD.0 as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET.0.into(),
+                OUT_TT_PRECIS.0.into(),
+                CLIP_DEFAULT_PRECIS.0.into(),
+                ANTIALIASED_QUALITY.0.into(),
+                DEFAULT_PITCH.0.into(),
+                face(language),
+            );
+            if surface.font.is_invalid() || SelectObject(dc, surface.font).is_invalid() {
+                return None;
+            }
+            Some(Self(surface))
+        }
+    }
+
+    /// Padded width and line height in pixels. Probes can be wider than
+    /// the raster limit so the caller can keep searching for a shorter line.
+    pub fn measure(&self, text: &str) -> Option<[u32; 2]> {
+        let units = encode(text, 65_536)?;
+        let size = self.extent(&units)?;
+        Some([size.cx as u32 + 4, size.cy as u32])
+    }
+
+    fn extent(&self, units: &[u16]) -> Option<SIZE> {
+        let dc = self.0.dc;
+        let mut glyphs = vec![0; units.len()];
+        let mut size = SIZE::default();
+        // SAFETY: The input and matching output slices outlive the calls.
+        // encode bounds the count, and the DC still holds the selected font.
+        unsafe {
+            if GetGlyphIndicesW(
+                dc,
+                PCWSTR(units.as_ptr()),
+                units.len() as i32,
+                glyphs.as_mut_ptr(),
+                GGI_MARK_NONEXISTING_GLYPHS,
+            ) != units.len() as u32
+                || glyphs.contains(&u16::MAX)
+            {
+                return None;
+            }
+            if !GetTextExtentPoint32W(dc, units, &mut size).as_bool()
+                || size.cx < 1
+                || !(1..=192).contains(&size.cy)
+            {
+                return None;
+            }
+        }
+        Some(size)
+    }
+}
+
+fn encode(text: &str, max: usize) -> Option<Vec<u16>> {
+    if text.is_empty()
+        || text.len() > max
         || text.chars().any(|c| c.is_control() || c.len_utf16() != 1)
     {
         return None;
     }
-    let units: Vec<_> = text.encode_utf16().collect();
-    let mut glyphs = vec![0; units.len()];
-    // SAFETY: The DC is private to this call. All slices and output buffers
-    // outlive their calls, the font name is static and dimensions are bounded.
+    Some(text.encode_utf16().collect())
+}
+
+/// Rasterize a bounded, left-to-right BMP string. None means unsupported
+/// input, unavailable glyphs or a GDI failure. Callers can fall back by row.
+pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
+    let units = encode(text, 1024)?;
+    let metrics = Metrics::new(language, height)?;
+    let size = metrics.extent(&units)?;
+    if size.cx > 4092 {
+        return None;
+    }
+    let mut surface = metrics.0;
+    let dc = surface.dc;
+    // SAFETY: The DC, font and bitmap stay alive through rasterization.
+    // The text and dimensions meet the bounds above.
     unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return None;
-        }
-        let mut surface = Surface {
-            dc,
-            font: HFONT::default(),
-            bitmap: HBITMAP::default(),
-        };
-        surface.font = CreateFontW(
-            -i32::from(height),
-            0,
-            0,
-            0,
-            FW_SEMIBOLD.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET.0.into(),
-            OUT_TT_PRECIS.0.into(),
-            CLIP_DEFAULT_PRECIS.0.into(),
-            ANTIALIASED_QUALITY.0.into(),
-            DEFAULT_PITCH.0.into(),
-            face(language),
-        );
-        if surface.font.is_invalid() || SelectObject(dc, surface.font).is_invalid() {
-            return None;
-        }
-        if GetGlyphIndicesW(
-            dc,
-            PCWSTR(units.as_ptr()),
-            units.len() as i32,
-            glyphs.as_mut_ptr(),
-            GGI_MARK_NONEXISTING_GLYPHS,
-        ) != units.len() as u32
-            || glyphs.contains(&u16::MAX)
-        {
-            return None;
-        }
-        let mut size = SIZE::default();
-        if !GetTextExtentPoint32W(dc, &units, &mut size).as_bool()
-            || !(1..=4092).contains(&size.cx)
-            || !(1..=192).contains(&size.cy)
-        {
-            return None;
-        }
         let width = size.cx + 4;
         let height = size.cy;
         let mut info = BITMAPINFO {
@@ -196,6 +239,35 @@ pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeated_measurements_match_bounded_raster_masks() {
+        for height in [10, 23, 64, 96] {
+            let font = Metrics::new(Language::English, height).unwrap();
+            for s in [
+                "Table",
+                "MOVING",
+                "Road 123",
+                "Café",
+                "e\u{301}",
+                "Привет",
+                "   ",
+            ] {
+                let mask = label(Language::English, s, height).unwrap();
+                assert_eq!(
+                    font.measure(s),
+                    Some([mask.width.into(), mask.height.into()])
+                );
+            }
+            let long = "W".repeat(2000);
+            assert!(font.measure(&long).unwrap()[0] > 4096);
+            assert!(label(Language::English, &long, height).is_none());
+            for bad in ["", "abc\n", "😀", &"W".repeat(65_537)] {
+                assert!(font.measure(bad).is_none());
+            }
+        }
+        assert!(Metrics::new(Language::English, 97).is_none());
+    }
+
     #[test]
     fn spaces_and_side_padding_stay_clear_after_drawing_ink() {
         for height in [10, 23, 96] {

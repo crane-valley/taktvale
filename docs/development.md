@@ -56,7 +56,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection, stale lock regression and a live Linux pipe control |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
 | `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
-| `tools/check.sh localize ...` | [Export translation work, preview updates and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
+| `tools/check.sh localize ...` | [Export translation work, render grammar and page previews, and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
 | `tools/check.sh workflow portable NEW_DIRECTORY` | [Edit, replay, recover and undo on two projects](project-workflow.md). Run `workflow kits` on Windows x64 for the eight ZIP installations. |
 | `tools/check.sh package [--clean UBUNTU_BASE]` | [Build the action archive and verify its installation](action-package.md#build-and-check) |
 | `tools/check.sh playkit viewer [OPTIONS]` | [Build and verify a playable kit](play-kit.md#build-and-verify) |
@@ -104,7 +104,7 @@ For an intended dependency change, update each affected consumer with `cargo tre
 
 The existing Linux `ci` command compares the proposed merge's tracked Cargo manifests and lockfiles with the reviewed inventory. On a pull request it resolves all roots when a manifest, lock, Cargo configuration, toolchain selection, checker or verification workflow changes. It uses both sides of renames. Scheduled and manual verification resolve all roots. Documentation-only pull requests keep the fast path. The local command uses the reviewed list so it also works on source snapshots without a usable Git index.
 
-The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, Windows process budget, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The compiler tests build and run a small Rust consumer of the two player catalogs. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
+The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, Windows process budget, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
 
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
 

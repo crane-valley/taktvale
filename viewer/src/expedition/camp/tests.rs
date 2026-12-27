@@ -455,6 +455,37 @@ fn localized_hud_fonts() {
 #[cfg(alder_standalone)]
 #[test]
 #[ignore = "requires hardware D3D12 and fonts for all ten languages"]
+fn localized_dialogue_readback() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    let state = g.world.digest();
+    let capture = env::var_os("TAKTVALE_DIALOGUE_IMAGES");
+    let size = [1280, 800];
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let lens = g.lens(gpu.aspect());
+    let mut seen = std::collections::HashSet::new();
+    for language in taktvale_windows::player::Language::ALL {
+        let pages = g.menu.open_test_notes(language, size, 115);
+        for page in 1..=pages {
+            let screen = g.frame_at(Mode::Colour, lens, true, true, size, |f| gpu.pixels(f))?;
+            assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+            if let Some(dir) = &capture {
+                let file = format!("alder-{}-{page}.png", language.tag());
+                crate::capture::png_at(&PathBuf::from(dir).join(file), &screen, size)?;
+            }
+            assert!(g.translate(Key::PageDown, true).is_none());
+            assert_eq!(state, g.world.digest());
+        }
+        g.menu.close_test_notes();
+    }
+    println!("Captured {} dialogue pages", seen.len());
+    gpu.finish()?;
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires hardware D3D12 and fonts for all ten languages"]
 fn localized_hud_readback() -> Result<()> {
     use sha2::{Digest, Sha256};
     let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;

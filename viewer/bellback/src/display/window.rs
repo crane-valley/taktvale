@@ -3,6 +3,7 @@ pub(crate) mod road;
 mod settings;
 use super::link::{Link, Notice};
 use super::{Playback, Session, finish, frame, ground, keys::Keys, layers, startup};
+use crate::game_text::{Gender, Message as M};
 use crate::player_services::Menu;
 use crate::{
     Camera, Mode,
@@ -82,7 +83,19 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
         };
         tape.seek(&session.take, at)?;
         Ok(Self {
-            menu: Menu::silent(settings::BINDINGS),
+            menu: Menu::silent(settings::BINDINGS).with_dialogue(
+                M::Tale,
+                &[
+                    (
+                        M::VoiceOne,
+                        M::Telling {
+                            actor: Gender::Female,
+                            count: 3,
+                        },
+                    ),
+                    (M::VoiceTwo, M::Answer),
+                ],
+            ),
             tape,
             first,
             last,
@@ -1055,6 +1068,46 @@ mod tests {
             include_str!("../hud/strings.tsv"),
             include_str!("../hud/story.tsv"),
         ]);
+    }
+
+    #[test]
+    #[ignore = "requires hardware D3D12 and fonts for all ten languages"]
+    fn localized_dialogue_readback() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let mut scene = Scene::read(include_bytes!("../../examples/trail.json"))?;
+        let captures = std::env::var_os("TAKTVALE_DIALOGUE_IMAGES");
+        scene.size = [1920, 1080];
+        let size = scene.size;
+        let game = Session::new(
+            Take::expedition(&Source::Sample)?,
+            scene,
+            Weather::read("calm")?,
+        )?;
+        let mut player = Player::new(&game, game.playback(&game.take)?, Some("hearth"), false)?;
+        let state = player.tape.trip.game().digest();
+        let image = game.prepare(&player.tape, player.camera, size)?;
+        let mut stage = super::super::open(&game, Validation::Debug)?;
+        let mut seen = std::collections::HashSet::new();
+        for language in taktvale_windows::player::Language::ALL {
+            let pages = player.menu.open_test_notes(language, size, 100);
+            for page in 1..=pages {
+                let overlay = player.menu.overlay(size);
+                let mut draw = frame(&game.scene, player.tape.boundary(), &image);
+                draw.overlay = &overlay;
+                let screen = stage.capture_posed(&draw, layers(&image))?;
+                assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+                if let Some(dir) = &captures {
+                    let file = format!("emberford-{}-{page}.png", language.tag());
+                    super::super::save(&std::path::Path::new(dir).join(file), size, &screen)?;
+                }
+                assert!(player.menu.input(KeyCode::PageDown, true).is_none());
+                assert_eq!(state, player.tape.trip.game().digest());
+            }
+            player.menu.close_test_notes();
+        }
+        println!("Captured {} dialogue pages", seen.len());
+        finish(&mut stage)?;
+        Ok(())
     }
 
     #[test]

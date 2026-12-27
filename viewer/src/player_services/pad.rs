@@ -231,6 +231,8 @@ impl Menu {
             let [a, b] = old.left;
             let key = if pressed(East) {
                 Escape
+            } else if pressed(RightStick) {
+                F1
             } else if pressed(RightBumper) || pressed(LeftBumper) {
                 Tab
             } else if pressed(North) {

@@ -155,29 +155,10 @@ messages! {
         "Hilfe", "Aide", "Ayuda", "Ajuda", "Справка"],
 }
 
-/// The compiler checks the count argument in each localized string.
 pub(super) fn action_count(language: Language, n: usize) -> String {
-    use Language::*;
-    use taktvale_windows::player::Cardinal::*;
-    match (language, language.cardinal(n)) {
-        (English, One) => format!("{n} action"),
-        (English, _) => format!("{n} actions"),
-        (Japanese, _) => format!("操作 {n} 件"),
-        (Simplified, _) => format!("{n} 项操作"),
-        (Traditional, _) => format!("{n} 個動作"),
-        (Korean, _) => format!("동작 {n}개"),
-        (German, One) => format!("{n} Aktion"),
-        (German, _) => format!("{n} Aktionen"),
-        (French, One) => format!("{n} commande"),
-        (French, _) => format!("{n} commandes"),
-        (Spanish, One) => format!("{n} acción"),
-        (Spanish, _) => format!("{n} acciones"),
-        (Brazilian, One) => format!("{n} ação"),
-        (Brazilian, _) => format!("{n} ações"),
-        (Russian, One) => format!("{n} действие"),
-        (Russian, Few) => format!("{n} действия"),
-        (Russian, _) => format!("{n} действий"),
-    }
+    crate::game_text::Message::ActionCount { n: n as u64 }
+        .render(language.tag())
+        .into_owned()
 }
 
 impl Text {

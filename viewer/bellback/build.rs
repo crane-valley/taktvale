@@ -5,6 +5,7 @@ fn main() {
         "../src/player_services/common.tsv",
         "src/hud/strings.tsv",
         "src/hud/story.tsv",
+        "src/hud/dialogue.tsv",
     ]);
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for model in ["warden", "bellback-fall"] {
