@@ -117,7 +117,7 @@ pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
         }
         let width = size.cx + 4;
         let height = size.cy;
-        let info = BITMAPINFO {
+        let mut info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: width,
@@ -131,24 +131,41 @@ pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
         };
         let mut address = std::ptr::null_mut();
         surface.bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut address, None, 0).ok()?;
-        if address.is_null() || SelectObject(dc, surface.bitmap).is_invalid() {
+        if address.is_null() {
             return None;
         }
-        let len = (width * height) as usize;
-        // A top-down 32-bit DIB has exactly four bytes per pixel with
-        // no row padding. Initialize the overhang before giving GDI access.
-        address.cast::<u8>().write_bytes(0, 4 * len);
-        SetBkColor(dc, COLORREF(0));
-        SetTextColor(dc, COLORREF(0xffffff));
-        if !TextOutW(dc, 2, 0, &units).as_bool() || !GdiFlush().as_bool() {
+        let previous = SelectObject(dc, surface.bitmap);
+        if previous.is_invalid()
+            || !PatBlt(dc, 0, 0, width, height, BLACKNESS).as_bool()
+            || SetBkColor(dc, COLORREF(0)).0 == u32::MAX
+            || SetTextColor(dc, COLORREF(0xffffff)).0 == u32::MAX
+            || !TextOutW(dc, 2, 0, &units).as_bool()
+            || !GdiFlush().as_bool()
+            || SelectObject(dc, previous).is_invalid()
+        {
             return None;
         }
-        // GDI has flushed. Copy coverage before destroying the section.
-        let pixels = std::slice::from_raw_parts(address.cast::<u8>(), 4 * len);
+
+        // GetDIBits requires a deselected bitmap. One aligned word per pixel
+        // covers each top-down 32-bit row, including the cleared overhang.
+        let mut pixels = vec![0u32; (width * height) as usize];
+        if GetDIBits(
+            dc,
+            surface.bitmap,
+            0,
+            height as u32,
+            Some(pixels.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        ) != height
+        {
+            return None;
+        }
         let mut runs: Vec<Run> = Vec::new();
-        for (y, line) in pixels.chunks_exact(width as usize * 4).enumerate() {
-            for (x, pixel) in line.as_chunks::<4>().0.iter().enumerate() {
-                let coverage = ((pixel[1] as u16 + 16) / 32).min(8) as u8;
+        for (y, line) in pixels.chunks_exact(width as usize).enumerate() {
+            for (x, pixel) in line.iter().enumerate() {
+                let green = (pixel >> 8) & 0xff;
+                let coverage = ((green + 16) / 32).min(8) as u8;
                 if coverage == 0 {
                     continue;
                 }
@@ -179,6 +196,21 @@ pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spaces_and_side_padding_stay_clear_after_drawing_ink() {
+        for height in [10, 23, 96] {
+            let ink = label(Language::English, "H", height).unwrap();
+            assert!(!ink.runs.is_empty());
+            assert!(
+                ink.runs
+                    .iter()
+                    .all(|r| r.x > 0 && r.x + r.width < ink.width)
+            );
+            let blank = label(Language::English, "    ", height).unwrap();
+            assert!(blank.runs.is_empty());
+        }
+    }
+
     #[test]
     fn labels_have_bounded_runs_and_reject_invalid_lines() {
         let l = Language::English;
