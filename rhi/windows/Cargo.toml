@@ -6,6 +6,13 @@ license = "Apache-2.0"
 publish = false
 
 [features]
+player = [
+    "windows/Win32_Globalization",
+    "windows/Win32_Graphics_Gdi",
+    "windows/Win32_System_LibraryLoader",
+    "windows/Win32_UI_Input_XboxController",
+    "windows/Win32_UI_WindowsAndMessaging",
+]
 sound = ["windows/Win32_Media_Audio_XAudio2", "windows/Win32_System_Com", "windows/implement"]
 
 [lib]

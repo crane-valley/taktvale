@@ -1,3 +1,4 @@
+use super::{Bindings, preferences::Preferences};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -5,6 +6,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
+use taktvale_windows::player::pad::Family;
 use winit::keyboard::KeyCode::{self, *};
 
 pub(super) const KEYS: &[(KeyCode, &str)] = &[
@@ -46,12 +48,14 @@ struct Stored {
     version: u8,
     volume: u8,
     bindings: Vec<(String, String)>,
+    preferences: Option<Preferences>,
 }
 
 /// Each action has exactly one physical key, including currently unused letters.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Profile {
     pub volume: u8,
+    pub preferences: Preferences,
     physical: [KeyCode; KEYS.len()],
 }
 
@@ -59,6 +63,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             volume: 50,
+            preferences: Preferences::default(),
             physical: std::array::from_fn(|i| KEYS[i].0),
         }
     }
@@ -103,7 +108,8 @@ impl Profile {
             })
             .collect();
         Ok(serde_json::to_vec_pretty(&Stored {
-            version: 1,
+            version: 2,
+            preferences: Some(self.preferences.clone()),
             volume: self.volume,
             bindings,
         })?)
@@ -112,12 +118,18 @@ impl Profile {
     fn decode(data: &[u8]) -> Result<Self> {
         let stored: Stored = serde_json::from_slice(data)?;
         ensure!(
-            stored.version == 1 && stored.volume <= 100,
+            matches!(
+                (stored.version, &stored.preferences),
+                (1, None) | (2, Some(_))
+            ) && stored.volume <= 100,
             "Unsupported settings"
         );
+        let preferences = stored.preferences.unwrap_or_default();
+        ensure!(preferences.valid(), "Invalid player preferences");
         let mut seen = [false; KEYS.len()];
         let mut profile = Self {
             volume: stored.volume,
+            preferences,
             ..Self::default()
         };
         for (action, key) in stored.bindings {
@@ -137,11 +149,47 @@ impl Profile {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Legend<'a>(Option<&'a Profile>);
+pub(crate) struct Legend<'a>(Option<&'a Profile>, Option<(Bindings, Family)>);
 
-impl Legend<'_> {
+impl<'a> Legend<'a> {
+    pub(super) fn pad(profile: &'a Profile, actions: Bindings, family: Family) -> Self {
+        Self(Some(profile), Some((actions, family)))
+    }
+
+    pub fn choose<'s>(self, keyboard: &'s str, xbox: &'s str, sony: &'s str) -> &'s str {
+        match self.1 {
+            Some((_, Family::Xbox)) => xbox,
+            Some((_, Family::DualSense)) => sony,
+            None => keyboard,
+        }
+    }
+
+    pub fn when_gamepad<'s>(self, keyboard: &'s str, pad: &'s str) -> &'s str {
+        self.choose(keyboard, pad, pad)
+    }
+
     pub fn key(self, token: &str) -> &str {
         let Some(profile) = self.0 else { return token };
+        if let Some((actions, family)) = self.1 {
+            match token {
+                "F4" => return self.choose(token, "MENU", "OPTIONS"),
+                "1-4" => return self.choose(token, "LT+PAD", "L2+PAD"),
+                "." => return self.choose(token, "LT+RT", "L2+R2"),
+                _ => {}
+            }
+            let key = if token == "SHIFT" {
+                ShiftLeft
+            } else if let Some((key, _)) = KEYS.iter().find(|k| k.1 == token) {
+                *key
+            } else {
+                return token;
+            };
+            if let Some((_, _, slot)) = actions.iter().find(|a| a.0 == key) {
+                return slot
+                    .label(&profile.preferences, family)
+                    .unwrap_or("L STICK");
+            }
+        }
         if token == "SHIFT" {
             return profile.label(ShiftLeft);
         }
@@ -160,7 +208,9 @@ impl Legend<'_> {
             if i > 0 {
                 out.push(' ')
             }
-            if token == "WASD" {
+            if token == "WASD" && self.1.is_some() {
+                out.push_str("L STICK");
+            } else if token == "WASD" {
                 let movement = ["W", "A", "S", "D"].map(|k| self.key(k));
                 let sep = if movement.iter().any(|k| k.len() > 1) {
                     "/"
@@ -184,6 +234,7 @@ impl Profile {
                 .zip(KEYS)
                 .any(|(k, (action, _))| k != action)
                 .then_some(self),
+            None,
         )
     }
 }
@@ -269,6 +320,39 @@ impl LocalFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrade_keeps_volume_and_swaps_and_rejects_invalid_preferences() -> Result<()> {
+        let mut p =
+            Profile::decode(br#"{"version":1,"volume":35,"bindings":[["A","W"],["W","A"]]}"#)?;
+        assert_eq!(p.volume, 35);
+        assert_eq!(p.key(KeyA), KeyW);
+        p.preferences.language = "pt-BR".into();
+        p.preferences.borderless = true;
+        p.preferences.pad.swap(0, 1);
+        let v2 = p.encode()?;
+        assert!(v2.len() < 4096);
+        assert_eq!(Profile::decode(&v2)?, p);
+        let saved: serde_json::Value = serde_json::from_slice(&v2)?;
+        for (k, v) in [
+            ("text_size", serde_json::json!(0)),
+            ("sensitivity", serde_json::json!(230)),
+            ("frame_cap", serde_json::json!(59)),
+            ("language", serde_json::json!("missing")),
+            ("background", serde_json::json!("runaway")),
+            ("extra", serde_json::json!(false)),
+        ] {
+            let mut bad = saved.clone();
+            bad["preferences"][k] = v;
+            assert!(Profile::decode(&serde_json::to_vec(&bad)?).is_err());
+        }
+        let mut bad = saved.clone();
+        bad["version"] = serde_json::json!(1);
+        assert!(Profile::decode(&serde_json::to_vec(&bad)?).is_err());
+        p.preferences.pad[1] = p.preferences.pad[0];
+        assert!(Profile::decode(&p.encode()?).is_err());
+        Ok(())
+    }
 
     #[test]
     fn decoding_preserves_a_bijection_and_reserved_commands() -> Result<()> {

@@ -536,18 +536,16 @@ impl Village {
         draw: impl FnOnce(&Frame<'_>) -> Result<R>,
     ) -> Result<R> {
         let moving = props::compose(self, mode, markers);
+        #[cfg(alder_standalone)]
+        let hud = hud && !self.menu.visible();
         let overlay = if hud && !self.hide && !crate::lighting::get().clean && mode != Mode::Depth {
             panel::draw(self, lens).0
         } else {
             vec![]
         };
-        #[cfg(alder_standalone)]
-        let overlay = if self.menu.visible() {
-            settings::overlay(&self.menu)
-        } else {
-            overlay
-        };
         draw(&Frame {
+            #[cfg(alder_standalone)]
+            settings: self.menu.visible().then_some(&self.menu),
             lens,
             focus: self.focus(),
             seconds: self.seconds(),
@@ -595,6 +593,19 @@ impl Screen for Village {
     }
     fn geometry(&self) -> &Mesh {
         &self.terrain
+    }
+    #[cfg(alder_standalone)]
+    fn menu(&mut self) -> &mut crate::player_services::Menu {
+        &mut self.menu
+    }
+    #[cfg(alder_standalone)]
+    fn blur(&mut self) {
+        self.controls = Controls::empty();
+        self.menu.blur();
+    }
+    #[cfg(alder_standalone)]
+    fn service_due(&self) -> bool {
+        self.connected() || self.busy()
     }
     #[cfg(alder_standalone)]
     fn settings_open(&self) -> bool {
@@ -735,7 +746,7 @@ fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     }
     #[cfg(alder_standalone)]
     if !smoke {
-        g.menu.start("alder-reach.json");
+        g.menu.start("alder-reach.json", g.connected());
     }
     #[cfg(alder_standalone)]
     if let Some(opening) = &mut g.opening {

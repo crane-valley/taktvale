@@ -258,7 +258,13 @@ impl Gpu {
             focus: self.follow.then_some((f.focus + Y * 0.484).array()),
             depth: f.mode == Mode::Depth,
         };
-        hud(overlay, f.overlay, self.size)?;
+        let panel = f.settings.map(|menu| menu.overlay(self.size));
+        let overlay = if let Some(vertices) = &panel {
+            vertices.as_slice()
+        } else {
+            hud(overlay, f.overlay, self.size)?;
+            overlay.as_slice()
+        };
         let frame = stage::Frame {
             light: light(self.look, f, lamp),
             actors: &f.moving.data,

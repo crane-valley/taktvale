@@ -4,6 +4,14 @@ Check the ZIP against the digest provided by the publisher and extract the
 whole folder to a writable location. Playing or filming needs Direct3D 12.
 The player and expedition tool can also inspect the files without a GPU.
 
+Open settings with **F4**, Xbox **Menu** or DualSense **Options**.
+Use Tab or a shoulder button for Preferences. Choose one of ten menu
+languages, windowed or borderless display, a frame limit and what happens
+when you switch away. Local time pauses by default. A remote host keeps
+running. Choose **DualSense / Steam Input** for PlayStation labels on a
+translated pad. Save with S, Y or Triangle to keep changes on this PC.
+To quit with a controller, confirm Exit twice in Preferences.
+
 ## Watch or play
 
 - **Start.cmd** opens the Bellback fight. **First Contact.cmd** jumps

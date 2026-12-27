@@ -27,6 +27,16 @@ use winit::{
     window::{Window, WindowId},
 };
 
+#[cfg(alder_standalone)]
+impl Playback {
+    fn for_window(self, activity: taktvale_windows::player::Activity) -> Self {
+        Self {
+            paused: self.paused || !activity.simulate,
+            fps: activity.fps,
+        }
+    }
+}
+
 pub trait Screen<D = DefaultDevice> {
     fn title(&self) -> &'static str;
     fn controls(&mut self) -> &mut Controls;
@@ -42,6 +52,10 @@ pub trait Screen<D = DefaultDevice> {
     fn translate(&mut self, key: Key, pressed: bool) -> Option<Key>;
     #[cfg(alder_standalone)]
     fn settings_open(&self) -> bool;
+    #[cfg(alder_standalone)]
+    fn menu(&mut self) -> &mut crate::player_services::Menu;
+    #[cfg(alder_standalone)]
+    fn service_due(&self) -> bool;
     fn button(&mut self, key: Key) -> Result<()>;
     fn update(&mut self, elapsed: Duration) -> Result<()>;
     fn present(&self, gpu: &D) -> Result<bool>;
@@ -113,20 +127,83 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
         if event.exiting() || self.smoke || self.game.hidden() {
             return Ok(());
         }
-        let Some(state) = self.game.playback() else {
-            return Ok(());
-        };
         let Some(w) = &self.window else {
             return Ok(());
         };
         let now = Instant::now();
-        // Low presentation rates still need movement and input updates.
+        #[cfg(alder_standalone)]
+        {
+            let g = &mut self.game;
+            if self.pacer.available(self.active) {
+                let update = g.menu().poll(now, false);
+                if update.clear {
+                    g.blur();
+                }
+                if update.redraw {
+                    self.pacer.invalidate();
+                }
+                for (key, down) in update.keys {
+                    if !down {
+                        g.controls().keys.remove(&key);
+                    } else if g.controls().keys.insert(key) {
+                        let before = g.playback();
+                        g.button(key)?;
+                        if before.map(|s| s.paused) != g.playback().map(|s| s.paused) {
+                            self.last = now;
+                        }
+                        self.pacer.invalidate();
+                    }
+                }
+                let [x, y] = update.look;
+                if update.look != [0.; 2] && g.camera().view != View::Fixed {
+                    g.drag(-x * 2.6, -y * 1.8);
+                    self.pacer.invalidate();
+                }
+                if update.zoom != 0. {
+                    let cam = g.camera();
+                    cam.radius = (cam.radius - update.zoom * 0.55).clamp(2.8, 17.);
+                    self.pacer.invalidate();
+                }
+            }
+            if g.menu().exiting() {
+                event.exit();
+                return Ok(());
+            }
+            g.menu().display(w);
+        }
+        let Some(state) = self.game.playback() else {
+            return Ok(());
+        };
+        #[cfg(alder_standalone)]
+        let (draw, simulate, service, state) = {
+            let activity = self.game.menu().activity(
+                self.active,
+                self.pacer.available(true),
+                self.pacer.suspended,
+                state.fps,
+            );
+            let service = !self.pacer.suspended && self.game.service_due();
+            (
+                activity.present,
+                activity.simulate,
+                service,
+                state.for_window(activity),
+            )
+        };
+        #[cfg(not(alder_standalone))]
+        let (draw, simulate, service) = (self.active, self.pacer.available(self.active), false);
+        // Service online replies with zero local time when inactive and paused.
         let step = Duration::from_nanos(16_666_667);
-        if self.pacer.available(self.active) && !state.paused && now >= self.last + step {
-            self.game.update(now.duration_since(self.last))?;
+        let advance = simulate && !state.paused;
+        if (advance || service) && now >= self.last + step {
+            self.game.update(if advance {
+                now.duration_since(self.last)
+            } else {
+                Duration::ZERO
+            })?;
             self.last = now;
         }
-        let policy = match self.pacer.wake(now, self.active, state) {
+        let policy = match self.pacer.wake(now, draw, state) {
             Wake::Idle => ControlFlow::Wait,
             Wake::At(at) => ControlFlow::WaitUntil(if state.paused {
                 at
@@ -138,6 +215,19 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 ControlFlow::Wait
             }
         };
+        #[cfg(alder_standalone)]
+        let policy = {
+            let policy = if service || (advance && !draw) {
+                crate::player_services::Menu::wake_by(policy, self.last + step)
+            } else {
+                policy
+            };
+            if self.pacer.available(self.active) {
+                self.game.menu().deadline(policy)
+            } else {
+                policy
+            }
+        };
         event.set_control_flow(policy);
         Ok(())
     }
@@ -145,6 +235,54 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
         let g = &mut self.game;
         let before = g.playback().filter(|_| !self.smoke && !g.hidden());
         let available = self.pacer.available(self.active);
+        #[cfg(alder_standalone)]
+        let (draw, paint) = if let Some(state) = before {
+            let activity = g.menu().activity(
+                self.active,
+                self.pacer.available(true),
+                self.pacer.suspended,
+                state.fps,
+            );
+            (activity.present, Some(state.for_window(activity)))
+        } else {
+            (self.active, before)
+        };
+        #[cfg(not(alder_standalone))]
+        let (draw, paint) = (self.active, before);
+        #[cfg(alder_standalone)]
+        if matches!(
+            action,
+            WindowEvent::CursorMoved { .. }
+                | WindowEvent::CursorLeft { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+        ) {
+            if !available {
+                return Ok(());
+            }
+            if matches!(action, WindowEvent::CursorLeft { .. }) {
+                g.controls().cursor = None;
+            }
+            if matches!(
+                action,
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+            ) && g.menu().mouse()
+            {
+                self.pacer.invalidate();
+            }
+            if g.settings_open() {
+                if let Some(w) = &self.window {
+                    let s = w.inner_size();
+                    if g.menu().pointer(&action, [s.width, s.height]) {
+                        if !g.settings_open() {
+                            g.blur()
+                        }
+                        self.pacer.invalidate();
+                    }
+                }
+                return Ok(());
+            }
+        }
         match action {
             WindowEvent::CloseRequested => event.exit(),
             WindowEvent::Occluded(hidden) if before.is_some() => {
@@ -203,7 +341,7 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 if let PhysicalKey::Code(code) = k.physical_key {
                     #[cfg(alder_standalone)]
                     let code = {
-                        if k.repeat || !self.active {
+                        if k.repeat || !available {
                             return Ok(());
                         }
                         let Some(action) = g.translate(code, k.state.is_pressed()) else {
@@ -253,16 +391,21 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                     }
                 }
             }
-            #[cfg(alder_standalone)]
-            WindowEvent::MouseInput { .. }
-            | WindowEvent::MouseWheel { .. }
-            | WindowEvent::CursorMoved { .. }
-                if g.settings_open() => {}
+
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Right,
                 ..
-            } => g.controls().drag = state.is_pressed(),
+            } => {
+                #[cfg(alder_standalone)]
+                let drag = {
+                    let old = g.controls().drag;
+                    g.menu().drag(old, state.is_pressed())
+                };
+                #[cfg(not(alder_standalone))]
+                let drag = state.is_pressed();
+                g.controls().drag = drag;
+            }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
@@ -274,9 +417,13 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                     && g.camera().view != View::Fixed
                 {
                     self.pacer.invalidate();
+                    #[cfg(alder_standalone)]
+                    let sensitivity = g.menu().sensitivity();
+                    #[cfg(not(alder_standalone))]
+                    let sensitivity = 1.;
                     g.drag(
-                        (x - position.x) as f32 * 0.006,
-                        (position.y - y) as f32 * 0.004,
+                        (x - position.x) as f32 * 0.006 * sensitivity,
+                        (position.y - y) as f32 * 0.004 * sensitivity,
                     );
                 }
             }
@@ -289,10 +436,10 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 let cam = g.camera();
                 cam.radius = (cam.radius - zoom * 0.55).clamp(2.8, 17.);
             }
-            WindowEvent::RedrawRequested if self.active && (!self.smoke || self.frames < 9) => {
+            WindowEvent::RedrawRequested if draw && (!self.smoke || self.frames < 9) => {
                 let now = Instant::now();
-                if let Some(state) = before {
-                    if self.pacer.wake(now, self.active, state) != Wake::Draw {
+                if let Some(state) = paint {
+                    if self.pacer.wake(now, draw, state) != Wake::Draw {
                         return Ok(());
                     }
                     self.pacer.began(now, state);
@@ -340,6 +487,8 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 }
                 g.update(if self.smoke {
                     Duration::from_millis(100)
+                } else if paint.is_some_and(|s| s.paused) {
+                    Duration::ZERO
                 } else {
                     elapsed
                 })?;
@@ -424,6 +573,11 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
         match setup() {
             Ok((window, gpu)) => {
                 self.game.display_changed(&window);
+                #[cfg(alder_standalone)]
+                if !self.smoke && !self.game.hidden() {
+                    self.active = window.has_focus();
+                    self.game.menu().display(&window);
+                }
                 self.gpu = Some(gpu);
                 self.last = Instant::now();
                 if self.smoke || self.game.hidden() {
@@ -465,6 +619,30 @@ impl<G: Screen<D>, D: DisplayDevice> ApplicationHandler for App<G, D> {
             event.exit();
         }
     }
+}
+
+#[cfg(alder_standalone)]
+#[test]
+fn an_inactive_window_can_repaint_without_advancing_the_recording() {
+    use taktvale_windows::player::Inactive;
+    let mut p = Pacer::default();
+    let state = Playback {
+        fps: Some(60),
+        paused: false,
+    };
+    let a = Inactive::Pause.activity(false, true, false, state.fps);
+    let paint = state.for_window(a);
+    let now = Instant::now();
+    assert!(paint.paused);
+    assert_eq!(p.wake(now, a.present, paint), Wake::Draw);
+    p.began(now, paint);
+    let later = now + Duration::from_secs(1);
+    assert_eq!(p.wake(later, a.present, paint), Wake::Idle);
+    p.invalidate();
+    assert_eq!(p.wake(later, a.present, paint), Wake::Draw);
+    let again = Inactive::Pause.activity(true, true, false, state.fps);
+    assert!(!state.for_window(again).paused);
+    assert!(paint.for_window(again).paused);
 }
 
 #[cfg(not(fir_creek_standalone))]

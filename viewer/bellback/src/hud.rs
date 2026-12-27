@@ -8,6 +8,7 @@ use taktvale_bellback::{
 #[path = "../../src/expedition/shell/panel.rs"]
 mod panel;
 use panel::Panel;
+pub(crate) use panel::strokes;
 pub(crate) mod road;
 mod trail;
 
@@ -64,55 +65,6 @@ impl Driver {
     }
 }
 
-struct SettingsPanel {
-    panel: Panel,
-    left: f32,
-    top: f32,
-}
-
-impl SettingsPanel {
-    fn new([width, height]: [u32; 2]) -> Self {
-        let scale = (width as f32 / 1280.)
-            .min(height as f32 / 720.)
-            .max(f32::EPSILON);
-        Self {
-            panel: Panel {
-                mesh: Mesh::default(),
-                scale,
-            },
-            left: (width as f32 / scale - 1280.) * 0.5,
-            top: (height as f32 / scale - 720.) * 0.5,
-        }
-    }
-}
-
-impl crate::player_services::Canvas for SettingsPanel {
-    fn fill(&mut self, [x, y, w, h]: [f32; 4], colour: u32, alpha: f32) {
-        self.panel
-            .rect([x + self.left, y + self.top, w, h], colour, alpha)
-    }
-    fn label(&mut self, x: f32, y: f32, h: f32, text: &str, colour: u32) {
-        self.panel
-            .text(x + self.left, y + self.top, h, text, colour)
-    }
-}
-
-pub(crate) fn settings(menu: &crate::player_services::Menu, size: [u32; 2]) -> Mesh {
-    let mut overlay = SettingsPanel::new(size);
-    menu.draw(&mut overlay);
-    overlay.panel.mesh
-}
-
-#[test]
-fn settings_stay_centred_without_stretching() {
-    for [w, h] in [[3440, 1440], [720, 1280], [1280, 720]] {
-        let view = SettingsPanel::new([w, h]);
-        assert!(((view.left + 640.) * view.panel.scale - w as f32 / 2.).abs() < 0.01);
-        assert!(((view.top + 360.) * view.panel.scale - h as f32 / 2.).abs() < 0.01);
-        assert!(view.left >= 0. && view.top >= 0.);
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct Hints<'a> {
     pub visible: bool,
@@ -120,6 +72,14 @@ pub(crate) struct Hints<'a> {
 }
 
 impl Hints<'_> {
+    fn step(self) -> &'static str {
+        self.keys.choose(
+            "TAB PLAY / PAUSE   LEFT / RIGHT STEP",
+            "TAB PLAY / PAUSE   LT+LS / RS STEP",
+            "TAB PLAY / PAUSE   L2+L3 / R3 STEP",
+        )
+    }
+
     fn line(
         self,
         panel: &mut Panel,
@@ -313,14 +273,7 @@ pub(crate) fn draw_bound(
         match driver {
             Driver::Replay => {
                 p.plaque(x, h - 54., 452., 32.);
-                hints.line(
-                    &mut p,
-                    [x + 21., h - 42.],
-                    11.,
-                    410.,
-                    "TAB PLAY / PAUSE   LEFT / RIGHT STEP",
-                    CREAM,
-                );
+                hints.line(&mut p, [x + 21., h - 42.], 11., 410., hints.step(), CREAM);
             }
             Driver::Solo { .. } | Driver::Party(_) => {
                 p.plaque(x, h - 95., 452., 72.);
@@ -338,7 +291,8 @@ pub(crate) fn draw_bound(
                     "SHIFT DODGE   SPACE JUMP"
                 };
                 hints.line(&mut p, [x + 21., h - 60.], 12., 410., movement, GOLD);
-                let keys = format!("{}   H HELP   ESC SAVE", driver.handoff());
+                let exit = hints.keys.when_gamepad("ESC SAVE", "F4 SETTINGS");
+                let keys = format!("{}   H HELP   {exit}", driver.handoff());
                 hints.line(&mut p, [x + 21., h - 40.], 10., 410., &keys, JADE);
             }
         }

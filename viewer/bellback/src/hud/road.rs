@@ -102,7 +102,7 @@ fn row(p: &mut Panel, y: f32, label: &str, values: &Value, colour: u32) {
     }
 }
 
-pub(crate) fn draw(size: [u32; 2], s: &Value) -> Mesh {
+pub(crate) fn draw(size: [u32; 2], s: &Value, keys: crate::player_services::Legend<'_>) -> Mesh {
     let [w, h] = size.map(|i| i as f32);
     let scale = (w / 1280.).min(h / 720.);
     let (w, h) = (w / scale, h / scale);
@@ -202,7 +202,7 @@ pub(crate) fn draw(size: [u32; 2], s: &Value) -> Mesh {
     }
     let change = next.len() > 1 && held.is_none();
     let help = if change {
-        "LEFT / RIGHT    CHANGE ROUTE"
+        keys.when_gamepad("LEFT / RIGHT    CHANGE ROUTE", "D-PAD    CHANGE ROUTE")
     } else if end {
         "EVERY HERO HAS RETURNED"
     } else if !ready {
@@ -218,18 +218,31 @@ pub(crate) fn draw(size: [u32; 2], s: &Value) -> Mesh {
             h - 110.,
             14.,
             if held.is_some() {
-                "ENTER  RESUME"
+                keys.choose("ENTER  RESUME", "A  RESUME", "CROSS  RESUME")
             } else {
-                "ENTER  DEPART"
+                keys.choose("ENTER  DEPART", "A  DEPART", "CROSS  DEPART")
             },
             PINE,
         );
         p.rect([283., h - 128., 190., 50.], 0x08443b, 1.);
-        p.text(323., h - 110., 14., "G  GUIDE", CREAM);
+        let guide = keys.choose("G  GUIDE", "Y  GUIDE", "TRIANGLE GUIDE");
+        let size = 14_f32.min(154. / guide.len() as f32);
+        p.text(
+            if guide.len() > 9 { 301. } else { 323. },
+            h - 110.,
+            size,
+            guide,
+            CREAM,
+        );
     } else if !end {
         p.text(61., h - 112., 16., "NOT ENOUGH SUPPLIES", RED);
     }
-    p.text(61., h - 52., 14., "ESC   SAVE AND EXIT", CREAM);
+    let exit = keys.choose(
+        "ESC   SAVE AND EXIT",
+        "MENU   SETTINGS AND EXIT",
+        "OPTIONS   SETTINGS AND EXIT",
+    );
+    p.text(61., h - 52., 14., exit, CREAM);
     if let Some(receipt) = done.last() {
         let x = w - 412.;
         p.rect([x, 34., 377., 81.], PINE, 0.94);

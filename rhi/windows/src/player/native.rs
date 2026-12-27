@@ -1,0 +1,489 @@
+//! Foreground-only Raw Input for one DualSense and a polled XInput seat.
+use super::{
+    Language,
+    pad::{Family, Input, Seat, State},
+};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+use windows::{
+    Win32::{
+        Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+        Globalization::GetUserDefaultLocaleName,
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            Input::{
+                self as raw,
+                XboxController::{XINPUT_STATE, XInputGetState},
+            },
+            WindowsAndMessaging::*,
+        },
+    },
+    core::{PCWSTR, w},
+};
+
+pub fn system_language(steam: Option<&str>) -> Language {
+    let mut buf = [0; 85];
+    // SAFETY: The binding passes the actual slice capacity in UTF-16 units.
+    let len = unsafe { GetUserDefaultLocaleName(&mut buf) }.max(0) as usize;
+    Language::preferred(
+        None,
+        steam,
+        &String::from_utf16_lossy(&buf[..len.saturating_sub(1)]),
+    )
+}
+
+/// Create this once on the application's message-pumping UI thread.
+/// An existing gamepad registration is left alone. XInput remains available.
+pub struct Controllers {
+    window: Option<Receiver>,
+    seat: Seat,
+    slot: Option<u32>,
+    scan: Option<Instant>,
+}
+
+impl Controllers {
+    pub fn open() -> Self {
+        Self {
+            window: Receiver::open(),
+            seat: Seat::default(),
+            slot: None,
+            scan: None,
+        }
+    }
+
+    pub fn raw_available(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Discard transitions on focus loss, including ones queued before
+    /// the application received a matching focus notification.
+    pub fn reset(&mut self) {
+        self.seat = Seat::default();
+        self.slot = None;
+        self.scan = None;
+        if self.window.is_some() {
+            REPORTS.with(|cell| cell.borrow_mut().reset());
+        }
+    }
+
+    pub fn sample(&mut self, now: Instant, input: Input) -> (Option<Family>, State) {
+        let x = if input == Input::DualSense {
+            None
+        } else {
+            self.xinput(now)
+        };
+        let raw = self.window.as_ref().and_then(|_| {
+            REPORTS.with(|cell| {
+                let mut r = cell.borrow_mut();
+                if input == Input::XInput || (input == Input::Auto && x.is_some()) {
+                    r.pending.clear();
+                    return None;
+                }
+                r.take(now)
+            })
+        });
+        self.seat.sample(input, x, raw)
+    }
+
+    fn xinput(&mut self, now: Instant) -> Option<(usize, State)> {
+        if let Some(slot) = self.slot {
+            if let Some(state) = xinput(slot) {
+                return Some((slot as usize, state));
+            }
+            self.slot = None;
+            self.scan = Some(now + Duration::from_millis(250));
+            return None;
+        }
+        if self.scan.is_some_and(|next| now < next) {
+            return None;
+        }
+        self.scan = Some(now + Duration::from_millis(750));
+        for slot in 0..4 {
+            if let Some(state) = xinput(slot) {
+                self.slot = Some(slot);
+                return Some((slot as usize, state));
+            }
+        }
+        None
+    }
+}
+
+fn xinput(index: u32) -> Option<State> {
+    let mut sample = XINPUT_STATE::default();
+    // SAFETY: The caller uses one of four slots and an initialized output.
+    if unsafe { XInputGetState(index, &mut sample) } != 0 {
+        return None;
+    }
+    let p = sample.Gamepad;
+    Some(State::xinput(
+        p.wButtons.0,
+        [p.bLeftTrigger, p.bRightTrigger],
+        [p.sThumbLX, p.sThumbLY, p.sThumbRX, p.sThumbRY],
+    ))
+}
+
+#[derive(Default)]
+struct Reports {
+    device: Option<usize>,
+    last: Option<Instant>,
+    state: State,
+    pending: VecDeque<State>,
+    disconnected: bool,
+    wait_for_neutral: bool,
+}
+
+impl Reports {
+    fn reset(&mut self) {
+        self.pending.clear();
+        // Foreground reports can stop during a short focus change. The old
+        // neutral sample cannot tell us whether a button is now held.
+        self.wait_for_neutral = self.device.is_some();
+        self.state = State::default();
+    }
+
+    fn push(&mut self, id: usize, state: State, now: Instant) {
+        if self.device.is_some_and(|other| other != id) {
+            return;
+        }
+        if self.wait_for_neutral && !state.neutral() {
+            self.last = Some(now);
+            return;
+        }
+        // Keep short button taps, coalesce stick noise and cap the backlog.
+        if !self.disconnected
+            && (self.wait_for_neutral
+                || self.device.is_none()
+                || state.buttons() != self.state.buttons())
+        {
+            if self.pending.len() == 32 {
+                // Re-arm from the latest sample only. A stale neutral transition
+                // must not make the next held button look like a new press.
+                self.pending.clear();
+                self.disconnected = true;
+            } else {
+                self.pending.push_back(state);
+            }
+        }
+        self.wait_for_neutral = false;
+        self.device = Some(id);
+        self.last = Some(now);
+        self.state = state;
+    }
+
+    fn remove(&mut self, id: usize) {
+        if self.device == Some(id) {
+            *self = Self {
+                disconnected: true,
+                ..Self::default()
+            };
+        }
+    }
+
+    fn take(&mut self, now: Instant) -> Option<(usize, State)> {
+        if std::mem::take(&mut self.disconnected) {
+            return None;
+        }
+        let id = self.device?;
+        if now.saturating_duration_since(self.last?) > Duration::from_millis(500) {
+            self.remove(id);
+            return None;
+        }
+        Some((id, self.pending.pop_front().unwrap_or(self.state)))
+    }
+}
+
+thread_local! {static REPORTS:RefCell<Reports>=RefCell::default();}
+
+const CLASS: PCWSTR = w!("Taktvale.Player.Gamepad");
+const DEVICE_SIZE: u32 = size_of::<raw::RAWINPUTDEVICE>() as u32;
+const PAD: (u16, u16) = (1, 5);
+
+// Never replace another registration, including a page-wide subscription.
+fn registration() -> Option<Option<HWND>> {
+    let mut entries = [raw::RAWINPUTDEVICE::default(); 32];
+    let mut count = entries.len() as u32;
+    // SAFETY: The count is the capacity of an aligned array of the specified records.
+    let n = unsafe {
+        raw::GetRegisteredRawInputDevices(Some(entries.as_mut_ptr()), &mut count, DEVICE_SIZE)
+    };
+    Some(
+        entries
+            .get(..n as usize)?
+            .iter()
+            .find(|e| e.usUsagePage == PAD.0 && matches!(e.usUsage, 0 | 5))
+            .map(|e| e.hwndTarget),
+    )
+}
+
+struct Receiver {
+    hwnd: HWND,
+    instance: HINSTANCE,
+}
+
+impl Receiver {
+    fn open() -> Option<Self> {
+        if registration()?.is_some() {
+            return None;
+        }
+        // SAFETY: The class name, module and procedure are valid throughout
+        // this UI-thread window's lifetime. No Rust object pointer is stored.
+        unsafe {
+            let instance = HINSTANCE(GetModuleHandleW(None).ok()?.0);
+            if RegisterClassW(&WNDCLASSW {
+                lpszClassName: CLASS,
+                hInstance: instance,
+                lpfnWndProc: Some(procedure),
+                ..Default::default()
+            }) == 0
+            {
+                return None;
+            }
+            let Ok(hwnd) = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                CLASS,
+                PCWSTR::null(),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                None,
+                instance,
+                None,
+            ) else {
+                let _ = UnregisterClassW(CLASS, instance);
+                return None;
+            };
+            let receiver = Self { hwnd, instance };
+            let device = raw::RAWINPUTDEVICE {
+                usUsagePage: PAD.0,
+                usUsage: PAD.1,
+                dwFlags: raw::RIDEV_DEVNOTIFY,
+                hwndTarget: hwnd,
+            };
+            raw::RegisterRawInputDevices(&[device], DEVICE_SIZE).ok()?;
+            Some(receiver)
+        }
+    }
+}
+
+impl Drop for Receiver {
+    fn drop(&mut self) {
+        // SAFETY: HWND confines this owner to its creating thread. Only
+        // unregister the gamepad if the registration still belongs to us.
+        unsafe {
+            if registration() == Some(Some(self.hwnd)) {
+                let device = raw::RAWINPUTDEVICE {
+                    usUsagePage: PAD.0,
+                    usUsage: PAD.1,
+                    dwFlags: raw::RIDEV_REMOVE,
+                    hwndTarget: HWND::default(),
+                };
+                let _ = raw::RegisterRawInputDevices(&[device], DEVICE_SIZE);
+            }
+            let _ = DestroyWindow(self.hwnd);
+            let _ = UnregisterClassW(CLASS, self.instance);
+        }
+        REPORTS.with(|cell| *cell.borrow_mut() = Reports::default());
+    }
+}
+
+unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        WM_INPUT if w.0 & 0xff == 0 => on_input(raw::HRAWINPUT(l.0 as _)),
+        WM_INPUT_DEVICE_CHANGE if w.0 == GIDC_REMOVAL as usize => {
+            let _ = REPORTS.try_with(|cell| {
+                if let Ok(mut r) = cell.try_borrow_mut() {
+                    r.remove(l.0 as usize)
+                }
+            });
+        }
+        _ => {}
+    }
+    // SAFETY: Forward the original message, including foreground raw
+    // input for which Windows requires default processing to release it.
+    unsafe { DefWindowProcW(hwnd, msg, w, l) }
+}
+
+fn supported(device: HANDLE) -> bool {
+    let mut len = size_of::<raw::RID_DEVICE_INFO>() as u32;
+    let mut info = raw::RID_DEVICE_INFO {
+        cbSize: len,
+        ..Default::default()
+    };
+    // SAFETY: cbSize and the writable buffer refer to the same info record.
+    let n = unsafe {
+        raw::GetRawInputDeviceInfoW(
+            device,
+            raw::RIDI_DEVICEINFO,
+            Some((&raw mut info).cast()),
+            &mut len,
+        )
+    };
+    if n != info.cbSize || info.dwType != raw::RIM_TYPEHID {
+        return false;
+    }
+    // SAFETY: The verified type selects the HID member.
+    let hid = unsafe { info.Anonymous.hid };
+    (hid.usUsagePage, hid.usUsage) == PAD
+        && hid.dwVendorId == 0x054c
+        && matches!(hid.dwProductId, 0x0ce6 | 0x0df2)
+}
+
+fn on_input(handle: raw::HRAWINPUT) {
+    const HEAD: usize = size_of::<raw::RAWINPUTHEADER>();
+    const MAX: usize = 4096;
+    #[repr(align(8))]
+    struct Buffer([u8; MAX]);
+    let mut buffer = Buffer([0; MAX]);
+    let mut size = MAX as u32;
+    // SAFETY: GetRawInputData validates the message handle. The byte array
+    // is DWORD aligned and size bounds the requested copy.
+    let n = unsafe {
+        raw::GetRawInputData(
+            handle,
+            raw::RID_INPUT,
+            Some(buffer.0.as_mut_ptr().cast()),
+            &mut size,
+            HEAD as u32,
+        )
+    } as usize;
+    let Some(data) = buffer.0.get(..n).filter(|d| d.len() >= HEAD + 8) else {
+        return;
+    };
+    // SAFETY: The complete fixed header is present. All fields are plain
+    // integers or opaque handle values and no reference escapes.
+    let header = unsafe { data.as_ptr().cast::<raw::RAWINPUTHEADER>().read_unaligned() };
+    if header.dwType != raw::RIM_TYPEHID.0 || header.dwSize as usize != n {
+        return;
+    }
+    let id = header.hDevice.0 as usize;
+    let current = REPORTS
+        .try_with(|cell| cell.try_borrow().ok().and_then(|r| r.device))
+        .ok()
+        .flatten();
+    if current != Some(id) && (current.is_some() || !supported(header.hDevice)) {
+        return;
+    }
+    let payload = &data[HEAD..];
+    let width = u32::from_ne_bytes(payload[..4].try_into().unwrap()) as usize;
+    let count = u32::from_ne_bytes(payload[4..8].try_into().unwrap()) as usize;
+    if !matches!(width, 10 | 64 | 78) || count == 0 || count > (payload.len() - 8) / width {
+        return;
+    }
+    let now = Instant::now();
+    let _ = REPORTS.try_with(|cell| {
+        if let Ok(mut r) = cell.try_borrow_mut() {
+            for report in payload[8..].chunks_exact(width).take(count) {
+                if let Some(state) = State::dualsense(report) {
+                    r.push(id, state, now)
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taps_survive_polling_and_removal_cannot_leave_a_held_action() {
+        let mut r = Reports::default();
+        let now = Instant::now();
+        let rest = State::default();
+        let tap = State::xinput(0x1000, [0; 2], [0; 4]);
+        for (id, button) in [(2, rest), (12, tap), (2, tap), (2, rest)] {
+            r.push(id, button, now)
+        }
+        for state in [rest, tap, rest, rest] {
+            assert_eq!(r.take(now), Some((2, state)));
+        }
+        r.push(2, tap, now);
+        r.remove(2);
+        assert_eq!(r.take(now), None);
+        r.push(3, tap, now);
+        assert_eq!(r.take(now + Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn overflow_and_reconnect_do_not_replay_a_stale_neutral_report() {
+        let mut r = Reports::default();
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        for _ in 0..17 {
+            r.push(1, rest, now);
+            r.push(1, press, now);
+        }
+        assert_eq!(r.take(now), None);
+        assert_eq!(r.take(now), Some((1, press)));
+        r.remove(1);
+        r.push(2, rest, now);
+        r.push(2, press, now);
+        assert_eq!(r.take(now), None);
+        assert_eq!(r.take(now), Some((2, press)));
+    }
+
+    #[test]
+    fn focus_return_waits_for_a_fresh_neutral_report_without_losing_the_device() {
+        let mut r = Reports::default();
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        let moving = State::xinput(0, [0; 2], [30000, 0, 0, 0]);
+        r.push(7, rest, now);
+        assert_eq!(r.take(now), Some((7, rest)));
+        r.reset();
+        assert_eq!(r.take(now), Some((7, rest)));
+        for held in [press, moving, press] {
+            r.push(7, held, now);
+            assert_eq!(r.take(now), Some((7, rest)));
+        }
+        r.push(7, rest, now);
+        r.push(7, press, now);
+        assert_eq!(r.take(now), Some((7, rest)));
+        assert_eq!(r.take(now), Some((7, press)));
+        r.reset();
+        r.push(7, press, now);
+        assert_eq!(r.take(now), Some((7, rest)));
+        assert_eq!(r.take(now + Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn subscription_lives_only_on_the_owning_thread_and_never_replaces_a_gamepad() {
+        if registration() != Some(None) {
+            return;
+        }
+        let mut first = Controllers::open();
+        assert!(first.raw_available());
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        let connected = (Some(Family::DualSense), rest);
+        let send = |s| REPORTS.with(|cell| cell.borrow_mut().push(42, s, now));
+        send(rest);
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        send(rest);
+        send(press);
+        first.reset();
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        send(rest);
+        send(press);
+        assert_eq!(first.sample(now, Input::DualSense), connected);
+        assert_eq!(
+            first.sample(now, Input::DualSense),
+            (Some(Family::DualSense), press)
+        );
+        let other = Controllers::open();
+        assert!(!other.raw_available());
+        drop(first);
+        assert_eq!(registration(), Some(None));
+        assert!(Controllers::open().raw_available());
+    }
+}

@@ -1,24 +1,24 @@
 use super::{KeyCode::*, Playback};
-use crate::player_services::{Bindings, Cue, Menu};
+use crate::player_services::{Bindings, Cue, Menu, Slot, Text};
 use taktvale_action::frontier::Effect;
 
 pub(super) const BINDINGS: Bindings = &[
-    (KeyW, "MOVE FORWARD"),
-    (KeyS, "MOVE BACK"),
-    (KeyA, "MOVE LEFT"),
-    (KeyD, "MOVE RIGHT"),
-    (KeyE, "USE"),
-    (KeyQ, "EAT"),
-    (KeyJ, "LIGHT ATTACK"),
-    (KeyK, "HEAVY ATTACK"),
-    (Space, "JUMP OR PLAYBACK"),
-    (ShiftLeft, "DODGE"),
-    (ShiftRight, "DODGE ALTERNATE"),
-    (KeyG, "TOGGLE GUIDE"),
-    (Tab, "LOCAL PAUSE"),
-    (KeyV, "MARKERS"),
-    (KeyH, "HINTS"),
-    (KeyR, "REPLAY"),
+    (KeyW, Text::Forward, Slot::MoveUp),
+    (KeyS, Text::Back, Slot::MoveDown),
+    (KeyA, Text::Left, Slot::MoveLeft),
+    (KeyD, Text::Right, Slot::MoveRight),
+    (KeyE, Text::Use, Slot::West),
+    (KeyQ, Text::Eat, Slot::North),
+    (KeyJ, Text::Light, Slot::RB),
+    (KeyK, Text::Heavy, Slot::RT),
+    (Space, Text::Jump, Slot::South),
+    (ShiftLeft, Text::Dodge, Slot::East),
+    (ShiftRight, Text::AltDodge, Slot::LB),
+    (KeyG, Text::Guide, Slot::Up),
+    (Tab, Text::Pause, Slot::View),
+    (KeyV, Text::Markers, Slot::Down),
+    (KeyH, Text::Hints, Slot::LS),
+    (KeyR, Text::Replay, Slot::RS),
 ];
 
 pub(super) fn committed(menu: &mut Menu, tape: &Playback, seat: usize) {

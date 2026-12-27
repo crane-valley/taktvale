@@ -40,7 +40,7 @@ pub(crate) fn preview(game: &Session, road: Road<'_>, output: &Path) -> Result<V
     let size = game.scene.size;
     let image = backdrop(game, &Playback::new(&game.take)?, size)?;
     let mut report = road.report();
-    let overlay = hud::road::draw(size, &report);
+    let overlay = hud::road::draw(size, &report, Default::default());
     report["preview"] = crate::display::shot(game, 0, &image, &overlay.data, output)?;
     Ok(report)
 }
@@ -110,8 +110,9 @@ impl Caravan<'_, '_> {
         }
         p.pacer.began(now, p.state());
         let image = backdrop(p.session, &p.tape, p.size)?;
-        let overlay = hud::road::draw(p.size, &self.road.report());
-        p.present(0, &image, Some(&overlay))?;
+        let overlay = (!p.menu.visible())
+            .then(|| hud::road::draw(p.size, &self.road.report(), p.menu.legend()));
+        p.present(0, &image, overlay.as_ref())?;
         let v = p.view.as_ref().unwrap();
         let name = self.road.status["title"].as_str().unwrap();
         v.window
@@ -148,11 +149,27 @@ impl Caravan<'_, '_> {
         }
         match message {
             WindowEvent::RedrawRequested => self.board(),
+            WindowEvent::KeyboardInput { event: ref key, .. }
+                if self.p.menu.visible() || key.physical_key == PhysicalKey::Code(KeyCode::F4) =>
+            {
+                self.p.handle(event, message)
+            }
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::CursorMoved { .. }
+            | WindowEvent::CursorLeft { .. }
+                if self.p.menu.visible() =>
+            {
+                self.p.handle(event, message)
+            }
             WindowEvent::KeyboardInput {
                 event: k,
                 is_synthetic: false,
                 ..
             } if self.p.active && !k.repeat && k.state.is_pressed() => {
+                if self.p.menu.mouse() {
+                    self.p.pacer.invalidate();
+                }
                 match k.physical_key {
                     PhysicalKey::Code(KeyCode::Escape) => event.exit(),
                     PhysicalKey::Code(key) => self.key(key)?,
@@ -167,6 +184,17 @@ impl Caravan<'_, '_> {
             _ => Ok(()),
         }
     }
+    fn schedule(&mut self, event: &ActiveEventLoop) -> Result<()> {
+        if let Some(key) = self.p.controls(self.home.is_none())? {
+            self.key(key)?;
+        }
+        self.p.schedule(event)?;
+        if self.home.is_some() && self.p.done() && !event.exiting() {
+            self.dock()?;
+        }
+        Ok(())
+    }
+
     fn rehearse(&mut self, tour: &Tour<'_>) -> Result<()> {
         for (i, id) in tour.legs.iter().enumerate() {
             self.road.select(id)?;
@@ -223,7 +251,7 @@ impl ApplicationHandler<Notice> for Caravan<'_, '_> {
                     self.p.stop(event, error);
                 }
                 event.exit();
-            } else if let Err(error) = self.p.schedule(event) {
+            } else if let Err(error) = self.schedule(event) {
                 self.p.stop(event, error);
             }
         }

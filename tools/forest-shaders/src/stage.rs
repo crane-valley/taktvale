@@ -44,7 +44,7 @@ pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8
     let name = format!("stage-dxil-{}-{nonce}", std::process::id());
     let temp = out.join(&name);
     ensure!(temp.is_absolute(), "Expected an absolute build directory");
-    fs::create_dir(&temp)?;
+    let temp = super::sdk::create_shader_dir(&temp)?;
     let hlsl = temp.join("stage.hlsl");
     fs::write(&hlsl, source)?;
     let toolchain = dxc.identities()?;
