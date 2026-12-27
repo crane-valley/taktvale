@@ -1,5 +1,5 @@
-//! A separate, opt-in trusted loopback service. No game socket, seat lease,
-//! world writer or command parser is shared with observers.
+//! Read-only feeds for trusted loopback and certificate-bound room routes.
+//! Observations never share a socket or command parser with a player.
 use super::*;
 use crate::{
     admission::Admission,
@@ -32,14 +32,14 @@ fn connection() -> io::Result<u64> {
 }
 
 pub(crate) struct Feed {
-    listener: TcpListener,
+    listener: Admission,
     peers: Vec<Peer>,
     grace: Duration,
 }
 
 impl Feed {
     pub(crate) fn enable(
-        slot: &mut Option<Self>,
+        slot: &mut Option<Box<Self>>,
         admission: &Admission,
         port: u16,
         grace: Duration,
@@ -55,22 +55,33 @@ impl Feed {
         let listener = TcpListener::bind(address(port))?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
-        *slot = Some(Self {
-            listener,
+        *slot = Some(Box::new(Self {
+            listener: Admission::Local(listener),
             peers: Vec::new(),
             grace,
-        });
+        }));
         Ok(port)
+    }
+
+    #[cfg(feature = "online-play")]
+    pub(crate) fn invited(
+        peers: std::sync::mpsc::Receiver<(TcpStream, crate::admission::Permit)>,
+    ) -> Box<Self> {
+        Box::new(Self {
+            listener: Admission::Online(peers),
+            peers: Vec::new(),
+            grace: Duration::from_secs(1),
+        })
     }
 
     pub(crate) fn poll(&mut self, source: Source<'_>) {
         let now = Instant::now();
         for _ in self.peers.len()..PEERS {
-            let Ok((socket, remote)) = self.listener.accept() else {
+            let Ok((socket, permit)) = self.listener.accept() else {
                 break;
             };
-            if remote.ip().is_loopback()
-                && let Ok(peer) = Peer::new(socket, now)
+            if permit.as_ref().is_none_or(|p| !p.closed())
+                && let Ok(peer) = Peer::new(socket, permit.map(|p| p.seat), now)
             {
                 self.peers.push(peer);
             }
@@ -100,6 +111,7 @@ impl Feed {
 
 struct Peer {
     socket: TcpStream,
+    seat: Option<u8>,
     publisher: Option<Publisher>,
     request: [u8; ACK_BYTES],
     used: usize,
@@ -111,11 +123,12 @@ struct Peer {
 }
 
 impl Peer {
-    fn new(socket: TcpStream, now: Instant) -> io::Result<Self> {
+    fn new(socket: TcpStream, seat: Option<u8>, now: Instant) -> io::Result<Self> {
         socket.set_nonblocking(true)?;
         socket.set_nodelay(true)?;
         Ok(Self {
             socket,
+            seat,
             publisher: None,
             request: [0; ACK_BYTES],
             used: 0,
@@ -141,6 +154,9 @@ impl Peer {
                 return Err(invalid("Unknown observation handshake"));
             }
             let sub = Subscription::new(game, r.byte()?, usize::from(r.u16()?))?;
+            if self.seat.is_some_and(|seat| seat != sub.seat) {
+                return Err(invalid("The observation must match the invited seat"));
+            }
             if r.array::<12>()? != [0; 12] {
                 return Err(invalid("Reserved observation handshake bytes"));
             }
@@ -209,7 +225,7 @@ pub struct Subscriber {
     receiver: Receiver,
 }
 
-fn read_packet(stream: &mut TcpStream, budget: usize) -> io::Result<(Vec<u8>, bool)> {
+fn read_packet(stream: &mut impl Read, budget: usize) -> io::Result<(Vec<u8>, bool)> {
     let mut length = [0; 2];
     stream.read_exact(&mut length)?;
     let word = u16::from_le_bytes(length);
@@ -237,34 +253,13 @@ impl Subscriber {
         stream.set_read_timeout(Some(IDLE))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         stream.set_nodelay(true)?;
-        stream.write_all(&binary::fixed::<ACK_BYTES>(|out| {
-            out.put(HELLO)?;
-            out.byte(sub.game as u8)?;
-            out.byte(sub.seat)?;
-            out.u16(sub.budget as u16)?;
-            out.put(&[0; 12])
-        })?)?;
-        let (packet, ended) = read_packet(&mut stream, sub.budget)?;
-        if ended {
-            return Err(invalid("Unexpected final handshake"));
-        }
-        let mut r = binary::Reader::new(&packet);
-        r.take(8)?;
-        let mut receiver = Receiver::new(Channel::new(sub, r.u64()?)?);
-        let update = receiver.receive(&packet)?;
-        if !matches!(update, Update::Applied { baseline: 0, .. }) {
-            return Err(invalid("Expected initial observation image"));
-        }
+        let (receiver, first) = Receiver::subscribe(&mut stream, sub)?;
         Ok((
             Self {
                 stream: Some(stream),
                 receiver,
             },
-            Sample {
-                ended,
-                payload_bytes: packet.len(),
-                update: Some(update),
-            },
+            first,
         ))
     }
 
@@ -282,19 +277,60 @@ impl Subscriber {
             .stream
             .take()
             .ok_or_else(|| invalid("Reconnect to the observation feed"))?;
-        stream.write_all(&self.receiver.acknowledgement())?;
-        let (packet, ended) = read_packet(&mut stream, self.receiver.channel.subscription.budget)?;
+        let sample = self.receiver.read_sample(&mut stream)?;
+        if !sample.ended {
+            self.stream = Some(stream);
+        }
+        Ok(sample)
+    }
+}
+
+impl Receiver {
+    pub(crate) fn subscribe(
+        stream: &mut (impl Read + Write),
+        sub: Subscription,
+    ) -> io::Result<(Self, Sample)> {
+        stream.write_all(&binary::fixed::<ACK_BYTES>(|out| {
+            out.put(HELLO)?;
+            out.byte(sub.game as u8)?;
+            out.byte(sub.seat)?;
+            out.u16(sub.budget as u16)?;
+            out.put(&[0; 12])
+        })?)?;
+        stream.flush()?;
+        let (packet, ended) = read_packet(stream, sub.budget)?;
+        if ended {
+            return Err(invalid("Unexpected final handshake"));
+        }
+        let mut r = binary::Reader::new(&packet);
+        r.take(8)?;
+        let mut receiver = Receiver::new(Channel::new(sub, r.u64()?)?);
+        let update = receiver.receive(&packet)?;
+        if !matches!(update, Update::Applied { baseline: 0, .. }) {
+            return Err(invalid("Expected initial observation image"));
+        }
+        Ok((
+            receiver,
+            Sample {
+                ended,
+                payload_bytes: packet.len(),
+                update: Some(update),
+            },
+        ))
+    }
+
+    pub(crate) fn read_sample(&mut self, stream: &mut (impl Read + Write)) -> io::Result<Sample> {
+        stream.write_all(&self.acknowledgement())?;
+        stream.flush()?;
+        let (packet, ended) = read_packet(stream, self.channel.subscription.budget)?;
         let update = if packet.is_empty() {
-            if self.receiver.refresh {
+            if self.refresh {
                 return Err(invalid("Expected an observation refresh"));
             }
             None
         } else {
-            Some(self.receiver.receive(&packet)?)
+            Some(self.receive(&packet)?)
         };
-        if !ended {
-            self.stream = Some(stream);
-        }
         Ok(Sample {
             ended,
             payload_bytes: packet.len(),

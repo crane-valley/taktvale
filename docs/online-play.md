@@ -21,6 +21,10 @@ and village operations. Their wire bytes are unchanged. Room identity also
 includes the action source digest. Rebuild and distribute matching clients
 and servers together when that digest changes.
 
+For a read-only view of an invited seat, use
+[online observations](online-observations.md). Add `--observers` at
+provisioning time. The default room issues player invitations only.
+
 ## Install and invite
 
 Build the Windows x64 play kit with the [managed launcher](artifact-retention.md)
@@ -138,10 +142,10 @@ the original roster, assigned role and a digest of the exact action source
 and room. This identifies compatible stock builds. It cannot attest to
 the code running on another machine. The trusted host validates and orders
 the assigned player's requests. A relay can observe endpoints, sizes and
-timing or disrupt service. It receives no player or host key. A second
-authenticated connection between host and player protects game traffic
-inside the relay connections. The relay pairs a host with a player for
-one fixed seat. It has no request to dial an arbitrary address.
+timing or disrupt service. It receives only the relay key. The host and
+each participant authenticate again inside the relay connections. The
+relay pairs one fixed route at a time per player or observer. It has no
+request to dial an arbitrary address.
 
 The host reserves a control connection with a fresh session identifier
 before announcing a relayed game. A two-second heartbeat holds that
@@ -264,9 +268,10 @@ client with a guided guest, first through turn 168, then in a fresh room
 until a host pause. Both direct and relay routes retained the winner
 and produced matching recordings with both receipts at each stop.
 
-These are artificial delays on private links. A physical LAN, a public
-Internet endpoint, NAT behavior and real packet loss remain untested.
-Repeat on the target network before promising latency or availability.
+Those delays were artificial. See the [online observation trials](online-observations.md#measurements)
+for a separate public relay and private network comparison. Test the
+target physical LAN, NAT configuration and loss conditions before
+promising latency or availability.
 
 ### Regression commands
 

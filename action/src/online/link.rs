@@ -4,7 +4,10 @@ use super::{
     invalid,
     transport::{self, Inbox, Route, Wire},
 };
-use crate::admission::{Admission, Permit};
+use crate::{
+    admission::{Admission, Permit},
+    replication::Feed,
+};
 use std::{
     io::{self, ErrorKind, Read},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
@@ -17,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SLOTS: usize = 4;
+const SEATS: usize = 4;
 const WORKERS: usize = 24;
 const NEGOTIATING: usize = 12;
 const PER_ADDRESS: usize = 8;
@@ -49,14 +52,39 @@ impl Handshakes {
     }
 }
 
+type Sender = SyncSender<(TcpStream, Permit)>;
+
+struct Readers {
+    tx: Sender,
+    open: Weak<AtomicUsize>,
+    slots: Mutex<[Weak<()>; SEATS]>,
+}
+
+impl Readers {
+    fn claim(&self, seat: u8, tunnel: &Arc<()>) -> io::Result<()> {
+        let mut slots = self
+            .slots
+            .lock()
+            .map_err(|_| invalid("Observation admission stopped"))?;
+        let slot = &mut slots[usize::from(seat) - 1];
+        if slot.strong_count() != 0 {
+            return Err(invalid("This observer is already connected"));
+        }
+        *slot = Arc::downgrade(tunnel);
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 struct Queue {
-    tx: SyncSender<(TcpStream, Permit)>,
+    tx: Sender,
+    readers: Option<Arc<Readers>>,
     open: Weak<AtomicUsize>,
 }
 
 pub(super) struct Active {
     errors: Arc<AtomicUsize>,
+    readers: Option<Arc<AtomicUsize>>,
     lost: Arc<AtomicBool>,
 }
 
@@ -67,15 +95,33 @@ impl Active {
 
     // Drop the game and its admission queue first. Only established tunnels
     // retain this marker, so unused relay reservations never delay shutdown.
-    pub fn drain(self) -> (bool, usize) {
-        let until = Instant::now() + Duration::from_secs(5);
-        while Arc::strong_count(&self.errors) > 1 {
-            if Instant::now() >= until {
-                return (false, self.errors.load(Ordering::Acquire));
-            }
+    pub fn drain(self) -> (Delivery, Option<Delivery>) {
+        let start = Instant::now();
+        let mut players = Delivery::wait(&self.errors, start + Duration::from_secs(5));
+        players.drained &= !self.interrupted();
+        let readers = self
+            .readers
+            .as_ref()
+            .map(|errors| Delivery::wait(errors, start + Duration::from_secs(1)));
+        (players, readers)
+    }
+}
+
+#[derive(serde::Serialize)]
+pub(super) struct Delivery {
+    pub drained: bool,
+    pub transport_errors: usize,
+}
+
+impl Delivery {
+    fn wait(errors: &Arc<AtomicUsize>, until: Instant) -> Self {
+        while Arc::strong_count(errors) > 1 && Instant::now() < until {
             thread::sleep(Duration::from_millis(2));
         }
-        (!self.interrupted(), self.errors.load(Ordering::Acquire))
+        Self {
+            drained: Arc::strong_count(errors) == 1,
+            transport_errors: errors.load(Ordering::Acquire),
+        }
     }
 }
 
@@ -97,22 +143,28 @@ fn admit(
     expected: Option<u8>,
     handshake: Option<Arc<IpAddr>>,
 ) -> io::Result<()> {
-    let (mut channel, _, seat) = transport::accept(id, route, HOST, expected)?;
+    let (mut channel, _, lane) = transport::accept(id, route, HOST, expected)?;
+    let tunnel = Arc::new(());
+    let (tx, seat, open) = if lane > id.seats() {
+        let readers = queue
+            .readers
+            .as_ref()
+            .ok_or_else(|| invalid("No observations"))?;
+        let seat = lane - id.seats();
+        readers.claim(seat, &tunnel)?;
+        (&readers.tx, seat, &readers.open)
+    } else {
+        (&queue.tx, lane, &queue.open)
+    };
     drop(handshake);
     transport::start(&mut channel)?;
-    let active = queue
-        .open
-        .upgrade()
-        .ok_or_else(|| invalid("Game stopped"))?;
-    let tunnel = Arc::new(());
+    let active = open.upgrade().ok_or_else(|| invalid("Game stopped"))?;
     let permit = Permit {
         seat,
         channel: Arc::downgrade(&tunnel),
     };
     let (local, server) = socket_pair()?;
-    queue
-        .tx
-        .try_send((server, permit))
+    tx.try_send((server, permit))
         .map_err(|_| invalid("Game admission queue full"))?;
     let result = transport::play(channel, local);
     if result.is_err() {
@@ -194,16 +246,44 @@ pub(super) enum Entrance {
     Listen(TcpListener),
     Relay(Vec<SocketAddr>),
 }
+pub(super) struct Opened {
+    pub admission: Admission,
+    pub observations: Option<Box<Feed>>,
+    pub active: Active,
+    pub endpoint: SocketAddr,
+}
+
+// Eight idle routes can otherwise consume the whole per-address handshake
+// allowance together. Renew each before the relay's 20 s reservation expires.
+fn renewal_wait(lane: u8, age: Duration) -> Duration {
+    Duration::from_millis(14_000 + 250 * u64::from(lane)).saturating_sub(age)
+}
+
 impl Entrance {
-    pub fn open(self, id: Arc<Identity>) -> io::Result<(Admission, Active, SocketAddr)> {
+    pub fn open(self, id: Arc<Identity>) -> io::Result<Opened> {
         id.require(HOST)?;
         let active = Active {
             errors: Arc::new(AtomicUsize::new(0)),
+            readers: (id.routes() > id.seats()).then(|| Arc::new(AtomicUsize::new(0))),
             lost: Arc::new(AtomicBool::new(false)),
         };
         let (tx, receiver) = sync_channel(8);
+        let (readers, observations) = if let Some(errors) = &active.readers {
+            let (tx, rx) = sync_channel(SEATS);
+            (
+                Some(Arc::new(Readers {
+                    tx,
+                    open: Arc::downgrade(errors),
+                    slots: Mutex::default(),
+                })),
+                Some(Feed::invited(rx)),
+            )
+        } else {
+            (None, None)
+        };
         let queue = Queue {
             tx,
+            readers,
             open: Arc::downgrade(&active.errors),
         };
         let endpoint;
@@ -230,29 +310,31 @@ impl Entrance {
                 let (session, addr) = lease::monitor(&id, &addresses, &active)?;
                 endpoint = addr;
                 let mut pending = vec![];
-                for seat in 1..=id.seats() {
-                    pending.push((seat, transport::register(&id, &[endpoint], seat, &session)?));
+                for lane in 1..=id.routes() {
+                    let peer = transport::register(&id, &[endpoint], lane, &session)?;
+                    pending.push((lane, peer, Instant::now()));
                 }
                 if active.interrupted() {
                     return Err(invalid("Lost the host reservation"));
                 }
-                for (seat, first) in pending {
+                for (lane, first, registered) in pending {
                     let queue = queue.clone();
                     let id = id.clone();
                     thread::Builder::new()
-                        .name(format!("play-seat-{seat}"))
+                        .name(format!("play-lane-{lane}"))
                         .spawn(move || {
                             let mut pending = Some(first);
                             while queue.open.strong_count() > 0 {
-                                let peer = pending.take().map_or_else(
-                                    || transport::register(&id, &[endpoint], seat, &session),
-                                    Ok,
-                                );
-                                // Renew before the relay discards our waiting slot.
-                                if let Ok(route) =
-                                    peer.and_then(|p| transport::paired(p, Duration::from_secs(16)))
-                                {
-                                    let _ = admit(&id, &queue, route, Some(seat), None);
+                                let (peer, age) = match pending.take() {
+                                    Some(first) => (Ok(first), registered.elapsed()),
+                                    None => (
+                                        transport::register(&id, &[endpoint], lane, &session),
+                                        Duration::ZERO,
+                                    ),
+                                };
+                                let wait = renewal_wait(lane, age);
+                                if let Ok(route) = peer.and_then(|p| transport::paired(p, wait)) {
+                                    let _ = admit(&id, &queue, route, Some(lane), None);
                                 }
                                 thread::sleep(Duration::from_millis(250));
                             }
@@ -260,7 +342,12 @@ impl Entrance {
                 }
             }
         }
-        Ok((Admission::Online(receiver), active, endpoint))
+        Ok(Opened {
+            admission: Admission::Online(receiver),
+            observations,
+            active,
+            endpoint,
+        })
     }
 }
 
@@ -303,17 +390,17 @@ struct Slot {
 #[derive(Default)]
 struct Matches {
     host: lease::Owner,
-    slots: [Mutex<Slot>; SLOTS],
+    slots: [Mutex<Slot>; SEATS * 2],
 }
 
 impl Matches {
     fn meet(&self, id: &Identity, wire: Wire, handshake: Arc<IpAddr>) -> io::Result<()> {
-        let (mut peer, member, seat) = transport::accept(id, wire, RELAY, None)?;
+        let (mut peer, member, lane) = transport::accept(id, wire, RELAY, None)?;
         let host = member == HOST;
         let owner = if host {
             let mut session = [0; 16];
             peer.read_exact(&mut session)?;
-            if seat == 0 {
+            if lane == 0 {
                 drop(handshake);
                 return self.host.hold(peer, session);
             }
@@ -322,7 +409,7 @@ impl Matches {
             None
         };
         drop(handshake);
-        let mut slot = self.slots[usize::from(seat) - 1]
+        let mut slot = self.slots[usize::from(lane) - 1]
             .lock()
             .map_err(|_| invalid("Pairing interrupted"))?;
         if let Some(pair) = slot.paired.upgrade() {

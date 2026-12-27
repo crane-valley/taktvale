@@ -2,7 +2,10 @@
 //! process. Keep the game listeners private even when the relay is public.
 mod identity;
 mod link;
+mod observe;
 mod transport;
+
+pub use observe::{Observer, TransportBytes};
 
 use crate::{
     camp::{
@@ -104,8 +107,8 @@ fn stop_signal() -> io::Result<Arc<AtomicBool>> {
         })?;
     Ok(stop)
 }
-fn start(game: Game, seats: u8, dir: &Path) -> io::Result<()> {
-    identity::provision(game, seats, dir)?;
+fn start(game: Game, seats: u8, dir: &Path, observers: bool) -> io::Result<()> {
+    identity::provision(game, seats, dir, observers)?;
     if game == Game::Emberford {
         let bytes = serde_json::to_vec(&expedition()?.recording()?)?;
         for n in 1..=seats {
@@ -115,7 +118,9 @@ fn start(game: Game, seats: u8, dir: &Path) -> io::Result<()> {
             file.sync_all()?;
         }
     }
-    report(json!({"event":"issued","game":game,"seats":seats,"source":env!("ACTION_SOURCE")}))
+    report(
+        json!({"event":"issued","game":game,"seats":seats,"observers":observers,"source":env!("ACTION_SOURCE")}),
+    )
 }
 fn expedition() -> io::Result<Log> {
     Log::new(Mission::read(frontier::SAMPLE.as_bytes()).map_err(invalid)?)
@@ -149,13 +154,19 @@ fn host(
     {
         return Err(invalid("Select a boundary within this expedition"));
     }
-    let (admission, active, endpoint) = entrance.open(id)?;
+    let observers = id.routes() > seats;
+    let link::Opened {
+        admission,
+        observations,
+        active,
+        endpoint,
+    } = entrance.open(id)?;
     let stop = stop_signal()?;
     let stopped = || stop.load(Ordering::Acquire) || active.interrupted();
     let ready = |cursor: u64| {
         report(
             json!({"event":"hosting","game":game,"seats":seats,"endpoint":endpoint,
-        "relayed":method=="--relay","cursor":cursor,"source":env!("ACTION_SOURCE")}),
+        "relayed":method=="--relay","observers":observers,"cursor":cursor,"source":env!("ACTION_SOURCE")}),
         )
     };
     if !resume {
@@ -176,7 +187,7 @@ fn host(
                 "Expected an unfinished Emberford departure and a later boundary",
             ));
         }
-        let mut server = Host::serve(log, seats, false, admission)?;
+        let mut server = Host::serve(log, seats, false, admission, observations)?;
         ready(u64::from(server.log().boundary()))?;
         let mut launched = false;
         while !stopped() && !server.log().done() && until != Some(server.log().boundary()) {
@@ -213,7 +224,7 @@ fn host(
         } else {
             Clock::Live
         };
-        let mut server = Server::serve(store, clock, admission)?;
+        let mut server = Server::serve(store, clock, admission, observations)?;
         server.prepare()?;
         ready(server.store().cursor())?;
         server.run(stopped)?;
@@ -229,14 +240,17 @@ fn stopped_report(mut end: Value, active: link::Active) -> io::Result<()> {
     if active.interrupted() {
         end["relay_lost"] = json!(true);
     }
-    let (drained, errors) = active.drain();
-    end["transport_errors"] = json!(errors);
-    if !drained {
+    let (players, readers) = active.drain();
+    end["transport_errors"] = json!(players.transport_errors);
+    if let Some(readers) = readers {
+        end["observation_delivery"] = json!(readers);
+    }
+    if !players.drained {
         eprintln!(
             "The world is saved. Some players may need to reconnect to retrieve the last state."
         );
     }
-    end["drained"] = json!(drained);
+    end["drained"] = json!(players.drained);
     report(end)
 }
 
@@ -312,15 +326,19 @@ impl Drop for Starting {
     }
 }
 
+fn relayed(method: &str) -> io::Result<bool> {
+    match method {
+        "--relay" => Ok(true),
+        "--direct" => Ok(false),
+        _ => Err(invalid("Use --direct or --relay")),
+    }
+}
+
 fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) -> io::Result<()> {
     let id = Identity::read(dir)?;
     let seat = id.seat()?;
     let endpoint = addresses(addr)?;
-    let relayed = match method {
-        "--relay" => true,
-        "--direct" => false,
-        _ => return Err(invalid("Use --direct or --relay")),
-    };
+    let relayed = relayed(method)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
@@ -378,26 +396,51 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
     report(json!({"event":"closed","game":id.game(),"seat":seat}))
 }
 
-const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR, relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join|play ID --direct HOST:PORT|--relay HOST:PORT [NEW_SAVE for Emberford play] [--smoke or --guide [--until TICK]]";
+const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR [--observers], observe OBSERVER_ID --direct HOST:PORT|--relay HOST:PORT BUDGET SAMPLES [--full], relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join|play ID --direct HOST:PORT|--relay HOST:PORT [NEW_SAVE for Emberford play] [--smoke or --guide [--until TICK]]";
 
 /// Process entry point. A dedicated host or relay owns one room.
 pub fn run(args: &[String]) -> io::Result<()> {
     match args {
         [op] if op == "info" => report(json!({"event":"capabilities",
             "source":env!("ACTION_SOURCE"),"games":["emberford","alder","race"],
-            "routes":["direct","relay"],"wire":1})),
+            "routes":["direct","relay"],"wire":1,"room_versions":[1,2],"observations":"TVR1"})),
         [op] if op == "--help" || op == "-h" => {
             println!("{USAGE}");
             Ok(())
         }
-        [op, game, seats, dir] if op == "provision" => {
+        [op, game, seats, dir, options @ ..] if op == "provision" => {
+            let observers = match options {
+                [] => false,
+                [flag] if flag == "--observers" => true,
+                _ => return Err(invalid(USAGE)),
+            };
             let game = match game.as_str() {
                 "emberford" => Game::Emberford,
                 "alder" => Game::Alder,
                 "race" => Game::Race,
                 _ => return Err(invalid(USAGE)),
             };
-            start(game, seats.parse().map_err(invalid)?, Path::new(dir))
+            start(
+                game,
+                seats.parse().map_err(invalid)?,
+                Path::new(dir),
+                observers,
+            )
+        }
+        [op, dir, method, addr, budget, samples, options @ ..] if op == "observe" => {
+            let full = match options {
+                [] => false,
+                [flag] if flag == "--full" => true,
+                _ => return Err(invalid(USAGE)),
+            };
+            observe::run(
+                Path::new(dir),
+                addr,
+                relayed(method)?,
+                budget.parse().map_err(invalid)?,
+                samples.parse().map_err(invalid)?,
+                full,
+            )
         }
         [op, dir, listen, addr] if op == "relay" && listen == "--listen" => {
             let id = Identity::read(Path::new(dir))?;

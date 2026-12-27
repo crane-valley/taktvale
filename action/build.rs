@@ -31,6 +31,7 @@ fn main() {
         "src/admission.rs",
         "src/online.rs",
         "src/online/identity.rs",
+        "src/online/observe.rs",
         "src/online/transport.rs",
         "src/online/link.rs",
         "src/online/link/lease.rs",

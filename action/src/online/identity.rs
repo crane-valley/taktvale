@@ -27,6 +27,7 @@ use zeroize::Zeroizing;
 const ACCOUNTS: [&str; 6] = [
     "host", "relay", "player-1", "player-2", "player-3", "player-4",
 ];
+const OBSERVERS: [&str; 4] = ["observer-1", "observer-2", "observer-3", "observer-4"];
 pub(super) const HOST: usize = 0;
 pub(super) const RELAY: usize = 1;
 const PROTOCOLS: [&[u8]; 2] = [b"taktvale-game/1", b"taktvale-relay/1"];
@@ -49,7 +50,19 @@ pub(super) struct Identity {
     pub client: Option<Arc<ClientConfig>>,
 }
 
-pub(super) fn provision(game: Game, seats: u8, root: &Path) -> io::Result<()> {
+impl Room {
+    // The index of the pinned certificate is also the route plus one.
+    // Version 1 ends after the players. Version 2 appends one reader per seat.
+    fn roles(&self) -> impl Iterator<Item = &'static str> {
+        let n = usize::from(self.seats);
+        ACCOUNTS[..2 + n]
+            .iter()
+            .chain(&OBSERVERS[..if self.version == 2 { n } else { 0 }])
+            .copied()
+    }
+}
+
+pub(super) fn provision(game: Game, seats: u8, root: &Path, observers: bool) -> io::Result<()> {
     game.validate(seats)?;
     let now = OffsetDateTime::now_utc();
     let failure = |_| invalid("Room certificate generation failed");
@@ -66,7 +79,7 @@ pub(super) fn provision(game: Game, seats: u8, root: &Path) -> io::Result<()> {
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
     let authority = Zeroizing::new(KeyPair::generate().map_err(failure)?);
     let mut room = Room {
-        version: 1,
+        version: if observers { 2 } else { 1 },
         game,
         seats,
         issuer: params
@@ -78,8 +91,9 @@ pub(super) fn provision(game: Game, seats: u8, root: &Path) -> io::Result<()> {
     };
     let signer = Issuer::new(params, &*authority);
     let mut keys = Vec::new();
-    for (index, &label) in ACCOUNTS[..2 + usize::from(seats)].iter().enumerate() {
-        let mut cert = CertificateParams::new(vec![name(index)]).map_err(failure)?;
+    let roles = room.roles().collect::<Vec<_>>();
+    for (index, &label) in roles.iter().enumerate() {
+        let mut cert = CertificateParams::new(vec![name(label)]).map_err(failure)?;
         lifetime(&mut cert);
         cert.distinguished_name.push(DnType::CommonName, label);
         cert.key_usages = vec![KeyUsagePurpose::DigitalSignature];
@@ -102,18 +116,18 @@ pub(super) fn provision(game: Game, seats: u8, root: &Path) -> io::Result<()> {
     }
     create(root)?;
     let public = serde_json::to_vec(&room)?;
-    for (index, key) in keys.iter().enumerate() {
-        let dir = root.join(ACCOUNTS[index]);
+    for (label, key) in roles.iter().zip(&keys) {
+        let dir = root.join(label);
         create(&dir)?;
-        publish(&dir.join("role"), ACCOUNTS[index].as_bytes())?;
+        publish(&dir.join("role"), label.as_bytes())?;
         publish(&dir.join("room.json"), &public)?;
         publish(&dir.join("key.pk8"), key.serialized_der())?;
     }
     Ok(())
 }
 
-fn name(index: usize) -> String {
-    format!("{}.play.invalid", ACCOUNTS[index])
+fn name(label: &str) -> String {
+    format!("{label}.play.invalid")
 }
 
 fn create(dir: &Path) -> io::Result<()> {
@@ -146,12 +160,12 @@ impl Identity {
             serde_json::from_slice(&publication::read(&dir.join("room.json"), 32768)?)?;
         room.game.validate(room.seats)?;
         let label = publication::read(&dir.join("role"), 16)?;
-        let role = ACCOUNTS
-            .iter()
+        let role = room
+            .roles()
             .position(|s| s.as_bytes() == label)
             .ok_or_else(|| invalid("Unknown play identity"))?;
-        if room.version != 1
-            || room.members.len() != 2 + usize::from(room.seats)
+        if !matches!(room.version, 1 | 2)
+            || room.members.len() != room.roles().count()
             || role >= room.members.len()
             || room.members.iter().enumerate().any(|(i, leaf)| {
                 leaf.is_empty() || leaf.len() > 2048 || room.members[..i].contains(leaf)
@@ -228,11 +242,28 @@ impl Identity {
         }
         Ok(())
     }
-    pub fn seat(&self) -> io::Result<u8> {
+    pub fn routes(&self) -> u8 {
+        (self.room.members.len() - 2) as u8
+    }
+    pub fn route(&self) -> io::Result<u8> {
         if self.role <= RELAY {
-            return Err(invalid("Expected a player identity"));
+            return Err(invalid("Expected a player or observer identity"));
         }
         Ok((self.role - 1) as u8)
+    }
+    pub fn seat(&self) -> io::Result<u8> {
+        let route = self.route()?;
+        if route > self.seats() {
+            return Err(invalid("Expected a player identity"));
+        }
+        Ok(route)
+    }
+    pub fn observer(&self) -> io::Result<u8> {
+        let route = self.route()?;
+        if route <= self.seats() {
+            return Err(invalid("Expected an observer identity"));
+        }
+        Ok(route - self.seats())
     }
     pub fn client_config(
         &self,
@@ -244,7 +275,8 @@ impl Identity {
             .ok_or_else(|| invalid("No client credentials"))?
             .clone();
         config.alpn_protocols = vec![PROTOCOLS[target].to_vec()];
-        let dns = ServerName::try_from(name(target)).map_err(|_| invalid("Bad server name"))?;
+        let dns =
+            ServerName::try_from(name(ACCOUNTS[target])).map_err(|_| invalid("Bad server name"))?;
         Ok((Arc::new(config), dns))
     }
 
@@ -268,22 +300,22 @@ impl Identity {
             .ok_or_else(|| invalid("Unknown room member"))
     }
 
-    pub fn hello(&self, seat: u8) -> [u8; 33] {
+    pub fn hello(&self, route: u8) -> [u8; 33] {
         let mut msg = [0; 33];
-        msg[0] = seat;
+        msg[0] = route;
         msg[1..].copy_from_slice(&self.binding);
         msg
     }
     pub fn admit(&self, member: usize, hello: [u8; 33]) -> io::Result<u8> {
-        let seat = hello[0];
+        let route = hello[0];
         let host = member == HOST && self.role == RELAY;
-        if seat > self.seats()
-            || (seat == 0 && !host)
-            || !host && member != 1 + usize::from(seat)
-            || self.hello(seat) != hello
+        if route > self.routes()
+            || (route == 0 && !host)
+            || !host && member != 1 + usize::from(route)
+            || self.hello(route) != hello
         {
-            return Err(invalid("Wrong game, build or seat"));
+            return Err(invalid("Wrong game, build or room route"));
         }
-        Ok(seat)
+        Ok(route)
     }
 }

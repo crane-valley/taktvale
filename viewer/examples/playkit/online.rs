@@ -18,6 +18,8 @@ fn capabilities(dir: &Path) -> Result<Value> {
     ensure!(
         report["event"] == "capabilities"
             && report["wire"] == 1
+            && report["room_versions"] == json!([1, 2])
+            && report["observations"] == "TVR1"
             && report["games"] == json!(["emberford", "alder", "race"])
             && report["routes"] == json!(["direct", "relay"])
             && report["source"].as_str().is_some_and(|s| s.len() == 64),

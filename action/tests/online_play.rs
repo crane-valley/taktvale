@@ -819,3 +819,6 @@ fn relayed_manual_input_preserves_order_and_discards_the_uncommitted_tail() -> i
     }
     Ok(())
 }
+
+#[path = "online_play/observations.rs"]
+mod observations;

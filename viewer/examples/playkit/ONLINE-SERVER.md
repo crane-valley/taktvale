@@ -36,3 +36,21 @@ Do not serve files from this directory. Never start two authorities from
 copies of the same world. Limit access to invited users, keep the host
 trusted and monitor the service. This kit supplies no public relay or
 denial-of-service protection.
+
+## Read-only invitations
+
+To allow one reader per invited viewpoint, provision from a terminal
+with `./taktvale-online provision race 2 ../private/room --observers`.
+Use a new private directory for each room. The option also works for
+`emberford` and `alder`. Give a reader only their `observer-N` directory.
+The view includes the chosen player's private warmth or energy when
+applicable. Protect recordings and keys accordingly.
+
+Start the host as usual. From another terminal run
+`./taktvale-online observe ../private/room/observer-1 --direct 192.168.1.20:42423 256 120`.
+Use the actual host address, or replace the route with
+`--relay relay.example.org:42423`. The two numbers set a 64–512 byte
+view budget and a limit of 1–36,000 replies. This prints JSON in the
+terminal. It cannot play or recover a save. Reconnect after a disconnect
+to receive a fresh image. The same executable accepts these commands in
+PowerShell as `.\taktvale-online.exe`.
