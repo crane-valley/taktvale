@@ -14,6 +14,8 @@ mod field;
 mod figures;
 mod hearth;
 mod hud;
+#[cfg(feature = "cooked-materials")]
+mod materials;
 mod mesh;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/pacing.rs"]

@@ -248,6 +248,12 @@ fn cliff(mesh: &mut Mesh, lo: V, hi: V, phase: f32, rng: &mut Noise) {
             let cut = edge_profile(at + out * (l as f32 * 0.16), phase);
             let grain = 0.86 + 0.24 * (0.5 + 0.5 * cut);
             let p = at + side * jog + out * (reach + uneven * cut) + Y * (y + uneven * cut * 0.61);
+            #[cfg(feature = "cooked-materials")]
+            let colour = if l >= 2 {
+                crate::materials::tint(colour, crate::materials::rock(p))
+            } else {
+                colour
+            };
             (p, V::rgb(colour) * grain)
         };
         let column = |j| -> [_; 7] { std::array::from_fn(|l| row(j, l)) };
@@ -284,6 +290,8 @@ fn stones_and_water(mesh: &mut Mesh, a: V, b: V, out: V, phase: f32, rng: &mut N
         let size = rng.between(0.13, 0.29);
         let rock = p + out * scatter + Y * rng.between(-0.54, -0.46);
         let tone = rng.choice(&[0x63675e, 0x758278, 0x827770, 0x5c6669, 0x747d6a]);
+        #[cfg(feature = "cooked-materials")]
+        let tone = crate::materials::tint(tone, crate::materials::rock(rock));
         mesh.stone(rock, V(size * 1.24, size * 0.86, size), 6, tone, STONE);
         if field > 0.56 {
             let q = rock + across * (size * 1.23) + out * 0.095 - Y * 0.085;
@@ -428,6 +436,8 @@ fn fringe(mesh: &mut Mesh, lo: V, hi: V, rng: &mut Noise) {
             let w = rng.between(0.15, 0.44);
             let c = rng.choice(&[0x556759, 0x537359, 0x60734e, 0x727854, 0x547259]);
             let rock = p + out * depth - Y * (w * 0.39);
+            #[cfg(feature = "cooked-materials")]
+            let c = crate::materials::tint(c, crate::materials::rock(rock));
             mesh.stone(rock, V(w, w, w), 6, c, STONE);
             let c = rng.choice(&[0x416c43, 0x729239, 0x5b8645, 0x495b33]);
             let r = w * 0.54;

@@ -505,7 +505,9 @@ The [standalone player](../viewer/timber-crossing/Cargo.toml) uses the
 or a take directly. The default is the same built-in sample as the
 development CLI. The [scene](../viewer/timber-crossing/scene.json) is
 separate from the plan. You can change the sun, camera or landscape
-seed without rewriting the accepted turns.
+seed without rewriting the accepted turns. The opt-in
+[material comparison](procedural-materials.md#timber-crossing-comparison)
+bakes bark and rock colours into a separate build.
 
 From the repository root, use the pinned compiler and set
 `TAKTVALE_DXC` to the absolute path of the trusted Windows SDK x64

@@ -106,7 +106,8 @@ window and independent rebuilds before changing the default kit.
 ### Procedural surface materials
 
 - The [engine cook library](procedural-materials.md#measured-comparison) generates repeatable tiles without a graphics device. An opt-in Fir Creek ground recipe passed seam and archive checks. Windows and Linux produced identical packs. Four rendered comparisons showed a lighter foreground, so scans remain the default.
-- Before widening adoption, test an independently authored second material family and another project's encoder. Measure build cost, visual repetition, lighting response and motion at mip transitions. Retain scans until art review supports a change.
+- [Bark and rock](procedural-materials.md#bark-and-rock) add directional grooves and fractured plates to the engine. [Timber Crossing](procedural-materials.md#timber-crossing-comparison) cooks both into optional vertex palettes. The two platforms agreed on the tables and four camera comparisons kept the same replay and geometry reports.
+- Before widening adoption, compare the full surface maps in a textured player under changing light. Check repetition and motion at mip transitions. Retain the original art until review supports a change.
 - Add recipe import and incremental cache reuse only with versioned inputs, invalidation tests and rollback to the previous product. Track GPU generation separately if measured cook cost warrants it.
 
 ## Large world migration
