@@ -57,6 +57,7 @@ struct CompletedPlan {
     camp: Camp,
     tip: String,
     at: u64,
+    transfer: Vec<u8>,
 }
 
 static COMPLETE: LazyLock<CompletedPlan> = LazyLock::new(|| {
@@ -64,12 +65,14 @@ static COMPLETE: LazyLock<CompletedPlan> = LazyLock::new(|| {
     let writer = seed.create(64);
     // The uninterrupted writer supplies the oracle independently of recovery.
     let (camp, tip, at) = (writer.camp().clone(), writer.tip(), writer.at);
+    let transfer = writer.transfer().unwrap();
     drop(writer);
     CompletedPlan {
         files: contents(&seed.path()),
         camp,
         tip,
         at,
+        transfer,
     }
 });
 
@@ -134,6 +137,16 @@ fn kill_at(root: &Path, stage: &str) {
     assert!(locked);
 }
 
+fn independent<T: Sync>(cases: &[T; 4], check: impl Fn(&T) + Sync) {
+    // Limit each test to two writers. Keep each thread-local hook on the
+    // same thread as its writer, recovery and final publication.
+    let (first, second) = cases.split_at(2);
+    thread::scope(|scope| {
+        scope.spawn(|| first.iter().for_each(&check));
+        second.iter().for_each(&check);
+    });
+}
+
 #[test]
 fn process_loss_at_seams_and_transfers_keeps_the_committed_side() {
     let plan = sample();
@@ -143,7 +156,7 @@ fn process_loss_at_seams_and_transfers_keeps_the_committed_side() {
         "08f60fe3e2f124824b28ae567f34e7a4861a8e9c70c2b9cd76dd5dedb678154a"
     );
     assert_eq!(full.at, 93);
-    for before in [8, 12, 13, 21] {
+    independent(&[8, 12, 13, 21], |&before| {
         let verified = Scratch::new();
         let initial = verified.create(before).camp().clone();
         let replaced = Scratch::new();
@@ -182,8 +195,12 @@ fn process_loss_at_seams_and_transfers_keeps_the_committed_side() {
             s.run_plan(&plan, 64).unwrap();
             assert_eq!(s.tip(), full.tip);
             assert_eq!(s.camp(), &full.camp);
+            assert!(
+                s.transfer().unwrap() == full.transfer,
+                "input {before} at {stage}"
+            );
         }
-    }
+    });
 }
 
 #[test]
@@ -227,7 +244,7 @@ fn injected_write_failures_leave_recoverable_heads() {
     drop(seed.create(30));
     let prefix = contents(&seed.path());
     for name in [delta(32), snapshot(1), HEAD.to_owned()] {
-        for stage in ["partial", "flushed", "verified", "replaced"] {
+        independent(&["partial", "flushed", "verified", "replaced"], |&stage| {
             let d = Scratch::new();
             let mut s = d.restore(&prefix);
             // Commit the last good input on the writer that will fail.
@@ -248,9 +265,13 @@ fn injected_write_failures_leave_recoverable_heads() {
             let tip = s.tip();
             assert_eq!(tip, COMPLETE.tip);
             assert_eq!(s.camp(), &COMPLETE.camp);
+            assert!(
+                s.transfer().unwrap() == COMPLETE.transfer,
+                "{name} at {stage}"
+            );
             drop(s);
             assert_eq!(d.open().tip(), tip);
-        }
+        });
     }
 }
 

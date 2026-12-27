@@ -154,6 +154,20 @@ fn two_stalled_peers_do_not_cost_the_healthy_guest_its_turn() {
     assert_eq!(h.timeline().digest(), guest.join().unwrap());
 }
 
+fn check_invalid_gaps(binary: &str, root: &Temp) {
+    for gap in [["0", "2", "5"], ["1", "3", "3"], ["1", "963", "3800"]] {
+        let path = root.0.join("invalid");
+        let result = Command::new(binary)
+            .args(["frontier", "lab", "player", "2"])
+            .arg(&path)
+            .arg("--gap")
+            .args(gap)
+            .output()
+            .unwrap();
+        assert!(!result.status.success() && !path.exists());
+    }
+}
+
 #[test]
 fn expedition_rejoins_mid_battle_and_receipts_match_every_report() {
     use taktvale_action::frontier::Save;
@@ -181,25 +195,21 @@ fn expedition_rejoins_mid_battle_and_receipts_match_every_report() {
         assert_eq!(report["run"]["stage"], "won");
         assert_eq!(report["run"]["rewards"], serde_json::json!([1, 1, 1, 1]));
         let record = fs::read(path.join("save.json")).unwrap();
-        let save = Save::read(&record).unwrap();
-        assert_eq!(save.verify().unwrap().game().report(), report["run"]);
-        assert_eq!(
-            Save::read(&fs::read(path.join("left.json")).unwrap())
-                .unwrap()
-                .tick,
-            465
-        );
+        thread::scope(|scope| {
+            // Only start the negative player cases once that host has closed
+            // its guests. They can overlap the independent replay of its save.
+            if mode == "player" {
+                scope.spawn(|| check_invalid_gaps(binary, &root));
+            }
+            let save = Save::read(&record).unwrap();
+            assert_eq!(save.verify().unwrap().game().report(), report["run"]);
+            assert_eq!(
+                Save::read(&fs::read(path.join("left.json")).unwrap())
+                    .unwrap()
+                    .tick,
+                465
+            );
+        });
         record
     });
-    for gap in [["0", "2", "5"], ["1", "3", "3"], ["1", "963", "3800"]] {
-        let path = root.0.join("invalid");
-        let result = Command::new(binary)
-            .args(["frontier", "lab", "player", "2"])
-            .arg(&path)
-            .arg("--gap")
-            .args(gap)
-            .output()
-            .unwrap();
-        assert!(!result.status.success() && !path.exists());
-    }
 }
