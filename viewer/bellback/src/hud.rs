@@ -291,7 +291,7 @@ pub(crate) fn draw_bound(
                     "SHIFT DODGE   SPACE JUMP"
                 };
                 hints.line(&mut p, [x + 21., h - 60.], 12., 410., movement, GOLD);
-                let exit = hints.keys.when_gamepad("ESC SAVE", "F4 EXIT");
+                let exit = hints.keys.when_gamepad("ESC SAVE", "F4 SETTINGS");
                 let keys = format!("{}   H HELP   {exit}", driver.handoff());
                 hints.line(&mut p, [x + 21., h - 40.], 10., 410., &keys, JADE);
             }

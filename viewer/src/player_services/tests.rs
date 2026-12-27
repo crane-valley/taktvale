@@ -204,11 +204,16 @@ impl Menu {
         );
         assert!(selected.pad.last_pad);
         // Leave at least half the 32 MiB upload slot for the scene and effects.
-        let size = selected.overlay([3840, 2160]).len();
-        assert!(
-            size < 16 << 20,
-            "{language:?} options={options} bytes={size}"
-        );
+        let original = selected.status;
+        for status in [original, Text::Failed, Text::BadFile, Text::Missing] {
+            selected.status = status;
+            let size = selected.overlay([3840, 2160]).len();
+            assert!(
+                size < 16 << 20,
+                "{language:?} options={options} {status:?} bytes={size}"
+            );
+        }
+        selected.status = original;
         *self = selected;
     }
 }
@@ -222,6 +227,7 @@ fn localized_options_survive_an_explicit_save_without_touching_real_settings() -
     let path = dir.join("settings.json");
     let mut menu = Menu::silent(SAMPLE);
     for language in Language::ALL {
+        menu.preview(language, false);
         menu.preview(language, true);
         let mut restored = Menu::silent(SAMPLE);
         menu.file = Some(LocalFile::open(path.clone())?.0);

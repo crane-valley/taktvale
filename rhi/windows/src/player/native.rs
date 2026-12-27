@@ -65,7 +65,7 @@ impl Controllers {
         self.slot = None;
         self.scan = None;
         if self.window.is_some() {
-            REPORTS.with(|cell| cell.borrow_mut().pending.clear());
+            REPORTS.with(|cell| cell.borrow_mut().reset());
         }
     }
 
@@ -132,15 +132,31 @@ struct Reports {
     state: State,
     pending: VecDeque<State>,
     disconnected: bool,
+    wait_for_neutral: bool,
 }
 
 impl Reports {
+    fn reset(&mut self) {
+        self.pending.clear();
+        // Foreground reports can stop during a short focus change. The old
+        // neutral sample cannot tell us whether a button is now held.
+        self.wait_for_neutral = self.device.is_some();
+        self.state = State::default();
+    }
+
     fn push(&mut self, id: usize, state: State, now: Instant) {
         if self.device.is_some_and(|other| other != id) {
             return;
         }
+        if self.wait_for_neutral && !state.neutral() {
+            self.last = Some(now);
+            return;
+        }
         // Keep short button taps, coalesce stick noise and cap the backlog.
-        if !self.disconnected && (self.device.is_none() || state.buttons() != self.state.buttons())
+        if !self.disconnected
+            && (self.wait_for_neutral
+                || self.device.is_none()
+                || state.buttons() != self.state.buttons())
         {
             if self.pending.len() == 32 {
                 // Re-arm from the latest sample only. A stale neutral transition
@@ -151,6 +167,7 @@ impl Reports {
                 self.pending.push_back(state);
             }
         }
+        self.wait_for_neutral = false;
         self.device = Some(id);
         self.last = Some(now);
         self.state = state;
@@ -410,6 +427,31 @@ mod tests {
         r.push(2, press, now);
         assert_eq!(r.take(now), None);
         assert_eq!(r.take(now), Some((2, press)));
+    }
+
+    #[test]
+    fn focus_return_waits_for_a_fresh_neutral_report_without_losing_the_device() {
+        let mut r = Reports::default();
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        let moving = State::xinput(0, [0; 2], [30000, 0, 0, 0]);
+        r.push(7, rest, now);
+        assert_eq!(r.take(now), Some((7, rest)));
+        r.reset();
+        assert_eq!(r.take(now), Some((7, rest)));
+        for held in [press, moving, press] {
+            r.push(7, held, now);
+            assert_eq!(r.take(now), Some((7, rest)));
+        }
+        r.push(7, rest, now);
+        r.push(7, press, now);
+        assert_eq!(r.take(now), Some((7, rest)));
+        assert_eq!(r.take(now), Some((7, press)));
+        r.reset();
+        r.push(7, press, now);
+        assert_eq!(r.take(now), Some((7, rest)));
+        assert_eq!(r.take(now + Duration::from_secs(1)), None);
     }
 
     #[test]

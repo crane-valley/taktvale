@@ -212,7 +212,7 @@ pub(super) fn draw(
                 let info = if matches!(driver, Driver::Solo { .. }) {
                     hints.keys.when_gamepad(
                         "TAB PAUSE   H HELP   ESC SAVE",
-                        "TAB PAUSE   H HELP   F4 EXIT",
+                        "TAB PAUSE  H HELP  F4 SETTINGS",
                     )
                 } else {
                     hints
