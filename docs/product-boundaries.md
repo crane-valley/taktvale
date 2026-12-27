@@ -17,6 +17,7 @@ cannot show that another project's rules or source assets were absent.
 | [Expedition check](../action/src/expedition_check.rs) | Mission, hunt, placed save, wildlife, Bellback collision and compound physics | Camp, live voting, party network and stores |
 | [Observer](../action/src/observer.rs) | Wildlife plans, views and recorded RWV1 receipts | Live socket code, campaign, hunt and settlement |
 | [View library](../viewer/presentation/src/lib.rs) | CPU geometry, traveller rig, poses, wind and projection | Game adapter, GPU device, reference shader and guardian mesh |
+| [Game text compiler](game-localization.md) | Standard library and the consuming player's selected catalogs at build time | Runtime translation dependencies, other games' catalogs and authoritative game code |
 | [Ridgewater](../viewer/ridgewater/Cargo.toml) | Observer, view library and the native stage on Windows | Bellback application, guardian and campaign assets, combat physics and both gameplay codecs |
 | [Bellback](../viewer/bellback/src/lib.rs) | View library, game rules, encounter and expedition reads, player-specific rig and dynamics | Ridgewater application and reference renderer |
 

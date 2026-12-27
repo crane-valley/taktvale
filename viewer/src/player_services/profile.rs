@@ -164,8 +164,8 @@ impl<'a> Legend<'a> {
         }
     }
 
-    pub fn when_gamepad<'s>(self, keyboard: &'s str, pad: &'s str) -> &'s str {
-        self.choose(keyboard, pad, pad)
+    pub fn is_gamepad(self) -> bool {
+        self.1.is_some()
     }
 
     pub fn key(self, token: &str) -> &str {

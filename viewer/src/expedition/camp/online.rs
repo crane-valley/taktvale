@@ -65,10 +65,10 @@ impl Village {
         }
         match frame.update.outcome {
             Outcome::Synced | Outcome::Applied => {}
-            Outcome::Duplicate => self.flash("ORDER ALREADY SENT"),
-            Outcome::Stale => self.flash("UPDATED   CHECK TARGET"),
-            Outcome::OutOfOrder | Outcome::Conflict => self.flash("CHECK ORDER HISTORY"),
-            Outcome::Forbidden | Outcome::Occupied => self.flash("ORDER NOT AVAILABLE"),
+            Outcome::Duplicate => self.flash(M::Duplicate),
+            Outcome::Stale => self.flash(M::Updated),
+            Outcome::OutOfOrder | Outcome::Conflict => self.flash(M::History),
+            Outcome::Forbidden | Outcome::Occupied => self.flash(M::Unavailable),
         }
         Ok(())
     }

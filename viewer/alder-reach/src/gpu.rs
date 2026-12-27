@@ -170,6 +170,9 @@ impl Gpu {
         };
         clock.report(&mut self.scene.borrow_mut().stage, setup, output)
     }
+    pub fn dimensions(&self) -> [u32; 2] {
+        self.size
+    }
     pub fn aspect(&self) -> f32 {
         self.size[0] as f32 / self.size[1] as f32
     }

@@ -13,6 +13,8 @@ mod forest;
 #[path = "../forest_pack.rs"]
 pub mod forest_pack;
 mod frontier;
+#[path = "../game_text.rs"]
+pub mod game_text;
 mod gpu;
 mod grove;
 mod hud;

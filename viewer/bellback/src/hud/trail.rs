@@ -1,48 +1,33 @@
+use super::M;
 use super::{CREAM, Driver, GOLD, JADE, Panel, RED, TINT, bar, gem};
-use taktvale_action::frontier::{Game, Kind, M, Stage, units};
+use taktvale_action::frontier::{Game, Kind, M as METRE, Stage, units};
 use taktvale_bellback::mesh::Mesh;
+use taktvale_windows::player::Language;
 
-fn goal(game: &Game, seat: usize) -> String {
+use crate::titles::site_name;
+
+fn objective(game: &Game) -> M<'static> {
     let state = game.state();
-    match state.stage {
-        Stage::Won => return "SEAL DELIVERED".into(),
-        Stage::Frozen => {
-            return state
-                .team
-                .iter()
-                .position(|p| p.warmth == 0)
-                .map_or_else(|| "PARTY FROZEN".into(), |i| format!("P{} FROZEN", i + 1));
-        }
-        _ if game.finished() => return "TIME LIMIT REACHED".into(),
-        _ => {}
-    }
-    if let Some(site) = game
-        .next_site(seat)
-        .and_then(|i| game.mission().land.sites.get(i))
-    {
-        return format!("NEXT  {}", site.id.replace('-', " "));
-    }
     let camp = state.camp;
     let costs = game.mission().costs;
     let enough = |[timber, stone]: [u8; 2]| camp.timber >= timber && camp.stone >= stone;
     if camp.seal {
-        "DELIVER THE SEAL"
+        M::BringSeal
     } else if !camp.gear {
         if enough(costs.gear) {
-            "FORGE GEAR"
+            M::ForgeGear
         } else {
-            "GATHER FOR GEAR"
+            M::GatherGear
         }
     } else if !camp.fire {
         if enough(costs.fire) {
-            "LIGHT THE HEARTH"
+            M::LightHearth
         } else {
-            "GATHER FOR THE HEARTH"
+            M::GatherHearth
         }
     } else {
-        "ASSEMBLE AT THE DEN"
+        M::AssembleDen
     }
-    .into()
 }
 
 pub(super) fn draw(
@@ -58,67 +43,91 @@ pub(super) fn draw(
     let state = game.state();
     let camp = state.camp;
     let (phase, colour) = match state.stage {
-        Stage::Won => ("COMPLETE", JADE),
-        Stage::Frozen => ("FROZEN", RED),
-        _ if game.finished() => ("UNFINISHED", GOLD),
-        Stage::Return => ("RETURN", JADE),
-        _ => ("APPROACH", GOLD),
+        Stage::Won => (M::Complete, JADE),
+        Stage::Frozen => (M::Frozen, RED),
+        _ if game.finished() => (M::Unfinished, GOLD),
+        Stage::Return => (M::Return, JADE),
+        _ => (M::Approach, GOLD),
     };
 
     p.plaque(22., 20., 428., 104.);
-    p.text(40., 33., 11., "EXPEDITION", CREAM);
-    p.text(183., 33., 11., phase, colour);
-    p.text(40., 54., 14., &goal(game, seat), colour);
-    p.text(
-        40.,
-        77.,
-        11.,
-        &format!(
-            "TIMBER {}   STONE {}   BERRIES {}",
-            camp.timber, camp.stone, camp.berries
-        ),
+    hints.line(&mut p, [40., 33., 135., 11.], &[M::Expedition], CREAM);
+    hints.line(&mut p, [183., 33., 242., 11.], &[phase], colour);
+    let site;
+    let player;
+    let goal = match state.stage {
+        Stage::Won => M::Delivered,
+        Stage::Frozen => match state.team.iter().position(|p| p.warmth == 0) {
+            None => M::PartyFrozen,
+            Some(i) => {
+                player = (i + 1).to_string();
+                M::FrozenPlayer { player: &player }
+            }
+        },
+        _ if game.finished() => M::TimeUp,
+        _ => {
+            if let Some(next) = game
+                .next_site(seat)
+                .and_then(|i| game.mission().land.sites.get(i))
+            {
+                site = site_name(&next.id);
+                M::Next { site: &site }
+            } else {
+                objective(game)
+            }
+        }
+    };
+    hints.line(&mut p, [40., 54., 390., 14.], &[goal], colour);
+    hints.line(
+        &mut p,
+        [40., 77., 390., 11.],
+        &[M::Supplies {
+            wood: &camp.timber.to_string(),
+            stone: &camp.stone.to_string(),
+            berries: &camp.berries.to_string(),
+        }],
         CREAM,
     );
-    p.text(
-        40.,
-        99.,
-        10.,
-        if camp.gear {
-            "GEAR READY"
+    hints.line(
+        &mut p,
+        [40., 99., 112., 10.],
+        &[if camp.gear {
+            M::Equipped
         } else {
-            "GEAR NEEDED"
-        },
+            M::Unequipped
+        }],
         if camp.gear { JADE } else { GOLD },
     );
-    p.text(
-        160.,
-        99.,
-        10.,
-        if camp.fire {
-            "HEARTH LIT"
-        } else {
-            "HEARTH UNLIT"
-        },
+    hints.line(
+        &mut p,
+        [160., 99., 129., 10.],
+        &[if camp.fire { M::Lit } else { M::Unlit }],
         if camp.fire { JADE } else { GOLD },
     );
     if camp.seal || camp.delivered {
-        p.text(
-            297.,
-            99.,
-            10.,
-            if camp.delivered {
-                "SEAL DELIVERED"
+        hints.line(
+            &mut p,
+            [297., 99., 136., 10.],
+            &[if camp.delivered {
+                M::Delivered
             } else {
-                "SEAL HELD"
-            },
+                M::SealHeld
+            }],
             JADE,
         );
     }
 
     p.plaque(22., h - 86., 304., 64.);
     gem(&mut p, 41., h - 69., 7., TINT[seat]);
-    p.text(56., h - 75., 11., &format!("P{} VIEW", seat + 1), CREAM);
-    p.text(162., h - 75., 11., "TEAM WARMTH", JADE);
+    hints.line(
+        &mut p,
+        [56., h - 75., 100., 11.],
+        &[M::Perspective {
+            player: &(seat + 1).to_string(),
+        }],
+        CREAM,
+    );
+    hints.line(&mut p, [162., h - 75., 148., 11.], &[M::Warmth], JADE);
     for (slot, traveler) in state.team.iter().enumerate() {
         let x = 38. + slot as f32 * 69.;
         let label = format!("P{} {:>3}", slot + 1, traveler.warmth);
@@ -137,16 +146,16 @@ pub(super) fn draw(
     }
 
     let mode = match driver {
-        Driver::Party(link) if link.waiting => "PARTY LOBBY",
-        Driver::Party(link) if link.ended => "PARTY ENDED",
-        Driver::Party(link) if link.guide => "PARTY GUIDE",
-        Driver::Party(_) => "PARTY LIVE",
-        Driver::Solo { guide: true } if paused => "GUIDE PAUSED",
-        Driver::Solo { .. } if paused => "SOLO PAUSED",
-        Driver::Solo { guide: true } => "SOLO GUIDE",
-        Driver::Solo { guide: false } => "SOLO LIVE",
-        Driver::Replay if paused => "REPLAY PAUSED",
-        Driver::Replay => "REPLAY",
+        Driver::Party(link) if link.waiting => M::LobbyParty,
+        Driver::Party(link) if link.ended => M::EndParty,
+        Driver::Party(link) if link.guide => M::GuideParty,
+        Driver::Party(_) => M::LiveParty,
+        Driver::Solo { guide: true } if paused => M::GuidePaused,
+        Driver::Solo { .. } if paused => M::SoloPaused,
+        Driver::Solo { guide: true } => M::SoloGuide,
+        Driver::Solo { guide: false } => M::SoloLive,
+        Driver::Replay if paused => M::ReplayPaused,
+        Driver::Replay => M::Replay,
     };
     let panel_x = w - 211.;
     let linked = if let Driver::Party(link) = driver {
@@ -155,22 +164,22 @@ pub(super) fn draw(
         None
     };
     p.plaque(panel_x, 20., 189., if linked.is_some() { 76. } else { 54. });
-    p.text(
-        panel_x + 18.,
-        32.,
-        12.,
-        mode,
+    hints.line(
+        &mut p,
+        [panel_x + 18., 32., 156., 12.],
+        &[mode],
         if paused { GOLD } else { JADE },
     );
-    p.text(
-        panel_x + 18.,
-        52.,
-        11.,
-        &format!("TICK {}", state.tick),
+    hints.line(
+        &mut p,
+        [panel_x + 18., 52., 156., 11.],
+        &[M::Time {
+            tick: &state.tick.to_string(),
+        }],
         CREAM,
     );
     if let Some(linked) = linked {
-        p.text(panel_x + 18., 72., 10., "LINKED", CREAM);
+        hints.line(&mut p, [panel_x + 18., 72., 68., 10.], &[M::Linked], CREAM);
         for (i, tint) in TINT.into_iter().enumerate() {
             let x = panel_x + 93. + i as f32 * 19.;
             let color = if linked & (1 << i) != 0 {
@@ -202,24 +211,30 @@ pub(super) fn draw(
             Driver::Replay => {
                 let x = w - 451.;
                 p.plaque(x, h - 54., 429., 32.);
-                hints.line(&mut p, [x + 15., h - 43.], 11., 400., hints.step(), CREAM);
+                hints.line(&mut p, [x + 15., h - 43., 400., 11.], &hints.step(), CREAM);
             }
             Driver::Solo { .. } | Driver::Party(_) => {
                 let x = w - 451.;
                 p.plaque(x, h - 72., 429., 50.);
-                let controls = format!("WASD MOVE  E USE  Q EAT  {}", driver.handoff());
-                hints.line(&mut p, [x + 15., h - 61.], 10., 400., &controls, CREAM);
-                let info = if matches!(driver, Driver::Solo { .. }) {
-                    hints.keys.when_gamepad(
-                        "TAB PAUSE   H HELP   ESC SAVE",
-                        "TAB PAUSE  H HELP  F4 SETTINGS",
-                    )
-                } else {
-                    hints
-                        .keys
-                        .when_gamepad("H HELP   ESC SAVE", "H HELP   F4 SETTINGS / EXIT")
-                };
-                hints.line(&mut p, [x + 15., h - 40.], 10., 400., info, JADE);
+                let keys = hints.keys();
+                hints.line(
+                    &mut p,
+                    [x + 15., h - 61., 400., 10.],
+                    &[
+                        M::prompt(&keys.text("WASD"), &M::Move),
+                        M::prompt(keys.key("E"), &M::Use),
+                        M::prompt(keys.key("Q"), &M::Eat),
+                        M::prompt(keys.key("G"), driver.handoff()),
+                    ],
+                    CREAM,
+                );
+                let info = [
+                    M::prompt(keys.key("TAB"), &M::Pause),
+                    M::prompt(keys.key("H"), &M::Help),
+                    hints.exit(),
+                ];
+                let start = usize::from(matches!(driver, Driver::Party(_)));
+                hints.line(&mut p, [x + 15., h - 40., 400., 10.], &info[start..], JADE);
             }
         }
     }
@@ -232,7 +247,7 @@ fn bearing([x, z]: [f32; 2], azimuth: f32) -> [f32; 2] {
     [x * cos - z * sin, x * sin + z * cos]
 }
 
-fn prompt(game: &Game, seat: usize) -> Option<&'static str> {
+fn prompt(game: &Game, seat: usize, key: &'static str) -> Option<M<'static>> {
     let i = game.nearby(seat)?;
     let state = game.state();
     let next = game.next_site(seat) == Some(i);
@@ -240,18 +255,18 @@ fn prompt(game: &Game, seat: usize) -> Option<&'static str> {
     Some(match site.kind {
         Kind::Timber | Kind::Stone | Kind::Berries if state.renew[i] > game.wildlife().tick() => {
             if next {
-                "REGROWING"
+                M::Regrowing
             } else {
                 return None;
             }
         }
-        Kind::Timber | Kind::Stone | Kind::Berries => "E  GATHER",
-        Kind::Post if next => "E  RALLY",
-        Kind::Forge if !state.camp.gear => "E  FORGE",
-        Kind::Hearth if !state.camp.fire => "E  LIGHT FIRE",
-        Kind::Den if state.stage == Stage::Explore => "E  ASSEMBLE",
-        Kind::Beacon if state.camp.seal => "E  DELIVER",
-        _ if next => "E  USE",
+        Kind::Timber | Kind::Stone | Kind::Berries => M::prompt(key, &M::Gather),
+        Kind::Post if next => M::prompt(key, &M::Rally),
+        Kind::Forge if !state.camp.gear => M::prompt(key, &M::Forge),
+        Kind::Hearth if !state.camp.fire => M::prompt(key, &M::Ignite),
+        Kind::Den if state.stage == Stage::Explore => M::prompt(key, &M::Assemble),
+        Kind::Beacon if state.camp.seal => M::prompt(key, &M::Deliver),
+        _ if next => M::prompt(key, &M::Use),
         _ => return None,
     })
 }
@@ -265,9 +280,9 @@ fn waypoint(
     x: f32,
     y: f32,
 ) {
-    if let Some(text) = prompt(game, seat) {
+    if let Some(text) = prompt(game, seat, hints.keys().key("E")) {
         p.plaque(x - 6., y + 59., 195., 32.);
-        hints.line(p, [x + 8., y + 69.], 11., 173., text, JADE);
+        hints.line(p, [x + 8., y + 69., 173., 11.], &[text], JADE);
     }
     let target = game.next_point(seat).or_else(|| {
         game.next_site(seat)
@@ -279,15 +294,15 @@ fn waypoint(
     };
     let at = game.state().team[seat].at;
     let delta: [f32; 2] =
-        std::array::from_fn(|i| (i64::from(target[i]) - i64::from(at[i])) as f32 / M as f32);
+        std::array::from_fn(|i| (i64::from(target[i]) - i64::from(at[i])) as f32 / METRE as f32);
     let distance = delta[0].hypot(delta[1]);
     p.plaque(x, y, 189., 51.);
-    p.text(x + 51., y + 10., 10., "WAYPOINT", CREAM);
+    hints.line(p, [x + 51., y + 10., 126., 10.], &[M::Waypoint], CREAM);
     let cx = x + 27.;
     let cy = y + 25.;
     if distance <= 0.15 {
         gem(p, cx, cy, 6., JADE);
-        p.text(x + 51., y + 29., 11., "HERE", JADE);
+        hints.line(p, [x + 51., y + 29., 126., 11.], &[M::Here], JADE);
     } else {
         let [dx, dy] = bearing(delta, azimuth).map(|a| a / distance);
         let tip = [cx + 10. * dx, cy + 10. * dy];
@@ -295,12 +310,29 @@ fn waypoint(
         p.line([cx - 9. * dx, cy - 9. * dy], tip, 1.8, GOLD);
         p.line([u - 5. * dy, v + 5. * dx], tip, 1.8, GOLD);
         p.line([u + 5. * dy, v - 5. * dx], tip, 1.8, GOLD);
-        let label = if distance < 10. {
-            format!("{distance:.1} M")
+        let mut label = if distance < 10. {
+            format!("{distance:.1}")
         } else {
-            format!("{distance:.0} M")
+            format!("{distance:.0}")
         };
-        p.text(x + 51., y + 29., 11., &label, GOLD);
+        if matches!(
+            hints.menu.map(|m| m.language()),
+            Some(
+                Language::German
+                    | Language::French
+                    | Language::Spanish
+                    | Language::Brazilian
+                    | Language::Russian
+            )
+        ) {
+            label = label.replace('.', ",");
+        }
+        hints.line(
+            p,
+            [x + 51., y + 29., 126., 11.],
+            &[M::Metres { distance: &label }],
+            GOLD,
+        );
     }
 }
 

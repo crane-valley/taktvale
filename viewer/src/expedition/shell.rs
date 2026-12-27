@@ -118,6 +118,8 @@ struct App<G, D> {
     frames: u32,
     active: bool,
     pacer: Pacer,
+    #[cfg(alder_standalone)]
+    caption: Option<(taktvale_windows::player::Language, &'static str)>,
     error: Option<anyhow::Error>,
 }
 
@@ -170,6 +172,14 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                 return Ok(());
             }
             g.menu().display(w);
+            let language = g.menu().language();
+            let key = g.menu().legend().choose("F4", "MENU", "OPTIONS");
+            if self.caption != Some((language, key)) {
+                use crate::game_text::Message;
+                let hint = Message::prompt(key, &Message::Settings).render(language.tag());
+                w.set_title(&format!("{}  |  {hint}", g.title()));
+                self.caption = Some((language, key));
+            }
         }
         let Some(state) = self.game.playback() else {
             return Ok(());
@@ -382,9 +392,17 @@ impl<G: Screen<D>, D: DisplayDevice> App<G, D> {
                                 && let Some(p) = g.playback()
                                 && let Some(w) = &self.window
                             {
-                                let fps = p
-                                    .fps
-                                    .map_or_else(|| "unlimited".to_owned(), |n| n.to_string());
+                                let fps = p.fps.map_or_else(
+                                    || {
+                                        #[cfg(alder_standalone)]
+                                        return crate::game_text::Message::Unlimited
+                                            .render(g.menu().language().tag())
+                                            .into_owned();
+                                        #[cfg(not(alder_standalone))]
+                                        "unlimited".to_owned()
+                                    },
+                                    |n| n.to_string(),
+                                );
                                 w.set_title(&format!("{} | FPS {fps}", g.title()));
                             }
                         }
@@ -659,6 +677,8 @@ pub(crate) fn run_with<D: DisplayDevice, G: Screen<D>>(game: G, smoke: bool) -> 
         frames: 0,
         active: true,
         pacer: Pacer::default(),
+        #[cfg(alder_standalone)]
+        caption: None,
         smoke,
         error: None,
     };

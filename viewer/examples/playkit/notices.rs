@@ -184,8 +184,10 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
 
 fn shared_support(name: &str, license: &Value, target: &str) -> bool {
     license == "Apache-2.0"
-        && (matches!(name, "taktvale-mesh-codec" | "taktvale-compound")
-            || (name == "taktvale-windows" && target == "x86_64-pc-windows-msvc"))
+        && (matches!(
+            name,
+            "taktvale-mesh-codec" | "taktvale-compound" | "taktvale-localization"
+        ) || (name == "taktvale-windows" && target == "x86_64-pc-windows-msvc"))
 }
 
 pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product) -> Result<Value> {
@@ -277,6 +279,7 @@ mod tests {
         for target in [windows, linux] {
             assert!(shared_support("taktvale-mesh-codec", &license, target));
             assert!(shared_support("taktvale-compound", &license, target));
+            assert!(shared_support("taktvale-localization", &license, target));
         }
     }
 

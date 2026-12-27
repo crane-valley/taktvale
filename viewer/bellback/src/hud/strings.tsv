@@ -1,0 +1,103 @@
+id	en	ja	zh-CN	zh-TW	ko	de	fr	es-ES	pt-BR	ru	context
+Boss	Bellback	ベルバック	钟背兽	鐘背獸	벨백	Bellback	Bellback	Bellback	Bellback	Беллбэк	Name of the guardian and the encounter. Keep it short.
+Health	{hp} HP	HP {hp}	生命 {hp}	生命值 {hp}	체력 {hp}	{hp} LP	{hp} PV	{hp} PS	{hp} PV	ОЗ {hp}	HP gauge label. The player number is a seat, not a count.
+Vitals	P{player}    {hp} HP	P{player}    HP {hp}	P{player}    生命 {hp}	P{player}    生命值 {hp}	P{player}    체력 {hp}	P{player}    {hp} LP	P{player}    {hp} PV	P{player}    {hp} PS	P{player}    {hp} PV	P{player}    ОЗ {hp}	HP gauge label. The player number is a seat, not a count.
+Phase	Phase {phase}	第{phase}段階	阶段 {phase}	階段 {phase}	{phase}단계	Phase {phase}	Phase {phase}	Fase {phase}	Fase {phase}	Фаза {phase}	Current combat phase number.
+Secured	Seal secured	印章を獲得	已获得印章	已取得印章	인장 획득	Siegel geborgen	Sceau obtenu	Sello obtenido	Selo obtido	Печать получена	The party obtained the seal. It must still be delivered.
+Sweep	Sweep	なぎ払い	横扫	橫掃	휩쓸기	Feger	Balayage	Barrido	Varredura	Взмах	Name of an incoming enemy attack shown as a warning.
+Crash	Crash	叩きつけ	重砸	重擊	내리치기	Schlag	Fracas	Golpe	Impacto	Удар	Name of an incoming enemy attack shown as a warning.
+Ripple	Ripple	波紋	波纹	波紋	파동	Welle	Onde	Onda	Onda	Волна	Name of an incoming enemy attack shown as a warning.
+Down	Down	戦闘不能	倒地	倒地	쓰러짐	Am Boden	À terre	Caído	Caído	Повержен	Combat status beside the character.
+Dodge	Dodge	回避	闪避	閃避	회피	Ausweichen	Esquive	Esquivar	Esquiva	Уворот	Combat control. Heavy and light refer to attacks.
+Heavy	Heavy	強攻撃	重击	重攻擊	강공격	Stark	Lourde	Fuerte	Forte	Тяжёлый	Combat control. Heavy and light refer to attacks.
+Light	Light	弱攻撃	轻击	輕攻擊	약공격	Leicht	Légère	Leve	Leve	Лёгкий	Combat control. Heavy and light refer to attacks.
+Ready	Ready	準備完了	就绪	就緒	준비	Bereit	Prêt	Listo	Pronto	Готов	Combat status beside the character.
+End	End	終了	结束	結束	종료	Ende	Fin	Fin	Fim	Конец	Session or connection state shown during play.
+Lobby	Lobby	待機中	大厅	大廳	대기실	Lobby	Salon	Sala	Sala	Лобби	Session or connection state shown during play.
+Guide	Guide	自動操作	自动操作	自動操作	자동 조작	Automatik	Auto	Auto	Auto	Авто	Automatic control versus direct control, not a written guide.
+Live	Live	進行中	进行中	進行中	진행 중	Live	Direct	En vivo	Ao vivo	В игре	Session or connection state shown during play.
+Waiting	Waiting for party	仲間を待っています	等待队友	等待隊友	동료 대기 중	Warte auf Gruppe	Attente du groupe	Esperando al grupo	Aguardando o grupo	Ожидание группы	Session or connection state shown during play.
+Ended	Session ended	セッション終了	对局已结束	對局已結束	세션 종료	Sitzung beendet	Session terminée	Partida finalizada	Sessão encerrada	Сеанс завершён	Session or connection state shown during play.
+LinkedCount	Connected: {count}	接続中：{count}人	已连接：{count} 人	已連線：{count} 人	접속: {count}명	Verbunden: {count}	En ligne : {count}	En línea: {count}	Online: {count}	В сети: {count}	Session or connection state shown during play.
+Linked	Linked	接続中	已连接	已連線	접속	Online	En ligne	En línea	Online	В сети	Session or connection state shown during play.
+Control	Take control	手動操作	手动操作	手動操作	직접 조작	Übernehmen	Manuel	Manual	Manual	Вручную	Automatic control versus direct control, not a written guide.
+Jump	Jump	ジャンプ	跳跃	跳躍	점프	Springen	Sauter	Saltar	Pular	Прыжок	Combat control. Heavy and light refer to attacks.
+Pause	Pause	一時停止	暂停	暫停	일시 정지	Pause	Pause	Pausa	Pausar	Пауза	Action next to a key or controller button.
+Help	Help	ヘルプ	帮助	說明	도움말	Hilfe	Aide	Ayuda	Ajuda	Помощь	Action next to a key or controller button.
+Save	Save	保存	保存	儲存	저장	Speichern	Sauver	Guardar	Salvar	Сохранить	Action next to a key or controller button.
+SettingsExit	Settings / Exit	設定・終了	设置 / 退出	設定 / 離開	설정 / 종료	Optionen / Ende	Options / Quitter	Ajustes / Salir	Opções / Sair	Настройки / Выход	Action next to a key or controller button.
+SaveExit	Save and exit	保存して終了	保存并退出	儲存並離開	저장 후 종료	Speichern und beenden	Sauver et quitter	Guardar y salir	Salvar e sair	Сохранить и выйти	Action next to a key or controller button.
+PlayPause	Play / Pause	再生・一時停止	播放 / 暂停	播放 / 暫停	재생 / 일시 정지	Start / Pause	Lecture / Pause	Reproducir / Pausa	Reproduzir / Pausar	Пуск / Пауза	Action next to a key or controller button.
+GuideToggle	Toggle guide	自動操作切替	切换自动操作	切換自動操作	자동 조작 전환	Automatik umschalten	Mode auto	Cambiar guía	Alternar guia	Автоуправление	Automatic control versus direct control, not a written guide.
+Shots	Shots	カメラ	镜头	鏡頭	카메라	Kameras	Caméras	Cámaras	Câmeras	Камеры	Switch between camera views, not a weapon action.
+Contacts	Contacts	当たり判定	碰撞	碰撞	충돌	Kontakte	Contacts	Contactos	Contatos	Контакты	Debug view of physical contacts, markers or zones.
+Markers	Markers	マーカー	标记	標記	표식	Markierungen	Repères	Marcas	Marcadores	Метки	Debug view of physical contacts, markers or zones.
+Leave	Leave	退出	离开	離開	나가기	Verlassen	Partir	Salir	Sair	Выйти	Action next to a key or controller button.
+Zones	Zones	領域	区域	區域	구역	Zonen	Zones	Zonas	Zonas	Зоны	Debug view of physical contacts, markers or zones.
+Guardian	Guardian: {hp} HP	守護者 HP {hp}	守卫生命 {hp}	守衛生命值 {hp}	수호자 체력 {hp}	Wächter: {hp} LP	Gardien : {hp} PV	Guardián: {hp} PS	Guardião: {hp} PV	Страж: ОЗ {hp}	HP gauge label. The player number is a seat, not a count.
+Berries	Berries	木の実	浆果	莓果	열매	Beeren	Baies	Bayas	Frutas	Ягоды	Edible resource label.
+Expedition	Expedition	遠征	远征	遠征	원정	Expedition	Expédition	Expedición	Expedição	Экспедиция	Expedition phase or final status. Frozen refers to cold.
+Complete	Complete	達成	完成	完成	완료	Abgeschlossen	Terminée	Completada	Concluída	Завершено	Expedition phase or final status. Frozen refers to cold.
+Frozen	Frozen	凍結	冻僵	凍僵	동결	Erfroren	Gelée	Congelación	Congelado	Замерзание	Expedition phase or final status. Frozen refers to cold.
+Unfinished	Unfinished	未達成	未完成	未完成	미완료	Unvollendet	Inachevée	Incompleta	Incompleta	Не завершено	Expedition phase or final status. Frozen refers to cold.
+Return	Return	帰還	返回	返回	귀환	Rückkehr	Retour	Regreso	Retorno	Возвращение	Expedition phase or final status. Frozen refers to cold.
+Approach	Approach	探索	探索	探索	탐색	Anmarsch	Approche	Avance	Avanço	Подход	Expedition phase or final status. Frozen refers to cold.
+Delivered	Seal delivered	印章を届けた	印章已送达	印章已送達	인장 전달 완료	Siegel abgeliefert	Sceau livré	Sello entregado	Selo entregue	Печать доставлена	End of mission summary. The seal is the quest item.
+PartyFrozen	Party frozen	一行が凍えた	全队冻僵	全隊凍僵	일행이 얼어붙음	Gruppe erfroren	Groupe gelé	Grupo congelado	Grupo congelado	Группа замёрзла	End of mission summary. The seal is the quest item.
+FrozenPlayer	P{player} froze	P{player}が凍えた	P{player} 已冻僵	P{player} 已凍僵	P{player} 동결	P{player} erfroren	P{player} a gelé	P{player} se ha congelado	P{player} congelou	P{player} замерзает	End of mission summary. The seal is the quest item.
+TimeUp	Time limit reached	時間切れ	时间已到	時間已到	시간 초과	Zeit abgelaufen	Temps écoulé	Tiempo agotado	Tempo esgotado	Время вышло	End of mission summary. The seal is the quest item.
+Next	Next: {site:msg}	次の目的地：{site:msg}	下一站：{site:msg}	下一站：{site:msg}	다음 목적지: {site:msg}	Nächstes Ziel: {site:msg}	Prochaine étape : {site:msg}	Destino: {site:msg}	Destino: {site:msg}	Далее: {site:msg}	The inserted place name is translated with this objective.
+BringSeal	Take the seal to the beacon	印章をのろし台に届けよう	将印章送至烽火台	將印章送至烽火臺	봉화대로 인장을 가져가세요	Siegel zum Leuchtfeuer bringen	Porter le sceau à la balise	Lleva el sello a la almenara	Leve o selo ao sinal de fogo	Отнесите печать к маяку	Next expedition objective. Use a short instruction.
+ForgeGear	Forge gear	装備を鍛えよう	锻造装备	鍛造裝備	장비를 제작하세요	Ausrüstung schmieden	Forger l’équipement	Forja el equipo	Forje o equipamento	Выкуйте снаряжение	Next expedition objective. Use a short instruction.
+GatherGear	Gather materials for gear	装備の材料を集めよう	收集装备材料	收集裝備材料	장비 재료를 모으세요	Material für Ausrüstung sammeln	Réunir de quoi forger	Reúne materiales para el equipo	Reúna materiais para o equipamento	Соберите материалы для снаряжения	Next expedition objective. Use a short instruction.
+LightHearth	Light the hearth	炉に火を入れよう	点燃炉火	點燃爐火	화로에 불을 피우세요	Feuerstelle entzünden	Allumer le foyer	Enciende el hogar	Acenda a lareira	Разожгите очаг	Next expedition objective. Use a short instruction.
+GatherHearth	Gather materials for the hearth	炉の材料を集めよう	收集炉火材料	收集爐火材料	화로 재료를 모으세요	Material für Feuerstelle sammeln	Réunir de quoi allumer le foyer	Reúne materiales para el hogar	Reúna materiais para a lareira	Соберите материалы для очага	Next expedition objective. Use a short instruction.
+AssembleDen	Assemble at the den	巣穴に集合しよう	在巢穴集合	在巢穴集合	굴에 집결하세요	Am Bau versammeln	Se réunir à la tanière	Reuníos en la guarida	Juntem-se na toca	Соберитесь у логова	Next expedition objective. Use a short instruction.
+Supplies	Timber {wood}    Stone {stone}    Berries {berries}	木材 {wood}    石材 {stone}    木の実 {berries}	木材 {wood}    石材 {stone}    浆果 {berries}	木材 {wood}    石材 {stone}    莓果 {berries}	목재 {wood}    석재 {stone}    열매 {berries}	Holz {wood}    Stein {stone}    Beeren {berries}	Bois {wood}    Pierre {stone}    Baies {berries}	Madera {wood}    Piedra {stone}    Bayas {berries}	Madeira {wood}    Pedra {stone}    Frutas {berries}	Дерево {wood}    Камень {stone}    Ягоды {berries}	Resources in the party summary. Keep the counts distinct.
+Equipped	Gear ready	装備あり	装备已就绪	裝備就緒	장비 준비됨	Ausgerüstet	Équipé	Con equipo	Equipado	Снаряжены	Compact progress indicator for gear, hearth or seal.
+Unequipped	Gear needed	装備が必要	需要装备	需要裝備	장비 필요	Ohne Rüstung	Sans équipement	Sin equipo	Sem equipamento	Нет снаряжения	Compact progress indicator for gear, hearth or seal.
+Lit	Hearth lit	火あり	炉火已点燃	爐火已點燃	화로 켜짐	Feuer brennt	Foyer allumé	Hogar encendido	Fogo aceso	Очаг зажжён	Compact progress indicator for gear, hearth or seal.
+Unlit	Hearth unlit	火なし	炉火未点燃	爐火未點燃	화로 꺼짐	Feuer aus	Foyer éteint	Hogar apagado	Fogo apagado	Очаг погас	Compact progress indicator for gear, hearth or seal.
+SealHeld	Seal held	印章を所持	持有印章	持有印章	인장 보유	Siegel dabei	Sceau en main	Con el sello	Com o selo	Печать у вас	Compact progress indicator for gear, hearth or seal.
+Perspective	P{player} view	P{player}の視点	P{player} 视角	P{player} 視角	P{player} 시점	Sicht P{player}	Vue P{player}	Vista de P{player}	Visão de P{player}	Вид P{player}	Camera target by player number.
+Warmth	Team warmth	仲間の体温	队伍体温	隊伍體溫	일행 체온	Gruppe: Wärme	Chaleur du groupe	Calor del grupo	Calor do grupo	Тепло группы	Party warmth gauge heading.
+LobbyParty	Party lobby	パーティー待機中	队伍大厅	隊伍大廳	파티 대기실	Gruppenlobby	Salon du groupe	Sala del grupo	Sala do grupo	Лобби группы	Short play mode. Guide means automatic control.
+EndParty	Party ended	パーティー終了	组队已结束	隊伍已結束	파티 종료	Gruppenspiel vorbei	Fin du groupe	Fin del grupo	Grupo encerrado	Игра завершена	Short play mode. Guide means automatic control.
+GuideParty	Party · Auto	パーティー・自動	组队 · 自动	組隊 · 自動	파티 · 자동	Gruppe · Auto	Groupe · Auto	Grupo · Auto	Grupo · Auto	Группа · Авто	Short play mode. Guide means automatic control.
+LiveParty	Party · Live	パーティー・手動	组队 · 手动	組隊 · 手動	파티 · 직접	Gruppe · Live	Groupe · Direct	Grupo · En vivo	Grupo · Ao vivo	Группа · В игре	Short play mode. Guide means automatic control.
+GuidePaused	Guide paused	自動操作停止中	自动操作已暂停	自動操作已暫停	자동 조작 정지	Automatik pausiert	Auto en pause	Auto en pausa	Auto em pausa	Авто · Пауза	Short play mode. Guide means automatic control.
+SoloPaused	Solo paused	ソロ・一時停止	单人 · 暂停	單人 · 暫停	솔로 · 일시 정지	Solo · Pause	Solo en pause	Solo en pausa	Solo em pausa	Соло · Пауза	Short play mode. Guide means automatic control.
+SoloGuide	Solo · Auto	ソロ・自動	单人 · 自动	單人 · 自動	솔로 · 자동	Solo · Auto	Solo · Auto	Solo · Auto	Solo · Auto	Соло · Авто	Short play mode. Guide means automatic control.
+SoloLive	Solo · Live	ソロ・手動	单人 · 手动	單人 · 手動	솔로 · 직접	Solo · Live	Solo · Direct	Solo · En vivo	Solo · Ao vivo	Соло · В игре	Short play mode. Guide means automatic control.
+ReplayPaused	Replay paused	リプレイ停止中	回放已暂停	重播已暫停	다시 보기 정지	Wiedergabe pausiert	Rediffusion en pause	Repetición en pausa	Replay em pausa	Повтор · Пауза	Short play mode. Guide means automatic control.
+Use	Use	使う	使用	使用	사용	Nutzen	Utiliser	Usar	Usar	Применить	Short action when near an objective.
+Eat	Eat	食べる	吃	吃	먹기	Essen	Manger	Comer	Comer	Есть	Short action when near an objective.
+Regrowing	Regrowing	再生中	再生中	生長中	다시 자라는 중	Wächst nach	Repousse en cours	Regenerándose	Crescendo	Восстановление	A harvested resource is growing back.
+Rally	Rally	合流	集结	集合	합류	Sammelruf	Rallier	Reagruparse	Reagrupar	Сбор отряда	Short action when near an objective.
+Forge	Forge	鍛造	锻造	鍛造	제작	Schmieden	Forger	Forjar	Forjar	Ковать	Short action when near an objective.
+Ignite	Light fire	火をつける	生火	生火	불 피우기	Anzünden	Allumer	Encender fuego	Acender fogo	Зажечь огонь	Short action when near an objective.
+Assemble	Assemble	集合	集合	集合	집결	Versammeln	Se réunir	Reunirse	Reunir	Собраться	Short action when near an objective.
+Deliver	Deliver	届ける	交付	交付	전달	Abliefern	Livrer	Entregar	Entregar	Доставить	Short action when near an objective.
+Waypoint	Waypoint	目的地	目标点	目標點	목적지	Wegpunkt	Destination	Destino	Destino	Цель	Navigation marker. The distance is in metres.
+Here	Here	到着	已到达	已抵達	도착	Hier	Sur place	Aquí	Aqui	Здесь	Navigation marker. The distance is in metres.
+Metres	{distance} m	{distance} m	{distance} 米	{distance} 公尺	{distance} m	{distance} m	{distance} m	{distance} m	{distance} m	{distance} м	Navigation marker. The distance is in metres.
+SupplyCamp	Supply camp	補給所	补给营地	補給營地	보급 캠프	Vorratslager	Camp de ravitaillement	Campamento de suministros	Acampamento de suprimentos	Лагерь снабжения	Supply camp heading or journey status. Tick is simulation time.
+ResumeAt	Resume at {tick}	時刻 {tick} から再開	从 {tick} 继续	從 {tick} 繼續	{tick}부터 재개	Weiter ab {tick}	Reprendre à {tick}	Continuar en {tick}	Retomar em {tick}	Продолжить с {tick}	Supply camp heading or journey status. Tick is simulation time.
+NoSeal	Returned without a seal	印章を持ち帰れなかった	未带回印章	未帶回印章	인장 없이 귀환	Ohne Siegel zurück	Retour sans le sceau	Regreso sin sello	Retorno sem o selo	Возвращение без печати	Supply camp heading or journey status. Tick is simulation time.
+Chapter	Chapter {chapter}    /    Route {route} of {total}	第{chapter}章    /    ルート {route} / {total}	第 {chapter} 章    /    路线 {route} / {total}	第 {chapter} 章    /    路線 {route} / {total}	제{chapter}장    /    경로 {route} / {total}	Kapitel {chapter}    /    Route {route} von {total}	Chapitre {chapter}    /    Route {route} sur {total}	Capítulo {chapter}    /    Ruta {route} de {total}	Capítulo {chapter}    /    Rota {route} de {total}	Глава {chapter}    /    Путь {route} из {total}	Supply camp heading or journey status. Tick is simulation time.
+AllSealed	All deliveries sealed	すべての配達が完了	已完成所有交付	所有運送皆已完成	모든 배달 완료	Alle Lieferungen besiegelt	Toutes les livraisons effectuées	Todas las entregas completadas	Todas as entregas concluídas	Все доставки завершены	Supply camp heading or journey status. Tick is simulation time.
+JourneyComplete	The journey is complete	旅は終わった	旅途结束	旅程結束	여정 완료	Die Reise ist zu Ende	Le voyage est terminé	Fin del viaje	A jornada terminou	Путешествие окончено	Supply camp heading or journey status. Tick is simulation time.
+InStore	In stock	在庫	库存	庫存	보유량	Vorrat	En stock	Reservas	Estoque	Запас	Label for a row of resource counts in the supply camp.
+Fare	Fare	旅費	路费	旅費	여비	Reisekosten	Trajet	Coste del viaje	Custo da viagem	Проезд	Label for a row of resource counts in the supply camp.
+Pack	Pack	携行品	行囊	背包	짐	Gepäck	Sac	Mochila	Mochila	В рюкзаке	Label for a row of resource counts in the supply camp.
+Bounty	Bounty	報酬	奖励	獎勵	보상	Belohnung	Prime	Recompensa	Recompensa	Награда	Label for a row of resource counts in the supply camp.
+LeftHere	Left here	残り	余量	剩餘	남은 수량	Restbestand	Reste au camp	Restante	Restante	Остаток	Label for a row of resource counts in the supply camp.
+Missing	Missing	不足分	缺少	缺少	부족	Fehlt	Manque	Falta	Falta	Не хватает	Label for a row of resource counts in the supply camp.
+Rewards	Party rewards	仲間の報酬	队伍奖励	隊伍獎勵	파티 보상	Gruppenlohn	Gains du groupe	Premios del grupo	Prêmios do grupo	Награды группы	Label for a row of resource counts in the supply camp.
+ChangeRoute	Change route	ルート変更	切换路线	切換路線	경로 변경	Route wechseln	Changer de route	Cambiar ruta	Trocar rota	Сменить путь	Control for selecting or starting the next chapter.
+HeroesHome	Every hero has returned	全員が帰還した	所有英雄已归来	所有英雄皆已歸來	모든 영웅 귀환	Alle Helden sind zurück	Tous les héros sont de retour	Todos los héroes han vuelto	Todos os heróis voltaram	Все герои вернулись	Campaign progress or advice at the supply camp.
+CheckStock	Check supplies in the campaign	キャンペーンで物資を確認しよう	请查看战役补给	請查看戰役補給	캠페인에서 물자를 확인하세요	Vorräte in der Kampagne prüfen	Vérifier les réserves de la campagne	Consulta los suministros de la campaña	Confira os suprimentos na campanha	Проверьте запасы в кампании	Campaign progress or advice at the supply camp.
+BringHome	Bring the seal back to camp	印章を野営地に持ち帰ろう	将印章带回营地	將印章帶回營地	인장을 캠프로 가져오세요	Siegel ins Lager bringen	Rapporter le sceau au camp	Lleva el sello al campamento	Traga o selo para o acampamento	Верните печать в лагерь	Campaign progress or advice at the supply camp.
+Depart	Depart	出発	出发	出發	출발	Aufbrechen	Partir	Partir	Partir	В путь	Control for selecting or starting the next chapter.
+Shortage	Not enough supplies	物資が足りない	补给不足	補給不足	물자 부족	Zu wenig Vorräte	Réserves insuffisantes	Suministros insuficientes	Suprimentos insuficientes	Не хватает припасов	Campaign progress or advice at the supply camp.
+DeliveredCount	Delivered: {count}	配達済み：{count}件	已交付：{count}	已運送：{count}	배달 완료: {count}	Geliefert: {count}	Livraisons : {count}	Entregas: {count}	Entregas: {count}	Доставлено: {count}	Campaign progress or advice at the supply camp.

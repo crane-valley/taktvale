@@ -1561,6 +1561,10 @@ name = "taktvale-history"
 version = "0.1.0"
 
 [[package]]
+name = "taktvale-localization"
+version = "0.1.0"
+
+[[package]]
 name = "taktvale-mesh-codec"
 version = "0.1.0"
 dependencies = [
@@ -1596,6 +1600,7 @@ dependencies = [
  "taktvale-action",
  "taktvale-d3d12",
  "taktvale-history",
+ "taktvale-localization",
  "taktvale-mesh-codec",
  "taktvale-procedural",
  "taktvale-room",

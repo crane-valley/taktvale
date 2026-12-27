@@ -10,6 +10,9 @@ mod clip;
 mod display;
 mod evasion;
 mod fighters;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/game_text.rs"]
+pub mod game_text;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hud;
 mod impact;
@@ -32,6 +35,9 @@ mod tests;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/ticks.rs"]
 mod ticks;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "hud/titles.rs"]
+mod titles;
 
 use anyhow::{Context, Result, bail, ensure};
 use scene::{Camera, Scene};

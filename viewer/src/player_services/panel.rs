@@ -4,11 +4,9 @@ use super::{
     preferences::{Background, Controller, OPTIONS},
     strings::{NAMES, action_count},
 };
-use std::cell::RefCell;
 use taktvale_windows::player::{
     Language,
     pad::{Button, Family},
-    text::{self, Mask},
 };
 use winit::{
     event::{MouseButton, MouseScrollDelta, WindowEvent},
@@ -25,11 +23,9 @@ const FIRST: f32 = 209.;
 const STEP: f32 = 46.;
 const HEIGHT: f32 = 46.;
 
-type Entry = (Language, String, u16, Option<Mask>);
-
 #[derive(Default)]
 pub(super) struct Panel {
-    cache: RefCell<Vec<Entry>>,
+    pub(super) fonts: super::labels::Fonts,
     pub pointer: Option<[f32; 2]>,
 }
 
@@ -99,34 +95,14 @@ impl Painter<'_> {
         let density = self.canvas.density();
         let wanted = height * self.scale * density;
         let height = wanted.round().clamp(10., 96.) as u16;
-        let mut entries = self.panel.cache.borrow_mut();
-        let mut language = self.language;
-        let mut label = value;
-        let mask = loop {
-            let found = entries
-                .iter()
-                .position(|(l, s, h, _)| (*l, *h) == (language, height) && s == label);
-            let i = found.unwrap_or_else(|| {
-                if entries.len() == 128 {
-                    entries.clear();
-                }
-                entries.push((
-                    language,
-                    label.to_owned(),
-                    height,
-                    text::label(language, label, height),
-                ));
-                entries.len() - 1
-            });
-            if let Some(mask) = &entries[i].3 {
-                break mask;
-            }
-            if language == Language::English && label == fallback {
-                self.canvas.fallback([x, y, width], fallback, tint);
-                return;
-            }
-            language = Language::English;
-            label = fallback;
+        let Some(mask) = self
+            .panel
+            .fonts
+            .get(self.language, value, height)
+            .or_else(|| self.panel.fonts.get(Language::English, fallback, height))
+        else {
+            self.canvas.fallback([x, y, width], fallback, tint);
+            return;
         };
         let pixel = if (10.0..=96.0).contains(&wanted) {
             density.recip()

@@ -1146,6 +1146,7 @@ dependencies = [
  "taktvale-compound",
  "taktvale-d3d12",
  "taktvale-expedition",
+ "taktvale-localization",
  "taktvale-view",
  "taktvale-windows",
  "winit",
@@ -1208,6 +1209,10 @@ dependencies = [
  "serde_json",
  "sha2",
 ]
+
+[[package]]
+name = "taktvale-localization"
+version = "0.1.0"
 
 [[package]]
 name = "taktvale-view"

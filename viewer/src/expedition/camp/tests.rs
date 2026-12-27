@@ -447,6 +447,48 @@ fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Resul
 
 #[cfg(alder_standalone)]
 #[test]
+#[ignore = "requires fonts for all ten languages"]
+fn localized_hud_fonts() {
+    crate::player_services::Menu::check_hud_fonts(&[include_str!("strings.tsv")]);
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires hardware D3D12 and fonts for all ten languages"]
+fn localized_hud_readback() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    choose(&mut g, 100)?;
+    g.button(Key::KeyE)?;
+    let state = g.world.digest();
+    let capture = env::var_os("TAKTVALE_HUD_IMAGES");
+    let size = [1280, 800];
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let lens = g.lens(gpu.aspect());
+    for (page, help) in [("gather", false), ("recipes", true)] {
+        g.help = help;
+        let mut seen = std::collections::HashSet::new();
+        for language in taktvale_windows::player::Language::ALL {
+            g.menu.hud_language(language);
+            g.menu.test_text_size(130);
+            let max = panel::draw(&g, lens, [3840, 2160]).0.len() / 24 * 40;
+            assert!(max < 16 << 20, "{language:?} {page} bytes={max}");
+            g.menu.test_text_size(100);
+            let screen = g.frame_at(Mode::Colour, lens, true, true, size, |f| gpu.pixels(f))?;
+            assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+            if let Some(dir) = &capture {
+                let file = format!("alder-{}-{page}.png", language.tag());
+                crate::capture::png_at(&PathBuf::from(dir).join(file), &screen, size)?;
+            }
+            assert_eq!(state, g.world.digest());
+        }
+    }
+    gpu.finish()?;
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
 #[ignore = "requires hardware D3D12"]
 fn player_settings_readback() -> Result<()> {
     use Key::*;

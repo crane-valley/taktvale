@@ -1,6 +1,8 @@
 //! Client settings. Only action transitions reach the game.
 #[path = "player_services/effects.rs"]
 mod effects;
+#[path = "player_services/labels.rs"]
+mod labels;
 #[path = "player_services/overlay.rs"]
 mod overlay;
 #[path = "player_services/pad.rs"]
@@ -110,7 +112,7 @@ impl Menu {
         }
     }
 
-    fn language(&self) -> Language {
+    pub fn language(&self) -> Language {
         Language::from_tag(&self.profile.preferences.language).unwrap_or(self.system)
     }
     fn family(&self) -> Family {

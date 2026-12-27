@@ -154,8 +154,72 @@ fn overlay_responds_to_settings_and_retains_one_size() {
     assert_ne!(options, menu.overlay([1920, 1080]));
 }
 
+#[test]
+fn game_catalogs_follow_the_persisted_language_order() {
+    assert_eq!(
+        crate::game_text::Message::LANGUAGES,
+        Language::ALL.map(Language::tag)
+    );
+}
+
+#[test]
+fn selecting_a_language_immediately_resolves_an_existing_notice() {
+    use crate::game_text::Message as M;
+    let mut menu = Menu::silent(SAMPLE);
+    let message = M::prompt("RB", &M::Settings);
+    menu.hud_language(Language::Japanese);
+    assert_eq!(message.render(menu.language().tag()), "RB  設定");
+    menu.hud_language(Language::English);
+    assert_eq!(message.render(menu.language().tag()), "RB  Settings");
+    assert!(!menu.visible());
+}
+
 // Select every option through the public input path used by the window.
 impl Menu {
+    pub(crate) fn test_text_size(&mut self, value: u8) {
+        assert!(!self.live);
+        self.profile.preferences.text_size = value;
+    }
+
+    pub(crate) fn check_hud_fonts(tables: &[&str]) {
+        use taktvale_windows::player::text;
+        for table in [include_str!("common.tsv")]
+            .into_iter()
+            .chain(tables.iter().copied())
+        {
+            let has_context = table.lines().next().unwrap().ends_with("\tcontext");
+            for row in table.lines().skip(1) {
+                let mut cells = row.split('\t');
+                let id = cells.next().unwrap();
+                for language in Language::ALL {
+                    let label = cells.next().unwrap();
+                    assert!(
+                        text::label(language, label, 24).is_some_and(|m| !m.runs.is_empty()),
+                        "Missing glyph for {id} in {language:?}: {label}"
+                    );
+                }
+                assert_eq!(cells.count(), usize::from(has_context));
+            }
+        }
+    }
+
+    pub(crate) fn hud_language(&mut self, language: Language) {
+        assert!(!self.live && !self.visible());
+        self.input(F4, true);
+        if !self.options {
+            self.input(Tab, true);
+        }
+        for _ in 0..=Language::ALL.len() {
+            if self.profile.preferences.language == language.tag() {
+                break;
+            }
+            self.input(ArrowRight, true);
+        }
+        self.input(F4, true);
+        assert!(!self.visible());
+        assert_eq!(self.profile.preferences.language, language.tag());
+    }
+
     pub(crate) fn preview(&mut self, language: Language, options: bool) {
         assert!(!self.live);
         let mut selected = Menu::silent(self.actions);
