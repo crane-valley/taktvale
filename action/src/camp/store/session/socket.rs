@@ -99,16 +99,21 @@ pub struct Server {
     clock: Clock,
     next_tick: Option<Instant>,
     prepared: bool,
-    observations: Option<Feed>,
+    observations: Option<Box<Feed>>,
 }
 impl Server {
     pub fn bind(store: Store, addr: SocketAddrV4, clock: Clock) -> io::Result<Self> {
         check_address(addr)?;
         let listener = TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
-        Self::serve(store, clock, Admission::Local(listener))
+        Self::serve(store, clock, Admission::Local(listener), None)
     }
-    pub(crate) fn serve(store: Store, clock: Clock, listener: Admission) -> io::Result<Self> {
+    pub(crate) fn serve(
+        store: Store,
+        clock: Clock,
+        listener: Admission,
+        observations: Option<Box<Feed>>,
+    ) -> io::Result<Self> {
         Ok(Self {
             next_order: [None; 2],
             listener,
@@ -117,7 +122,7 @@ impl Server {
             clock,
             next_tick: None,
             prepared: false,
-            observations: None,
+            observations,
         })
     }
     /// Start an optional, trusted loopback feed on a separate port.

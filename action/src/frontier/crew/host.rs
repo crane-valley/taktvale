@@ -46,19 +46,20 @@ pub struct Host {
     generation: [u32; 4],
     queue: Vec<Greeting>,
     traffic: Traffic,
-    observations: Option<Feed>,
+    observations: Option<Box<Feed>>,
 }
 impl Host {
     pub fn bind(log: Log, port: u16, seats: u8, player: bool) -> io::Result<Self> {
         let listener = TcpListener::bind(address(port))?;
         listener.set_nonblocking(true)?;
-        Self::serve(log, seats, player, Admission::Local(listener))
+        Self::serve(log, seats, player, Admission::Local(listener), None)
     }
     pub(crate) fn serve(
         log: Log,
         seats: u8,
         player: bool,
         listener: Admission,
+        observations: Option<Box<Feed>>,
     ) -> io::Result<Self> {
         log.require_turn()?;
         if !(2..=4).contains(&seats) || log.done() {
@@ -75,7 +76,7 @@ impl Host {
             generation: [0; 4],
             queue: Vec::new(),
             traffic: Traffic::default(),
-            observations: None,
+            observations,
         })
     }
     /// Start an optional, trusted loopback feed on a separate port.
@@ -328,7 +329,15 @@ impl Host {
     #[cfg(feature = "online-play")]
     pub(crate) fn pause(&mut self) -> io::Result<()> {
         self.discard_pending(true);
-        self.send(PAUSED, self.log.boundary().to_le_bytes(), true)
+        self.send(PAUSED, self.log.boundary().to_le_bytes(), true)?;
+        self.finish_observations();
+        Ok(())
+    }
+
+    fn finish_observations(&mut self) {
+        if let Some(feed) = self.observations.take() {
+            feed.finish(Source::Emberford(self.log.game()));
+        }
     }
 
     pub fn advance(&mut self, local: Option<Input>) -> io::Result<Turn> {
@@ -365,9 +374,7 @@ impl Host {
         let reply = if pause { tick | LAST } else { tick };
         self.send(reply, bytes, self.log.done() || pause)?;
         if self.log.done() || pause {
-            if let Some(feed) = self.observations.take() {
-                feed.finish(Source::Emberford(self.log.game()));
-            }
+            self.finish_observations();
         } else {
             self.observe();
         }

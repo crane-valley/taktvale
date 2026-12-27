@@ -411,3 +411,47 @@ fn a_private_room_cannot_open_an_unassigned_observer_listener() {
     assert!(Feed::enable(&mut feed, &room, 0, DEFAULT_GRACE).is_err());
     assert!(feed.is_none());
 }
+
+#[cfg(feature = "online-play")]
+#[test]
+fn an_authenticated_observer_cannot_change_scope_in_the_application_greeting() -> io::Result<()> {
+    use crate::admission::Permit;
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+        sync::{Arc, mpsc::sync_channel},
+    };
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let mut client = TcpStream::connect(listener.local_addr()?)?;
+    client.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+    let (server, _) = listener.accept()?;
+    let (tx, rx) = sync_channel(1);
+    let channel = Arc::new(());
+    tx.send((
+        server,
+        Permit {
+            seat: 2,
+            channel: Arc::downgrade(&channel),
+        },
+    ))
+    .unwrap();
+    let mut feed = Feed::invited(rx);
+    let mut hello = [0; ACK_BYTES];
+    hello[..8].copy_from_slice(b"TVR1\x02\x01\x00\x02");
+    client.write_all(&hello)?;
+    let source = camp();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    client.set_nonblocking(true)?;
+    loop {
+        feed.poll(Source::Alder(&source, 0));
+        match client.read(&mut [0; 1]) {
+            Ok(0) => break,
+            Ok(_) => panic!("Leaked a reply for a different seat"),
+            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => break,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::yield_now(),
+            Err(e) => return Err(e),
+        }
+        assert!(std::time::Instant::now() < until);
+    }
+    Ok(())
+}

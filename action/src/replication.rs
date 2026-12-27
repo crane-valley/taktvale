@@ -208,6 +208,11 @@ impl Receiver {
         self.received.0.back().map(|entry| &entry.view)
     }
 
+    #[cfg(feature = "online-play")]
+    pub(crate) fn full_bytes(&self) -> usize {
+        wire::HEADER + wire::ROW * self.view().expect("Connected reader").actors.len()
+    }
+
     /// Keep the last good view visible until a fresh full image arrives.
     pub fn request_full(&mut self) {
         self.refresh = true;

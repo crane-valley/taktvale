@@ -1,4 +1,4 @@
-//! Bounded handshakes and full-duplex forwarding for a single authorized seat.
+//! Bounded handshakes and full-duplex forwarding for one authenticated room route.
 use super::{
     identity::{HOST, Identity, RELAY},
     invalid,
@@ -22,6 +22,7 @@ const BUF: usize = 16 * 1024;
 // All reads and writes during setup share a deadline, including fragmented records.
 pub(super) struct Wire {
     pub socket: TcpStream,
+    pub bytes: super::TransportBytes,
     deadline: Option<Instant>,
 }
 impl Wire {
@@ -30,6 +31,7 @@ impl Wire {
         socket.set_nonblocking(false)?;
         Ok(Self {
             socket,
+            bytes: super::TransportBytes::default(),
             deadline: Some(Instant::now() + HANDSHAKE),
         })
     }
@@ -58,7 +60,9 @@ impl Read for Wire {
         if let Some(time) = self.remaining()? {
             self.socket.set_read_timeout(Some(time))?
         }
-        self.socket.read(buf)
+        let n = self.socket.read(buf)?;
+        self.bytes.received = self.bytes.received.saturating_add(n as u64);
+        Ok(n)
     }
 }
 impl Write for Wire {
@@ -66,7 +70,9 @@ impl Write for Wire {
         if let Some(time) = self.remaining()? {
             self.socket.set_write_timeout(Some(time))?
         }
-        self.socket.write(buf)
+        let n = self.socket.write(buf)?;
+        self.bytes.sent = self.bytes.sent.saturating_add(n as u64);
+        Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.flush()
@@ -80,7 +86,7 @@ pub(super) enum Route {
     Via(Box<Hop>),
 }
 impl Route {
-    fn wire(&mut self) -> &mut Wire {
+    pub(super) fn wire(&mut self) -> &mut Wire {
         match self {
             Self::Direct(raw) => raw,
             Self::Via(tls) => &mut tls.sock,
@@ -128,11 +134,11 @@ pub(super) fn accept<S: Read + Write>(
     let mut stream = StreamOwned::new(session, socket);
     let mut header = [0; 33];
     stream.read_exact(&mut header)?;
-    let seat = id.admit(member, header)?;
-    if slot.is_some_and(|expected| expected != seat) {
-        return Err(invalid("Unexpected seat for this route"));
+    let lane = id.admit(member, header)?;
+    if slot.is_some_and(|expected| expected != lane) {
+        return Err(invalid("Unexpected room route"));
     }
-    Ok((stream, member, seat))
+    Ok((stream, member, lane))
 }
 
 pub(super) fn ready(stream: &mut impl Write) -> io::Result<()> {
@@ -144,7 +150,7 @@ fn dial<S: Read + Write>(
     id: &Identity,
     mut socket: S,
     target: usize,
-    seat: u8,
+    lane: u8,
     session_tag: Option<&[u8; 16]>,
 ) -> io::Result<StreamOwned<ClientConnection, S>> {
     let (config, name) = id.client_config(target)?;
@@ -157,7 +163,7 @@ fn dial<S: Read + Write>(
         return Err(invalid("Wrong host or relay identity"));
     }
     let mut stream = StreamOwned::new(session, socket);
-    stream.write_all(&id.hello(seat))?;
+    stream.write_all(&id.hello(lane))?;
     if let Some(tag) = session_tag {
         stream.write_all(tag)?;
     }
@@ -165,7 +171,7 @@ fn dial<S: Read + Write>(
     let mut response = [0];
     stream.read_exact(&mut response)?;
     if response != [READY] {
-        return Err(invalid("Play seat denied"));
+        return Err(invalid("Room route denied"));
     }
     Ok(stream)
 }
@@ -188,10 +194,10 @@ pub(super) fn connect(addresses: &[SocketAddr]) -> io::Result<Wire> {
 pub(super) fn register(
     id: &Identity,
     addresses: &[SocketAddr],
-    seat: u8,
+    lane: u8,
     session: &[u8; 16],
 ) -> io::Result<Hop> {
-    dial(id, connect(addresses)?, RELAY, seat, Some(session))
+    dial(id, connect(addresses)?, RELAY, lane, Some(session))
 }
 pub(super) fn paired(mut tls: Hop, budget: Duration) -> io::Result<Route> {
     tls.sock.wait(budget);
@@ -212,16 +218,16 @@ pub(super) fn prepare(
     addresses: &[SocketAddr],
     relayed: bool,
 ) -> io::Result<Remote> {
-    let seat = id.seat()?;
+    let lane = id.route()?;
     let route = if relayed {
         paired(
-            dial(id, connect(addresses)?, RELAY, seat, None)?,
+            dial(id, connect(addresses)?, RELAY, lane, None)?,
             Duration::from_secs(4),
         )?
     } else {
         Route::Direct(connect(addresses)?)
     };
-    dial(id, route, HOST, seat, None)
+    dial(id, route, HOST, lane, None)
 }
 
 pub(super) fn start(guest: &mut StreamOwned<ServerConnection, Route>) -> io::Result<()> {
@@ -233,6 +239,13 @@ pub(super) fn start(guest: &mut StreamOwned<ServerConnection, Route>) -> io::Res
         return Err(invalid("Unexpected player start"));
     }
     Ok(())
+}
+
+pub(super) fn close(mut server: Remote) {
+    if server.sock.wire().begin().is_ok() {
+        server.conn.send_close_notify();
+        let _ = server.flush();
+    }
 }
 
 pub(super) fn join(mut server: Remote, local: TcpStream) -> io::Result<()> {

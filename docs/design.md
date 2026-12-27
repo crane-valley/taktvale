@@ -105,9 +105,11 @@ verify and load the common file without loading the scene.
 For replaceable observations, [project a bounded view per connection](observation-deltas.md).
 Emberford and Alder Reach rank relevant actors around the requested seat.
 Compare only visible fields against an acknowledged view. Reserve room for
-a complete image when that reference expires. The optional local feed
-operates outside the game sockets. Losing a view cannot discard an accepted
-command or invent a receipt.
+a complete image when that reference expires. Keep trusted loopback observation separate from
+[invited observation](online-observations.md). The latter uses a distinct
+read-only certificate per viewpoint on the existing direct or relayed
+room endpoint. A lost view cannot discard an accepted command or invent
+a receipt.
 Advance through the [serialization gates](roadmap.md#serialization-and-replication)
 using the same two games.
 

@@ -9,6 +9,10 @@ or [settlement](settlement-session.md) protocol. The observation receiver
 cannot submit an order, claim a seat, advance a clock or acknowledge delivery
 of an item. A view is insufficient to restore a save or to verify a replay.
 
+To follow over a LAN or the Internet, use an
+[observer invitation](online-observations.md). The instructions below
+are for trusted loopback only.
+
 ## Follow a running game
 
 Build the two headless tools from the same revision. In the `action`
@@ -19,7 +23,8 @@ with a [managed target](artifact-retention.md). Put the binaries on the path.
 only with `--observe PORT`. Any local process can request any of the four
 viewpoints. A subscription filters data for transport and conveys no identity.
 Keep this port local and unforwarded. [Authenticated rooms](online-play.md)
-refuse the extra listener. Older game clients on local sockets keep their
+refuse the extra listener and authenticate observers on the room endpoint.
+Older game clients on local sockets keep their
 existing greetings. Rooms and regional servers still require matching build
 identities. Update those peers together when the action source changes.
 
@@ -125,7 +130,7 @@ or asks for a full image after `request_full`.
    keep the last display and request a full image. The image timestamp
    identifies a sample, never the current input or delivery tip.
 
-[Local TCP](../action/src/replication/live.rs) admits at most eight observers
+The [loopback feed](../action/src/replication/live.rs) admits at most eight observers
 apart from the game peers. Each has one pending reply. The nonblocking
 host processes at most one read and one write per peer per pass, with
 at least 50 ms between serviced requests. An unfinished request or write
@@ -213,9 +218,10 @@ Full filtered images simplify recovery but repeatedly send static rows.
 Suppressing only idle images helps the settlement, yet costs 20,030 B here.
 Field masks retain a small bounded history and spend CPU selecting,
 comparing and checking rows. They need no new library, GPU or worker thread.
-No speedup is inferred from packet size. Compare CPU, allocations, peak
-memory, end-to-end staleness, recovery and actual LAN and Internet traffic
-before choosing a default or replacing any exact replication.
+No speedup is inferred from packet size. The
+[online comparison](online-observations.md#measurements) counts encrypted
+traffic. Compare CPU, allocations, peak memory, end-to-end staleness and
+recovery on the target network before changing defaults.
 
 The separation of quantization, [filtering](https://dev.epicgames.com/documentation/en-us/unreal-engine/iris-filtering-in-unreal-engine)
 and [prioritization](https://dev.epicgames.com/documentation/en-us/unreal-engine/iris-prioritization-in-unreal-engine)
