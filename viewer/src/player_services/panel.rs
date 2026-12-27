@@ -4,6 +4,7 @@ use super::{
     preferences::{Background, Controller, OPTIONS},
     strings::{NAMES, action_count},
 };
+use crate::game_text::Message as M;
 use taktvale_windows::player::{
     Language,
     pad::{Button, Family},
@@ -112,6 +113,26 @@ impl Painter<'_> {
         let scale = (width / f32::from(mask.width))
             .min(39. / f32::from(mask.height))
             .min(pixel);
+        self.mask([x, y], &mask, scale, tint);
+    }
+
+    fn label(&mut self, rect: [f32; 3], height: f32, message: M<'_>, tint: u32) {
+        self.line(
+            rect,
+            height,
+            &message.render(self.language.tag()),
+            &message.render("en"),
+            tint,
+        );
+    }
+
+    fn mask(
+        &mut self,
+        [x, y]: [f32; 2],
+        mask: &taktvale_windows::player::text::Mask,
+        scale: f32,
+        tint: u32,
+    ) {
         let [x, top] = self
             .canvas
             .snap([x, y - f32::from(mask.height) * scale / 2.]);
@@ -173,6 +194,10 @@ impl Menu {
             scale: f32::from(p.text_size) / 100.,
             panel: &self.panel,
         };
+        if self.reader.position.is_some() {
+            self.reading(&mut paint);
+            return;
+        }
         paint.canvas.fill([134., 35., 1012., 650.], 0x0a1822, 0.985);
         paint.canvas.fill([134., 35., 1012., 4.], GOLD, 1.);
         let device = self.family();
@@ -360,7 +385,84 @@ impl Menu {
             shortcut(&mut paint, [x, 578., 74.], key, *b);
             paint.word([x + 79., 578., 155.], 16., *text, TEXT);
         }
-        paint.word([168., 636., 942.], 18., self.message(), GOLD);
+        let offered =
+            self.reader.available() && self.capture.is_none() && self.status != Text::Confirm;
+        if offered {
+            paint.canvas.fill([874., 613., 244., 46.], 0x193440, 1.);
+            shortcut(&mut paint, [890., 636., 56.], "F1", Button::RightStick);
+            paint.label([950., 636., 154.], 16., M::FieldNotes, TEXT);
+        }
+        paint.word(
+            [168., 636., if offered { 686. } else { 942. }],
+            18.,
+            self.message(),
+            GOLD,
+        );
+    }
+
+    fn reading(&self, paint: &mut Painter<'_>) {
+        let Some((book, i)) = self
+            .reader
+            .view(paint.language, paint.canvas.density(), paint.scale)
+        else {
+            paint.literal([185., 360., 900.], 24., "Esc", TEXT);
+            return;
+        };
+        let page = &book.pages[i];
+        let total = book.pages.len();
+        paint.language = book.language;
+        paint.canvas.fill([148., 89., 984., 542.], 0x0a1822, 0.978);
+        paint.canvas.fill([148., 89., 984., 4.], GOLD, 1.);
+        paint.canvas.fill([148., 93., 984., 81.], 0x112532, 1.);
+        paint.label([202., 132., 720.], 25., book.title, TEXT);
+        paint.literal(
+            [966., 132., 116.],
+            19.,
+            &format!("{:02} / {:02}", i + 1, total),
+            GOLD,
+        );
+        paint.canvas.fill([204., 200., 4., 26.], MINT, 1.);
+        paint.label([224., 213., 826.], 20., page.speaker, MINT);
+
+        for (row, s) in page.lines.iter().enumerate() {
+            if s.is_empty() {
+                continue;
+            }
+            let middle = 248. + (row as f32 + 0.5) * book.step;
+            if book.pixels > 0
+                && let Some(mask) = self.panel.fonts.get(book.language, s, book.pixels)
+            {
+                paint.mask([204., middle], &mask, book.scale, TEXT);
+            } else {
+                paint
+                    .canvas
+                    .fallback([204., middle, super::reader::WIDTH], s, TEXT);
+            }
+        }
+
+        paint.canvas.fill([204., 535., 872., 2.], 0x344957, 1.);
+        paint.canvas.fill(
+            [204., 535., 872. * (i + 1) as f32 / total as f32, 2.],
+            GOLD,
+            1.,
+        );
+        for (x, key, pad, label, enabled) in [
+            (190., "PgUp", Button::Left, M::Earlier, i > 0),
+            (508., "PgDn", Button::Right, M::Later, i + 1 < total),
+            (826., "Esc", Button::East, M::BackToMenu, true),
+        ] {
+            if !enabled {
+                continue;
+            }
+            paint.canvas.fill([x, 560., 264., 46.], 0x193440, 1.);
+            let rect = [x + 18., 583., 70.];
+            if self.pad.last_pad {
+                paint.button(rect, 16., self.family(), pad, false);
+            } else {
+                paint.literal(rect, 16., key, MINT);
+            }
+            paint.label([x + 98., 583., 152.], 17., label, TEXT);
+        }
     }
 
     pub fn pointer(&mut self, event: &WindowEvent, size: [u32; 2]) -> bool {
@@ -389,7 +491,7 @@ impl Menu {
                 button: MouseButton::Right,
                 state,
                 ..
-            } if state.is_pressed() => self.toggle(),
+            } if state.is_pressed() => self.command(Escape, Capture::Key),
             WindowEvent::MouseWheel { delta, .. } if self.capture.is_none() => {
                 let direction = match delta {
                     MouseScrollDelta::LineDelta(_, v) => *v,
@@ -412,7 +514,22 @@ impl Menu {
         if !(151.0..1129.0).contains(&x) {
             return;
         }
-        if (554.0..604.).contains(&y) {
+        if self.reader.position.is_some() {
+            if (560.0..606.).contains(&y) {
+                for (left, key) in [(190., PageUp), (508., PageDown), (826., Escape)] {
+                    if (left..left + 264.).contains(&x) {
+                        self.reader.input(key);
+                    }
+                }
+            }
+        } else if self.reader.available()
+            && self.capture.is_none()
+            && self.status != Text::Confirm
+            && (874.0..1118.).contains(&x)
+            && (613.0..659.).contains(&y)
+        {
+            self.command(F1, Capture::Key);
+        } else if (554.0..604.).contains(&y) {
             let i = ((x - 160.).max(0.) / 242.) as usize;
             if let Some(&key) = [Enter, Delete, KeyS, Escape].get(i)
                 && (key == Escape || self.capture.is_none())
@@ -529,4 +646,21 @@ fn clicks_select_the_drawn_controls_and_keep_out_of_gameplay() {
     menu.click([920., 578.]);
     assert!(!menu.visible());
     assert_eq!(menu.input(KeyI, true), Some(KeyE));
+}
+
+#[test]
+fn pointer_reads_only_the_visible_page_controls() {
+    use crate::game_text::Message as M;
+    let mut menu = Menu::silent(&[]).with_dialogue(M::Tale, &[(M::VoiceTwo, M::Answer)]);
+    menu.input(F4, true);
+    menu.click([950., 630.]);
+    assert!(menu.reader.position.is_some());
+    let first = menu.overlay([1280, 720]);
+    menu.click([610., 580.]);
+    assert_ne!(first, menu.overlay([1280, 720]));
+    menu.click([230., 580.]);
+    assert_eq!(first, menu.overlay([1280, 720]));
+    menu.click([900., 580.]);
+    assert!(menu.reader.position.is_none() && menu.visible());
+    assert_eq!(menu.profile, super::Profile::default());
 }

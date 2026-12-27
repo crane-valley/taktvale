@@ -103,8 +103,10 @@ const SUITES: &[(&str, &[&str])] = &[
         &[
             "viewer/src/player_services/common.tsv",
             "viewer/src/expedition/camp/strings.tsv",
+            "viewer/src/expedition/camp/dialogue.tsv",
             "viewer/bellback/src/hud/strings.tsv",
             "viewer/bellback/src/hud/story.tsv",
+            "viewer/bellback/src/hud/dialogue.tsv",
         ],
     ),
     ("materials/procedural", &[]),
@@ -169,6 +171,7 @@ pub(super) fn exercise(root: &std::path::Path, changes: Option<&str>) -> Result<
                 "--target-dir",
                 "action/target",
             ])
+            .args((dir == "localization").then_some("--all-features"))
             .status()?;
         ensure!(status.success(), "Test {dir} failed with {status}");
     }
@@ -190,6 +193,12 @@ mod tests {
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
         assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
         assert_eq!(suites("localization/src/lib.rs\0"), ["localization"]);
+        for path in [
+            "viewer/src/expedition/camp/dialogue.tsv\0",
+            "viewer/bellback/src/hud/dialogue.tsv\0",
+        ] {
+            assert!(suites(path).contains(&"localization"));
+        }
         assert_eq!(
             suites("viewer/bellback/src/hud/story.tsv\0"),
             ["localization"]

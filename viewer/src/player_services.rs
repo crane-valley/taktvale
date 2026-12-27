@@ -13,6 +13,8 @@ mod panel;
 mod preferences;
 #[path = "player_services/profile.rs"]
 mod profile;
+#[path = "player_services/reader.rs"]
+mod reader;
 #[path = "player_services/strings.rs"]
 mod strings;
 #[cfg(test)]
@@ -60,6 +62,7 @@ pub(crate) struct Menu {
     held: Vec<KeyCode>,
     pad: pad::Pad,
     panel: panel::Panel,
+    reader: reader::Reader,
     geometry: overlay::Geometry,
 }
 
@@ -82,6 +85,7 @@ impl Menu {
             held: Vec::new(),
             pad: pad::Pad::default(),
             panel: panel::Panel::default(),
+            reader: reader::Reader::default(),
             geometry: overlay::Geometry::default(),
         }
     }
@@ -179,6 +183,7 @@ impl Menu {
         if self.capture.take().is_some() || self.status == Text::Confirm {
             self.status = Text::Live;
         }
+        self.reader.close();
         self.open = !self.open;
         if !self.open {
             self.geometry = overlay::Geometry::default();
@@ -194,7 +199,7 @@ impl Menu {
         if pressed {
             self.pad.last_pad = false;
         }
-        if key == F4 || self.open && key == Escape {
+        if key == F4 || self.open && key == Escape && self.reader.position.is_none() {
             if pressed {
                 self.toggle()
             }
@@ -215,6 +220,15 @@ impl Menu {
     }
 
     fn command(&mut self, key: KeyCode, source: Capture) {
+        if self.reader.position.is_some()
+            || (key == F1
+                && self.capture.is_none()
+                && self.status != Text::Confirm
+                && self.reader.available())
+        {
+            self.reader.input(key);
+            return;
+        }
         if key == Escape {
             self.toggle();
             return;

@@ -140,10 +140,16 @@ match that hint. Windows regional and script variants are resolved separately.
 | Russian | ru | russian |
 
 Each [menu entry](../viewer/src/player_services/strings.rs) has a fixed
-column per language. Format counts with the language's integer
+column per language. The action count uses the generated `ActionCount`
+message in the [shared catalog](../viewer/src/player_services/common.tsv)
+and each language's integer
 [plural rules](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
 The same selection applies to [gameplay and HUD messages](game-localization.md)
-including objectives, recipes and session feedback. Launchers, command
+including objectives, recipes and session feedback. Choose **Field notes**
+with F1, right stick press or a click while the menu is open to read the
+[localized conversations](game-localization.md#dialogue-layout). Navigate
+with the D-pad, arrows or page buttons. Escape or the east face button
+returns to the menu. Launchers, command
 output and player-authored titles are separate from these catalogs.
 
 The original stroke font cannot cover these scripts. The Windows adapter

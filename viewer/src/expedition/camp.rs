@@ -160,7 +160,19 @@ impl Village {
             camera,
             controls: Controls::empty(),
             #[cfg(alder_standalone)]
-            menu: crate::player_services::Menu::silent(settings::BINDINGS),
+            menu: crate::player_services::Menu::silent(settings::BINDINGS).with_dialogue(
+                M::Tale,
+                &[
+                    (
+                        M::VoiceOne,
+                        M::Telling {
+                            actor: crate::game_text::Gender::Male,
+                            count: 5,
+                        },
+                    ),
+                    (M::VoiceTwo, M::Answer),
+                ],
+            ),
             poses,
             seat: 0,
             target: 0,

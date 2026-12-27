@@ -271,7 +271,9 @@
       "viewer/src/player_services/common.tsv",
       "viewer/bellback/src/hud/strings.tsv",
       "viewer/bellback/src/hud/story.tsv",
-      "viewer/src/expedition/camp/strings.tsv"
+      "viewer/bellback/src/hud/dialogue.tsv",
+      "viewer/src/expedition/camp/strings.tsv",
+      "viewer/src/expedition/camp/dialogue.tsv"
     ]
   },
   {

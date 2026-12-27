@@ -15,3 +15,8 @@ Continue	Resume	再開	继续	繼續	재개	Fortsetzen	Reprendre	Continuar	Conti
 Move	Move	移動	移动	移動	이동	Bewegen	Déplacer	Moverse	Mover	Движение	Character movement next to the movement keys or stick.
 Gather	Gather	採取	采集	採集	채집	Sammeln	Récolter	Recoger	Coletar	Сбор	Collect a resource. Short interaction prompt.
 Prompt	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	Keep the physical control label verbatim. Separate it from the action.
+FieldNotes	Field notes	旅の記録	旅途手记	旅途手記	여행 기록	Reisenotizen	Carnet de route	Diario de viaje	Diário de viagem	Путевые заметки	Open a read-only conversation from the in-game menu. Keep it short.
+Earlier	Previous	前へ	上一页	上一頁	이전	Zurück	Précédent	Anterior	Anterior	Назад	Turn to the previous page.
+Later	Next	次へ	下一页	下一頁	다음	Weiter	Suivant	Siguiente	Próxima	Далее	Turn to the next page.
+BackToMenu	Back	戻る	返回	返回	뒤로	Zum Menü	Retour	Volver	Voltar	К меню	Leave the conversation and return to the menu.
+ActionCount	{n, plural, one {# action} other {# actions}}	{n, plural, other {操作 # 件}}	{n, plural, other {# 项操作}}	{n, plural, other {# 個動作}}	{n, plural, other {동작 #개}}	{n, plural, one {# Aktion} other {# Aktionen}}	{n, plural, one {# commande} many {# de commandes} other {# commandes}}	{n, plural, one {# acción} many {# de acciones} other {# acciones}}	{n, plural, one {# ação} many {# de ações} other {# ações}}	{n, plural, one {# действие} few {# действия} many {# действий} other {# действия}}	Number of actions available for rebinding in the controls menu. Show the count.

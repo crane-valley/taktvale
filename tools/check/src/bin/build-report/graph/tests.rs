@@ -181,6 +181,14 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
         ("checks:localization", "viewer/bellback/src/hud/story.tsv"),
         (
             "checks:localization",
+            "viewer/bellback/src/hud/dialogue.tsv",
+        ),
+        (
+            "checks:localization",
+            "viewer/src/expedition/camp/dialogue.tsv",
+        ),
+        (
+            "checks:localization",
             "viewer/src/expedition/camp/strings.tsv",
         ),
         ("checks:tools/assets", "tools/forest-shaders/Cargo.lock"),

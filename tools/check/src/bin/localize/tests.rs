@@ -160,3 +160,207 @@ fn missing_notes_are_optional_and_catalog_sets_reject_conflicting_ids() {
     let duplicate = ["check".into(), files.table.clone(), files.table.clone()];
     assert!(execute(&duplicate).is_err());
 }
+
+fn passage() -> String {
+    let mut cells = [""; 10];
+    cells[0] = "{who, select, male {He has} other {They have}} {n, plural, one {# key} other {# keys}}.{@page}{name}, {item:msg}";
+    cells[1] =
+        "{who, select, other {所持品}}は{n, plural, other {鍵#個}}。{@page}{name}、{item:msg}";
+    format!(
+        "dialogue\t{}\tcontext\nNote\t{}\tFirst page in a journal\n",
+        LANGUAGES.join("\t"),
+        cells.join("\t")
+    )
+}
+
+#[test]
+fn export_target_specific_rules_and_revalidate_every_edited_case() {
+    let original = passage();
+    let files = Files::new(&original);
+    let mut batch = export(
+        &files.table,
+        "ru",
+        &["--from".into(), "ja".into(), "--pending".into()],
+    )
+    .unwrap();
+    let info = batch.entries[0].requirements.as_ref().unwrap();
+    assert_eq!(
+        info["plural_required"],
+        json!(["one", "few", "many", "other"])
+    );
+    assert_eq!(info["select_required"], json!(["other"]));
+    assert_eq!(
+        info["fields"],
+        json!({"n":"plural","who":"select","name":"text","item":"message"})
+    );
+    let valid = "{who, select, other {Найдено}} {n, plural, one {# ключ} few {# ключа} many {# ключей} other {# ключа}}.{@p}{name} {item:msg}";
+    for broken in [
+        valid.replace(" few {# ключа}", ""),
+        valid.replace("{item:msg}", "{item}"),
+        valid.replace("{name}", ""),
+        valid.replace("other {Найдено}", "female {Найдено}"),
+        valid.replace("one {# ключ}", "one {# {extra}}"),
+        valid.replace("{@p}", "{@wait}"),
+        valid.replace("many {# ключей}", "many {# ключей} many {#}"),
+    ] {
+        batch.entries[0].translation = Some(broken);
+        assert!(revise(&original, "ru", &batch).is_err());
+    }
+    batch.entries[0].translation = Some(valid.into());
+    assert!(revise(&original, "ru", &batch).is_ok());
+    batch.entries[0].requirements = None;
+    assert!(revise(&original, "ru", &batch).is_err());
+    assert_eq!(load(&files.table).unwrap(), original);
+    let bad = original.replace("鍵#個", "鍵#個} one {鍵");
+    fs::write(&files.table, bad).unwrap();
+    let pending = export(&files.table, "ja", &["--pending".into()]).unwrap();
+    assert_eq!(pending.entries[0].reason.as_deref(), Some("invalid"));
+}
+
+#[test]
+fn render_many_proposed_samples_without_publishing_and_detect_stale_work() {
+    let original = passage();
+    let files = Files::new(&original);
+    let mut proposal = export(&files.table, "ja", &[]).unwrap();
+    let value =
+        "{who, select, other {荷物}}は{n, plural, other {鍵#個}}。{@br}{name}{@page}{item:msg}";
+    proposal.entries[0].translation = Some(value.into());
+    files.update("preview", &proposal).unwrap();
+    let path = files.root.path().join("values.json");
+    let args = [
+        "render".into(),
+        files.table.clone(),
+        "ja".into(),
+        "Note".into(),
+        path.to_str().unwrap().into(),
+        "--batch".into(),
+        files.batch.clone(),
+        "--columns".into(),
+        "24".into(),
+        "--lines".into(),
+        "2".into(),
+    ];
+    let sample = json!({"n":5,"who":"neuter","name":"{n}","item":"工具"});
+    let samples = json!([sample,{"n":0,"who":"female","name":"A","item":"B"}]);
+    fs::write(&path, samples.to_string()).unwrap();
+    let preview = execute(&args).unwrap();
+    assert_eq!(preview["written"], false);
+    assert_eq!(
+        preview["results"][0]["pages"],
+        json!([["荷物は鍵5個。", "{n}"], ["工具"]])
+    );
+    assert_eq!(preview["results"][0]["emergency_wraps"], 0);
+    assert_eq!(
+        preview["results"][0]["choices"],
+        json!({"who":"other","n":"other"})
+    );
+    assert_eq!(preview["results"][1]["text"], "荷物は鍵0個。\nA\x0cB");
+    assert_eq!(load(&files.table).unwrap(), original);
+    assert!(execute(&args[..args.len() - 1]).is_err());
+    for bad in [
+        json!(33),
+        json!({}),
+        json!([]),
+        json!([sample, null]),
+        json!(vec![&sample; 65]),
+    ] {
+        fs::write(&path, bad.to_string()).unwrap();
+        assert!(execute(&args).is_err());
+    }
+    for (key, val) in [
+        ("n", json!(-1)),
+        ("n", json!(1.25)),
+        ("n", json!("3")),
+        ("who", json!("invalid")),
+        ("extra", json!(3)),
+        ("item", json!("\n")),
+    ] {
+        let mut bad = sample.clone();
+        bad[key] = val;
+        fs::write(&path, bad.to_string()).unwrap();
+        assert!(execute(&args).is_err());
+    }
+    fs::write(&path, sample.to_string()).unwrap();
+    let mut narrow = args.clone();
+    narrow[8] = "1".into();
+    assert!(execute(&narrow).is_err());
+    narrow[8] = "0".into();
+    assert!(execute(&narrow).is_err());
+    fs::write(&files.table, original.replace("First page", "Second page")).unwrap();
+    assert!(execute(&args).is_err());
+}
+
+#[test]
+fn examples_preview_target_boundaries_nested_exact_cases_and_defaults() {
+    let original = passage();
+    let files = Files::new(&original);
+    let mut job = export(&files.table, "ru", &[]).unwrap();
+    job.entries[0].translation = Some(
+        "{who, select, female {{n, plural, =37 {Особый ключ} one {# ключ} few {# ключа} many {# ключей} other {# ключа}}} other {{n, plural, one {# ключ} few {# ключа} many {# ключей} other {# ключа}}}}{@page}{name} {item:msg}".into()
+    );
+    fs::write(&files.batch, serde_json::to_vec(&job).unwrap()).unwrap();
+    let args = [
+        "render".into(),
+        files.table.clone(),
+        "ru".into(),
+        "Note".into(),
+        "--examples".into(),
+        "--batch".into(),
+        files.batch.clone(),
+    ];
+    let report = execute(&args).unwrap();
+    let cases = report["results"].as_array().unwrap();
+    assert_eq!(cases.len(), 52);
+    let find = |who: &str, n: u64| {
+        cases
+            .iter()
+            .find(|v| v["values"]["who"] == who && v["values"]["n"] == n)
+            .unwrap()
+    };
+    assert_eq!(find("female", 37)["choices"]["n"], "=37");
+    assert_eq!(
+        find("female", 37)["pages"],
+        json!([["Особый ключ"], ["[name] [item]"]])
+    );
+    assert_eq!(
+        find("neuter", 37)["choices"],
+        json!({"who":"other","n":"many"})
+    );
+    assert_eq!(find("male", 12)["choices"]["n"], "many");
+    assert_eq!(find("female", 21)["choices"]["n"], "one");
+    assert_eq!(find("other", 22)["choices"]["n"], "few");
+    assert_eq!(load(&files.table).unwrap(), original);
+    let plural = "{n, plural, one {#} many {#} other {#}}";
+    let p = parse(plural, Some("fr"), true).unwrap();
+    assert_eq!(render::examples(&p, "fr").unwrap()[3]["n"], 1_000_000);
+    let multiple = (0..4)
+        .map(|i| format!("{{g{i}, select, other {{label}}}}"))
+        .collect::<String>();
+    let p = parse(&multiple, Some("de"), true).unwrap();
+    assert!(render::examples(&p, "de").is_err());
+    let p = parse("Hello", Some("de"), true).unwrap();
+    assert_eq!(render::examples(&p, "de").unwrap(), json!([{}]));
+}
+
+#[test]
+fn column_preview_marks_unbreakable_word_splits_and_never_interprets_values() {
+    let source = sample("木材", "在庫 {n}");
+    let files = Files::new(&source);
+    fs::write(&files.batch, r#"{"n":"{@page}"}"#).unwrap();
+    let args = [
+        "render".into(),
+        files.table.clone(),
+        "en".into(),
+        "Stock".into(),
+        files.batch.clone(),
+        "--columns".into(),
+        "5".into(),
+        "--lines".into(),
+        "1".into(),
+    ];
+    let report = execute(&args).unwrap();
+    assert_eq!(report["results"][0]["text"], "Stock {@page}");
+    assert!(report["results"][0]["emergency_wraps"].as_u64().unwrap() > 0);
+    assert_eq!(report["results"][0]["pages"].as_array().unwrap().len(), 3);
+    assert_eq!(load(&files.table).unwrap(), source);
+}

@@ -15,8 +15,13 @@ fn rows_are_typed_and_inputs_remain_data() {
     assert!(compiled.contains("r#name: &'a Message<'a>"));
     assert!(compiled.contains("r#value: &'a str"));
     assert!(compiled.contains(r#"\""#));
-    let parts = parse("{value} / {name:msg}").unwrap().parts;
-    assert_eq!(parts, [("", "value"), (" / ", "name")]);
+    let reversed = parse("{value} / {name:msg}", Some("ja"), false).unwrap();
+    let args = [
+        ("name", Argument::Text("a")),
+        ("value", Argument::Text("2")),
+    ]
+    .into();
+    assert_eq!(reversed.preview("ja", &args).unwrap().text, "2 / a");
     assert_eq!(compile(&[("stock", &input)]).unwrap(), compiled);
 }
 
@@ -94,4 +99,161 @@ fn translator_context_and_partial_drafts_are_only_authoring_data() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn integer_cardinals_cover_the_supported_locale_boundaries() {
+    for tag in LANGUAGES {
+        let expected = match tag {
+            "en" | "de" => ["other", "one", "other", "other"],
+            "fr" | "pt-BR" => ["one", "one", "other", "many"],
+            "es-ES" => ["other", "one", "other", "many"],
+            "ru" => ["many", "one", "few", "many"],
+            _ => ["other"; 4],
+        };
+        assert_eq!(
+            [0, 1, 2, 1_000_000].map(|n| cardinal(tag, n)),
+            expected,
+            "{tag}"
+        );
+        for n in [0, 1, 2, 3, 5, 11, 21, 1_000_000, u64::MAX] {
+            assert!(categories(tag).contains(&cardinal(tag, n)));
+        }
+    }
+    for (label, counts) in [
+        ("one", &[1, 21, 101, 121][..]),
+        ("few", &[2, 3, 4, 22, 24, 102, 104, 124]),
+        (
+            "many",
+            &[
+                0,
+                5,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                20,
+                100,
+                111,
+                112,
+                114,
+                u64::MAX,
+            ],
+        ),
+    ] {
+        for &count in counts {
+            assert_eq!(cardinal("ru", count), label);
+        }
+    }
+}
+
+#[test]
+fn match_exact_values_first_and_interpolate_only_the_chosen_sentence() {
+    let pattern=parse("{n, plural, one {# boat} other {# boats} =0 {None} =1 {Exactly ## #}}. {who, select, female {Her turn} other {Next turn}}.",Some("en"),false).unwrap();
+    let args = |n, g| [("n", Argument::Count(n)), ("who", Argument::Gender(g))].into();
+    assert_eq!(
+        pattern.preview("en", &args(1, "female")).unwrap().text,
+        "Exactly # 1. Her turn."
+    );
+    assert_eq!(
+        pattern.preview("en", &args(0, "neuter")).unwrap().text,
+        "None. Next turn."
+    );
+    assert_eq!(
+        pattern.preview("en", &args(7, "other")).unwrap().text,
+        "7 boats. Next turn."
+    );
+    let exact = pattern.preview("en", &args(0, "neuter")).unwrap();
+    assert_eq!(exact.choices, [("who", "other"), ("n", "=0")].into());
+    assert!(pattern.preview("en", &args(1, "unknown")).is_err());
+    assert!(
+        pattern
+            .preview(
+                "en",
+                &[
+                    ("n", Argument::Text("7")),
+                    ("who", Argument::Gender("male"))
+                ]
+                .into()
+            )
+            .is_err()
+    );
+    let mixed = parse(
+        "{n, plural, one {#} other {#}} / {m, plural, one {#} other {#}}",
+        Some("en"),
+        false,
+    )
+    .unwrap();
+    let args = [("n", Argument::Count(1)), ("m", Argument::Count(2))].into();
+    assert_eq!(mixed.preview("en", &args).unwrap().text, "1 / 2");
+}
+
+#[test]
+fn reject_ambiguous_cases_and_argument_loss_at_any_depth() {
+    for invalid in [
+        "{n, plural, one {#}}",
+        "{n, plural, other {#}}",
+        "{n, plural, one {#} one {#} other {#}}",
+        "{n, plural, one {#} other {#} few {#}}",
+        "{n, plural, one {#} other {#} =01 {#}}",
+        "{n, plural, one {#} other {#} =18446744073709551616 {#}}",
+        "{n, plural, one {} other {#}}",
+        "{n, plural, one {#} other {x} =0 {x} =0 {x}}",
+        "{n, ordinal, other {#}}",
+        "{n, select, male {#}}",
+        "{n, select, unknown {x} other {y}}",
+        "{n, select, male {x} other {y}",
+        "{n, select, other {{n}}}",
+        "{n, select, other {}}",
+        "{n, select, other {x} trailing}",
+        "{n, select, male {{item}} other {{item:msg}}}",
+        "{n, select, male {{count, plural, one {{a}} other {# {a}}}} other {none}}",
+        "{n, select, other {{name}}} {name}",
+        "{n, plural, one {{s}} other {{x}}}",
+        "{n, plural, one {x} other {y}} {n}",
+        "{n, plural, one {a} other {z}}}",
+        "{@p}",
+        "{@br}",
+        "{@page}",
+        "{@wrong}",
+        "x\u{2028}bad",
+    ] {
+        assert!(parse(invalid, Some("en"), false).is_err(), "{invalid}");
+    }
+    let nested = (0..5).fold("x".to_owned(), |s, i| {
+        format!("{{a{i}, select, other {{{s}}}}}")
+    });
+    assert!(parse(&nested, Some("en"), true).is_err());
+    let simple = "{n, plural, one {#} other {#}}";
+    for lang in ["fr", "pt-BR", "es-ES", "ru", "ja", "zh-CN", "fr-FR"] {
+        assert!(parse(simple, Some(lang), false).is_err(), "{lang}");
+    }
+    let invalid = table("Boats", simple, "{n}");
+    assert!(
+        compile(&[("game", &invalid)])
+            .unwrap_err()
+            .contains("Boats ja")
+    );
+}
+
+#[test]
+fn dialogue_can_be_long_and_authored_breaks_compile_to_plain_text() {
+    let text = "Talk{@br}Again{@p}Then{@page}End";
+    assert_eq!(
+        parse(text, Some("en"), true)
+            .unwrap()
+            .preview("en", &Default::default())
+            .unwrap()
+            .text,
+        "Talk\nAgain\n\nThen\x0cEnd"
+    );
+    let catalog = table("Speech", text, text).replacen("id\t", "dialogue\t", 1);
+    let module = compile(&[("story", &catalog)]).unwrap();
+    assert!(!module.contains("{@"));
+    assert!(parse(&"a".repeat(16_384), Some("en"), true).is_ok());
+    assert!(parse(&"a".repeat(16_385), Some("en"), true).is_err());
+    assert!(parse("bad{@unknown}", Some("en"), true).is_err());
+    assert!(parse("{@page}", Some("en"), true).is_err());
 }
