@@ -159,7 +159,7 @@ impl Guests {
     }
 }
 
-fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
+fn serve(session: Session<'_>, gap: Option<Gap>, log: Log, observe: Option<u16>) -> Result<Value> {
     let Session {
         hosted,
         lab,
@@ -170,6 +170,12 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log) -> Result<Value> {
     } = session;
     let stored = log.stored();
     let mut host = Host::bind(log, port, seats, hosted)?;
+    if let Some(port) = observe {
+        eprintln!(
+            "Observations open on 127.0.0.1:{}",
+            host.enable_observations(port, taktvale_action::replication::DEFAULT_GRACE)?
+        );
+    }
     let start_record = host.log().recording()?;
     let initial = start_record.local();
     if gap.is_some_and(|g| {
@@ -349,20 +355,31 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
                 },
                 gap,
                 store::host(rest)?,
+                None,
             )
         }
-        [op, port, seats, out, rest @ ..] if op == "serve" => serve(
-            Session {
-                hosted: false,
-                lab: false,
-                port: port.parse()?,
-                seats: seats.parse()?,
-                output: Path::new(out),
-                paced: true,
-            },
-            None,
-            store::host(rest)?,
-        ),
+        [op, port, seats, out, rest @ ..] if op == "serve" => {
+            let (observe, rest) = match rest {
+                [key, address, tail @ ..] if key == "--observe" => (Some(address.parse()?), tail),
+                _ => (None, rest),
+            };
+            serve(
+                Session {
+                    hosted: false,
+                    lab: false,
+                    port: port.parse()?,
+                    seats: seats.parse()?,
+                    output: Path::new(out),
+                    paced: true,
+                },
+                None,
+                store::host(rest)?,
+                observe,
+            )
+        }
+        [op, ..] if op == "serve" => {
+            Err("Expected frontier serve PORT SEATS NEW_DIR [--observe PORT] [SOURCE]".into())
+        }
         [op, port, slot, rest @ ..] if op == "bot" => bot(port.parse()?, slot.parse()?, rest),
         [op, rest @ ..] if op == "regions" => regions::run(rest),
         _ => store::run(args),

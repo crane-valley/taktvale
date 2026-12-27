@@ -1,5 +1,6 @@
 use super::*;
 use crate::admission::{Admission, Permit};
+use crate::replication::{Feed, Source};
 use std::thread;
 
 const PENDING: usize = 8;
@@ -45,6 +46,7 @@ pub struct Host {
     generation: [u32; 4],
     queue: Vec<Greeting>,
     traffic: Traffic,
+    observations: Option<Feed>,
 }
 impl Host {
     pub fn bind(log: Log, port: u16, seats: u8, player: bool) -> io::Result<Self> {
@@ -73,7 +75,19 @@ impl Host {
             generation: [0; 4],
             queue: Vec::new(),
             traffic: Traffic::default(),
+            observations: None,
         })
+    }
+    /// Start an optional, trusted loopback feed on a separate port.
+    /// The final response window is shared by all readers. Choose zero for
+    /// a single nonblocking pass, or up to two seconds for graceful shutdown.
+    pub fn enable_observations(&mut self, port: u16, grace: Duration) -> io::Result<u16> {
+        Feed::enable(&mut self.observations, &self.listener, port, grace)
+    }
+    fn observe(&mut self) {
+        if let Some(feed) = &mut self.observations {
+            feed.poll(Source::Emberford(self.log.game()));
+        }
     }
     pub fn log(&self) -> &Log {
         &self.log
@@ -204,6 +218,7 @@ impl Host {
                 }
             }
         }
+        self.observe();
         Ok(())
     }
     pub fn wait(&mut self, budget: Duration) -> io::Result<()> {
@@ -349,6 +364,13 @@ impl Host {
         }
         let reply = if pause { tick | LAST } else { tick };
         self.send(reply, bytes, self.log.done() || pause)?;
+        if self.log.done() || pause {
+            if let Some(feed) = self.observations.take() {
+                feed.finish(Source::Emberford(self.log.game()));
+            }
+        } else {
+            self.observe();
+        }
         Ok(turn)
     }
 }

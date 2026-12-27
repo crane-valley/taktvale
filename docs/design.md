@@ -98,10 +98,12 @@ bytes or caller-owned scratch. Keep a partial answer out of admission.
 Bind a client scene to the expected common file ID. A headless host can
 verify and load the common file without loading the scene.
 
-For larger worlds, evaluate a second path for replaceable observations.
-Filter and prioritize by connection, compare quantized values with the last
-acknowledged baseline and budget a fresh snapshot when that baseline expires.
-A lost update must never discard an accepted command or invent a receipt.
+For replaceable observations, [project a bounded view per connection](observation-deltas.md).
+Emberford and Alder Reach rank relevant actors around the requested seat.
+Compare only visible fields against an acknowledged view. Reserve room for
+a complete image when that reference expires. The optional local feed
+operates outside the game sockets. Losing a view cannot discard an accepted
+command or invent a receipt.
 Advance through the [serialization gates](roadmap.md#serialization-and-replication)
 using the same two games.
 

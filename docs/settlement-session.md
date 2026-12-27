@@ -13,6 +13,10 @@ addresses. A free seat goes to the first connection that asks for it.
 The local listener provides no authentication, encryption, remote identity or relay. Other
 processes on the computer can claim seats, read the world and affect play.
 
+For a nearby view without the ledger, use the optional
+[observation feed](observation-deltas.md). It has its own local port.
+Keep using `watch` below to follow all committed inputs.
+
 ## Reproduce an authored settlement
 
 Build with `cargo build --locked --manifest-path action/Cargo.toml --bin taktvale-camp`.

@@ -6,6 +6,7 @@ use super::{
     *,
 };
 use crate::admission::{Admission, Permit};
+use crate::replication::{Feed, Source};
 use std::{
     io::{ErrorKind, Read, Write},
     net::TcpListener,
@@ -98,6 +99,7 @@ pub struct Server {
     clock: Clock,
     next_tick: Option<Instant>,
     prepared: bool,
+    observations: Option<Feed>,
 }
 impl Server {
     pub fn bind(store: Store, addr: SocketAddrV4, clock: Clock) -> io::Result<Self> {
@@ -115,7 +117,14 @@ impl Server {
             clock,
             next_tick: None,
             prepared: false,
+            observations: None,
         })
+    }
+    /// Start an optional, trusted loopback feed on a separate port.
+    /// The final response window is shared by all readers. Choose zero for
+    /// a single nonblocking pass, or up to two seconds for graceful shutdown.
+    pub fn enable_observations(&mut self, port: u16, grace: Duration) -> io::Result<u16> {
+        Feed::enable(&mut self.observations, &self.listener, port, grace)
     }
     pub fn local_addr(&self) -> io::Result<SocketAddrV4> {
         match self.listener.local_addr()? {
@@ -252,6 +261,10 @@ impl Server {
         } else {
             self.next_tick = None;
         }
+        if let Some(feed) = &mut self.observations {
+            let store = self.authority.store();
+            feed.poll(Source::Alder(store.camp(), store.cursor()));
+        }
         Ok(active)
     }
 
@@ -275,6 +288,10 @@ impl Server {
                     4
                 }));
             }
+        }
+        if let Some(feed) = self.observations.take() {
+            let store = self.authority.store();
+            feed.finish(Source::Alder(store.camp(), store.cursor()));
         }
         Ok(())
     }

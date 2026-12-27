@@ -340,6 +340,7 @@ before changing defaults.
   tied to its storage. The optional settlement cook reuses the V1 body.
 * Unreal Engine's [structured archive](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Core/FStructuredArchive)
   separates record structure from formatting. [Iris](https://dev.epicgames.com/documentation/en-us/unreal-engine/introduction-to-iris-in-unreal-engine)
-  also separates the simulation from a quantized representation. Evaluate
-  per-connection deltas for replaceable observations while retaining exact
-  inputs, ordering and receipts for authoritative play.
+  also separates the simulation from a quantized representation. The
+  [observation feed](observation-deltas.md#wire-format) sends per-connection
+  changes for two games. Authoritative play retains exact inputs, ordering
+  and receipts.
