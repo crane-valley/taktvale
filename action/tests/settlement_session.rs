@@ -49,6 +49,7 @@ impl World {
             let halt = Halt(&stop);
             let result = f(addr);
             drop(halt);
+            worker.thread().unpark();
             worker.join().unwrap()?;
             result
         })
@@ -67,8 +68,10 @@ fn four_connected_builders_match_local_publication_across_a_restart() -> io::Res
         .compose()
         .unwrap()
         .plan;
-    let live = World::create(&plan)?;
-    let local = World::create(&plan)?;
+    let (live, local) = thread::scope(|scope| -> io::Result<_> {
+        let local = scope.spawn(|| World::create(&plan));
+        Ok((World::create(&plan)?, local.join().unwrap()?))
+    })?;
     let mut start = 0;
     for end in [37, 83] {
         let mut reference = local.open()?;
@@ -76,12 +79,16 @@ fn four_connected_builders_match_local_publication_across_a_restart() -> io::Res
             let mut watch = Client::join(addr, Role::Observer)?;
             // The reference and the live host own separate durable worlds.
             // Join at each restart boundary before comparing or reopening either.
-            let (tour, update) = thread::scope(|scope| -> io::Result<_> {
-                let offline = scope.spawn(|| reference.run_plan(&plan, end));
+            let (tour, update, export) = thread::scope(|scope| -> io::Result<_> {
+                let offline = scope.spawn(|| {
+                    reference.run_plan(&plan, end)?;
+                    let output = local.0.join(format!("observer-{end}.tvc"));
+                    reference.export(&output)?;
+                    fs::read(output)
+                });
                 let tour = Guide::join(addr)?.run(&plan, end)?;
                 let update = watch.sync()?;
-                offline.join().unwrap()?;
-                Ok((tour, update))
+                Ok((tour, update, offline.join().unwrap()?))
             })?;
             assert_eq!(tour.first, start as u64);
             assert_eq!(tour.end, end as u64);
@@ -99,9 +106,7 @@ fn four_connected_builders_match_local_publication_across_a_restart() -> io::Res
                     .eq(plan.inputs[start..end].iter().copied())
             );
             assert_eq!(watch.replica().camp(), reference.camp());
-            let output = local.0.join(format!("observer-{end}.tvc"));
-            reference.export(&output)?;
-            assert_eq!(watch.replica().export()?, fs::read(output)?);
+            assert_eq!(watch.replica().export()?, export);
             Ok(())
         })?;
         assert_eq!(live.open()?.tip(), reference.tip());

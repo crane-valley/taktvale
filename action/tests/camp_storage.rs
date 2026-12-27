@@ -1,3 +1,5 @@
+#[path = "../src/publication/faults/history.rs"]
+mod history;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -5,8 +7,11 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
-    time::SystemTime,
 };
 
 struct Lab(PathBuf);
@@ -47,23 +52,40 @@ impl Drop for Lab {
 }
 
 fn fresh() -> Lab {
-    let nonce = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
     let root = env::temp_dir().join(format!("taktvale-world-{}-{nonce}", std::process::id()));
     fs::create_dir(&root).unwrap();
     Lab(root)
+}
+
+const QUAY: &[u8] = include_bytes!("../examples/copper-quay.json");
+
+fn seed_quay(lab: &Lab, source: &str, world: &str) -> &'static Value {
+    // Publish once through the CLI. After the child exits, the first caller
+    // keeps its own world and the others get independent copies of every file.
+    static SEED: OnceLock<(history::Contents, Value)> = OnceLock::new();
+    fs::write(lab.0.join(source), QUAY).unwrap();
+    let path = lab.0.join(world);
+    let mut created = false;
+    let (files, init) = SEED.get_or_init(|| {
+        let init = lab.run(&["upgrade", "--brief", source, world], "", true);
+        created = true;
+        (history::contents(&path), init)
+    });
+    if !created {
+        files.restore(&path);
+        assert_eq!(history::contents(&path), *files);
+    }
+    init
 }
 
 #[test]
 fn a_brief_can_seed_a_playable_snapshot_without_an_intermediate_plan() {
     use taktvale_action::camp::brief::Brief;
     let lab = fresh();
-    let source = include_bytes!("../examples/copper-quay.json");
-    let expected = Brief::read(source).unwrap().compose().unwrap();
-    fs::write(lab.0.join("quay"), source).unwrap();
-    let init = lab.run(&["upgrade", "--brief", "quay", "world"], "", true);
+    let expected = Brief::read(QUAY).unwrap().compose().unwrap();
+    let init = seed_quay(&lab, "quay", "world");
     assert_eq!(init["world"]["state"], expected.state);
     assert_eq!(init["cursor"], expected.plan.inputs.len());
     lab.run(&["upgrade", "--brief", "quay", "world"], "", false);
@@ -74,9 +96,7 @@ fn a_brief_can_seed_a_playable_snapshot_without_an_intermediate_plan() {
     assert_eq!(init["tip"], closed["tip"]);
 }
 
-#[test]
-fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
-    let lab = fresh();
+fn cross_seam(lab: &Lab) -> Value {
     let start = lab.run(&["create", "source", "--sample"], "", true);
     let checkpoint = lab.run(&["run", "source", "8", "--sample"], "", true);
     assert_eq!(checkpoint["world"]["orders"][0]["waiting"], 2);
@@ -92,21 +112,33 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
     lab.run(&["export", "source", "crossed"], "", true);
     let copy = lab.run(&["import", "crossed", "destination"], "", true);
     assert_eq!(copy["tip"], receipt["tip"]);
+    copy
+}
+
+fn check_destination(lab: &Lab, copy: &Value) {
     let tip = copy["tip"].as_str().unwrap();
     lab.run(&["apply", "destination", tip], r#"{"advance":0}"#, false);
     let ack = lab.run(&["notify", "destination", tip, "2"], "", true);
     assert_eq!(ack["acknowledgements"], 2);
     lab.run(&["run", "destination", "64", "--sample"], "", false);
+}
+
+#[test]
+fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
+    let lab = fresh();
     fs::write(lab.0.join("plan"), taktvale_action::camp::SAMPLE).unwrap();
-    let upgraded = thread::scope(|scope| {
-        let independent = scope.spawn(|| lab.run(&["upgrade", "plan", "upgraded"], "", true));
-        lab.run(&["run", "source", "64", "--sample"], "", true);
-        independent.join().unwrap()
+    let (upgraded, done) = thread::scope(|scope| {
+        let upgrade = scope.spawn(|| lab.run(&["upgrade", "plan", "upgraded"], "", true));
+        let copy = cross_seam(&lab);
+        let finish = scope.spawn(|| lab.run(&["run", "source", "64", "--sample"], "", true));
+        check_destination(&lab, &copy);
+        finish.join().unwrap();
+        let done = lab.run(&["inspect", "source"], "", true);
+        assert_eq!(done["cursor"], 64);
+        assert_eq!(done["ordinal"], 93);
+        lab.run(&["export", "source", "finished"], "", true);
+        (upgrade.join().unwrap(), done)
     });
-    let done = lab.run(&["inspect", "source"], "", true);
-    assert_eq!(done["cursor"], 64);
-    assert_eq!(done["ordinal"], 93);
-    lab.run(&["export", "source", "finished"], "", true);
     lab.run(&["export", "destination", "finished"], "", false);
     let data = fs::read(lab.0.join("finished")).unwrap();
     assert_eq!(data.len(), 11816);
@@ -121,14 +153,9 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
 fn preview_pins_both_source_and_instructions_and_never_edits_the_original() {
     use serde_json::json;
     let lab = fresh();
-    fs::write(
-        lab.0.join("start"),
-        include_bytes!("../examples/copper-quay.json"),
-    )
-    .unwrap();
     let lodge = include_bytes!("../examples/quay-lodge.json");
     fs::write(lab.0.join("lodge"), lodge).unwrap();
-    let start = lab.run(&["upgrade", "--brief", "start", "first"], "", true);
+    let start = seed_quay(&lab, "start", "first");
     let preview = lab.run(&["extend", "first", "lodge"], "", true);
     let key = preview["preview_id"].as_str().unwrap();
     let build = |dest: &str, ok: bool| {
@@ -179,12 +206,7 @@ fn preview_pins_both_source_and_instructions_and_never_edits_the_original() {
 fn a_stocked_warehouse_can_feed_a_recipe_and_a_named_transfer() {
     use serde_json::json;
     let lab = fresh();
-    fs::write(
-        lab.0.join("entry"),
-        include_bytes!("../examples/copper-quay.json"),
-    )
-    .unwrap();
-    lab.run(&["upgrade", "--brief", "entry", "start"], "", true);
+    seed_quay(&lab, "entry", "start");
     let request = json!({"version":1,"supply":{"storehouse":10000},"steps":[
         {"stock":{"player":1,"item":"board","count":3}},
         {"give":{"player":1,"to":"building10000","item":"board","count":3}},
