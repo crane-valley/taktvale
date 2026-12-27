@@ -1,0 +1,82 @@
+from Rattle.consensus.specs use Mask, Events, Decision, Proposal, Election, EmptyReports, Report
+from Rattle.consensus.crate.proofs.History use bounds, facts
+from Rattle.consensus.crate.proofs.Quorums use intersect
+from Rattle.consensus.crate.proofs.Agreement use order
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
+from native.Nat use eq-or-lt_of_le, eq-zero-or-pos
+from std.Logic use inl, inr
+from std.Path use ◌≡◌, subst, ap, sym, ◌∙◌
+
+mod _ {V : Type 0} (w : ℕ) (voters : Mask) (log : Events) (request entry : ℕ → V)
+    (run : Election w voters log request entry) where
+
+    justification : (k : ℕ) → Decision w voters log k →
+        (0 < k) × Proposal w voters log request entry k
+    justification k (q, majority, votes) =
+        let shared = intersect w voters q q majority majority in
+        let i = shared.0 in
+        let vote = votes i shared.1 shared.2 in
+        ((bounds (log i) (run.0 i shared.1) k vote).0,
+         run.1 i k shared.1 (omega (shared.2, majority.0 i shared.1)) vote)
+
+    -- Intersection at the old ballot bounds the maximum of this prepare.
+    -- The maximum itself was reported by an eligible voter, so we can
+    -- follow it to a smaller ballot in the same instance.
+    inherit : (fuel k n : ℕ) → n ≤ fuel → k ≤ n → Decision w voters log k →
+        Proposal w voters log request entry n → entry n ≡ entry k
+    inherit zero k n fits le chosen proposal = absurd (omega ((justification k chosen).0))
+    inherit (suc fuel) k n fits le chosen proposal = elim (eq-or-lt_of_le le) [
+        inl equal ↦ ap entry (sym equal) |
+        inr earlier ↦
+            let shared = intersect w voters proposal.0 chosen.0 proposal.1 chosen.1 in
+            let i = shared.0 in
+            let past = facts (log i) (run.0 i shared.1) n (proposal.2 i)
+                (proposal.3 i shared.1 shared.2) in
+            let j = proposal.4 in
+            let r = proposal.2 j in
+            let below : k ≤ r = omega (past.2 k (chosen.2 i shared.1 shared.3) earlier,
+                proposal.7 i shared.1 shared.2) in
+            let pos : 0 < r = omega ((justification k chosen).0) in
+            let best = facts (log j) (run.0 j proposal.5) n r
+                (proposal.3 j proposal.5 proposal.6) in
+            let member : 0 < voters j = omega (proposal.6, proposal.1.0 j proposal.5) in
+            proposal.8 pos ∙ inherit fuel k r (omega (best.0)) below chosen
+                (run.1 j r proposal.5 member (best.1 pos))
+    ]
+
+    pub decide : (k n : ℕ) → Decision w voters log k → Decision w voters log n →
+        entry k ≡ entry n
+    decide k n left right = elim (order k n) [
+        inl le ↦ sym (inherit n k n omega le left (justification n right).1) |
+        inr ge ↦ inherit k n k omega ge right (justification k left).1
+    ]
+
+    -- A positive reported ballot strictly decreases on each adoption.
+    -- At the last link, every reply in that prepare quorum was empty.
+    origin : (fuel n : ℕ) → n ≤ fuel → 0 < n → Proposal w voters log request entry n →
+        (t : ℕ) × (0 < t) × (t ≤ n) × EmptyReports w voters log t × (entry n ≡ request t)
+    origin zero n fits pos proposal = absurd omega
+    origin (suc fuel) n fits pos proposal =
+        let j = proposal.4 in
+        let r = proposal.2 j in
+        elim (eq-zero-or-pos r) [
+            inl none ↦
+                (n, pos, omega, (proposal.0, proposal.1,
+                 λ i lt yes.
+                    let empty : proposal.2 i ≡ 0 = omega (proposal.7 i lt yes) in
+                    subst (Report (log i) n) empty (proposal.3 i lt yes)),
+                 proposal.9 none) |
+            inr prior ↦
+                let past = facts (log j) (run.0 j proposal.5) n r
+                    (proposal.3 j proposal.5 proposal.6) in
+                let member : 0 < voters j = omega (proposal.6, proposal.1.0 j proposal.5) in
+                let old = origin fuel r (omega (past.0)) prior
+                    (run.1 j r proposal.5 member (past.1 prior)) in
+                (old.0, old.1, omega (past.0, old.2), old.3, proposal.8 prior ∙ old.4)
+        ]
+
+    pub provenance : (k : ℕ) → Decision w voters log k →
+        (t : ℕ) × (0 < t) × (t ≤ k) × EmptyReports w voters log t × (entry k ≡ request t)
+    provenance k chosen =
+        let proof = justification k chosen in
+        origin k k omega proof.0 proof.1

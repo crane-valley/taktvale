@@ -1,6 +1,8 @@
 //! Three independent voters for one bounded, placed expedition.
 //! The owner accepts game inputs from its private pipe or an optional local client.
 mod certificates;
+#[cfg(feature = "region-tls")]
+pub mod membership;
 mod monitor;
 mod network;
 mod replica;
@@ -81,17 +83,17 @@ enum Change {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
+struct Entry<M = Member> {
     parent: String,
-    actor: Member,
+    actor: M,
     change: Change,
-    owner: Member,
+    owner: M,
     boundary: u32,
     writer: String,
     tip: String,
 }
 
-impl Entry {
+impl<M: Serialize> Entry<M> {
     // Two different rounds can choose the same entry. Transport and voting
     // evidence must not enter the next command's authority token.
     fn head(&self) -> String {
@@ -99,9 +101,10 @@ impl Entry {
     }
 }
 
-struct Active {
+#[derive(Clone)]
+struct Active<M = Member> {
     head: String,
-    owner: Member,
+    owner: M,
     generation: u32,
     writer: String,
     tape: WorldSave,
@@ -111,6 +114,12 @@ struct Active {
 
 impl Active {
     fn seed(cluster: &str, seed: &WorldSave) -> Result<(Self, WorldJournal)> {
+        Self::seed_for(cluster, seed, Member::A)
+    }
+}
+
+impl<M: Copy + Eq + Serialize> Active<M> {
+    fn seed_for(cluster: &str, seed: &WorldSave, owner: M) -> Result<(Self, WorldJournal)> {
         let replay = seed
             .regional_replay(seed.expedition().tick)
             .map_err(invalid)?;
@@ -118,7 +127,7 @@ impl Active {
         Ok((
             Self {
                 head: cluster.to_owned(),
-                owner: Member::A,
+                owner,
                 generation: frame.generation,
                 writer: frame.writer,
                 tape: seed.clone(),
@@ -129,7 +138,7 @@ impl Active {
         ))
     }
 
-    fn check(&self, actor: Member, change: &Change) -> Result<(Option<Roster>, Arc<Certificates>)> {
+    fn check(&self, actor: M, change: &Change) -> Result<(Option<Roster>, Arc<Certificates>)> {
         let allowed = match change {
             Change::Claim => actor != self.owner,
             _ => actor == self.owner,
@@ -173,10 +182,10 @@ impl Active {
     fn run(
         &self,
         world: &mut WorldJournal,
-        actor: Member,
+        actor: M,
         change: Change,
-        destination: Member,
-    ) -> Result<(Entry, Self)> {
+        destination: M,
+    ) -> Result<(Entry<M>, Self)> {
         let (roster, certificates) = self.check(actor, &change)?;
         let previous = region(world);
         match change {
@@ -234,7 +243,7 @@ impl Active {
         Ok((entry, next))
     }
 
-    fn replay(&self, world: &mut WorldJournal, entry: &Entry) -> Result<Self> {
+    fn replay(&self, world: &mut WorldJournal, entry: &Entry<M>) -> Result<Self> {
         let (actual, next) = self.run(world, entry.actor, entry.change.clone(), entry.owner)?;
         if &actual != entry {
             return Err(invalid("entry_mismatch"));

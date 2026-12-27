@@ -4,6 +4,8 @@ mod identity;
 #[cfg(feature = "region-tls")]
 mod tls;
 #[cfg(feature = "region-tls")]
+pub(super) use tls::membership::PoolKeys;
+#[cfg(feature = "region-tls")]
 mod voters;
 #[cfg(feature = "region-tls")]
 pub use voters::distribution::{
@@ -100,6 +102,8 @@ pub(super) enum Peer {
     Loopback,
     #[cfg(feature = "region-tls")]
     Distribution,
+    #[cfg(feature = "region-tls")]
+    Membership,
     Voter(Member),
     #[cfg(feature = "region-tls")]
     PlayerVoter(Member),

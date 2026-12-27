@@ -17,18 +17,23 @@ mod schedules;
 const FILE: &str = "voter.json";
 const LIMIT: usize = 4 << 20;
 
+#[cfg(any(feature = "region-tls", test))]
+pub(super) fn majority(eligible: usize, replies: usize) -> bool {
+    replies <= eligible && replies > eligible - replies
+}
+
 #[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Ballot {
-    number: u64,
-    pub member: Member,
+pub(super) struct Ballot<M = Member> {
+    pub(super) number: u64,
+    pub member: M,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Vote {
-    pub ballot: Ballot,
-    pub entry: Entry,
+pub(super) struct Vote<M = Member, E = Entry> {
+    pub ballot: Ballot<M>,
+    pub entry: E,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -60,15 +65,24 @@ impl Chosen {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Round {
-    pub promised: Option<Ballot>,
-    pub accepted: Option<Vote>,
+pub(super) struct Round<M = Member, E = Entry> {
+    pub promised: Option<Ballot<M>>,
+    pub accepted: Option<Vote<M, E>>,
 }
 
-impl Round {
-    fn next(&self, member: Member) -> Result<Ballot> {
+impl<M, E> Default for Round<M, E> {
+    fn default() -> Self {
+        Self {
+            promised: None,
+            accepted: None,
+        }
+    }
+}
+
+impl<M: Copy + Ord, E: Eq> Round<M, E> {
+    pub(super) fn next(&self, member: M) -> Result<Ballot<M>> {
         let number = self
             .promised
             .map_or(0, |b| b.number)
@@ -77,7 +91,7 @@ impl Round {
         Ok(Ballot { number, member })
     }
 
-    fn promise(&mut self, ballot: Ballot) -> Result<bool> {
+    pub(super) fn promise(&mut self, ballot: Ballot<M>) -> Result<bool> {
         if ballot.number == 0 {
             return Err(invalid("invalid_ballot"));
         }
@@ -88,7 +102,7 @@ impl Round {
         Ok(true)
     }
 
-    fn needs_vote(&self, vote: &Vote) -> Result<bool> {
+    pub(super) fn needs_vote(&self, vote: &Vote<M, E>) -> Result<bool> {
         if Some(vote.ballot) != self.promised {
             return Err(invalid("preempted"));
         }
@@ -104,17 +118,29 @@ impl Round {
         Ok(true)
     }
 
-    pub fn select(self, other: Self) -> Result<Option<Entry>> {
-        match (self.accepted, other.accepted) {
-            (Some(a), Some(b)) if a.ballot == b.ballot && a.entry != b.entry => {
-                Err(invalid("conflicting_votes"))
+    pub fn select(self, other: Self) -> Result<Option<E>> {
+        Self::highest([self, other])
+    }
+
+    pub(super) fn highest(mut reports: impl AsMut<[Self]>) -> Result<Option<E>> {
+        let reports = reports.as_mut();
+        // At most four reports. A newer ballot must not hide evidence
+        // that another ballot carried two different commands.
+        for (i, report) in reports.iter().enumerate() {
+            if let Some(vote) = &report.accepted
+                && reports[..i]
+                    .iter()
+                    .filter_map(|r| r.accepted.as_ref())
+                    .any(|prior| prior.ballot == vote.ballot && prior.entry != vote.entry)
+            {
+                return Err(invalid("conflicting_votes"));
             }
-            (a, b) => Ok(a
-                .into_iter()
-                .chain(b)
-                .max_by_key(|v| v.ballot)
-                .map(|v| v.entry)),
         }
+        Ok(reports
+            .iter_mut()
+            .filter_map(|report| report.accepted.take())
+            .max_by_key(|vote| vote.ballot)
+            .map(|vote| vote.entry))
     }
 }
 

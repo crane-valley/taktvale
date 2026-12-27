@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, max
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌≤◌, max
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -114,3 +114,98 @@ abbrev pub Recovery : (V : Type 0) → V → V → Type 0
 Recovery V old new =
     (log : Logs) × (fresh : ℕ → V) × (value : ℕ → V) × Run log fresh value ×
     Chosen log 3 × Chosen log 7 × (fresh 3 ≡ old) × (fresh 7 ≡ new) × (value 7 ≡ old)
+
+-- Configurations and reply sets are indicator functions over identities
+-- below width. The argument also works for arbitrary natural weights.
+abbrev pub Mask : Type 0
+Mask = ℕ → ℕ
+
+abbrev pub size : Mask → ℕ → ℕ
+size set zero = 0
+size set (suc i) = size set i + set i
+
+abbrev pub Quorum : ℕ → Mask → Mask → Type 0
+Quorum w voters replies =
+    ((i : ℕ) → i < w → replies i ≤ voters i) ×
+    (size voters w < size replies w + size replies w)
+
+abbrev pub Both : ℕ → Mask → Mask → Type 0
+Both w p q = (i : ℕ) × (i < w) × (0 < p i) × (0 < q i)
+
+abbrev pub Intersection : Type 0
+Intersection = (w : ℕ) (voters p q : Mask) →
+    Quorum w voters p → Quorum w voters q → Both w p q
+
+abbrev pub Events : Type 0
+Events = ℕ → History
+
+abbrev pub Decision : ℕ → Mask → Events → ℕ → Type 0
+Decision w voters log k = (q : Mask) × Quorum w voters q ×
+    ((i : ℕ) → i < w → 0 < q i → Voted (log i) k)
+
+-- The maximum is an actual reply and bounds every reply in the set.
+abbrev pub Proposal : {V : Type 0} → ℕ → Mask → Events →
+    (ℕ → V) → (ℕ → V) → ℕ → Type 0
+Proposal w voters log request entry n = (p : Mask) × Quorum w voters p ×
+    (reports : ℕ → ℕ) ×
+    ((i : ℕ) → i < w → 0 < p i → Report (log i) n (reports i)) ×
+    (best : ℕ) × (best < w) × (0 < p best) ×
+    ((i : ℕ) → i < w → 0 < p i → reports i ≤ reports best) ×
+    (0 < reports best → entry n ≡ entry (reports best)) ×
+    (reports best ≡ 0 → entry n ≡ request n)
+
+abbrev pub Election : {V : Type 0} → ℕ → Mask → Events →
+    (ℕ → V) → (ℕ → V) → Type 0
+Election w voters log request entry =
+    ((i : ℕ) → i < w → Legal (log i)) ×
+    ((i n : ℕ) → i < w → 0 < voters i → Voted (log i) n →
+        Proposal w voters log request entry n)
+
+abbrev pub EmptyReports : ℕ → Mask → Events → ℕ → Type 0
+EmptyReports w voters log n = (p : Mask) × Quorum w voters p ×
+    ((i : ℕ) → i < w → 0 < p i → Report (log i) n 0)
+
+abbrev pub Provenance : Type 0 → Type 0
+Provenance V = (w : ℕ) (voters : Mask) (log : Events) (request entry : ℕ → V) →
+    Election w voters log request entry → (k : ℕ) → Decision w voters log k →
+    (n : ℕ) × (0 < n) × (n ≤ k) × EmptyReports w voters log n × (entry k ≡ request n)
+
+abbrev pub Unique : Type 0 → Type 0
+Unique V = (w : ℕ) (voters : Mask) (log : Events) (request entry : ℕ → V) →
+    Election w voters log request entry → (k n : ℕ) →
+    Decision w voters log k → Decision w voters log n → entry k ≡ entry n
+
+-- The command at i can change the voters at i+1, never at i.
+abbrev pub roster : {V : Type 0} → (Mask → V → Mask) → Mask → (ℕ → V) → ℕ → Mask
+roster change seed l zero = seed
+roster change seed l (suc i) = change (roster change seed l i) (l i)
+
+-- Each learner counts witnesses against its own replayed configuration.
+-- Only matching prefixes identify a shared ballot instance.
+abbrev pub Learned : {V : Type 0} → ℕ → (Mask → V → Mask) → Mask →
+    (ℕ → V) → (ℕ → V) → ℕ → ℕ → Type 0
+Learned {V} w change seed l r m n = (i : ℕ) → i < m → i < n → Same l r i →
+    (log : Events) × (request : ℕ → V) × (entry : ℕ → V) ×
+    Election w (roster change seed l i) log request entry ×
+    (a1 : ℕ) × (a2 : ℕ) ×
+    Decision w (roster change seed l i) log a1 ×
+    Decision w (roster change seed r i) log a2 ×
+    (l i ≡ entry a1) × (r i ≡ entry a2)
+
+abbrev pub Reconfiguration : Type 0 → Type 0
+Reconfiguration V = (w : ℕ) (change : Mask → V → Mask) (seed : Mask)
+    (l r : ℕ → V) (m n : ℕ) → Learned w change seed l r m n →
+    (count : ℕ) → count ≤ m → count ≤ n →
+    Same l r count × (roster change seed l count ≡ roster change seed r count)
+
+abbrev twice : ℕ → ℕ
+twice n = n + n
+
+abbrev pub pool-rank : (ℕ × ℕ) → ℕ
+pool-rank ticket = twice (twice (twice (twice (twice ticket.0)))) + ticket.1
+
+abbrev pub Realizable : Type 0 → Type 0
+Realizable V = (w : ℕ) (change : Mask → V → Mask) (seed : Mask)
+    (commands : ℕ → V) (n : ℕ) →
+    ((i : ℕ) → i < n → 0 < size (roster change seed commands i) w) →
+    Learned w change seed commands commands n n

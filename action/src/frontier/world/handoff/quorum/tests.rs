@@ -55,7 +55,7 @@ impl Drop for Scratch {
     }
 }
 
-fn seed() -> WorldSave {
+pub(super) fn seed() -> WorldSave {
     let mut mission = Mission::read(SAMPLE.as_bytes()).unwrap();
     mission.spawn[0] = [3, 14];
     mission.spawn[1] = [3, 15];
@@ -224,7 +224,7 @@ fn unattended_successor_preserves_a_chosen_crossing_after_process_loss() {
     interrupted_round(true);
 }
 
-fn reserve<const N: usize>() -> ([u16; N], [TcpListener; N]) {
+pub(super) fn reserve<const N: usize>() -> ([u16; N], [TcpListener; N]) {
     let sockets = std::array::from_fn(|_| ports::listener());
     let ports = sockets.each_ref().map(|s| s.local_addr().unwrap().port());
     (ports, sockets)

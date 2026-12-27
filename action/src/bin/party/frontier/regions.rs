@@ -77,6 +77,21 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
     let root = Path::new(dir);
     let mut out = match (op.as_str(), rest) {
         ("create", [seed]) => handoff::create(root, world(seed)?)?,
+        #[cfg(feature = "region-tls")]
+        ("pool-create", [seed, count, a, b, c]) => handoff::quorum::membership::create(
+            root, world(seed)?, count.parse()?, [a.parse()?, b.parse()?, c.parse()?],
+        )?,
+        #[cfg(feature = "region-tls")]
+        ("pool-serve", [port, options @ ..]) => {
+            let sponsor = match options {
+                [] => None,
+                [flag, id] if flag == "--sponsor" => Some(id.parse()?),
+                _ => return Err("Expected pool-serve SERVER_DIR PORT [--sponsor ID]".into()),
+            };
+            handoff::quorum::membership::serve(
+                root, port.parse()?, sponsor, std::io::stdin().lock(), std::io::stdout().lock(),
+            )?
+        }
         ("bootstrap", [member, group, seed]) => {
             handoff::quorum::bootstrap(root, member, group, world(seed)?)?
         }
@@ -149,7 +164,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             trust_service(op, root, params)?
         }
         #[cfg(not(feature = "region-tls"))]
-        ("trust-keys" | "trust-publish" | "trust-follow" | "trust-replicate" | "trust-manager" | "trust-admin" | "trust-bridge", _) => {
+        ("pool-create" | "pool-serve" | "trust-keys" | "trust-publish" | "trust-follow" | "trust-replicate" | "trust-manager" | "trust-admin" | "trust-bridge", _) => {
             return Err("region_tls_not_built".into());
         }
         ("voter", [revision, member, op]) if op == "revoke" => {
@@ -209,7 +224,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             json!({"version":1, "confirmed":confirmed})
         }
         ("export", [file]) => handoff::export(root, Path::new(file))?,
-        _ => return Err("Expected bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, trust-keys NEW_DIR SOURCE HOST_COUNT [--redundant|--managed], trust-manager STATE M1 M2 M3 MANAGER_DIR [--poll-ms MS], trust-admin OPERATOR_DIR M1 M2 M3 inspect|checkpoint REVISION DIGEST NEW_DIR|REVISION DIGEST MEMBER revoke|SLOT REPORT, trust-bridge READER_DIR M1 M2 M3 FORWARDER_DIR P1 P2 P3 [--poll-ms MS], trust-publish SOURCE_OR_REPLICA PORT PUBLISHER_DIR, trust-replicate SOURCE PORT_1 PORT_2 PORT_3 FORWARDER_DIR [--poll-ms MS], trust-follow MIRROR PORT_1 [PORT_2 PORT_3] HOST_DIR [--poll-ms MS], voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
+        _ => return Err("Expected pool-create NEW_DIR WORLD_FILE COUNT A B C, pool-serve SERVER_DIR PORT [--sponsor ID], bootstrap NEW_DIR MEMBER GROUP WORLD_FILE, provision NEW_DIR CLUSTER [--players], renew NEW_DIR CLUSTER SUBJECT TRUSTED_DIR, trust NEW_DIR CLUSTER TRUSTED_DIR, trust-keys NEW_DIR SOURCE HOST_COUNT [--redundant|--managed], trust-manager STATE M1 M2 M3 MANAGER_DIR [--poll-ms MS], trust-admin OPERATOR_DIR M1 M2 M3 inspect|checkpoint REVISION DIGEST NEW_DIR|REVISION DIGEST MEMBER revoke|SLOT REPORT, trust-bridge READER_DIR M1 M2 M3 FORWARDER_DIR P1 P2 P3 [--poll-ms MS], trust-publish SOURCE_OR_REPLICA PORT PUBLISHER_DIR, trust-replicate SOURCE PORT_1 PORT_2 PORT_3 FORWARDER_DIR [--poll-ms MS], trust-follow MIRROR PORT_1 [PORT_2 PORT_3] HOST_DIR [--poll-ms MS], voter TRUST_DIR REVISION MEMBER revoke|SLOT REPORT, serve DIR MEMBER GROUP A B C [--auto-failover [--client-port PORT CLUSTER]] [--tls IDENTITY_DIR [--voters TRUST_DIR]], watch DIR MEMBER GROUP A B C PORT CLUSTER [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]], client CLUSTER PORT_A PORT_B PORT_C [--tls IDENTITY_DIR [--voters TRUST_DIR]], create NEW_DIR WORLD_FILE, inspect DIR, advance DIR WRITER TIP BOUNDARY [--tape WORLD_FILE], offer DIR NEW_FILE, commit DIR WRITER BOUNDARY RECEIPT or export DIR NEW_FILE".into()),
     };
     out["op"] = json!(op);
     out["ok"] = json!(true);
