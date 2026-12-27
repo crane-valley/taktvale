@@ -34,17 +34,19 @@ fn emit(value: Value) -> Result<()> {
     Ok(())
 }
 pub(super) fn serve(args: &[String]) -> Result<Value> {
+    const USAGE: &str = "Expected serve WORLD ADDRESS [--guided|--race] [--observe PORT] [--record NEW_PLAN [--from SOURCE]]";
     let [root, addr, flags @ ..] = args else {
-        return Err(
-            "Expected serve WORLD ADDRESS [--guided|--race] [--record NEW_PLAN [--from SOURCE]]"
-                .into(),
-        );
+        return Err(USAGE.into());
     };
     let addr = endpoint(addr)?;
     let (clock, flags) = match flags {
         [mode, tail @ ..] if mode == "--guided" => (Clock::Guided, tail),
         [mode, tail @ ..] if mode == "--race" => (Clock::Race, tail),
         _ => (Clock::Live, flags),
+    };
+    let (observe, flags) = match flags {
+        [key, port, rest @ ..] if key == "--observe" => (Some(port.parse()?), rest),
+        _ => (None, flags),
     };
     let store = Store::open(Path::new(root))?;
     let recording = match flags {
@@ -72,9 +74,12 @@ pub(super) fn serve(args: &[String]) -> Result<Value> {
             };
             Some((path, plan))
         }
-        _ => return Err("Expected [--guided|--race] [--record NEW_PLAN [--from SOURCE]]".into()),
+        _ => return Err(USAGE.into()),
     };
     let mut server = Server::bind(store, addr, clock)?;
+    let observations = observe
+        .map(|port| server.enable_observations(port, taktvale_action::replication::DEFAULT_GRACE))
+        .transpose()?;
     let output = if let Some((path, plan)) = recording {
         server.record(plan)?;
         Some(path)
@@ -98,9 +103,11 @@ pub(super) fn serve(args: &[String]) -> Result<Value> {
             }
         })?;
     server.prepare()?;
-    emit(
-        json!({"version":1,"listening":server.local_addr()?.to_string(),"clock":clock,"cursor":server.store().cursor(),"tip":server.store().tip()}),
-    )?;
+    let mut ready = json!({"version":1,"listening":server.local_addr()?.to_string(),"clock":clock,"cursor":server.store().cursor(),"tip":server.store().tip()});
+    if let Some(port) = observations {
+        ready["observations_port"] = json!(port);
+    }
+    emit(ready)?;
     server.run(|| rx.try_recv().is_ok())?;
     if let Some(path) = output {
         server.export_recording(path)?;
