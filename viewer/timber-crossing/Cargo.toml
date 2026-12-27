@@ -5,6 +5,12 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[features]
+cooked-materials = ["dep:taktvale-procedural"]
+
+[build-dependencies]
+taktvale-procedural = { path = "../../materials/procedural", optional = true }
+
 [dependencies]
 taktvale-action = { path = "../../action" }
 anyhow = "1"

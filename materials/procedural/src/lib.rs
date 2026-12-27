@@ -15,6 +15,7 @@
 //! ```
 
 mod field;
+mod presets;
 
 /// Increment when the same input can produce different texels.
 pub const REVISION: u32 = 1;
@@ -25,15 +26,20 @@ pub enum Pattern {
     Noise,
     /// Rounded grains with randomized radii, raised above a zero background.
     Grains,
+    /// Long, split ridges running along the tile's vertical axis.
+    Bark,
+    /// Jittered mineral plates with recessed joints.
+    Rock,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Layer {
     pub pattern: Pattern,
-    /// Number of periods of the lattice per tile edge, from 1 to half the size.
+    /// Cells across the tile, from 1 to half the size. Bark elongates
+    /// its vertical features by using fewer rows.
     pub cells: u16,
     /// Signed change in height, palette position and perceptual roughness at full strength.
-    /// Noise ranges from -1 to 1. Grains range from 0 to 1.
+    /// Grains range from 0 to 1. All other patterns range from -1 to 1.
     pub relief: i16,
     pub tint: i16,
     pub roughness: i16,

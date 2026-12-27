@@ -530,18 +530,21 @@ fn fir_centre(base: V, height: f32, reach: f32, t: f32) -> V {
     )
 }
 
-fn bark_strip(mesh: &mut Mesh, a: &[V; RING], b: &[V; RING], axis: V, seed: u32) {
+fn bark_strip(mesh: &mut Mesh, a: &[V; RING], b: &[V; RING], axis: V, row: usize) {
+    let seed = if axis == Y {
+        row as u32 * 13
+    } else {
+        79 + row as u32 * 19
+    };
     for i in 0..RING {
         let j = (i + 1) % RING;
         let midpoint = (a[i] + a[j]) * 0.5;
         let out = midpoint - a[0].blend(a[RING / 2], 0.5);
         let out = out - axis * out.dot(axis);
-        mesh.quad(
-            [a[i], a[j], b[j], b[i]],
-            out,
-            tint(&BARK, seed + i as u32),
-            WOOD,
-        );
+        let colour = tint(&BARK, seed + i as u32);
+        #[cfg(feature = "cooked-materials")]
+        let colour = crate::materials::tint(colour, crate::materials::bark(i, row));
+        mesh.quad([a[i], a[j], b[j], b[i]], out, colour, WOOD);
     }
 }
 
@@ -661,7 +664,7 @@ pub fn tree(mesh: &mut Mesh, base: V, size: V, cut: bool) {
         roots(mesh, base, size, false);
     }
     for i in usize::from(cut)..levels.len() - 1 {
-        bark_strip(mesh, &ring(i), &ring(i + 1), Y, i as u32 * 13);
+        bark_strip(mesh, &ring(i), &ring(i + 1), Y, i);
     }
     for (t, angle, width) in [(0.18, 0.71, 0.27), (0.284, 1.48, 0.31), (0.357, 0.11, 0.24)] {
         let out = radial(angle);
@@ -805,7 +808,7 @@ pub fn log(mesh: &mut Mesh, base: V, size: V) {
         })
     };
     for i in 0..levels.len() - 1 {
-        bark_strip(mesh, &ring(i), &ring(i + 1), axis, 79 + i as u32 * 19);
+        bark_strip(mesh, &ring(i), &ring(i + 1), axis, i);
     }
     let last = levels.len() - 1;
     fractured_cap(
