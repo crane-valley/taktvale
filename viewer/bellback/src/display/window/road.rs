@@ -6,7 +6,7 @@ use crate::{
 };
 use std::path::Path;
 
-fn backdrop(game: &Session, tape: &Playback, size: [u32; 2]) -> Result<Image> {
+pub(super) fn backdrop(game: &Session, tape: &Playback, size: [u32; 2]) -> Result<Image> {
     use taktvale_bellback::{journey::Trip, math::Y};
     let camera = game
         .scene
@@ -111,12 +111,15 @@ impl Caravan<'_, '_> {
         p.pacer.began(now, p.state());
         let image = backdrop(p.session, &p.tape, p.size)?;
         let overlay = (!p.menu.visible())
-            .then(|| hud::road::draw(p.size, &self.road.report(), p.menu.legend()));
+            .then(|| hud::road::draw(p.size, &self.road.report(), Some(&p.menu)));
         p.present(0, &image, overlay.as_ref())?;
         let v = p.view.as_ref().unwrap();
         let name = self.road.status["title"].as_str().unwrap();
+        let tag = p.menu.language().tag();
+        let title = hud::road::title("", name).render(tag);
+        let camp = crate::game_text::Message::SupplyCamp.render(tag);
         v.window
-            .set_title(&format!("Taktvale   /   {name}   /   Supply camp"));
+            .set_title(&format!("Taktvale   /   {title}   /   {camp}"));
         self.boards += 1;
         Ok(())
     }

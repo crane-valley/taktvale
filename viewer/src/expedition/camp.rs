@@ -10,6 +10,8 @@ mod mill;
 mod online;
 #[path = "camp/panel.rs"]
 mod panel;
+use crate::game_text::Message as M;
+use panel::Notice;
 #[path = "camp/places.rs"]
 pub(crate) mod places;
 #[path = "camp/props.rs"]
@@ -65,7 +67,7 @@ struct Village {
     paused: bool,
     hide: bool,
     inspecting: bool,
-    message: String,
+    message: Option<Notice>,
     ttl: u16,
     count: u64,
     script: Option<Plan>,
@@ -170,7 +172,7 @@ impl Village {
             paused: false,
             hide: false,
             inspecting: false,
-            message: String::new(),
+            message: None,
             ttl: 0,
             count,
             script: None,
@@ -226,8 +228,8 @@ impl Village {
             lens
         }
     }
-    fn flash(&mut self, s: impl Into<String>) {
-        self.message = s.into();
+    fn flash(&mut self, notice: impl Into<Notice>) {
+        self.message = Some(notice.into());
         self.ttl = 145;
     }
     fn connected(&self) -> bool {
@@ -322,23 +324,23 @@ impl Village {
             }
             if !matches!(r.effect, Effect::Moved) {
                 self.poses[r.request.id.0 as usize - 1].work = 21;
-                self.flash(panel::describe(r));
+                self.flash(Notice::Effect(r.effect));
             }
         } else if !matches!(input, Input::Advance(_) | Input::Ack(_)) {
             self.flash(match reply.status {
-                Status::Held | Status::Deferred => "WAITING FOR A REGION",
-                Status::Backpressure => "WAITING FOR RECEIPTS",
-                Status::Updated => "REGION ACTIVE",
-                _ => "ORDER NOT AVAILABLE",
+                Status::Held | Status::Deferred => M::WaitRegion,
+                Status::Backpressure => M::WaitReceipts,
+                Status::Updated => M::Active,
+                _ => M::Unavailable,
             });
         }
     }
     fn submit(&mut self, input: Input) -> Result<()> {
         if self.busy() {
             self.flash(if self.connected() {
-                "ORDER PENDING"
+                M::SendingOrder
             } else {
-                "SAVING   TRY AGAIN"
+                M::TryLater
             });
             return Ok(());
         }
@@ -361,9 +363,9 @@ impl Village {
                     ) && self.player().pack[Item::Axe as usize] == 0
                         && !self.player().pack[Item::Timber as usize].is_multiple_of(2)
                     {
-                        "GATHER ONE MORE TIMBER BEFORE MAKING AN AXE"
+                        M::MoreTimber
                     } else {
-                        "RACE   GATHER TIMBER OR STONE   MAKE BOARDS AND AN AXE"
+                        M::RaceGoal
                     },
                 );
                 return Ok(());
@@ -394,7 +396,7 @@ impl Village {
     }
     fn order(&mut self, task: Task) -> Result<()> {
         let Some(req) = self.world.next(self.player().id, task) else {
-            self.flash("BLOCKED   U TO LOAD REGION");
+            self.flash(Notice::Blocked);
             return Ok(());
         };
         self.submit(Input::Issue(req))
@@ -449,7 +451,7 @@ impl Village {
     }
     fn interact(&mut self, key: Key) -> Result<()> {
         let Some((id, _)) = self.selected() else {
-            self.flash("NO TARGET IN REACH");
+            self.flash(M::NoTarget);
             return Ok(());
         };
         let item = ITEMS[self.item];
@@ -466,7 +468,7 @@ impl Village {
                 count: 1,
             }),
             _ => {
-                self.flash("Q TO SELECT A TARGET");
+                self.flash(Notice::Choose);
                 Ok(())
             }
         }
@@ -488,7 +490,7 @@ impl Village {
         if let Some(at) = self.site() {
             self.order(Task::Build { kind, at })
         } else {
-            self.flash("OUTSIDE MAP");
+            self.flash(M::Bounds);
             Ok(())
         }
     }
@@ -535,11 +537,23 @@ impl Village {
         hud: bool,
         draw: impl FnOnce(&Frame<'_>) -> Result<R>,
     ) -> Result<R> {
+        self.frame_at(mode, lens, markers, hud, [1280, 720], draw)
+    }
+
+    fn frame_at<R>(
+        &self,
+        mode: Mode,
+        lens: Lens,
+        markers: bool,
+        hud: bool,
+        size: [u32; 2],
+        draw: impl FnOnce(&Frame<'_>) -> Result<R>,
+    ) -> Result<R> {
         let moving = props::compose(self, mode, markers);
         #[cfg(alder_standalone)]
         let hud = hud && !self.menu.visible();
         let overlay = if hud && !self.hide && !crate::lighting::get().clean && mode != Mode::Depth {
-            panel::draw(self, lens).0
+            panel::draw(self, lens, size).0
         } else {
             vec![]
         };
@@ -573,14 +587,7 @@ impl Screen for Village {
         gpu.finish()
     }
     fn title(&self) -> &'static str {
-        #[cfg(alder_standalone)]
-        {
-            "Taktvale  |  Alder Reach  |  F4 settings"
-        }
-        #[cfg(not(alder_standalone))]
-        {
-            "Taktvale  |  Alder Reach"
-        }
+        "Taktvale  |  Alder Reach"
     }
     fn tick(&self) -> u32 {
         self.frames
@@ -661,7 +668,7 @@ impl Screen for Village {
             Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4
                 if self.connected() && !self.watching() =>
             {
-                self.flash(format!("JOINED AS P{}", self.seat + 1));
+                self.flash(Notice::Joined(self.seat + 1));
             }
             Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4 => {
                 self.seat = match key {
@@ -681,7 +688,7 @@ impl Screen for Village {
                 }
             }
             _ if self.script.is_some() || self.paused || self.watching() => {}
-            Key::KeyJ if self.connected() => self.flash("HOST CONTROLS TIME"),
+            Key::KeyJ if self.connected() => self.flash(M::HostTime),
             Key::KeyE | Key::KeyR | Key::KeyT => self.interact(key)?,
             Key::KeyF => self.order(Task::Eat)?,
             Key::KeyB => self.order(Task::Craft(Item::Board))?,
@@ -702,7 +709,7 @@ impl Screen for Village {
                         mode: taktvale_action::camp::Mode::Active,
                     })?;
                 } else {
-                    self.flash("ALL REGIONS LOADED");
+                    self.flash(M::Loaded);
                 }
             }
             _ => {}
@@ -730,11 +737,15 @@ impl Screen for Village {
         Ok(())
     }
     fn present(&self, gpu: &Gpu) -> Result<bool> {
-        self.frame(
+        self.frame_at(
             self.mode,
             self.lens(gpu.aspect()),
             !crate::lighting::get().clean,
             true,
+            #[cfg(alder_standalone)]
+            gpu.dimensions(),
+            #[cfg(not(alder_standalone))]
+            [1280, 720],
             |f| gpu.present(f),
         )
     }

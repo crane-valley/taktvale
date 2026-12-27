@@ -11,6 +11,9 @@ pub(crate) use client::*;
 pub mod capture;
 #[path = "../../src/expedition/director.rs"]
 pub mod director;
+#[cfg(any(test, alder_display))]
+#[path = "../../src/game_text.rs"]
+pub mod game_text;
 #[path = "../../src/expedition/math.rs"]
 #[allow(dead_code, reason = "Shared camera code also supports traversal views")]
 pub mod math;

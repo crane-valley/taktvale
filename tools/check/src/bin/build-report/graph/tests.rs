@@ -173,6 +173,16 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
         ("workflow:projects", "action/observer/Cargo.lock"),
         ("workflow:projects", "viewer/ridgewater/Cargo.toml"),
         ("workflow:projects", "viewer/ridgewater/Cargo.lock"),
+        (
+            "checks:localization",
+            "viewer/src/player_services/common.tsv",
+        ),
+        ("checks:localization", "viewer/bellback/src/hud/strings.tsv"),
+        ("checks:localization", "viewer/bellback/src/hud/story.tsv"),
+        (
+            "checks:localization",
+            "viewer/src/expedition/camp/strings.tsv",
+        ),
         ("checks:tools/assets", "tools/forest-shaders/Cargo.lock"),
         ("checks:action", "action/package/servercore.txt"),
         ("checks:viewer", "docs/forest-pack.md"),

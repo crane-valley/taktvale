@@ -28,7 +28,7 @@ pub(crate) struct Road<'a> {
 }
 
 impl<'a> Road<'a> {
-    fn new(progress: Progress<'a>) -> Self {
+    pub(crate) fn new(progress: Progress<'a>) -> Self {
         let (status, index) = Self::choices(&progress);
         Self {
             progress,

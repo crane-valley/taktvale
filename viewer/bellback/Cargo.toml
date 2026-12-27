@@ -23,6 +23,7 @@ png = "0.18"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [build-dependencies]
+taktvale-localization = { path = "../../localization" }
 taktvale-compound = { path = "../../physics/compound" }
 
 [[example]]

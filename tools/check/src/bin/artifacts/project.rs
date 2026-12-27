@@ -100,6 +100,11 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             )
         }
         ("workflow", _) => bail!("Expected workflow portable|kits NEW_DIRECTORY"),
+        ("localize", _) => single(
+            "check",
+            cargo(check, "run", &["--frozen", "--bin", "localize"]),
+            args,
+        ),
         ("build-report", _) => single(
             "report",
             cargo(check, "run", &["--frozen", "--bin", "build-report"]),

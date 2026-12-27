@@ -1,4 +1,8 @@
 use super::Playback;
+use crate::{
+    game_text::{Message as M, stroke_line},
+    player_services::{Legend, Menu},
+};
 use taktvale_action::{frontier::Stage, hunt::Pattern};
 use taktvale_bellback::{
     battle::models::TINT,
@@ -55,49 +59,99 @@ pub enum Driver {
 }
 
 impl Driver {
-    fn handoff(self) -> &'static str {
-        let guide = match self {
-            Self::Solo { guide } => guide,
-            Self::Party(party) => party.guide,
-            Self::Replay => return "",
-        };
-        if guide { "G TAKE CONTROL" } else { "G GUIDE" }
+    fn handoff(self) -> &'static M<'static> {
+        match self {
+            Self::Solo { guide: true } | Self::Party(Party { guide: true, .. }) => &M::Control,
+            _ => &M::Guide,
+        }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Hints<'a> {
     pub visible: bool,
-    pub keys: crate::player_services::Legend<'a>,
+    pub menu: Option<&'a Menu>,
 }
 
-impl Hints<'_> {
-    fn step(self) -> &'static str {
-        self.keys.choose(
-            "TAB PLAY / PAUSE   LEFT / RIGHT STEP",
-            "TAB PLAY / PAUSE   LT+LS / RS STEP",
-            "TAB PLAY / PAUSE   L2+L3 / R3 STEP",
-        )
+impl<'a> Hints<'a> {
+    fn keys(self) -> Legend<'a> {
+        self.menu.map(Menu::legend).unwrap_or_default()
     }
 
-    fn line(
+    fn step(self) -> [M<'static>; 2] {
+        let keys = self.keys();
+        [
+            M::prompt(keys.key("TAB"), &M::PlayPause),
+            M::prompt(keys.choose("← / →", "LT+LS / RS", "L2+L3 / R3"), &M::Step),
+        ]
+    }
+
+    fn exit(self) -> M<'static> {
+        let key = self.keys().key("F4");
+        if !self.keys().is_gamepad() {
+            M::prompt("ESC", &M::Save)
+        } else {
+            M::prompt(key, &M::SettingsExit)
+        }
+    }
+
+    fn line(self, panel: &mut Panel, bounds: [f32; 4], row: &[M<'_>], colour: u32) {
+        self.line_or(panel, bounds, row, colour, None);
+    }
+
+    fn line_or(
         self,
         panel: &mut Panel,
-        [x, y]: [f32; 2],
-        height: f32,
-        width: f32,
-        text: &str,
+        [x, y, width, height]: [f32; 4],
+        row: &[M<'_>],
         colour: u32,
+        fallback: Option<&str>,
     ) {
-        let label = self.keys.text(text);
-        panel.text(
-            x,
-            y,
-            height.min(width / label.len().max(1) as f32),
-            &label,
-            colour,
-        );
+        if let Some(ink) = self
+            .menu
+            .and_then(|menu| menu.ink(row, width, height * 1.32, panel.scale))
+        {
+            ink.paint([x, y + height * 0.5], |rect, alpha| {
+                panel.rect(rect, colour, alpha)
+            });
+        } else {
+            let label = match fallback {
+                Some(id) => stroke_line(&[M::Literal(id)]),
+                None => stroke_line(row),
+            };
+            let h = height.min(width / label.chars().count().max(1) as f32);
+            panel.text(x, y + (height - h) * 0.5, h, &label, colour);
+        }
     }
+}
+
+pub(crate) fn summary(play: &Playback, tag: &str) -> String {
+    let game = play.trip.game();
+    let camp = game.state().camp;
+    match game.state().stage {
+        Stage::Won => M::Delivered.render(tag),
+        Stage::Frozen => M::PartyFrozen.render(tag),
+        Stage::Encounter => {
+            return M::Guardian {
+                hp: &game.hunt().state().boss.hp.to_string(),
+            }
+            .render(tag)
+            .into_owned();
+        }
+        Stage::Return => M::BringSeal.render(tag),
+        Stage::Explore if camp.fire => M::Lit.render(tag),
+        Stage::Explore if camp.gear => M::Equipped.render(tag),
+        Stage::Explore => {
+            return M::Supplies {
+                wood: &camp.timber.to_string(),
+                stone: &camp.stone.to_string(),
+                berries: &camp.berries.to_string(),
+            }
+            .render(tag)
+            .into_owned();
+        }
+    }
+    .into_owned()
 }
 
 pub fn draw(
@@ -115,7 +169,7 @@ pub fn draw(
         paused,
         Hints {
             visible: hints,
-            keys: Default::default(),
+            menu: None,
         },
         status,
     )
@@ -148,9 +202,14 @@ pub(crate) fn draw_bound(
     let x = w * 0.5 - 188.;
     p.plaque(x, 20., 376., 60.);
     gem(&mut p, x + 23., 43., 12., GOLD);
-    p.text(x + 45., 34., 16., "BELLBACK", CREAM);
-    let hp = format!("{} HP", fight.boss.hp);
-    p.text(x + 355. - hp.len() as f32 * 14.7, 35., 15., &hp, GOLD);
+    hints.line(&mut p, [x + 45., 34., 180., 16.], &[M::Boss], CREAM);
+    let hp = fight.boss.hp.to_string();
+    hints.line(
+        &mut p,
+        [x + 245., 35., 112., 15.],
+        &[M::Health { hp: &hp }],
+        GOLD,
+    );
     bar(
         &mut p,
         [x + 19., 60., 338., 6.],
@@ -166,25 +225,32 @@ pub(crate) fn draw_bound(
         }
         if phase > 0 && fight.boss.hp > 0 {
             p.plaque(x, 86., 87., 32.);
-            p.text(x + 9., 97., 10., &format!("PHASE {phase}"), GOLD);
+            hints.line(
+                &mut p,
+                [x + 9., 97., 69., 10.],
+                &[M::Phase {
+                    phase: &phase.to_string(),
+                }],
+                GOLD,
+            );
         }
     }
     if fight.boss.hp == 0 {
         p.plaque(x + 97., 86., 182., 32.);
-        p.text(x + 121., 96., 12., "SEAL SECURED", GOLD);
+        hints.line(&mut p, [x + 111., 96., 154., 12.], &[M::Secured], GOLD);
     } else if let Some(cast) = fight.boss.cast {
         let attack = hunt.pattern(cast.index);
         let elapsed = fight.tick.saturating_sub(1).saturating_sub(cast.start);
         let name = match attack.kind {
-            Pattern::Sweep => "SWEEP",
-            Pattern::Crash => "CRASH",
-            Pattern::Ripple => "RIPPLE",
+            Pattern::Sweep => M::Sweep,
+            Pattern::Crash => M::Crash,
+            Pattern::Ripple => M::Ripple,
         };
         if elapsed < u32::from(attack.windup) + u32::from(attack.active) {
             let active = elapsed >= u32::from(attack.windup);
             let c = if active { RED } else { GOLD };
             p.plaque(x + 93., 86., 190., 32.);
-            p.text(x + 108., 96., 12., name, c);
+            hints.line(&mut p, [x + 108., 96., 78., 12.], &[name], c);
             bar(
                 &mut p,
                 [x + 190., 99., 75., 6.],
@@ -213,23 +279,25 @@ pub(crate) fn draw_bound(
     let hero = &fight.members[seat];
     p.plaque(22., h - 95., 294., 72.);
     gem(&mut p, 44., h - 73., 10., TINT[seat]);
-    p.text(
-        62.,
-        h - 80.,
-        14.,
-        &format!("P{}    {} HP", seat + 1, hero.hp),
+    hints.line(
+        &mut p,
+        [62., h - 80., 145., 14.],
+        &[M::Vitals {
+            player: &(seat + 1).to_string(),
+            hp: &hero.hp.to_string(),
+        }],
         CREAM,
     );
     let label = if hero.hp == 0 {
-        "DOWN"
+        M::Down
     } else if fight.tick < hero.dodge_until {
-        "DODGE"
+        M::Dodge
     } else if let Some(s) = hero.swing {
-        if s.heavy { "HEAVY" } else { "LIGHT" }
+        if s.heavy { M::Heavy } else { M::Light }
     } else {
-        "READY"
+        M::Ready
     };
-    p.text(242., h - 79., 12., label, GOLD);
+    hints.line(&mut p, [212., h - 79., 89., 12.], &[label], GOLD);
     bar(
         &mut p,
         [39., h - 54., 260., 7.],
@@ -244,56 +312,82 @@ pub(crate) fn draw_bound(
     );
 
     let state = match driver {
-        Driver::Party(s) if s.ended || game.finished() => "END",
-        Driver::Party(s) if s.waiting => "LOBBY",
-        Driver::Party(s) if s.guide => "GUIDE",
-        Driver::Party(_) => "LIVE",
-        _ if game.finished() => "END",
-        _ if paused => "PAUSE",
-        Driver::Solo { guide: true } => "GUIDE",
-        Driver::Solo { guide: false } => "PLAY",
-        Driver::Replay => "REPLAY",
+        Driver::Party(s) if s.ended || game.finished() => M::End,
+        Driver::Party(s) if s.waiting => M::Lobby,
+        Driver::Party(s) if s.guide => M::Guide,
+        Driver::Party(_) => M::Live,
+        _ if game.finished() => M::End,
+        _ if paused => M::Paused,
+        Driver::Solo { guide: true } => M::Guide,
+        Driver::Solo { guide: false } => M::Play,
+        Driver::Replay => M::Replay,
     };
     p.plaque(w - 210., 20., 188., 40.);
-    p.text(w - 194., 34., 12., state, if paused { GOLD } else { JADE });
-    p.text(w - 117., 34., 12., &format!("T{}", play.boundary()), CREAM);
+    hints.line(
+        &mut p,
+        [w - 194., 34., 76., 12.],
+        &[state],
+        if paused { GOLD } else { JADE },
+    );
+    hints.line(
+        &mut p,
+        [w - 114., 34., 78., 12.],
+        &[M::Literal(&format!("T{}", play.boundary()))],
+        CREAM,
+    );
     if let Driver::Party(s) = driver {
         p.plaque(w - 210., 68., 188., 32.);
+        let count = s.players.count_ones().to_string();
         let msg = if s.waiting {
-            "WAITING FOR PARTY".to_owned()
+            M::Waiting
         } else if s.ended {
-            "SESSION ENDED".to_owned()
+            M::Ended
         } else {
-            format!("{} LINKED", s.players.count_ones())
+            M::LinkedCount { count: &count }
         };
-        p.text(w - 194., 80., 10., &msg, GOLD);
+        hints.line(&mut p, [w - 194., 80., 156., 10.], &[msg], GOLD);
     }
     if hints.visible {
         let x = w - 474.;
+        let keys = hints.keys();
         match driver {
             Driver::Replay => {
                 p.plaque(x, h - 54., 452., 32.);
-                hints.line(&mut p, [x + 21., h - 42.], 11., 410., hints.step(), CREAM);
+                hints.line(&mut p, [x + 21., h - 42., 410., 11.], &hints.step(), CREAM);
             }
             Driver::Solo { .. } | Driver::Party(_) => {
                 p.plaque(x, h - 95., 452., 72.);
                 hints.line(
                     &mut p,
-                    [x + 21., h - 80.],
-                    12.,
-                    410.,
-                    "WASD MOVE   J LIGHT   K HEAVY",
+                    [x + 21., h - 80., 410., 12.],
+                    &[
+                        M::prompt(&keys.text("WASD"), &M::Move),
+                        M::prompt(keys.key("J"), &M::Light),
+                        M::prompt(keys.key("K"), &M::Heavy),
+                    ],
                     CREAM,
                 );
-                let movement = if matches!(driver, Driver::Solo { .. }) {
-                    "SHIFT DODGE  SPACE JUMP  TAB PAUSE"
+                let movement = [
+                    M::prompt(keys.key("SHIFT"), &M::Dodge),
+                    M::prompt(keys.key("SPACE"), &M::Jump),
+                    M::prompt(keys.key("TAB"), &M::Pause),
+                ];
+                let n = if matches!(driver, Driver::Solo { .. }) {
+                    3
                 } else {
-                    "SHIFT DODGE   SPACE JUMP"
+                    2
                 };
-                hints.line(&mut p, [x + 21., h - 60.], 12., 410., movement, GOLD);
-                let exit = hints.keys.when_gamepad("ESC SAVE", "F4 SETTINGS");
-                let keys = format!("{}   H HELP   {exit}", driver.handoff());
-                hints.line(&mut p, [x + 21., h - 40.], 10., 410., &keys, JADE);
+                hints.line(&mut p, [x + 21., h - 60., 410., 12.], &movement[..n], GOLD);
+                hints.line(
+                    &mut p,
+                    [x + 21., h - 40., 410., 10.],
+                    &[
+                        M::prompt(keys.key("G"), driver.handoff()),
+                        M::prompt(keys.key("H"), &M::Help),
+                        hints.exit(),
+                    ],
+                    JADE,
+                );
             }
         }
     }

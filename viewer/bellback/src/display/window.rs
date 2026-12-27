@@ -589,7 +589,7 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
                 self.paused,
                 hud::Hints {
                     visible: self.hints,
-                    keys: self.menu.legend(),
+                    menu: Some(&self.menu),
                 },
                 (
                     match party {
@@ -605,62 +605,102 @@ impl<S: std::ops::Deref<Target = Session>> Player<S> {
         self.present(t, &image, overlay.as_ref())?;
         if !self.smoke {
             let view = self.view.as_ref().unwrap();
-            let label = super::story::summary(&self.tape);
+            use crate::game_text::{Message as M, line};
+            let tag = self.menu.language().tag();
+            let label = hud::summary(&self.tape, tag);
             let title = if self.zones {
-                "Zones"
+                M::Zones
             } else if self.session.scene.expedition {
-                "Emberford"
+                M::Literal("Emberford")
             } else {
-                "Bellback"
-            };
+                M::Boss
+            }
+            .render(tag);
             let status = if ended {
-                "End"
+                M::End
             } else if self.paused {
-                "Paused"
+                M::Paused
             } else if self.guide {
-                "Guide"
+                M::Guide
             } else if live {
-                "Play"
+                M::Play
             } else {
-                "Watch"
-            };
+                M::Watch
+            }
+            .render(tag);
             let keys = self.menu.legend();
+            let options = keys.key("F4");
+            let hint = M::prompt(keys.key("H"), &M::Help);
+            let guide = M::prompt(keys.key("G"), &M::GuideToggle);
+            let settings = if !keys.is_gamepad() {
+                M::prompt(options, &M::Settings)
+            } else {
+                M::prompt(options, &M::SettingsExit)
+            };
+            let quit = if keys.is_gamepad() {
+                M::Literal("")
+            } else if party.is_some() {
+                M::prompt("ESC", &M::Leave)
+            } else {
+                M::prompt("ESC", &M::SaveExit)
+            };
             if let Some(s) = party {
                 let mode = if ended {
-                    "Saved"
+                    M::Saved
                 } else if s.waiting {
-                    "Waiting for party"
+                    M::Waiting
                 } else if s.guide {
-                    "Guide"
+                    M::Guide
                 } else {
-                    "Play"
-                };
+                    M::Play
+                }
+                .render(tag);
+                let help = line(tag, &[guide, hint, settings, quit]);
                 view.window.set_title(&format!(
-                    "Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {label}  ·  {}",
-                    self.session.scene.seat + 1,
-                    keys.text(keys.when_gamepad(
-                        "G toggle guide   H keys   F4 settings   Esc leave",
-                        "G toggle guide   H keys   F4 settings or leave"
-                    ))
+                    "Taktvale  /  {title}  ·  P{}  ·  {mode} {t}  ·  {label}  ·  {help}",
+                    self.session.scene.seat + 1
                 ));
             } else if live {
-                view.window.set_title(&format!(
-                    "Taktvale  /  {title}  ·  {status} {t}  ·  {label}  ·  {}",
-                    keys.text(keys.when_gamepad(
-                        "G toggle guide   TAB pause   H keys   F4 settings   Esc save and exit",
-                        "G toggle guide   TAB pause   H keys   F4 settings or exit"
-                    ))
-                ));
-            } else {
-                let replay = keys.choose(
-                    "SPACE pause   ← → step   1–9 shots   F3 contacts   F4 settings   V markers   R replay",
-                    "SPACE pause   LT+LS/RS step   1-4 shots   F4 settings   V markers   R replay",
-                    "SPACE pause   L2+L3/R3 step   1-4 shots   F4 settings   V markers   R replay",
+                let help = line(
+                    tag,
+                    &[
+                        guide,
+                        M::prompt(keys.key("TAB"), &M::Pause),
+                        hint,
+                        settings,
+                        quit,
+                    ],
                 );
                 view.window.set_title(&format!(
-                    "Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   {}",
-                    self.last,
-                    keys.text(replay)
+                    "Taktvale  /  {title}  ·  {status} {t}  ·  {label}  ·  {help}"
+                ));
+            } else {
+                let help = line(
+                    tag,
+                    &[
+                        M::prompt(keys.key("TAB"), &M::Pause),
+                        M::prompt(keys.choose("← / →", "LT+LS/RS", "L2+L3/R3"), &M::Step),
+                        M::prompt(
+                            if keys.is_gamepad() {
+                                keys.key("1-4")
+                            } else {
+                                "1–9"
+                            },
+                            &M::Shots,
+                        ),
+                        if !keys.is_gamepad() {
+                            M::prompt("F3", &M::Contacts)
+                        } else {
+                            M::Literal("")
+                        },
+                        settings,
+                        M::prompt(keys.key("V"), &M::Markers),
+                        M::prompt(keys.key("R"), &M::Replay),
+                    ],
+                );
+                view.window.set_title(&format!(
+                    "Taktvale  /  {title}   ·   {status} {t} / {}   ·   {label}   ·   {help}",
+                    self.last
                 ));
             }
         }
@@ -1005,6 +1045,92 @@ mod tests {
         playback.seek(&take, 2)?;
         playback.seek(&take, 7)?;
         assert_eq!(trace, playback.trip.save().trace);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires fonts for all ten languages"]
+    fn localized_hud_fonts() {
+        Menu::check_hud_fonts(&[
+            include_str!("../hud/strings.tsv"),
+            include_str!("../hud/story.tsv"),
+        ]);
+    }
+
+    #[test]
+    #[ignore = "requires hardware D3D12 and fonts for all ten languages"]
+    fn localized_hud_readback() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let mut scene = Scene::read(include_bytes!("../../examples/trail.json"))?;
+        let capture = std::env::var_os("TAKTVALE_HUD_IMAGES");
+        scene.size = [1920, 1080];
+        let size = scene.size;
+        let game = Session::new(
+            Take::expedition(&Source::Sample)?,
+            scene,
+            Weather::read("calm")?,
+        )?;
+        let mut player = Player::new(&game, game.playback(&game.take)?, Some("hearth"), false)?;
+        player.take()?;
+        player.input(KeyCode::KeyG, true)?;
+        let mut stage = super::super::open(&game, Validation::Debug)?;
+        use taktvale_action::frontier::campaign::{Manifest, Progress, sample};
+        let book = Manifest::read(sample::MANIFEST)
+            .unwrap()
+            .bind(sample::templates().unwrap())
+            .unwrap();
+        let report = crate::road::Road::new(Progress::new(&book)).report();
+        for (page, frames) in [("depot", 0), ("trail", 0), ("battle", 901 - 495)] {
+            player.advance(frames)?;
+            let state = player.tape.trip.game().digest();
+            let image = if page == "depot" {
+                road::backdrop(&game, &player.tape, size)?
+            } else {
+                game.prepare(&player.tape, player.camera, size)?
+            };
+            let mut seen = std::collections::HashSet::new();
+            for language in taktvale_windows::player::Language::ALL {
+                player.menu.hud_language(language);
+                let draw_hud = |size, menu: &Menu| {
+                    if page == "depot" {
+                        hud::road::draw(size, &report, Some(menu))
+                    } else {
+                        hud::draw_bound(
+                            &player.tape,
+                            image.seat,
+                            size,
+                            false,
+                            hud::Hints {
+                                visible: true,
+                                menu: Some(menu),
+                            },
+                            (
+                                hud::Driver::Solo {
+                                    guide: player.guide,
+                                },
+                                player.camera.azimuth,
+                            ),
+                        )
+                    }
+                };
+                player.menu.test_text_size(130);
+                let max = draw_hud([3840, 2160], &player.menu).data.len();
+                assert!(max < 16 << 20, "{language:?} {page} bytes={max}");
+                player.menu.test_text_size(100);
+                let overlay = draw_hud(size, &player.menu);
+                assert!(overlay.data.len() < 16 << 20, "{language:?} {page}");
+                let mut draw = frame(&game.scene, player.tape.boundary(), &image);
+                draw.overlay = &overlay.data;
+                let screen = stage.capture_posed(&draw, layers(&image))?;
+                assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+                if let Some(dir) = &capture {
+                    let file = format!("emberford-{}-{page}.png", language.tag());
+                    super::super::save(&std::path::Path::new(dir).join(file), size, &screen)?;
+                }
+                assert_eq!(state, player.tape.trip.game().digest());
+            }
+        }
+        finish(&mut stage)?;
         Ok(())
     }
 

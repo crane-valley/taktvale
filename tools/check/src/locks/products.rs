@@ -28,11 +28,17 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
             "taktvale-action",
             "taktvale-compound",
         ],
-        "viewer/alder-reach" => &["taktvale-alder", "taktvale-action", "taktvale-compound"],
+        "viewer/alder-reach" => &[
+            "taktvale-alder",
+            "taktvale-action",
+            "taktvale-compound",
+            "taktvale-localization",
+        ],
         "viewer/presentation" => &["taktvale-view"],
         "viewer/ridgewater" => &["taktvale-ridgewater", "taktvale-observer", "taktvale-view"],
         "viewer/bellback" => &[
             "taktvale-bellback",
+            "taktvale-localization",
             "taktvale-view",
             "taktvale-action",
             "taktvale-compound",
@@ -92,6 +98,15 @@ impl Policy {
 // Keep source-sharing roots in the existing Linux job. Use the action
 // target for common dependencies, even when a change needs only one test.
 const SUITES: &[(&str, &[&str])] = &[
+    (
+        "localization",
+        &[
+            "viewer/src/player_services/common.tsv",
+            "viewer/src/expedition/camp/strings.tsv",
+            "viewer/bellback/src/hud/strings.tsv",
+            "viewer/bellback/src/hud/story.tsv",
+        ],
+    ),
     ("materials/procedural", &[]),
     ("rhi/windows", &[]),
     (
@@ -174,6 +189,15 @@ mod tests {
         };
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
         assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
+        assert_eq!(suites("localization/src/lib.rs\0"), ["localization"]);
+        assert_eq!(
+            suites("viewer/bellback/src/hud/story.tsv\0"),
+            ["localization"]
+        );
+        assert_eq!(
+            suites("viewer/src/player_services/common.tsv\0"),
+            ["localization", "viewer/presentation"]
+        );
         assert_eq!(
             suites("materials/procedural/src/lib.rs\0"),
             ["materials/procedural"]
@@ -233,7 +257,7 @@ mod tests {
     #[test]
     fn a_workflow_edit_cannot_mix_the_display_and_game_dependencies() {
         let action = "taktvale-action v1\ntaktvale-compound v1\n";
-        let alder = format!("taktvale-alder v1\npng v1\n{action}");
+        let alder = format!("taktvale-alder v1\ntaktvale-localization v1\npng v1\n{action}");
         let journey = format!(
             "taktvale-expedition v1\ntaktvale-encounter v1\ntaktvale-encounter-index v1\n{action}"
         );
@@ -261,6 +285,19 @@ mod tests {
                     .validate(root, &tree.replace("taktvale-compound v1\n", ""), false)
                     .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn only_localized_players_need_the_catalog_compiler() {
+        for dir in super::super::ROOTS {
+            if let Some(policy) = policy(dir) {
+                assert_eq!(
+                    policy.local.contains(&"taktvale-localization"),
+                    matches!(*dir, "viewer/alder-reach" | "viewer/bellback"),
+                    "{dir}"
+                );
+            }
         }
     }
 

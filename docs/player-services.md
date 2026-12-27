@@ -37,7 +37,7 @@ printed in each guide. Effects start at 50%. Zero mutes new cues.
 | Display | Windowed (default) or borderless fullscreen | Fill the current monitor without changing its display mode. Return to the previous window placement. Defer changes on hidden or minimized windows. |
 | When out of focus | Pause (default), keep running or limit to 15 FPS | Stop local time and repeated draws, continue at normal speed, or keep simulating while drawing less often. |
 | FPS limit | Game default, 30, 60 or 120 | A lower game or background limit still applies. It does not change the 60 Hz simulation. |
-| Menu text size | 100%, 115% or 130% | Scale the panel text separately from the scene. Fit long labels to the row. |
+| UI text size | 100%, 115% or 130% | Scale the panel and gameplay labels separately from the scene. Fit long labels to the row. |
 | Camera sensitivity | 50% to 200% in steps of 25% | Scale mouse drag and right-stick camera motion. |
 | Camera drag and LT / L2 | Hold or toggle | Apply to the player's camera drag button and the pad modifier. |
 
@@ -142,19 +142,20 @@ match that hint. Windows regional and script variants are resolved separately.
 Each [menu entry](../viewer/src/player_services/strings.rs) has a fixed
 column per language. Format counts with the language's integer
 [plural rules](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
-The settings panel and action names are localized. Story, world HUD,
-launchers and command output remain separate translation work for each
-game. Do not infer store language support from the panel.
+The same selection applies to [gameplay and HUD messages](game-localization.md)
+including objectives, recipes and session feedback. Launchers, command
+output and player-authored titles are separate from these catalogs.
 
 The original stroke font cannot cover these scripts. The Windows adapter
 rasterizes short left-to-right labels with installed UI fonts into a
 private [DIB](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-createdibsection).
 Missing glyphs fall back to English by row and finally to stroke text.
 Install appropriate optional fonts to qualify East Asian languages. No
-font files are redistributed. A cache of up to 128 label masks and one
-current panel mesh avoids rebuilding unchanged geometry. This trades
-triangle uploads for reuse of the current stage pipeline. Measure those
-uploads before expanding to large bodies of text. Consider a glyph atlas
+font files are redistributed. The panel and game share a cache of up to
+128 label masks and 262,144 horizontal runs in total. The panel also
+keeps one current mesh. This trades triangle uploads for reuse of the
+stage pipeline. Measure those uploads before expanding to large bodies
+of text. Consider a glyph atlas
 and a shaping engine for paragraphs, bidirectional text or other scripts.
 
 ## What survives a restart

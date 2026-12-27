@@ -35,6 +35,9 @@ required-features = ["native-forest"]
 taktvale-windows = { path = "../rhi/windows" }
 taktvale-d3d12 = { path = "../rhi/d3d12", optional = true, features = ["forest"] }
 
+[build-dependencies]
+taktvale-localization = { path = "../localization" }
+
 [dev-dependencies]
 taktvale-procedural = { path = "../materials/procedural" }
 taktvale-mesh-codec = { path = "mesh-codec" }
