@@ -16,14 +16,21 @@ const ROOTS: &[&str] = &[
     "localization",
     "materials/procedural",
     "physics/compound",
+    "render",
+    "rhi/android",
     "rhi/d3d12",
+    "rhi/vulkan",
     "rhi/windows",
+    "shell",
     "tests/consumer",
     "tools/assets",
     "tools/check",
     "tools/collision-lab",
+    "tools/conformance",
     "tools/forest-compat",
     "tools/forest-shaders",
+    "tools/hand",
+    "tools/shaders",
     "tools/strikes",
     "viewer",
     "viewer/alder-reach",
@@ -40,13 +47,15 @@ const VIA_CHECK: &[(&str, &str)] = &[
     ("host/room", "taktvale-room"),
 ];
 
+const RENDER: &[&str] = &["render/frame", "render/gpu", "render/kit", "render/null"];
+
 fn inventory(tracked: &str) -> Result<()> {
     let mut expected = BTreeSet::new();
     for root in ROOTS {
         expected.insert(format!("{root}/Cargo.toml"));
         expected.insert(format!("{root}/Cargo.lock"));
     }
-    for (root, _) in VIA_CHECK {
+    for root in VIA_CHECK.iter().map(|(root, _)| root).chain(RENDER) {
         expected.insert(format!("{root}/Cargo.toml"));
     }
     let actual = tracked.split_terminator('\0').map(str::to_owned).collect();
@@ -236,6 +245,9 @@ mod tests {
             tracked.push_str(&format!("{root}/Cargo.toml\0{root}/Cargo.lock\0"));
         }
         tracked.push_str("host/history/Cargo.toml\0host/room/Cargo.toml\0");
+        for member in RENDER {
+            tracked.push_str(&format!("{member}/Cargo.toml\0"));
+        }
         inventory(&tracked).unwrap();
         assert!(inventory(&tracked.replace("viewer/ridgewater/Cargo.lock\0", "")).is_err());
         assert!(inventory(&format!("{tracked}new/Cargo.toml\0new/Cargo.lock\0")).is_err());

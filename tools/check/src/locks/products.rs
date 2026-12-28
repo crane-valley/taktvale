@@ -110,7 +110,13 @@ const SUITES: &[(&str, &[&str])] = &[
         ],
     ),
     ("materials/procedural", &[]),
-    ("rhi/windows", &[]),
+    ("render", &[]),
+    ("rhi/android", &["shell/"]),
+    (
+        "rhi/vulkan",
+        &["render/", "tools/conformance/", "tools/hand/"],
+    ),
+    ("rhi/windows", &["shell/"]),
     (
         "action/settlement",
         &[
@@ -192,6 +198,8 @@ mod tests {
         };
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
         assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
+        assert_eq!(suites("render/gpu/src/lib.rs\0"), ["render", "rhi/vulkan"]);
+        assert_eq!(suites("shell/src/lib.rs\0"), ["rhi/android", "rhi/windows"]);
         assert_eq!(suites("localization/src/lib.rs\0"), ["localization"]);
         for path in [
             "viewer/src/expedition/camp/dialogue.tsv\0",

@@ -1,6 +1,6 @@
 # Reuse the engine across existing projects
 
-[Engine design](design.md#engine-and-project-boundaries) · [Implementation order](roadmap.md#engine-foundation) · [Build checks](development.md#check-cargo-dependencies)
+[Engine design](design.md#engine-and-project-boundaries) · [Implementation order](roadmap.md#engine-foundation) · [Rendering layers](adr/0002-rendering-layers.md) · [Build checks](development.md#check-cargo-dependencies)
 
 Keep the current games as independent consumers. Use [Emberford](emberford.md)
 and [Alder Reach](alder-reach.md) to test whether one developer or agent can
