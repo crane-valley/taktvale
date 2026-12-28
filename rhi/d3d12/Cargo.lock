@@ -64,6 +64,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -407,6 +413,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktvale-conformance"
+version = "0.1.0"
+dependencies = [
+ "taktvale-gpu",
+ "taktvale-kit",
+ "taktvale-shaders",
+]
+
+[[package]]
 name = "taktvale-d3d12"
 version = "0.1.0"
 dependencies = [
@@ -414,7 +429,12 @@ dependencies = [
  "blake3",
  "raw-window-handle",
  "serde_json",
+ "taktvale-conformance",
  "taktvale-forest-shaders",
+ "taktvale-gpu",
+ "taktvale-hand",
+ "taktvale-shaders",
+ "taktvale-shell",
  "taktvale-windows",
  "windows",
 ]
@@ -431,9 +451,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktvale-frame"
+version = "0.1.0"
+dependencies = [
+ "taktvale-gpu",
+]
+
+[[package]]
+name = "taktvale-gpu"
+version = "0.1.0"
+
+[[package]]
+name = "taktvale-hand"
+version = "0.1.0"
+dependencies = [
+ "raw-window-handle",
+ "windows",
+]
+
+[[package]]
+name = "taktvale-kit"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "taktvale-frame",
+ "taktvale-gpu",
+]
+
+[[package]]
+name = "taktvale-shaders"
+version = "0.1.0"
+dependencies = [
+ "taktvale-gpu",
+ "taktvale-kit",
+ "windows",
+]
+
+[[package]]
+name = "taktvale-shell"
+version = "0.1.0"
+
+[[package]]
 name = "taktvale-windows"
 version = "0.1.0"
 dependencies = [
+ "raw-window-handle",
+ "taktvale-shell",
  "windows",
 ]
 

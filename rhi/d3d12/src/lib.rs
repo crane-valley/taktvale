@@ -9,6 +9,8 @@ pub use capabilities::node_zero_memory;
 pub mod compat_probe;
 #[cfg(all(windows, feature = "forest"))]
 pub mod forest;
+#[cfg(all(windows, feature = "gpu"))]
+pub mod gpu;
 #[cfg(all(windows, any(feature = "forest", feature = "stage")))]
 mod library;
 #[cfg(all(

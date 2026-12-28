@@ -13,6 +13,7 @@ path = "src/lib.rs"
 forest = ["dep:blake3", "dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
 compat-probe = ["dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
 stage = ["dep:blake3", "dep:taktvale-forest-shaders"]
+gpu = ["dep:taktvale-gpu"]
 
 [target.'cfg(windows)'.build-dependencies]
 taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true, default-features = false }
@@ -20,6 +21,7 @@ taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true
 [dependencies]
 anyhow = "1"
 serde_json = "1"
+taktvale-gpu = { path = "../../render/gpu", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 taktvale-windows = { path = "../windows" }
@@ -35,6 +37,19 @@ windows = { version = "=0.58.0", features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+taktvale-conformance = { path = "../../tools/conformance" }
+taktvale-shaders = { path = "../../tools/shaders" }
+
+[target.'cfg(windows)'.dev-dependencies]
+taktvale-hand = { path = "../../tools/hand" }
+taktvale-shell = { path = "../../shell" }
+taktvale-windows = { path = "../windows", features = ["window"] }
+
+[[test]]
+name = "conformance"
+required-features = ["gpu"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
