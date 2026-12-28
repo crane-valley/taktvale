@@ -373,7 +373,7 @@ fn bundles(graph: &mut Graph, order: &[u32], joins: bool) -> Result<Vec<usize>> 
 }
 
 fn uses_of(graph: &Graph, resource: u32) -> TextureUse {
-    let mut uses = TextureUse::NONE;
+    let mut uses = graph.resources[resource as usize].handed;
     for u in graph
         .passes
         .iter()
@@ -391,6 +391,7 @@ fn uses_of(graph: &Graph, resource: u32) -> TextureUse {
             (Access::DEPTH_READ, TextureUse::DEPTH),
             (Access::COPY_SOURCE, TextureUse::COPY_SOURCE),
             (Access::COPY_TARGET, TextureUse::COPY_TARGET),
+            (Access::STORAGE_WRITE, TextureUse::STORAGE_WRITE),
         ] {
             if u.access.contains(access) {
                 uses |= needs

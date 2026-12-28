@@ -99,6 +99,19 @@ Format with block extent and bytes for each block
 TextureView with Dimension
 - D3D12: a shader resource view. Vulkan: VkImageView. Metal: newTextureViewWithPixelFormat.
 
+TextureUse::STORAGE_WRITE
+- D3D12: ALLOW_UNORDERED_ACCESS. Vulkan: VK_IMAGE_USAGE_STORAGE_BIT. Metal:
+  MTLTextureUsageShaderWrite.
+- Flat textures with layers, cubes as six layers, volumes, and transients. Not a
+  surface, not depth, not more than one sample.
+- FormatUse::STORAGE and STORAGE_READ. D3D12: TYPED_UNORDERED_ACCESS_VIEW with
+  UAV_TYPED_STORE, and UAV_TYPED_LOAD. Vulkan: STORAGE_IMAGE of
+  optimalTilingFeatures, read and written alike. Metal: any writable format for
+  a write, and what readWriteTextureSupport says for both in one binding. Tier 1
+  has the three formats with one channel of 32 bits.
+- sRGB, compressed and depth formats never have it. A copy from a
+  buffer, Copies::unpack_texture, fills those.
+
 Depth formats
 - D16 is always there. Vulkan guarantees one of X8_D24 and D32 as a depth
   attachment and says nothing about which. Support::check asks for one of them
@@ -195,6 +208,25 @@ Binding::Storage, Binding::StorageWrite
 - Only the compute stage writes, because vertexPipelineStoresAndAtomics is not
   in the profile.
 
+Binding::TextureWrite
+- D3D12: a UAV of one mip in the table. Vulkan: STORAGE_IMAGE in GENERAL.
+  Metal: a texture handle in the table, access write or read_write.
+- The format is in the layout because SPIR-V writes it into the shader. Without
+  that a device needs shaderStorageImageWriteWithoutFormat, which the profile
+  does not have. HLSL has the macro TEXTURE_WRITE for it. Direct3D compares only
+  the kind of the numbers, so the build finds a wrong format in the SPIR-V form.
+- `read` says that the shader also reads it. On D3D12 and Metal fewer formats
+  can do that.
+- Only the compute stage, as above. A cube is written as D2Array, and so is any
+  layer but the first: a D3D12 view for a Texture2D cannot name a layer. With a
+  view for an array in its place the pixels were right, but GPU validation
+  looked at layer 0. The same holds for a view that is only read, so D2 always
+  means the first layer.
+- D3D12 needs no `unorm float4` for the unorm formats: float4 did the same, and
+  the debug layer and its GPU validation were silent.
+- Atomic operations on a texture are refused by the build. Metal has them only
+  since version 3.1.
+
 Binding::Sampled
 - D3D12: SRV. Vulkan: SAMPLED_IMAGE. Metal: texture handle in the table.
 - The sample kind is in the layout because Metal and Vulkan refuse to filter 32
@@ -265,6 +297,24 @@ samples
 - D3D12: SampleDesc.Count. Vulkan: rasterizationSamples. Metal:
   rasterSampleCount.
 
+Shader::needs, ShaderFeatures, Caps::shaders
+- A shader declares features and not a shader model, because only Direct3D has
+  those. The build takes the lowest model that has them, 6.0, and 6.2 for SHORT.
+  It refuses code that needs what was not declared, and a declaration that
+  nothing needs. A pipeline whose shader needs more than Caps::shaders is
+  Error::Unsupported.
+- SUBGROUPS, compute only. D3D12: WaveOps, with WaveLaneCountMin and Max.
+  Vulkan: BASIC, VOTE, ARITHMETIC and BALLOT in the compute stage, with one
+  subgroupSize. Metal: SIMD-scoped functions, reductions since Apple family 7.
+- SHORT. D3D12: Native16BitShaderOpsSupported and shader model 6.2. Vulkan:
+  shaderFloat16 of VK_KHR_shader_float16_int8, shaderInt16 and
+  storageBuffer16BitAccess. Metal: half and short everywhere.
+- LONG. D3D12: Int64ShaderOps. Vulkan: shaderInt64. Metal: long.
+- The profile promises shaderInt16 and storageBuffer16BitAccess, but no
+  shaderFloat16, no shaderInt64 and no stage or operation of subgroups. The
+  portable set is empty. A device that Support::both has cut does not get the
+  features switched on.
+
 ComputePipelineDesc with group_size
 - D3D12 and Vulkan have the size in the shader. Metal wants it with every
   dispatch: that is why the description repeats it.
@@ -293,6 +343,11 @@ Barrier::Buffer, Barrier::Texture
   BIND_READ_ONLY_STENCIL for a format with stencil.
 - NONE to RESOLVE on D3D12 goes through a render target that is discarded. A
   resolve does not count as the first write of a placed texture.
+- STORAGE_WRITE of a texture. D3D12: UNORDERED_ACCESS as layout and as state.
+  Vulkan: GENERAL. Barriers name mips and layers, so a pass may sample one mip
+  and write the next.
+- EXTERNAL stands alone, like a write. D3D12: layout and state COMMON, sync ALL.
+  Vulkan: GENERAL, all commands, all of memory read and written. Metal: nothing.
 - Reads combine, except COPY_SOURCE of a texture, which has a layout of its own
   on Vulkan.
 - PIXEL_INPUT and DEPTH_READ combine with each other and with SAMPLED_FRAGMENT
@@ -308,6 +363,10 @@ Barrier::Begin
 - Vulkan: the barrier of the image from UNDEFINED, with the stages of `before`
   and `others` before it, and a memory barrier beside it, because what used the
   memory before is another image, which an image barrier does not name.
+- A transient may begin with a dispatch. On D3D12 a texture that can also be an
+  attachment has to be discarded as one: after a discard as UNORDERED_ACCESS the
+  debug layer still calls it uninitialized. The backend takes it through COLOR
+  or DEPTH_WRITE in both barrier forms, and to EXTERNAL in the same way.
 - Metal: an MTLFence between the last user and the first.
 
 raster, ColorOps, DepthOps
@@ -385,6 +444,63 @@ timer, Device::timings
   timer. Their time belongs to the section of the first, and the other sections
   show none. To end the pass for a timer would cost the load and store that
   joining saves, and would measure a frame that nobody plays.
+
+## Below the contract
+
+A client that names its backend may use the API itself. The gpu crate has no
+type for that but Native, a trait with one function, so that code for any Device
+can be handed such calls. The rest are methods of the backends.
+
+What a backend hands out
+- D3D12, on Direct3d12: device, adapter, queue, texture with its three formats,
+  buffer, swap_chain, and the functions layout and states from an Access.
+- Vulkan, on Vulkan: instance, physical_device, device, family, image, buffer,
+  swap_chain, render_pass for an Outputs, and the function layout. queue takes a
+  closure, because nobody else may submit meanwhile.
+- Metal would give the MTLDevice, the MTLCommandQueue, MTLTexture, MTLBuffer and
+  the CAMetalLayer.
+- All of it is borrowed. The backend destroys it, not the client.
+
+Commands::native, between two passes
+- D3D12: ID3D12GraphicsCommandList4. Vulkan: VkCommandBuffer. Metal:
+  MTLCommandBuffer, so that the calls open encoders of their own.
+- The calls find every resource in the access that the last barrier gave it and
+  leave it there. The older barriers of D3D12 are allowed inside, also when the
+  backend uses enhanced ones, if the resource comes in EXTERNAL: COMMON is the
+  one layout that both forms know.
+- Afterwards D3D12 sets the heap of the backend again. Vulkan keeps nothing
+  between passes.
+
+Raster::native, inside of a pass
+- D3D12 and Vulkan: the same list. Metal: MTLRenderCommandEncoder.
+- Vulkan: a pipeline for it is made with render_pass, whose objects are
+  compatible with every pass that has equal Outputs.
+- Afterwards viewport and scissor are what they were, and pipeline, groups, data
+  and streams are gone. A draw without a new pipeline is an error of submit.
+
+Config::extensions and Config::features, Vulkan only
+- Extensions and feature bits that these calls need beside those of the backend.
+  A device that lacks one is not taken, and the error names it. Structures of a
+  whole version, such as VkPhysicalDeviceVulkan12Features, are refused, because
+  Vulkan forbids them beside the ones that they repeat.
+- D3D12 and Metal switch nothing on.
+
+Graph::external, hand_over, hand_over_buffer, Scope::External
+- A pass of the graph whose calls it does not see. It may sample, write textures
+  and storage, read buffers, and take a resource in EXTERNAL. It gets the
+  Commands and never the surface.
+- hand_over names the uses that a texture of the plan has to be made with, since
+  the graph cannot see them.
+
+null
+- native on commands and on a raster pass stand for such calls and do nothing.
+  What was handed over counts as written, the bindings of a pass are forgotten.
+
+Not there yet
+- A swap chain made through somebody else, which frame generation needs before
+  the first frame.
+- Textures and buffers made outside and brought in as handles.
+- A second queue for compute.
 
 ## Windows
 
@@ -504,6 +620,8 @@ properties.VkPhysicalDeviceProperties.limits:
 - stage_samplers 16, stage_constants 12, stage_storage 4, stage_sampled 16,
   stage_pixel_inputs 4: maxPerStageDescriptorSamplers, UniformBuffers,
   StorageBuffers, SampledImages, InputAttachments
+- stage_storage_textures 4: maxPerStageDescriptorStorageImages. They count in
+  stage_resources too.
 - stage_resources 44: maxPerStageResources
 - color_attachments 4: maxColorAttachments
 - fragment_outputs 8: maxFragmentCombinedOutputResources
@@ -521,20 +639,70 @@ Not from this file:
 - the format table: optimalTilingFeatures of the same profile. RGBA16, RG16 and
   R16 unorm and snorm have no colour attachment feature in it. D32 is listed as
   sampled only, D24 is not listed.
+- FormatUse::STORAGE: the profile lists 16 formats with STORAGE_IMAGE. The
+  portable table has 13 of them. RG32 uint, sint and float need the capability
+  StorageImageExtendedFormats in SPIR-V, whose feature
+  shaderStorageImageExtendedFormats the profile does not promise.
+- FormatUse::STORAGE_READ: R32 uint, sint and float, which is what D3D12 and
+  Metal give without an option
+- stage_storage_textures on D3D12: 64, the unordered access views that all
+  stages have together on resource binding tier 2
 - precise depth: the note on X8_D24 and D32 in the Vulkan formats chapter
 
 Capabilities, absent from the profile: samplerAnisotropy, timestamps,
 drawIndirectFirstInstance. tile_memory and sampled_depth_attachment are facts
 about a GPU and an API that the profile does not speak of.
 
+Support::beyond says what the device could do and the contract has no call for.
+Whoever wants it goes below the contract, and on Vulkan names it in the Config.
+
+- MESH_SHADING. D3D12: MeshShaderTier 1 and shader model 6.5. Vulkan: meshShader
+  of VK_EXT_mesh_shader. Metal: Apple family 7.
+- RAY_QUERY. D3D12: RaytracingTier 1.1 and shader model 6.5. Vulkan: rayQuery of
+  VK_KHR_ray_query. Metal: intersection_query.
+- RAY_PIPELINES. D3D12: RaytracingTier 1.0 and shader model 6.3. Vulkan:
+  rayTracingPipeline of VK_KHR_ray_tracing_pipeline. Metal: tables of
+  intersection functions, no pipeline of its own.
+- SHADING_RATE_DRAW, SHADING_RATE_IMAGE. D3D12: VariableShadingRateTier 1 and 2.
+  Vulkan: pipelineFragmentShadingRate and attachmentFragmentShadingRate of
+  VK_KHR_fragment_shading_rate. Metal: a rate map of the whole target only.
+- UNBOUNDED_TEXTURES. D3D12: ResourceBindingTier 2. Vulkan:
+  runtimeDescriptorArray and descriptorBindingPartiallyBound of
+  VK_EXT_descriptor_indexing. Metal: argument buffers of tier 2.
+
 ## What the native stage uses
 
 rhi/d3d12/src/stage.rs and stage/:
 
-- 4x MSAA colour and depth: TextureDesc::samples, PipelineDesc::samples
-- resolve by a shader that reads Texture2DMS: TargetDesc::resolves does an
-  average instead. Reading single samples in a shader is missing. It would be a
-  flag on Binding::Sampled and needs no other change.
+- one sample or 4x MSAA, colour and depth: TextureDesc::samples,
+  PipelineDesc::samples, Limits::sample_counts
+- resolve by a shader that reads Texture2DMS and averages in linear light:
+  TargetDesc::resolves gives the average. Whether every device averages sRGB in
+  linear light is not verified. Reading single samples is missing. It would be a
+  flag on Binding::Sampled: TEXTURE2DMS on D3D12, no other view on Vulkan,
+  type2DMultisample on Metal. Until then an external pass can do it.
+- textured actors, 128 images of RGBA8 sRGB with one mip and at most 4096
+  texels a side: TextureDesc::flat, Rgba8Srgb, Limits::texture_side
+- their upload, 128 MiB at once: Loader, whose bytes do not count in
+  Limits::upload_bytes. Copies::write_texture of one frame has 32 MiB of it on
+  the portable profile, and one image alone may have 64 MiB.
+- a sampler that repeats and blends mips, one that compares, one that clamps:
+  SamplerDesc with Address, mips and compare
+- another image for each draw, through a table: one group for each image
+- colour factor and sides of a material, four floats: DrawData::Inline
+- both sides of a triangle with one pipeline: Cull::None, SV_IsFrontFace
+- vertices that the processor poses anew in every frame, up to 32 MiB, read from
+  upload memory by the draw: Copies::write_buffer into a buffer with VERTEX, one
+  copy more. A stream straight from upload memory is missing. It would be a
+  method of Raster beside vertices that takes bytes, like DrawData::Range.
+- the sun's depth read by texel and not through a sampler: Binding::Sampled with
+  Sample::Depth, Load
+- alpha of the target left alone while colour is blended: Blend::alpha with
+  Factor::Zero and One. A mask for single channels is missing and not needed.
+- pipelines made on two threads while the window opens, only those that a set of
+  materials needs: create_pipelines takes a list, and the client chooses it
+- the device opened before there is a window: a backend opens without one, and
+  create_surface comes later
 - cube shadow map with a TEXTURECUBE view: Shape::Cube, Dimension::Cube
 - a cached cube copied into a live one: copy_texture for each layer,
   Graph::copy_from and copy_into for all of them
@@ -542,6 +710,8 @@ rhi/d3d12/src/stage.rs and stage/:
 - skinning in a compute shader whose output is a vertex buffer: compute pass,
   Binding::StorageWrite, then Access::VERTEX
 - 3 root SRVs and 1 root UAV of raw buffers: Binding::Storage with a stride of 4
+- constants of the frame beside those of a draw: Binding::Constant and
+  DrawData::Inline. A draw has only one block of its own.
 - reading the pose back: read_buffer
 - one root constant for the cube face: DrawData::Inline
 - sRGB view of the back buffer: SurfaceDesc::formats, chosen when the surface is
@@ -581,6 +751,7 @@ src/forest and forest/scene:
 Mesh shading
 - D3D12: DispatchMesh, a pipeline from a stream with AS and MS. Vulkan:
   VK_EXT_mesh_shader. Metal: drawMeshThreadgroups, Metal 3.
+- Today: Raster::native where Beyond::MESH_SHADING is there.
 - It adds a MeshPipelineDesc, a stage bit for mesh and one for task, and
   Raster::draw_mesh. Bindings, targets, barriers and passes stay as they are.
   The fallback is draw_indexed_indirect after a compute pass that culls.
@@ -589,6 +760,8 @@ Unbounded indexing
 - D3D12: descriptor ranges without end, or ResourceDescriptorHeap in shader
   model 6.6. Vulkan: descriptorIndexing with update-after-bind. Metal: argument
   buffers of tier 2.
+- Today: Raster::native with a heap or a set of its own, where
+  Beyond::UNBOUNDED_TEXTURES is there.
 - It adds a group kind with one array of many textures whose entries can be
   replaced at a frame boundary, bound in the place of a group. Signatures and
   handles stay as they are. The fallback is a texture array.
@@ -613,8 +786,9 @@ Unbounded indexing
 ## What the Direct3D 12 driver changed in the contract
 
 - Copies::unpack_texture with Limits::copy_offset_align and copy_row_align. The
-  compute pass that fills mips writes to a buffer, because sRGB formats cannot
-  be storage images on the portable profile.
+  compute pass that fills mips writes to a buffer, because no compute shader can
+  write an sRGB format, on any device. For other formats Binding::TextureWrite
+  is the shorter way now, one mip after the other.
 - A loader may leave out whole mips. Their first barrier comes from NONE.
 - An offset into a storage buffer is a multiple of its stride, because D3D12
   counts it in elements.
@@ -661,6 +835,17 @@ compressed mips that end inside of a block failed.
 - A recording that is dropped after acquire keeps the image.
 - acquire may say Skip on every backend, not only on Metal.
 
+## What writes of textures and the way below changed in the contract
+
+- FormatUse has 16 bits, for STORAGE and STORAGE_READ.
+- A volume may be written by compute. The rule that a volume is only sampled
+  became: one layer and no attachment.
+- Graph::sample_mips and Graph::write_texture name mips and layers, and a pass
+  conflicts with itself only where the parts meet.
+- Shader has the field needs, and Support has beyond. Caps lost no field.
+- A draw without a pipeline is an error on both backends. It was skipped in
+  silence, which hid the usual mistake after Raster::native.
+
 ## Rules for shaders that the pictures showed
 
 - A pattern made from SV_Position lies in the memory of the surface and turns
@@ -701,6 +886,17 @@ tools/conformance under the debug layer:
 - Two render passes in a row draw into one target without a barrier between.
 - DEPTH_READ and SAMPLED together, with the flag of the render pass.
 - A resolve at the end of a render pass, stored samples discarded.
+- Textures that compute writes: one mip of three, layers of an array and of a
+  cube, a volume, 8 bit, half and 32 bit integer formats. One mip sampled while
+  the next is written, one binding that reads and writes, a transient in used
+  memory that begins with a dispatch, and COLOR, compute, COLOR.
+- Calls of its own between two passes, with a signature, a pipeline and a heap
+  that the backend does not know: with STORAGE_WRITE, and with EXTERNAL and
+  older barriers inside while the backend uses enhanced ones.
+- A mesh shader inside of a pass, and a draw of the contract with a group after
+  it, with viewport and scissor as they were.
+- SUBGROUPS, SHORT and LONG against results that the processor knows.
+- All of this also with GPU-based validation, in both barrier forms.
 
 One test for every backend: tools/conformance plays the same cases on a Device
 and compares bytes and pixels. rhi/d3d12/tests and rhi/vulkan/tests run it. A
@@ -718,6 +914,11 @@ GPU-assisted validation, all from the SDK 1.4.370:
 - Reads of one attachment as depth test, as sampled texture and as pixel input
   in one pass. A sampled depth attachment is therefore always there on Vulkan.
 - SV_InstanceID, SV_Position.w, front faces, depth bias, blending, resolves.
+- The same writes of textures, calls below the contract, mesh shader and shader
+  features as above. Extensions and features of the test come through Config.
+  GPU-assisted validation found nothing in the shared test either.
+- On the simulated profile the writes of textures and the calls between passes
+  run, and the pipelines with shader features are refused by name.
 
 In a window, both on the GeForce, under the same layers:
 
@@ -745,7 +946,7 @@ for a minimised window. That is why the host has to hand on every new size.
 Vulkan on the Android emulator 36.6.11, API 36, x86_64, Vulkan 1.3 of gfxstream
 over the same GeForce, with core and synchronization validation:
 
-- The shared test as a plain program, 35 of 35 cases without ASTC, and its nine
+- The shared test as a plain program, 43 of 43 cases without ASTC, and its nine
   cases for a window on the window of an AImageReader. Two parts are left out
   there: minimising, and a new size that acquire notices by itself.
 - An app on NativeActivity: the screen equals the offscreen picture of the same
@@ -836,4 +1037,10 @@ backends or two PCs are compared with that setting written down.
 - Vulkan: VK_ERROR_DEVICE_LOST from a driver. Closing the device and opening it
   again is tested, and the translation of the error code.
 - Vulkan: a surface that leaves the size to the swap chain.
+- Beyond: only MESH_SHADING was used. The other flags are read from the device
+  and nothing was drawn with them.
+- Below the contract: adapter, queue and swap_chain are handed out, and no test
+  calls anything on them.
+- Vulkan on Android: calls below the contract. The test compiles their shaders
+  while it runs, and the compiler is on Windows only.
 - Metal: the shaders, because MSC was not at hand, and everything else.

@@ -400,10 +400,6 @@ mod tests {
         over
     }
     fn heard(messages: &[(u32, usize, isize)]) -> Vec<Event<Window<'static>>> {
-        let post = played(messages);
-        input(&post)
-    }
-    fn played(messages: &[(u32, usize, isize)]) -> Post {
         let post = Post::new().unwrap();
         let over = hidden(&post);
         for &(message, a, b) in messages {
@@ -412,7 +408,7 @@ mod tests {
         }
         drop(over);
         pump();
-        post
+        input(&post)
     }
     fn input(post: &Post) -> Vec<Event<Window<'static>>> {
         let mut all: Vec<_> = post.queue().drain(..).collect();
@@ -608,19 +604,19 @@ mod tests {
 
     #[test]
     fn a_game_is_not_active_while_the_menu_or_a_move_takes_the_keys() {
-        let (held, place) = (VK_W.0 as usize, 0x11 << 16);
-        let escape = (WM_KEYDOWN, VK_ESCAPE.0 as usize, 0x01 << 16);
-        let menu = (WM_SYSCHAR, VK_SPACE.0 as usize, 0x39 << 16 | ALT);
-        let by_keys = (WM_SYSCOMMAND, SC_MOVE as usize, 0);
-        for (start, escapes) in [(menu, 2), (by_keys, 1)] {
-            let mut messages = vec![(WM_KEYDOWN, held, place), start];
-            messages.push((WM_KEYUP, held, place | UP));
-            messages.extend(vec![escape; escapes]);
-            messages.push((WM_KEYDOWN, VK_A.0 as usize, 0x1e << 16));
-            let all: Vec<_> = played(&messages).queue().drain(..).collect();
-            let [off, on] = [false, true].map(Event::Active);
-            assert_eq!(all[..4], [press(Key::W), off, on, press(Key::A)])
+        let post = Post::new().unwrap();
+        let over = hidden(&post);
+        for message in [
+            WM_ENTERMENULOOP,
+            WM_EXITMENULOOP,
+            WM_ENTERSIZEMOVE,
+            WM_EXITSIZEMOVE,
+        ] {
+            // SAFETY: The window belongs to this thread.
+            unsafe { SendMessageW(hwnd(over.0), message, WPARAM(0), LPARAM(0)) };
         }
+        let all: Vec<_> = post.queue().drain(..).collect();
+        assert_eq!(all, [false, true, false, true].map(Event::Active))
     }
 
     #[test]

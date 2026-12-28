@@ -130,3 +130,24 @@ pub fn aspect(f: Format) -> vk::ImageAspectFlags {
         vk::ImageAspectFlags::COLOR
     }
 }
+
+/// What SPIR-V writes without `StorageImageExtendedFormats`.
+pub fn plain_storage(f: Format) -> bool {
+    use Format::*;
+    matches!(
+        f,
+        Rgba8Unorm
+            | Rgba8Snorm
+            | Rgba8Uint
+            | Rgba8Sint
+            | Rgba16Uint
+            | Rgba16Sint
+            | Rgba16Float
+            | R32Uint
+            | R32Sint
+            | R32Float
+            | Rgba32Uint
+            | Rgba32Sint
+            | Rgba32Float
+    )
+}

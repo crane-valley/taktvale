@@ -1,7 +1,16 @@
 use std::{cell::RefCell, collections::HashMap, fs, path::PathBuf, rc::Rc};
-use taktvale_gpu::Stages;
+use taktvale_gpu::{ShaderFeatures, Stages};
 
 type Find = Box<dyn Fn(&str, Stages) -> Vec<u8>>;
+
+pub(crate) fn needs(entry: &str) -> ShaderFeatures {
+    match entry {
+        "subgroups_compute" => ShaderFeatures::SUBGROUPS,
+        "short_compute" => ShaderFeatures::SHORT,
+        "long_compute" => ShaderFeatures::LONG,
+        _ => ShaderFeatures::NONE,
+    }
+}
 
 /// Where the code of an entry point comes from.
 pub struct Shaders {
@@ -53,6 +62,7 @@ mod compiled {
                     file: &here.join("hlsl/conformance.hlsl"),
                     entry,
                     stage,
+                    needs: needs(entry),
                     defines: &compute[..usize::from(stage == Stages::COMPUTE)],
                     folders: &[&here.join("../../render/kit/hlsl")],
                 };

@@ -7,6 +7,7 @@ const PIXEL: Stages = Stages::FRAGMENT;
 const SHADER: Shader = Shader {
     name: "test",
     code: &[],
+    needs: ShaderFeatures::NONE,
 };
 
 fn device() -> NullDevice {
@@ -1448,4 +1449,277 @@ fn a_storage_range_starts_at_a_whole_element() {
     };
     attempt(768).unwrap();
     assert!(attempt(256).is_err())
+}
+
+#[test]
+fn only_what_fits_writes_a_texture() {
+    let mut d = device();
+    let (rgba, word, step) = (Format::Rgba8Unorm, Format::R32Uint, Stages::COMPUTE);
+    let write = |dimension, format, read| Binding::TextureWrite {
+        dimension,
+        format,
+        read,
+    };
+    let flat = |format, read| write(Dimension::D2, format, read);
+    let mut layout = |slots: &[Slot]| {
+        d.create_group_layout(&GroupLayoutDesc {
+            name: "layout",
+            slots,
+        })
+    };
+    let mut refused = |stages, binding| message(layout(&[Slot::new(0, stages, binding)]));
+    assert!(refused(PIXEL, flat(rgba, false)).contains("only the compute stage"));
+    assert!(refused(step, write(Dimension::Cube, rgba, false)).contains("by its layers"));
+    let never = [
+        Format::Rgba8Srgb,
+        Format::Bgra8Unorm,
+        Format::Astc4x4Unorm,
+        Format::D32Float,
+        Format::Rg32Float,
+    ];
+    for format in never {
+        assert!(refused(step, flat(format, false)).contains("STORAGE"))
+    }
+    assert!(refused(step, flat(rgba, true)).contains("STORAGE_READ"));
+    let five: Vec<Slot> = (0..5)
+        .map(|i| Slot::new(i, step, flat(rgba, false)))
+        .collect();
+    let five = layout(&five).unwrap();
+    let layouts =
+        [flat(rgba, false), flat(word, true)].map(|b| layout(&[Slot::new(0, step, b)]).unwrap());
+    let mut pipeline = |layout| {
+        let signature = d.create_signature(&SignatureDesc {
+            name: "s",
+            groups: [Some(layout), None, None],
+            data: DrawData::None,
+        });
+        d.create_compute_pipelines(&[ComputePipelineDesc {
+            name: "write",
+            signature: signature?,
+            shader: SHADER,
+            group_size: [8, 8, 1],
+        }])
+    };
+    assert!(message(pipeline(five)).contains("stage_storage_textures"));
+    let pipelines = layouts.map(|l| pipeline(l).unwrap()[0]);
+
+    let (written, seen) = (TextureUse::STORAGE_WRITE, TextureUse::SAMPLED);
+    let mut make = |desc: TextureDesc| d.create_texture(&desc);
+    assert!(message(make(texture(Format::Rgba8Srgb, 8, written))).contains("STORAGE"));
+    let samples = TextureDesc {
+        samples: 4,
+        ..texture(rgba, 8, written | TextureUse::COLOR)
+    };
+    assert!(message(make(samples)).contains("multisampled"));
+    let chain = TextureDesc {
+        mips: 2,
+        ..texture(rgba, 8, written | seen)
+    };
+    let chain = make(chain).unwrap();
+    let words = make(texture(word, 8, written | seen)).unwrap();
+    let plain = make(texture(rgba, 8, seen)).unwrap();
+    let layered = TextureDesc {
+        layers: 2,
+        ..texture(rgba, 8, written)
+    };
+    let layered = make(layered).unwrap();
+    let mut group = |layout, view| {
+        d.create_group(&GroupDesc {
+            name: "group",
+            layout,
+            bound: &[Bound {
+                register: 0,
+                resource: Resource::TextureWrite(view),
+            }],
+        })
+    };
+    let all = [plain, words, chain].map(TextureView::plain);
+    assert!(message(group(layouts[0], all[0])).contains("does not take"));
+    assert!(message(group(layouts[0], all[1])).contains("does not take"));
+    let both = TextureView {
+        mips: (0, 2),
+        ..all[2]
+    };
+    assert!(message(group(layouts[0], both)).contains("one mip"));
+    let second = TextureView {
+        layers: (1, 1),
+        ..TextureView::plain(layered)
+    };
+    assert!(message(group(layouts[0], second)).contains("not TextureView"));
+    let good = [all[2], all[1]];
+    let groups = [0, 1].map(|i| group(layouts[i], good[i]).unwrap());
+
+    let open = Access::STORAGE_WRITE;
+    let mut run = |which: &[usize], barriers: &[Barrier], after: &[Barrier]| {
+        play(&mut d, |mut c| {
+            c.barriers(barriers);
+            for &i in which {
+                let mut p = c.compute("write", None);
+                p.pipeline(pipelines[i]);
+                p.group(0, groups[i]);
+                p.dispatch([1, 1, 1]);
+                c = p.end()
+            }
+            c.barriers(after);
+            c
+        })
+    };
+    let begin = [chain, words].map(|t| to(t, Access::NONE, open));
+    assert!(message(run(&[0], &[], &[])).contains("not {STORAGE_WRITE}"));
+    assert!(message(run(&[0, 0], &begin, &[])).contains("no barrier followed"));
+    assert!(message(run(&[1], &begin, &[])).contains("before anything wrote it"));
+    let wrong = Access::STORAGE_WRITE | Access::SAMPLED_COMPUTE;
+    assert!(message(run(&[], &[to(chain, Access::NONE, wrong)], &[])).contains("cannot be in"));
+    assert!(message(run(&[], &[to(plain, Access::NONE, open)], &[])).contains("was not made for"));
+    run(&[0], &begin, &[to(chain, open, Access::SAMPLED_COMPUTE)]).unwrap();
+}
+
+#[test]
+fn native_calls_keep_to_what_they_were_given() {
+    let mut d = device();
+    let (outside, step) = (Access::EXTERNAL, Access::SAMPLED_COMPUTE);
+    let picture = TextureUse::SAMPLED | TextureUse::COLOR;
+    let made = d.create_texture(&texture(Format::Rgba8Unorm, 8, picture));
+    let made = made.unwrap();
+    let mut run = |before: &[Barrier], after: &[Barrier]| {
+        play(&mut d, |mut c| {
+            c.barriers(before);
+            c.native("native", None);
+            c.barriers(after);
+            c
+        })
+    };
+    let begin = to(made, Access::NONE, outside);
+    let mixed = to(made, Access::NONE, outside | step);
+    assert!(message(run(&[mixed], &[])).contains("cannot be in"));
+    run(&[begin], &[to(made, outside, outside)]).unwrap();
+    run(&[], &[to(made, outside, step)]).unwrap();
+    let frame = d.take_frames().pop().unwrap();
+    assert_eq!(frame.passes[0].work, Work::Native);
+
+    let layout = d.create_group_layout(&GroupLayoutDesc {
+        name: "layout",
+        slots: &[Slot::new(
+            0,
+            Stages::COMPUTE,
+            Binding::Sampled {
+                dimension: Dimension::D2,
+                sample: Sample::Float,
+            },
+        )],
+    });
+    let layout = layout.unwrap();
+    let signature = d.create_signature(&SignatureDesc {
+        name: "s",
+        groups: [Some(layout), None, None],
+        data: DrawData::None,
+    });
+    let desc = ComputePipelineDesc {
+        name: "read",
+        signature: signature.unwrap(),
+        shader: SHADER,
+        group_size: [8, 8, 1],
+    };
+    let pipeline = d.create_compute_pipelines(&[desc]).unwrap()[0];
+    let bound = [Bound {
+        register: 0,
+        resource: Resource::Texture(TextureView::plain(made)),
+    }];
+    let group = d.create_group(&GroupDesc {
+        name: "group",
+        layout,
+        bound: &bound,
+    });
+    let group = group.unwrap();
+    let mut read = |before: &[Barrier]| {
+        play(&mut d, |mut c| {
+            c.barriers(before);
+            let mut p = c.compute("read", None);
+            p.pipeline(pipeline);
+            p.group(0, group);
+            p.dispatch([1, 1, 1]);
+            p.end()
+        })
+    };
+    assert!(message(read(&[to(made, step, outside)])).contains("not {SAMPLED_COMPUTE}"));
+    read(&[]).unwrap();
+}
+
+#[test]
+fn native_draws_forget_the_pipeline() {
+    let mut d = device();
+    let groups = [None; 3];
+    let bare = d.create_signature(&SignatureDesc {
+        name: "bare",
+        groups,
+        data: DrawData::None,
+    });
+    let outputs = plain(Format::Rgba16Float);
+    let pipeline = d.create_pipelines(&[screen(bare.unwrap(), &outputs)]);
+    let pipeline = pipeline.unwrap()[0];
+    let out = d.create_texture(&color()).unwrap();
+    let target = target(&mut d, out);
+    let mut attempt = |again: bool| {
+        play(&mut d, |mut c| {
+            c.barriers(&[to(out, Access::NONE, Access::COLOR)]);
+            pass(target, Load::Undefined, Store::Keep, |desc| {
+                let mut p = c.raster(&desc);
+                p.pipeline(pipeline);
+                p.draw(0..3, 0..1);
+                p.native();
+                if again {
+                    p.pipeline(pipeline)
+                }
+                p.draw(0..3, 0..1);
+                p.end()
+            })
+        })
+        .map(|_| ())
+    };
+    assert!(message(attempt(false)).contains("a draw needs a pipeline"));
+    attempt(true).unwrap();
+}
+
+#[test]
+fn a_shader_needs_what_the_device_has() {
+    let mut support = PORTABLE_D32;
+    support.caps.shaders = ShaderFeatures::SUBGROUPS | ShaderFeatures::LONG;
+    support.caps.subgroup_size = [4, 64];
+    let small = support.both(&PORTABLE_D32);
+    assert!(small.caps.shaders.is_empty() && small.caps.subgroup_size == [0; 2]);
+    let mut d = NullDevice::new(Config {
+        support,
+        ..Config::default()
+    })
+    .unwrap();
+    let signature = d.create_signature(&SignatureDesc {
+        name: "s",
+        groups: [None; 3],
+        data: DrawData::None,
+    });
+    let signature = signature.unwrap();
+    let mut compute = |needs| {
+        d.create_compute_pipelines(&[ComputePipelineDesc {
+            name: "count",
+            signature,
+            shader: Shader { needs, ..SHADER },
+            group_size: [8, 1, 1],
+        }])
+    };
+    let waves = ShaderFeatures::SUBGROUPS;
+    compute(waves | ShaderFeatures::LONG).unwrap();
+    let all = waves | ShaderFeatures::SHORT;
+    let refused = compute(all).unwrap_err();
+    assert!(matches!(refused, Error::Unsupported(_)));
+    assert!(refused.to_string().contains("{SHORT}"));
+    let outputs = plain(Format::Rgba16Float);
+    let shader = Shader {
+        needs: waves,
+        ..SHADER
+    };
+    let desc = PipelineDesc {
+        vertex: shader,
+        ..screen(signature, &outputs)
+    };
+    assert!(message(d.create_pipelines(&[desc])).contains("only the compute stage"));
 }

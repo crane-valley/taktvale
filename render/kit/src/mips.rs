@@ -63,7 +63,11 @@ impl Mips {
         let pipeline = device.create_compute_pipelines(&[ComputePipelineDesc {
             name: "mips",
             signature,
-            shader: Shader { name: "mips", code },
+            shader: Shader {
+                name: "mips",
+                code,
+                needs: ShaderFeatures::NONE,
+            },
             group_size: GROUP_SIZE,
         }])?[0];
         Ok(Self { layout, pipeline })

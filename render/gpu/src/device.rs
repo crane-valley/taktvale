@@ -123,6 +123,17 @@ pub trait Recording: Sized {
     fn submit(self, finished: impl IntoIterator<Item = Self::Finished>) -> Result<Submission>;
 }
 
+pub type CommandsOf<'a, 'r, D> = <<D as Device>::Recording<'a> as Recording>::Commands<'r>;
+
+/// Calls outside of the contract, written for one backend and handed to code
+/// that is written for any.
+pub trait Native<D: Device> {
+    fn record<'a: 'r, 'r>(&mut self, commands: &mut CommandsOf<'a, 'r, D>)
+    where
+        D: 'a,
+        D::Recording<'a>: 'r;
+}
+
 /// Calls that return nothing keep their first mistake until `submit`.
 pub trait Commands: Sized {
     type Finished;

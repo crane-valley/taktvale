@@ -1,6 +1,6 @@
 use super::{
     Shared,
-    barrier::{Batch, OldBatch, Part, states},
+    barrier::{Batch, OldBatch, Part, born, states},
     device::{Direct3d12, PipelineEntry, Reading},
     fault,
     format::formats,
@@ -61,11 +61,17 @@ impl List {
                         .Reset(&self.allocator.0, None::<&ID3D12PipelineState>)
                 })
                 .map_err(|e| fault("command list", e))?;
+        }
+        self.heaps(d);
+        Ok(())
+    }
+    fn heaps(&self, d: &Direct3d12) {
+        // SAFETY: The list is open, and the heap lives as long as the device.
+        unsafe {
             self.list
                 .0
                 .SetDescriptorHeaps(&[Some(d.views.heap.0.clone())])
         }
-        Ok(())
     }
     fn close(&self) -> Result<()> {
         // SAFETY: The list is open and belongs to the caller.
@@ -256,6 +262,24 @@ fn lend(d: &Direct3d12, slot: usize) -> Result<Lent<'_>> {
 }
 
 impl<'r> Commands<'r> {
+    /// Calls of Direct3D 12 between two passes. They leave the list open, outside
+    /// of a render pass and without a predicate, and every resource in the access
+    /// that the last barrier gave it, see `layout` and `states`.
+    pub fn native(
+        &mut self,
+        _: &str,
+        timer: Option<u16>,
+        calls: impl FnOnce(&Direct3d12, &ID3D12GraphicsCommandList4) -> Result<()>,
+    ) {
+        if self.fault.is_some() {
+            return;
+        }
+        let started = self.start(timer);
+        let done = calls(self.d(), self.list());
+        self.keep(done);
+        self.lent.list.as_ref().unwrap().heaps(self.d());
+        self.stop(started)
+    }
     fn d(&self) -> &'r Direct3d12 {
         self.lent.d
     }
@@ -329,7 +353,7 @@ impl<'r> Commands<'r> {
                     };
                     batch.begin(
                         &t.resource.0,
-                        t.formats.planes,
+                        (t.formats.planes, t.desc.uses),
                         part,
                         (before, others),
                         after,
@@ -344,7 +368,7 @@ impl<'r> Commands<'r> {
     fn change_states(&mut self, barriers: &[Barrier]) -> Result<()> {
         let d = self.d();
         let (mut batch, mut discarded) = (OldBatch::default(), vec![]);
-        let (mut resolved, mut resolves) = (OldBatch::default(), vec![]);
+        let (mut second, mut detours) = (OldBatch::default(), vec![]);
         for b in barriers {
             match *b {
                 Barrier::Buffer {
@@ -372,7 +396,7 @@ impl<'r> Commands<'r> {
                 } => {
                     let part = Part { mips, layers };
                     if (before, after) == (Access::NONE, Access::RESOLVE) {
-                        resolves.push((texture, part, before));
+                        detours.push((texture, part, before, Access::COLOR, after));
                         continue;
                     }
                     self.old_texture(&mut batch, texture, part, before, after)?
@@ -389,21 +413,21 @@ impl<'r> Commands<'r> {
                         mips: (0, t.desc.mips),
                         layers: (0, t.desc.layers),
                     };
-                    if after == Access::RESOLVE {
-                        resolves.push((texture, part, before));
+                    let first = born(t.desc.uses, after);
+                    if first != after {
+                        detours.push((texture, part, before, first, after));
                         continue;
                     }
                     self.old_texture(&mut batch, texture, part, before, after)?;
-                    if [Access::COLOR, Access::DEPTH_WRITE].contains(&after) {
+                    let all = Access::COLOR | Access::DEPTH_WRITE | Access::STORAGE_WRITE;
+                    if all.contains(after) {
                         discarded.push(t.resource.0.clone())
                     }
                 }
             }
         }
-        // Only a render target can be discarded, and a resolve counts as a use
-        // of content.
-        for &(texture, part, before) in &resolves {
-            self.old_texture(&mut batch, texture, part, before, Access::COLOR)?;
+        for &(texture, part, before, first, _) in &detours {
+            self.old_texture(&mut batch, texture, part, before, first)?;
             discarded.push(d.textures.get(texture)?.resource.0.clone())
         }
         batch.record(self.list());
@@ -411,10 +435,10 @@ impl<'r> Commands<'r> {
             // SAFETY: The resource was just brought into the state this needs.
             unsafe { self.list().DiscardResource(&resource, None) }
         }
-        for (texture, part, _) in resolves {
-            self.old_texture(&mut resolved, texture, part, Access::COLOR, Access::RESOLVE)?
+        for (texture, part, _, first, after) in detours {
+            self.old_texture(&mut second, texture, part, first, after)?
         }
-        resolved.record(self.list());
+        second.record(self.list());
         Ok(())
     }
     fn old_texture(
@@ -549,6 +573,8 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             pipeline: None,
             root: None,
             area: RECT::default(),
+            view: Rect::of([0; 2]),
+            cut: RECT::default(),
             _resolves: Vec::with_capacity(desc.colors.len()),
         };
         let begun = r.begin(desc).map_err(|e| e.at(desc.name));
@@ -823,6 +849,8 @@ pub struct Raster<'r> {
     pipeline: Option<&'r PipelineEntry>,
     root: Option<&'r super::pipeline::Root>,
     area: RECT,
+    view: Rect,
+    cut: RECT,
     /// The runtime reads them again when the pass ends, so they never move.
     _resolves: Vec<D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS>,
 }
@@ -857,6 +885,26 @@ fn ending(store: Store) -> D3D12_RENDER_PASS_ENDING_ACCESS {
 }
 
 impl Raster<'_> {
+    /// Draws of Direct3D 12 inside of the pass, with its attachments and what
+    /// else the calls bind. They leave the pass open and the attachments as they
+    /// are. Afterwards the next draw needs a pipeline, groups, data and streams.
+    pub fn native(
+        &mut self,
+        calls: impl FnOnce(&Direct3d12, &ID3D12GraphicsCommandList4) -> Result<()>,
+    ) {
+        if !self.open || self.c.fault.is_some() {
+            return;
+        }
+        let done = calls(self.c.d(), self.c.list());
+        self.c.keep(done);
+        self.c.lent.list.as_ref().unwrap().heaps(self.c.d());
+        // SAFETY: Nothing is bound in place of the index buffer.
+        unsafe { self.c.list().IASetIndexBuffer(None) }
+        (self.pipeline, self.root) = (None, None);
+        self.streams = [None; STREAMS];
+        self.viewport_of(self.view);
+        self.cut(self.cut)
+    }
     fn begin(&mut self, desc: &PassDesc) -> Result<()> {
         let d = self.c.d();
         let target = d.targets.get(desc.target)?;
@@ -1007,6 +1055,7 @@ impl Raster<'_> {
             list.BeginRenderPass(colors, depth, flags)
         }
         self.open = true;
+        (self.view, self.cut) = (whole, self.area);
         self.viewport_of(whole);
         self.cut(self.area);
         Ok(())
@@ -1032,9 +1081,13 @@ impl Raster<'_> {
         if !self.open || self.c.fault.is_some() {
             return false;
         }
-        let Some(pipeline) = self.pipeline.filter(|_| self.stale) else {
-            return self.pipeline.is_some();
+        let Some(pipeline) = self.pipeline else {
+            self.c.keep(Err(Error::invalid("no pipeline is set")));
+            return false;
         };
+        if !self.stale {
+            return true;
+        }
         self.stale = false;
         let bind = || {
             for (i, stride) in pipeline.strides.iter().enumerate() {
@@ -1149,16 +1202,18 @@ impl<'r> taktvale_gpu::Raster for Raster<'r> {
         self.c.keep(done)
     }
     fn viewport(&mut self, area: Rect) {
+        self.view = area;
         self.viewport_of(area)
     }
     fn scissor(&mut self, area: Rect) {
         let r = rect(area);
-        self.cut(RECT {
+        self.cut = RECT {
             left: r.left.max(self.area.left),
             top: r.top.max(self.area.top),
             right: r.right.min(self.area.right),
             bottom: r.bottom.min(self.area.bottom),
-        })
+        };
+        self.cut(self.cut)
     }
     fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
         if self.streams() {

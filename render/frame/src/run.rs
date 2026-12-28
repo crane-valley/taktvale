@@ -10,6 +10,8 @@ pub enum Scope<'a, C: Commands> {
     Raster(&'a mut C::Raster),
     Compute(&'a mut C::Compute),
     Copies(&'a mut C::Copies),
+    /// With the timer for the native calls, and outside of every pass.
+    External(&'a mut C, Option<u16>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -206,6 +208,10 @@ impl<C: Commands> Part<'_, C> {
                 }
             }
             commands = match node.kind {
+                Kind::External => {
+                    draw(id, Scope::External(&mut commands, plan.timer(head)))?;
+                    commands
+                }
                 Kind::Copies => {
                     let mut copies = commands.copies(&node.name, plan.timer(head));
                     draw(id, Scope::Copies(&mut copies))?;

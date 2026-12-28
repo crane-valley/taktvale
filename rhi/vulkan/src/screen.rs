@@ -59,6 +59,10 @@ enum Found {
 }
 
 impl Screen {
+    pub fn raw(&self) -> Option<vk::SwapchainKHR> {
+        let chain = self.window.as_ref().map(|w| w.chain);
+        chain.filter(|c| *c != vk::SwapchainKHR::null())
+    }
     fn blank(format: Format, window: Option<Window>) -> Self {
         Self {
             info: SurfaceInfo {

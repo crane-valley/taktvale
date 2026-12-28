@@ -1,4 +1,9 @@
-use crate::{format::format, gpu::fault};
+use crate::{
+    feature::{Feature, ask, switch_on},
+    format::{format, plain_storage},
+    gpu::fault,
+    open::Config,
+};
 use ash::{ext, khr, vk};
 use std::ffi::CStr;
 use taktvale_gpu::*;
@@ -11,6 +16,8 @@ pub struct Known {
     pub version: u32,
     pub support: Support,
     pub features: vk::PhysicalDeviceFeatures,
+    pub enabled: Vec<Feature>,
+    pub extensions: Vec<&'static CStr>,
     pub memory: vk::PhysicalDeviceMemoryProperties,
     pub lazy: u32,
     pub clock: (f64, u64),
@@ -54,41 +61,141 @@ fn needed(all: &vk::PhysicalDeviceFeatures) -> Result<vk::PhysicalDeviceFeatures
     }
 }
 
+macro_rules! feature {
+    ($structure:ident $bit:ident) => {
+        Feature::of(stringify!($bit), |f: &mut vk::$structure| &mut f.$bit)
+    };
+}
+
+fn beyond() -> [(Beyond, &'static CStr, Feature); 7] {
+    let rates = khr::fragment_shading_rate::NAME;
+    let arrays = ext::descriptor_indexing::NAME;
+    let many = Beyond::UNBOUNDED_TEXTURES;
+    [
+        (
+            Beyond::MESH_SHADING,
+            ext::mesh_shader::NAME,
+            feature!(PhysicalDeviceMeshShaderFeaturesEXT mesh_shader),
+        ),
+        (
+            Beyond::RAY_QUERY,
+            khr::ray_query::NAME,
+            feature!(PhysicalDeviceRayQueryFeaturesKHR ray_query),
+        ),
+        (
+            Beyond::RAY_PIPELINES,
+            khr::ray_tracing_pipeline::NAME,
+            feature!(PhysicalDeviceRayTracingPipelineFeaturesKHR ray_tracing_pipeline),
+        ),
+        (
+            Beyond::SHADING_RATE_DRAW,
+            rates,
+            feature!(PhysicalDeviceFragmentShadingRateFeaturesKHR pipeline_fragment_shading_rate),
+        ),
+        (
+            Beyond::SHADING_RATE_IMAGE,
+            rates,
+            feature!(PhysicalDeviceFragmentShadingRateFeaturesKHR attachment_fragment_shading_rate),
+        ),
+        (
+            many,
+            arrays,
+            feature!(PhysicalDeviceDescriptorIndexingFeatures runtime_descriptor_array),
+        ),
+        (
+            many,
+            arrays,
+            feature!(PhysicalDeviceDescriptorIndexingFeatures descriptor_binding_partially_bound),
+        ),
+    ]
+}
+
+/// The size, if the compute stage has every operation that the contract names.
+fn subgroups(instance: &ash::Instance, device: vk::PhysicalDevice) -> Option<u32> {
+    use vk::SubgroupFeatureFlags as Flag;
+    let mut own = vk::PhysicalDeviceSubgroupProperties::default();
+    let mut all = vk::PhysicalDeviceProperties2::default().push_next(&mut own);
+    // SAFETY: The device belongs to the instance and has Vulkan 1.1. The call
+    // fills structures that outlive it.
+    unsafe { instance.get_physical_device_properties2(device, &mut all) }
+    let needed = Flag::BASIC | Flag::VOTE | Flag::ARITHMETIC | Flag::BALLOT;
+    let there = own.supported_stages.contains(vk::ShaderStageFlags::COMPUTE)
+        && own.supported_operations.contains(needed);
+    there.then_some(own.subgroup_size)
+}
+
 pub fn known(
     instance: &ash::Instance,
     device: vk::PhysicalDevice,
     queue: &vk::QueueFamilyProperties,
-    within: Option<&Support>,
+    config: &Config,
 ) -> Result<Known> {
-    // SAFETY: The physical device belongs to the instance.
-    let found = unsafe { instance.enumerate_device_extension_properties(device) }
-        .map_err(|e| fault("extensions", e))?;
-    let extensions = [khr::load_store_op_none::NAME, ext::load_store_op_none::NAME];
-    let store_none = extensions.into_iter().find(|name| {
-        found
-            .iter()
-            .any(|e| e.extension_name_as_c_str() == Ok(*name))
-    });
-    let mut draws = vk::PhysicalDeviceShaderDrawParametersFeatures::default();
-    let mut pointers = vk::PhysicalDeviceVariablePointersFeatures::default();
-    let mut features = vk::PhysicalDeviceFeatures2::default()
-        .push_next(&mut draws)
-        .push_next(&mut pointers);
-    // SAFETY: The device belongs to the instance and has Vulkan 1.1. The calls
-    // fill structures that outlive them.
-    let (properties, memory) = unsafe {
-        instance.get_physical_device_features2(device, &mut features);
+    let within = config.within.as_ref();
+    // SAFETY: The device belongs to the instance and has Vulkan 1.1.
+    let (properties, memory, found) = unsafe {
         (
             instance.get_physical_device_properties(device),
             instance.get_physical_device_memory_properties(device),
+            instance.enumerate_device_extension_properties(device),
         )
     };
-    let features = features.features;
-    if draws.shader_draw_parameters & pointers.variable_pointers == 0 {
-        return Err(Error::unsupported(
-            "shader draw parameters, variable pointers",
-        ));
+    let found = found.map_err(|e| fault("extensions", e))?;
+    let has = |name: &CStr| {
+        found
+            .iter()
+            .any(|e| e.extension_name_as_c_str() == Ok(name))
+    };
+    let kept = [khr::load_store_op_none::NAME, ext::load_store_op_none::NAME];
+    let store_none = kept.into_iter().find(|name| has(name));
+    if let Some(f) = config.features.iter().find(|f| f.is_of_a_version()) {
+        let why = format!("{} is asked for with a version, not an extension", f.name);
+        return Err(Error::invalid(why));
     }
+    let lacking = config.extensions.iter().filter(|e| !has(e));
+    let mut missing: Vec<String> = lacking.map(|e| e.to_string_lossy().into()).collect();
+    if !missing.is_empty() {
+        return Err(Error::unsupported(missing.join(", ")));
+    }
+    let mut enabled = vec![
+        feature!(PhysicalDeviceShaderDrawParametersFeatures shader_draw_parameters),
+        feature!(PhysicalDeviceVariablePointersFeatures variable_pointers),
+        feature!(PhysicalDeviceVariablePointersFeatures variable_pointers_storage_buffer),
+    ];
+    enabled.extend(&config.features);
+    let mut extensions = config.extensions.clone();
+    let halves = khr::shader_float16_int8::NAME;
+    let short = [
+        feature!(PhysicalDeviceShaderFloat16Int8Features shader_float16),
+        feature!(PhysicalDevice16BitStorageFeatures storage_buffer16_bit_access),
+    ];
+    let (beyond, mut all) = (beyond(), enabled.clone());
+    if has(halves) {
+        all.extend(short)
+    }
+    all.extend(beyond.iter().filter(|b| has(b.1)).map(|b| b.2));
+    let answer = ask(instance, device, &all);
+    let features = answer.core;
+    let lacking = enabled.iter().filter(|f| !answer.has(f));
+    missing.extend(lacking.map(|f| f.name.to_owned()));
+    if !missing.is_empty() {
+        return Err(Error::unsupported(missing.join(", ")));
+    }
+    let mut shaders = ShaderFeatures::NONE;
+    let subgroup = subgroups(instance, device);
+    if subgroup.is_some() {
+        shaders |= ShaderFeatures::SUBGROUPS
+    }
+    if has(halves) && short.iter().all(|f| answer.has(f)) {
+        shaders |= ShaderFeatures::SHORT
+    }
+    if features.shader_int64 != 0 {
+        shaders |= ShaderFeatures::LONG
+    }
+    let lacking = beyond
+        .iter()
+        .filter(|(_, extension, feature)| !has(extension) || !answer.has(feature));
+    let lacking = lacking.fold(Beyond::NONE, |all, b| all | b.0);
+    let beyond = beyond.iter().fold(Beyond::NONE, |all, b| all | b.0);
     let mut on = needed(&features)?;
     let lazy = (0..)
         .zip(memory.memory_types_as_slice())
@@ -111,16 +218,34 @@ pub fn known(
             tile_memory: lazy != 0,
             sampled_depth_attachment: store_none.is_some(),
             indirect_first_instance: features.draw_indirect_first_instance != 0,
+            shaders,
+            subgroup_size: [subgroup.unwrap_or(0); 2],
         },
-        formats: formats(instance, device)?,
+        beyond: beyond.without(lacking),
+        formats: formats(
+            instance,
+            device,
+            features.shader_storage_image_extended_formats != 0,
+        )?,
     };
     if let Some(limit) = within {
         support = support.both(limit)
     }
     support.check()?;
     on.sampler_anisotropy = (support.caps.anisotropy > 1).into();
+    on.shader_storage_image_extended_formats = features.shader_storage_image_extended_formats;
     on.draw_indirect_first_instance = support.caps.indirect_first_instance.into();
     on.multi_draw_indirect = features.multi_draw_indirect & u32::from(within.is_none());
+    if support.caps.shaders.contains(ShaderFeatures::SHORT) {
+        enabled.extend(short);
+        extensions.push(halves)
+    }
+    if support.caps.shaders.contains(ShaderFeatures::LONG) {
+        on.shader_int64 = vk::TRUE
+    }
+    for f in &config.features {
+        switch_on(&mut on, f)
+    }
     let name = properties.device_name_as_c_str().unwrap_or_default();
     Ok(Known {
         name: name.to_string_lossy().into_owned(),
@@ -129,6 +254,8 @@ pub fn known(
         version: properties.api_version,
         support,
         features: on,
+        enabled,
+        extensions,
         memory,
         lazy,
         clock: (
@@ -158,6 +285,7 @@ fn limits(l: &vk::PhysicalDeviceLimits, tiles: bool) -> Limits {
         stage_samplers: l.max_per_stage_descriptor_samplers,
         stage_constants: l.max_per_stage_descriptor_uniform_buffers,
         stage_storage: l.max_per_stage_descriptor_storage_buffers,
+        stage_storage_textures: l.max_per_stage_descriptor_storage_images,
         stage_sampled: l.max_per_stage_descriptor_sampled_images,
         stage_pixel_inputs: l.max_per_stage_descriptor_input_attachments,
         stage_resources: l.max_per_stage_resources,
@@ -178,7 +306,11 @@ fn limits(l: &vk::PhysicalDeviceLimits, tiles: bool) -> Limits {
     }
 }
 
-fn formats(instance: &ash::Instance, device: vk::PhysicalDevice) -> Result<FormatTable> {
+fn formats(
+    instance: &ash::Instance,
+    device: vk::PhysicalDevice,
+    extended: bool,
+) -> Result<FormatTable> {
     use vk::FormatFeatureFlags as Flag;
     let mut table = FormatTable::empty();
     for &f in Format::ALL {
@@ -201,6 +333,9 @@ fn formats(instance: &ash::Instance, device: vk::PhysicalDevice) -> Result<Forma
         }
         if has(Flag::DEPTH_STENCIL_ATTACHMENT) {
             uses |= FormatUse::DEPTH
+        }
+        if has(Flag::STORAGE_IMAGE) && f.is_storable() && (extended || plain_storage(f)) {
+            uses |= FormatUse::STORAGE | FormatUse::STORAGE_READ
         }
         let usage = if uses.contains(FormatUse::COLOR) {
             vk::ImageUsageFlags::COLOR_ATTACHMENT

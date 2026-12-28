@@ -468,7 +468,11 @@ fn compute<D: Device>(b: &mut Bed<D>) {
         b.d.create_compute_pipelines(&[ComputePipelineDesc {
             name,
             signature,
-            shader: Shader { name, code: &code },
+            shader: Shader {
+                name,
+                code: &code,
+                needs: ShaderFeatures::NONE,
+            },
             group_size: [8, 1, 1],
         }])
         .unwrap()[0];

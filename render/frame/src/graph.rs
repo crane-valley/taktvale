@@ -44,6 +44,7 @@ pub enum Kind {
     Raster,
     Compute,
     Copies,
+    External,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -105,6 +106,7 @@ pub(crate) struct Resource {
     pub mips: u32,
     pub layers: u32,
     pub samples: u32,
+    pub handed: TextureUse,
     pub versions: Vec<Version>,
 }
 
@@ -166,6 +168,7 @@ impl Graph {
             mips: desc.mips,
             layers: desc.layers,
             samples: desc.samples,
+            handed: TextureUse::NONE,
             versions: vec![Version::default()],
         });
         self.resources.len() as u32 - 1
@@ -250,6 +253,10 @@ impl Graph {
     pub fn copies(&mut self, section: &str, name: &str) -> PassId {
         self.pass(section, name, Kind::Copies)
     }
+    /// A pass whose calls the contract does not see. It never has the surface.
+    pub fn external(&mut self, section: &str, name: &str) -> PassId {
+        self.pass(section, name, Kind::External)
+    }
     /// A frame may leave this pass out. Its results then stay as they were.
     pub fn optional(&mut self, pass: PassId) {
         self.passes[pass.0 as usize].optional = true
@@ -270,7 +277,8 @@ impl Graph {
             self.fail(Fault::Misuse(why));
             return false;
         }
-        if !kinds.contains(&p.kind) {
+        let shown = matches!(r.origin, Origin::Surface(_));
+        if !kinds.contains(&p.kind) || p.kind == Kind::External && shown {
             let why = format!(
                 "{}: a pass of kind {:?} does not use {} like that",
                 p.name, p.kind, r.name
@@ -439,11 +447,19 @@ impl Graph {
         }
     }
     pub fn sample(&mut self, pass: PassId, image: Image, stages: Stages) {
-        let parts = self.whole(image);
-        let kind = if stages == Stages::COMPUTE {
-            Kind::Compute
-        } else {
-            Kind::Raster
+        let mips = self.whole(image).mips;
+        self.sample_mips(pass, image, stages, mips)
+    }
+    pub fn sample_mips(&mut self, pass: PassId, image: Image, stages: Stages, mips: (u32, u32)) {
+        let parts = Parts {
+            mips,
+            ..self.whole(image)
+        };
+        let own = self.passes[pass.0 as usize].kind;
+        let kind = match stages {
+            _ if own == Kind::External => own,
+            Stages::COMPUTE => Kind::Compute,
+            _ => Kind::Raster,
         };
         if stages.contains(Stages::COMPUTE) && kind == Kind::Raster || stages.is_empty() {
             return self.fail(Fault::Misuse(format!(
@@ -460,6 +476,28 @@ impl Graph {
                 false,
             )
         }
+    }
+    /// What a pass writes with `Binding::TextureWrite`. Texels that it leaves
+    /// alone are lost unless it `keeps` them, and so is what the same binding
+    /// would read.
+    pub fn write_texture(
+        &mut self,
+        pass: PassId,
+        image: Image,
+        mip: u32,
+        layers: (u32, u32),
+        keeps: bool,
+    ) -> Image {
+        let parts = Parts {
+            mips: (mip, 1),
+            layers,
+        };
+        let (resource, access) = (image.resource, Access::STORAGE_WRITE);
+        if !self.check(pass, resource, parts, &[Kind::Compute, Kind::External]) {
+            return image;
+        }
+        let version = self.write(pass, resource, image.version, parts, access, keeps);
+        Image { version, ..image }
     }
     /// `input` is the number in `Binding::PixelInput`. Passes that share their
     /// attachments share these numbers.
@@ -491,6 +529,14 @@ impl Graph {
         let kind = self.passes[pass.0 as usize].kind;
         if self.check(pass, blob.resource, Parts::ONE, &[kind]) {
             let known = match kind {
+                Kind::External => {
+                    Access::storage(Stages::GRAPHICS)
+                        | Access::STORAGE_COMPUTE
+                        | Access::CONSTANT
+                        | Access::VERTEX
+                        | Access::INDEX
+                        | Access::INDIRECT
+                }
                 Kind::Raster => {
                     Access::storage(Stages::GRAPHICS)
                         | Access::CONSTANT
@@ -510,13 +556,37 @@ impl Graph {
         }
     }
     pub fn write_buffer(&mut self, pass: PassId, blob: Blob) -> Blob {
-        self.write_blob(pass, blob, Access::COPY_TARGET, Kind::Copies)
+        self.write_blob(pass, blob, Access::COPY_TARGET, &[Kind::Copies])
     }
     pub fn write_storage(&mut self, pass: PassId, blob: Blob) -> Blob {
-        self.write_blob(pass, blob, Access::STORAGE_WRITE, Kind::Compute)
+        let kinds = [Kind::Compute, Kind::External];
+        self.write_blob(pass, blob, Access::STORAGE_WRITE, &kinds)
     }
-    fn write_blob(&mut self, pass: PassId, blob: Blob, access: Access, kind: Kind) -> Blob {
-        if !self.check(pass, blob.resource, Parts::ONE, &[kind]) {
+    /// The calls of the pass do with the buffer what they like. They find it in
+    /// `Access::EXTERNAL` and leave it there.
+    pub fn hand_over_buffer(&mut self, pass: PassId, blob: Blob) -> Blob {
+        self.write_blob(pass, blob, Access::EXTERNAL, &[Kind::External])
+    }
+    /// The same for every part of an image. `uses` is what these calls need it
+    /// made for, if the plan makes it.
+    pub fn hand_over(
+        &mut self,
+        pass: PassId,
+        image: Image,
+        uses: TextureUse,
+        keeps: bool,
+    ) -> Image {
+        let (parts, resource) = (self.whole(image), image.resource);
+        if !self.check(pass, resource, parts, &[Kind::External]) {
+            return image;
+        }
+        self.resources[resource as usize].handed |= uses;
+        let access = Access::EXTERNAL;
+        let version = self.write(pass, resource, image.version, parts, access, keeps);
+        Image { version, ..image }
+    }
+    fn write_blob(&mut self, pass: PassId, blob: Blob, access: Access, kinds: &[Kind]) -> Blob {
+        if !self.check(pass, blob.resource, Parts::ONE, kinds) {
             return blob;
         }
         let version = self.write(pass, blob.resource, blob.version, Parts::ONE, access, true);

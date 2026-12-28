@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
-use taktvale_gpu::{Class, Dimension, Sample, Stages};
+use taktvale_gpu::{Class, Dimension, Sample, ShaderFeatures, Stages};
 use windows::{
     Win32::{
         Graphics::{
@@ -36,6 +36,7 @@ pub struct Source<'a> {
     pub file: &'a Path,
     pub entry: &'a str,
     pub stage: Stages,
+    pub needs: ShaderFeatures,
     pub defines: &'a [(&'a str, String)],
     pub folders: &'a [&'a Path],
 }
@@ -59,6 +60,54 @@ fn name(s: PCSTR) -> String {
     // as the reflection, which every caller holds.
     unsafe { s.to_string() }.unwrap_or_default()
 }
+
+fn common(file: &Path, entry: &str, target: &str) -> Vec<Vec<u16>> {
+    let flags = [
+        "-E", entry, "-T", target, "-HV", "2021", "-WX", "-Ges", "-O3",
+    ];
+    let mut args = vec![wide(file)];
+    args.extend(flags.map(wide));
+    args
+}
+fn signed(code: &[u8]) -> Result<()> {
+    if code.get(4..20).is_none_or(|sign| sign == [0; 16]) {
+        return Err("the compiler did not sign the code".into());
+    }
+    Ok(())
+}
+
+/// By the bit in `GetRequiresFlags`.
+const REQUIRES: [&str; 29] = [
+    "doubles",
+    "early depth and stencil",
+    "UAVs at every stage",
+    "64 UAVs",
+    "minimum precision",
+    "double extensions of 11.1",
+    "shader extensions of 11.1",
+    "comparison filtering of level 9",
+    "tiled resources",
+    "a stencil reference",
+    "inner coverage",
+    "typed UAV loads of additional formats",
+    "rasterizer ordered views",
+    "viewport and array index from any shader",
+    "wave operations",
+    "64 bit integers",
+    "a view id",
+    "barycentrics",
+    "native 16 bit operations",
+    "a shading rate",
+    "ray tracing tier 1.1",
+    "sampler feedback",
+    "64 bit atomics on typed resources",
+    "64 bit atomics on shared memory",
+    "derivatives in mesh shaders",
+    "indexing the resource heap",
+    "indexing the sampler heap",
+    "wave matrices",
+    "64 bit atomics on heap resources",
+];
 
 impl Compiler {
     pub fn beside(dxc: &Path) -> Result<Self> {
@@ -100,27 +149,17 @@ impl Compiler {
     }
 
     pub fn compile(&self, source: &Source, form: Form) -> Result<Compiled> {
-        let bytes =
-            std::fs::read(source.file).map_err(|e| format!("{}: {e}", source.file.display()))?;
-        let profile = match source.stage {
-            Stages::VERTEX => "vs_6_0",
-            Stages::FRAGMENT => "ps_6_0",
-            Stages::COMPUTE => "cs_6_0",
+        let short = source.needs.contains(ShaderFeatures::SHORT);
+        let stage = match source.stage {
+            Stages::VERTEX => "vs",
+            Stages::FRAGMENT => "ps",
+            Stages::COMPUTE => "cs",
             other => return Err(format!("{other:?} is no single stage")),
         };
-        let mut args = vec![wide(source.file)];
-        for a in [
-            "-E",
-            source.entry,
-            "-T",
-            profile,
-            "-HV",
-            "2021",
-            "-WX",
-            "-Ges",
-            "-O3",
-        ] {
-            args.push(wide(a))
+        let target = format!("{stage}_6_{}", if short { 2 } else { 0 });
+        let mut args = common(source.file, source.entry, &target);
+        if short {
+            args.push(wide("-enable-16bit-types"))
         }
         if form == Form::Spirv {
             let flags = [
@@ -150,6 +189,45 @@ impl Compiler {
         for folder in source.folders {
             args.extend([wide("-I"), wide(folder)])
         }
+        let (code, found) = self.run(source.file, &args)?;
+        let interface = if form == Form::Spirv {
+            self.validate(&code)?;
+            spirv::read(&code, source.stage)?
+        } else {
+            signed(&code)?;
+            let found = found.ok_or("no reflection came out")?;
+            self.reflect(&found, source.stage)?
+        };
+        declared(source.needs, interface.needs)?;
+        Ok(Compiled { code, interface })
+    }
+
+    /// Code for calls that one backend makes outside of the contract. `target`
+    /// is a profile of dxc such as `ms_6_5`, and `environment` what SPIR-V is
+    /// made for, such as `vulkan1.1`. Nothing compares it with the program.
+    pub fn plain(
+        &self,
+        file: &Path,
+        entry: &str,
+        target: &str,
+        form: Form,
+        environment: &str,
+    ) -> Result<Vec<u8>> {
+        let mut args = common(file, entry, target);
+        if form == Form::Spirv {
+            let made_for = format!("-fspv-target-env={environment}");
+            let flags = ["-spirv", &made_for, "-fspv-entrypoint-name=main"];
+            args.extend(flags.map(wide))
+        }
+        let (code, _) = self.run(file, &args)?;
+        if form == Form::Dxil {
+            signed(&code)?
+        }
+        Ok(code)
+    }
+
+    fn run(&self, file: &Path, args: &[Vec<u16>]) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
+        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let args: Vec<PCWSTR> = args.iter().map(|a| PCWSTR(a.as_ptr())).collect();
         let input = DxcBuffer {
             Ptr: bytes.as_ptr().cast(),
@@ -178,17 +256,7 @@ impl Compiler {
                     .to_owned());
             }
             let code = output(DXC_OUT_OBJECT).ok_or("no code came out")?;
-            if form == Form::Spirv {
-                self.validate(&code)?;
-                let interface = spirv::read(&code, source.stage)?;
-                return Ok(Compiled { code, interface });
-            }
-            if code.get(4..20).is_none_or(|sign| sign == [0; 16]) {
-                return Err("the compiler did not sign the code".into());
-            }
-            let found = output(DXC_OUT_REFLECTION).ok_or("no reflection came out")?;
-            let interface = self.reflect(&found, source.stage)?;
-            Ok(Compiled { code, interface })
+            Ok((code, output(DXC_OUT_REFLECTION)))
         }
     }
 
@@ -259,10 +327,25 @@ impl Compiler {
                 r.GetThreadGroupSize(Some(x), Some(y), Some(z));
                 out.group_size = size
             }
+            let typed = D3D_SHADER_REQUIRES_TYPED_UAV_LOAD_ADDITIONAL_FORMATS as u64;
             let flags = r.GetRequiresFlags();
-            if flags != 0 {
+            out.reads_written = flags & typed != 0;
+            let own = [
+                (D3D_SHADER_REQUIRES_WAVE_OPS, ShaderFeatures::SUBGROUPS),
+                (D3D_SHADER_REQUIRES_NATIVE_16BIT_OPS, ShaderFeatures::SHORT),
+                (D3D_SHADER_REQUIRES_INT64_OPS, ShaderFeatures::LONG),
+            ];
+            let mut rest = flags & !typed;
+            for (bit, feature) in own {
+                if flags & bit as u64 != 0 {
+                    out.needs |= feature;
+                    rest &= !(bit as u64)
+                }
+            }
+            for bit in (0..64).filter(|b| rest >> b & 1 == 1) {
+                let name = REQUIRES.get(bit).map(|r| r.to_string());
                 out.requires
-                    .push(format!("the optional features {flags:#x}"))
+                    .push(name.unwrap_or_else(|| format!("the optional feature {bit}")))
             }
         }
         Ok(out)
@@ -281,7 +364,9 @@ unsafe fn resource(r: &ID3D12ShaderReflection, b: &D3D12_SHADER_INPUT_BIND_DESC)
         _ => None,
     };
     let sample = match b.ReturnType {
-        D3D_RETURN_TYPE_FLOAT => Some(Sample::Float),
+        D3D_RETURN_TYPE_FLOAT | D3D_RETURN_TYPE_UNORM | D3D_RETURN_TYPE_SNORM => {
+            Some(Sample::Float)
+        }
         D3D_RETURN_TYPE_UINT => Some(Sample::Uint),
         D3D_RETURN_TYPE_SINT => Some(Sample::Sint),
         _ => None,
@@ -328,6 +413,12 @@ unsafe fn resource(r: &ID3D12ShaderReflection, b: &D3D12_SHADER_INPUT_BIND_DESC)
             stride: b.NumSamples,
         },
         D3D_SIT_TEXTURE => What::Sampled { dimension, sample },
+        D3D_SIT_UAV_RWTYPED => What::TextureWrite {
+            dimension,
+            sample,
+            format: None,
+            read: false,
+        },
         D3D_SIT_SAMPLER => What::Sampler {
             compare: b.uFlags & D3D_SIF_COMPARISON_SAMPLER.0 as u32 != 0,
         },
@@ -341,4 +432,15 @@ unsafe fn resource(r: &ID3D12ShaderReflection, b: &D3D12_SHADER_INPUT_BIND_DESC)
         what,
         fields,
     })
+}
+
+fn declared(says: ShaderFeatures, needs: ShaderFeatures) -> Result<()> {
+    let (more, less) = (needs.without(says), says.without(needs));
+    if !more.is_empty() {
+        return Err(format!("it needs {more:?} and does not declare it"));
+    }
+    if !less.is_empty() {
+        return Err(format!("it declares {less:?} and does not need it"));
+    }
+    Ok(())
 }

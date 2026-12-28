@@ -11,6 +11,7 @@ pub enum Work {
     Copies,
     Raster,
     Compute,
+    Native,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -116,7 +117,7 @@ impl Drop for Checker<'_> {
     }
 }
 
-const TEXTURE_USES: [(Access, TextureUse); 10] = [
+const TEXTURE_USES: [(Access, TextureUse); 11] = [
     (Access::SAMPLED_VERTEX, TextureUse::SAMPLED),
     (Access::SAMPLED_FRAGMENT, TextureUse::SAMPLED),
     (Access::SAMPLED_COMPUTE, TextureUse::SAMPLED),
@@ -127,6 +128,7 @@ const TEXTURE_USES: [(Access, TextureUse); 10] = [
     (Access::DEPTH_READ, TextureUse::DEPTH),
     (Access::COPY_SOURCE, TextureUse::COPY_SOURCE),
     (Access::COPY_TARGET, TextureUse::COPY_TARGET),
+    (Access::STORAGE_WRITE, TextureUse::STORAGE_WRITE),
 ];
 const BUFFER_USES: [(Access, BufferUse); 10] = [
     (Access::CONSTANT, BufferUse::CONSTANT),
@@ -159,14 +161,14 @@ fn check_access(
     Ok(())
 }
 pub(crate) fn check_texture_uses(name: &str, access: Access, given: TextureUse) -> Result<()> {
-    let known = TEXTURE_USES.iter().fold(Access::NONE, |a, u| a | u.0);
+    let known = TEXTURE_USES.iter().fold(Access::EXTERNAL, |a, u| a | u.0);
     let fits = TEXTURE_USES
         .iter()
         .all(|u| !access.contains(u.0) || given.contains(u.1));
     check_access(name, access, true, known, fits)
 }
 pub(crate) fn check_buffer_uses(name: &str, access: Access, given: BufferUse) -> Result<()> {
-    let known = BUFFER_USES.iter().fold(Access::NONE, |a, u| a | u.0);
+    let known = BUFFER_USES.iter().fold(Access::EXTERNAL, |a, u| a | u.0);
     let fits = BUFFER_USES
         .iter()
         .all(|u| !access.contains(u.0) || given.contains(u.1));
@@ -263,6 +265,19 @@ impl<'a> Checker<'a> {
             Op::Raster(desc) => {
                 self.open(desc.name.clone(), Work::Raster, desc.timer)?;
                 self.open_raster(&desc)
+            }
+            Op::Native { name, timer } => {
+                self.open(name, Work::Native, timer)?;
+                self.touch();
+                self.close();
+                Ok(())
+            }
+            Op::NativeDraws => {
+                let active = self.active();
+                active.pipeline = None;
+                (active.groups, active.data) = ([None; GROUPS], None);
+                (active.vertices, active.indices) = (vec![], None);
+                Ok(())
             }
             Op::End => {
                 self.close();
@@ -530,6 +545,28 @@ impl<'a> Checker<'a> {
             }
         }
         self.frame.passes.push(active.pass)
+    }
+    /// Nobody knows what native calls wrote. What they may have written holds
+    /// something afterwards, and what was handed to them waits for a barrier.
+    fn touch(&mut self) {
+        let states = &mut self.device.states;
+        let note = |p: &mut Part| {
+            let handed = p.access == Access::EXTERNAL;
+            let open = handed || p.access == Access::STORAGE_WRITE;
+            p.defined |= open;
+            p.written |= handed;
+            open
+        };
+        for (buffer, part) in &mut states.buffers {
+            if note(part)
+                && let Some(words) = states.indirect.get_mut(buffer)
+            {
+                *words = None
+            }
+        }
+        for part in states.textures.values_mut().flatten() {
+            note(part);
+        }
     }
     fn wrote(&mut self, what: Wrote) {
         if let Wrote::Buffer(b) = what {
@@ -941,8 +978,13 @@ impl<'a> Checker<'a> {
             for (slot, resource) in &group.bound {
                 self.check_resource(active, slot, resource)
                     .map_err(|e| e.at(&group.name))?;
-                if let Resource::StorageWrite(r) = resource {
-                    wrote.push(r.buffer)
+                match resource {
+                    Resource::StorageWrite(r) => wrote.push(Wrote::Buffer(r.buffer)),
+                    Resource::TextureWrite(v) => {
+                        let parts = device.textures.get(v.texture)?.parts(v.mips, v.layers);
+                        wrote.extend(parts.map(|p| Wrote::Texture(v.texture, p)))
+                    }
+                    _ => {}
                 }
             }
         }
@@ -953,11 +995,19 @@ impl<'a> Checker<'a> {
                 "it takes {bytes} bytes of per-draw data, got {given:?}"
             )));
         }
-        for buffer in wrote {
-            if let Some(words) = self.device.states.indirect.get_mut(&buffer) {
-                *words = None
+        for what in wrote {
+            let states = &mut self.device.states;
+            match what {
+                Wrote::Buffer(buffer) => {
+                    if let Some(words) = states.indirect.get_mut(&buffer) {
+                        *words = None
+                    }
+                }
+                Wrote::Texture(texture, part) => {
+                    states.textures.get_mut(&texture).unwrap()[part].defined = true
+                }
             }
-            self.wrote(Wrote::Buffer(buffer))
+            self.wrote(what)
         }
         Ok(())
     }
@@ -970,6 +1020,14 @@ impl<'a> Checker<'a> {
                     )));
                 }
                 self.need(view.texture, 0, Access::PIXEL_INPUT, true)
+            }
+            (binding, Resource::TextureWrite(view)) => {
+                let content = matches!(binding, Binding::TextureWrite { read: true, .. });
+                let t = self.device.textures.get(view.texture)?;
+                for part in t.parts(view.mips, view.layers) {
+                    self.need(view.texture, part, Access::STORAGE_WRITE, content)?
+                }
+                Ok(())
             }
             (_, Resource::Texture(view)) => {
                 let t = self.device.textures.get(view.texture)?;

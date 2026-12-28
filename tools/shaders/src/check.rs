@@ -1,5 +1,6 @@
 use taktvale_gpu::{
-    Attribute, Binding, Class, Dimension, DrawData, GROUPS, Sample, Slot, Stages, VertexFormat,
+    Attribute, Binding, Class, Dimension, DrawData, Format, FormatClass, GROUPS, Sample,
+    ShaderFeatures, Slot, Stages, VertexFormat,
 };
 use taktvale_kit::layout::Layout;
 
@@ -33,6 +34,13 @@ pub enum What {
     Sampled {
         dimension: Option<Dimension>,
         sample: Option<Sample>,
+    },
+    /// Only SPIR-V knows the format, and whether the shader reads it.
+    TextureWrite {
+        dimension: Option<Dimension>,
+        sample: Option<Sample>,
+        format: Option<Format>,
+        read: bool,
     },
     Sampler {
         compare: bool,
@@ -75,6 +83,10 @@ pub struct Interface {
     pub passed: Vec<Passed>,
     pub targets: u32,
     pub group_size: [u32; 3],
+    /// DXIL reads a texture of another format than R32 through a binding that
+    /// writes, and does not say which.
+    pub reads_written: bool,
+    pub needs: ShaderFeatures,
     pub requires: Vec<String>,
 }
 
@@ -101,7 +113,7 @@ impl Found {
         Some(match self.what {
             What::Constant { .. } => Class::B,
             What::Storage { .. } | What::Sampled { .. } | What::PixelInput { .. } => Class::T,
-            What::StorageWrite { .. } => Class::U,
+            What::StorageWrite { .. } | What::TextureWrite { .. } => Class::U,
             What::Sampler { .. } => Class::S,
             What::Inline { .. } | What::Other => return None,
         })
@@ -136,6 +148,28 @@ impl Found {
                     sample: s,
                 },
             ) => (input as u32, Some(values(sample))) == (*i, *s),
+            (
+                Binding::TextureWrite {
+                    dimension,
+                    format,
+                    read,
+                },
+                What::TextureWrite {
+                    dimension: d,
+                    sample: s,
+                    format: f,
+                    read: r,
+                },
+            ) => {
+                let sample = match format.class() {
+                    FormatClass::Uint => Sample::Uint,
+                    FormatClass::Sint => Sample::Sint,
+                    _ => Sample::Float,
+                };
+                (Some(dimension), Some(sample)) == (*d, *s)
+                    && f.is_none_or(|f| f == format)
+                    && (read || !r)
+            }
             (Binding::Sampler(desc), What::Sampler { compare }) => {
                 desc.compare.is_some() == *compare
             }
@@ -266,6 +300,13 @@ impl Interface {
                 "threads {:?}, the program says {size:?}",
                 self.group_size
             ))
+        }
+        let read = |w: &&Wanted| {
+            matches!(w.slot.binding, Binding::TextureWrite { read: true, .. })
+                && w.slot.stages.contains(expected.stage)
+        };
+        if self.reads_written && !expected.slots.iter().any(|w| read(&w)) {
+            wrong.push("it reads a texture that the program only lets it write".into())
         }
         wrong.extend(self.requires.iter().map(|r| format!("it needs {r}")));
         wrong

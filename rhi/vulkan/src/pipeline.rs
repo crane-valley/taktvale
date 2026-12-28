@@ -22,6 +22,7 @@ pub fn kind(binding: &Binding) -> vk::DescriptorType {
     match binding {
         Binding::Constant { .. } => T::UNIFORM_BUFFER,
         Binding::Storage { .. } | Binding::StorageWrite { .. } => T::STORAGE_BUFFER,
+        Binding::TextureWrite { .. } => T::STORAGE_IMAGE,
         Binding::Sampled { .. } => T::SAMPLED_IMAGE,
         Binding::PixelInput { .. } => T::INPUT_ATTACHMENT,
         Binding::Sampler(_) => T::SAMPLER,

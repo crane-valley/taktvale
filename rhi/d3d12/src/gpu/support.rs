@@ -1,6 +1,8 @@
 use super::format::formats;
 use std::ffi::c_void;
-use taktvale_gpu::{Caps, Error, Format, FormatTable, FormatUse, Limits, Result, Support};
+use taktvale_gpu::{
+    Beyond, Caps, Error, Format, FormatTable, FormatUse, Limits, Result, ShaderFeatures, Support,
+};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::DXGI_FORMAT};
 
 pub const STREAMS: usize = D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT as usize;
@@ -45,20 +47,114 @@ pub fn tiers(device: &ID3D12Device) -> Result<Tiers> {
     })
 }
 
-fn uses(device: &ID3D12Device, format: DXGI_FORMAT) -> i32 {
+fn uses(device: &ID3D12Device, format: DXGI_FORMAT) -> (i32, i32) {
     let data = D3D12_FEATURE_DATA_FORMAT_SUPPORT {
         Format: format,
         ..Default::default()
     };
-    ask(device, D3D12_FEATURE_FORMAT_SUPPORT, data).map_or(0, |d| d.Support1.0)
+    ask(device, D3D12_FEATURE_FORMAT_SUPPORT, data).map_or((0, 0), |d| (d.Support1.0, d.Support2.0))
+}
+
+/// A runtime refuses the question for a model that is newer than itself.
+fn shader_model(device: &ID3D12Device) -> i32 {
+    let known = [
+        D3D_SHADER_MODEL_6_5,
+        D3D_SHADER_MODEL_6_4,
+        D3D_SHADER_MODEL_6_3,
+        D3D_SHADER_MODEL_6_2,
+        D3D_SHADER_MODEL_6_1,
+        D3D_SHADER_MODEL_6_0,
+    ];
+    let answer = known.into_iter().find_map(|model| {
+        let data = D3D12_FEATURE_DATA_SHADER_MODEL {
+            HighestShaderModel: model,
+        };
+        ask(device, D3D12_FEATURE_SHADER_MODEL, data).ok()
+    });
+    answer.map_or(0, |a| a.HighestShaderModel.0)
+}
+
+fn shaders(device: &ID3D12Device, model: i32) -> (ShaderFeatures, [u32; 2]) {
+    let one = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+    let one = ask(device, D3D12_FEATURE_D3D12_OPTIONS1, one).unwrap_or_default();
+    let four = D3D12_FEATURE_DATA_D3D12_OPTIONS4::default();
+    let four = ask(device, D3D12_FEATURE_D3D12_OPTIONS4, four).unwrap_or_default();
+    let (mut out, mut size) = (ShaderFeatures::NONE, [0; 2]);
+    if one.WaveOps.as_bool() {
+        out |= ShaderFeatures::SUBGROUPS;
+        size = [
+            one.WaveLaneCountMin,
+            one.WaveLaneCountMax.max(one.WaveLaneCountMin),
+        ]
+    }
+    if four.Native16BitShaderOpsSupported.as_bool() && model >= D3D_SHADER_MODEL_6_2.0 {
+        out |= ShaderFeatures::SHORT
+    }
+    if one.Int64ShaderOps.as_bool() {
+        out |= ShaderFeatures::LONG
+    }
+    (out, size)
+}
+
+fn beyond(device: &ID3D12Device, model: i32) -> Beyond {
+    let zero = D3D12_FEATURE_DATA_D3D12_OPTIONS::default();
+    let zero = ask(device, D3D12_FEATURE_D3D12_OPTIONS, zero).unwrap_or_default();
+    let five = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+    let five = ask(device, D3D12_FEATURE_D3D12_OPTIONS5, five).unwrap_or_default();
+    let six = D3D12_FEATURE_DATA_D3D12_OPTIONS6::default();
+    let six = ask(device, D3D12_FEATURE_D3D12_OPTIONS6, six).unwrap_or_default();
+    let seven = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
+    let seven = ask(device, D3D12_FEATURE_D3D12_OPTIONS7, seven).unwrap_or_default();
+    let (rays, rate) = (five.RaytracingTier.0, six.VariableShadingRateTier.0);
+    let all = [
+        (
+            Beyond::MESH_SHADING,
+            seven.MeshShaderTier.0 >= D3D12_MESH_SHADER_TIER_1.0,
+            D3D_SHADER_MODEL_6_5,
+        ),
+        (
+            Beyond::RAY_QUERY,
+            rays >= D3D12_RAYTRACING_TIER_1_1.0,
+            D3D_SHADER_MODEL_6_5,
+        ),
+        (
+            Beyond::RAY_PIPELINES,
+            rays >= D3D12_RAYTRACING_TIER_1_0.0,
+            D3D_SHADER_MODEL_6_3,
+        ),
+        (
+            Beyond::SHADING_RATE_DRAW,
+            rate >= D3D12_VARIABLE_SHADING_RATE_TIER_1.0,
+            D3D_SHADER_MODEL_6_0,
+        ),
+        (
+            Beyond::SHADING_RATE_IMAGE,
+            rate >= D3D12_VARIABLE_SHADING_RATE_TIER_2.0,
+            D3D_SHADER_MODEL_6_0,
+        ),
+        (
+            Beyond::UNBOUNDED_TEXTURES,
+            zero.ResourceBindingTier.0 >= D3D12_RESOURCE_BINDING_TIER_2.0,
+            D3D_SHADER_MODEL_6_0,
+        ),
+    ];
+    let there = all.into_iter().filter(|a| a.1 && model >= a.2.0);
+    there.fold(Beyond::NONE, |b, a| b | a.0)
 }
 
 pub fn support(device: &ID3D12Device, memory: u64) -> Result<Support> {
     let mut table = FormatTable::empty();
     for &format in Format::ALL {
         let Some(f) = formats(format) else { continue };
-        let (read, drawn) = (uses(device, f.sampled), uses(device, f.target));
+        let ((read, _), (drawn, typed)) = (uses(device, f.sampled), uses(device, f.target));
         let depth = format.is_depth();
+        let views = drawn & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW.0 != 0;
+        if views && format.is_storable() && typed & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE.0 != 0 {
+            table = table.set(&[format], FormatUse::STORAGE);
+            if typed & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD.0 != 0 {
+                table = table.set(&[format], FormatUse::STORAGE_READ)
+            }
+        }
         for (bits, bit, uses) in [
             (read, D3D12_FORMAT_SUPPORT1_SHADER_LOAD, FormatUse::SAMPLED),
             (read, D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE, FormatUse::LINEAR),
@@ -94,13 +190,11 @@ pub fn support(device: &ID3D12Device, memory: u64) -> Result<Support> {
             sample_counts += count
         }
     }
-    let model = D3D12_FEATURE_DATA_SHADER_MODEL {
-        HighestShaderModel: D3D_SHADER_MODEL_6_0,
-    };
-    let model = ask(device, D3D12_FEATURE_SHADER_MODEL, model)?.HighestShaderModel;
-    if model.0 < D3D_SHADER_MODEL_6_0.0 {
+    let model = shader_model(device);
+    if model < D3D_SHADER_MODEL_6_0.0 {
         return Err(Error::unsupported("shader model 6.0"));
     }
+    let (shaders, subgroup_size) = shaders(device, model);
     let support = Support {
         limits: Limits {
             texture_side: D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION,
@@ -118,6 +212,7 @@ pub fn support(device: &ID3D12Device, memory: u64) -> Result<Support> {
             stage_samplers: 16,
             stage_constants: 14,
             stage_storage: 64,
+            stage_storage_textures: 64,
             stage_sampled: 128,
             stage_pixel_inputs: 8,
             stage_resources: 200,
@@ -139,7 +234,10 @@ pub fn support(device: &ID3D12Device, memory: u64) -> Result<Support> {
             tile_memory: false,
             sampled_depth_attachment: true,
             indirect_first_instance: true,
+            shaders,
+            subgroup_size,
         },
+        beyond: beyond(device, model),
         formats: table,
     };
     support.check()?;

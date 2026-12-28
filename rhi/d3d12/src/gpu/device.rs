@@ -744,6 +744,9 @@ impl Device for Direct3d12 {
         Ok(self.signatures.insert(root))
     }
     fn create_pipelines(&mut self, descs: &[PipelineDesc]) -> Result<Vec<Pipeline>> {
+        for desc in descs {
+            desc.check_shaders(&self.core.support)?
+        }
         if self.sealed {
             for d in descs {
                 late_pipeline(d.name, &mut self.created)?
@@ -793,6 +796,9 @@ impl Device for Direct3d12 {
         &mut self,
         descs: &[ComputePipelineDesc],
     ) -> Result<Vec<ComputePipeline>> {
+        for desc in descs {
+            desc.check_shaders(&self.core.support)?
+        }
         let mut out = vec![];
         for d in descs {
             if self.sealed {
@@ -1041,6 +1047,19 @@ impl Direct3d12 {
                     )
                 }
             }
+            (Binding::TextureWrite { .. }, Resource::TextureWrite(v)) => {
+                let t = self.textures.get(v.texture)?;
+                let desc = written_view(&v, t.formats);
+                // SAFETY: As above.
+                unsafe {
+                    device.CreateUnorderedAccessView(
+                        &t.resource.0,
+                        None::<&ID3D12Resource>,
+                        Some(&desc),
+                        to,
+                    )
+                }
+            }
             (Binding::Sampled { .. } | Binding::PixelInput { .. }, Resource::Texture(v)) => {
                 let t = self.textures.get(v.texture)?;
                 let desc = texture_view(&v, t.formats);
@@ -1059,12 +1078,54 @@ impl Direct3d12 {
     }
 }
 
+fn written_view(v: &TextureView, formats: Formats) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
+    use D3D12_UNORDERED_ACCESS_VIEW_DESC_0 as View;
+    let (mip, (layer, layers)) = (v.mips.0, v.layers);
+    let (dimension, view) = match v.dimension {
+        Dimension::D3 => (
+            D3D12_UAV_DIMENSION_TEXTURE3D,
+            View {
+                Texture3D: D3D12_TEX3D_UAV {
+                    MipSlice: mip,
+                    FirstWSlice: 0,
+                    WSize: u32::MAX,
+                },
+            },
+        ),
+        Dimension::D2 => (
+            D3D12_UAV_DIMENSION_TEXTURE2D,
+            View {
+                Texture2D: D3D12_TEX2D_UAV {
+                    MipSlice: mip,
+                    PlaneSlice: 0,
+                },
+            },
+        ),
+        _ => (
+            D3D12_UAV_DIMENSION_TEXTURE2DARRAY,
+            View {
+                Texture2DArray: D3D12_TEX2D_ARRAY_UAV {
+                    MipSlice: mip,
+                    FirstArraySlice: layer,
+                    ArraySize: layers,
+                    PlaneSlice: 0,
+                },
+            },
+        ),
+    };
+    D3D12_UNORDERED_ACCESS_VIEW_DESC {
+        Format: formats.target,
+        ViewDimension: dimension,
+        Anonymous: view,
+    }
+}
+
 fn texture_view(v: &TextureView, formats: Formats) -> D3D12_SHADER_RESOURCE_VIEW_DESC {
     use D3D12_SHADER_RESOURCE_VIEW_DESC_0 as View;
     let (first, mips) = v.mips;
     let (layer, layers) = v.layers;
     let (dimension, view) = match v.dimension {
-        Dimension::D2 if layer == 0 => (
+        Dimension::D2 => (
             D3D12_SRV_DIMENSION_TEXTURE2D,
             View {
                 Texture2D: D3D12_TEX2D_SRV {
@@ -1074,7 +1135,7 @@ fn texture_view(v: &TextureView, formats: Formats) -> D3D12_SHADER_RESOURCE_VIEW
                 },
             },
         ),
-        Dimension::D2 | Dimension::D2Array => (
+        Dimension::D2Array => (
             D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
             View {
                 Texture2DArray: D3D12_TEX2D_ARRAY_SRV {

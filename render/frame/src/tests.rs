@@ -4,7 +4,7 @@ use crate::{
 };
 use std::{sync::Barrier as Meet, thread};
 use taktvale_gpu::*;
-use taktvale_gpu_null::{Config, NullCommands, NullDevice, Work};
+use taktvale_gpu_null::{Config, NullCommands, NullDevice, NullRecording, Work};
 
 const HDR: TextureInfo = TextureInfo::new(Format::Rgba16Float, [64, 32]);
 const SOFT: TextureInfo = TextureInfo { samples: 4, ..HDR };
@@ -113,6 +113,7 @@ impl Player {
             let shader = Shader {
                 name: "test",
                 code: &[],
+                needs: ShaderFeatures::NONE,
             };
             let depth = out.depth.map(|_| DepthState {
                 compare: Compare::Always,
@@ -919,6 +920,7 @@ fn what_compute_writes_reaches_the_draw() {
     let shader = Shader {
         name: "test",
         code: &[],
+        needs: ShaderFeatures::NONE,
     };
     let desc = ComputePipelineDesc {
         name: "pose",
@@ -1193,4 +1195,217 @@ fn whatever_the_graph_accepts_the_device_accepts() {
         played > 1000 && turned_down > 200,
         "{played} played, {turned_down} turned down"
     );
+}
+
+#[test]
+fn a_pass_reads_some_mips_and_writes_another() {
+    let mut d = device(true);
+    let mut ledger = Ledger::default();
+    let uses = TextureUse::STORAGE_WRITE | TextureUse::SAMPLED;
+    let desc = TextureDesc {
+        mips: 3,
+        ..TextureDesc::flat("chain", HDR.format, HDR.size, uses)
+    };
+    let texture = d.create_texture(&desc).unwrap();
+    ledger.add_texture(texture, &desc);
+    let kept = |g: &mut Graph| g.kept(texture, &desc, None);
+    let step = Stages::COMPUTE;
+
+    let mut g = Graph::new();
+    let mut chain = kept(&mut g);
+    for mip in 0..3 {
+        let pass = g.compute("mips", "coarser");
+        if mip > 0 {
+            g.sample_mips(pass, chain, step, (mip - 1, 1))
+        }
+        chain = g.write_texture(pass, chain, mip, (0, 1), false)
+    }
+    let own = g.transient("own", HDR);
+    let pass = g.compute("s", "fill");
+    let own = g.write_texture(pass, own, 0, (0, 1), false);
+    let pass = g.compute("s", "add");
+    let own = g.write_texture(pass, own, 0, (0, 1), true);
+    let (last, end) = (g.raster("s", "last"), g.transient("end", HDR));
+    g.color(last, end, BLACK);
+    g.sample(last, chain, Stages::FRAGMENT);
+    g.sample(last, own, Stages::FRAGMENT);
+    let mut plan = Plan::compile(g, &mut d).unwrap();
+
+    let sampled = Binding::Sampled {
+        dimension: Dimension::D2,
+        sample: Sample::Float,
+    };
+    let written = Binding::TextureWrite {
+        dimension: Dimension::D2,
+        format: HDR.format,
+        read: false,
+    };
+    let slots = [Slot::new(0, step, written), Slot::new(0, step, sampled)];
+    let one = |texture, mip| TextureView {
+        mips: (mip, 1),
+        ..TextureView::plain(texture)
+    };
+    let own = plan.texture(own, 0).unwrap();
+    let mut made = vec![];
+    for (texture, mip) in [(texture, 0), (texture, 1), (texture, 2), (own, 0), (own, 0)] {
+        let slots = &slots[..1 + usize::from(mip > 0)];
+        let name = "chain";
+        let layout = d
+            .create_group_layout(&GroupLayoutDesc { name, slots })
+            .unwrap();
+        let signature = d
+            .create_signature(&SignatureDesc {
+                name,
+                groups: [Some(layout), None, None],
+                data: DrawData::None,
+            })
+            .unwrap();
+        let desc = ComputePipelineDesc {
+            name,
+            signature,
+            shader: Shader {
+                name,
+                code: &[],
+                needs: ShaderFeatures::NONE,
+            },
+            group_size: [8, 8, 1],
+        };
+        let pipeline = d.create_compute_pipelines(&[desc]).unwrap()[0];
+        let mut bound = vec![Bound {
+            register: 0,
+            resource: Resource::TextureWrite(one(texture, mip)),
+        }];
+        if mip > 0 {
+            bound.push(Bound {
+                register: 0,
+                resource: Resource::Texture(one(texture, mip - 1)),
+            })
+        }
+        let bound = &bound[..];
+        let group = d
+            .create_group(&GroupDesc {
+                name,
+                layout,
+                bound,
+            })
+            .unwrap();
+        made.push((pipeline, group))
+    }
+    for _ in 0..2 {
+        let frame = plan.frame();
+        let run = plan.start(&mut ledger, d.record().unwrap(), frame).unwrap();
+        let part = run.parts(&[]).unwrap().pop().unwrap();
+        let done = part.record(|pass, scope| {
+            if let Scope::Compute(c) = scope {
+                let (pipeline, group) = made[pass.0 as usize];
+                c.pipeline(pipeline);
+                c.group(0, group);
+                c.dispatch([8, 8, 1])
+            }
+            Ok(())
+        });
+        run.submit([done.unwrap()]).unwrap();
+        assert_eq!(d.take_frames().pop().unwrap().passes.len(), 6)
+    }
+
+    let mut g = Graph::new();
+    let (pass, chain) = (g.compute("s", "both"), kept(&mut g));
+    g.sample_mips(pass, chain, step, (0, 2));
+    g.write_texture(pass, chain, 1, (0, 1), false);
+    assert!(matches!(refused(g), Fault::PassConflict { .. }));
+    let mut g = Graph::new();
+    let (pass, chain) = (g.compute("s", "far"), kept(&mut g));
+    g.write_texture(pass, chain, 3, (0, 1), false);
+    assert!(matches!(refused(g), Fault::Misuse(_)));
+    let mut g = Graph::new();
+    let (pass, chain) = (g.raster("s", "drawn"), kept(&mut g));
+    g.write_texture(pass, chain, 1, (0, 1), false);
+    assert!(matches!(refused(g), Fault::Misuse(_)));
+    let mut g = Graph::new();
+    let (pass, x) = (g.compute("s", "first"), g.transient("x", HDR));
+    g.write_texture(pass, x, 0, (0, 1), true);
+    assert_eq!(refused(g), undefined("first", "x"));
+}
+
+struct Outside(u32);
+impl Native<NullDevice> for Outside {
+    fn record<'a: 'r, 'r>(&mut self, commands: &mut CommandsOf<'a, 'r, NullDevice>)
+    where
+        NullRecording<'a>: 'r,
+    {
+        commands.native("outside", None);
+        self.0 += 1
+    }
+}
+
+/// Knows no backend, like a renderer that is written for all of them.
+fn frame_of<D: Device>(
+    d: &mut D,
+    (plan, ledger): (&mut Plan, &mut Ledger),
+    hook: &mut impl Native<D>,
+) -> Result<Submitted> {
+    let frame = plan.frame();
+    let run = plan.start(ledger, d.record()?, frame)?;
+    let part = run.parts(&[])?.pop().unwrap();
+    let done = part.record(|_, scope| {
+        if let Scope::External(commands, _) = scope {
+            hook.record(commands)
+        }
+        Ok(())
+    })?;
+    run.submit([done])
+}
+
+#[test]
+fn a_pass_outside_of_the_contract_stands_between_others() {
+    let mut d = device(true);
+    let mut ledger = Ledger::default();
+    let buffer = d.create_buffer(&BufferDesc {
+        name: "words",
+        size: 64,
+        uses: BufferUse::STORAGE_WRITE | BufferUse::VERTEX,
+    });
+    let buffer = buffer.unwrap();
+    ledger.add_buffer(buffer);
+    let mut g = Graph::new();
+    let (first, out) = (g.raster("s", "first"), g.external("s", "outside"));
+    let (x, y) = (g.transient("x", HDR), g.transient("y", HDR));
+    let x = g.color(first, x, BLACK);
+    let words = g.buffer("words", buffer);
+    g.sample(out, x, Stages::COMPUTE);
+    let words = g.hand_over_buffer(out, words);
+    let y = g.hand_over(out, y, TextureUse::STORAGE_WRITE, false);
+    let again = g.external("s", "again");
+    let y = g.hand_over(again, y, TextureUse::NONE, true);
+    let (last, end) = (g.raster("s", "last"), g.transient("end", HDR));
+    g.color(last, end, BLACK);
+    g.sample(last, y, Stages::FRAGMENT);
+    g.read_buffer(last, words, Access::VERTEX);
+    let mut plan = Plan::compile(g, &mut d).unwrap();
+    let mut hook = Outside(0);
+    for _ in 0..2 {
+        frame_of(&mut d, (&mut plan, &mut ledger), &mut hook).unwrap();
+        let frame = d.take_frames().pop().unwrap();
+        let work: Vec<Work> = frame.passes.iter().map(|p| p.work).collect();
+        assert_eq!(
+            work,
+            [Work::Raster, Work::Native, Work::Native, Work::Raster]
+        )
+    }
+    assert_eq!(hook.0, 4);
+
+    let surface = d.create_surface(Format::Rgba8Unorm, HDR.size).unwrap();
+    let info = d.surface(surface).unwrap();
+    let mut g = Graph::new();
+    let (shown, out) = (g.surface("shown", surface, info), g.external("s", "out"));
+    g.hand_over(out, shown, TextureUse::NONE, false);
+    assert!(matches!(refused(g), Fault::Misuse(_)));
+    let mut g = Graph::new();
+    let (x, pass) = (g.transient("x", HDR), g.compute("s", "compute"));
+    g.hand_over(pass, x, TextureUse::NONE, false);
+    assert!(matches!(refused(g), Fault::Misuse(_)));
+    let mut g = Graph::new();
+    let (x, out) = (g.transient("x", HDR), g.external("s", "out"));
+    g.hand_over(out, x, TextureUse::NONE, true);
+    assert_eq!(refused(g), undefined("out", "x"));
 }

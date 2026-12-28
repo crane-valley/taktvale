@@ -129,10 +129,14 @@ Cost of the contract on Direct3D 12, against direct calls with 10000 draws:
   and index buffer 94 against 86, a call with one barrier 330 against 230.
 
 A review of what Direct3D 12 offers and the contract does not led to three
-additions, decided on 2026-12-28 and not built yet: compute shaders that write
-textures, the way below, and the lists of what a device can do. A compute queue,
-draw counts from a buffer, reads of single samples and stencil stay open until a
-renderer needs them.
+additions, built on both backends: compute shaders that write textures, the way
+below, and the lists of what a device can do. The shared test covers them, with a
+compute pass and a mesh shader that call each API directly. The contract got one
+access, one binding and one trait for it, and no type of an API. Thirteen formats
+can be written on the portable profile, and no shader feature is promised there.
+A compute queue, draw counts from a buffer, reads of single samples and stencil
+stay open until a renderer needs them. So do a swap chain made by somebody else
+and textures brought in from outside.
 
 Nothing ran on Metal, a phone or a GPU of another vendor. ARM64 code ran only
 under the translation of the emulator.
