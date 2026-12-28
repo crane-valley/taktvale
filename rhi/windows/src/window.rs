@@ -11,13 +11,14 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_shell::Event;
+use taktvale_shell::{Button, Event, Pointer};
 use windows::{
     Win32::{
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM},
         Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH},
         System::{
             LibraryLoader::GetModuleHandleW,
+            SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_XBUTTON1, MK_XBUTTON2},
             Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
         },
         UI::{
@@ -26,15 +27,22 @@ use windows::{
                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 GetThreadDpiAwarenessContext, SetProcessDpiAwarenessContext,
             },
+            Input::{
+                Ime::{HIMC, ImmAssociateContext},
+                KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_SPACE},
+            },
             WindowsAndMessaging::*,
         },
     },
     core::{PCWSTR, w},
 };
 
+mod key;
+
 const CLASS: PCWSTR = w!("taktvale");
 const STYLE: WINDOW_STYLE = WS_OVERLAPPEDWINDOW;
 const OVER: u32 = WM_APP;
+const BUTTONS: u32 = MK_LBUTTON.0 | MK_RBUTTON.0 | MK_MBUTTON.0 | MK_XBUTTON1.0 | MK_XBUTTON2.0;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -60,7 +68,7 @@ impl HasWindowHandle for Window<'_> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Wake<'w> {
     Event(Event<Window<'w>>),
     Ready,
@@ -90,6 +98,9 @@ impl Post {
         let mut queue = self.queue();
         match (queue.back_mut(), event) {
             (Some(Event::Resized(last)), Event::Resized(size)) => *last = size,
+            (Some(Event::Pointer(Pointer::Moved(last))), Event::Pointer(Pointer::Moved(at))) => {
+                *last = at
+            }
             _ => queue.push_back(event),
         }
         drop(queue);
@@ -172,17 +183,22 @@ pub fn run<T: Send>(
         } else {
             SW_SHOWNOACTIVATE
         };
-        let mut message = MSG::default();
-        // SAFETY: The window belongs to this thread. `OVER` ends the loop.
-        unsafe {
-            let _ = ShowWindow(hwnd(window.handle), show);
-            while GetMessageW(&mut message, None, 0, 0).0 > 0 {
-                let _ = TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-        }
+        // SAFETY: The window belongs to this thread.
+        let _ = unsafe { ShowWindow(hwnd(window.handle), show) };
+        pump();
         Ok(game.join().unwrap_or_else(|panic| resume_unwind(panic)))
     })
+}
+
+fn pump() {
+    let mut message = MSG::default();
+    // SAFETY: The message outlives every call. `OVER` ends the loop.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
 }
 
 struct Over(NonZeroIsize);
@@ -265,6 +281,7 @@ fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
             h,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         )?;
+        ImmAssociateContext(raw, HIMC::default());
         SetWindowLongPtrW(raw, GWLP_USERDATA, (&raw const *post) as isize);
         let handle = NonZeroIsize::new(raw.0 as isize).ok_or_else(io::Error::last_os_error)?;
         Ok(Window {
@@ -285,13 +302,49 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
                 post.send(event)
             }
         };
+        let press = |button, down| {
+            if down {
+                SetCapture(window);
+            } else if a.0 as u32 & BUTTONS == 0 {
+                let _ = ReleaseCapture();
+            }
+            send(Event::Pointer(Pointer::Button { button, down }))
+        };
+        let notches = (a.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32;
         match message {
             WM_SIZE => {
                 let size = [b.0 & 0xffff, b.0 >> 16 & 0xffff].map(|v| v as u32);
                 let gone = a.0 == SIZE_MINIMIZED as usize;
                 send(Event::Resized(if gone { [0; 2] } else { size }))
             }
-            WM_ACTIVATE => send(Event::Active(a.0 & 0xffff != WA_INACTIVE as usize)),
+            WM_ACTIVATE => {
+                send(Event::Active(a.0 & 0xffff != WA_INACTIVE as usize));
+                return DefWindowProcW(window, message, a, b);
+            }
+            WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP => {
+                if let Some(key) = key::at((b.0 >> 16 & 0x1ff) as u16) {
+                    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+                    let again = down && b.0 >> 30 & 1 != 0;
+                    send(Event::Key { key, down, again })
+                }
+                return DefWindowProcW(window, message, a, b);
+            }
+            WM_SYSCOMMAND if a.0 as u32 & 0xfff0 == SC_KEYMENU && b.0 != VK_SPACE.0 as isize => {}
+            WM_MOUSEMOVE => {
+                let at = [b.0, b.0 >> 16].map(|v| v as i16 as f32);
+                send(Event::Pointer(Pointer::Moved(at)))
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONUP => press(Button::Left, message == WM_LBUTTONDOWN),
+            WM_RBUTTONDOWN | WM_RBUTTONUP => press(Button::Right, message == WM_RBUTTONDOWN),
+            WM_MBUTTONDOWN | WM_MBUTTONUP => press(Button::Middle, message == WM_MBUTTONDOWN),
+            WM_XBUTTONDOWN | WM_XBUTTONUP => {
+                let first = (a.0 >> 16) as u16 == XBUTTON1;
+                let button = if first { Button::Back } else { Button::Forward };
+                press(button, message == WM_XBUTTONDOWN);
+                return LRESULT(1);
+            }
+            WM_MOUSEWHEEL => send(Event::Pointer(Pointer::Wheel([0.0, notches]))),
+            WM_MOUSEHWHEEL => send(Event::Pointer(Pointer::Wheel([notches, 0.0]))),
             WM_CLOSE => send(Event::Stop),
             WM_ENDSESSION if a.0 != 0 => send(Event::Stop),
             WM_DPICHANGED => {
@@ -313,7 +366,12 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use taktvale_shell::Shell as _;
+    use taktvale_shell::{Key, Shell as _};
+    use windows::Win32::UI::Input::{Ime::ImmGetContext, KeyboardAndMouse::*};
+
+    const ALT: isize = 1 << 29;
+    const AGAIN: isize = 1 << 30;
+    const UP: isize = 3 << 30;
 
     fn config() -> Config {
         Config {
@@ -330,6 +388,44 @@ mod tests {
         };
         // SAFETY: Only posts a message to the window of this test.
         unsafe { PostMessageW(hwnd(w.handle), message, WPARAM(a), LPARAM(b)) }.unwrap()
+    }
+    fn hidden(post: &Post) -> Over {
+        let over = Over(open(&config(), post).unwrap().handle);
+        let active = WPARAM(WA_ACTIVE as usize);
+        // SAFETY: The window belongs to this thread, which is not the one in front.
+        unsafe { SendMessageW(hwnd(over.0), WM_ACTIVATE, active, LPARAM(0)) };
+        post.queue().clear();
+        over
+    }
+    fn heard(messages: &[(u32, usize, isize)]) -> Vec<Event<Window<'static>>> {
+        let post = Post::new().unwrap();
+        let over = hidden(&post);
+        for &(message, a, b) in messages {
+            // SAFETY: Only posts a message to the window of this test.
+            unsafe { PostMessageW(hwnd(over.0), message, WPARAM(a), LPARAM(b)) }.unwrap()
+        }
+        drop(over);
+        pump();
+        input(&post)
+    }
+    fn input(post: &Post) -> Vec<Event<Window<'static>>> {
+        let mut all: Vec<_> = post.queue().drain(..).collect();
+        all.retain(|e| !matches!(e, Event::Active(_)));
+        all
+    }
+    fn press(key: Key) -> Event<Window<'static>> {
+        let (down, again) = (true, false);
+        Event::Key { key, down, again }
+    }
+    fn release(key: Key) -> Event<Window<'static>> {
+        let (down, again) = (false, false);
+        Event::Key { key, down, again }
+    }
+    fn button(button: Button, down: bool) -> Event<Window<'static>> {
+        Event::Pointer(Pointer::Button { button, down })
+    }
+    fn moved(at: [f32; 2]) -> Event<Window<'static>> {
+        Event::Pointer(Pointer::Moved(at))
     }
 
     #[test]
@@ -357,6 +453,7 @@ mod tests {
                     }
                     Event::Active(_) => "active",
                     Event::Gone => "gone",
+                    _ => "input",
                 })
             }
             assert_eq!(shell.next(Some(Duration::from_millis(1))), None);
@@ -382,6 +479,149 @@ mod tests {
             Event::Resized([9; 2]),
         ];
         assert_eq!(all, expected)
+    }
+
+    #[test]
+    fn only_the_last_place_waits_but_never_behind_another_event() {
+        let post = Post::new().unwrap();
+        let click = button(Button::Left, true);
+        let size = Event::Resized([3; 2]);
+        for event in [click, size] {
+            post.send(moved([1.0, 2.0]));
+            post.send(moved([3.0, 4.0]));
+            post.send(event);
+        }
+        post.send(moved([5.0, 6.0]));
+        let all: Vec<_> = post.queue().drain(..).collect();
+        let last = moved([3.0, 4.0]);
+        assert_eq!(all, [last, click, last, size, moved([5.0, 6.0])])
+    }
+
+    #[test]
+    fn a_key_is_a_place_and_not_a_letter() {
+        let keys = [
+            (VK_A, 0x10, Key::Q),
+            (VK_PROCESSKEY, 0x1e, Key::A),
+            (VK_SHIFT, 0x2a, Key::ShiftLeft),
+            (VK_SHIFT, 0x36, Key::ShiftRight),
+            (VK_SHIFT, 0x136, Key::ShiftRight),
+            (VK_CONTROL, 0x1d, Key::ControlLeft),
+            (VK_CONTROL, 0x11d, Key::ControlRight),
+            (VK_RETURN, 0x1c, Key::Enter),
+            (VK_RETURN, 0x11c, Key::NumpadEnter),
+            (VK_LEFT, 0x14b, Key::ArrowLeft),
+            (VK_LEFT, 0x4b, Key::Numpad4),
+            (VK_UP, 0x148, Key::ArrowUp),
+            (VK_UP, 0x48, Key::Numpad8),
+            (VK_RIGHT, 0x14d, Key::ArrowRight),
+            (VK_RIGHT, 0x4d, Key::Numpad6),
+            (VK_DOWN, 0x150, Key::ArrowDown),
+            (VK_DOWN, 0x50, Key::Numpad2),
+        ];
+        let down = keys.map(|(letter, code, _)| (WM_KEYDOWN, letter.0 as usize, code << 16));
+        assert_eq!(heard(&down), keys.map(|(.., key)| press(key)));
+        let nameless = [(VK_CAPITAL, 0x3a), (VK_NUMLOCK, 0x145), (VK_A, 0)];
+        let down = nameless.map(|(letter, code)| (WM_KEYDOWN, letter.0 as usize, code << 16));
+        assert_eq!(heard(&down), [])
+    }
+
+    #[test]
+    fn a_held_key_comes_again() {
+        let (letter, place) = (VK_W.0 as usize, 0x11 << 16);
+        let all = heard(&[
+            (WM_KEYDOWN, letter, place),
+            (WM_KEYDOWN, letter, place | AGAIN),
+            (WM_KEYUP, letter, place | UP),
+        ]);
+        let (key, down, again) = (Key::W, true, true);
+        let expected = [press(key), Event::Key { key, down, again }, release(key)];
+        assert_eq!(all, expected)
+    }
+
+    #[test]
+    fn f10_and_a_single_alt_open_no_menu_that_takes_the_next_key() {
+        let keys = [
+            (VK_F10, 0x44 << 16, Key::F10),
+            (VK_MENU, 0x38 << 16 | ALT, Key::AltLeft),
+            (VK_MENU, 0x138 << 16 | ALT, Key::AltRight),
+        ];
+        for (letter, place, key) in keys {
+            let all = heard(&[
+                (WM_SYSKEYDOWN, letter.0 as usize, place),
+                (WM_SYSKEYUP, letter.0 as usize, place | UP),
+                (WM_KEYDOWN, VK_A.0 as usize, 0x1e << 16),
+            ]);
+            assert_eq!(all, [press(key), release(key), press(Key::A)])
+        }
+    }
+
+    #[test]
+    fn alt_still_closes_the_window_and_opens_its_menu() {
+        let f4 = (WM_SYSKEYDOWN, VK_F4.0 as usize, 0x3e << 16 | ALT);
+        let post = Post::new().unwrap();
+        let over = hidden(&post);
+        // SAFETY: The window belongs to this thread.
+        unsafe { SendMessageW(hwnd(over.0), f4.0, WPARAM(f4.1), LPARAM(f4.2)) };
+        drop(over);
+        pump();
+        assert_eq!(input(&post), [press(Key::F4), Event::Stop]);
+
+        let space = (WM_SYSCHAR, VK_SPACE.0 as usize, 0x39 << 16 | ALT);
+        let menu_takes_it = (WM_MOUSEMOVE, 0, 0);
+        assert_eq!(heard(&[space, menu_takes_it]), [])
+    }
+
+    #[test]
+    fn a_drag_goes_on_outside_of_the_window_until_the_last_button_is_up() {
+        let post = Post::new().unwrap();
+        let over = hidden(&post);
+        let window = hwnd(over.0);
+        let holds = |message, buttons: u32, x: i16, y: i16| {
+            let at = (y as u16 as isize) << 16 | x as u16 as isize;
+            // SAFETY: The window belongs to this thread.
+            unsafe {
+                SendMessageW(window, message, WPARAM(buttons as usize), LPARAM(at));
+                GetCapture() == window
+            }
+        };
+        let (left, back) = (MK_LBUTTON.0, MK_XBUTTON1.0);
+        assert!(holds(WM_LBUTTONDOWN, left, 1, 2));
+        assert!(holds(WM_MOUSEMOVE, left, -5, 300));
+        assert!(holds(WM_XBUTTONDOWN, 1 << 16 | left | back, -5, 300));
+        assert!(holds(WM_LBUTTONUP, back, -5, 300));
+        assert!(!holds(WM_XBUTTONUP, 1 << 16, -5, 300));
+        let expected = [
+            button(Button::Left, true),
+            moved([-5.0, 300.0]),
+            button(Button::Back, true),
+            button(Button::Left, false),
+            button(Button::Back, false),
+        ];
+        assert_eq!(input(&post), expected)
+    }
+
+    #[test]
+    fn a_wheel_gives_parts_of_a_notch() {
+        let turn = |steps: i16| (steps as u16 as usize) << 16;
+        let screen = -7 << 16 | 9;
+        let all = heard(&[
+            (WM_MOUSEWHEEL, turn(60), screen),
+            (WM_MOUSEWHEEL, turn(60), screen),
+            (WM_MOUSEWHEEL, turn(-120), screen),
+            (WM_MOUSEHWHEEL, turn(30), screen),
+        ]);
+        let expected = [[0.0, 0.5], [0.0, 0.5], [0.0, -1.0], [0.25, 0.0]];
+        assert_eq!(all, expected.map(|by| Event::Pointer(Pointer::Wheel(by))))
+    }
+
+    #[test]
+    fn keys_go_to_the_active_window_and_not_to_an_ime() {
+        let post = Post::new().unwrap();
+        let over = hidden(&post);
+        // SAFETY: Both calls only ask about the window of this thread.
+        let (focus, ime) = unsafe { (GetFocus(), ImmGetContext(hwnd(over.0))) };
+        assert_eq!(focus, hwnd(over.0));
+        assert!(ime.is_invalid())
     }
 
     #[test]
