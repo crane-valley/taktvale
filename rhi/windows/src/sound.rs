@@ -3,7 +3,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel},
     },
     thread::{self, JoinHandle},
@@ -152,25 +152,33 @@ impl IXAudio2EngineCallback_Impl for Health {
     }
 }
 
-fn serve(rx: Receiver<Clip>, opened: &AtomicBool) -> Result<()> {
+#[derive(Default)]
+struct Progress {
+    opened: AtomicBool,
+    submitted: AtomicU64,
+}
+
+fn serve(rx: Receiver<Clip>, progress: &Progress) -> Result<()> {
     let health = Health::default();
     let callback = IXAudio2EngineCallback::new(&health);
     let bank = Bank::open()?;
     // SAFETY: The callback and its atomic flag outlive the bank, including
     // unwinding and engine shutdown. Only the worker unregisters this callback.
     unsafe { bank._engine.RegisterForCallbacks(&*callback)? };
-    opened.store(true, Ordering::Release);
+    progress.opened.store(true, Ordering::Release);
     let result = loop {
         if health.0.load(Ordering::Acquire) {
             break Ok(());
         }
         match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(clip) if !clip.fresh(Instant::now()) => continue,
-            Ok(clip) => {
-                if let Err(error) = bank.play(clip) {
-                    break Err(error);
+            Ok(clip) => match bank.play(clip) {
+                Ok(true) => {
+                    progress.submitted.fetch_add(1, Ordering::Relaxed);
                 }
-            }
+                Ok(false) => {}
+                Err(error) => break Err(error),
+            },
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break Ok(()),
         }
@@ -184,14 +192,14 @@ fn serve(rx: Receiver<Clip>, opened: &AtomicBool) -> Result<()> {
 pub struct Output {
     tx: Option<SyncSender<Clip>>,
     worker: Option<JoinHandle<()>>,
-    opened: Arc<AtomicBool>,
+    progress: Arc<Progress>,
 }
 
 impl Output {
     pub fn start() -> std::io::Result<Self> {
         let (tx, rx) = sync_channel(VOICES);
-        let opened = Arc::new(AtomicBool::new(false));
-        let signal = opened.clone();
+        let progress = Arc::new(Progress::default());
+        let signal = progress.clone();
         let worker = thread::Builder::new()
             .name("effects".into())
             .spawn(move || {
@@ -200,13 +208,19 @@ impl Output {
         Ok(Self {
             tx: Some(tx),
             worker: Some(worker),
-            opened,
+            progress,
         })
     }
 
     /// A completed open distinguishes a device loss from a failed retry.
     pub fn opened(&self) -> bool {
-        self.opened.load(Ordering::Acquire)
+        self.progress.opened.load(Ordering::Acquire)
+    }
+
+    /// Buffers accepted by XAudio2 since this output opened. This excludes
+    /// dropped requests and makes no claim about audible playback.
+    pub fn submitted(&self) -> u64 {
+        self.progress.submitted.load(Ordering::Relaxed)
     }
 
     pub fn stopped(&self) -> bool {
@@ -270,7 +284,7 @@ mod tests {
         let out = Output {
             tx: Some(tx),
             worker: None,
-            opened: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
         };
         assert!(!out.opened());
         assert!(!out.play(&[], 100));
@@ -281,6 +295,7 @@ mod tests {
         assert!(out.play(&[2], 10));
         assert_eq!(rx.try_recv().unwrap().samples, [1]);
         assert!(rx.try_recv().is_err());
+        assert_eq!(out.submitted(), 0);
         drop(rx);
         assert!(!out.play(&[3], 25));
     }

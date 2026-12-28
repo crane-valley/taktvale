@@ -100,6 +100,12 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             )
         }
         ("workflow", _) => bail!("Expected workflow portable|kits NEW_DIRECTORY"),
+        ("consumer", [mode]) => single(
+            "consumer",
+            cargo(check, "run", &["--locked", "--bin", "consumer"]),
+            &[project.into(), mode.clone()],
+        ),
+        ("consumer", _) => bail!("Expected consumer portable|warp|desktop"),
         ("localize", _) => single(
             "check",
             cargo(check, "run", &["--frozen", "--bin", "localize"]),

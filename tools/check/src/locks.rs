@@ -18,6 +18,7 @@ const ROOTS: &[&str] = &[
     "physics/compound",
     "rhi/d3d12",
     "rhi/windows",
+    "tests/consumer",
     "tools/assets",
     "tools/check",
     "tools/collision-lab",
