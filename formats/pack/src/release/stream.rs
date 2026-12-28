@@ -27,7 +27,7 @@ impl Frame {
         role: Role,
         len: u64,
         pin: Hash,
-        salt: [u8; 32],
+        salt: Option<[u8; 32]>,
         secret: Option<&[u8; 32]>,
     ) -> Result<Self> {
         ensure!((1..=MAX_PLAIN).contains(&len), "invalid pack length");
@@ -50,11 +50,11 @@ impl Frame {
         body[24..32].copy_from_slice(&policy.revision.to_le_bytes());
         body[32..40].copy_from_slice(&len.to_le_bytes());
         body[40..72].copy_from_slice(pin.as_bytes());
-        body[104..136].copy_from_slice(&salt);
 
-        let key = match (policy.protection, secret) {
-            (Protection::Signed, None) if salt == [0; 32] => None,
-            (Protection::Encrypted, Some(bytes)) if salt != [0; 32] => {
+        let key = match (policy.protection, secret, salt) {
+            (Protection::Signed, None, None) => None,
+            (Protection::Encrypted, Some(bytes), Some(salt)) if salt != [0; 32] => {
+                body[104..136].copy_from_slice(&salt);
                 ensure!(
                     *bytes != [0; 32]
                         && *bytes != policy.publisher
@@ -120,7 +120,9 @@ impl<R: Read + Seek> Source<R> {
             .map_err(|_| anyhow::anyhow!("release signature mismatch"))?;
         let len = u64::from_le_bytes(body[32..40].try_into()?);
         let pin = Hash::from_bytes(body[40..72].try_into()?);
-        let frame = Frame::new(policy, role, len, pin, body[104..136].try_into()?, key)?;
+        let field: [u8; 32] = body[104..136].try_into()?;
+        let salt = field.iter().any(|&byte| byte != 0).then_some(field);
+        let frame = Frame::new(policy, role, len, pin, salt, key)?;
         ensure!(frame.body == body, "release policy or base mismatch");
         ensure!(frame.physical_len() == end, "release length mismatch");
         let size = if frame.key.is_some() { PAGE + TAG } else { 0 };

@@ -102,8 +102,12 @@ impl Publisher<'_> {
         }
         plain.verify()?;
         let salt = match self.policy.protection {
-            Protection::Signed => [0; 32],
-            Protection::Encrypted => *random_key()?,
+            Protection::Signed => None,
+            Protection::Encrypted => Some(
+                ring::rand::generate::<[u8; 32]>(&SystemRandom::new())
+                    .map_err(|_| anyhow::anyhow!("system randomness unavailable"))?
+                    .expose(),
+            ),
         };
         let frame = Frame::new(self.policy, role, len, pin, salt, self.content_key)?;
         output.write_all(&frame.body)?;

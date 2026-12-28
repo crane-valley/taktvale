@@ -128,6 +128,33 @@ fn both_modes_bind_the_trusted_identity_and_require_correct_keys() -> Result<()>
 }
 
 #[test]
+fn only_encrypted_releases_have_a_fresh_salt() -> Result<()> {
+    let (raw, pin) = cook(b"data", false, 1)?;
+    let plain = Fixture::new(Protection::Signed)?;
+    let secure = Fixture::new(Protection::Encrypted)?;
+    let mut signed = plain.seal(&raw, pin)?;
+    let mut encrypted = secure.seal(&raw, pin)?;
+    assert!(signed[104..136].iter().all(|&byte| byte == 0));
+    assert_eq!(signed, plain.seal(&raw, pin)?);
+    assert!(encrypted[104..136].iter().any(|&byte| byte != 0));
+    assert_ne!(encrypted[104..136], secure.seal(&raw, pin)?[104..136]);
+
+    // Re-sign both headers so signature rejection cannot mask a missing mode check.
+    signed[104..136].swap_with_slice(&mut encrypted[104..136]);
+    for (fixture, mut bytes) in [(&plain, signed), (&secure, encrypted)] {
+        let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&*fixture.signing)
+            .expect("valid signing seed");
+        let signature = pair.sign(&bytes[..168]);
+        bytes[168..232].copy_from_slice(signature.as_ref());
+        let Err(error) = fixture.open(&bytes) else {
+            panic!("accepted salt for the wrong mode");
+        };
+        assert!(error.to_string().contains("protection mode"), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn damaged_header_data_tags_and_tail_are_rejected() -> Result<()> {
     let (raw, pin) = cook(&vec![4; PAGE + 7], false, 1)?;
     for mode in [Protection::Signed, Protection::Encrypted] {
