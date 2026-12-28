@@ -1,25 +1,135 @@
 //! Compare the actual common and display products with the editable inputs.
 use super::*;
+use recovery::Barrier;
+
+struct Products {
+    common: Value,
+    display: Value,
+    camera: Value,
+    barrier: Barrier,
+}
 
 impl Case<'_> {
-    pub fn products(&self, end: &Value, stats: &mut Value) -> Result<Value> {
+    pub fn products(
+        &self,
+        end: &Value,
+        diagnosis: &Value,
+        stats: &mut Value,
+        change: Change,
+    ) -> Result<(Value, Barrier)> {
         let source = &self.inputs["source"];
         let view = &self.inputs["view"];
         save(&self.dir.join("source.json"), source)?;
         save(&self.dir.join("view.json"), view)?;
-        let (common, display, camera) = match self.game {
+        let Products {
+            common,
+            display,
+            camera,
+            barrier,
+        } = match self.game {
             Emberford => {
                 save(&self.dir.join("common.json"), source)?;
                 self.expedition(end, stats)?
             }
             Alder => self.settlement(end, stats)?,
         };
-        check_camera(self.game, view, &camera)?;
-        stats["range"] = self.range(&common, end)?;
-        Ok(json!({"common":common,"display":display,"camera":camera}))
+        stats["range"] = self.range(&common, end, diagnosis)?;
+        let mut evidence = json!({"common":common,"display":display});
+        if let Some(project) = self.project {
+            if change.view() {
+                project.check_cameras(view, &camera, |index, control| {
+                    self.control_camera(&common, index, control)
+                })?;
+            }
+            // Keep raw floating-point results for exact local undo outside the cross-host digest.
+            save(&self.dir.join("cameras.json"), &camera)?;
+            evidence["shots_checked"] = json!(camera.as_array().context("Missing cameras")?.len());
+            stats["resolved_cameras"] = camera;
+        } else {
+            evidence["camera"] = camera;
+        }
+        Ok((evidence, barrier))
     }
 
-    fn range(&self, common: &Value, end: &Value) -> Result<Value> {
+    fn control_camera(&self, common: &Value, index: usize, view: &Value) -> Result<Value> {
+        let temporary = tempfile::tempdir_in(&self.dir)?;
+        let path = temporary.path().join("view.json");
+        save(&path, view)?;
+        let shot = &view["shots"][index];
+        let camera = match self.game {
+            Emberford => {
+                let cooked = temporary.path().join("scene.tvv");
+                let receipt = call(
+                    self.tools
+                        .cmd("taktvale-bellback")
+                        .current_dir(&self.dir)
+                        .args(["scene", "cook"])
+                        .arg(&path)
+                        .arg(&cooked),
+                    None,
+                    0,
+                )?;
+                self.expedition_shot(
+                    digest(&common["blake3"])?,
+                    &cooked,
+                    digest(&receipt["file_blake3_256"])?,
+                    string(&shot["id"])?,
+                )?["camera"]
+                    .clone()
+            }
+            Alder => {
+                let result = self.settlement_cameras(&path)?;
+                result["cameras"][format!("shot-{}", string(&shot["name"])?)].clone()
+            }
+        };
+        temporary.close()?;
+        Ok(camera)
+    }
+
+    fn expedition_shot(&self, id: &str, path: &Path, vid: &str, name: &str) -> Result<Value> {
+        call(
+            self.tools
+                .cmd("taktvale-bellback")
+                .current_dir(&self.dir)
+                .args(["--cooked", "journey.tvx", id, "--view"])
+                .arg(path)
+                .args([vid, "inspect", name]),
+            None,
+            0,
+        )
+    }
+
+    fn settlement_cameras(&self, path: &Path) -> Result<Value> {
+        call(
+            self.tools
+                .cmd("taktvale-alder")
+                .current_dir(&self.dir)
+                .args(["cameras", "end"])
+                .arg(path)
+                .args(["--brief", "source.json"]),
+            None,
+            0,
+        )
+    }
+
+    fn cameras(&self, mut resolve: impl FnMut(usize, &Value) -> Result<Value>) -> Result<Value> {
+        let shots = self.inputs["view"]["shots"]
+            .as_array()
+            .filter(|s| !s.is_empty())
+            .context("Missing shots")?;
+        let mut cameras = Vec::new();
+        for (index, shot) in shots.iter().enumerate() {
+            let camera = resolve(index, shot)?;
+            check_camera(self.game, shot, &camera).with_context(|| format!("Shot {index}"))?;
+            if self.project.is_none() {
+                return Ok(camera);
+            }
+            cameras.push(camera);
+        }
+        Ok(Value::Array(cameras))
+    }
+
+    fn range(&self, common: &Value, end: &Value, diagnosis: &Value) -> Result<Value> {
         let run = |args: &[&str]| {
             call(
                 self.tools
@@ -49,6 +159,13 @@ impl Case<'_> {
                 );
                 (plan, 70)
             }
+        };
+        let at = if self.project.is_some() {
+            diagnosis["first_difference"]["input_index"]
+                .as_u64()
+                .unwrap_or(0)
+        } else {
+            at
         };
         let name = string(&cooked["file"])?;
         let id = digest(&cooked["blake3"])?;
@@ -82,7 +199,7 @@ impl Case<'_> {
         Ok(json!({"index":index, "product":cooked, "position":at, "page_bytes":n}))
     }
 
-    fn expedition(&self, end: &Value, stats: &mut Value) -> Result<(Value, Value, Value)> {
+    fn expedition(&self, end: &Value, stats: &mut Value) -> Result<Products> {
         let tool = || self.tools.cmd("taktvale-expedition");
         let player = || self.tools.cmd("taktvale-bellback");
         let game = call(
@@ -174,43 +291,56 @@ impl Case<'_> {
                 "Expedition product differs from replay"
             );
         }
+        let entry = take["boundaries"]["entry"]
+            .as_u64()
+            .context("Missing entry")?;
+        let returned = take["boundaries"]["route"]["returned"]
+            .as_u64()
+            .context("Missing return")?;
+        let finish = end["position"]["boundary"]
+            .as_u64()
+            .context("Missing end")?;
         ensure!(
-            take["expedition_end"] == end["position"]["boundary"]
+            take["expedition_end"] == finish
                 && take["stage"] == "won"
-                && take["boundaries"]["entry"] == 901
-                && take["boundaries"]["route"]["returned"] == 3252
+                && 1 < entry
+                && entry < returned
+                && returned <= finish
+                && (self.project.is_some() || (entry, returned) == (901, 3252))
                 && plan["shots"]
                     .as_array()
                     .is_some_and(|s| !s.is_empty() && s.iter().all(|x| x["status"] == "ready")),
             "Expedition shots or transitions changed"
         );
-        let shot = call(
-            player().current_dir(&self.dir).args([
-                "--cooked",
-                "journey.tvx",
-                id,
-                "--view",
-                "scene.tvv",
-                vid,
-                "inspect",
-                "trailhead",
-            ]),
-            None,
-            0,
-        )?;
-        let initial = self.inspect(0)?;
-        ensure!(
-            shot["boundary"] == 0
-                && shot["state"] == initial["state"]
-                && shot["trace"] == initial["trace"]
-                && shot["scene"]["shots"][0]["camera"]["azimuth"].as_f64()
-                    == self.inputs["view"]["shots"][0]["camera"]["azimuth"].as_f64(),
-            "Wrong departure"
-        );
-        Ok((common, display, shot["camera"].clone()))
+        let cameras = self.cameras(|index, source| {
+            let name = string(&source["id"])?;
+            let shot = self.expedition_shot(id, Path::new("scene.tvv"), vid, name)?;
+            let boundary = shot["boundary"].as_u64().context("Missing shot boundary")?;
+            let observed = self.inspect(boundary)?;
+            let planned = &plan["shots"][index];
+            ensure!(
+                (self.project.is_some() || (name == "trailhead" && boundary == 0))
+                    && planned["id"] == name
+                    && planned["boundary"] == boundary
+                    && shot["state"] == observed["state"]
+                    && shot["trace"] == observed["trace"]
+                    && shot["scene"]["shots"][index]["camera"]["azimuth"]
+                        .as_f64()
+                        .map(|v| v as f32)
+                        == source["camera"]["azimuth"].as_f64().map(|v| v as f32),
+                "Wrong shot {name}"
+            );
+            Ok(shot["camera"].clone())
+        })?;
+        Ok(Products {
+            common,
+            display,
+            camera: cameras,
+            barrier: Barrier::Encounter(entry),
+        })
     }
 
-    fn settlement(&self, end: &Value, stats: &mut Value) -> Result<(Value, Value, Value)> {
+    fn settlement(&self, end: &Value, stats: &mut Value) -> Result<Products> {
         let plan = call(
             self.tools
                 .cmd("taktvale-alder")
@@ -230,14 +360,7 @@ impl Case<'_> {
         );
         save(&self.dir.join("common.json"), &plan)?;
         let start = Instant::now();
-        let report = call(
-            self.tools
-                .cmd("taktvale-alder")
-                .current_dir(&self.dir)
-                .args(["cameras", "end", "view.json", "--brief", "source.json"]),
-            None,
-            0,
-        )?;
+        let report = self.settlement_cameras(Path::new("view.json"))?;
         ensure!(
             report["world"] == end["view"]
                 && report["world"]["state"] == end["state"]
@@ -245,16 +368,30 @@ impl Case<'_> {
             "Wrong settlement world"
         );
         stats["player_query_ms"] = json!(ms(start));
-        Ok((
-            product(&self.dir, "common.json")?,
-            product(&self.dir, "view.json")?,
-            report["cameras"]["shot-fireside"].clone(),
-        ))
+        Ok(Products {
+            common: product(&self.dir, "common.json")?,
+            display: product(&self.dir, "view.json")?,
+            barrier: if self.project.is_some() {
+                recovery::delivery(&plan)?
+            } else {
+                Barrier::Delivery {
+                    at: 37,
+                    key: json!([2, 1, 12]),
+                }
+            },
+            camera: self.cameras(|_, shot| {
+                let name = string(&shot["name"])?;
+                ensure!(
+                    self.project.is_some() || name == "fireside",
+                    "Missing fireside"
+                );
+                Ok(report["cameras"][format!("shot-{name}")].clone())
+            })?,
+        })
     }
 }
 
-pub(super) fn check_camera(game: Game, view: &Value, camera: &Value) -> Result<()> {
-    let shot = &view["shots"][0];
+pub(super) fn check_camera(game: Game, shot: &Value, camera: &Value) -> Result<()> {
     let fov = match game {
         Emberford => {
             let angle = shot["camera"]["azimuth"]
@@ -265,7 +402,7 @@ pub(super) fn check_camera(game: Game, view: &Value, camera: &Value) -> Result<(
             ensure!(
                 (right[0].as_f64().context("Missing right X")? - angle.cos()).abs() < 1e-5
                     && (right[2].as_f64().context("Missing right Z")? + angle.sin()).abs() < 1e-5,
-                "Wrong trailhead orientation"
+                "Wrong shot orientation"
             );
             &shot["camera"]["fov"]
         }

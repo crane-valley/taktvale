@@ -23,7 +23,7 @@ to relocate the managed outputs. Neither the old `check-target` and
 | `bash tools/check.sh quick`, locks, worker and proof commands | `check` | |
 | `bash tools/viewer.sh WORKER` | `viewer` | |
 | `bash tools/check.sh build-report ...` | `report` | |
-| [`bash tools/check.sh workflow portable NEW_DIRECTORY`](project-workflow.md) | `workflow` | |
+| [`bash tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]`](project-workflow.md#verify-your-own-edits) | `workflow` | |
 | `bash tools/check.sh package [--clean UBUNTU_BASE]` | `action` | `action` |
 | `bash tools/check.sh playkit CRATE [OPTIONS]` | `playkit` | `playkit` |
 

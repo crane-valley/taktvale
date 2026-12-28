@@ -85,21 +85,27 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             }
             single("viewer", cmd, args)
         }
-        ("workflow", [mode, output]) if mode == "portable" || mode == "kits" => {
+        ("workflow", [mode, output, tail @ ..])
+            if (mode == "portable" || mode == "kits")
+                && (tail.is_empty()
+                    || matches!(tail, [flag, file] if flag == "--edits" && !file.is_empty())) =>
+        {
             taktvale_check::workflow_paths(project, root, Path::new(output))?;
+            let mut params = vec![
+                mode.clone(),
+                output.clone(),
+                project.into(),
+                env::current_exe()?.into_os_string(),
+                root.into(),
+            ];
+            params.extend_from_slice(tail);
             single(
                 "workflow",
                 cargo(check, "run", &["--frozen", "--bin", "project-workflow"]),
-                &[
-                    mode.clone(),
-                    output.clone(),
-                    project.into(),
-                    env::current_exe()?.into_os_string(),
-                    root.into(),
-                ],
+                &params,
             )
         }
-        ("workflow", _) => bail!("Expected workflow portable|kits NEW_DIRECTORY"),
+        ("workflow", _) => bail!("Expected workflow portable|kits NEW_DIRECTORY [--edits FILE]"),
         ("consumer", [mode]) => single(
             "consumer",
             cargo(check, "run", &["--locked", "--bin", "consumer"]),
@@ -237,4 +243,31 @@ pub(super) fn run(
             execute(&mut recipe.steps, target)
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workflow_passes_one_literal_edit_path_to_the_runner() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let repo = tmp.path().join("repo");
+        fs::create_dir(&repo)?;
+        let output = tmp.path().join("first run");
+        let args = [
+            "portable".into(),
+            output.as_os_str().to_owned(),
+            "--edits".into(),
+            "two games.json".into(),
+        ];
+        let build = recipe(tmp.path(), &repo, "workflow", &args)?;
+        let argv: Vec<_> = build.steps[0].get_args().collect();
+        assert_eq!(&argv[argv.len() - 2..], &args[2..]);
+        assert!(recipe(tmp.path(), &repo, "workflow", &args[..3]).is_err());
+        let mut wrong = args;
+        wrong[2] = "--extra".into();
+        assert!(recipe(tmp.path(), &repo, "workflow", &wrong).is_err());
+        Ok(())
+    }
 }

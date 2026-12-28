@@ -275,7 +275,7 @@ pub(super) fn check(
             && report["scope"] == "kits"
             && report["host"] == "windows"
             && report["kits_verified"] == 8
-            && verified_kits(&report["measurements"], true)? == 8,
+            && verified_kits(&report["measurements"], true, None)? == 8,
         "Expected a complete Windows kits reference"
     );
     let reference = reference.join(game);
