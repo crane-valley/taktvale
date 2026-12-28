@@ -177,6 +177,15 @@ dependencies = [
  "blake3",
  "serde",
  "serde_json",
+ "taktvale-pack",
+]
+
+[[package]]
+name = "taktvale-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
 ]
 
 [[package]]

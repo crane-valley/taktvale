@@ -15,6 +15,7 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
         "action/expedition" => &["taktvale-expedition-check", "taktvale-compound"],
         "action/observer" => &["taktvale-observer"],
         "formats/encounter-index" => &["taktvale-encounter-index"],
+        "formats/pack" => &["taktvale-pack"],
         "formats/encounter" => &[
             "taktvale-encounter",
             "taktvale-encounter-index",
@@ -136,6 +137,11 @@ const SUITES: &[(&str, &[&str])] = &[
     ),
     ("action/observer", &["action/src/", "action/examples/"]),
     ("formats/encounter-index", &["formats/encounter/"]),
+    ("formats/pack", &[]),
+    (
+        "tools/assets",
+        &["formats/pack/", "tools/forest-shaders/Cargo.lock"],
+    ),
     (
         "formats/encounter",
         &[
@@ -201,6 +207,11 @@ mod tests {
         assert_eq!(suites("render/gpu/src/lib.rs\0"), ["render", "rhi/vulkan"]);
         assert_eq!(suites("shell/src/lib.rs\0"), ["rhi/android", "rhi/windows"]);
         assert_eq!(suites("localization/src/lib.rs\0"), ["localization"]);
+        assert_eq!(
+            suites("formats/pack/src/lib.rs\0"),
+            ["formats/pack", "tools/assets"]
+        );
+        assert_eq!(suites("tools/assets/src/pack.rs\0"), ["tools/assets"]);
         for path in [
             "viewer/src/expedition/camp/dialogue.tsv\0",
             "viewer/bellback/src/hud/dialogue.tsv\0",

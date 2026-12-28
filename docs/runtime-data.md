@@ -70,6 +70,10 @@ format so today's tools can replay the same accepted inputs.
 
 ## Stored representation and validation
 
+The [cooked pack](../formats/pack/README.md) implements this boundary
+for uncompressed products. Use a trusted index pin and keep validation
+of individual product semantics in the corresponding codec.
+
 Use a versioned envelope and fixed-width little-endian records. Choose
 widths from the documented limits of each product. Encode variable
 collections as checked ranges into typed tables. Keep record counts,

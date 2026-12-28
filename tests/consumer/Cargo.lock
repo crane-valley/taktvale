@@ -851,6 +851,7 @@ dependencies = [
  "taktvale-d3d12",
  "taktvale-history",
  "taktvale-localization",
+ "taktvale-pack",
  "taktvale-view",
  "taktvale-windows",
  "winit",
@@ -1167,6 +1168,14 @@ version = "0.1.0"
 [[package]]
 name = "taktvale-localization"
 version = "0.1.0"
+
+[[package]]
+name = "taktvale-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+]
 
 [[package]]
 name = "taktvale-view"

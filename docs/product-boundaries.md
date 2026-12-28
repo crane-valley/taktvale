@@ -11,6 +11,7 @@ cannot show that another project's rules or source assets were absent.
 
 | Consumer | Required | Keep outside the production build |
 | --- | --- | --- |
+| [Cooked pack](../formats/pack/README.md) | Versioned directory, bounded I/O and BLAKE3 | Optional pack writer, JSON tools, content store, game and renderer |
 | [Encounter index](../formats/encounter-index/src/lib.rs) | Fixed TVENCT01 layout, range checks and BLAKE3 | Rules, JSON authoring, playback and publication |
 | [Encounter codec](../formats/encounter/src/lib.rs) | Encounter index, full rules and collision data for admission | Player applications, rendering and audio |
 | [Settlement check](../action/src/settlement_check.rs) | Camp rules, planner and v1 adapter | Expedition, wildlife, physics, stores and hosts |
