@@ -1,6 +1,12 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    taktvale_localization::build(&[
+        "../src/player_services/common.tsv",
+        "src/hud/strings.tsv",
+        "src/hud/story.tsv",
+        "src/hud/dialogue.tsv",
+    ]);
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for model in ["warden", "bellback-fall"] {
         let source = format!("examples/{model}.physics.json");

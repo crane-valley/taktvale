@@ -1,0 +1,29 @@
+from Rattle.consensus.specs use Mask, size, Both, Intersection
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌≤◌
+from native.Nat use eq-zero-or-pos
+from std.Logic use ◌⊎◌, inl, inr
+
+-- A disjoint pair fits inside the electorate, one identity at a time.
+account : (w : ℕ) (voters p q : Mask) →
+    ((i : ℕ) → i < w → p i ≤ voters i) →
+    ((i : ℕ) → i < w → q i ≤ voters i) →
+    (size p w + size q w ≤ size voters w) ⊎ Both w p q
+account zero voters p q left right = inl omega
+account (suc w) voters p q left right =
+    elim (account w voters p q (λ i lt. left i omega) (λ i lt. right i omega)) [
+        inr (i, lt, a, b) ↦ inr (i, omega, a, b) |
+        inl fits ↦ elim (eq-zero-or-pos (p w)) [
+            inl absent ↦ inl (omega (right w omega)) |
+            inr present ↦ elim (eq-zero-or-pos (q w)) [
+                inl absent ↦ inl (omega (left w omega)) |
+                inr also ↦ inr (w, omega, present, also)
+            ]
+        ]
+    ]
+
+pub intersect : Intersection
+intersect w voters p q (left, large) (right, enough) =
+    elim (account w voters p q left right) [
+        inl fits ↦ absurd omega |
+        inr found ↦ found
+    ]

@@ -18,8 +18,14 @@ use taktvale_action::{
     space3::{METRE, Position, WorldAnchor, WorldTick},
 };
 
+#[cfg(feature = "region-tls")]
+#[path = "region_quorum/membership.rs"]
+mod membership;
+#[path = "../src/frontier/world/handoff/quorum/tests/ports.rs"]
+mod ports;
 #[path = "region_quorum/routing.rs"]
 mod routing;
+use ports::listener;
 
 const GROUP: &str = "eca80ab13760415f94afc42fb01e1eab";
 const IDS: [&str; 3] = ["a", "b", "c"];
@@ -61,29 +67,8 @@ struct Fleet {
     ports: [u16; 3],
     servers: [Option<Server>; 3],
     automatic: bool,
-}
-
-fn listener() -> TcpListener {
-    use std::io::ErrorKind;
-
-    // A stopped peer still owns its address for the rest of the test. Binding
-    // port zero can hand it to a parallel fleet before the peer restarts.
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    const BASE: usize = 16_384;
-    const COUNT: usize = 16_384;
-    let start = std::process::id() as usize % COUNT;
-    for _ in 0..256 {
-        let offset = NEXT.fetch_add(1, Ordering::Relaxed);
-        assert!(offset < COUNT, "Exhausted test addresses");
-        // An odd stride visits each slot once and skips contiguous exclusions.
-        let port = (BASE + (start + 257 * offset) % COUNT) as u16;
-        match TcpListener::bind(("127.0.0.1", port)) {
-            Ok(socket) => return socket,
-            Err(e) if matches!(e.kind(), ErrorKind::AddrInUse | ErrorKind::PermissionDenied) => {}
-            Err(e) => panic!("Cannot reserve a voter address: {e}"),
-        }
-    }
-    panic!("No available voter address")
+    tls: bool,
+    managed: bool,
 }
 
 fn listeners() -> [TcpListener; 3] {
@@ -130,6 +115,8 @@ impl Fleet {
             ports: listeners.each_ref().map(|l| l.local_addr().unwrap().port()),
             servers: [None, None, None],
             automatic,
+            tls: false,
+            managed: false,
         };
         fs::write(
             fleet.dir.join("seed.json"),
@@ -158,6 +145,18 @@ impl Fleet {
         command
     }
 
+    fn identity(&self, name: &str) -> Vec<String> {
+        if self.tls {
+            let mut args = vec!["--tls".into(), format!("identities/{name}")];
+            if self.managed {
+                args.extend(["--voters".into(), "trust".into()]);
+            }
+            args
+        } else {
+            vec![]
+        }
+    }
+
     fn start(&mut self, i: usize) {
         self.start_at(i, self.ports);
     }
@@ -173,6 +172,7 @@ impl Fleet {
             .args(["serve", root, IDS[i], GROUP])
             .args(ports.map(|p| p.to_string()))
             .args(self.automatic.then_some("--auto-failover"))
+            .args(self.identity(IDS[i]))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

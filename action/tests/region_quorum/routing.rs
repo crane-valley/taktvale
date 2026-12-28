@@ -2,6 +2,17 @@ use super::*;
 use std::{io::Read, net::TcpStream};
 use taktvale_action::frontier::world::handoff::quorum::RegionClient;
 
+#[cfg(feature = "region-tls")]
+#[path = "players.rs"]
+mod region_tls_players;
+
+#[derive(PartialEq)]
+enum Profile {
+    Plain,
+    Controllers,
+    Players,
+}
+
 fn launch(command: &mut Command) -> (Server, Value) {
     let mut process = command
         .stdin(Stdio::piped())
@@ -57,8 +68,59 @@ impl Group {
         restart_ms: Option<u64>,
         silent: Option<usize>,
     ) -> (Self, Vec<TcpListener>) {
+        Self::with_transport(seed, restart_ms, silent, Profile::Plain)
+    }
+
+    fn with_transport(
+        seed: &WorldSave,
+        restart_ms: Option<u64>,
+        silent: Option<usize>,
+        profile: Profile,
+    ) -> (Self, Vec<TcpListener>) {
+        Self::with_trust(seed, restart_ms, silent, profile, false)
+    }
+
+    fn with_trust(
+        seed: &WorldSave,
+        restart_ms: Option<u64>,
+        silent: Option<usize>,
+        profile: Profile,
+        managed: bool,
+    ) -> (Self, Vec<TcpListener>) {
         let mut held = vec![];
         let (mut fleet, peers, cluster) = Fleet::bootstrap(seed, true);
+        if profile != Profile::Plain {
+            let mut issue = fleet.party();
+            issue.args(["provision", "identities", &cluster]);
+            if profile == Profile::Players {
+                issue.arg("--players");
+            }
+            let result = issue.output().unwrap();
+            assert!(result.status.success(), "{result:?}");
+            let issued: Value = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(issued["transport"], "mtls-1.3");
+            assert_eq!(issued["cluster"], cluster);
+            if profile == Profile::Players {
+                assert_eq!(
+                    issued["players"],
+                    json!(["player-1", "player-2", "player-3", "player-4"])
+                );
+                assert_eq!(issued["steward"], "steward");
+                assert!(!fleet.dir.join("identities/client-1").exists());
+            } else {
+                assert_eq!(issued["clients"], json!(["client-1", "client-2"]));
+            }
+            fleet.tls = true;
+            if managed {
+                let trust = fleet
+                    .party()
+                    .args(["trust", "trust", &cluster, "identities/a"])
+                    .output()
+                    .unwrap();
+                assert!(trust.status.success(), "{trust:?}");
+                fleet.managed = true;
+            }
+        }
         let clients = listeners();
         let ports = clients.each_ref().map(|l| l.local_addr().unwrap().port());
         let mut watch = None;
@@ -82,6 +144,7 @@ impl Group {
                     .arg("--restart-ms")
                     .arg(restart_ms.unwrap().to_string());
             }
+            command.args(fleet.identity(IDS[i]));
             drop((peer, client));
             let (server, ready) = launch(&mut command);
             if supervise {
@@ -104,13 +167,116 @@ impl Group {
     }
 
     fn client(&self) -> (Server, Value) {
+        self.client_as("client-1")
+    }
+
+    fn client_as(&self, identity: &str) -> (Server, Value) {
         launch(
             self.fleet
                 .party()
                 .args(["client", &self.cluster])
-                .args(self.ports.map(|p| p.to_string())),
+                .args(self.ports.map(|p| p.to_string()))
+                .args(self.fleet.identity(identity)),
         )
     }
+}
+
+#[cfg(not(feature = "region-tls"))]
+#[test]
+fn a_binary_without_region_tls_never_opens_a_requested_secure_route() {
+    let (fleet, _reserved, cluster) = Fleet::bootstrap(&mission(false).save().unwrap(), false);
+    let mut launch = fleet.party();
+    launch
+        .args(["serve", "a", "a", GROUP])
+        .args(fleet.ports.map(|p| p.to_string()))
+        .args(["--tls", "missing"]);
+    for result in [
+        launch.output().unwrap(),
+        fleet
+            .party()
+            .args(["provision", "missing", &cluster])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["provision", "missing", &cluster, "--players"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-keys", "missing", "trust", "2"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-keys", "missing", "trust", "2", "--redundant"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-keys", "missing", "trust", "2", "--managed"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-manager", "missing", "1", "2", "3", "manager-1"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-admin", "missing", "1", "2", "3", "inspect"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args([
+                "trust-bridge",
+                "missing",
+                "1",
+                "2",
+                "3",
+                "forwarder-1",
+                "4",
+                "5",
+                "6",
+            ])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-follow", "missing", "1", "2", "3", "host-1"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-replicate", "missing", "1", "2", "3", "forwarder-1"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-publish", "missing", "0", "publisher"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["trust-follow", "missing", "1", "host-1"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["renew", "missing", &cluster, "player-1", "trusted"])
+            .output()
+            .unwrap(),
+        fleet
+            .party()
+            .args(["client", &cluster, "1", "2", "3", "--tls", "missing"])
+            .output()
+            .unwrap(),
+    ] {
+        assert!(!result.status.success());
+        assert!(format!("{result:?}").contains("region_tls_not_built"));
+    }
+    assert!(!fleet.dir.join("missing").exists());
 }
 
 #[test]
@@ -134,9 +300,31 @@ fn silent_peer_cannot_block_two_live_voters_and_their_client() {
 
 #[test]
 fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
+    restart_and_cross(false);
+}
+
+#[cfg(feature = "region-tls")]
+#[test]
+fn region_tls_protects_the_same_client_across_failover_and_restart() {
+    restart_and_cross(true);
+}
+
+fn restart_and_cross(authenticated: bool) {
     let mut world = mission(true);
-    let mut group = Group::new(&world.save().unwrap(), Some(4500));
+    let profile = if authenticated {
+        Profile::Controllers
+    } else {
+        Profile::Plain
+    };
+    let mut group = Group::with_transport(&world.save().unwrap(), Some(4500), None, profile).0;
     let (mut client, ready) = group.client();
+    let expected = if authenticated {
+        "mtls-1.3"
+    } else {
+        "plaintext-loopback"
+    };
+    assert_eq!(ready["route"]["transport"], expected);
+    assert_eq!(ready["local"]["transport"], expected);
     assert_eq!(ready["route"]["member"], "a");
     let watch = group.watch.as_mut().unwrap();
     let invalid = watch.0.run(&json!({"op":"claim"}));
@@ -161,7 +349,9 @@ fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
     assert_eq!(committed["local"]["slots"], 2);
     world.step([Input::default(); 4]).unwrap();
     assert_eq!(group.fleet.export(1), world.save().unwrap());
-    watch.wait("running", 2);
+    let restarted = watch.wait("running", 2);
+    assert_eq!(restarted["observed"]["transport"], expected);
+    assert!(restarted["observed"]["rejoin"]["remaining"].is_u64());
 
     // The restarted A is now the only possible witness and destination.
     group.fleet.servers[2] = None;
@@ -181,7 +371,7 @@ fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
     assert_eq!(exported["route"]["member"], "a");
     assert_eq!(exported["route"]["switches"], 2);
     assert_eq!(exported["world_save"], json!(world.save().unwrap()));
-    let (mut fresh, _) = group.client();
+    let (mut fresh, _) = group.client_as("client-2");
     let duplicate = fresh.run(&first);
     assert_eq!(duplicate["outcome"], "duplicate");
     assert_eq!(duplicate["head"], committed["head"]);
@@ -193,6 +383,17 @@ fn stopped_writer_restarts_and_the_same_client_crosses_back_to_it() {
 
     // An intentional stop must release the directory and must not respawn.
     drop(group.watch.take());
+    if authenticated {
+        let plaintext = group
+            .fleet
+            .party()
+            .args(["serve", "a", "a", GROUP])
+            .args(group.fleet.ports.map(|p| p.to_string()))
+            .output()
+            .unwrap();
+        assert!(!plaintext.status.success(), "{plaintext:?}");
+        assert!(format!("{plaintext:?}").contains("region_tls_required"));
+    }
     group.fleet.start(0);
     assert_eq!(group.fleet.export(0), world.save().unwrap());
 }
@@ -220,6 +421,8 @@ fn a_missing_voter_stops_retries_without_bootstrapping_a_new_identity() {
 }
 
 fn read_frame(stream: &mut TcpStream) -> Vec<u8> {
+    // Winsock can carry the listener's nonblocking mode into an accepted stream.
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(8)))
         .unwrap();
@@ -363,6 +566,12 @@ fn client_ports_are_pinned_and_cannot_claim_ownership() {
         client.run(&json!({"op":"sync"}))["message"],
         "invalid_command"
     );
+    for request in [
+        json!({"op":"roster","head":head,"grants":[{"role":"disabled"},{"role":"disabled"},{"role":"disabled"},{"role":"disabled"}]}),
+        json!({"op":"input","head":head,"seat":0,"code":4}),
+    ] {
+        assert_eq!(client.run(&request)["message"], "access_denied");
+    }
     let fresh = group.fleet.status(0);
     assert_eq!(fresh["head"], head);
     assert!(fresh["promised"].is_null());

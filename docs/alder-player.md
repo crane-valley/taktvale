@@ -1,5 +1,9 @@
 # Alder Reach player
 
+For a shared village or a two-player race across computers, use
+[the private play kit](online-play.md). The authenticated room assigns
+the builder. The commands below also cover local play and authoring.
+
 ![Four builders gather around a cooking fire below the windmill at the harvest fair](screenshots/alder-reach.jpg)
 
 For the standalone Windows x64 build, start with [Alder Reach on Direct3D 12](alder-direct.md). It reads a settlement brief directly and can create a small editable kit.

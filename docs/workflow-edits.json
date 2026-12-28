@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "game": "emberford",
+      "changes": [
+        {"path": "/source/boss/moves/1/damage", "from": 35, "to": 33},
+        {"path": "/view/shots/1/camera/fov", "from": 45, "to": 49}
+      ],
+      "expect": {"boundary": 1232, "kind": "events", "path": "/combat/strikes/0/damage"}
+    },
+    {
+      "game": "alder-reach",
+      "changes": [
+        {"path": "/source/steps/11/advance", "from": 600, "to": 720},
+        {"path": "/view/shots/1/fov_y", "from": 46, "to": 48}
+      ],
+      "expect": {"boundary": 83, "kind": "input", "path": "/advance"}
+    }
+  ]
+}

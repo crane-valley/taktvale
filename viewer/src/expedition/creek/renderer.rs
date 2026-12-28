@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::{sync::Arc, time::Instant};
 use winit::window::Window;
 
-#[cfg_attr(fir_creek_standalone, derive(Clone, Copy))]
+#[cfg_attr(fir_creek_standalone, derive(Clone))]
 pub(super) struct Selection {
     pub temporal: Option<bool>,
     pub indirect: Option<bool>,
@@ -22,8 +22,23 @@ pub(super) struct Selection {
     pub reference: backend::Selection,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub native: Option<taktvale_d3d12::Validation>,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub device: Option<Arc<taktvale_d3d12::forest::DeviceStart>>,
 }
 impl Selection {
+    pub fn start_device(&mut self, _generates_layout: bool) {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        {
+            use taktvale_d3d12::forest::DeviceStart;
+            let ticket = if _generates_layout {
+                DeviceStart::during_layout(self.native)
+            } else {
+                DeviceStart::start(self.native)
+            };
+            self.device = ticket.map(Arc::new);
+        }
+    }
+
     pub fn with_particle_blend(mut self, split: Option<bool>) -> Result<Self> {
         if split == Some(true) {
             #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
@@ -87,6 +102,7 @@ impl Selection {
                     #[cfg(not(fir_creek_standalone))]
                     reference: Default::default(),
                     native: Some(mode),
+                    device: None,
                     indirect: None,
                     split_particles: None,
                     temporal: None,
@@ -110,6 +126,8 @@ impl Selection {
                 temporal: None,
                 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
                 native: None,
+                #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+                device: None,
             })
         }
     }
@@ -179,6 +197,14 @@ impl Client {
     }
     pub(super) fn aspect(&self) -> f32 {
         dispatch!(self, aspect())
+    }
+    pub(super) fn material_load(&self) -> Option<&Value> {
+        match self {
+            #[cfg(not(fir_creek_standalone))]
+            Self::Reference(..) => None,
+            #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+            Self::Native(gpu) => Some(gpu.material_load()),
+        }
     }
     pub(super) fn page_stats(&self) -> Value {
         dispatch!(self, page_stats())

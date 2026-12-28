@@ -6,6 +6,23 @@ fn plan() -> Plan {
 }
 
 #[test]
+fn the_observer_and_suite_keep_the_published_reference() -> io::Result<()> {
+    let bytes = reference(plan(), 0, 0, 205)?;
+    let film = Recording::read(&bytes)?;
+    film.verify()?;
+    assert_eq!(film.views().len(), 36);
+    assert_eq!(
+        film.summary()["history_sha256"],
+        "5706b130e4f482bdd39a0c0b5e766db1b1b3602df882904db7f0ed867a1b969b"
+    );
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&bytes)),
+        "2296e8b80c8c430f68cc9dc8f4b0fc746031edca941a336df65419693b202e73"
+    );
+    Ok(())
+}
+
+#[test]
 fn retain_only_sampled_boundaries_and_the_exact_end() -> io::Result<()> {
     let file = reference(plan(), 0, 205, 322)?;
     let film = Recording::read(&file)?;

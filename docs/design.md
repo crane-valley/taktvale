@@ -1,12 +1,14 @@
 # Taktvale engine design
 
-Design 0.6 · [Roadmap](roadmap.md) · [Overview](../README.md)
+Design 0.8 · [Roadmap](roadmap.md) · [Overview](../README.md)
 
 [Language and runtime decisions](languages.md) assign responsibility for the verified rules, native host, tools and presentation. The runtime gates apply before extending the research build to new targets.
 
 Sections 1–4 cover the engine architecture. Sections 5–9 specify Room, the first 2D experiment. Player counts and performance numbers are research targets. Document versions are independent of save and protocol versions.
 
 ## 1. Goals and boundaries
+
+**Make the engine reusable across the existing games.** Keep the sample set fixed. Use [Emberford and Alder Reach](engine-foundation.md) to show that the same agent can inspect, edit, replay, recover and package different projects. A supported data edit should require no engine source change. A camera edit must preserve the common product and confirmed history. Measure the affected builds, artifacts and first changed event for a rule edit.
 
 **Coding agent usability is an engine goal from Phase 2.** A developer should be able to give an agent a failing replay or a proposed rule change and receive a reproducible explanation, a reviewable change when needed, and evidence of its effects. The developer must be able to repeat the checks locally without the agent. The [agent workflow gates](roadmap.md#coding-agent-acceptance) apply alongside gameplay, portability and performance requirements.
 
@@ -26,10 +28,27 @@ Engine core   time, identifiers, ordered events, replay
      +-- Rules     combat, inventory, crafting, quests
      +-- Space2D   tiles, axis-aligned boxes, 2D queries
      +-- Space3D   region-local poses, capsules, 3D queries
-Proofs        specifications and proofs for each ruleset and spatial model
+Proofs        independent witnesses for the specified rules and models
 ```
 
 The local host plays both client and server roles in Phase 1. Phase 3 introduces [player hosting and dedicated servers](hosting.md) with one portable Rust server library. A player-hosted session has one authority even when the client and server share a process. The host validates commands before passing them to the core. Keep raw network packets and external build inputs outside the simulation. All phases assume an isolated research environment with trusted participants and inputs. Public deployment would require an independent assessment of toolchain soundness, security, and input handling.
+
+### Engine and project boundaries
+
+The following rules govern new work and incremental extraction. The [foundation acceptance cases](engine-foundation.md) identify where the current build still couples projects.
+
+| Owner | Contract |
+| --- | --- |
+| Product entry point | Select compiled rules, trusted inputs and supported operations. A development tool can include several projects. A dedicated build should carry only the required rules and data. |
+| Project adapter | Validate domain input and versions. Own the meaning of a turn, effect, checkpoint, receipt and recovery action. Declare genuine dependencies such as an expedition using a hunt. |
+| Common engine code | Supply checked coordinates, clock intervals, stable ordering, bounded work and safe publication. Require matching semantics and tests in two consumers before extracting a service. Keep project names and UI policy out of it. |
+| Cook and presentation | Resolve dependencies before play. Feed confirmed snapshots and explicitly marked prediction to the view. Keep D3D12 resource lifetimes and synchronization in the platform layer. |
+| Development tools | Use one bounded operation and authorization contract from the CLI and local MCP. Keep the GUI optional and route player input through the same admission checks as remote input. |
+| Verification | Maintain Rattle and AnTT witnesses, reference implementations, historical fixtures and expected results independently of the product code under test. |
+
+Dependencies point from entry points through the selected project to shared services. A player must be able to reuse a view without linking another player's application. Introduce a package boundary only when a dependency check or a product build can demonstrate what it removes. The [product comparison](product-boundaries.md) measures dedicated replay checks and the shared CPU view used by Ridgewater and Bellback.
+
+Separate build provenance, portable rule and content identity, wire and storage versions, and presentation identity. Keep the current admission checks authoritative through the [compatibility comparison](engine-foundation.md#compatibility-and-rollback). These design rules change no existing format or connection policy.
 
 ### Product targets and data ownership
 
@@ -37,11 +56,66 @@ Use a Windows x64 client with a thin Rust rendering hardware interface (RHI) ove
 
 The [shared simulation](engine-targets.md) owns collision, navigation, AI, resources and world progression. Presentation consumes immutable snapshots. Put gameplay shapes, navigation tiles and sampled motion in the common cook. Keep render geometry, textures, shaders and sound in client data. [Virtual Assets](virtual-assets.md) use stable UUIDs for logical references and BLAKE3-256 for new payload identities. Existing packs, external hashes, saves and replays keep their versioned contracts.
 
+Compile [game text](game-localization.md) from shared and product-specific catalogs at build time. Keep message IDs and typed display parameters in the client until the frame is drawn. The same state can supply a different language to each player. A change to a translation rebuilds consumers of its catalog and leaves authoritative inputs unchanged.
+
+Compile [integer plurals and grammatical gender](game-localization.md#count-and-grammatical-gender) alongside [decimal quantities and ordinal positions](game-localization.md#decimals-and-ordinals). Preserve the sign and visible precision of a displayed quantity. The language selects the numeric form and the translation supplies the wording, including any ordinal marker. The game supplies explicit grammatical gender. The optional dialogue layout accepts measured advances from the caller. Both Windows players and the agent preview paginate with that routine. The preview uses estimated columns and the players use the selected font. Keep the reader position, font choice and page cache local.
+
 ### Runtime data contract
 
 The [binary cook](runtime-data.md) produces a portable common product and optional client products that name its identity. Resolve stable authoring IDs to checked, product-local numeric references at cook time. A saved command can outlive a build. Keep its versioned identity independent of table order, pointer width, compression and GPU layout. Apply the same distinction to the [clock and coordinate conventions](world-conventions.md).
 
 Separate cold metadata, frequently accessed simulation fields and bulk payloads. Make invariant checks explicit at import, publication and load. The tick consumes already validated records. It does not resolve paths, traverse an asset graph or wait on presentation work. A storage completion makes bytes available. Only an agreed simulation boundary can activate new gameplay data. Preserve existing history encodings until a separately versioned path passes the [migration gates](roadmap.md#runtime-data-and-binary-cooking).
+
+### Procedural materials
+
+An offline [material generator](procedural-materials.md) takes an ordered recipe, seed and tile size. The engine owns periodic fields, bounded work and the derivation of colour, normals and surface properties. Projects own recipes, compression, artistic approval and the choice between generated and imported surfaces. Keep generator inputs in the cook dependency graph and identify the shipped material by its final bytes. Changing a surface invalidates dependent client products without introducing a simulation input or requiring a generator on the target.
+
+### Shared schemas and serialization
+
+Use one reviewed description of each logical record. Give each field a stable
+number, a name, a meaning and an explicit representation for each supported
+use. Editors keep readable JSON. The cook resolves references and prepares
+data for bounded reads. Network peers exchange the agreed projection for
+their protocol version. A record can support just one of these projections.
+Keep transport, replication policy and authorization outside the codecs.
+
+Start with [two fixed input bodies](wire-schema.md). Generate Rust types,
+widths, operation tags and checked readers and writers from a common schema at
+build time. The game adapters retain the meaning of a control, the authority
+to submit it and checks on related fields. Preserve historical bytes and pin
+the mapping with examples independent of the generator. Keep schema language,
+record version, negotiated protocol and build identity separate.
+
+Check [schema changes](wire-schema.md#check-a-schema-change) against the
+published layouts and the target branch. Preserve each version in full
+and reserve retired numbers and names within their scope. Test both
+directions of a conversion with explicit presence, edits and replay.
+Refuse a conversion that would silently drop a value. Keep the original
+record available for recovery.
+
+Use [borrowed, checked byte slices](wire-schema.md#checked-binary-io) for
+the fixed fields and session envelopes. Validate counts against a protocol
+limit and the available bytes before reserving memory. Resolve indices
+against the supplied table. Return a complete fixed record or the occupied
+prefix of a bounded buffer. Send it only after successful encoding. Keep
+partial network transfers, deadlines and recovery with the stream owner.
+
+For [cooked queries](cooked-ranges.md), pin the range directory separately.
+Validate its complete layout, then borrow a verified page from resident
+bytes or caller-owned scratch. Keep a partial answer out of admission.
+Bind a client scene to the expected common file ID. A headless host can
+verify and load the common file without loading the scene.
+
+For replaceable observations, [project a bounded view per connection](observation-deltas.md).
+Emberford and Alder Reach rank relevant actors around the requested seat.
+Compare only visible fields against an acknowledged view. Reserve room for
+a complete image when that reference expires. Keep trusted loopback observation separate from
+[invited observation](online-observations.md). The latter uses a distinct
+read-only certificate per viewpoint on the existing direct or relayed
+room endpoint. A lost view cannot discard an accepted command or invent
+a receipt.
+Advance through the [serialization gates](roadmap.md#serialization-and-replication)
+using the same two games.
 
 ### What the core can assume
 

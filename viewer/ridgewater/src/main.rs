@@ -7,20 +7,30 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-use taktvale_action::wilds::{
+use taktvale_observer::wilds;
+use taktvale_observer::wilds::{
     MAX_INPUT, Plan,
     network::record::{self, Recording},
 };
-use taktvale_bellback::{math, mesh};
+use taktvale_view::{actors, math, mesh};
+use terrain as land;
+#[path = "../../src/expedition/wilds/fauna.rs"]
+mod fauna;
 
 mod album;
 mod camera;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/capture_set.rs"]
+mod capture_set;
 use camera::brief::Brief;
 #[path = "../../src/expedition/blade.rs"]
 mod grove;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod photo;
 mod session;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/stage_startup.rs"]
+mod startup;
 mod terrain;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod viewfinder;
@@ -49,22 +59,48 @@ fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn check_capture(args: &[String]) -> Result<()> {
+    ensure!(
+        (matches!(args, [op, _, _, _] if op == "photo" || op == "shoot")
+            || matches!(args, [op, _, _, _, _] if op == "preview"))
+            && !args.iter().any(|s| s == "--debug"),
+        "Use photo, shoot or preview with a destination and no --debug"
+    );
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<Value> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let [op, jobs @ ..] = args
+        && op == "captures"
+    {
+        return capture_set::run(jobs, check_capture, run);
+    }
     match args {
         [op] if op == "--help" || op == "help" => {
             return Ok(json!({
                 "ok":true,"tool":"taktvale-ridgewater","photography":cfg!(all(windows,target_arch="x86_64")),
                 "observation":["reference PLAN SLOT START STOP NEW_FILE","inspect FILE","verify FILE","scout FILE TICK"],
-                "assignment":["practice FILE BRIEF STEPS [NEW_JOURNAL]","play FILE BRIEF NEW_JOURNAL [--resume STEPS]","preview FILE BRIEF STEPS NEW_PNG"],
+                "assignment":["startup frame|present [--late-device] FILE BRIEF [--resume STEPS]","practice FILE BRIEF STEPS [NEW_JOURNAL]","play FILE BRIEF NEW_JOURNAL [--resume STEPS]","preview FILE BRIEF STEPS NEW_PNG"],
                 "example_steps":serde_json::from_str::<Value>(include_str!("../examples/field-trip.json"))?,
                 "actions":["first","last","next","previous","change",{"seek":84},{"subject":2148008960u64},"track","cycle","back","orbit_left","orbit_right","higher","lower","wider","closer","reset","shutter","undo","restart"],
                 "planning":["compose FILE BRIEF","track FILE ID TICKS_CSV","check FILE SCRIPT [BRIEF]"],
-                "capture":["shoot FILE BRIEF NEW_DIRECTORY [--debug]","photo FILE SCRIPT NEW_DIRECTORY [--debug]"],
+                "capture":["shoot FILE BRIEF NEW_DIRECTORY [--debug]","photo FILE SCRIPT NEW_DIRECTORY [--debug]","captures COMMAND --next COMMAND ..."],
                 "review":["audit ALBUM [BRIEF]","compare ORIGINAL RETAKE"],
                 "brief":serde_json::from_str::<Value>(include_str!("../examples/river-bank.json"))?,
                 "kinds":["hart","hare","boar","traveller"],"motions":["rest","walk","flee"],
                 "limits":{"actions":session::LIMIT,"shots":[1,8],"radius_m":[1,37],"min_gap_ticks":[1,36000],"optional_brief_fields":["subject"],"optional_shot_fields":["from","through"]}
             }));
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        [op, params @ ..] if op == "startup" => {
+            let (probe, rest) = startup::Probe::parse(params)?;
+            let [path, brief, flags @ ..] = rest else {
+                bail!("Expected FILE BRIEF [--resume STEPS]");
+            };
+            let film = Recording::read(&bytes(path, record::MAX_BYTES)?)?;
+            return viewfinder::startup(session::Trip::start(&film, brief)?, flags, probe);
         }
         [op, dir, rest @ ..] if op == "audit" && rest.len() <= 1 => {
             let brief = rest
@@ -186,6 +222,24 @@ fn photograph(
     _: Option<(&Brief, &[u8])>,
 ) -> Result<Value> {
     bail!("Photography requires Windows x64 and D3D12")
+}
+
+#[test]
+fn captures_only_open_regular_photography() {
+    for (args, ok) in [
+        ("photo film script dir", true),
+        ("shoot film brief dir", true),
+        ("preview film brief steps png", true),
+        ("photo film script dir --debug", false),
+        ("photo film script --debug", false),
+        ("preview film brief steps --debug", false),
+        ("play film brief file", false),
+        ("startup frame film brief", false),
+        ("captures a b c", false),
+    ] {
+        let args: Vec<_> = args.split_whitespace().map(String::from).collect();
+        assert_eq!(check_capture(&args).is_ok(), ok);
+    }
 }
 
 fn main() -> std::process::ExitCode {

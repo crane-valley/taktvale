@@ -1541,6 +1541,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "taktvale-forest-shaders",
+ "taktvale-windows",
  "windows",
 ]
 
@@ -1560,12 +1561,20 @@ name = "taktvale-history"
 version = "0.1.0"
 
 [[package]]
+name = "taktvale-localization"
+version = "0.1.0"
+
+[[package]]
 name = "taktvale-mesh-codec"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "zstd-safe",
 ]
+
+[[package]]
+name = "taktvale-procedural"
+version = "0.1.0"
 
 [[package]]
 name = "taktvale-room"
@@ -1582,6 +1591,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "blake3",
  "png",
  "pollster",
  "serde",
@@ -1590,10 +1600,20 @@ dependencies = [
  "taktvale-action",
  "taktvale-d3d12",
  "taktvale-history",
+ "taktvale-localization",
  "taktvale-mesh-codec",
+ "taktvale-procedural",
  "taktvale-room",
+ "taktvale-windows",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "taktvale-windows"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

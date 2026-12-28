@@ -4,13 +4,12 @@ use crate::{math::*, mesh::Mesh, terrain::Chart};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use taktvale_action::wilds::{
+use taktvale_observer::wilds::{
     Kind,
     feed::{Actor, View},
     network::record::Recording,
 };
-use taktvale_bellback::{
-    journey,
+use taktvale_view::{
     meadow::Terrain,
     rig::{Batch, Book},
     wind::{Volume, Weather, WorldFocus},
@@ -230,7 +229,14 @@ impl Script {
         let (chart, lens, subject, feet) = cue.camera(film)?;
         let view = view_at(film, cue.tick)?;
         let mut models = Mesh::default();
-        journey::wildlife(&mut models, chart.origin, view, lens.eye, observer_id(film));
+        crate::fauna::populate(
+            &mut models,
+            chart,
+            view.actors(),
+            lens.eye,
+            view.tick() as f32 / 60.,
+            observer_id(film),
+        );
         let [x, z] = chart.origin.map(|v| i64::from(v) * 4096);
         let mut wind = Volume::default();
         let focus = WorldFocus::new([x, 0, z])?;
@@ -253,7 +259,7 @@ impl Script {
         })
     }
     pub fn inspect(&self, film: &Recording) -> Result<Value> {
-        let art = Book::new()?;
+        let art = Book::travellers()?;
         let mut districts = std::collections::BTreeMap::new();
         let mut rows = Vec::new();
         for cue in &self.cues {

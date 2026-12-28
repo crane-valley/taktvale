@@ -2,9 +2,6 @@ use crate::{math::*, mesh::Mesh};
 use anyhow::Result;
 use std::collections::BTreeMap;
 
-pub const SOURCE: &str = include_str!("../rig.wgsl");
-pub(super) const WARDEN: &[u8] = include_bytes!("../../../art/warden.tvr");
-pub(super) const BELLBACK: &[u8] = include_bytes!("../../../art/bellback.tvr");
 #[path = "../../rig_data.rs"]
 pub(super) mod data;
 pub use data::{Batch, Book};
@@ -35,7 +32,7 @@ impl Draw {
         self
     }
 
-    pub(crate) fn translate(&mut self, delta: V) {
+    pub fn translate(&mut self, delta: V) {
         self.at = self.at + delta;
     }
     pub fn resize_about(&mut self, origin: V, scale: f32) {
@@ -80,13 +77,6 @@ impl Draw {
 }
 
 impl Book {
-    pub fn new() -> Result<Self> {
-        let mut book = Self::default();
-        book.add(WARDEN)?;
-        book.add(BELLBACK)?;
-        Ok(book)
-    }
-
     pub(super) fn add(&mut self, data: &'static [u8]) -> Result<()> {
         self.add_with(data, |_| {})
     }

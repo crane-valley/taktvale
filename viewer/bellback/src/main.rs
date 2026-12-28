@@ -2,11 +2,17 @@
 mod accents;
 mod arena;
 mod branch;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/capture_set.rs"]
+mod capture_set;
 mod clip;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod display;
 mod evasion;
 mod fighters;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "../../src/game_text.rs"]
+pub mod game_text;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hud;
 mod impact;
@@ -15,16 +21,23 @@ mod motion;
 #[path = "../../src/expedition/shell/pacing.rs"]
 mod pacing;
 mod party;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/player_services.rs"]
+mod player_services;
 mod project;
 mod road;
 mod scene;
 mod sight;
+mod startup;
 mod take;
 #[cfg(test)]
 mod tests;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../src/expedition/shell/ticks.rs"]
 mod ticks;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[path = "hud/titles.rs"]
+mod titles;
 
 use anyhow::{Context, Result, bail, ensure};
 use scene::{Camera, Scene};
@@ -133,6 +146,19 @@ impl Session {
         })
     }
 
+    fn followed_seat(&self, playback: &Playback, camera: Camera) -> usize {
+        match camera.subject {
+            Some(a)
+                if a.site.is_none()
+                    || playback.trip.game().state().stage
+                        != taktvale_action::frontier::Stage::Encounter =>
+            {
+                a.slot as usize
+            }
+            _ => self.scene.seat,
+        }
+    }
+
     fn prepare(&self, playback: &Playback, camera: Camera, size: [u32; 2]) -> Result<Image> {
         self.build(playback, camera, size, Mode::Colour, self.scene.indicators)
     }
@@ -158,16 +184,7 @@ impl Session {
         fixed: Option<Lens>,
     ) -> Result<Image> {
         let hunt = playback.trip.game().hunt();
-        let seat = match camera.subject {
-            Some(a)
-                if a.site.is_none()
-                    || playback.trip.game().state().stage
-                        != taktvale_action::frontier::Stage::Encounter =>
-            {
-                a.slot as usize
-            }
-            _ => self.scene.seat,
-        };
+        let seat = self.followed_seat(playback, camera);
         let trip = self
             .scene
             .expedition
@@ -439,7 +456,44 @@ fn shot_list(take: &Take, scene: &Scene) -> Vec<Value> {
         .collect()
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn check_capture(args: &[String]) -> Result<()> {
+    let request = request(args)?;
+    ensure!(
+        matches!(request.op, "shot" | "zones" | "hud" | "controls"),
+        "Use shot, zones, hud or controls"
+    );
+    Ok(())
+}
+
+#[test]
+fn captures_use_the_actual_command_after_the_trip_flags() {
+    for (args, ok) in [
+        ("shot 1 new.png", true),
+        ("--view file id --cooked film id hud event file", true),
+        ("--project path zones 1 new.png", true),
+        ("--wind breeze controls 0 out.png", true),
+        ("--project shot play 1 new.png", false),
+        ("--view view shot host port seats new.png", false),
+        ("--scene shot watch", false),
+        ("road launch shot out.png", false),
+        ("verify 1", false),
+        ("captures shot 1 file", false),
+        ("shot 1", false),
+    ] {
+        let request: Vec<_> = args.split_whitespace().map(String::from).collect();
+        assert_eq!(check_capture(&request).is_ok(), ok, "{args}");
+    }
+}
+
 fn run(args: &[String]) -> Result<Value> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let [op, jobs @ ..] = args
+        && op == "captures"
+    {
+        return capture_set::run(jobs, check_capture, run);
+    }
+    let start = std::time::Instant::now();
     if let [file] = args
         && road::game::is_game(Path::new(file))
     {
@@ -455,11 +509,27 @@ fn run(args: &[String]) -> Result<Value> {
     {
         return road::run(rest);
     }
-    if args == ["scene"] {
-        return Ok(serde_json::to_value(Scene::read(
-            scene::DEFAULT.as_bytes(),
-        )?)?);
+    if let [task, rest @ ..] = args
+        && task == "scene"
+    {
+        return scene::cook::run(rest);
     }
+    trip(start, request(args)?)
+}
+
+struct Request<'a> {
+    source: Option<Source>,
+    scene: Option<scene::cook::Input<'a>>,
+    wind: Option<&'a str>,
+    project: Option<&'a str>,
+    campaign: Option<(&'a str, Option<&'a str>)>,
+    route: Option<&'a str>,
+    bundled: bool,
+    op: &'a str,
+    args: &'a [String],
+}
+
+fn request(args: &[String]) -> Result<Request<'_>> {
     let (mut source, mut scene, mut wind) = (None, None, None);
     let mut project = None;
     let (mut campaign, mut route) = (None, None);
@@ -487,7 +557,12 @@ fn run(args: &[String]) -> Result<Value> {
             }
             "--save" if source.is_none() => source = Some(Source::Recording(value.clone())),
             "--brief" if source.is_none() => source = Some(Source::Brief(value.clone())),
-            "--scene" if scene.is_none() => scene = Some(value.as_str()),
+            "--scene" | "--view" if scene.is_none() => {
+                let (input, next) = crate::scene::cook::Input::parse(flag, value, tail)?;
+                scene = Some(input);
+                rest = next;
+                continue;
+            }
             "--wind" if wind.is_none() => wind = Some(value.as_str()),
             _ => break,
         }
@@ -497,6 +572,14 @@ fn run(args: &[String]) -> Result<Value> {
     let args = &rest[1..];
     let args_ok = match op {
         "plan" | "smoke" => args.is_empty(),
+        "startup" => match args {
+            [mode] => matches!(mode.as_str(), "cpu" | "frame" | "present"),
+            [mode, flag] => {
+                matches!(mode.as_str(), "frame" | "present")
+                    && matches!(flag.as_str(), "--serial" | "--late-device")
+            }
+            _ => false,
+        },
         "watch" => args.len() <= 1,
         "play" | "play-smoke" => matches!(args.len(), 1 | 2),
         "entry" => args.len() == 1,
@@ -513,7 +596,7 @@ fn run(args: &[String]) -> Result<Value> {
     };
     ensure!(
         args_ok,
-        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | inspect FRAME | sight FRAME [TARGET] | sight-check REQUEST [--fit NEW_SCENE] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
+        "Use project new|check|build|verify|weapon, or [--project DIR], or [--campaign DIR --route PATH | --book FILE ID --scene FILE --route PATH | --game FILE ID --route PATH], or [--save FILE | --brief FILE | --cooked FILE ID] [--scene FILE] [--wind PROFILE] plan | startup cpu | startup frame|present [--serial | --late-device] | inspect FRAME | sight FRAME [TARGET] | sight-check REQUEST [--fit NEW_SCENE] | explain FRAME | evade FRAME SLOT [NEW_DIR] | verify FRAME | shot FRAME NEW.png | captures COMMAND --next COMMAND ... | zones FRAME NEW.png | album NEW_DIR | clip-plan REQUEST | clip REQUEST NEW_DIR | clip-check DIR | extract SEAT EVENT SHIFT TICKS NEW_PLAN | branch PLAN NEW_SAVE | diff LEFT_PLAN RIGHT_PLAN | compare LEFT_PLAN RIGHT_PLAN NEW_DIR | watch [FRAME] | play [FRAME] NEW_SAVE | hud FRAME NEW.png | controls FRAME NEW.png | smoke | play-smoke [FRAME] NEW_SAVE | entry NEW_SAVE | host PORT SEATS NEW_SAVE | join PORT SLOT NEW_SAVE [--buffered] [--guide | --orders PLAN | --smoke] [--until BOUNDARY] [--fast]"
     );
     ensure!(
         project.is_none() || (source.is_none() && scene.is_none() && wind.is_none()),
@@ -527,6 +610,35 @@ fn run(args: &[String]) -> Result<Value> {
         campaign.is_none() || (project.is_none() && source.is_none()),
         "Use one mission source"
     );
+    ensure!(
+        op != "startup" || (campaign.is_none() && project.is_none()),
+        "Use a trip and view with startup"
+    );
+    Ok(Request {
+        source,
+        scene,
+        wind,
+        project,
+        campaign,
+        route,
+        bundled,
+        op,
+        args,
+    })
+}
+
+fn trip(start: std::time::Instant, request: Request<'_>) -> Result<Value> {
+    let Request {
+        source,
+        scene,
+        wind,
+        project,
+        campaign,
+        route,
+        bundled,
+        op,
+        args,
+    } = request;
     if op == "clip-check" {
         ensure!(
             campaign.is_none()
@@ -538,6 +650,8 @@ fn run(args: &[String]) -> Result<Value> {
         );
         return clip::check(Path::new(&args[0]));
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let mut device = None;
     let mut draft = None;
     let (take, scene, weather) = if let (Some((file, id)), Some(path)) = (campaign, route) {
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
@@ -545,8 +659,10 @@ fn run(args: &[String]) -> Result<Value> {
             (Some(id), None) if bundled => road::game::capture(Path::new(file), id, path)?,
             _ if bundled => bail!("A .tvg file supplies its own scene"),
             (None, None) => road::draft::open(Path::new(file), path)?,
-            (Some(id), Some(p)) => road::draft::product(Path::new(file), id, Path::new(p), path)?,
-            (Some(_), None) => bail!("A campaign product needs --scene FILE for capture"),
+            (Some(id), Some(input)) => road::draft::product(Path::new(file), id, input, path)?,
+            (Some(_), None) => {
+                bail!("A campaign product needs --scene FILE or --view FILE ID for capture")
+            }
             (None, Some(_)) => bail!("A campaign project supplies its own scene"),
         };
         draft = Some(info);
@@ -556,15 +672,32 @@ fn run(args: &[String]) -> Result<Value> {
     } else {
         let scene = match scene {
             None => Scene::read(scene::DEFAULT.as_bytes())?,
-            Some(file) => Scene::read(&bytes(file, 16384)?)?,
+            Some(input) => input.read()?.0,
         };
         let weather = Weather::read(wind.unwrap_or("breeze"))?;
         let source = source.unwrap_or(Source::Sample);
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            device = display::startup::begin(op, args);
+        }
+        let reading = std::time::Instant::now();
         let take = if scene.expedition {
             Take::expedition(&source)?
         } else {
             Take::load(&source)?
         };
+        if op == "startup" {
+            return startup::run(
+                start,
+                reading,
+                take,
+                scene,
+                weather,
+                args,
+                #[cfg(all(windows, target_arch = "x86_64"))]
+                device,
+            );
+        }
         (take, scene, weather)
     };
     taktvale_bellback::landmarks::Landmark::check_map(&scene.landmarks, &take.local().mission)?;
@@ -676,13 +809,13 @@ fn run(args: &[String]) -> Result<Value> {
     }
     if matches!(op, "play" | "play-smoke") {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        return display::window::takeover(&game, playback, args, op == "play-smoke");
+        return display::window::takeover(&game, playback, args, op == "play-smoke", device);
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         bail!("Live play requires Windows x64 with D3D12");
     }
     if matches!(op, "watch" | "smoke") {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        return display::window::watch(&game, playback, args.first(), op == "smoke");
+        return display::window::watch(&game, playback, args.first(), op == "smoke", device);
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         bail!("Window playback requires Windows x64 with D3D12");
     }

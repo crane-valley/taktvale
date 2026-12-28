@@ -7,6 +7,7 @@ publish = false
 include = ["src/**", "tests/**", "examples/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+taktvale-view = { path = "../presentation" }
 taktvale-action = { path = "../../action" }
 taktvale-expedition = { path = "../../formats/expedition" }
 taktvale-compound = { path = "../../physics/compound" }
@@ -16,11 +17,14 @@ serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-localization = { path = "../../localization", default-features = false, features = ["layout"] }
+taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] }
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 png = "0.18"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [build-dependencies]
+taktvale-localization = { path = "../../localization" }
 taktvale-compound = { path = "../../physics/compound" }
 
 [[example]]

@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 use taktvale_bellback::{
-    math::{Lens, V, Y, Z},
+    math::{V, Y, Z},
     mesh::Mesh,
 };
 use taktvale_d3d12::{
@@ -23,6 +23,7 @@ pub(crate) mod compare;
 mod keys;
 mod link;
 mod reference;
+pub(crate) mod startup;
 mod story;
 pub(crate) mod window;
 
@@ -95,18 +96,7 @@ fn ground(game: &Session) -> Result<Mesh> {
 }
 
 fn open(game: &Session, validation: Validation) -> Result<Stage> {
-    let scene = &game.scene;
-    let environment = ground(game)?;
-    let stage = Stage::offscreen_sampled(
-        scene.size,
-        world(&environment, scene),
-        Options {
-            validation,
-            ..Options::default()
-        },
-        sample(scene),
-    )?;
-    attach(game, stage)
+    Ok(startup::load(game, None, game.scene.size, validation, false, None)?.0)
 }
 
 fn triple([x, y, z]: [f32; 3]) -> V {
@@ -115,14 +105,7 @@ fn triple([x, y, z]: [f32; 3]) -> V {
 
 fn light(scene: &Scene, t: u32, image: &Image) -> Lighting {
     let l = image.lens;
-    let row = |v: V, b: f32| [v.0, v.1, v.2, b - v.dot(l.eye)];
-    let z = Lens::FAR / (Lens::FAR - Lens::NEAR);
-    let clip = [
-        row(l.right * (l.focal / l.aspect), 0.),
-        row(l.up * l.focal, 0.),
-        row(l.forward * z, -Lens::NEAR * z),
-        row(l.forward, 0.),
-    ];
+    let clip = l.clip();
     let sun = triple(scene.lighting.toward_sun).unit();
     let side = (-sun).cross(if sun.1 > 0.985 { Z } else { Y }).unit();
     let vertical = side.cross(-sun);
@@ -328,10 +311,7 @@ pub(crate) fn render_album(game: &Session, playback: &mut Playback, dir: &Path) 
         &dir.join("save.json"),
         &serde_json::to_vec(&game.take.recording)?,
     )?;
-    publish(
-        &dir.join("scene.json"),
-        &serde_json::to_vec_pretty(&game.scene)?,
-    )?;
+    publish(&dir.join("scene.json"), &game.scene.export()?)?;
     publish(
         &dir.join("wind.json"),
         &serde_json::to_vec_pretty(&game.weather)?,

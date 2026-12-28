@@ -180,7 +180,9 @@ fn shade_surface(v:Surface,kind:u32,mat:Material)->vec4f{
     let z=sqrt(max(0.08,1.-dot(d,d)));
     N=safe_dir(N*z+strength*(T*d.x-B*d.y));
     if dot(N,V)<0. && (kind==11u||flags.x>0.){N=-N;}
-    let leaf=(flags.z>0.||flags.y>0.||((kind>=5u)&&(kind<=8u)));
+    let needles=flags.z>0.||flags.y>0.;
+    let leaf=needles||((kind>=5u)&&(kind<=8u));
+    let facing=N;
     if leaf{
         let wrap=select(0.34,0.7,flags.y>0.);
         N=safe_dir(mix(N,vec3f(0.,1.,0.),wrap));
@@ -241,8 +243,14 @@ fn shade_surface(v:Surface,kind:u32,mat:Material)->vec4f{
     }
     let diffuse=base*(1.-metallic);
     var indirect=diffuse*(sky_light+reflected)*ao*contact;
-    let refl=reflect(-V,N);
-    let fresnel=f0+(1.-f0)*pow(clamp(1.-dot(V,N),0.,1.),5.)*(1.-rough*0.61);
+    // Wrapping the diffuse normal up can turn an entire crown away from
+    // the viewer and drive its grazing reflection to the maximum.
+    let spec_n=select(N,facing,needles);
+    let refl=reflect(-V,spec_n);
+    // A cutout represents a bundle of needles. Limit its grazing peak
+    // with roughness while preserving reflectance at normal incidence.
+    let nv=mix(dot(V,spec_n),1.,select(0.,0.35*rough*rough,needles));
+    let fresnel=f0+(1.-f0)*pow(clamp(1.-nv,0.,1.),5.)*(1.-rough*0.61);
     let gloss=environment_at(refl,rough*7.8);
     let env_reflection=min(gloss,vec3f(2.))*fresnel*(1.-rough*0.83)*canopy*ao*contact;
     if g.frame.w==1. && g.sy.w>0.{indirect+=env_reflection;}
@@ -256,7 +264,7 @@ fn shade_surface(v:Surface,kind:u32,mat:Material)->vec4f{
         lambert+=g.light.w*(0.061+back*0.4+glow*0.67);
         indirect+=diffuse*g.light.x*0.031;
     }
-    var direct=(diffuse*lambert+specular(N,V,incoming,rough,f0))*sunlight()*visible;
+    var direct=(diffuse*lambert+specular(spec_n,V,incoming,rough,f0))*sunlight()*visible;
     direct*=mix(0.5,1.,mat.info.x);
     let hearth=lamp(p,N,g.fire,vec3f(1.68,0.44,0.063),0u);
     let flame=lamp(p,N,g.lantern,vec3f(0.51,0.216,0.056),1u);

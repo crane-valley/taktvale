@@ -1,3 +1,4 @@
+pub(crate) mod cook;
 mod landmark;
 
 use super::take::{Event, Marks};
@@ -247,7 +248,27 @@ impl Scene {
 
     pub fn read(data: &[u8]) -> Result<Self> {
         ensure!(data.len() <= 16384, "Scene exceeds 16 KiB");
-        let mut scene: Self = serde_json::from_slice(data)?;
+        let scene = Self::checked(serde_json::from_slice(data)?)?;
+        if scene.guardian_motion.is_some()
+            || scene.fighter_motion.is_some()
+            || scene.impact.is_some()
+            || scene.dynamics.is_some()
+        {
+            ensure!(
+                serde_json::to_vec_pretty(&scene)?.len() <= 16384,
+                "Expanded motion scene exceeds the exported 16 KiB scene budget"
+            );
+        }
+        Ok(scene)
+    }
+
+    pub(crate) fn export(&self) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec_pretty(self)?;
+        ensure!(bytes.len() <= 16384, "Expanded scene exceeds 16 KiB");
+        Ok(bytes)
+    }
+
+    fn checked(mut scene: Self) -> Result<Self> {
         Landmark::check_all(&scene.landmarks, scene.expedition)?;
         ensure!(
             scene.format == 1 && scene.seat < 4,
@@ -284,16 +305,6 @@ impl Scene {
         }
         if let Some(style) = scene.impact {
             style.check()?;
-        }
-        if scene.guardian_motion.is_some()
-            || scene.fighter_motion.is_some()
-            || scene.impact.is_some()
-            || scene.dynamics.is_some()
-        {
-            ensure!(
-                serde_json::to_vec_pretty(&scene)?.len() <= 16384,
-                "Expanded motion scene exceeds the exported 16 KiB scene budget"
-            );
         }
         let light = scene.lighting;
         let [x, y, z] = light.toward_sun;

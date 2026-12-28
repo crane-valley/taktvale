@@ -1,4 +1,7 @@
 //! Build and test a native, offline Crossfire archive from a trusted checkout.
+#[path = "../package/data.rs"]
+mod data;
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -102,7 +105,7 @@ fn build(stage: &Path) -> Result<()> {
     .join(TARGET)
     .join("release")
     .join(EXE);
-    fs::copy(&binary, stage.join(EXE))?;
+    data::executable(fs::File::open(binary)?, stage.join(EXE))?;
     let manifest = json!({
         "package": env!("CARGO_PKG_NAME"),
         "version": env!("CARGO_PKG_VERSION"),
@@ -116,9 +119,9 @@ fn build(stage: &Path) -> Result<()> {
     )?;
     let action = Path::new(env!("CARGO_MANIFEST_DIR"));
     for name in ["LICENSE", "NOTICE"] {
-        fs::copy(action.join("..").join(name), stage.join(name))?;
+        data::copy(action.join("..").join(name), stage.join(name))?;
     }
-    fs::copy(action.join("package/README.txt"), stage.join("README.txt"))?;
+    data::copy(action.join("package/README.txt"), stage.join("README.txt"))?;
     licenses(stage, &metadata)
 }
 
@@ -155,14 +158,14 @@ fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
         } else {
             "LICENSE-MIT"
         };
-        fs::copy(root.join(mit), out.join(mit))?;
+        data::copy(root.join(mit), out.join(mit))?;
         if name == "unicode-ident" {
-            fs::copy(root.join("LICENSE-UNICODE"), out.join("LICENSE-UNICODE"))?;
+            data::copy(root.join("LICENSE-UNICODE"), out.join("LICENSE-UNICODE"))?;
         }
     }
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let rust = Path::new(sysroot.trim()).join("share/doc/rust");
-    fs::copy(
+    data::copy(
         rust.join("COPYRIGHT-library.html"),
         licenses.join("COPYRIGHT-library.html"),
     )?;
@@ -170,7 +173,7 @@ fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
     fs::create_dir(&texts)?;
     for entry in fs::read_dir(rust.join("licenses"))? {
         let file = entry?;
-        fs::copy(file.path(), texts.join(file.file_name()))?;
+        data::copy(file.path(), texts.join(file.file_name()))?;
     }
     Ok(())
 }
@@ -281,13 +284,30 @@ fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+const SERVER_CORE: &str = include_str!("../package/servercore.txt");
+
+#[cfg(any(windows, test))]
+fn server_core_image(pin: &str) -> Result<&str> {
+    let image = pin.trim();
+    let digest = image.strip_prefix("mcr.microsoft.com/windows/servercore@sha256:");
+    if !digest.is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        return Err("Expected a pinned Windows Server Core image".into());
+    }
+    Ok(image)
+}
+
 #[cfg(windows)]
 fn clean(archive: &Path, out: &Path, base: Option<PathBuf>) -> Result<()> {
     if base.is_some() {
         return Err("No image argument on Windows".into());
     }
     let probe = compile_probe(out)?;
-    let image = "mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee";
+    let image = server_core_image(SERVER_CORE)?;
     eprintln!("Pulling {image}");
     run(Command::new("docker").args(["pull", image]))?;
     eprintln!("Preparing Server Core filesystem");
@@ -366,6 +386,15 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn require_a_server_core_digest() {
+        let image = server_core_image(SERVER_CORE).unwrap();
+        assert!(server_core_image("mcr.microsoft.com/windows/servercore:latest").is_err());
+        assert!(server_core_image(&image[..image.len() - 1]).is_err());
+        assert!(server_core_image(&image.replace("servercore", "other")).is_err());
+        assert!(server_core_image(&format!("{image} extra")).is_err());
+    }
+
     #[test]
     fn both_complete_outputs_are_required() -> Result<()> {
         let mut outputs = expected()?;

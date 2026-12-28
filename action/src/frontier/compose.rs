@@ -294,6 +294,17 @@ fn observe(
 }
 
 pub fn compose(mission: Mission, sheet: &Sheet) -> Result<Composition, Problem> {
+    compose_with(mission, sheet, (), |_, _, _| {}).map(|(guide, ())| guide)
+}
+
+/// Build a private index during the compiled guide's replay. Publish it only
+/// after every command, lane, final state and trace agrees with the cue trial.
+pub fn compose_with<T>(
+    mission: Mission,
+    sheet: &Sheet,
+    mut index: T,
+    mut visit: impl FnMut(&mut T, &Game, &Events),
+) -> Result<(Composition, T), Problem> {
     sheet.check(mission.ticks.min(MAX_TICKS))?;
     if sheet.cues.len() > MAX_SPANS.saturating_sub(mission.controls.len()) {
         return Err(Problem::new("cue_limit"));
@@ -355,10 +366,18 @@ pub fn compose(mission: Mission, sheet: &Sheet) -> Result<Composition, Problem> 
     let trial = trial.save();
     let mut replay = Journal::new(compiled).map_err(Problem::new)?;
     while !replay.game().finished() {
+        let game = replay.game();
+        let inputs = trial
+            .at(game.state().tick)
+            .map_err(|_| Problem::new("composition_diverged").in_game(game))?;
+        if inputs != game.scripted() {
+            return Err(Problem::new("composition_diverged").in_game(game));
+        }
         let events = replay
-            .step(replay.game().scripted())
+            .step(inputs)
             .map_err(|code| Problem::new(code).in_game(replay.game()))?;
         observe(replay.game(), &events, &slots, &mut resolved);
+        visit(&mut index, replay.game(), &events);
     }
     let save = replay.save();
     if (save.tick, &save.lanes, &save.trace, &save.state)
@@ -367,10 +386,13 @@ pub fn compose(mission: Mission, sheet: &Sheet) -> Result<Composition, Problem> 
         return Err(Problem::new("composition_diverged").in_game(replay.game()));
     }
     let state = replay.game().state();
-    Ok(Composition {
-        save,
-        progress: state.progress.clone(),
-        stage: state.stage,
-        resolved,
-    })
+    Ok((
+        Composition {
+            save,
+            progress: state.progress.clone(),
+            stage: state.stage,
+            resolved,
+        },
+        index,
+    ))
 }

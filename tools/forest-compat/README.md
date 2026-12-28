@@ -4,6 +4,10 @@ This standalone Rust tool checks the packed inputs to the [Windows renderer](../
 It reuses the viewer's archive reader and backend selection. The default build
 uses the CPU only. Neither the viewer nor a server depends on this package.
 
+To produce a [binary directory](../../docs/forest-cook.md) for a raw
+or compressed library, use `reindex PACK NEW_PACK`. It verifies the new
+pack before publishing it and leaves the source untouched.
+
 ## Run
 
 Use a verified [Fir Creek pack](../../docs/forest-pack.md) outside the checkout.

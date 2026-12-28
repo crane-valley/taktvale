@@ -1,4 +1,7 @@
+mod history;
+pub(crate) use history::{Contents, contents};
 use std::{cell::RefCell, fs, io, path::PathBuf, thread};
+
 struct Hook {
     name: String,
     stage: String,

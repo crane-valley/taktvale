@@ -46,7 +46,12 @@ impl Drop for Voter {
 }
 
 impl Voter {
-    fn start(command: &mut Command, member: &str, cluster: &str) -> Result<Self> {
+    fn start(
+        command: &mut Command,
+        member: &str,
+        cluster: &str,
+        transport: &str,
+    ) -> Result<Option<Self>> {
         let (send, replies) = mpsc::sync_channel(2);
         let now = Instant::now();
         let mut voter = Self {
@@ -76,10 +81,18 @@ impl Voter {
                 }
             })?;
         let ready = voter.replies.recv_timeout(TIMEOUT)?;
+        if ready["ok"] == false
+            && ready["version"] == 1
+            && ready["error"] == "frontier"
+            && ready["message"] == "voter_trust_unconfirmed"
+        {
+            return Ok(None);
+        }
         if ready["ok"] != true
             || ready["op"] != "ready"
             || ready["local"]["member"] != member
             || ready["local"]["cluster"] != cluster
+            || ready["local"]["transport"] != transport
             || ready["local"].get("monitor").is_none()
         {
             return Err("voter_not_ready".into());
@@ -87,7 +100,30 @@ impl Voter {
         voter.observed = ready["local"].clone();
         voter.started = Instant::now();
         voter.check = voter.started + HEARTBEAT;
-        Ok(voter)
+        Ok(Some(voter))
+    }
+
+    fn matches(&self, reply: &Value) -> bool {
+        reply["local"]["member"] == self.observed["member"]
+            && reply["local"]["cluster"] == self.observed["cluster"]
+            && reply["local"]["transport"] == self.observed["transport"]
+    }
+
+    // The monitor is the only writer to the child. Never consume a heartbeat
+    // as a decision or leave a late decision for the next heartbeat.
+    fn certificate(&mut self, command: &[u8]) -> Option<Value> {
+        let input = self.process.stdin.as_mut()?;
+        input.write_all(command).ok()?;
+        if !command.ends_with(b"\n") {
+            input.write_all(b"\n").ok()?;
+        }
+        let reply = self.replies.recv_timeout(TIMEOUT).ok()?;
+        if !self.matches(&reply) || !reply["ok"].is_boolean() {
+            return None;
+        }
+        self.observed = reply["local"].clone();
+        self.check = Instant::now() + HEARTBEAT;
+        Some(reply)
     }
 
     fn healthy(&mut self) -> bool {
@@ -97,11 +133,7 @@ impl Voter {
         let now = Instant::now();
         if self.waiting {
             match self.replies.try_recv() {
-                Ok(mut reply)
-                    if reply["ok"] == true
-                        && reply["local"]["member"] == self.observed["member"]
-                        && reply["local"]["cluster"] == self.observed["cluster"] =>
-                {
+                Ok(mut reply) if reply["ok"] == true && self.matches(&reply) => {
                     self.observed = reply["local"].take();
                     self.waiting = false;
                     self.check = now + HEARTBEAT;
@@ -146,15 +178,32 @@ fn backoff_is_bounded_and_stops() {
 
 fn running(voter: &Voter, generation: u64) -> Value {
     let local = &voter.observed;
-    json!({"phase":"running","generation":generation,"pid":voter.process.id(),
+    let mut status = json!({"phase":"running","generation":generation,"pid":voter.process.id(),
         "observed":{"head":local["head"],"slots":local["slots"],"owner":local["owner"],
-            "monitor":local["monitor"]}})
+            "monitor":local["monitor"],"rejoin":local["rejoin"],"transport":local["transport"]}});
+    if let Some(trust) = local.get("voter_trust") {
+        status["observed"]["voter_trust"] = trust.clone();
+    }
+    if let Some(profile) = local.get("profile") {
+        status["observed"]["profile"] = profile.clone();
+        status["observed"]["certificates"] = local["certificates"].clone();
+    }
+    status
+}
+
+struct Request {
+    generation: u64,
+    deadline: Instant,
+    bytes: Vec<u8>,
+    result: mpsc::SyncSender<Value>,
 }
 
 struct Watch<'a> {
+    requests: Receiver<Request>,
     command: Command,
     member: &'a str,
     cluster: &'a str,
+    transport: &'static str,
     delay: Duration,
     state: &'a Mutex<Value>,
 }
@@ -174,7 +223,18 @@ impl Watch<'_> {
                     if !server.healthy() {
                         break;
                     }
-                    if pending && !server.waiting {
+                    if !server.waiting
+                        && let Ok(request) = self.requests.try_recv()
+                    {
+                        if request.generation != generation || Instant::now() >= request.deadline {
+                            continue;
+                        }
+                        let Some(reply) = server.certificate(&request.bytes) else {
+                            break;
+                        };
+                        *self.state.lock().unwrap() = running(&server, generation);
+                        let _ = request.result.try_send(reply);
+                    } else if pending && !server.waiting {
                         *self.state.lock().unwrap() = running(&server, generation);
                     }
                 }
@@ -193,27 +253,74 @@ impl Watch<'_> {
             if !matches!(stop.recv_timeout(delay), Err(RecvTimeoutError::Timeout)) {
                 return;
             }
-            if let Ok(next) = Voter::start(&mut self.command, self.member, self.cluster) {
-                generation += 1;
-                *self.state.lock().unwrap() = running(&next, generation);
-                current = Some(next);
+            // After a crash a follower may need longer than the whole
+            // restart budget to see its quorum. Keep the listener closed.
+            let mut retry = Duration::from_secs(2);
+            while let Ok(started) =
+                Voter::start(&mut self.command, self.member, self.cluster, self.transport)
+            {
+                if let Some(next) = started {
+                    generation += 1;
+                    *self.state.lock().unwrap() = running(&next, generation);
+                    current = Some(next);
+                    break;
+                }
+                *self.state.lock().unwrap() = json!({"phase":"waiting_for_trust",
+                    "generation":generation,"attempt":failures,"delay_ms":retry.as_millis()});
+                if !matches!(stop.recv_timeout(retry), Err(RecvTimeoutError::Timeout)) {
+                    return;
+                }
+                retry = (retry * 2).min(TIMEOUT);
             }
         }
     }
 }
 
-fn control(state: &Mutex<Value>, member: &str, port: u16) -> Result<Value> {
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Control {
+    Status {},
+    Certificate {
+        #[serde(rename = "head")]
+        _head: String,
+        #[serde(rename = "update")]
+        _update: serde::de::IgnoredAny,
+    },
+}
+
+fn forward(sender: &mpsc::SyncSender<Request>, status: &Value, bytes: Vec<u8>) -> Value {
+    if status["phase"] != "running" || status["observed"]["profile"] != "players" {
+        return json!({"ok":false,"version":1,"message":"certificate_control_unavailable"});
+    }
+    let (result, receiver) = mpsc::sync_channel(1);
+    let request = Request {
+        generation: status["generation"].as_u64().unwrap_or_default(),
+        deadline: Instant::now() + TIMEOUT,
+        bytes,
+        result,
+    };
+    if sender.try_send(request).is_err() {
+        return json!({"ok":false,"version":1,"message":"certificate_control_unavailable"});
+    }
+    receiver
+        .recv_timeout(TIMEOUT * 2)
+        .unwrap_or_else(|_| json!({"ok":false,"version":1,"message":"uncertain_vote"}))
+}
+
+fn control(
+    state: &Mutex<Value>,
+    member: &str,
+    port: u16,
+    sender: mpsc::SyncSender<Request>,
+) -> Result<Value> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let mut op = "ready";
+    let snapshot = |op: &str| {
+        json!({"ok":true,"version":1,"op":op,"member":member,
+            "client_port":port,"voter":state.lock().unwrap().clone()})
+    };
+    let mut response = snapshot("ready");
     loop {
-        let status = state.lock().unwrap().clone();
-        let response = if op == "invalid" {
-            json!({"ok":false,"version":1,"message":"invalid_command"})
-        } else {
-            json!({"ok":true,"version":1,"op":op,"member":member,
-                "client_port":port,"voter":status})
-        };
         writeln!(output, "{response}")?;
         output.flush()?;
         let mut bytes = vec![];
@@ -223,10 +330,13 @@ fn control(state: &Mutex<Value>, member: &str, port: u16) -> Result<Value> {
         if bytes.len() > 4096 {
             return Err("command_limit".into());
         }
-        op = if serde_json::from_slice::<Value>(&bytes).ok() == Some(json!({"op":"status"})) {
-            "status"
-        } else {
-            "invalid"
+        response = match serde_json::from_slice(&bytes) {
+            Ok(Control::Status {}) => snapshot("status"),
+            Ok(Control::Certificate { .. }) => {
+                let status = state.lock().unwrap().clone();
+                forward(&sender, &status, bytes)
+            }
+            Err(_) => json!({"ok":false,"version":1,"message":"invalid_command"}),
         };
     }
 }
@@ -240,10 +350,15 @@ pub(super) fn run(
     cluster: &str,
     options: &[String],
 ) -> Result<Value> {
+    let (options, tls, voters) = super::split_tls(options);
     let ms = match options {
         [] => 500,
         [flag, n] if flag == "--restart-ms" => n.parse::<u64>()?,
-        _ => return Err("Expected [--restart-ms MS]".into()),
+        _ => {
+            return Err(
+                "Expected [--restart-ms MS] [--tls IDENTITY_DIR [--voters TRUST_DIR]]".into(),
+            );
+        }
     };
     if !(250..=30000).contains(&ms) {
         return Err("Expected a delay of 250 to 30000 ms".into());
@@ -259,18 +374,32 @@ pub(super) fn run(
         .arg(cluster)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
-    let voter = Voter::start(&mut command, member, cluster)?;
+    if let Some(dir) = tls {
+        command.arg("--tls").arg(dir);
+    }
+    if let Some(trust) = voters {
+        command.arg("--voters").arg(trust);
+    }
+    let transport = if tls.is_some() {
+        "mtls-1.3"
+    } else {
+        "plaintext-loopback"
+    };
+    let voter = Voter::start(&mut command, member, cluster, transport)?.ok_or("voter_not_ready")?;
     let state = Mutex::new(running(&voter, 1));
+    let (sender, requests) = mpsc::sync_channel(1);
     let mut watch = Watch {
         command,
+        requests,
         member,
         cluster,
+        transport,
         delay: Duration::from_millis(ms),
         state: &state,
     };
     thread::scope(|scope| {
         let (_lifetime, stop) = mpsc::channel();
         scope.spawn(move || watch.supervise(voter, stop));
-        control(&state, member, port)
+        control(&state, member, port, sender)
     })
 }

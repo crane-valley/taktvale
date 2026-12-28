@@ -6,6 +6,8 @@ mod store;
 #[cfg(test)]
 mod tests;
 use super::{Commands, Game, Input, Journal, MAX_TICKS, Mission, Save};
+use crate::binary::{self, Reader};
+use crate::frames::ExpeditionSubmissionV1 as Submission;
 use crate::party::{
     LOBBY_BUDGET, TIMEOUT, TURN_BUDGET, address, configure, invalid, read_before, take,
 };
@@ -22,11 +24,23 @@ use std::{
 };
 
 const MAGIC: &[u8; 4] = b"TVF1";
+// Only an authenticated room can opt in. One request remains on the wire
+// for each tick, but the input sampled now is committed five turns later.
+const BUFFERED: &[u8; 4] = b"TVQ1";
+const LEAD: u32 = 5;
+const GUIDED: u8 = u8::MAX;
+// Room-only replies mark a scheduled boundary or a pause without another tick.
+const LAST: u32 = 1 << 31;
+const PAUSED: u32 = u32::MAX;
 const HELLO: usize = 73;
 const ACCEPT: usize = 41;
 const READY: u8 = 1;
 const REFUSED: u8 = 2;
+const ROOM: u8 = 3;
 const SETTLE: Duration = Duration::from_millis(MAX_TICKS as u64);
+pub(crate) const FIRST_REPLY: Duration = LOBBY_BUDGET
+    .saturating_add(SETTLE)
+    .saturating_add(TIMEOUT.saturating_mul(2));
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 pub struct Traffic {
@@ -72,18 +86,37 @@ impl Turn {
     }
 }
 
-pub fn submission(binding: u32, tick: u32, input: Input) -> io::Result<[u8; 9]> {
-    let mut bytes = [0; 9];
-    bytes[..4].copy_from_slice(&binding.to_le_bytes());
-    bytes[4..8].copy_from_slice(&tick.to_le_bytes());
-    bytes[8] = input.code().map_err(invalid)?;
-    Ok(bytes)
+const SUBMISSION: usize = Submission::BYTES;
+
+pub fn submission(binding: u32, tick: u32, input: Input) -> io::Result<[u8; SUBMISSION]> {
+    Submission {
+        binding,
+        tick,
+        code: input.code().map_err(invalid)?,
+    }
+    .encode()
+    .map_err(Into::into)
 }
-pub fn admit(binding: u32, tick: u32, bytes: [u8; 9]) -> io::Result<Input> {
-    if bytes[..4] != binding.to_le_bytes() || bytes[4..8] != tick.to_le_bytes() {
+
+pub fn admit(binding: u32, tick: u32, bytes: [u8; SUBMISSION]) -> io::Result<Input> {
+    admit_submission(binding, tick, bytes, None)
+}
+
+fn admit_submission(
+    binding: u32,
+    tick: u32,
+    bytes: [u8; SUBMISSION],
+    guide: Option<Input>,
+) -> io::Result<Input> {
+    let frame = Submission::decode(&bytes).map_err(|_| invalid("Invalid expedition submission"))?;
+    if frame.binding != binding || frame.tick != tick {
         return Err(invalid("Stale expedition binding or turn"));
     }
-    Input::unpack(bytes[8]).map_err(invalid)
+    let code = match (frame.code, guide) {
+        (GUIDED, Some(input)) => input.code().map_err(invalid)?,
+        (code, _) => code,
+    };
+    Input::unpack(code).map_err(invalid)
 }
 
 pub struct Log {
@@ -169,14 +202,19 @@ impl Log {
         }
         Some(hash.finalize().into())
     }
-    fn hello(&self, slot: u8) -> [u8; HELLO] {
-        let mut bytes = [0; HELLO];
-        bytes[..4].copy_from_slice(MAGIC);
-        bytes[4] = slot;
-        bytes[5..37].copy_from_slice(&self.id);
-        bytes[37..41].copy_from_slice(&self.boundary().to_le_bytes());
-        bytes[41..].copy_from_slice(&self.prefix(self.boundary()).unwrap());
-        bytes
+    fn hello(&self, slot: u8, buffered: bool) -> io::Result<[u8; HELLO]> {
+        let tick = self.boundary();
+        let prefix = self
+            .prefix(tick)
+            .ok_or_else(|| invalid("Missing expedition history"))?;
+        binary::fixed(|out| {
+            out.put(if buffered { BUFFERED } else { MAGIC })?;
+            out.byte(slot)?;
+            out.put(&self.id)?;
+            out.u32(tick)?;
+            out.put(&prefix)
+        })
+        .map_err(Into::into)
     }
     fn commit(&mut self, turn: Turn) -> io::Result<[u8; 4]> {
         self.ready()?;

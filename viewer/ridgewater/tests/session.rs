@@ -14,7 +14,7 @@ impl Demo {
             std::env::temp_dir().join(format!("Ridgewater finder {name} {}", std::process::id()));
         fs::create_dir(&folder).unwrap();
         let trip = Self(folder);
-        fs::write(trip.0.join("source.json"), taktvale_action::wilds::SAMPLE).unwrap();
+        fs::write(trip.0.join("source.json"), taktvale_observer::wilds::SAMPLE).unwrap();
         trip.run(
             &["reference", "source.json", "0", "0", "205", "dusk.rwv"],
             0,
@@ -49,6 +49,92 @@ impl Demo {
         v
     }
 }
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn startup_rejects_a_bad_journal_before_opening_the_finder() {
+    let trip = Demo::new("invalid startup");
+    trip.run(
+        &[
+            "startup",
+            "frame",
+            "dusk.rwv",
+            "brief.json",
+            "--resume",
+            "missing.json",
+        ],
+        2,
+    );
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn startup_matches_the_resumed_viewfinder() {
+    let trip = Demo::new("startup");
+    let preview = trip.run(
+        &["preview", "dusk.rwv", "brief.json", "demo.json", "view.png"],
+        0,
+    );
+    for late in [false, true] {
+        let mut args = vec!["startup", "frame"];
+        if late {
+            args.push("--late-device");
+        }
+        args.extend(["dusk.rwv", "brief.json", "--resume", "demo.json"]);
+        let v = trip.run(&args, 0);
+        assert_eq!(v["state"], preview["session"]);
+        assert_eq!(v["render"]["rgba_sha256"], preview["rgba_sha256"]);
+        assert_eq!(v["render"]["warnings"], 0);
+        assert_eq!(
+            v["render"]["early_device"],
+            !late && taktvale_d3d12::startup_parallelism() >= 2
+        );
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn captures_match_fresh_previews_across_a_camera_change() {
+    let trip = Demo::new("captures");
+    trip.write(
+        "wide.json",
+        &serde_json::json!({"version":1, "steps":["wider"]}),
+    );
+    let preview = |steps, png| ["preview", "dusk.rwv", "brief.json", steps, png];
+    let mut jobs = vec!["captures"];
+    let mut expected = Vec::new();
+    for (step, original, grouped) in [
+        ("demo.json", "a.png", "first.png"),
+        ("wide.json", "b.png", "second.png"),
+    ] {
+        expected.push(trip.run(&preview(step, original), 0));
+        if expected.len() > 1 {
+            jobs.push("--next");
+        }
+        jobs.extend(preview(step, grouped));
+    }
+    let result = trip.run(&jobs, 0);
+    let captures = result["captures"].as_array().unwrap();
+    assert_eq!(captures.len(), 2);
+    for (row, mut single) in captures.iter().zip(expected) {
+        let mut report = row["report"].clone();
+        assert_eq!(report["stage"]["warnings"], 0);
+        for v in [&mut single, &mut report] {
+            for node in v["stage"]["device"]["capabilities"]["nodes"]
+                .as_array_mut()
+                .unwrap()
+            {
+                node["video_memory"] = Value::Null;
+            }
+        }
+        assert_eq!(report, single);
+    }
+    assert_eq!(trip.read("first.png"), trip.read("a.png"));
+    assert_eq!(trip.read("second.png"), trip.read("b.png"));
+}
+
 #[test]
 fn complete_and_replay_the_journal_then_pin_each_input() {
     let trip = Demo::new("replay");

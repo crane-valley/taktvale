@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "endian": "little",
+  "frames": [
+    {
+      "name": "ExpeditionSubmission",
+      "version": 1,
+      "bytes": 9,
+      "fields": [
+        { "id": 1, "name": "binding", "offset": 0, "type": "u32" },
+        { "id": 2, "name": "tick", "offset": 4, "type": "u32" },
+        { "id": 3, "name": "code", "offset": 8, "type": "u8" }
+      ]
+    },
+    {
+      "name": "SettlementInput",
+      "version": 1,
+      "bytes": 24,
+      "fields": [
+        {
+          "id": 1, "name": "tag", "offset": 0,
+          "type": {
+            "enum8": [
+              { "name": "Walk", "value": 1 },
+              { "name": "Gather", "value": 2 },
+              { "name": "Craft", "value": 3 },
+              { "name": "Build", "value": 4 },
+              { "name": "Give", "value": 5 },
+              { "name": "Take", "value": 6 },
+              { "name": "Eat", "value": 7 },
+              { "name": "Ack", "value": 8 },
+              { "name": "Advance", "value": 9 },
+              { "name": "Set", "value": 10 },
+              { "name": "Renew", "value": 11 }
+            ]
+          }
+        },
+        { "id": 2, "name": "meta", "offset": 1, "type": "u8" },
+        { "id": 3, "name": "count", "offset": 2, "type": "u8" },
+        { "id": 4, "name": "padding", "offset": 3, "type": "zero8" },
+        { "id": 5, "name": "player", "offset": 4, "type": "u32" },
+        { "id": 6, "name": "generation", "offset": 8, "type": "u32" },
+        { "id": 7, "name": "number", "offset": 12, "type": "u32" },
+        { "id": 8, "name": "object", "offset": 16, "type": "u32" },
+        { "id": 9, "name": "reserved", "offset": 20, "type": "zero32" }
+      ]
+    }
+  ]
+}

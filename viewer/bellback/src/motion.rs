@@ -9,7 +9,7 @@ use taktvale_bellback::battle::models::GuardianPose;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum Phase {
+pub(crate) enum Phase {
     #[default]
     Windup,
     Active,
@@ -18,19 +18,19 @@ enum Phase {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Key {
-    phase: Phase,
-    percent: u8,
+pub(crate) struct Key {
+    pub(crate) phase: Phase,
+    pub(crate) percent: u8,
     #[serde(default)]
-    turn_deg: i16,
+    pub(crate) turn_deg: i16,
     #[serde(default)]
-    pitch_deg: i16,
+    pub(crate) pitch_deg: i16,
     #[serde(default)]
-    jaw_deg: i16,
+    pub(crate) jaw_deg: i16,
     #[serde(default)]
-    bell_deg: i16,
+    pub(crate) bell_deg: i16,
     #[serde(default)]
-    lift_percent: i16,
+    pub(crate) lift_percent: i16,
 }
 
 impl Key {
@@ -73,11 +73,11 @@ impl Key {
 #[serde(deny_unknown_fields, default)]
 pub struct Score {
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    sweep: Vec<Key>,
+    pub(crate) sweep: Vec<Key>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    crash: Vec<Key>,
+    pub(crate) crash: Vec<Key>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    ripple: Vec<Key>,
+    pub(crate) ripple: Vec<Key>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]

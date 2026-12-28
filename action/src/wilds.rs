@@ -1,9 +1,14 @@
 //! A bounded 60 Hz wildlife simulation. No allocation depends on the map area.
+#[cfg(any(taktvale_suite, taktvale_observer))]
 pub mod feed;
 mod herd;
+#[cfg(taktvale_suite)]
 mod hike;
+#[cfg(any(taktvale_suite, taktvale_observer))]
 pub mod network;
+#[cfg(taktvale_suite)]
 pub mod sleep;
+#[cfg(taktvale_suite)]
 pub use hike::Hike;
 mod view;
 
@@ -13,6 +18,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 pub use view::{Query, Revision, Snapshot, Versioned};
 
+#[cfg(any(taktvale_suite, taktvale_observer))]
 pub const SAMPLE: &str = include_str!("../examples/ridgewater.json");
 pub const MAX_INPUT: usize = 65536;
 pub const MAX_REPLY: usize = 16384;
@@ -256,6 +262,7 @@ impl Dormant for BTreeMap<Coord, Vec<Body>> {
 }
 
 pub struct World {
+    #[cfg(any(taktvale_suite, taktvale_observer))]
     id: [u8; 32],
     seed: u32,
     radius: i32,
@@ -273,6 +280,7 @@ impl World {
     pub fn new(mut plan: Plan) -> Result<Self> {
         let changes = plan.prepare()?;
         let mut w = Self {
+            #[cfg(any(taktvale_suite, taktvale_observer))]
             id: changes.clone().finalize().into(),
             seed: plan.seed,
             radius: plan.radius,
@@ -389,6 +397,7 @@ impl World {
         self.stats.active_peak = self.stats.active_peak.max(self.active.len());
         Ok(())
     }
+    #[cfg(not(taktvale_observer))]
     pub(crate) fn walk_party(&mut self, steps: [[i16; 2]; 4]) -> Result<()> {
         if self.tick >= self.limit || self.players.len() != steps.len() {
             return Err("invalid_control");
@@ -468,16 +477,47 @@ impl World {
             view::hash_body(h, a);
         }
     }
+    fn groups(&self) -> impl Iterator<Item = (Coord, &[Body], u8)> {
+        self.active
+            .iter()
+            .map(|(&k, h)| (k, h.animals.as_slice(), 1u8))
+            .chain(self.sleeping.iter().map(|(&k, v)| (k, v.as_slice(), 0u8)))
+    }
+
+    #[cfg(any(test, not(taktvale_observer)))]
+    pub(crate) fn same_replay_state(&self, other: &Self) -> bool {
+        self.hash_travellers().finalize() == other.hash_travellers().finalize()
+            && self.groups().eq(other.groups())
+    }
+
     pub fn digest(&self) -> String {
         let mut h = self.hash_travellers();
-        for (&k, animals, mode) in self
-            .active
-            .iter()
-            .map(|(k, h)| (k, &h.animals, 1u8))
-            .chain(self.sleeping.iter().map(|(k, v)| (k, v, 0u8)))
-        {
+        for (k, animals, mode) in self.groups() {
             Self::hash_group(&mut h, k, animals, mode);
         }
         format!("{:x}", h.finalize())
     }
+}
+
+#[cfg(all(test, any(taktvale_suite, taktvale_observer)))]
+#[test]
+fn replay_comparison_covers_active_and_sleeping_animals() {
+    let build = || World::new(Plan::read(SAMPLE.as_bytes()).unwrap()).unwrap();
+    let mut a = build();
+    let mut b = build();
+    let key = a.active_keys().next().unwrap();
+    let check = |a: &World, b: &World, equal| {
+        assert_eq!(a.same_replay_state(b), equal);
+        assert_eq!(a.digest() == b.digest(), equal);
+    };
+    check(&a, &b, true);
+    b.active.get_mut(&key).unwrap().animals[0].id ^= 1;
+    check(&a, &b, false);
+    for world in [&mut a, &mut b] {
+        let animals = world.active.remove(&key).unwrap().animals;
+        world.sleeping.insert(key, animals);
+    }
+    check(&a, &b, false);
+    b.sleeping.get_mut(&key).unwrap()[0].id ^= 1;
+    check(&a, &b, true);
 }

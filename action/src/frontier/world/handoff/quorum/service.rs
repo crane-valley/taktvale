@@ -3,10 +3,12 @@ use super::{
     network::{Action, Network, Reply},
     replica::{Ballot, Chosen, Replica, Round, Vote},
 };
+use crate::party::address;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Write},
+    net::TcpListener,
     path::Path,
     time::Duration,
 };
@@ -25,9 +27,10 @@ enum Control {
     Export,
     Sync,
     Propose { head: String, change: Change },
+    Certificate { head: String, update: super::Update },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Plan {
     Command(Change),
     Takeover(Member),
@@ -35,16 +38,16 @@ pub(super) enum Plan {
 }
 
 impl Plan {
-    fn targets(self, peer: Member) -> bool {
+    fn targets(&self, peer: Member) -> bool {
         match self {
             Self::Command(_) => true,
-            Self::Takeover(witness) | Self::Recover(witness) => witness == peer,
+            Self::Takeover(witness) | Self::Recover(witness) => *witness == peer,
         }
     }
 }
 
 impl Network {
-    fn majority(&self, parent: &str, ballot: Ballot, plan: Plan) -> Result<(Member, Round)> {
+    fn majority(&self, parent: &str, ballot: Ballot, plan: &Plan) -> Result<(Member, Round)> {
         let action = Action::Prepare {
             parent: parent.to_owned(),
             ballot,
@@ -87,10 +90,14 @@ impl Network {
             .coordinator
             .lock()
             .map_err(|_| invalid("restart_voter"))?;
-        if let Some(duplicate) = self.local()?.prior(parent, change)? {
+        if let Some(duplicate) = self.local()?.prior(parent, change.clone())? {
             return Ok(duplicate);
         }
-        let chosen = match self.decide(parent, Plan::Command(change)) {
+        if let Change::Certificate(update) = &change {
+            // Never recheck wall time when recovering an accepted value.
+            self.transport.check_update(update)?;
+        }
+        let chosen = match self.decide(parent, Plan::Command(change.clone())) {
             Err(error) => {
                 // A peer can teach us the requested decision while this
                 // very attempt is in progress, including on crash recovery.
@@ -124,7 +131,7 @@ impl Network {
 
     fn decide(&self, parent: &str, plan: Plan) -> Result<Chosen> {
         let (ballot, own) = self.local()?.start(parent)?;
-        let (peer, other) = self.majority(parent, ballot, plan)?;
+        let (peer, other) = self.majority(parent, ballot, &plan)?;
         let entry = match own.select(other)? {
             Some(entry) => entry,
             None => {
@@ -180,7 +187,31 @@ impl Network {
                 }
                 Ok(json!({"sources":sources}))
             }
-            Control::Propose { head, change } => self.propose(&head, change),
+            Control::Certificate { head, update } => {
+                if !self.transport.players() {
+                    return Err(invalid("access_denied"));
+                }
+                let change = Change::Certificate(update);
+                let at = {
+                    let r = self.local()?;
+                    if r.active.owner != self.me {
+                        return Err(invalid("wrong_owner"));
+                    }
+                    if let Some(prior) = r.routed_retry(&head, change.clone())? {
+                        return Ok(prior);
+                    }
+                    r.active.head.clone()
+                };
+                self.propose(&at, change)
+            }
+            Control::Propose { head, change } => {
+                if self.transport.players()
+                    || matches!(change, Change::Roster(_) | Change::Certificate(_))
+                {
+                    return Err(invalid("access_denied"));
+                }
+                self.propose(&head, change)
+            }
         }
     }
 
@@ -227,7 +258,15 @@ pub fn serve(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    serve_member(dir, member, group, ports, input, output, Mode::Manual)
+    serve_with(
+        dir,
+        member,
+        group,
+        ports,
+        ServeOptions::default(),
+        input,
+        output,
+    )
 }
 
 /// Serve with automatic quorum takeover and catch-up on all three members.
@@ -239,13 +278,18 @@ pub fn serve_auto(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    serve_member(dir, member, group, ports, input, output, Mode::Automatic)
-}
-
-enum Mode<'a> {
-    Manual,
-    Automatic,
-    Routed(u16, &'a str),
+    serve_with(
+        dir,
+        member,
+        group,
+        ports,
+        ServeOptions {
+            auto_failover: true,
+            ..Default::default()
+        },
+        input,
+        output,
+    )
 }
 
 /// Enable a separate trusted loopback endpoint for the regional client.
@@ -258,48 +302,71 @@ pub fn serve_routed(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<Value> {
-    let (port, cluster) = endpoint;
-    if port == 0 || ports.contains(&port) {
-        return Err(invalid("invalid_client_port"));
-    }
-    serve_member(
-        dir,
-        member,
-        group,
-        ports,
-        input,
-        output,
-        Mode::Routed(port, cluster),
-    )
+    let options = ServeOptions {
+        auto_failover: true,
+        client: Some(endpoint),
+        tls: None,
+    };
+    serve_with(dir, member, group, ports, options, input, output)
 }
 
-fn serve_member(
+/// The client port is available only with automatic failover. An identity
+/// directory selects mutual TLS for every listener and outgoing RPC.
+#[derive(Default)]
+pub struct ServeOptions<'a> {
+    pub auto_failover: bool,
+    pub client: Option<(u16, &'a str)>,
+    pub tls: Option<&'a Path>,
+}
+
+/// Start both endpoints under one transport policy, including recovery traffic.
+pub fn serve_with(
     dir: &Path,
     member: &str,
     group: &str,
     ports: [u16; 3],
+    options: ServeOptions<'_>,
     input: impl BufRead,
     output: impl Write,
-    mode: Mode<'_>,
+) -> Result<Value> {
+    serve_group(dir, member, group, ports, options, None, (input, output))
+}
+
+/// Optionally require local voter trust on both listeners and every recovery RPC.
+pub fn serve_group(
+    dir: &Path,
+    member: &str,
+    group: &str,
+    ports: [u16; 3],
+    options: ServeOptions<'_>,
+    voters: Option<&Path>,
+    (input, output): (impl BufRead, impl Write),
 ) -> Result<Value> {
     let member = Member::parse(member)?;
     let replica = Replica::open(dir, member, group)?;
-    let mut node = Network::new(member, ports, replica)?;
-    if !matches!(mode, Mode::Manual) {
-        node.watch = Some(Default::default());
-    }
-    if let Mode::Routed(port, cluster) = mode {
-        if node.local()?.cluster != cluster {
+    if let Some((port, cluster)) = options.client {
+        if !options.auto_failover || port == 0 || ports.contains(&port) {
+            return Err(invalid("invalid_client_port"));
+        }
+        if replica.cluster != cluster {
             return Err(invalid("wrong_cluster"));
         }
+    }
+    let mut node = Network::configured(member, ports, replica, options.tls, voters)?;
+    let voter = TcpListener::bind(address(ports[member as usize]))?;
+    if options.auto_failover {
+        node.watch = Some(Default::default());
+    }
+    if let Some((port, _)) = options.client {
         // The private control path can wait 20 seconds. Routed clients
         // need time to try another witness within one dispatch.
         node.peer_wait = Duration::from_secs(1);
-        return node.listen(|| {
-            node.listen_at(port, Network::client_request, || {
+        let client = TcpListener::bind(address(port))?;
+        return node.listen(voter, || {
+            node.listen_at(client, Network::client_request, || {
                 node.supervise(input, output)
             })
         });
     }
-    node.listen(|| node.supervise(input, output))
+    node.listen(voter, || node.supervise(input, output))
 }

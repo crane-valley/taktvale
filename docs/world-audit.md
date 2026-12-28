@@ -39,7 +39,30 @@ file. The client follows the owner and retries a pending input across
 ownership claims. The first game decision after the supplied head
 determines whether the retry can succeed. This covers process loss and
 partition on one machine with fixed membership.
-Membership changes and authenticated, multi-machine operation remain open.
+[Mutual TLS](region-transport.md) binds voters and input clients to
+the cluster. Upgrading the local voter record preserves world history.
+[Individual player grants](region-players.md) use the decision log to
+move seats, restrict exports and disable input across owner changes.
+[Certificate changes](region-certificates.md) fence partial inputs,
+retain the world clock and keep voter trust under local operator control.
+[Authenticated distribution](region-trust-distribution.md) carries the
+operator's updates to running hosts. An expired confirmation blocks
+regional exchanges without changing the decision log.
+[Redundant publishers](region-trust-failover.md) let each host
+switch automatically when two publishers agree on the same policy.
+[Redundant managers](region-trust-authority.md) order voter key changes
+through a separate quorum. A returning manager recovers missed decisions
+without rolling back the game. [Partition recovery](region-partitions.md)
+expires old managed approvals even when publishers remain reachable.
+Regional voters resume from their last verified page after a second cut.
+[Regional agreement](region-consensus.md) proves that the fixed-group
+voting model preserves decisions and the common prefix of learned logs.
+The storage and network implementations still need separate verification.
+A separate [dynamic pool](region-membership.md) adds and retires game
+servers without changing the world clock. [Reconfiguration](region-consensus.md#changing-voters)
+covers majority intersection and agreement on learned values and derived
+voter sets. Changing the trust managers and running across machines
+remain open.
 
 [Timber Crossing ownership](crossing-ownership.md) now checks five
 residents, loads and collision support on a separate cell grid. Two

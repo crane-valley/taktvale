@@ -6,6 +6,45 @@ use super::{
 use anyhow::Result;
 use std::{fs, path::Path, thread};
 
+fn recook_surface(root: &Path, input: &Path) -> Result<()> {
+    let target = root.join("replacement.tvf");
+    let data = vec![127; 4 * 512 * 512 - 16];
+    let open = || Pack::open(input);
+    assert!(open()?.replace_surface("absent", &data, &target).is_err());
+    assert!(open()?.replace_surface("a", &[], &target).is_err());
+    assert!(open()?.replace_surface("a", &data[1..], &target).is_err());
+    let mut cutout = open()?;
+    cutout.index.materials.get_mut("a").unwrap().cutout = true;
+    assert!(cutout.replace_surface("a", &data, &target).is_err());
+    let mut damaged = open()?;
+    damaged.index.materials.get_mut("a").unwrap().region.digest = "f".repeat(64);
+    assert!(damaged.replace_surface("a", &data, &target).is_err());
+    let mut damaged = open()?;
+    damaged.index.skies.get_mut("s").unwrap().region.digest = "f".repeat(64);
+    assert!(damaged.replace_surface("a", &data, &target).is_err());
+    assert!(!target.try_exists()?);
+    open()?.replace_surface("a", &data, &target)?;
+    assert!(open()?.replace_surface("a", &data, &target).is_err());
+    let mut before = open()?;
+    let after = Pack::open(&target)?;
+    assert_eq!(after.read(&after.index.materials["a"].region)?, data);
+    assert_ne!(before.digest, after.digest);
+    before
+        .index
+        .materials
+        .get_mut("a")
+        .unwrap()
+        .region
+        .digest
+        .clone_from(&after.index.materials["a"].region.digest);
+    assert_eq!(
+        serde_json::to_vec(&before.index)?,
+        serde_json::to_vec(&after.index)?
+    );
+    fs::remove_file(target)?;
+    Ok(())
+}
+
 fn round_trip(root: &Path) -> Result<()> {
     let raw = root.join("original.tvf");
     let packed = root.join("compressed.tvf");
@@ -46,6 +85,28 @@ fn round_trip(root: &Path) -> Result<()> {
     assert_eq!(report["compressed_pages"], 1);
     assert!(write::compress(&raw, &packed).is_err());
     let mut pack = Pack::open(&packed)?;
+    let binary = root.join("binary.tvf");
+    for library in [&source, &pack] {
+        let report = library.reindex(&binary)?;
+        assert_eq!(report["format"], "TVFIR003");
+        assert!(library.reindex(&binary).is_err());
+        let parsed = Pack::open(&binary)?;
+        assert_eq!(parsed.digest, report["pack"]);
+        assert_eq!(
+            serde_json::to_vec(&parsed.index)?,
+            serde_json::to_vec(&library.index)?
+        );
+        for (page, expected) in parsed.index.models["m"].levels.iter().zip([zero, busy]) {
+            assert_eq!(parsed.geometry(page)?, expected);
+        }
+        let copy = root.join("repeated.tvf");
+        assert_eq!(parsed.reindex(&copy)?["pack"], parsed.digest);
+        assert!(fs::read(&binary)? == fs::read(&copy)?);
+        recook_surface(root, &binary)?;
+        drop(parsed);
+        fs::remove_file(copy)?;
+        fs::remove_file(&binary)?;
+    }
     assert_eq!(pack.digest, direct.digest);
     let pages = &pack.index.models["m"].levels;
     assert_eq!(
@@ -80,6 +141,8 @@ fn round_trip(root: &Path) -> Result<()> {
     let page = &mut pack.index.models.get_mut("m").unwrap().levels[0];
     page.region.digest = stored;
     page.decoded_digest = Some("0".repeat(64));
+    assert!(pack.reindex(&binary).is_err());
+    assert!(!binary.try_exists()?);
     assert!(
         mesh(&pack)
             .unwrap_err()
@@ -99,6 +162,9 @@ fn both_formats_round_trip_with_independent_integrity_checks() -> Result<()> {
         "compressed.tvf",
         "repacked.tvf",
         "direct.tvf",
+        "binary.tvf",
+        "repeated.tvf",
+        "replacement.tvf",
     ] {
         let path = dir.join(file);
         if path.try_exists()? {

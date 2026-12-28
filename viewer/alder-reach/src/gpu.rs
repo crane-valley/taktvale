@@ -48,17 +48,46 @@ pub struct Gpu {
     look: Look,
 }
 
+pub(crate) struct Ready {
+    device: stage::DeviceRequest,
+    book: Book,
+}
+
+impl Ready {
+    pub(crate) fn prepare(start: stage::DeviceStart) -> Result<Self> {
+        let book = rig::load()?;
+        let device = start.finish()?;
+        Ok(Self { device, book })
+    }
+
+    pub(crate) fn start_window_queue(&mut self) {
+        self.device.start_window_queue();
+    }
+}
+
 impl Gpu {
-    fn start(window: Option<Arc<Window>>, mesh: &Mesh, size: [u32; 2]) -> Result<Self> {
-        let look = lighting::get();
-        let opts = Options {
-            validation: if look.debug {
+    fn options() -> Options {
+        Options {
+            validation: if lighting::get().debug {
                 Validation::Debug
             } else {
                 Validation::Off
             },
             ..Options::default()
-        };
+        }
+    }
+
+    pub(crate) fn begin(late: bool) -> Option<stage::DeviceStart> {
+        crate::startup::begin(Self::options(), late)
+    }
+
+    pub(crate) fn start(
+        window: Option<Arc<Window>>,
+        mesh: &Mesh,
+        size: [u32; 2],
+        ready: Option<Ready>,
+    ) -> Result<(Self, stage::Preparation)> {
+        let look = lighting::get();
         let settings = Settings {
             shading: Shading::Settlement,
             sampling: if look.lean {
@@ -73,37 +102,76 @@ impl Gpu {
             lamp_shadow: look.lamp_side(),
             background: look.palette()[3],
         };
-        let book = rig::load()?;
-
-        let stage = match window {
-            Some(w) => Stage::window_sampled(w, size, world, opts, settings)?,
-            None => Stage::offscreen_sampled(size, world, opts, settings)?,
-        }
-        .with_rig(&book.bytes, &book.spans().collect::<Vec<_>>())?;
+        let (book, request) = match ready {
+            Some(ready) => {
+                ensure!(!look.debug, "An early device requires validation off");
+                (ready.book, ready.device)
+            }
+            None => (rig::load()?, Self::options().into()),
+        };
+        let (stage, preparation) = Stage::prepare_with_materials(
+            window.map(|w| Box::new(w) as _),
+            size,
+            world,
+            request,
+            settings,
+            stage::Materials::NoTrail,
+            true,
+        )?;
+        let stage = stage.with_rig(&book.bytes, &book.spans().collect::<Vec<_>>())?;
         let adapter = stage.info()?;
         let info = json!({"backend":"D3D12","name":adapter["name"],"driver":"DXGI","version":adapter["driver_version"].as_str().unwrap_or("unknown"),"validation":adapter["validation"],"device":adapter["device"],"vendor":adapter["vendor"]});
-        Ok(Self {
-            info,
-            occluded: Cell::new(0),
-            scene: RefCell::new(Scene {
-                stage,
-                air: Volume::default(),
-                revision: 0,
-                last: None,
-                uploads: 0,
-                overlay: Vec::new(),
-                lamps: Vec::new(),
-            }),
-            book,
-            size,
-            terrain: mesh.data.len(),
-            fixtures: mesh.lights.clone(),
-            follow: mesh.cutaway,
-            look,
-        })
+        Ok((
+            Self {
+                info,
+                occluded: Cell::new(0),
+                scene: RefCell::new(Scene {
+                    stage,
+                    air: Volume::default(),
+                    revision: 0,
+                    last: None,
+                    uploads: 0,
+                    overlay: Vec::new(),
+                    lamps: Vec::new(),
+                }),
+                book,
+                size,
+                terrain: mesh.data.len(),
+                fixtures: mesh.lights.clone(),
+                follow: mesh.cutaway,
+                look,
+            },
+            preparation,
+        ))
     }
-    pub fn camera(mesh: &Mesh, size: [u32; 2]) -> Result<Self> {
-        Self::start(None, mesh, size)
+    pub(crate) fn window(window: Arc<Window>, mesh: &Mesh, ready: Option<Ready>) -> Result<Self> {
+        let size = window.inner_size();
+        Ok(Self::start(
+            Some(window),
+            mesh,
+            [size.width.max(1), size.height.max(1)],
+            ready,
+        )?
+        .0)
+    }
+
+    pub(crate) fn opening(
+        &self,
+        frame: &Frame<'_>,
+        present: bool,
+        setup: stage::Preparation,
+        clock: crate::startup::Clock,
+    ) -> Result<Value> {
+        use crate::startup::Output;
+        let output = if present {
+            Output::Present(self.render(frame, |s, d, p, v| s.present_settlement(d, p, v))?)
+        } else {
+            Output::Pixels(self.pixels(frame)?)
+        };
+        clock.report(&mut self.scene.borrow_mut().stage, setup, output)
+    }
+    pub fn dimensions(&self) -> [u32; 2] {
+        self.size
     }
     pub fn aspect(&self) -> f32 {
         self.size[0] as f32 / self.size[1] as f32
@@ -193,7 +261,13 @@ impl Gpu {
             focus: self.follow.then_some((f.focus + Y * 0.484).array()),
             depth: f.mode == Mode::Depth,
         };
-        hud(overlay, f.overlay, self.size)?;
+        let panel = f.settings.map(|menu| menu.overlay(self.size));
+        let overlay = if let Some(vertices) = &panel {
+            vertices.as_slice()
+        } else {
+            hud(overlay, f.overlay, self.size)?;
+            overlay.as_slice()
+        };
         let frame = stage::Frame {
             light: light(self.look, f, lamp),
             actors: &f.moving.data,
@@ -229,8 +303,7 @@ impl DisplayDevice for Gpu {
             "ticks":ticks,"size":self.size,"adapter":self.info,"geometry":self.stream_view()})
     }
     fn open(window: Arc<Window>, mesh: &Mesh) -> Result<Self> {
-        let size = window.inner_size();
-        Self::start(Some(window), mesh, [size.width.max(1), size.height.max(1)])
+        Self::window(window, mesh, None)
     }
     fn resize(&mut self, w: u32, h: u32) -> Result<()> {
         if w > 0 && h > 0 {

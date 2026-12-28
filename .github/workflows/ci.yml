@@ -23,6 +23,7 @@ jobs:
     outputs:
       action: ${{ steps.scope.outputs.action }}
       package: ${{ steps.scope.outputs.package }}
+      consumer: ${{ steps.scope.outputs.consumer }}
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
       TAKTVALE_CHECKED: ${{ github.event_name == 'pull_request' && 'take' || 'off' }}
@@ -32,7 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
+          # Cargo resolves the tested commit from this local Git source.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Prepare the pinned Rust toolchain
@@ -50,6 +52,13 @@ jobs:
           elif ! git diff --quiet --no-renames HEAD^1 HEAD -- tools/collision-lab; then
             echo 'compound=true' >> "$GITHUB_OUTPUT"
           fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
+              tests/consumer host/history localization rhi/windows rhi/d3d12 tools/forest-shaders \
+              viewer/presentation viewer/src viewer/art/warden.tvr action/src/space3/units.rs \
+              tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
+              tools/check/Cargo.toml tools/check/Cargo.lock toolchain.lock .cargo .gitattributes .github/workflows/ci.yml; then
+            echo 'consumer=true' >> "$GITHUB_OUTPUT"
+          fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
             [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
               ! git diff --quiet --no-renames HEAD^1 HEAD -- action/package action/examples/package.rs .github/workflows/ci.yml
@@ -66,7 +75,7 @@ jobs:
               git show "HEAD^1:$policy" | rustc --edition=2024 --crate-name dco -o "$RUNNER_TEMP/dco" -
               "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
             fi
-            if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host tools/viewer.sh; then
+            if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host tools/viewer.sh action/package/data.rs; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
@@ -139,13 +148,22 @@ jobs:
           cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
           cargo test --locked --manifest-path "$manifest"
 
+      - name: Run an external Git consumer
+        if: steps.scope.outputs.consumer == 'true'
+        run: |
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/tools/check/target"
+          cargo fmt --manifest-path tests/consumer/Cargo.toml --check
+          cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
+          cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . portable
+
       - name: Check the portable action sample on Linux
         if: steps.scope.outputs.action == 'true'
         working-directory: action
         run: |
           cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo clippy --locked --features region-tls --all-targets -- -D warnings
+          cargo clippy --locked --features online-play --bin taktvale-online --test online_play -- -D warnings
+          cargo test --locked --features region-tls,online-play
           cargo test --locked --release
 
       - name: Check compound collision and replay fixtures
@@ -162,8 +180,12 @@ jobs:
         if: steps.scope.outputs.package == 'true'
         working-directory: action
         run: |
-          cargo test --locked --example package
-          cargo run --locked --example package -- "$RUNNER_TEMP/action-package"
+          cargo test --locked --example package --target-dir target
+          # Reuse the action tests' host dependencies. The packager's native
+          # release build and installation check belong to the fresh stage.
+          cargo build --locked --example package --target-dir target
+          cargo run --locked --manifest-path ../tools/check/Cargo.toml --bin artifacts -- \
+            run "$RUNNER_TEMP" stage action ci -- "$PWD/target/debug/examples/package" '{stage}'
 
       - name: Check the viewer when its inputs change
         if: steps.scope.outputs.viewer == 'true'
@@ -182,28 +204,117 @@ jobs:
             ci "$GITHUB_WORKSPACE" "$RUNNER_TEMP/$rev/rattle" 1
 
   windows:
-    name: Action sample on Windows
+    name: Windows verification
     needs: verify
-    if: needs.verify.outputs.action == 'true'
+    if: needs.verify.outputs.action == 'true' || needs.verify.outputs.consumer == 'true'
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: ${{ needs.verify.outputs.consumer == 'true' && 18 || needs.verify.outputs.package == 'true' && 15 || 12 }}
     permissions:
       contents: read
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
+      # No edited sources to recompile on this disposable runner.
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check native debug and release traces
-        working-directory: action
+          fetch-depth: ${{ needs.verify.outputs.consumer == 'true' && '0' || '1' }}
+      - name: Wait for the Windows container engine
+        if: needs.verify.outputs.package == 'true'
+        timeout-minutes: 2
         shell: pwsh
         run: |
+          # The service can be running before its named pipe accepts requests.
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($attempt in 1..20) {
+            if ((Get-Service -Name docker -ErrorAction Stop).Status -eq 'Stopped') {
+              Start-Service -Name docker -ErrorAction Continue
+            }
+            docker info *> $null
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 3
+          }
+          throw 'Windows Docker engine did not become ready'
+
+      - name: Check native debug and release traces
+        if: needs.verify.outputs.action == 'true'
+        working-directory: action
+        shell: pwsh
+        env:
+          CHECK_PACKAGE: ${{ needs.verify.outputs.package }}
+        run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
-          if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
-          cargo test --locked
-          cargo test --locked --release
+          # A cold Server Core pull can take longer than the time left after tests.
+          $pull = if ($env:CHECK_PACKAGE -ceq 'true') {
+            $image = (Get-Content -Raw -LiteralPath package/servercore.txt).Trim()
+            if ($image -cnotmatch '\Amcr\.microsoft\.com/windows/servercore@sha256:[0-9a-f]{64}\z') {
+              throw 'Expected a pinned Windows Server Core image'
+            }
+            Start-Job -ArgumentList $image -ScriptBlock {
+              param($image)
+              $ErrorActionPreference = 'Stop'
+              $PSNativeCommandUseErrorActionPreference = $true
+              docker pull --quiet $image
+            }
+          }
+          $release = $null
+          $others = $null
+          try {
+            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+            if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
+            if ([Environment]::ProcessorCount -ge 4) {
+              $plan = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+              $targets = $plan.packages[0].targets
+              $tests = @($targets | Where-Object { $_.test -and $_.kind[0] -ceq 'test' })
+              # Preserve Cargo's default selection for any unrecognized manifest shape.
+              # --bins lets Cargo apply feature gates. Named integration tests must be unconditional.
+              $unsupported = $targets | Where-Object {
+                ($_.'required-features' -and $_.kind[0] -cne 'bin') -or $_.kind.Count -ne 1 -or
+                ($_.kind[0] -cin 'lib','bin' -and !$_.test) -or
+                ($_.test -and $_.kind[0] -cnotin 'lib','bin','test') -or
+                $_.name -cnotmatch '\A[a-zA-Z0-9_-]+\z'
+              }
+              if ($plan.packages.Count -eq 1 -and !$unsupported -and
+                  ($targets | Where-Object { $_.kind[0] -ceq 'lib' -and $_.doctest }) -and
+                  ($targets | Where-Object { $_.kind[0] -ceq 'bin' -and !$_.'required-features' }) -and
+                  $tests.Count -gt 1 -and $tests.name -ccontains 'region_quorum') {
+                # The library and region_quorum both reserve voter addresses across restarts.
+                $separate = @($tests | Where-Object name -CNE 'region_quorum' |
+                              ForEach-Object { "--test=$($_.name)" })
+                cargo test --locked --no-run
+                $first = '--lib', '--bins', '--test=region_quorum'
+                $release = Start-Job -WorkingDirectory $PWD.Path -ArgumentList $first -ScriptBlock {
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
+                  # Cargo writes progress to stderr. Return it as ordinary job output.
+                  cargo test --locked --release --no-run @args 2>&1 | ForEach-Object { "$_" }
+                }
+              }
+            }
+            cargo test --locked
+            if ($null -ne $release) {
+              Receive-Job -Job $release -Wait -ErrorAction Stop
+              $others = Start-Job -WorkingDirectory $PWD.Path -ArgumentList $separate -ScriptBlock {
+                $ErrorActionPreference = 'Stop'
+                $PSNativeCommandUseErrorActionPreference = $true
+                # Keep the full default build, including examples, while the first tests run.
+                cargo test --locked --release --no-run 2>&1 | ForEach-Object { "$_" }
+                cargo test --locked --release @args 2>&1 | ForEach-Object { "$_" }
+              }
+              cargo test --locked --release @first
+              Receive-Job -Job $others -Wait -ErrorAction Stop
+              cargo test --locked --release --doc
+            } else {
+              cargo test --locked --release
+            }
+            if ($null -ne $pull) { Receive-Job -Job $pull -Wait -ErrorAction Stop }
+          } finally {
+            if ($null -ne $others) { Remove-Job -Job $others -Force }
+            if ($null -ne $release) { Remove-Job -Job $release -Force }
+            if ($null -ne $pull) { Remove-Job -Job $pull -Force }
+          }
 
       - name: Install the Windows archive on clean Server Core
         if: needs.verify.outputs.package == 'true'
@@ -211,5 +322,27 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo test --locked --example package
-          cargo run --locked --example package -- "$env:RUNNER_TEMP\action-package" --clean
+          cargo test --locked --example package --target-dir target
+          cargo build --locked --example package --target-dir target
+          cargo run --locked --manifest-path ../tools/check/Cargo.toml --bin artifacts --target-dir target -- `
+            run $env:RUNNER_TEMP stage action ci -- "$PWD\target\debug\examples\package.exe" '{stage}' --clean
+
+      - name: Run the external Git consumer with D3D12 WARP
+        if: needs.verify.outputs.consumer == 'true'
+        shell: pwsh
+        env:
+          CHECK_ACTION: ${{ needs.verify.outputs.action }}
+          TAKTVALE_PIPELINE_CACHE: 'off'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:CHECK_ACTION -cne 'true') {
+            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+            if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
+          }
+          rustup component add clippy --toolchain $env:RUSTUP_TOOLCHAIN
+          $env:TAKTVALE_DXC = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe'
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'action\target'
+          cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path tools/check/Cargo.toml --bin consumer
+          cargo test --locked --manifest-path rhi/windows/Cargo.toml --all-features
+          cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . warp

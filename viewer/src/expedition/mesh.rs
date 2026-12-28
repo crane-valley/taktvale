@@ -18,6 +18,8 @@ pub struct Mesh {
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_native: Option<taktvale_d3d12::Validation>,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+    pub creek_device: Option<std::sync::Arc<taktvale_d3d12::forest::DeviceStart>>,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_temporal: bool,
     #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
     pub creek_streaming: bool,

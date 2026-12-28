@@ -160,6 +160,7 @@ impl WorldSave {
         Ok((log, index))
     }
 
+    #[cfg(taktvale_suite)]
     pub(super) fn digest(&self) -> &str {
         &self.digest
     }

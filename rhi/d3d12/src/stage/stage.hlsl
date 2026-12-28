@@ -197,7 +197,7 @@ float lamp_sample(float3 p, float bias) {
     return lamp_depth.SampleCmpLevelZero(depth_filter, p, lamp_z(d) / d);
 }
 
-float lamp_visibility(float3 to_lamp, float3 normal, float spread) {
+float lamp_visibility(float3 to_lamp, float3 normal, float spread, bool settlement) {
     float3 ray = -to_lamp;
     float3 axis = abs(ray);
     float z = max(max(axis.x, axis.y), axis.z);
@@ -219,8 +219,13 @@ float lamp_visibility(float3 to_lamp, float3 normal, float spread) {
         float2(-0.8224, 0.3395), float2(0.3965, -0.8472), float2(0.2930, 0.9341)
     };
     float total = 0;
-    [unroll] for (int i = 0; i < 12; ++i) {
-        total += lamp_sample(p + disk[i].x * u + disk[i].y * v, bias);
+    // Alder's large lit surfaces benefit from issuing the taps together.
+    // Keep one comparison in the other pixel shaders to reduce PSO setup.
+    const int group = settlement ? 12 : 1;
+    [loop] for (int start = 0; start < 12; start += group) {
+        [unroll] for (int i = start; i < start + group; ++i) {
+            total += lamp_sample(p + disk[i].x * u + disk[i].y * v, bias);
+        }
     }
     return total / 12;
 }
@@ -294,7 +299,7 @@ float3 meadow(float3 dye, float3 p, float range) {
     return dye * tint * soil * lerp(1, blade, 0.28 + 0.72 * grass);
 }
 
-float3 river(float3 p, float3 tint, float3 v, float3 light, float3 sun, float range) {
+float3 river(float3 p, float3 tint, float3 v, float3 light, float3 sun, float range, float glint) {
     float2 q = p.xz - float2(0.36, 0.04) * eye_time.w;
     float swell = veil(q * float2(0.36, 1.3));
     float eddy = veil(q * float2(1.9, 4.4) + 1.1 * swell);
@@ -308,7 +313,7 @@ float3 river(float3 p, float3 tint, float3 v, float3 light, float3 sun, float ra
     float3 colour = lerp(water, mirror, 0.032 + 0.37 * pow(glancing, 4.0));
     float streak = smoothstep(0.85, 1.0, wave) * smoothstep(0.58, 0.83, eddy) * detail;
     float sparkle = pow(saturate(dot(n,unit(v + light))), 142.0);
-    return colour + (0.21 * water_glints(p) + 0.32 * streak + 0.52 * sparkle) * sun;
+    return colour + (0.21 * glint + 0.32 * streak + 0.52 * sparkle) * sun;
 }
 
 float3 valley_point(float3 p) {
@@ -317,17 +322,16 @@ float3 valley_point(float3 p) {
     return p;
 }
 
-float3 weathered(float3 p, float3 n, float3 base, float dist) {
+float3 weathered(float3 p, float3 n, float3 mortar) {
     float2 q = p.xz + float2(0.73,0.53) * p.y;
     float cloud = veil(q * 1.8);
     float lichen = saturate(0.61 * cloud + 0.39 * veil(q * 14.6 + cloud) + n.y * 0.14
         + 0.22 * (1 - smoothstep(0.12,1.05,p.y)));
-    float3 mortar = stone(base * float3(0.69,0.64,0.70),p,dist);
     float3 moss = float3(0.098,0.155,0.037) * (0.3 + veil(q * 33.4) + 0.4 * cloud);
     return lerp(mortar,moss,smoothstep(0.62,0.79,lichen));
 }
 
-float3 creek(float3 p, float3 dye, float3 v, float3 light, float3 sun, float dist) {
+float3 creek(float3 p, float3 dye, float3 v, float3 light, float3 sun, float dist, float glint) {
     float2 q = p.xz - float2(0.44,0.05) * eye_time.w;
     float swell = veil(q * float2(1.1,2.85));
     float wave = veil(q * float2(5.7,14.7) + 1.9 * swell);
@@ -345,7 +349,7 @@ float3 creek(float3 p, float3 dye, float3 v, float3 light, float3 sun, float dis
     float fresnel = 1 - saturate(dot(n,v));
     float3 colour = lerp(water, reflection,0.196 + 0.61*pow(fresnel,2));
     float sparkle = 0.18 * pow(glare,276) + 1.80 * pow(glare,1210);
-    return colour + sun * (sparkle + 0.038 * water_glints(p));
+    return colour + sun * (sparkle + 0.038 * glint);
 }
 
 float ground_light(float3 p) {
@@ -373,8 +377,15 @@ float3 valley_air(float3 c, float3 ray, float dist, float2 xy) {
     return tint * (1.025 - 0.89 * dot(edge,edge));
 }
 
-float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
-    if (surface.material == 20) {
+// These switches are fixed per entry point. Keep the complete materials
+// for callers that can change the visible set over the stage lifetime.
+static const uint SKY_TRIANGLE = 1;
+static const uint TRAIL = 2;
+static const uint LAMP_SHADOW = 4;
+static const uint COMPLETE = SKY_TRIANGLE | TRAIL | LAMP_SHADOW;
+
+float4 illuminate(Surface surface, bool painted, bool valley, bool settlement, uint features) {
+    if ((features & SKY_TRIANGLE) && surface.material == 20) {
         float3 ray = unit(surface.world);
         float3 background = sunset(ray);
         if (valley) {
@@ -388,6 +399,7 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
     float3 light = direction.xyz;
     float facing = dot(n,light);
     float m = surface.material;
+    // Keep this projection separate to preserve Ridgewater's distant colours.
     if (valley && m == 27) {
         float3 tint = surface.colour * surface.colour;
         float high = smoothstep(-5.0,36.0,surface.world.y);
@@ -401,6 +413,8 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
         float3 peaks = lerp(cliff,air,0.81 - 0.43*high);
         return float4(develop(valley_air(peaks,-v,0,surface.clip.xy)),1);
     }
+    bool path = painted && (features & TRAIL) && m == 40;
+    bool stream = painted && (features & TRAIL) && m == 41;
     // Both sides cast depth, so offset a thin leaf toward its sunlit side.
     float shadow = coverage(surface.world, m == 4 && facing < 0 ? -n : n);
     float hemi = saturate(n.y * 0.5 + 0.5);
@@ -409,12 +423,12 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
     float3 to_lamp = lamp.xyz - surface.world;
     float range = saturate(1.0 - dot(to_lamp,to_lamp) * lamp.w);
     float3 nearby = emission.rgb * range * range * saturate(dot(unit(to_lamp),n) * 0.8 + 0.2);
-    if (emission.w > 0 && range > 0 && m != 3) {
+    if ((features & LAMP_SHADOW) && emission.w > 0 && range > 0 && m != 3) {
         // Thin blades still receive wrapped light at grazing angles. Offset
         // toward the light on either side of their two-sided caster.
         float3 bias_normal = m == 4 && dot(to_lamp, n) < 0 ? -n : n;
         float spread = settlement ? ground_contacts[13].w : 0;
-        float visible = lamp_visibility(to_lamp, bias_normal, spread);
+        float visible = lamp_visibility(to_lamp, bias_normal, spread, settlement);
         nearby *= settlement ? lerp(0.075,1.0,visible) : visible;
     }
     if (settlement) {
@@ -436,19 +450,27 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
             float detail = veil(earth*38) - 0.5;
             base *= 1.0 + 0.34*patches + 0.22*detail*(1 - smoothstep(3,14,dist));
         }
-        if (m == 0) base = stone(base, texture_pos, dist);
-        if (valley && m == 14) base = weathered(texture_pos,n,base,dist);
         if (m == 6 || m == 8 || m >= 19) base *= base;
-        if (m == 40) {
-            float rock = 1.0 - smoothstep(0.48, 0.82, n.y);
-            float3 slope = stone(base * float3(1.02, 1.12, 1.36), texture_pos, dist);
-            base = lerp(meadow(base, texture_pos, dist), slope, rock);
+        if (m == 0 || path || (valley && m == 14)) {
+            float3 tint = path ? base * float3(1.02, 1.12, 1.36) : base;
+            if (valley && m == 14) tint *= float3(0.69, 0.64, 0.70);
+            float3 rock = stone(tint, texture_pos, dist);
+            if (path) {
+                float slope = 1.0 - smoothstep(0.48, 0.82, n.y);
+                base = lerp(meadow(base, texture_pos, dist), rock, slope);
+            } else if (valley && m == 14) {
+                base = weathered(texture_pos, n, rock);
+            } else {
+                base = rock;
+            }
         }
     }
     float rim = 1 - saturate(dot(n,v));
     float spec = saturate(dot(n,unit(v + light)));
     float3 colour = base * (indirect + sun * saturate(facing) + nearby);
     float3 highlight = sun * saturate(facing);
+    float shine = 0;
+    if (m == 2 || stream) shine = water_glints(valley && stream ? texture_pos : surface.world);
     if (m == 4) {
         colour += sun * base * float3(0.85,1,0.46) * saturate(-facing) * 0.63;
     } else if (m == 6) {
@@ -462,12 +484,11 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
         colour += highlight * (gloss * sheen);
         colour += environment * (0.04 + 0.14 * lacquer) * (0.2 + rim * rim);
         colour += indirect * base * rim * rim * ((m == 23 || m == 8) ? 0.95 : 0.20);
-    } else if (painted && m == 41) {
-        colour = valley ? creek(texture_pos, base, v, light, sun, dist)
-                        : river(surface.world, base, v, light, sun, dist);
+    } else if (stream) {
+        colour = valley ? creek(texture_pos, base, v, light, sun, dist, shine)
+                        : river(surface.world, base, v, light, sun, dist, shine);
     } else if (m == 2) {
         colour = lerp(colour, sky.rgb, 0.18 + 0.32 * rim);
-        float shine = water_glints(surface.world);
         float spec8 = spec * spec;
         spec8 *= spec8;
         spec8 *= spec8;
@@ -483,13 +504,17 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
         if (m == 25) colour = 6.2 * base;
         if (m == 5) colour = 1.65 * base * base;
         if (m == 6) colour += sun * shadow * pow(spec,56.0) * lerp(base,1,0.55);
-        if (m == 0) {
-            float patina = 0.019 + 0.074 * veil(texture_pos.xz * 0.49);
-            colour += highlight * patina * pow(spec,32.0);
-        }
-        if (m == 7) {
-            float2 grain_uv = float2(texture_pos.x+texture_pos.z,texture_pos.y);
-            colour *= 0.80 + 0.31 * veil(grain_uv * float2(15,1.25));
+        // These mutually exclusive finishes only differ in coordinates and tint.
+        if (m == 0 || m == 7 || (settlement && m == 12)) {
+            float2 grain_uv = float2(texture_pos.x + texture_pos.z, texture_pos.y);
+            float2 scale = m == 7 ? float2(15,1.25) : float2(23,1.24);
+            float detail = veil(m == 0 ? texture_pos.xz * 0.49 : grain_uv * scale);
+            if (m == 0) {
+                float patina = 0.019 + 0.074 * detail;
+                colour += highlight * patina * pow(spec,32.0);
+            } else {
+                colour *= m == 7 ? 0.80 + 0.31 * detail : 0.79 + 0.38 * detail;
+            }
         }
         if (valley) {
             float back = saturate(dot(light,-v));
@@ -526,10 +551,6 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
                 float back = saturate(dot(light,-v));
                 colour += base * sun * (0.44 * saturate(-facing) + 0.72 * pow(back,6)) * float3(1,0.78,0.5);
             }
-            if (m == 12) {
-                float bark = veil(float2(texture_pos.x+texture_pos.z,texture_pos.y)*float2(23,1.24));
-                colour *= 0.79 + 0.38*bark;
-            }
         }
         float haze = max(0, dist-12.0);
         float fog = 1.0 - exp2(-mist.w * haze * haze);
@@ -544,16 +565,46 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement) {
     return float4(saturate(colour), 1);
 }
 
+Texture2D<float4> base_colour : register(t3);
+SamplerState linear_repeat : register(s2);
+cbuffer Material : register(b2) { float4 tint_sided; };
+
+// Keep UVs at full precision in the same stream used by both shadow passes.
+float4 textured_ps(Surface surface, bool front : SV_IsFrontFace) : SV_Target {
+    float3 texel = base_colour.Sample(linear_repeat, surface.colour.xy).rgb;
+    if (!front && tint_sided.w == 0) discard;
+    surface.normal = front ? surface.normal : -surface.normal;
+    surface.colour = texel * tint_sided.rgb;
+    return illuminate(surface, false, false, false, LAMP_SHADOW);
+}
+
 float4 scene_ps(Surface surface) : SV_Target {
-    return illuminate(surface, false, false, false);
+    return illuminate(surface, false, false, false, COMPLETE);
+}
+
+float4 linear_ground_ps(Surface surface) : SV_Target {
+    return illuminate(surface, false, false, false, LAMP_SHADOW);
+}
+
+float4 linear_plain_ps(Surface surface) : SV_Target {
+    return illuminate(surface, false, false, false, 0);
 }
 
 float4 painted_ps(Surface surface) : SV_Target {
-    return illuminate(surface, true, false, false);
+    return illuminate(surface, true, false, false, COMPLETE);
 }
 
-float4 settlement_ps(Surface surface) : SV_Target {
-    float depth = rcp(max(1.e-6,surface.clip.w));
+float4 painted_trail_ps(Surface surface) : SV_Target {
+    return illuminate(surface, true, false, false, SKY_TRIANGLE | TRAIL);
+}
+
+float4 painted_court_ps(Surface surface) : SV_Target {
+    return illuminate(surface, true, false, false, SKY_TRIANGLE);
+}
+
+float4 settlement_view(Surface surface, uint features) {
+    // Measure forward distance in metres, including for centroid samples at edges.
+    float depth = surface.material == 20 ? 32 : max(0, dot(clip_w, float4(surface.world,1)));
     if (ground_contacts[14].x > 0) {
         float t = saturate(depth/32);
         float3 c = lerp(float3(0.006,0.025,0.09),float3(0.026,0.64,0.69),smoothstep(0,0.68,t));
@@ -573,11 +624,23 @@ float4 settlement_ps(Surface surface) : SV_Target {
         float threshold = frac(52.982*frac(dot(floor(surface.clip.xy),float2(0.06711,0.00584))));
         if (fade > threshold) discard;
     }
-    return illuminate(surface,true,false,true);
+    return illuminate(surface, true, false, true, features);
+}
+
+float4 settlement_ps(Surface surface) : SV_Target {
+    return settlement_view(surface, COMPLETE);
+}
+
+float4 settlement_local_ps(Surface surface) : SV_Target {
+    return settlement_view(surface, SKY_TRIANGLE | LAMP_SHADOW);
 }
 
 float4 valley_ps(Surface surface) : SV_Target {
-    return illuminate(surface, true, true, false);
+    return illuminate(surface, true, true, false, COMPLETE);
+}
+
+float4 valley_trail_ps(Surface surface) : SV_Target {
+    return illuminate(surface, true, true, false, SKY_TRIANGLE | TRAIL);
 }
 
 // Normal.xy holds the signed quad coordinates. The third component is a

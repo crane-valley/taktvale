@@ -1,6 +1,8 @@
 use super::*;
 
 const MISSING: &[&str] = &[
+    "asn1-rs-impl-0.2.0",
+    "dunce-1.0.5",
     "gpu-alloc-0.6.2",
     "gpu-alloc-types-0.3.1",
     "gpu-descriptor-0.3.2",
@@ -76,7 +78,12 @@ fn choice(name: &str, expression: &str) -> Result<&'static str> {
     {
         return Ok("Apache-2.0");
     }
-    if MISSING.contains(&name) && matches!(expression, "Apache-2.0" | "MIT OR Apache-2.0") {
+    if matches!(
+        (name, expression),
+        ("asn1-rs-impl-0.2.0", "MIT/Apache-2.0")
+            | ("dunce-1.0.5", "CC0-1.0 OR MIT-0 OR Apache-2.0")
+    ) || MISSING.contains(&name) && matches!(expression, "Apache-2.0" | "MIT OR Apache-2.0")
+    {
         return Ok("Apache-2.0");
     }
     Ok(match expression {
@@ -84,6 +91,15 @@ fn choice(name: &str, expression: &str) -> Result<&'static str> {
         "Apache-2.0 AND MIT" => "Apache-2.0 AND MIT",
         "Apache-2.0" => "Apache-2.0",
         "ISC" => "ISC",
+        "Apache-2.0 OR ISC OR MIT" if name == "rustls-0.23.49" => "MIT",
+        "BSD-3-Clause" if name == "subtle-2.6.1" => "BSD-3-Clause",
+        "Apache-2.0 AND ISC" if name == "ring-0.17.14" => "Apache-2.0 AND ISC",
+        "ISC AND (Apache-2.0 OR ISC)" if name == "aws-lc-rs-1.20.0" => "Apache-2.0 AND ISC",
+        "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)"
+            if name == "aws-lc-sys-0.48.0" =>
+        {
+            "Apache-2.0 AND ISC AND MIT AND BSD-3-Clause"
+        }
         "Zlib" => "Zlib",
         "CC0-1.0" if name == "hexf-parse-0.2.1" => "CC0-1.0",
         "MIT"
@@ -110,14 +126,14 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
         let file = item.file_name();
         let Some(name) = file.to_str() else { continue };
         if companion(name) && item.file_type()?.is_file() {
-            fs::copy(item.path(), out.join(name))?;
+            data::copy(item.path(), out.join(name))?;
             texts.push(name.to_ascii_uppercase());
         }
     }
     if terms == "CC0-1.0" {
         fs::write(out.join("CC0-1.0.txt"), include_bytes!("CC0-1.0.txt"))?;
     } else if terms == "Apache-2.0" && MISSING.contains(&id) {
-        fs::copy(root.join("LICENSE"), out.join("Apache-2.0.txt"))?;
+        data::copy(root.join("LICENSE"), out.join("Apache-2.0.txt"))?;
     } else {
         ensure!(
             texts
@@ -130,6 +146,17 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
                 ensure!(
                     texts.iter().any(|text| text == file),
                     "Missing {file} for {id}"
+                );
+            }
+        }
+        if id == "aws-lc-sys-0.48.0" {
+            data::copy(crate_dir.join("aws-lc/LICENSE"), out.join("LICENSE-AWS-LC"))?;
+        }
+        if id == "ring-0.17.14" {
+            for required in ["LICENSE-BORINGSSL", "LICENSE-OTHER-BITS"] {
+                ensure!(
+                    texts.iter().any(|t| t == required),
+                    "Missing {required} for {id}"
                 );
             }
         }
@@ -155,9 +182,17 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
     Ok(())
 }
 
+fn shared_support(name: &str, license: &Value, target: &str) -> bool {
+    license == "Apache-2.0"
+        && (matches!(
+            name,
+            "taktvale-mesh-codec" | "taktvale-compound" | "taktvale-localization"
+        ) || (name == "taktvale-windows" && target == "x86_64-pc-windows-msvc"))
+}
+
 pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product) -> Result<Value> {
     for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
-        fs::copy(root.join(name), stage.join(name))?;
+        data::copy(root.join(name), stage.join(name))?;
     }
     let licenses = stage.join("licenses");
     fs::create_dir(&licenses)?;
@@ -169,8 +204,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
                 matches!(
                     name,
                     "taktvale-action" | "taktvale-viewer" | "taktvale-history"
-                ) || (matches!(name, "taktvale-mesh-codec" | "taktvale-compound")
-                    && p["license"] == "Apache-2.0")
+                ) || shared_support(name, &p["license"], TARGET)
                     || (matches!(product, Product::Workshop)
                         && matches!(name, "taktvale-assets" | "taktvale-strike")
                         && p["license"] == "Apache-2.0")
@@ -182,6 +216,9 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
                                 | "taktvale-crossing"
                                 | "taktvale-ridgewater"
                                 | "taktvale-bellback"
+                                | "taktvale-observer"
+                                | "taktvale-view"
+                                | "taktvale-encounter-index"
                                 | "taktvale-encounter"
                                 | "taktvale-expedition"
                                 | "taktvale-d3d12"
@@ -211,7 +248,7 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
     }
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let dir = Path::new(sysroot.trim()).join("share/doc/rust");
-    fs::copy(
+    data::copy(
         dir.join("COPYRIGHT-library.html"),
         licenses.join("COPYRIGHT-library.html"),
     )?;
@@ -223,13 +260,41 @@ pub fn install(root: &Path, stage: &Path, packages: &[Value], product: &Product)
             item.file_type()?.is_file(),
             "Unexpected compiler license path"
         );
-        fs::copy(item.path(), dest.join(item.file_name()))?;
+        data::copy(item.path(), dest.join(item.file_name()))?;
     }
     Ok(Value::Object(index))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_support_is_shared_by_native_and_reference_kits() {
+        let windows = "x86_64-pc-windows-msvc";
+        let linux = "x86_64-unknown-linux-gnu";
+        let license = json!("Apache-2.0");
+        assert!(shared_support("taktvale-windows", &license, windows));
+        assert!(!shared_support("taktvale-windows", &license, linux));
+        assert!(!shared_support("taktvale-windows", &json!("MIT"), windows));
+        assert!(!shared_support("taktvale-other", &license, windows));
+        for target in [windows, linux] {
+            assert!(shared_support("taktvale-mesh-codec", &license, target));
+            assert!(shared_support("taktvale-compound", &license, target));
+            assert!(shared_support("taktvale-localization", &license, target));
+        }
+    }
+
+    #[test]
+    fn review_each_new_transport_or_native_license() {
+        let license = "ISC AND (Apache-2.0 OR ISC)";
+        assert_eq!(
+            choice("aws-lc-rs-1.20.0", license).unwrap(),
+            "Apache-2.0 AND ISC"
+        );
+        assert!(choice("aws-lc-rs-1.20.1", license).is_err());
+        assert!(choice("aws-lc-rs-1.20.0", "ISC AND Unknown").is_err());
+        assert!(choice("ring-next", "Apache-2.0 AND ISC").is_err());
+    }
+
     #[test]
     fn review_unknown_terms_and_dependencies() {
         assert_eq!(

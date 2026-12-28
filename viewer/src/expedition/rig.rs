@@ -12,7 +12,21 @@ use wgpu::{
 
 mod core;
 pub use core::Draw;
-use core::{BELLBACK, Batch, Book, SOURCE, WARDEN};
+use core::{Batch, Book};
+
+const SOURCE: &str = include_str!("rig.wgsl");
+
+const WARDEN: &[u8] = include_bytes!("../../art/warden.tvr");
+const BELLBACK: &[u8] = include_bytes!("../../art/bellback.tvr");
+
+impl Book {
+    pub fn new() -> Result<Self> {
+        let mut book = Self::default();
+        book.add(WARDEN)?;
+        book.add(BELLBACK)?;
+        Ok(book)
+    }
+}
 
 const STRIDE: u64 = 40;
 

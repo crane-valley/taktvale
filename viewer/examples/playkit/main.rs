@@ -3,9 +3,12 @@ mod alder;
 mod bellback;
 mod creek;
 mod crossing;
+#[path = "../../../action/package/data.rs"]
+mod data;
 mod expedition;
 mod field;
 mod notices;
+mod online;
 mod passage;
 mod payload;
 mod ridgewater;
@@ -36,7 +39,7 @@ const PROGRAMS: [(&str, &[&str]); 2] = [
     ("action", &["taktvale", "taktvale-party", "taktvale-camp"]),
     ("viewer", &["taktvale-3d", "taktvale-art"]),
 ];
-const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --copper-wake NEW_DIRECTORY or --passage BRIEF PIER OUTLINE --scene SCENE NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
+const USAGE: &str = "Expected [--studio] [--mesh [--heron OBJ]] NEW_DIRECTORY or --fir-creek PACK NEW_DIRECTORY or --fir-creek-native PACK NEW_DIRECTORY or --fir-creek-cooked PACK NEW_DIRECTORY or --online NEW_DIRECTORY or --online-server NEW_DIRECTORY or --alder-reach NEW_DIRECTORY or --copper-wake NEW_DIRECTORY or --passage BRIEF PIER OUTLINE --scene SCENE NEW_DIRECTORY or --settlement BRIEF --cameras CAMERAS NEW_DIRECTORY or --timber-crossing NEW_DIRECTORY or --ridgewater NEW_DIRECTORY or --bellback NEW_DIRECTORY or --bellback-cooked NEW_DIRECTORY or --bellback-workshop NEW_DIRECTORY or --beacon-road NEW_DIRECTORY or --campaign PROJECT_JSON --scene SCENE_JSON NEW_DIRECTORY or --expedition mission|brief|save|campaign INPUT --scene SCENE_JSON NEW_DIRECTORY or --expedition cooked|book PRODUCT ID --scene SCENE_JSON NEW_DIRECTORY";
 
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -128,17 +131,31 @@ fn programs(
         bellback[0],
         ("formats/expedition", &["taktvale-expedition"][..]),
     ];
+    let server = [("action", &["taktvale-online"][..])];
+    let online = [
+        bellback[0],
+        village[0],
+        ("action", &["taktvale-camp", "taktvale-online"][..]),
+    ];
     let voyage = [trip[0], trip[1], village[0], village[1]];
     let road = [bellback[0], ("action", &["taktvale-party"][..])];
     let workshop = [bellback[0], ("tools/strikes", &["taktvale-strike"][..])];
     let tools = match woodland {
-        Some(creek::Backend::Native) => &native_creek[..],
+        Some(creek::Backend::Native | creek::Backend::Cooked) => &native_creek[..],
         Some(creek::Backend::Reference) => &creek[..],
+        None if matches!(product, Product::OnlineServer) => &server[..],
+        None if matches!(product, Product::Online) => &online[..],
         None if matches!(product, Product::Ridgewater) => &field_camera[..],
         None if matches!(product, Product::Passage(_)) => &voyage[..],
         None if matches!(product, Product::Alder(_)) => &village[..],
         None if matches!(product, Product::Crossing) => &timber[..],
-        None if matches!(product, Product::Expedition(_) | Product::Book(_)) => &trip[..],
+        None if matches!(
+            product,
+            Product::Expedition(_) | Product::Book(_) | Product::CookedBellback
+        ) =>
+        {
+            &trip[..]
+        }
         None if matches!(product, Product::Road(_)) => &road[..],
         None if matches!(product, Product::Workshop) => &workshop[..],
         None if matches!(product, Product::Bellback) => &bellback[..],
@@ -148,13 +165,19 @@ fn programs(
         let mut cargo = Command::new(env!("CARGO"));
         let features = if let Some(backend) = woodland {
             Some(["--features", backend.feature()])
+        } else if folder == "action" && matches!(product, Product::Online | Product::OnlineServer) {
+            Some(["--features", "online-play"])
         } else {
             (studio && folder == "viewer").then_some(["--features", "studio-ui"])
         };
-        let targets: &[&str] = if woodland == Some(creek::Backend::Native) {
+        let targets: &[&str] = if woodland.is_some_and(creek::Backend::native) {
             &["--bin", "taktvale-fir-creek"]
         } else if woodland.is_some() {
             &["--bin", "taktvale-3d"]
+        } else if matches!(product, Product::OnlineServer) {
+            &["--bin", "taktvale-online"]
+        } else if folder == "action" && matches!(product, Product::Online) {
+            &["--bin", "taktvale-online", "--bin", "taktvale-camp"]
         } else if folder == "action" && matches!(product, Product::Road(_)) {
             &["--bin", "taktvale-party"]
         } else if folder == "action" && matches!(product, Product::Alder(_) | Product::Passage(_)) {
@@ -192,6 +215,12 @@ fn programs(
                 TARGET,
             ])
             .args(features.into_iter().flatten()))?)?;
+        let crates = meta["packages"]
+            .as_array()
+            .context("Missing package metadata")?;
+        if folder == "action" && matches!(product, Product::Online | Product::OnlineServer) {
+            online::server::check_packages(crates)?;
+        }
         let release = Path::new(
             meta["target_directory"]
                 .as_str()
@@ -200,21 +229,18 @@ fn programs(
         .join(TARGET)
         .join("release");
         for name in names {
-            let installed = if woodland == Some(creek::Backend::Native) {
+            let installed = if woodland.is_some_and(creek::Backend::native) {
                 "taktvale-3d"
             } else {
                 name
             };
-            fs::copy(release.join(binary(name)), stage.join(binary(installed)))
-                .with_context(|| format!("Copy {name}"))?;
+            data::executable(
+                fs::File::open(release.join(binary(name)))?,
+                stage.join(binary(installed)),
+            )
+            .with_context(|| format!("Copy {name}"))?;
         }
-        packages.extend(
-            meta["packages"]
-                .as_array()
-                .context("Missing package metadata")?
-                .iter()
-                .cloned(),
-        );
+        packages.extend_from_slice(crates);
     }
     let licenses = notices::install(root, stage, &packages, product)?;
     Ok(
@@ -259,7 +285,10 @@ fn options(args: &[std::ffi::OsString]) -> Result<(&Path, Assets, bool)> {
 }
 
 enum Product {
+    Online,
+    OnlineServer,
     Bellback,
+    CookedBellback,
     Road(Option<road::Source>),
     Expedition(expedition::Source),
     Book(road::binary::Source),
@@ -276,7 +305,10 @@ impl Product {
     fn native(&self) -> bool {
         matches!(
             self,
-            Self::Bellback
+            Self::Online
+                | Self::OnlineServer
+                | Self::Bellback
+                | Self::CookedBellback
                 | Self::Road(_)
                 | Self::Expedition(_)
                 | Self::Book(_)
@@ -285,7 +317,7 @@ impl Product {
                 | Self::Alder(_)
                 | Self::Crossing
                 | Self::Ridgewater
-                | Self::Forest(_, creek::Backend::Native)
+                | Self::Forest(_, creek::Backend::Native | creek::Backend::Cooked)
         )
     }
 }
@@ -374,11 +406,14 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         ));
     }
     if let [flag, dir] = args
-        && (flag == "--alder-reach"
+        && (flag == "--online"
+            || flag == "--online-server"
+            || flag == "--alder-reach"
             || flag == "--timber-crossing"
             || flag == "--ridgewater"
             || flag == "--beacon-road"
             || flag == "--bellback"
+            || flag == "--bellback-cooked"
             || flag == "--bellback-workshop")
     {
         ensure!(
@@ -387,12 +422,18 @@ fn request(args: &[std::ffi::OsString]) -> Result<(&Path, Product)> {
         );
         return Ok((
             Path::new(dir),
-            if flag == "--alder-reach" {
+            if flag == "--online" {
+                Product::Online
+            } else if flag == "--online-server" {
+                Product::OnlineServer
+            } else if flag == "--alder-reach" {
                 Product::Alder(None)
             } else if flag == "--beacon-road" {
                 Product::Road(None)
             } else if flag == "--bellback" {
                 Product::Bellback
+            } else if flag == "--bellback-cooked" {
+                Product::CookedBellback
             } else if flag == "--bellback-workshop" {
                 Product::Workshop
             } else if flag == "--ridgewater" {
@@ -433,10 +474,14 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     }
     .context("Missing project root")?;
     let (mesh, studio, woodland) = match &product {
-        Product::Ridgewater
+        Product::OnlineServer => (false, false, None),
+        Product::Online if cfg!(target_os = "linux") => (false, false, None),
+        Product::Online
+        | Product::Ridgewater
         | Product::Alder(_)
         | Product::Crossing
         | Product::Bellback
+        | Product::CookedBellback
         | Product::Workshop
         | Product::Expedition(_)
         | Product::Book(_)
@@ -452,7 +497,7 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         Product::Valley(assets, studio) => (!matches!(assets, Assets::Compact), *studio, None),
         Product::Forest(pack, backend) => {
             ensure!(cfg!(windows), "Build the Fir Creek kit on Windows x64");
-            if *backend == creek::Backend::Native {
+            if backend.native() {
                 ensure!(
                     env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
                     "Set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe"
@@ -473,8 +518,11 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         .any(|id| id.starts_with("ab_glyph-"));
     ensure!(fonts == studio, "Unexpected editor dependency selection");
     let native = product.native();
+    let server = matches!(product, Product::OnlineServer);
+    let room = matches!(product, Product::Online);
     let workshop = matches!(product, Product::Workshop);
     let bellback = workshop || matches!(product, Product::Bellback);
+    let cooked_bellback = matches!(product, Product::CookedBellback);
     let settlement = matches!(product, Product::Alder(_));
     let crossing = matches!(product, Product::Crossing);
     let camera = matches!(product, Product::Ridgewater);
@@ -484,6 +532,11 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let book = matches!(product, Product::Book(_));
     let voyage = matches!(product, Product::Passage(_));
     match product {
+        Product::OnlineServer => manifest["online_server"] = online::server::install(&stage)?,
+        Product::Online => manifest["online"] = online::install(root, &stage)?,
+        Product::CookedBellback => {
+            manifest["bellback"] = bellback::cooked::install(root, &stage, out)?;
+        }
         Product::Bellback | Product::Workshop => {
             manifest["bellback"] = bellback::install(root, &stage)?;
             if workshop {
@@ -527,7 +580,11 @@ fn package(out: &Path, product: Product) -> Result<Value> {
     let mut expected: BTreeMap<String, String> = serde_json::from_value(manifest["files"].clone())?;
     expected.insert("kit.json".to_owned(), hash(&stage.join("kit.json"))?);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let label = if voyage {
+    let label = if server {
+        "online-server"
+    } else if room {
+        "online"
+    } else if voyage {
         "passage"
     } else if book {
         "campaign-book"
@@ -539,6 +596,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         "beacon-road"
     } else if workshop {
         "bellback-workshop"
+    } else if cooked_bellback {
+        "bellback-cooked"
     } else if bellback {
         "bellback"
     } else if settlement {
@@ -568,7 +627,11 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         inventory(&installed)? == expected,
         "Archive did not preserve the staged files"
     );
-    if voyage {
+    if server {
+        online::server::exercise(&installed, out)?;
+    } else if room {
+        online::exercise(&installed, out)?;
+    } else if voyage {
         passage::exercise(&installed, out)?;
     } else if book {
         road::binary::exercise(&installed, out)?;
@@ -576,6 +639,8 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         expedition::exercise(&installed, out)?;
     } else if road {
         road::exercise(&installed, out, authored)?;
+    } else if cooked_bellback {
+        bellback::cooked::exercise(&installed)?;
     } else if bellback {
         bellback::exercise(&installed, out)?;
         if workshop {
@@ -615,7 +680,7 @@ fn main() -> Result<()> {
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         println!(
-            "For --fir-creek-native, --beacon-road, --campaign, --expedition, --bellback, --bellback-workshop, --ridgewater, --alder-reach, --copper-wake, --passage, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
+            "For --online on Windows, --fir-creek-native, --fir-creek-cooked, --beacon-road, --campaign, --expedition, --bellback, --bellback-cooked, --bellback-workshop, --ridgewater, --alder-reach, --copper-wake, --passage, --settlement or --timber-crossing, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
         );
         return Ok(());
     }
@@ -628,6 +693,18 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn online_is_an_explicit_native_product() {
+        let args = ["--online".into(), "new kit".into()];
+        let (path, product) = request(&args).unwrap();
+        assert_eq!(path, Path::new("new kit"));
+        assert!(matches!(product, Product::Online) && product.native());
+        assert!(request(&["--online".into(), "--studio".into()]).is_err());
+        let (_, server) = request(&["--online-server".into(), "server".into()]).unwrap();
+        assert!(matches!(server, Product::OnlineServer) && server.native());
+        assert!(request(&["--online-server".into(), "--studio".into()]).is_err());
+    }
+
     #[test]
     fn sculpture_requires_streamed_scenery_and_separate_output() {
         let args = |parts: &[&str]| {

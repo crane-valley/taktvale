@@ -1,5 +1,8 @@
 //! CPU-written globals and dynamic triangle lists for a retired frame slot.
-use crate::resource::buffer;
+use crate::{
+    objects::{self, MeshSource},
+    resource::buffer,
+};
 use anyhow::{Context, Result, ensure};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, D3D12_HEAP_TYPE_UPLOAD,
@@ -12,6 +15,36 @@ const VERTEX_BYTES: usize = 40;
 const TRIANGLE_BYTES: usize = 3 * VERTEX_BYTES;
 const MIN_CAPACITY: usize = 64 << 10;
 const MAX_CAPACITY: usize = 32 << 20;
+
+pub(super) fn use_worker(bytes: usize, budget: usize) -> bool {
+    // The owner and the scene pipeline can already occupy two threads.
+    bytes >= (64 << 20) && budget >= 3
+}
+
+pub(super) fn with_landscape<T>(
+    device: &ID3D12Device,
+    world: &[u8],
+    parallel: bool,
+    setup: impl FnOnce() -> Result<T>,
+) -> Result<(T, Option<Vec<MeshSource>>)> {
+    if !parallel {
+        return Ok((setup()?, None));
+    }
+    let fill = objects::reserve_landscape(device, world.chunks(super::PAGE))?;
+    std::thread::scope(|scope| {
+        let Ok(worker) = std::thread::Builder::new()
+            .name("stage-landscape".into())
+            .spawn_scoped(scope, fill)
+        else {
+            return Ok((setup()?, None));
+        };
+        let state = setup();
+        let pages = worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("Landscape upload worker panicked"))?;
+        Ok((state?, Some(pages?)))
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Upload {
@@ -102,11 +135,18 @@ impl Upload {
         device: &ID3D12Device,
         globals: &[u8; GLOBALS_BYTES],
         contacts: Option<&[u8; GLOBALS_BYTES]>,
-        actors: &[u8],
+        frame: &super::Frame<'_>,
         particles: &[u8],
-        hud: &[u8],
+        draws: &[super::Textured<'_>],
     ) -> Result<Bindings> {
-        let layout = Layout::new(actors.len(), particles.len(), hud.len(), contacts.is_some())?;
+        let (actors, hud) = (frame.actors, frame.overlay);
+        let actor_bytes = draws
+            .iter()
+            .try_fold(actors.len(), |bytes, draw| {
+                bytes.checked_add(draw.vertices.len())
+            })
+            .context("Stage upload overflow")?;
+        let layout = Layout::new(actor_bytes, particles.len(), hud.len(), contacts.is_some())?;
         if self.capacity < layout.bytes {
             let capacity = layout.capacity();
             self.resource = Some(buffer(
@@ -124,7 +164,15 @@ impl Upload {
             .context("Missing stage upload buffer")?;
         let bindings = layout.bindings(crate::objects::address(resource))?;
         let ground: &[u8] = contacts.map_or(&[], |block| block);
-        crate::objects::write_frame(resource, &[globals, ground, actors, particles, hud])?;
+        if draws.is_empty() {
+            crate::objects::write_frame(resource, &[globals, ground, actors, particles, hud])?;
+        } else {
+            let mut parts = Vec::with_capacity(5 + draws.len());
+            parts.extend([globals.as_slice(), ground, actors]);
+            parts.extend(draws.iter().map(|draw| draw.vertices));
+            parts.extend([particles, hud]);
+            crate::objects::write_frame(resource, &parts)?;
+        }
         Ok(bindings)
     }
 }

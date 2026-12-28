@@ -2,14 +2,14 @@ use super::*;
 
 struct Crew {
     camp: Camp,
-    supply: Supply,
+    storehouse: Option<Id>,
     inputs: Vec<Input>,
     names: BTreeMap<String, Id>,
 }
 
 impl Crew {
     fn issue(&mut self, player: Id, task: Task) -> Result<Effect, Cause> {
-        if let Supply::Storehouse(storehouse) = self.supply
+        if let Some(storehouse) = self.storehouse
             && (matches!(task, Task::Gather(_))
                 || matches!(task,Task::Take{from,..} if from!=storehouse))
         {
@@ -94,7 +94,7 @@ impl Crew {
                 Item::Board => Some(self.camp.map().recipes.board),
                 _ => None,
             };
-            if let Supply::Storehouse(from) = self.supply {
+            if let Some(from) = self.storehouse {
                 let depot = self
                     .camp
                     .buildings()
@@ -270,6 +270,7 @@ impl Crew {
     }
 }
 
+#[cfg(taktvale_suite)]
 impl Extension {
     pub(in crate::camp) fn expand(&self, base: &Camp) -> Result<Addition, Blocked> {
         for order in base.progress() {
@@ -279,7 +280,7 @@ impl Extension {
                 });
             }
         }
-        if let Supply::Storehouse(id) = self.supply {
+        if let Some(id) = self.storehouse {
             let b = base
                 .buildings()
                 .iter()
@@ -292,7 +293,7 @@ impl Extension {
         let mut crew = Crew {
             camp: base.clone(),
             inputs: vec![],
-            supply: self.supply,
+            storehouse: self.storehouse,
             names: base
                 .buildings()
                 .iter()
@@ -317,7 +318,7 @@ impl Brief {
             camp: Camp::new(self.map.clone()).expect("Validated settlement map"),
             inputs: vec![],
             names: BTreeMap::new(),
-            supply: Supply::Gather,
+            storehouse: None,
         };
         let spans = crew.run(&self.steps)?;
         let plan = Plan {

@@ -48,6 +48,7 @@ impl Plan<'_> {
     }
 
     fn visit_mips(&self, mut visit: impl FnMut(u32, usize, u32, u32, &[u8])) -> Result<()> {
+        let mut data = Vec::new();
         for (layer, name) in self.names().iter().enumerate() {
             let source = self
                 .pack
@@ -56,7 +57,7 @@ impl Plan<'_> {
                 .get(*name)
                 .with_context(|| format!("Missing soil layer {name}"))?;
             ensure!(source.size == self.source.size, "Different layer size");
-            let data = self.pack.read(&source.region)?;
+            data = self.pack.surface_into(source, data)?;
             layer_mips(source, self.skip, &data, |plane, level, side, pixels| {
                 visit(layer as u32, plane, level, side, pixels);
             })?;

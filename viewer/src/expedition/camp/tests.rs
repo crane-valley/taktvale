@@ -1,6 +1,10 @@
 use super::*;
 use std::{env, fs, path::PathBuf};
 
+#[cfg(alder_standalone)]
+#[path = "tests/race.rs"]
+mod race;
+
 fn fresh() -> Result<Village> {
     let p = starting(&[])?;
     Ok(Village::with_terrain(simulate(&p, 0)?, 0, Mesh::default()))
@@ -220,6 +224,24 @@ fn four_builders_share_the_fair_and_finish_with_empty_outboxes() -> Result<()> {
     Ok(())
 }
 
+#[cfg(alder_standalone)]
+#[test]
+fn local_village_shader_covers_the_generated_materials() -> Result<()> {
+    let village = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    let moving = props::compose(&village, Mode::Colour, true);
+    for data in [
+        &village.terrain.data,
+        village.props.data.as_ref(),
+        &moving.data,
+    ] {
+        for vertex in data.as_chunks::<40>().0 {
+            let tag = f32::from_ne_bytes(vertex[36..].try_into().unwrap());
+            assert!(!matches!(tag, 40. | 41.), "trail material in the village");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn maximum_lots_fit_the_moving_geometry_allocation() -> Result<()> {
     let mut p = starting(&[])?;
@@ -336,5 +358,218 @@ fn a_network_window_obeys_its_assigned_seat_and_displays_remote_work() -> Result
     })?;
     let store = Store::open(&d.0.join("world"))?;
     assert_eq!(store.camp().players()[0].pack[0], 1);
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+fn gamepad_gathering_commits_once_and_replays_like_the_keyboard() -> Result<()> {
+    use std::time::Instant;
+    use taktvale_windows::player::pad::{Family, State};
+    let mut keyboard = fresh()?;
+    choose(&mut keyboard, 100)?;
+    keyboard.button(Key::KeyE)?;
+    for family in [Family::Xbox, Family::DualSense] {
+        let mut g = fresh()?;
+        g.record = Some(starting(&[])?);
+        choose(&mut g, 100)?;
+        for held in [false, true, true, false] {
+            let frame = match family {
+                Family::Xbox => State::xinput(if held { 0x1000 } else { 0 }, [0; 2], [0; 4]),
+                Family::DualSense => {
+                    let mut usb = [0; 64];
+                    usb[..9].copy_from_slice(&[
+                        1,
+                        128,
+                        128,
+                        128,
+                        128,
+                        0,
+                        0,
+                        0,
+                        if held { 0x28 } else { 8 },
+                    ]);
+                    State::dualsense(&usb).unwrap()
+                }
+            };
+            for (key, down) in g
+                .menu
+                .process(Some(family), frame, Instant::now(), false)
+                .keys
+            {
+                if down {
+                    g.button(key)?;
+                }
+            }
+        }
+        assert_eq!(g.count, 2);
+        assert_eq!(g.world, keyboard.world);
+        assert_eq!(simulate(g.record.as_ref().unwrap(), 2)?, keyboard.world);
+    }
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Result<()> {
+    use Key::*;
+    let mut g = fresh()?;
+    g.controls.keys.insert(KeyW);
+    let before = g.world.digest();
+    for key in [
+        F4, ArrowDown, ArrowDown, ArrowDown, ArrowDown, ArrowDown, ArrowDown, Enter, KeyI, Escape,
+    ] {
+        assert_eq!(g.translate(key, true), None);
+        assert!(g.controls.keys.is_empty());
+    }
+    assert_eq!(before, g.world.digest());
+    assert_eq!(g.translate(KeyI, true), Some(KeyE));
+    assert_eq!(g.translate(KeyE, true), Some(KeyI));
+    assert_eq!(g.translate(F4, true), None);
+    assert_eq!(g.translate(F4, false), None);
+    assert_eq!(g.translate(F4, true), None);
+    assert_eq!(g.translate(KeyW, true), Some(KeyW));
+    g.controls.keys.insert(KeyW);
+    assert_eq!(g.translate(F4, false), None);
+    assert!(g.controls.keys.remove(&KeyW));
+    choose(&mut g, 100)?;
+    g.record = Some(starting(&[])?);
+    let command = g.translate(KeyI, true).unwrap();
+    g.button(command)?;
+    assert_eq!(g.count, 2);
+    let plan = g.record.as_ref().unwrap();
+    assert!(matches!(plan.inputs.as_slice(),
+        [Input::Issue(r),Input::Ack(k)] if r.task==Task::Gather(100) && *k==r.id));
+    assert_eq!(simulate(plan, 2)?, g.world);
+    assert_ne!(g.world.digest(), before);
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires fonts for all ten languages"]
+fn localized_hud_fonts() {
+    crate::player_services::Menu::check_hud_fonts(&[include_str!("strings.tsv")]);
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires hardware D3D12 and fonts for all ten languages"]
+fn localized_dialogue_readback() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    let state = g.world.digest();
+    let capture = env::var_os("TAKTVALE_DIALOGUE_IMAGES");
+    let size = [1280, 800];
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let lens = g.lens(gpu.aspect());
+    let mut seen = std::collections::HashSet::new();
+    for language in taktvale_windows::player::Language::ALL {
+        let pages = g.menu.open_test_notes(language, size, 115);
+        for page in 1..=pages {
+            let screen = g.frame_at(Mode::Colour, lens, true, true, size, |f| gpu.pixels(f))?;
+            assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+            if let Some(dir) = &capture {
+                let file = format!("alder-{}-{page}.png", language.tag());
+                crate::capture::png_at(&PathBuf::from(dir).join(file), &screen, size)?;
+            }
+            assert!(g.translate(Key::PageDown, true).is_none());
+            assert_eq!(state, g.world.digest());
+        }
+        g.menu.close_test_notes();
+    }
+    println!("Captured {} dialogue pages", seen.len());
+    gpu.finish()?;
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires hardware D3D12 and fonts for all ten languages"]
+fn localized_hud_readback() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    choose(&mut g, 100)?;
+    g.button(Key::KeyE)?;
+    let state = g.world.digest();
+    let capture = env::var_os("TAKTVALE_HUD_IMAGES");
+    let size = [1280, 800];
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let lens = g.lens(gpu.aspect());
+    for (page, help) in [("gather", false), ("recipes", true)] {
+        g.help = help;
+        let mut seen = std::collections::HashSet::new();
+        for language in taktvale_windows::player::Language::ALL {
+            g.menu.hud_language(language);
+            g.menu.test_text_size(130);
+            let max = panel::draw(&g, lens, [3840, 2160]).0.len() / 24 * 40;
+            assert!(max < 16 << 20, "{language:?} {page} bytes={max}");
+            g.menu.test_text_size(100);
+            let screen = g.frame_at(Mode::Colour, lens, true, true, size, |f| gpu.pixels(f))?;
+            assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+            if let Some(dir) = &capture {
+                let file = format!("alder-{}-{page}.png", language.tag());
+                crate::capture::png_at(&PathBuf::from(dir).join(file), &screen, size)?;
+            }
+            assert_eq!(state, g.world.digest());
+        }
+    }
+    gpu.finish()?;
+    Ok(())
+}
+
+#[cfg(alder_standalone)]
+#[test]
+#[ignore = "requires hardware D3D12"]
+fn player_settings_readback() -> Result<()> {
+    use Key::*;
+    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0)?;
+    let state = g.world.digest();
+    let capture = env::var_os("TAKTVALE_SETTINGS_IMAGES");
+    let size = if capture.is_some() {
+        [1280, 800]
+    } else {
+        [1280, 720]
+    };
+    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let lens = g.lens(gpu.aspect());
+    let world = g.frame(Mode::Colour, lens, false, false, |f| gpu.pixels(f))?;
+    let depth = g.frame(Mode::Depth, lens, false, false, |f| gpu.pixels(f))?;
+    for view in [&world, &depth] {
+        let mut levels = [false; 256];
+        for pixel in view.as_chunks::<4>().0 {
+            levels[usize::from(pixel[1])] = true;
+        }
+        assert!(levels.iter().filter(|&&used| used).count() > 32);
+    }
+    let plain = g.frame(Mode::Colour, lens, true, true, |f| gpu.pixels(f))?;
+    for key in [F4, ArrowLeft, ArrowUp, Enter, KeyI] {
+        assert!(g.translate(key, true).is_none());
+    }
+    g.hide = true;
+    let pixels = g.frame(Mode::Colour, lens, true, true, |f| gpu.pixels(f))?;
+    assert_eq!(
+        pixels,
+        g.frame(Mode::Colour, lens, true, false, |f| gpu.pixels(f))?
+    );
+    assert!(pixels.iter().zip(&plain).filter(|(a, b)| a != b).count() > 100_000);
+    if let Some(dir) = capture {
+        let dir = PathBuf::from(dir);
+        crate::capture::png_at(&dir.join("alder.png"), &pixels, size)?;
+        for language in taktvale_windows::player::Language::ALL {
+            let mut captures = Vec::new();
+            for (page, options) in [("controls", false), ("options", true)] {
+                g.menu.preview(language, options);
+                let screen = g.frame(Mode::Colour, lens, true, true, |f| gpu.pixels(f))?;
+                assert!(screen != plain && screen != pixels);
+                let file = format!("alder-{}-{page}.png", language.tag());
+                crate::capture::png_at(&dir.join(file), &screen, size)?;
+                captures.push(screen);
+            }
+            assert!(captures[0] != captures[1]);
+        }
+    }
+    gpu.finish()?;
+    assert_eq!(state, g.world.digest());
     Ok(())
 }

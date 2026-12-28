@@ -51,6 +51,8 @@ fn validate_roles_limits_orders_and_resume_boundary() -> Result<()> {
         ("host", "4 3 test.json --guide --until 901"),
         ("host", "4 3 test.json --guide --until 999999"),
         ("join", "4 1 test.json --guide --guide"),
+        ("join", "4 1 test.json --buffered --buffered"),
+        ("host", "4 3 test.json --buffered"),
         ("join", "4 0 --guide"),
     ] {
         assert!(parse(op, line).is_err(), "{line}");
@@ -65,6 +67,10 @@ fn validate_roles_limits_orders_and_resume_boundary() -> Result<()> {
     assert_eq!(point(&middle, true)?.local().tick, 944);
     assert_eq!(point(&middle, false)?, cfg.prefix);
     assert_eq!(parse("join", "1069 0 unused.json --guide")?.seat(), 0);
+    assert!(matches!(
+        parse("join", "1069 1 unused.json --buffered --guide")?.role,
+        Role::Buffered { slot: 1, .. }
+    ));
     Ok(())
 }
 

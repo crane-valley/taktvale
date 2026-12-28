@@ -48,6 +48,8 @@ if ($kit.campaign_book) {
     $id = $kit.campaign_book.file_blake3_256
     $route = $kit.campaign_book.rehearsal_route
     $game = @('--book', 'campaign.tvb', $id)
+    $view = $kit.campaign_book.view.file_blake3_256
+    .\taktvale-bellback.exe road inspect @game --view scene.tvv $view
     .\taktvale-expedition.exe book survey campaign.tvb $id
 } else {
     $route = $kit.campaign.rehearsal_route
@@ -60,6 +62,12 @@ $first = $route.Split(',')[0]
 .\taktvale-bellback.exe road drill @game $first Crew --scene trail.json
 .\taktvale-bellback.exe road preview @game Camp.png --scene trail.json
 ```
+
+In the binary campaign kit, Start and Resume use `scene.tvv`. The
+commands with `--scene trail.json` use the editable source. Edit a copy
+and use `scene cook MyTrail.json MyTrail.tvv` to create a new view. Pass
+`--view MyTrail.tvv ID` with its reported `file_blake3_256`. The chapter
+directory kit uses the editable source throughout.
 
 The survey exits with code 3 if any road is blocked, for example by a
 shortage. Check each path in the report. The practice

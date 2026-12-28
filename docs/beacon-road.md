@@ -9,14 +9,15 @@ player can make the same decisions and take over the same trip.
 ## Start a kit
 
 Use the pinned Rust toolchain with the Windows SDK compiler configured as
-in [the native stage guide](bellback-stage.md). From the repository root
-with dependencies already available, run
+in [the native stage guide](bellback-stage.md). From the repository root,
+prepare the [artifact launcher](artifact-retention.md#project-commands)
+and use the cached dependencies.
 
 ```powershell
-cargo run --release --frozen --manifest-path viewer/bellback/Cargo.toml --example playkit -- --beacon-road NewKit
+& $Artifacts project $Scratch . playkit bellback --beacon-road
 ```
 
-Unpack the ZIP from `NewKit/dist` to a new writable folder. The player
+Unpack the ZIP from `dist` in the reported directory to a new writable folder. The player
 needs neither a toolchain nor the editor. The builder checks the inventory
 before and after testing the extracted files. It checks four seats on
 local loopback using the installed scout plan. It stops at boundary 1000

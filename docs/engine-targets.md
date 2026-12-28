@@ -106,6 +106,13 @@ Test independent job completion times, visual streaming, paced long runs
 and graphics contention separately. Local loopback tests cannot cover physical LAN, relay, host
 invitation or cross-machine failures.
 
+The [private room tests](online-play.md#verification) use Windows and
+a Linux guest on the same host, distinct processes and an address on
+the guest's private network. They cover direct connections and outbound
+relay pairing, including a separate dedicated installation. Repeat the
+same procedure across physical hosts and a public Internet route before
+making claims about those networks.
+
 ## Check the build boundary
 
 Use the pinned compiler on each native host. From the repository root,
@@ -116,6 +123,14 @@ dedicated entry point independently.
 cargo tree --locked --manifest-path action/Cargo.toml --no-default-features --edges normal,build
 cargo build --locked --release --manifest-path action/Cargo.toml --no-default-features --bin taktvale-party
 ```
+
+Test narrower products independently. The [settlement and expedition
+checks](product-boundaries.md) consume v1 documents without storage or
+network services. Check their normal and build edges with
+`bash tools/check.sh locks --frozen`. [Rebuild each](build-evidence.md#rebuild-from-measured-inputs)
+without the other adapter or client files. Also rebuild Ridgewater without
+Bellback and compare its recording and images. Development tools may use a
+wider graph than the executable.
 
 At revision `6964e26` the locked action trees inspected on Windows MSVC
 and Linux GNU x64 excluded wgpu, winit and audio libraries. The

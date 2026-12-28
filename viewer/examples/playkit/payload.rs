@@ -113,11 +113,11 @@ pub(super) fn install(root: &Path, stage: &Path, assets: Assets, studio: bool) -
         "crossfire.json",
         "session.json",
     ] {
-        fs::copy(root.join("action/examples").join(file), samples.join(file))?;
+        data::copy(root.join("action/examples").join(file), samples.join(file))?;
     }
     record(&fs::read(samples.join("bellback.json"))?)?.save(&stage.join(TAPE))?;
     for file in ["alder-fair.json", "lotus.json", "islander.json"] {
-        fs::copy(root.join("viewer/scenes").join(file), samples.join(file))?;
+        data::copy(root.join("viewer/scenes").join(file), samples.join(file))?;
     }
     for file in [
         "hunt.json",
@@ -126,7 +126,7 @@ pub(super) fn install(root: &Path, stage: &Path, assets: Assets, studio: bool) -
         "tor.json",
         "lotus.json",
     ] {
-        fs::copy(root.join("viewer/cameras").join(file), cameras.join(file))?;
+        data::copy(root.join("viewer/cameras").join(file), cameras.join(file))?;
     }
     for garden in ["tor", "lotus"] {
         let template = format!("scenes/{garden}.studio.json");
@@ -139,12 +139,7 @@ pub(super) fn install(root: &Path, stage: &Path, assets: Assets, studio: bool) -
         }
         let ext = if cfg!(windows) { "cmd" } else { "sh" };
         let path = stage.join(format!("{label}.{ext}"));
-        fs::write(&path, launcher(scene, args, mesh, cfg!(windows)))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
-        }
+        data::executable(launcher(scene, args, mesh, cfg!(windows)).as_bytes(), path)?;
     }
     fs::write(stage.join("START-HERE.md"), include_str!("START-HERE.md"))?;
     let mut info = json!({});

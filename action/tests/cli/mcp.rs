@@ -1,3 +1,6 @@
+#[path = "mcp/projects.rs"]
+mod projects;
+
 use super::{
     Command, Stdio, Value, Write, compare, failing_case, golden, invoke, invoke_in, json, sample,
 };
@@ -13,6 +16,7 @@ struct Client {
     server: Child,
     replies: BufReader<ChildStdout>,
     serial: u32,
+    wire_bytes: usize,
 }
 
 fn init() -> Value {
@@ -37,6 +41,7 @@ impl Client {
             server,
             replies,
             serial: 0,
+            wire_bytes: 0,
         }
     }
 
@@ -50,12 +55,14 @@ impl Client {
     }
 
     fn send(&mut self, line: &str) {
+        self.wire_bytes += line.len() + 1;
         writeln!(self.server.stdin.as_mut().unwrap(), "{line}").unwrap();
     }
 
     fn read(&mut self) -> Value {
         let mut line = String::new();
         assert!(self.replies.read_line(&mut line).unwrap() > 0);
+        self.wire_bytes += line.len();
         assert!(line.len() < 256 * 1024);
         let reply: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(reply["jsonrpc"], "2.0");

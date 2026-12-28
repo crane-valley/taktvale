@@ -1134,20 +1134,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "taktvale-bellback"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "png",
- "serde",
- "serde_json",
- "sha2",
- "taktvale-action",
- "taktvale-d3d12",
- "winit",
-]
-
-[[package]]
 name = "taktvale-compound"
 version = "0.1.0"
 dependencies = [
@@ -1160,9 +1146,11 @@ name = "taktvale-d3d12"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "raw-window-handle",
  "serde_json",
  "taktvale-forest-shaders",
+ "taktvale-windows",
  "windows",
 ]
 
@@ -1177,6 +1165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktvale-observer"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "taktvale-ridgewater"
 version = "0.1.0"
 dependencies = [
@@ -1186,9 +1183,26 @@ dependencies = [
  "serde_json",
  "sha2",
  "taktvale-action",
- "taktvale-bellback",
  "taktvale-d3d12",
+ "taktvale-observer",
+ "taktvale-view",
  "winit",
+]
+
+[[package]]
+name = "taktvale-view"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "taktvale-windows"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

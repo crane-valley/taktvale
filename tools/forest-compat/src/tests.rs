@@ -214,6 +214,7 @@ fn probe_registry_entries_match_the_viewer_inventory() {
                 | "name = \"taktvale-mesh-codec\""
                 | "name = \"taktvale-d3d12\""
                 | "name = \"taktvale-forest-shaders\""
+                | "name = \"taktvale-windows\""
         ) {
             assert_eq!(id[1], "version = \"0.1.0\"");
             assert_eq!(id[2], "dependencies = [", "Expected a local path package");

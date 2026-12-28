@@ -1,6 +1,8 @@
 //! Standalone Fir Creek forest, with no world or renderer changes to the other samples.
 mod bench;
+mod cooked;
 mod display;
+mod exact;
 mod renderer;
 pub(crate) use renderer::Client;
 use renderer::Selection;
@@ -30,12 +32,12 @@ use std::{fs, path::Path, sync::Arc};
 mod report;
 #[cfg(test)]
 mod tests;
+
 use report::{Plan, render};
 
 pub fn run(mut args: &[String]) -> Result<()> {
-    crate::particles::fallback(crate::particles::Recipe::read(include_bytes!(
-        "../../effects/fir-creek.json"
-    ))?);
+    let opened = std::time::Instant::now();
+    let mut baked = None;
     let (mut file, mut size, mut tick) = (None, None, None);
     let mut window = None;
     let mut profile = None;
@@ -47,9 +49,15 @@ pub fn run(mut args: &[String]) -> Result<()> {
     let mut temporal = None;
     let mut indirect = None;
     let mut split_particles = None;
+    let mut exact = false;
     let mut dxc = None;
     while let [k, v, rest @ ..] = args {
         match k.as_str() {
+            "--exact" if !exact => {
+                exact = true;
+                args = &args[1..];
+                continue;
+            }
             "--temporal" if temporal.is_none() => {
                 temporal = Some(match v.as_str() {
                     "wind" => true,
@@ -88,6 +96,14 @@ pub fn run(mut args: &[String]) -> Result<()> {
             }
             "--fps" if window.is_none() => window = Some(display::Display::value(v)?),
             "--display" if window.is_none() => window = Some(display::Display::read(v)?),
+            "--cooked" if baked.is_none() => {
+                let Some((hash, tail)) = rest.split_first() else {
+                    bail!("Provide a site manifest hash")
+                };
+                baked = Some((Path::new(v), hash.as_str()));
+                args = tail;
+                continue;
+            }
             "--scene" if file.is_none() => file = Some(Path::new(v)),
             "--size" if size.is_none() => {
                 size = Some(match v.as_str() {
@@ -104,6 +120,50 @@ pub fn run(mut args: &[String]) -> Result<()> {
         args = rest;
     }
     let op = args.first().map(String::as_str).unwrap_or_default();
+    ensure!(
+        !args.iter().any(|arg| arg == "--exact"),
+        "Place --exact once before the capture command"
+    );
+    if exact {
+        ensure!(
+            matches!(op, "shot" | "album" | "clip" | "retake"),
+            "Use --exact only with shot, album, clip or retake"
+        );
+        ensure!(
+            split_particles != Some(false),
+            "Remove --particle-blend standard for an exact capture"
+        );
+        split_particles = Some(true);
+    }
+    if baked.is_some() {
+        ensure!(
+            file.is_none() && !crate::particles::Recipe::selected(),
+            "Cooked sites replace --scene, --effects and --look"
+        );
+        ensure!(
+            matches!(
+                op,
+                "inspect"
+                    | "play"
+                    | "tour"
+                    | "smoke"
+                    | "startup"
+                    | "bench"
+                    | "trace"
+                    | "workload"
+                    | "graph"
+                    | "shot"
+                    | "album"
+                    | "clip"
+                    | "views"
+            ) || (op == "validate" && args.len() == 2),
+            "Use a cooked site with a pack for inspection, validation or rendering"
+        );
+    } else if !crate::particles::Recipe::selected() {
+        crate::particles::fallback(crate::particles::Recipe::read(include_bytes!(
+            "../../effects/fir-creek.json"
+        ))?);
+    }
     let paired = cfg!(fir_creek_standalone) && op == "views";
     ensure!(
         backend.is_none() && dxc.is_none() && validation.is_none()
@@ -113,6 +173,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
                 "play"
                     | "tour"
                     | "smoke"
+                    | "startup"
                     | "bench"
                     | "trace"
                     | "workload"
@@ -142,6 +203,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
                     | "tour"
                     | "smoke"
                     | "trace"
+                    | "startup"
                     | "bench"
                     | "shot"
                     | "album"
@@ -156,7 +218,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
         indirect != Some(true) || !matches!(op, "workload" | "graph"),
         "Use direct draws for workload and graph"
     );
-    let backend = Selection::parse(backend, dxc, validation)?
+    let mut backend = Selection::parse(backend, dxc, validation)?
         .with_history(temporal)?
         .with_draws(indirect)?
         .with_particle_blend(split_particles)?;
@@ -190,15 +252,19 @@ pub fn run(mut args: &[String]) -> Result<()> {
         "Use --tick with workload, graph, shot or album"
     );
     ensure!(
-        size.is_none() || fixed || live || paired || matches!(op, "clip" | "bench" | "trace"),
-        "Use --size with play, tour, shot, album, clip, bench, workload, graph, trace or dedicated views"
+        size.is_none()
+            || fixed
+            || live
+            || paired
+            || matches!(op, "clip" | "startup" | "bench" | "trace"),
+        "Use --size with play, tour, shot, album, clip, startup, bench, workload, graph, trace or dedicated views"
     );
     let size = size.unwrap_or([1280, 720]);
     let tick = tick.unwrap_or(146);
     if let [op, pack, from, dir] = args
         && op == "retake"
     {
-        return report::retake(pack, Path::new(from), Path::new(dir), file, backend);
+        return report::retake(pack, Path::new(from), Path::new(dir), file, backend, exact);
     }
     if let [op, dir] = args
         && op == "check"
@@ -212,13 +278,32 @@ pub fn run(mut args: &[String]) -> Result<()> {
         ensure!(file.is_none(), "Verify the stored scene");
         return views::verify(Path::new(dir));
     }
-    let scene = Scene::read(file)?;
+    if let [op, source, target] = args
+        && op == "reindex"
+    {
+        ensure!(file.is_none(), "Reindex uses only a pack");
+        println!(
+            "{}",
+            Pack::open(Path::new(source))?.reindex(Path::new(target))?
+        );
+        return Ok(());
+    }
+    if let [op, source, target, site, hash, pairs] = args
+        && op == "compare-load"
+    {
+        return cooked::compare(file, source, target, site, hash, pairs.parse()?);
+    }
+    let input = match baked {
+        Some((path, hash)) => cooked::Input::open(path, hash)?,
+        None => Scene::read(file)?.into(),
+    };
+    let scene = &input.scene;
     match args {
-        [op] if op == "view-plan" => views::example(&scene)?,
-        [op, file] if op == "view-check" => views::inspect(&scene, Path::new(file))?,
+        [op] if op == "view-plan" => views::example(scene)?,
+        [op, file] if op == "view-check" => views::inspect(scene, Path::new(file))?,
         #[cfg(fir_creek_standalone)]
         [op, pack, file, dir] if op == "views" => {
-            views::capture_pair(scene, pack, Path::new(file), Path::new(dir), size, backend)?
+            views::capture_pair(input, pack, Path::new(file), Path::new(dir), size, backend)?
         }
         #[cfg(not(fir_creek_standalone))]
         [op, ..] if op == "views" => {
@@ -227,9 +312,16 @@ pub fn run(mut args: &[String]) -> Result<()> {
         [op] if op == "profile" => print!("{}", scene.text()?),
         [op] if op == "validate" => println!("{}", scene.summary()?),
         [op, x, z] if op == "probe" => {
-            println!("{}", trail::probe(&scene, x.parse()?, z.parse()?)?)
+            println!("{}", trail::probe(scene, x.parse()?, z.parse()?)?)
         }
-        [op, pack] if op == "inspect" => println!("{}", load(scene, pack)?.inspect()?),
+        [op, pack, dest] if op == "cook" => {
+            let site = load(input, pack, None)?;
+            println!(
+                "{}",
+                cooked::write(Path::new(dest), &site, crate::particles::get())?
+            );
+        }
+        [op, pack] if op == "inspect" => println!("{}", load(input, pack, None)?.inspect()?),
         [op, key, value] if op == "set" => print!("{}", scene.edit(key, value)?.text()?),
         [op, key, value, out] if op == "set" => {
             let next = scene.edit(key, value)?;
@@ -244,15 +336,18 @@ pub fn run(mut args: &[String]) -> Result<()> {
             json!({"changes":scene.changes(&Scene::read(Some(Path::new(other)))?)?})
         ),
         [op, pack] if op == "validate" => {
-            let site = load(scene, pack)?;
+            let site = load(input, pack, None)?;
             site.pack.verify()?;
+            if let Some(data) = &site.cooked {
+                data.verify()?;
+            }
             println!(
                 "{}",
                 json!({"scene":site.scene.summary()?,"placements":site.count(),"pack":site.pack.summary()})
             );
         }
         [op, pack] if matches!(op.as_str(), "play" | "tour" | "smoke") => player::run(
-            load(scene, pack)?,
+            load(input, pack, Some(&mut backend))?,
             op != "play",
             op == "smoke",
             window,
@@ -260,7 +355,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
         )?,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         [op, pack, camera] if op == "workload" => bench::inspect(
-            scene,
+            input,
             pack,
             size,
             tick,
@@ -280,7 +375,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
                 _ => bail!("Choose cold or warm for graph"),
             };
             bench::inspect(
-                scene,
+                input,
                 pack,
                 size,
                 tick,
@@ -298,7 +393,7 @@ pub fn run(mut args: &[String]) -> Result<()> {
             bail!("Draw statistics require native D3D12 on Windows x64")
         }
         [op, pack, mode, count, camera] if op == "trace" => bench::trace(
-            scene,
+            input,
             pack,
             size,
             mode,
@@ -306,11 +401,32 @@ pub fn run(mut args: &[String]) -> Result<()> {
             camera,
             backend,
         )?,
-        [op, pack, count] if op == "bench" => {
-            bench::measure(scene, pack, size, count.parse()?, backend)?
+        [op, tail @ ..] if op == "startup" => {
+            let (pack, late_device) = match tail {
+                [pack] if pack != "--late-device" => (pack, false),
+                [flag, pack] if flag == "--late-device" => (pack, true),
+                _ => bail!("Expected startup [--late-device] PACK"),
+            };
+            bench::measure(
+                input,
+                pack,
+                size,
+                bench::Run::First {
+                    opened,
+                    late_device,
+                },
+                backend,
+            )?
         }
+        [op, pack, count] if op == "bench" => bench::measure(
+            input,
+            pack,
+            size,
+            bench::Run::Route(count.parse()?),
+            backend,
+        )?,
         [op, pack, name, dir] if op == "shot" => render(
-            load(scene, pack)?,
+            load(input, pack, Some(&mut backend))?,
             Plan::Shot {
                 camera: name.clone(),
                 tick,
@@ -319,30 +435,36 @@ pub fn run(mut args: &[String]) -> Result<()> {
             Path::new(dir),
             None,
             backend,
+            exact,
         )?,
         [op, pack, dir] if op == "album" => render(
-            load(scene, pack)?,
+            load(input, pack, Some(&mut backend))?,
             Plan::Album { tick },
             size,
             Path::new(dir),
             None,
             backend,
+            exact,
         )?,
-        [op, pack, name, first, count, stride, dir] if op == "clip" => render(
-            load(scene, pack)?,
-            Plan::Clip {
+        [op, pack, name, first, count, stride, dir] if op == "clip" => {
+            let plan = Plan::Clip {
                 camera: name.clone(),
                 first: first.parse()?,
                 count: count.parse()?,
                 stride: stride.parse()?,
-            },
-            size,
-            Path::new(dir),
-            None,
-            backend,
-        )?,
+            };
+            render(
+                load(input, pack, Some(&mut backend))?,
+                plan,
+                size,
+                Path::new(dir),
+                None,
+                backend,
+                exact,
+            )?
+        }
         _ => bail!(
-            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
+            "Expected creek {} [--validation debug|gpu] [--temporal off|wind] [--draws direct|indirect] [--particle-blend standard|split] [--exact] [--fps N|unlimited | --display FILE] [--fullscreen] [--profile FRAMES] [--no-timestamps] [--omit DIAGNOSTIC] [--scene FILE | --cooked SITE HASH] [--size hd|1080|1440|2160] [--tick N] profile | view-plan | view-check PLAN | views PACK PLAN NEW_DIR (dedicated player) | verify-views DIR | validate [PACK] | reindex PACK NEW_PACK | cook PACK NEW_SITE | compare-load SOURCE_PACK COOKED_PACK SITE HASH PAIRS | inspect PACK | probe X Z | set FIELD JSON [NEW_FILE] | diff OTHER | play PACK | tour PACK | smoke PACK | startup [--late-device] PACK | bench PACK FRAMES | trace PACK serial|queued FRAMES CAMERA | workload PACK CAMERA | graph PACK CAMERA cold|warm [NEW_PNG] | shot PACK CAMERA NEW_DIR | album PACK NEW_DIR | clip PACK CAMERA FIRST COUNT STRIDE NEW_DIR | check DIR | retake PACK DIR NEW_DIR",
             if cfg!(fir_creek_standalone) {
                 "[--backend native]"
             } else {
@@ -352,8 +474,28 @@ pub fn run(mut args: &[String]) -> Result<()> {
     }
     Ok(())
 }
-fn load(scene: Scene, pack: &str) -> Result<Arc<Site>> {
-    Ok(Arc::new(Site::build(scene, Pack::open(Path::new(pack))?)?))
+fn load(
+    input: impl Into<cooked::Input>,
+    pack: &str,
+    renderer: Option<&mut Selection>,
+) -> Result<Arc<Site>> {
+    load_archive(input, Pack::open(Path::new(pack))?, renderer)
+}
+
+fn load_archive(
+    input: impl Into<cooked::Input>,
+    archive: Pack,
+    renderer: Option<&mut Selection>,
+) -> Result<Arc<Site>> {
+    let input = input.into();
+    if let Some(selection) = renderer {
+        selection.start_device(input.generates_layout());
+    }
+    let (site, recipe) = input.assemble(archive)?;
+    if let Some(recipe) = recipe {
+        recipe.install_cooked()?;
+    }
+    Ok(Arc::new(site))
 }
 fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool, _initial: scene::Shot) -> Mesh {
     Mesh {
@@ -362,6 +504,8 @@ fn geometry(site: &Arc<Site>, backend: Selection, _streaming: bool, _initial: sc
         creek_backend: backend.reference,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_native: backend.native,
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        creek_device: backend.device,
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
         creek_temporal: backend.temporal.unwrap_or(false),
         #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]

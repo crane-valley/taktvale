@@ -61,7 +61,7 @@ pub(crate) struct Native {
 
 impl Native {
     pub(crate) fn new(lean: bool, site: &Site) -> Result<Self> {
-        let terrain = super::Geometry::terrain(site.ground, lean);
+        let terrain = site.terrain(lean)?;
         Ok(Self {
             receivers: water::Receivers::new(&terrain),
             core: Core::new(Cpu, lean, site, terrain)?,

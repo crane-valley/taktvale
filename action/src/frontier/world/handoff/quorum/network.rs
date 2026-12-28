@@ -1,15 +1,17 @@
-//! One length-delimited request per connection on trusted loopback routes.
+//! One length-delimited request per connection on loopback routes.
 //! No voter lock is held across a peer call.
 use super::{
-    Member, Result, checksum, invalid,
+    MAX_SLOTS, Member, Result, checksum, invalid,
     monitor::{Pulse, Watch},
     replica::{Ballot, Chosen, Replica, Round, Vote},
+    transport::{Endpoint, Transport},
 };
-use crate::party::{address, configure, read_before, read_slice_before};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use crate::party::address;
+use serde::{Deserialize, Serialize};
 use std::{
-    io::{ErrorKind, Write},
-    net::{SocketAddrV4, TcpListener, TcpStream},
+    io::ErrorKind,
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::Path,
     sync::{
         Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
@@ -18,10 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) const PAGE: usize = 32;
 const WORKERS: usize = 4;
 const PROBE: Duration = Duration::from_millis(200);
-const CONNECT: Duration = Duration::from_millis(750);
-const RPC: Duration = Duration::from_secs(20);
+pub(super) const CONNECT: Duration = Duration::from_millis(750);
+pub(super) const RPC: Duration = Duration::from_secs(20);
 const REQUEST: usize = 2048;
 const RESPONSE: usize = 4 << 20;
 
@@ -39,7 +42,11 @@ struct Message<T> {
 #[serde(deny_unknown_fields)]
 enum Query {
     Probe,
-    Fetch { slots: usize, head: String },
+    Fetch {
+        slots: usize,
+        head: String,
+        through: Option<usize>,
+    },
     Refresh,
     Check(String),
     Poll(String),
@@ -60,7 +67,10 @@ pub(super) enum Action {
 #[serde(deny_unknown_fields)]
 pub(super) enum Reply {
     Pulse(Pulse),
-    Suffix(Vec<Chosen>),
+    Suffix {
+        through: usize,
+        entries: Vec<Chosen>,
+    },
     Current,
     Intent(Action),
     Round(Round),
@@ -68,32 +78,9 @@ pub(super) enum Reply {
     Refused,
 }
 
-pub(super) fn write<T: Serialize>(stream: &mut TcpStream, message: &T, limit: usize) -> Result<()> {
-    let bytes = serde_json::to_vec(message)?;
-    if bytes.len() > limit {
-        return Err(invalid("frame_limit"));
-    }
-    stream.write_all(&(bytes.len() as u32).to_le_bytes())?;
-    stream.write_all(&bytes)
-}
-
-pub(super) fn read<T: DeserializeOwned>(
-    stream: &mut TcpStream,
-    limit: usize,
-    budget: Duration,
-) -> Result<T> {
-    let end = Instant::now() + budget;
-    let n = u32::from_le_bytes(read_before(stream, end)?) as usize;
-    if n > limit {
-        return Err(invalid("frame_limit"));
-    }
-    let mut bytes = vec![0; n];
-    read_slice_before(stream, end, &mut bytes)?;
-    Ok(serde_json::from_slice(&bytes)?)
-}
-
 pub(super) struct Network {
     pub me: Member,
+    pub transport: Transport,
     ports: [u16; 3],
     cluster: String,
     replica: Mutex<Replica>,
@@ -104,25 +91,53 @@ pub(super) struct Network {
     intent: Mutex<Option<(Member, String, Action)>>,
 }
 
-struct Shutdown<'a>(&'a AtomicBool, SocketAddrV4);
+struct Shutdown<'a>(&'a AtomicBool, SocketAddr);
 
 impl Drop for Shutdown<'_> {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
         // Also wake acceptors if the supervisor unwinds. No idle polling.
         for _ in 0..WORKERS {
-            let _ = TcpStream::connect_timeout(&self.1.into(), CONNECT);
+            let _ = TcpStream::connect_timeout(&self.1, CONNECT);
         }
     }
 }
 
 impl Network {
+    #[cfg(test)]
     pub fn new(me: Member, ports: [u16; 3], replica: Replica) -> Result<Self> {
+        Self::open(me, ports, replica, None)
+    }
+
+    #[cfg(test)]
+    pub fn open(
+        me: Member,
+        ports: [u16; 3],
+        replica: Replica,
+        identity: Option<&Path>,
+    ) -> Result<Self> {
+        Self::configured(me, ports, replica, identity, None)
+    }
+
+    pub fn configured(
+        me: Member,
+        ports: [u16; 3],
+        mut replica: Replica,
+        identity: Option<&Path>,
+        voters: Option<&Path>,
+    ) -> Result<Self> {
         if ports.contains(&0) || (0..3).any(|n| ports[..n].contains(&ports[n])) {
             return Err(invalid("invalid_routes"));
         }
+        let transport = match identity {
+            None if voters.is_some() => return Err(invalid("region_tls_required")),
+            None => Transport::Loopback,
+            Some(dir) => Transport::configured(dir, &replica.cluster, Some(me), voters)?,
+        };
+        replica.require_profile(identity.is_some(), transport.players(), voters.is_some())?;
         Ok(Self {
             me,
+            transport,
             ports,
             cluster: replica.cluster.clone(),
             replica: Mutex::new(replica),
@@ -164,13 +179,13 @@ impl Network {
         } else {
             (CONNECT, RESPONSE, self.peer_wait)
         };
-        let mut stream = TcpStream::connect_timeout(&addr.into(), connect)?;
-        configure(&stream)?;
-        if wait < crate::party::TIMEOUT {
-            stream.set_write_timeout(Some(wait))?;
-        }
-        write(&mut stream, &self.message(peer, query), REQUEST)?;
-        let msg: Message<Reply> = read(&mut stream, limit, wait)?;
+        let tcp = TcpStream::connect_timeout(&addr.into(), connect)?;
+        let end = Instant::now() + wait;
+        let mut stream = self
+            .transport
+            .connect(tcp, peer, end.min(Instant::now() + connect))?;
+        stream.request(&self.message(peer, query), REQUEST, end)?;
+        let msg: Message<Reply> = stream.read(limit)?;
         if !self.matches(&msg) || msg.from != peer {
             return Err(invalid("wrong_peer"));
         }
@@ -179,23 +194,49 @@ impl Network {
 
     pub fn probe(&self, peer: Member) -> Option<Pulse> {
         match self.call(peer, Query::Probe) {
-            Ok(Reply::Pulse(pulse)) => Some(pulse),
+            Ok(Reply::Pulse(pulse)) if pulse.valid() => Some(pulse),
             _ => None,
         }
     }
 
+    // A supervisor sync targets the prefix seen on its first fetch.
+    // Never chase a live writer or hold a voter lock across network IO.
     pub fn pull(&self, peer: Member) -> Result<()> {
-        let query = {
+        let mut goal = None;
+        while let Some(through) = self.pull_page(peer, goal)? {
+            goal = Some(through);
+        }
+        Ok(())
+    }
+
+    pub(super) fn pull_page(&self, peer: Member, goal: Option<usize>) -> Result<Option<usize>> {
+        let (slots, head) = {
             let replica = self.local()?;
-            Query::Fetch {
-                slots: replica.len(),
-                head: replica.active.head.clone(),
-            }
+            (replica.len(), replica.active.head.clone())
         };
-        let Reply::Suffix(entries) = self.call(peer, query)? else {
+        if goal.is_some_and(|end| end <= slots) {
+            return Ok(None);
+        }
+        let query = Query::Fetch {
+            slots,
+            head,
+            through: goal,
+        };
+        let Reply::Suffix { through, entries } = self.call(peer, query)? else {
             return Err(invalid("unavailable_prefix"));
         };
-        self.local()?.learn(&entries)
+        if !(slots..=MAX_SLOTS).contains(&through)
+            || goal.is_some_and(|end| end != through)
+            || entries.len() != PAGE.min(through - slots)
+        {
+            return Err(invalid("invalid_suffix_page"));
+        }
+        let mut replica = self.local()?;
+        if replica.len() != slots {
+            return Err(invalid("stale_head"));
+        }
+        replica.learn(&entries)?;
+        Ok((replica.len() < through).then_some(through))
     }
 
     pub fn refresh(&self, peer: Member) -> Result<()> {
@@ -218,9 +259,30 @@ impl Network {
     fn handle(&self, peer: Member, query: Query) -> Result<Reply> {
         match query {
             Query::Probe => Ok(Reply::Pulse(self.pulse(peer)?)),
-            Query::Fetch { slots, head } => Ok(Reply::Suffix(self.local()?.suffix(slots, &head)?)),
+            Query::Fetch {
+                slots,
+                head,
+                through,
+            } => {
+                let replica = self.local()?;
+                let through = through.unwrap_or(replica.len());
+                if !(slots..=replica.len()).contains(&through) {
+                    return Err(invalid("unavailable_prefix"));
+                }
+                let suffix = replica.suffix(slots, &head)?;
+                let entries = suffix[..PAGE.min(through - slots)].to_vec();
+                Ok(Reply::Suffix { through, entries })
+            }
             Query::Refresh => {
-                self.pull(peer)?;
+                if self.watch.is_some() {
+                    // The monitor continues a long transfer. A notification
+                    // consumes one page and never acknowledges a partial copy.
+                    if self.pull_page(peer, None)?.is_some() {
+                        return Ok(Reply::Refused);
+                    }
+                } else {
+                    self.pull(peer)?;
+                }
                 Ok(Reply::Current)
             }
             Query::Check(key) => {
@@ -261,58 +323,67 @@ impl Network {
         }
     }
 
-    fn respond(&self, mut stream: TcpStream) -> Result<()> {
-        configure(&stream)?;
-        let msg: Message<Query> = read(&mut stream, REQUEST, Duration::from_secs(3))?;
-        if !self.matches(&msg) {
+    fn respond(&self, tcp: TcpStream) -> Result<()> {
+        let mut stream = self.transport.accept(tcp, Endpoint::Voter)?;
+        let msg: Message<Query> = stream.read(REQUEST)?;
+        if !stream.permits(msg.from) || !self.matches(&msg) {
             return Err(invalid("wrong_cluster"));
         }
         let reply = self.handle(msg.from, msg.body).unwrap_or(Reply::Refused);
-        write(&mut stream, &self.message(msg.from, reply), RESPONSE)
+        stream.reply(&self.message(msg.from, reply), RESPONSE)
     }
 
-    pub fn listen<T>(&self, supervisor: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.listen_at(self.ports[self.me as usize], Self::respond, || {
-            self.monitor(supervisor)
-        })
+    pub fn listen<T>(
+        &self,
+        listener: TcpListener,
+        supervisor: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.listen_at(listener, Self::respond, || self.monitor(supervisor))
     }
 
     pub(super) fn listen_at<T>(
         &self,
-        port: u16,
+        listener: TcpListener,
         handle: fn(&Self, TcpStream) -> Result<()>,
         supervisor: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let addr = address(port);
-        let listener = TcpListener::bind(addr)?;
-        let stop = AtomicBool::new(false);
-        thread::scope(|scope| {
-            let _shutdown = Shutdown(&stop, addr);
-            for _ in 0..WORKERS {
-                scope.spawn(|| {
-                    while !stop.load(Ordering::Acquire) {
-                        let stream = match listener.accept() {
-                            Ok((stream, _)) => stream,
-                            Err(e)
-                                if matches!(
-                                    e.kind(),
-                                    ErrorKind::Interrupted
-                                        | ErrorKind::ConnectionAborted
-                                        | ErrorKind::ConnectionReset
-                                        | ErrorKind::TimedOut
-                                ) =>
-                            {
-                                continue;
-                            }
-                            Err(_) => break,
-                        };
-                        if !stop.load(Ordering::Acquire) {
-                            let _ = handle(self, stream);
-                        }
-                    }
-                });
-            }
-            supervisor()
-        })
+        connections(listener, |tcp| handle(self, tcp), supervisor)
     }
+}
+
+pub(super) fn connections<T>(
+    listener: TcpListener,
+    handle: impl Fn(TcpStream) -> Result<()> + Sync,
+    supervisor: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let addr = listener.local_addr()?;
+    let stop = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let _shutdown = Shutdown(&stop, addr);
+        for _ in 0..WORKERS {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Acquire) {
+                    let stream = match listener.accept() {
+                        Ok((stream, _)) => stream,
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                ErrorKind::Interrupted
+                                    | ErrorKind::ConnectionAborted
+                                    | ErrorKind::ConnectionReset
+                                    | ErrorKind::TimedOut
+                            ) =>
+                        {
+                            continue;
+                        }
+                        Err(_) => break,
+                    };
+                    if !stop.load(Ordering::Acquire) {
+                        let _ = handle(stream);
+                    }
+                }
+            });
+        }
+        supervisor()
+    })
 }

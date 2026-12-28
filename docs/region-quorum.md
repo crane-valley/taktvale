@@ -8,12 +8,15 @@ confirmed. Any surviving pair can finish an interrupted decision.
 To restart failed voters and follow the owner from one client, use
 [supervised servers](region-client.md) after the bootstrap step below.
 
-Use this bounded experiment on a trusted machine. The listener binds only
-IPv4 loopback. Everyone able to impersonate a configured endpoint is
-inside the trust boundary. There is no peer authentication, encryption,
-malicious voter tolerance or public listener. Keep the directories, ports
-and control pipes private. A deployment spanning hosts would need
-independently authenticated, protected routes in both directions.
+To add and retire voters during play, create a separate
+[dynamic pool](region-membership.md).
+
+Use [mutual TLS](region-transport.md) for authenticated and encrypted
+voter and input traffic. All listeners bind only IPv4 loopback.
+The commands below use the original plaintext mode. Only run them
+on a trusted machine where everyone able to reach the ports is
+trusted. Keep the directories and control pipes private. Neither
+mode tolerates malicious voters or exposes a public listener.
 
 ## Run the sample
 
@@ -107,15 +110,23 @@ effects by the decision head.
 To automate recovery, append `--auto-failover` to **each** printed
 `serve` command. Keep the three control pipes open. With no flag the
 commands above keep manual recovery. Use the same build on every member.
-The new peer probes and conditional prepare messages change the build
-fingerprint. The version 1 voter and world save formats are unchanged.
-No failure timer or network observation enters a checkpoint.
+Peer probes and conditional prepare messages use the same version 1
+voter files in plaintext mode. [Enabling TLS](region-transport.md#upgrade-rotate-and-recover)
+upgrades the local voter record to version 2 for controllers or
+version 3 for [individual players](region-players.md). Enabling
+[managed voter trust](region-certificates.md#rotate-a-server-during-play)
+requires version 4. A roster or client certificate change consumes a
+decision without advancing the game. The world format is
+unchanged. No failure timer or network observation enters a checkpoint.
 
 Each member checks both configured routes in the background, including
 when there are no supervisor commands. A returning server pulls missing
-decisions and replays them before publishing its new prefix. A restart
-uses the original directory, identity, group and command. It never
-recreates the voter or automatically takes ownership back.
+decisions in pages of up to 32. It replays each full page before
+publishing that prefix. After a [long partition](region-partitions.md)
+or another interruption, the next fetch starts at the last saved
+boundary. A restart uses the original directory, identity, group and
+command. It never recreates the voter or automatically takes ownership
+back.
 
 If both followers repeatedly lose contact with the owner at the same
 head, only the next member in cyclic order attempts a claim. Its witness
@@ -132,9 +143,20 @@ for `b` and `c` from the setup above.
 & $party frontier regions serve node-a a $group 34101 34102 34103 --auto-failover
 ```
 
-* Read `{"op":"status"}`. In automatic mode `local.monitor` is null
+* Read `{"op":"status"}`. Automatic mode reports `local.rejoin.state`,
+  `observed_slots` and `remaining`. The latter counts decisions still
+  missing from the largest advertised prefix. A zero can also mean no
+  newer peer has been heard. Check `matched` and compare heads.
+  In automatic mode `local.monitor` is null
   until a fresh observation for this head is available. `matched` lists
   peers reporting the same confirmed prefix and a working return route.
+  If the local voter cannot load its [managed trust](region-trust-distribution.md),
+  the monitor clears its observations and pauses probes until it can
+  authenticate again. After an outage, `recovering` is true while the
+  voter waits for a trusted owner's mirror to catch up. Probes continue,
+  but missed observations do not count during that interval. It ends
+  on a working return route, an explicit withdrawal of the owner or
+  after one [confirmation lifetime](region-trust-failover.md#recover-safely).
   `owner_misses` counts consecutive missed observations for this head,
   saturating at 255. `suspect` becomes true at four misses. These signals
   help diagnose a partition. Only a committed result authorizes progress.
@@ -195,9 +217,9 @@ A write or readback error disables the voter until restart. Each directory
 has an exclusive lock and one checksummed image published by the existing
 [local file protocol](../action/src/publication.rs). Never clone, roll back
 or bootstrap a missing voter under a used identity. An older voter image
-can forget a promise and violate safety. Quarantine a lost disk. Membership
-changes, disk replacement, snapshot compaction, power-loss durability and
-long-running service recovery need a separate protocol. Keep the original
+can forget a promise and violate safety. Quarantine a lost disk. Use a new pool
+for membership changes. Disk replacement, snapshot compaction, power-loss
+durability and long-running service recovery need a separate protocol. Keep the original
 [local transfer commands](expedition-handoff.md) and their files separate.
 
 ## Decision and limits
@@ -238,7 +260,13 @@ as in [Raft](https://raft.github.io/raft.pdf) or an integration such as
 merits comparison for continuous traffic and changing membership. The
 small fixed group keeps existing Rust dependencies and the replay oracle,
 at the cost of owning the voting logic and its failure tests. No speed
-advantage or formal proof is claimed.
+advantage is claimed.
+
+The [Rattle agreement proof](region-consensus.md) covers arbitrary
+finite histories in this fixed group under explicit assumptions about
+durable promises, proposal identity and learning. It proves agreement,
+proposal provenance and consistency of learned prefixes. Separate
+Rust tests compare ballot ordering, vote eligibility and recovery.
 
 ## Verify
 

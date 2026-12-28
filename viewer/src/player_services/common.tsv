@@ -1,0 +1,23 @@
+id	en	ja	zh-CN	zh-TW	ko	de	fr	es-ES	pt-BR	ru	context
+Timber	Timber	木材	木材	木材	목재	Holz	Bois	Madera	Madeira	Дерево	Material name. Used in a narrow inventory slot and in resource messages.
+Stone	Stone	石材	石材	石材	석재	Stein	Pierre	Piedra	Pedra	Камень	Material name. Used in a narrow inventory slot and in resource messages.
+Play	Play	プレイ	游玩	遊玩	플레이	Spielen	Jouer	Jugar	Jogar	Игра	Short state in the window title during play or replay.
+Paused	Paused	一時停止	已暂停	已暫停	일시 정지	Pause	En pause	En pausa	Em pausa	Пауза	Short state in the window title during play or replay.
+Replay	Replay	リプレイ	回放	重播	다시 보기	Wiedergabe	Rediffusion	Repetición	Replay	Повтор	Short state in the window title during play or replay.
+Saved	Saved	保存済み	已保存	已儲存	저장됨	Gespeichert	Sauvegardé	Guardado	Salvo	Сохранено	Short state in the window title during play or replay.
+Watch	Watch	観戦	观战	觀戰	관전	Zusehen	Observer	Observar	Assistir	Просмотр	Short state in the window title during play or replay.
+Settings	Settings	設定	设置	設定	설정	Optionen	Options	Ajustes	Opções	Настройки	Action next to the current keyboard or controller binding.
+Exit	Exit	終了	退出	離開	종료	Beenden	Quitter	Salir	Sair	Выход	Action next to the current keyboard or controller binding.
+Player	Player	プレイヤー	玩家	玩家	플레이어	Spieler	Joueur	Jugador	Jogador	Игрок	Switch the controlled player. Short key legend.
+Step	Step	コマ送り	单步	逐格	한 프레임	Schritt	Pas à pas	Avanzar	Avançar	Шаг	Advance by a replay step. Short key legend.
+Time	Tick {tick}	時刻 {tick}	时刻 {tick}	時刻 {tick}	틱 {tick}	Tick {tick}	Tick {tick}	Ciclo {tick}	Ciclo {tick}	Такт {tick}	Simulation tick, not wall-clock time. Keep the number.
+Continue	Resume	再開	继续	繼續	재개	Fortsetzen	Reprendre	Continuar	Continuar	Продолжить	Action next to the current keyboard or controller binding.
+Move	Move	移動	移动	移動	이동	Bewegen	Déplacer	Moverse	Mover	Движение	Character movement next to the movement keys or stick.
+Gather	Gather	採取	采集	採集	채집	Sammeln	Récolter	Recoger	Coletar	Сбор	Collect a resource. Short interaction prompt.
+Prompt	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	Keep the physical control label verbatim. Separate it from the action.
+FieldNotes	Field notes	旅の記録	旅途手记	旅途手記	여행 기록	Reisenotizen	Carnet de route	Diario de viaje	Diário de viagem	Путевые заметки	Open a read-only conversation from the in-game menu. Keep it short.
+Earlier	Previous	前へ	上一页	上一頁	이전	Zurück	Précédent	Anterior	Anterior	Назад	Turn to the previous page.
+Later	Next	次へ	下一页	下一頁	다음	Weiter	Suivant	Siguiente	Próxima	Далее	Turn to the next page.
+BackToMenu	Back	戻る	返回	返回	뒤로	Zum Menü	Retour	Volver	Voltar	К меню	Leave the conversation and return to the menu.
+ActionCount	{n, plural, one {# action} other {# actions}}	{n, plural, other {操作 # 件}}	{n, plural, other {# 项操作}}	{n, plural, other {# 個動作}}	{n, plural, other {동작 #개}}	{n, plural, one {# Aktion} other {# Aktionen}}	{n, plural, one {# commande} many {# de commandes} other {# commandes}}	{n, plural, one {# acción} many {# de acciones} other {# acciones}}	{n, plural, one {# ação} many {# de ações} other {# ações}}	{n, plural, one {# действие} few {# действия} many {# действий} other {# действия}}	Number of actions available for rebinding in the controls menu. Show the count.
+PagePosition	{page, ordinal, one {#st} two {#nd} few {#rd} other {#th}} of {total}	{page, ordinal, other {#ページ目}} / {total}	{page, ordinal, other {第 # 页}} / 共 {total} 页	{page, ordinal, other {第 # 頁}} / 共 {total} 頁	{page, ordinal, other {#쪽}} / 총 {total}쪽	{page, ordinal, other {#.}} von {total}	{page, ordinal, one {#re} other {#e}} sur {total}	{page, ordinal, one {#.ª} other {#.ª}} de {total}	{page, ordinal, other {#ª}} de {total}	{page, ordinal, other {#-я}} из {total}	Conversation header. Show the current page and the total page count in a short space. Use the natural page marker for this language.

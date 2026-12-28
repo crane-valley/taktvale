@@ -618,21 +618,33 @@ also checks a changed first view and eviction.
 
 ### Material preparation before the first frame
 
-When a worker is available, the caller schedules a material read
-before opening the D3D12 device. The caller records the copies.
-Sky probe verification and ambient field generation can also overlap
-device setup. The CPU budget reserves the caller, then one thread for
-geometry, then one for the environment if at least one material worker
-would remain. Up to five workers read materials. A failed thread start
-returns its budget to the remaining work. With no material worker,
-device creation precedes serial reads.
+With validation off, native rendering can open the hardware device
+while generating a site with at least eight available logical CPUs.
+A cooked site requires twelve for the same overlap. A worker handles
+adapter selection and device creation. The first caller joins it
+before creating the command queue. Later uploads create a device on
+the caller. Scene inspection, pack verification and reference renderers
+do not launch this job. See [device timing and the layout budget](stage-startup.md#fir-creek-and-the-layout-budget)
+for the `startup --late-device PACK` control and the measured trade-off.
+
+The CPU budget reserves the caller, then one thread for geometry, then
+one for the environment if at least one material worker would remain.
+Up to three workers read materials. The first read starts before the
+owner opens the upload queue. Sky verification and ambient field generation
+can overlap setup. Workers that fail to start leave the caller responsible
+for their work. With no material worker the owner opens the queue before
+reading materials.
 
 The TVF cursor stays locked for each seek and read. Each worker
 verifies its own byte vector against the original SHA-256 digest.
 Single-layer materials borrow the three mip chains in that vector.
-The four ground layers need repacking. When they fit the prefetch
-window, a worker prepares them first. After verification the device
-owner records copies of that array and releases the CPU reservation.
+After a successful copy into staging, the owner can issue the same
+allocation to a later read of exactly that size. Each read overwrites
+the entire input and verifies it again. The four ground layers share
+one scratch allocation during repacking.
+When they fit the prefetch window, a worker prepares them first.
+After verification the device owner records copies of that array and
+releases the CPU reservation.
 The loader reports read errors in directory order. Failure to open
 the device or upload a material stops admission and joins the workers.
 
@@ -647,20 +659,37 @@ Read `direct.setup.material_load` in a native trace.
   ground was scheduled ahead. The pending window includes that result
   and holds at most one material per worker plus the current upload.
 - `peak_reserved_bytes` covers input regions and the packed ground
-  output. Ground reserves one scratch layer until the worker returns.
+  output, including idle archive buffers and one ground scratch layer.
+  `reused_archive_bytes` counts cumulative bytes read into recycled
+  single-layer buffers. The same allocation can contribute many times.
   The window is limited to 96 MiB. A material that exceeds this on
   its own runs alone. Environment images, thread stacks, OS caches,
   allocator overhead, staging buffers and driver memory are separate.
-- `device_open_ns` measures opening the device and upload queue.
+- `device_open_ns` measures owner time opening or joining the device and
+  starting the upload queue. `device_worker_ns` measures the parallel device
+  open or is `null` when the owner opened the device. These times overlap.
   `read_prepare_upload_ns` measures the material loop on the caller,
-  including intermediate fence waits and excluding device creation
+  including intermediate fence waits and excluding owner device setup
   and the initial [pipeline launch](direct-forest.md#pipeline-library).
   Material preparation can overlap both of those steps. Time spent on
   background pipelines can overlap the material loop.
+  `submit_ns` measures the calls to upload each material within this
+  interval, including any intermediate flush. `pipeline_owner_us`,
+  `pipeline_build_us` and `pipeline_join_us` mirror the [pipeline
+  counters](direct-forest.md#pipeline-library) in the one-frame probe.
+  See [first launches](cold-startup.md#fir-creek) for a comparison with
+  fresh executables and input files.
 - `environment_parallel` reports whether a worker started.
   `environment_wait_ns` measures the join or serial preparation.
   `setup_ns.renderer` also includes the final upload flush and
   pipeline creation. All of these precede the warmup frame.
+
+Read `direct.setup.material_placement` in a native trace or
+`material_load.placement` in `startup` for the number of placed material
+`textures`, their `heaps` and total `heap_bytes`, and the number of
+`committed` textures. The [warm startup comparison](warm-startup.md)
+explains which images can share a heap and when the upload queue can
+serve the first frame.
 
 Read `direct.setup.material_staging` for `copies`, `reused` and
 `peak_retained_bytes`. Only the current startup upload can reuse these
@@ -671,8 +700,10 @@ existing queue lifetime guard. The next upload must match the exact
 including padding. Each copy uses the new texture's layout. Idle
 buffers are capped at 8 MiB each and 32 MiB total, charged in 64 KiB
 units. This cap excludes the active batch. The last flush releases the
-pool before pipeline creation. Mesh, wind, sky, ambient and readback
-buffers keep their own lifetimes.
+pool before the owner collects the pipelines. Upload submits after a
+whole material brings the batch to at least 16 MiB of input planes. The
+renderer packs the material constants into one buffer in final descriptor
+order. Mesh, wind, sky, ambient and readback buffers keep their own lifetimes.
 
 See [constant normal maps](forest-canopy.md) for the distinction between
 source bytes, bytes sent to textures and memory reported by DXGI.
@@ -778,9 +809,11 @@ with temporal wind and split particles. That gives ten matching pairs.
 An earlier instrumented trial on `86f256b` compared the same early
 reads with one or two outstanding upload batches, without buffer reuse.
 The Full medians in two four-pair runs were 557 → 556 ms and
-514 → 521 ms. We kept the 48 MiB submission threshold and
-wait for each batch before reusing any buffer. Retest on lower-core
-CPUs, other GPUs and cold storage before generalizing these results.
+514 → 521 ms. That build kept the 48 MiB submission threshold and
+waited for each batch before reusing any buffer. The [first-launch
+comparison](cold-startup.md#fir-creek) revisits the threshold with
+reuse enabled. Retest on lower-core CPUs, other GPUs and cold storage
+before generalizing these results.
 
 ### First-frame mesh batches
 

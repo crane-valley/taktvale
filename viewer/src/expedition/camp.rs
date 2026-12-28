@@ -10,10 +10,15 @@ mod mill;
 mod online;
 #[path = "camp/panel.rs"]
 mod panel;
+use crate::game_text::Message as M;
+use panel::Notice;
 #[path = "camp/places.rs"]
 pub(crate) mod places;
 #[path = "camp/props.rs"]
 mod props;
+#[cfg(alder_standalone)]
+#[path = "camp/settings.rs"]
+mod settings;
 #[path = "camp/still.rs"]
 mod still;
 #[cfg(test)]
@@ -42,8 +47,12 @@ struct Pose {
     from: V,
 }
 struct Village {
+    #[cfg(alder_standalone)]
+    menu: crate::player_services::Menu,
     world: Camp,
     terrain: Mesh,
+    #[cfg(alder_standalone)]
+    opening: Option<crate::gpu::Ready>,
     props: props::Lots,
     camera: Camera,
     controls: Controls,
@@ -58,7 +67,7 @@ struct Village {
     paused: bool,
     hide: bool,
     inspecting: bool,
-    message: String,
+    message: Option<Notice>,
     ttl: u16,
     count: u64,
     script: Option<Plan>,
@@ -110,6 +119,16 @@ fn simulate(p: &Plan, stop: usize) -> Result<Camp> {
 }
 
 impl Village {
+    fn replay(p: &Plan, n: usize, _late: bool) -> Result<Self> {
+        #[cfg(alder_standalone)]
+        if let Some(ticket) = Gpu::begin(_late) {
+            let mut village = Self::new(simulate(p, n)?, n as u64)?;
+            village.opening = Some(crate::gpu::Ready::prepare(ticket)?);
+            return Ok(village);
+        }
+        Self::new(simulate(p, n)?, n as u64)
+    }
+
     fn new(world: Camp, count: u64) -> Result<Self> {
         #[cfg(not(alder_standalone))]
         let terrain = alder::build(stream::load(stream::Scene::Camp)?.unwrap_or_default());
@@ -135,9 +154,25 @@ impl Village {
         Self {
             world,
             terrain,
+            #[cfg(alder_standalone)]
+            opening: None,
             props,
             camera,
             controls: Controls::empty(),
+            #[cfg(alder_standalone)]
+            menu: crate::player_services::Menu::silent(settings::BINDINGS).with_dialogue(
+                M::Tale,
+                &[
+                    (
+                        M::VoiceOne,
+                        M::Telling {
+                            actor: crate::game_text::Gender::Male,
+                            count: 5,
+                        },
+                    ),
+                    (M::VoiceTwo, M::Answer),
+                ],
+            ),
             poses,
             seat: 0,
             target: 0,
@@ -149,7 +184,7 @@ impl Village {
             paused: false,
             hide: false,
             inspecting: false,
-            message: String::new(),
+            message: None,
             ttl: 0,
             count,
             script: None,
@@ -205,8 +240,8 @@ impl Village {
             lens
         }
     }
-    fn flash(&mut self, s: impl Into<String>) {
-        self.message = s.into();
+    fn flash(&mut self, notice: impl Into<Notice>) {
+        self.message = Some(notice.into());
         self.ttl = 145;
     }
     fn connected(&self) -> bool {
@@ -217,6 +252,19 @@ impl Village {
         #[cfg(not(alder_standalone))]
         {
             false
+        }
+    }
+    fn racing(&self) -> bool {
+        self.race().is_some()
+    }
+    fn race(&self) -> Option<store::session::Race> {
+        #[cfg(alder_standalone)]
+        {
+            self.link.as_ref().and_then(|link| link.race)
+        }
+        #[cfg(not(alder_standalone))]
+        {
+            None
         }
     }
     fn watching(&self) -> bool {
@@ -274,30 +322,66 @@ impl Village {
     }
     fn feedback(&mut self, input: Input, reply: &Reply) {
         if let Some(r) = reply.receipts.first() {
+            #[cfg(alder_standalone)]
+            if reply.status == Status::Committed {
+                use crate::player_services::Cue;
+                self.menu.cue(match r.effect {
+                    Effect::Moved => Cue::Step,
+                    Effect::Harvested { .. } | Effect::Transferred { .. } | Effect::Ate => {
+                        Cue::Gather
+                    }
+                    Effect::Crafted(_) | Effect::Built(_) => Cue::Build,
+                    Effect::Refused(_) => Cue::Warn,
+                });
+            }
             if !matches!(r.effect, Effect::Moved) {
                 self.poses[r.request.id.0 as usize - 1].work = 21;
-                self.flash(panel::describe(r));
+                self.flash(Notice::Effect(r.effect));
             }
         } else if !matches!(input, Input::Advance(_) | Input::Ack(_)) {
             self.flash(match reply.status {
-                Status::Held | Status::Deferred => "WAITING FOR A REGION",
-                Status::Backpressure => "WAITING FOR RECEIPTS",
-                Status::Updated => "REGION ACTIVE",
-                _ => "ORDER NOT AVAILABLE",
+                Status::Held | Status::Deferred => M::WaitRegion,
+                Status::Backpressure => M::WaitReceipts,
+                Status::Updated => M::Active,
+                _ => M::Unavailable,
             });
         }
     }
     fn submit(&mut self, input: Input) -> Result<()> {
         if self.busy() {
             self.flash(if self.connected() {
-                "ORDER PENDING"
+                M::SendingOrder
             } else {
-                "SAVING   TRY AGAIN"
+                M::TryLater
             });
             return Ok(());
         }
         #[cfg(alder_standalone)]
         if let Some(link) = &mut self.link {
+            if let Some(race) = link.race
+                && !matches!(input, Input::Issue(order) if race.allows(&self.world,order))
+            {
+                // The scoreboard already shows the live seat and winner state.
+                if !race.running() {
+                    return Ok(());
+                }
+                self.flash(
+                    if matches!(
+                        input,
+                        Input::Issue(Request {
+                            task: Task::Craft(Item::Axe),
+                            ..
+                        })
+                    ) && self.player().pack[Item::Axe as usize] == 0
+                        && !self.player().pack[Item::Timber as usize].is_multiple_of(2)
+                    {
+                        M::MoreTimber
+                    } else {
+                        M::RaceGoal
+                    },
+                );
+                return Ok(());
+            }
             return link.send(input);
         }
         if let Some(h) = self.host.as_mut() {
@@ -324,7 +408,7 @@ impl Village {
     }
     fn order(&mut self, task: Task) -> Result<()> {
         let Some(req) = self.world.next(self.player().id, task) else {
-            self.flash("BLOCKED   U TO LOAD REGION");
+            self.flash(Notice::Blocked);
             return Ok(());
         };
         self.submit(Input::Issue(req))
@@ -343,23 +427,25 @@ impl Village {
     }
     fn targets(&self) -> Vec<(u32, Cell)> {
         let at = self.player().at;
+        let race = self.racing();
         let mut list: Vec<_> = self
             .world
             .nodes()
             .iter()
+            .filter(|n| !race || matches!(n.source.item, Item::Timber | Item::Stone))
             .map(|n| (n.source.id, n.source.at))
             .chain(
                 self.world
                     .buildings()
                     .iter()
-                    .filter(|b| b.kind == Structure::Storehouse)
+                    .filter(|b| !race && b.kind == Structure::Storehouse)
                     .map(|b| (b.id, b.at)),
             )
             .chain(
                 self.world
                     .players()
                     .iter()
-                    .filter(|p| p.id != self.player().id)
+                    .filter(|p| !race && p.id != self.player().id)
                     .map(|p| (p.id, p.at)),
             )
             .filter(|(_, p)| near(at, *p))
@@ -377,7 +463,7 @@ impl Village {
     }
     fn interact(&mut self, key: Key) -> Result<()> {
         let Some((id, _)) = self.selected() else {
-            self.flash("NO TARGET IN REACH");
+            self.flash(M::NoTarget);
             return Ok(());
         };
         let item = ITEMS[self.item];
@@ -394,7 +480,7 @@ impl Village {
                 count: 1,
             }),
             _ => {
-                self.flash("Q TO SELECT A TARGET");
+                self.flash(Notice::Choose);
                 Ok(())
             }
         }
@@ -416,7 +502,7 @@ impl Village {
         if let Some(at) = self.site() {
             self.order(Task::Build { kind, at })
         } else {
-            self.flash("OUTSIDE MAP");
+            self.flash(M::Bounds);
             Ok(())
         }
     }
@@ -463,13 +549,29 @@ impl Village {
         hud: bool,
         draw: impl FnOnce(&Frame<'_>) -> Result<R>,
     ) -> Result<R> {
+        self.frame_at(mode, lens, markers, hud, [1280, 720], draw)
+    }
+
+    fn frame_at<R>(
+        &self,
+        mode: Mode,
+        lens: Lens,
+        markers: bool,
+        hud: bool,
+        size: [u32; 2],
+        draw: impl FnOnce(&Frame<'_>) -> Result<R>,
+    ) -> Result<R> {
         let moving = props::compose(self, mode, markers);
+        #[cfg(alder_standalone)]
+        let hud = hud && !self.menu.visible();
         let overlay = if hud && !self.hide && !crate::lighting::get().clean && mode != Mode::Depth {
-            panel::draw(self, lens).0
+            panel::draw(self, lens, size).0
         } else {
             vec![]
         };
         draw(&Frame {
+            #[cfg(alder_standalone)]
+            settings: self.menu.visible().then_some(&self.menu),
             lens,
             focus: self.focus(),
             seconds: self.seconds(),
@@ -481,6 +583,10 @@ impl Village {
 }
 
 impl Screen for Village {
+    #[cfg(alder_standalone)]
+    fn open_device(&mut self, window: std::sync::Arc<winit::window::Window>) -> Result<Gpu> {
+        Gpu::window(window, &self.terrain, self.opening.take())
+    }
     #[cfg(alder_standalone)]
     fn playback(&self) -> Option<shell::Playback> {
         Some(shell::Playback {
@@ -506,6 +612,32 @@ impl Screen for Village {
     }
     fn geometry(&self) -> &Mesh {
         &self.terrain
+    }
+    #[cfg(alder_standalone)]
+    fn menu(&mut self) -> &mut crate::player_services::Menu {
+        &mut self.menu
+    }
+    #[cfg(alder_standalone)]
+    fn blur(&mut self) {
+        self.controls = Controls::empty();
+        self.menu.blur();
+    }
+    #[cfg(alder_standalone)]
+    fn service_due(&self) -> bool {
+        self.connected() || self.busy()
+    }
+    #[cfg(alder_standalone)]
+    fn settings_open(&self) -> bool {
+        self.menu.visible()
+    }
+    #[cfg(alder_standalone)]
+    fn translate(&mut self, key: Key, pressed: bool) -> Option<Key> {
+        let visible = self.menu.visible();
+        let action = self.menu.input(key, pressed);
+        if self.menu.visible() != visible {
+            self.blur();
+        }
+        action
     }
     fn button(&mut self, key: Key) -> Result<()> {
         match key {
@@ -548,7 +680,7 @@ impl Screen for Village {
             Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4
                 if self.connected() && !self.watching() =>
             {
-                self.flash(format!("JOINED AS P{}", self.seat + 1));
+                self.flash(Notice::Joined(self.seat + 1));
             }
             Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4 => {
                 self.seat = match key {
@@ -560,7 +692,7 @@ impl Screen for Village {
                 self.target = 0;
             }
             Key::KeyQ => self.target = (self.target + 1) % self.targets().len().max(1),
-            Key::Tab => self.item = (self.item + 1) % ITEMS.len(),
+            Key::Tab if !self.racing() => self.item = (self.item + 1) % ITEMS.len(),
             Key::Period if self.paused && self.script.is_some() => {
                 self.next()?;
                 for p in &mut self.poses {
@@ -568,7 +700,7 @@ impl Screen for Village {
                 }
             }
             _ if self.script.is_some() || self.paused || self.watching() => {}
-            Key::KeyJ if self.connected() => self.flash("HOST CONTROLS TIME"),
+            Key::KeyJ if self.connected() => self.flash(M::HostTime),
             Key::KeyE | Key::KeyR | Key::KeyT => self.interact(key)?,
             Key::KeyF => self.order(Task::Eat)?,
             Key::KeyB => self.order(Task::Craft(Item::Board))?,
@@ -589,7 +721,7 @@ impl Screen for Village {
                         mode: taktvale_action::camp::Mode::Active,
                     })?;
                 } else {
-                    self.flash("ALL REGIONS LOADED");
+                    self.flash(M::Loaded);
                 }
             }
             _ => {}
@@ -617,22 +749,31 @@ impl Screen for Village {
         Ok(())
     }
     fn present(&self, gpu: &Gpu) -> Result<bool> {
-        self.frame(
+        self.frame_at(
             self.mode,
             self.lens(gpu.aspect()),
             !crate::lighting::get().clean,
             true,
+            #[cfg(alder_standalone)]
+            gpu.dimensions(),
+            #[cfg(not(alder_standalone))]
+            [1280, 720],
             |f| gpu.present(f),
         )
     }
 }
 
 fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
-    if let Some(p) = record {
-        ensure!(!p.try_exists()?, "Provide a new recording file");
-    }
     if smoke {
         g.paused = true;
+    }
+    #[cfg(alder_standalone)]
+    if !smoke {
+        g.menu.start("alder-reach.json", g.connected());
+    }
+    #[cfg(alder_standalone)]
+    if let Some(opening) = &mut g.opening {
+        opening.start_window_queue();
     }
     let mut g = shell::run(g, smoke)?;
     if let Some(host) = &mut g.host
@@ -674,8 +815,35 @@ fn durable(store: Store) -> Result<()> {
     launch(g, false, None)
 }
 
+#[cfg(alder_standalone)]
+fn startup(args: &[String]) -> Result<()> {
+    use crate::gpu::{H, W};
+    let (probe, args) = crate::startup::Probe::parse(args)?;
+    let p = starting(args)?;
+    let mut g = Village::replay(&p, p.inputs.len(), probe.late)?;
+    if probe.present
+        && let Some(opening) = &mut g.opening
+    {
+        opening.start_window_queue();
+    }
+    let report = probe.run([W,H], |window, clock| {
+        let present = window.is_some();
+        let (gpu, setup) = Gpu::start(window, &g.terrain, [W,H], g.opening.take())?;
+        let look = crate::lighting::get();
+        let render = g.frame(g.mode, g.lens(gpu.aspect()), !look.clean, true, |frame| {
+            gpu.opening(frame, present, setup, clock)
+        })?;
+        let state = serde_json::json!({"cursor":g.count,"world":g.world.view(),"presentation":look.record(),"geometry":gpu.stream_view()});
+        Ok((state, render))
+    })?;
+    println!("{report}");
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     match args {
+        #[cfg(alder_standalone)]
+        [op, rest @ ..] if op == "startup" => startup(rest),
         #[cfg(alder_standalone)]
         [op, addr, seat] if op == "join" || op == "join-smoke" => {
             online::join(addr, seat, op == "join-smoke")
@@ -698,7 +866,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let demo = op == "demo" || op == "smoke" && !cfg!(alder_standalone);
             let p = if demo { plan(rest)? } else { starting(rest)? };
             let n = if demo { 0 } else { p.inputs.len() };
-            let mut g = Village::new(simulate(&p, n)?, n as u64)?;
+            let mut g = Village::replay(&p, n, false)?;
             if demo {
                 g.script = Some(p);
             }
@@ -706,8 +874,12 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [op, path, rest @ ..] if op == "record" => {
             let p = starting(rest)?;
+            ensure!(
+                !Path::new(path).try_exists()?,
+                "Provide a new recording file"
+            );
             let n = p.inputs.len();
-            let mut g = Village::new(simulate(&p, n)?, n as u64)?;
+            let mut g = Village::replay(&p, n, false)?;
             g.record = Some(p);
             g.paused = true;
             launch(g, false, Some(Path::new(path)))

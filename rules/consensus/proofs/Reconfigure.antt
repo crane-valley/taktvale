@@ -1,0 +1,22 @@
+from Rattle.consensus.specs use Decision, roster, Reconfiguration
+from Rattle.consensus.crate.proofs.Membership use decide
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
+from native.Nat use eq-or-lt_of_le
+from std.Path use ◌∙◌, ap, sym, subst, ◌≡◌, refl
+from std.Logic use inl, inr
+
+pub reconfigure : {V : Type 0} → Reconfiguration V
+reconfigure w change seed l r m n source zero lm rn = (λ i lt. absurd omega, refl)
+reconfigure w change seed l r m n source (suc count) lm rn =
+    let before = reconfigure w change seed l r m n source count omega omega in
+    let slot = source count omega omega before.0 in
+    let right = subst (λ voters. Decision w voters slot.0 slot.5) (sym before.1) slot.7 in
+    let agreed = decide w (roster change seed l count) slot.0 slot.1 slot.2 slot.3
+        slot.4 slot.5 slot.6 right in
+    let same = slot.8 ∙ agreed ∙ sym slot.9 in
+    (λ i lt. elim (eq-or-lt_of_le {n = i} {m = count} omega) [
+        inl equal ↦ subst (λ j. l j ≡ r j) (sym equal) same |
+        inr earlier ↦ before.0 i earlier
+    ],
+    ap (λ voters. change voters (l count)) before.1 ∙
+        ap (change (roster change seed r count)) same)

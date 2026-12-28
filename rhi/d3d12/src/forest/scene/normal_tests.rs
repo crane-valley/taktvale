@@ -71,6 +71,9 @@ fn shared_flat_normals_preserve_layers_distinct_mips_and_source_bytes() -> Resul
     let assets = &upload.inner.resources.assets;
     assert_eq!(assets.bytes, 8 * 3 * 80);
     assert_eq!(assets.flat_maps, 2);
+    assert_eq!((assets.placement.heaps, assets.placement.textures), (5, 14));
+    assert!(assets.placement.bytes >= 14 * 65536);
+    assert!(assets.placement.bytes.is_multiple_of(65536));
     assert_eq!(assets.normal_bytes_saved, 2 * 80 - 16);
     assert_eq!(
         assets
@@ -101,6 +104,16 @@ fn failed_material_cannot_submit_a_partially_reused_batch() -> Result<()> {
     upload.inner.queue.start()?;
     let before = upload.inner.resources.staging.stats.reused;
     let bytes = rgb565(0xf800);
+    upload.material(Material {
+        key: "earlier",
+        side: 8,
+        mips: 2,
+        layers: 1,
+        maps: [&bytes; 3],
+        flags: [0; 16],
+    })?;
+    assert_eq!(upload.inner.resources.staging.stats.reused, before + 3);
+    let copies = upload.inner.resources.staging.stats.copies;
     let error = upload
         .material(Material {
             key: "short",
@@ -112,11 +125,30 @@ fn failed_material_cannot_submit_a_partially_reused_batch() -> Result<()> {
         })
         .unwrap_err();
     assert!(error.to_string().contains("80 packed bytes"));
-    assert_eq!(upload.inner.resources.staging.stats.reused, before + 1);
+    assert_eq!(upload.inner.resources.staging.stats.copies, copies);
+    assert_eq!(upload.inner.resources.staging.stats.reused, before + 3);
     let error = tests::offscreen(upload)
         .err()
         .context("Submitted a failed upload")?;
     assert_eq!(error.to_string(), "Discard the failed forest upload");
+    Ok(())
+}
+
+#[test]
+#[ignore = "run with Windows Graphics Tools on the software adapter"]
+fn recording_and_unretired_uploads_cannot_hand_off_the_queue() -> Result<()> {
+    for submit in [false, true] {
+        let mut upload = upload_surfaces()?;
+        if submit {
+            upload.inner.queue.submit()?;
+        }
+        let error = upload
+            .inner
+            .into_render_queue()
+            .err()
+            .context("Accepted active upload queue")?;
+        assert!(error.to_string().contains("Retire all D3D12 upload slots"));
+    }
     Ok(())
 }
 
@@ -143,7 +175,14 @@ fn bound_shared_normal_matches_an_equivalent_full_mip_chain() -> Result<()> {
     assert_eq!(assets.by_name["owner"], 2);
     assert_eq!(assets.by_name["shared"], 3);
     assert_eq!(assets.sets[3].normal_source, 2);
+    let raw = upload.inner.queue.raw.clone();
     let mut creek = tests::offscreen(upload)?;
+    assert_eq!(raw, creek.0.queue.raw);
+    assert_eq!(creek.0.queue.index(), 0);
+    assert_eq!(creek.0.queue.completed(&creek.0.platform)?, 0);
+    let info = creek.info()?;
+    assert_eq!(info["material_placement"]["textures"], 14);
+    assert_eq!(info["material_placement"]["committed"], 0);
     let page = triangle();
     let instances: Vec<u8> = [
         1., 0., 0., 0., 0., 1., 0., 3., 0., 0., 1., 0., 1., 1., 1., 2.,

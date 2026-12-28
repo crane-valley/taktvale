@@ -14,6 +14,15 @@ To build a new journey, start with [Cinder Bend](expedition-projects.md).
 The player can create an editable project, check the four routes and
 goals, then export a map, a starting checkpoint and the full replay.
 
+To measure a single replay, use [startup](replay-startup.md). Compare
+full verification, the first offscreen frame and a hidden presentation.
+Use [captures](device-lifetime.md#group-independent-captures) to compare
+independent recordings, camera settings or overlays in one Windows process.
+
+In a visible session, open [settings](player-services.md) with **F4**,
+Xbox **Menu** or DualSense **Options**. The court and full expedition
+share bindings, language, display, focus, frame limit and sound settings.
+
 ## Make a take
 
 In `viewer/bellback`, use the pinned toolchain. Windows builds need
@@ -23,10 +32,22 @@ Linux builds the CPU commands only.
 
 ```sh
 cargo build --release --locked
-cargo run --release --locked --example playkit -- --bellback NEW_DIRECTORY
+```
+
+To build and verify a Windows archive, start at the repository root with
+the [artifact launcher](artifact-retention.md#project-commands). Look for
+the ZIP under `dist` in the reported package directory.
+
+```powershell
+cargo fetch --locked --manifest-path viewer/bellback/Cargo.toml --target x86_64-pc-windows-msvc
+& $Artifacts project $Scratch . playkit bellback --bellback
 ```
 
 Use the [kit guide](../viewer/examples/playkit/BELLBACK.md) on Windows.
+For a packaged trip and four [cooked views](cooked-views.md), use
+`--bellback-cooked` in place of `--bellback`.
+The [cooked kit guide](../viewer/examples/playkit/BELLBACK-COOKED.md)
+includes the export and recook commands.
 For a ready-to-edit attack and its repair, build the optional
 [blade workshop](play-kit.md#blade-workshop).
 The builder tests the extracted brief against the original recording without
@@ -701,7 +722,7 @@ stream, overriding the scene seat. Green marks indicate the last
 turn's connected seats. A connected seat can still use the guide.
 G switches local control and the mission script. The other play
 controls apply except pause. Focus loss releases held input and stops
-repeated draws. The host continues at 60 turns per second. In the lake scene the
+repeated draws by default. The host continues at 60 turns per second. In the lake scene the
 party returns to camp on the script after combat.
 
 **Court starting point.** A brief, the sample or a completed recording starts
@@ -825,9 +846,10 @@ The version 1 document has a 16 KiB ceiling. Unknown keys are errors.
 | `shots` | 1–16 entries. Unique lowercase IDs start with a letter and allow digits and hyphens up to 28 characters. Each has an event, signed boundary shift within ±3600 and a camera. |
 
 `watch` plays from entry on the lake or departure on the trail. `watch FRAME` opens paused. The window uses the
-same redraw pacer and fractional clock as Timber Crossing. A pause or lost
-focus stops continuous draws. The clock resets on resize, suspension and
-focus changes. `smoke` is a six-frame hidden window check at 30 fps with
+same redraw pacer and fractional clock as Timber Crossing. A pause stops
+continuous draws. Focus loss pauses by default. Preferences can keep
+local time running at the usual frame limit or cap redraws at 15 FPS.
+The clock resets on resize, suspension and focus changes. `smoke` is a six-frame hidden window check at 30 fps with
 resize, a zero-size interval, reverse seek, a contact view and restoration.
 Use a machine with the debug layer for `smoke` and `verify`.
 

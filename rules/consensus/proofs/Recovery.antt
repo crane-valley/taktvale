@@ -1,0 +1,47 @@
+from Rattle.consensus.specs use Member, a, b, c, ab, bc, History, empty, prepare, accept,
+    Logs, Voted, Legal, Issued, Recovery
+from RattleGenerated.Prelude use ℕ, eqb, cond
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym
+
+-- A chooses with B, then B recovers with C. B's last acceptance is the
+-- only nonempty report in the second quorum. Ranks 3 and 7 are (1,A)
+-- and (2,B). The two callers can request completely unrelated values.
+abbrev one : History
+one = accept (prepare empty 3) 3
+
+abbrev log : Logs
+log a = one
+log b = accept (prepare one 7) 7
+log c = accept (prepare empty 7) 7
+
+legal : (i : Member) → Legal (log i)
+legal a = ((tt, omega), omega, refl)
+legal b = ((((tt, omega), omega, refl), omega), omega, refl)
+legal c = ((tt, omega), omega, refl)
+
+mod _ {V : Type 0} (old new : V) where
+    abbrev fresh : ℕ → V
+    fresh n = cond (eqb n 3) old new
+
+    abbrev sent : ℕ → V
+    sent n = old
+
+    early : Issued log fresh sent 3
+    early = (ab, 0, 0, inl (refl, refl), inr (inl (refl, refl)), λ _. refl, λ _. refl)
+
+    late : Issued log fresh sent 7
+    late = (bc, 3, 0, inl (refl, refl), inl (refl, refl), λ eq. absurd omega, λ _. refl)
+
+    issued : (i : Member) (n : ℕ) → Voted (log i) n → Issued log fresh sent n
+    issued a n (inl eq) = subst (Issued log fresh sent) (sym eq) early
+    issued a n (inr never) = elim never [ ]
+    issued b n (inl eq) = subst (Issued log fresh sent) (sym eq) late
+    issued b n (inr (inl eq)) = subst (Issued log fresh sent) (sym eq) early
+    issued b n (inr (inr never)) = elim never [ ]
+    issued c n (inl eq) = subst (Issued log fresh sent) (sym eq) late
+    issued c n (inr never) = elim never [ ]
+
+    pub recover : Recovery V old new
+    recover = (log, fresh, sent, (legal, issued),
+        (ab, inl refl, inr (inl refl)), (bc, inl refl, inl refl), refl, refl, refl)

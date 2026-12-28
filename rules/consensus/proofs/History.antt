@@ -1,0 +1,51 @@
+from Rattle.consensus.specs use History, empty, prepare, accept, promised, last, Legal, Voted, Report
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use sym, subst, refl
+
+-- A promise never falls below an earlier acceptance, even after a crash.
+ceiling : (h : History) → Legal h → last h ≤ promised h
+ceiling empty ok = omega
+ceiling (prepare h n) (ok, higher) = omega (ceiling h ok)
+ceiling (accept h n) (ok, pos, same) = omega
+
+pub bounds : (h : History) → Legal h → (k : ℕ) → Voted h k →
+    (0 < k) × (k ≤ last h)
+bounds empty ok k vote = elim vote [ ]
+bounds (prepare h n) (ok, higher) k vote = bounds h ok k vote
+bounds (accept h n) (ok, pos, same) k (inl eq) = (omega, omega)
+bounds (accept h n) (ok, pos, same) k (inr older) =
+    let past = bounds h ok k older in
+    (past.0, omega (past.1, ceiling h ok))
+
+latest : (h : History) → Legal h → 0 < last h → Voted h (last h)
+latest empty ok pos = absurd omega
+latest (prepare h n) (ok, higher) pos = latest h ok pos
+latest (accept h n) ok pos = inl refl
+
+reported : (h : History) → Legal h → (n r : ℕ) → Report h n r → n ≤ promised h
+reported empty ok n r report = elim report [ ]
+reported (prepare h m) (ok, higher) n r (inl (sent, prior)) = omega
+reported (prepare h m) (ok, higher) n r (inr earlier) = omega (reported h ok n r earlier)
+reported (accept h m) (ok, pos, same) n r report = reported h ok n r report
+
+-- The report describes the entire lower part of this voter's history.
+-- Later events cannot insert a vote for a lower ballot.
+abbrev pub Facts : History → ℕ → ℕ → Type 0
+Facts h n r = (r < n) × (0 < r → Voted h r) ×
+    ((k : ℕ) → Voted h k → k < n → k ≤ r)
+
+pub facts : (h : History) → Legal h → (n r : ℕ) → Report h n r → Facts h n r
+facts empty ok n r report = elim report [ ]
+facts (prepare h m) (ok, higher) n r (inl (sent, prior)) =
+    (omega (ceiling h ok),
+     λ pos. subst (Voted h) (sym prior) (latest h ok omega),
+     λ k vote earlier. omega ((bounds h ok k vote).1))
+facts (prepare h m) (ok, higher) n r (inr earlier) = facts h ok n r earlier
+facts (accept h m) (ok, pos, same) n r report =
+    let past = facts h ok n r report in
+    (past.0, λ positive. inr (past.1 positive),
+     λ k vote before. elim vote [
+         inl eq ↦ omega (reported h ok n r report) |
+         inr old ↦ past.2 k old before
+     ])

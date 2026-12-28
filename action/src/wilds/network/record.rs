@@ -1,6 +1,8 @@
 //! Store only snapshots that the follower accepted. Wait for the final
 //! publication notice before returning anything the caller can persist.
-use super::{FULL_PERIOD, Follow, History, LIMIT, PERIOD, client, invalid, next, valid_tip};
+use super::{FULL_PERIOD, History, LIMIT, PERIOD, invalid, next, valid_tip};
+#[cfg(taktvale_suite)]
+use super::{Follow, client};
 use crate::wilds::{
     MAX_INPUT, Plan, World,
     feed::{MAX_PACKET, Replica, View},
@@ -57,6 +59,7 @@ fn seal(header: Header, packets: &[u8]) -> io::Result<Vec<u8>> {
 
 /// Follow a live stream. Include a repaired full view and omit the
 /// discarded delta, so playback never needs the failed baseline.
+#[cfg(taktvale_suite)]
 pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<(Value, Vec<u8>)> {
     let slot = config.slot;
     let start_tip = config.tip.to_owned();

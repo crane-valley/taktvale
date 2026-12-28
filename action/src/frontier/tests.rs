@@ -17,6 +17,27 @@ fn use_all() -> Commands {
 }
 
 #[test]
+fn replay_equality_tracks_the_native_digest_before_and_after_movement() {
+    let mut a = Game::new(mission()).unwrap();
+    let mut b = Game::new(mission()).unwrap();
+    let check = |a: &Game, b: &Game, equal| {
+        assert_eq!(a.same_replay_state(b), equal);
+        assert_eq!(a.digest() == b.digest(), equal);
+    };
+    check(&a, &b, true);
+    for _ in 0..12 {
+        let input = a.scripted();
+        a.step(input).unwrap();
+        check(&a, &b, false);
+        b.step(input).unwrap();
+        check(&a, &b, true);
+    }
+    b.wildlife.advance().unwrap();
+    assert_eq!(a.state(), b.state());
+    check(&a, &b, false);
+}
+
+#[test]
 fn one_shared_expedition() {
     let mut g = Game::new(mission()).unwrap();
     let mut receipts = vec![];

@@ -305,7 +305,7 @@ pub struct Stream {
 #[cfg(not(fir_creek_standalone))]
 impl Stream {
     pub fn new(gpu: &Gpu, site: &Site) -> Result<Self> {
-        let terrain = Geometry::terrain(site.ground, gpu.look.lean);
+        let terrain = site.terrain(gpu.look.lean)?;
         let core = Core::new(gpu.device.clone(), gpu.look.lean, site, terrain)?;
         let buffer = gpu.device.create_buffer(&BufferDescriptor {
             label: Some("Forest instances"),

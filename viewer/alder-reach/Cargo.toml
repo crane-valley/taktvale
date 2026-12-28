@@ -6,6 +6,9 @@ license = "Apache-2.0"
 publish = false
 include = ["src/**", "tests/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
+[build-dependencies]
+taktvale-localization = { path = "../../localization" }
+
 [dependencies]
 taktvale-action = { path = "../../action" }
 anyhow = "1"
@@ -15,6 +18,8 @@ sha2 = "0.10"
 png = "0.18"
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-localization = { path = "../../localization", default-features = false, features = ["layout"] }
+taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] }
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 

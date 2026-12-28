@@ -9,26 +9,19 @@ use crate::{
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
-use taktvale_action::wilds::network::record::Recording;
-use taktvale_bellback::{
-    math::{Lens, V, Y, Z},
-    rig::Book,
-};
 use taktvale_d3d12::{
     Options, Validation,
     stage::{self, Lighting, Pose, SHADER_MANIFEST, Sampling, Settings, Shading, Stage, World},
 };
+use taktvale_observer::wilds::network::record::Recording;
+use taktvale_view::{
+    math::{V, Y, Z},
+    rig::Book,
+};
 
 fn light(script: &Script, image: &Frame, tick: u32) -> Lighting {
     let lens = image.lens;
-    let row = |v: V, depth: f32| [v.0, v.1, v.2, depth - v.dot(lens.eye)];
-    let z = Lens::FAR / (Lens::FAR - Lens::NEAR);
-    let clip = [
-        row(lens.right * (lens.focal / lens.aspect), 0.),
-        row(lens.up * lens.focal, 0.),
-        row(lens.forward * z, -Lens::NEAR * z),
-        row(lens.forward, 0.),
-    ];
+    let clip = lens.clip();
     let l = script.lighting;
     let sun = vector(l.toward_sun).unit();
     let x = (-sun).cross(if sun.1 > 0.985 { Z } else { Y }).unit();
@@ -80,6 +73,53 @@ pub(crate) fn save(file: &Path, size: [u32; 2], image: &[u8]) -> Result<String> 
     Ok(digest(&bytes))
 }
 
+pub(crate) struct Ready {
+    chart: Chart,
+    ground: crate::mesh::Mesh,
+    device: stage::DeviceRequest,
+}
+
+impl Ready {
+    pub(super) fn start_window_queue(&mut self) {
+        self.device.start_window_queue();
+    }
+}
+
+fn options(debug: bool) -> Options {
+    Options {
+        validation: if debug {
+            Validation::Debug
+        } else {
+            Validation::Off
+        },
+        ..Options::default()
+    }
+}
+
+pub(crate) fn prepare(
+    film: &Recording,
+    script: &Script,
+    debug: bool,
+    late: bool,
+) -> Result<(Book, Option<Ready>)> {
+    let ticket = crate::startup::begin(options(debug), late);
+    let book = Book::travellers()?;
+    let Some(ticket) = ticket else {
+        return Ok((book, None));
+    };
+    let chart = script.cues[0].camera(film)?.0;
+    let ground = chart.district()?;
+    let device = ticket.finish()?;
+    Ok((
+        book,
+        Some(Ready {
+            chart,
+            ground,
+            device,
+        }),
+    ))
+}
+
 pub(crate) struct District {
     chart: Chart,
     pub(crate) stage: Stage,
@@ -92,8 +132,15 @@ impl District {
         art: &Book,
         debug: bool,
         window: Option<std::sync::Arc<winit::window::Window>>,
-    ) -> Result<Self> {
-        let ground = chart.district()?;
+        ready: Option<Ready>,
+    ) -> Result<(Self, stage::Preparation)> {
+        let (ground, device) = match ready {
+            Some(ready) => {
+                ensure!(!debug && chart == ready.chart, "Prepared district mismatch");
+                (ready.ground, ready.device)
+            }
+            None => (chart.district()?, options(debug).into()),
+        };
         let settings = Settings {
             sampling: if script.samples == 4 {
                 Sampling::Four
@@ -110,25 +157,23 @@ impl District {
             lamp_shadow: 0,
             background: script.lighting.mist,
         };
-        let validation = if debug {
-            Validation::Debug
-        } else {
-            Validation::Off
-        };
-        let options = Options {
-            validation,
-            ..Options::default()
-        };
-        let stage = match window {
-            Some(w) => Stage::window_sampled(w, script.size, world, options, settings)?,
-            None => Stage::offscreen_sampled(script.size, world, options, settings)?,
-        }
-        .with_rig(&art.bytes, &art.spans().collect::<Vec<_>>())?;
-        Ok(Self {
-            stage,
-            chart,
-            vertices: ground.count(),
-        })
+        let (stage, preparation) = Stage::prepare_with_device(
+            window.map(|w| Box::new(w) as _),
+            script.size,
+            world,
+            device,
+            settings,
+            true,
+        )?;
+        let stage = stage.with_rig(&art.bytes, &art.spans().collect::<Vec<_>>())?;
+        Ok((
+            Self {
+                stage,
+                chart,
+                vertices: ground.count(),
+            },
+            preparation,
+        ))
     }
     pub(crate) fn relocate(&mut self, chart: Chart) -> Result<bool> {
         if chart == self.chart {
@@ -192,7 +237,7 @@ pub(super) fn photograph(
     assignment: Option<(&crate::Brief, &[u8])>,
 ) -> Result<Value> {
     ensure!(!dir.try_exists()?, "Choose a new directory");
-    let art = Book::new()?;
+    let (art, mut ready) = prepare(film, script, debug, false)?;
     let shader: Value = serde_json::from_str(SHADER_MANIFEST)?;
     let mut current: Option<District> = None;
     let mut passes = Vec::new();
@@ -214,7 +259,8 @@ pub(super) fn photograph(
                 }
                 district
             }
-            None => current.insert(District::open(image.chart, script, &art, debug, None)?),
+            None => current
+                .insert(District::open(image.chart, script, &art, debug, None, ready.take())?.0),
         };
         let (view, pose, contacts) = district.draw(script, &image, cue.tick, &[])?;
         let pixels = district.stage.capture_posed(&view, pose)?;

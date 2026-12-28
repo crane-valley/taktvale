@@ -1,4 +1,5 @@
 use super::{REQUEST_BYTES, RESPONSE_BYTES, Request, Response, Version};
+use crate::binary::{Reader, Writer};
 use crate::{Action, Arena, Command, Event, Hit, Id, SAVE_BYTES, SLOTS};
 use std::io::{self, Read, Write};
 
@@ -6,63 +7,47 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid session message")
 }
 
-struct Packet<'a> {
-    storage: &'a mut [u8],
-    end: usize,
-}
-
-impl<'a> Packet<'a> {
-    #[inline]
-    fn start(storage: &'a mut [u8]) -> io::Result<Self> {
-        if storage.len() < 2 {
-            return Err(io::ErrorKind::WriteZero.into());
-        }
-        Ok(Self { storage, end: 2 })
+#[inline]
+fn packet(
+    storage: &mut [u8],
+    limit: usize,
+    fill: impl FnOnce(&mut Writer<'_>) -> io::Result<()>,
+) -> io::Result<&[u8]> {
+    let (prefix, payload) = storage
+        .split_first_chunk_mut::<2>()
+        .ok_or(io::ErrorKind::WriteZero)?;
+    let mut writer = Writer::new(payload);
+    fill(&mut writer)?;
+    let size = writer.len();
+    if size == 0 || size + 2 > limit {
+        return Err(invalid());
     }
-    #[inline]
-    fn extend(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let end = self.end + bytes.len();
-        self.storage
-            .get_mut(self.end..end)
-            .ok_or(io::ErrorKind::WriteZero)?
-            .copy_from_slice(bytes);
-        self.end = end;
-        Ok(())
-    }
-    #[inline]
-    fn push(&mut self, value: u8) -> io::Result<()> {
-        self.extend(&[value])
-    }
-    #[inline]
-    fn finish(self, limit: usize) -> io::Result<&'a [u8]> {
-        if self.end > limit {
-            return Err(invalid());
-        }
-        self.storage[..2].copy_from_slice(&((self.end - 2) as u16).to_le_bytes());
-        Ok(&self.storage[..self.end])
-    }
+    let length = u16::try_from(size).map_err(|_| invalid())?;
+    *prefix = length.to_le_bytes();
+    Ok(&storage[..size + 2])
 }
 
 fn body(frame: &[u8], limit: usize) -> io::Result<&[u8]> {
-    let (size, contents) = frame.split_first_chunk::<2>().ok_or_else(invalid)?;
-    if frame.len() > limit
-        || contents.is_empty()
-        || usize::from(u16::from_le_bytes(*size)) != contents.len()
-    {
+    let mut fields = Reader::new(frame);
+    let size = usize::from(fields.u16()?);
+    if size == 0 || frame.len() > limit {
         return Err(invalid());
     }
+    let contents = fields.take(size)?;
+    fields.finish()?;
     Ok(contents)
 }
 
-fn read_frame(input: &mut impl Read, storage: &mut [u8]) -> io::Result<usize> {
+fn read_frame<'a>(input: &mut impl Read, storage: &'a mut [u8]) -> io::Result<&'a [u8]> {
     let mut header = [0; 2];
     input.read_exact(&mut header)?;
     let size = usize::from(u16::from_le_bytes(header));
     if size == 0 || size + 2 > storage.len() {
         return Err(invalid());
     }
-    input.read_exact(&mut storage[..size])?;
-    Ok(size)
+    let payload = &mut storage[..size];
+    input.read_exact(payload)?;
+    Ok(payload)
 }
 
 const ACTIONS: [Action; 6] = [
@@ -83,62 +68,32 @@ fn action_code(action: Action) -> io::Result<u8> {
 }
 
 #[inline]
-fn put_id(out: &mut Packet<'_>, id: Id) -> io::Result<()> {
+fn put_id(out: &mut Writer<'_>, id: Id) -> io::Result<()> {
     if usize::from(id.0) >= SLOTS || id.1 == 0 {
         return Err(invalid());
     }
-    out.push(id.0)?;
-    out.extend(&id.1.to_le_bytes())
+    out.byte(id.0)?;
+    out.u16(id.1).map_err(Into::into)
 }
 
-struct Fields<'a>(&'a [u8]);
+fn id(fields: &mut Reader<'_>) -> io::Result<Id> {
+    let id = Id(fields.byte()?, fields.u16()?);
+    if usize::from(id.0) >= SLOTS || id.1 == 0 {
+        return Err(invalid());
+    }
+    Ok(id)
+}
 
-impl Fields<'_> {
-    fn take<const N: usize>(&mut self) -> io::Result<[u8; N]> {
-        let (bytes, rest) = self.0.split_first_chunk::<N>().ok_or_else(invalid)?;
-        self.0 = rest;
-        Ok(*bytes)
+fn action(fields: &mut Reader<'_>) -> io::Result<Action> {
+    fields.lookup(&ACTIONS).map_err(|_| invalid())
+}
+
+fn snapshot(fields: &mut Reader<'_>, boundary: u32) -> io::Result<[u8; SAVE_BYTES]> {
+    let bytes = fields.array()?;
+    if Arena::load(&bytes).map_err(|_| invalid())?.tick() != boundary {
+        return Err(invalid());
     }
-    fn byte(&mut self) -> io::Result<u8> {
-        Ok(self.take::<1>()?[0])
-    }
-    fn word(&mut self) -> io::Result<u32> {
-        Ok(u32::from_le_bytes(self.take()?))
-    }
-    fn id(&mut self) -> io::Result<Id> {
-        let id = Id(self.byte()?, u16::from_le_bytes(self.take()?));
-        if usize::from(id.0) >= SLOTS || id.1 == 0 {
-            return Err(invalid());
-        }
-        Ok(id)
-    }
-    fn action(&mut self) -> io::Result<Action> {
-        ACTIONS
-            .get(usize::from(self.byte()?))
-            .copied()
-            .ok_or_else(invalid)
-    }
-    fn count(&mut self, max: usize) -> io::Result<usize> {
-        let n = usize::from(self.byte()?);
-        if n > max {
-            return Err(invalid());
-        }
-        Ok(n)
-    }
-    fn snapshot(&mut self, boundary: u32) -> io::Result<[u8; SAVE_BYTES]> {
-        let bytes = self.take()?;
-        if Arena::load(&bytes).map_err(|_| invalid())?.tick() != boundary {
-            return Err(invalid());
-        }
-        Ok(bytes)
-    }
-    #[inline]
-    fn finish(self) -> io::Result<()> {
-        if !self.0.is_empty() {
-            return Err(invalid());
-        }
-        Ok(())
-    }
+    Ok(bytes)
 }
 
 impl Request {
@@ -154,33 +109,33 @@ impl Request {
     /// Encode into caller-owned memory. Only the returned prefix may be sent.
     #[inline]
     pub fn encode_into<'a>(&self, storage: &'a mut [u8]) -> io::Result<&'a [u8]> {
-        let mut b = Packet::start(storage)?;
-        match *self {
-            Self::Join { version } => {
-                b.push(1)?;
-                b.extend(&version.protocol.to_le_bytes())?;
-                b.extend(&version.rules.to_le_bytes())?;
-                b.extend(&version.content.to_le_bytes())?;
-            }
-            Self::Input {
-                session,
-                sequence,
-                target,
-                action,
-            } => {
-                b.push(2)?;
-                for x in [session, sequence, target] {
-                    b.extend(&x.to_le_bytes())?;
+        packet(storage, REQUEST_BYTES, |b| {
+            match *self {
+                Self::Join { version } => {
+                    b.byte(1)?;
+                    b.u16(version.protocol)?;
+                    b.u16(version.rules)?;
+                    b.u32(version.content)?;
                 }
-                b.push(action_code(action)?)?;
+                Self::Input {
+                    session,
+                    sequence,
+                    target,
+                    action,
+                } => {
+                    b.byte(2)?;
+                    for x in [session, sequence, target] {
+                        b.u32(x)?;
+                    }
+                    b.byte(action_code(action)?)?;
+                }
             }
-        }
-        b.finish(REQUEST_BYTES)
+            Ok(())
+        })
     }
     pub fn receive(input: &mut impl Read) -> io::Result<Self> {
         let mut buf = [0; REQUEST_BYTES];
-        let len = read_frame(input, &mut buf)?;
-        Self::parse(&buf[..len])
+        Self::parse(read_frame(input, &mut buf)?)
     }
 
     /// Decode exactly one length-prefixed message, rejecting trailing bytes.
@@ -189,20 +144,20 @@ impl Request {
     }
 
     fn parse(bytes: &[u8]) -> io::Result<Self> {
-        let mut f = Fields(bytes);
+        let mut f = Reader::new(bytes);
         let request = match f.byte()? {
             1 => Self::Join {
                 version: Version {
-                    protocol: u16::from_le_bytes(f.take()?),
-                    rules: u16::from_le_bytes(f.take()?),
-                    content: f.word()?,
+                    protocol: f.u16()?,
+                    rules: f.u16()?,
+                    content: f.u32()?,
                 },
             },
             2 => Self::Input {
-                session: f.word()?,
-                sequence: f.word()?,
-                target: f.word()?,
-                action: f.action()?,
+                session: f.u32()?,
+                sequence: f.u32()?,
+                target: f.u32()?,
+                action: action(&mut f)?,
             },
             _ => return Err(invalid()),
         };
@@ -224,71 +179,71 @@ impl Response {
     /// Encode into caller-owned memory. Only the returned prefix may be sent.
     #[inline]
     pub fn encode_into<'a>(&self, storage: &'a mut [u8]) -> io::Result<&'a [u8]> {
-        let mut b = Packet::start(storage)?;
-        match self {
-            Self::Refused => b.push(3)?,
-            Self::Stale { sequence } => {
-                b.push(4)?;
-                b.extend(&sequence.to_le_bytes())?;
-            }
-            Self::Joined {
-                actor,
-                session,
-                boundary,
-                state,
-            } => {
-                b.push(5)?;
-                put_id(&mut b, *actor)?;
-                b.extend(&session.to_le_bytes())?;
-                b.extend(&boundary.to_le_bytes())?;
-                b.extend(state)?;
-            }
-            Self::Committed {
-                session,
-                sequence,
-                boundary,
-                state,
-                accepted,
-                events,
-            } => {
-                if accepted.len() > SLOTS || events.len() > SLOTS * SLOTS {
-                    return Err(invalid());
+        packet(storage, RESPONSE_BYTES, |b| {
+            match self {
+                Self::Refused => b.byte(3)?,
+                Self::Stale { sequence } => {
+                    b.byte(4)?;
+                    b.u32(*sequence)?;
                 }
-                b.push(6)?;
-                for x in [session, sequence, boundary] {
-                    b.extend(&x.to_le_bytes())?;
+                Self::Joined {
+                    actor,
+                    session,
+                    boundary,
+                    state,
+                } => {
+                    b.byte(5)?;
+                    put_id(b, *actor)?;
+                    b.u32(*session)?;
+                    b.u32(*boundary)?;
+                    b.put(state)?;
                 }
-                b.extend(state)?;
-                b.push(accepted.len() as u8)?;
-                for cmd in accepted {
-                    put_id(&mut b, cmd.actor)?;
-                    b.push(action_code(cmd.action)?)?;
-                }
-                b.push(events.len() as u8)?;
-                for event in events {
-                    match event {
-                        Event::Death(id) => {
-                            b.push(0)?;
-                            put_id(&mut b, *id)?;
-                        }
-                        Event::Hit(h) => {
-                            b.push(1)?;
-                            put_id(&mut b, h.target)?;
-                            put_id(&mut b, h.attacker)?;
-                            b.extend(&h.start.to_le_bytes())?;
-                            b.push(h.window)?;
+                Self::Committed {
+                    session,
+                    sequence,
+                    boundary,
+                    state,
+                    accepted,
+                    events,
+                } => {
+                    if accepted.len() > SLOTS || events.len() > SLOTS * SLOTS {
+                        return Err(invalid());
+                    }
+                    b.byte(6)?;
+                    for x in [session, sequence, boundary] {
+                        b.u32(*x)?;
+                    }
+                    b.put(state)?;
+                    b.byte(accepted.len() as u8)?;
+                    for cmd in accepted {
+                        put_id(b, cmd.actor)?;
+                        b.byte(action_code(cmd.action)?)?;
+                    }
+                    b.byte(events.len() as u8)?;
+                    for event in events {
+                        match event {
+                            Event::Death(id) => {
+                                b.byte(0)?;
+                                put_id(b, *id)?;
+                            }
+                            Event::Hit(h) => {
+                                b.byte(1)?;
+                                put_id(b, h.target)?;
+                                put_id(b, h.attacker)?;
+                                b.u32(h.start)?;
+                                b.byte(h.window)?;
+                            }
                         }
                     }
                 }
             }
-        }
-        b.finish(RESPONSE_BYTES)
+            Ok(())
+        })
     }
 
     pub fn receive(input: &mut impl Read) -> io::Result<Self> {
         let mut buf = [0; RESPONSE_BYTES];
-        let len = read_frame(input, &mut buf)?;
-        Self::parse(&buf[..len])
+        Self::parse(read_frame(input, &mut buf)?)
     }
 
     /// Decode exactly one length-prefixed message, rejecting trailing bytes.
@@ -297,17 +252,15 @@ impl Response {
     }
 
     fn parse(bytes: &[u8]) -> io::Result<Self> {
-        let mut f = Fields(bytes);
+        let mut f = Reader::new(bytes);
         let response = match f.byte()? {
             3 => Self::Refused,
-            4 => Self::Stale {
-                sequence: f.word()?,
-            },
+            4 => Self::Stale { sequence: f.u32()? },
             5 => {
-                let actor = f.id()?;
-                let session = f.word()?;
-                let boundary = f.word()?;
-                let state = f.snapshot(boundary)?;
+                let actor = id(&mut f)?;
+                let session = f.u32()?;
+                let boundary = f.u32()?;
+                let state = snapshot(&mut f, boundary)?;
                 Self::Joined {
                     actor,
                     session,
@@ -316,14 +269,14 @@ impl Response {
                 }
             }
             6 => {
-                let session = f.word()?;
-                let sequence = f.word()?;
-                let boundary = f.word()?;
-                let state = f.snapshot(boundary)?;
-                let commands = f.count(SLOTS)?;
+                let session = f.u32()?;
+                let sequence = f.u32()?;
+                let boundary = f.u32()?;
+                let state = snapshot(&mut f, boundary)?;
+                let commands = f.count(SLOTS, 4)?;
                 let mut accepted = Vec::with_capacity(commands);
                 for _ in 0..commands {
-                    let actor = f.id()?;
+                    let actor = id(&mut f)?;
                     if accepted
                         .last()
                         .is_some_and(|c: &Command| c.actor.0 >= actor.0)
@@ -332,19 +285,19 @@ impl Response {
                     }
                     accepted.push(Command {
                         actor,
-                        action: f.action()?,
+                        action: action(&mut f)?,
                     });
                 }
-                let count = f.count(SLOTS * SLOTS)?;
+                let count = f.count(SLOTS * SLOTS, 4)?;
                 let mut events = Vec::with_capacity(count);
                 for _ in 0..count {
                     events.push(match f.byte()? {
-                        0 => Event::Death(f.id()?),
+                        0 => Event::Death(id(&mut f)?),
                         1 => {
                             let hit = Hit {
-                                target: f.id()?,
-                                attacker: f.id()?,
-                                start: f.word()?,
+                                target: id(&mut f)?,
+                                attacker: id(&mut f)?,
+                                start: f.u32()?,
                                 window: f.byte()?,
                             };
                             if hit.window > 1

@@ -494,12 +494,20 @@ its recorded inputs, so use playback even if it contains a checkpoint.
 
 ## Play and photograph a take
 
+On Windows x64, [captures](device-lifetime.md#group-independent-captures)
+groups independent `shot` commands, including different guides and cameras.
+
+Use the [startup probe](stage-startup.md) to check the first local frame
+with or without early device creation. It never publishes a take.
+
 The [standalone player](../viewer/timber-crossing/Cargo.toml) uses the
 [Direct3D 12 stage](native-stage.md) on Windows x64. It reads a plan
 or a take directly. The default is the same built-in sample as the
 development CLI. The [scene](../viewer/timber-crossing/scene.json) is
 separate from the plan. You can change the sun, camera or landscape
-seed without rewriting the accepted turns.
+seed without rewriting the accepted turns. The opt-in
+[material comparison](procedural-materials.md#timber-crossing-comparison)
+bakes bark and rock colours into a separate build.
 
 From the repository root, use the pinned compiler and set
 `TAKTVALE_DXC` to the absolute path of the trusted Windows SDK x64
@@ -830,7 +838,10 @@ and cannot predict a frame rate in a window.
 
 Use `coverage TICK` to compare one and four samples at 1280 × 720
 against a 3840 × 2160 single-sample reference. It renders three clean
-views without saving images. `views` identifies each capture and its
+views without saving images. Ordinary hardware captures retain the
+device across all three views and release it before the CPU comparison.
+Debug and software runs still open on demand.
+`views` identifies each capture and its
 RGBA digest. Each 3 × 3 reference block is averaged in linear light.
 `coverage.one` and `coverage.four` report errors over all pixels and
 over a common subset. This subset contains pixels whose downsampled
@@ -931,9 +942,13 @@ waypoints already visited.
 
 ### Make an offline kit
 
+From the repository root, prepare the
+[artifact launcher](artifact-retention.md#project-commands) for the tests
+and the package check. The second command prints the retained package path.
+
 ```powershell
-cargo test --frozen --release --manifest-path $Project --all-targets
-cargo run --frozen --release --manifest-path $Project --example playkit -- --timber-crossing "New crossing kit"
+& $Artifacts run $Scratch cargo crossing-tests local -- cargo test --frozen --release --manifest-path $Project --all-targets
+& $Artifacts project $Scratch . playkit timber-crossing --timber-crossing
 ```
 
 The packager builds the dedicated executable with a static CRT, copies

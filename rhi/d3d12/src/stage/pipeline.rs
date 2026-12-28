@@ -1,10 +1,17 @@
 //! Pipeline state for the native procedural stage.
 use super::{
-    HUD_PS, HUD_VS, LAMP_VS, PAINTED_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS,
-    SCENE_VS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling, VALLEY_PS,
+    HUD_PS, HUD_VS, LAMP_VS, LINEAR_GROUND_PS, LINEAR_PLAIN_PS, Materials, PAINTED_COURT_PS,
+    PAINTED_PS, PAINTED_TRAIL_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS,
+    SETTLEMENT_LOCAL_PS, SETTLEMENT_PS, SETTLEMENT_SUN_VS, SETTLEMENT_VS, SUN_VS, Sampling,
+    Settings, Shading, VALLEY_PS, VALLEY_TRAIL_PS,
 };
+use crate::library::{Cache, Recipe, Report};
 use anyhow::{Context, Result, ensure};
-use std::{mem::ManuallyDrop, slice};
+use std::{
+    mem::ManuallyDrop,
+    slice,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::{BOOL, FALSE, TRUE},
@@ -13,8 +20,14 @@ use windows::{
     core::{PCSTR, s},
 };
 
+#[cfg(test)]
+mod tests;
+
 pub(super) struct Pipeline {
     pub root: ID3D12RootSignature,
+    pub(super) report: Report,
+    pub(super) slot: u8,
+    pub(super) scene_dxil_bytes: usize,
     pub depth: ID3D12PipelineState,
     pub lamp: Option<ID3D12PipelineState>,
     pub scene: ID3D12PipelineState,
@@ -23,14 +36,76 @@ pub(super) struct Pipeline {
     pub resolve: Option<ID3D12PipelineState>,
 }
 
+pub(super) struct Setup {
+    pub pipelines: Duration,
+    pub scene: Duration,
+    pub owner: Duration,
+    pub wait: Duration,
+    pub threads: usize,
+}
+
+/// Freeze shader selection before opening the matching pipeline library.
+#[derive(Clone, Copy)]
+pub(super) struct Program {
+    settings: Settings,
+    lamp: bool,
+    scene: Pass,
+    slot: u8,
+}
+
+impl Program {
+    pub(super) fn new(settings: Settings, lamp: bool, materials: Materials) -> Self {
+        // Bit 5 distinguishes reduced material sets. The lamp bit already
+        // separates the no-cube shader from its shadow-capable counterpart.
+        const REDUCED: u8 = 1 << 5;
+        let (scene, style) = match (settings.shading, lamp, materials) {
+            (Shading::Linear, false, Materials::NoSky) => (Pass::LinearPlain, REDUCED),
+            (Shading::Linear, true, Materials::NoSky) => (Pass::LinearGround, REDUCED),
+            (Shading::Linear, _, _) => (Pass::Scene, 0),
+            (Shading::Painted, false, Materials::NoTrail) => (Pass::PaintedCourt, 1 | REDUCED),
+            (Shading::Painted, false, _) => (Pass::PaintedTrail, 1),
+            (Shading::Painted, true, _) => (Pass::Painted, 1),
+            (Shading::Settlement, _, Materials::NoTrail) => (Pass::SettlementLocal, 2 | REDUCED),
+            (Shading::Settlement, _, _) => (Pass::Settlement, 2),
+            (Shading::Valley { .. }, false, _) => (Pass::ValleyTrail, 3),
+            (Shading::Valley { .. }, true, _) => (Pass::Valley, 3),
+        };
+        Self {
+            settings,
+            lamp,
+            scene,
+            slot: style | u8::from(settings.sampling == Sampling::Four) << 2 | u8::from(lamp) << 3,
+        }
+    }
+
+    pub(super) fn recipe(self, format: DXGI_FORMAT) -> Recipe {
+        Recipe {
+            directory: "Stage",
+            prefix: "stage",
+            revision: b"Stage PSO recipe 2",
+            shaders: super::STAGE_DXIL_KEY,
+            slot: self.slot | u8::from(format == crate::surface::OUTPUT) << 4,
+            format,
+        }
+    }
+}
+
 impl Pipeline {
-    pub fn new(
+    pub(super) fn with_resources<T>(
         device: &ID3D12Device,
         format: DXGI_FORMAT,
-        sampling: Sampling,
-        lamp: bool,
-        shading: super::Shading,
-    ) -> Result<Self> {
+        program: Program,
+        allow_worker: bool,
+        cache: Cache,
+        resources: impl FnOnce() -> Result<T>,
+    ) -> Result<(Self, T, Setup)> {
+        let start = Instant::now();
+        let Program {
+            settings: Settings { sampling, shading },
+            lamp,
+            scene: scene_pass,
+            ..
+        } = program;
         ensure!(
             matches!(
                 format,
@@ -38,54 +113,163 @@ impl Pipeline {
             ),
             "Unsupported stage sRGB target format {format:?}"
         );
-        let settlement = shading == super::Shading::Settlement;
-        let root = root(device, settlement)?;
+        let settlement = shading == Shading::Settlement;
+        let root = root(
+            device,
+            if settlement {
+                Layout::Settlement
+            } else {
+                Layout::Scene
+            },
+        )?;
         let colour = if sampling == Sampling::Single {
             format
         } else {
             PHOTO
         };
-        let depth = graphics(
-            device,
-            &root,
-            if settlement {
-                Pass::SettlementSun
-            } else {
-                Pass::Sun
-            },
-            format,
-            1,
-        )?;
-        let scene_pass = match shading {
-            super::Shading::Linear => Pass::Scene,
-            super::Shading::Painted => Pass::Painted,
-            super::Shading::Settlement => Pass::Settlement,
-            super::Shading::Valley { .. } => Pass::Valley,
+        let depth_pass = if settlement {
+            Pass::SettlementSun
+        } else {
+            Pass::Sun
         };
-        let scene = graphics(device, &root, scene_pass, colour, sampling.count())?;
-        let particles = (shading == super::Shading::Painted)
-            .then(|| graphics(device, &root, Pass::Particles, colour, sampling.count()))
-            .transpose()?;
-        let overlay = graphics(device, &root, Pass::Overlay, colour, sampling.count())?;
-        let resolve = (sampling == Sampling::Four)
-            .then(|| graphics(device, &root, Pass::Resolve, format, 1))
-            .transpose()?;
-        let lamp = lamp
-            .then(|| graphics(device, &root, Pass::Lamp, format, 1))
-            .transpose()?;
-        Ok(Self {
-            root,
-            depth,
-            lamp,
-            scene,
-            particles,
-            overlay,
-            resolve,
-        })
+        let create = |pass, target, count| graphics(device, &root, pass, target, count, &cache);
+        let depth = || create(depth_pass, format, 1);
+        let compile_scene = || -> Result<_> {
+            let begin = Instant::now();
+            let scene = create(scene_pass, colour, sampling.count())?;
+            let done = Instant::now();
+            Ok((
+                scene,
+                done.duration_since(begin),
+                done.duration_since(start),
+            ))
+        };
+        let extras = || -> Result<_> {
+            let particles = (shading == Shading::Painted)
+                .then(|| create(Pass::Particles, colour, sampling.count()))
+                .transpose()?;
+            let overlay = create(Pass::Overlay, colour, sampling.count())?;
+            let resolve = (sampling == Sampling::Four)
+                .then(|| create(Pass::Resolve, format, 1))
+                .transpose()?;
+            let lamp = lamp.then(|| create(Pass::Lamp, format, 1)).transpose()?;
+            Ok((particles, overlay, resolve, lamp))
+        };
+        // Give the longest compile a head start. Keep window setup and
+        // command recording on this thread even if spawning fails.
+        let (depth, scene, (particles, overlay, resolve, lamp), ready, timing) =
+            std::thread::scope(|scope| -> Result<_> {
+                let worker = if allow_worker {
+                    std::thread::Builder::new()
+                        .name("stage-scene".into())
+                        .spawn_scoped(scope, compile_scene)
+                        .ok()
+                } else {
+                    None
+                };
+                let Some(worker) = worker else {
+                    let (d, (scene, scene_time, _), rest) = (depth()?, compile_scene()?, extras()?);
+                    let pipelines = start.elapsed();
+                    return Ok((
+                        d,
+                        scene,
+                        rest,
+                        resources()?,
+                        Setup {
+                            pipelines,
+                            scene: scene_time,
+                            owner: pipelines,
+                            wait: pipelines,
+                            threads: 1,
+                        },
+                    ));
+                };
+                // Join on every Result path, including resource creation failures.
+                let others =
+                    depth().and_then(|d| Ok((d, extras()?, start.elapsed(), resources()?)));
+                let wait = Instant::now();
+                let scene_result = worker
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("Stage pipeline worker panicked"))?;
+                let wait = wait.elapsed();
+                let (d, rest, owner, ready) = others?;
+                let (scene, scene_time, compiled) = scene_result?;
+                Ok((
+                    d,
+                    scene,
+                    rest,
+                    ready,
+                    Setup {
+                        pipelines: owner.max(compiled),
+                        scene: scene_time,
+                        owner,
+                        wait,
+                        threads: 2,
+                    },
+                ))
+            })?;
+        let states = [
+            (depth_pass, Some(&depth)),
+            (scene_pass, Some(&scene)),
+            (Pass::Particles, particles.as_ref()),
+            (Pass::Overlay, Some(&overlay)),
+            (Pass::Resolve, resolve.as_ref()),
+            (Pass::Lamp, lamp.as_ref()),
+        ];
+        let report = cache.finish_indexed(
+            timing.threads,
+            states
+                .into_iter()
+                .filter_map(|(pass, state)| state.map(|s| (pass as usize, s))),
+        );
+        Ok((
+            Self {
+                root,
+                report,
+                slot: program.recipe(format).slot,
+                scene_dxil_bytes: scene_pass.shaders().1.expect("Scene pixel shader").len(),
+                depth,
+                lamp,
+                scene,
+                particles,
+                overlay,
+                resolve,
+            },
+            ready,
+            timing,
+        ))
     }
 }
 
-fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> {
+pub(super) fn textured(
+    device: &ID3D12Device,
+    format: DXGI_FORMAT,
+    sampling: Sampling,
+) -> Result<(ID3D12RootSignature, ID3D12PipelineState)> {
+    let root = root(device, Layout::Textured)?;
+    let format = if sampling == Sampling::Four {
+        PHOTO
+    } else {
+        format
+    };
+    let state = graphics(
+        device,
+        &root,
+        Pass::Textured,
+        format,
+        sampling.count(),
+        &Cache::bypass("textured"),
+    )?;
+    Ok((root, state))
+}
+
+enum Layout {
+    Scene,
+    Settlement,
+    Textured,
+}
+
+fn root(device: &ID3D12Device, layout: Layout) -> Result<ID3D12RootSignature> {
     let shadow = D3D12_DESCRIPTOR_RANGE {
         RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
         NumDescriptors: 1,
@@ -122,14 +306,29 @@ fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> 
         BaseShaderRegister: 2,
         ..shadow
     };
+    let base_colour = D3D12_DESCRIPTOR_RANGE {
+        BaseShaderRegister: 3,
+        ..shadow
+    };
     let samplers = [
         compare,
-        D3D12_STATIC_SAMPLER_DESC {
-            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
-            ShaderRegister: 1,
-            ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
-            ..compare
+        if matches!(layout, Layout::Textured) {
+            D3D12_STATIC_SAMPLER_DESC {
+                Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+                AddressU: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                AddressV: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                ShaderRegister: 2,
+                ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+                ..compare
+            }
+        } else {
+            D3D12_STATIC_SAMPLER_DESC {
+                Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+                ShaderRegister: 1,
+                ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+                ..compare
+            }
         },
     ];
     let parameters = [
@@ -156,15 +355,38 @@ fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> 
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
         },
+        if matches!(layout, Layout::Textured) {
+            texture(&base_colour)
+        } else {
+            D3D12_ROOT_PARAMETER {
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+                ..texture(&wind)
+            }
+        },
         D3D12_ROOT_PARAMETER {
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
-            ..texture(&wind)
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                Constants: D3D12_ROOT_CONSTANTS {
+                    ShaderRegister: 2,
+                    RegisterSpace: 0,
+                    Num32BitValues: 4,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
         },
     ];
     let desc = D3D12_ROOT_SIGNATURE_DESC {
-        NumParameters: if settlement { 5 } else { 4 },
+        NumParameters: match layout {
+            Layout::Scene => 4,
+            Layout::Settlement => 5,
+            Layout::Textured => 6,
+        },
         pParameters: parameters.as_ptr(),
-        NumStaticSamplers: if settlement { 2 } else { 1 },
+        NumStaticSamplers: if matches!(layout, Layout::Scene) {
+            1
+        } else {
+            2
+        },
         pStaticSamplers: samplers.as_ptr(),
         Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
     };
@@ -217,6 +439,7 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Discriminants are library names. Bump the recipe before changing their order.
 enum Pass {
     Sun,
     SettlementSun,
@@ -228,6 +451,13 @@ enum Pass {
     Particles,
     Overlay,
     Resolve,
+    LinearGround,
+    PaintedTrail,
+    PaintedCourt,
+    SettlementLocal,
+    ValleyTrail,
+    LinearPlain,
+    Textured,
 }
 
 impl Pass {
@@ -243,6 +473,13 @@ impl Pass {
             Self::Particles => (SCENE_VS, Some(PARTICLE_PS)),
             Self::Overlay => (HUD_VS, Some(HUD_PS)),
             Self::Resolve => (RESOLVE_VS, Some(RESOLVE_PS)),
+            Self::LinearGround => (SCENE_VS, Some(LINEAR_GROUND_PS)),
+            Self::PaintedTrail => (SCENE_VS, Some(PAINTED_TRAIL_PS)),
+            Self::PaintedCourt => (SCENE_VS, Some(PAINTED_COURT_PS)),
+            Self::SettlementLocal => (SETTLEMENT_VS, Some(SETTLEMENT_LOCAL_PS)),
+            Self::ValleyTrail => (SCENE_VS, Some(VALLEY_TRAIL_PS)),
+            Self::LinearPlain => (SCENE_VS, Some(LINEAR_PLAIN_PS)),
+            Self::Textured => (SCENE_VS, Some(super::TEXTURED_PS)),
         }
     }
 }
@@ -311,6 +548,7 @@ fn graphics(
     pass: Pass,
     format: DXGI_FORMAT,
     samples: u32,
+    cache: &Cache,
 ) -> Result<ID3D12PipelineState> {
     let (vs, ps) = pass.shaders();
     let input = input_layout();
@@ -381,9 +619,16 @@ fn graphics(
         },
         ..Default::default()
     };
-    // SAFETY: DXIL is static and the input descriptors and root signature
-    // remain live until the synchronous PSO creation completes.
-    let state = unsafe { device.CreateGraphicsPipelineState(&desc) };
+    let state = cache.indexed(pass as usize, |entry| {
+        // SAFETY: The descriptor and any library name live through the synchronous
+        // call. Only the scene pass can run on the worker, with its own name.
+        unsafe {
+            match entry {
+                Some((library, name)) => library.LoadGraphicsPipeline(name, &desc),
+                None => device.CreateGraphicsPipelineState(&desc),
+            }
+        }
+    });
     drop(ManuallyDrop::into_inner(desc.pRootSignature));
     state.with_context(|| format!("Create stage {pass:?} pipeline"))
 }

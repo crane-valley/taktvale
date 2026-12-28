@@ -1,19 +1,44 @@
 use super::*;
 use std::time::Instant;
 
+pub enum Run {
+    First { opened: Instant, late_device: bool },
+    Route(u32),
+}
+
 pub fn measure(
-    scene: Scene,
+    scene: cooked::Input,
     pack: &str,
     size: [u32; 2],
-    frames: u32,
-    backend: Selection,
+    run: Run,
+    mut backend: Selection,
 ) -> Result<()> {
-    ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
+    if let Run::Route(frames) = run {
+        ensure!((16..=3600).contains(&frames), "Choose 16 to 3600 frames");
+    }
+    let late = matches!(
+        run,
+        Run::First {
+            late_device: true,
+            ..
+        }
+    );
+    if late {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
+        ensure!(
+            backend.native.is_some(),
+            "Late device selection requires native D3D12"
+        );
+        #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-forest")))]
+        anyhow::bail!("Late device selection requires native D3D12");
+    }
     let start = Instant::now();
-    let site = load(scene, pack)?;
+    let site = load(scene, pack, (!late).then_some(&mut backend))?;
+    let loaded = Instant::now();
     let mesh = geometry(&site, backend, true, site.view("walk", 0)?);
     let gpu = Client::camera(&mesh, size, true)?;
-    let ready = start.elapsed().as_millis();
+    let prepared = Instant::now();
+    let ready = prepared.duration_since(start).as_millis();
     let draw = |tick: u32| -> Result<u64> {
         let at = Instant::now();
         let shot = site.view("walk", tick)?;
@@ -23,6 +48,30 @@ pub fn measure(
         Ok(at.elapsed().as_nanos() as u64)
     };
     let first = draw(0)?;
+    let frames = match run {
+        Run::First {
+            opened,
+            late_device,
+        } => {
+            let done = opened.elapsed();
+            return output(
+                json!({
+                    "command":"startup","gpu":gpu.name(),"size":size,"renderer":gpu.comparison(),
+                    "cooked":site.cooked.is_some(),"end":gpu.page_stats(),
+                    "late_device":late_device,"material_load":gpu.material_load(),
+                    "elapsed_ns":{
+                        "input":start.duration_since(opened).as_nanos(),
+                        "site":loaded.duration_since(start).as_nanos(),
+                        "renderer":prepared.duration_since(loaded).as_nanos(),
+                        "first_frame":first,"through_first_frame":done.as_nanos()
+                    }
+                }),
+                &site,
+                "walk",
+            );
+        }
+        Run::Route(frames) => frames,
+    };
     let mut report = vec![];
     let mut detail = vec![];
     let mut raw = Vec::new();
@@ -78,12 +127,12 @@ pub(super) enum Inspection<'a> {
 
 #[cfg(all(windows, target_arch = "x86_64", feature = "native-forest"))]
 pub(super) fn inspect(
-    scene: Scene,
+    scene: cooked::Input,
     pack: &str,
     size: [u32; 2],
     tick: u32,
     camera: &str,
-    backend: Selection,
+    mut backend: Selection,
     inspection: Inspection<'_>,
 ) -> Result<()> {
     ensure!(
@@ -91,7 +140,7 @@ pub(super) fn inspect(
         "Single-view diagnostics require --backend native"
     );
     ensure!(tick <= 1_000_000, "Tick out of range");
-    let site = load(scene, pack)?;
+    let site = load(scene, pack, Some(&mut backend))?;
     let shot = site.view(camera, tick)?;
     let previous = tick.saturating_sub(1);
     let warmup = !matches!(inspection, Inspection::Graph { warm: false, .. });
@@ -156,13 +205,13 @@ pub(super) fn inspect(
 }
 
 pub fn trace(
-    scene: Scene,
+    scene: cooked::Input,
     pack: &str,
     size: [u32; 2],
     mode: &str,
     request: Request,
     camera: &str,
-    backend: Selection,
+    mut backend: Selection,
 ) -> Result<()> {
     let path = match mode {
         "serial" => timing::Path::Serial,
@@ -170,7 +219,7 @@ pub fn trace(
         _ => bail!("Choose serial or queued"),
     };
     let start = Instant::now();
-    let site = load(scene, pack)?;
+    let site = load(scene, pack, Some(&mut backend))?;
     let initial = site.view(camera, 0)?;
     let loaded = Instant::now();
     let mut mesh = geometry(&site, backend, camera == "walk", initial);

@@ -2,6 +2,10 @@
 
 A local [Emberford party](emberford-party.md) can keep its progress across host process loss. One writer owns the world at a time. Opt in with `--world`. Without that option the networking loop keeps its history in memory. A local file system, the same game rules and trusted participants on one machine are required.
 
+For offline checks and an approved extension of a closed copy, use
+[shared project recovery](project-recovery.md). Keep the native party
+commands below for hosting, creating and exporting worlds.
+
 ## Try it without a window
 
 For a fixed origin and a 64-bit clock, [start from a world checkpoint](placed-hosts.md). Keep using the full checkpoint for each guest, append and export. The example below uses a plain expedition save.

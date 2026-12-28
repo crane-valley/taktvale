@@ -2,6 +2,7 @@ use super::{Command, Error, PLAYERS, PhasePlan};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[cfg(any(test, taktvale_suite))]
 pub const SAMPLE: &str = include_str!("../../examples/bellback.json");
 pub const MAX_TICKS: u32 = 108_000;
 pub const MAX_BYTES: usize = 65_536;

@@ -21,11 +21,25 @@ fn invoke_in(args: &[&str], input: &[u8], code: i32, dir: Option<&std::path::Pat
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    let sent = child.stdin.take().unwrap().write_all(input);
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(code), "{output:?}");
     assert!(output.stderr.is_empty());
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    if let Err(err) = sent {
+        assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+        if matches!(args, ["--read-only", "project", "write", _, _]) {
+            // The access check can reject this command before reading any input.
+            assert_eq!(code, 4);
+            assert_eq!(result["error"]["code"], "write_denied");
+        } else {
+            // The bounded reader stops after the first excess byte, even if the pipe is still full.
+            assert_eq!(code, 2);
+            assert_eq!(result["error"]["code"], "input_limit");
+            let limit = result["error"]["max_bytes"].as_u64().unwrap();
+            assert!(input.len() as u64 > limit);
+        }
+    }
     assert_eq!(result["api"], 1);
     assert_eq!(
         result["status"],
@@ -46,6 +60,59 @@ fn invoke_in(args: &[&str], input: &[u8], code: i32, dir: Option<&std::path::Pat
 
 fn sample() -> Value {
     serde_json::from_slice(SAMPLE).unwrap()
+}
+
+#[test]
+fn game_editing_help_is_a_read_only_entry_point() {
+    let help = invoke(&["--help"], &[], 0);
+    for args in [&["help"][..], &["-h"], &["--read-only", "--help"]] {
+        assert_eq!(invoke(args, &[], 0), help);
+    }
+    assert_eq!(help["quickstart"], "docs/game-editing.md");
+    let example = &help["project"]["example"];
+    let checked = invoke(
+        &["--read-only", "project", "check"],
+        example.to_string().as_bytes(),
+        0,
+    );
+    assert_eq!(checked["game"], "emberford");
+    assert_eq!(checked["observed"]["position"]["boundary"], 3518);
+
+    for (command, title, game, source, file, bytes) in [
+        (
+            "frontier",
+            "Emberford",
+            "emberford",
+            "mission",
+            "action/examples/emberford.json",
+            include_str!("../examples/emberford.json"),
+        ),
+        (
+            "camp",
+            "Alder Reach",
+            "alder-reach",
+            "brief",
+            "action/examples/hearthstead.json",
+            include_str!("../examples/hearthstead.json"),
+        ),
+    ] {
+        let entry = &help["games"][command];
+        assert_eq!(entry["title"], title);
+        assert_eq!(entry["project"], game);
+        assert_eq!(entry["source"], source);
+        assert_eq!(entry["file"], file);
+        let document: Value = serde_json::from_str(bytes).unwrap();
+        let request = json!({"version":1, "game":game, "observed":{source:document}});
+        let seen = invoke(
+            &["--read-only", "project", "inspect", "1"],
+            request.to_string().as_bytes(),
+            0,
+        );
+        assert_eq!(seen["observed"]["position"]["boundary"], 1);
+    }
+    for args in [&[][..], &["--help", "extra"], &["--unknown"]] {
+        assert_eq!(invoke(args, &[], 2)["error"]["code"], "usage");
+    }
 }
 
 #[test]

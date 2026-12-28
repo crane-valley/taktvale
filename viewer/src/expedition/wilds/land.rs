@@ -29,6 +29,10 @@ fn dye(a: u32, b: u32, u: f32) -> V {
 }
 
 impl<'a> Chart<'a> {
+    pub(crate) fn expedition_coats(self) -> Option<[u32; 4]> {
+        self.land.map(|_| crate::battle::models::COATS)
+    }
+
     pub(crate) fn expedition(start: Coord, land: &'a taktvale_action::frontier::Land) -> Self {
         Self {
             land: Some(land),

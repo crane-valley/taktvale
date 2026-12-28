@@ -48,6 +48,22 @@ A comparison reports differences. It does not certify visual parity,
 performance improvement, host identity, or that two pass labels measure the
 same GPU work across implementations.
 
+## Exact image checks
+
+Take **both** native captures with [`creek --exact`](../../../docs/particle-blending.md).
+For two existing directories, run one of the following commands.
+
+    cargo run --frozen --release --no-default-features --example forest_compare -- --exact images BASE_DIR OTHER_DIR
+    cargo run --frozen --release --no-default-features --example forest_compare -- --exact pack-images BASE_DIR OTHER_DIR
+
+Both records must show native D3D12, 4× MSAA and `split-4x-v1`.
+Recapture any standard or unmarked input. The offline tool cannot
+change how a saved PNG was blended. It applies the usual checks on
+the capture or pack pair, then reports `identical`. A single differing
+channel fails the command after it writes the comparison and optional
+heatmaps. Without `--exact`, the commands still report differences
+for visual review.
+
 ## Review images offline
 
 Create a new directory for a short review. These commands run from

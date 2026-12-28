@@ -1,6 +1,9 @@
 //! Compare actual offscreen pixels in three processes, without changing
 //! the installed player's pipeline library or any machine settings.
 #[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../src/expedition/creek/exact.rs"]
+mod exact;
+#[cfg(all(windows, target_arch = "x86_64"))]
 #[allow(dead_code)]
 #[path = "../../src/expedition/capture/shared.rs"]
 mod pixels;
@@ -17,7 +20,7 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod check {
-    use super::pixels;
+    use super::{exact, pixels};
     use anyhow::{Context, Result, ensure};
     use serde_json::{Value, json};
     use std::{
@@ -31,7 +34,8 @@ mod check {
 
     const SIZE: [u32; 2] = [1280, 720];
     const COUNT: usize = 3;
-    const USAGE: &str = "Use pipeline_replay PLAYER PACK NEW_FOLDER full|lean standard|split|history|history-split THREAD_LIMIT";
+    const USAGE: &str =
+        "Use pipeline_replay PLAYER PACK NEW_FOLDER full|lean split|history-split THREAD_LIMIT";
 
     struct Case {
         player: PathBuf,
@@ -39,7 +43,6 @@ mod check {
         root: PathBuf,
         full: bool,
         history: bool,
-        split: bool,
         threads: usize,
     }
     impl Case {
@@ -49,14 +52,19 @@ mod check {
             };
             let threads = threads.parse::<usize>()?;
             ensure!(
-                (1..=6).contains(&threads)
-                    && matches!(quality.as_str(), "full" | "lean")
-                    && matches!(
-                        mode.as_str(),
-                        "standard" | "split" | "history" | "history-split"
-                    ),
+                (1..=6).contains(&threads) && matches!(quality.as_str(), "full" | "lean"),
                 USAGE
             );
+            let history = match mode.as_str() {
+                "split" | "standard" => false,
+                "history-split" | "history" => true,
+                _ => anyhow::bail!(USAGE),
+            };
+            if matches!(mode.as_str(), "standard" | "history") {
+                eprintln!(
+                    "Legacy mode {mode}: exact replay uses split blending in all three processes."
+                );
+            }
             let player = std::path::absolute(player)?;
             let pack = std::path::absolute(pack)?;
             ensure!(
@@ -68,16 +76,14 @@ mod check {
                 pack,
                 root: std::path::absolute(root)?,
                 full: quality == "full",
-                history: mode.starts_with("history"),
-                split: mode.ends_with("split"),
+                history,
                 threads,
             })
         }
         fn states(&self) -> usize {
-            (if self.full { 22 } else { 20 }) + usize::from(self.split) + usize::from(self.history)
+            (if self.full { 23 } else { 21 }) + usize::from(self.history)
         }
-        fn shoot(&self, stage: &str) -> Result<Run> {
-            let dir = self.root.join(stage);
+        fn command(&self, stage: &str) -> Command {
             let mut player = Command::new(&self.player);
             let assets = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             player
@@ -87,7 +93,7 @@ mod check {
             if stage == "disabled" {
                 player.env("TAKTVALE_PIPELINE_CACHE", "off");
             }
-            let out = player
+            player
                 .args([
                     "--quality",
                     if self.full { "full" } else { "lean" },
@@ -102,13 +108,17 @@ mod check {
                     "--temporal",
                     if self.history { "wind" } else { "off" },
                     "--particle-blend",
-                    if self.split { "split" } else { "standard" },
+                    "split",
                     "clip",
                 ])
                 .arg(&self.pack)
                 .args(["crossing", "146", "3", "1"])
-                .arg(&dir)
-                .output()?;
+                .arg(self.root.join(stage));
+            player
+        }
+        fn shoot(&self, stage: &str) -> Result<Run> {
+            let dir = self.root.join(stage);
+            let out = self.command(stage).output()?;
             save(&self.root.join(format!("{stage}.log")), &out.stdout)?;
             if !out.stderr.is_empty() {
                 save(&self.root.join(format!("{stage}.err")), &out.stderr)?;
@@ -121,6 +131,8 @@ mod check {
             let observed: Value = serde_json::from_slice(&out.stdout)?;
             let cache = observed["last_frame"]["pipeline_cache"].clone();
             let manifest: Value = serde_json::from_slice(&fs::read(dir.join("creek.json"))?)?;
+            exact::require_split(&manifest["renderer"])
+                .with_context(|| format!("{stage} capture"))?;
             let adapter = &manifest["renderer"]["adapter"];
             ensure!(
                 adapter["backend"] == "D3D12"
@@ -133,8 +145,6 @@ mod check {
             );
             ensure!(
                 manifest["look"]["quality"] == if self.full { "full" } else { "lean" }
-                    && manifest["renderer"].get("particle_blend")
-                        == self.split.then(|| json!("split-4x-v1")).as_ref()
                     && manifest["renderer"].get("temporal")
                         == self.history.then(|| json!("wind-v1")).as_ref(),
                 "Unexpected capture mode"
@@ -249,6 +259,36 @@ mod check {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn reference_miss_and_hit_use_the_same_split_variant() {
+            let file = env::current_exe().unwrap();
+            let file = file.to_str().unwrap();
+            for (mode, history) in [
+                ("standard", false),
+                ("split", false),
+                ("history", true),
+                ("history-split", true),
+            ] {
+                for (quality, states) in [("full", 23), ("lean", 21)] {
+                    let args = [file, file, "output", quality, mode, "2"].map(str::to_owned);
+                    let case = Case::parse(&args).unwrap();
+                    assert_eq!(case.states(), states + usize::from(history));
+                    for stage in ["disabled", "miss", "hit"] {
+                        let cmd = case.command(stage);
+                        let args = cmd.get_args().collect::<Vec<_>>();
+                        let option = |name: &str| {
+                            args.windows(2)
+                                .filter(|p| p[0] == name)
+                                .map(|p| p[1].to_str().unwrap())
+                                .collect::<Vec<_>>()
+                        };
+                        assert_eq!(option("--particle-blend"), ["split"]);
+                        assert_eq!(option("--temporal"), [if history { "wind" } else { "off" }]);
+                    }
+                }
+            }
+        }
 
         #[test]
         fn a_fallback_or_partial_load_is_not_a_hit() {

@@ -5,6 +5,8 @@ use super::{
     wire::{REQUEST, RequestFrame},
     *,
 };
+use crate::admission::{Admission, Permit};
+use crate::replication::{Feed, Source};
 use std::{
     io::{ErrorKind, Read, Write},
     net::TcpListener,
@@ -17,6 +19,7 @@ const SECOND: Duration = Duration::from_secs(1);
 
 struct Peer {
     stream: TcpStream,
+    assigned: Option<Permit>,
     role: Option<Role>,
     request: [u8; REQUEST],
     pending: Option<RequestFrame>,
@@ -27,11 +30,12 @@ struct Peer {
     deadline: Instant,
 }
 impl Peer {
-    fn open(stream: TcpStream) -> io::Result<Self> {
+    fn open(stream: TcpStream, assigned: Option<Permit>) -> io::Result<Self> {
         stream.set_nonblocking(true)?;
         stream.set_nodelay(true)?;
         Ok(Self {
             stream,
+            assigned,
             role: None,
             request: [0; REQUEST],
             received: 0,
@@ -43,10 +47,10 @@ impl Peer {
         })
     }
     fn receive(&mut self) -> bool {
-        if Instant::now() >= self.deadline {
+        if Instant::now() >= self.deadline || self.assigned.as_ref().is_some_and(Permit::closed) {
             return false;
         }
-        if !self.output.is_empty() {
+        if self.pending.is_some() || !self.output.is_empty() {
             return true;
         }
         match self.stream.read(&mut self.request[self.received..]) {
@@ -88,26 +92,44 @@ impl Peer {
 }
 
 pub struct Server {
-    listener: TcpListener,
+    listener: Admission,
+    next_order: [Option<Instant>; 2],
     authority: Authority,
     peers: Vec<Peer>,
     clock: Clock,
     next_tick: Option<Instant>,
     prepared: bool,
+    observations: Option<Box<Feed>>,
 }
 impl Server {
     pub fn bind(store: Store, addr: SocketAddrV4, clock: Clock) -> io::Result<Self> {
         check_address(addr)?;
         let listener = TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
+        Self::serve(store, clock, Admission::Local(listener), None)
+    }
+    pub(crate) fn serve(
+        store: Store,
+        clock: Clock,
+        listener: Admission,
+        observations: Option<Box<Feed>>,
+    ) -> io::Result<Self> {
         Ok(Self {
+            next_order: [None; 2],
             listener,
             authority: Authority::new(store, clock)?,
             peers: Vec::with_capacity(PEERS),
             clock,
             next_tick: None,
             prepared: false,
+            observations,
         })
+    }
+    /// Start an optional, trusted loopback feed on a separate port.
+    /// The final response window is shared by all readers. Choose zero for
+    /// a single nonblocking pass, or up to two seconds for graceful shutdown.
+    pub fn enable_observations(&mut self, port: u16, grace: Duration) -> io::Result<u16> {
+        Feed::enable(&mut self.observations, &self.listener, port, grace)
     }
     pub fn local_addr(&self) -> io::Result<SocketAddrV4> {
         match self.listener.local_addr()? {
@@ -129,8 +151,8 @@ impl Server {
     fn accept(&mut self) -> io::Result<()> {
         for _ in 0..PEERS {
             match self.listener.accept() {
-                Ok((stream, addr)) if addr.ip().is_loopback() && self.peers.len() < PEERS => {
-                    if let Ok(peer) = Peer::open(stream) {
+                Ok((stream, assigned)) if self.peers.len() < PEERS => {
+                    if let Ok(peer) = Peer::open(stream, assigned) {
                         self.peers.push(peer);
                     }
                 }
@@ -151,17 +173,42 @@ impl Server {
         }
         Ok(())
     }
+    fn roster(&mut self) {
+        if self.clock == Clock::Race {
+            let players =
+                self.peers
+                    .iter()
+                    .filter(|p| !p.close)
+                    .fold(0u8, |mask, p| match p.role {
+                        Some(Role::Builder(i @ 1..=2)) => mask | (1 << (i - 1)),
+                        _ => mask,
+                    });
+            self.authority.participants(players);
+        }
+    }
     fn turn(&mut self) -> io::Result<bool> {
         self.accept()?;
         self.peers.retain_mut(Peer::receive);
+        self.roster();
         let mut active = false;
         for i in 0..self.peers.len() {
             let Some(msg) = self.peers[i].pending.take() else {
                 continue;
             };
-            active = true;
             let role = msg.role;
             let reject = match self.peers[i].role {
+                _ if self.peers[i]
+                    .assigned
+                    .as_ref()
+                    .is_some_and(|id| role != Role::Builder(u32::from(id.seat))) =>
+                {
+                    Some(Outcome::Forbidden)
+                }
+                _ if self.clock == Clock::Race
+                    && !matches!(role, Role::Observer | Role::Builder(1..=2)) =>
+                {
+                    Some(Outcome::Forbidden)
+                }
                 Some(current) if role != current || msg.from.is_none() => Some(Outcome::Forbidden),
                 None if msg.input.is_some()
                     || role == Role::Director && self.clock == Clock::Live =>
@@ -175,19 +222,36 @@ impl Server {
                 }
                 _ => None,
             };
-            let peer = &mut self.peers[i];
+            if reject.is_none()
+                && self.clock == Clock::Race
+                && msg.input.is_some()
+                && let Role::Builder(n @ 1..=2) = role
+            {
+                let next = &mut self.next_order[n as usize - 1];
+                let now = Instant::now();
+                if next.is_some_and(|due| now < due) {
+                    self.peers[i].pending = Some(msg);
+                    continue;
+                }
+                *next = Some(now + Duration::from_millis(100));
+            }
+            active = true;
             if let Some(outcome) = reject {
-                self.authority.refuse(outcome, &mut peer.output);
+                let peer = &mut self.peers[i];
+                self.authority.refuse(outcome, &mut peer.output)?;
                 peer.close = true;
             } else {
-                peer.role = Some(role);
-                self.authority.respond(msg, &mut peer.output)?;
+                self.peers[i].role = Some(role);
+                self.roster();
+                self.authority.respond(msg, &mut self.peers[i].output)?;
             }
+            let peer = &mut self.peers[i];
             peer.received = 0;
             peer.deadline = Instant::now() + TIMEOUT;
         }
         self.peers.retain_mut(Peer::flush);
-        if self.clock == Clock::Live
+        self.roster();
+        if self.authority.ticking()
             && self
                 .peers
                 .iter()
@@ -201,6 +265,10 @@ impl Server {
             }
         } else {
             self.next_tick = None;
+        }
+        if let Some(feed) = &mut self.observations {
+            let store = self.authority.store();
+            feed.poll(Source::Alder(store.camp(), store.cursor()));
         }
         Ok(active)
     }
@@ -225,6 +293,10 @@ impl Server {
                     4
                 }));
             }
+        }
+        if let Some(feed) = self.observations.take() {
+            let store = self.authority.store();
+            feed.finish(Source::Alder(store.camp(), store.cursor()));
         }
         Ok(())
     }

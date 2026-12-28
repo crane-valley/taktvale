@@ -5,58 +5,18 @@ pub mod crossing;
 pub mod frontier;
 pub mod hunt;
 pub mod playtest;
+pub mod project;
 pub mod reduce;
 pub mod room3;
 pub mod session;
 pub mod wilds;
 
+pub use crate::protocol::{Fault, change, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use taktvale_action::{Action, Arena, Command, Error, Id, SLOTS, Side};
+use taktvale_action::{Action, Arena, Command, Id, SLOTS, Side};
 
 pub const MAX_TICKS: u32 = 64;
-
-#[derive(Debug, Serialize)]
-pub struct Fault {
-    pub code: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tick: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<Error>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    field: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    location: Option<(usize, usize)>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_bytes: Option<u64>,
-}
-
-impl Fault {
-    pub fn input_limit(max_bytes: u64) -> Self {
-        Self {
-            max_bytes: Some(max_bytes),
-            ..Self::new("input_limit")
-        }
-    }
-
-    pub fn at(code: &'static str, field: &str) -> Self {
-        Self {
-            field: Some(field.into()),
-            ..Self::new(code)
-        }
-    }
-
-    pub fn new(code: &'static str) -> Self {
-        Self {
-            code,
-            tick: None,
-            reason: None,
-            field: None,
-            location: None,
-            max_bytes: None,
-        }
-    }
-}
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -119,21 +79,6 @@ pub struct Scenario {
     fighters: Vec<Spawn>,
     commands: Vec<Input>,
     goals: Vec<Goal>,
-}
-
-pub fn decode<T: serde::de::DeserializeOwned + Serialize>(
-    bytes: &[u8],
-    code: &'static str,
-) -> Result<T, Fault> {
-    let data: T = serde_json::from_slice(bytes).map_err(|err| Fault {
-        location: Some((err.line(), err.column())),
-        ..Fault::new(code)
-    })?;
-    // Reject positional structs and missing nullable fields accepted by Serde.
-    if serde_json::from_slice::<Value>(bytes).map_err(|_| Fault::new(code))? != json!(&data) {
-        return Err(Fault::new(code));
-    }
-    Ok(data)
 }
 
 #[derive(Serialize, Eq, PartialEq)]

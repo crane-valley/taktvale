@@ -9,6 +9,8 @@ pub use capabilities::node_zero_memory;
 pub mod compat_probe;
 #[cfg(all(windows, feature = "forest"))]
 pub mod forest;
+#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+mod library;
 #[cfg(all(
     windows,
     any(feature = "forest", feature = "compat-probe", feature = "stage")
@@ -31,6 +33,10 @@ mod transfer;
 pub use runtime::Runtime;
 #[cfg(all(windows, feature = "stage"))]
 pub mod stage;
+#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+mod startup;
+#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+pub use startup::startup_parallelism;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]

@@ -29,7 +29,7 @@ cargo +nightly-2026-08-15 test --locked --release --manifest-path action/Cargo.t
 
 Expect four assertion failures on the planted copy and four passes on the clean one. Compiler failures are not successful negative controls. The held-out source is now public. Use new protected cases for a future qualifying round.
 
-For the MCP workflow, build `--example trial_client` using the same command as for the rechecker. Copy it next to the chosen trusted `taktvale` executable in a new private directory. Supply the tool name and pipe a JSON argument object to the client. It negotiates one fresh stdio session, makes one call, prints the structured result and exits. Inspect the returned API status even when the client process succeeds. A tool refusal is distinct from transport failure. This trial client cannot follow pages. Use the [interactive checks](../mcp.md#transport-and-results) for pagination. Do not grant a write until the precise ID and payload have been reviewed.
+For the MCP workflow, build `--example trial_client` using the same command as for the rechecker. Copy it next to the chosen trusted `taktvale` executable in a new private directory. Supply the tool name and pipe a JSON argument object to the client. It negotiates one fresh stdio session, reads the requested result across pages, prints the structured result and exits. Inspect the returned API status even when the client process succeeds. A tool refusal is distinct from transport failure. The original trial client only handled single pages. The current client also accepts `tools/list` and follows [discovery cursors and result offsets](../project-operations.md#local-mcp) separately. Do not grant a write until the precise ID and payload have been reviewed.
 
 ## Room
 

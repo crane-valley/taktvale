@@ -2,6 +2,14 @@
 
 Turn a [settlement brief](settlement-authoring.md) into a playable village and a pair of named shots. The four builders share one local world. A player can switch roles. A tool can edit the brief and cameras, replay them, check the result and prepare a Windows kit without opening an editor.
 
+Use the [startup probe](stage-startup.md) to compare the opening view
+and device wait for a local settlement plan.
+
+In a visible game, open [settings](player-services.md) with **F4**, Xbox
+**Menu** or DualSense **Options**. The village keeps running while the
+panel is open. Use Preferences for language, display, FPS and focus policy.
+Focus loss pauses local play by default. It cannot pause a remote host.
+
 ## Run Hearthstead
 
 Use the [pinned Rust toolchain](development.md) and set `TAKTVALE_DXC` to the x64 Windows SDK compiler [at build time](bellback-stage.md). From the repository root in PowerShell, with a fresh output directory name, run the following commands.
@@ -54,6 +62,8 @@ A plan capture embeds its inputs. `saved` records a snapshot and no original pla
 
 ## Share a village on one computer
 
+Across machines use [private play](online-play.md) for the shared village or a race.
+
 Choose a trusted PC. A [settlement session](settlement-session.md) uses IPv4 loopback only. Any local process can read the settlement and claim an open seat. There are no accounts or network authentication. Use one host per port and a separate save directory for each village.
 
 In the first terminal, start from the end of the brief. The player starts a headless writer and claims builder 1 before printing the address. A port of zero chooses an unused port. Pass the printed address to the other commands.
@@ -78,11 +88,12 @@ For automated tours, run a [dedicated writer](settlement-session.md#reproduce-an
 
 ## Make a kit
 
-Use the same Windows build environment. Choose a fresh destination for each build.
+In the same Windows build environment, prepare the [artifact launcher](artifact-retention.md#project-commands) from the repository root. Each command prints its own retained package directory.
 
 ```powershell
-cargo run --release --locked --manifest-path $m --example playkit -- --alder-reach "Village kit"
-cargo run --release --locked --manifest-path $m --example playkit -- --settlement $brief --cameras $views "Custom kit"
+cargo fetch --locked --manifest-path $m --target x86_64-pc-windows-msvc
+& $Artifacts project $Scratch . playkit alder-reach --alder-reach
+& $Artifacts project $Scratch . playkit alder-reach --settlement $brief --cameras $views
 ```
 
 Distribute `dist/taktvale-alder-reach-x86_64-pc-windows-msvc.zip` from the chosen directory. The packager validates the compiled inputs and final cameras with the staged executable, creates fixed launchers, then checks the extracted archive. The [kit guide](../viewer/examples/playkit/HEARTHSTEAD.md) covers playback, free play, local sessions, persistence and photography. The kit includes the player and the headless settlement host. New villages read the local JSON. A changed brief only affects a new game. Keep the original archive to reproduce the shipped version.

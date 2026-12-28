@@ -32,6 +32,8 @@ mod lighting;
 mod look;
 #[allow(dead_code, reason = "Other scenes use orbit and interception cameras")]
 mod math;
+#[cfg(test)]
+use taktvale_action::space3;
 #[allow(dead_code, reason = "The shared mesh schema covers additional scenes")]
 mod mesh;
 mod object;

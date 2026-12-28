@@ -2,20 +2,19 @@ use crate::{mesh::Mesh, wind::Volume};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 #[path = "../../src/expedition/rig/core.rs"]
-#[allow(
-    dead_code,
-    reason = "Shared rig parsing also supports battle models and WGSL"
-)]
+#[allow(dead_code, reason = "The shared rig also supports battle poses")]
 mod core;
 pub use core::{Batch, Book, Draw};
 
+const WARDEN: &[u8] = include_bytes!("../../art/warden.tvr");
+
 pub fn identity() -> serde_json::Value {
-    serde_json::json!({"warden":format!("{:x}",Sha256::digest(core::WARDEN))})
+    serde_json::json!({"warden":format!("{:x}",Sha256::digest(WARDEN))})
 }
 
 pub fn load() -> Result<Book> {
     let mut book = Book::default();
-    book.add(core::WARDEN)?;
+    book.add(WARDEN)?;
     Ok(book)
 }
 impl Book {

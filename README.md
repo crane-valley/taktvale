@@ -2,7 +2,9 @@
 
 Taktvale is a game engine research project for cooperative action games and persistent worlds. A player and a coding agent can replay the same inputs, inspect a single tick and check what changed after an edit.
 
-[Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Development setup](docs/development.md) · [MCP tools](docs/mcp.md)
+**[Edit a game on Windows](docs/game-editing.md)** · Change a mission in JSON, replay the first affected hit and make a verified ZIP. No proof toolchain or graphics device is needed for these checks.
+
+[Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Engine development](docs/development.md) · [MCP tools](docs/mcp.md)
 
 ![Moss Vault, a two-player puzzle with an editable input history](docs/moss-vault.png)
 
@@ -29,11 +31,11 @@ Taktvale is a game engine research project for cooperative action games and pers
 | [Timber Crossing](docs/timber-crossing.md) | [Create a four-player mission](docs/timber-crossing.md#create-a-mission) from JSON. Guide a fox past a fallen tree, build shelter and keep a fire burning. Replay the team’s actions and find the first turn someone went cold, even if everyone recovered. |
 | [Fir Creek](docs/fir-creek.md) | Walk from a sunlit stream to a woodland camp, compose a close-up and retake it after a JSON edit. This separate sample uses an optional [CC0 forest pack](docs/forest-pack.md). Run the [dedicated Direct3D 12 player](docs/direct-forest.md#dedicated-player) on Windows x64 or use the [Vulkan reference kit](docs/fir-creek.md#windows-field-kit). |
 | [Copper Wake](docs/passage-kit.md) | Stock a ferry, sail with up to four players on one PC and build in the village you return to. [Plan another voyage](docs/copper-wake.md#choose-the-next-voyage-from-a-saved-village) around a shortage and [check the camera shots](docs/shot-checks.md) from JSON. |
-| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md) and [host a party](docs/emberford-party.md). [Recover a host](docs/emberford-recovery.md) and continue on another computer. |
+| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md) and [host a party](docs/emberford-party.md). [Recover a host](docs/emberford-recovery.md) or [play co-op over a LAN or relay](docs/online-play.md). |
 | [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
 | [Ridgewater](docs/ridgewater.md) | Trace herds near moving players. Request one region, apply a delta and measure recovery after packet loss in a local simulation. |
 | [Ridgewater trail](docs/ridgewater-trail.md) | Walk a valley, record a route or follow an animal by ID. Generate a field report with images directly from JSON. |
-| [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. |
+| [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. [Invite friends or race another builder](docs/online-play.md). |
 | [Taktvale Studio](docs/studio.md) | Edit a course, check the camera and generate a [before and after report](docs/studio.md#edit-and-report-without-a-window) with the CLI. Open the optional editor for hands-on checks. |
 | [Lotus Crossing](docs/lotus-crossing.md) | Cross a curved bridge and jump between islands. Edit the route, import a heron sculpture and check the reflections in the pond. |
 | [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
@@ -69,6 +71,8 @@ cache for a chosen UUID and derives target-specific cook keys.
 - [Language and runtime decisions](docs/languages.md) assign engine, tooling, editor and GPU responsibilities.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
 - [Development setup](docs/development.md) prepares the pinned toolchain.
+- [Build an external Rust client](docs/external-consumer.md) to check input, save and resume, drawing and sound through public crates.
+- [Draw a textured, animated GLB](docs/animated-assets.md) with the public model reader and native stage. Inspect a pose or check a fixed camera against a CPU reference.
 - [Toolchain probes](docs/probes.md) reproduce the executable checks and explain their limits.
 - [Contact and pipe checks](docs/contact.md) cover spawn validity, wall contact, dependency boundaries and 1,000 live exchanges per worker.
 - [Movement checks](docs/movement.md) cover two-axis movement, wall contact and the paired input byte.

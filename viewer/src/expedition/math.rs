@@ -1,7 +1,7 @@
+#[cfg(any(test, not(fir_creek_standalone)))]
+use crate::space3::{METRE, Point};
 pub use crate::vector::*;
 use serde_json::{Value, json};
-#[cfg(any(test, not(fir_creek_standalone)))]
-use taktvale_action::space3::{METRE, Point};
 
 impl V {
     pub fn rgb(hex: u32) -> Self {
@@ -116,7 +116,7 @@ impl Lens {
         camera: Camera,
         feet: V,
         origin: Point,
-        solids: &[taktvale_action::space3::Solid],
+        solids: &[crate::space3::Solid],
     ) -> Self {
         if camera.view != View::Orbit {
             return self;
@@ -139,7 +139,7 @@ impl Lens {
     }
 }
 
-pub(crate) fn intercept(start: V, dir: V, lo: V, hi: V) -> Option<f32> {
+pub fn intercept(start: V, dir: V, lo: V, hi: V) -> Option<f32> {
     let mut entry = 0.0f32;
     let mut exit = f32::INFINITY;
     for i in 0..3 {
@@ -172,7 +172,7 @@ mod tests {
         let mut camera = Camera::new(View::Orbit);
         camera.azimuth = 0.;
         let feet = V::default();
-        let wall = taktvale_action::space3::Solid {
+        let wall = crate::space3::Solid {
             id: 1,
             min: [-4096, 0, 8192],
             max: [4096, 16384, 12288],

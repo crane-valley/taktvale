@@ -7,6 +7,10 @@ own [scene](../viewer/scenes/fir-creek.json), [fire](../viewer/effects/fir-creek
 lighting and [forest library](forest-pack.md). No change to another
 world's settings is required.
 
+For repeat launches of a fixed forest, [cook a client](forest-cook.md)
+with prebuilt terrain and placement tables. The original scene and fire
+remain the inputs for editing.
+
 ![A fallen trunk spans the stream below a campsite among sunlit firs](screenshots/fir-creek.jpg)
 
 ## Start
@@ -102,16 +106,22 @@ Keep it outside the repository. The [kit builder](play-kit.md) checks the
 length and full SHA-256 against the [release pins](forest-pack.md#local-checks)
 before and after copying. The standard kit does not contain the forest.
 
-From the repository root in PowerShell, use a new destination on a
-trusted local disk. Allow about 2 GB beyond the original pack and
+From the repository root in PowerShell, prepare the
+[artifact launcher](artifact-retention.md#project-commands) on a trusted
+local disk. Use the default build lane. Allow about 2 GB beyond the original pack and
 Cargo caches. Once the dependencies are present, packaging runs offline.
 
 ```powershell
 cargo fetch --locked --manifest-path viewer/Cargo.toml --target x86_64-pc-windows-msvc
-Set-Location viewer
-cargo test --frozen --release --no-default-features --example playkit
-cargo run --frozen --release --no-default-features --example playkit -- --fir-creek "$HOME/fir-creek.tvf" "$HOME/woodland"
-Set-Location "$HOME/woodland/dist"
+$previousStage = $env:TAKTVALE_STAGE_KEY
+$key = [guid]::NewGuid().ToString('N')
+try {
+    $env:TAKTVALE_STAGE_KEY = $key
+    & $Artifacts project $Scratch . playkit viewer --fir-creek "$HOME/fir-creek.tvf"
+} finally {
+    $env:TAKTVALE_STAGE_KEY = $previousStage
+}
+Set-Location -LiteralPath "$Scratch/taktvale-stage-playkit/product-$key/dist"
 $zip = Get-Item -LiteralPath 'taktvale-fir-creek-x86_64-pc-windows-msvc.zip'
 $expected = (Get-Content -LiteralPath ($zip.FullName + '.sha256')).Substring(0,64)
 if ((Get-FileHash -LiteralPath $zip.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
@@ -245,6 +255,11 @@ Changing a camera position, direction or field of view requires a new
 shot or clip. A retake adds `retake.json` with field changes, comparison
 of sources, changed frame count and RGB errors per frame. Compare
 like hardware and builds before attributing a change to an edit.
+
+For [exact pixel verification on native D3D12](particle-blending.md),
+use `creek --exact` for both the original capture and the retake.
+Both use split particle blending. A standard reference needs a fresh
+capture. Any changed pixel fails the exact retake.
 
 ## Compare rendering choices
 

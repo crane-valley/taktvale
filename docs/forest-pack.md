@@ -28,6 +28,9 @@ cargo run --release --locked --no-default-features --example forest_pack -- chec
 The default cook keeps geometry raw. To reduce the size of a local kit,
 use [mesh compression](mesh-compression.md). You can convert an existing
 pack without the source cache or cook compressed pages directly.
+The optional [client cook](forest-cook.md) converts either layout to a
+binary directory without changing the stored pages. Keep the original
+library for older readers and for packaging.
 
 These commands also work in PowerShell. After Cargo has populated its
 cache use `--frozen` in place of `--locked` for offline builds.
@@ -50,6 +53,10 @@ A failed cook may leave an incomplete file. Only use a pack after
 
 After the full check, [start Fir Creek](fir-creek.md) with the resulting
 file. The player opens a local file and never invokes the packer.
+
+For an optional [procedural surface comparison](procedural-materials.md#fir-creek-comparison),
+use `recook-trail PACK NEW_PACK SEED` or append `--procedural-trail SEED`
+to either source cook command. The default still uses the scanned ground.
 
 ## What the packer builds
 

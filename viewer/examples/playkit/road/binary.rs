@@ -18,10 +18,11 @@ fn survey(dir: &Path, id: &str) -> Result<Value> {
     authored::probe(dir, TOOL, &["book", "survey", GAME, id])
 }
 
-fn launch(resume: bool, id: &str) -> Result<String> {
+fn launch(resume: bool, id: &str, view: &str) -> Result<String> {
     Ok(script(
         resume,
         Some(&format!("--book {GAME} {}", canonical_id(id)?)),
+        &format!("--view {} {}", expedition::VIEW, canonical_id(view)?),
     ))
 }
 
@@ -68,7 +69,23 @@ impl Source {
         };
         let id = identity(&meta)?;
         fs::write(stage.join("trail.json"), scene)?;
+        let view = expedition::cook_view(stage, Path::new("trail.json"), expedition::VIEW)?;
+        let view_id = identity(&view)?;
         let start = invoke(
+            stage,
+            PLAYER,
+            &[
+                "road",
+                "inspect",
+                "--book",
+                GAME,
+                id,
+                "--view",
+                expedition::VIEW,
+                view_id,
+            ],
+        )?;
+        let original = invoke(
             stage,
             PLAYER,
             &[
@@ -81,6 +98,7 @@ impl Source {
                 "trail.json",
             ],
         )?;
+        ensure!(start == original, "Cooked view changes the campaign board");
         let check = survey(stage, id)?;
         let path = authored::route(&check)?;
         ensure!(
@@ -111,11 +129,11 @@ impl Source {
             root.join("viewer/examples/playkit/CAMPAIGN.md"),
             stage.join("README.md"),
         )?;
-        fs::write(stage.join("Start.cmd"), launch(false, id)?)?;
-        fs::write(stage.join("Next journey.txt"), launch(true, id)?)?;
+        fs::write(stage.join("Start.cmd"), launch(false, id, view_id)?)?;
+        fs::write(stage.join("Next journey.txt"), launch(true, id, view_id)?)?;
         Ok(
             json!({"id":start["campaign"],"title":start["title"],"format":meta["format"],
-            "product":GAME,"file_blake3_256":id,"scene":"trail.json","launch":"Start.cmd",
+            "product":GAME,"file_blake3_256":id,"scene":"trail.json","view":view,"launch":"Start.cmd",
             "tools":[PLAYER,TOOL],"rehearsal_route":route,"completed_paths":check["completed_paths"]}),
         )
     }
@@ -125,9 +143,10 @@ pub(crate) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     let manifest: Value = serde_json::from_slice(&fs::read(dir.join("kit.json"))?)?;
     let meta = &manifest["campaign_book"];
     let id = identity(meta)?;
+    let view_id = identity(&meta["view"])?;
     for (name, resume) in [("Start.cmd", false), ("Next journey.txt", true)] {
         ensure!(
-            fs::read_to_string(dir.join(name))? == launch(resume, id)?,
+            fs::read_to_string(dir.join(name))? == launch(resume, id, view_id)?,
             "Unexpected launcher"
         );
     }
@@ -137,7 +156,7 @@ pub(crate) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         report["campaign"] == meta["id"] && meta["rehearsal_route"] == path.join(","),
         "Installed campaign changed"
     );
-    exercise_route(dir, out, Reference::Book(id), &path)
+    exercise_route(dir, out, Reference::Book(id, view_id), &path)
 }
 
 #[cfg(test)]
@@ -161,12 +180,16 @@ mod tests {
         assert!(!input("book", &[&id, &id]));
         assert!(!input("book", &["bad"]));
         for resume in [false, true] {
-            let text = launch(resume, &id).unwrap();
+            let view = "6e".repeat(32);
+            let text = launch(resume, &id, &view).unwrap();
+            assert!(text.contains(&format!("--view scene.tvv {view}")));
+            assert!(!text.contains("trail.json"));
             assert!(text.contains(&format!("road play --book campaign.tvb {id} ")));
             assert_eq!(text.contains("--resume"), resume);
             assert!(!text.contains("changed"));
-            assert!(launch(resume, &format!("{id}&")).is_err());
-            assert!(launch(resume, &id.to_uppercase()).is_err());
+            assert!(launch(resume, &id, &format!("{view}&")).is_err());
+            assert!(launch(resume, &format!("{id}&"), &view).is_err());
+            assert!(launch(resume, &id.to_uppercase(), &view).is_err());
         }
     }
 }

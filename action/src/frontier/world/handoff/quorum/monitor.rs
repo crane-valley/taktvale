@@ -1,6 +1,9 @@
 //! Timing only nominates a proposer. The confirmed prefix and the usual
 //! two durable votes still decide every transfer and every game input.
-use super::{Member, Result, invalid, network::Network, replica::Replica, service::Plan};
+use super::{
+    MAX_SLOTS, Member, Result, digest, invalid, network::Network, replica::Replica, service::Plan,
+    transport::Transport,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -26,14 +29,51 @@ pub(super) struct Pulse {
     missing: bool,
 }
 
+impl Pulse {
+    pub(super) fn valid(&self) -> bool {
+        self.slots <= MAX_SLOTS && digest(&self.head)
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Default)]
+enum Recovery {
+    #[default]
+    Tracking,
+    Paused,
+    Waiting(Instant),
+}
+
+impl Recovery {
+    // Witnesses on the same host may both resume before the owner's
+    // follower has polled. Keep probing, but count no misses during this gap.
+    fn defer(&mut self, now: Instant, owner_live: bool, grace: impl FnOnce() -> Duration) -> bool {
+        let start = match self {
+            Self::Tracking => return false,
+            Self::Paused => now,
+            Self::Waiting(start) => *start,
+        };
+        if !owner_live && now.saturating_duration_since(start) < grace() {
+            *self = Self::Waiting(start);
+            return true;
+        }
+        *self = Self::Tracking;
+        false
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Watch {
+    recovery: Recovery,
     sampled: Option<Instant>,
     head: String,
     reached: [bool; 3],
     matched: Vec<Member>,
     misses: u8,
     pending: bool,
+    seen_slots: usize,
 }
 
 impl Watch {
@@ -51,6 +91,7 @@ impl Watch {
         now: Instant,
         me: Member,
         replica: &Replica,
+        transport: &Transport,
         peers: &[(Member, Option<Pulse>); 2],
     ) -> Option<Plan> {
         let owner = replica.active.owner;
@@ -79,7 +120,10 @@ impl Watch {
                 recovery = Some(*peer);
             }
         }
-        self.misses = if owner_live {
+        let waiting = self
+            .recovery
+            .defer(now, owner_live, || transport.recovery_grace(owner));
+        self.misses = if owner_live || waiting {
             0
         } else if continuous {
             self.misses.saturating_add(1)
@@ -135,13 +179,45 @@ impl Network {
                 .is_some_and(|w| w.missing(&replica.active.head, Instant::now())))
     }
 
+    pub(super) fn confirm_head(&self, head: &str) -> bool {
+        self.me.peers().into_iter().any(|peer| {
+            self.probe(peer)
+                .is_some_and(|pulse| pulse.head == head && !pulse.accepted)
+        })
+    }
+
     pub(super) fn snapshot(&self, replica: &Replica) -> Result<Value> {
         let mut status = replica.status();
+        status["transport"] = json!(self.transport.name());
+        if let Some(trust) = self.transport.trust_status() {
+            status["voter_trust"] = trust;
+        }
+        if self.transport.players() {
+            status["profile"] = json!("players");
+            status["certificates"] = replica.active.certificates.summary();
+            status["grants"] = json!(replica.active.roster.unwrap_or_default());
+        }
         if let Some(watch) = self.observation()? {
             let now = Instant::now();
-            status["monitor"] = if watch.fresh(now) && watch.head == replica.active.head {
+            let observed = watch.fresh(now) && watch.head == replica.active.head;
+            let target = watch.seen_slots.max(replica.len());
+            let state = if status["voter_trust"]["loaded"] == false {
+                "trust_unavailable"
+            } else if target > replica.len() {
+                "catching_up"
+            } else if !observed {
+                "observing"
+            } else if watch.matched.is_empty() {
+                "isolated"
+            } else {
+                "matched"
+            };
+            status["rejoin"] = json!({"state":state, "observed_slots":target,
+                "remaining":target-replica.len()});
+            status["monitor"] = if observed {
                 json!({"matched":watch.matched, "owner_misses":watch.misses,
-                       "suspect":watch.missing(&replica.active.head, now)})
+                       "suspect":watch.missing(&replica.active.head, now),
+                       "recovering":matches!(watch.recovery, Recovery::Waiting(_))})
             } else {
                 Value::Null
             };
@@ -157,8 +233,14 @@ impl Network {
         if sources[1].0 <= slots {
             return Ok(false);
         }
+        if let Some(mut watch) = self.observation()? {
+            // Retain the largest advertised prefix across interrupted
+            // transfers. This is a diagnostic, never a vote.
+            watch.seen_slots = watch.seen_slots.max(sources[1].0);
+            watch.sampled = None;
+        }
         for (length, member) in sources.into_iter().rev() {
-            if length > slots && self.pull(member).is_ok() {
+            if length > slots && self.pull_page(member, Some(length)).is_ok() {
                 return Ok(true);
             }
         }
@@ -167,6 +249,18 @@ impl Network {
     }
 
     fn sample(&self, stop: &Receiver<()>) -> Result<()> {
+        // A local trust outage says nothing about the owner. Carrying
+        // those misses into recovery can trigger an unnecessary claim.
+        if !self.transport.can_probe() {
+            if let Some(mut watch) = self.observation()? {
+                *watch = Watch {
+                    recovery: Recovery::Paused,
+                    seen_slots: watch.seen_slots,
+                    ..Watch::default()
+                };
+            }
+            return Ok(());
+        }
         let peers = self.me.peers().map(|peer| (peer, self.probe(peer)));
         if !matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
             return Ok(());
@@ -182,7 +276,7 @@ impl Network {
             let Some(mut watch) = self.observation()? else {
                 return Ok(());
             };
-            let plan = watch.observe(Instant::now(), self.me, &replica, &peers);
+            let plan = watch.observe(Instant::now(), self.me, &replica, &self.transport, &peers);
             (replica.active.head.clone(), plan)
         };
         if let Some(plan) = plan {

@@ -32,6 +32,90 @@ fn run(args: &[&str]) -> Result<Value> {
 }
 
 #[test]
+fn the_same_binary_view_can_be_pinned_separately_or_embedded() -> Result<()> {
+    let root = Temp::new("views")?;
+    let input = root.put("reeds.json", outline::REEDGLASS)?;
+    let source = root.put("scene.json", VIEW)?;
+    let file = root.path("Reed Glass.tvv");
+    let schema = run(&["scene", "schema"])?;
+    let receipt = run(&["scene", "cook", &source, &file])?;
+    assert_eq!(schema["format"], receipt["format"]);
+    assert_eq!(schema["select"], json!(["--view", "FILE", "ID"]));
+    let id = receipt["file_blake3_256"].as_str().unwrap();
+    let data = fs::read(&file)?;
+    assert_eq!(receipt["format"], "TVVIEW01");
+    assert_eq!(id, identity(&data));
+    assert_eq!(receipt["source_blake3_256"], identity(VIEW));
+    assert_eq!(
+        run(&["scene", "inspect", &file, id])?["scene"],
+        json!(Scene::read(VIEW)?)
+    );
+    assert!(run(&["scene", "cook", &source, &file]).is_err());
+    assert_eq!(fs::read(&file)?, data);
+    let edited = root.path("Editable.json");
+    run(&["scene", "export", &file, id, &edited])?;
+    assert!(run(&["scene", "export", &file, id, &edited]).is_err());
+    assert_eq!(
+        run(&["scene", "cook", &edited, &root.path("Copy.tvv")])?["file_blake3_256"],
+        id
+    );
+    let game_path = root.path("Reeds.tvg");
+    let product = run(&["road", "build", &input, &game_path, "--view", &file, id])?;
+    let game_id = product["game"]["file_blake3_256"].as_str().unwrap();
+    let bytes = fs::read(&game_path)?;
+    let packed = game::open(&bytes, game_id).unwrap();
+    assert_eq!(packed.scene, data);
+    assert_eq!(packed.scene_id, id);
+    assert_eq!(
+        packed.product,
+        book::cook(&outline::compose(outline::REEDGLASS)?).unwrap()
+    );
+    let book = root.put("Trip.tvb", packed.product)?;
+    let book_id = &packed.product_id;
+    let marker = ["--route", "lanterns,weir", "inspect", "waterline"];
+    let frame = |prefix: &[&str]| -> Result<Value> {
+        let mut result = run(&[prefix, &marker].concat())?;
+        result.as_object_mut().unwrap().remove("draft");
+        Ok(result)
+    };
+    let expected = frame(&["--book", &book, book_id, "--scene", &source])?;
+    let direct = frame(&["--book", &book, book_id, "--view", &file, id])?;
+    assert_eq!(direct, expected);
+    assert_eq!(frame(&["--game", &game_path, game_id])?, expected);
+    assert_eq!(
+        run(&[
+            "road", "inspect", "--book", &book, book_id, "--view", &file, id
+        ])?,
+        run(&[
+            "road", "inspect", "--book", &book, book_id, "--scene", &source
+        ])?
+    );
+    let new = root.path("Invalid.tvg");
+    for args in [
+        vec!["--view", &file, "plan"],
+        vec!["--view", &file, book_id, "plan"],
+        vec!["--view", &source, &identity(VIEW), "plan"],
+        vec!["--scene", &file, "plan"],
+        vec!["--scene", &source, "--view", &file, id, "plan"],
+        vec!["--view", &file, id, "--scene", &source, "plan"],
+        vec!["--view", &file, id, "--view", &file, id, "plan"],
+        vec!["road", "build", &input, &new, "--view", &file, book_id],
+        vec!["road", "build", &input, &new, "--scene", &file],
+        vec![
+            "road", "inspect", "--game", &game_path, game_id, "--view", &file, id,
+        ],
+    ] {
+        assert!(run(&args).is_err(), "{args:?}");
+    }
+    assert!(!Path::new(&new).exists());
+    let mut corrupt = data.clone();
+    corrupt[8] |= 128;
+    let invalid_game = game::cook(&packed.book, &corrupt).unwrap();
+    assert!(decode(&invalid_game, &identity(&invalid_game)).is_err());
+    Ok(())
+}
+
+#[test]
 fn portable_game_retains_the_book_and_scene_for_each_native_view() -> Result<()> {
     let root = Temp::new("repeat")?;
     let plan = root.put("reeds.json", outline::REEDGLASS)?;

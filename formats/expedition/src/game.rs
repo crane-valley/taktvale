@@ -8,7 +8,7 @@ use taktvale_action::frontier::campaign::Book;
 
 pub const FORMAT: &str = "TVGAME01";
 pub const MAX_SCENE: usize = 16 * 1024;
-const HEADER: usize = 8 + 4 + 4 + 32 + 32;
+pub(crate) const HEADER: usize = 8 + 4 + 4 + 32 + 32;
 pub const MAX_GAME: usize = HEADER + book::MAX_BOOK + MAX_SCENE;
 const _: () = assert!(MAX_GAME <= u32::MAX as usize);
 
@@ -20,6 +20,21 @@ pub struct Game<'a> {
     pub scene_id: String,
 }
 
+pub(crate) fn header(
+    common: usize,
+    visual: usize,
+    product_id: blake3::Hash,
+    scene_id: blake3::Hash,
+) -> [u8; HEADER] {
+    let mut out = [0; HEADER];
+    out[..8].copy_from_slice(FORMAT.as_bytes());
+    out[8..12].copy_from_slice(&(common as u32).to_le_bytes());
+    out[12..16].copy_from_slice(&(visual as u32).to_le_bytes());
+    out[16..48].copy_from_slice(product_id.as_bytes());
+    out[48..].copy_from_slice(scene_id.as_bytes());
+    out
+}
+
 /// Callers validate the scene against the exact campaign before publication.
 pub fn cook(source: &Book, scene: &[u8]) -> Result<Vec<u8>> {
     if !(1..=MAX_SCENE).contains(&scene.len()) {
@@ -27,11 +42,12 @@ pub fn cook(source: &Book, scene: &[u8]) -> Result<Vec<u8>> {
     }
     let bytes = book::cook(source)?;
     let mut out = Vec::with_capacity(HEADER + bytes.len() + scene.len());
-    out.extend(FORMAT.as_bytes());
-    out.extend((bytes.len() as u32).to_le_bytes());
-    out.extend((scene.len() as u32).to_le_bytes());
-    out.extend(blake3::hash(&bytes).as_bytes());
-    out.extend(blake3::hash(scene).as_bytes());
+    out.extend(header(
+        bytes.len(),
+        scene.len(),
+        blake3::hash(&bytes),
+        blake3::hash(scene),
+    ));
     out.extend(bytes);
     out.extend(scene);
     Ok(out)

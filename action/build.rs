@@ -1,21 +1,50 @@
 use sha2::{Digest, Sha256};
 use std::{env, fs, process::Command};
 
+#[path = "src/hunt/cook.rs"]
+mod cook;
+#[path = "src/schema/generate.rs"]
+mod schema;
+
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(taktvale_suite)");
+    println!("cargo:rustc-check-cfg=cfg(taktvale_observer)");
+    println!("cargo:rustc-cfg=taktvale_suite");
+    cook::main();
+    let frames = schema::generate(include_str!("src/schema/frames.json"))
+        .expect("validate the fixed wire schema");
     let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let source = fs::read("src/hunt/bellback.physics.json").expect("read Bellback physics");
-    let rig = taktvale_compound::Rig::read_json(&source).expect("compile Bellback physics");
-    fs::write(out.join("bellback.tvcp"), rig.cook()).expect("write Bellback physics");
+    fs::write(out.join("frames.rs"), frames).expect("write wire codecs");
     let mut hash = Sha256::new();
     for path in [
         "Cargo.toml",
         "Cargo.lock",
         "build.rs",
         "src/lib.rs",
+        "src/binary.rs",
+        "src/replication.rs",
+        "src/replication/projection.rs",
+        "src/replication/wire.rs",
+        "src/replication/live.rs",
+        "src/schema/generate.rs",
+        "src/schema/frames.json",
+        "src/admission.rs",
+        "src/online.rs",
+        "src/online/identity.rs",
+        "src/online/observe.rs",
+        "src/online/transport.rs",
+        "src/online/link.rs",
+        "src/online/link/lease.rs",
+        "src/bin/taktvale-online.rs",
+        "src/protocol.rs",
+        "src/scenario/project/replay.rs",
+        "src/hunt/cook.rs",
+        "src/project.rs",
         "src/frontier.rs",
         "src/frontier/crew.rs",
         "src/frontier/crew/recording.rs",
         "src/frontier/crew/store.rs",
+        "src/frontier/crew/store/project.rs",
         "src/frontier/crew/host.rs",
         "src/frontier/crew/guest.rs",
         "src/frontier/journal.rs",
@@ -23,12 +52,35 @@ fn main() {
         "src/frontier/world/record.rs",
         "src/frontier/world/handoff.rs",
         "src/frontier/world/handoff/quorum.rs",
+        "src/frontier/world/handoff/quorum/certificates.rs",
+        "src/frontier/world/handoff/quorum/membership.rs",
+        "src/frontier/world/handoff/quorum/membership/ledger.rs",
+        "src/frontier/world/handoff/quorum/membership/network.rs",
+        "src/frontier/world/handoff/quorum/membership/service.rs",
         "src/frontier/world/handoff/quorum/monitor.rs",
         "src/frontier/world/handoff/quorum/network.rs",
         "src/frontier/world/handoff/quorum/replica.rs",
+        "src/frontier/world/handoff/quorum/roster.rs",
         "src/frontier/world/handoff/quorum/route.rs",
         "src/frontier/world/handoff/quorum/route/client.rs",
+        "src/frontier/world/handoff/quorum/route/players.rs",
         "src/frontier/world/handoff/quorum/service.rs",
+        "src/frontier/world/handoff/quorum/transport.rs",
+        "src/frontier/world/handoff/quorum/transport/tls.rs",
+        "src/frontier/world/handoff/quorum/transport/tls/authorization.rs",
+        "src/frontier/world/handoff/quorum/transport/tls/membership.rs",
+        "src/frontier/world/handoff/quorum/transport/identity.rs",
+        "src/frontier/world/handoff/quorum/transport/voters.rs",
+        "src/frontier/world/handoff/quorum/transport/tls/distribution.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/authority.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/authority/client.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/authority/node.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/authority/store.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/freshness.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/mirror.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/replicas.rs",
+        "src/frontier/world/handoff/quorum/transport/voters/distribution/service.rs",
         "src/frontier/world/handoff/store.rs",
         "src/scenario/crossing.rs",
         "src/scenario/frontier.rs",
@@ -62,6 +114,7 @@ fn main() {
         "src/wilds/hike.rs",
         "src/wilds/view.rs",
         "src/wilds/network.rs",
+        "src/wilds/network/socket.rs",
         "src/wilds/network/server.rs",
         "src/wilds/network/client.rs",
         "src/wilds/network/record.rs",
@@ -72,6 +125,11 @@ fn main() {
         "src/scenario/wilds.rs",
         "examples/ridgewater.json",
         "src/camp.rs",
+        "src/scenario/project.rs",
+        "src/scenario/project/store.rs",
+        "src/scenario/project/expedition.rs",
+        "src/scenario/project/settlement.rs",
+        "src/scenario/project/schema.rs",
         "src/scenario/camp.rs",
         "src/scenario/camp/author.rs",
         "src/camp/brief.rs",
@@ -82,6 +140,7 @@ fn main() {
         "src/camp/regions.rs",
         "src/camp/economy.rs",
         "src/camp/store.rs",
+        "src/camp/store/project.rs",
         "src/camp/store/codec.rs",
         "src/camp/store/construction.rs",
         "src/camp/store/freight.rs",
@@ -89,6 +148,7 @@ fn main() {
         "src/camp/store/image.rs",
         "src/camp/store/session.rs",
         "src/camp/store/session/host.rs",
+        "src/camp/store/session/race.rs",
         "src/camp/store/session/client.rs",
         "src/camp/store/session/replica.rs",
         "src/camp/store/session/socket.rs",
@@ -124,6 +184,7 @@ fn main() {
         "../physics/compound/src/world.rs",
         "../physics/compound/src/world/motion.rs",
         "../physics/compound/src/world/ray.rs",
+        "../physics/compound/src/world/walk.rs",
         "src/hunt/transcript.rs",
         "src/scenario/hunt.rs",
         "src/hunt/data.rs",
@@ -132,6 +193,7 @@ fn main() {
         "src/save.rs",
         "src/session.rs",
         "src/space3.rs",
+        "src/space3/units.rs",
         "src/crossing.rs",
         "src/crossing/plan.rs",
         "src/crossing/replay.rs",

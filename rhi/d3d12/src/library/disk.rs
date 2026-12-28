@@ -8,21 +8,21 @@ use std::{
 
 const MAGIC: &[u8; 8] = b"TVPSO001";
 const HEADER: usize = MAGIC.len() + 32 + 32;
-pub(super) const LIMIT: usize = 16 << 20;
+pub(crate) const LIMIT: usize = 16 << 20;
 
-pub(super) struct Entry {
+pub(crate) struct Entry {
     pub path: PathBuf,
     pub key: blake3::Hash,
 }
 
-pub(super) fn local_dir(root: &Path) -> Option<PathBuf> {
+pub(crate) fn local_dir(root: &Path) -> Option<PathBuf> {
     let Component::Prefix(prefix) = root.components().next()? else {
         return None;
     };
     if !root.is_absolute() || !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) {
         return None;
     }
-    Some(root.join("Taktvale").join("PipelineCache").join("FirCreek"))
+    Some(root.join("Taktvale").join("PipelineCache"))
 }
 
 impl Entry {

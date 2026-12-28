@@ -190,7 +190,10 @@ pub struct Upload {
 
 impl Upload {
     pub fn new(options: Options) -> Result<Self> {
-        let platform = Platform::open(options)?;
+        Self::from_platform(Platform::open(options)?)
+    }
+
+    pub(super) fn from_platform(platform: Platform) -> Result<Self> {
         let mut queue = Queue::new(&platform.device)?;
         queue.start()?;
         Ok(Self {
@@ -266,8 +269,9 @@ impl Upload {
             &mut resources.staging,
         )?;
         self.bytes += size;
-        // Bound the staging peak during the initial load. No frame has started.
-        if self.bytes >= 48 << 20 {
+        // Retire complete materials often enough to reuse the common staging
+        // sizes. A single material can exceed this submission threshold.
+        if self.bytes >= 16 << 20 {
             self.flush()?;
             self.inner.queue.start()?;
         }
@@ -326,15 +330,16 @@ impl Upload {
             ambient,
         )?;
         self.flush()?;
-        let staging = std::mem::take(&mut self.inner.resources.staging).stats;
         let platform = self.inner.platform.clone();
         let device = &platform.device;
-        let queue = Queue::new(device)?;
         let variant = self.variant(lean, window.is_some());
+        let (queue, assets, staging) = {
+            let (queue, upload) = self.inner.into_render_queue()?;
+            (queue, upload.assets, upload.staging.stats)
+        };
         let surface = window
             .map(|w| Surface::new(&platform, &queue, w, size))
             .transpose()?;
-        let assets = std::mem::take(&mut self.inner.resources.assets);
         let start = Instant::now();
         let Ready {
             programs,
@@ -355,6 +360,7 @@ impl Upload {
         let targets = Targets::new(device, size, lean, surface.is_none(), self.temporal)?;
         let tables = Tables::new(device, &assets, &slots, &targets)?;
         let resources = State {
+            material_flags: assets.upload_flags(device)?,
             assets,
             programs,
             accumulate,
@@ -393,6 +399,7 @@ impl Upload {
 
 struct State {
     assets: Assets,
+    material_flags: ID3D12Resource,
     programs: Vec<Pipeline>,
     accumulate: Option<Pipeline>,
     history: history::History,
@@ -436,6 +443,12 @@ impl Creek {
             "pipeline_cache":s.pipeline_cache.info(),
             "pipeline_build_us":s.pipeline_build_us,
             "pipeline_join_us":s.pipeline_join_us,
+            "material_placement":{
+                "heaps":s.assets.placement.heaps,
+                "textures":s.assets.placement.textures,
+                "heap_bytes":s.assets.placement.bytes,
+                "committed":s.staging.copies - s.assets.placement.textures,
+            },
             "material_staging":{
                 "copies":s.staging.copies,
                 "reused":s.staging.reused,

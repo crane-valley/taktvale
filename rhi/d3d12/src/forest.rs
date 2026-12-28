@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use batch::pipelines;
 pub use batch::startup_parallelism;
 use pipeline::{Pass, TileFilter};
+pub use preparation::DeviceStart;
 pub use scene::{
     Creek, DrawStats, Frame, Image, Material, MeasuredFrame, MeshDraw, PageWork, RenderOptions,
     Submission, Upload,

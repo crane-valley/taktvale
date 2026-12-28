@@ -178,6 +178,14 @@ impl Scene {
         Ok(scene)
     }
     pub fn validate(&self) -> Result<()> {
+        self.validate_values()?;
+        ensure!(
+            self.text()?.len() <= 65536,
+            "Formatted scene exceeds 64 KiB"
+        );
+        Ok(())
+    }
+    pub(super) fn validate_values(&self) -> Result<()> {
         let world = |a: [f32; 2], r: f32| a.iter().all(|v| v.abs() <= r);
         let aim = |a: [f32; 3]| a.iter().all(|v| v.abs() <= 64.);
         ensure!(self.version == 1, "Expected Fir Creek scene version 1");
@@ -266,10 +274,6 @@ impl Scene {
                 .lens(1.)
                 .with_context(|| format!("Invalid walk at tick {tick}"))?;
         }
-        ensure!(
-            self.text()?.len() <= 65536,
-            "Formatted scene exceeds 64 KiB"
-        );
         Ok(())
     }
     pub fn changes(&self, next: &Self) -> Result<Vec<Value>> {

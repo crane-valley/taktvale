@@ -1,4 +1,8 @@
 //! Single-call stdio client for local agent trials. Run beside a trusted action binary.
+#[path = "trial_client/paging.rs"]
+mod paging;
+
+use paging::{MAX_FRAME, Result, read};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -6,42 +10,17 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = env::args().skip(1);
-    let name = args.next().ok_or("Expected tools/list or a tool name")?;
-    let server = env::current_exe()?.with_file_name(format!("taktvale{}", env::consts::EXE_SUFFIX));
-    let params = if name == "tools/list" {
-        json!({})
-    } else {
-        let mut bytes = Vec::new();
-        io::stdin().take(1_048_577).read_to_end(&mut bytes)?;
-        if bytes.len() > 1_048_576 {
-            return Err("Argument document too large".into());
-        }
-        let arguments: Value = serde_json::from_slice(&bytes)?;
-        json!({"name":name,"arguments":arguments})
-    };
-    let mut child = Command::new(server)
-        .arg("mcp")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let mut input = child.stdin.take().unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let read = |reader: &mut BufReader<_>, id: u32| -> Result<Value, Box<dyn std::error::Error>> {
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
-        let mut reply: Value = serde_json::from_str(&line)?;
-        if reply["jsonrpc"] != "2.0" || reply["id"] != id || !reply["result"].is_object() {
-            return Err(format!("Unexpected response: {reply}").into());
-        }
-        Ok(reply["result"].take())
-    };
+fn session(
+    name: &str,
+    arguments: Value,
+    mut input: impl Write,
+    mut reader: impl BufRead,
+) -> Result<Value> {
     let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"trial-client","version":"1"}
     }});
     writeln!(input, "{init}")?;
+    input.flush()?;
     if read(&mut reader, 1)?["protocolVersion"] != "2025-11-25" {
         return Err("Unexpected protocol".into());
     }
@@ -50,29 +29,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         json!({"jsonrpc":"2.0","method":"notifications/initialized"})
     )?;
-    let method = if name == "tools/list" {
-        "tools/list"
-    } else {
-        "tools/call"
+    let mut id = 1;
+    let mut request = |method: &str, params: Value| -> Result<Value> {
+        id += 1;
+        let frame = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string();
+        if frame.len() >= MAX_FRAME {
+            return Err("Request exceeds the server frame limit".into());
+        }
+        writeln!(input, "{frame}")?;
+        input.flush()?;
+        read(&mut reader, id)
     };
-    writeln!(
-        input,
-        "{}",
-        json!({"jsonrpc":"2.0","id":2,"method":method,"params":params})
-    )?;
-    drop(input);
-    let response = read(&mut reader, 2)?;
+    if name == "tools/list" {
+        return paging::discover(|params| request("tools/list", params));
+    }
+    let mut call = |tool: &str, arguments: Value| -> Result<Value> {
+        let mut result = request("tools/call", json!({"name":tool,"arguments":arguments}))?;
+        let data = result["structuredContent"].take();
+        if data["api"] != 1 || result["isError"] != (data["status"] != "ok") {
+            return Err("Inconsistent tool result".into());
+        }
+        Ok(data)
+    };
+    paging::assemble(call(name, arguments)?, |args| call("taktvale_page", args))
+}
+
+fn main() -> Result<()> {
+    let mut args = env::args().skip(1);
+    let name = args.next().ok_or("Expected tools/list or a tool name")?;
+    let server = env::current_exe()?.with_file_name(format!("taktvale{}", env::consts::EXE_SUFFIX));
+    let arguments = if name == "tools/list" {
+        Value::Null
+    } else {
+        let mut bytes = Vec::new();
+        io::stdin()
+            .take(MAX_FRAME as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_FRAME {
+            return Err("Argument document too large".into());
+        }
+        paging::decode(&bytes)?
+    };
+    let mut child = Command::new(server)
+        .arg("mcp")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let result = session(
+        &name,
+        arguments,
+        child.stdin.take().unwrap(),
+        BufReader::new(child.stdout.take().unwrap()),
+    );
     if !child.wait()?.success() {
         return Err("Server failed".into());
     }
-    let data = if method == "tools/list" {
-        &response
-    } else {
-        &response["structuredContent"]
-    };
-    if !data.is_object() || data.get("page").is_some() {
-        return Err("Expected one complete result".into());
-    }
-    println!("{data}");
+    println!("{}", result?);
     Ok(())
 }

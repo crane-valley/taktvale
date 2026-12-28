@@ -283,23 +283,21 @@ fn creek_retake_source(args: &[String]) -> Option<&String> {
     let [op, flags @ .., command, _, source, _] = args else {
         return None;
     };
-    let (pairs, rest) = flags.as_chunks::<2>();
-    (op == "creek"
-        && command == "retake"
-        && rest.is_empty()
-        && pairs.iter().all(|pair| {
-            matches!(
-                pair[0].as_str(),
-                "--scene"
-                    | "--backend"
-                    | "--validation"
-                    | "--dxc"
-                    | "--temporal"
-                    | "--draws"
-                    | "--particle-blend"
-            )
-        }))
-    .then_some(source)
+    if op != "creek" || command != "retake" {
+        return None;
+    }
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        match flag.as_str() {
+            "--exact" => continue,
+            "--scene" | "--backend" | "--validation" | "--dxc" | "--temporal" | "--draws"
+            | "--particle-blend" => {
+                flags.next()?;
+            }
+            _ => return None,
+        }
+    }
+    Some(source)
 }
 
 pub fn configure(args: &[String]) -> Result<&[String]> {
@@ -388,6 +386,9 @@ mod tests {
             "--temporal off",
             "--draws direct",
             "--particle-blend standard",
+            "--exact",
+            "--backend native --exact --temporal wind",
+            "--exact --scene other.json --particle-blend split",
             "--particle-blend split --draws indirect --temporal wind",
             "--draws indirect --backend native --temporal wind",
             "--backend native --validation debug --scene other.json --temporal wind",
@@ -397,6 +398,7 @@ mod tests {
             assert_eq!(source(&cmd).as_deref(), Some("saved"));
         }
         assert_eq!(source("creek --scene retake pack saved new"), None);
+        assert_eq!(source("creek --exact --scene retake pack saved new"), None);
         assert_eq!(source("creek shot retake pack saved new"), None);
         assert_eq!(source("creek --backend native shot pack saved new"), None);
         assert_eq!(

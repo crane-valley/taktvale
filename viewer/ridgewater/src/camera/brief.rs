@@ -1,7 +1,7 @@
 //! Match one field assignment against confirmed observations.
 use super::*;
 use std::collections::BTreeMap;
-use taktvale_action::wilds::{MAX_STEPS, Motion};
+use taktvale_observer::wilds::{MAX_STEPS, Motion};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

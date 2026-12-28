@@ -1,11 +1,11 @@
-//! A single shared simulation product and a separate editable camera preset.
+//! The player verifies the trip and the view independently.
 use super::*;
 use std::ffi::OsStr;
 
 const PLAYER: &str = "taktvale-bellback";
 pub(super) const TOOL: &str = "taktvale-expedition";
 const GAME: &str = "journey.tvx";
-const VIEW: &str = "scene.json";
+pub(super) const VIEW: &str = "scene.tvv";
 
 #[derive(Debug, Eq, PartialEq)]
 enum Kind {
@@ -37,8 +37,19 @@ pub(super) fn invoke(dir: &Path, exe: &str, args: &[&str]) -> Result<Value> {
     Ok(serde_json::from_slice(&run(&mut command)?)?)
 }
 
-fn player(dir: &Path, id: &str, args: &[&str]) -> Result<Value> {
-    let mut prefix = vec!["--cooked", GAME, id, "--scene", VIEW];
+pub(super) fn cook_view(dir: &Path, source: &Path, file: &str) -> Result<Value> {
+    let path = source.to_str().context("Expected a UTF-8 scene path")?;
+    let mut view = invoke(dir, PLAYER, &["scene", "cook", path, file])?;
+    ensure!(view["format"] == "TVVIEW01", "Unexpected scene product");
+    let id = identity(&view)?;
+    let report = invoke(dir, PLAYER, &["scene", "inspect", file, id])?;
+    ensure!(identity(&report)? == id, "Unexpected cooked view identity");
+    view["file"] = json!(file);
+    Ok(view)
+}
+
+fn player(dir: &Path, id: &str, view_id: &str, args: &[&str]) -> Result<Value> {
+    let mut prefix = vec!["--cooked", GAME, id, "--view", VIEW, view_id];
     prefix.extend_from_slice(args);
     invoke(dir, PLAYER, &prefix)
 }
@@ -63,6 +74,7 @@ pub(super) fn canonical_id(id: &str) -> Result<&str> {
 
 fn launcher(data: &Value, play: bool) -> Result<String> {
     let id = identity(data)?;
+    let view = identity(&data["view"])?;
     let prepare = if play {
         concat!(
             "set \"RANDOM=\"\r\n",
@@ -78,10 +90,10 @@ fn launcher(data: &Value, play: bool) -> Result<String> {
         concat!(
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d \"%~dp0\" || exit /b 1\r\n",
             "{}",
-            ".\\taktvale-bellback.exe --cooked journey.tvx {} --scene scene.json {} >nul\r\n",
+            ".\\taktvale-bellback.exe --cooked journey.tvx {} --view scene.tvv {} {} >nul\r\n",
             "if errorlevel 1 (pause & exit /b 1)\r\n",
         ),
-        prepare, id, mode
+        prepare, id, view, mode
     ))
 }
 
@@ -153,10 +165,12 @@ impl Source {
 
     pub fn install(&self, root: &Path, stage: &Path) -> Result<Value> {
         let view = payload::scene(&self.scene)?;
-        let result = self.prepare(stage)?;
+        let mut result = self.prepare(stage)?;
+        fs::write(stage.join("scene.json"), view)?;
+        result["view"] = cook_view(stage, Path::new("scene.json"), VIEW)?;
         let id = identity(&result)?;
-        fs::write(stage.join(VIEW), view)?;
-        agree(&result, &player(stage, id, &["plan"])?)?;
+        let view_id = identity(&result["view"])?;
+        agree(&result, &player(stage, id, view_id, &["plan"])?)?;
         fs::copy(
             root.join("viewer/examples/playkit/EXPEDITION.md"),
             stage.join("README.md"),
@@ -164,7 +178,7 @@ impl Source {
         fs::write(stage.join("Start.cmd"), launcher(&result, false)?)?;
         fs::write(stage.join("Play.cmd"), launcher(&result, true)?)?;
         Ok(json!({
-            "product":GAME,"scene":VIEW,"file_blake3_256":id,"ticks":result["tick"],
+            "product":GAME,"scene":"scene.json","view":result["view"],"file_blake3_256":id,"ticks":result["tick"],
             "mission":result["mission"],"state":result["state"],"trace":result["trace"],
             "watch":"Start.cmd","play":"Play.cmd","tools":[PLAYER,TOOL]
         }))
@@ -182,7 +196,8 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         );
     }
     let run = invoke(dir, TOOL, &["run", GAME, id])?;
-    let plan = player(dir, id, &["plan"])?;
+    let view_id = identity(&meta["view"])?;
+    let plan = player(dir, id, view_id, &["plan"])?;
     agree(&run, &plan)?;
     ensure!(
         run["tick"] == meta["ticks"]
@@ -193,12 +208,16 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     );
     let end = run["tick"].to_string();
     for t in ["0", end.as_str()] {
-        player(dir, id, &["inspect", t])?;
+        player(dir, id, view_id, &["inspect", t])?;
     }
     let save = out.join("Exported save.json");
     let saved = save.to_str().context("Expected a UTF-8 save path")?;
     invoke(dir, TOOL, &["export", GAME, id, saved])?;
-    let legacy = invoke(dir, PLAYER, &["--save", saved, "--scene", VIEW, "plan"])?;
+    let legacy = invoke(
+        dir,
+        PLAYER,
+        &["--save", saved, "--scene", "scene.json", "plan"],
+    )?;
     ensure!(legacy == plan, "Exported save changes the playback plan");
     let copy = out.join("Recooked.tvx");
     let fresh = copy.to_str().context("Expected a UTF-8 product path")?;
@@ -281,11 +300,14 @@ mod tests {
     #[test]
     fn launchers_accept_only_a_canonical_id() {
         let id = "0123456789abcdef".repeat(4);
-        let data = json!({"file_blake3_256":id,"title":"SHOULD_NOT_APPEAR"});
+        let view = "b0".repeat(32);
+        let data = json!({"file_blake3_256":id,"view":{"file_blake3_256":view},"title":"SHOULD_NOT_APPEAR"});
         for play in [false, true] {
             let text = launcher(&data, play).unwrap();
             assert!(!text.contains("SHOULD_NOT_APPEAR"));
             assert_eq!(text.matches(&id).count(), 1);
+            assert!(text.contains(&format!("--view scene.tvv {view} ")));
+            assert!(!text.contains("scene.json"));
             assert!(text.contains("DisableDelayedExpansion"));
             assert_eq!(text.contains("play \"%out%\""), play);
             assert_eq!(text.contains("watch"), !play);
@@ -297,7 +319,10 @@ mod tests {
             id.to_uppercase(),
             format!("{}&", "0".repeat(63)),
         ] {
-            assert!(launcher(&json!({"file_blake3_256":bad}), false).is_err());
+            for (trip, view) in [(&bad, &view), (&id, &bad)] {
+                let data = json!({"file_blake3_256":trip,"view":{"file_blake3_256":view}});
+                assert!(launcher(&data, false).is_err());
+            }
         }
     }
 

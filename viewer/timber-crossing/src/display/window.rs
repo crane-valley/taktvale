@@ -1,4 +1,4 @@
-use super::{finish, lighting, options, world};
+use super::{finish, lighting};
 use crate::{
     Launch, Mode,
     controls::{Clock, Input},
@@ -24,7 +24,7 @@ use std::{
 use taktvale_action::crossing::Action;
 use taktvale_d3d12::{
     Presentation,
-    stage::{Frame, Stage},
+    stage::{DeviceRequest, Frame, Stage},
 };
 use winit::{
     application::ApplicationHandler,
@@ -63,6 +63,7 @@ struct App<'a> {
     land: Mesh,
     scene: Scene,
     view: Option<View>,
+    opening: Option<DeviceRequest>,
     pacer: Pacer,
     active: bool,
     paused: bool,
@@ -133,13 +134,13 @@ impl App<'_> {
             self.scene.size = [actual.width, actual.height];
         }
         self.active = self.smoke() || window.has_focus();
-        let stage = super::dress(Stage::window_sampled(
-            window.clone(),
-            self.scene.size,
-            world(&self.land, &self.scene),
-            options(self.config),
-            super::sampling(&self.scene),
-        )?)?;
+        let (stage, _) = super::open(
+            self.config,
+            &self.scene,
+            &self.land,
+            Some(window.clone()),
+            self.opening.take(),
+        )?;
         self.view = Some(View { window, stage });
         if let Some(online) = &mut self.online
             && let Some(signal) = online.signal.take()
@@ -573,6 +574,7 @@ fn create<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> App<'a> {
         land,
         scene: config.scene,
         view: None,
+        opening: None,
         pacer: Pacer::default(),
         active: true,
         paused: true,
@@ -658,8 +660,14 @@ fn final_report(app: &mut App<'_>) -> Result<Value> {
     Ok(result)
 }
 
-pub(super) fn play<'a>(config: &'a Launch, game: Session<'a>, land: Mesh) -> Result<Value> {
+pub(super) fn play<'a>(
+    config: &'a Launch,
+    game: Session<'a>,
+    land: Mesh,
+    device: Option<DeviceRequest>,
+) -> Result<Value> {
     let mut app = create(config, game, land);
+    app.opening = device;
     let mut completed = None;
     let status = drive(config, &mut app, &mut completed);
     let Some(Outcome {

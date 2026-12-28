@@ -1,15 +1,13 @@
 //! Integer, axis-swept upright capsules against static boxes.
 use serde::{Deserialize, Serialize};
 
-pub const METRE: i64 = 4096;
-pub const REGION: i64 = 64 * METRE;
-pub const RADIUS: i64 = 1536;
-pub const HEIGHT: i64 = 7168;
+mod units;
+pub use units::*;
+
 pub const STEP: i64 = 1280;
 pub const MAX_GROUNDED_TRAVEL: i64 = 384;
 pub const MAX_BOXES: usize = 128;
 pub const LIMIT: i64 = REGION * (1_i64 << 31);
-pub type Point = [i64; 3];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Position {
@@ -202,14 +200,6 @@ pub enum GroundedError {
     Geometry(Error),
     UnsupportedStart,
     UnsupportedEnd,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Solid {
-    pub id: u32,
-    pub min: Point,
-    pub max: Point,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -513,5 +503,5 @@ impl Sweep<'_> {
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, taktvale_suite))]
 mod grounded_tests;

@@ -1,6 +1,7 @@
 //! Native stage for a resident world, moving actors and a pixel-space overlay.
-//! All geometry is unindexed. Each vertex has 10 little-endian f32 values:
-//! position, normal, linear RGB and material (opacity for overlays).
+//! Triangle lists use 10 little-endian floats per vertex. Ordinary geometry has
+//! position, normal, linear RGB and material (opacity for overlays). [Textured]
+//! draws use the last four floats for UV and two zeros.
 use crate::{
     IN_FLIGHT, Options, Presentation,
     objects::{self, Heap, Texture},
@@ -13,12 +14,18 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use raw_window_handle::HasWindowHandle;
 use serde_json::Value;
-use std::mem::ManuallyDrop;
+use std::{
+    mem::ManuallyDrop,
+    time::{Duration, Instant},
+};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 
 mod lamp;
+#[cfg(test)]
+mod lifetime;
 mod pipeline;
 mod rig;
+pub use crate::platform::DeviceCalls;
 pub use rig::Pose;
 mod settlement;
 pub use settlement::{PointLight, SettlementView, WindField};
@@ -27,7 +34,9 @@ use sampling::Multisample;
 pub use sampling::Sampling;
 #[cfg(test)]
 mod tests;
+mod textured;
 mod upload;
+pub use textured::{BaseColor, Textured};
 
 use lamp::Lamp;
 use pipeline::Pipeline;
@@ -194,6 +203,18 @@ impl From<Sampling> for Settings {
     }
 }
 
+/// Material tags that the caller can rule out for the entire stage, including
+/// replacement meshes, actors and rig parts. Use `All` for open-ended content.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Materials {
+    #[default]
+    All,
+    /// The background clear is visible wherever geometry ends. No sky triangle (20).
+    NoSky,
+    /// No meadow (40) or flowing trail water (41). Ordinary water (2) is available.
+    NoTrail,
+}
+
 pub struct World<'a> {
     pub vertices: &'a [u8],
     pub shadow: u32,
@@ -340,20 +361,209 @@ fn landscape_limit(shading: Shading) -> usize {
     }
 }
 
+type Resident = (ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW);
+
+fn record_mesh(device: &ID3D12Device, slot: &mut Slot, bytes: &[u8]) -> Result<Resident> {
+    Ok(mesh_view(
+        objects::mesh_buffer(device, slot, bytes)?,
+        bytes.len(),
+    ))
+}
+
+fn mesh_view(buffer: ID3D12Resource, bytes: usize) -> Resident {
+    let view = D3D12_VERTEX_BUFFER_VIEW {
+        BufferLocation: objects::address(&buffer),
+        SizeInBytes: bytes as u32,
+        StrideInBytes: STRIDE,
+    };
+    (buffer, view)
+}
+
 struct Resources {
     pipeline: Pipeline,
     shading: Shading,
     contacts: Option<[u8; 256]>,
     targets: Targets,
     output: Output,
-    resident: [Option<(ID3D12Resource, D3D12_VERTEX_BUFFER_VIEW)>; 3],
+    resident: [Option<Resident>; 3],
     uploads: [Upload; IN_FLIGHT],
     rig: Option<rig::Rig>,
+    images: Option<textured::Images>,
     posed: [bool; IN_FLIGHT],
     size: [u32; 2],
     background: [f32; 3],
     timings: Option<Timings>,
     usable: bool,
+}
+
+/// Wall times for the first direct queue. The owner waits for a worker or
+/// spends the whole call on its own thread.
+#[derive(Debug)]
+pub struct QueueTiming {
+    pub worker: bool,
+    pub create: Duration,
+    pub wait: Duration,
+}
+
+type PendingQueue = crate::startup::Worker<(ID3D12CommandQueue, Duration)>;
+
+fn create_direct(device: &ID3D12Device) -> Result<(ID3D12CommandQueue, Duration)> {
+    let start = Instant::now();
+    let raw = Queue::create_direct(device)?;
+    Ok((raw, start.elapsed()))
+}
+
+fn prepare_direct(
+    device: &ID3D12Device,
+    pending: Option<PendingQueue>,
+) -> Result<(Queue, QueueTiming)> {
+    let (raw, timing) = if let Some(worker) = pending {
+        let start = Instant::now();
+        let (raw, create) = worker.join()?;
+        (
+            raw,
+            QueueTiming {
+                worker: true,
+                create,
+                wait: start.elapsed(),
+            },
+        )
+    } else {
+        let (raw, create) = create_direct(device)?;
+        (
+            raw,
+            QueueTiming {
+                worker: false,
+                create,
+                wait: create,
+            },
+        )
+    };
+    Ok((Queue::attach(device, raw)?, timing))
+}
+
+struct Opened {
+    direct: Option<PendingQueue>,
+    hardware: bool,
+    platform: Platform,
+    started: Instant,
+    elapsed: Duration,
+    calls: DeviceCalls,
+}
+
+impl Opened {
+    fn open(options: Options) -> Result<Self> {
+        let started = Instant::now();
+        let (platform, calls) =
+            Platform::open_matching(options, crate::capabilities::require_stage_shaders)?;
+        Ok(Self {
+            platform,
+            started,
+            elapsed: started.elapsed(),
+            direct: None,
+            hardware: options.adapter == crate::Adapter::Hardware,
+            calls,
+        })
+    }
+}
+
+/// One speculative hardware open with validation off. Dropping the ticket
+/// joins it. The worker never creates a queue or a window.
+pub struct DeviceStart(crate::startup::Worker<Opened>);
+
+fn queue_worker(budget: usize) -> bool {
+    // The owner can already have a scene compiler and a landscape copy in flight.
+    budget >= 4
+}
+
+impl DeviceStart {
+    pub fn begin() -> Option<Self> {
+        if crate::startup_parallelism() < 2 {
+            return None;
+        }
+        crate::startup::Worker::start("stage-device", |_| Opened::open(Options::default()))
+            .map(Self)
+    }
+
+    /// Finish before creating the window. Propagate failure without restarting selection.
+    pub fn finish(self) -> Result<DeviceRequest> {
+        let wait = Instant::now();
+        let opened = self.0.join()?;
+        Ok(DeviceRequest(Source::Ready(opened, wait.elapsed())))
+    }
+}
+
+enum Source {
+    Select(Options),
+    Ready(Opened, Duration),
+}
+
+/// Consume a completed device once or open it during stage construction.
+pub struct DeviceRequest(Source);
+
+impl From<Options> for DeviceRequest {
+    fn from(options: Options) -> Self {
+        Self(Source::Select(options))
+    }
+}
+
+impl DeviceRequest {
+    /// Start creating the direct queue only after the caller has accepted the
+    /// scene. Keep DXGI, fence events and command recording on the owner.
+    pub fn start_window_queue(&mut self) {
+        if let Source::Ready(opened, _) = &mut self.0
+            && opened.direct.is_none()
+            && queue_worker(crate::startup::limit())
+        {
+            let device = opened.platform.device.clone();
+            opened.direct =
+                crate::startup::Worker::start("stage-queue", move |_| create_direct(&device));
+        }
+    }
+
+    fn open(self) -> Result<(Opened, bool, Duration)> {
+        Ok(match self.0 {
+            Source::Ready(opened, wait) => (opened, true, wait),
+            Source::Select(options) => {
+                let opened = Opened::open(options)?;
+                let elapsed = opened.elapsed;
+                (opened, false, elapsed)
+            }
+        })
+    }
+
+    /// Hold one device across independent offscreen jobs. Each stage still
+    /// selects its adapter. D3D12 can return the live singleton for the same
+    /// adapter without retaining any stage, queue or scene between jobs.
+    pub fn with_captures<T>(self, capture: impl FnOnce(DeviceCalls) -> Result<T>) -> Result<T> {
+        let (held, _, _) = self.open()?;
+        let result = capture(held.calls)?;
+        held.platform.healthy()?;
+        Ok(result)
+    }
+}
+
+/// CPU wall times. An early platform open can begin before stage construction.
+pub struct Preparation {
+    pub early_device: bool,
+    pub platform_started: Instant,
+    pub platform_wait: Duration,
+    pub platform: Duration,
+    pub calls: DeviceCalls,
+    pub pipelines: Duration,
+    /// Main scene graphics PSO construction alone, on either thread.
+    pub scene_pipeline: Duration,
+    /// From pipeline setup start to the caller's resource preparation.
+    /// Includes the scene PSO when using the serial path.
+    pub pipeline_owner: Duration,
+    pub pipeline_threads: usize,
+    pub direct_queue: QueueTiming,
+    /// Whether a scoped worker wrote the initial landscape upload.
+    pub landscape_worker: bool,
+    /// Owner join for a worker, or all pipeline work on the serial path.
+    pub pipeline_wait: Duration,
+    /// Caller-side queue wait, setup, output, targets and initial mesh recording.
+    pub resources: Duration,
 }
 
 pub struct Stage(Lifetime<Resources>);
@@ -375,13 +585,15 @@ impl Stage {
         options: Options,
         settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Self::open(
+        Ok(Self::prepare(
             Some(Box::new(window)),
             size,
             scene,
             options,
             settings.into(),
-        )
+            true,
+        )?
+        .0)
     }
 
     pub fn offscreen(size: [u32; 2], scene: World<'_>, options: Options) -> Result<Self> {
@@ -394,16 +606,54 @@ impl Stage {
         options: Options,
         settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Self::open(None, size, scene, options, settings.into())
+        Ok(Self::prepare(None, size, scene, options, settings.into(), true)?.0)
     }
 
-    fn open(
+    /// Open the same stage with an optional display and return startup counters.
+    /// Hardware with validation off may prepare pipelines and a large landscape on workers.
+    pub fn prepare(
         window: Option<Box<dyn HasWindowHandle>>,
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
         settings: Settings,
-    ) -> Result<Self> {
+        allow_worker: bool,
+    ) -> Result<(Self, Preparation)> {
+        Self::prepare_with_device(window, size, scene, options.into(), settings, allow_worker)
+    }
+
+    /// Consume a one-shot request, including any pending queue for the first window.
+    /// `allow_worker` controls additional workers started within this call.
+    pub fn prepare_with_device(
+        window: Option<Box<dyn HasWindowHandle>>,
+        size: [u32; 2],
+        scene: World<'_>,
+        request: DeviceRequest,
+        settings: Settings,
+        allow_worker: bool,
+    ) -> Result<(Self, Preparation)> {
+        Self::prepare_with_materials(
+            window,
+            size,
+            scene,
+            request,
+            settings,
+            Materials::All,
+            allow_worker,
+        )
+    }
+
+    /// Select a smaller scene shader when the declared material set allows it.
+    /// Keep the same declaration when replacing terrain or attaching a rig.
+    pub fn prepare_with_materials(
+        window: Option<Box<dyn HasWindowHandle>>,
+        size: [u32; 2],
+        scene: World<'_>,
+        request: DeviceRequest,
+        settings: Settings,
+        materials: Materials,
+        allow_worker: bool,
+    ) -> Result<(Self, Preparation)> {
         let Settings { sampling, shading } = settings;
         let World {
             vertices: world,
@@ -429,40 +679,117 @@ impl Stage {
             matches!(lamp_shadow, 0 | 128 | 256 | 512),
             "Expected 0, 128, 256 or 512 for the lamp shadow"
         );
-        let platform = Platform::open(options)?;
+        let (opening, early_device, platform_wait) = request.open()?;
+        let Opened {
+            direct,
+            hardware,
+            platform,
+            started,
+            elapsed,
+            calls,
+        } = opening;
         let device = &platform.device;
         sampling.check(device)?;
-        let queue = Queue::new(device)?;
-        let (output, format) = if let Some(window) = window {
-            (
-                Output::Display(Surface::new(&platform, &queue, window, size)?),
-                OUTPUT,
-            )
+        let format = if window.is_some() { OUTPUT } else { PHOTO };
+        let budget = if allow_worker && hardware && platform.validation == crate::Validation::Off {
+            crate::startup::limit()
         } else {
-            (
-                Output::Capture(Photo::new(device, size, background)?),
-                PHOTO,
-            )
+            1
+        };
+        let program = pipeline::Program::new(settings, lamp_shadow != 0, materials);
+        let cache = if hardware {
+            crate::library::Cache::open(&platform, program.recipe(format))
+        } else {
+            crate::library::Cache::bypass("disabled")
+        };
+        let prepare_resources = || -> Result<_> {
+            let start = Instant::now();
+            let setup = || -> Result<_> {
+                let (queue, direct_queue) = prepare_direct(device, direct)?;
+                let output = if let Some(window) = window {
+                    Output::Display(Surface::new(&platform, &queue, window, size)?)
+                } else {
+                    Output::Capture(Photo::new(device, size, background)?)
+                };
+                let targets = Targets::new(
+                    device,
+                    size,
+                    shadow,
+                    lamp_shadow,
+                    sampling,
+                    background,
+                    shading == Shading::Settlement,
+                )?;
+                Ok((queue, output, targets, direct_queue))
+            };
+            let parallel = upload::use_worker(world.len(), budget);
+            let ((mut queue, output, targets, direct_queue), prepared) =
+                upload::with_landscape(device, world, parallel, setup)?;
+            let landscape_worker = prepared.is_some();
+            let mut resident = [None, None, None];
+            if !world.is_empty() {
+                let slot = queue.start()?;
+                let mut sources = prepared.into_iter().flatten();
+                for (layer, page) in [Layer::Landscape, Layer::Detail]
+                    .into_iter()
+                    .zip(world.chunks(PAGE))
+                {
+                    let mesh = match sources.next() {
+                        Some(source) => mesh_view(source.record(device, slot)?, page.len()),
+                        None => record_mesh(device, slot, page)?,
+                    };
+                    resident[layer as usize] = Some(mesh);
+                }
+            }
+            Ok((
+                queue,
+                output,
+                targets,
+                resident,
+                landscape_worker,
+                direct_queue,
+                start.elapsed(),
+            ))
+        };
+        let (
+            pipeline,
+            (queue, output, targets, resident, landscape_worker, direct_queue, resource_time),
+            timing,
+        ) = Pipeline::with_resources(
+            device,
+            format,
+            program,
+            budget > 1,
+            cache,
+            prepare_resources,
+        )?;
+        let preparation = Preparation {
+            early_device,
+            platform_started: started,
+            platform_wait,
+            platform: elapsed,
+            calls,
+            pipelines: timing.pipelines,
+            scene_pipeline: timing.scene,
+            pipeline_owner: timing.owner,
+            pipeline_threads: timing.threads,
+            direct_queue,
+            landscape_worker,
+            pipeline_wait: timing.wait,
+            resources: resource_time,
         };
         let resources = Resources {
             shading,
             contacts: matches!(shading, Shading::Valley { .. } | Shading::Settlement)
                 .then_some([0; 256]),
-            pipeline: Pipeline::new(device, format, sampling, lamp_shadow != 0, shading)?,
-            targets: Targets::new(
-                device,
-                size,
-                shadow,
-                lamp_shadow,
-                sampling,
-                background,
-                shading == Shading::Settlement,
-            )?,
+            pipeline,
+            targets,
             output,
             background,
-            resident: [None, None, None],
+            resident,
             uploads: std::array::from_fn(|_| Upload::default()),
             rig: None,
+            images: None,
             posed: [false; IN_FLIGHT],
             size,
             timings: None,
@@ -474,14 +801,10 @@ impl Stage {
             resources: ManuallyDrop::new(resources),
         });
         if !world.is_empty() {
-            // Preserve order across the split. Both pages end on triangle boundaries.
-            let (base, detail) = world.split_at(world.len().min(PAGE));
-            stage.upload_world(base)?;
-            if !detail.is_empty() {
-                stage.upload_resident(detail, Layer::Detail)?;
-            }
+            // The lifetime now owns every referenced object, including on a failed signal.
+            stage.0.queue.submit()?;
         }
-        Ok(stage)
+        Ok((stage, preparation))
     }
 
     /// Stream a new valley district on the direct queue. Discard contact
@@ -546,13 +869,7 @@ impl Stage {
         let uploaded = if world.is_empty() {
             None
         } else {
-            let buffer = objects::mesh_buffer(&platform.device, slot, world)?;
-            let view = D3D12_VERTEX_BUFFER_VIEW {
-                BufferLocation: objects::address(&buffer),
-                SizeInBytes: world.len() as u32,
-                StrideInBytes: STRIDE,
-            };
-            Some((buffer, view))
+            Some(record_mesh(&platform.device, slot, world)?)
         };
         let layer = &mut r.resident[target as usize];
         if let Some((prior, _)) = std::mem::replace(layer, uploaded) {
@@ -595,6 +912,15 @@ impl Stage {
         )?);
         inner.queue.submit()?;
         Ok(self)
+    }
+
+    /// Snapshot of graphics PSO reuse and any outstanding device-local write.
+    pub fn pipeline_cache(&self) -> Value {
+        let pipeline = &self.0.resources.pipeline;
+        let mut info = pipeline.report.info();
+        info["slot"] = pipeline.slot.into();
+        info["scene_dxil_bytes"] = pipeline.scene_dxil_bytes.into();
+        info
     }
 
     pub fn info(&self) -> Result<Value> {
@@ -699,7 +1025,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Display(_)),
             "Expected a window stage"
         );
-        self.render(frame, layers.into(), false, None)
+        self.render(frame, layers.into(), false, None, &[])
     }
 
     /// Render a synchronous offscreen sample without copying colour back to the CPU.
@@ -716,7 +1042,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, layers.into(), false, None)?;
+        self.render(frame, layers.into(), false, None, &[])?;
         self.timings().context("Missing stage sample timings")
     }
 
@@ -730,19 +1056,20 @@ impl Stage {
         frame: &Frame<'_>,
         layers: impl Into<Layers<'a>>,
     ) -> Result<Vec<u8>> {
-        self.read_frame(frame, layers.into(), None)
+        self.read_frame(frame, layers.into(), None, &[])
     }
     fn read_frame(
         &mut self,
         frame: &Frame<'_>,
         layers: Layers<'_>,
         settlement: Option<&SettlementView<'_>>,
+        draws: &[Textured<'_>],
     ) -> Result<Vec<u8>> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, layers, true, settlement)?;
+        self.render(frame, layers, true, settlement, draws)?;
         let Output::Capture(photo) = &mut self.0.resources.output else {
             unreachable!()
         };
@@ -757,6 +1084,7 @@ impl Stage {
         Layers { pose, particles }: Layers<'_>,
         readback: bool,
         settlement: Option<&SettlementView<'_>>,
+        draws: &[Textured<'_>],
     ) -> Result<Presentation> {
         let Lifetime {
             platform,
@@ -769,6 +1097,7 @@ impl Stage {
             particles.is_empty() || r.pipeline.particles.is_some(),
             "Particles require a painted stage"
         );
+        r.check_draws(draws)?;
         let (resource, rtv, window) = match &r.output {
             Output::Display(display) => {
                 let Some(buffer) = display.current()? else {
@@ -806,9 +1135,9 @@ impl Stage {
             &platform.device,
             &globals,
             view.as_ref().or(r.contacts.as_ref()),
-            frame.actors,
+            frame,
             particles,
-            frame.overlay,
+            draws,
         )?;
         // A failed submit or signal can leave a live command list without a
         // fence value. Do not touch that slot or its mapped storage again.
@@ -833,7 +1162,7 @@ impl Stage {
                 .expect("Prepared character rig")
                 .dispatch(slot, w)
         });
-        r.draw(slot, &bindings, posed.as_ref(), rtv, &frame.light);
+        r.draw(slot, &bindings, posed.as_ref(), rtv, frame, draws);
         if window {
             transition(
                 &slot.list,
@@ -961,19 +1290,21 @@ impl Resources {
         bindings: &Bindings,
         posed: Option<&D3D12_VERTEX_BUFFER_VIEW>,
         rtv: D3D12_CPU_DESCRIPTOR_HANDLE,
-        light: &Lighting,
+        frame: &Frame<'_>,
+        draws: &[Textured<'_>],
     ) {
+        let light = &frame.light;
         let [r, g, b] = self.background;
         let list = &slot.list;
         let targets = &self.targets;
         let pipeline = &self.pipeline;
         let destination = rtv;
         let rtv = targets.msaa.as_ref().map_or(destination, |m| m.rtv.cpu(0));
-        let world = || {
+        let world = |actors: Option<&D3D12_VERTEX_BUFFER_VIEW>| {
             for (_, view) in self.resident.iter().flatten() {
                 draw(list, view);
             }
-            if let Some(view) = &bindings.actors {
+            if let Some(view) = actors {
                 draw(list, view);
             }
             if let Some(view) = posed {
@@ -997,7 +1328,7 @@ impl Resources {
             list.OMSetRenderTargets(0, None, false, Some(&shadow));
             list.ClearDepthStencilView(shadow, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
         }
-        world();
+        world(bindings.actors.as_ref());
         transition(
             list,
             &targets.sun.raw,
@@ -1032,7 +1363,20 @@ impl Resources {
             list.ClearDepthStencilView(depth, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
             list.ClearRenderTargetView(rtv, &[r, g, b, 1.], None);
         }
-        world();
+        if draws.is_empty() {
+            world(bindings.actors.as_ref());
+        } else {
+            let ordinary = frame.actors.len() as u32;
+            let actors = bindings
+                .actors
+                .map(|view| D3D12_VERTEX_BUFFER_VIEW {
+                    SizeInBytes: ordinary,
+                    ..view
+                })
+                .filter(|_| ordinary > 0);
+            world(actors.as_ref());
+            self.draw_textured(list, bindings, ordinary, local.is_some(), draws);
+        }
         if let Some(view) = &bindings.particles {
             // SAFETY: The painted PSO keeps the same targets, depth test and root
             // signature. Its depth write mask is zero and the slot owns the vertices.

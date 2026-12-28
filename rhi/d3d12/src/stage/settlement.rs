@@ -83,7 +83,7 @@ impl Stage {
                 && self.0.resources.shading == Shading::Settlement,
             "Expected a settlement window"
         );
-        self.render(frame, pose.into(), false, Some(view))
+        self.render(frame, pose.into(), false, Some(view), &[])
     }
     pub fn capture_settlement(
         &mut self,
@@ -95,7 +95,7 @@ impl Stage {
             self.0.resources.shading == Shading::Settlement,
             "Expected a settlement stage"
         );
-        self.read_frame(frame, pose.into(), Some(view))
+        self.read_frame(frame, pose.into(), Some(view), &[])
     }
     pub fn wind_uploads(&self) -> u64 {
         self.0

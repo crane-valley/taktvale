@@ -25,6 +25,7 @@ pub struct Frame {
 
 pub struct Link {
     pub role: Role,
+    pub race: Option<taktvale_action::camp::store::session::Race>,
     tx: Option<SyncSender<Option<Input>>>,
     rx: Receiver<Frame>,
     worker: Option<JoinHandle<Result<Replica>>>,
@@ -42,6 +43,15 @@ pub fn serve<T>(
     addr: std::net::SocketAddrV4,
     play: impl FnOnce(&str) -> Result<T>,
 ) -> Result<T> {
+    serve_with_clock(store, addr, Clock::Live, play)
+}
+
+pub(crate) fn serve_with_clock<T>(
+    store: Store,
+    addr: std::net::SocketAddrV4,
+    clock: Clock,
+    play: impl FnOnce(&str) -> Result<T>,
+) -> Result<T> {
     use std::sync::atomic::{AtomicBool, Ordering};
     struct Stop<'a>(&'a AtomicBool);
     impl Drop for Stop<'_> {
@@ -49,7 +59,7 @@ pub fn serve<T>(
             self.0.store(true, Ordering::Release);
         }
     }
-    let mut server = Server::bind(store, addr, Clock::Live)?;
+    let mut server = Server::bind(store, addr, clock)?;
     server.prepare()?;
     let address = server.local_addr()?.to_string();
     let stop = AtomicBool::new(false);
@@ -75,9 +85,10 @@ impl Link {
         );
         let mut client = Client::join(endpoint(addr)?, role)?;
         ensure!(
-            client.clock() == Clock::Live || role == Role::Observer,
+            client.clock() != Clock::Guided || role == Role::Observer,
             "Use watch to follow a guided tour"
         );
+        let race = client.joined.race;
         let first = client.replica().camp().clone();
         let at = client.replica().cursor();
         // At most one poll and one command are outstanding, even when the
@@ -122,6 +133,7 @@ impl Link {
         Ok((
             Self {
                 role,
+                race,
                 tx: Some(tx),
                 rx,
                 worker: Some(worker),
@@ -168,6 +180,7 @@ impl Link {
     pub fn poll(&mut self) -> Result<Option<Frame>> {
         match self.rx.try_recv() {
             Ok(frame) => {
+                self.race = frame.update.race;
                 if frame.command.is_some() {
                     self.pending = false;
                 } else {

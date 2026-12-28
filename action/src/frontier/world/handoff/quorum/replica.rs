@@ -1,6 +1,11 @@
 use super::{
     Active, Change, Entry, MAX_SLOTS, Member, Result, WorldJournal, WorldSave, checksum, invalid,
 };
+#[cfg(feature = "region-tls")]
+use super::{
+    Input,
+    roster::{Admission, Grant},
+};
 use crate::publication::Files;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,18 +17,23 @@ mod schedules;
 const FILE: &str = "voter.json";
 const LIMIT: usize = 4 << 20;
 
+#[cfg(any(feature = "region-tls", test))]
+pub(super) fn majority(eligible: usize, replies: usize) -> bool {
+    replies <= eligible && replies > eligible - replies
+}
+
 #[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Ballot {
-    number: u64,
-    pub member: Member,
+pub(super) struct Ballot<M = Member> {
+    pub(super) number: u64,
+    pub member: M,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Vote {
-    pub ballot: Ballot,
-    pub entry: Entry,
+pub(super) struct Vote<M = Member, E = Entry> {
+    pub ballot: Ballot<M>,
+    pub entry: E,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -55,15 +65,24 @@ impl Chosen {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Round {
-    pub promised: Option<Ballot>,
-    pub accepted: Option<Vote>,
+pub(super) struct Round<M = Member, E = Entry> {
+    pub promised: Option<Ballot<M>>,
+    pub accepted: Option<Vote<M, E>>,
 }
 
-impl Round {
-    fn next(&self, member: Member) -> Result<Ballot> {
+impl<M, E> Default for Round<M, E> {
+    fn default() -> Self {
+        Self {
+            promised: None,
+            accepted: None,
+        }
+    }
+}
+
+impl<M: Copy + Ord, E: Eq> Round<M, E> {
+    pub(super) fn next(&self, member: M) -> Result<Ballot<M>> {
         let number = self
             .promised
             .map_or(0, |b| b.number)
@@ -72,7 +91,7 @@ impl Round {
         Ok(Ballot { number, member })
     }
 
-    fn promise(&mut self, ballot: Ballot) -> Result<bool> {
+    pub(super) fn promise(&mut self, ballot: Ballot<M>) -> Result<bool> {
         if ballot.number == 0 {
             return Err(invalid("invalid_ballot"));
         }
@@ -83,7 +102,7 @@ impl Round {
         Ok(true)
     }
 
-    fn needs_vote(&self, vote: &Vote) -> Result<bool> {
+    pub(super) fn needs_vote(&self, vote: &Vote<M, E>) -> Result<bool> {
         if Some(vote.ballot) != self.promised {
             return Err(invalid("preempted"));
         }
@@ -99,17 +118,29 @@ impl Round {
         Ok(true)
     }
 
-    pub fn select(self, other: Self) -> Result<Option<Entry>> {
-        match (self.accepted, other.accepted) {
-            (Some(a), Some(b)) if a.ballot == b.ballot && a.entry != b.entry => {
-                Err(invalid("conflicting_votes"))
+    pub fn select(self, other: Self) -> Result<Option<E>> {
+        Self::highest([self, other])
+    }
+
+    pub(super) fn highest(mut reports: impl AsMut<[Self]>) -> Result<Option<E>> {
+        let reports = reports.as_mut();
+        // At most four reports. A newer ballot must not hide evidence
+        // that another ballot carried two different commands.
+        for (i, report) in reports.iter().enumerate() {
+            if let Some(vote) = &report.accepted
+                && reports[..i]
+                    .iter()
+                    .filter_map(|r| r.accepted.as_ref())
+                    .any(|prior| prior.ballot == vote.ballot && prior.entry != vote.entry)
+            {
+                return Err(invalid("conflicting_votes"));
             }
-            (a, b) => Ok(a
-                .into_iter()
-                .chain(b)
-                .max_by_key(|v| v.ballot)
-                .map(|v| v.entry)),
         }
+        Ok(reports
+            .iter_mut()
+            .filter_map(|report| report.accepted.take())
+            .max_by_key(|vote| vote.ballot)
+            .map(|vote| vote.entry))
     }
 }
 
@@ -126,7 +157,7 @@ struct Record {
 
 impl Record {
     fn cluster(&self) -> Result<String> {
-        if self.version != 1
+        if !matches!(self.version, 1..=4)
             || self.group.len() != 32
             || !self
                 .group
@@ -141,8 +172,25 @@ impl Record {
         ))
     }
 
+    fn digest(&self) -> String {
+        let domain = match self.version {
+            4 => b"taktvale-region-voter-v4\0",
+            3 => b"taktvale-region-voter-v3\0",
+            2 => b"taktvale-region-voter-v2\0",
+            _ => b"taktvale-region-voter-v1\0",
+        };
+        checksum(domain, self)
+    }
+
+    fn check_profile(&self, change: &Change) -> Result<()> {
+        if matches!(change, Change::Roster(_) | Change::Certificate(_)) && self.version < 3 {
+            return Err(invalid("player_profile_required"));
+        }
+        Ok(())
+    }
+
     fn publish(&self, files: &Files) -> Result<()> {
-        let digest = checksum(b"taktvale-region-voter-v1\0", self);
+        let digest = self.digest();
         let bytes = serde_json::to_vec(&(self, digest))?;
         if bytes.len() > LIMIT {
             return Err(invalid("record_limit"));
@@ -167,6 +215,8 @@ pub(super) struct Replica {
     record: Record,
     pub cluster: String,
     pub active: Active,
+    #[cfg(feature = "region-tls")]
+    inputs: [Option<u8>; 4],
     // A failed publication can already have replaced the file. Never reply
     // from an uncertain image, even if the failed write was only a promise.
     failed: bool,
@@ -193,6 +243,8 @@ impl Replica {
             record,
             cluster,
             active,
+            #[cfg(feature = "region-tls")]
+            inputs: [None; 4],
             failed: false,
         })
     }
@@ -206,13 +258,14 @@ impl Replica {
             || record.group != group
             || record.log.len() > MAX_SLOTS
             || serde_json::to_vec(&(&record, &digest))? != data
-            || checksum(b"taktvale-region-voter-v1\0", &record) != digest
+            || record.digest() != digest
         {
             return Err(invalid("invalid_record"));
         }
         let cluster = record.cluster()?;
         let (mut active, mut world) = Active::seed(&cluster, &record.seed)?;
         for choice in &record.log {
+            record.check_profile(&choice.vote.entry.change)?;
             choice.validate()?;
             active = active.replay(&mut world, &choice.vote.entry)?;
         }
@@ -229,6 +282,8 @@ impl Replica {
             record,
             cluster,
             active,
+            #[cfg(feature = "region-tls")]
+            inputs: [None; 4],
             failed: false,
         };
         let round = &result.record.round;
@@ -239,6 +294,42 @@ impl Replica {
             result.review(&vote.entry)?;
         }
         Ok(result)
+    }
+
+    // The first authenticated start upgrades this voter's local record before
+    // binding either port. An old binary must also refuse a plaintext restart.
+    #[cfg(all(test, feature = "region-tls"))]
+    pub fn require_transport(&mut self, secure: bool, players: bool) -> Result<()> {
+        self.require_profile(secure, players, false)
+    }
+
+    pub fn require_profile(&mut self, secure: bool, players: bool, managed: bool) -> Result<()> {
+        if managed && !(secure && players) {
+            return Err(invalid("player_profile_required"));
+        }
+        let version = if managed {
+            4
+        } else if players {
+            3
+        } else if secure {
+            2
+        } else {
+            1
+        };
+        if version < self.record.version {
+            return Err(invalid(if self.record.version == 4 {
+                "voter_trust_required"
+            } else if self.record.version == 3 {
+                "player_profile_required"
+            } else {
+                "region_tls_required"
+            }));
+        }
+        if self.record.version != version {
+            self.record.version = version;
+            self.save()?;
+        }
+        Ok(())
     }
 
     pub fn healthy(&self) -> Result<()> {
@@ -272,7 +363,7 @@ impl Replica {
         self.record.log.len()
     }
 
-    pub fn suffix(&self, at: usize, head: &str) -> Result<Vec<Chosen>> {
+    pub fn suffix(&self, at: usize, head: &str) -> Result<&[Chosen]> {
         if at > self.len() {
             return Err(invalid("behind"));
         }
@@ -284,7 +375,59 @@ impl Replica {
         if parent != head {
             return Err(invalid("different_prefix"));
         }
-        Ok(self.record.log[at..].to_vec())
+        Ok(&self.record.log[at..])
+    }
+
+    fn history(&self, head: &str) -> Result<&[Chosen]> {
+        if self.active.head == head {
+            return Ok(&[]);
+        }
+        let log = &self.record.log;
+        let start = log
+            .iter()
+            .position(|d| d.vote.entry.parent == head)
+            .ok_or_else(|| invalid("stale_head"))?;
+        Ok(&log[start..])
+    }
+
+    // A new grant or certificate is a fence even if a seat is later returned to the same
+    // player. A retry may cross physical claims within one roster only.
+    #[cfg(feature = "region-tls")]
+    pub fn admit(&mut self, player: usize, head: &str, seat: u8, code: u8) -> Result<Admission> {
+        let roster = self.active.roster.unwrap_or_default();
+        if !matches!(roster.0.get(player), Some(Grant::Player { seat: assigned, .. }) if *assigned == seat)
+        {
+            return Err(invalid("access_denied"));
+        }
+        Input::unpack(code).map_err(invalid)?;
+        let index = usize::from(seat);
+        let history = self.history(head)?;
+        if history.iter().any(|d| {
+            matches!(
+                d.vote.entry.change,
+                Change::Roster(_) | Change::Certificate(_)
+            )
+        }) {
+            return Err(invalid("stale_head"));
+        }
+        if let Some(entry) = history
+            .iter()
+            .map(|d| &d.vote.entry)
+            .find(|e| e.change != Change::Claim)
+        {
+            return match entry.change {
+                Change::Step(codes) if codes[index] == code => {
+                    Ok(Admission::Duplicate(entry.head()))
+                }
+                _ => Err(invalid("stale_head")),
+            };
+        }
+        self.check_slot(&self.active.head)?;
+        if self.inputs[index].is_some_and(|old| old != code) {
+            return Err(invalid("conflicting_input"));
+        }
+        self.inputs[index] = Some(code);
+        roster.assemble(&self.inputs)
     }
 
     // A client's retry key names the next game input after this exact head.
@@ -294,15 +437,7 @@ impl Replica {
         if change == Change::Claim {
             return Err(invalid("client_claim"));
         }
-        if self.active.head == head {
-            return Ok(None);
-        }
-        let log = &self.record.log;
-        let start = log
-            .iter()
-            .position(|d| d.vote.entry.parent == head)
-            .ok_or_else(|| invalid("stale_head"))?;
-        for decision in &log[start..] {
+        for decision in self.history(head)? {
             let entry = &decision.vote.entry;
             if entry.change == Change::Claim {
                 continue;
@@ -317,7 +452,7 @@ impl Replica {
 
     pub fn prior(&self, parent: &str, change: Change) -> Result<Option<Value>> {
         if parent == self.active.head {
-            self.active.check(self.record.member, change)?;
+            self.active.check(self.record.member, &change)?;
             return Ok(None);
         }
         let prior = self
@@ -359,6 +494,7 @@ impl Replica {
     }
 
     fn simulate(&mut self, actor: Member, change: Change, destination: Member) -> Result<Entry> {
+        self.record.check_profile(&change)?;
         self.trial = None;
         let mut world = match self.ready.take() {
             Some(world) => world,
@@ -382,7 +518,7 @@ impl Replica {
         if self.trial.as_ref().is_some_and(|t| &t.entry == entry) {
             return Ok(());
         }
-        if self.simulate(entry.actor, entry.change, entry.owner)? != *entry {
+        if self.simulate(entry.actor, entry.change.clone(), entry.owner)? != *entry {
             return Err(invalid("entry_mismatch"));
         }
         Ok(())
@@ -422,10 +558,15 @@ impl Replica {
             ..
         } = self.trial.take().ok_or_else(|| invalid("missing_trial"))?;
         for choice in &choices[1..] {
+            self.record.check_profile(&choice.vote.entry.change)?;
             choice.validate()?;
             next = next.replay(&mut world, &choice.vote.entry)?;
         }
         self.active = next;
+        #[cfg(feature = "region-tls")]
+        {
+            self.inputs = [None; 4];
+        }
         self.ready = Some(world);
         self.record.log.extend_from_slice(choices);
         self.record.round = Round::default();

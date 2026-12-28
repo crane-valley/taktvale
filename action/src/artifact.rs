@@ -6,7 +6,6 @@ use crate::scenario::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     fs::{File, OpenOptions},
     io::{ErrorKind, Write},
@@ -76,9 +75,7 @@ struct Report {
     artifact: Artifact,
 }
 
-pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
+pub use crate::protocol::digest;
 
 pub fn valid_id(id: &str) -> bool {
     id.len() == 64

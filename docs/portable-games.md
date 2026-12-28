@@ -37,6 +37,24 @@ For a fully expanded campaign JSON document, pass
 The resulting file includes the exact scene bytes. Keep line endings
 and whitespace consistent between builds.
 
+A player supporting [TVVIEW01](cooked-views.md) can embed a binary view
+instead. The same outline produces the same book section. The view
+section and whole-file identity change. Use a new output path.
+
+```powershell
+$v = & $player scene cook reedglass.json Reeds.tvv | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check the scene and the output path" }
+$packed = & $player road build plan.json Trip.tvg --view Reeds.tvv $v.file_blake3_256 | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check all routes and the output path" }
+& $player road inspect --game Trip.tvg $packed.game.file_blake3_256
+```
+
+Older players require a JSON scene. Keep the original `--scene` build
+for them. The headless `book part` command copies the exact section bytes.
+For this binary example use `scene Look.tvv` in place of `scene Look.json`
+when extracting, then run `scene export Look.tvv VIEW_ID Look.json`. Use
+`$packed.game.scene_blake3_256` as the view ID.
+
 The player validates an expedition scene and its bindings to the
 campaign, rehearses every path with the guide, then reopens the cooked
 bytes before publication. Invalid input and file errors exit 2 and

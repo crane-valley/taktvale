@@ -1,14 +1,23 @@
 //! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
 
+mod admission;
+mod binary;
 pub mod camp;
 pub mod crossing;
+mod frames {
+    include!(concat!(env!("OUT_DIR"), "/frames.rs"));
+}
 pub mod frontier;
 pub mod hunt;
 mod jobs;
 pub mod navigation;
+#[cfg(feature = "online-play")]
+pub mod online;
 pub mod party;
 pub mod prediction;
+pub mod project;
 mod publication;
+pub mod replication;
 pub mod room3;
 mod save;
 pub mod session;

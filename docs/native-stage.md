@@ -13,8 +13,17 @@ uses this path for an interactive window, a bounded hidden window
 check, single-frame captures and short pass profiles from the same
 accepted actions. The [Ridgewater field camera](ridgewater-camera.md)
 uses the same stage with a separate valley shader.
+See [first-frame probes](stage-startup.md) for the device handoff,
+process limits and local startup comparisons. See [stage pipeline
+libraries](stage-pipelines.md) for application cache controls, failure
+handling and tests on new executable paths.
 
 ## Inputs
+
+For imported meshes, see [Draw a textured, animated GLB](animated-assets.md).
+`Stage::with_base_colors` installs an image table on a linear stage.
+`capture_textured` and `present_textured` take sampled triangle lists
+and share depth and shadows with ordinary draws.
 
 1. Open `Stage::window` with an owned window handle or
    `Stage::offscreen` with a fixed image size. Supply a `World` with

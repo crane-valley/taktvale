@@ -68,7 +68,7 @@ pub(super) fn write(
         shift: 0,
         camera,
     }];
-    let view = serde_json::to_vec_pretty(&scene)?;
+    let view = scene.export()?;
     Scene::read(&view)?;
     fs::create_dir(root).context("Choose a new directory for the dodge study")?;
     let write = |name: &str, bytes: &[u8]| -> Result<()> {

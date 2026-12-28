@@ -148,17 +148,25 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         cmd.args(["frontier", op]);
         cmd
     };
+    // Exercise the last 81 ticks even when the mission finishes early.
+    let start = save
+        .tick
+        .checked_sub(81)
+        .context("Expedition too short for the party check")?;
     run(party("create").arg(&world).args(["--mission", MISSION]))?;
-    run(party("advance").arg(&world).arg("3710"))?;
+    run(party("advance").arg(&world).arg(start.to_string()))?;
     let lab = expect_json(
         party("lab")
             .args(["dedicated", "4"])
             .arg(&report)
-            .args(["--gap", "2", "3730", "3770", "--world"])
+            .args(["--gap", "2"])
+            .arg((start + 20).to_string())
+            .arg((start + 60).to_string())
+            .arg("--world")
             .arg(&world),
     )?;
     ensure!(
-        lab["start"] == 3710
+        lab["start"] == start
             && lab["run"] == trip
             && lab["stored"] == true
             && lab["offline_match"] == true

@@ -75,18 +75,19 @@ the returned village. A branch never merges back into the original.
 ## Build a playable kit
 
 On Windows x64, use the [native build setup](campaign-kits.md) with the
-pinned toolchain and Windows SDK. Run this from the repository root.
+pinned toolchain and Windows SDK. From the repository root, prepare the
+[artifact launcher](artifact-retention.md#project-commands).
 
 ```powershell
-cargo run --frozen --release --manifest-path viewer/bellback/Cargo.toml --example playkit -- --copper-wake "Copper Wake"
+& $Artifacts project $Scratch . playkit bellback --copper-wake
 ```
 
-Extract the archive in `Copper Wake/dist` and follow the
+Extract the archive in the reported directory's `dist` folder and follow the
 [play and editing guide](passage-kit.md). The builder checks the
 extraction, replays the included guide routes and reopens each
 returned settlement. To package a different world, replace
-`--copper-wake "Copper Wake"` with
-`--passage BRIEF STOREHOUSE_NAME OUTLINE --scene SCENE NEW_DIRECTORY`.
+`--copper-wake` with
+`--passage BRIEF STOREHOUSE_NAME OUTLINE --scene SCENE`.
 Use the storehouse label from the brief. The launchers use the
 packaged game, leaving an editable copy of each plan in `Source`.
 

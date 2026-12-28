@@ -3,7 +3,6 @@ pub use author::brief_schema;
 
 use super::Fault;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::io::Read;
 use taktvale_action::camp::*;
 
@@ -68,9 +67,7 @@ fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {
         return Err(Fault::new("invalid_index"));
     }
     let mut camp = Camp::new(plan.map).map_err(Fault::new)?;
-    let mut hash = Sha256::new();
-    hash.update(b"TV-camp-1");
-    hash.update(camp.map().digest());
+    let mut history = History::new(&camp);
     let mut counts = std::collections::BTreeMap::new();
     let mut last = None;
     let mut committed = 0usize;
@@ -80,10 +77,9 @@ fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {
         let selected = inspect == Some(index);
         let before = selected.then(|| camp.view());
         let reply = camp.apply(input);
-        if !camp.ledger().balanced {
-            return Ok((3, json!({"index":index,"reason":"unbalanced_stock"})));
+        if let Err(reason) = history.record(&camp, input, &reply) {
+            return Ok((3, json!({"index":index,"reason":reason})));
         }
-        hash.update(serde_json::to_vec(&(input, &reply)).unwrap());
         if reply.status != Status::Cached {
             for r in &reply.receipts {
                 committed += 1;
@@ -99,14 +95,14 @@ fn replay(plan: Plan, inspect: Option<usize>) -> Result<(u8, Value), Fault> {
             return Ok((
                 0,
                 json!({"index":index,"input":input,"before":before,"reply":reply,"after":camp.view(),
-                "trace":format!("{:x}",hash.finalize())}),
+                "trace":history.digest()}),
             ));
         }
         last = Some(reply);
     }
     Ok((
         0,
-        json!({"trace":format!("{:x}",hash.finalize()),"final":camp.view(),"last":last,
+        json!({"trace":history.digest(),"final":camp.view(),"last":last,
         "summary":{"committed":committed,"refused":refused,"crossings":crossings,"statuses":counts}}),
     ))
 }

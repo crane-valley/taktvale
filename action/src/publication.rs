@@ -92,7 +92,7 @@ pub(crate) fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> 
     sync_parent(path)
 }
 
-fn directory(root: &Path) -> io::Result<PathBuf> {
+pub(crate) fn directory(root: &Path) -> io::Result<PathBuf> {
     let meta = fs::symlink_metadata(root)?;
     if !meta.is_dir() || linked(&meta) {
         return Err(io::Error::new(
@@ -104,6 +104,10 @@ fn directory(root: &Path) -> io::Result<PathBuf> {
 }
 
 impl Reader {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn shared(root: &Path) -> io::Result<Self> {
         let root = directory(root)?;
         let path = root.join("writer.lock");

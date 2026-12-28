@@ -7,12 +7,21 @@ own the party. A step still carries the four players' inputs together.
 This path is for the placed Emberford expedition. It does not replace
 the separate [seat protocol](emberford-party.md).
 
-Use a trusted machine. Each child listens on two IPv4 loopback ports,
-one for peers and one for clients. A client port accepts game inputs
-and exposes the full save. The build, member, protocol and cluster
-checks catch routing mistakes. Anyone able to reach these ports is
-inside the trust boundary. The cluster ID is public metadata. There is
-no authentication or protection from a malicious local process.
+Use [mutual TLS](region-transport.md) to authenticate both endpoints
+and encrypt the traffic. Each child listens on two IPv4 loopback ports,
+one for peers and one for clients. To assign seats, disable a player
+or restrict access to the full save, use [individual identities](region-players.md).
+[Renew and revoke certificates](region-certificates.md) through the
+private voter pipe and reauthenticate on an existing client pipe.
+To follow voter key changes on a client host, use its
+[local mirror](region-trust-distribution.md) with `--voters`.
+The controller and plaintext examples here allow full-party input and
+export. The cluster ID is public metadata.
+
+The commands below demonstrate the original plaintext mode on a
+trusted machine. Anyone able to reach a port is inside its trust
+boundary. The build, member, protocol and cluster checks only catch
+routing mistakes. A TLS-upgraded voter refuses this mode.
 
 ## Start the group
 
@@ -70,8 +79,11 @@ sync a voter or restart a process.
   contacts the configured endpoints, preferring the last successful one.
   It requires the same owner, head and decision count from two distinct
   members including the owner, and rejects regression below its last
-  observed position. This guides routing. A status or export can go
-  stale. Only a decision with two durable votes confirms an input.
+  observed position. Before execution the owner checks for a second
+  member at the same head with no pending acceptance. This also covers
+  controller exports and duplicate receipts after discovery. A status
+  or export can still go stale. Only a decision with two durable votes
+  confirms an input.
 * Keep the original head and exact change until there is a receipt.
   A timeout, broken socket or change of owner triggers rediscovery.
   The client allows 200 ms per discovery probe, three seconds per
@@ -93,13 +105,18 @@ sync a voter or restart a process.
 ## Inspect or stop a watch
 
 Send `{"op":"status"}` to a watch. The response shows the child PID,
-the generation and its last observed head, owner, decision count and
+the generation and its last observed transport, head, owner, decision count and
 [monitor](region-quorum.md#automatic-failover-and-rejoin). The initial
-generation is 1. A running child may still be catching up. Compare
+generation is 1. A running child may still be catching up. Check
+[`voter.observed.rejoin`](region-partitions.md#read-the-status) and compare
 `voter.observed.head` with the surviving pair. The watch samples the
 private control pipe roughly once a second and separately checks for
 process exit every 200 ms. A failed health check or 30 seconds without
-a reply also triggers recovery.
+a reply also triggers recovery. In the player profile a watch also
+reports public certificate status under `voter.observed.certificates`.
+It forwards a bounded private `certificate` command to the current
+child between heartbeat exchanges. Check the receipt and current head
+after an uncertain reply.
 
 The [watch](../action/src/bin/party/frontier/regions/watch.rs) waits
 for its previous child to exit, then reuses the same executable,
@@ -113,6 +130,14 @@ time to transfer ownership before restart. The first delay accepts
 or repeated short runs, `halted` requires operator intervention.
 Preserve all original files. A missing or invalid record cannot be
 replaced safely by starting from the seed.
+
+If a restart after a running child returns `voter_trust_unconfirmed`,
+the watch reports `waiting_for_trust` with the same attempt and
+generation. Keep the follower running. No voter listens during this
+wait. The watch retries after 2 seconds and doubles the delay up to
+30 seconds. A usable confirmation lets the replacement start. Check
+persistent failures for a damaged or missing mirror confirmation. Other
+startup errors still count toward the restart limit.
 
 A short outage can end before the ownership monitor elects a successor.
 A longer one can move the party while the child is down. On rejoin
@@ -136,7 +161,7 @@ for machine startup and supervision beyond the parent lifetime.
 Per-command [client sequence numbers](https://raft.github.io/raft.pdf)
 are an alternative for independently queued actions. This experiment
 uses the existing decision history and one four-seat action per input
-position. It needs no new disk format, persistent client counter or
+position. Retry needs no separate disk format, persistent client counter or
 central proxy. Scanning the bounded history on retry and opening short
 TCP connections have costs. Revisit both before log compaction or
 continuous high-rate streaming.

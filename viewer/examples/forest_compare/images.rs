@@ -75,6 +75,7 @@ pub(super) fn compare(
     subject: Subject,
     base: &Path,
     other: &Path,
+    exact: bool,
     files: Option<Output<'_>>,
 ) -> Result<Value> {
     let base = directory(base)?;
@@ -83,6 +84,10 @@ pub(super) fn compare(
         load(&base).context("Base capture")?,
         load(&other).context("Other capture")?,
     );
+    if exact {
+        crate::exact::require_split(&a.renderer.renderer).context("Base capture")?;
+        crate::exact::require_split(&b.renderer.renderer).context("Other capture")?;
+    }
     ensure!(
         a.size == b.size && a.plan == b.plan && a.frames.len() == b.frames.len(),
         "Capture plan, size or frame count differs"
@@ -221,6 +226,9 @@ pub(super) fn compare(
         "metrics":total.summary(),"temporal":temporal,"worst_frame_by_mae":rows[worst.unwrap().0],
         "frames":rows,
     });
+    if exact {
+        comparison["identical"] = json!(total.differing_pixels == 0);
+    }
     subject.label(
         "images",
         &a.directory_sha256,

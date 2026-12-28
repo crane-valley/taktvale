@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
-use taktvale_action::wilds::{
+use taktvale_observer::wilds::{
     feed::{Actor, View},
     network::record::Recording,
 };

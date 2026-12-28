@@ -112,26 +112,23 @@ impl Texture {
         desc: D3D12_RESOURCE_DESC,
         bytes: &[u8],
     ) -> Result<Self> {
-        Self::sampled_with(device, slot, desc, |texture, slot| {
-            texture.upload(device, slot, bytes)
-        })
+        Self::new(device, desc, D3D12_RESOURCE_STATE_COPY_DEST, None)?
+            .sampled_with(slot, |texture, slot| texture.upload(device, slot, bytes))
     }
     #[cfg(any(feature = "forest", feature = "compat-probe"))]
     pub fn sampled_with(
-        device: &ID3D12Device,
+        self,
         slot: &mut Slot,
-        desc: D3D12_RESOURCE_DESC,
         copy: impl FnOnce(&Self, &mut Slot) -> Result<()>,
     ) -> Result<Self> {
-        let texture = Self::new(device, desc, D3D12_RESOURCE_STATE_COPY_DEST, None)?;
-        copy(&texture, slot)?;
+        copy(&self, slot)?;
         transition(
             &slot.list,
-            &texture.raw,
+            &self.raw,
             D3D12_RESOURCE_STATE_COPY_DEST,
             SAMPLED,
         );
-        Ok(texture)
+        Ok(self)
     }
     #[cfg(any(feature = "forest", feature = "compat-probe"))]
     pub fn upload(&self, device: &ID3D12Device, slot: &mut Slot, bytes: &[u8]) -> Result<()> {
@@ -285,10 +282,20 @@ fn upload_parts(
     mut cpu: Option<&mut MeshUploadCpu>,
 ) -> Result<(ID3D12Resource, u64)> {
     let len = upload_size(parts)?;
+    let (resource, size) = reserve_upload(device, len, cpu.as_deref_mut())?;
+    fill_upload(&resource, parts, 0, size, cpu)?;
+    Ok((resource, len as u64))
+}
+
+fn reserve_upload(
+    device: &ID3D12Device,
+    len: usize,
+    cpu: Option<&mut MeshUploadCpu>,
+) -> Result<(ID3D12Resource, usize)> {
     let size = len
         .checked_next_multiple_of(256)
         .context("Upload padding overflow")?;
-    let resource = timed(cpu.as_deref_mut().map(|c| &mut c.upload_create_ns), || {
+    let resource = timed(cpu.map(|c| &mut c.upload_create_ns), || {
         buffer(
             device,
             size as u64,
@@ -297,8 +304,7 @@ fn upload_parts(
             D3D12_RESOURCE_FLAG_NONE,
         )
     })?;
-    fill_upload(&resource, parts, 0, size, cpu)?;
-    Ok((resource, len as u64))
+    Ok((resource, size))
 }
 
 /// A checked range of the scene-owned upload buffer. Its frame slot must
@@ -389,10 +395,48 @@ pub(super) fn mesh_parts(
     slot: &mut Slot,
     parts: &[&[u8]],
 ) -> Result<ID3D12Resource> {
-    let (src, len) = upload_parts(device, parts, None)?;
-    let result = copy_mesh(device, &slot.list, &src, 0, len, None, None)?;
-    slot.uploads.push(src);
-    Ok(result)
+    let (upload, len) = upload_parts(device, parts, None)?;
+    MeshSource { upload, len }.record(device, slot)
+}
+
+/// An initialized, single-use upload kept alive through its copy fence.
+pub(super) struct MeshSource {
+    upload: ID3D12Resource,
+    len: u64,
+}
+
+impl MeshSource {
+    pub(super) fn record(self, device: &ID3D12Device, slot: &mut Slot) -> Result<ID3D12Resource> {
+        let result = copy_mesh(device, &slot.list, &self.upload, 0, self.len, None, None)?;
+        slot.uploads.push(self.upload);
+        Ok(result)
+    }
+}
+
+#[cfg(feature = "stage")]
+pub(super) fn reserve_landscape<'a>(
+    device: &ID3D12Device,
+    pages: std::slice::Chunks<'a, u8>,
+) -> Result<impl FnOnce() -> Result<Vec<MeshSource>> + 'a> {
+    // Creating uploads concurrently with the direct queue can serialize
+    // inside the driver. Only the map and fill run on the worker.
+    let mut pending = Vec::with_capacity(pages.len());
+    for page in pages {
+        let (upload, size) = reserve_upload(device, page.len(), None)?;
+        pending.push((page, upload, size));
+    }
+    Ok(move || {
+        pending
+            .into_iter()
+            .map(|(page, upload, size)| {
+                fill_upload(&upload, &[page], 0, size, None)?;
+                Ok(MeshSource {
+                    upload,
+                    len: page.len() as u64,
+                })
+            })
+            .collect()
+    })
 }
 
 #[cfg(feature = "forest")]

@@ -285,9 +285,11 @@ impl Replica {
             limit: plan.ticks,
         })
     }
+    #[cfg(taktvale_suite)]
     pub(super) fn source(&self) -> &[u8; 32] {
         &self.id
     }
+    #[cfg(taktvale_suite)]
     pub(super) fn forget(&mut self) {
         self.last = None;
     }

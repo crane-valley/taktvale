@@ -154,7 +154,7 @@ impl Skin {
         }
         bytes
     }
-    pub fn write(&self, out: &mut Writer, name: &str) -> Result<()> {
+    pub fn encode(&self) -> Result<Vec<u8>> {
         ensure!(
             self.pixels.len() == self.size * self.size,
             "Incorrect source length"
@@ -167,7 +167,10 @@ impl Skin {
             data.extend(orm.join().unwrap());
             data
         });
-        out.texture(name, self.size as u32, self.cutout, &blob)
+        Ok(blob)
+    }
+    pub fn write(&self, out: &mut Writer, name: &str) -> Result<()> {
+        out.texture(name, self.size as u32, self.cutout, &self.encode()?)
     }
 }
 fn reduce(q: [Pixel; 4], k: usize) -> Pixel {
@@ -192,9 +195,16 @@ fn reduce(q: [Pixel; 4], k: usize) -> Pixel {
     p
 }
 
-pub fn terrain(src: &Sources, out: &mut Writer) -> Result<()> {
+pub fn trail(src: &Sources, seed: Option<u32>) -> Result<Skin> {
+    match seed {
+        Some(seed) => crate::procedural::trail(seed),
+        None => Skin::read(src, "forest_ground_06", "", false, true),
+    }
+}
+
+pub fn terrain(src: &Sources, out: &mut Writer, seed: Option<u32>) -> Result<()> {
+    trail(src, seed)?.write(out, "trail")?;
     for (id, name, height) in [
-        ("forest_ground_06", "trail", true),
         ("forest_leaves_02", "litter", true),
         ("river_small_rocks", "river", true),
         ("mossy_rock", "lichen", true),

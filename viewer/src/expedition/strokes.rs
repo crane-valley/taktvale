@@ -1,5 +1,5 @@
 // Each pair is a point on an 8 by 12 drawing grid. A space lifts the pen.
-pub(super) fn outline(c: char) -> &'static str {
+pub(crate) fn outline(c: char) -> &'static str {
     match c {
         'A' => "0c408c 1878",
         'B' => "0c00608184755606 5677898a6c0c",
@@ -45,7 +45,7 @@ pub(super) fn outline(c: char) -> &'static str {
         _ => "",
     }
 }
-pub(super) fn grid(byte: u8) -> f32 {
+pub(crate) fn grid(byte: u8) -> f32 {
     f32::from(match byte {
         b'0'..=b'9' => byte - b'0',
         _ => 10 + byte - b'a',

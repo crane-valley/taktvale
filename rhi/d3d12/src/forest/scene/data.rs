@@ -1,4 +1,5 @@
 mod default_pool;
+mod planes;
 
 use super::*;
 use default_pool::{ACTIVE_LIMIT, DefaultPool};
@@ -13,7 +14,7 @@ pub(super) struct SurfaceMaps {
     pub normal_source: u8,
     pub layered: bool,
     pub solid: bool,
-    pub flags: ID3D12Resource,
+    pub flags: [u8; 16],
 }
 
 #[derive(Default)]
@@ -26,6 +27,7 @@ pub(super) struct Assets {
     pub flat_maps: u32,
     pub normal_bytes_saved: u64,
     flat_source: Option<u8>,
+    pub placement: planes::Placement,
 }
 
 // Both BC5 channels decode to 128/255 at every texel. A repeating
@@ -40,7 +42,23 @@ fn flat_normal(normal: &[u8], expected: usize, layers: u32) -> bool {
         && normal[16..] == normal[..normal.len() - 16]
 }
 
+pub(super) const FLAGS_STEP: usize = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT as usize;
+
+fn pack_flags(flags: impl ExactSizeIterator<Item = [u8; 16]>) -> Vec<u8> {
+    let mut bytes = vec![0; flags.len() * FLAGS_STEP];
+    for (slot, value) in bytes.as_chunks_mut::<FLAGS_STEP>().0.iter_mut().zip(flags) {
+        slot[..value.len()].copy_from_slice(&value);
+    }
+    bytes
+}
+
 impl Assets {
+    // Build a single upload after reordering the sets into descriptor order.
+    pub fn upload_flags(&self, device: &ID3D12Device) -> Result<ID3D12Resource> {
+        let bytes = pack_flags(self.sets.iter().map(|set| set.flags));
+        upload_buffer(device, &bytes)
+    }
+
     pub fn material(
         &mut self,
         d: &ID3D12Device,
@@ -67,46 +85,72 @@ impl Assets {
                 && matches!(layers, 1 | 4),
             "Invalid BC mip or layer count"
         );
-        let mut make = |format, bytes: &[u8], side, mips, layers| -> Result<Texture> {
+        // Each 4x4 BC3 or BC5 block takes 16 bytes. The chain stops at 4x4.
+        let expected = (0..mips)
+            .map(|level| ((side >> level) as usize).pow(2))
+            .sum::<usize>()
+            * layers as usize;
+        for bytes in input.maps {
+            ensure!(
+                bytes.len() == expected,
+                "Texture upload needs {expected} packed bytes, got {}",
+                bytes.len()
+            );
+        }
+        let flat = flat_normal(normal, expected, layers);
+        let shared = if flat { self.flat_source } else { None };
+        let desc = |format| {
             let mut desc = Texture::image(format, [side, side]);
             desc.DepthOrArraySize = layers as u16;
             desc.MipLevels = mips as u16;
-            Texture::sampled_with(d, slot, desc, |texture, slot| {
-                staging.upload(d, slot, &texture.raw, layers * mips, bytes)
+            desc
+        };
+        let base = desc(DXGI_FORMAT_BC3_UNORM_SRGB);
+        let arm = desc(DXGI_FORMAT_BC3_UNORM);
+        let material = self.sets.len() as u8;
+        let [base, arm, bump] = if let Some(owner) = shared {
+            let [base, arm] = self.placement.allocate(d, slot, [base, arm])?;
+            let source = &self.sets[usize::from(owner)].maps[1];
+            [
+                base,
+                arm,
+                Texture {
+                    raw: source.raw.clone(),
+                    desc: source.desc,
+                },
+            ]
+        } else {
+            let bump = if flat {
+                Texture::image(DXGI_FORMAT_BC5_UNORM, [4; 2])
+            } else {
+                desc(DXGI_FORMAT_BC5_UNORM)
+            };
+            self.placement.allocate(d, slot, [base, arm, bump])?
+        };
+        let mut copy = |texture: Texture, bytes: &[u8]| {
+            texture.sampled_with(slot, |tex, slot| {
+                let count = u32::from(tex.desc.DepthOrArraySize) * u32::from(tex.desc.MipLevels);
+                staging.upload(d, slot, &tex.raw, count, bytes)
             })
         };
-        // The successful colour upload validates the full mip-chain length.
-        // Both BC3 and BC5 use sixteen bytes per block.
-        let base = make(DXGI_FORMAT_BC3_UNORM_SRGB, colour, side, mips, layers)?;
-        let arm = make(DXGI_FORMAT_BC3_UNORM, packed, side, mips, layers)?;
-        let material = self.sets.len() as u8;
-        let (normal_source, bump) = if flat_normal(normal, colour.len(), layers) {
+        let base = copy(base, colour)?;
+        let arm = copy(arm, packed)?;
+        let bump = if shared.is_some() {
+            bump
+        } else {
+            copy(bump, if flat { &FLAT } else { normal })?
+        };
+        if flat {
             self.flat_maps += 1;
             self.normal_bytes_saved += normal.len() as u64;
-            if let Some(owner) = self.flat_source {
-                // These textures remain read-only until the entire scene retires.
-                let source = &self.sets[usize::from(owner)].maps[1];
-                (
-                    owner,
-                    Texture {
-                        raw: source.raw.clone(),
-                        desc: source.desc,
-                    },
-                )
-            } else {
+            if shared.is_none() {
                 self.flat_source = Some(material);
                 self.normal_bytes_saved -= FLAT.len() as u64;
-                (material, make(DXGI_FORMAT_BC5_UNORM, &FLAT, 4, 1, 1)?)
             }
-        } else {
-            (
-                material,
-                make(DXGI_FORMAT_BC5_UNORM, normal, side, mips, layers)?,
-            )
-        };
+        }
+        let normal_source = shared.unwrap_or(material);
         let maps = [base, bump, arm];
         let solid = f32::from_le_bytes(flags[..4].try_into().unwrap()) == 0.;
-        let flags = upload_buffer(d, &flags)?;
         self.bytes += input.maps.iter().map(|p| p.len() as u64).sum::<u64>();
         self.by_name.insert(key.to_owned(), self.sets.len());
         self.sets.push(SurfaceMaps {
@@ -611,6 +655,16 @@ impl SlotData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn material_constants_follow_descriptor_order_through_the_last_slot() {
+        let bytes = pack_flags((0..=u8::MAX).rev().map(|index| [index; 16]));
+        assert_eq!(bytes.len(), 256 * 256);
+        for (index, slot) in bytes.as_chunks::<256>().0.iter().enumerate() {
+            assert_eq!(slot[..16], [255 - index as u8; 16]);
+            assert!(slot[16..].iter().all(|&byte| byte == 0));
+        }
+    }
+
     #[test]
     fn flat_requires_a_complete_constant_single_layer_chain() {
         let mut bytes = FLAT.repeat(5);

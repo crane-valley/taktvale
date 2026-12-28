@@ -29,6 +29,9 @@ mod capture {
 
 fn execute(args: &[OsString]) -> Result<serde_json::Value> {
     match args {
+        [mode, source, destination] if mode == "reindex" => {
+            Pack::open(Path::new(source))?.reindex(Path::new(destination))
+        }
         [mode, source, destination] if mode == "compress" => {
             write::compress(Path::new(source), Path::new(destination))
         }
@@ -68,7 +71,7 @@ fn execute(args: &[OsString]) -> Result<serde_json::Value> {
             reference::compare_all(&Pack::open(Path::new(file))?, Path::new(dll))
         }
         _ => bail!(concat!(
-            "Expected cpu PACK | compress PACK NEW_PACK | shadow-control (opaque or mip-bands) PACK NEW_TVF | ",
+            "Expected cpu PACK | compress PACK NEW_PACK | reindex PACK NEW_PACK | shadow-control (opaque or mip-bands) PACK NEW_TVF | ",
             "shadow-check PACK NORMAL_DIR OPAQUE_DIR BANDS_DIR | ",
             "with --features fir-creek, vulkan PACK | ",
             "with --features dx12-reference, (dx12 or compare) PACK ABSOLUTE_DXCOMPILER_DLL | ",

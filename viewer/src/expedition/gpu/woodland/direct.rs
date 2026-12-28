@@ -13,7 +13,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{cell::RefCell, sync::Arc, time::Instant};
 use taktvale_d3d12::{
-    Options, Validation,
+    Validation,
     forest::{self, RenderOptions},
 };
 use winit::window::Window;
@@ -154,7 +154,9 @@ impl Device {
         let start = Instant::now();
         let mut texture_bytes = 0;
         let mut device_ns = 0;
+        let mut device_worker_ns = None;
         let mut pipeline_start_ns = 0;
+        let mut material_submit_ns = 0;
         let ready = startup::run(
             startup::Task::Environment,
             workers,
@@ -162,10 +164,9 @@ impl Device {
             |available| {
                 let open = |spare| {
                     let device = Instant::now();
-                    let mut upload = forest::Upload::new(Options {
-                        validation,
-                        ..Default::default()
-                    })?;
+                    let (mut upload, elapsed) =
+                        forest::DeviceStart::upload(mesh.creek_device.as_deref(), validation)?;
+                    device_worker_ns = elapsed.map(|t| t.as_nanos());
                     device_ns = device.elapsed().as_nanos();
                     upload.enable_history(mesh.creek_temporal);
                     upload.split_particle_samples(mesh.creek_split_particles);
@@ -176,6 +177,7 @@ impl Device {
                 };
                 maps::materials(&site.pack, lean, available, open, |upload, m| {
                     texture_bytes += m.planes.iter().map(|p| p.len() as u64).sum::<u64>();
+                    let submit = Instant::now();
                     upload
                         .material(forest::Material {
                             key: m.key,
@@ -185,7 +187,9 @@ impl Device {
                             maps: m.planes,
                             flags: m.flags,
                         })
-                        .with_context(|| format!("Uploading {}", m.key))
+                        .with_context(|| format!("Uploading {}", m.key))?;
+                    material_submit_ns += submit.elapsed().as_nanos();
+                    Ok(())
                 })
             },
         )?;
@@ -208,10 +212,17 @@ impl Device {
         let mut info = backend.info()?;
         info["material_load"] = json!({
             "workers":loading.workers,
+            "placement":info["material_placement"],
             "read_prepare_upload_ns":material_ns,
+            "submit_ns":material_submit_ns,
+            "pipeline_owner_us":info["pipeline_us"],
+            "pipeline_build_us":info["pipeline_build_us"],
+            "pipeline_join_us":info["pipeline_join_us"],
             "peak_reserved_bytes":loading.peak,
+            "reused_archive_bytes":loading.reused_archive_bytes,
             "early_ground":loading.early_ground,
             "device_open_ns":device_ns,
+            "device_worker_ns":device_worker_ns,
             "environment_parallel":ready.parallel,
             "environment_wait_ns":ready.wait_ns,
         });
@@ -223,6 +234,9 @@ impl Device {
     }
     pub fn name(&self) -> &str {
         self.info["adapter"]["name"].as_str().unwrap()
+    }
+    pub fn material_load(&self) -> &Value {
+        &self.info["material_load"]
     }
     pub fn comparison(&self) -> Value {
         self.renderer.clone()

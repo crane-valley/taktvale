@@ -252,8 +252,46 @@ fn replay(path: &Path, tick: Option<&str>) -> Result<Value> {
     Ok(report)
 }
 
+fn observe(args: &[String]) -> Result<Value> {
+    use taktvale_action::replication::{Game, Subscriber, Subscription};
+    let [game, port, seat, bytes, count] = args else {
+        return Err("Expected observe emberford|alder PORT SEAT BYTES SAMPLES".into());
+    };
+    let game = match game.as_str() {
+        "emberford" => Game::Emberford,
+        "alder" => Game::Alder,
+        _ => return Err("Unknown observation game".into()),
+    };
+    let count: u32 = count.parse()?;
+    if !(1..=36_000).contains(&count) {
+        return Err("Expected 1 to 36000 observation samples".into());
+    }
+    let seat = seat.parse()?;
+    let sub = Subscription::new(game, seat, bytes.parse()?)?;
+    let (mut reader, first) = Subscriber::connect(port.parse()?, sub)?;
+    let mut output = io::stdout().lock();
+    let mut payload = 0;
+    let mut samples = 0;
+    let mut ended = false;
+    for i in 0..count {
+        let sample = if i == 0 { first } else { reader.poll()? };
+        payload += sample.payload_bytes;
+        let view = sample.update.map(|_| reader.view());
+        serde_json::to_writer(&mut output, &json!({"sample":sample, "view":view}))?;
+        output.write_all(b"\n")?;
+        output.flush()?;
+        samples += 1;
+        if sample.ended {
+            ended = true;
+            break;
+        }
+    }
+    Ok(json!({"game":game, "seat":seat, "samples":samples, "ended":ended, "payload_bytes":payload}))
+}
+
 fn run(args: &[String]) -> Result<Value> {
     match args{
+        [op,rest @ ..] if op=="observe"=>observe(rest),
         [op,rest @ ..] if op=="frontier"=>frontier::run(rest),
         [op,rest @ ..] if op=="campaign"=>campaign::run(rest),
         [op,rest @ ..] if op=="crossing"=>crossing::run(rest),
@@ -269,7 +307,7 @@ fn run(args: &[String]) -> Result<Value> {
         }
         [op,port,slot,src @ ..] if op=="bot"=>bot(port.parse()?,slot.parse()?,source(src)?),
         [op,file,tail @ ..] if op=="replay"&&tail.len()<=1=>replay(Path::new(file),tail.first().map(String::as_str)),
-        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], crossing PLAN OPERATION, wilds PLAN OPERATION or campaign help".into())
+        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], crossing PLAN OPERATION, wilds PLAN OPERATION, observe emberford|alder PORT SEAT BYTES SAMPLES or campaign help".into())
     }
 }
 

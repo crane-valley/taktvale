@@ -7,7 +7,7 @@ impl Trip {
     fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!("Ridgewater {name} {}", std::process::id()));
         fs::create_dir(&path).unwrap();
-        fs::write(path.join("plan.json"), taktvale_action::wilds::SAMPLE).unwrap();
+        fs::write(path.join("plan.json"), taktvale_observer::wilds::SAMPLE).unwrap();
         Self(path)
     }
     fn run(&self, args: &[&str], code: i32) -> Value {

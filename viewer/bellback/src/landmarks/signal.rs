@@ -9,7 +9,7 @@ mod tests;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Event {
+pub enum Event {
     Forge,
     Fire,
     Entry,
@@ -35,12 +35,12 @@ impl Event {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Signal {
-    on: Event,
+pub struct Signal {
+    pub on: Event,
     #[serde(default)]
-    delay_ticks: u16,
+    pub delay_ticks: u16,
     #[serde(default)]
-    rise_ticks: u16,
+    pub rise_ticks: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

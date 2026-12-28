@@ -14,7 +14,7 @@ const MINT: u32 = 0x93ffde;
 const PALE: u32 = 0xceebe4;
 
 #[path = "strokes.rs"]
-mod strokes;
+pub(crate) mod strokes;
 use strokes::{grid, outline};
 
 #[derive(Default)]
@@ -66,6 +66,8 @@ impl Hud {
         let u = s * 0.524;
         for (k, ch) in message.chars().enumerate() {
             let x = x + (k as f32 * 6. + 0.55) * s;
+            #[cfg(alder_standalone)]
+            let ch = ch.to_ascii_uppercase();
             for path in outline(ch).split_whitespace() {
                 let mut last = None;
                 for pair in path.as_bytes().as_chunks::<2>().0 {
@@ -278,6 +280,18 @@ pub fn draw(stage: &Stage, room: &Room, play: &Play, lens: Lens, style: Caption)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(alder_standalone)]
+    #[test]
+    fn the_stroke_font_draws_the_whole_pad_label() {
+        let draw = |label| {
+            let mut hud = Hud::default();
+            hud.text(0., 0., 2., label, TEXT);
+            hud.0
+        };
+        assert_eq!(draw("L2 + Circle"), draw("L2 + CIRCLE"));
+        assert_ne!(draw("Cross"), draw("C"));
+    }
+
     #[test]
     fn letters_and_numbers_are_complete() {
         for c in ('A'..='Z').chain('0'..='9') {

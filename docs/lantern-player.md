@@ -18,6 +18,10 @@ cargo build --locked --release --no-default-features --bin taktvale-3d
 cargo run --locked --release --no-default-features --bin taktvale-3d -- play
 ```
 
+Measure the [first rendered image](cold-startup.md#traversal) with
+`taktvale-3d startup` or `taktvale-3d --light dusk startup scenes/lotus.json`.
+Insert `--late-instance` immediately after `startup` for a serial control.
+
 The [presentation options](rendering.md#presentation-options) select lighting,
 vegetation detail and HUD visibility. Try [Lotus Crossing](lotus-crossing.md)
 for a second traversal layout with a stepped bridge and a pond. Follow the

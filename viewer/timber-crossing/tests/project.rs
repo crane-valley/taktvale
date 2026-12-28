@@ -1,4 +1,4 @@
-//! Exercise the shipped command line without creating a window or a GPU.
+//! Exercise the shipped command line. Hardware comparisons are opt-in.
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -47,6 +47,85 @@ impl Drop for Scratch {
 }
 fn read(p: &Path) -> Value {
     serde_json::from_slice(&fs::read(p).unwrap()).unwrap()
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn startup_cannot_publish_a_take_or_join_a_party() {
+    let lab = Scratch::new("invalid startup");
+    lab.run(&["startup", "frame", "--save", "take.json"], 2);
+    assert!(!lab.0.join("take.json").exists());
+    lab.run(&["startup", "present", "join", "37831", "1"], 2);
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn startup_matches_a_single_shot_at_the_selected_boundary() {
+    let lab = Scratch::new("startup");
+    let shot = lab.run(&["shot", "58", "view.png", "--cedar", "--size", "hd"], 0);
+    let early = lab.run(
+        &[
+            "startup", "frame", "--cedar", "--start", "58", "--size", "hd",
+        ],
+        0,
+    );
+    let late = lab.run(
+        &[
+            "startup",
+            "frame",
+            "--late-device",
+            "--cedar",
+            "--start",
+            "58",
+            "--size",
+            "hd",
+        ],
+        0,
+    );
+    assert_eq!(early["state"]["session"], shot["session"]);
+    assert_eq!(early["state"], late["state"]);
+    assert_eq!(
+        early["render"]["early_device"],
+        taktvale_d3d12::startup_parallelism() >= 2
+    );
+    assert_eq!(late["render"]["early_device"], false);
+    for report in [&early, &late] {
+        assert_eq!(report["render"]["rgba_sha256"], shot["rgba_sha256"]);
+        assert_eq!(report["render"]["warnings"], 0);
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+#[ignore = "Requires a hardware D3D12 device"]
+fn captures_reopen_each_guide_and_never_overwrite_a_file() {
+    let lab = Scratch::new("captures");
+    let cedar = lab.run(&["shot", "58", "a.png", "--cedar", "--size", "hd"], 0);
+    let standard = lab.run(&["shot", "32", "b.png", "--size", "hd"], 0);
+    let pair = [
+        "captures", "shot", "58", "one.png", "--cedar", "--size", "hd", "--next", "shot", "32",
+        "two.png", "--size", "hd",
+    ];
+    let batch = lab.run(&pair, 0);
+    for (i, single) in [cedar, standard].into_iter().enumerate() {
+        for key in ["session", "rgba_sha256"] {
+            assert!(!single[key].is_null());
+            assert_eq!(batch["captures"][i]["report"][key], single[key]);
+        }
+    }
+    let saved = fs::read(lab.0.join("two.png")).unwrap();
+    let mut failed = pair;
+    failed[3] = "three.png";
+    let error = lab.run(&failed, 2);
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("Capture 2 failed")
+    );
+    assert!(lab.0.join("three.png").is_file());
+    assert_eq!(fs::read(lab.0.join("two.png")).unwrap(), saved);
 }
 
 #[test]

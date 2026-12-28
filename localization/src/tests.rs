@@ -1,0 +1,441 @@
+use super::*;
+
+fn table(id: &str, english: &str, other: &str) -> String {
+    format!(
+        "id\t{}\n{id}\t{english}{}\n",
+        LANGUAGES.join("\t"),
+        format!("\t{other}").repeat(9)
+    )
+}
+
+#[test]
+fn rows_are_typed_and_inputs_remain_data() {
+    let input = table("Stock", "{name:msg}: {value}", r#"{value} / "{name:msg}"\"#);
+    let compiled = compile(&[("stock", &input)]).unwrap();
+    assert!(compiled.contains("r#name: &'a Message<'a>"));
+    assert!(compiled.contains("r#value: &'a str"));
+    assert!(compiled.contains(r#"\""#));
+    let reversed = parse("{value} / {name:msg}", Some("ja"), false).unwrap();
+    let args = [
+        ("name", Argument::Text("a")),
+        ("value", Argument::Text("2")),
+    ]
+    .into();
+    assert_eq!(reversed.preview("ja", &args).unwrap().text, "2 / a");
+    assert_eq!(compile(&[("stock", &input)]).unwrap(), compiled);
+}
+
+#[test]
+fn broken_catalogs_fail_at_the_source_row() {
+    let valid = table("Day", "Day {n}", "{n}日目");
+    for bad in [
+        valid.replacen("zh-CN", "zh-TW", 1),
+        valid.replacen("Day\t", "Self\t", 1),
+        valid.replacen("Day\t", "LANGUAGES\t", 1),
+        valid.trim_end().rsplit_once('\t').unwrap().0.to_owned(),
+        valid.trim_end().to_owned() + "\textra",
+        valid.clone() + "\n",
+        String::new(),
+        valid.lines().next().unwrap().to_owned(),
+    ] {
+        assert!(compile(&[("chapter", &bad)]).is_err());
+    }
+    let err = compile(&[("one", &valid), ("two", &valid)]).unwrap_err();
+    assert!(err.contains("two:2") && err.contains("duplicate"));
+    for value in [
+        "",
+        "  ",
+        "{}",
+        "{n",
+        "{n} }",
+        "{n}{n}",
+        "{n:msg}",
+        "{bad-key}",
+        "a\u{0}",
+        "a\u{202e}",
+        "{n}😀",
+        "{k}",
+        "nothing",
+        &"x".repeat(1025),
+    ] {
+        let err = compile(&[("story", &table("Day", "Day {n}", value))]).unwrap_err();
+        assert!(err.contains("story:2: Day ja"), "{err}");
+    }
+    assert!(compile(&[]).is_err());
+    assert!(compile(&[("bad", &table("A }", "no", "no"))]).is_err());
+    assert!(compile(&[("bad", &table("Id", "{self}", "{self}"))]).is_err());
+}
+
+#[test]
+fn literal_only_products_need_no_interpolator() {
+    let one = table("Settings", "Settings", "設定");
+    let two = table("Go", "Go", "進む").replace('\n', "\r\n");
+    let module = compile(&[("common", &one), ("game", &two)]).unwrap();
+    assert!(!module.contains("fn join("));
+    assert!(module.contains("Self::Go => std::borrow::Cow::Borrowed"));
+    assert!(module.contains("Self::Settings => std::borrow::Cow::Borrowed"));
+}
+
+#[test]
+fn translator_context_and_partial_drafts_are_only_authoring_data() {
+    let plain = table("Map", "Map {n}", "{n}番の地図");
+    let annotated = plain.replacen('\n', "\tcontext\n", 1).trim_end().to_owned()
+        + "\tShort map title above the scene";
+    assert_eq!(
+        compile(&[("game", &plain)]),
+        compile(&[("game", &annotated)])
+    );
+    let draft = annotated.replacen("{n}番の地図", "", 1);
+    let entry = rows("game", &draft).unwrap()[0];
+    assert_eq!(entry.text[1], "");
+    assert_eq!(entry.context, "Short map title above the scene");
+    assert!(compile(&[("game", &draft)]).is_err());
+    assert!(translation(entry.text[0], "地図 {n}").is_ok());
+    assert!(translation(entry.text[0], "地図 {n:msg}").is_err());
+    assert!(
+        rows(
+            "game",
+            &annotated.replace("Short map title above the scene", "")
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn integer_cardinals_cover_the_supported_locale_boundaries() {
+    for tag in LANGUAGES {
+        let expected = match tag {
+            "en" | "de" => ["other", "one", "other", "other"],
+            "fr" | "pt-BR" => ["one", "one", "other", "many"],
+            "es-ES" => ["other", "one", "other", "many"],
+            "ru" => ["many", "one", "few", "many"],
+            _ => ["other"; 4],
+        };
+        assert_eq!(
+            [0, 1, 2, 1_000_000].map(|n| cardinal(tag, n)),
+            expected,
+            "{tag}"
+        );
+        for n in [0, 1, 2, 3, 5, 11, 21, 1_000_000, u64::MAX] {
+            assert!(categories(tag).contains(&cardinal(tag, n)));
+        }
+    }
+    for (label, counts) in [
+        ("one", &[1, 21, 101, 121][..]),
+        ("few", &[2, 3, 4, 22, 24, 102, 104, 124]),
+        (
+            "many",
+            &[
+                0,
+                5,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                20,
+                100,
+                111,
+                112,
+                114,
+                u64::MAX,
+            ],
+        ),
+    ] {
+        for &count in counts {
+            assert_eq!(cardinal("ru", count), label);
+        }
+    }
+}
+
+#[test]
+fn match_exact_values_first_and_interpolate_only_the_chosen_sentence() {
+    let pattern=parse("{n, plural, one {# boat} other {# boats} =0 {None} =1 {Exactly ## #}}. {who, select, female {Her turn} other {Next turn}}.",Some("en"),false).unwrap();
+    let args = |n, g| [("n", Argument::Count(n)), ("who", Argument::Gender(g))].into();
+    assert_eq!(
+        pattern.preview("en", &args(1, "female")).unwrap().text,
+        "Exactly # 1. Her turn."
+    );
+    assert_eq!(
+        pattern.preview("en", &args(0, "neuter")).unwrap().text,
+        "None. Next turn."
+    );
+    assert_eq!(
+        pattern.preview("en", &args(7, "other")).unwrap().text,
+        "7 boats. Next turn."
+    );
+    let exact = pattern.preview("en", &args(0, "neuter")).unwrap();
+    assert_eq!(exact.choices, [("who", "other"), ("n", "=0")].into());
+    assert!(pattern.preview("en", &args(1, "unknown")).is_err());
+    assert!(
+        pattern
+            .preview(
+                "en",
+                &[
+                    ("n", Argument::Text("7")),
+                    ("who", Argument::Gender("male"))
+                ]
+                .into()
+            )
+            .is_err()
+    );
+    let mixed = parse(
+        "{n, plural, one {#} other {#}} / {m, plural, one {#} other {#}}",
+        Some("en"),
+        false,
+    )
+    .unwrap();
+    let args = [("n", Argument::Count(1)), ("m", Argument::Count(2))].into();
+    assert_eq!(mixed.preview("en", &args).unwrap().text, "1 / 2");
+}
+
+#[test]
+fn reject_ambiguous_cases_and_argument_loss_at_any_depth() {
+    for invalid in [
+        "{n, plural, one {#}}",
+        "{n, plural, other {#}}",
+        "{n, plural, one {#} one {#} other {#}}",
+        "{n, plural, one {#} other {#} few {#}}",
+        "{n, plural, one {#} other {#} =01 {#}}",
+        "{n, plural, one {#} other {#} =18446744073709551616 {#}}",
+        "{n, plural, one {} other {#}}",
+        "{n, plural, one {#} other {x} =0 {x} =0 {x}}",
+        "{n, ordinal, other {#}}",
+        "{n, select, male {#}}",
+        "{n, select, unknown {x} other {y}}",
+        "{n, select, male {x} other {y}",
+        "{n, select, other {{n}}}",
+        "{n, select, other {}}",
+        "{n, select, other {x} trailing}",
+        "{n, select, male {{item}} other {{item:msg}}}",
+        "{n, select, male {{count, plural, one {{a}} other {# {a}}}} other {none}}",
+        "{n, select, other {{name}}} {name}",
+        "{n, plural, one {{s}} other {{x}}}",
+        "{n, plural, one {x} other {y}} {n}",
+        "{n, plural, one {a} other {z}}}",
+        "{@p}",
+        "{@br}",
+        "{@page}",
+        "{@wrong}",
+        "x\u{2028}bad",
+    ] {
+        assert!(parse(invalid, Some("en"), false).is_err(), "{invalid}");
+    }
+    let nested = (0..5).fold("x".to_owned(), |s, i| {
+        format!("{{a{i}, select, other {{{s}}}}}")
+    });
+    assert!(parse(&nested, Some("en"), true).is_err());
+    let simple = "{n, plural, one {#} other {#}}";
+    for lang in ["fr", "pt-BR", "es-ES", "ru", "ja", "zh-CN", "fr-FR"] {
+        assert!(parse(simple, Some(lang), false).is_err(), "{lang}");
+    }
+    let invalid = table("Boats", simple, "{n}");
+    assert!(
+        compile(&[("game", &invalid)])
+            .unwrap_err()
+            .contains("Boats ja")
+    );
+}
+
+#[test]
+fn dialogue_can_be_long_and_authored_breaks_compile_to_plain_text() {
+    let text = "Talk{@br}Again{@p}Then{@page}End";
+    assert_eq!(
+        parse(text, Some("en"), true)
+            .unwrap()
+            .preview("en", &Default::default())
+            .unwrap()
+            .text,
+        "Talk\nAgain\n\nThen\x0cEnd"
+    );
+    let catalog = table("Speech", text, text).replacen("id\t", "dialogue\t", 1);
+    let module = compile(&[("story", &catalog)]).unwrap();
+    assert!(!module.contains("{@"));
+    assert!(parse(&"a".repeat(16_384), Some("en"), true).is_ok());
+    assert!(parse(&"a".repeat(16_385), Some("en"), true).is_err());
+    assert!(parse("bad{@unknown}", Some("en"), true).is_err());
+    assert!(parse("{@page}", Some("en"), true).is_err());
+}
+
+#[test]
+fn signed_decimal_input_is_lossless_and_bounded() {
+    for digits in [
+        "0",
+        "-0",
+        "-0.000",
+        "0.009",
+        "1.00",
+        "-9223372036854775808",
+        "18446744073709551615.999999999999999999",
+    ] {
+        let value = digits.parse::<Decimal>().unwrap();
+        let mut output = String::new();
+        value.write_to(&mut output, "en");
+        assert_eq!(output, digits);
+    }
+    for (units, places, source) in [
+        (0, 1, "0.0"),
+        (-105, 2, "-1.05"),
+        (1, 18, "0.000000000000000001"),
+        (i64::MIN, 0, "-9223372036854775808"),
+        (i64::MIN, 18, "-9.223372036854775808"),
+    ] {
+        assert_eq!(
+            Decimal::from_scaled(units, places),
+            Some(source.parse().unwrap())
+        );
+    }
+    assert!(Decimal::from_scaled(1, 19).is_none());
+    for bad in [
+        "",
+        "-",
+        "+1",
+        "0.",
+        ".1",
+        "1.0.0",
+        "01",
+        "-00",
+        "--1",
+        "1.-0",
+        "1.+1",
+        "1e2",
+        " 1",
+        "1 ",
+        "1,0",
+        "１２",
+        "NaN",
+        "1.0000000000000000000",
+        "18446744073709551616",
+        "-18446744073709551616.0",
+    ] {
+        assert!(bad.parse::<Decimal>().is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn fraction_digits_can_change_cardinal_agreement() {
+    let inputs = [
+        "0.0",
+        "-0.5",
+        "1.0",
+        "1.00",
+        "-1.001",
+        "1.999999999999999999",
+        "2.0",
+        "1000000.0",
+    ];
+    for tag in LANGUAGES {
+        let expected = match tag {
+            "fr" | "pt-BR" => ["one", "one", "one", "one", "one", "one", "other", "other"],
+            "es-ES" => [
+                "other", "other", "one", "one", "other", "other", "other", "other",
+            ],
+            _ => ["other"; 8],
+        };
+        assert_eq!(
+            inputs.map(|s| s.parse::<Decimal>().unwrap().category(tag)),
+            expected,
+            "{tag}"
+        );
+        for n in [0, 1, 2, 11, 21, 22, 25, 1_000_000, u64::MAX] {
+            let value: Decimal = format!("-{n}").parse().unwrap();
+            assert_eq!(value.category(tag), cardinal(tag, n));
+        }
+        let mut out = String::new();
+        "-0.010".parse::<Decimal>().unwrap().write_to(&mut out, tag);
+        let comma = matches!(tag, "fr" | "de" | "ru" | "es-ES" | "pt-BR");
+        assert_eq!(out, if comma { "-0,010" } else { "-0.010" }, "{tag}");
+    }
+}
+
+#[test]
+fn ordinal_cases_include_teen_exceptions_and_repeating_endings() {
+    let inputs = [
+        0,
+        1,
+        2,
+        3,
+        4,
+        11,
+        12,
+        13,
+        21,
+        22,
+        23,
+        101,
+        111,
+        112,
+        113,
+        u64::MAX,
+    ];
+    for tag in LANGUAGES {
+        let expected = match tag {
+            "en" => [
+                "other", "one", "two", "few", "other", "other", "other", "other", "one", "two",
+                "few", "one", "other", "other", "other", "other",
+            ],
+            "es-ES" => [
+                "other", "one", "other", "one", "other", "other", "other", "one", "one", "other",
+                "one", "one", "other", "other", "one", "other",
+            ],
+            "fr" => [
+                "other", "one", "other", "other", "other", "other", "other", "other", "other",
+                "other", "other", "other", "other", "other", "other", "other",
+            ],
+            _ => ["other"; 16],
+        };
+        assert_eq!(inputs.map(|n| ordinal(tag, n)), expected, "{tag}");
+        let used: std::collections::BTreeSet<_> = expected.into_iter().collect();
+        assert_eq!(used, ordinal_categories(tag).iter().copied().collect());
+    }
+}
+
+#[test]
+fn decimal_and_ordinal_cases_keep_their_argument_types() {
+    let source =
+        "{n, decimal, =1 {whole} =1.0 {tenths} =-0.00 {below} one {singular} other {# metres}}";
+    let p = parse(source, Some("en"), false).unwrap();
+    let render = |value| p.preview("en", &[("n", value)].into());
+    for (digits, chosen, text) in [
+        ("1", "=1", "whole"),
+        ("1.0", "=1.0", "tenths"),
+        ("1.00", "other", "1.00 metres"),
+        ("-0.00", "=-0.00", "below"),
+        ("0.00", "other", "0.00 metres"),
+        ("-1", "one", "singular"),
+    ] {
+        let preview = render(Argument::Decimal(digits.parse().unwrap())).unwrap();
+        assert_eq!(preview.text, text);
+        assert_eq!(preview.choices["n"], chosen);
+    }
+    assert!(render(Argument::Count(1)).is_err());
+    assert!(render(Argument::Text("1.00")).is_err());
+    assert!(p.example_counts("en").is_empty());
+    assert!(p.example_decimals("en")["n"].contains("-0.00"));
+    let ranks = "{n, ordinal, one {#st} two {#nd} few {#rd} other {#th}}";
+    assert!(translation(ranks, "{n, ordinal, other {第#}}").is_ok());
+    assert!(translation(source, ranks).is_err());
+    assert!(translation(source, "{n, plural, other {#}}").is_err());
+    let p = parse(ranks, Some("en"), false).unwrap();
+    assert!(
+        p.preview("en", &[("n", Argument::Count(1))].into())
+            .is_err()
+    );
+    assert!(p.example_decimals("en").is_empty());
+    for invalid in [
+        "{n, ordinal, one {#} two {#} other {#}}",
+        "{n, ordinal, one {#} two {#} few {#} many {#} other {#}}",
+        "{n, ordinal, one {#} two {#} few {#} other {#} =1.5 {a}}",
+        "{n, ordinal, one {#} two {#} few {#} other {#} =-1 {a}}",
+        "{n, decimal, other {#}}",
+        "{n, decimal, one {#} two {#} other {#}}",
+        "{n, decimal, one {#} other {#} =1,5 {a}}",
+        "{n, decimal, one {#} other {#} =1.0 {a} =1.0 {b}}",
+        "{n, decimal, one {#} other {#} =01.0 {a}}",
+        "{n, decimal, one {#} other {#} =1e2 {a}}",
+        "{n, decimal, one {#} other {#} =1.0000000000000000000 {a}}",
+    ] {
+        assert!(parse(invalid, Some("en"), false).is_err(), "{invalid}");
+    }
+}

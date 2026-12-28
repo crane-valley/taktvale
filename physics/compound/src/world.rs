@@ -2,6 +2,7 @@
 mod motion;
 pub use motion::*;
 mod ray;
+mod walk;
 use crate::geometry::{Core, SIZE, add, bounded};
 use crate::{Asset, Body, MAX_BODIES, Material, Shape};
 use crate::{
@@ -33,7 +34,7 @@ impl Probe {
             delta: [0; 3],
         }
     }
-    fn prepare(self) -> Result<(Core, Bounds, Vec<Cell>)> {
+    fn validate(self) -> Result<()> {
         if !coords::valid(self.a)
             || !coords::valid(self.b)
             || !bounded(self.delta, REGION)
@@ -41,6 +42,10 @@ impl Probe {
         {
             return Err("invalid probe or sweep".into());
         }
+        Ok(())
+    }
+    fn prepare(self) -> Result<(Core, Bounds, Vec<Cell>)> {
+        self.validate()?;
         let core = Core::sweep(self.a, self.b, self.delta);
         let bounds = core.bounds(self.radius);
         let cells = bounds.cells()?;
@@ -324,44 +329,42 @@ impl World {
     }
 
     pub(crate) fn blocked(&self, key: &Key, probe: Probe) -> Result<bool> {
-        let (core, bounds, _) = probe.prepare()?;
-        let s = &self.shapes[key];
-        Ok(s.bounds.touches(bounds)
-            && s.core
-                .distance(&core)
-                .intersects(s.radius + probe.radius, false))
+        Ok(walk::Sweep::new(probe)?.blocks(&self.shapes[key]))
     }
 
     pub(crate) fn blockers(&self, probe: Probe) -> Result<Vec<Key>> {
-        let (core, bounds, cells) = probe.prepare()?;
         let mut hits = Vec::new();
+        self.any_blocker(probe, |key| {
+            hits.push(key.clone());
+            false
+        })?;
+        Ok(hits)
+    }
+
+    pub(crate) fn any_blocker(
+        &self,
+        probe: Probe,
+        mut accept: impl FnMut(&Key) -> bool,
+    ) -> Result<bool> {
+        let mut sweep = walk::Sweep::new(probe)?;
+        let bounds = sweep.bounds;
         let mut test = |key: &Key, s: &Bound| {
-            if s.channels.get(probe.channel) == Response::Block
-                && bounds.touches(s.bounds)
-                && s.core
-                    .distance(&core)
-                    .intersects(s.radius + probe.radius, false)
-            {
-                hits.push(key.clone());
-            }
+            s.channels.get(probe.channel) == Response::Block && sweep.blocks(s) && accept(key)
         };
         // Small single-creature worlds already have keys in stable order.
         // A direct scan avoids rebuilding a cell union for each sweep prefix.
         if self.shapes.len() <= 8 {
-            for (key, s) in &self.shapes {
-                test(key, s);
-            }
-        } else {
-            let candidates: BTreeSet<_> = cells
-                .iter()
-                .filter_map(|c| self.grid.get(c))
-                .flatten()
-                .collect();
-            for key in candidates {
-                test(key, &self.shapes[key]);
-            }
+            return Ok(self.shapes.iter().any(|(key, s)| test(key, s)));
         }
-        Ok(hits)
+        let candidates: BTreeSet<_> = bounds
+            .cells()?
+            .iter()
+            .filter_map(|c| self.grid.get(c))
+            .flatten()
+            .collect();
+        Ok(candidates
+            .into_iter()
+            .any(|key| test(key, &self.shapes[key])))
     }
 }
 

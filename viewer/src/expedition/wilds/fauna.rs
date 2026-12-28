@@ -1,11 +1,11 @@
 use super::land::Chart;
+use super::wilds::{Kind, Motion, feed::Actor};
 use crate::{
     actors::{Walker, traveller},
     math::*,
     mesh::*,
 };
 use std::f32::consts::{PI, TAU};
-use taktvale_action::wilds::{Kind, Motion, feed::Actor};
 
 const CREAM: u32 = 0xffe6bd;
 const DARK: u32 = 0x36221f;
@@ -575,11 +575,9 @@ fn draw(
     let moving = a.body.motion != Motion::Rest;
     let run = a.body.motion == Motion::Flee;
     if a.body.kind == Kind::Traveller {
-        let palette = if chart.land.is_some() {
-            crate::battle::models::COATS
-        } else {
-            [0xa83228, 0x14758b, 0x73469b, 0x298157]
-        };
+        let palette = chart
+            .expedition_coats()
+            .unwrap_or([0xa83228, 0x14758b, 0x73469b, 0x298157]);
         let cloak = palette[(a.body.id as usize - 1) % 4];
         if !detailed {
             m.taper(

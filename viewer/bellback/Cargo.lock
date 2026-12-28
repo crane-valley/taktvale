@@ -1146,6 +1146,9 @@ dependencies = [
  "taktvale-compound",
  "taktvale-d3d12",
  "taktvale-expedition",
+ "taktvale-localization",
+ "taktvale-view",
+ "taktvale-windows",
  "winit",
 ]
 
@@ -1162,9 +1165,11 @@ name = "taktvale-d3d12"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "raw-window-handle",
  "serde_json",
  "taktvale-forest-shaders",
+ "taktvale-windows",
  "windows",
 ]
 
@@ -1175,6 +1180,14 @@ dependencies = [
  "blake3",
  "serde_json",
  "taktvale-action",
+ "taktvale-encounter-index",
+]
+
+[[package]]
+name = "taktvale-encounter-index"
+version = "0.1.0"
+dependencies = [
+ "blake3",
 ]
 
 [[package]]
@@ -1195,6 +1208,30 @@ dependencies = [
  "blake3",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "taktvale-localization"
+version = "0.1.0"
+dependencies = [
+ "unicode-linebreak",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "taktvale-view"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "taktvale-windows"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -1294,6 +1331,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-linebreak"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
 name = "unicode-segmentation"

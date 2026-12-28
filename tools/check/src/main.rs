@@ -1,6 +1,7 @@
 mod accept;
 mod audit;
 mod combat;
+mod consensus;
 mod io;
 mod movement;
 mod room;
@@ -9,6 +10,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, path::Path, process::Command, time::Instant};
+use taktvale_check::locks;
 
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -22,6 +24,7 @@ const MOVEMENT: &str = "//tests/movement:movement";
 const WITNESS: &str = "//tests/witness:witness";
 const WORKER: &str = "//bin/worker:worker";
 const DUEL: &str = "//tests/combat:duel";
+const BALLOTS: &str = "//tests/consensus:ballots";
 const COMPLETION: &str = "//tests/completion:completion";
 type Hashes = BTreeMap<String, String>;
 
@@ -101,8 +104,18 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
     ] {
         snapshot(root, Path::new(path), work, &mut inputs)?;
     }
+    if targets.contains(&DUEL) || targets.contains(&BALLOTS) {
+        for path in ["action", "physics/compound"] {
+            snapshot(root, Path::new(path), work, &mut inputs)?;
+        }
+    }
     if targets.contains(&DUEL) {
-        for path in ["rules/combat", "tests/combat", "action", "physics/compound"] {
+        for path in ["rules/combat", "tests/combat"] {
+            snapshot(root, Path::new(path), work, &mut inputs)?;
+        }
+    }
+    if targets.contains(&BALLOTS) {
+        for path in ["rules/consensus", "tests/consensus"] {
             snapshot(root, Path::new(path), work, &mut inputs)?;
         }
     }
@@ -207,20 +220,42 @@ fn exercise(dir: &Path, targets: &[&str]) -> Result<Value> {
     if targets.contains(&DUEL) {
         tests["combat"] = combat::check(dir)?;
     }
+    if targets.contains(&BALLOTS) {
+        tests["consensus"] = consensus::check(dir)?;
+    }
     Ok(tests)
 }
 
+fn discard_build(suite: &str, passed: bool, keep: bool) -> bool {
+    passed && suite != "ci" && !keep
+}
+
+#[test]
+fn only_successful_local_rounds_discard_builds() {
+    assert!(discard_build("combat", true, false));
+    assert!(discard_build("all", true, false));
+    assert!(!discard_build("ci", true, false));
+    assert!(!discard_build("combat", false, false));
+    assert!(!discard_build("combat", true, true));
+}
+
 fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
+    if suite == "ci" {
+        locks::ci(root)?;
+    }
     let targets: &[&str] = match suite {
         "probes" => &[CAT, ECHO, MOTION],
         "contact" => &[CAT, ECHO, ROOM],
         "movement" => &[MOVEMENT, WITNESS],
         "combat" => &[DUEL],
+        "consensus" => &[BALLOTS],
         "room" => &[WORKER, COMPLETION],
         "all" | "ci" => &[
-            CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION, DUEL,
+            CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION, DUEL, BALLOTS,
         ],
-        _ => anyhow::bail!("Expected probes, contact, movement, room, combat, all or ci"),
+        _ => {
+            anyhow::bail!("Expected probes, contact, movement, room, combat, consensus, all or ci")
+        }
     };
     let rounds = if matches!(suite, "probes" | "all") {
         2
@@ -234,6 +269,7 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         .keep();
     println!("Evidence: {}", dest.display());
     let compiler = rattle.join("build/rattle");
+    let keep = std::env::var_os("TAKTVALE_KEEP_PROOF_BUILD").is_some();
     let mut report = json!({"revision":rev.file_name().unwrap().to_str(),"compiler_sha256":hash(&compiler)?,
         "suite":suite,"runner_sha256":hash(&std::env::current_exe()?)?,"runs":[]});
     for i in 1..=rounds {
@@ -285,9 +321,21 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
             }
             Ok(())
         })();
-        let shutdown = audit::bazel(&work).arg("shutdown").status()?;
-        result?;
-        ensure!(shutdown.success(), "Bazel shutdown failed");
+        let discard = discard_build(suite, result.is_ok(), keep);
+        let finish = audit::finish(&work, discard);
+        if let Err(e) = result {
+            if let Err(failure) = finish {
+                eprintln!(
+                    "Could not shut down Bazel in {}: {failure:#}",
+                    work.display()
+                );
+            }
+            return Err(e);
+        }
+        finish?;
+        if discard && (targets.contains(&DUEL) || targets.contains(&BALLOTS)) {
+            fs::remove_dir_all(dir.join("action-target"))?;
+        }
     }
     ensure!(
         report["compiler_sha256"] == hash(&compiler)?,
@@ -301,6 +349,10 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [what, root] if what == "locks" => locks::check(Path::new(root), false),
+        [what, root, flag] if what == "locks" && flag == "--frozen" => {
+            locks::check(Path::new(root), true)
+        }
         [what, worker] if what == "accept" => accept::run(Path::new(worker)),
         [what, worker] if what == "test-worker" => {
             println!("{}", room::check(Path::new(worker))?);
@@ -312,7 +364,7 @@ fn main() -> Result<()> {
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
         [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
         _ => anyhow::bail!(
-            "Use tools/check.sh <probes|contact|movement|room|combat|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
+            "Use tools/check.sh <locks [--frozen]|probes|contact|movement|room|combat|consensus|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
         ),
     }
 }

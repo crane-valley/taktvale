@@ -30,9 +30,9 @@ An explicit `--backend native` works too. It rejects other backends and
 runtime `--dxc` overrides. It supports `creek`, `look`, `trees`, `cover`,
 `effects` and `wind`. Use the [capture workflow](fir-creek.md#photograph-retake-and-check)
 with the same JSON files for offline changes, albums and clips.
-For repeat image comparisons around fire, try
-[split particle blending](particle-blending.md). It costs an extra draw
-when particles are present. The default stays on the faster single draw.
+Use [`--exact`](particle-blending.md) when taking a reference and checking
+a repeat. Both use split particle blending, which costs an extra draw
+when particles are present. Play and ordinary captures retain the single draw.
 
 For a quick edit, start with `creek validate`. To check framing, take a
 single `--size hd` shot. For interactive debugging, use
@@ -53,14 +53,26 @@ on one thread, so a reflection and its matching main pass can reuse driver
 work. Other groups can run at the same time. Every pass still creates its own
 root signature and PSO. Wind history selects its shaders before grouping.
 
-If the device owner has at least two spare CPU threads, it opens the chosen
-library before the first material transfer. A miss starts PSO creation
-alongside material preparation and upload. The owner, terrain, environment
-and up to five material readers keep their CPU reservations. The first PSO
-thread runs a shader group itself and counts toward the six-thread limit.
-If that thread cannot start or the budget is too small, the owner builds
-after upload using the existing budget. No worker submits commands or
-accesses a loaded library.
+When native rendering is requested with validation off and at least 12
+logical CPUs available, hardware selection and device creation can start
+during site layout. The first upload takes that device. Queue creation,
+window resources and command recording stay on the owner. Other renderers,
+validation runs and pack inspection skip the early open. The threshold is
+a conservative choice pending measurements on smaller systems.
+
+After reserving the owner, geometry, environment and up to three material
+readers, the renderer can start a pipeline job with two or more spare
+threads. A miss uses up to three builders for Full or four for Lean,
+including the dispatcher. A hit moves the library and its backing allocation
+to **one** reader. It builds root signatures and loads states in the same
+order as the serial path while the owner transfers materials. A failed name
+lookup keeps the rest of that repair serial. The owner alone can publish
+a complete set after joining the job for the final variant.
+
+With a lower budget or a failed thread start, the owner handles pipelines
+after upload. An empty slot can then use up to six builders under the
+existing process and user limits. Disabled, unavailable, unsupported,
+invalid and driver-rejected libraries stay on the owner.
 
 The owner caps [Rust's parallelism estimate](https://doc.rust-lang.org/std/thread/fn.available_parallelism.html#limitations)
 at the number of set bits in the [Windows process affinity mask](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getprocessaffinitymask).
@@ -74,9 +86,10 @@ Only a complete set goes to the background writer. It stores the states with
 [`ID3D12PipelineLibrary`](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary)
 while the renderer can submit the first frame. Shutdown waits for a pending
 save, including after a single shot. Saving can fail without preventing
-playback. Abandoning an upload joins its PSO work without publishing it.
-If the final output, quality, history or particle mode differs from the hint,
-the renderer discards the early set and builds for the actual variant.
+playback. Abandoning an upload or changing the hinted variant signals
+workers to stop between slots. The owner joins any work already in flight
+and discards the result without publishing it. Only the final output,
+quality, history and particle mode select the set to use.
 
 Use the same scene, quality and rendering options twice in separate processes.
 The offscreen and windowed outputs have separate libraries.
@@ -96,16 +109,21 @@ The offscreen and windowed outputs have separate libraries.
 - `threads` counts the threads that built the pipelines, including the
   thread that dispatched the groups. It excludes the background writer.
   If a helper cannot start, the existing threads finish the queue. Reading
-  a library, repairing one or bypassing the cache stays serial.
+  a library, repairing one or bypassing the cache stays serial. On a hit,
+  a non-null `pipeline_join_us` indicates the single reader ran in parallel
+  with the owner.
 - Set `TAKTVALE_PIPELINE_THREADS=1` in the player process to compare serial
-  creation with caching still enabled. A positive integer can lower the
-  budget. Zero or unrecognized values leave the automatic budget in place.
+  creation and loading on the owner with caching still enabled. A positive
+  integer can lower the budget. Zero or unrecognized values leave the
+  automatic budget in place.
 - `pipeline_us` measures time spent on pipelines by the device owner,
   including library open, launch, any wait or local creation, and indirect
   command setup. `open_us` measures the library open. `pipeline_build_us`
   measures elapsed time to create or load the pipeline set across all
   builders. `pipeline_join_us` is the owner's wait for early work after
-  uploads, or `null` for a build on the owner. These intervals overlap.
+  uploads, or `null` for a build on the owner. The owner total includes
+  discarding any mismatched hint. Build and join counters describe only
+  the final variant. These intervals overlap.
   Use `setup_ns.before_warmup` plus `warmup.cpu_ns.frame` for first-frame
   latency.
   `read_bytes` and `written_bytes` count native payload bytes.
@@ -151,11 +169,17 @@ Choose a trusted player and a new output directory in an existing parent.
 ```powershell
 $manifest = 'viewer/fir-creek/Cargo.toml'
 cargo build --release --locked --manifest-path $manifest --bin taktvale-fir-creek
-cargo run --quiet --locked --release --manifest-path $manifest --example pipeline_replay -- $Fir $Pack .\restart-full full standard 2
+cargo run --quiet --locked --release --manifest-path $manifest --example pipeline_replay -- $Fir $Pack .\restart-full full split 2
 ```
 
-The arguments after the folder select `full` or `lean`, one of `standard`,
-`split`, `history` and `history-split`, and a thread limit from 1 to 6.
+The arguments after the folder select `full` or `lean`, `split` or
+`history-split` (wind history), and a thread limit from 1 to 6.
+Every process uses [split blending](particle-blending.md), including
+the cache-disabled reference. Older invocations using `standard` or
+`history` emit a warning and select `split` or `history-split` respectively.
+These runs exercise the split library slots. Expect 23 states for Full
+or 21 for Lean, plus one for history. Use ordinary play or traces to
+inspect the separate standard slots.
 The tool launches three short offscreen processes. Each records the same
 1280 × 720 crossing at ticks 146–148, with the checked-in scene and effects.
 A private `LOCALAPPDATA` isolates their application cache. The OS and
@@ -171,7 +195,8 @@ value fails the check. A missing mode, unsupported cache or partial hit
 fails before comparison. The per-process logs and captures remain for
 inspection.
 
-The release build on that adapter with pack directory digest
+Before the check required split blending, the release build on that
+adapter with pack directory digest
 `4fce786aff66…` passed all eight combinations of quality, history and
 particle blending with two builders. Full also passed three more standard
 runs with one, two and three builders and one split-history run with one
@@ -307,6 +332,103 @@ scheduler on one PC. They do not predict latency on smaller machines.
 Full and Lean at tick 146 and three consecutive wind-history frames with
 split particle blending matched the prior build pixel for pixel. A complete
 library from either build also loaded in the other without a rewrite.
+
+#### Reducing startup CPU time and the cost of a hit
+
+We compared `11b21db` with `b5e4bd1` on the same i5-13500 (20 logical
+CPUs) and RTX 4070 Ti (32.0.16.2147). Both revisions already use the
+ordered root signatures from `14bcfe8`. The earlier schedule used six
+builders and five material readers on a miss and loaded a hit on the
+owner after upload. We reduced the number of competing workers, overlapped
+one ordered reader with uploads and reused CPU buffers. Keeping one reader
+avoids coordinating slot order and partial repairs across threads.
+The comparison includes opening the device early and merging adjacent
+upload rows within one subresource.
+
+Use the [source and cooked startup commands](forest-cook.md#reproduce-the-comparison)
+with the Windows x64 release player, native backend, default worker limits
+and validation off. Both builds ran the same shaders and assets. The source
+and reindexed pack directory hashes start with `4fce786aff66` and
+`9c756808b6be`. The cooked site ID starts with `2d3af0e48233`.
+
+- Give each build a new directory, the same executable name, an empty
+  private `LOCALAPPDATA` and a fresh [unbuffered copy](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-copyfileexw)
+  of the pack on one drive. Run both builds, then repeat in the same order
+  and locations in new processes. Leave OS and driver caches intact.
+- Confirm a miss followed by 22 Full or 20 Lean hits on one reader.
+  Verify the file hash and write time stay unchanged. Match the scene,
+  placements, stream and upload counts. Alternate the starting build.
+- Measure `elapsed_ns.through_first_frame` for the 1280 × 720 walk
+  at tick 0. This ends at GPU completion. It excludes process launch,
+  window presentation and report output. Process CPU covers the entire
+  launch through exit, including any remaining work to save the library.
+
+We used six matched pairs per quality and input for unmodified release
+timings and four more for CPU probes in separate release builds.
+The probes read [process user and kernel time](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes)
+and [process cycles](https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-queryprocesscycletime)
+at command entry and just after the first draw completed. Startup CPU
+sums all threads. The probes do not ship. All CPU time observations
+were multiples of 15.625 ms, so we also report cycles independently.
+
+Times show the baseline median followed by the updated median. Each
+percentage is the median of the paired percentage changes. Startup CPU
+and process CPU use different launches and cannot be subtracted.
+
+| Input and quality | Run | First frame (ms) | Startup CPU (ms) | Process CPU (ms) | Startup cycles |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Source Full | first | 559.0 → 512.7 (-8.5%) | 1969 → 1625 (-16.5%) | 2039 → 1750 (-15.0%) | -15.7% |
+| Source Full | reuse | 490.5 → 442.1 (-10.4%) | 969 → 875 (-8.1%) | 969 → 922 (-8.9%) | -6.1% |
+| Source Lean | first | 520.6 → 476.6 (-7.4%) | 1734 → 1469 (-17.0%) | 1766 → 1641 (-12.5%) | -17.0% |
+| Source Lean | reuse | 430.1 → 393.1 (-8.1%) | 820 → 766 (-11.5%) | 852 → 820 (-4.6%) | -9.9% |
+| Cooked Full | first | 524.3 → 514.9 (-2.9%) | 1828 → 1492 (-15.0%) | 1820 → 1563 (-15.7%) | -16.0% |
+| Cooked Full | reuse | 453.4 → 432.8 (-4.3%) | 797 → 750 (-7.7%) | 867 → 766 (-14.0%) | -10.8% |
+| Cooked Lean | first | 490.3 → 474.7 (-3.5%) | 1656 → 1344 (-18.4%) | 1781 → 1453 (-19.1%) | -12.8% |
+| Cooked Lean | reuse | 399.8 → 390.5 (-3.7%) | 727 → 719 (-4.0%) | 828 → 703 (-17.8%) | -10.7% |
+
+The first frame finished sooner in 45 of 48 pairs. Startup CPU fell in
+27 of 32 pairs and startup cycles fell in all 32. On cooked Lean repeats,
+startup CPU fell in just two of four pairs. The difference between the
+two medians was smaller than one step of the CPU time counter.
+
+Sampled peak working set medians fell by 6–14 MiB on first runs and
+rose by 8–12 MiB on repeats. Polling every 65 ms can miss a late peak.
+
+We repeated three blocks of four launches in their original order.
+A block failed the load check if a build or other player was observed,
+estimated non-player CPU load reached 25%, or drive reads fell outside
+300–560 MiB for first runs or reached 64 MiB for repeats. Using the
+original attempts, 43 of 48 pairs favored the change and median paired
+first-frame reductions ranged from 2.9% to 10.4%.
+
+In four separate 16-frame hit traces the owner waited 5–10 microseconds
+at the pipeline join. Each trace reused about 224 MiB of material input
+allocations cumulatively. The peak reservation was 80 MiB for Full and
+64 MiB for Lean. The idle staging pool stayed below 32 MiB. These
+[material counters](forest-timing.md#material-preparation-before-the-first-frame) cover different allocations.
+
+In Lean traces, limiting the process to 1, 4 or 7 logical CPUs deferred
+pipeline setup until after upload. At 8 and 10 it overlapped two and four
+builders respectively. At 12 with the mask `0xf0f0f`, it also opened the
+device early. Debug validation used neither early job. These affinity tests
+check scheduling on one PC. They do not measure smaller CPUs.
+
+The [restart check](#check-pixels-after-a-restart) at `b5e4bd1` matched
+all 30 frames across bypass, miss and hit. We ran both qualities with
+all four modes at a cap of six, plus Full standard at one and Lean
+history-split at two. The Full walk and Lean split crossing at tick 146
+also matched when each pack loaded the other's library. The walk matched
+in both directions between revisions and after replacing a recipe 1 file.
+
+In a separate Full crossing with that old file, two pixels on the serial
+rebuild differed from bypass by one code at tick 148. The next process
+loaded all 22 states and matched all three bypass frames. The rebuild
+image also matched a prior cache-disabled capture. In an earlier trial,
+the Lean miss at tick 146 reproduced the [three blue channel differences](#inspect-a-command-graph).
+Both observations used standard particle blending. A
+[follow-up on the Full crossing](particle-blending.md#restart-investigation)
+localized the difference to smoke blending. The precise driver behavior
+and the cause of the earlier Lean difference remain open.
 
 ## Inspect a command graph
 
@@ -539,18 +661,18 @@ Keep the instrumentation out of performance and image comparisons.
 
 ## Offline kit
 
-From the repository root with the compiler variable set, fetch the
-dependencies once, then package from the local Cargo cache. Pass a new
-destination and the pinned pack. The [field kit checks](fir-creek.md#windows-field-kit)
-also apply here.
+From the repository root with the compiler variable set, prepare the
+[artifact launcher](artifact-retention.md#project-commands), fetch the
+dependencies once, then package the pinned pack from the local Cargo cache.
+The [field kit checks](fir-creek.md#windows-field-kit) also apply here.
 
 ```powershell
 $Player = 'viewer/fir-creek/Cargo.toml'
 cargo fetch --locked --manifest-path $Player --target x86_64-pc-windows-msvc
-cargo run --frozen --release --manifest-path $Player --no-default-features --example playkit -- --fir-creek-native $Pack "$HOME/woodland-native"
+& $Artifacts project $Scratch . playkit fir-creek --fir-creek-native $Pack
 ```
 
-The ZIP is `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
+The reported directory contains `dist/taktvale-fir-creek-native-x86_64-pc-windows-msvc.zip`.
 Check its adjacent SHA-256 file. Extract it and run `Taktvale/Start.cmd`.
 The [kit guide](../viewer/examples/playkit/FIR-CREEK-NATIVE.md) covers
 walking, retaking photographs and editing the JSON. All ten graphics

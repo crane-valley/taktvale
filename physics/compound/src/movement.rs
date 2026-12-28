@@ -85,34 +85,30 @@ impl World {
                 v[axis] = target.signum() * d;
                 v
             };
-            let hits = |d| {
-                self.blockers(Probe {
-                    delta: delta(d),
-                    ..p
-                })
+            let prefix = |d| Probe {
+                delta: delta(d),
+                ..p
             };
+            let hits = |d| self.any_blocker(prefix(d), |_| true);
             let mut hi = target.abs();
-            let mut first = hits(hi)?;
             let mut lo = 0;
-            if first.is_empty() {
-                lo = hi;
-            } else {
-                // Every longer sweep contains every shorter prefix, even after
-                // crossing the entire obstacle and ending in empty space.
+            if hits(hi)? {
+                // Every longer sweep contains every shorter prefix. Only the
+                // first blocked prefix needs the full ordered set of keys.
                 while lo + 1 < hi {
                     let m = (lo + hi) / 2;
-                    let keys = hits(m)?;
-                    if keys.is_empty() {
-                        lo = m;
-                    } else {
+                    if hits(m)? {
                         hi = m;
-                        first = keys;
+                    } else {
+                        lo = m;
                     }
                 }
                 out.stops.push(Stop {
                     axis,
-                    blockers: first,
+                    blockers: self.blockers(prefix(hi))?,
                 });
+            } else {
+                lo = hi;
             }
             p = displaced(p, delta(lo));
             out.feet = add(out.feet, delta(lo));
@@ -179,8 +175,9 @@ impl World {
             if dist >= shortest {
                 continue;
             }
-            let sweep = self.blockers(Probe { delta: push, ..p })?;
-            if sweep.iter().any(|k| initial.binary_search(k).is_err()) {
+            if self.any_blocker(Probe { delta: push, ..p }, |k| {
+                initial.binary_search(k).is_err()
+            })? {
                 continue;
             }
             shortest = dist;

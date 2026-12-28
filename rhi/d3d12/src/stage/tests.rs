@@ -26,6 +26,90 @@ pub(super) fn light() -> Lighting {
 }
 
 #[test]
+fn a_failed_device_open_reaches_the_owner_without_retrying() {
+    let job = crate::startup::Worker::start("failed-device", |_| anyhow::bail!("driver failed"))
+        .expect("start worker");
+    assert_eq!(
+        DeviceStart(job).finish().err().unwrap().to_string(),
+        "driver failed"
+    );
+}
+
+#[test]
+fn the_queue_reserves_space_for_both_existing_workers() {
+    assert!(!queue_worker(1));
+    assert!(!queue_worker(3));
+    assert!(queue_worker(4));
+    assert!(queue_worker(6));
+}
+
+#[test]
+fn landscape_worker_respects_the_upload_size_and_pipeline_budget() {
+    assert!(!upload::use_worker((64 << 20) - 1, 6));
+    assert!(!upload::use_worker(2 * PAGE, 2));
+    assert!(upload::use_worker(64 << 20, 3));
+    assert!(upload::use_worker(2 * PAGE, 6));
+}
+
+#[test]
+#[ignore = "run with Windows Graphics Tools on the software adapter"]
+fn prepared_landscape_joins_before_returning_an_output_error() -> Result<()> {
+    let platform = Platform::open(Options {
+        adapter: crate::Adapter::Warp,
+        validation: crate::Validation::Debug,
+    })?;
+    let world = quad([0., 0., 0.5], 0.8, [0.5; 3], 0.);
+    let result = upload::with_landscape(&platform.device, &world, true, || -> Result<()> {
+        anyhow::bail!("output failed")
+    });
+    assert_eq!(
+        result.err().context("Missing output error")?.to_string(),
+        "output failed"
+    );
+    let (_, ready) = upload::with_landscape(&platform.device, &world, true, || Ok(()))?;
+    assert_eq!(ready.context("Expected upload worker")?.len(), 1);
+    assert_eq!(platform.check_messages()?, 0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "run with Windows Graphics Tools on the software adapter"]
+fn a_failed_queue_is_not_replaced_by_an_on_demand_queue() -> Result<()> {
+    let platform = Platform::open(Options {
+        adapter: crate::Adapter::Warp,
+        validation: crate::Validation::Debug,
+    })?;
+    let worker = crate::startup::Worker::start("failed-queue", |_| anyhow::bail!("queue failed"))
+        .context("Start test worker")?;
+    let failure = prepare_direct(&platform.device, Some(worker))
+        .err()
+        .context("Expected the original queue error")?;
+    assert_eq!(failure.to_string(), "queue failed");
+    let device = platform.device.clone();
+    let success = crate::startup::Worker::start("test-queue", move |_| create_direct(&device))
+        .context("Start test worker")?;
+    let (queue, timing) = prepare_direct(&platform.device, Some(success))?;
+    assert!(timing.worker);
+    assert!(queue.frequency > 0);
+    drop(queue);
+    assert_eq!(platform.check_messages()?, 0);
+    Ok(())
+}
+
+#[test]
+fn only_the_settlement_can_record_two_pages_of_whole_triangles() {
+    assert_eq!(PAGE % TRIANGLE, 0);
+    assert_eq!(landscape_limit(Shading::Settlement), PAGE * 2);
+    for shading in [
+        Shading::Painted,
+        Shading::Linear,
+        Shading::Valley { origin_m: [0; 2] },
+    ] {
+        assert_eq!(landscape_limit(shading), PAGE);
+    }
+}
+
+#[test]
 fn hlsl_uniform_layout_and_cooked_entry_points() {
     let data = light().pack([1024, 512], 2048, 0, Shading::Linear).unwrap();
     let read =
@@ -48,7 +132,8 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 15);
+    assert_eq!(entries.len(), 22);
+    let mut dxil = blake3::Hasher::new();
     for (entry, code) in entries.iter().zip([
         SUN_VS,
         LAMP_VS,
@@ -65,10 +150,307 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
         SETTLEMENT_SUN_VS,
         VALLEY_PS,
         PARTICLE_PS,
+        LINEAR_GROUND_PS,
+        PAINTED_TRAIL_PS,
+        PAINTED_COURT_PS,
+        SETTLEMENT_LOCAL_PS,
+        VALLEY_TRAIL_PS,
+        LINEAR_PLAIN_PS,
+        TEXTURED_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
+        assert_eq!(
+            entry["dxil"]["content_identity"]["digest"],
+            blake3::hash(code).to_hex().as_str()
+        );
+        if entry["name"] == "textured_ps" {
+            assert_eq!(code, TEXTURED_PS);
+            continue;
+        }
+        dxil.update(blake3::hash(entry["name"].as_str().unwrap().as_bytes()).as_bytes());
+        dxil.update(blake3::hash(code).as_bytes());
     }
+    assert_eq!(dxil.finalize().as_bytes(), &STAGE_DXIL_KEY);
+}
+
+#[test]
+fn rejects_malformed_image_rows_before_creating_a_device() {
+    assert!(textured::validate(&[]).is_err());
+    for size in [[0, 1], [1, 2], [u32::MAX, 2], [1, 4097]] {
+        assert!(
+            textured::validate(&[BaseColor {
+                size,
+                rgba: &[0; 4]
+            }])
+            .is_err()
+        );
+    }
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_filters_textured_actors_in_linear_light_and_restores_the_hud() -> Result<()> {
+    // Exact UVs at the centres of four texels and a fifth sample between all four.
+    let mut vertices = Vec::new();
+    for (x, y) in [
+        (-1., -1.),
+        (1., -1.),
+        (-1., 1.),
+        (1., -1.),
+        (1., 1.),
+        (-1., 1.),
+    ] {
+        for v in [
+            x,
+            y,
+            0.5,
+            0.,
+            0.,
+            1.,
+            (1. + x) * 0.5 + 1.,
+            (1. - y) * 0.5,
+            0.,
+            0.0f32,
+        ] {
+            vertices.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let pixels: [u8; 16] = [
+        255, 0, 0, 0, 0, 255, 0, 64, 0, 0, 255, 128, 255, 255, 255, 255,
+    ];
+    let mut frame = Frame {
+        light: Lighting {
+            sunlight: [0.; 3],
+            // A Z normal and a black sky remove the stage's rim contribution.
+            ground: [2.; 3],
+            sky: [0.; 3],
+            ..light()
+        },
+        actors: &[],
+        overlay: &[],
+    };
+    let overlay = quad([8.5, 8.5, 0.], 3., [0., 0., 1.], 1.);
+    let actor = quad([0.5, 0.5, 0.25], 0.12, [1., 1., 0.], 3.);
+    let pixel = |b: &[u8], x: usize, y: usize| -> [u8; 4] { b.as_chunks::<4>().0[y * 65 + x] };
+    for sampling in [Sampling::Single, Sampling::Four] {
+        let mut stage = Stage::offscreen_sampled(
+            [65, 65],
+            World {
+                vertices: &[],
+                shadow: 512,
+                lamp_shadow: 128,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+            sampling,
+        )?;
+        let mut draw = Textured {
+            vertices: &vertices,
+            image: 0,
+            factor: [1.; 3],
+            double_sided: false,
+        };
+        frame.overlay = &[];
+        frame.actors = &[];
+        assert!(
+            stage
+                .capture_textured(&frame, std::slice::from_ref(&draw))
+                .is_err()
+        );
+        stage = stage.with_base_colors(&[
+            BaseColor {
+                size: [2, 2],
+                rgba: &pixels,
+            },
+            BaseColor {
+                size: [1, 1],
+                rgba: &[128, 255, 0, 255],
+            },
+        ])?;
+        let mut bad = vertices.clone();
+        bad[24..28].copy_from_slice(&f32::NAN.to_le_bytes());
+        for invalid in [
+            Textured {
+                vertices: &vertices[..119],
+                ..draw
+            },
+            Textured {
+                vertices: &bad,
+                ..draw
+            },
+            Textured { image: 2, ..draw },
+            Textured {
+                factor: [1., -1., 0.],
+                ..draw
+            },
+        ] {
+            assert!(stage.capture_textured(&frame, &[invalid]).is_err());
+        }
+        let first = stage.capture_textured(&frame, std::slice::from_ref(&draw))?;
+        let [r, g, b, a] = pixel(&first, 32, 32);
+        assert!(
+            [r, g, b].iter().all(|v| v.abs_diff(188) <= 2),
+            "{r} {g} {b}"
+        );
+        assert_eq!(a, 255);
+        for ((x, y), channel) in [((16, 16), 0), ((48, 16), 1), ((16, 48), 2)] {
+            let rgb = pixel(&first, x, y);
+            assert!(
+                rgb[channel] >= 250 && rgb[(channel + 1) % 3] < 30 && rgb[(channel + 2) % 3] < 30,
+                "{rgb:?}"
+            );
+        }
+        let mut reverse = vertices.clone();
+        for triangle in reverse.as_chunks_mut::<120>().0 {
+            triangle[..80].as_chunks_mut::<40>().0.swap(0, 1);
+        }
+        draw.vertices = &reverse;
+        let back = stage.capture_textured(&frame, std::slice::from_ref(&draw))?;
+        assert_eq!(pixel(&back, 32, 32), [0, 0, 0, 255]);
+        draw.double_sided = true;
+        draw.image = 1;
+        draw.factor = [1., 0.25, 1.];
+        frame.actors = &actor;
+        frame.overlay = &overlay;
+        let next = stage.capture_textured(&frame, &[draw])?;
+        let [r, g, b, a] = pixel(&next, 32, 32);
+        assert!(
+            r.abs_diff(128) <= 2 && g.abs_diff(137) <= 2 && b == 0 && a == 255,
+            "{r} {g} {b} {a}"
+        );
+        assert_eq!(pixel(&next, 8, 8), [0, 0, 255, 255]);
+        assert_eq!(pixel(&next, 48, 16), [255, 255, 0, 255]);
+        let ordinary = stage.capture(&frame)?;
+        assert_eq!(pixel(&ordinary, 32, 32), [0, 0, 0, 255]);
+        stage.finish()?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_shares_sun_and_lamp_shadows_between_ordinary_and_textured_actors() -> Result<()> {
+    let make_stage = |lamp_shadow| {
+        Stage::offscreen(
+            [65, 65],
+            World {
+                vertices: &[],
+                shadow: 512,
+                lamp_shadow,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+        )?
+        .with_base_colors(&[BaseColor {
+            size: [1, 1],
+            rgba: &[255; 4],
+        }])
+    };
+    let mut stage = make_stage(128)?;
+    let receiver = [0., 0., 0.75];
+    // The two light rays pass through this blocker. The view ray misses it.
+    let blocker = [0.375, 0., 0.25];
+    let ordinary = quad(receiver, 0.8, [1.; 3], 0.);
+    let caster = quad(blocker, 0.14, [1.; 3], 0.);
+    let textured_quad = |position, radius| {
+        let mut vertices = quad(position, radius, [0.5, 0.5, 0.], 0.);
+        for triangle in vertices.as_chunks_mut::<120>().0 {
+            triangle.as_chunks_mut::<40>().0.swap(0, 1);
+        }
+        vertices
+    };
+    let plane = textured_quad(receiver, 0.8);
+    let obstacle = textured_quad(blocker, 0.14);
+    let surface = Textured {
+        vertices: &plane,
+        image: 0,
+        factor: [1.; 3],
+        double_sided: true,
+    };
+    let center = |pixels: Vec<u8>| pixels[(32 * 65 + 32) * 4];
+    let mut frame = Frame {
+        light: light(),
+        actors: &[],
+        overlay: &[],
+    };
+    for local in [false, true] {
+        if local {
+            frame.light.sunlight = [0.; 3];
+            frame.light.emission = [1.; 3];
+            frame.light.lamp = [0.75, 0., -0.25];
+            frame.light.lamp_radius = 3.;
+        }
+        frame.actors = &[];
+        let unblocked = center(stage.capture_textured(&frame, std::slice::from_ref(&surface))?);
+        frame.actors = &caster;
+        let blocked = center(stage.capture_textured(&frame, std::slice::from_ref(&surface))?);
+        assert!(
+            unblocked > 160 && blocked < 105,
+            "Textured receiver, lamp={local}, {unblocked} -> {blocked}"
+        );
+        frame.actors = &ordinary;
+        let unblocked = center(stage.capture(&frame)?);
+        let blocked = center(stage.capture_textured(
+            &frame,
+            &[Textured {
+                vertices: &obstacle,
+                ..surface
+            }],
+        )?);
+        assert!(
+            unblocked > 160 && blocked < 105,
+            "Ordinary receiver, lamp={local}, {unblocked} -> {blocked}"
+        );
+    }
+
+    // With no shadow cube, an active lamp still lights each type of receiver.
+    let mut unshadowed = make_stage(0)?;
+    let plain = center(unshadowed.capture(&frame)?);
+    frame.actors = &caster;
+    let bright = center(unshadowed.capture_textured(&frame, std::slice::from_ref(&surface))?);
+    assert!(
+        plain > 160 && plain.abs_diff(bright) <= 1,
+        "Without shadows {plain}, {bright}"
+    );
+    assert_eq!(unshadowed.finish()?, 0);
+    frame.actors = &[];
+    frame.light.emission = [0.; 3];
+    frame.light.sky = [1.; 3];
+    frame.light.ground = [0.; 3];
+    let mut tilted = plane;
+    for v in tilted.as_chunks_mut::<40>().0 {
+        v[16..20].copy_from_slice(&1f32.to_le_bytes());
+        v[20..24].copy_from_slice(&0f32.to_le_bytes());
+    }
+    let mut sample = |vertices: &[u8]| -> Result<u8> {
+        Ok(center(stage.capture_textured(
+            &frame,
+            &[Textured {
+                vertices,
+                image: 0,
+                factor: [1.; 3],
+                double_sided: true,
+            }],
+        )?))
+    };
+    let front = sample(&tilted)?;
+    for triangle in tilted.as_chunks_mut::<120>().0 {
+        triangle.as_chunks_mut::<40>().0.swap(0, 1);
+    }
+    let back = sample(&tilted)?;
+    assert!(
+        front > 240 && back < 105,
+        "Hemispheric lighting {front} -> {back}"
+    );
+    assert_eq!(stage.finish()?, 0);
+    Ok(())
 }
 
 fn quad([x, y, z]: [f32; 3], r: f32, rgb: [f32; 3], material: f32) -> Vec<u8> {
@@ -101,6 +483,99 @@ fn quad([x, y, z]: [f32; 3], r: f32, rgb: [f32; 3], material: f32) -> Vec<u8> {
 
 #[test]
 #[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_reduced_material_sets_match_the_complete_scene() -> Result<()> {
+    let mut vertices = Vec::new();
+    let tags = [
+        0., 1., 2., 3., 4., 6., 7., 8., 9., 11., 12., 15., 19., 21., 23., 25.,
+    ];
+    for (i, material) in tags.into_iter().enumerate() {
+        let x = (i % 4) as f32 * 0.5 - 0.75;
+        let y = (i / 4) as f32 * 0.5 - 0.75;
+        vertices.extend(quad([x, y, 0.55], 0.22, [0.57, 0.72, 0.63], material));
+    }
+    let actor = quad([-0.1, 0., 0.3], 0.16, [0.8, 0.4, 0.3], 7.);
+    let mut lighting = light();
+    lighting.emission = [0.75, 0.7, 0.5];
+    lighting.lamp_radius = 2.0;
+    let trail = [
+        quad([-0.25, 0.25, 0.35], 0.22, [0.25, 0.82, 0.42], 40.),
+        quad([-0.25, 0.75, 0.35], 0.22, [0.18, 0.6, 0.8], 41.),
+        quad([0.25, -0.75, 0.35], 0.22, [0.6, 0.62, 0.8], 27.),
+    ]
+    .concat();
+    let valley = Shading::Valley {
+        origin_m: [1536, -1],
+    };
+    let lit = Frame {
+        light: lighting,
+        actors: &actor,
+        overlay: &[],
+    };
+    let outside = Frame {
+        light: light(),
+        actors: &trail,
+        overlay: &[],
+    };
+    // The last two pairs disable the lamp in both draws so the full
+    // pipeline with a cube map should match the one without a cube.
+    for (shading, reference_shadow, lamp_shadow, reduced, frame) in [
+        (Shading::Linear, 128, 128, Materials::NoSky, &lit),
+        (Shading::Linear, 0, 0, Materials::NoSky, &lit),
+        (Shading::Painted, 0, 0, Materials::NoTrail, &lit),
+        (Shading::Settlement, 128, 128, Materials::NoTrail, &lit),
+        (Shading::Settlement, 0, 0, Materials::NoTrail, &lit),
+        (Shading::Painted, 128, 0, Materials::All, &outside),
+        (valley, 128, 0, Materials::All, &outside),
+    ] {
+        let draw = |materials, lamp_shadow| -> Result<_> {
+            let (mut stage, _) = Stage::prepare_with_materials(
+                None,
+                [65, 65],
+                World {
+                    vertices: &vertices,
+                    shadow: 512,
+                    lamp_shadow,
+                    background: [0.; 3],
+                },
+                Options {
+                    adapter: crate::Adapter::Warp,
+                    validation: crate::Validation::Debug,
+                }
+                .into(),
+                Settings {
+                    sampling: Sampling::Four,
+                    shading,
+                },
+                materials,
+                false,
+            )?;
+            let cache = stage.pipeline_cache();
+            assert_eq!(cache["source"], "disabled");
+            assert_eq!(
+                cache["slot"].as_u64().unwrap() & 32 != 0,
+                materials != Materials::All
+            );
+            assert!(cache["scene_dxil_bytes"].as_u64().unwrap() > 0);
+            let image = stage.capture(frame)?;
+            assert_eq!(stage.finish()?, 0);
+            Ok(image)
+        };
+        let baseline = draw(Materials::All, reference_shadow)?;
+        let selected = draw(reduced, lamp_shadow)?;
+        assert!(baseline.as_chunks::<4>().0.iter().any(|p| p[1] > 20));
+        assert_eq!(baseline.len(), selected.len());
+        let peak = baseline
+            .iter()
+            .zip(selected)
+            .map(|(a, b)| a.abs_diff(b))
+            .max();
+        assert_eq!(peak, Some(0), "{shading:?}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
 fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
     let options = Options {
         adapter: crate::Adapter::Warp,
@@ -109,7 +584,8 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
     let base = quad([0., 0., 0.75], 0.9, [0.5; 3], 0.);
     let actor = quad([0.375, 0., 0.25], 0.14, [0., 1., 0.], 3.);
     let hud = quad([32., 32., 0.], 4., [1., 0., 0.], 0.5);
-    let mut stage = Stage::offscreen(
+    let (mut stage, report) = Stage::prepare(
+        None,
         [65, 65],
         World {
             vertices: &base,
@@ -118,7 +594,23 @@ fn warp_draws_depth_shadow_and_overlay_through_slot_reuse() -> Result<()> {
             background: [0., 0., 0.5],
         },
         options,
+        Sampling::Single.into(),
+        true,
     )?;
+    assert!(!report.early_device);
+    assert!(!report.direct_queue.worker);
+    assert_eq!(report.direct_queue.wait, report.direct_queue.create);
+    assert!(report.direct_queue.wait <= report.resources);
+    assert!(!report.landscape_worker);
+    assert_eq!(report.calls.attempts, 1);
+    assert_eq!(report.platform_wait, report.platform);
+    assert_eq!(report.pipeline_threads, 1);
+    assert_eq!(report.pipeline_wait, report.pipelines);
+    assert_eq!(report.pipeline_owner, report.pipelines);
+    assert!(report.scene_pipeline <= report.pipelines);
+    assert_eq!(stage.pipeline_cache()["source"], "disabled");
+    assert!(report.resources > Duration::ZERO);
+    assert_eq!(stage.info()?["software"], true);
     let mut frame = Frame {
         light: light(),
         actors: &[],
@@ -721,6 +1213,70 @@ fn painted_particles_use_scene_depth_preserve_alpha_and_leave_the_hud_in_front()
         assert_eq!(pixel(&top, 32), [0, 255, 0, 255]);
         frame.overlay = &[];
         assert_eq!(stage.capture(&frame)?, empty);
+        assert_eq!(stage.finish()?, 0);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_settlement_cutaway_keeps_the_target_and_measures_forward_metres() -> Result<()> {
+    let front = quad([0., 0., 3.], 2.4, [0.89, 0.21, 0.07], 7.);
+    let village = quad([0., 0., 12.], 14., [0.1, 0.63, 0.37], 1.);
+    let mut lighting = light();
+    lighting.eye = [0.; 3];
+    lighting.clip[2] = [0., 0., 1., -0.05];
+    lighting.clip[3] = [0., 0., 1., 0.];
+    let bare = Frame {
+        light: lighting,
+        actors: &[],
+        overlay: &[],
+    };
+    let covered = Frame {
+        actors: &front,
+        ..bare
+    };
+    let focus = SettlementView {
+        focus: Some([0., 0., 12.]),
+        ..Default::default()
+    };
+    let depth = SettlementView {
+        depth: true,
+        ..Default::default()
+    };
+    let sample = |image: &[u8], x: usize| -> [u8; 4] {
+        let start = 4 * (32 * 65 + x);
+        image[start..start + 4].try_into().unwrap()
+    };
+    for sampling in [Sampling::Single, Sampling::Four] {
+        let mut stage = Stage::offscreen_sampled(
+            [65, 65],
+            World {
+                vertices: &village,
+                shadow: 512,
+                lamp_shadow: 0,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+            Settings {
+                sampling,
+                shading: Shading::Settlement,
+            },
+        )?;
+        let landscape = stage.capture(&bare)?;
+        let visible = stage.capture_settlement(&bare, Pose::default(), &focus)?;
+        assert_eq!(visible, landscape);
+        let wall = stage.capture(&covered)?;
+        let through = stage.capture_settlement(&covered, Pose::default(), &focus)?;
+        assert_ne!(sample(&wall, 32), sample(&through, 32));
+        assert!(sample(&through, 32)[1] > sample(&through, 32)[0]);
+        assert_eq!(sample(&wall, 50), sample(&through, 50));
+        let far = stage.capture_settlement(&bare, Pose::default(), &depth)?;
+        let near = stage.capture_settlement(&covered, Pose::default(), &depth)?;
+        assert!(sample(&far, 32)[1] > sample(&near, 32)[1] + 40);
         assert_eq!(stage.finish()?, 0);
     }
     Ok(())

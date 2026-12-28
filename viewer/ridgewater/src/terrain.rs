@@ -2,8 +2,8 @@
 //! diagonal as the trail. Seed each patch from its global coordinates.
 use crate::{math::*, mesh::*};
 use anyhow::{Result, ensure};
-use taktvale_action::wilds::Coord;
-use taktvale_bellback::{
+use taktvale_observer::wilds::Coord;
+use taktvale_view::{
     basin::{self, Site, fade},
     meadow::{self, Terrain},
 };
@@ -44,6 +44,13 @@ impl Terrain for Chart {
 }
 
 impl Chart {
+    pub fn ground(self, x: f32, z: f32) -> f32 {
+        self.height(x, z)
+    }
+    pub fn expedition_coats(self) -> Option<[u32; 4]> {
+        None
+    }
+
     pub fn around(at: Coord, seed: u32) -> Self {
         // The district centre is also an exact point on the wind lattice.
         let origin = at.map(|a| ((i64::from(a) + 10 * M).div_euclid(20 * M) * 20) as i32);

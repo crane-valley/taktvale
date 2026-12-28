@@ -3,11 +3,12 @@ mod recipe;
 mod wire;
 
 use blake3::Hash;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek};
 use taktvale_action::hunt::{Hunt, Script};
-pub use wire::{FORMAT, INDEX_BYTES, Index, MAX_BINARY, Range, Table};
-
-pub type Result<T> = std::result::Result<T, &'static str>;
+pub use taktvale_encounter_index::{
+    FORMAT, INDEX_BYTES, Index, MAX_BINARY, Range, Result, Table, identity,
+};
+use taktvale_encounter_index::{read_index, tables};
 
 /// Validate authoring input before resolving and narrowing any fields.
 pub fn cook(source: &[u8]) -> Result<Vec<u8>> {
@@ -58,38 +59,10 @@ pub fn recook(source: &[u8], prior: &[u8], expected: Hash) -> Result<Recook> {
     })
 }
 
-/// For publishing freshly cooked output. Readers need a separately trusted ID.
-pub fn identity(cooked: &[u8]) -> Result<Hash> {
-    Ok(blake3::hash(
-        cooked.get(..INDEX_BYTES).ok_or("short_index")?,
-    ))
-}
-
 /// Check the index, every payload and the simulation invariants before use.
 pub fn open(cooked: &[u8], expected: Hash) -> Result<Hunt> {
-    let index = Index::read(cooked.get(..INDEX_BYTES).ok_or("short_index")?, expected)?;
-    if cooked.len() != index.size() {
-        return Err("file_size");
-    }
-    let mut tables = [&[][..]; wire::TABLES];
-    for (slot, range) in tables.iter_mut().zip(index.ranges()) {
-        let bytes = &cooked[range.offset..range.end()];
-        range.verify(bytes)?;
-        *slot = bytes;
-    }
-    let script = recipe::decode(tables)?;
+    let script = recipe::decode(tables(cooked, expected)?)?;
     Hunt::new(script).map_err(|err| err.code())
-}
-
-fn read_index<R: Read + Seek>(input: &mut R, expected: Hash) -> Result<(Index, [u8; INDEX_BYTES])> {
-    let mut bytes = [0; INDEX_BYTES];
-    input.seek(SeekFrom::Start(0)).map_err(|_| "index_seek")?;
-    input.read_exact(&mut bytes).map_err(|_| "index_read")?;
-    let index = Index::read(&bytes, expected)?;
-    if input.seek(SeekFrom::End(0)).map_err(|_| "file_seek")? != index.size() as u64 {
-        return Err("file_size");
-    }
-    Ok((index, bytes))
 }
 
 pub struct Update {

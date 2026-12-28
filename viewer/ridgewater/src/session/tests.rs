@@ -1,5 +1,5 @@
 use super::*;
-use taktvale_action::wilds::{Plan, SAMPLE, network::record};
+use taktvale_observer::wilds::{Plan, SAMPLE, network::record};
 
 fn sample() -> Recording {
     Recording::read(&record::reference(Plan::read(SAMPLE.as_bytes()).unwrap(), 0, 0, 205).unwrap())

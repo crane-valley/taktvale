@@ -379,9 +379,7 @@ fn compile(
     let version = String::from_utf8(version.stdout)?;
     ensure!(!version.trim().is_empty(), "DXC reported an empty version");
 
-    let out = env::current_dir()?.join(out);
-    fs::create_dir(&out)
-        .with_context(|| format!("create fresh output directory {}", out.display()))?;
+    let out = super::sdk::create_shader_dir(&env::current_dir()?.join(out))?;
     let hlsl = out.join("source.hlsl");
     fs::write(&hlsl, &translated.hlsl)?;
 

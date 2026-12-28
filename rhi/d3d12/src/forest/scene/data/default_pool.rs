@@ -111,7 +111,7 @@ impl DefaultPool {
     }
 }
 
-fn optional_reserve<T>(allocation: Result<T>) -> Result<Option<T>> {
+pub(super) fn optional_reserve<T>(allocation: Result<T>) -> Result<Option<T>> {
     match allocation {
         Err(e)
             if e.downcast_ref::<windows::core::Error>()

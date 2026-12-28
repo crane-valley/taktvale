@@ -7,7 +7,7 @@ pub const EXAMPLE: &str = include_str!("../../examples/hearthstead.json");
 pub const MAX_STEPS: usize = 256;
 pub const MAX_NAME: usize = 32;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Brief {
     version: u16,
@@ -22,14 +22,14 @@ fn base_map() -> Map {
         .map
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Target {
     Seat(Id),
     Store(String),
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     Stock {
@@ -167,19 +167,15 @@ pub enum Cause {
     ReplayMismatch,
 }
 
-#[derive(Clone, Copy)]
-enum Supply {
-    Gather,
-    Storehouse(Id),
-}
-
+#[cfg(taktvale_suite)]
 /// A validated addition to an existing world. It cannot replace the map.
 pub struct Extension {
     pub(super) digest: [u8; 32],
-    supply: Supply,
+    storehouse: Option<Id>,
     steps: Vec<Step>,
 }
 
+#[cfg(taktvale_suite)]
 #[derive(Debug, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum Blocked {
@@ -201,6 +197,7 @@ pub enum Blocked {
     ReplayMismatch,
 }
 
+#[cfg(taktvale_suite)]
 pub(super) struct Addition {
     pub inputs: Vec<Input>,
     pub names: BTreeMap<String, Id>,
@@ -208,6 +205,7 @@ pub(super) struct Addition {
     pub result: Camp,
 }
 
+#[cfg(taktvale_suite)]
 impl Extension {
     pub fn read(bytes: &[u8]) -> Result<Self, &'static str> {
         #[derive(Deserialize)]
@@ -235,20 +233,20 @@ impl Extension {
         if version != 1 {
             return Err("extension_version");
         }
-        let supply = match supply {
-            Source::Mode(mode) if mode == "gather" => Supply::Gather,
+        let storehouse = match supply {
+            Source::Mode(mode) if mode == "gather" => None,
             Source::Mode(_) => return Err("invalid_supply"),
             Source::Depot { storehouse: id }
                 if (FIRST_BUILDING..FIRST_BUILDING + MAX_BUILDINGS as Id).contains(&id) =>
             {
-                Supply::Storehouse(id)
+                Some(id)
             }
             Source::Depot { .. } => return Err("invalid_storehouse"),
         };
         check_steps(&steps)?;
         Ok(Self {
             digest: Sha256::digest(bytes).into(),
-            supply,
+            storehouse,
             steps,
         })
     }

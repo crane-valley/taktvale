@@ -129,12 +129,13 @@ before comparing devices.
 
 Use the pinned Windows Rust toolchain and [native prerequisites](direct-forest.md).
 Set `TAKTVALE_DXC` to the x64 SDK compiler. From the repository root with a
-populated Cargo cache, choose a fresh output directory.
+populated Cargo cache, prepare the
+[artifact launcher](artifact-retention.md#project-commands).
 
 ```powershell
 $Manifest = 'viewer/ridgewater/Cargo.toml'
-cargo test --frozen --manifest-path $Manifest --all-targets
-cargo run --frozen --release --manifest-path $Manifest --example playkit -- --ridgewater FieldKit
+& $Artifacts run $Scratch cargo ridgewater-tests local -- cargo test --frozen --manifest-path $Manifest --all-targets
+& $Artifacts project $Scratch . playkit ridgewater --ridgewater
 ```
 
 The [packager](../viewer/examples/playkit/ridgewater.rs) builds the standalone
@@ -143,7 +144,7 @@ the [shared route](../action/examples/ridgewater.json) and prepares the initial
 camera. It extracts and verifies the contents, runs the installed camera with
 the compiler variable removed, rehearses the field assignment, captures
 three frames, retakes one and checks
-the difference. Look for the ZIP and its SHA-256 file in `FieldKit/dist`.
+the difference. The reported directory holds the ZIP and its SHA-256 file under `dist`.
 This exercises a local installation on the build machine. A fresh OS and
 other GPUs require separate testing.
 

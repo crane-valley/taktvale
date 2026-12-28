@@ -1,6 +1,6 @@
 use super::{INK, Mesh, V, Y};
 #[path = "../strokes.rs"]
-mod strokes;
+pub(crate) mod strokes;
 use strokes::{grid, outline};
 
 pub(super) struct Panel {

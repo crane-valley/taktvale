@@ -1,0 +1,122 @@
+from Rattle.consensus.specs use Member, a, b, c, Pair, ab, bc, ca, first, second,
+    Voted, Report, Legal, Logs, Chosen, Run, Issued, Initial
+from Rattle.consensus.crate.proofs.History use bounds, facts
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌, max
+from native.Nat use le-max_left, le-max_right, max-eq_left, max-eq_right,
+    eq-or-lt_of_le, eq-zero-or-pos
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, ap, subst, sym, ◌∙◌
+
+pub order : (x y : ℕ) → (x ≤ y) ⊎ (y ≤ x)
+order zero y = inl omega
+order (suc x) zero = inr omega
+order (suc x) (suc y) = elim (order x y) [
+    inl xy ↦ inl omega | inr yx ↦ inr omega
+]
+
+-- Exhibit the shared voter rather than assuming quorum intersection.
+meet : (P Q : Member → Type 0) (p q : Pair) →
+    P (first p) → P (second p) → Q (first q) → Q (second q) →
+    (i : Member) × P i × Q i
+meet P Q ab ab x y u v = (a, x, u)
+meet P Q ab bc x y u v = (b, y, u)
+meet P Q ab ca x y u v = (a, x, v)
+meet P Q bc ab x y u v = (b, x, v)
+meet P Q bc bc x y u v = (b, x, u)
+meet P Q bc ca x y u v = (c, y, u)
+meet P Q ca ab x y u v = (a, y, u)
+meet P Q ca bc x y u v = (c, x, v)
+meet P Q ca ca x y u v = (c, x, u)
+
+abbrev pub Cast : Logs → ℕ → Type 0
+Cast log n = (i : Member) × Voted (log i) n
+
+-- Even a delayed promise bounds every earlier choice. The positive
+-- maximum really was accepted, so induction can follow that ballot.
+abbrev Prior : Logs → ℕ → ℕ → Type 0
+Prior log n r = (r < n) × (0 < r → Cast log r) ×
+    ((k : ℕ) → Chosen log k → k < n → k ≤ r)
+
+previous : (log : Logs) → ((i : Member) → Legal (log i)) →
+    (n : ℕ) (p : Pair) (x y : ℕ) →
+    Report (log (first p)) n x → Report (log (second p)) n y →
+    Prior log n (max x y)
+previous log legal n p x y u v =
+    let l = facts (log (first p)) (legal (first p)) n x u in
+    let r = facts (log (second p)) (legal (second p)) n y v in
+    (elim (order x y) [
+         inl xy ↦ omega (r.0, max-eq_right xy) |
+         inr yx ↦ omega (l.0, max-eq_left yx)
+     ],
+     λ pos. elim (order x y) [
+         inl xy ↦ (second p, subst (Voted (log (second p))) (sym (max-eq_right xy))
+            (r.1 (omega (max-eq_right xy)))) |
+         inr yx ↦ (first p, subst (Voted (log (first p))) (sym (max-eq_left yx))
+            (l.1 (omega (max-eq_left yx))))
+     ],
+     λ k chosen earlier.
+        let both = meet (λ i. Voted (log i) k → k ≤ max x y) (λ i. Voted (log i) k)
+            p chosen.0
+            (λ vote. omega (l.2 k vote earlier, le-max_left x y))
+            (λ vote. omega (r.2 k vote earlier, le-max_right x y))
+            chosen.1 chosen.2 in
+        both.1 both.2)
+
+mod _ {V : Type 0} (log : Logs) (fresh value : ℕ → V) (run : Run log fresh value) where
+    positive : (k : ℕ) → Chosen log k → 0 < k
+    positive k (p, u, v) = (bounds (log (first p)) (run.0 (first p)) k u).0
+
+    -- The fuel is a proof index. Callers supply the later ballot itself.
+    inherit : (fuel k n : ℕ) → n ≤ fuel → k ≤ n → Chosen log k →
+        Issued log fresh value n → value n ≡ value k
+    inherit zero k n fits le chosen proposal = absurd (omega (positive k chosen))
+    inherit (suc fuel) k n fits le chosen proposal = elim (eq-or-lt_of_le le) [
+        inl equal ↦ ap value (sym equal) |
+        inr earlier ↦
+            let r = max proposal.1 proposal.2 in
+            let prior = previous log run.0 n proposal.0 proposal.1 proposal.2
+                 proposal.3 proposal.4 in
+            let below = prior.2 k chosen earlier in
+            let pos : 0 < r = omega (positive k chosen) in
+            let vote = prior.1 pos in
+            proposal.6 pos ∙ inherit fuel k r (omega (prior.0)) below chosen
+                (run.1 vote.0 r vote.1)
+    ]
+
+    -- A later proposal is constrained even before its second acceptance.
+    pub preserve : (k n : ℕ) → k ≤ n → Chosen log k →
+        Issued log fresh value n → value n ≡ value k
+    preserve k n le chosen proposal = inherit n k n omega le chosen proposal
+
+    pub agree : (k n : ℕ) → Chosen log k → Chosen log n → value k ≡ value n
+    agree k n left right = elim (order k n) [
+        inl le ↦ sym (preserve k n le left (run.1 (first right.0) n right.1)) |
+        inr ge ↦ preserve n k ge right (run.1 (first left.0) k left.1)
+    ]
+
+    -- Following an inherited vote bottoms out at two empty reports.
+    origin : (fuel n : ℕ) → n ≤ fuel → Cast log n →
+        (t : ℕ) × (0 < t) × (t ≤ n) × Initial log t × (value n ≡ fresh t)
+    origin zero n fits (i, vote) = absurd (omega ((bounds (log i) (run.0 i) n vote).0))
+    origin (suc fuel) n fits (i, vote) =
+        let proposal = run.1 i n vote in
+        let p = proposal.0 in
+        let x = proposal.1 in
+        let y = proposal.2 in
+        let prior = previous log run.0 n p x y proposal.3 proposal.4 in
+        elim (eq-zero-or-pos (max x y)) [
+            inl none ↦
+                let no_x : x ≡ 0 = omega (le-max_left x y) in
+                let no_y : y ≡ 0 = omega (le-max_right x y) in
+                (n, (bounds (log i) (run.0 i) n vote).0, omega,
+                 (p, subst (Report (log (first p)) n) no_x proposal.3,
+                     subst (Report (log (second p)) n) no_y proposal.4),
+                 proposal.5 none) |
+            inr pos ↦
+                let old = origin fuel (max x y) (omega (prior.0)) (prior.1 pos) in
+                (old.0, old.1, omega (prior.0, old.2), old.3, proposal.6 pos ∙ old.4)
+        ]
+
+    pub valid : (k : ℕ) → Chosen log k →
+        (n : ℕ) × (0 < n) × (n ≤ k) × Initial log n × (value k ≡ fresh n)
+    valid k (p, u, v) = origin k k omega (first p, u)

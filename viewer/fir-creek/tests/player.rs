@@ -42,6 +42,180 @@ fn authoring_works_without_a_window_or_pack() {
 }
 
 #[test]
+fn cooked_usage_rejects_mixed_inputs_and_bad_ids_before_rendering() {
+    let no_source = ["--cooked", "missing.tvfc", "bad", "inspect", "missing.tvf"];
+    let error = command(&[&["creek"][..], &no_source].concat(), false);
+    assert!(error.contains("BLAKE3-256"), "{error}");
+    for prefix in [
+        ["--effects", "off", "creek"],
+        ["creek", "--scene", "missing.json"],
+    ] {
+        let error = command(&[prefix.as_slice(), &no_source].concat(), false);
+        assert!(error.contains("Cooked sites replace"), "{error}");
+    }
+    let error = command(
+        &["creek", "--cooked", "missing.tvfc", "bad", "profile"],
+        false,
+    );
+    assert!(error.contains("Use a cooked site"), "{error}");
+    let error = command(&["creek", "compare-load", "a", "b", "c", "d", "33"], false);
+    assert!(error.contains("1 to 32 pairs"), "{error}");
+}
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a private temporary directory with 1 GB free"]
+fn cooked_site_keeps_the_walk_and_rejects_stale_dependencies() {
+    let source = std::env::var("TAKTVALE_TEST_FIR_CREEK_PACK").unwrap();
+    let root = std::env::temp_dir().join(format!("fir-cook-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let library = root.join("binary.tvf");
+    let product = root.join("layout.tvfc");
+    let other = root.join("other.tvfc");
+    let (pack, site, edited) = (
+        library.to_str().unwrap(),
+        product.to_str().unwrap(),
+        other.to_str().unwrap(),
+    );
+    let read = |args: &[&str]| serde_json::from_str::<Value>(&command(args, true)).unwrap();
+    let index = read(&["creek", "reindex", &source, pack]);
+    let report = read(&["creek", "cook", pack, site]);
+    let id = report["manifest_blake3_256"].as_str().unwrap();
+    let mut expected = read(&["creek", "inspect", &source]);
+    expected["directory_sha256"] = index["pack"].clone();
+    let inspect = |map: &str, hash: &str, tvf: &str, success: bool| {
+        command(&["creek", "--cooked", map, hash, "inspect", tvf], success)
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&inspect(site, id, pack, true)).unwrap(),
+        expected
+    );
+    if index["source"] != index["pack"] {
+        assert!(inspect(site, id, &source, false).contains("another pack directory"));
+    }
+    let changed = read(&["--effects", "off", "creek", "cook", pack, edited]);
+    let next = changed["manifest_blake3_256"].as_str().unwrap();
+    assert_ne!(next, id);
+    assert!(inspect(site, next, pack, false).contains("Wrong site manifest"));
+    assert!(inspect(edited, id, pack, false).contains("Wrong site manifest"));
+    assert!(command(&["creek", "cook", pack, site], false).contains("new output"));
+    for quality in ["lean", "full"] {
+        let result = read(&[
+            "--quality",
+            quality,
+            "creek",
+            "compare-load",
+            &source,
+            pack,
+            site,
+            id,
+            "1",
+        ]);
+        assert_eq!(result["quality"], quality);
+        assert_eq!(result["instances"], report["instances"]);
+    }
+    for file in [library, product, other] {
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn exact_checks_reject_playback_and_conflicting_capture_options() {
+    for op in ["play", "tour", "trace", "check", "views"] {
+        let error = command(&["creek", "--exact", op, "missing.tvf"], false);
+        assert!(error.contains("Use --exact only with"), "{error}");
+    }
+    for args in [
+        ["creek", "shot", "missing.tvf", "crossing", "--exact"],
+        ["creek", "--exact", "--exact", "album", "missing.tvf"],
+    ] {
+        let error = command(&args, false);
+        assert!(error.contains("Place --exact once"), "{error}");
+    }
+    for op in ["shot", "album", "clip"] {
+        for options in [
+            ["--exact", "--particle-blend", "standard"],
+            ["--particle-blend", "standard", "--exact"],
+        ] {
+            let args = [&["creek"][..], &options, &[op, "missing.tvf"]].concat();
+            let error = command(&args, false);
+            assert!(
+                error.contains("Remove --particle-blend standard"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a hardware D3D12 adapter"]
+fn exact_retake_checks_the_reference_and_keeps_differences() {
+    let pack =
+        std::path::absolute(std::env::var_os("TAKTVALE_TEST_FIR_CREEK_PACK").unwrap()).unwrap();
+    let pack = pack.to_str().unwrap();
+    let root = std::env::temp_dir().join(format!("fir-exact-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let run = |args: &[&str], success| {
+        let out = Command::new(env!("CARGO_BIN_EXE_taktvale-fir-creek"))
+            .current_dir(&root)
+            .env("TAKTVALE_PIPELINE_CACHE", "off")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+    let read = |file: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(root.join(file)).unwrap()).unwrap()
+    };
+    run(&["creek", "shot", pack, "crossing", "ordinary"], true);
+    assert!(
+        read("ordinary/creek.json")["renderer"]
+            .get("particle_blend")
+            .is_none()
+    );
+    let error = run(
+        &["creek", "--exact", "retake", pack, "ordinary", "invalid"],
+        false,
+    );
+    assert!(String::from_utf8_lossy(&error.stderr).contains("Recapture both sides"));
+    assert!(!root.join("invalid").exists());
+
+    run(
+        &[
+            "--light", "night", "creek", "--exact", "--tick", "148", "shot", pack, "crossing",
+            "first",
+        ],
+        true,
+    );
+    run(
+        &["creek", "--exact", "retake", pack, "first", "repeat"],
+        true,
+    );
+    for file in ["first/creek.json", "repeat/creek.json"] {
+        let capture = read(file);
+        assert_eq!(capture["renderer"]["particle_blend"], "split-4x-v1");
+        assert_eq!(capture["look"]["light"], "night");
+    }
+    assert_eq!(read("repeat/retake.json")["changed_frames"], 0);
+    run(
+        &[
+            "--look", "first", "--light", "day", "creek", "--exact", "retake", pack, "first",
+            "changed",
+        ],
+        false,
+    );
+    assert_eq!(read("changed/retake.json")["changed_frames"], 1);
+    run(&["creek", "check", "changed"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn errors_do_not_advertise_or_fall_back_to_a_reference_renderer() {
     for group in ["cover", "wind", "trees", "look", "effects", "creek"] {
         let error = command(&[group, "invalid"], false);
@@ -148,16 +322,79 @@ fn resolve_both_observers_and_reject_invalid_plans_without_opening_a_pack() {
 }
 
 #[test]
+fn startup_requires_a_pack_and_limits_the_control_to_the_probe() {
+    for args in [
+        &["creek", "startup", "--late-device"][..],
+        &["creek", "startup", "--late-device", "a", "b"],
+        &["creek", "play", "--late-device", "a"],
+    ] {
+        assert!(command(args, false).contains("startup [--late-device] PACK"));
+    }
+}
+
+fn check_placement(placement: &Value) -> u64 {
+    let count = |key: &str| placement[key].as_u64().expect(key);
+    let heaps = count("heaps");
+    let placed = count("textures");
+    let bytes = count("heap_bytes");
+    assert!((2 * heaps..=3 * heaps).contains(&placed));
+    assert_eq!(bytes % 65536, 0);
+    assert!(bytes >= placed * 65536);
+    assert_eq!(bytes == 0, placed == 0);
+    let total = placed + count("committed");
+    assert!(total > 0);
+    total
+}
+
+#[test]
+#[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a hardware D3D12 adapter"]
+fn startup_schedules_load_the_same_scene_and_meshes() {
+    let pack = std::env::var("TAKTVALE_TEST_FIR_CREEK_PACK").unwrap();
+    let run = |late| {
+        let mut args = vec!["--quality", "lean", "creek", "--size", "hd", "startup"];
+        if late {
+            args.push("--late-device");
+        }
+        args.push(&pack);
+        let data: Value = serde_json::from_str(&command(&args, true)).unwrap();
+        assert_eq!(data["late_device"], late);
+        let load = &data["material_load"];
+        check_placement(&load["placement"]);
+        assert!(load["device_open_ns"].is_number());
+        assert!(load["pipeline_build_us"].is_number());
+        assert!(load["pipeline_owner_us"].is_number());
+        assert!(
+            load["submit_ns"].as_u64().unwrap() <= load["read_prepare_upload_ns"].as_u64().unwrap()
+        );
+        assert_eq!(
+            data["material_load"]["device_worker_ns"].is_number(),
+            !late && taktvale_d3d12::forest::startup_parallelism() >= 8
+        );
+        data
+    };
+    let early = run(false);
+    let late = run(true);
+    for key in ["directory_sha256", "scene", "effects", "shader", "renderer"] {
+        assert!(!early[key].is_null(), "{key}");
+        assert_eq!(early[key], late[key], "{key}");
+    }
+    for key in ["placements", "direct", "stream"] {
+        assert!(!early["end"][key].is_null(), "{key}");
+        assert_eq!(early["end"][key], late["end"][key], "{key}");
+    }
+}
+
+#[test]
 #[ignore = "requires TAKTVALE_TEST_FIR_CREEK_PACK and a D3D12 adapter with pipeline libraries"]
-fn parallel_startup_publishes_a_complete_library_and_reuses_it_serially() {
+fn parallel_startup_publishes_a_complete_library_and_uses_one_reader() {
     let pack = std::env::var_os("TAKTVALE_TEST_FIR_CREEK_PACK").expect("Set the Fir Creek pack");
     let temp = std::env::temp_dir().join(format!("fir-startup-{}", std::process::id()));
     std::fs::create_dir(&temp).unwrap();
-    let run = || {
+    let run = |limit: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_taktvale-fir-creek"))
             .env("LOCALAPPDATA", &temp)
             .env_remove("TAKTVALE_PIPELINE_CACHE")
-            .env("TAKTVALE_PIPELINE_THREADS", "2")
+            .env("TAKTVALE_PIPELINE_THREADS", limit)
             .args([
                 "--quality",
                 "full",
@@ -183,20 +420,40 @@ fn parallel_startup_publishes_a_complete_library_and_reuses_it_serially() {
         assert_eq!(data["valid_gpu_frames"], 16);
         let setup = &data["direct"]["setup"];
         assert_eq!(setup["pipelines"], 24);
+        assert_eq!(
+            check_placement(&setup["material_placement"]),
+            setup["material_staging"]["copies"]
+        );
+        for (probe, trace) in [
+            ("pipeline_owner_us", "pipeline_us"),
+            ("pipeline_build_us", "pipeline_build_us"),
+            ("pipeline_join_us", "pipeline_join_us"),
+        ] {
+            assert_eq!(setup["material_load"].get(probe), Some(&setup[trace]));
+        }
         assert!(setup["pipeline_build_us"].is_number());
         setup.clone()
     };
-    let cold = run();
-    let warm = run();
+    let cold = run("2");
+    let warm = run("2");
+    let serial = run("1");
     std::fs::remove_dir_all(temp).unwrap();
     assert_eq!(cold["pipeline_cache"]["source"], "miss");
     assert_eq!(cold["pipeline_cache"]["hits"], 0);
     let available = taktvale_d3d12::forest::startup_parallelism();
-    // Owner, stream, environment, five material workers and two PSO builders.
-    assert_eq!(cold["pipeline_join_us"].is_number(), available >= 10);
-    assert_eq!(warm["pipeline_cache"]["source"], "hit");
-    assert_eq!(warm["pipeline_cache"]["hits"], 24);
-    assert_eq!(warm["pipeline_cache"]["threads"], 1);
-    assert_eq!(warm["pipeline_cache"]["save"], "none");
-    assert_eq!(warm.get("pipeline_join_us"), Some(&Value::Null));
+    // Reserve the owner, stream, environment and three material readers.
+    for setup in [&cold, &warm] {
+        assert_eq!(setup["pipeline_join_us"].is_number(), available >= 8);
+        assert_eq!(
+            setup["material_load"]["device_worker_ns"].is_number(),
+            available >= 8
+        );
+    }
+    for loaded in [&warm, &serial] {
+        assert_eq!(loaded["pipeline_cache"]["source"], "hit");
+        assert_eq!(loaded["pipeline_cache"]["hits"], 24);
+        assert_eq!(loaded["pipeline_cache"]["threads"], 1);
+        assert_eq!(loaded["pipeline_cache"]["save"], "none");
+    }
+    assert_eq!(serial.get("pipeline_join_us"), Some(&Value::Null));
 }

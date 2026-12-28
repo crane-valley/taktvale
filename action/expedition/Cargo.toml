@@ -1,0 +1,29 @@
+[package]
+name = "taktvale-expedition-check"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+include = ["Cargo.toml", "Cargo.lock", "build.rs", "tests/**"]
+build = "../src/hunt/cook.rs"
+
+[[bin]]
+name = "taktvale-expedition-check"
+path = "../src/expedition_check.rs"
+test = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+taktvale-compound = { path = "../../physics/compound" }
+
+[build-dependencies]
+taktvale-compound = { path = "../../physics/compound" }
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(taktvale_suite)", "cfg(taktvale_observer)"]
