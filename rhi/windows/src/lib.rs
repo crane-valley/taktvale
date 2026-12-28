@@ -6,6 +6,9 @@ pub mod player;
 #[cfg(all(windows, feature = "sound"))]
 pub mod sound;
 
+#[cfg(all(windows, feature = "window"))]
+pub mod window;
+
 #[cfg(any(test, windows))]
 fn process_budget(estimate: usize, mask: usize) -> usize {
     estimate.min(mask.count_ones() as usize).max(1)

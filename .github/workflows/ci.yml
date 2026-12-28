@@ -53,11 +53,17 @@ jobs:
             echo 'compound=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              tests/consumer host/history localization rhi/windows rhi/d3d12 tools/forest-shaders \
+              tests/consumer host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
+              tools/conformance tools/hand tools/shaders \
               viewer/presentation viewer/src viewer/art/warden.tvr action/src/space3/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
               tools/check/Cargo.toml tools/check/Cargo.lock toolchain.lock .cargo .gitattributes .github/workflows/ci.yml; then
             echo 'consumer=true' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
+              render shell rhi tools/conformance tools/hand tools/shaders toolchain.lock .cargo .gitattributes \
+              .github/workflows/ci.yml; then
+            echo 'rendering=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
             [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
@@ -186,6 +192,19 @@ jobs:
           cargo build --locked --example package --target-dir target
           cargo run --locked --manifest-path ../tools/check/Cargo.toml --bin artifacts -- \
             run "$RUNNER_TEMP" stage action ci -- "$PWD/target/debug/examples/package" '{stage}'
+
+      - name: Check the rendering layers on Linux and for Android
+        if: steps.scope.outputs.rendering == 'true'
+        run: |
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/tools/check/target"
+          rustup target add aarch64-linux-android
+          for root in render shell rhi/vulkan rhi/android tools/conformance tools/hand tools/shaders; do
+            cargo fmt --all --manifest-path "$root/Cargo.toml" --check
+            cargo clippy --locked --manifest-path "$root/Cargo.toml" --all-targets -- -D warnings
+          done
+          for root in render rhi/vulkan rhi/android; do
+            cargo clippy --locked --manifest-path "$root/Cargo.toml" --target aarch64-linux-android -- -D warnings
+          done
 
       - name: Check the viewer when its inputs change
         if: steps.scope.outputs.viewer == 'true'
@@ -345,4 +364,9 @@ jobs:
           cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path tools/check/Cargo.toml --bin consumer
           cargo test --locked --manifest-path rhi/windows/Cargo.toml --all-features
+          foreach ($root in 'rhi/vulkan', 'tools/conformance', 'tools/hand', 'tools/shaders') {
+            cargo clippy --locked --manifest-path "$root/Cargo.toml" --all-targets -- -D warnings
+          }
+          cargo clippy --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --all-targets -- -D warnings
+          cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --lib
           cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . warp

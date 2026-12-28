@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["gpu", "null", "frame", "kit"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+bytemuck = "1"
+taktvale-gpu = { path = "gpu" }
+taktvale-gpu-null = { path = "null" }
+taktvale-frame = { path = "frame" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"

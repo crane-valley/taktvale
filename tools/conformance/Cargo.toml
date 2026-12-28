@@ -1,0 +1,18 @@
+[package]
+name = "taktvale-conformance"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+taktvale-gpu = { path = "../../render/gpu" }
+taktvale-kit = { path = "../../render/kit" }
+
+[target.'cfg(windows)'.dependencies]
+taktvale-shaders = { path = "../shaders" }
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"

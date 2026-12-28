@@ -61,6 +61,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/check.sh consumer portable` | [Build an independent client at the current Git commit](external-consumer.md) and verify input and restart |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
 | `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
+| `cargo test --manifest-path render/Cargo.toml` | [Rendering layers](#check-the-rendering-layers) without a GPU |
 | `tools/check.sh localize ...` | [Export translation work, render grammar and page previews, and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
 | `tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]` | [Edit, replay, recover and undo on two projects](project-workflow.md). Run `workflow kits` on Windows x64 for the eight reference installations or [verify your own edits](project-workflow.md#verify-your-own-edits) with three installations per selected game. |
 | `tools/check.sh package [--clean UBUNTU_BASE]` | [Build the action archive and verify its installation](action-package.md#build-and-check) |
@@ -112,6 +113,28 @@ The existing Linux `ci` command compares the proposed merge's tracked Cargo mani
 The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, Windows process budget, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
 
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
+
+### Check the rendering layers
+
+[Rendering layers](adr/0002-rendering-layers.md) are portable crates in [render](../render/Cargo.toml) with one backend for each graphics API. Their unit tests need no GPU and run on Linux and Windows.
+
+```bash
+cargo test --locked --manifest-path render/Cargo.toml
+cargo test --locked --manifest-path rhi/vulkan/Cargo.toml
+```
+
+Every backend also passes one [shared test](../tools/conformance/src/lib.rs) that compares bytes and pixels. It needs a device with its debug or validation layer, and a desktop for the cases in a window. CI does not run it. Run it on Windows x64 when you change the contract, a backend or the shader tool.
+
+Set `TAKTVALE_SHADERS_DXC` to a `dxc.exe` that also writes SPIR-V, such as the one in the Vulkan SDK. The Windows SDK compiler does not. `TAKTVALE_DXC` stays the Windows SDK compiler for the shaders of the [native stage](native-stage.md).
+
+```powershell
+$env:TAKTVALE_SHADERS_DXC = Join-Path $env:VULKAN_SDK 'Bin\dxc.exe'
+cargo test --locked --manifest-path tools/shaders/Cargo.toml
+cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --test conformance -- --include-ignored
+cargo test --locked --manifest-path rhi/vulkan/Cargo.toml --test conformance -- --include-ignored --test-threads=1
+```
+
+The [mapping](../render/MAPPING.md) says what each part of the contract becomes on Direct3D 12, Vulkan and Metal, what was verified on which device and what was not. Update it with the contract.
 
 ### Trace build inputs and compare releases
 
