@@ -1,0 +1,17 @@
+[package]
+name = "taktvale-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+taktvale-frame.workspace = true
+taktvale-gpu.workspace = true
+
+[dev-dependencies]
+taktvale-gpu-null.workspace = true
+
+[lints]
+workspace = true
