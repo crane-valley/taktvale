@@ -29,7 +29,7 @@ use windows::{
             },
             Input::{
                 Ime::{HIMC, ImmAssociateContext},
-                KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_SPACE},
+                KeyboardAndMouse::{GetActiveWindow, ReleaseCapture, SetCapture, VK_SPACE},
             },
             WindowsAndMessaging::*,
         },
@@ -321,6 +321,8 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
                 send(Event::Active(a.0 & 0xffff != WA_INACTIVE as usize));
                 return DefWindowProcW(window, message, a, b);
             }
+            WM_ENTERMENULOOP | WM_ENTERSIZEMOVE => send(Event::Active(false)),
+            WM_EXITMENULOOP | WM_EXITSIZEMOVE => send(Event::Active(GetActiveWindow() == window)),
             WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP => {
                 if let Some(key) = key::at((b.0 >> 16 & 0x1ff) as u16) {
                     let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
@@ -398,6 +400,10 @@ mod tests {
         over
     }
     fn heard(messages: &[(u32, usize, isize)]) -> Vec<Event<Window<'static>>> {
+        let post = played(messages);
+        input(&post)
+    }
+    fn played(messages: &[(u32, usize, isize)]) -> Post {
         let post = Post::new().unwrap();
         let over = hidden(&post);
         for &(message, a, b) in messages {
@@ -406,7 +412,7 @@ mod tests {
         }
         drop(over);
         pump();
-        input(&post)
+        post
     }
     fn input(post: &Post) -> Vec<Event<Window<'static>>> {
         let mut all: Vec<_> = post.queue().drain(..).collect();
@@ -598,6 +604,32 @@ mod tests {
             button(Button::Back, false),
         ];
         assert_eq!(input(&post), expected)
+    }
+
+    #[test]
+    fn a_game_is_not_active_while_the_menu_or_a_move_takes_the_keys() {
+        let (held, place) = (VK_W.0 as usize, 0x11 << 16);
+        let escape = (WM_KEYDOWN, VK_ESCAPE.0 as usize, 0x01 << 16);
+        let menu = (WM_SYSCHAR, VK_SPACE.0 as usize, 0x39 << 16 | ALT);
+        let by_keys = (WM_SYSCOMMAND, SC_MOVE as usize, 0);
+        for (start, escapes) in [(menu, 2), (by_keys, 1)] {
+            let mut messages = vec![(WM_KEYDOWN, held, place), start];
+            messages.push((WM_KEYUP, held, place | UP));
+            messages.extend(vec![escape; escapes]);
+            messages.push((WM_KEYDOWN, VK_A.0 as usize, 0x1e << 16));
+            let all: Vec<_> = played(&messages).queue().drain(..).collect();
+            let [off, on] = [false, true].map(Event::Active);
+            assert_eq!(all[..4], [press(Key::W), off, on, press(Key::A)])
+        }
+    }
+
+    #[test]
+    fn a_menu_that_ends_behind_another_window_leaves_the_game_inactive() {
+        let post = Post::new().unwrap();
+        let over = Over(open(&config(), &post).unwrap().handle);
+        // SAFETY: The window belongs to this thread and was never active.
+        unsafe { SendMessageW(hwnd(over.0), WM_EXITMENULOOP, WPARAM(0), LPARAM(0)) };
+        assert_eq!(post.queue().pop_back(), Some(Event::Active(false)))
     }
 
     #[test]

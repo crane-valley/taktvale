@@ -472,7 +472,8 @@ shell::Key, shell::Pointer
   AltGr on some layouts it sends a ControlLeft that nobody pressed. Both come
   through as they are.
 - A host forgets every held key and button on Active(false). Their releases may
-  go to another window, and the shell does not invent any.
+  go to another window, and the shell does not invent any. The menu of the
+  window and a move or resize take them too, so the game is not active meanwhile.
 - Moved counts pixels of the window from its upper left corner. While a button is
   held it goes on outside of the window, so it may be negative or beyond the
   size. Only the last one waits for the host, but it never passes another event.
