@@ -1,5 +1,5 @@
 use ash::vk;
-use taktvale_gpu::{Format, VertexFormat};
+use taktvale_gpu::{Format, FormatClass, VertexFormat};
 
 pub fn format(f: Format) -> vk::Format {
     use Format::*;
@@ -93,6 +93,18 @@ pub fn format(f: Format) -> vk::Format {
         Astc12x10Srgb => F::ASTC_12X10_SRGB_BLOCK,
         Astc12x12Unorm => F::ASTC_12X12_UNORM_BLOCK,
         Astc12x12Srgb => F::ASTC_12X12_SRGB_BLOCK,
+    }
+}
+
+pub fn clear_value(f: Format, c: [f32; 4]) -> vk::ClearColorValue {
+    match f.class() {
+        FormatClass::Uint => vk::ClearColorValue {
+            uint32: c.map(|v| v as u32),
+        },
+        FormatClass::Sint => vk::ClearColorValue {
+            int32: c.map(|v| v as i32),
+        },
+        FormatClass::Float | FormatClass::Depth => vk::ClearColorValue { float32: c },
     }
 }
 

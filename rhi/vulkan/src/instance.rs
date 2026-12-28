@@ -49,6 +49,11 @@ fn settings(checks: Checks) -> Vec<(&'static CStr, vk::Bool32)> {
         (c"validate_core", on(checks.core)),
         (c"validate_sync", on(checks.sync)),
         (c"syncval_full_validation", on(checks.sync)),
+        (c"syncval_shader_accesses_heuristic", on(checks.sync)),
+        (
+            c"syncval_load_op_after_store_op_validation",
+            on(checks.sync),
+        ),
         (c"gpuav_enable", on(checks.gpu)),
         (c"gpuav_mesh_shading", 0),
         (c"gpuav_validate_trace_ray", 0),

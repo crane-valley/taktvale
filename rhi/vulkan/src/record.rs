@@ -1,6 +1,7 @@
 use crate::{
     barrier::{Batch, Part, range},
     device::{Picture, Reading, STAMPS, Vulkan},
+    format::clear_value,
     gpu::{CommandPool, Gpu, lock},
     loader::{at, begin, commands, extent, image_copy, slice},
     memory::Room,
@@ -651,17 +652,22 @@ impl Raster<'_> {
                 load: load(ops.load),
                 store: store(ops.store),
             };
-            let float32 = match ops.load {
-                Load::Clear(c) => c,
+            let value = match ops.load {
+                Load::Clear(v) => v,
                 _ => [0.; 4],
             };
-            let color = vk::ClearColorValue { float32 };
+            let color = clear_value(c.0, value);
             clears.push(vk::ClearValue { color })
         }
         if let (Some(depth), Some(ops)) = (&mut key.depth, desc.depth) {
+            let unwritten = ops.read_only && ops.store == Store::Keep;
             depth.1 = Ops {
                 load: load(ops.load),
-                store: store(ops.store),
+                store: if unwritten {
+                    d.gpu.store_unwritten()
+                } else {
+                    store(ops.store)
+                },
             };
             if key.shared.is_some() && !ops.read_only {
                 return Err(Error::invalid("a pass writes the depth that is its input"));

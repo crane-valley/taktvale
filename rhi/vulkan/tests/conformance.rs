@@ -26,10 +26,15 @@ fn shaders() -> Shaders {
 }
 
 /// WITHOUT=Astc is for the Android emulator, which freezes when a queue that
-/// only copies writes such a texture.
+/// only copies writes such a texture. WITHOUT=StoreNone is a driver that writes
+/// what a pass only reads.
 fn within() -> Option<Support> {
     let without = env::var("WITHOUT").ok()?;
     let mut known = open(Config::default()).support().clone();
+    if without == "StoreNone" {
+        known.caps.sampled_depth_attachment = false;
+        return Some(known);
+    }
     let all = std::mem::replace(&mut known.formats, FormatTable::empty());
     let keeps = |f: &&Format| !format!("{f:?}").starts_with(&without);
     let set = |t: FormatTable, f: &Format| t.set(&[*f], all.uses(*f));

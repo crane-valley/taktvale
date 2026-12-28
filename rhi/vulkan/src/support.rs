@@ -1,5 +1,6 @@
 use crate::{format::format, gpu::fault};
-use ash::vk;
+use ash::{ext, khr, vk};
+use std::ffi::CStr;
 use taktvale_gpu::*;
 
 pub struct Known {
@@ -11,6 +12,8 @@ pub struct Known {
     pub memory: vk::PhysicalDeviceMemoryProperties,
     pub lazy: u32,
     pub clock: (f64, u64),
+    /// The extension through which a pass leaves alone what it only reads.
+    pub store_none: Option<&'static CStr>,
 }
 
 impl Known {
@@ -55,6 +58,15 @@ pub fn known(
     queue: &vk::QueueFamilyProperties,
     within: Option<&Support>,
 ) -> Result<Known> {
+    // SAFETY: The physical device belongs to the instance.
+    let found = unsafe { instance.enumerate_device_extension_properties(device) }
+        .map_err(|e| fault("extensions", e))?;
+    let extensions = [khr::load_store_op_none::NAME, ext::load_store_op_none::NAME];
+    let store_none = extensions.into_iter().find(|name| {
+        found
+            .iter()
+            .any(|e| e.extension_name_as_c_str() == Ok(*name))
+    });
     let mut draws = vk::PhysicalDeviceShaderDrawParametersFeatures::default();
     let mut pointers = vk::PhysicalDeviceVariablePointersFeatures::default();
     let mut features = vk::PhysicalDeviceFeatures2::default()
@@ -95,7 +107,7 @@ pub fn known(
             },
             timing: bits > 0 && l.timestamp_period > 0.,
             tile_memory: lazy != 0,
-            sampled_depth_attachment: true,
+            sampled_depth_attachment: store_none.is_some(),
             indirect_first_instance: features.draw_indirect_first_instance != 0,
         },
         formats: formats(instance, device)?,
@@ -110,6 +122,7 @@ pub fn known(
     let name = properties.device_name_as_c_str().unwrap_or_default();
     Ok(Known {
         name: name.to_string_lossy().into_owned(),
+        store_none: store_none.filter(|_| support.caps.sampled_depth_attachment),
         kind: properties.device_type,
         version: properties.api_version,
         support,

@@ -7,6 +7,8 @@ pub fn cases<D: Device>() -> Vec<Case<D>> {
         ("depth bias", bias),
         ("pixel inputs", inputs),
         ("a pass after a pass that only read", again),
+        ("depth sampled around a pass that only reads it", around),
+        ("integer targets cleared", integers),
         ("samples resolved", resolve),
         ("a part of a target", area),
         ("mips and layers as targets", parts),
@@ -412,6 +414,92 @@ fn again<D: Device>(b: &mut Bed<D>) {
     let picture = b.read(read);
     let left = pixel(&picture, 16, 40);
     assert!(near(left, [255, 66, 0, 255]), "{left:?}")
+}
+
+fn around<D: Device>(b: &mut Bed<D>) {
+    let format = b.depth_format();
+    let map = b.texture(format, TextureUse::DEPTH | TextureUse::SAMPLED);
+    let (picture, bare) = (b.picture(), b.bare());
+    let (tested, flat) = (b.target(picture, Some(map)), b.target(picture, None));
+    let layout = b.layout(&[seen(0, DEPTH_MAP)]);
+    let group = b.group(layout, &[(0, Resource::Texture(TextureView::plain(map)))]);
+    let reading = b.signature([Some(layout), None, None], DrawData::None);
+    let mut drawn = |vertex, compare, write| {
+        b.pipeline(&Look {
+            depth: state(compare, write),
+            ..Look::new(
+                vertex,
+                "white_fragment",
+                bare,
+                outputs(&[COLOR], Some(format)),
+            )
+        })
+    };
+    let ramp = drawn("ramp_vertex", Compare::Always, true);
+    let half = drawn("half_vertex", Compare::Greater, false);
+    let sample = b.pipeline(&Look::new(
+        "half_vertex",
+        "depth_fragment",
+        reading,
+        outputs(&[COLOR], None),
+    ));
+    let read;
+    play!(b, |c| {
+        c.barriers(&[
+            change(picture, Access::NONE, Access::COLOR),
+            change(map, Access::NONE, Access::DEPTH_WRITE),
+        ]);
+        let mut p = c.raster(&PassDesc {
+            depth: depth_ops(Load::Clear(0.), false),
+            ..pass(tested, &BLACK)
+        });
+        p.pipeline(ramp);
+        p.draw(0..3, 0..1);
+        c = p.end();
+        let reads = Access::DEPTH_READ | Access::SAMPLED_FRAGMENT;
+        c.barriers(&[change(map, Access::DEPTH_WRITE, reads)]);
+        for samples in [true, false, true] {
+            c.barriers(&[change(picture, Access::COLOR, Access::COLOR)]);
+            let mut p = c.raster(&PassDesc {
+                depth: depth_ops(Load::Keep, true).filter(|_| !samples),
+                ..pass(if samples { flat } else { tested }, &BLACK)
+            });
+            p.pipeline(if samples { sample } else { half });
+            if samples {
+                p.group(0, group)
+            }
+            p.draw(0..3, 0..1);
+            c = p.end()
+        }
+        c.barriers(&[change(picture, Access::COLOR, GREATEST)]);
+        let mut c = c.copies("read", None);
+        read = c.read_texture(TexturePart::whole(picture), SIZE).unwrap();
+        c.end()
+    });
+    let picture = b.read(read);
+    let seen = [16, 48].map(|x| pixel(&picture, x, 20)[0]);
+    assert!(
+        seen[0].abs_diff(66) <= 2 && seen[1].abs_diff(193) <= 2,
+        "{seen:?}"
+    )
+}
+
+fn integers<D: Device>(b: &mut Bed<D>) {
+    for (format, value) in [(Format::R32Uint, 70_000.), (Format::R32Sint, -70_000.)] {
+        let texture = b.texture(format, TextureUse::COLOR | TextureUse::COPY_SOURCE);
+        let target = b.target(texture, None);
+        let read;
+        play!(b, |c| {
+            c.barriers(&[change(texture, Access::NONE, Access::COLOR)]);
+            c = c.raster(&pass(target, &[cleared([value; 4])])).end();
+            c.barriers(&[change(texture, Access::COLOR, GREATEST)]);
+            let mut c = c.copies("read", None);
+            read = c.read_texture(TexturePart::whole(texture), SIZE).unwrap();
+            c.end()
+        });
+        let bytes = b.read(read);
+        assert_eq!(i32::from_le_bytes(pixel(&bytes, 9, 9)), value as i32)
+    }
 }
 
 fn resolve<D: Device>(b: &mut Bed<D>) {

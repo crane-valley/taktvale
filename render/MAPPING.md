@@ -141,6 +141,21 @@ create_transients, with span and on_tile
   knows the order of uses, so it is told who shares. gpu::place does the
   arithmetic for all backends.
 
+Attachments that are only read
+- Vulkan: a store counts as a write even when nothing was drawn into the
+  attachment, and no barrier of the contract stands between two reads.
+  VK_ATTACHMENT_STORE_OP_NONE writes nothing. It comes with
+  VK_KHR_load_store_op_none or the older extension of EXT.
+- Vulkan without either: each render pass with a depth or an input waits for the
+  attachments and fragments before it, and the fragments after it wait for its
+  store. The waits are part of what makes render passes compatible, so passes
+  that write depth have them too. No wait helps a pass that samples the depth it
+  is tested against, so sampled_depth_attachment is false there.
+- Synchronization validation sees these stores only with
+  syncval_load_op_after_store_op_validation, and what a shader reads only with
+  syncval_shader_accesses_heuristic. Both are off by default, Checks::sync turns
+  them on.
+
 ## Loader
 
 create_*, write_*, finish, ready, adopt
@@ -366,6 +381,10 @@ timer, Device::timings
   does not promise it: Caps::timing.
 - Metal: MTLCounterSampleBuffer at the stage boundaries of the encoder. This is
   why a timer belongs to a pass and not to a point between two draws.
+- Passes that the graph runs as one, which it does with tile memory, have one
+  timer. Their time belongs to the section of the first, and the other sections
+  show none. To end the pass for a timer would cost the load and store that
+  joining saves, and would measure a frame that nobody plays.
 
 ## Windows
 
@@ -782,10 +801,6 @@ backends or two PCs are compared with that setting written down.
   do not follow memory from one image to another, nor the pixels show a fault on
   NVIDIA and lavapipe. The rule is read from the specification. null demands
   `others`, and a unit test of the backend looks at the barrier.
-- Vulkan: that an attachment which was only read counts as written. It is read
-  from the reference of VkAttachmentStoreOp. Synchronization validation says
-  nothing when the dependency is taken out, and nothing about a compute read
-  after such a pass.
 - Vulkan: a GPU with tile memory, LAZILY_ALLOCATED memory, any driver of a
   phone, ASTC and ETC2.
 - Vulkan: a surface that is lost. No driver here loses one, so the way into it

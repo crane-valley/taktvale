@@ -168,11 +168,11 @@ fn device(instance: &ash::Instance, chosen: &Candidate) -> Result<(ash::Device, 
         chains: chosen.presents && has(khr::swapchain::NAME),
     };
     let extensions = [
-        (extra.budget, ext::memory_budget::NAME),
-        (extra.chains, khr::swapchain::NAME),
+        extra.budget.then_some(ext::memory_budget::NAME),
+        extra.chains.then_some(khr::swapchain::NAME),
+        chosen.known.store_none,
     ];
-    let extensions = extensions.into_iter().filter(|e| e.0);
-    let extensions: Vec<_> = extensions.map(|e| e.1.as_ptr()).collect();
+    let extensions: Vec<_> = extensions.iter().flatten().map(|e| e.as_ptr()).collect();
     let mut draws =
         vk::PhysicalDeviceShaderDrawParametersFeatures::default().shader_draw_parameters(true);
     let mut pointers = vk::PhysicalDeviceVariablePointersFeatures::default()

@@ -40,10 +40,10 @@ impl Key {
             shared: None,
         }
     }
-    /// A pass stores what it only reads, and nothing in a barrier of the
-    /// contract tells the next pass to wait for that. This does. It never keeps
-    /// the vertices of the next pass waiting.
-    fn own_stores(&self) -> Option<vk::SubpassDependency> {
+    /// Without STORE_OP_NONE a pass stores what it only reads, and no barrier of
+    /// the contract tells the passes around it. Only passes with equal waits are
+    /// compatible, so a depth that is written has them too.
+    fn own_stores(&self) -> Vec<vk::SubpassDependency> {
         let inputs = || self.inputs.iter().flatten();
         let (mut stages, mut wrote, mut again) = (S::empty(), A::empty(), A::empty());
         if inputs().any(|f| !f.is_depth()) {
@@ -56,15 +56,28 @@ impl Key {
             wrote |= A::DEPTH_STENCIL_ATTACHMENT_WRITE;
             again |= A::DEPTH_STENCIL_ATTACHMENT_READ
         }
-        (!stages.is_empty()).then_some(vk::SubpassDependency {
+        if stages.is_empty() {
+            return vec![];
+        }
+        let before = vk::SubpassDependency {
             src_subpass: vk::SUBPASS_EXTERNAL,
             dst_subpass: 0,
-            src_stage_mask: stages,
-            dst_stage_mask: stages | S::FRAGMENT_SHADER,
+            src_stage_mask: stages | S::FRAGMENT_SHADER,
+            dst_stage_mask: stages,
             src_access_mask: wrote,
-            dst_access_mask: wrote | again | A::INPUT_ATTACHMENT_READ | A::SHADER_READ,
+            dst_access_mask: wrote | again,
             dependency_flags: vk::DependencyFlags::empty(),
-        })
+        };
+        let after = vk::SubpassDependency {
+            src_subpass: 0,
+            dst_subpass: vk::SUBPASS_EXTERNAL,
+            src_stage_mask: stages,
+            dst_stage_mask: S::FRAGMENT_SHADER,
+            src_access_mask: wrote,
+            dst_access_mask: A::INPUT_ATTACHMENT_READ | A::SHADER_READ,
+            dependency_flags: vk::DependencyFlags::empty(),
+        };
+        vec![before, after]
     }
 }
 
@@ -83,6 +96,13 @@ fn attachment(f: Format, samples: u32, ops: Ops, layout: L) -> vk::AttachmentDes
 }
 
 impl Gpu {
+    pub fn store_unwritten(&self) -> vk::AttachmentStoreOp {
+        if self.known.store_none.is_some() {
+            vk::AttachmentStoreOp::NONE
+        } else {
+            vk::AttachmentStoreOp::STORE
+        }
+    }
     pub fn pass(&self, key: &Key) -> Result<vk::RenderPass> {
         let mut passes = lock(&self.passes);
         if let Some(known) = passes.get(key) {
@@ -114,14 +134,16 @@ impl Gpu {
             };
             add(f, key.samples, ops, layout)
         });
+        let read = Ops {
+            store: self.store_unwritten(),
+            ..Ops::KEPT
+        };
         let mut inputs = vec![];
         for (i, input) in key.inputs.iter().enumerate() {
             inputs.push(match input {
                 Some(_) if key.shared == Some(i) => depth.unwrap_or(nothing),
-                Some(f) if f.is_depth() => {
-                    add(*f, 1, Ops::KEPT, L::DEPTH_STENCIL_READ_ONLY_OPTIMAL)
-                }
-                Some(f) => add(*f, 1, Ops::KEPT, L::SHADER_READ_ONLY_OPTIMAL),
+                Some(f) if f.is_depth() => add(*f, 1, read, L::DEPTH_STENCIL_READ_ONLY_OPTIMAL),
+                Some(f) => add(*f, 1, read, L::SHADER_READ_ONLY_OPTIMAL),
                 None => nothing,
             })
         }
@@ -151,7 +173,11 @@ impl Gpu {
         if let Some(depth) = &depth {
             step = step.depth_stencil_attachment(depth)
         }
-        let waits: Vec<_> = key.own_stores().into_iter().collect();
+        let waits = if self.known.store_none.is_some() {
+            vec![]
+        } else {
+            key.own_stores()
+        };
         let steps = [step];
         let info = vk::RenderPassCreateInfo::default()
             .attachments(&all)
