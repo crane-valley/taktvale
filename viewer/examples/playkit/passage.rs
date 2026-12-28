@@ -228,6 +228,10 @@ pub(super) fn install(
             src.join("kiln-scene.json"),
             payload::scene(&root.join("viewer/bellback/examples/kiln-tide.json"))?,
         )?;
+        fs::copy(
+            root.join("viewer/bellback/examples/kiln-sight.json"),
+            src.join("kiln-sight.json"),
+        )?;
         fs::copy(root.join("viewer/cameras/quay.json"), src.join("quay.json"))?;
     }
     let build = out.join("departure");
@@ -371,19 +375,16 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
                 plan["after"]["ledger"]["balanced"] == true && plan["tip"] == view["tip"],
                 "Cannot preview a lodge after {guide}"
             );
-            let next = invoke(
-                dir,
-                PLAYER,
-                &[
-                    "road",
-                    "refit",
-                    home.to_str().unwrap(),
-                    "10000",
-                    "Source/kiln-tide.json",
-                    "--scene",
-                    "Source/kiln-scene.json",
-                ],
-            )?;
+            let refit = [
+                "road",
+                "refit",
+                home.to_str().unwrap(),
+                "10000",
+                "Source/kiln-tide.json",
+                "--scene",
+                "Source/kiln-scene.json",
+            ];
+            let next = invoke(dir, PLAYER, &refit)?;
             ensure!(
                 next["ok"] == true
                     && next["published"] == false
@@ -391,6 +392,32 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
                     && next["completed_paths"] == 2,
                 "Cannot sail from {guide}"
             );
+            if index == 0 {
+                let port = out.join("camera check");
+                let issue = [
+                    "--publish",
+                    next["preview_id"].as_str().context("Missing refit ID")?,
+                    port.to_str().context("Expected a UTF-8 path")?,
+                ];
+                let product = invoke(dir, PLAYER, &[&refit[..], &issue].concat())?;
+                let proof = invoke(
+                    dir,
+                    PLAYER,
+                    &[
+                        "--game",
+                        port.join("game.tvg").to_str().unwrap(),
+                        identity(&product["game"])?,
+                        "--route",
+                        "kiln",
+                        "sight-check",
+                        "Source/kiln-sight.json",
+                    ],
+                )?;
+                ensure!(
+                    proof["before_ok"] == true && proof["written"] == false,
+                    "Check the sample shots"
+                );
+            }
         }
     }
     Ok(())

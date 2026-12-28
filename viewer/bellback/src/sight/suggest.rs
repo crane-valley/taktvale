@@ -40,7 +40,7 @@ fn complete(frame: &[Framing<'_>], target: &str) -> Score {
     )
 }
 
-fn alternatives(camera: Camera) -> impl Iterator<Item = Camera> {
+pub(super) fn alternatives(camera: Camera) -> impl Iterator<Item = Camera> {
     [
         0., -9., 9., -21., 21., -42., 42., -62., 62., -82., 82., -132., 132., 180.,
     ]

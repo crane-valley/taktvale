@@ -312,6 +312,10 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                         "Source/kiln-scene.json",
                         "viewer/bellback/examples/kiln-tide.json",
                     ),
+                    (
+                        "Source/kiln-sight.json",
+                        "viewer/bellback/examples/kiln-sight.json",
+                    ),
                 ] {
                     ensure!(
                         actual.get(path) == Some(&source(input)?),
