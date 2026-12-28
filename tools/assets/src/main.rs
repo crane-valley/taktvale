@@ -15,6 +15,10 @@ fn utf8<'a>(value: &'a OsStr, label: &str) -> Result<&'a str> {
 }
 
 fn run(args: &[std::ffi::OsString]) -> Result<Value> {
+    #[cfg(feature = "release")]
+    if let Some(value) = taktvale_assets::release::command(args)? {
+        return Ok(value);
+    }
     match args {
         [op, root, list, output] if op == "build-pack" => pack::build_pack(
             &Store::open(Path::new(root))?,
@@ -141,7 +145,8 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             "hash-range SOURCE OFFSET BYTES | plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID... | ",
             "fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID | build-pack STORE LIST NEW_FILE | ",
             "check-pack FILE INDEX_DIGEST TARGET | window-pack FILE INDEX_DIGEST TARGET BUDGET ID OFFSET LENGTH | ",
-            "load-pack FILE INDEX_DIGEST TARGET BUDGET [--mod FILE INDEX_DIGEST] ID..."
+            "load-pack FILE INDEX_DIGEST TARGET BUDGET [--mod FILE INDEX_DIGEST] ID... | ",
+            "release-help (requires the release feature)"
         )),
     }
 }

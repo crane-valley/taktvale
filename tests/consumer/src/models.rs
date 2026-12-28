@@ -100,10 +100,36 @@ pub fn pair() -> Result<[(Figure, Model); 2]> {
         Ok(data[p.id as usize - 1].as_slice())
     })?;
     drop(data);
-    let pack = Pack::open(std::io::Cursor::new(bytes), pin, 1)?;
-    let mut reader = pack.worker(16 << 20)?;
+    use std::io::Cursor;
+    use taktvale_pack::release::{Policy, Protection, Release, publish};
+    let seed = publish::random_key()?;
+    let key = publish::random_key()?;
+    let policy = Policy {
+        game: 1,
+        target: 1,
+        revision: 1,
+        protection: Protection::Encrypted,
+        publisher: publish::public_key(&seed)?,
+        mod_publisher: None,
+    };
+    let mut sealed = Cursor::new(Vec::new());
+    publish::Publisher {
+        policy,
+        seed: &seed,
+        content_key: Some(&key),
+    }
+    .seal(Cursor::new(&bytes), pin, &mut sealed)?;
+    drop(seed);
+    let mut reference = Pack::open(Cursor::new(bytes), pin, 1)?;
+    let mut reader = Release::open(sealed, policy, Some(&key))?.worker(16 << 20)?;
+    drop(key);
     reader.request(&[3])?;
+    let expected = reference.load(&[3], 16 << 20)?;
     let batch = reader.wait()?;
+    ensure!(
+        expected.iter().eq(batch.iter()),
+        "protected pack differs from the cooked inputs"
+    );
     let products = batch.iter().collect::<Vec<_>>();
     let [(a, first), (b, second), (scene, ids)] = products.as_slice() else {
         anyhow::bail!("incomplete scene");

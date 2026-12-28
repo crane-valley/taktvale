@@ -33,12 +33,12 @@ struct Row {
     replaceable: bool,
 }
 
-fn path(file: &Path) -> Result<std::path::PathBuf> {
+pub(crate) fn path(file: &Path) -> Result<std::path::PathBuf> {
     let root = store::directory(file.parent().context("Expected directory")?)?;
     Ok(root.join(file.file_name().context("Expected file")?))
 }
 
-fn pin(value: &str) -> Result<Hash> {
+pub(crate) fn pin(value: &str) -> Result<Hash> {
     ensure!(
         value.len() == 64 && value.bytes().all(crate::hex),
         "Expected lowercase BLAKE3-256"

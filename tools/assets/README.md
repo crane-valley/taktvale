@@ -8,6 +8,9 @@ Use private directories in one trusted writer domain.
 To ship selected cooked objects, follow [Build a release](../../formats/pack/README.md#build-a-release).
 Use `build-pack` and `check-pack` for staging, `load-pack` for a dependency
 batch and `window-pack` to verify a product-relative range.
+For [signed packs, encrypted assets and stripped executables](../../docs/release-protection.md),
+add `--features release` to the asset tool build. Run `taktvale-assets release-help`
+for the JSON command list and the private pipe convention.
 
 ## Build and run
 

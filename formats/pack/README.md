@@ -8,6 +8,11 @@ A request names product IDs. The reader resolves dependencies, groups
 adjacent reads and returns verified bytes in dependency order. Existing
 loose files, editable kits and product codecs retain their own contracts.
 
+For [publisher verification, optional encryption and a separate mod authority](../../docs/release-protection.md),
+enable `protection` and use `release::Release`. Choose this at the game
+boundary and keep the same cooked inputs. The plain reader below stays
+available to games that manage their own trust policy.
+
 ## Build a release
 
 1. Cook and validate the individual products. Keep a separate object
@@ -239,5 +244,5 @@ Small products pay for a row and alignment. Growing through a 64-byte
 boundary or changing the graph can still move later products. Follow
 [SteamPipe guidance](https://partner.steamgames.com/doc/sdk/uploading)
 on stable ordering and packs grouped by feature. Measure actual patches,
-cold reads, decoder costs and live memory before adopting compression,
-encryption, a platform I/O backend or a new default for a game.
+cold reads, decoder costs and live memory before making compression,
+encryption or a platform I/O backend the default for a game.

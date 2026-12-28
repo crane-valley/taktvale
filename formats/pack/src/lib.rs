@@ -5,6 +5,8 @@
 pub mod build;
 mod index;
 mod load;
+#[cfg(feature = "protection")]
+pub mod release;
 #[cfg(test)]
 mod tests;
 mod worker;

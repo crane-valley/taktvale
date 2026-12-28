@@ -58,7 +58,7 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
   tracks those definitions even when only its checks compile their code.
   Declare cross-project fixtures on the consuming check. For example,
   `checks:formats/expedition` reads the Bellback campaign and trail,
-  and `checks:tools/assets` reads the shader tool's lock. Changing these
+  and `checks:tools/assets` reads the shader and action locks. Changing these
   files reaches the tests without making them production inputs of
   the tested crate.
   Keep running [locked resolution](development.md#check-cargo-dependencies)
