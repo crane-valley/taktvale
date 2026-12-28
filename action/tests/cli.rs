@@ -63,6 +63,59 @@ fn sample() -> Value {
 }
 
 #[test]
+fn game_editing_help_is_a_read_only_entry_point() {
+    let help = invoke(&["--help"], &[], 0);
+    for args in [&["help"][..], &["-h"], &["--read-only", "--help"]] {
+        assert_eq!(invoke(args, &[], 0), help);
+    }
+    assert_eq!(help["quickstart"], "docs/game-editing.md");
+    let example = &help["project"]["example"];
+    let checked = invoke(
+        &["--read-only", "project", "check"],
+        example.to_string().as_bytes(),
+        0,
+    );
+    assert_eq!(checked["game"], "emberford");
+    assert_eq!(checked["observed"]["position"]["boundary"], 3518);
+
+    for (command, title, game, source, file, bytes) in [
+        (
+            "frontier",
+            "Emberford",
+            "emberford",
+            "mission",
+            "action/examples/emberford.json",
+            include_str!("../examples/emberford.json"),
+        ),
+        (
+            "camp",
+            "Alder Reach",
+            "alder-reach",
+            "brief",
+            "action/examples/hearthstead.json",
+            include_str!("../examples/hearthstead.json"),
+        ),
+    ] {
+        let entry = &help["games"][command];
+        assert_eq!(entry["title"], title);
+        assert_eq!(entry["project"], game);
+        assert_eq!(entry["source"], source);
+        assert_eq!(entry["file"], file);
+        let document: Value = serde_json::from_str(bytes).unwrap();
+        let request = json!({"version":1, "game":game, "observed":{source:document}});
+        let seen = invoke(
+            &["--read-only", "project", "inspect", "1"],
+            request.to_string().as_bytes(),
+            0,
+        );
+        assert_eq!(seen["observed"]["position"]["boundary"], 1);
+    }
+    for args in [&[][..], &["--help", "extra"], &["--unknown"]] {
+        assert_eq!(invoke(args, &[], 2)["error"]["code"], "usage");
+    }
+}
+
+#[test]
 fn offline_discovery_and_replay() {
     let schema = invoke(&["schema"], &[], 0);
     assert_eq!(schema["schema"]["properties"]["ticks"]["maximum"], 64);

@@ -25,6 +25,9 @@ the finished village, save progress and verify a new set of shots.
 
 ## Cooked expedition
 
+For your first build, [edit and package a mission](game-editing.md)
+from a fresh checkout. The steps below also support existing recordings.
+
 Ship one recorded expedition with the native Windows x64 player. On a
 machine with the [pinned toolchain](development.md) and [DXC](bellback-stage.md),
 fetch the locked dependencies for `viewer/bellback` and `formats/expedition`

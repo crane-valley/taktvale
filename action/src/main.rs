@@ -161,6 +161,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
         _ => {}
     }
     match args.first().map(String::as_str) {
+        Some("--help" | "-h" | "help") if args.len() == 1 => return Ok((0, commands::help())),
         Some("compare") if args.len() == 1 => {
             return compare::compare(&read_input(input, compare::MAX_BYTES)?);
         }
