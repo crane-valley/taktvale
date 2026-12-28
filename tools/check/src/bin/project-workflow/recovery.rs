@@ -3,6 +3,11 @@ use super::*;
 use runner::Client;
 use std::{process::Stdio, thread, time::Duration};
 
+pub(super) enum Barrier {
+    Encounter(u64),
+    Delivery { at: u64, key: Value },
+}
+
 struct Interval<'a> {
     case: &'a Case<'a>,
     doc: Value,
@@ -51,9 +56,17 @@ impl Case<'_> {
             Some(&request),
             4,
         )?;
+        let at = edited["boundary"]
+            .as_u64()
+            .context("Missing stored boundary")?;
+        let through = end["position"]["boundary"]
+            .as_u64()
+            .context("Missing end")?;
         let reason = match self.game {
+            _ if at > through => "past_target",
             Emberford => "mission_mismatch",
-            Alder => "past_target",
+            Alder if edited["native"]["map"] == end["content"] => "history_mismatch",
+            Alder => "map_mismatch",
         };
         ensure!(
             refusal["reason"] == reason
@@ -119,11 +132,13 @@ impl Case<'_> {
         Ok(step)
     }
 
-    pub fn recover(&self, end: &Value) -> Result<Value> {
-        let (before, after) = match self.game {
-            Emberford => (900, 902),
-            Alder => (37, 38),
+    pub fn recover(&self, end: &Value, barrier: Barrier) -> Result<Value> {
+        let (before, after, key) = match barrier {
+            Barrier::Encounter(entry) => (entry - 1, entry + 1, Value::Null),
+            Barrier::Delivery { at, key } => (at, at + 1, key),
         };
+        let finish_at = end["position"]["boundary"].as_u64().context("No end")?;
+        ensure!(before > 0 && after < finish_at, "Missing recovery interval");
         self.create("control")?;
         self.create("world")?;
         let prefix = self.interval(0, before)?;
@@ -135,15 +150,21 @@ impl Case<'_> {
             proposal["selected"] == prefix.expected,
             "Unexpected pre-interruption selection"
         );
+        let ordinal = prefix.expected["ordinal"]
+            .as_u64()
+            .context("Missing prefix ordinal")?;
+        if self.project.is_none() && matches!(self.game, Alder) {
+            ensure!(ordinal == 55, "Wrong order prefix");
+        }
         match self.game {
             Emberford => ensure!(
                 prefix.expected["native"]["stage"] == "explore"
                     && step.expected["native"]["stage"] == "encounter"
-                    && step.expected["native"]["wildlife_tick"] == 901
+                    && step.expected["native"]["wildlife_tick"] == before + 1
                     && step.expected["native"]["combat_tick"] == 1,
                 "Wrong expedition clocks"
             ),
-            Alder => check_ack(&proposal, true)?,
+            Alder => check_delivery(&proposal, true, before, &key, ordinal)?,
         }
         step.interrupt(&proposal)?;
         let live = self.dir.join("world");
@@ -177,7 +198,7 @@ impl Case<'_> {
             Emberford => ensure!(*selected == step.expected, "Missing committed encounter"),
             Alder => {
                 let ack = step.preview()?;
-                check_ack(&ack, false)?;
+                check_delivery(&ack, false, before, &key, ordinal)?;
                 ensure!(
                     ack["selected"] == *selected
                         && stored["target"] == step.expected
@@ -189,10 +210,7 @@ impl Case<'_> {
                 step.commit(&ack)?;
             }
         }
-        let last = self.interval(
-            after,
-            end["position"]["boundary"].as_u64().context("No end")?,
-        )?;
+        let last = self.interval(after, finish_at)?;
         let finish = last.preview()?;
         ensure!(
             finish["selected"] == step.expected
@@ -364,27 +382,46 @@ impl Interval<'_> {
     }
 }
 
+pub(super) fn delivery(plan: &Value) -> Result<Barrier> {
+    let inputs = plan["inputs"].as_array().context("Missing plan inputs")?;
+    // An acknowledgement with both a prefix and a suffix exercises a real retry.
+    inputs
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i > 0 && i + 1 < inputs.len())
+        .filter_map(|(i, input)| Some((i, input.get("ack")?)))
+        .min_by_key(|(i, _)| i.abs_diff(inputs.len() / 2))
+        .map(|(i, key)| Barrier::Delivery {
+            at: i as u64,
+            key: key.clone(),
+        })
+        .context("No intermediate delivery in the plan")
+}
+
 pub(super) fn check_ack(offer: &Value, publish: bool) -> Result<()> {
+    check_delivery(offer, publish, 37, &json!([2, 1, 12]), 55)
+}
+
+fn check_delivery(offer: &Value, publish: bool, at: u64, key: &Value, ordinal: u64) -> Result<()> {
     let selected = &offer["selected"];
     let target = &offer["target"];
     ensure!(
         offer["effects"]["acknowledgements"]
-            == json!([{"index":37,"key":[2,1,12],"publish_delivery":publish}])
+            == json!([{"index":at,"key":key,"publish_delivery":publish}])
             && offer["effects"]["statuses"] == json!(["acknowledged"])
-            && target["ordinal"] == 57,
+            && target["ordinal"] == ordinal + 2,
         "Wrong acknowledgement or extra delivery"
     );
     if publish {
         ensure!(
-            selected["ordinal"] == 55 && selected["phase"] == "input_boundary",
+            selected["ordinal"] == ordinal && selected["phase"] == "input_boundary",
             "Wrong order prefix"
         );
     } else {
         ensure!(
             selected["phase"] == "delivered_pending_ack"
-                && selected["ordinal"] == 56
-                && selected["native"]["delivered_pending_ack"][0]["request"]["id"]
-                    == json!([2, 1, 12])
+                && selected["ordinal"] == ordinal + 1
+                && selected["native"]["delivered_pending_ack"][0]["request"]["id"] == *key
                 && selected["native"]["receivers"].is_array()
                 && selected["native"]["receivers"] == target["native"]["receivers"],
             "Receiver was not preserved after interruption"

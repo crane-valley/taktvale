@@ -3,6 +3,8 @@
 Change one strike in [Emberford](emberford.md), find the first different
 event, then build a playable ZIP and verify its replay. Work on a copy.
 You can stop after the replay if you only need to test a rule.
+For a repeatable check, [pass your edits to the workflow](project-workflow.md#verify-your-own-edits)
+to replay, interrupt a save, verify the ZIP and undo in one command.
 
 | Game | CLI command | Project ID | Editable input |
 | --- | --- | --- | --- |

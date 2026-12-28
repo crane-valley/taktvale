@@ -89,6 +89,16 @@ impl Case<'_> {
     }
 }
 
+pub fn retained(case: &Path, receipt: &Value) -> Result<()> {
+    let folder = Path::new(string(&receipt["directory"])?);
+    let files = inventory(&folder.join("Taktvale"))?;
+    ensure!(
+        json!(files) == load(&case.join("files.json"))?,
+        "Retained kit changed"
+    );
+    verify_archive(folder, receipt, &files)
+}
+
 pub(super) fn verify_archive(folder: &Path, receipt: &Value, files: &Files) -> Result<()> {
     ensure!(
         receipt["installed_checks"] == true
@@ -122,19 +132,25 @@ pub fn compare<'a>(
     base: &Files,
     files: &'a Files,
 ) -> Result<BTreeSet<&'a str>> {
-    let allowed: &[&str] = match (game, change) {
-        (_, Change::Base | Change::Undo) => &[],
-        (Emberford, Change::Camera) => &[
-            "scene.json",
-            "scene.tvv",
-            "Start.cmd",
-            "Play.cmd",
-            "kit.json",
-        ],
-        (Emberford, Change::Rule) => &["journey.tvx", "Start.cmd", "Play.cmd", "kit.json"],
-        (Alder, Change::Camera) => &["cameras.json", "kit.json"],
-        (Alder, Change::Rule) => &["settlement.json", "kit.json"],
-    };
+    let mut allowed = BTreeSet::new();
+    if change.source() || change.view() {
+        allowed.insert("kit.json");
+        if let Emberford = game {
+            allowed.extend(["Start.cmd", "Play.cmd"]);
+        }
+    }
+    if change.source() {
+        allowed.insert(match game {
+            Emberford => "journey.tvx",
+            Alder => "settlement.json",
+        });
+    }
+    if change.view() {
+        match game {
+            Emberford => allowed.extend(["scene.json", "scene.tvv"]),
+            Alder => allowed.extend(["cameras.json"]),
+        }
+    }
     ensure!(files.keys().eq(base.keys()), "Kit membership changed");
     let changed: BTreeSet<_> = files
         .iter()
@@ -142,7 +158,7 @@ pub fn compare<'a>(
         .map(|(name, _)| name.as_str())
         .collect();
     ensure!(
-        changed == allowed.iter().copied().collect(),
+        changed == allowed,
         "Unexpected kit delta {changed:?}, expected {allowed:?}"
     );
     Ok(changed)

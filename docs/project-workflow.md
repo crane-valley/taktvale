@@ -14,6 +14,7 @@ reader and packaging paths that developers use. Only the interrupted
 writer needs a test build. Archive checks run on demand to keep the
 usual [quick suite](development.md#verification-commands) small.
 
+To supply your own changes, [pass an edit file](#verify-your-own-edits).
 Use `workflow portable` on Linux or Windows for the same data, replay,
 camera, process-loss and undo checks. Its report always identifies the
 smaller scope. Asking for `kits` on Linux is an error.
@@ -38,9 +39,14 @@ $PSNativeCommandUseErrorActionPreference = $true
 $env:CARGO_BUILD_JOBS = '1'
 $env:TAKTVALE_BUILD_LANE = 'qualification'
 $Evidence = Join-Path $Scratch ("workflow-" + [guid]::NewGuid().ToString('N'))
+$Report = $null
 & $Artifacts project $Scratch . workflow kits $Evidence
-$Report = Get-Content -LiteralPath (Join-Path $Evidence 'report.json') -Raw | ConvertFrom-Json
-$Report.kits_verified
+if ($LASTEXITCODE -eq 0) {
+    $Report = Get-Content -LiteralPath (Join-Path $Evidence 'report.json') -Raw | ConvertFrom-Json
+    $Report.kits_verified
+} else {
+    throw "Workflow failed with exit code $LASTEXITCODE"
+}
 ```
 
 For Linux, run the portable comparison from the same revision.
@@ -61,7 +67,131 @@ lane. Each archive gets a fresh stage key. The normal [retention
 rules](artifact-retention.md) apply to verified installation copies and
 build targets. Review retained products and evidence separately.
 
+## Verify your own edits
+
+Use `--edits FILE` to try your changes together on one or both projects.
+Each selected game gets a fresh base, a single edited revision and an undo.
+Start with [the example](workflow-edits.json). It changes a strike and the
+second camera in Emberford, then the last wait and the second camera in
+Alder Reach. Keep your copy outside the checkout. Commands below use
+the setup in [Run the comparison](#run-the-comparison).
+
+On Windows, copy the example once and edit the copy as needed.
+
+```powershell
+$Changes = Join-Path $Scratch ("changes-" + [guid]::NewGuid().ToString('N') + ".json")
+Copy-Item -LiteralPath docs/workflow-edits.json -Destination $Changes
+```
+
+Run this block for each attempt. Use `portable` in place of `kits` for
+a faster check before building ZIPs.
+
+```powershell
+$Run = Join-Path $Scratch ("check-" + [guid]::NewGuid().ToString('N'))
+$Check = $null
+& $Artifacts project $Scratch . workflow kits $Run --edits $Changes
+if ($LASTEXITCODE -eq 0) {
+    $Check = Get-Content -LiteralPath (Join-Path $Run 'report.json') -Raw | ConvertFrom-Json
+    $Check.summary | ConvertTo-Json -Depth 32
+} else {
+    throw "Workflow failed with exit code $LASTEXITCODE"
+}
+```
+
+On Linux, run the same example without packaging.
+
+```bash
+set -euo pipefail
+parent=$(mktemp -d "$HOME/edit-check.XXXXXXXX")
+cp docs/workflow-edits.json "$parent/edits.json"
+bash tools/check.sh workflow portable "$parent/results" --edits "$parent/edits.json"
+```
+
+### Describe a change
+
+Supply a UTF-8 JSON object of at most 64 KiB with `version` set to `1`.
+List each selected game once in `projects`. A project contains `game`,
+`changes` and optionally `expect`. To try a new value, omit `expect`
+until you have reviewed the first difference.
+
+```json
+{
+  "version": 1,
+  "projects": [{
+    "game": "alder-reach",
+    "changes": [{"path": "/view/shots/1/fov_y", "from": 46, "to": 50}]
+  }]
+}
+```
+
+* Choose 1–64 distinct fields per game. Use slash-separated object keys
+  and zero-based array indices. Keys use ASCII letters, digits, `_` and
+  `-`. Each path must already exist. A replacement checks the exact
+  `from` value before assigning a different `to` value of the same
+  JSON type (number, string or boolean). Unknown fields and stale edits
+  stop the run. The game readers still enforce their own formats.
+* `/source` selects the [mission](../action/examples/emberford.json) or
+  [brief](../action/examples/hearthstead.json). `/view` selects the
+  [scene](../viewer/bellback/examples/trail.json) or
+  [cameras](../viewer/cameras/hearthstead.json). For the expanded
+  settlement map, read `alder-reach/base/source.json` from a previous
+  run. These paths address JSON fields. The request cannot name a
+  store, executable, approval or list of files to ignore.
+* Source changes must finish the expedition with a win or replay the
+  settlement plan, change the trace and produce an observable first
+  difference. All shots must resolve. The runner interrupts the first
+  encounter transition or an intermediate settlement delivery. Keep
+  enough play on both sides for recovery. An unchanged map can still
+  have different inputs. A view-only edit must preserve play and recovery.
+* Each shot camera field must affect the resolved camera. The runner
+  reverts just that field with the other edits still applied and asks
+  the player to resolve the shot again. Each such control must be valid.
+  This catches edits that disappear at player precision.
+* To pin the first replay difference, copy `boundary`, `kind`
+  (`input`, `events` or `state`) and `path` into `expect` on a project
+  with a source change. This path is relative to the reported transition
+  input, event set or state view. It can differ from the edited field.
+  The runner replays the reported boundary and its predecessor when one
+  exists. A difference at boundary zero has no input index.
+
+### Read a custom result
+
+Require exit status zero and `report.json` version 2. The runner stores
+the normalized request in `edits.json` and its SHA-256 in `edits_sha256`.
+Read `summary[game]` before inspecting the full `games` and `measurements`
+arrays in `base`, `edited`, `undo` order.
+
+| Field | Meaning |
+| --- | --- |
+| `paths` | Requested fields in order |
+| `first_difference` | First replay change with both values, or `null` for a view-only edit |
+| `changed_products` | Common or display products invalidated by the edit |
+| `changed_cameras` | Zero-based indices of shots with a different resolved camera, including effects of source changes |
+| `changed_files` | Sorted paths added, removed or changed under the edited case relative to its base, including recovery evidence |
+| `kit` | Edited ZIP path, SHA-256 and changed installation files, or `null` in portable mode |
+| `undo` | Empty `changed_files` and, for kits, empty `kit_changed_files`. Portable runs report `null` for the latter. |
+
+For the example, expect strike damage 35 → 33 at boundary 1232 and
+a wait of 600 → 720 at boundary 83. A Windows kit run verifies six
+installations for two games or three for one game. Combined edits must
+change exactly the union of the two [package sets](#check-package-changes).
+Undo compares every case file and installed file by name and digest.
+Before publishing a report the runner checks retained kits, archives
+and checksums again.
+
+Version 2 records the number of shots checked in the game evidence.
+Read each case's `cameras.json` or `measurements.resolved_cameras` for
+the actual values. Floating-point results can vary slightly by host.
+The runner keeps them in the exact undo check and excludes them from
+the cross-host `games_sha256` comparison.
+
+Keep local requests, outputs, logs and absolute paths private. Share only
+reviewed summaries. Use a fresh output directory after a failure.
+
 ## Read the evidence
+
+Without `--edits`, the version 1 report remains the reference for the
+independent trials. Only the fixed eight-installation run qualifies.
 
 Each game has four cases. The camera and rule edits start independently
 from the same base. Each revision stores its source and view under the
@@ -120,6 +250,8 @@ the lock. If that probe hangs, fail after 15 seconds and reap both
 processes. After observing contention, kill and reap the writer before
 preserving the whole directory.
 
+The fixed reference uses these interruption points.
+
 * **Emberford.** Start at 900 and interrupt after the selector switches
   to 902. On reopen the encounter is active. The wildlife clock reads
   901 and combat reads 1. Reject the old grant as `stale_position`.
@@ -135,8 +267,9 @@ state and trace with the control. Reread the selection in another process.
 Compare every final store path and file digest against uninterrupted
 play. The report records the SHA-256 of that sorted inventory.
 The requester remains unknown. On undo, probe the edited world with the
-older input. Require `mission_mismatch` for the expedition and `past_target`
-for the settlement. Earlier case files must stay byte-identical.
+older input. The fixed runs require `mission_mismatch` for the expedition
+and `past_target` for the settlement. Other edits can also produce
+`map_mismatch` or `history_mismatch` when the stored boundary is in range. Earlier case files must stay byte-identical.
 
 ## Check package changes
 
@@ -177,7 +310,8 @@ edit changed the common product. Only the camera edit changed the view.
 | Alder Reach camera input | 392 | 392 | 392 | 392 |
 
 Compare `games_sha256` between reruns for a quick check. It covers the
-per-case game evidence, including the resolved camera. If hashes differ,
+per-case game evidence, including the first resolved camera in version 1.
+If hashes differ,
 compare `games` by field. The host, timings, build provenance and archive
 receipts are separate. Check `scope` and `kits_verified` before treating
 a report as installation evidence.

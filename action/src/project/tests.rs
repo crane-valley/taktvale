@@ -554,7 +554,8 @@ fn workflow_writer() {
     let signal = Some(PathBuf::from("paused"));
     let result = match grant["game"].as_str().unwrap() {
         "emberford" => {
-            assert_eq!((req.from, through), (900, 902));
+            assert!(req.from > 0 && through <= u64::from(frontier::MAX_TICKS));
+            assert_eq!(through, u64::from(req.from) + 2);
             let mut log = Journal::new(Mission::read(&data).unwrap()).unwrap();
             for _ in 0..through {
                 log.step(log.game().scripted()).unwrap();
@@ -564,8 +565,10 @@ fn workflow_writer() {
             tape.project(req)
         }
         "alder-reach" => {
-            assert_eq!((req.from, through), (37, 38));
             let mut prefix = Plan::read(&data).unwrap();
+            assert!(req.from > 0 && through < prefix.inputs.len() as u64);
+            assert_eq!(through, u64::from(req.from) + 1);
+            assert!(matches!(prefix.inputs[req.from as usize], Input::Ack(_)));
             prefix.inputs.truncate(through as usize);
             faults::install("head.tvc", "delivered", signal);
             prefix.project(req)
