@@ -1,0 +1,28 @@
+[package]
+name = "taktvale-vulkan"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+ash = { version = "=0.38.0", default-features = false, features = ["loaded", "std"] }
+raw-window-handle = "0.6.2"
+taktvale-gpu = { path = "../../render/gpu" }
+
+[dev-dependencies]
+taktvale-conformance = { path = "../../tools/conformance" }
+taktvale-hand = { path = "../../tools/hand" }
+
+[target.'cfg(windows)'.dev-dependencies]
+taktvale-shaders = { path = "../../tools/shaders" }
+taktvale-shell = { path = "../../shell" }
+taktvale-windows = { path = "../windows", features = ["window"] }
+
+[workspace]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
