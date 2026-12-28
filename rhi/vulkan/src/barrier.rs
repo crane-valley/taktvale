@@ -19,7 +19,7 @@ const WRITES: A = A::from_raw(
 /// An attachment that is only read is written all the same: Vulkan 1.1 has no
 /// store operation that leaves it alone.
 pub fn scope(access: Access, depth: bool) -> (S, A) {
-    if access == Access::EXTERNAL {
+    if access.contains(Access::EXTERNAL) {
         return (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE);
     }
     let shader = A::SHADER_READ;
@@ -354,5 +354,13 @@ mod tests {
         assert!(step.memory.dst_access_mask == COLOR);
         assert!(step.images[0].src_access_mask == writes);
         assert!(step.images[0].old_layout == vk::ImageLayout::UNDEFINED);
+    }
+
+    #[test]
+    fn calls_below_the_contract_are_waited_for_beside_other_users() {
+        let all = (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE);
+        for other in [Access::NONE, Access::COPY_SOURCE, Access::COLOR] {
+            assert!(scope(Access::EXTERNAL | other, false) == all)
+        }
     }
 }
