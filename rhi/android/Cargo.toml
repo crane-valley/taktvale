@@ -1,0 +1,21 @@
+[package]
+name = "taktvale-android"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dev-dependencies]
+taktvale-shell = { path = "../../shell" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+taktvale-shell = { path = "../../shell" }
+raw-window-handle = "0.6.2"
+
+[workspace]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
