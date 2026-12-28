@@ -13,6 +13,11 @@ cargo +nightly-2026-08-15 build --locked --release --manifest-path action/Cargo.
 
 Run the executable in `action/target/release` (or your Cargo target directory). Use `.\taktvale.exe` in PowerShell or `./taktvale` in Bash. The following examples assume it is on your path.
 
+`taktvale --help` lists the games, links to the [game editing guide](game-editing.md)
+and gives a read-only project request. It takes no input and returns one
+API 1 JSON object with status `ok` and exit code 0. `-h` and `help`
+return the same result.
+
 ```text
 taktvale schema
 taktvale sample

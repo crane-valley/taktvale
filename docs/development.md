@@ -1,5 +1,9 @@
 # Phase 1 development on x86-64 Linux
 
+To change a mission, replay it and produce a verified ZIP, start with
+[Edit a game on Windows](game-editing.md). You can skip the compiler
+bootstrap below for that workflow.
+
 Use a trusted, dedicated Linux environment with AVX2, about 32 GiB of RAM, network access, and at least 10 GB free for the bootstrap. Allow substantially more space for the full test suite. The initial setup uses Ubuntu 24.04 under WSL 2. It has access to mounted Windows files and is unsuitable for running hostile inputs.
 
 ## Prepare a fresh environment

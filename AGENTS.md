@@ -1,6 +1,8 @@
 Use English for repository files, code comments, commit messages, and pull request titles and descriptions.
 
-Follow [the language decisions](docs/languages.md). Use Rust for headless tools, verification and tests. Keep Python confined to required DCC integrations. Run `bash tools/check.sh quick` in the pinned Linux environment and the suite covering the change.
+To edit a sample outside the checkout, start with [Edit a game on Windows](docs/game-editing.md). Run `taktvale --help` for game names, editable inputs and a read-only example. Work on a copy and check the first replay difference before packaging.
+
+Follow [the language decisions](docs/languages.md). Use Rust for headless tools, verification and tests. Keep Python confined to required DCC integrations. For repository changes, run `bash tools/check.sh quick` in the pinned Linux environment and the suite covering the change.
 
 For recurring local Cargo builds and package checks, prefer [managed build directories](docs/artifact-retention.md). Reuse a Cargo key while iterating and rotate it at task boundaries. Keep shared targets and durable evidence outside disposable generations.
 

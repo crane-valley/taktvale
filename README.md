@@ -2,7 +2,9 @@
 
 Taktvale is a game engine research project for cooperative action games and persistent worlds. A player and a coding agent can replay the same inputs, inspect a single tick and check what changed after an edit.
 
-[Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Development setup](docs/development.md) · [MCP tools](docs/mcp.md)
+**[Edit a game on Windows](docs/game-editing.md)** · Change a mission in JSON, replay the first affected hit and make a verified ZIP. No proof toolchain or graphics device is needed for these checks.
+
+[Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Engine development](docs/development.md) · [MCP tools](docs/mcp.md)
 
 ![Moss Vault, a two-player puzzle with an editable input history](docs/moss-vault.png)
 

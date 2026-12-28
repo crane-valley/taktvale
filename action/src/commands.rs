@@ -688,6 +688,37 @@ const STORE: &[Command] = &[
     ),
 ];
 
+pub fn help() -> Value {
+    json!({
+        "usage": "taktvale [--read-only] COMMAND [ARGS...]",
+        "quickstart": "docs/game-editing.md",
+        "operations": operations(),
+        "games": {
+            "frontier": {
+                "title": "Emberford", "project": "emberford",
+                "source": "mission", "file": "action/examples/emberford.json"
+            },
+            "camp": {
+                "title": "Alder Reach", "project": "alder-reach",
+                "source": "brief", "file": "action/examples/hearthstead.json"
+            },
+            "crossing": {"title": "Timber Crossing"},
+            "hunt": {"title": "Bellback"},
+            "room3": {"title": "Lantern Tor"},
+            "wilds": {"title": "Ridgewater"},
+            "sample": {"title": "Crossfire"}
+        },
+        "project": {
+            "schema": "taktvale --read-only project schema",
+            "check": "taktvale --read-only project check",
+            "inspect": "taktvale --read-only project inspect N",
+            "input": "Send one JSON request on stdin. N counts applied inputs, starting at zero.",
+            "example": {"version": 1, "game": "emberford", "observed": {"sample": true}},
+            "mcp": "taktvale mcp --projects"
+        }
+    })
+}
+
 pub fn operations() -> Vec<&'static str> {
     let mut names: Vec<_> = COMMANDS
         .iter()
