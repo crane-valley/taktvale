@@ -439,3 +439,68 @@ fn decimal_and_ordinal_cases_keep_their_argument_types() {
         assert!(parse(invalid, Some("en"), false).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn only_the_languages_in_the_header_are_checked_and_generated() {
+    let two = "id\ten\tja\nBoats\t{n, plural, one {# boat} other {# boats}}\t{n, plural, other {船#隻}}\n";
+    let module = compile(&[("game", two)]).unwrap();
+    assert!(module.contains(r#"LANGUAGES: [&'static str; 2] = ["en", "ja"];"#));
+    for bad in [
+        two.replacen("\tja", "\tru", 1),
+        two.replace("{船#隻}", "{船#隻} one {船}"),
+        two.replace("{n, plural, other {船#隻}}", ""),
+        two.replace("{n, plural, other {船#隻}}", "船{n}隻"),
+        two.trim_end().rsplit_once('\t').unwrap().0.to_owned(),
+        two.trim_end().to_owned() + "\t船",
+    ] {
+        let err = compile(&[("game", &bad)]).unwrap_err();
+        assert!(err.contains("game:2: Boats"), "{err}");
+    }
+    for (header, listed) in [
+        ("id\ten", &["en"][..]),
+        ("id\ten\tja\tde\tcontext", &["en", "ja", "de"]),
+        ("dialogue\ten\tfr", &["en", "fr"]),
+    ] {
+        assert_eq!(languages("game", header).unwrap(), listed);
+    }
+    let sparse = rows("game", "id\ten\tde\nWood\tWood\tHolz\n").unwrap()[0].text;
+    assert_eq!(sparse, ["Wood", "", "", "", "", "Holz", "", "", "", ""]);
+}
+
+#[test]
+fn headers_name_known_languages_once_in_order_after_english() {
+    for header in [
+        "",
+        "id",
+        "id\t",
+        "id\tcontext",
+        "id\tja",
+        "id\tja\ten",
+        "id\ten\tde\tja",
+        "id\ten\tja\tja",
+        "id\ten\tja\tit",
+        "id\ten\tJA",
+        "id\ten\tja\t",
+        "id\ten\tcontext\tja",
+        "id\ten\tja\tcontext\tcontext",
+        "text\ten\tja",
+        "id en ja",
+    ] {
+        let err = compile(&[("story", &format!("{header}\nDay\tDay\t日\n"))]).unwrap_err();
+        assert!(
+            err.starts_with("story:1: expected id or dialogue, en, any of ja, zh-CN,"),
+            "{header:?}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_product_needs_the_same_languages_in_every_catalog() {
+    let terms = "id\ten\tja\nGo\tGo\t進む\n";
+    for story in ["dialogue\ten\nDay\tDay\n", "id\ten\tko\nDay\tDay\t날\n"] {
+        assert_eq!(
+            compile(&[("terms", terms), ("story", story)]).unwrap_err(),
+            "story:1: expected the same languages as terms: en, ja"
+        );
+    }
+}

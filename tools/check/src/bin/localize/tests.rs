@@ -486,3 +486,66 @@ fn render_rejects_lossy_json_and_invalid_sample_windows() {
     let p = parse(&many, Some("en"), true).unwrap();
     assert!(render::examples(&p, "en", Some(0)).is_err());
 }
+
+#[test]
+fn a_catalog_takes_work_only_for_the_languages_it_lists() {
+    let original = "id\ten\tde\tcontext\r\nKeys\t{n, plural, one {# key} other {# keys}}\t\tPocket\r\nWood\tWood\tHolz\tResource name\r\n";
+    let files = Files::new(original);
+    let (table, batch) = (files.table.as_str(), files.batch.as_str());
+    let run = |args: &[&str]| execute(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let german = "{n, plural, one {# Taste} other {# Tasten}}";
+    let mut job = export(table, "de", &["--pending".into()]).unwrap();
+    assert_eq!(job.entries.len(), 1);
+    job.entries[0].translation = Some(german.into());
+    fs::write(batch, serde_json::to_vec(&job).unwrap()).unwrap();
+    let preview = run(&["preview", table, "de", batch]).unwrap();
+    assert_eq!(preview["complete"], true);
+    let render = [
+        "render",
+        table,
+        "de",
+        "Keys",
+        "--examples",
+        "--batch",
+        batch,
+    ];
+    let texts = run(&render).unwrap()["results"].to_string();
+    assert!(texts.contains("1 Taste") && texts.contains("2 Tasten"));
+    assert!(run(&["check", table]).is_err());
+    assert_eq!(
+        run(&["apply", table, "de", batch]).unwrap()["written"],
+        true
+    );
+    let updated = original.replace("\t\t", &format!("\t{german}\t"));
+    assert_eq!(load(table).unwrap(), updated);
+    let check = run(&["check", table]).unwrap();
+    assert_eq!(check["languages"], json!(["en", "de"]));
+
+    fs::write(
+        batch,
+        "id\ten\tja\tde\nWood\tWood\t木材\tAltholz\nKeys\tKeys\t鍵\tTasten\n",
+    )
+    .unwrap();
+    let flags = ["--from", "de", "--since", batch, "--id", "Wood"].map(String::from);
+    let changes = export(table, "en", &flags).unwrap();
+    assert_eq!(
+        changes.entries[0].previous_source.as_deref(),
+        Some("Altholz")
+    );
+    let mixed = run(&["check", table, batch]).unwrap_err().to_string();
+    assert!(mixed.contains(table) && mixed.contains(batch), "{mixed}");
+
+    job.target = "ja".into();
+    fs::write(batch, serde_json::to_vec(&job).unwrap()).unwrap();
+    for args in [
+        &["export", table, "ja"][..],
+        &["export", table, "de", "--from", "ja"],
+        &["render", table, "ja", "Wood", "--examples"],
+        &["preview", table, "ja", batch],
+        &["apply", table, "ja", batch],
+    ] {
+        let error = format!("{:#}", run(args).unwrap_err());
+        assert!(error.contains("has no language ja. Use en, de"), "{error}");
+    }
+    assert_eq!(load(table).unwrap(), updated);
+}

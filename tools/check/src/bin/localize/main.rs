@@ -10,7 +10,7 @@ use std::{
     process::ExitCode,
 };
 use taktvale_localization::{
-    Field, GENDERS, LANGUAGES, Pattern, Row, categories, compile, decimal_separator,
+    Field, GENDERS, LANGUAGES, Pattern, Row, categories, compile, decimal_separator, languages,
     ordinal_categories, parse, rows,
 };
 
@@ -128,11 +128,12 @@ fn check_target(source: &Pattern<'_>, value: &str, tag: &str, dialogue: bool) ->
     Ok(())
 }
 
-fn column(tag: &str) -> Result<usize> {
+fn column(name: &str, data: &str, tag: &str) -> Result<usize> {
+    let listed = languages(name, data).map_err(anyhow::Error::msg)?;
     LANGUAGES
         .iter()
-        .position(|&t| t == tag)
-        .with_context(|| format!("Unknown language {tag}. Use {}", LANGUAGES.join(", ")))
+        .position(|t| *t == tag && listed.contains(t))
+        .with_context(|| format!("{name} has no language {tag}. Use {}", listed.join(", ")))
 }
 
 fn export(table: &str, target: &str, flags: &[String]) -> Result<Batch> {
@@ -152,8 +153,9 @@ fn export(table: &str, target: &str, flags: &[String]) -> Result<Batch> {
             _ => bail!("{USAGE}"),
         }
     }
-    let a = column(from)?;
-    let b = column(target)?;
+    let data = load(table)?;
+    let a = column(table, &data, from)?;
+    let b = column(table, &data, target)?;
     ensure!(a != b, "Source and target must differ");
     let mut before = BTreeMap::new();
     if let Some(data) = &baseline {
@@ -161,7 +163,6 @@ fn export(table: &str, target: &str, flags: &[String]) -> Result<Batch> {
             before.insert(row.id, row);
         }
     }
-    let data = load(table)?;
     let all = selected.is_empty();
     let mut entries = Vec::new();
     for row in rows(table, &data).map_err(anyhow::Error::msg)? {
@@ -217,9 +218,11 @@ fn revise(original: &str, target: &str, batch: &Batch) -> Result<(String, Vec<St
         batch.format == FORMAT && batch.target == target,
         "Wrong format or target"
     );
-    let a = column(&batch.from)?;
-    let b = column(target)?;
+    let a = column("catalog", original, &batch.from)?;
+    let b = column("catalog", original, target)?;
     ensure!(a != b, "Source and target must differ");
+    let listed = languages("catalog", original).map_err(anyhow::Error::msg)?;
+    let tab = listed.iter().position(|t| *t == target).unwrap();
     let mut by_id = BTreeMap::new();
     for entry in &batch.entries {
         ensure!(
@@ -264,7 +267,7 @@ fn revise(original: &str, target: &str, batch: &Batch) -> Result<(String, Vec<St
             changes.push(id.to_owned());
         }
         // Preserve untouched bytes, including an optional context and the original line ending.
-        let start = line.match_indices('\t').nth(b).unwrap().0 + 1;
+        let start = line.match_indices('\t').nth(tab).unwrap().0 + 1;
         result.push_str(&line[..start]);
         result.push_str(next);
         result.push_str(&line[start + text[b].len()..]);
@@ -324,7 +327,8 @@ fn execute(args: &[String]) -> Result<Value> {
             let refs: Vec<_> = data.iter().map(|(p, s)| (*p, s.as_str())).collect();
             compile(&refs).map_err(anyhow::Error::msg)?;
             let count: usize = data.iter().map(|(_, s)| s.lines().count() - 1).sum();
-            Ok(json!({"ok":true, "messages":count, "languages":LANGUAGES}))
+            let listed = languages(refs[0].0, refs[0].1).map_err(anyhow::Error::msg)?;
+            Ok(json!({"ok":true, "messages":count, "languages":listed}))
         }
         [cmd, table, target, flags @ ..] if cmd == "export" => {
             Ok(serde_json::to_value(export(table, target, flags)?)?)
