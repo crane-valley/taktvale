@@ -257,3 +257,185 @@ fn dialogue_can_be_long_and_authored_breaks_compile_to_plain_text() {
     assert!(parse("bad{@unknown}", Some("en"), true).is_err());
     assert!(parse("{@page}", Some("en"), true).is_err());
 }
+
+#[test]
+fn signed_decimal_input_is_lossless_and_bounded() {
+    for digits in [
+        "0",
+        "-0",
+        "-0.000",
+        "0.009",
+        "1.00",
+        "-9223372036854775808",
+        "18446744073709551615.999999999999999999",
+    ] {
+        let value = digits.parse::<Decimal>().unwrap();
+        let mut output = String::new();
+        value.write_to(&mut output, "en");
+        assert_eq!(output, digits);
+    }
+    for (units, places, source) in [
+        (0, 1, "0.0"),
+        (-105, 2, "-1.05"),
+        (1, 18, "0.000000000000000001"),
+        (i64::MIN, 0, "-9223372036854775808"),
+        (i64::MIN, 18, "-9.223372036854775808"),
+    ] {
+        assert_eq!(
+            Decimal::from_scaled(units, places),
+            Some(source.parse().unwrap())
+        );
+    }
+    assert!(Decimal::from_scaled(1, 19).is_none());
+    for bad in [
+        "",
+        "-",
+        "+1",
+        "0.",
+        ".1",
+        "1.0.0",
+        "01",
+        "-00",
+        "--1",
+        "1.-0",
+        "1.+1",
+        "1e2",
+        " 1",
+        "1 ",
+        "1,0",
+        "１２",
+        "NaN",
+        "1.0000000000000000000",
+        "18446744073709551616",
+        "-18446744073709551616.0",
+    ] {
+        assert!(bad.parse::<Decimal>().is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn fraction_digits_can_change_cardinal_agreement() {
+    let inputs = [
+        "0.0",
+        "-0.5",
+        "1.0",
+        "1.00",
+        "-1.001",
+        "1.999999999999999999",
+        "2.0",
+        "1000000.0",
+    ];
+    for tag in LANGUAGES {
+        let expected = match tag {
+            "fr" | "pt-BR" => ["one", "one", "one", "one", "one", "one", "other", "other"],
+            "es-ES" => [
+                "other", "other", "one", "one", "other", "other", "other", "other",
+            ],
+            _ => ["other"; 8],
+        };
+        assert_eq!(
+            inputs.map(|s| s.parse::<Decimal>().unwrap().category(tag)),
+            expected,
+            "{tag}"
+        );
+        for n in [0, 1, 2, 11, 21, 22, 25, 1_000_000, u64::MAX] {
+            let value: Decimal = format!("-{n}").parse().unwrap();
+            assert_eq!(value.category(tag), cardinal(tag, n));
+        }
+        let mut out = String::new();
+        "-0.010".parse::<Decimal>().unwrap().write_to(&mut out, tag);
+        let comma = matches!(tag, "fr" | "de" | "ru" | "es-ES" | "pt-BR");
+        assert_eq!(out, if comma { "-0,010" } else { "-0.010" }, "{tag}");
+    }
+}
+
+#[test]
+fn ordinal_cases_include_teen_exceptions_and_repeating_endings() {
+    let inputs = [
+        0,
+        1,
+        2,
+        3,
+        4,
+        11,
+        12,
+        13,
+        21,
+        22,
+        23,
+        101,
+        111,
+        112,
+        113,
+        u64::MAX,
+    ];
+    for tag in LANGUAGES {
+        let expected = match tag {
+            "en" => [
+                "other", "one", "two", "few", "other", "other", "other", "other", "one", "two",
+                "few", "one", "other", "other", "other", "other",
+            ],
+            "es-ES" => [
+                "other", "one", "other", "one", "other", "other", "other", "one", "one", "other",
+                "one", "one", "other", "other", "one", "other",
+            ],
+            "fr" => [
+                "other", "one", "other", "other", "other", "other", "other", "other", "other",
+                "other", "other", "other", "other", "other", "other", "other",
+            ],
+            _ => ["other"; 16],
+        };
+        assert_eq!(inputs.map(|n| ordinal(tag, n)), expected, "{tag}");
+        let used: std::collections::BTreeSet<_> = expected.into_iter().collect();
+        assert_eq!(used, ordinal_categories(tag).iter().copied().collect());
+    }
+}
+
+#[test]
+fn decimal_and_ordinal_cases_keep_their_argument_types() {
+    let source =
+        "{n, decimal, =1 {whole} =1.0 {tenths} =-0.00 {below} one {singular} other {# metres}}";
+    let p = parse(source, Some("en"), false).unwrap();
+    let render = |value| p.preview("en", &[("n", value)].into());
+    for (digits, chosen, text) in [
+        ("1", "=1", "whole"),
+        ("1.0", "=1.0", "tenths"),
+        ("1.00", "other", "1.00 metres"),
+        ("-0.00", "=-0.00", "below"),
+        ("0.00", "other", "0.00 metres"),
+        ("-1", "one", "singular"),
+    ] {
+        let preview = render(Argument::Decimal(digits.parse().unwrap())).unwrap();
+        assert_eq!(preview.text, text);
+        assert_eq!(preview.choices["n"], chosen);
+    }
+    assert!(render(Argument::Count(1)).is_err());
+    assert!(render(Argument::Text("1.00")).is_err());
+    assert!(p.example_counts("en").is_empty());
+    assert!(p.example_decimals("en")["n"].contains("-0.00"));
+    let ranks = "{n, ordinal, one {#st} two {#nd} few {#rd} other {#th}}";
+    assert!(translation(ranks, "{n, ordinal, other {第#}}").is_ok());
+    assert!(translation(source, ranks).is_err());
+    assert!(translation(source, "{n, plural, other {#}}").is_err());
+    let p = parse(ranks, Some("en"), false).unwrap();
+    assert!(
+        p.preview("en", &[("n", Argument::Count(1))].into())
+            .is_err()
+    );
+    assert!(p.example_decimals("en").is_empty());
+    for invalid in [
+        "{n, ordinal, one {#} two {#} other {#}}",
+        "{n, ordinal, one {#} two {#} few {#} many {#} other {#}}",
+        "{n, ordinal, one {#} two {#} few {#} other {#} =1.5 {a}}",
+        "{n, ordinal, one {#} two {#} few {#} other {#} =-1 {a}}",
+        "{n, decimal, other {#}}",
+        "{n, decimal, one {#} two {#} other {#}}",
+        "{n, decimal, one {#} other {#} =1,5 {a}}",
+        "{n, decimal, one {#} other {#} =1.0 {a} =1.0 {b}}",
+        "{n, decimal, one {#} other {#} =01.0 {a}}",
+        "{n, decimal, one {#} other {#} =1e2 {a}}",
+        "{n, decimal, one {#} other {#} =1.0000000000000000000 {a}}",
+    ] {
+        assert!(parse(invalid, Some("en"), false).is_err(), "{invalid}");
+    }
+}

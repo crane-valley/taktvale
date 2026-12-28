@@ -1,5 +1,5 @@
 //! Parse the same pattern for the compiler, translation checks and preview.
-use crate::{LANGUAGES, cardinal};
+use crate::{Decimal, LANGUAGES, cardinal, ordinal};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +7,8 @@ pub enum Field {
     Text,
     Message,
     Plural,
+    Decimal,
+    Ordinal,
     Gender,
 }
 
@@ -29,6 +31,14 @@ pub fn categories(tag: &str) -> &'static [&'static str] {
         "en" | "de" => &["one", "other"],
         "es-ES" | "fr" | "pt-BR" => &["one", "many", "other"],
         "ru" => &["one", "few", "many", "other"],
+        _ => &["other"],
+    }
+}
+
+pub fn ordinal_categories(tag: &str) -> &'static [&'static str] {
+    match tag {
+        "en" => &["one", "two", "few", "other"],
+        "fr" | "es-ES" => &["one", "other"],
         _ => &["other"],
     }
 }
@@ -136,14 +146,20 @@ impl<'a> Parser<'a, '_> {
                         let (selector, _) = self.token(&[','])?;
                         let ty = match selector.trim() {
                             "plural" => Field::Plural,
+                            "decimal" => Field::Decimal,
+                            "ordinal" => Field::Ordinal,
                             "select" => Field::Gender,
-                            _ => return Err(format!("{key}: expected plural or select")),
+                            _ => {
+                                return Err(format!(
+                                    "{key}: expected plural, decimal, ordinal or select"
+                                ));
+                            }
                         };
                         add(&mut fields, key, ty)?;
-                        let number = if ty == Field::Plural {
-                            Some(key)
-                        } else {
+                        let number = if ty == Field::Gender {
                             number
+                        } else {
+                            Some(key)
                         };
                         let variants = self.variants(key, ty, depth, number)?;
                         for (&nested, &kind) in &variants[0].1.fields {
@@ -192,7 +208,8 @@ impl<'a> Parser<'a, '_> {
         let mut arms: Vec<(&str, Pattern<'a>)> = Vec::new();
         let mut seen = BTreeSet::new();
         let required: &[&str] = match (ty, self.tag) {
-            (Field::Plural, Some(tag)) => categories(tag),
+            (Field::Plural | Field::Decimal, Some(tag)) => categories(tag),
+            (Field::Ordinal, Some(tag)) => ordinal_categories(tag),
             _ => &["other"],
         };
         loop {
@@ -207,9 +224,18 @@ impl<'a> Parser<'a, '_> {
             let allowed = if ty == Field::Gender {
                 GENDERS.contains(&label)
             } else if let Some(exact) = label.strip_prefix('=') {
-                exact.parse::<u64>().is_ok_and(|n| n.to_string() == exact)
+                if ty == Field::Decimal {
+                    exact
+                        .parse::<Decimal>()
+                        .map_err(|e| format!("{key}: invalid {label:?}: {e}"))?;
+                    true
+                } else {
+                    exact.parse::<u64>().is_ok_and(|n| n.to_string() == exact)
+                }
             } else if self.tag.is_some() {
                 required.contains(&label)
+            } else if ty == Field::Ordinal {
+                matches!(label, "one" | "two" | "few" | "other")
             } else {
                 matches!(label, "one" | "few" | "many" | "other")
             };
@@ -242,6 +268,8 @@ pub enum Argument<'a> {
     Text(&'a str),
     Gender(&'a str),
     Count(u64),
+    Decimal(Decimal),
+    Ordinal(u64),
 }
 
 /// The exact labels that produced the text, including defaults and =number cases.
@@ -256,38 +284,68 @@ impl<'a> Pattern<'a> {
         &self.fields
     }
 
-    /// Boundary values for a translation preview, including explicit numbers
-    /// inside any variant. These are examples, not a proof of coverage.
-    pub fn example_counts(&self, tag: &str) -> BTreeMap<&str, BTreeSet<u64>> {
-        fn visit<'a>(pattern: &'a Pattern<'_>, counts: &mut BTreeMap<&'a str, BTreeSet<u64>>) {
-            for part in &pattern.parts {
-                if let Part::Choice(key, cases) = part {
-                    for (case, branch) in cases {
-                        if let Some(value) = case.strip_prefix('=') {
-                            counts
-                                .entry(key)
-                                .or_default()
-                                .insert(value.parse().unwrap());
-                        }
-                        visit(branch, counts);
+    fn visit_exact(&self, visit: &mut impl FnMut(&'a str, &'a str)) {
+        for part in &self.parts {
+            if let Part::Choice(key, cases) = part {
+                for (case, branch) in cases {
+                    if let Some(value) = case.strip_prefix('=') {
+                        visit(key, value);
                     }
+                    branch.visit_exact(visit);
                 }
             }
         }
+    }
+
+    /// Include exact labels inside any branch alongside locale boundaries.
+    pub fn example_counts(&self, tag: &str) -> BTreeMap<&str, BTreeSet<u64>> {
         let mut counts = BTreeMap::new();
         for (&key, kind) in &self.fields {
-            if *kind == Field::Plural {
-                let mut values = BTreeSet::from([0, 1, 2]);
-                match tag {
+            let mut values = BTreeSet::from([0, 1, 2]);
+            match kind {
+                Field::Ordinal if matches!(tag, "en" | "es-ES") => {
+                    values.extend([3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112, 113])
+                }
+                Field::Ordinal => (),
+                Field::Plural => match tag {
                     "ru" => values.extend([4, 5, 11, 12, 14, 20, 21, 22, 25]),
                     "fr" | "pt-BR" | "es-ES" => values.extend([1_000_000, 1_000_001]),
                     _ => (),
+                },
+                _ => continue,
+            }
+            counts.insert(key, values);
+        }
+        self.visit_exact(&mut |key, value| {
+            if let Some(set) = counts.get_mut(key) {
+                set.insert(value.parse().unwrap());
+            }
+        });
+        counts
+    }
+
+    /// Keep precision intact when presenting cases to a translator.
+    pub fn example_decimals(&self, tag: &str) -> BTreeMap<&str, BTreeSet<&str>> {
+        let mut numbers = BTreeMap::new();
+        for (&key, kind) in &self.fields {
+            if *kind == Field::Decimal {
+                let mut values = BTreeSet::from([
+                    "-1.5", "0", "0.0", "0.5", "1", "1.0", "1.00", "1.5", "2", "2.0",
+                ]);
+                match tag {
+                    "fr" | "pt-BR" | "es-ES" => values.extend(["1000000", "1000000.0"]),
+                    "ru" => values.extend(["5", "11", "21", "22"]),
+                    _ => (),
                 }
-                counts.insert(key, values);
+                numbers.insert(key, values);
             }
         }
-        visit(self, &mut counts);
-        counts
+        self.visit_exact(&mut |key, value| {
+            if let Some(set) = numbers.get_mut(key) {
+                set.insert(value);
+            }
+        });
+        numbers
     }
 
     pub fn preview(
@@ -301,7 +359,9 @@ impl<'a> Pattern<'a> {
         for (key, kind) in &self.fields {
             match (kind, args.get(key)) {
                 (Field::Text | Field::Message, Some(Argument::Text(_)))
-                | (Field::Plural, Some(Argument::Count(_))) => (),
+                | (Field::Plural, Some(Argument::Count(_)))
+                | (Field::Ordinal, Some(Argument::Ordinal(_)))
+                | (Field::Decimal, Some(Argument::Decimal(_))) => (),
                 (Field::Gender, Some(Argument::Gender(v))) if GENDERS.contains(v) => (),
                 _ => return Err(format!("missing or invalid {kind:?} argument {key}")),
             }
@@ -321,24 +381,29 @@ impl<'a> Pattern<'a> {
                     };
                     out.text.push_str(s)
                 }
-                Part::Count(k) => {
-                    let Argument::Count(n) = args[k] else {
-                        unreachable!()
-                    };
-                    out.text.push_str(&n.to_string())
-                }
+                Part::Count(k) => match args[k] {
+                    Argument::Count(n) | Argument::Ordinal(n) => out.text.push_str(&n.to_string()),
+                    Argument::Decimal(n) => n.write_to(&mut out.text, tag),
+                    _ => unreachable!(),
+                },
                 Part::Choice(k, arms) => {
                     let value = args[k];
                     let category = match value {
                         Argument::Gender(label) => label,
                         Argument::Count(n) => cardinal(tag, n),
+                        Argument::Ordinal(n) => ordinal(tag, n),
+                        Argument::Decimal(n) => n.category(tag),
                         _ => unreachable!(),
                     };
                     let find = |label: &str| arms.iter().find(|(l, _)| *l == label);
-                    let exact = if let Argument::Count(n) = value {
-                        find(&format!("={n}"))
-                    } else {
-                        None
+                    let exact = match value {
+                        Argument::Count(n) | Argument::Ordinal(n) => find(&format!("={n}")),
+                        Argument::Decimal(n) => {
+                            let mut label = String::from("=");
+                            n.write_to(&mut label, "en");
+                            find(&label)
+                        }
+                        _ => None,
                     };
                     let (label, arm) = exact
                         .or_else(|| find(category))

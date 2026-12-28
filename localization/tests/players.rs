@@ -39,6 +39,9 @@ fn main() {
     use road::Message as R;
     use camp::Message as C;
     assert_eq!(R::LANGUAGES, C::LANGUAGES);
+    assert_eq!(R::Metres { distance:"1.00".parse().unwrap() }.render("es-ES"), "1,00 metro");
+    assert_eq!(R::PagePosition { page:11, total:"25" }.render("en"), "11th of 25");
+    assert_eq!(C::PagePosition { page:21, total:"25" }.render("en"), "21st of 25");
     assert!(R::Telling { actor:road::Gender::Female, count:22 }.render("ru").contains("22 фонаря"));
     assert!(C::Telling { actor:camp::Gender::Male, count:11 }.render("ru").contains("11 досок"));
     for tag in R::LANGUAGES {
@@ -153,4 +156,91 @@ fn generated_nested_choices_match_the_agent_preview() {
 "#,
     );
     run("preview", &code);
+}
+
+#[test]
+fn generated_number_rules_match_every_preview_including_nested_exact_matches() {
+    let mut cells = Vec::new();
+    let mut cases = Vec::new();
+    for tag in LANGUAGES {
+        let ranks = taktvale_localization::ordinal_categories(tag)
+            .iter()
+            .copied()
+            .chain(["=12", "=18446744073709551615"])
+            .map(|label| format!("{label} {{#/{label}}}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let quantities = taktvale_localization::categories(tag).iter().copied()
+            .chain(["=1", "=1.0", "=-0.00", "=18446744073709551615.000000000000000001"])
+            .map(|label| format!("{label} {{{label} {{who, select, female {{## #}} other {{#}}}} {{rank, ordinal, {ranks}}} #}}"))
+            .collect::<Vec<_>>().join(" ");
+        let line = format!("{{quantity, decimal, {quantities}}}");
+        let p = parse(&line, Some(tag), true).unwrap();
+        let ranks = p.example_counts(tag);
+        for &digits in &p.example_decimals(tag)["quantity"] {
+            for &rank in &ranks["rank"] {
+                let values = [
+                    ("quantity", Argument::Decimal(digits.parse().unwrap())),
+                    ("rank", Argument::Ordinal(rank)),
+                    ("who", Argument::Gender("female")),
+                ]
+                .into();
+                let preview = p.preview(tag, &values).unwrap();
+                cases.push((tag, digits.to_owned(), rank, preview.text));
+            }
+        }
+        cells.push(line);
+    }
+    let table = format!(
+        "dialogue\t{}\nSummary\t{}\n",
+        LANGUAGES.join("\t"),
+        cells.join("\t")
+    );
+    let mut program = compile(&[("numbers", &table)]).unwrap();
+    program.push_str(&format!("fn main() {{\nlet cases = {cases:?};\n"));
+    program.push_str(
+        r#"
+    for (tag, digits, rank, expected) in cases {
+        let quantity = digits.parse::<Decimal>().unwrap();
+        let line = Message::Summary { quantity, rank, who:Gender::Female }.render(tag);
+        assert_eq!(line, expected, "{tag} {digits} {rank}");
+    }
+}
+"#,
+    );
+    run("numbers", &program);
+}
+
+#[test]
+fn a_catalog_can_select_words_without_printing_digits() {
+    let table = |kind: &str, labels: fn(&str) -> &'static [&'static str]| {
+        let cells = LANGUAGES.map(|tag| {
+            let variants = labels(tag)
+                .iter()
+                .map(|k| format!("{k} {{{k}}}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("{{n, {kind}, {variants}}}")
+        });
+        let data = format!(
+            "id\t{}\nWords\t{}\n",
+            LANGUAGES.join("\t"),
+            cells.join("\t")
+        );
+        compile(&[("words", &data)]).unwrap()
+    };
+    let quantity = table("decimal", taktvale_localization::categories);
+    let position = table("ordinal", taktvale_localization::ordinal_categories);
+    assert!(!quantity.contains("fn ordinal("));
+    assert!(!position.contains("fn cardinal("));
+    assert!(!position.contains("struct Decimal"));
+    let program = format!("pub mod a {{ {quantity} }}\npub mod b {{ {position} }}\n")
+        + r#"
+fn main() {
+    let n = a::Decimal::from_scaled(10, 1).unwrap();
+    assert_eq!(a::Message::Words { n }.render("en"), "other");
+    assert_eq!(b::Message::Words { n:22 }.render("en"), "two");
+}
+"#;
+    run("words", &program);
 }

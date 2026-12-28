@@ -332,14 +332,17 @@ fn examples_preview_target_boundaries_nested_exact_cases_and_defaults() {
     assert_eq!(load(&files.table).unwrap(), original);
     let plural = "{n, plural, one {#} many {#} other {#}}";
     let p = parse(plural, Some("fr"), true).unwrap();
-    assert_eq!(render::examples(&p, "fr").unwrap()[3]["n"], 1_000_000);
+    assert_eq!(
+        render::examples(&p, "fr", None).unwrap().0[3]["n"],
+        1_000_000
+    );
     let multiple = (0..4)
         .map(|i| format!("{{g{i}, select, other {{label}}}}"))
         .collect::<String>();
     let p = parse(&multiple, Some("de"), true).unwrap();
-    assert!(render::examples(&p, "de").is_err());
+    assert!(render::examples(&p, "de", None).is_err());
     let p = parse("Hello", Some("de"), true).unwrap();
-    assert_eq!(render::examples(&p, "de").unwrap(), json!([{}]));
+    assert_eq!(render::examples(&p, "de", None).unwrap().0, json!([{}]));
 }
 
 #[test]
@@ -363,4 +366,123 @@ fn column_preview_marks_unbreakable_word_splits_and_never_interprets_values() {
     assert!(report["results"][0]["emergency_wraps"].as_u64().unwrap() > 0);
     assert_eq!(report["results"][0]["pages"].as_array().unwrap().len(), 3);
     assert_eq!(load(&files.table).unwrap(), source);
+}
+
+fn number_draft() -> String {
+    format!(
+        "dialogue\t{}\nRoute\t{{n, decimal, one {{# mile}} other {{# miles}}}}{{@br}}{{pos, ordinal, one {{#st}} two {{#nd}} few {{#rd}} other {{#th}}}}{}\n",
+        LANGUAGES.join("\t"),
+        "\t".repeat(9)
+    )
+}
+
+#[test]
+fn export_and_preview_preserve_numeric_intent_in_a_pending_translation() {
+    let source = number_draft();
+    let files = Files::new(&source);
+    let mut job = export(&files.table, "es-ES", &["--pending".into()]).unwrap();
+    let info = job.entries[0].requirements.clone().unwrap();
+    assert_eq!(info["fields"], json!({"n":"decimal","pos":"ordinal"}));
+    assert_eq!(info["decimal_required"], json!(["one", "many", "other"]));
+    assert_eq!(info["decimal_input"]["display_separator"], ",");
+    assert_eq!(info["ordinal_required"], json!(["one", "other"]));
+    let valid = "{pos, ordinal, one {#.er} other {#.º}}{@br}{n, decimal, =0.001 {# exact} one {# milla} many {# de millas} other {# millas}}";
+    for invalid in [
+        valid.replace("one {#.er} ", ""),
+        valid.replace("many {# de millas} ", ""),
+        valid.replace("ordinal", "select"),
+        valid.replace("decimal", "plural"),
+    ] {
+        job.entries[0].translation = Some(invalid);
+        assert!(revise(&source, "es-ES", &job).is_err());
+    }
+    job.entries[0].translation = Some(valid.into());
+    fs::write(&files.batch, serde_json::to_vec(&job).unwrap()).unwrap();
+    let args = [
+        "render".into(),
+        files.table.clone(),
+        "es-ES".into(),
+        "Route".into(),
+        "--examples".into(),
+        "--batch".into(),
+        files.batch.clone(),
+        "--offset".into(),
+        "0".into(),
+    ];
+    let first = execute(&args).unwrap();
+    assert_eq!(first["examples_total"], 13 * 15);
+    let mut seen = BTreeSet::new();
+    let mut page = first;
+    let mut found = false;
+    loop {
+        assert_eq!(page["offset"], seen.len());
+        let cases = page["results"].as_array().unwrap();
+        assert!(!cases.is_empty() && cases.len() <= 64);
+        for case in cases {
+            let v = &case["values"];
+            assert!(seen.insert(v.to_string()));
+            if *v == json!({"n":"1.00","pos":13}) {
+                assert_eq!(case["choices"], json!({"n":"one","pos":"one"}));
+                assert_eq!(case["pages"], json!([["13.er", "1,00 milla"]]));
+                found = true;
+            }
+            if v["n"] == "0.001" {
+                assert_eq!(case["choices"]["n"], "=0.001");
+            }
+        }
+        if page["next_offset"].is_null() {
+            break;
+        }
+        let mut next = args.clone();
+        next[8] = page["next_offset"].to_string();
+        page = execute(&next).unwrap();
+    }
+    assert!(found);
+    assert_eq!(seen.len(), 195);
+    assert_eq!(load(&files.table).unwrap(), source);
+    job.entries[0].requirements.as_mut().unwrap()["ordinal_required"] = json!(["other"]);
+    assert!(revise(&source, "es-ES", &job).is_err());
+}
+
+#[test]
+fn render_rejects_lossy_json_and_invalid_sample_windows() {
+    let files = Files::new(&number_draft());
+    let mut args = vec![
+        "render".into(),
+        files.table.clone(),
+        "en".into(),
+        "Route".into(),
+        files.batch.clone(),
+    ];
+    for value in [
+        json!({"n":1.0,"pos":1}),
+        json!({"n":1,"pos":1}),
+        json!({"n":"1,0","pos":1}),
+        json!({"n":"01","pos":1}),
+        json!({"n":"1.00","pos":"1"}),
+        json!({"n":"1.0","pos":1.5}),
+        json!({"n":"0.1","pos":-1}),
+    ] {
+        fs::write(&files.batch, value.to_string()).unwrap();
+        assert!(execute(&args).is_err(), "{value}");
+    }
+    fs::write(
+        &files.batch,
+        r#"[{"n":"1","pos":11},{"n":"1.00","pos":21}]"#,
+    )
+    .unwrap();
+    let report = execute(&args).unwrap();
+    assert_eq!(report["results"][0]["text"], "1 mile\n11th");
+    assert_eq!(report["results"][1]["text"], "1.00 miles\n21st");
+    args.extend(["--offset".into(), "0".into()]);
+    assert!(execute(&args).is_err());
+    args[4] = "--examples".into();
+    assert!(execute(&args[..5]).is_err());
+    args[6] = "150".into();
+    assert!(execute(&args).is_err());
+    let many = (0..40)
+        .map(|i| format!("{{q{i}, ordinal, one {{#}} two {{#}} few {{#}} other {{#}}}}"))
+        .collect::<String>();
+    let p = parse(&many, Some("en"), true).unwrap();
+    assert!(render::examples(&p, "en", Some(0)).is_err());
 }

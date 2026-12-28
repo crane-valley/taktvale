@@ -2,9 +2,8 @@ use super::M;
 use super::{CREAM, Driver, GOLD, JADE, Panel, RED, TINT, bar, gem};
 use taktvale_action::frontier::{Game, Kind, M as METRE, Stage, units};
 use taktvale_bellback::mesh::Mesh;
-use taktvale_windows::player::Language;
 
-use crate::titles::site_name;
+use crate::{game_text::Decimal, titles::site_name};
 
 fn objective(game: &Game) -> M<'static> {
     let state = game.state();
@@ -310,35 +309,48 @@ fn waypoint(
         p.line([cx - 9. * dx, cy - 9. * dy], tip, 1.8, GOLD);
         p.line([u - 5. * dy, v + 5. * dx], tip, 1.8, GOLD);
         p.line([u + 5. * dy, v - 5. * dx], tip, 1.8, GOLD);
-        let mut label = if distance < 10. {
-            format!("{distance:.1}")
-        } else {
-            format!("{distance:.0}")
-        };
-        if matches!(
-            hints.menu.map(|m| m.language()),
-            Some(
-                Language::German
-                    | Language::French
-                    | Language::Spanish
-                    | Language::Brazilian
-                    | Language::Russian
-            )
-        ) {
-            label = label.replace('.', ",");
-        }
         hints.line(
             p,
             [x + 51., y + 29., 126., 11.],
-            &[M::Metres { distance: &label }],
+            &[M::Metres {
+                distance: waypoint_distance(distance),
+            }],
             GOLD,
         );
     }
 }
 
+fn waypoint_distance(distance: f32) -> Decimal {
+    // Widen before scaling so a second rounding cannot change a half-way case.
+    let (units, places) = if distance < 10. {
+        (f64::from(distance) * 10., 1)
+    } else {
+        (f64::from(distance), 0)
+    };
+    Decimal::from_scaled(units.round_ties_even() as i64, places).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::bearing;
+    use super::{M, bearing, waypoint_distance};
+
+    #[test]
+    fn waypoint_agreement_follows_the_displayed_precision() {
+        for value in [
+            0.16_f32, 0.95, 1., 1.05, 1.25, 1.75, 9.98, 10., 10.5, 11.5, 21.,
+        ] {
+            let digits = if value < 10. { 1 } else { 0 };
+            let formatted = format!("{value:.digits$}");
+            assert_eq!(waypoint_distance(value), formatted.parse().unwrap());
+        }
+        let label = |d| M::Metres {
+            distance: waypoint_distance(d),
+        };
+        assert_eq!(label(1.).render("en"), "1.0 metres");
+        assert_eq!(label(1.5).render("fr"), "1,5 mètre");
+        assert_eq!(label(1.5).render("es-ES"), "1,5 metros");
+        assert_eq!(label(21.).render("ru"), "21 метр");
+    }
 
     #[test]
     fn waypoint_bearing_agrees_with_camera_axes() {

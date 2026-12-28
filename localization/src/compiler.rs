@@ -1,4 +1,4 @@
-use crate::{Field, Pattern, parse, pattern::Part};
+use crate::{Decimal, Field, Pattern, parse, pattern::Part};
 use std::{collections::BTreeSet, env, fmt::Write, fs, path::PathBuf};
 
 pub const LANGUAGES: [&str; 10] = [
@@ -31,6 +31,8 @@ struct Compiler {
     arms: String,
     dynamic: bool,
     plural: bool,
+    decimal: bool,
+    ordinal: bool,
     gender: bool,
 }
 
@@ -147,10 +149,16 @@ impl Compiler {
             let ty = match kind {
                 Field::Text => "&'a str",
                 Field::Message => "&'a Message<'a>",
-                Field::Plural => {
-                    self.plural = true;
+                Field::Plural | Field::Ordinal => {
+                    self.plural |= *kind == Field::Plural;
+                    self.ordinal |= *kind == Field::Ordinal;
                     selectors = true;
                     "u64"
+                }
+                Field::Decimal => {
+                    self.decimal = true;
+                    selectors = true;
+                    "Decimal"
                 }
                 Field::Gender => {
                     self.gender = true;
@@ -173,7 +181,7 @@ impl Compiler {
                 .push_str("let mut out = String::new();\nmatch column {\n");
             for (i, pattern) in patterns.iter().enumerate() {
                 writeln!(self.arms, "{i} => {{").unwrap();
-                pattern.emit(&mut self.arms);
+                pattern.emit(&mut self.arms, fields);
                 self.arms.push_str("},\n");
             }
             self.arms
@@ -226,7 +234,7 @@ impl Pattern<'_> {
 
     // Compile alternatives to nested matches. Never expand a cross product
     // of independent selectors or interpret any author text as Rust.
-    fn emit(&self, code: &mut String) {
+    fn emit(&self, code: &mut String, fields: &std::collections::BTreeMap<&str, Field>) {
         for part in &self.parts {
             match part {
                 Part::Text(s) if s.chars().count() == 1 => {
@@ -234,42 +242,54 @@ impl Pattern<'_> {
                 }
                 Part::Text(s) => writeln!(code, "out.push_str({s:?});").unwrap(),
                 Part::Insert(k) => {
-                    let borrow = if self.fields[k] == Field::Message {
-                        "&"
-                    } else {
-                        ""
-                    };
+                    let borrow = if fields[k] == Field::Message { "&" } else { "" };
                     writeln!(code, "out.push_str({borrow}arg_{k});").unwrap();
+                }
+                Part::Count(k) if fields[k] == Field::Decimal => {
+                    writeln!(code, "arg_{k}.write_to(&mut out, Self::LANGUAGES[column]);").unwrap();
                 }
                 Part::Count(k) => writeln!(code, "out.push_str(&arg_{k}.to_string());").unwrap(),
                 Part::Choice(k, arms) => {
-                    let gender = self.fields[k] == Field::Gender;
+                    let kind = fields[k];
+                    let gender = kind == Field::Gender;
                     if arms.len() == 1 {
                         if gender {
                             writeln!(code, "let _ = arg_{k}.key();").unwrap();
                         }
-                        arms[0].1.emit(code);
+                        arms[0].1.emit(code, fields);
                         continue;
                     }
-                    if gender {
-                        writeln!(code, "match arg_{k}.key() {{").unwrap();
-                    } else {
-                        let mut exact = String::new();
-                        for (case, _) in arms {
-                            if let Some(n) = case.strip_prefix('=') {
+                    let rule = match kind {
+                        Field::Gender => format!("arg_{k}.key()"),
+                        Field::Plural => format!("cardinal(Self::LANGUAGES[column], arg_{k})"),
+                        Field::Ordinal => format!("ordinal(Self::LANGUAGES[column], arg_{k})"),
+                        Field::Decimal => format!("arg_{k}.category(Self::LANGUAGES[column])"),
+                        _ => unreachable!(),
+                    };
+                    let mut exact = String::new();
+                    for (case, _) in arms {
+                        if let Some(n) = case.strip_prefix('=') {
+                            if kind == Field::Decimal {
+                                let parts = n.parse::<Decimal>().unwrap().parts();
+                                write!(exact, "{parts:?} => {case:?},").unwrap();
+                            } else {
                                 write!(exact, "{n} => {case:?},").unwrap();
                             }
                         }
-                        if exact.is_empty() {
-                            writeln!(code, "match cardinal(Self::LANGUAGES[column], arg_{k}) {{")
-                                .unwrap();
+                    }
+                    if exact.is_empty() {
+                        writeln!(code, "match {rule} {{").unwrap();
+                    } else {
+                        let extract = if kind == Field::Decimal {
+                            ".parts()"
                         } else {
-                            writeln!(code,"let chosen = match arg_{k} {{ {exact} _ => cardinal(Self::LANGUAGES[column], arg_{k}) }}; match chosen {{").unwrap();
-                        }
+                            ""
+                        };
+                        writeln!(code, "let chosen = match arg_{k}{extract} {{ {exact} _ => {rule} }}; match chosen {{").unwrap();
                     }
                     for (label, body) in arms.iter().filter(|(case, _)| *case != "other") {
                         writeln!(code, "{label:?} => {{").unwrap();
-                        body.emit(code);
+                        body.emit(code, fields);
                         code.push_str("},\n");
                     }
                     code.push_str("_ => {\n");
@@ -277,7 +297,7 @@ impl Pattern<'_> {
                         .find(|(case, _)| *case == "other")
                         .unwrap()
                         .1
-                        .emit(code);
+                        .emit(code, fields);
                     code.push_str("}\n}\n");
                 }
             }
@@ -304,11 +324,23 @@ pub fn compile(sources: &[(&str, &str)]) -> Result<String, String> {
         arms,
         dynamic,
         plural,
+        decimal,
+        ordinal,
         gender,
         ..
     } = compiler;
-    let rules = if plural {
+    let rules = if plural || decimal {
         include_str!("cardinal.rs")
+    } else {
+        ""
+    };
+    let decimals = if decimal {
+        include_str!("decimal.rs")
+    } else {
+        ""
+    };
+    let ordinals = if ordinal {
+        include_str!("ordinal.rs")
     } else {
         ""
     };
@@ -371,6 +403,8 @@ impl<'a> Message<'a> {{
 }}
 
 {rules}
+{decimals}
+{ordinals}
 {gender}
 {join}
 "#,

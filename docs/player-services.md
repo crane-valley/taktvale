@@ -145,7 +145,10 @@ message in the [shared catalog](../viewer/src/player_services/common.tsv)
 and each language's integer
 [plural rules](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
 The same selection applies to [gameplay and HUD messages](game-localization.md)
-including objectives, recipes and session feedback. Choose **Field notes**
+including objectives, recipes and session feedback. The expedition
+waypoint keeps one fractional digit below ten metres. The conversation
+header in both games uses the same [number rules](game-localization.md#decimals-and-ordinals)
+to display the current page in the selected language. Choose **Field notes**
 with F1, right stick press or a click while the menu is open to read the
 [localized conversations](game-localization.md#dialogue-layout). Navigate
 with the D-pad, arrows or page buttons. Escape or the east face button
