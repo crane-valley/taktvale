@@ -441,8 +441,9 @@ acquire, present inside submit
 resize_surface, destroy_surface
 - D3D12: wait for the last fence, release every buffer, ResizeBuffers.
 - Vulkan: wait for the last fence, consume the semaphore of an image that was
-  acquired and not drawn, then vkQueueWaitIdle, then a new swap chain with the
-  old one as oldSwapchain. Presenting signals no fence in 1.1, and
+  acquired and not drawn, then vkQueueWaitIdle, then destroy the swap chain,
+  then make the new one. It gets no oldSwapchain, because of a fault of the
+  NVIDIA driver, see Verified. Presenting signals no fence in 1.1, and
   VK_EXT_swapchain_maintenance1 is not required. The queue is the nearest thing
   that can be waited for.
 - The size is a wish. On both the window decides.
@@ -761,14 +762,17 @@ a graphics queue and a transfer queue. Bare calls without this backend show it:
 instance stayed open, none in 260 rounds with one queue. A process therefore
 keeps one instance until it ends. Instance is the form for that.
 
-The same driver sometimes stops showing new pictures in a window that is resized
-while frames are in flight. The window keeps an older one, and every later
-present still says VK_SUCCESS. It is most frequent on a busy GPU, and bare calls
-without this backend show it. The driver presents through DXGI. When a swap
-chain with a waiting present is handed over as oldSwapchain, the one token of the
-frame latency object can get lost. A new VkSurfaceKHR heals it. Destroying the
-old chain first did not show it in 43 rounds of bare calls. resize_surface still
-hands the old chain over, so the fault is open. Direct3D 12 never showed it.
+The same driver can stop showing new pictures in a window that is resized while
+frames are in flight, if the old swap chain is handed over as oldSwapchain. The
+window keeps an older picture, and every later present still says VK_SUCCESS.
+The driver presents through one DXGI swap chain for each window and keeps it for
+the next chain, and the one token of its frame latency object can get lost on
+the way. Bare calls without this backend show it, in 20 of 195 rounds of 60
+chains, and once in 15 with a wait for the present fence of
+VK_EXT_swapchain_maintenance1. A new VkSurfaceKHR heals it. resize_surface
+therefore destroys the old chain first, and the driver starts a new DXGI chain:
+none in 168 rounds. It costs 1 to 3 ms for each resize. Direct3D 12 never showed
+the fault.
 
 About the profile: its file names D16 as the only depth attachment. The
 simulation therefore uses two copies of it, one with D32 and one with D24 as a

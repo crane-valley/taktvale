@@ -347,6 +347,9 @@ impl Window {
     }
 
     fn chain(&mut self, f: Format, shape: &Shape) -> Result<Vec<vk::Image>> {
+        // Not handed over as oldSwapchain: the NVIDIA driver may then lose every
+        // later present of the window and still answer SUCCESS.
+        self.end_chain();
         let info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface)
             .min_image_count(shape.count)
@@ -362,14 +365,12 @@ impl Window {
             .pre_transform(shape.transform)
             .composite_alpha(shape.alpha)
             .present_mode(self.mode()?)
-            .clipped(true)
-            .old_swapchain(self.chain);
+            .clipped(true);
         self.gpu.count();
         let gpu = self.gpu.clone();
         let calls = gpu.chains()?;
         // SAFETY: The structure outlives the call.
         let made = unsafe { calls.create_swapchain(&info, None) };
-        self.end_chain();
         self.chain = made.map_err(|e| fault("swap chain", e))?;
         // SAFETY: The chain was just made.
         let images = unsafe { calls.get_swapchain_images(self.chain) }
