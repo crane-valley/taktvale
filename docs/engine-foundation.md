@@ -225,6 +225,10 @@ A matching selection after a lost reply cannot identify the caller.
    dedicated server without any client assets. Record the network route
    and distinguish a private rehearsal from an external field test.
 
-Defer a universal save format, wholesale entity system migration, dynamic
-plugins and a mandatory editor. Evaluate animation services against the
-same projects when two callers and a measurable benefit justify extraction.
+The [animated GLB reader and stage](animated-assets.md) now cover sampling
+a clip, skinning and applying base colour. The external client checks
+two independently constructed rigs, poses and fixed-camera output.
+Keep clip selection and the playback clock in the caller. Evaluate a
+shared animation controller when two projects can show a measurable
+benefit. Continue to defer a universal save format, wholesale entity
+system migration, dynamic plugins and a mandatory editor.

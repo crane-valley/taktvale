@@ -10,7 +10,7 @@ use std::{
 };
 
 const FLAGS: &[&str] = &["-HV", "2021", "-Ges", "-WX", "-O3"];
-const ENTRIES: [(&str, &str); 21] = [
+const ENTRIES: [(&str, &str); 22] = [
     ("sun_vs", "vs_6_0"),
     ("lamp_vs", "vs_6_0"),
     ("scene_vs", "vs_6_0"),
@@ -32,6 +32,7 @@ const ENTRIES: [(&str, &str); 21] = [
     ("settlement_local_ps", "ps_6_0"),
     ("valley_trail_ps", "ps_6_0"),
     ("linear_plain_ps", "ps_6_0"),
+    ("textured_ps", "ps_6_0"),
 ];
 
 pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8]) -> Result<()> {
@@ -69,8 +70,12 @@ pub fn build_stage(dxc: &Dxc, out: &Path, source: &str, lock: &[u8], build: &[u8
             bytes.starts_with(b"DXBC"),
             "Invalid shader container for {entry}"
         );
-        bytecode.update(blake3::hash(entry.as_bytes()).as_bytes());
-        bytecode.update(blake3::hash(&bytes).as_bytes());
+        // The optional base-colour pipeline always bypasses the stage library.
+        // Keep existing libraries valid when only this uncached pass changes.
+        if entry != "textured_ps" {
+            bytecode.update(blake3::hash(entry.as_bytes()).as_bytes());
+            bytecode.update(blake3::hash(&bytes).as_bytes());
+        }
         entries.push(json!({"name":entry,"profile":profile,"dxil":derived(&file,&bytes)}));
         writeln!(
             include,

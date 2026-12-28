@@ -168,7 +168,15 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
     );
     git(dir, &["init", "--quiet", "--template="])?;
     fs::create_dir(dir.join("src"))?;
-    for file in ["src/main.rs", "src/desktop.rs"] {
+    for file in [
+        "src/main.rs",
+        "src/desktop.rs",
+        "src/figures.rs",
+        "src/glb.rs",
+        "src/models.rs",
+        "src/frames.rs",
+        "src/reference.rs",
+    ] {
         fs::write(dir.join(file), fixture(file)?)?;
     }
     fs::write(
@@ -216,7 +224,14 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
             && fs::read(&file)? == saved[..5],
         "expected an explicit rejection of the truncated checkpoint without rewriting it"
     );
+    ensure!(
+        exercise(dir, "models")? == "sampled 2 rejected 12",
+        "missing animated model checks"
+    );
     let mut report = json!({
+        "model_frames":null,
+        "animated_models":2,
+        "malformed_models_rejected":12,
         "format": "taktvale.consumer.v1",
         "truncated_rejected": true,
         "revision": rev,
@@ -235,6 +250,14 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
             .parse::<usize>()?;
         ensure!(changed > 0 && changed < 640 * 360, "invalid pixel count");
         report["changed_pixels"] = json!(changed);
+        let frames: Value = serde_json::from_str(&exercise(dir, "frames")?)?;
+        let movement: [usize; 2] = serde_json::from_value(frames["changed"].clone())?;
+        let _: [[usize; 2]; 2] = serde_json::from_value(frames["outside_tolerance"].clone())?;
+        ensure!(
+            movement.iter().all(|n| (1001..=320 * 360).contains(n)),
+            "missing model motion"
+        );
+        report["model_frames"] = frames;
     }
     if mode == "desktop" {
         ensure!(

@@ -1,6 +1,13 @@
 //! A consumer owns its simulation, checkpoint format and presentation decisions.
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod desktop;
+mod figures;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod frames;
+mod glb;
+mod models;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod reference;
 
 use anyhow::{Result, bail, ensure};
 use std::{env, fs, io::Write};
@@ -91,6 +98,8 @@ fn main() -> Result<()> {
     assert!(!mesh.data.is_empty() && mesh.data != actor(0).data);
 
     match env::args().nth(1).as_deref() {
+        Some("inspect") => models::inspect()?,
+        Some("models") => models::check()?,
         Some("save") => {
             let mut run = Run::new(0, 0);
             assert_eq!(advance(&mut run, &inputs[..2]), [0]);
@@ -110,12 +119,26 @@ fn main() -> Result<()> {
             println!("resumed {} {}", run.cursor(), run.state());
         }
         #[cfg(all(windows, target_arch = "x86_64"))]
+        Some("frames") => frames::check(
+            None,
+            env::args_os().nth(2).as_deref().map(std::path::Path::new),
+        )?,
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        Some("gallery") => {
+            let path = env::args_os()
+                .nth(2)
+                .ok_or_else(|| anyhow::anyhow!("expected a new directory"))?;
+            frames::check(Some(std::path::Path::new(&path)), None)?;
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
         Some("warp") => desktop::warp(&mesh)?,
         #[cfg(all(windows, target_arch = "x86_64"))]
         Some("window") => desktop::window(&mesh)?,
         #[cfg(all(windows, target_arch = "x86_64"))]
         Some("sound") => desktop::sound()?,
-        _ => bail!("expected save, resume, warp, window or sound"),
+        _ => {
+            bail!("expected inspect, models, save, resume, frames, gallery, warp, window or sound")
+        }
     }
     Ok(())
 }

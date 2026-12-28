@@ -71,6 +71,7 @@ cache for a chosen UUID and derives target-specific cook keys.
 - [Player hosting and dedicated servers](docs/hosting.md) describes Windows and Linux targets, network sessions and save recovery.
 - [Development setup](docs/development.md) prepares the pinned toolchain.
 - [Build an external Rust client](docs/external-consumer.md) to check input, save and resume, drawing and sound through public crates.
+- [Draw a textured, animated GLB](docs/animated-assets.md) with the public model reader and native stage. Inspect a pose or check a fixed camera against a CPU reference.
 - [Toolchain probes](docs/probes.md) reproduce the executable checks and explain their limits.
 - [Contact and pipe checks](docs/contact.md) cover spawn validity, wall contact, dependency boundaries and 1,000 live exchanges per worker.
 - [Movement checks](docs/movement.md) cover two-axis movement, wall contact and the paired input byte.

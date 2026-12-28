@@ -565,6 +565,19 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement, u
     return float4(saturate(colour), 1);
 }
 
+Texture2D<float4> base_colour : register(t3);
+SamplerState linear_repeat : register(s2);
+cbuffer Material : register(b2) { float4 tint_sided; };
+
+// Keep UVs at full precision in the same stream used by both shadow passes.
+float4 textured_ps(Surface surface, bool front : SV_IsFrontFace) : SV_Target {
+    float3 texel = base_colour.Sample(linear_repeat, surface.colour.xy).rgb;
+    if (!front && tint_sided.w == 0) discard;
+    surface.normal = front ? surface.normal : -surface.normal;
+    surface.colour = texel * tint_sided.rgb;
+    return illuminate(surface, false, false, false, LAMP_SHADOW);
+}
+
 float4 scene_ps(Surface surface) : SV_Target {
     return illuminate(surface, false, false, false, COMPLETE);
 }
