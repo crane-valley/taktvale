@@ -216,9 +216,15 @@ span and an unavailable source.
 
 This experiment can index a subset of a file. It does not check the
 semantic structure of mesh or texture data. The renderer still uses
-the TVF directory and its original checksums. An authenticated delivery
-channel, independent decoding and a complete distribution format remain
-open.
+the TVF directory and its original checksums.
+
+### Ship cooked products
+
+[TVPACK01](../formats/pack/README.md) groups an explicit list of cooked
+objects into one checked file. A separate runtime crate resolves requests
+by ID, verifies exact products or pages and supports opt-in leaf
+replacements. Keep original objects in the authoring store. Product
+decoders and authentication of the release reference remain separate.
 
 ### Storage trial
 

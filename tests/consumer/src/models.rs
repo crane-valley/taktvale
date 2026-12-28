@@ -72,11 +72,53 @@ pub fn inspect() -> Result<()> {
 }
 
 pub fn pair() -> Result<[(Figure, Model); 2]> {
-    let load = |f: Figure| -> Result<_> {
-        let model = Model::from_glb(&glb::build(&f)?.pack())?;
-        Ok((f, model))
+    use taktvale_pack::{Pack, Product, build, hash};
+    let fish = figures::fish();
+    let lamp = figures::lamp();
+    let data = [
+        glb::build(&fish)?.pack(),
+        glb::build(&lamp)?.pack(),
+        vec![1, 2],
+    ];
+    let inputs = data
+        .iter()
+        .enumerate()
+        .map(|(i, bytes)| build::Input {
+            product: Product {
+                id: i as u32 + 1,
+                kind: if i < 2 { 1 } else { 2 },
+                version: 1,
+                bytes: bytes.len() as u64,
+                digest: hash(bytes),
+                replaceable: false,
+            },
+            dependencies: if i < 2 { Vec::new() } else { vec![2, 1] },
+        })
+        .collect::<Vec<_>>();
+    let mut bytes = Vec::new();
+    let pin = build::write(&mut bytes, 1, &inputs, |p| {
+        Ok(data[p.id as usize - 1].as_slice())
+    })?;
+    drop(data);
+    let pack = Pack::open(std::io::Cursor::new(bytes), pin, 1)?;
+    let mut reader = pack.worker(16 << 20)?;
+    reader.request(&[3])?;
+    let batch = reader.wait()?;
+    let products = batch.iter().collect::<Vec<_>>();
+    let [(a, first), (b, second), (scene, ids)] = products.as_slice() else {
+        anyhow::bail!("incomplete scene");
     };
-    Ok([load(figures::fish())?, load(figures::lamp())?])
+    ensure!(
+        (a.id, b.id, scene.id) == (1, 2, 3)
+            && (a.kind, b.kind, scene.kind) == (1, 1, 2)
+            && products.iter().all(|(p, _)| p.version == 1)
+            && *ids == [1, 2],
+        "invalid scene"
+    );
+    Ok([
+        (fish, Model::from_glb(first)?),
+        (lamp, Model::from_glb(second)?),
+    ])
 }
 
 pub fn sample(f: &Figure, model: &Model, t: f32, out: &mut Pose) -> Result<()> {

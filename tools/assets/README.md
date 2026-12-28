@@ -5,6 +5,10 @@ cache. Descriptions and both data directories must be independent.
 The caller supplies all root paths as absolute paths on local storage.
 Use private directories in one trusted writer domain.
 
+To ship selected cooked objects, follow [Build a release](../../formats/pack/README.md#build-a-release).
+Use `build-pack` and `check-pack` for staging, `load-pack` for a dependency
+batch and `window-pack` to verify a product-relative range.
+
 ## Build and run
 
 Run the commands below from the repository root. The example uses

@@ -377,7 +377,10 @@ fn all_registry_packages_are_in_the_shader_tool_inventory() {
     let mut count = 0;
     for package in lock.split("[[package]]\n").skip(1) {
         let id = package.lines().take(4).collect::<Vec<_>>();
-        if id[0] == "name = \"taktvale-assets\"" {
+        if matches!(
+            id[0],
+            "name = \"taktvale-assets\"" | "name = \"taktvale-pack\""
+        ) {
             assert_eq!(id[2], "dependencies = [");
             continue;
         }
