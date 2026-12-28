@@ -591,7 +591,12 @@ impl Plan {
                 Origin::Previous { .. } => Clear::Color([0.; 4]),
                 _ => continue,
             };
-            for layer in 0..item.layers {
+            let mips = match clear {
+                Clear::Color(_) => item.mips,
+                Clear::Depth(_) => 1,
+            };
+            let parts = (0..item.layers).flat_map(|l| (0..mips).map(move |m| (m, l)));
+            for (mip, layer) in parts {
                 let mut both = vec![];
                 for side in 0..2 {
                     let texture = texture(r as u32, side);
@@ -599,7 +604,7 @@ impl Plan {
                     match clear {
                         Clear::Color(_) => all.colors.push(ColorView::Texture {
                             texture,
-                            mip: 0,
+                            mip,
                             layer,
                         }),
                         Clear::Depth(_) => all.depth = Some(DepthView { texture, layer }),
@@ -607,7 +612,7 @@ impl Plan {
                     both.push(maker.target(&item.name, all)?)
                 }
                 wipes.push(Wipe {
-                    part: item.part(0, layer),
+                    part: item.part(mip, layer),
                     targets: [both[0], both[1]],
                     clear,
                 })

@@ -135,8 +135,8 @@ pub trait Commands: Sized {
     fn raster(self, desc: &PassDesc) -> Self::Raster;
     fn compute(self, name: &str, timer: Option<u16>) -> Self::Compute;
     /// Once per submission. Call it as late as possible, right before the first
-    /// pass that writes to the surface is recorded. A recording that is dropped
-    /// leaves the image to the next one that acquires.
+    /// pass that writes to the surface is recorded, and in the same commands. A
+    /// recording that is dropped leaves the image to the next one that acquires.
     fn acquire(&mut self, surface: Surface) -> Result<Acquired>;
     fn finish(self) -> Self::Finished;
 }

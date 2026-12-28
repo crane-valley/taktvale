@@ -7,6 +7,7 @@ use taktvale_gpu::*;
 #[derive(Clone, Debug)]
 pub(crate) enum Op {
     Barriers(Vec<Barrier>),
+    Acquire(Surface),
     Copies {
         name: String,
         timer: Option<u16>,
@@ -164,15 +165,9 @@ impl<'a> Recording for NullRecording<'a> {
     }
     fn submit(self, finished: impl IntoIterator<Item = NullFinished>) -> Result<Submission> {
         self.device.alive()?;
-        let (acquired, readbacks) = {
-            let mut open = self.open();
-            (
-                std::mem::take(&mut open.acquired),
-                std::mem::take(&mut open.readbacks),
-            )
-        };
+        let readbacks = std::mem::take(&mut self.open().readbacks);
         let serial = self.serial;
-        let mut checker = Checker::new(self.device, &acquired);
+        let mut checker = Checker::new(self.device);
         let run = || {
             for part in finished {
                 if part.serial != serial {
@@ -242,7 +237,9 @@ impl<'r> Commands for NullCommands<'r> {
                     "a surface hands out one image per submission",
                 ));
             }
-            open.acquired.push(surface)
+            open.acquired.push(surface);
+            drop(open);
+            self.ops.push(Op::Acquire(surface))
         }
         Ok(answer)
     }

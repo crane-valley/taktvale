@@ -239,7 +239,8 @@ impl Graph {
         PassId(self.passes.len() as u32 - 1)
     }
     /// Passes run in the order of declaration wherever their uses allow it.
-    /// Times are reported by section.
+    /// Times are reported by section. Passes that run as one have one time, which
+    /// belongs to the section of the first.
     pub fn raster(&mut self, section: &str, name: &str) -> PassId {
         self.pass(section, name, Kind::Raster)
     }

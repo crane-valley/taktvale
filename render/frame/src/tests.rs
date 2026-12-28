@@ -710,6 +710,62 @@ fn a_missing_surface_skips_only_the_passes_that_draw_into_it() {
 }
 
 #[test]
+fn a_cut_never_parts_the_passes_of_a_surface() {
+    let mut d = device(false);
+    let surface = d.create_surface(Format::Rgba8Unorm, HDR.size).unwrap();
+    let mut g = Graph::new();
+    let passes = ["a", "b", "c", "d", "e"].map(|n| g.raster("s", n));
+    let [a, b, c, second, e] = passes;
+    let screen = g.surface("screen", surface, d.surface(surface).unwrap());
+    let [x, y, z] = ["x", "y", "z"].map(|n| g.transient(n, HDR));
+    g.color(a, x, BLACK);
+    let screen = g.color(b, screen, BLACK);
+    g.color(c, y, BLACK);
+    g.color(second, screen, Load::Keep);
+    g.color(e, z, BLACK);
+    let mut plan = Plan::compile(g, &mut d).unwrap();
+    for cut in passes {
+        let (mut ledger, frame) = (Ledger::default(), plan.frame());
+        let run = plan.start(&mut ledger, d.record().unwrap(), frame).unwrap();
+        let mut parts = run.parts(&[cut]).unwrap();
+        parts.reverse();
+        let done: Result<Vec<_>> = parts.into_iter().map(|p| p.record(|_, _| Ok(()))).collect();
+        let submitted = run.submit(done.unwrap()).unwrap();
+        assert_eq!(submitted.surface, Some(Acquired::Ready));
+        assert_eq!(names(&mut d), ["a", "b", "c", "d", "e"])
+    }
+}
+
+#[test]
+fn every_mip_of_a_kept_texture_has_its_first_clear() {
+    let mut d = device(false);
+    let desc = TextureDesc {
+        mips: 3,
+        layers: 2,
+        ..TextureDesc::flat(
+            "kept",
+            Format::Rgba8Unorm,
+            [8, 8],
+            TextureUse::COLOR | TextureUse::SAMPLED,
+        )
+    };
+    let texture = d.create_texture(&desc).unwrap();
+    let mut ledger = Ledger::default();
+    ledger.add_texture(texture, &desc);
+    let mut g = Graph::new();
+    let kept = g.kept(texture, &desc, Some(Clear::Color([1.; 4])));
+    let (read, out) = (g.raster("s", "read"), g.transient("out", HDR));
+    g.color(read, out, BLACK);
+    g.sample(read, kept, Stages::FRAGMENT);
+    let mut p = Player::new(&mut d, g, ledger, &[(read, kept, Stages::FRAGMENT)]).unwrap();
+    for wiped in [6, 0] {
+        let frame = p.plan.frame();
+        p.play(&mut d, frame).unwrap();
+        assert_eq!(names(&mut d).len(), wiped + 1)
+    }
+}
+
+#[test]
 fn copies_and_a_part_of_a_target() {
     let mut d = device(false);
     let mut ledger = Ledger::default();

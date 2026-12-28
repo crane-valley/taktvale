@@ -220,11 +220,8 @@ fn inside(area: Rect, whole: Rect) -> Result<()> {
 }
 
 impl<'a> Checker<'a> {
-    pub fn new(device: &'a mut NullDevice, acquired: &[Surface]) -> Self {
+    pub fn new(device: &'a mut NullDevice) -> Self {
         let before = Some(device.states.clone());
-        for surface in acquired {
-            device.states.surfaces.insert(*surface, Part::NEW);
-        }
         Self {
             device,
             before,
@@ -255,6 +252,10 @@ impl<'a> Checker<'a> {
                 }
                 self.frame.barriers += barriers.len() as u32;
                 self.frame.stops += u32::from(!barriers.is_empty());
+                Ok(())
+            }
+            Op::Acquire(surface) => {
+                self.device.states.surfaces.insert(surface, Part::NEW);
                 Ok(())
             }
             Op::Copies { name, timer } => self.open(name, Work::Copies, timer),

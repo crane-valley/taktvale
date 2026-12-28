@@ -3,10 +3,7 @@ use crate::{
     graph::{Kind, Origin},
     schedule::{Job, Step},
 };
-use std::{
-    ops::Range,
-    sync::{Mutex, PoisonError},
-};
+use std::ops::Range;
 use taktvale_gpu::*;
 
 pub enum Scope<'a, C: Commands> {
@@ -26,19 +23,18 @@ pub struct Run<'p, R: Recording> {
     ledger: &'p mut Ledger,
     frame: Frame,
     recording: R,
-    surface: Mutex<Option<Acquired>>,
 }
 
 pub struct Part<'r, C: Commands> {
     plan: &'r Plan,
     frame: &'r Frame,
-    surface: &'r Mutex<Option<Acquired>>,
     commands: C,
     steps: Range<usize>,
 }
 
 pub struct Done<F> {
     steps: Range<usize>,
+    surface: Option<Acquired>,
     finished: F,
 }
 
@@ -55,7 +51,6 @@ impl Plan {
             ledger,
             frame,
             recording,
-            surface: Mutex::new(None),
         })
     }
 
@@ -120,12 +115,21 @@ impl Plan {
 }
 
 impl<R: Recording> Run<'_, R> {
-    /// A cut inside passes that run as one moves behind them. Gives one part more
-    /// than there are cuts, some perhaps empty.
+    /// A cut inside passes that run as one, or between those that draw into the
+    /// surface, moves behind them. Gives one part more than there are cuts, some
+    /// perhaps empty.
     pub fn parts(&self, cuts: &[PassId]) -> Result<Vec<Part<'_, R::Commands<'_>>>> {
-        let mut ends: Vec<usize> = cuts.iter().map(|&p| self.plan.step_of(p)).collect();
+        let s = &self.plan.scratch;
+        let shown = |step: &Step| match &step.job {
+            Job::Passes(run) => self.plan.nodes[s.live[run.start]].surface.is_some(),
+            Job::Wipe(_) => false,
+        };
+        let first = s.steps.iter().position(shown).unwrap_or(0);
+        let after = s.steps.iter().rposition(shown).map_or(0, |i| i + 1);
+        let whole = |end| if first < end { end.max(after) } else { end };
+        let mut ends: Vec<usize> = cuts.iter().map(|&p| whole(self.plan.step_of(p))).collect();
         ends.sort_unstable();
-        ends.push(self.plan.scratch.steps.len());
+        ends.push(s.steps.len());
         let mut from = 0;
         let part = |to| {
             let steps = std::mem::replace(&mut from, to)..to;
@@ -133,7 +137,6 @@ impl<R: Recording> Run<'_, R> {
             Ok(Part {
                 plan: self.plan,
                 frame: &self.frame,
-                surface: &self.surface,
                 commands,
                 steps,
             })
@@ -153,16 +156,14 @@ impl<R: Recording> Run<'_, R> {
                 "a frame is submitted with all of its parts".into(),
             ));
         }
+        let surface = parts.iter().find_map(|p| p.surface);
         let submission = self
             .recording
             .submit(parts.into_iter().map(|p| p.finished))?;
         self.plan.commit(self.ledger);
         Ok(Submitted {
             submission,
-            surface: self
-                .surface
-                .into_inner()
-                .unwrap_or_else(PoisonError::into_inner),
+            surface,
         })
     }
 }
@@ -175,11 +176,11 @@ impl<C: Commands> Part<'_, C> {
         let Self {
             plan,
             frame,
-            surface,
             mut commands,
             steps,
         } = self;
         let s = &plan.scratch;
+        let mut surface = None;
         for step in &s.steps[steps.clone()] {
             let barriers = &s.barriers[step.barriers.clone()];
             if !barriers.is_empty() {
@@ -196,10 +197,9 @@ impl<C: Commands> Part<'_, C> {
             let node = &plan.nodes[head];
             let id = PassId(head as u32);
             if let Some(image) = node.surface {
-                let mut known = surface.lock().unwrap_or_else(PoisonError::into_inner);
-                let answer = match *known {
+                let answer = match surface {
                     Some(answer) => answer,
-                    None => *known.insert(commands.acquire(image)?),
+                    None => *surface.insert(commands.acquire(image)?),
                 };
                 if answer != Acquired::Ready {
                     continue;
@@ -234,6 +234,7 @@ impl<C: Commands> Part<'_, C> {
         }
         Ok(Done {
             steps,
+            surface,
             finished: commands.finish(),
         })
     }
