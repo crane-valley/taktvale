@@ -5,7 +5,7 @@ use taktvale_d3d12::{
     Options, Validation,
     gpu::{Barriers, Config, Direct3d12},
 };
-use taktvale_gpu::{Device, Error, Pace, SurfaceDesc};
+use taktvale_gpu::{Commands, Device, Error, Pace, Recording, SurfaceDesc};
 use taktvale_shaders::Form;
 use taktvale_shell::{Event, Shell};
 use taktvale_windows::window::{self, Window};
@@ -73,6 +73,19 @@ fn both(play: impl Fn(Barriers) -> Vec<String>) {
 #[ignore = "needs a Direct3D 12 device, its debug layer and TAKTVALE_SHADERS_DXC"]
 fn the_driver_does_what_the_contract_says() {
     both(|barriers| run(&bench(barriers)))
+}
+
+#[test]
+#[ignore = "needs a Direct3D 12 device and its debug layer"]
+fn commands_of_an_abandoned_recording_are_stale() {
+    let mut d = (bench(Barriers::Newest).open)().unwrap();
+    let abandoned = d.record().unwrap();
+    let old = abandoned.commands().unwrap().finish();
+    let refused = d.record().unwrap().submit([old]);
+    assert!(matches!(refused, Err(Error::Stale(_))));
+    let next = d.record().unwrap();
+    let new = next.commands().unwrap().finish();
+    next.submit([new]).unwrap();
 }
 
 #[test]

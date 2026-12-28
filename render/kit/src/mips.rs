@@ -41,6 +41,7 @@ pub struct Item<'a> {
 }
 
 struct Level {
+    buffer: Buffer,
     group: Group,
     data: Step,
     offset: u64,
@@ -75,21 +76,23 @@ impl Mips {
         }
         let recording = device.record()?;
         let mut c = recording.commands()?;
-        for (item, (buffer, levels)) in items.iter().zip(&made) {
-            c = self.record(c, item, *buffer, levels)
+        for (item, levels) in items.iter().zip(&made) {
+            c = self.record(c, item, levels)
         }
         let done = c.finish();
         let submission = recording.submit([done])?;
-        for (buffer, levels) in made {
+        for levels in made {
+            if let Some(first) = levels.first() {
+                device.destroy_buffer(first.buffer)?
+            }
             for level in levels {
                 device.destroy_group(level.group)?
             }
-            device.destroy_buffer(buffer)?
         }
         Ok(submission)
     }
 
-    fn levels<D: Device>(&self, device: &mut D, item: &Item) -> Result<(Buffer, Vec<Level>)> {
+    fn levels<D: Device>(&self, device: &mut D, item: &Item) -> Result<Vec<Level>> {
         let desc = &item.desc;
         let srgb = desc.format == Format::Rgba8Srgb;
         if !(srgb || desc.format == Format::Rgba8Unorm) || desc.shape != Shape::Flat {
@@ -97,6 +100,9 @@ impl Mips {
                 "{}: mips of {:?} {:?}",
                 desc.name, desc.shape, desc.format
             )));
+        }
+        if desc.mips == 1 {
+            return Ok(vec![]);
         }
         let l = &device.support().limits;
         let (start, row_align) = (l.storage_align.max(l.copy_offset_align), l.copy_row_align);
@@ -145,6 +151,7 @@ impl Mips {
                 spacing: [row_bytes as f32 / 4., layer_bytes as f32 / 4., 0., 0.],
             };
             levels.push(Level {
+                buffer,
                 group,
                 data,
                 offset,
@@ -152,10 +159,10 @@ impl Mips {
                 layer_bytes,
             })
         }
-        Ok((buffer, levels))
+        Ok(levels)
     }
 
-    fn record<C: Commands>(&self, mut c: C, item: &Item, buffer: Buffer, levels: &[Level]) -> C {
+    fn record<C: Commands>(&self, mut c: C, item: &Item, levels: &[Level]) -> C {
         let desc = &item.desc;
         let texture = |mips, before, after| Barrier::Texture {
             texture: item.texture,
@@ -166,6 +173,7 @@ impl Mips {
         };
         let mut before = Access::NONE;
         for (mip, level) in (1..).zip(levels) {
+            let buffer = level.buffer;
             let mut barriers = vec![
                 Barrier::Buffer {
                     buffer,
@@ -214,9 +222,16 @@ impl Mips {
             c = copies.end()
         }
         let last = desc.mips - 1;
-        let mut barriers = vec![texture((last, 1), Access::COPY_TARGET, item.after)];
+        let mut barriers = vec![];
+        if last > 0 {
+            barriers.push(texture((last, 1), Access::COPY_TARGET, item.after))
+        }
         if item.after != Access::SAMPLED_COMPUTE {
-            barriers.push(texture((0, last), Access::SAMPLED_COMPUTE, item.after))
+            barriers.push(texture(
+                (0, last.max(1)),
+                Access::SAMPLED_COMPUTE,
+                item.after,
+            ))
         }
         c.barriers(&barriers);
         c

@@ -7,12 +7,11 @@ use crate::{
     memory::Room,
     pass::Ops,
     pipeline::{Root, inline_stages},
+    support::STREAMS,
 };
 use ash::vk;
 use std::{ops::Range, sync::Arc, sync::atomic::Ordering};
 use taktvale_gpu::*;
-
-const STREAMS: usize = 8;
 
 pub struct Track {
     pool: CommandPool,
@@ -94,7 +93,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
     fn submit(self, finished: impl IntoIterator<Item = Finished>) -> Result<Submission> {
         let Recording { d, turn } = self;
         let mut finished: Vec<Finished> = finished.into_iter().collect();
-        let of = (taktvale_gpu::Device::id(d), d.last + 1);
+        let of = (taktvale_gpu::Device::id(d), d.recordings);
         if finished.iter().any(|f| f.of != of) {
             return Err(Error::Stale("commands of another recording".into()));
         }
@@ -376,7 +375,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
     fn finish(mut self) -> Finished {
         Finished {
             track: self.lent.track.take().unwrap(),
-            of: (taktvale_gpu::Device::id(self.d()), self.d().last + 1),
+            of: (taktvale_gpu::Device::id(self.d()), self.d().recordings),
             notes: std::mem::take(&mut self.notes),
         }
     }

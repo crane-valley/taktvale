@@ -3,6 +3,7 @@ use super::*;
 pub fn cases<D: Device>() -> Vec<Case<D>> {
     vec![
         ("streams and instance numbers", streams),
+        ("as many streams as the limit says", last_stream),
         ("indexed draws", indexed),
         ("faces and y", faces),
         ("position in a pixel", position),
@@ -136,6 +137,48 @@ fn streams<D: Device>(b: &mut Bed<D>) {
         assert_eq!([at(8, 40), at(56, 40)], [of(1, 0), of(0, 3)]);
         assert_eq!([at(24, 40), at(40, 40)], [[0; 4]; 2])
     }
+}
+
+fn last_stream<D: Device>(b: &mut Bed<D>) {
+    let signature = b.bare();
+    let unread = VertexStream {
+        attributes: &[],
+        ..COLUMN[0]
+    };
+    let mut streams = vec![unread; b.d.support().limits.vertex_buffers as usize];
+    let last = streams.len() - 1;
+    streams[last] = COLUMN[0];
+    let look = Look {
+        streams: &streams,
+        ..Look::new(
+            "column_vertex",
+            "tint_fragment",
+            signature,
+            outputs(&[COLOR], None),
+        )
+    };
+    let pipeline = b.pipeline(&look);
+    let ids = b.buffer(BufferUse::VERTEX, Access::VERTEX, &bytes_of(&[0, 2]));
+    let picture = b.picture();
+    let target = b.target(picture, None);
+    let read;
+    play!(b, |c| {
+        c.barriers(&[change(picture, Access::NONE, Access::COLOR)]);
+        let mut p = c.raster(&pass(target, &BLACK));
+        p.pipeline(pipeline);
+        for i in 0..streams.len() {
+            p.vertices(i, ids, if i == last { 4 } else { 0 })
+        }
+        p.draw(0..6, 0..1);
+        c = p.end();
+        c.barriers(&[change(picture, Access::COLOR, GREATEST)]);
+        let mut c = c.copies("read", None);
+        read = c.read_texture(TexturePart::whole(picture), SIZE).unwrap();
+        c.end()
+    });
+    let picture = b.read(read);
+    let seen = [0, 1, 2, 3].map(|i| pixel(&picture, 8 + 16 * i, 8));
+    assert_eq!(seen, [[0; 4], [0; 4], [40, 80, 0, 255], [0; 4]])
 }
 
 fn indexed<D: Device>(b: &mut Bed<D>) {

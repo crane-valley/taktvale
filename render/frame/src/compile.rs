@@ -164,7 +164,10 @@ fn check(graph: &Graph, support: &Support) -> Result<()> {
                 }
                 let both = other.access | u.access;
                 let attached = both.contains(Access::DEPTH_READ) && both != Access::DEPTH_READ;
-                let clash = both.writes() || (attached && !support.caps.sampled_depth_attachment);
+                let texture = !matches!(r.origin, Origin::Buffer(_));
+                let clash = both.writes()
+                    || !both.is_valid(texture)
+                    || (attached && !support.caps.sampled_depth_attachment);
                 if clash {
                     return Err(Fault::PassConflict {
                         pass: pass.name.clone(),

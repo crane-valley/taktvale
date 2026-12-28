@@ -1,6 +1,6 @@
 use std::{env, sync::OnceLock};
 use taktvale_conformance::{Bench, Shaders, run};
-use taktvale_gpu::{Device, Format, FormatTable, Support};
+use taktvale_gpu::{Commands, Device, Error, Format, FormatTable, Recording, Support};
 use taktvale_vulkan::{Checks, Config, Instance, Pick, Vulkan};
 
 /// One for all tests of the process, see `Instance`.
@@ -66,6 +66,19 @@ fn bench<'a>() -> Bench<'a, Vulkan> {
 fn the_driver_does_what_the_contract_says() {
     let failed = run(&bench());
     assert!(failed.is_empty(), "{}", failed.join("\n"))
+}
+
+#[test]
+#[ignore = "needs a Vulkan device"]
+fn commands_of_an_abandoned_recording_are_stale() {
+    let mut d = open(Config::default());
+    let abandoned = d.record().unwrap();
+    let old = abandoned.commands().unwrap().finish();
+    let refused = d.record().unwrap().submit([old]);
+    assert!(matches!(refused, Err(Error::Stale(_))));
+    let next = d.record().unwrap();
+    let new = next.commands().unwrap().finish();
+    next.submit([new]).unwrap();
 }
 
 #[cfg(windows)]

@@ -3,6 +3,8 @@ use ash::{ext, khr, vk};
 use std::ffi::CStr;
 use taktvale_gpu::*;
 
+pub const STREAMS: usize = 16;
+
 pub struct Known {
     pub name: String,
     pub kind: vk::PhysicalDeviceType,
@@ -163,7 +165,7 @@ fn limits(l: &vk::PhysicalDeviceLimits, tiles: bool) -> Limits {
         fragment_outputs: l.max_fragment_combined_output_resources,
         // No limit of Vulkan says how much a tile holds.
         color_bytes: if tiles { 32 } else { 128 },
-        vertex_buffers: l.max_vertex_input_bindings.min(16),
+        vertex_buffers: l.max_vertex_input_bindings.min(STREAMS as u32),
         vertex_attributes: l.max_vertex_input_attributes.min(32),
         vertex_stride: l.max_vertex_input_binding_stride,
         vertex_offset: l.max_vertex_input_attribute_offset,

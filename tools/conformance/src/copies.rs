@@ -6,6 +6,7 @@ pub fn cases<D: Device>() -> Vec<Case<D>> {
         ("textures from a loader", textures),
         ("a loader refuses what no copy queue does", refused),
         ("a batch that nobody adopts", dropped),
+        ("a batch of another device", foreign),
         ("rows with gaps", rows),
         ("texels from a buffer", unpack),
         ("texture to texture", between),
@@ -201,6 +202,23 @@ fn dropped<D: Device>(b: &mut Bed<D>) {
     for _ in 0..4 {
         play!(b, |c| c);
     }
+}
+
+fn foreign<D: Device>(b: &mut Bed<D>) {
+    let desc = BufferDesc {
+        name: "foreign",
+        size: 1 << 16,
+        uses: BufferUse::COPY_TARGET | BufferUse::VERTEX,
+    };
+    let other = (b.bench.open)().unwrap();
+    let mut loader = other.loader().unwrap();
+    let new = loader.create_buffer(&desc, Access::VERTEX).unwrap();
+    loader.write_buffer(new, 0, &noise(1 << 16)).unwrap();
+    let loaded = loader.finish().unwrap();
+    assert!(matches!(b.d.adopt(loaded), Err(Error::Stale(_))));
+    drop(loader);
+    drop(other);
+    play!(b, |c| c);
 }
 
 fn rows<D: Device>(b: &mut Bed<D>) {

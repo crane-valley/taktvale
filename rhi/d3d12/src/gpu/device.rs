@@ -152,6 +152,7 @@ pub struct Direct3d12 {
     pub(super) queue: Shared<ID3D12CommandQueue>,
     pub(super) fence: Shared<ID3D12Fence>,
     pub(super) last: u64,
+    pub(super) recordings: u64,
     pub(super) slots: Vec<Slot12>,
     pub(super) views: Descriptors,
     pub(super) colors: Descriptors,
@@ -299,6 +300,7 @@ impl Direct3d12 {
             queue: Shared(direct),
             fence: Shared(fence()?),
             last: 0,
+            recordings: 0,
             slots,
             views: Descriptors::new(&core, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, VIEWS)?,
             colors: Descriptors::new(&core, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, TARGETS)?,
@@ -846,6 +848,9 @@ impl Device for Direct3d12 {
         Ok(self.core.copies_done() >= loaded.value)
     }
     fn adopt(&mut self, mut loaded: Batch) -> Result<Adopted> {
+        if !Arc::ptr_eq(&loaded.core, &self.core) {
+            return Err(Error::Stale("a batch of another device".into()));
+        }
         // SAFETY: The GPU waits, not this thread.
         unsafe { self.queue.0.Wait(&self.core.copied.0, loaded.value) }
             .map_err(|e| fault("adopt", e))?;
@@ -907,6 +912,7 @@ impl Device for Direct3d12 {
         for screen in self.screens.values() {
             screen.acquired.store(false, Ordering::Relaxed)
         }
+        self.recordings += 1;
         Ok(Recording { d: self, slot })
     }
     fn wait(&mut self, submission: Submission) -> Result<()> {

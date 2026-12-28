@@ -158,16 +158,23 @@ impl Plan {
             wants.clear();
             stores.clear();
             for u in &node.uses {
-                let parts = self.items[u.resource as usize].parts(u.parts);
+                let item = &self.items[u.resource as usize];
+                let parts = item.parts(u.parts);
                 stores.push(parts.clone().any(|p| s.needed[p]));
+                let texture = !matches!(item.origin, Origin::Buffer(_));
+                let join = |a: Access, b: Access| {
+                    let both = a | b;
+                    if both.is_valid(texture) { both } else { a }
+                };
+                let beside = |o: &&Use| o.resource == u.resource && o.parts.meets(u.parts);
                 wants.push(match u.way {
                     Way::Write { .. } => u.access,
-                    Way::Read => parts.fold(u.access, |a, p| {
-                        let joined = a | s.ahead[p];
-                        let texture =
-                            !matches!(self.items[u.resource as usize].origin, Origin::Buffer(_));
-                        if joined.is_valid(texture) { joined } else { a }
-                    }),
+                    Way::Read => {
+                        let now = node.uses.iter().filter(beside).map(|o| o.access);
+                        parts
+                            .map(|p| s.ahead[p])
+                            .fold(now.fold(u.access, join), join)
+                    }
                 });
             }
             for (u, want) in node.uses.iter().zip(wants.iter()) {

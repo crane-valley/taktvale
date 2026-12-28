@@ -3,6 +3,7 @@ use crate::{
     draws::Draws,
     instances::{Halves, Moving},
     mesh::{Geometry, Mesh, NewBank},
+    mips::{Item, Mips},
     shadow::{Cubes, Directional},
     temporal::Temporal,
     view::*,
@@ -183,6 +184,47 @@ fn the_jitter_stays_inside_the_pixel_and_repeats() {
     assert!(seen.iter().flatten().all(|j| j.abs() <= 0.5));
     let mean = |k: usize| seen[..16].iter().map(|j| j[k]).sum::<f32>() / 16.;
     assert!(mean(0).abs() < 0.06 && mean(1).abs() < 0.06);
+}
+
+#[test]
+fn mips_are_filled_also_where_there_is_only_one() {
+    let mut d = NullDevice::new(Config::default()).unwrap();
+    let mips = Mips::new(&mut d, &[]).unwrap();
+    let uses = TextureUse::SAMPLED | TextureUse::COPY_TARGET;
+    let flat = TextureDesc::flat("paint", Format::Rgba8Srgb, [16, 16], uses);
+    let descs = [1, 5].map(|mips| TextureDesc { mips, ..flat });
+    let textures = descs.map(|desc| d.create_texture(&desc).unwrap());
+    let recording = d.record().unwrap();
+    let mut c = recording.commands().unwrap();
+    for texture in textures {
+        let change = |before, after| Barrier::Texture {
+            texture,
+            mips: (0, 1),
+            layers: (0, 1),
+            before,
+            after,
+        };
+        c.barriers(&[change(Access::NONE, Access::COPY_TARGET)]);
+        let mut copies = c.copies("paint", None);
+        copies.write_texture(TexturePart::whole(texture), [16, 16], 64, &[0; 1024]);
+        c = copies.end();
+        c.barriers(&[change(Access::COPY_TARGET, Access::SAMPLED_COMPUTE)])
+    }
+    let done = c.finish();
+    recording.submit([done]).unwrap();
+    for after in [Access::SAMPLED_COMPUTE, Access::SAMPLED_FRAGMENT] {
+        let items = [0, 1].map(|i| Item {
+            texture: textures[i],
+            desc: descs[i],
+            after,
+        });
+        let first = if after == Access::SAMPLED_COMPUTE {
+            0
+        } else {
+            1
+        };
+        mips.fill(&mut d, &items[..2 - first]).unwrap();
+    }
 }
 
 #[test]

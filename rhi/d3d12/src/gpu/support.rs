@@ -3,6 +3,8 @@ use std::ffi::c_void;
 use taktvale_gpu::{Caps, Error, Format, FormatTable, FormatUse, Limits, Result, Support};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::DXGI_FORMAT};
 
+pub const STREAMS: usize = D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT as usize;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Tiers {
     pub enhanced_barriers: bool,
@@ -122,7 +124,7 @@ pub fn support(device: &ID3D12Device, memory: u64) -> Result<Support> {
             color_attachments: 8,
             fragment_outputs: 64,
             color_bytes: 128,
-            vertex_buffers: 32,
+            vertex_buffers: STREAMS as u32,
             vertex_attributes: 32,
             vertex_stride: 2048,
             vertex_offset: 2047,

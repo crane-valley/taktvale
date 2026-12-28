@@ -5,6 +5,7 @@ use super::{
     fault,
     format::formats,
     memory::{Core, Page, lock, write_rows},
+    support::STREAMS,
 };
 use std::{collections::HashMap, mem::ManuallyDrop, ops::Range, sync::atomic::Ordering};
 use taktvale_gpu::*;
@@ -139,7 +140,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
     fn submit(self, finished: impl IntoIterator<Item = Finished>) -> Result<Submission> {
         let Recording { d, slot } = self;
         let mut finished: Vec<Finished> = finished.into_iter().collect();
-        let of = (taktvale_gpu::Device::id(d), d.last + 1);
+        let of = (taktvale_gpu::Device::id(d), d.recordings);
         if finished.iter().any(|f| f.of != of) {
             return Err(Error::Stale("commands of another recording".into()));
         }
@@ -543,7 +544,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             c: self,
             started,
             open: false,
-            streams: [None; 8],
+            streams: [None; STREAMS],
             stale: false,
             pipeline: None,
             root: None,
@@ -603,7 +604,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             tracked: std::mem::take(&mut self.tracked),
             surfaces: std::mem::take(&mut self.surfaces),
             reads: std::mem::take(&mut self.reads),
-            of: (taktvale_gpu::Device::id(self.d()), self.d().last + 1),
+            of: (taktvale_gpu::Device::id(self.d()), self.d().recordings),
         }
     }
 }
@@ -817,7 +818,7 @@ pub struct Raster<'r> {
     c: Commands<'r>,
     started: Option<(u16, u32)>,
     open: bool,
-    streams: [Option<(Buffer, u64)>; 8],
+    streams: [Option<(Buffer, u64)>; STREAMS],
     stale: bool,
     pipeline: Option<&'r PipelineEntry>,
     root: Option<&'r super::pipeline::Root>,
@@ -1126,7 +1127,10 @@ impl<'r> taktvale_gpu::Raster for Raster<'r> {
         self.c.keep(done)
     }
     fn vertices(&mut self, stream: usize, buffer: Buffer, offset: u64) {
-        self.streams[stream] = Some((buffer, offset));
+        match self.streams.get_mut(stream) {
+            Some(s) => *s = Some((buffer, offset)),
+            None => self.c.keep(Err(Error::invalid("a stream past the limit"))),
+        }
         self.stale = true
     }
     fn indices(&mut self, buffer: Buffer, offset: u64, format: IndexFormat) {

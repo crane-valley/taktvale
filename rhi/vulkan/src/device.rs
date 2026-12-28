@@ -91,6 +91,7 @@ pub struct Vulkan {
     bin: Arc<Bin>,
     id: DeviceId,
     pub(crate) last: u64,
+    pub(crate) recordings: u64,
     done: AtomicU64,
     pub(crate) turns: Vec<FrameSlot>,
     pools: Vec<SetPool>,
@@ -165,6 +166,7 @@ impl Vulkan {
             bin: Arc::default(),
             id,
             last: 0,
+            recordings: 0,
             done: 0.into(),
             turns,
             pools: vec![],
@@ -871,6 +873,9 @@ impl Device for Vulkan {
         loaded.copied.as_ref().map_or(Ok(true), |c| c.ticket.done())
     }
     fn adopt(&mut self, mut loaded: Batch) -> Result<Adopted> {
+        if !loaded.comes_from(&self.bin) {
+            return Err(Error::Stale("a batch of another device".into()));
+        }
         let g = &self.gpu;
         let handover = loaded.handover(g.copies.family, g.draws.family);
         if let Some(copied) = loaded.copied.take() {
@@ -917,6 +922,7 @@ impl Device for Vulkan {
         for screen in self.screens.values() {
             screen.acquired.store(false, Ordering::Relaxed)
         }
+        self.recordings += 1;
         Ok(Recording::new(self, turn))
     }
     fn wait(&mut self, submission: Submission) -> Result<()> {

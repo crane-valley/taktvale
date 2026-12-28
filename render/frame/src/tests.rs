@@ -766,6 +766,42 @@ fn every_mip_of_a_kept_texture_has_its_first_clear() {
 }
 
 #[test]
+fn a_pass_reads_one_resource_in_several_ways() {
+    let mut support = PORTABLE_D32;
+    support.caps.sampled_depth_attachment = true;
+    let mut d = NullDevice::new(Config {
+        support,
+        in_flight: 2,
+        keep_bytes: false,
+    })
+    .unwrap();
+    let build = |stages| {
+        let mut g = Graph::new();
+        let (a, b) = (g.raster("s", "a"), g.raster("s", "b"));
+        let (x, y) = (g.transient("depth", DEPTH), g.transient("y", HDR));
+        let x = g.depth(a, x, 0, Load::Clear(0.));
+        g.color(b, y, BLACK);
+        g.depth_test(b, x, 0);
+        g.sample(b, x, stages);
+        (g, [(b, x, stages)])
+    };
+    let (g, reads) = build(Stages::FRAGMENT);
+    let mut p = Player::new(&mut d, g, Ledger::default(), &reads).unwrap();
+    for _ in 0..2 {
+        let frame = p.plan.frame();
+        p.play(&mut d, frame).unwrap();
+    }
+    let (g, _) = build(Stages::VERTEX);
+    assert_eq!(
+        Plan::compile(g, &mut d).err(),
+        Some(Fault::PassConflict {
+            pass: "b".into(),
+            resource: "depth".into()
+        })
+    );
+}
+
+#[test]
 fn copies_and_a_part_of_a_target() {
     let mut d = device(false);
     let mut ledger = Ledger::default();

@@ -52,6 +52,9 @@ pub struct Handover {
 }
 
 impl Batch {
+    pub(crate) fn comes_from(&self, bin: &Arc<Bin>) -> bool {
+        Arc::ptr_eq(&self.bin, bin)
+    }
     pub(crate) fn handover(&self, from: u32, to: u32) -> Handover {
         let mut out = Handover::default();
         for b in self.buffers.iter().filter(|b| b.written) {
