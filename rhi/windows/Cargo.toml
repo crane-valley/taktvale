@@ -19,7 +19,10 @@ window = [
     "windows/Win32_Graphics_Gdi",
     "windows/Win32_Security",
     "windows/Win32_System_LibraryLoader",
+    "windows/Win32_System_SystemServices",
     "windows/Win32_UI_HiDpi",
+    "windows/Win32_UI_Input_Ime",
+    "windows/Win32_UI_Input_KeyboardAndMouse",
     "windows/Win32_UI_WindowsAndMessaging",
 ]
 sound = ["windows/Win32_Media_Audio_XAudio2", "windows/Win32_System_Com", "windows/implement"]

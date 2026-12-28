@@ -460,6 +460,30 @@ Pace
   input that was read before it is older by that wait.
 - The settings of a driver can overrule both: see Verified.
 
+shell::Key, shell::Pointer
+- Not part of the contract. The shell hands them on as plain values, so far only
+  on Windows. Android sends none yet.
+- A Key is a place on the keyboard, named after what a US layout prints there.
+  Windows: the scan code with the extended bit, never the virtual key. Keys
+  without a name are not sent, and neither are keys that a program injects
+  without a scan code.
+- again is the repeat of the system.
+- Windows sends no release of the first Shift while the second is held, and with
+  AltGr on some layouts it sends a ControlLeft that nobody pressed. Both come
+  through as they are.
+- A host forgets every held key and button on Active(false). Their releases may
+  go to another window, and the shell does not invent any. The menu of the
+  window and a move or resize take them too, so the game is not active meanwhile.
+- Moved counts pixels of the window from its upper left corner. While a button is
+  held it goes on outside of the window, so it may be negative or beyond the
+  size. Only the last one waits for the host, but it never passes another event.
+- Wheel counts notches, right and up are positive. Touchpads send fractions, and
+  the host adds them up.
+- F10 and a single Alt are keys like any other and open no menu. Alt+F4 sends
+  Stop, Alt+Space opens the menu of the window.
+- The window has no input context, so an IME takes no keys. Text needs a way of
+  its own.
+
 ## Limits and where they come from
 
 Entries of VP_ANDROID_vulkan_profile_2022.json, all under capabilities.baseline,
