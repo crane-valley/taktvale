@@ -54,6 +54,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | Command after `bash` | Checks |
 | --- | --- |
 | `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection, stale lock regression and a live Linux pipe control |
+| `tools/check.sh consumer portable` | [Build an independent client at the current Git commit](external-consumer.md) and verify input and restart |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
 | `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
 | `tools/check.sh localize ...` | [Export translation work, render grammar and page previews, and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
@@ -126,6 +127,8 @@ The current Rattle fork supports a normal Git for Windows clone. The older compi
 Every pull request into `main` runs **Taktvale CI** against the proposed merge. CI uses the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin) on the base branch to check sign-offs before building. In a full clone, run `cargo run --locked --manifest-path tools/check/Cargo.toml --bin dco -- origin/main HEAD` after fetching the base. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
 Pull requests that change the viewer, host, viewer launcher or shared packaging helper in `action/package/data.rs` also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
+
+The [external consumer](external-consumer.md) runs on Linux and Windows when its fixture, engine inputs, verification entry points or toolchain change. Weekly and manual runs include it. The Windows job reuses the native target when both suites run. A consumer-only change runs the WARP client without starting the action tests or pulling Server Core.
 
 The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows when a pull request touches `action/`, `physics/compound/`, `.github/workflows/ci.yml`, `toolchain.lock` or `.gitattributes`. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
 

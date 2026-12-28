@@ -39,7 +39,7 @@ case ${1:-} in
     esac
     set -- check locks "$project" "$@"
     ;;
-  quick|package) ;;
+  quick|package|consumer) ;;
   playkit|build-report|localize|workflow) mode=--frozen ;;
   viewer)
     export TAKTVALE_VIEWER_RUNTIME="$home/viewer-runtime/usr"
@@ -52,6 +52,6 @@ case ${1:-} in
     cmp "$rattle/build/stage5/rattle" "$rattle/build/rattle"
     set -- check "$1" "$project" "$rattle" "$BAZEL_JOBS"
     ;;
-  *) echo 'Usage: bash tools/check.sh quick | artifacts ... | build-report ... | localize ... | workflow portable|kits NEW_DIRECTORY | package [--clean UBUNTU_BASE] | playkit CRATE [OPTIONS] | viewer [WORKER [ARGS...]] | locks [--frozen] | probes | contact | movement | room | combat | consensus | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/check.sh quick | artifacts ... | build-report ... | localize ... | consumer portable|warp|desktop | workflow portable|kits NEW_DIRECTORY | package [--clean UBUNTU_BASE] | playkit CRATE [OPTIONS] | viewer [WORKER [ARGS...]] | locks [--frozen] | probes | contact | movement | room | combat | consensus | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
 esac
 artifacts project "$root" "$project" "$@"

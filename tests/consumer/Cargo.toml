@@ -1,0 +1,20 @@
+[package]
+name = "outside-client"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1"
+taktvale-history = { path = "../../host/history" }
+taktvale-localization = { path = "../../localization" }
+taktvale-view = { path = "../../viewer/presentation" }
+taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] }
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[lints.rust]
+unsafe_code = "forbid"
