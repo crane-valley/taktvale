@@ -1,6 +1,6 @@
 use super::format::Formats;
 use std::mem::ManuallyDrop;
-use taktvale_gpu::{Access, TextureDesc};
+use taktvale_gpu::{Access, TextureDesc, TextureUse};
 use windows::Win32::Graphics::Direct3D12::*;
 
 const SAMPLED: Access = Access::sampled(taktvale_gpu::Stages::GRAPHICS)
@@ -18,6 +18,9 @@ fn borrowed(resource: &ID3D12Resource) -> ManuallyDrop<Option<ID3D12Resource>> {
 }
 
 fn sync(access: Access) -> D3D12_BARRIER_SYNC {
+    if access.contains(Access::EXTERNAL) {
+        return D3D12_BARRIER_SYNC_ALL;
+    }
     let mut out = D3D12_BARRIER_SYNC_NONE;
     let vertex = Access::SAMPLED_VERTEX | Access::STORAGE_VERTEX | Access::VERTEX;
     let pixel = Access::SAMPLED_FRAGMENT | Access::STORAGE_FRAGMENT | Access::PIXEL_INPUT;
@@ -45,6 +48,9 @@ fn sync(access: Access) -> D3D12_BARRIER_SYNC {
     out
 }
 fn touch(access: Access) -> D3D12_BARRIER_ACCESS {
+    if access.contains(Access::EXTERNAL) {
+        return D3D12_BARRIER_ACCESS_COMMON;
+    }
     let mut out = D3D12_BARRIER_ACCESS_COMMON;
     for (part, bit) in [
         (SAMPLED | STORAGE, D3D12_BARRIER_ACCESS_SHADER_RESOURCE),
@@ -73,7 +79,8 @@ fn touch(access: Access) -> D3D12_BARRIER_ACCESS {
         out
     }
 }
-fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
+/// Where enhanced barriers have brought a texture.
+pub fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
     match access {
         Access::NONE => D3D12_BARRIER_LAYOUT_UNDEFINED,
         Access::COLOR => D3D12_BARRIER_LAYOUT_RENDER_TARGET,
@@ -82,6 +89,8 @@ fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
         Access::COPY_SOURCE => D3D12_BARRIER_LAYOUT_COPY_SOURCE,
         Access::COPY_TARGET => D3D12_BARRIER_LAYOUT_COPY_DEST,
         Access::RESOLVE => D3D12_BARRIER_LAYOUT_RESOLVE_DEST,
+        Access::STORAGE_WRITE => D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS,
+        Access::EXTERNAL => D3D12_BARRIER_LAYOUT_COMMON,
         a if a.contains(Access::DEPTH_READ) => D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ,
         _ => D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
     }
@@ -92,6 +101,7 @@ fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
 const ALL_SHADERS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0,
 );
+/// Where the older barriers have brought a resource.
 pub fn states(access: Access) -> D3D12_RESOURCE_STATES {
     let mut out = D3D12_RESOURCE_STATE_COMMON;
     let pixel = Access::SAMPLED_FRAGMENT | Access::STORAGE_FRAGMENT | Access::PIXEL_INPUT;
@@ -118,6 +128,18 @@ pub fn states(access: Access) -> D3D12_RESOURCE_STATES {
         }
     }
     out
+}
+
+/// The access in which the old content is thrown away. What can be an attachment
+/// is discarded as one and as nothing else, and a resolve or a write of a
+/// shader counts as a use of content.
+pub fn born(uses: TextureUse, after: Access) -> Access {
+    let hides = [Access::RESOLVE, Access::STORAGE_WRITE, Access::EXTERNAL].contains(&after);
+    match uses {
+        u if hides && u.contains(TextureUse::COLOR) => Access::COLOR,
+        u if hides && u.contains(TextureUse::DEPTH) => Access::DEPTH_WRITE,
+        _ => after,
+    }
 }
 
 /// Direct3D orders attachment writes to one pixel by itself.
@@ -160,7 +182,8 @@ impl Batch {
         after: Access,
     ) {
         if (before, after) == (Access::NONE, Access::RESOLVE) {
-            return self.begin(resource, planes, part, (before, before), after);
+            let drawn = TextureUse::COLOR;
+            return self.begin(resource, (planes, drawn), part, (before, before), after);
         }
         if !ordered(before, after) {
             let flags = D3D12_TEXTURE_BARRIER_FLAG_NONE;
@@ -214,7 +237,7 @@ impl Batch {
     pub fn begin(
         &mut self,
         resource: &ID3D12Resource,
-        planes: u32,
+        (planes, uses): (u32, TextureUse),
         part: Part,
         (before, others): (Access, Access),
         after: Access,
@@ -234,13 +257,7 @@ impl Batch {
             D3D12_BARRIER_ACCESS_NO_ACCESS,
             D3D12_BARRIER_LAYOUT_UNDEFINED,
         );
-        // Only a render target can be discarded, and a resolve counts as a use of
-        // content.
-        let first = if after == Access::RESOLVE {
-            Access::COLOR
-        } else {
-            after
-        };
+        let first = born(uses, after);
         self.push(
             resource,
             planes,

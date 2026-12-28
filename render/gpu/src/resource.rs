@@ -18,6 +18,8 @@ flags!(TextureUse: u8 {
     DEPTH = 1 << 3,
     COPY_SOURCE = 1 << 4,
     COPY_TARGET = 1 << 5,
+    /// Never together with samples. Compute writes a cube by its layers.
+    STORAGE_WRITE = 1 << 6,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,7 +112,10 @@ impl<'a> TextureDesc<'a> {
                 "a texture needs texels, a layer and no more mips than fit its size",
             ));
         }
-        let image = TextureUse::SAMPLED | TextureUse::COPY_SOURCE | TextureUse::COPY_TARGET;
+        let image = TextureUse::SAMPLED
+            | TextureUse::COPY_SOURCE
+            | TextureUse::COPY_TARGET
+            | TextureUse::STORAGE_WRITE;
         match self.shape {
             Shape::Flat => {}
             Shape::Cube if w != h || !self.layers.is_multiple_of(6) => {
@@ -124,7 +129,7 @@ impl<'a> TextureDesc<'a> {
                 )?;
                 if self.layers != 1 || !image.contains(self.uses) {
                     return Err(Error::invalid(
-                        "a volume has one layer and is only sampled and copied",
+                        "a volume has one layer and is no attachment",
                     ));
                 }
             }
@@ -139,7 +144,10 @@ impl<'a> TextureDesc<'a> {
         check_samples(self.samples, support)?;
         if self.samples > 1 {
             let copied = self.uses.intersects(
-                TextureUse::COPY_SOURCE | TextureUse::COPY_TARGET | TextureUse::PIXEL_INPUT,
+                TextureUse::COPY_SOURCE
+                    | TextureUse::COPY_TARGET
+                    | TextureUse::PIXEL_INPUT
+                    | TextureUse::STORAGE_WRITE,
             );
             if self.shape != Shape::Flat
                 || self.mips != 1
@@ -168,6 +176,7 @@ impl<'a> TextureDesc<'a> {
             (TextureUse::PIXEL_INPUT, FormatUse::SAMPLED),
             (TextureUse::COLOR, FormatUse::COLOR),
             (TextureUse::DEPTH, FormatUse::DEPTH),
+            (TextureUse::STORAGE_WRITE, FormatUse::STORAGE),
         ] {
             if self.uses.contains(uses) && !support.formats.allows(self.format, need) {
                 return Err(Error::unsupported(format!("{:?} as {need:?}", self.format)));
@@ -229,7 +238,7 @@ impl TextureView {
     pub fn fits(&self, shape: Shape) -> bool {
         let layers = self.layers.1;
         match self.dimension {
-            Dimension::D2 => layers == 1 && !matches!(shape, Shape::Volume { .. }),
+            Dimension::D2 => self.layers == (0, 1) && !matches!(shape, Shape::Volume { .. }),
             Dimension::D2Array => !matches!(shape, Shape::Volume { .. }),
             Dimension::Cube => {
                 layers == 6 && self.layers.0.is_multiple_of(6) && shape == Shape::Cube

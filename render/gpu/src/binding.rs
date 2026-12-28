@@ -1,4 +1,7 @@
-use crate::{Buffer, Dimension, Error, GroupLayout, Result, Stages, Support, TextureView, within};
+use crate::{
+    Buffer, Dimension, Error, Format, FormatUse, GroupLayout, Result, Stages, Support, TextureView,
+    within,
+};
 
 pub const REGISTERS: u8 = 16;
 
@@ -70,6 +73,14 @@ pub enum Binding {
     StorageWrite {
         stride: u32,
     },
+    /// One mip. `D2` is the first layer, any other is written as `D2Array`.
+    /// `read` lets the same binding read it. The dispatches of one pass have no
+    /// order, so no two of them touch a texel that one writes.
+    TextureWrite {
+        dimension: Dimension,
+        format: Format,
+        read: bool,
+    },
     Sampled {
         dimension: Dimension,
         sample: Sample,
@@ -102,7 +113,7 @@ impl Binding {
         match self {
             Self::Constant { .. } => Class::B,
             Self::Storage { .. } | Self::Sampled { .. } | Self::PixelInput { .. } => Class::T,
-            Self::StorageWrite { .. } => Class::U,
+            Self::StorageWrite { .. } | Self::TextureWrite { .. } => Class::U,
             Self::Sampler(_) => Class::S,
         }
     }
@@ -144,6 +155,7 @@ pub enum Resource {
     Storage(BufferRange),
     StorageWrite(BufferRange),
     Texture(TextureView),
+    TextureWrite(TextureView),
 }
 
 impl Resource {
@@ -151,7 +163,7 @@ impl Resource {
         match self {
             Self::Constant(_) => Class::B,
             Self::Storage(_) | Self::Texture(_) => Class::T,
-            Self::StorageWrite(_) => Class::U,
+            Self::StorageWrite(_) | Self::TextureWrite(_) => Class::U,
         }
     }
 }
@@ -270,6 +282,28 @@ impl GroupLayoutDesc<'_> {
                         "only the compute stage writes storage",
                     )));
                 }
+                Binding::TextureWrite {
+                    dimension,
+                    format,
+                    read,
+                } => {
+                    if slot.stages != Stages::COMPUTE {
+                        return Err(place(Error::invalid(
+                            "only the compute stage writes textures",
+                        )));
+                    }
+                    if matches!(dimension, Dimension::Cube | Dimension::CubeArray) {
+                        return Err(place(Error::invalid("a cube is written by its layers")));
+                    }
+                    let mut need = FormatUse::STORAGE;
+                    if read {
+                        need |= FormatUse::STORAGE_READ
+                    }
+                    if !support.formats.allows(format, need) {
+                        let why = format!("{format:?} as {need:?}");
+                        return Err(place(Error::unsupported(why)));
+                    }
+                }
                 Binding::PixelInput { input, .. } => {
                     if slot.stages != Stages::FRAGMENT {
                         return Err(place(Error::invalid("only the fragment stage has a pixel")));
@@ -294,6 +328,7 @@ pub struct StageCount {
     pub samplers: u32,
     pub constants: u32,
     pub storage: u32,
+    pub storage_textures: u32,
     pub sampled: u32,
     pub pixel_inputs: u32,
 }
@@ -312,6 +347,7 @@ impl StageCount {
             *match slot.binding {
                 Binding::Constant { .. } => &mut n.constants,
                 Binding::Storage { .. } | Binding::StorageWrite { .. } => &mut n.storage,
+                Binding::TextureWrite { .. } => &mut n.storage_textures,
                 Binding::Sampled { .. } => &mut n.sampled,
                 Binding::PixelInput { .. } => &mut n.pixel_inputs,
                 Binding::Sampler(_) => &mut n.samplers,
@@ -337,13 +373,19 @@ impl StageCount {
             l.stage_constants as u64,
         )?;
         within("stage_storage", self.storage as u64, l.stage_storage as u64)?;
+        within(
+            "stage_storage_textures",
+            self.storage_textures as u64,
+            l.stage_storage_textures as u64,
+        )?;
         within("stage_sampled", self.sampled as u64, l.stage_sampled as u64)?;
         within(
             "stage_pixel_inputs",
             self.pixel_inputs as u64,
             l.stage_pixel_inputs as u64,
         )?;
-        let all = self.constants + self.storage + self.sampled + self.pixel_inputs + colors;
+        let read = self.constants + self.storage + self.sampled + self.pixel_inputs;
+        let all = read + self.storage_textures + colors;
         within("stage_resources", all as u64, l.stage_resources as u64)?;
         if colors > 0 {
             within(

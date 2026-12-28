@@ -389,6 +389,27 @@ impl NullDevice {
                 }
                 self.check_sample(t, sample)
             }
+            (
+                Binding::TextureWrite {
+                    dimension, format, ..
+                },
+                Resource::TextureWrite(view),
+            ) => {
+                let t = self.textures.get(view.texture)?;
+                t.holds(view.mips, view.layers)?;
+                if !t.uses.contains(TextureUse::STORAGE_WRITE)
+                    || (view.dimension, t.format) != (dimension, format)
+                {
+                    return Err(mismatch());
+                }
+                if view.mips.1 != 1 || !view.fits(t.shape) {
+                    return Err(Error::invalid(format!(
+                        "{} is {:?}, a shader writes one mip of it and not {view:?}",
+                        t.name, t.shape
+                    )));
+                }
+                Ok(())
+            }
             (Binding::PixelInput { sample, .. }, Resource::Texture(view)) => {
                 let t = self.textures.get(view.texture)?;
                 if !t.uses.contains(TextureUse::PIXEL_INPUT)

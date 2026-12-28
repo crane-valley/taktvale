@@ -3,6 +3,9 @@ use taktvale_conformance::{Bench, Shaders, run};
 use taktvale_gpu::{Commands, Device, Error, Format, FormatTable, Recording, Support};
 use taktvale_vulkan::{Checks, Config, Instance, Pick, Vulkan};
 
+#[cfg(windows)]
+mod outside;
+
 /// One for all tests of the process, see `Instance`.
 fn instance() -> &'static Instance {
     static ONE: OnceLock<Instance> = OnceLock::new();
@@ -46,10 +49,16 @@ fn open(config: Config) -> Vulkan {
 }
 
 fn bench<'a>() -> Bench<'a, Vulkan> {
-    let config = Config {
+    bench_of(config())
+}
+fn config() -> Config {
+    Config {
         pick: env::var("DEVICE").map_or(Pick::Best, Pick::Named),
         within: within(),
-    };
+        ..Config::default()
+    }
+}
+fn bench_of<'a>(config: Config) -> Bench<'a, Vulkan> {
     println!("{}", open(config.clone()).describe());
     Bench {
         shaders: shaders(),
@@ -64,7 +73,20 @@ fn bench<'a>() -> Bench<'a, Vulkan> {
 #[test]
 #[ignore = "needs the validation layer, TAKTVALE_SHADERS_DXC or SHADERS and a Vulkan device, DEVICE picks one by name"]
 fn the_driver_does_what_the_contract_says() {
-    let failed = run(&bench());
+    #[allow(unused_mut)]
+    let mut failed = run(&bench());
+    #[cfg(windows)]
+    {
+        use taktvale_gpu::Beyond;
+        let meshes = open(config()).support().beyond;
+        let config = if meshes.contains(Beyond::MESH_SHADING) {
+            outside::with_meshes(config())
+        } else {
+            config()
+        };
+        let bench = bench_of(config);
+        failed.extend(taktvale_conformance::run_outside::<_, outside::Own>(&bench))
+    }
     assert!(failed.is_empty(), "{}", failed.join("\n"))
 }
 
@@ -79,6 +101,18 @@ fn commands_of_an_abandoned_recording_are_stale() {
     let next = d.record().unwrap();
     let new = next.commands().unwrap().finish();
     next.submit([new]).unwrap();
+}
+
+#[test]
+#[ignore = "as above"]
+fn a_device_without_an_extension_does_not_fit() {
+    let config = Config {
+        extensions: vec![c"VK_KHR_nobody_has_this"],
+        ..config()
+    };
+    let refused = Vulkan::open(instance(), config).err().unwrap();
+    assert!(matches!(refused, taktvale_gpu::Error::Unsupported(_)));
+    assert!(refused.to_string().contains("VK_KHR_nobody_has_this"))
 }
 
 #[cfg(windows)]

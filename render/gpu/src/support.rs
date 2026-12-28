@@ -1,4 +1,4 @@
-use crate::{Error, Format, FormatTable, FormatUse, Result};
+use crate::{Error, Format, FormatTable, FormatUse, Result, ShaderFeatures};
 use Format::*;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -21,6 +21,7 @@ pub struct Limits {
     pub stage_samplers: u32,
     pub stage_constants: u32,
     pub stage_storage: u32,
+    pub stage_storage_textures: u32,
     pub stage_sampled: u32,
     pub stage_pixel_inputs: u32,
     pub stage_resources: u32,
@@ -49,12 +50,28 @@ pub struct Caps {
     pub tile_memory: bool,
     pub sampled_depth_attachment: bool,
     pub indirect_first_instance: bool,
+    pub shaders: ShaderFeatures,
+    /// The least and the most threads that run together.
+    pub subgroup_size: [u32; 2],
 }
+
+flags!(Beyond: u8 {
+    MESH_SHADING = 1,
+    RAY_QUERY = 1 << 1,
+    RAY_PIPELINES = 1 << 2,
+    SHADING_RATE_DRAW = 1 << 3,
+    SHADING_RATE_IMAGE = 1 << 4,
+    /// Arrays of textures whose length no layout names.
+    UNBOUNDED_TEXTURES = 1 << 5,
+});
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Support {
     pub limits: Limits,
     pub caps: Caps,
+    /// What the device could do for calls outside of the contract. It does not
+    /// say that a backend has switched it on.
+    pub beyond: Beyond,
     pub formats: FormatTable,
 }
 
@@ -91,13 +108,21 @@ impl Support {
         }
         let limits = limits! {
             min: texture_side texture_depth texture_layers groups constant_range storage_range
-                inline_bytes stage_samplers stage_constants stage_storage stage_sampled
+                inline_bytes stage_samplers stage_constants stage_storage
+                stage_storage_textures stage_sampled
                 stage_pixel_inputs stage_resources color_attachments fragment_outputs color_bytes
                 vertex_buffers vertex_attributes vertex_stride vertex_offset compute_threads
                 compute_groups upload_bytes;
             max: constant_align storage_align copy_offset_align copy_row_align
         };
         let (a, b) = (&self.caps, &other.caps);
+        let shaders = a.shaders.without(a.shaders.without(b.shaders));
+        let subgroup_size = if shaders.contains(ShaderFeatures::SUBGROUPS) {
+            let ([a, b], [c, d]) = (a.subgroup_size, b.subgroup_size);
+            [a.min(c), b.max(d)]
+        } else {
+            [0; 2]
+        };
         Self {
             limits,
             caps: Caps {
@@ -106,7 +131,10 @@ impl Support {
                 tile_memory: a.tile_memory || b.tile_memory,
                 sampled_depth_attachment: a.sampled_depth_attachment && b.sampled_depth_attachment,
                 indirect_first_instance: a.indirect_first_instance && b.indirect_first_instance,
+                shaders,
+                subgroup_size,
             },
+            beyond: self.beyond.without(self.beyond.without(other.beyond)),
             formats: self.formats.both(&other.formats),
         }
     }
@@ -217,6 +245,25 @@ const PORTABLE_FORMATS: FormatTable = FormatTable::empty()
         ],
         FILTERED,
     )
+    .set(
+        &[
+            Rgba8Unorm,
+            Rgba8Snorm,
+            Rgba8Uint,
+            Rgba8Sint,
+            Rgba16Uint,
+            Rgba16Sint,
+            Rgba16Float,
+            R32Uint,
+            R32Sint,
+            R32Float,
+            Rgba32Uint,
+            Rgba32Sint,
+            Rgba32Float,
+        ],
+        FormatUse::STORAGE,
+    )
+    .set(&[R32Uint, R32Sint, R32Float], FormatUse::STORAGE_READ)
     .set(&[D16Unorm], DEPTH)
     .set(&[D32Float], FormatUse::SAMPLED);
 
@@ -238,6 +285,7 @@ const fn portable(precise: Format) -> Support {
             stage_samplers: 16,
             stage_constants: 12,
             stage_storage: 4,
+            stage_storage_textures: 4,
             stage_sampled: 16,
             stage_pixel_inputs: 4,
             stage_resources: 44,
@@ -259,7 +307,10 @@ const fn portable(precise: Format) -> Support {
             tile_memory: true,
             sampled_depth_attachment: false,
             indirect_first_instance: false,
+            shaders: ShaderFeatures::NONE,
+            subgroup_size: [0; 2],
         },
+        beyond: Beyond::NONE,
         formats: PORTABLE_FORMATS.set(&[precise], DEPTH),
     }
 }

@@ -1,4 +1,4 @@
-flags!(FormatUse: u8 {
+flags!(FormatUse: u16 {
     SAMPLED = 1,
     /// Linear filtering without comparison.
     LINEAR = 1 << 1,
@@ -7,6 +7,10 @@ flags!(FormatUse: u8 {
     DEPTH = 1 << 4,
     MULTISAMPLE = 1 << 5,
     RESOLVE = 1 << 6,
+    /// A compute shader may write it, see `Binding::TextureWrite`.
+    STORAGE = 1 << 7,
+    /// The same binding may read it too.
+    STORAGE_READ = 1 << 8,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -129,6 +133,52 @@ formats! {
 }
 
 impl Format {
+    /// The others have no form in SPIR-V that a shader could write.
+    pub const fn is_storable(self) -> bool {
+        use Format::*;
+        matches!(
+            self,
+            R8Unorm
+                | R8Snorm
+                | R8Uint
+                | R8Sint
+                | Rg8Unorm
+                | Rg8Snorm
+                | Rg8Uint
+                | Rg8Sint
+                | Rgba8Unorm
+                | Rgba8Snorm
+                | Rgba8Uint
+                | Rgba8Sint
+                | Rgb10a2Unorm
+                | Rgb10a2Uint
+                | Rg11b10Float
+                | R16Unorm
+                | R16Snorm
+                | R16Uint
+                | R16Sint
+                | R16Float
+                | Rg16Unorm
+                | Rg16Snorm
+                | Rg16Uint
+                | Rg16Sint
+                | Rg16Float
+                | Rgba16Unorm
+                | Rgba16Snorm
+                | Rgba16Uint
+                | Rgba16Sint
+                | Rgba16Float
+                | R32Uint
+                | R32Sint
+                | R32Float
+                | Rg32Uint
+                | Rg32Sint
+                | Rg32Float
+                | Rgba32Uint
+                | Rgba32Sint
+                | Rgba32Float
+        )
+    }
     pub const fn is_depth(self) -> bool {
         matches!(self.class(), FormatClass::Depth)
     }

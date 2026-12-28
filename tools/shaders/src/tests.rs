@@ -1,6 +1,9 @@
 use crate::*;
 use std::path::Path;
-use taktvale_gpu::{Attribute, Binding, DrawData, Sample, Slot, Stages, VertexFormat};
+use taktvale_gpu::{
+    Attribute, Binding, Dimension, DrawData, Format, Sample, ShaderFeatures, Slot, Stages,
+    VertexFormat,
+};
 use taktvale_kit::{
     SHADERS, layout,
     mips::{DATA, GROUP_SIZE, SMOOTH, SOURCE, Step, TEXELS},
@@ -19,6 +22,7 @@ fn a_shader_that_disagrees_with_the_program_is_refused() {
         file: &folder.join("mips.hlsl"),
         entry: "compute",
         stage: Stages::COMPUTE,
+        needs: ShaderFeatures::NONE,
         defines: &[],
         folders: &[folder],
     };
@@ -107,6 +111,7 @@ fn what_only_spirv_can_get_wrong_is_refused() {
             file: &folder.join("tests.hlsl"),
             entry,
             stage,
+            needs: ShaderFeatures::NONE,
             defines: &[],
             folders: &[],
         };
@@ -152,9 +157,6 @@ fn what_only_spirv_can_get_wrong_is_refused() {
     assert_eq!(wrong(&vertex, Stages::VERTEX, 2, 1, 0).len(), 2);
     assert_eq!(wrong(&fragment, Stages::FRAGMENT, 2, 0, 1), [""; 0]);
     assert_eq!(wrong(&fragment, Stages::FRAGMENT, 1, 0, 1).len(), 1);
-
-    let waves = made("waves", Stages::COMPUTE);
-    assert!(!waves.requires.is_empty(), "{waves:?}");
 }
 
 #[test]
@@ -170,4 +172,100 @@ fn every_allowed_capability_is_promised_by_the_profile() {
             assert!(profile.contains(&promise), "{capability}: {feature}")
         }
     }
+}
+
+#[test]
+fn what_a_shader_needs_is_what_it_declares() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let compiler = compiler();
+    let (waves, short, long) = (
+        ShaderFeatures::SUBGROUPS,
+        ShaderFeatures::SHORT,
+        ShaderFeatures::LONG,
+    );
+    for form in [Form::Dxil, Form::Spirv] {
+        let made = |entry, needs| {
+            let source = Source {
+                file: &folder.join("tests.hlsl"),
+                entry,
+                stage: Stages::COMPUTE,
+                needs,
+                defines: &[],
+                folders: &[],
+            };
+            compiler.compile(&source, form).map(|c| c.interface)
+        };
+        for (entry, needs) in [("waves", waves), ("shorts", short), ("longs", long)] {
+            let good = made(entry, needs).unwrap();
+            assert_eq!(good.requires, [""; 0], "{entry}");
+            let more = made(entry, needs | waves | long).unwrap_err();
+            assert!(more.contains("and does not need it"), "{more}");
+            if needs != short {
+                let less = made(entry, ShaderFeatures::NONE).unwrap_err();
+                assert!(less.contains("and does not declare it"), "{less}")
+            }
+        }
+    }
+}
+
+#[test]
+fn a_texture_that_a_shader_writes_is_compared() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let kit = Path::new(SHADERS);
+    let compiler = compiler();
+    for form in [Form::Dxil, Form::Spirv] {
+        let made = |entry| {
+            let source = Source {
+                file: &folder.join("tests.hlsl"),
+                entry,
+                stage: Stages::COMPUTE,
+                needs: ShaderFeatures::NONE,
+                defines: &[],
+                folders: &[kit],
+            };
+            compiler.compile(&source, form).map(|c| c.interface)
+        };
+        let wrong = |shader: &Interface, dimension, format, read| {
+            let binding = Binding::TextureWrite {
+                dimension,
+                format,
+                read,
+            };
+            let slots = [Wanted {
+                name: "colors",
+                group: 0,
+                slot: Slot::new(0, Stages::COMPUTE, binding),
+                layout: None,
+            }];
+            shader.compare(&Expected {
+                stage: Stages::COMPUTE,
+                slots: &slots,
+                data: None,
+                attributes: &[],
+                targets: 0,
+                group_size: None,
+            })
+        };
+        let (flat, plain) = (Dimension::D2, Format::Rgba8Unorm);
+        let write = made("write").unwrap();
+        assert_eq!(wrong(&write, flat, plain, false), [""; 0]);
+        assert_eq!(wrong(&write, flat, plain, true), [""; 0]);
+        assert_eq!(wrong(&write, Dimension::D3, plain, false).len(), 1);
+        assert_eq!(wrong(&write, flat, Format::Rgba8Uint, false).len(), 1);
+        let other = wrong(&write, flat, Format::Rgba16Float, false);
+        assert_eq!(other.len(), usize::from(form == Form::Spirv));
+        let both = made("both").unwrap();
+        assert_eq!(wrong(&both, flat, plain, false).len(), 1);
+        assert_eq!(wrong(&both, flat, plain, true), [""; 0])
+    }
+    let source = Source {
+        file: &folder.join("tests.hlsl"),
+        entry: "count",
+        stage: Stages::COMPUTE,
+        needs: ShaderFeatures::NONE,
+        defines: &[],
+        folders: &[kit],
+    };
+    let why = compiler.compile(&source, Form::Spirv).err().unwrap();
+    assert!(why.contains("an atomic operation on a texture"), "{why}")
 }

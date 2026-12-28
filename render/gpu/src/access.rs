@@ -27,6 +27,9 @@ flags!(Access: u32 {
     DEPTH_WRITE = 1 << 15,
     COPY_TARGET = 1 << 16,
     STORAGE_WRITE = 1 << 17,
+    /// For calls outside of the contract, see `Native`. They find a resource in
+    /// the general state of its API and leave it there.
+    EXTERNAL = 1 << 18,
 });
 
 impl Access {
@@ -34,7 +37,8 @@ impl Access {
         .with(Self::RESOLVE)
         .with(Self::DEPTH_WRITE)
         .with(Self::COPY_TARGET)
-        .with(Self::STORAGE_WRITE);
+        .with(Self::STORAGE_WRITE)
+        .with(Self::EXTERNAL);
 
     const fn of(stages: Stages, all: [Self; 3]) -> Self {
         let mut access = Self::NONE;
@@ -97,6 +101,7 @@ mod tests {
         assert!(Access::COLOR.is_valid(true));
         assert!(!(Access::COLOR | Access::SAMPLED_FRAGMENT).is_valid(true));
         assert!(!(Access::STORAGE_WRITE | Access::VERTEX).is_valid(false));
+        assert!(!(Access::EXTERNAL | Access::SAMPLED_COMPUTE).is_valid(true));
         let tested = Access::DEPTH_READ | Access::PIXEL_INPUT;
         assert!((tested | Access::SAMPLED_FRAGMENT).is_valid(true));
         assert!(!(tested | Access::SAMPLED_COMPUTE).is_valid(true));

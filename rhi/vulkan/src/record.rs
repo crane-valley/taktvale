@@ -4,7 +4,7 @@ use crate::{
     format::clear_value,
     gpu::{CommandPool, Gpu, lock},
     loader::{at, begin, commands, extent, image_copy, slice},
-    memory::Room,
+    memory::{Page, Room},
     pass::Ops,
     pipeline::{Root, inline_stages},
     support::STREAMS,
@@ -57,6 +57,7 @@ struct Notes {
 
 pub struct Commands<'r> {
     lent: Lent<'r>,
+    page: Option<Page>,
     notes: Notes,
 }
 pub struct Finished {
@@ -86,6 +87,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
     fn commands(&self) -> Result<Commands<'_>> {
         Ok(Commands {
             lent: lend(self.d, self.turn)?,
+            page: None,
             notes: Notes::default(),
         })
     }
@@ -205,6 +207,23 @@ const FLAT: Part = Part {
 };
 
 impl<'r> Commands<'r> {
+    /// Calls of Vulkan between two passes. They leave the command buffer open and
+    /// outside of a render pass, and every resource in the access that the last
+    /// barrier gave it, see `layout`.
+    pub fn native(
+        &mut self,
+        _: &str,
+        timer: Option<u16>,
+        calls: impl FnOnce(&Vulkan, vk::CommandBuffer) -> Result<()>,
+    ) {
+        if self.notes.fault.is_some() {
+            return;
+        }
+        let started = self.start(timer);
+        let done = calls(self.d(), self.list());
+        self.keep(done);
+        self.stop(started)
+    }
     fn d(&self) -> &'r Vulkan {
         self.lent.d
     }
@@ -343,6 +362,8 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             needs: 0,
             root: None,
             area: Rect::of([0; 2]),
+            view: Rect::of([0; 2]),
+            cut: Rect::of([0; 2]),
         };
         let begun = r.begin(desc).map_err(|e| e.at(desc.name));
         r.c.keep(begun);
@@ -555,7 +576,7 @@ impl Commands<'_> {
         Ok(())
     }
     fn data(
-        &self,
+        &mut self,
         point: vk::PipelineBindPoint,
         root: Option<Signature>,
         bytes: &[u8],
@@ -567,8 +588,17 @@ impl Commands<'_> {
         }
         let (list, layout) = (self.list(), root.layout.raw);
         if let DrawData::Range { .. } = root.data {
-            let arena = &mut *lock(&d.turns[self.lent.turn].arena);
-            let (set, at) = arena.range(&d.gpu, d.range.raw, bytes)?;
+            let align = d.gpu.known.support.limits.constant_align.max(16) as u64;
+            let known = self.page.as_mut().and_then(|p| p.put(bytes, align));
+            let (set, at) = match known {
+                Some(place) => place,
+                None => {
+                    let arena = &mut *lock(&d.turns[self.lent.turn].arena);
+                    let (layout, old) = (d.range.raw, self.page.take());
+                    let page = arena.page(&d.gpu, layout, old, bytes.len() as u64, align)?;
+                    self.page.insert(page).put(bytes, align).unwrap()
+                }
+            };
             // SAFETY: The bytes stay untouched until the submission is done.
             unsafe {
                 self.calls().cmd_bind_descriptor_sets(
@@ -600,6 +630,8 @@ pub struct Raster<'r> {
     needs: u32,
     root: Option<Signature>,
     area: Rect,
+    view: Rect,
+    cut: Rect,
 }
 
 fn load<C>(l: Load<C>) -> vk::AttachmentLoadOp {
@@ -629,6 +661,19 @@ fn rect(r: Rect) -> vk::Rect2D {
 }
 
 impl Raster<'_> {
+    /// Draws of Vulkan inside of the pass, see `Vulkan::render_pass`. They leave
+    /// the pass open. Afterwards the next draw needs a pipeline, groups, data
+    /// and streams.
+    pub fn native(&mut self, calls: impl FnOnce(&Vulkan, vk::CommandBuffer) -> Result<()>) {
+        if !self.open || self.c.notes.fault.is_some() {
+            return;
+        }
+        let done = calls(self.c.d(), self.c.list());
+        self.c.keep(done);
+        (self.root, self.streams, self.needs) = (None, 0, 0);
+        self.viewport_of(self.view);
+        self.cut(self.cut)
+    }
     fn begin(&mut self, desc: &PassDesc) -> Result<()> {
         let d = self.c.d();
         let target = d.targets.get(desc.target)?;
@@ -690,6 +735,7 @@ impl Raster<'_> {
         // SAFETY: The attachments outlive the submission.
         unsafe { calls.cmd_begin_render_pass(list, &info, vk::SubpassContents::INLINE) }
         self.open = true;
+        (self.view, self.cut) = (whole, self.area);
         self.viewport_of(whole);
         self.cut(self.area);
         Ok(())
@@ -712,7 +758,11 @@ impl Raster<'_> {
         unsafe { self.c.calls().cmd_set_scissor(self.c.list(), 0, &[rect(r)]) }
     }
     fn ready(&mut self) -> bool {
-        if !self.open || self.c.notes.fault.is_some() || self.root.is_none() {
+        if !self.open || self.c.notes.fault.is_some() {
+            return false;
+        }
+        if self.root.is_none() {
+            self.c.keep(Err(no_pipeline()));
             return false;
         }
         let all = self.needs & !self.streams == 0;
@@ -801,17 +851,19 @@ impl<'r> taktvale_gpu::Raster for Raster<'r> {
         self.c.keep(done)
     }
     fn viewport(&mut self, area: Rect) {
+        self.view = area;
         self.viewport_of(area)
     }
     fn scissor(&mut self, r: Rect) {
         let a = self.area;
         let (x, y) = (r.x.max(a.x), r.y.max(a.y));
-        self.cut(Rect {
+        self.cut = Rect {
             x,
             y,
             w: (r.x + r.w).min(a.x + a.w).saturating_sub(x),
             h: (r.y + r.h).min(a.y + a.h).saturating_sub(y),
-        })
+        };
+        self.cut(self.cut)
     }
     fn draw(&mut self, v: Range<u32>, i: Range<u32>) {
         if self.ready() {

@@ -87,7 +87,9 @@ pub fn root(
                     continue;
                 }
                 Binding::Constant { .. } => D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
-                Binding::StorageWrite { .. } => D3D12_DESCRIPTOR_RANGE_TYPE_UAV,
+                Binding::StorageWrite { .. } | Binding::TextureWrite { .. } => {
+                    D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                }
                 _ => D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
             };
             seen |= slot.stages;

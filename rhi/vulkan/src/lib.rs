@@ -1,5 +1,6 @@
 mod barrier;
 mod device;
+mod feature;
 mod format;
 mod gpu;
 mod instance;
@@ -7,14 +8,18 @@ mod loader;
 mod memory;
 mod native;
 mod open;
+mod outside;
 mod pass;
 mod pipeline;
 mod record;
 mod screen;
 mod support;
 
+pub use barrier::layout;
 pub use device::{VideoMemory, Vulkan};
+pub use feature::Feature;
 pub use instance::{Checks, Instance};
 pub use loader::{Batch, Loader};
 pub use open::{Config, Pick};
+pub use outside::{NativeBuffer, NativeImage};
 pub use record::{Commands, Compute, Copies, Finished, Raster, Recording};

@@ -1,10 +1,14 @@
 mod attachments;
 mod copies;
 mod draws;
+mod features;
 mod order;
+mod outside;
 mod shaders;
 mod window;
+mod written;
 
+pub use outside::{Draws, Foreign, Things, run_outside};
 pub use shaders::Shaders;
 pub use window::{Act, Stage};
 
@@ -32,6 +36,7 @@ pub struct Bench<'a, D: Device> {
 struct Bed<'b, D: Device> {
     d: D,
     bench: &'b Bench<'b, D>,
+    cannot: Option<String>,
 }
 
 type Case<D> = (&'static str, fn(&mut Bed<D>));
@@ -41,6 +46,8 @@ pub fn run<D: Device>(bench: &Bench<D>) -> Vec<String> {
         draws::cases(),
         attachments::cases(),
         copies::cases(),
+        written::cases(),
+        features::cases(),
         order::cases(),
     ];
     play_all(bench, all.concat())
@@ -51,28 +58,38 @@ pub fn run_in_window<D: Device>(bench: &Bench<D>) -> Vec<String> {
 }
 
 fn play_all<D: Device>(bench: &Bench<D>, all: Vec<Case<D>>) -> Vec<String> {
+    let faults = all
+        .into_iter()
+        .map(|(name, case)| play_one(bench, name, case));
+    faults.flatten().collect()
+}
+
+fn play_one<D: Device>(
+    bench: &Bench<D>,
+    name: &str,
+    case: impl FnOnce(&mut Bed<D>),
+) -> Option<String> {
     let only = std::env::var("CASE").ok();
-    let mut failed = vec![];
-    for (name, case) in all {
-        if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) {
-            continue;
-        }
-        let mut bed = Bed {
-            d: (bench.open)().unwrap(),
-            bench,
-        };
-        let played = catch_unwind(AssertUnwindSafe(|| {
-            case(&mut bed);
-            bed.d.wait_idle().unwrap()
-        }));
-        let mut why: Vec<String> = played.err().map(said).into_iter().collect();
-        why.extend((bench.quiet)(&bed.d).err().map(|e| e.to_string()));
-        println!("{name}: {}", if why.is_empty() { "ok" } else { "FAILED" });
-        if !why.is_empty() {
-            failed.push(format!("{name}: {}", why.join("\n")))
-        }
+    if only.is_some_and(|o| !name.contains(o.as_str())) {
+        return None;
     }
-    failed
+    let mut bed = Bed {
+        d: (bench.open)().unwrap(),
+        bench,
+        cannot: None,
+    };
+    let played = catch_unwind(AssertUnwindSafe(|| {
+        case(&mut bed);
+        bed.d.wait_idle().unwrap()
+    }));
+    let mut why: Vec<String> = played.err().map(said).into_iter().collect();
+    why.extend((bench.quiet)(&bed.d).err().map(|e| e.to_string()));
+    match &bed.cannot {
+        _ if !why.is_empty() => println!("{name}: FAILED"),
+        Some(cannot) => println!("{name}: the device cannot, {cannot}"),
+        None => println!("{name}: ok"),
+    }
+    (!why.is_empty()).then(|| format!("{name}: {}", why.join("\n")))
 }
 
 fn said(panic: Box<dyn Any + Send>) -> String {
@@ -273,10 +290,12 @@ impl<D: Device> Bed<'_, D> {
             vertex: Shader {
                 name: look.vertex,
                 code: &v,
+                needs: ShaderFeatures::NONE,
             },
             fragment: Some(Shader {
                 name: look.fragment,
                 code: &f,
+                needs: ShaderFeatures::NONE,
             }),
             streams: look.streams,
             topology: Topology::Triangles,

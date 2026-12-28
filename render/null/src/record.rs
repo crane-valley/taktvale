@@ -17,6 +17,11 @@ pub(crate) enum Op {
         timer: Option<u16>,
     },
     Raster(RasterPass),
+    Native {
+        name: String,
+        timer: Option<u16>,
+    },
+    NativeDraws,
     WriteBuffer {
         buffer: Buffer,
         offset: u64,
@@ -107,6 +112,12 @@ pub struct NullCommands<'r> {
     ops: Vec<Op>,
 }
 impl NullCommands<'_> {
+    /// Stands for calls outside of the contract. Whatever is in
+    /// `Access::EXTERNAL` counts as written by them.
+    pub fn native(&mut self, name: &str, timer: Option<u16>) {
+        let name = name.to_owned();
+        self.ops.push(Op::Native { name, timer })
+    }
     fn kept(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         self.recording.device.keep_bytes.then(|| bytes.to_vec())
     }
@@ -114,6 +125,13 @@ impl NullCommands<'_> {
 pub struct NullCopies<'r>(NullCommands<'r>);
 pub struct NullRaster<'r>(NullCommands<'r>);
 pub struct NullCompute<'r>(NullCommands<'r>);
+
+impl NullRaster<'_> {
+    /// Stands for draws outside of the contract. What was bound is gone.
+    pub fn native(&mut self) {
+        self.0.ops.push(Op::NativeDraws)
+    }
+}
 
 pub struct NullFinished {
     serial: u64,

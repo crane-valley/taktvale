@@ -231,6 +231,9 @@ pub fn resource_desc(desc: &TextureDesc) -> Result<D3D12_RESOURCE_DESC> {
             flags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE
         }
     }
+    if desc.uses.contains(TextureUse::STORAGE_WRITE) {
+        flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
+    }
     let (dimension, depth) = match desc.shape {
         Shape::Volume { depth } => (D3D12_RESOURCE_DIMENSION_TEXTURE3D, depth),
         _ => (D3D12_RESOURCE_DIMENSION_TEXTURE2D, desc.layers),

@@ -405,6 +405,7 @@ impl Image {
             (TextureUse::DEPTH, Flag::DEPTH_STENCIL_ATTACHMENT),
             (TextureUse::COPY_SOURCE, Flag::TRANSFER_SRC),
             (TextureUse::COPY_TARGET, Flag::TRANSFER_DST),
+            (TextureUse::STORAGE_WRITE, Flag::STORAGE),
         ];
         let mut usage = more;
         for (ours, theirs) in table {
@@ -554,23 +555,49 @@ impl Arena {
         write(room, from);
         Ok((room.raw, from))
     }
-    pub fn range(
+    /// A page with a set for `size` bytes, `old` itself where that has room.
+    pub fn page(
         &mut self,
         gpu: &Arc<Gpu>,
         layout: vk::DescriptorSetLayout,
-        bytes: &[u8],
-    ) -> Result<(vk::DescriptorSet, u32)> {
-        let limits = &gpu.known.support.limits;
-        let size = (bytes.len() as u64).next_multiple_of(RANGE);
-        let align = (limits.constant_align as u64).max(16);
-        let (at, from) = self.chunk(gpu, size, align)?;
-        let c = &mut self.chunks[at];
-        c.room.write(from, bytes);
+        old: Option<Page>,
+        size: u64,
+        align: u64,
+    ) -> Result<Page> {
+        let size = size.next_multiple_of(RANGE);
+        let fits = |p: &Page| p.used.next_multiple_of(align) + size <= p.end;
+        let mut page = match old.filter(fits) {
+            Some(page) => page,
+            None => {
+                let whole = size.max(Page::SIZE);
+                let (chunk, from) = self.chunk(gpu, whole, align)?;
+                Page {
+                    at: self.chunks[chunk].room.place.mapped.expect("mapped memory"),
+                    chunk,
+                    used: from,
+                    end: from + whole,
+                    sets: vec![],
+                }
+            }
+        };
+        let set = self.set(gpu, layout, page.chunk, size)?;
+        page.sets.push((size, set));
+        Ok(page)
+    }
+    fn set(
+        &mut self,
+        gpu: &Arc<Gpu>,
+        layout: vk::DescriptorSetLayout,
+        chunk: usize,
+        size: u64,
+    ) -> Result<vk::DescriptorSet> {
+        let c = &mut self.chunks[chunk];
         if let Some(set) = c.sets.get(&size) {
-            return Ok((*set, from as u32));
+            return Ok(*set);
         }
         let kind = vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC;
-        let most = limits.constant_range.div_ceil(RANGE as u32);
+        let most = gpu.known.support.limits.constant_range;
+        let most = most.div_ceil(RANGE as u32);
         // SAFETY: The structures outlive the calls. The set is new, so nothing
         // uses it yet, and it lives as long as the chunk that it points to.
         let set = unsafe {
@@ -609,7 +636,34 @@ impl Arena {
             set
         };
         c.sets.insert(size, set);
-        Ok((set, from as u32))
+        Ok(set)
+    }
+}
+
+/// A part of an arena that one list fills on its own, without a lock.
+pub struct Page {
+    at: Pointer,
+    chunk: usize,
+    used: u64,
+    end: u64,
+    sets: Vec<(u64, vk::DescriptorSet)>,
+}
+impl Page {
+    const SIZE: u64 = 64 << 10;
+
+    pub fn put(&mut self, bytes: &[u8], align: u64) -> Option<(vk::DescriptorSet, u32)> {
+        let size = (bytes.len() as u64).next_multiple_of(RANGE);
+        let set = self.sets.iter().find(|s| s.0 == size)?.1;
+        let start = self.used.next_multiple_of(align);
+        (start + size <= self.end).then(|| {
+            self.used = start + size;
+            // SAFETY: The page is a part of a mapping, and this list alone has it.
+            unsafe {
+                let to = self.at.0.add(start as usize);
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len())
+            }
+            (set, start as u32)
+        })
     }
 }
 

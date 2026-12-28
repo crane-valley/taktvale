@@ -1,6 +1,6 @@
 #![cfg(windows)]
 use std::{env, time::Duration};
-use taktvale_conformance::{Act, Bench, Shaders, Stage, run, run_in_window};
+use taktvale_conformance::{Act, Bench, Shaders, Stage, run, run_in_window, run_outside};
 use taktvale_d3d12::{
     Options, Validation,
     gpu::{Barriers, Config, Direct3d12},
@@ -9,6 +9,8 @@ use taktvale_gpu::{Commands, Device, Error, Pace, Recording, SurfaceDesc};
 use taktvale_shaders::Form;
 use taktvale_shell::{Event, Shell};
 use taktvale_windows::window::{self, Window};
+
+mod outside;
 
 fn bench<'a>(barriers: Barriers) -> Bench<'a, Direct3d12> {
     let open = move || {
@@ -72,7 +74,10 @@ fn both(play: impl Fn(Barriers) -> Vec<String>) {
 #[test]
 #[ignore = "needs a Direct3D 12 device, its debug layer and TAKTVALE_SHADERS_DXC"]
 fn the_driver_does_what_the_contract_says() {
-    both(|barriers| run(&bench(barriers)))
+    both(|barriers| {
+        let bench = bench(barriers);
+        [run(&bench), run_outside::<_, outside::Own>(&bench)].concat()
+    })
 }
 
 #[test]

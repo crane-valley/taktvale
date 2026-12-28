@@ -12,12 +12,16 @@ const WRITES: A = A::from_raw(
     A::COLOR_ATTACHMENT_WRITE.as_raw()
         | A::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
         | A::TRANSFER_WRITE.as_raw()
-        | A::SHADER_WRITE.as_raw(),
+        | A::SHADER_WRITE.as_raw()
+        | A::MEMORY_WRITE.as_raw(),
 );
 
 /// An attachment that is only read is written all the same: Vulkan 1.1 has no
 /// store operation that leaves it alone.
 pub fn scope(access: Access, depth: bool) -> (S, A) {
+    if access == Access::EXTERNAL {
+        return (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE);
+    }
     let shader = A::SHADER_READ;
     let attached = if depth {
         (TESTS, DEPTH)
@@ -66,8 +70,9 @@ pub fn scope(access: Access, depth: bool) -> (S, A) {
     out
 }
 
-/// Every read of a depth texture has the same layout, so that a pass can test
-/// against it, sample it and read it as an input at once.
+/// Where barriers have brought an image. Every read of a depth texture has the
+/// same layout, so that a pass can test against it, sample it and read it as an
+/// input at once.
 pub fn layout(access: Access, depth: bool) -> vk::ImageLayout {
     use vk::ImageLayout as L;
     match access {
@@ -76,6 +81,7 @@ pub fn layout(access: Access, depth: bool) -> vk::ImageLayout {
         Access::DEPTH_WRITE => L::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         Access::COPY_SOURCE => L::TRANSFER_SRC_OPTIMAL,
         Access::COPY_TARGET => L::TRANSFER_DST_OPTIMAL,
+        Access::STORAGE_WRITE | Access::EXTERNAL => L::GENERAL,
         _ if depth => L::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
         _ => L::SHADER_READ_ONLY_OPTIMAL,
     }

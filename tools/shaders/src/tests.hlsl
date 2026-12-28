@@ -56,3 +56,26 @@ RWStructuredBuffer<uint> sums : register(u0, space0);
 void waves(uint3 at : SV_DispatchThreadID) {
     sums[at.x] = WaveActiveSum(at.x);
 }
+
+#include "../../../render/kit/hlsl/taktvale/written.hlsli"
+
+RWStructuredBuffer<uint> kept : register(u1, space0);
+TEXTURE_WRITE(Texture2D, float4, colors, "rgba8", u0, space0);
+TEXTURE_WRITE(Texture2D, uint, counts, "r32ui", u2, space0);
+[numthreads(8, 8, 1)]
+void write(uint3 id : SV_DispatchThreadID) { colors[id.xy] = 1; }
+[numthreads(8, 8, 1)]
+void both(uint3 id : SV_DispatchThreadID) { colors[id.xy] = colors[id.xy].gbra; }
+[numthreads(8, 8, 1)]
+void count(uint3 id : SV_DispatchThreadID) { InterlockedAdd(counts[id.xy], 1); }
+[numthreads(8, 1, 1)]
+void longs(uint3 id : SV_DispatchThreadID) {
+    uint64_t wide = uint64_t(kept[id.x]) * 0x100000001ull;
+    kept[id.x] = uint(wide >> 32) ^ uint(wide);
+}
+#ifdef __HLSL_ENABLE_16_BIT
+[numthreads(8, 1, 1)]
+void shorts(uint3 id : SV_DispatchThreadID) {
+    kept[id.x] = uint(float16_t(kept[id.x]) * float16_t(3));
+}
+#endif

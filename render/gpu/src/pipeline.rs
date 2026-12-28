@@ -3,10 +3,35 @@ use crate::{
     Stages, Support, resource, within,
 };
 
+flags!(ShaderFeatures: u8 {
+    /// Votes, ballots and arithmetic across the threads that run together. Only
+    /// the compute stage has them.
+    SUBGROUPS = 1,
+    /// 16 bit floats and integers, in arithmetic and in storage buffers.
+    SHORT = 1 << 1,
+    /// 64 bit integers.
+    LONG = 1 << 2,
+});
+
 #[derive(Clone, Copy, Debug)]
 pub struct Shader<'a> {
     pub name: &'a str,
     pub code: &'a [u8],
+    pub needs: ShaderFeatures,
+}
+
+impl Shader<'_> {
+    fn check(&self, stage: Stages, support: &Support) -> Result<()> {
+        if self.needs.contains(ShaderFeatures::SUBGROUPS) && stage != Stages::COMPUTE {
+            let why = "only the compute stage has subgroups";
+            return Err(Error::invalid(why).at(self.name));
+        }
+        let missing = self.needs.without(support.caps.shaders);
+        if !missing.is_empty() {
+            return Err(Error::unsupported(format!("{missing:?}")).at(self.name));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -127,12 +152,22 @@ pub struct PipelineDesc<'a> {
 }
 
 impl PipelineDesc<'_> {
+    pub fn check_shaders(&self, support: &Support) -> Result<()> {
+        let place = |e: Error| e.at(self.name);
+        self.vertex.check(Stages::VERTEX, support).map_err(place)?;
+        let fragment = self.fragment.iter();
+        for f in fragment {
+            f.check(Stages::FRAGMENT, support).map_err(place)?
+        }
+        Ok(())
+    }
     pub fn check<'s>(
         &self,
         slots: impl Iterator<Item = &'s Slot> + Clone,
         data: DrawData,
         support: &Support,
     ) -> Result<()> {
+        self.check_shaders(support)?;
         let l = &support.limits;
         let place = |e: Error| e.at(self.name);
         let o = self.outputs;
@@ -251,12 +286,17 @@ pub struct ComputePipelineDesc<'a> {
 }
 
 impl ComputePipelineDesc<'_> {
+    pub fn check_shaders(&self, support: &Support) -> Result<()> {
+        let shader = self.shader.check(Stages::COMPUTE, support);
+        shader.map_err(|e| e.at(self.name))
+    }
     pub fn check<'s>(
         &self,
         slots: impl Iterator<Item = &'s Slot> + Clone,
         data: DrawData,
         support: &Support,
     ) -> Result<()> {
+        self.check_shaders(support)?;
         let l = &support.limits;
         let place = |e: Error| e.at(self.name);
         for (side, max) in self.group_size.into_iter().zip(l.compute_group_size) {

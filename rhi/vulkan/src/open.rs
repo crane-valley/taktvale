@@ -1,4 +1,5 @@
 use crate::{
+    feature::{Chain, Feature},
     gpu::{Gpu, Parts, Queue, fault},
     instance::{Instance, Shared},
     native,
@@ -22,6 +23,9 @@ pub enum Pick {
 pub struct Config {
     pub pick: Pick,
     pub within: Option<Support>,
+    /// For calls outside of the contract. A device without them does not fit.
+    pub extensions: Vec<&'static CStr>,
+    pub features: Vec<Feature>,
 }
 
 struct Candidate {
@@ -83,7 +87,7 @@ fn choose(on: &Shared, config: &Config) -> Result<Candidate> {
             continue;
         };
         let queue = &queues[families.0 as usize];
-        match known(instance, device, queue, config.within.as_ref()) {
+        match known(instance, device, queue, config) {
             Ok(known) => fit.push(Candidate {
                 device,
                 known,
@@ -172,18 +176,20 @@ fn device(instance: &ash::Instance, chosen: &Candidate) -> Result<(ash::Device, 
         extra.chains.then_some(khr::swapchain::NAME),
         chosen.known.store_none,
     ];
-    let extensions: Vec<_> = extensions.iter().flatten().map(|e| e.as_ptr()).collect();
-    let mut draws =
-        vk::PhysicalDeviceShaderDrawParametersFeatures::default().shader_draw_parameters(true);
-    let mut pointers = vk::PhysicalDeviceVariablePointersFeatures::default()
-        .variable_pointers(true)
-        .variable_pointers_storage_buffer(true);
-    let info = vk::DeviceCreateInfo::default()
+    let extensions = extensions.into_iter().flatten();
+    let mut names: Vec<&CStr> = extensions.chain(chosen.known.extensions.clone()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let extensions: Vec<_> = names.iter().map(|e| e.as_ptr()).collect();
+    let mut chain = Chain::of(&chosen.known.enabled);
+    for f in &chosen.known.enabled {
+        chain.switch_on(f)
+    }
+    let mut info = vk::DeviceCreateInfo::default()
         .queue_create_infos(&queues)
         .enabled_extension_names(&extensions)
-        .enabled_features(&chosen.known.features)
-        .push_next(&mut draws)
-        .push_next(&mut pointers);
+        .enabled_features(&chosen.known.features);
+    info.p_next = chain.link();
     // SAFETY: Every structure outlives the call.
     let device = unsafe { instance.create_device(chosen.device, &info, None) }
         .map_err(|e| fault("device", e))?;

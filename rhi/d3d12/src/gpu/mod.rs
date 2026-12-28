@@ -3,13 +3,16 @@ mod device;
 mod format;
 mod loader;
 mod memory;
+mod native;
 mod pipeline;
 mod record;
 mod screen;
 mod support;
 
+pub use barrier::{layout, states};
 pub use device::{Barriers, Config, Direct3d12, VideoMemory};
 pub use loader::{Batch, Loader};
+pub use native::{NativeBuffer, NativeTexture};
 pub use record::{Commands, Compute, Copies, Finished, Raster, Recording};
 
 use taktvale_gpu::Error;

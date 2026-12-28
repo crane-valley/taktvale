@@ -1,6 +1,7 @@
 #include "taktvale/draw.hlsli"
 #include "taktvale/pixel.hlsli"
 #include "taktvale/turn.hlsli"
+#include "taktvale/written.hlsli"
 
 struct Tinted {
     float4 position : SV_Position;
@@ -111,6 +112,31 @@ RWStructuredBuffer<uint> filled : register(u0, space1);
 void fill_compute(uint3 id : SV_DispatchThreadID) {
     filled[id.x] = count.start + id.x * count.step + more.start + given[id.x % 4];
 }
+
+Texture2D<float4> finer : register(t0, space0);
+TEXTURE_WRITE(Texture2D, float4, colors, "rgba8", u1, space0);
+TEXTURE_WRITE(Texture2DArray, float4, sheets, "rgba8", u1, space0);
+TEXTURE_WRITE(Texture2DArray, float4, halves, "rgba16f", u1, space0);
+TEXTURE_WRITE(Texture2D, uint, words, "r32ui", u1, space0);
+TEXTURE_WRITE(Texture3D, float4, bricks, "rgba8", u1, space0);
+[numthreads(8, 8, 1)]
+void colors_compute(uint3 id : SV_DispatchThreadID) {
+    colors[id.xy] = float4(id.xy, id.x ^ id.y, 255) / 255;
+}
+[numthreads(8, 8, 1)]
+void layers_compute(uint3 id : SV_DispatchThreadID) { sheets[id] = float4(id, 255) / 255; }
+[numthreads(8, 8, 1)]
+void halves_compute(uint3 id : SV_DispatchThreadID) { halves[id] = float4(id.xy, id.z + .5, -1); }
+[numthreads(8, 8, 1)]
+void words_compute(uint3 id : SV_DispatchThreadID) { words[id.xy] = id.x + id.y * 1000 + 7; }
+[numthreads(8, 8, 1)]
+void bricks_compute(uint3 id : SV_DispatchThreadID) { bricks[id] = float4(id, 255) / 255; }
+[numthreads(8, 8, 1)]
+void coarser_compute(uint3 id : SV_DispatchThreadID) {
+    colors[id.xy] = finer.Load(int3(id.xy * 2, 0)).gbra;
+}
+[numthreads(8, 8, 1)]
+void sum_compute(uint3 id : SV_DispatchThreadID) { words[id.xy] = words[id.xy] * 3 + id.x; }
 #endif
 
 StructuredBuffer<float4> tints : register(t0, space2);
@@ -135,3 +161,47 @@ float4 views_fragment(float4 p : SV_Position) : SV_Target {
     if (column == 6) return layers.SampleLevel(nearest, float3(.25, .25, 1), 1);
     return volume.SampleLevel(nearest, float3(.25, .25, .75), 0);
 }
+
+struct Together {
+    uint first, sum, least, most, odd, before, all, alone;
+};
+RWStructuredBuffer<Together> together : register(u0, space1);
+[numthreads(64, 1, 1)]
+void subgroups_compute(uint3 id : SV_DispatchThreadID) {
+    Together t;
+    t.first = WaveReadLaneFirst(id.x);
+    t.sum = WaveActiveSum(id.x);
+    t.least = WaveActiveMin(id.x);
+    t.most = WaveActiveMax(id.x);
+    t.odd = countbits(WaveActiveBallot(id.x % 2 == 1).x) + countbits(WaveActiveBallot(id.x % 2 == 1).y) +
+            countbits(WaveActiveBallot(id.x % 2 == 1).z) + countbits(WaveActiveBallot(id.x % 2 == 1).w);
+    t.before = WavePrefixCountBits(true);
+    t.all = WaveActiveAllTrue(id.x < 128);
+    t.alone = WaveActiveAllEqual(id.x);
+    together[id.x] = t;
+}
+
+struct Wide {
+    uint64_t value;
+};
+RWStructuredBuffer<Wide> wide : register(u0, space1);
+[numthreads(64, 1, 1)]
+void long_compute(uint3 id : SV_DispatchThreadID) {
+    uint64_t v = wide[id.x].value;
+    wide[id.x].value = (v * 0x100000001B3ull + id.x) ^ (v >> 29);
+}
+
+#ifdef __HLSL_ENABLE_16_BIT
+struct Narrow {
+    uint16_t number;
+    float16_t value;
+};
+RWStructuredBuffer<Narrow> narrow : register(u0, space1);
+[numthreads(64, 1, 1)]
+void short_compute(uint3 id : SV_DispatchThreadID) {
+    Narrow n = narrow[id.x];
+    n.number = n.number * uint16_t(3) + uint16_t(id.x);
+    n.value = n.value * float16_t(2) + float16_t(1);
+    narrow[id.x] = n;
+}
+#endif

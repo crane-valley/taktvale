@@ -145,6 +145,7 @@ fn compared<D: Device>(b: &mut Bed<D>) {
             vertex: Shader {
                 name: "ramp_vertex",
                 code: &code,
+                needs: ShaderFeatures::NONE,
             },
             fragment: None,
             streams: &[],

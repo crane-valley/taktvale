@@ -1,6 +1,6 @@
 use crate::check::{Form, Found, Input, Interface, Passed, What};
 use std::collections::HashMap;
-use taktvale_gpu::{Class, Dimension, GROUPS, REGISTERS, Sample, Stages};
+use taktvale_gpu::{Class, Dimension, Format, GROUPS, REGISTERS, Sample, ShaderFeatures, Stages};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -26,11 +26,69 @@ pub(crate) const CAPABILITIES: [(u32, Option<&str>); 15] = [
     (4441, Some("variablePointersStorageBuffer")),
     (4442, Some("variablePointers")),
 ];
-const EXTENSIONS: [&str; 3] = [
+const DECLARED: [(u32, ShaderFeatures); 8] = [
+    (9, ShaderFeatures::SHORT),
+    (22, ShaderFeatures::SHORT),
+    (4433, ShaderFeatures::SHORT),
+    (11, ShaderFeatures::LONG),
+    (61, ShaderFeatures::SUBGROUPS),
+    (62, ShaderFeatures::SUBGROUPS),
+    (63, ShaderFeatures::SUBGROUPS),
+    (64, ShaderFeatures::SUBGROUPS),
+];
+const EXTENSIONS: [&str; 4] = [
+    "SPV_KHR_16bit_storage",
     "SPV_KHR_storage_buffer_storage_class",
     "SPV_KHR_shader_draw_parameters",
     "SPV_KHR_variable_pointers",
 ];
+
+/// By the number that `OpTypeImage` has for it, from 1.
+const IMAGES: [Option<Format>; 39] = {
+    use Format::*;
+    [
+        Some(Rgba32Float),
+        Some(Rgba16Float),
+        Some(R32Float),
+        Some(Rgba8Unorm),
+        Some(Rgba8Snorm),
+        Some(Rg32Float),
+        Some(Rg16Float),
+        Some(Rg11b10Float),
+        Some(R16Float),
+        Some(Rgba16Unorm),
+        Some(Rgb10a2Unorm),
+        Some(Rg16Unorm),
+        Some(Rg8Unorm),
+        Some(R16Unorm),
+        Some(R8Unorm),
+        Some(Rgba16Snorm),
+        Some(Rg16Snorm),
+        Some(Rg8Snorm),
+        Some(R16Snorm),
+        Some(R8Snorm),
+        Some(Rgba32Sint),
+        Some(Rgba16Sint),
+        Some(Rgba8Sint),
+        Some(R32Sint),
+        Some(Rg32Sint),
+        Some(Rg16Sint),
+        Some(Rg8Sint),
+        Some(R16Sint),
+        Some(R8Sint),
+        Some(Rgba32Uint),
+        Some(Rgba16Uint),
+        Some(Rgba8Uint),
+        Some(R32Uint),
+        Some(Rgb10a2Uint),
+        Some(Rg32Uint),
+        Some(Rg16Uint),
+        Some(Rg8Uint),
+        Some(R16Uint),
+        Some(R8Uint),
+    ]
+};
+const EXTENDED_IMAGES: u32 = 49;
 
 mod decoration {
     pub const BLOCK: u32 = 2;
@@ -71,6 +129,8 @@ enum Type {
         dim: u32,
         arrayed: bool,
         multisampled: bool,
+        stored: bool,
+        format: u32,
     },
     Sampler,
 }
@@ -92,6 +152,7 @@ struct Module {
     group_size: Option<[u32; 3]>,
     loaded: HashMap<u32, u32>,
     compares: [Vec<u32>; 2],
+    reads: Vec<u32>,
 }
 
 fn text(words: &[u32]) -> (String, usize) {
@@ -228,6 +289,8 @@ impl Module {
                 dim,
                 arrayed,
                 multisampled,
+                stored,
+                format,
             } => {
                 let sample = match self.kind(*sampled)? {
                     Type::Scalar { kind, .. } => Some(*kind),
@@ -247,7 +310,21 @@ impl Module {
                         (2, false, false) => Some(Dimension::D3),
                         _ => None,
                     };
-                    What::Sampled { dimension, sample }
+                    if *stored {
+                        let known = format.checked_sub(1).and_then(|n| IMAGES.get(n as usize));
+                        let known = known.copied().flatten();
+                        let known = known.ok_or_else(|| {
+                            format!("{} has no known image format", self.name(v.id))
+                        })?;
+                        What::TextureWrite {
+                            dimension,
+                            sample,
+                            format: Some(known),
+                            read: self.reads.contains(&v.id),
+                        }
+                    } else {
+                        What::Sampled { dimension, sample }
+                    }
                 }
             }
             Type::Sampler => {
@@ -266,7 +343,7 @@ impl Module {
         let (binding, space) = (binding?, space?);
         let class = match what {
             What::Constant { .. } => Class::B,
-            What::StorageWrite { .. } => Class::U,
+            What::StorageWrite { .. } | What::TextureWrite { .. } => Class::U,
             What::Sampler { .. } => Class::S,
             _ => Class::T,
         };
@@ -319,6 +396,8 @@ impl Module {
                     dim: at(2)?,
                     arrayed: at(4)? == 1,
                     multisampled: at(5)? == 1,
+                    stored: at(6)? == 2,
+                    format: at(7)?,
                 };
                 self.types.insert(at(0)?, image);
             }
@@ -349,6 +428,12 @@ impl Module {
             }),
             61 => {
                 self.loaded.insert(at(1)?, at(2)?);
+            }
+            60 => return Err("an atomic operation on a texture".into()),
+            98 => {
+                if let Some(image) = self.loaded.get(&at(2)?) {
+                    self.reads.push(*image)
+                }
             }
             71 => {
                 let value = w.get(2).copied().unwrap_or(0);
@@ -397,6 +482,13 @@ pub fn read(code: &[u8], stage: Stages) -> Result<Interface> {
         }
         let w = &rest[1..length];
         match op {
+            // A device that lacks it has no format that needs it, and the group
+            // layout names the format.
+            17 if w == [EXTENDED_IMAGES] => {}
+            17 if DECLARED.iter().any(|c| w == [c.0]) => {
+                let known = DECLARED.iter().filter(|c| w == [c.0]);
+                out.needs = known.fold(out.needs, |all, c| all | c.1)
+            }
             17 if !CAPABILITIES.iter().any(|c| w == [c.0]) => {
                 out.requires.push(format!("the capability {w:?}"))
             }

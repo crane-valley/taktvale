@@ -423,6 +423,7 @@ impl Vulkan {
         let sizes = [
             size(T::UNIFORM_BUFFER, SETS * 2),
             size(T::STORAGE_BUFFER, SETS * 2),
+            size(T::STORAGE_IMAGE, SETS),
             size(T::SAMPLED_IMAGE, SETS * 8),
             size(T::SAMPLER, SETS * 4),
             size(T::INPUT_ATTACHMENT, SETS * 2),
@@ -722,7 +723,8 @@ impl Device for Vulkan {
                 (
                     Binding::Sampled { .. } | Binding::PixelInput { .. },
                     Some(Resource::Texture(v)),
-                ) => {
+                )
+                | (Binding::TextureWrite { .. }, Some(Resource::TextureWrite(v))) => {
                     let t = self.textures.get(v.texture).map_err(|e| e.at(desc.name))?;
                     let f = t.desc.format;
                     let part = ViewPart {
@@ -731,11 +733,14 @@ impl Device for Vulkan {
                         layers: v.layers,
                     };
                     let view = look_at(&self.gpu, t.image.raw, f, &part, desc.name)?;
-                    let read = Access::SAMPLED_FRAGMENT;
+                    let access = match slot.binding {
+                        Binding::TextureWrite { .. } => Access::STORAGE_WRITE,
+                        _ => Access::SAMPLED_FRAGMENT,
+                    };
                     let part = vk::DescriptorImageInfo {
                         sampler: vk::Sampler::null(),
                         image_view: view.raw,
-                        image_layout: barrier::layout(read, f.is_depth()),
+                        image_layout: barrier::layout(access, f.is_depth()),
                     };
                     images.push((slot, [part]));
                     views.push(view)
@@ -784,6 +789,9 @@ impl Device for Vulkan {
         Ok(self.signatures.insert(root))
     }
     fn create_pipelines(&mut self, descs: &[PipelineDesc]) -> Result<Vec<Pipeline>> {
+        for desc in descs {
+            desc.check_shaders(&self.gpu.known.support)?
+        }
         if self.sealed {
             for d in descs {
                 late_pipeline(d.name, &mut self.created)?
@@ -829,6 +837,9 @@ impl Device for Vulkan {
         &mut self,
         descs: &[ComputePipelineDesc],
     ) -> Result<Vec<ComputePipeline>> {
+        for desc in descs {
+            desc.check_shaders(&self.gpu.known.support)?
+        }
         let mut out = vec![];
         for d in descs {
             if self.sealed {

@@ -128,6 +128,9 @@ impl Screen {
         }
         Ok(())
     }
+    pub fn raw(&self) -> Option<&IDXGISwapChain3> {
+        self.chain.as_ref().map(|c| &c.raw.0)
+    }
     pub fn answer(&self) -> Result<Acquired> {
         if self.hidden {
             return Ok(Acquired::Skip);
