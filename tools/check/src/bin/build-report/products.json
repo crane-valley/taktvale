@@ -278,7 +278,7 @@
   },
   {
     "id": "checks:tools/assets",
-    "inputs": ["tools/forest-shaders/Cargo.lock"]
+    "inputs": ["tools/forest-shaders/Cargo.lock", "action/Cargo.lock"]
   },
   {
     "id": "checks:viewer",

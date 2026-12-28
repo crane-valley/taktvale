@@ -10,7 +10,10 @@ unsafe_code = "forbid"
 
 [features]
 build = []
+protection = ["dep:ring", "dep:zeroize"]
 
 [dependencies]
 anyhow = "=1.0.105"
 blake3 = "=1.8.9"
+ring = { version = "=0.17.14", optional = true }
+zeroize = { version = "=1.9.2", optional = true }

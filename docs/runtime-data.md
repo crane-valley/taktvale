@@ -73,6 +73,10 @@ format so today's tools can replay the same accepted inputs.
 The [cooked pack](../formats/pack/README.md) implements this boundary
 for uncompressed products. Use a trusted index pin and keep validation
 of individual product semantics in the corresponding codec.
+For a [protected release](release-protection.md), pin the game policy
+and publisher outside the pack. The signed header authenticates the
+directory pin. A game can also require encrypted pages and delegate
+eligible data replacements to a separate signer.
 
 Use a versioned envelope and fixed-width little-endian records. Choose
 widths from the documented limits of each product. Encode variable

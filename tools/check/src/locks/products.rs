@@ -140,7 +140,11 @@ const SUITES: &[(&str, &[&str])] = &[
     ("formats/pack", &[]),
     (
         "tools/assets",
-        &["formats/pack/", "tools/forest-shaders/Cargo.lock"],
+        &[
+            "formats/pack/",
+            "tools/forest-shaders/Cargo.lock",
+            "action/Cargo.lock",
+        ],
     ),
     (
         "formats/encounter",
@@ -173,19 +177,41 @@ pub(super) fn exercise(root: &std::path::Path, changes: Option<&str>) -> Result<
             continue;
         }
         println!("Checking {dir}");
-        let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(root)
-            .args([
-                "test",
-                "--locked",
-                "--manifest-path",
-                &format!("{dir}/Cargo.toml"),
-                "--target-dir",
-                "action/target",
-            ])
-            .args(matches!(dir, "localization" | "viewer/presentation").then_some("--all-features"))
-            .status()?;
-        ensure!(status.success(), "Test {dir} failed with {status}");
+        let run = |action: &str, options: &[&str]| -> Result<()> {
+            let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+                .current_dir(root)
+                .args([
+                    action,
+                    "--locked",
+                    "--manifest-path",
+                    &format!("{dir}/Cargo.toml"),
+                    "--target-dir",
+                    "action/target",
+                ])
+                .args(options)
+                .status()?;
+            ensure!(
+                status.success(),
+                "Cargo {action} {dir} {options:?} failed with {status}"
+            );
+            Ok(())
+        };
+        match dir {
+            "localization" | "viewer/presentation" => run("test", &["--all-features"])?,
+            "formats/pack" => {
+                run("test", &[])?;
+                run(
+                    "check",
+                    &["--no-default-features", "--features", "protection"],
+                )?;
+                run("test", &["--all-features"])?;
+            }
+            "tools/assets" => {
+                run("test", &[])?;
+                run("test", &["--all-features", "--lib", "--test", "release"])?;
+            }
+            _ => run("test", &[])?,
+        }
     }
     Ok(())
 }
@@ -212,6 +238,7 @@ mod tests {
             ["formats/pack", "tools/assets"]
         );
         assert_eq!(suites("tools/assets/src/pack.rs\0"), ["tools/assets"]);
+        assert!(suites("action/Cargo.lock\0").contains(&"tools/assets"));
         for path in [
             "viewer/src/expedition/camp/dialogue.tsv\0",
             "viewer/bellback/src/hud/dialogue.tsv\0",

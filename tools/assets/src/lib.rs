@@ -3,6 +3,8 @@ pub mod cook;
 pub mod impact;
 pub mod pack;
 pub mod range;
+#[cfg(feature = "release")]
+pub mod release;
 pub mod space;
 mod store;
 pub use store::{Status, Store};

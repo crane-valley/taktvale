@@ -1,0 +1,314 @@
+use super::{
+    Policy, Protection, Release,
+    publish::{Publisher, public_key, random_key},
+};
+use crate::{
+    Hash, PAGE, Pack, Product,
+    build::{Input, write},
+    hash,
+};
+use anyhow::Result;
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use zeroize::Zeroizing;
+
+struct Fixture {
+    policy: Policy,
+    signing: Zeroizing<[u8; 32]>,
+    mods: Zeroizing<[u8; 32]>,
+    key: Option<Zeroizing<[u8; 32]>>,
+}
+
+impl Fixture {
+    fn new(protection: Protection) -> Result<Self> {
+        let signing = random_key()?;
+        let mods = random_key()?;
+        Ok(Self {
+            policy: Policy {
+                game: 102,
+                target: 7,
+                revision: 15,
+                protection,
+                publisher: public_key(&signing)?,
+                mod_publisher: Some(public_key(&mods)?),
+            },
+            signing,
+            mods,
+            key: (protection == Protection::Encrypted)
+                .then(random_key)
+                .transpose()?,
+        })
+    }
+
+    fn publisher(&self, overlay: bool) -> Publisher<'_> {
+        Publisher {
+            policy: self.policy,
+            seed: if overlay { &self.mods } else { &self.signing },
+            content_key: self.key.as_deref(),
+        }
+    }
+
+    fn seal(&self, raw: &[u8], pin: Hash) -> Result<Vec<u8>> {
+        let mut out = Cursor::new(Vec::new());
+        self.publisher(false)
+            .seal(Cursor::new(raw), pin, &mut out)?;
+        Ok(out.into_inner())
+    }
+
+    fn open<'a>(&self, bytes: &'a [u8]) -> Result<Release<Cursor<&'a [u8]>>> {
+        Release::open(Cursor::new(bytes), self.policy, self.key.as_deref())
+    }
+}
+
+fn cook(data: &[u8], replaceable: bool, kind: u32) -> Result<(Vec<u8>, Hash)> {
+    let mut raw = Vec::new();
+    let input = Input {
+        product: Product {
+            id: 19,
+            version: 3,
+            kind,
+            bytes: data.len() as u64,
+            digest: hash(data),
+            replaceable,
+        },
+        dependencies: Vec::new(),
+    };
+    let pin = write(&mut raw, 7, &[input], |_| Ok(data))?;
+    Ok((raw, pin))
+}
+
+#[test]
+fn both_modes_bind_the_trusted_identity_and_require_correct_keys() -> Result<()> {
+    let (raw, pin) = cook(b"data", true, 1)?;
+    for mode in [Protection::Signed, Protection::Encrypted] {
+        let f = Fixture::new(mode)?;
+        let signed = f.seal(&raw, pin)?;
+        let key = f.key.as_deref();
+        let p = f.policy;
+        let other = if key.is_some() {
+            Protection::Signed
+        } else {
+            Protection::Encrypted
+        };
+        for bad in [
+            Policy { game: 101, ..p },
+            Policy { revision: 14, ..p },
+            Policy { target: 9, ..p },
+            Policy {
+                mod_publisher: None,
+                ..p
+            },
+            Policy {
+                mod_publisher: Some(p.publisher),
+                ..p
+            },
+            Policy {
+                publisher: public_key(&f.mods)?,
+                ..p
+            },
+            Policy {
+                protection: other,
+                ..p
+            },
+        ] {
+            assert!(Release::open(Cursor::new(&signed), bad, key).is_err());
+        }
+        let wrong = random_key()?;
+        assert!(Release::open(Cursor::new(&signed), p, Some(&wrong)).is_err());
+        if key.is_some() {
+            assert!(Release::open(Cursor::new(&signed), p, None).is_err());
+        }
+        assert!(f.open(&raw).is_err());
+        assert!(Pack::open(Cursor::new(&signed), pin, 7).is_err());
+        assert_eq!(f.open(&signed)?.base_pin(), pin);
+        let mut worker = Release::open(Cursor::new(signed), p, key)?.worker(32)?;
+        worker.request(&[19])?;
+        assert_eq!(worker.wait()?.iter().next().unwrap().1, b"data");
+    }
+    Ok(())
+}
+
+#[test]
+fn damaged_header_data_tags_and_tail_are_rejected() -> Result<()> {
+    let (raw, pin) = cook(&vec![4; PAGE + 7], false, 1)?;
+    for mode in [Protection::Signed, Protection::Encrypted] {
+        let f = Fixture::new(mode)?;
+        let signed = f.seal(&raw, pin)?;
+        for at in [
+            0,
+            8,
+            12,
+            24,
+            32,
+            40,
+            72,
+            104,
+            136,
+            168,
+            231,
+            232,
+            232 + PAGE,
+            signed.len() - 1,
+        ] {
+            let mut wrong = signed.clone();
+            wrong[at] ^= 1;
+            assert!(f.open(&wrong).and_then(|mut x| x.verify()).is_err(), "{at}");
+        }
+        for n in [0, 231, signed.len() - 1] {
+            assert!(f.open(&signed[..n]).is_err());
+        }
+        let mut longer = signed;
+        longer.push(0);
+        assert!(f.open(&longer).is_err());
+    }
+    Ok(())
+}
+
+struct Counted {
+    data: Cursor<Vec<u8>>,
+    count: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Read for Counted {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.data.read(buf)?;
+        self.count.set(self.count.get() + n);
+        Ok(n)
+    }
+}
+
+impl Seek for Counted {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.data.seek(pos)
+    }
+}
+
+#[test]
+fn independent_file_keys_and_bounded_reads_do_not_mask_corruption() -> Result<()> {
+    let f = Fixture::new(Protection::Encrypted)?;
+    let mut bytes = vec![68; 8 * PAGE];
+    bytes[..16].copy_from_slice(b"example-material");
+    let (raw, pin) = cook(&bytes, false, 1)?;
+    let mut sealed = f.seal(&raw, pin)?;
+    let other = f.seal(&raw, pin)?;
+    assert_ne!(sealed[232..232 + PAGE], other[232..232 + PAGE]);
+    assert!(!sealed.windows(16).any(|window| window == &bytes[..16]));
+    assert!(!sealed.windows(8).any(|window| window == b"TVPACK01"));
+    // A complete, valid ciphertext page from a second publication is still foreign.
+    let at = 232 + 5 * (PAGE + 16);
+    sealed[at..at + PAGE + 16].copy_from_slice(&other[at..at + PAGE + 16]);
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let source = Counted {
+        data: Cursor::new(sealed),
+        count: count.clone(),
+    };
+    let mut release = Release::open(source, f.policy, f.key.as_deref())?;
+    assert!(count.get() < PAGE);
+    let start = count.get();
+    assert!(release.window(19, 0, 1, PAGE - 1).is_err());
+    assert_eq!(count.get(), start);
+    assert_eq!(release.window(19, 0, 16, PAGE)?.bytes(), &bytes[..16]);
+    assert_eq!(count.get() - start, PAGE + 16);
+    assert_eq!(
+        release.window(19, (PAGE - 1) as u64, 2, PAGE * 2)?.bytes(),
+        &[68, 68]
+    );
+    assert!(release.window(19, (5 * PAGE) as u64, 1, PAGE).is_err());
+    assert!(release.load(&[19], bytes.len()).is_err());
+    assert!(release.verify().is_err());
+    assert_eq!(release.window(19, 0, 1, PAGE)?.bytes(), &bytes[..1]);
+    Ok(())
+}
+
+#[test]
+fn overlay_authorization_binds_role_parent_key_and_physical_size() -> Result<()> {
+    let (base, pin) = cook(b"first", true, 1)?;
+    let (data, id) = cook(b"second", false, 1)?;
+    for mode in [Protection::Signed, Protection::Encrypted] {
+        let mut f = Fixture::new(mode)?;
+        let main = f.seal(&base, pin)?;
+        let key = f.key.as_deref();
+        let mut reader = f.open(&main)?;
+        let mut layer = Cursor::new(Vec::new());
+        f.publisher(true)
+            .seal_mod(Cursor::new(&data), id, pin, &mut layer)?;
+        let layer = layer.into_inner();
+        assert!(f.open(&layer).is_err());
+        let size = layer.len() as u64;
+        assert!(
+            reader
+                .mount_mod(Cursor::new(&layer), key, size - 1)
+                .is_err()
+        );
+        assert_eq!(reader.mod_pin(), None);
+        reader.mount_mod(Cursor::new(&layer), key, size)?;
+        assert_eq!(reader.mod_pin(), Some(id));
+        reader.verify()?;
+        assert!(reader.mount_mod(Cursor::new(&main), key, u64::MAX).is_err());
+        let mut wrong = Cursor::new(Vec::new());
+        f.publisher(true)
+            .seal_mod(Cursor::new(&data), id, id, &mut wrong)?;
+        assert!(
+            reader
+                .mount_mod(Cursor::new(wrong.get_ref()), key, size)
+                .is_err()
+        );
+        let bad = cook(b"invalid kind", false, 2)?;
+        let mut wrong_kind = Cursor::new(Vec::new());
+        f.publisher(true)
+            .seal_mod(Cursor::new(bad.0), bad.1, pin, &mut wrong_kind)?;
+        assert!(
+            reader
+                .mount_mod(Cursor::new(wrong_kind.get_ref()), key, size)
+                .is_err()
+        );
+        assert_eq!(reader.window(19, 0, 6, 8)?.bytes(), b"second");
+        reader.unmount_mod();
+        assert_eq!(reader.mod_pin(), None);
+        assert_eq!(reader.window(19, 0, 5, 8)?.bytes(), b"first");
+        f.policy.mod_publisher = None;
+        let disabled = f.seal(&base, pin)?;
+        assert!(
+            f.open(&disabled)?
+                .mount_mod(Cursor::new(&layer), key, size)
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn writer_refuses_mistaken_keys_dirty_destinations_and_bad_sources() -> Result<()> {
+    let f = Fixture::new(Protection::Encrypted)?;
+    let (raw, pin) = cook(b"sample", false, 4)?;
+    let mut dirty = Cursor::new(vec![1]);
+    assert!(
+        f.publisher(false)
+            .seal(Cursor::new(&raw), pin, &mut dirty)
+            .is_err()
+    );
+    assert_eq!(*dirty.get_ref(), [1]);
+    let mut empty = Cursor::new(Vec::new());
+    assert!(
+        f.publisher(true)
+            .seal(Cursor::new(&raw), pin, &mut empty)
+            .is_err()
+    );
+    assert!(
+        f.publisher(false)
+            .seal(Cursor::new(&raw), hash(b""), &mut empty)
+            .is_err()
+    );
+    for bad in [
+        None,
+        Some(&*f.signing),
+        Some(&*f.mods),
+        Some(&f.policy.publisher),
+        Some(&[0; 32]),
+    ] {
+        let mut publisher = f.publisher(false);
+        publisher.content_key = bad;
+        assert!(publisher.seal(Cursor::new(&raw), pin, &mut empty).is_err());
+    }
+    assert!(empty.get_ref().is_empty());
+    Ok(())
+}
