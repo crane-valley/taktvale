@@ -288,6 +288,9 @@
     "id": "checks:tools/check",
     "inputs": [
       "docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json",
+      "docs/workflow-edits.json",
+      "action/examples/emberford.json", "action/examples/hearthstead.json",
+      "viewer/bellback/examples/trail.json", "viewer/cameras/hearthstead.json",
       "toolchain.lock", "tools/check.sh", "tools/viewer.sh"
     ]
   },
