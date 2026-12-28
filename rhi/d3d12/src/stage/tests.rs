@@ -132,7 +132,7 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
     let info: Value = serde_json::from_str(SHADER_MANIFEST).unwrap();
     assert_eq!(info["artifact_identity"]["algorithm"], "BLAKE3-256");
     let entries = info["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 21);
+    assert_eq!(entries.len(), 22);
     let mut dxil = blake3::Hasher::new();
     for (entry, code) in entries.iter().zip([
         SUN_VS,
@@ -156,13 +156,301 @@ fn hlsl_uniform_layout_and_cooked_entry_points() {
         SETTLEMENT_LOCAL_PS,
         VALLEY_TRAIL_PS,
         LINEAR_PLAIN_PS,
+        TEXTURED_PS,
     ]) {
         assert!(code.starts_with(b"DXBC"));
         assert_eq!(entry["dxil"]["bytes"], code.len());
+        assert_eq!(
+            entry["dxil"]["content_identity"]["digest"],
+            blake3::hash(code).to_hex().as_str()
+        );
+        if entry["name"] == "textured_ps" {
+            assert_eq!(code, TEXTURED_PS);
+            continue;
+        }
         dxil.update(blake3::hash(entry["name"].as_str().unwrap().as_bytes()).as_bytes());
         dxil.update(blake3::hash(code).as_bytes());
     }
     assert_eq!(dxil.finalize().as_bytes(), &STAGE_DXIL_KEY);
+}
+
+#[test]
+fn rejects_malformed_image_rows_before_creating_a_device() {
+    assert!(textured::validate(&[]).is_err());
+    for size in [[0, 1], [1, 2], [u32::MAX, 2], [1, 4097]] {
+        assert!(
+            textured::validate(&[BaseColor {
+                size,
+                rgba: &[0; 4]
+            }])
+            .is_err()
+        );
+    }
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_filters_textured_actors_in_linear_light_and_restores_the_hud() -> Result<()> {
+    // Exact UVs at the centres of four texels and a fifth sample between all four.
+    let mut vertices = Vec::new();
+    for (x, y) in [
+        (-1., -1.),
+        (1., -1.),
+        (-1., 1.),
+        (1., -1.),
+        (1., 1.),
+        (-1., 1.),
+    ] {
+        for v in [
+            x,
+            y,
+            0.5,
+            0.,
+            0.,
+            1.,
+            (1. + x) * 0.5 + 1.,
+            (1. - y) * 0.5,
+            0.,
+            0.0f32,
+        ] {
+            vertices.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let pixels: [u8; 16] = [
+        255, 0, 0, 0, 0, 255, 0, 64, 0, 0, 255, 128, 255, 255, 255, 255,
+    ];
+    let mut frame = Frame {
+        light: Lighting {
+            sunlight: [0.; 3],
+            // A Z normal and a black sky remove the stage's rim contribution.
+            ground: [2.; 3],
+            sky: [0.; 3],
+            ..light()
+        },
+        actors: &[],
+        overlay: &[],
+    };
+    let overlay = quad([8.5, 8.5, 0.], 3., [0., 0., 1.], 1.);
+    let actor = quad([0.5, 0.5, 0.25], 0.12, [1., 1., 0.], 3.);
+    let pixel = |b: &[u8], x: usize, y: usize| -> [u8; 4] { b.as_chunks::<4>().0[y * 65 + x] };
+    for sampling in [Sampling::Single, Sampling::Four] {
+        let mut stage = Stage::offscreen_sampled(
+            [65, 65],
+            World {
+                vertices: &[],
+                shadow: 512,
+                lamp_shadow: 128,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+            sampling,
+        )?;
+        let mut draw = Textured {
+            vertices: &vertices,
+            image: 0,
+            factor: [1.; 3],
+            double_sided: false,
+        };
+        frame.overlay = &[];
+        frame.actors = &[];
+        assert!(
+            stage
+                .capture_textured(&frame, std::slice::from_ref(&draw))
+                .is_err()
+        );
+        stage = stage.with_base_colors(&[
+            BaseColor {
+                size: [2, 2],
+                rgba: &pixels,
+            },
+            BaseColor {
+                size: [1, 1],
+                rgba: &[128, 255, 0, 255],
+            },
+        ])?;
+        let mut bad = vertices.clone();
+        bad[24..28].copy_from_slice(&f32::NAN.to_le_bytes());
+        for invalid in [
+            Textured {
+                vertices: &vertices[..119],
+                ..draw
+            },
+            Textured {
+                vertices: &bad,
+                ..draw
+            },
+            Textured { image: 2, ..draw },
+            Textured {
+                factor: [1., -1., 0.],
+                ..draw
+            },
+        ] {
+            assert!(stage.capture_textured(&frame, &[invalid]).is_err());
+        }
+        let first = stage.capture_textured(&frame, std::slice::from_ref(&draw))?;
+        let [r, g, b, a] = pixel(&first, 32, 32);
+        assert!(
+            [r, g, b].iter().all(|v| v.abs_diff(188) <= 2),
+            "{r} {g} {b}"
+        );
+        assert_eq!(a, 255);
+        for ((x, y), channel) in [((16, 16), 0), ((48, 16), 1), ((16, 48), 2)] {
+            let rgb = pixel(&first, x, y);
+            assert!(
+                rgb[channel] >= 250 && rgb[(channel + 1) % 3] < 30 && rgb[(channel + 2) % 3] < 30,
+                "{rgb:?}"
+            );
+        }
+        let mut reverse = vertices.clone();
+        for triangle in reverse.as_chunks_mut::<120>().0 {
+            triangle[..80].as_chunks_mut::<40>().0.swap(0, 1);
+        }
+        draw.vertices = &reverse;
+        let back = stage.capture_textured(&frame, std::slice::from_ref(&draw))?;
+        assert_eq!(pixel(&back, 32, 32), [0, 0, 0, 255]);
+        draw.double_sided = true;
+        draw.image = 1;
+        draw.factor = [1., 0.25, 1.];
+        frame.actors = &actor;
+        frame.overlay = &overlay;
+        let next = stage.capture_textured(&frame, &[draw])?;
+        let [r, g, b, a] = pixel(&next, 32, 32);
+        assert!(
+            r.abs_diff(128) <= 2 && g.abs_diff(137) <= 2 && b == 0 && a == 255,
+            "{r} {g} {b} {a}"
+        );
+        assert_eq!(pixel(&next, 8, 8), [0, 0, 255, 255]);
+        assert_eq!(pixel(&next, 48, 16), [255, 255, 0, 255]);
+        let ordinary = stage.capture(&frame)?;
+        assert_eq!(pixel(&ordinary, 32, 32), [0, 0, 0, 255]);
+        stage.finish()?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires Windows Graphics Tools and WARP"]
+fn warp_shares_sun_and_lamp_shadows_between_ordinary_and_textured_actors() -> Result<()> {
+    let make_stage = |lamp_shadow| {
+        Stage::offscreen(
+            [65, 65],
+            World {
+                vertices: &[],
+                shadow: 512,
+                lamp_shadow,
+                background: [0.; 3],
+            },
+            Options {
+                adapter: crate::Adapter::Warp,
+                validation: crate::Validation::Debug,
+            },
+        )?
+        .with_base_colors(&[BaseColor {
+            size: [1, 1],
+            rgba: &[255; 4],
+        }])
+    };
+    let mut stage = make_stage(128)?;
+    let receiver = [0., 0., 0.75];
+    // The two light rays pass through this blocker. The view ray misses it.
+    let blocker = [0.375, 0., 0.25];
+    let ordinary = quad(receiver, 0.8, [1.; 3], 0.);
+    let caster = quad(blocker, 0.14, [1.; 3], 0.);
+    let textured_quad = |position, radius| {
+        let mut vertices = quad(position, radius, [0.5, 0.5, 0.], 0.);
+        for triangle in vertices.as_chunks_mut::<120>().0 {
+            triangle.as_chunks_mut::<40>().0.swap(0, 1);
+        }
+        vertices
+    };
+    let plane = textured_quad(receiver, 0.8);
+    let obstacle = textured_quad(blocker, 0.14);
+    let surface = Textured {
+        vertices: &plane,
+        image: 0,
+        factor: [1.; 3],
+        double_sided: true,
+    };
+    let center = |pixels: Vec<u8>| pixels[(32 * 65 + 32) * 4];
+    let mut frame = Frame {
+        light: light(),
+        actors: &[],
+        overlay: &[],
+    };
+    for local in [false, true] {
+        if local {
+            frame.light.sunlight = [0.; 3];
+            frame.light.emission = [1.; 3];
+            frame.light.lamp = [0.75, 0., -0.25];
+            frame.light.lamp_radius = 3.;
+        }
+        frame.actors = &[];
+        let unblocked = center(stage.capture_textured(&frame, std::slice::from_ref(&surface))?);
+        frame.actors = &caster;
+        let blocked = center(stage.capture_textured(&frame, std::slice::from_ref(&surface))?);
+        assert!(
+            unblocked > 160 && blocked < 105,
+            "Textured receiver, lamp={local}, {unblocked} -> {blocked}"
+        );
+        frame.actors = &ordinary;
+        let unblocked = center(stage.capture(&frame)?);
+        let blocked = center(stage.capture_textured(
+            &frame,
+            &[Textured {
+                vertices: &obstacle,
+                ..surface
+            }],
+        )?);
+        assert!(
+            unblocked > 160 && blocked < 105,
+            "Ordinary receiver, lamp={local}, {unblocked} -> {blocked}"
+        );
+    }
+
+    // With no shadow cube, an active lamp still lights each type of receiver.
+    let mut unshadowed = make_stage(0)?;
+    let plain = center(unshadowed.capture(&frame)?);
+    frame.actors = &caster;
+    let bright = center(unshadowed.capture_textured(&frame, std::slice::from_ref(&surface))?);
+    assert!(
+        plain > 160 && plain.abs_diff(bright) <= 1,
+        "Without shadows {plain}, {bright}"
+    );
+    assert_eq!(unshadowed.finish()?, 0);
+    frame.actors = &[];
+    frame.light.emission = [0.; 3];
+    frame.light.sky = [1.; 3];
+    frame.light.ground = [0.; 3];
+    let mut tilted = plane;
+    for v in tilted.as_chunks_mut::<40>().0 {
+        v[16..20].copy_from_slice(&1f32.to_le_bytes());
+        v[20..24].copy_from_slice(&0f32.to_le_bytes());
+    }
+    let mut sample = |vertices: &[u8]| -> Result<u8> {
+        Ok(center(stage.capture_textured(
+            &frame,
+            &[Textured {
+                vertices,
+                image: 0,
+                factor: [1.; 3],
+                double_sided: true,
+            }],
+        )?))
+    };
+    let front = sample(&tilted)?;
+    for triangle in tilted.as_chunks_mut::<120>().0 {
+        triangle.as_chunks_mut::<40>().0.swap(0, 1);
+    }
+    let back = sample(&tilted)?;
+    assert!(
+        front > 240 && back < 105,
+        "Hemispheric lighting {front} -> {back}"
+    );
+    assert_eq!(stage.finish()?, 0);
+    Ok(())
 }
 
 fn quad([x, y, z]: [f32; 3], r: f32, rgb: [f32; 3], material: f32) -> Vec<u8> {

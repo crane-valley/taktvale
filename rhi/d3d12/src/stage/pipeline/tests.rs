@@ -118,7 +118,7 @@ fn first_scene_pipeline() -> Result<()> {
     let (platform, opening) = open(crate::Adapter::Hardware)?;
     let device = &platform.device;
     Sampling::Four.check(device)?;
-    let root = root(device, false)?;
+    let root = root(device, Layout::Scene)?;
     let cache = Cache::bypass("disabled");
     let create = || -> Result<_> {
         let (before, cpu) = counters()?;

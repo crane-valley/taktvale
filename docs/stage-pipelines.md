@@ -140,9 +140,12 @@ implementation. It keeps a separate namespace and an independent recipe.
   bit 4 selects BGRA and bit 5 selects a reduced material
   set. Changing the Valley origin does not change the PSOs.
 - The key covers the recipe revision, the ordered names and bytes of
-  all 21 stage DXIL entries, slot, target format, adapter identifiers
-  and driver version. A changed entry invalidates the set. Bump the
-  recipe when changing pass numbers, root layout or state defaults.
+  the 21 cached stage DXIL entries, slot, target format, adapter identifiers
+  and driver version. A change to one of those entries invalidates the
+  set. Bump the recipe when changing pass numbers, root layout or state
+  defaults. The [optional textured pass](animated-assets.md) creates its
+  own pipeline outside the library. Its `textured_ps` is recorded in
+  the shader manifest and excluded from the library key.
   The rig compute pipeline is outside the graphics library.
   The second recipe rejects older keys on the next access to a slot.
 - Each file holds a 72-byte header and up to 16 MiB of local driver

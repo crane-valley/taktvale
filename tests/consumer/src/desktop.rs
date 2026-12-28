@@ -64,7 +64,7 @@ fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
             stage.present(&frame)? == Presentation::Submitted,
             "frame not submitted"
         );
-        stage.finish()?;
+        super::frames::present(stage)?;
         println!("presented");
     } else {
         let mut stage = Stage::offscreen(size, scene, options)?;

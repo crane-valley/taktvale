@@ -171,7 +171,7 @@ pub(super) fn exercise(root: &std::path::Path, changes: Option<&str>) -> Result<
                 "--target-dir",
                 "action/target",
             ])
-            .args((dir == "localization").then_some("--all-features"))
+            .args(matches!(dir, "localization" | "viewer/presentation").then_some("--all-features"))
             .status()?;
         ensure!(status.success(), "Test {dir} failed with {status}");
     }

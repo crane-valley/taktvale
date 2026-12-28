@@ -84,6 +84,9 @@ its own base scene and produces a separate archive.
 
 ## Input contract
 
+This contract covers static OBJ scenery. Use the [animated GLB guide](animated-assets.md)
+for skinned meshes with an embedded base colour and sampled clips.
+
 Use trusted, local, regular files. Keep OBJ records within 4,096 bytes
 and the whole UTF-8 OBJ within 64 MiB. The reader accepts XYZ positions,
 nonzero normals, one to three texture components, triangle faces,

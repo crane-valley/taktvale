@@ -114,7 +114,14 @@ impl Pipeline {
             "Unsupported stage sRGB target format {format:?}"
         );
         let settlement = shading == Shading::Settlement;
-        let root = root(device, settlement)?;
+        let root = root(
+            device,
+            if settlement {
+                Layout::Settlement
+            } else {
+                Layout::Scene
+            },
+        )?;
         let colour = if sampling == Sampling::Single {
             format
         } else {
@@ -234,7 +241,35 @@ impl Pipeline {
     }
 }
 
-fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> {
+pub(super) fn textured(
+    device: &ID3D12Device,
+    format: DXGI_FORMAT,
+    sampling: Sampling,
+) -> Result<(ID3D12RootSignature, ID3D12PipelineState)> {
+    let root = root(device, Layout::Textured)?;
+    let format = if sampling == Sampling::Four {
+        PHOTO
+    } else {
+        format
+    };
+    let state = graphics(
+        device,
+        &root,
+        Pass::Textured,
+        format,
+        sampling.count(),
+        &Cache::bypass("textured"),
+    )?;
+    Ok((root, state))
+}
+
+enum Layout {
+    Scene,
+    Settlement,
+    Textured,
+}
+
+fn root(device: &ID3D12Device, layout: Layout) -> Result<ID3D12RootSignature> {
     let shadow = D3D12_DESCRIPTOR_RANGE {
         RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
         NumDescriptors: 1,
@@ -271,14 +306,29 @@ fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> 
         BaseShaderRegister: 2,
         ..shadow
     };
+    let base_colour = D3D12_DESCRIPTOR_RANGE {
+        BaseShaderRegister: 3,
+        ..shadow
+    };
     let samplers = [
         compare,
-        D3D12_STATIC_SAMPLER_DESC {
-            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
-            ShaderRegister: 1,
-            ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
-            ..compare
+        if matches!(layout, Layout::Textured) {
+            D3D12_STATIC_SAMPLER_DESC {
+                Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+                AddressU: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                AddressV: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                ShaderRegister: 2,
+                ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+                ..compare
+            }
+        } else {
+            D3D12_STATIC_SAMPLER_DESC {
+                Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+                ShaderRegister: 1,
+                ComparisonFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+                ..compare
+            }
         },
     ];
     let parameters = [
@@ -305,15 +355,38 @@ fn root(device: &ID3D12Device, settlement: bool) -> Result<ID3D12RootSignature> 
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
         },
+        if matches!(layout, Layout::Textured) {
+            texture(&base_colour)
+        } else {
+            D3D12_ROOT_PARAMETER {
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+                ..texture(&wind)
+            }
+        },
         D3D12_ROOT_PARAMETER {
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
-            ..texture(&wind)
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                Constants: D3D12_ROOT_CONSTANTS {
+                    ShaderRegister: 2,
+                    RegisterSpace: 0,
+                    Num32BitValues: 4,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
         },
     ];
     let desc = D3D12_ROOT_SIGNATURE_DESC {
-        NumParameters: if settlement { 5 } else { 4 },
+        NumParameters: match layout {
+            Layout::Scene => 4,
+            Layout::Settlement => 5,
+            Layout::Textured => 6,
+        },
         pParameters: parameters.as_ptr(),
-        NumStaticSamplers: if settlement { 2 } else { 1 },
+        NumStaticSamplers: if matches!(layout, Layout::Scene) {
+            1
+        } else {
+            2
+        },
         pStaticSamplers: samplers.as_ptr(),
         Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
     };
@@ -384,6 +457,7 @@ enum Pass {
     SettlementLocal,
     ValleyTrail,
     LinearPlain,
+    Textured,
 }
 
 impl Pass {
@@ -405,6 +479,7 @@ impl Pass {
             Self::SettlementLocal => (SETTLEMENT_VS, Some(SETTLEMENT_LOCAL_PS)),
             Self::ValleyTrail => (SCENE_VS, Some(VALLEY_TRAIL_PS)),
             Self::LinearPlain => (SCENE_VS, Some(LINEAR_PLAIN_PS)),
+            Self::Textured => (SCENE_VS, Some(super::TEXTURED_PS)),
         }
     }
 }

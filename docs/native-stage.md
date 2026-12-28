@@ -20,6 +20,11 @@ handling and tests on new executable paths.
 
 ## Inputs
 
+For imported meshes, see [Draw a textured, animated GLB](animated-assets.md).
+`Stage::with_base_colors` installs an image table on a linear stage.
+`capture_textured` and `present_textured` take sampled triangle lists
+and share depth and shadows with ordinary draws.
+
 1. Open `Stage::window` with an owned window handle or
    `Stage::offscreen` with a fixed image size. Supply a `World` with
    immutable triangles, linear background colour and a square shadow

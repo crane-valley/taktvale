@@ -135,11 +135,18 @@ impl Upload {
         device: &ID3D12Device,
         globals: &[u8; GLOBALS_BYTES],
         contacts: Option<&[u8; GLOBALS_BYTES]>,
-        actors: &[u8],
+        frame: &super::Frame<'_>,
         particles: &[u8],
-        hud: &[u8],
+        draws: &[super::Textured<'_>],
     ) -> Result<Bindings> {
-        let layout = Layout::new(actors.len(), particles.len(), hud.len(), contacts.is_some())?;
+        let (actors, hud) = (frame.actors, frame.overlay);
+        let actor_bytes = draws
+            .iter()
+            .try_fold(actors.len(), |bytes, draw| {
+                bytes.checked_add(draw.vertices.len())
+            })
+            .context("Stage upload overflow")?;
+        let layout = Layout::new(actor_bytes, particles.len(), hud.len(), contacts.is_some())?;
         if self.capacity < layout.bytes {
             let capacity = layout.capacity();
             self.resource = Some(buffer(
@@ -157,7 +164,15 @@ impl Upload {
             .context("Missing stage upload buffer")?;
         let bindings = layout.bindings(crate::objects::address(resource))?;
         let ground: &[u8] = contacts.map_or(&[], |block| block);
-        crate::objects::write_frame(resource, &[globals, ground, actors, particles, hud])?;
+        if draws.is_empty() {
+            crate::objects::write_frame(resource, &[globals, ground, actors, particles, hud])?;
+        } else {
+            let mut parts = Vec::with_capacity(5 + draws.len());
+            parts.extend([globals.as_slice(), ground, actors]);
+            parts.extend(draws.iter().map(|draw| draw.vertices));
+            parts.extend([particles, hud]);
+            crate::objects::write_frame(resource, &parts)?;
+        }
         Ok(bindings)
     }
 }

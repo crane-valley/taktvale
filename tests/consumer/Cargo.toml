@@ -7,9 +7,11 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+png = "0.18"
+serde_json = "1"
 taktvale-history = { path = "../../host/history" }
 taktvale-localization = { path = "../../localization" }
-taktvale-view = { path = "../../viewer/presentation" }
+taktvale-view = { path = "../../viewer/presentation", features = ["gltf"] }
 taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] }
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]

@@ -5,6 +5,8 @@
 pub mod actors;
 #[path = "../../src/expedition/wilds/land/basin.rs"]
 pub mod basin;
+#[cfg(feature = "gltf")]
+pub mod gltf;
 #[path = "../../src/expedition/math.rs"]
 pub mod math;
 pub mod meadow;

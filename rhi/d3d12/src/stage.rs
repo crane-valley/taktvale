@@ -1,6 +1,7 @@
 //! Native stage for a resident world, moving actors and a pixel-space overlay.
-//! All geometry is unindexed. Each vertex has 10 little-endian f32 values:
-//! position, normal, linear RGB and material (opacity for overlays).
+//! Triangle lists use 10 little-endian floats per vertex. Ordinary geometry has
+//! position, normal, linear RGB and material (opacity for overlays). [Textured]
+//! draws use the last four floats for UV and two zeros.
 use crate::{
     IN_FLIGHT, Options, Presentation,
     objects::{self, Heap, Texture},
@@ -33,7 +34,9 @@ use sampling::Multisample;
 pub use sampling::Sampling;
 #[cfg(test)]
 mod tests;
+mod textured;
 mod upload;
+pub use textured::{BaseColor, Textured};
 
 use lamp::Lamp;
 use pipeline::Pipeline;
@@ -385,6 +388,7 @@ struct Resources {
     resident: [Option<Resident>; 3],
     uploads: [Upload; IN_FLIGHT],
     rig: Option<rig::Rig>,
+    images: Option<textured::Images>,
     posed: [bool; IN_FLIGHT],
     size: [u32; 2],
     background: [f32; 3],
@@ -785,6 +789,7 @@ impl Stage {
             resident,
             uploads: std::array::from_fn(|_| Upload::default()),
             rig: None,
+            images: None,
             posed: [false; IN_FLIGHT],
             size,
             timings: None,
@@ -1020,7 +1025,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Display(_)),
             "Expected a window stage"
         );
-        self.render(frame, layers.into(), false, None)
+        self.render(frame, layers.into(), false, None, &[])
     }
 
     /// Render a synchronous offscreen sample without copying colour back to the CPU.
@@ -1037,7 +1042,7 @@ impl Stage {
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, layers.into(), false, None)?;
+        self.render(frame, layers.into(), false, None, &[])?;
         self.timings().context("Missing stage sample timings")
     }
 
@@ -1051,19 +1056,20 @@ impl Stage {
         frame: &Frame<'_>,
         layers: impl Into<Layers<'a>>,
     ) -> Result<Vec<u8>> {
-        self.read_frame(frame, layers.into(), None)
+        self.read_frame(frame, layers.into(), None, &[])
     }
     fn read_frame(
         &mut self,
         frame: &Frame<'_>,
         layers: Layers<'_>,
         settlement: Option<&SettlementView<'_>>,
+        draws: &[Textured<'_>],
     ) -> Result<Vec<u8>> {
         ensure!(
             matches!(self.0.resources.output, Output::Capture(_)),
             "Expected an offscreen stage"
         );
-        self.render(frame, layers, true, settlement)?;
+        self.render(frame, layers, true, settlement, draws)?;
         let Output::Capture(photo) = &mut self.0.resources.output else {
             unreachable!()
         };
@@ -1078,6 +1084,7 @@ impl Stage {
         Layers { pose, particles }: Layers<'_>,
         readback: bool,
         settlement: Option<&SettlementView<'_>>,
+        draws: &[Textured<'_>],
     ) -> Result<Presentation> {
         let Lifetime {
             platform,
@@ -1090,6 +1097,7 @@ impl Stage {
             particles.is_empty() || r.pipeline.particles.is_some(),
             "Particles require a painted stage"
         );
+        r.check_draws(draws)?;
         let (resource, rtv, window) = match &r.output {
             Output::Display(display) => {
                 let Some(buffer) = display.current()? else {
@@ -1127,9 +1135,9 @@ impl Stage {
             &platform.device,
             &globals,
             view.as_ref().or(r.contacts.as_ref()),
-            frame.actors,
+            frame,
             particles,
-            frame.overlay,
+            draws,
         )?;
         // A failed submit or signal can leave a live command list without a
         // fence value. Do not touch that slot or its mapped storage again.
@@ -1154,7 +1162,7 @@ impl Stage {
                 .expect("Prepared character rig")
                 .dispatch(slot, w)
         });
-        r.draw(slot, &bindings, posed.as_ref(), rtv, &frame.light);
+        r.draw(slot, &bindings, posed.as_ref(), rtv, frame, draws);
         if window {
             transition(
                 &slot.list,
@@ -1282,19 +1290,21 @@ impl Resources {
         bindings: &Bindings,
         posed: Option<&D3D12_VERTEX_BUFFER_VIEW>,
         rtv: D3D12_CPU_DESCRIPTOR_HANDLE,
-        light: &Lighting,
+        frame: &Frame<'_>,
+        draws: &[Textured<'_>],
     ) {
+        let light = &frame.light;
         let [r, g, b] = self.background;
         let list = &slot.list;
         let targets = &self.targets;
         let pipeline = &self.pipeline;
         let destination = rtv;
         let rtv = targets.msaa.as_ref().map_or(destination, |m| m.rtv.cpu(0));
-        let world = || {
+        let world = |actors: Option<&D3D12_VERTEX_BUFFER_VIEW>| {
             for (_, view) in self.resident.iter().flatten() {
                 draw(list, view);
             }
-            if let Some(view) = &bindings.actors {
+            if let Some(view) = actors {
                 draw(list, view);
             }
             if let Some(view) = posed {
@@ -1318,7 +1328,7 @@ impl Resources {
             list.OMSetRenderTargets(0, None, false, Some(&shadow));
             list.ClearDepthStencilView(shadow, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
         }
-        world();
+        world(bindings.actors.as_ref());
         transition(
             list,
             &targets.sun.raw,
@@ -1353,7 +1363,20 @@ impl Resources {
             list.ClearDepthStencilView(depth, D3D12_CLEAR_FLAG_DEPTH, 1., 0, &[]);
             list.ClearRenderTargetView(rtv, &[r, g, b, 1.], None);
         }
-        world();
+        if draws.is_empty() {
+            world(bindings.actors.as_ref());
+        } else {
+            let ordinary = frame.actors.len() as u32;
+            let actors = bindings
+                .actors
+                .map(|view| D3D12_VERTEX_BUFFER_VIEW {
+                    SizeInBytes: ordinary,
+                    ..view
+                })
+                .filter(|_| ordinary > 0);
+            world(actors.as_ref());
+            self.draw_textured(list, bindings, ordinary, local.is_some(), draws);
+        }
         if let Some(view) = &bindings.particles {
             // SAFETY: The painted PSO keeps the same targets, depth test and root
             // signature. Its depth write mask is zero and the slot owns the vertices.
