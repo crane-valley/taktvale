@@ -58,7 +58,7 @@ The [shared simulation](engine-targets.md) owns collision, navigation, AI, resou
 
 Compile [game text](game-localization.md) from shared and product-specific catalogs at build time. Keep message IDs and typed display parameters in the client until the frame is drawn. The same state can supply a different language to each player. A change to a translation rebuilds consumers of its catalog and leaves authoritative inputs unchanged.
 
-Compile [integer plurals and grammatical gender](game-localization.md#count-and-grammatical-gender) into the same typed interface. Content supplies the grammatical category. The optional dialogue layout accepts measured advances from the caller. Both Windows players and the agent preview paginate with that routine. The preview uses estimated columns and the players use the selected font. Keep the reader position, font choice and page cache local.
+Compile [integer plurals and grammatical gender](game-localization.md#count-and-grammatical-gender) alongside [decimal quantities and ordinal positions](game-localization.md#decimals-and-ordinals). Preserve the sign and visible precision of a displayed quantity. The language selects the numeric form and the translation supplies the wording, including any ordinal marker. The game supplies explicit grammatical gender. The optional dialogue layout accepts measured advances from the caller. Both Windows players and the agent preview paginate with that routine. The preview uses estimated columns and the players use the selected font. Keep the reader position, font choice and page cache local.
 
 ### Runtime data contract
 

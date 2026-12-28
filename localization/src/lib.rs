@@ -7,9 +7,15 @@ mod pattern;
 #[cfg(feature = "compiler")]
 pub use compiler::*;
 #[cfg(feature = "compiler")]
-pub use pattern::{Argument, Field, GENDERS, Pattern, Preview, categories, parse};
+pub use pattern::{
+    Argument, Field, GENDERS, Pattern, Preview, categories, ordinal_categories, parse,
+};
 #[cfg(feature = "compiler")]
 include!("cardinal.rs");
+#[cfg(feature = "compiler")]
+include!("decimal.rs");
+#[cfg(feature = "compiler")]
+include!("ordinal.rs");
 
 #[cfg(feature = "layout")]
 pub mod layout;

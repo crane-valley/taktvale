@@ -414,11 +414,14 @@ impl Menu {
         paint.canvas.fill([148., 89., 984., 542.], 0x0a1822, 0.978);
         paint.canvas.fill([148., 89., 984., 4.], GOLD, 1.);
         paint.canvas.fill([148., 93., 984., 81.], 0x112532, 1.);
-        paint.label([202., 132., 720.], 25., book.title, TEXT);
-        paint.literal(
-            [966., 132., 116.],
+        paint.label([202., 132., 666.], 25., book.title, TEXT);
+        paint.label(
+            [888., 132., 194.],
             19.,
-            &format!("{:02} / {:02}", i + 1, total),
+            M::PagePosition {
+                page: (i + 1) as u64,
+                total: &total.to_string(),
+            },
             GOLD,
         );
         paint.canvas.fill([204., 200., 4., 26.], MINT, 1.);

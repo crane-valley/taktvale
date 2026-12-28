@@ -1133,8 +1133,16 @@ mod tests {
             .bind(sample::templates().unwrap())
             .unwrap();
         let report = crate::road::Road::new(Progress::new(&book)).report();
-        for (page, frames) in [("depot", 0), ("trail", 0), ("battle", 901 - 495)] {
-            player.advance(frames)?;
+        let hearth = player.tape.boundary();
+        // The guide approaches the waypoint at 1.5 and 1.0 metres after rounding.
+        for (page, tick) in [
+            ("depot", hearth),
+            ("trail", hearth),
+            ("tenths", hearth + 79),
+            ("unit", hearth + 83),
+            ("battle", 901),
+        ] {
+            player.advance(tick - player.tape.boundary())?;
             let state = player.tape.trip.game().digest();
             let image = if page == "depot" {
                 road::backdrop(&game, &player.tape, size)?

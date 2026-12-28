@@ -13,10 +13,14 @@ pub(super) fn run(
     let mut columns = 48_u32;
     let mut lines = 5_usize;
     let mut batch = None;
+    let mut offset = None;
     let mut args = flags.iter();
     while let Some(flag) = args.next() {
         let value = args.next().context(USAGE)?;
         match flag.as_str() {
+            "--offset" if values == "--examples" && offset.is_none() => {
+                offset = Some(value.parse()?)
+            }
             "--columns" => columns = value.parse()?,
             "--lines" => lines = value.parse()?,
             "--batch" if batch.is_none() => batch = Some(value),
@@ -40,61 +44,77 @@ pub(super) fn run(
         .context("Unknown message ID")?;
     let pattern = parse(row.text[column], Some(lang), row.dialogue).map_err(anyhow::Error::msg)?;
     let automatic = values == "--examples";
-    let values: Value = if automatic {
-        examples(&pattern, lang)?
+    let (values, total) = if automatic {
+        examples(&pattern, lang, offset)?
     } else {
-        serde_json::from_str(&input(values)?)?
+        (serde_json::from_str(&input(values)?)?, 0)
     };
     let samples = match &values {
         Value::Array(cases) => cases.as_slice(),
         _ => std::slice::from_ref(&values),
     };
     ensure!((1..=64).contains(&samples.len()), "Provide 1..64 samples");
+    let start = offset.unwrap_or(0);
     let mut results = Vec::new();
     for (i, sample) in samples.iter().enumerate() {
-        let mut result =
-            one(&pattern, lang, sample, columns, lines).with_context(|| format!("sample {i}"))?;
+        let mut result = one(&pattern, lang, sample, columns, lines)
+            .with_context(|| format!("sample {}", start + i))?;
         if automatic {
             result["values"] = sample.clone();
         }
         results.push(result);
     }
-    Ok(
-        json!({"ok":true, "written":false, "target":lang, "id":id, "columns":columns, "lines":lines,
-        "unit":"estimated_columns", "results":results}),
-    )
+    let mut report = json!({"ok":true, "written":false, "target":lang, "id":id, "columns":columns, "lines":lines,
+        "unit":"estimated_columns", "results":results});
+    if automatic {
+        let end = start + samples.len();
+        report["examples_total"] = json!(total);
+        report["offset"] = json!(start);
+        report["next_offset"] = json!((end < total).then_some(end));
+    }
+    Ok(report)
 }
 
-pub(super) fn examples(pattern: &Pattern<'_>, lang: &str) -> Result<Value> {
+pub(super) fn examples(
+    pattern: &Pattern<'_>,
+    lang: &str,
+    offset: Option<usize>,
+) -> Result<(Value, usize)> {
     let counts = pattern.example_counts(lang);
-    let mut samples = vec![json!({})];
+    let decimals = pattern.example_decimals(lang);
+    let mut fields = Vec::new();
+    let mut total = 1usize;
     for (&name, kind) in pattern.fields() {
         let options: Vec<Value> = match kind {
             Field::Text | Field::Message => vec![json!(format!("[{name}]"))],
             Field::Gender => GENDERS.into_iter().map(Value::from).collect(),
-            Field::Plural => counts[name].iter().copied().map(Value::from).collect(),
+            Field::Plural | Field::Ordinal => {
+                counts[name].iter().copied().map(Value::from).collect()
+            }
+            Field::Decimal => decimals[name].iter().copied().map(Value::from).collect(),
         };
-        ensure!(
-            samples.len() * options.len() <= 64,
-            "More than 64 combinations. Pass explicit JSON samples instead of --examples"
-        );
-        if let [value] = &options[..] {
-            for sample in &mut samples {
-                sample[name] = value.clone();
-            }
-            continue;
-        }
-        let mut next = Vec::new();
-        for sample in samples {
-            for option in &options {
-                let mut case = sample.clone();
-                case[name] = option.clone();
-                next.push(case);
-            }
-        }
-        samples = next;
+        total = total
+            .checked_mul(options.len())
+            .context("Too many combinations. Pass explicit JSON samples")?;
+        fields.push((name, options));
     }
-    Ok(Value::Array(samples))
+    ensure!(
+        total <= 64 || offset.is_some(),
+        "{total} combinations. Use --examples --offset 0 and follow next_offset or pass explicit JSON samples"
+    );
+    let start = offset.unwrap_or(0);
+    ensure!(start < total, "Offset {start} must be below {total}");
+    // Decode only the requested page, with the last field varying fastest.
+    let mut samples = Vec::new();
+    for mut index in start..total.min(start.saturating_add(64)) {
+        let mut sample = json!({});
+        for (key, options) in fields.iter().rev() {
+            sample[*key] = options[index % options.len()].clone();
+            index /= options.len();
+        }
+        samples.push(sample);
+    }
+    Ok((Value::Array(samples), total))
 }
 
 fn one(
@@ -109,10 +129,22 @@ fn one(
     for (&name, field) in pattern.fields() {
         let v = obj.get(name).with_context(|| format!("Missing {name}"))?;
         let arg = match field {
-            Field::Plural => Argument::Count(
-                v.as_u64()
-                    .with_context(|| format!("{name} expects a nonnegative integer"))?,
-            ),
+            Field::Plural | Field::Ordinal => {
+                let n = v
+                    .as_u64()
+                    .with_context(|| format!("{name} expects a nonnegative integer"))?;
+                if *field == Field::Ordinal {
+                    Argument::Ordinal(n)
+                } else {
+                    Argument::Count(n)
+                }
+            }
+            Field::Decimal => {
+                let value = v
+                    .as_str()
+                    .with_context(|| format!("{name} expects a decimal string such as \"1.00\""))?;
+                Argument::Decimal(value.parse().map_err(|e| anyhow::anyhow!("{name}: {e}"))?)
+            }
             Field::Gender => Argument::Gender(
                 v.as_str()
                     .with_context(|| format!("{name} expects a gender"))?,
