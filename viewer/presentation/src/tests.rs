@@ -1,7 +1,7 @@
 use super::{
     actors::{Walker, traveller},
     basin,
-    math::{Lens, V, X, Y, Z},
+    math::{Camera, Lens, V, View, X, Y, Z},
     mesh::Mesh,
     rig::{Book, Draw},
     wind::Volume,
@@ -31,6 +31,18 @@ fn stage_rows_match_projection_and_depth_planes() {
     for (depth, expected) in [(Lens::NEAR, 0.), (Lens::FAR, 1.)] {
         let (_, _, z) = project(lens.eye + lens.forward * depth);
         assert!((z - expected).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn a_ray_leads_back_to_every_projected_point() {
+    let mut camera = Camera::new(View::Orbit);
+    camera.orbit(1.1, 0.4);
+    let lens = camera.lens(V(3., 0., -2.), V::default(), 16. / 9.);
+    for p in [V(3., 0., -2.), V(5.5, 0., 1.), V(1., 1.4, -4.)] {
+        let way = lens.ray(lens.project(p).unwrap());
+        let miss = lens.eye + way * (p - lens.eye).dot(way) - p;
+        assert!(miss.dot(miss) < 1e-8, "{miss:?}");
     }
 }
 

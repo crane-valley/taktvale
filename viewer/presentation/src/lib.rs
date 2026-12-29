@@ -35,6 +35,11 @@ impl math::Lens {
             row(self.forward, 0.),
         ]
     }
+    pub fn ray(self, (x, y): (f32, f32)) -> math::V {
+        let across = self.right * ((x * 2. - 1.) * self.aspect / self.focal);
+        let above = self.up * ((1. - y * 2.) / self.focal);
+        (self.forward + across + above).unit()
+    }
 }
 
 #[cfg(test)]
