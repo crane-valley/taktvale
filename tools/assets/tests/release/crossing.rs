@@ -307,7 +307,7 @@ fn rehearsal(output: Output) -> Result<()> {
     write(
         &layout,
         &json!({"version":1,"app":100,"game":GAME,"target":TARGET,
-        "primary":101,"depots":[{"id":101,"groups":[3,1]},{"id":102,"groups":[2]}]}),
+        "primary":101,"depots":[{"id":101,"groups":[1]},{"id":102,"groups":[2]},{"id":103,"groups":[3]}]}),
     )?;
     let prepare = |profile: &Path, release: &Path| -> Result<Value> {
         let run = |mode: &str| -> Result<Value> {
@@ -419,6 +419,25 @@ fn rehearsal(output: Output) -> Result<()> {
     assert_eq!(updated["reused"], json!([1, 3]));
     assert_eq!(updated["sealed"], json!([2]));
     let revised = prepare(&second, &b)?;
+    let record = root.join("record.json");
+    let mut fixture = super::delivery::fixture(&baseline, &revised);
+    write(&record, &fixture)?;
+    let compare = [&*first, &*layout, &*a, &*second, &*layout, &*b, &*record];
+    call("check-delivery", &compare, reading, false)?;
+    fixture["after"]["depots"][2]["manifest"] = fixture["before"]["depots"][2]["manifest"].clone();
+    write(&record, &fixture)?;
+    let receipt = call("check-delivery", &compare, reading, true)?;
+    assert_eq!(receipt["observation"], fixture);
+    assert_eq!(receipt["remote_verified"], false);
+    assert_eq!(receipt["changed_depots"], json!([101, 102]));
+    for field in ["files", "bytes"] {
+        assert_eq!(receipt["local_update"][field], updated["update"][field]);
+    }
+    let mut duplicate = fixture.clone();
+    duplicate["before"]["depots"][0]["manifest"] =
+        fixture["after"]["depots"][1]["manifest"].clone();
+    write(&record, &duplicate)?;
+    call("check-delivery", &compare, reading, false)?;
     assert_ne!(
         revised["catalog_blake3_256"],
         baseline["catalog_blake3_256"]

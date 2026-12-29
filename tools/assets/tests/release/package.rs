@@ -1,5 +1,7 @@
 #[path = "crossing.rs"]
 mod crossing;
+#[path = "delivery.rs"]
+mod delivery;
 #[path = "depots.rs"]
 mod depots;
 #[path = "keysets.rs"]

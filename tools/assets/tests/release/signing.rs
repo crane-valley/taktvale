@@ -84,6 +84,8 @@ fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
         )
     };
     revision(1)?;
+    let earlier = root.join("earlier.json");
+    fs::copy(&profile, &earlier)?;
     let first = root.join("first");
     let publish = "package-release";
     let a = call(publish, &[&profile, &plan, &first], &[&seed], true)?;
@@ -156,6 +158,37 @@ fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
     let ready = call("prepare-depots", candidate, &[], true)?;
     assert_eq!(ready["code_signature_verified"], true);
     assert_eq!(ready, call("check-depots", candidate, &[], true)?);
+    let initial_settings = root.join("initial-signing.json");
+    fs::copy(&settings, &initial_settings)?;
+    let initial_plan = root.join("initial-depots.json");
+    map["code_signing"] = json!(initial_settings);
+    write(&initial_plan, &map)?;
+    let prepare_both = |policy: &Path, plan: &Path, package: &Path| {
+        let mut args = [policy, plan, package, Path::new("preview")];
+        call("prepare-depots", &args, &[], true)?;
+        args[3] = Path::new("candidate");
+        call("prepare-depots", &args, &[], true)
+    };
+    let baseline = prepare_both(&earlier, &initial_plan, &first)?;
+    let record = root.join("job.json");
+    let check = |package: &Path, report: &serde_json::Value, ok| {
+        write(&record, &super::delivery::fixture(&baseline, report))?;
+        call(
+            "check-delivery",
+            &[
+                &earlier,
+                &initial_plan,
+                &first,
+                &profile,
+                &layout,
+                package,
+                &record,
+            ],
+            &[],
+            ok,
+        )
+    };
+    check(&next, &ready, true)?;
     configure("b")?;
     call("check-depots", args, &[], false)?;
     call("check-depots", candidate, &[], false)?;
@@ -168,6 +201,12 @@ fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
         }),
     )?;
     let renewed = update(&root.join("renewed"), true)?;
+    let renewed_root = root.join("renewed");
+    let candidate = prepare_both(&profile, &layout, &renewed_root)?;
+    assert_eq!(
+        check(&renewed_root, &candidate, false)?["cause"],
+        "different platform signing identities"
+    );
     assert_eq!(renewed["code_signature"]["reused"], false);
     assert_eq!(
         renewed["update"]["files"],

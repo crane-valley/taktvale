@@ -139,12 +139,12 @@ fn receipt(pin: Hash, reused: bool) -> Value {
 }
 
 pub(super) fn check(settings: &Path, file: &Path) -> Result<Value> {
-    let pin = verified_digest(settings, file)?;
+    let (pin, _) = verified_signature(settings, file)?;
     Ok(json!({"ok":true,"verified":true,"timestamp_required":true,
         "blake3_256":pin.to_hex().as_str()}))
 }
 
-pub(super) fn verified_digest(settings: &Path, file: &Path) -> Result<Hash> {
+pub(super) fn verified_signature(settings: &Path, file: &Path) -> Result<(Hash, String)> {
     let settings = Settings::read(settings)?;
     let file = path(file)?;
     let bytes = read_bounded(&file, player::LIMIT)?;
@@ -153,7 +153,7 @@ pub(super) fn verified_digest(settings: &Path, file: &Path) -> Result<Hash> {
     drop(bytes);
     settings.run(Operation::Verify, &file)?;
     player::verify(store::regular(&file)?, pin)?;
-    Ok(pin)
+    Ok((pin, settings.certificate_thumbprint.to_ascii_lowercase()))
 }
 
 pub(super) fn preflight(settings: Option<&Settings>, old: &Path, pin: Hash) -> Result<()> {

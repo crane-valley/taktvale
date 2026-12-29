@@ -166,7 +166,7 @@ impl Install {
         Ok(sizes)
     }
 
-    fn changes<'a>(&'a self, old: &'a Self) -> impl Iterator<Item = &'a String> {
+    pub(super) fn changes<'a>(&'a self, old: &'a Self) -> impl Iterator<Item = &'a String> {
         self.files
             .iter()
             .filter_map(move |(name, part)| (old.files.get(name) != Some(part)).then_some(name))

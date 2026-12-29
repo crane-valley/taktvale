@@ -218,6 +218,12 @@ fn vault_roles_rotate_and_audit_before_activation() -> Result<()> {
         ],
         true,
     )?;
+    super::delivery::exercise(
+        [&profile, &layout, &release],
+        [&next, &layout, &changed],
+        &mapped,
+        |args, ok| invoke(&runtime, &reader, args, ok),
+    )?;
     let installed = root.join("v8 restored");
     invoke(
         &runtime,

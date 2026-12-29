@@ -1,4 +1,6 @@
 //! Produce literal depot mappings for one authenticated native installation.
+pub(in crate::release) mod delivery;
+use super::Policy;
 use super::{
     Access, INDEX, Install, NOTICES, PLAYER, Role, audit, install, parse_object, path,
     read_bounded, reserve, signing, store,
@@ -39,6 +41,7 @@ struct Depot {
 }
 
 struct Scripts {
+    catalog: super::Hash,
     files: BTreeMap<String, String>,
     depots: BTreeMap<u32, Vec<String>>,
 }
@@ -113,7 +116,11 @@ impl Scripts {
         }
         app.push_str("\t}\n}\n");
         files.insert(format!("app_build_{}.vdf", plan.app), app);
-        Ok(Self { files, depots })
+        Ok(Self {
+            catalog: pin,
+            files,
+            depots,
+        })
     }
 
     fn report(&self, mut sizes: install::Sizes) -> Result<Vec<Value>> {
@@ -155,6 +162,100 @@ impl Scripts {
     }
 }
 
+struct Build {
+    policy: Policy,
+    signer: Option<String>,
+    plan: Plan,
+    install: Install,
+    sizes: install::Sizes,
+    scripts: Scripts,
+    dest: std::path::PathBuf,
+}
+
+impl Build {
+    fn candidate(policy: Policy, plan: &OsStr, release: &OsStr) -> Result<Self> {
+        Self::open(policy, plan, release, false, false)
+    }
+
+    fn open(
+        policy: Policy,
+        plan: &OsStr,
+        release: &OsStr,
+        preview: bool,
+        prepare: bool,
+    ) -> Result<Self> {
+        let folder = if preview {
+            "depot-preview"
+        } else {
+            "depot-candidate"
+        };
+        let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
+            .map_err(|_| anyhow::anyhow!("invalid depot plan"))?;
+        ensure!(
+            plan.version == 1 && plan.game == policy.game && plan.target == policy.target,
+            "wrong depot plan version, game or target"
+        );
+        let root = store::directory(Path::new(release))?;
+        let dest = root.join(folder);
+        if prepare {
+            ensure!(
+                fs::symlink_metadata(&dest)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+                "expected a new script directory"
+            );
+        }
+        let install = Install::open(&root.join("Taktvale"), policy)?;
+        let sizes = install.verify_metadata()?;
+        let file = install.root.join(PLAYER);
+        let signer = if let Some(settings) = plan.code_signing.as_deref() {
+            let (pin, identity) = signing::verified_signature(settings, &file)?;
+            ensure!(
+                pin == install.catalog.player(),
+                "player changed during inspection"
+            );
+            Some(identity)
+        } else {
+            signing::preflight(None, &file, install.catalog.player())
+                .context("depot player policy mismatch")?;
+            None
+        };
+        if !preview {
+            Scripts::generate(&plan, &install, true)?
+                .verify(&root.join("depot-preview"))
+                .context("expected a matching depot preview")?;
+        }
+        let scripts = Scripts::generate(&plan, &install, preview)?;
+        let output = root.join("depot-output");
+        match fs::symlink_metadata(&output) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+            Ok(_) => {
+                store::directory(&output)?;
+            }
+        }
+        if !prepare {
+            scripts.verify(&dest)?;
+        }
+        Ok(Self {
+            policy,
+            signer,
+            plan,
+            install,
+            sizes,
+            scripts,
+            dest,
+        })
+    }
+
+    fn inspect(&mut self, keys: &crate::release::Keys) -> Result<u64> {
+        self.sizes
+            .extend(self.install.verify_groups(keys.content.as_deref())?);
+        let scanned = audit::inspect(&self.install, keys)?;
+        self.install.verified_index()?;
+        Ok(scanned)
+    }
+}
+
 pub(in crate::release) fn command(
     access: &Access,
     profile: &OsStr,
@@ -163,68 +264,30 @@ pub(in crate::release) fn command(
     mode: &OsStr,
     prepare: bool,
 ) -> Result<Value> {
-    let (preview, folder) = match mode.to_str() {
-        Some("preview") => (true, "depot-preview"),
-        Some("candidate") => (false, "depot-candidate"),
+    let preview = match mode.to_str() {
+        Some("preview") => true,
+        Some("candidate") => false,
         _ => anyhow::bail!("expected preview or candidate script mode"),
     };
     let policy = access.profile(profile)?;
     let keys = access.read(policy, Role::Runtime)?;
-    let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
-        .map_err(|_| anyhow::anyhow!("invalid depot plan"))?;
-    ensure!(
-        plan.version == 1 && plan.game == policy.game && plan.target == policy.target,
-        "wrong depot plan version, game or target"
-    );
-    let root = store::directory(Path::new(release))?;
-    let dest = root.join(folder);
-    if prepare {
-        ensure!(
-            fs::symlink_metadata(&dest).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
-            "expected a new script directory"
-        );
-    }
-    let install = Install::open(&root.join("Taktvale"), policy)?;
-    let mut sizes = install.verify_metadata()?;
-    let file = install.root.join(PLAYER);
-    if let Some(settings) = plan.code_signing.as_deref() {
-        ensure!(
-            signing::verified_digest(settings, &file)? == install.catalog.player(),
-            "player changed during inspection"
-        );
-    } else {
-        signing::preflight(None, &file, install.catalog.player())
-            .context("depot player policy mismatch")?;
-    }
-    let app = plan.app;
-    let primary = plan.primary;
-    if !preview {
-        Scripts::generate(&plan, &install, true)?
-            .verify(&root.join("depot-preview"))
-            .context("expected a matching depot preview")?;
-    }
-    let scripts = Scripts::generate(&plan, &install, preview)?;
-    let output = root.join("depot-output");
-    match fs::symlink_metadata(&output) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-        Err(e) => return Err(e.into()),
-        Ok(_) => {
-            store::directory(&output)?;
-        }
-    }
-    if !prepare {
-        scripts.verify(&dest)?;
-    }
-    sizes.extend(install.verify_groups(keys.content.as_deref())?);
+    let mut build = Build::open(policy, plan, release, preview, prepare)?;
+    let scanned = build.inspect(&keys)?;
+    let Build {
+        plan,
+        sizes,
+        scripts,
+        dest,
+        ..
+    } = build;
     let total: u64 = sizes.values().sum();
     let depots = scripts.report(sizes)?;
-    let scanned = audit::inspect(&install, &keys)?;
-    let (catalog, _) = install.verified_index()?;
+    let catalog = scripts.catalog;
     if prepare {
         scripts.publish(&dest)?;
     }
     Ok(
-        json!({"ok":true,"full_verified":true,"app":app,"primary":primary,
+        json!({"ok":true,"full_verified":true,"app":plan.app,"primary":plan.primary,
         "game":policy.game,"target":policy.target,"revision":policy.revision,
         "preview":preview,"uploaded":false,"code_signature_verified":plan.code_signing.is_some(),
         "install_bytes":total,"audited_product_bytes":scanned,
