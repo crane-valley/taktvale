@@ -169,6 +169,7 @@ pub(in crate::release) fn command(
         _ => anyhow::bail!("expected preview or candidate script mode"),
     };
     let policy = access.profile(profile)?;
+    let keys = access.read(policy, Role::Runtime)?;
     let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
         .map_err(|_| anyhow::anyhow!("invalid depot plan"))?;
     ensure!(
@@ -214,7 +215,6 @@ pub(in crate::release) fn command(
     if !prepare {
         scripts.verify(&dest)?;
     }
-    let keys = access.read(policy, Role::Runtime)?;
     sizes.extend(install.verify_groups(keys.content.as_deref())?);
     let total: u64 = sizes.values().sum();
     let depots = scripts.report(sizes)?;

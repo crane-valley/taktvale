@@ -65,8 +65,9 @@ taktvale-assets check-depots PROFILE PLAN RELEASE candidate
 ```
 
 1. Prepare the preview. Check process success, `ok`, `full_verified`,
-   the catalog digest, revision, app and target IDs, file lists, per-depot
-   totals and `preview: true`. Require `code_signature_verified: true` for
+   the catalog digest, revision, app, game, primary depot and target
+   IDs, file lists, per-depot totals, `uploaded: false` and `preview: true`.
+   Require `code_signature_verified: true` for
    a signed player. Review the generated scripts under
    `depot-preview/`. Keep both receipts. The second command compares
    the directory against newly derived scripts, byte for byte.

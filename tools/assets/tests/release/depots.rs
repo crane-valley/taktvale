@@ -22,6 +22,8 @@ pub(super) fn verify(profile: &Path, root: &Path, keys: &[&[u8; 32]]) -> Result<
         json!({"primary":103}),
         json!({"primary":0}),
         json!({"branch":"publish"}),
+        json!({"depots":[]}),
+        json!({"code_signing":layout}),
         json!({"depots":[main]}),
         json!({"depots":[main,main]}),
         json!({"depots":[main,{"id":102,"groups":[1,2]}]}),
@@ -88,6 +90,8 @@ pub(super) fn verify(profile: &Path, root: &Path, keys: &[&[u8; 32]]) -> Result<
     let script = fs::read_to_string(&app)?;
     assert!(script.contains(first["catalog_blake3_256"].as_str().unwrap()));
     assert!(script.contains("\"ContentRoot\" \"../Taktvale\""));
+    assert!(script.contains("\"BuildOutput\" \"../depot-output\""));
+    assert!(script.contains("\"102\" \"depot_build_102.vdf\""));
     assert!(script.contains("\"Preview\" \"1\""));
     assert!(script.contains("\"101\" \"depot_build_101.vdf\""));
     assert!(!script.contains("SetLive"));
@@ -107,6 +111,7 @@ pub(super) fn verify(profile: &Path, root: &Path, keys: &[&[u8; 32]]) -> Result<
         script.replace("\"Preview\" \"1\"", "\"Preview\" \"0\""),
     )?;
     call(check, preview, keys, false)?;
+    call(prepare, candidate, keys, false)?;
     fs::write(&app, &script)?;
     let foreign = dir.join("extra.vdf");
     fs::write(&foreign, b"")?;
@@ -136,10 +141,25 @@ pub(super) fn verify(profile: &Path, root: &Path, keys: &[&[u8; 32]]) -> Result<
     call(check, candidate, keys, false)?;
     fs::write(script_path, main_script)?;
     let candidate_file = root.join("depot-candidate/app_build_100.vdf");
-    assert_eq!(
-        fs::read_to_string(candidate_file)?,
-        script.replace("\"Preview\" \"1\"", "\"Preview\" \"0\"")
-    );
+    let ready_script = script.replace("\"Preview\" \"1\"", "\"Preview\" \"0\"");
+    assert_eq!(fs::read_to_string(&candidate_file)?, ready_script);
+    fs::write(&candidate_file, &script)?;
+    call(check, candidate, keys, false)?;
+    fs::write(&candidate_file, &ready_script)?;
+    let extra = root.join("depot-candidate/extra.vdf");
+    fs::write(&extra, b"")?;
+    call(check, candidate, keys, false)?;
+    fs::remove_file(extra)?;
+    #[cfg(unix)]
+    {
+        let saved = root.join("outside.vdf");
+        fs::rename(&candidate_file, &saved)?;
+        std::os::unix::fs::symlink(&saved, &candidate_file)?;
+        call(check, candidate, keys, false)?;
+        fs::remove_file(&candidate_file)?;
+        fs::rename(saved, &candidate_file)?;
+    }
+    assert_eq!(ready, call(check, candidate, keys, true)?);
     let group = root.join("Taktvale/group-00000002.tvseal");
     let original = fs::read(&group)?;
     let mut damaged = original.clone();

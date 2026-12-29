@@ -130,6 +130,10 @@ fn vault_roles_rotate_and_audit_before_activation() -> Result<()> {
         Path::new("preview"),
     ];
     invoke(&publishing, &signer, &prepare, false)?;
+    let mut denied = prepare;
+    denied[3] = Path::new("invalid release path");
+    let rejected = invoke(&publishing, &signer, &denied, false)?;
+    assert_eq!(rejected["cause"], "wrong envelope identity, role or length");
     let mapped = invoke(&runtime, &reader, &prepare, true)?;
     assert_eq!(mapped["audited_product_bytes"], expected);
     prepare[0] = Path::new("check-depots");
