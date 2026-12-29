@@ -4,7 +4,7 @@ mod install;
 
 use super::{
     keyset::{Access, Role},
-    path, player, text,
+    path, player, signing, text,
 };
 use crate::{Store, pack, parse_object, read_bounded, store};
 use anyhow::{Context, Result, ensure};
@@ -32,6 +32,8 @@ struct Plan {
     bin: String,
     #[serde(default)]
     features: Vec<String>,
+    #[serde(default, deserialize_with = "signing::requested")]
+    code_signing: Option<PathBuf>,
     notices: PathBuf,
     groups: Vec<Named>,
 }
@@ -186,10 +188,20 @@ fn build(
     let output = path(Path::new(output))?;
     let store = Store::open(&plan.store)?;
     store::disjoint(&output, store.root())?;
+    let signing = plan
+        .code_signing
+        .as_deref()
+        .map(signing::Settings::read)
+        .transpose()?;
     if let Some(old) = &old {
         store::disjoint(&output, &old.root)?;
         old.verify_metadata()
             .context("invalid previous installation")?;
+        signing::preflight(
+            signing.as_ref(),
+            &old.root.join(PLAYER),
+            old.catalog.player(),
+        )?;
         if policy.protection == Protection::Signed {
             old.verify_groups(None)
                 .context("invalid previous installation")?;
@@ -198,12 +210,19 @@ fn build(
     let notices = install::notices(store::regular(&path(&plan.notices)?)?)?;
     stage(&output, |root, dest| {
         let player = dest.join(PLAYER);
-        let (player_digest, _) = player::stage(
+        let (build_digest, _) = player::stage(
             &plan.manifest,
             &plan.bin,
             &plan.features,
             &player,
             Some(root),
+        )?;
+        let (player_digest, signature) = signing::finish(
+            signing.as_ref(),
+            &player,
+            build_digest,
+            old.as_ref()
+                .map(|prior| (prior.root.join(PLAYER), prior.catalog.player())),
         )?;
         install::write(&dest.join(NOTICES), &notices)?;
 
@@ -253,6 +272,9 @@ fn build(
             "ok":true,"revision":policy.revision,"install_bytes":total,
             "sealed":sealed,"reused":reused,"full_verified":true,"audited_product_bytes":scanned
         });
+        if let Some(signature) = signature {
+            report["code_signature"] = signature;
+        }
         if let Some(old) = &old {
             let update = root.join("update");
             let (bytes, files) = current.delta(old, &update)?;

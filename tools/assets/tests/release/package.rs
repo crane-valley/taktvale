@@ -2,6 +2,9 @@
 mod crossing;
 #[path = "keysets.rs"]
 mod keysets;
+#[cfg(windows)]
+#[path = "signing.rs"]
+mod signing;
 
 use super::{Temp, call};
 use anyhow::{Result, ensure};
@@ -192,6 +195,13 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     let a = root.join("initial");
     let old = a.join("Taktvale");
     let publish = "package-release";
+    for bad in [Value::Null, json!(root.join("missing settings")), json!({})] {
+        let mut invalid = recipe.clone();
+        invalid["code_signing"] = bad;
+        write(&plan, &invalid)?;
+        call(publish, &[&profile, &plan, &a], signing, false)?;
+        assert!(!a.exists());
+    }
     for bad in [
         json!(["--all-features"]),
         json!(["a,b"]),
@@ -227,6 +237,7 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     fs::remove_file(marker)?;
     list(root, 2, b"before")?;
     let first = call(publish, &[&profile, &plan, &a], signing, true)?;
+    assert!(first.get("code_signature").is_none());
     assert_eq!(first["sealed"], json!([1, 2]));
     assert_eq!(first["reused"], json!([]));
     let original = inventory(&old)?;
