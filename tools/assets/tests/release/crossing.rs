@@ -243,6 +243,40 @@ fn managed_launch(root: &Path, plan: &Path, pause: &Path, expected: &Path) -> Re
     Ok(())
 }
 
+fn plan_inventory(
+    root: &Path,
+    profile: &Path,
+    prior: Option<&Path>,
+    output: &Path,
+) -> Result<Value> {
+    // The shipping player uses group-local product 1. The planning exercise
+    // uses the group IDs as unique inventory IDs for the same cooked objects.
+    let mut products = Vec::new();
+    for id in 1..=3 {
+        let list: Value = serde_json::from_slice(&fs::read(root.join(format!("list-{id}.json")))?)?;
+        let mut product = list["products"][0].clone();
+        product["id"] = json!(id);
+        products.push(product);
+    }
+    let source = root.join("inventory.json");
+    let rules = root.join("rules.json");
+    write(
+        &source,
+        &json!({"version":1,"target":TARGET,"products":products}),
+    )?;
+    write(
+        &rules,
+        &json!({"version":1,"game":GAME,"target":TARGET,
+        "frequent":[2],"max_group_bytes":1<<20}),
+    )?;
+    let mut args = vec![profile, &source, &rules];
+    if let Some(prior) = prior {
+        args.extend([Path::new("--previous"), prior]);
+    }
+    args.push(output);
+    call("plan-groups", &args, &[], true)
+}
+
 fn rehearsal(output: Output) -> Result<()> {
     let temp = Temp::new("protected crossing")?;
     let root = &temp.0;
@@ -291,6 +325,12 @@ fn rehearsal(output: Output) -> Result<()> {
     };
     let first = policy(1, publisher)?;
     let second = policy(2, publisher)?;
+    let prior = root.join("planned");
+    let assignment = plan_inventory(root, &first, None, &prior)?;
+    assert_eq!(
+        assignment["assignment"]["groups"].as_array().unwrap().len(),
+        2
+    );
     let a = root.join("initial");
     let old = a.join("Taktvale");
     let b = root.join("revised");
@@ -403,6 +443,16 @@ fn rehearsal(output: Output) -> Result<()> {
     ensure!(edit["camera"]["azimuth"].as_f64() != Some(75.0));
     edit["camera"]["azimuth"] = json!(75.0);
     register(root, 2, &serde_json::to_vec(&edit)?)?;
+    let later = plan_inventory(root, &second, Some(&prior), &root.join("planned update"))?;
+    let same = later["same_lists"].as_array().unwrap();
+    assert_eq!(same.len(), 1);
+    let stable = later["assignment"]["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == same[0])
+        .unwrap();
+    assert_eq!(stable["history"], json!([[1, 0], [3, 0]]));
     let updated = call(
         "package-release",
         &[

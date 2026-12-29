@@ -18,6 +18,48 @@ pub fn validate(inputs: &[Input]) -> Result<()> {
     order(inputs).map(drop)
 }
 
+/// Physical footprint of a validated pack before sealing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Layout {
+    products: usize,
+    data: u64,
+    directory: u64,
+}
+
+impl Layout {
+    pub fn measure(inputs: &[Input]) -> Result<Self> {
+        validate(inputs)?;
+        let mut data = 0;
+        let mut directory = 0;
+        for input in inputs {
+            let length = input.product.bytes;
+            data += aligned(length);
+            directory += (super::ROW + 4 * input.dependencies.len() + 32 * hashes(length)) as u64;
+        }
+        Ok(Self {
+            products: inputs.len(),
+            data,
+            directory,
+        })
+    }
+
+    /// Size check for disjoint dependency components. Validate the final
+    /// product set again before writing. A layout has no product identities.
+    pub fn combined(self, other: Self) -> Option<Self> {
+        let products = self.products + other.products;
+        let data = self.data + other.data;
+        (products <= MAX_PRODUCTS && data <= MAX_DATA).then_some(Self {
+            products,
+            data,
+            directory: self.directory + other.directory,
+        })
+    }
+
+    pub fn bytes(self) -> u64 {
+        self.data + self.directory + super::FOOTER as u64
+    }
+}
+
 pub(crate) fn order(inputs: &[Input]) -> Result<Vec<usize>> {
     ensure!(
         (1..=MAX_PRODUCTS).contains(&inputs.len()),

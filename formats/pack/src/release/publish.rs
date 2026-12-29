@@ -14,6 +14,11 @@ use ring::{
 use std::io::{Read, Seek, SeekFrom, Write};
 use zeroize::Zeroizing;
 
+/// Size of a sealed layout, including the signed header and any page tags.
+pub fn sealed_bytes(layout: crate::build::Layout, protection: Protection) -> u64 {
+    super::stream::physical_len(layout.bytes(), protection == Protection::Encrypted)
+}
+
 /// Generate separate random values for signing seeds and content keys.
 pub fn random_key() -> Result<Zeroizing<[u8; 32]>> {
     let mut bytes = Zeroizing::new([0; 32]);

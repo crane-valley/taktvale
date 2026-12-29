@@ -4,6 +4,8 @@ mod crossing;
 mod delivery;
 #[path = "depots.rs"]
 mod depots;
+#[path = "grouping.rs"]
+mod grouping;
 #[path = "keysets.rs"]
 mod keysets;
 #[cfg(windows)]

@@ -91,7 +91,10 @@ are user data. They are neither encrypted nor evidence of fair play.
 1. Verify the complete first release. Override an order for seat 1
    at turn 7. Keep a reference to turn 180 and save another run at 60.
    The recorded inputs must differ from the unedited guide.
-2. Publish a camera change. Generate and recheck the
+2. [Plan groups](asset-grouping.md) for the same objects with unique
+   inventory IDs. Verify that the camera edit leaves the other list
+   unchanged. Publish the edit with the player's fixed group-local IDs.
+   Generate and recheck the
    [three-depot scripts](depot-builds.md) for both versions offline.
    The second depot carries group 2. The third stays unchanged.
    Reject a new manifest for that unchanged depot. Check a

@@ -10,6 +10,11 @@ update and tests reconstruction before publishing.
 
 ## Choose group boundaries
 
+For a globally numbered inventory, [plan groups automatically](asset-grouping.md)
+using the dependency graph, edit history and a sealed byte budget. Pass the
+resulting private directory as the `groups` field. To assign groups manually,
+use the array below.
+
 Assign stable, nonzero 32-bit IDs to 1–1,024 groups. Put products that
 change together in one group. Separate large, stable content from
 frequent edits. Use the existing pack list format for each group. Product

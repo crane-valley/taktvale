@@ -268,6 +268,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "code_signing":"optional absolute path to a trusted PE signing configuration",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
             },
+            "planned_groups":"The groups field also accepts an absolute plan-groups directory. plan-groups needs no key input.",
             "commands":[
                 "new-keyset GAME TARGET FIRST_REVISION NEW_DIRECTORY",
                 "rotate-keyset AUTHORITY FIRST_REVISION NEW_DIRECTORY",
@@ -284,6 +285,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "build-player MANIFEST BIN NEW_FILE",
                 "check-player FILE",
                 "check-code-signature SETTINGS FILE",
+                "plan-groups PROFILE LIST RULES [--previous DIRECTORY] NEW_DIRECTORY",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
                 "check-package PROFILE INSTALL",
                 "audit-package PROFILE INSTALL",
@@ -296,6 +298,14 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Close the pipe. See keysets for managed commands.",
             "paths":"Use absolute local paths and new destination files or directories."
         }),
+        [op, profile, list, rules, rest @ ..] if op == "plan-groups" => {
+            let (prior, dest) = match rest {
+                [output] => (None, output),
+                [flag, dir, output] if flag == "--previous" => (Some(dir.as_os_str()), output),
+                _ => anyhow::bail!("expected [--previous DIRECTORY] NEW_DIRECTORY"),
+            };
+            package::grouping::command(policy(profile)?, list, rules, prior, dest)?
+        }
         [op] if op == "release-public" => {
             let key = public_key(&keys(true, false)?.signing)?;
             json!({"ok":true,"publisher":Hash::from_bytes(key).to_hex().as_str()})
