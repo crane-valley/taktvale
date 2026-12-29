@@ -264,13 +264,15 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             "profile": {"version":1, "game":"u64", "target":"u32", "revision":"u64",
                 "protection":["signed","encrypted"], "publisher":"Ed25519 public key, lowercase hex",
                 "mod_publisher":"optional separate Ed25519 public key, lowercase hex"},
+            "presets":package::settings::presets(),
             "package_plan": {
                 "version":1, "game":"u64", "store":"object store", "manifest":"Cargo.toml",
                 "bin":"Cargo binary name", "notices":"approved UTF-8 file",
                 "features":"optional list of additional Cargo features for this player",
-                "omit_caller_locations":"optional boolean to omit tracked Rust caller details with the pinned compiler",
+                "preset":"optional name from presets, must agree with the trusted profile and explicit settings",
+                "omit_caller_locations":"optional boolean for the pinned compiler, defaults to the preset value or false in manual mode",
                 "symbol_archive":"optional absolute path to a new, separate private directory for a linker map and record",
-                "compression":"optional none (default) or paged for independent frames",
+                "compression":"optional none or paged, defaults to the preset value or none in manual mode",
                 "code_signing":"optional absolute path to a trusted PE signing configuration",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
             },
@@ -294,6 +296,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "locate-symbol PLAYER ARCHIVE RECORD_DIGEST RVA_HEX",
                 "check-code-signature SETTINGS FILE",
                 "plan-groups PROFILE LIST RULES [--previous DIRECTORY] NEW_DIRECTORY",
+                "release-settings PROFILE PLAN",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
                 "check-package PROFILE INSTALL",
                 "audit-package PROFILE INSTALL",
@@ -370,6 +373,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             keyset::rotate(authority, first, output)?
         }
         [op, authority, output] if op == "retire-keyset" => keyset::retire(authority, output)?,
+        [op, profile, plan] if op == "release-settings" => package::preview(profile, plan)?,
         [op, authority, envelope, rest @ ..] if op == "with-keyset" => {
             package_command(&keyset::Access::managed(authority, envelope)?, rest)?
         }

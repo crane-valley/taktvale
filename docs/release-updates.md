@@ -43,6 +43,10 @@ the next catalog. If you compile the revision into the player, update it
 in the game before every build and expect a player update each time.
 The packager does not inject the revision into the build.
 
+Optionally choose a [protection preset](release-presets.md) and run
+`release-settings PROFILE PLAN` without key input. Compare the resolved
+settings with the intended protection, mod authority and player options.
+
 The plan selects a Cargo package, binary, approved notices and the
 exact cook lists to publish. The notices must contain non-whitespace
 UTF-8 text and fit in 16 MiB. The publisher checks every list and

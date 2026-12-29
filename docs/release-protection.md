@@ -64,6 +64,9 @@ description of the same settings. This example uses placeholders.
   of that key. This cannot prevent copying visible content, inspecting
   process memory or replacing a player.
 
+For packaging, [preview a named preset](release-presets.md) against
+this policy before granting the build process access to any keys.
+
 ## Stage from a trusted build
 
 Build `taktvale-assets` with its optional `release` feature. Use private

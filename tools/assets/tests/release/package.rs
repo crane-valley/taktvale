@@ -8,6 +8,8 @@ mod depots;
 mod grouping;
 #[path = "keysets.rs"]
 mod keysets;
+#[path = "settings.rs"]
+mod settings;
 #[cfg(windows)]
 #[path = "signing.rs"]
 mod signing;
@@ -563,6 +565,7 @@ fn check_mod_updates(
             .as_str()
     );
     signed["protection"] = json!("signed");
+    recipe["preset"] = json!("signed_mods");
     write(&profile, &signed)?;
     let d = root.join("signed");
     recipe["groups"] = json!([changing, changing]);
@@ -571,7 +574,8 @@ fn check_mod_updates(
     assert!(!d.exists());
     recipe["groups"] = json!([changing]);
     write(&plan, &recipe)?;
-    call(publish, &[&profile, &plan, &d], &[authority], true)?;
+    let signed_mods = call(publish, &[&profile, &plan, &d], &[authority], true)?;
+    assert_eq!(signed_mods["settings"]["preset"], "signed_mods");
     let shipped = d.join("Taktvale");
     call("check-package", &[&profile, &shipped], &[], true)?;
     list(root, 3, b"replacement")?;
@@ -632,7 +636,13 @@ fn check_mod_updates(
     signed["revision"] = json!(13);
     signed["protection"] = json!("encrypted");
     write(&profile, &signed)?;
-    call(publish, &[&profile, &plan, &encrypted], signing, true)?;
+    call(publish, &[&profile, &plan, &encrypted], signing, false)?;
+    assert!(!encrypted.exists());
+    recipe["preset"] = json!("encrypted_mods");
+    write(&plan, &recipe)?;
+    let encrypted_mods = call(publish, &[&profile, &plan, &encrypted], signing, true)?;
+    assert_eq!(encrypted_mods["settings"]["preset"], "encrypted_mods");
+    assert_eq!(encrypted_mods["omit_caller_locations"], true);
     let latest = root.join("same data");
     signed["revision"] = json!(14);
     write(&profile, &signed)?;
