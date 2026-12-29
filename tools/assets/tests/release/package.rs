@@ -1,3 +1,6 @@
+#[path = "crossing.rs"]
+mod crossing;
+
 use super::{Temp, call};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -40,11 +43,11 @@ fn create_player(root: &Path, manifest: &Path) -> Result<()> {
     fs::create_dir_all(root.join("game/src"))?;
     fs::write(
         manifest,
-        "[package]\nname='fixture'\nversion='0.1.0'\nedition='2024'\n",
+        "[package]\nname='fixture'\nversion='0.1.0'\nedition='2024'\n[features]\nshipping=[]\n",
     )?;
     fs::write(
         root.join("game/src/main.rs"),
-        r#"fn main() { assert!(std::path::Path::new("catalog.tvset").is_file()); }"#,
+        r#"fn main() { assert!(cfg!(feature="shipping")); assert!(std::path::Path::new("catalog.tvset").is_file()); }"#,
     )?;
     fs::write(
         root.join("game/build.rs"),
@@ -181,12 +184,25 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     let stable = list(root, 1, &vec![5; 2 << 20])?;
     let changing = list(root, 2, b"before")?;
     let mut recipe = json!({"version":1,"game":9,"store":store,"manifest":manifest,
-        "bin":"fixture","notices":notices,"groups":[changing,stable]});
+        "bin":"fixture","features":["shipping"],"notices":notices,"groups":[changing,stable]});
     write(&profile, &policy(7))?;
     write(&plan, &recipe)?;
     let a = root.join("initial");
     let old = a.join("Taktvale");
     let publish = "package-release";
+    for bad in [
+        json!(["--all-features"]),
+        json!(["a,b"]),
+        json!(["dep/x"]),
+        json!(["shipping", "shipping"]),
+    ] {
+        let mut invalid = recipe.clone();
+        invalid["features"] = bad;
+        write(&plan, &invalid)?;
+        let failure = call(publish, &[&profile, &plan, &a], &[], false)?;
+        assert_eq!(failure["cause"], "invalid or duplicate player feature");
+        assert!(!a.exists());
+    }
     // A bad dependency graph must fail before even inspecting a player manifest.
     let recipe2 = root.join("recipe-2.json");
     let mut broken_list: Value = serde_json::from_slice(&fs::read(&recipe2)?)?;

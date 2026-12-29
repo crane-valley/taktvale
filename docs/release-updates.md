@@ -61,7 +61,14 @@ afterward. For example, a Linux plan could use
 
 Review the lists, player and notices before publication. The tool does
 not infer licenses, validate game semantics or detect all private strings.
-Use a locked default-feature binary on x86-64 Linux GNU or Windows MSVC.
+Use a locked binary on x86-64 Linux GNU or Windows MSVC. The optional
+`features` array adds Cargo features to the defaults for both metadata
+and compilation. Use up to 16 distinct names of 1–64 ASCII letters,
+digits, underscores or hyphens, starting with a letter, digit or underscore.
+For example, the [protected game rehearsal](protected-crossing.md)
+selects `"bin": "taktvale-crossing-protected"` and
+`"features": ["protected-player"]`. Review the selected binary and all
+its features as trusted code.
 Keep Cargo builds and the object store outside the stage. The
 [release builder](release-protection.md#stage-a-native-player) remaps
 paths, strips symbols, inspects the executable and runs Cargo with closed
@@ -98,7 +105,7 @@ needs no key for those two commands.
 taktvale-assets package-release PROFILE PLAN NEW_DIRECTORY
 taktvale-assets package-release NEW_PROFILE PLAN --previous OLD_REVISION OLD_INSTALL NEW_DIRECTORY
 taktvale-assets check-package PROFILE INSTALL
-taktvale-assets apply-update NEW_PROFILE OLD_REVISION OLD_INSTALL UPDATE NEW_DIRECTORY
+taktvale-assets apply-update NEW_PROFILE OLD_REVISION OLD_INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]
 ```
 
 Require exit success and JSON `ok` and `full_verified` before using the
@@ -149,7 +156,14 @@ game state.
   install, grant access through the platform installer after verification.
   Protect the revision selection and rollback policy in the delivery channel.
 
-Allow space for a complete new installation. Publishing an update also
+Allow space for a complete new installation. Pass `--max-install-bytes N`
+to cap the staged file bytes, including carried files. The installer
+deducts the length before copying each file. The default has no additional
+cap. Account separately for filesystem allocation, the retained release
+and the download. This limit neither reserves space nor predicts free disk
+capacity.
+
+Publishing an update also
 writes the patch and a reconstructed `install test/Taktvale` tree.
 The managed launcher reclaims the test copy only after comparing it
 to the complete installation. Normal release files remain in place.

@@ -26,6 +26,8 @@ struct Plan {
     store: PathBuf,
     manifest: PathBuf,
     bin: String,
+    #[serde(default)]
+    features: Vec<String>,
     notices: PathBuf,
     groups: Vec<Named>,
 }
@@ -183,7 +185,13 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
     let notices = install::notices(store::regular(&path(&plan.notices)?)?)?;
     stage(&output, |root, dest| {
         let player = dest.join(PLAYER);
-        let (player_digest, _) = player::stage(&plan.manifest, &plan.bin, &player, Some(root))?;
+        let (player_digest, _) = player::stage(
+            &plan.manifest,
+            &plan.bin,
+            &plan.features,
+            &player,
+            Some(root),
+        )?;
         install::write(&dest.join(NOTICES), &notices)?;
 
         let keys = keys(true, policy.protection == Protection::Encrypted)?;
@@ -238,7 +246,7 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
             fs::create_dir_all(&extracted)?;
             let patch = Install::open(&update, policy)?;
             ensure!(patch.same_files(&current), "unexpected update catalog");
-            let installed = patch.apply(old, &extracted, policy, key)?;
+            let installed = patch.apply(old, &extracted, policy, key, u64::MAX)?;
             ensure!(installed == total, "reconstructed size mismatch");
             #[cfg(unix)]
             {
@@ -310,6 +318,7 @@ pub(super) fn apply(
     root: &OsStr,
     update: &OsStr,
     output: &OsStr,
+    limit: u64,
 ) -> Result<Value> {
     let policy = policy(profile)?;
     let old = previous(policy, revision, root)?;
@@ -322,7 +331,24 @@ pub(super) fn apply(
     let key = keys.content.as_deref();
     old.verify(key).context("invalid previous installation")?;
     stage(&output, |_, dest| {
-        let total = update.apply(&old, dest, policy, key)?;
+        let total = update.apply(&old, dest, policy, key, limit)?;
         Ok(json!({"ok":true,"revision":policy.revision,"install_bytes":total,"full_verified":true}))
     })
+}
+
+#[test]
+fn storage_failure_discards_the_reserved_stage() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("release-stage-{}", std::process::id()));
+    let error = stage(&root, |_, pending| {
+        install::write(&pending.join("partial"), b"not activated")?;
+        Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into())
+    })
+    .unwrap_err();
+    ensure!(
+        error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull)
+    );
+    ensure!(!root.try_exists()?);
+    Ok(())
 }

@@ -505,6 +505,15 @@
     "external": ["Git", "Windows SDK DXC and WARP for the Windows run"]
   },
   {
+    "id": "workflow:protected-crossing",
+    "inputs": ["action/examples/timber-crossing.json", "THIRD_PARTY_NOTICES.md"],
+    "needs": ["checks:tools/assets", "checks:viewer/timber-crossing", "checks:tools/check"],
+    "external": [
+      "Windows SDK DXC for Windows builds",
+      "D3D12 WARP for software rendering or hardware D3D12 and audio for the desktop run"
+    ]
+  },
+  {
     "id": "workflow:projects",
     "inputs": [
       "action/examples/emberford.json", "action/examples/hearthstead.json",

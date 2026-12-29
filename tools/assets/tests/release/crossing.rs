@@ -1,0 +1,488 @@
+//! Rehearse a real, native, encrypted game release in a disposable directory.
+use super::{Temp, call, inventory, write};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Instant,
+};
+use taktvale_assets::Store;
+use taktvale_pack::release::publish;
+
+const GAME: u64 = 7101;
+const TARGET: u32 = if cfg!(windows) { 1 } else { 2 };
+const PLAYER: &str = if cfg!(windows) {
+    "player.exe"
+} else {
+    "player"
+};
+
+fn register(root: &Path, id: u32, data: &[u8]) -> Result<Value> {
+    let path = root.join(format!("product-{id}"));
+    fs::write(&path, data)?;
+    let (identity, _) = Store::open(&root.join("objects"))?.register(&path)?;
+    let list = root.join(format!("list-{id}.json"));
+    write(
+        &list,
+        &json!({"version":1,"target":TARGET,"products":[{
+            "id":1,"kind":id,"version":1,"dependencies":[],"cooked":identity
+        }]}),
+    )?;
+    Ok(json!({"id":id,"list":list}))
+}
+
+struct Player<'a> {
+    install: &'a Path,
+    revision: u64,
+    publisher: [u8; 32],
+    content: &'a [u8; 32],
+}
+
+impl Player<'_> {
+    fn verified(&self, profile: &Path) -> Result<()> {
+        let reply = call(
+            "check-package",
+            &[profile, self.install],
+            &[self.content],
+            true,
+        )?;
+        ensure!(reply["full_verified"] == true && reply["revision"] == self.revision);
+        Ok(())
+    }
+
+    fn run(&self, args: &[&str], ok: bool) -> Result<Value> {
+        let mut child = Command::new(self.install.join(PLAYER))
+            .args(args)
+            .current_dir(self.install)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut pipe = child.stdin.take().unwrap();
+        let sent = pipe
+            .write_all(&self.revision.to_le_bytes())
+            .and_then(|()| pipe.write_all(&self.publisher))
+            .and_then(|()| pipe.write_all(self.content));
+        drop(pipe);
+        let output = child.wait_with_output()?;
+        let v: Value = serde_json::from_slice(&output.stdout)?;
+        if ok {
+            sent?;
+            ensure!(
+                output.status.success() && v["ok"] == true,
+                "player failed: {v}"
+            );
+            ensure!(v["revision"] == self.revision && v["cue_samples"] == 2400);
+            ensure!(v["world_triangles"].as_u64().is_some_and(|n| n > 0));
+        } else {
+            ensure!(
+                output.status.code() == Some(2) && v["ok"] == false,
+                "expected refusal"
+            );
+            if let Err(e) = sent {
+                ensure!(e.kind() == std::io::ErrorKind::BrokenPipe);
+            }
+        }
+        Ok(v)
+    }
+}
+
+fn same_run(reference: &Value, actual: &Value) {
+    assert_eq!(reference["tick"], 180);
+    assert_eq!(reference["success"], true);
+    for field in ["trace_sha256", "input_sha256"] {
+        assert_eq!(reference[field].as_str().unwrap().len(), 64);
+    }
+    for field in ["tick", "success", "trace_sha256", "input_sha256"] {
+        assert_eq!(reference[field], actual[field], "{field}");
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Output {
+    Portable,
+    #[cfg(windows)]
+    Warp,
+    #[cfg(windows)]
+    Desktop,
+}
+
+#[test]
+#[ignore = "builds the locked release player"]
+fn portable() -> Result<()> {
+    rehearsal(Output::Portable)
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires the Windows SDK and D3D12 WARP"]
+fn warp() -> Result<()> {
+    rehearsal(Output::Warp)
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires a Windows desktop, hardware D3D12 and an audio endpoint"]
+fn desktop() -> Result<()> {
+    rehearsal(Output::Desktop)
+}
+
+fn rehearsal(output: Output) -> Result<()> {
+    let temp = Temp::new("protected crossing")?;
+    let root = &temp.0;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let game = repo.join("viewer/timber-crossing");
+    let store = root.join("objects");
+    fs::create_dir(&store)?;
+    let mission = fs::read(repo.join("action/examples/timber-crossing.json"))?;
+    let source_scene = fs::read(game.join("scene.json"))?;
+    let mut edit: Value = serde_json::from_slice(&source_scene)?;
+    let scene = serde_json::to_vec(&edit)?;
+    // A short, quiet pulse for the opening cue. No source audio is needed.
+    let effect: Vec<_> = (-1200i16..1200)
+        .flat_map(|i| {
+            let n = 1200 - i.abs();
+            if i < 0 { n } else { -n }.to_le_bytes()
+        })
+        .collect();
+    let groups = [
+        register(root, 1, &mission)?,
+        register(root, 2, &scene)?,
+        register(root, 3, &effect)?,
+    ];
+    let plan = root.join("plan.json");
+    write(
+        &plan,
+        &json!({"version":1,"game":GAME,"store":store,"manifest":game.join("Cargo.toml"),
+        "bin":"taktvale-crossing-protected","features":["protected-player"],
+        "notices":repo.join("THIRD_PARTY_NOTICES.md"),"groups":groups}),
+    )?;
+    let seed = publish::random_key()?;
+    let content = publish::random_key()?;
+    let publisher = publish::public_key(&seed)?;
+    let policy = |revision: u64, publisher| -> Result<PathBuf> {
+        let path = root.join(format!("trusted-{revision}.json"));
+        write(
+            &path,
+            &json!({"version":1,"game":GAME,"target":TARGET,"revision":revision,
+            "protection":"encrypted","publisher":blake3::Hash::from_bytes(publisher).to_hex().as_str()}),
+        )?;
+        Ok(path)
+    };
+    let first = policy(1, publisher)?;
+    let second = policy(2, publisher)?;
+    let a = root.join("initial");
+    let old = a.join("Taktvale");
+    let b = root.join("revised");
+    let full = b.join("Taktvale");
+    let patch = b.join("update");
+    let c = root.join("recovered");
+    let restored = c.join("Taktvale");
+    let signing = &[&*seed, &*content];
+    let reading = &[&*content];
+
+    let initial = call("package-release", &[&first, &plan, &a], signing, true)?;
+    assert_eq!(initial["sealed"], json!([1, 2, 3]));
+    let before = Player {
+        install: &old,
+        revision: 1,
+        publisher,
+        content: &content,
+    };
+    before.verified(&first)?;
+    let original = inventory(&old)?;
+    assert_eq!(original.len(), 6);
+    let player = fs::read(old.join(PLAYER))?;
+    for raw in [
+        &mission[..],
+        &scene,
+        &source_scene,
+        &effect,
+        b"taktvale-crossing (sample |",
+    ] {
+        ensure!(
+            memchr::memmem::find(&player, raw).is_none(),
+            "embedded authoring input"
+        );
+    }
+    // Both players would reach the same end by simply ignoring an unedited save.
+    // Override a real order, then require this exact input history after recovery.
+    let prefix = root.join("before-felling.json");
+    let prefix = prefix.to_str().context("non-UTF8 output")?;
+    before.run(&["advance", "7", "--save", prefix], true)?;
+    let manual = ["--resume", prefix, "--input", "1", "wait"];
+    let pause = root.join("travel.json");
+    let save = pause.to_str().context("non-UTF8 output")?;
+    let mut args = vec!["advance", "60", "--save", save];
+    args.extend(manual);
+    let start = before.run(&args, true)?;
+    assert_eq!(start["tick"], 60);
+    for field in ["actor_triangles", "overlay_triangles"] {
+        ensure!(start[field].as_u64().is_some_and(|n| n > 0));
+    }
+    let data = fs::read(&pause)?;
+    let progress: Value = serde_json::from_slice(&data)?;
+    assert_eq!(serde_json::to_vec(&progress)?, data);
+    assert!(progress.get("crossing").is_none());
+    assert_eq!(progress["inputs"].as_array().unwrap().len(), 60);
+    let mut complete = vec!["advance", "180"];
+    complete.extend(manual);
+    let reference = before.run(&complete, true)?;
+    let guided = before.run(&["advance", "180"], true)?;
+    assert_ne!(reference["input_sha256"], guided["input_sha256"]);
+    before.run(&["advance", "0", "--input", "1", "wait"], false)?;
+    before.run(&["advance", "1", "--input", "5", "wait"], false)?;
+    let inside = old.join("should-not-exist.json");
+    before.run(&["advance", "1", "--save", inside.to_str().unwrap()], false)?;
+    assert!(!inside.exists());
+    before.run(&["sample"], false)?;
+    before.run(&["advance", "60", "--plan", save], false)?;
+    before.run(&["advance", "59", "--resume", save], false)?;
+    before.run(&["advance", "60", "--save", save], false)?;
+    let wrong = publish::random_key()?;
+    for bad in [
+        Player {
+            revision: 2,
+            ..before
+        },
+        Player {
+            publisher: publish::public_key(&wrong)?,
+            ..before
+        },
+        Player {
+            content: &wrong,
+            ..before
+        },
+    ] {
+        let rejected = bad.run(&["advance", "1"], false)?;
+        assert_eq!(rejected["error"], "Invalid protected assets or launch data");
+    }
+
+    ensure!(edit["camera"]["azimuth"].as_f64() != Some(75.0));
+    edit["camera"]["azimuth"] = json!(75.0);
+    register(root, 2, &serde_json::to_vec(&edit)?)?;
+    let updated = call(
+        "package-release",
+        &[
+            &second,
+            &plan,
+            Path::new("--previous"),
+            Path::new("1"),
+            &old,
+            &b,
+        ],
+        signing,
+        true,
+    )?;
+    assert_eq!(updated["reused"], json!([1, 3]));
+    assert_eq!(updated["sealed"], json!([2]));
+    assert_eq!(
+        updated["update"]["files"],
+        json!(["catalog.tvset", "group-00000002.tvseal"])
+    );
+    let expected = inventory(&full)?;
+    assert_eq!(expected, inventory(&b.join("install test/Taktvale"))?);
+    let apply = [&*second, Path::new("1"), &*old, &*patch, &*c];
+    let changed = patch.join("group-00000002.tvseal");
+    let original_patch = fs::read(&changed)?;
+    fs::write(&changed, &original_patch[..original_patch.len() - 1])?;
+    call("apply-update", &apply, reading, false)?;
+    assert!(!c.exists());
+    before.verified(&first)?;
+    let resume = ["advance", "180", "--resume", save];
+    same_run(&reference, &before.run(&resume, true)?);
+    fs::write(&changed, &original_patch)?;
+    // The caller may have lost power with a partially written directory.
+    // Never activate it, overwrite it or delete another installer's output.
+    let abandoned = root.join("abandoned");
+    let partial = abandoned.join(".installing");
+    fs::create_dir_all(&partial)?;
+    let sentinel = partial.join("catalog.tvset");
+    fs::write(&sentinel, b"incomplete")?;
+    let mut retry = apply;
+    retry[4] = &abandoned;
+    call("apply-update", &retry, reading, false)?;
+    assert_eq!(fs::read(&sentinel)?, b"incomplete");
+    assert!(!abandoned.join("Taktvale").exists());
+    let install_size = updated["install_bytes"].as_u64().unwrap();
+    let bounded = |bytes: u64, ok| {
+        let mut args = apply.to_vec();
+        let limit = bytes.to_string();
+        args.extend([Path::new("--max-install-bytes"), Path::new(&limit)]);
+        call("apply-update", &args, reading, ok)
+    };
+    let failure = bounded(install_size - 1, false)?;
+    assert_eq!(failure["cause"], "install byte budget exceeded");
+    assert!(!c.exists());
+    assert_eq!(original, inventory(&old)?);
+    let start = Instant::now();
+    let restored_report = bounded(install_size, true)?;
+    let apply_ms = start.elapsed().as_millis();
+    assert_eq!(restored_report["install_bytes"], updated["install_bytes"]);
+    assert_eq!(inventory(&restored)?, expected);
+    let after = Player {
+        install: &restored,
+        revision: 2,
+        ..before
+    };
+    after.verified(&second)?;
+    call("check-package", &[&second, &old], reading, false)?;
+    let started = Instant::now();
+    let continued = after.run(&resume, true)?;
+    let resume_ms = started.elapsed().as_millis();
+    assert_eq!(continued["start"], 60);
+    same_run(&reference, &continued);
+    assert!(
+        continued["view_hash"]
+            .as_str()
+            .is_some_and(|s| s.len() == 64)
+    );
+    assert_ne!(reference["view_hash"], continued["view_hash"]);
+    let next_save = root.join("after-update.json");
+    let path = next_save.to_str().unwrap();
+    after.run(&["advance", "120", "--resume", save, "--save", path], true)?;
+    // Rollback is an explicit launcher decision using the original trusted profile.
+    before.verified(&first)?;
+    same_run(
+        &reference,
+        &before.run(&["advance", "180", "--resume", path], true)?,
+    );
+    let mut broken = progress.clone();
+    broken["inputs"][0][0] = if broken["inputs"][0][0] == "north" {
+        json!("south")
+    } else {
+        json!("north")
+    };
+    let invalid = root.join("invalid.json");
+    let refusal = |data: &Value| -> Result<Value> {
+        write(&invalid, data)?;
+        after.run(
+            &["advance", "180", "--resume", invalid.to_str().unwrap()],
+            false,
+        )
+    };
+    assert_eq!(
+        refusal(&broken)?["error"],
+        "Progress failed replay validation"
+    );
+    broken = progress;
+    broken["crossing"] = serde_json::from_slice(&mission)?;
+    assert_eq!(refusal(&broken)?["error"], "Invalid progress file");
+
+    // A change of trust must publish clean seals. Only the explicitly
+    // authorized pair of keys can activate the new build.
+    let rotated_seed = publish::random_key()?;
+    let rotated_key = publish::random_key()?;
+    let new_publisher = publish::public_key(&rotated_seed)?;
+    let third = policy(3, new_publisher)?;
+    let clean = root.join("rotated");
+    let changed_keys = call(
+        "package-release",
+        &[&third, &plan, &clean],
+        &[&rotated_seed, &rotated_key],
+        true,
+    )?;
+    assert_eq!(changed_keys["sealed"], json!([1, 2, 3]));
+    assert!(changed_keys.get("update").is_none());
+    let new_root = clean.join("Taktvale");
+    let rotated = Player {
+        install: &new_root,
+        revision: 3,
+        publisher: new_publisher,
+        content: &rotated_key,
+    };
+    rotated.verified(&third)?;
+    call("check-package", &[&third, &new_root], reading, false)?;
+    let last = rotated.run(&resume, true)?;
+    same_run(&reference, &last);
+    assert_eq!(continued["view_hash"], last["view_hash"]);
+    for stale in [
+        Player {
+            publisher,
+            ..rotated
+        },
+        Player {
+            content: &content,
+            ..rotated
+        },
+    ] {
+        let rejected = stale.run(&resume, false)?;
+        assert_eq!(rejected["error"], "Invalid protected assets or launch data");
+    }
+
+    #[cfg(windows)]
+    if output != Output::Portable {
+        graphics(root, output, &before, &after, &full, save, &reference)?;
+    }
+    assert_eq!(original, inventory(&old)?);
+    assert_eq!(expected, inventory(&restored)?);
+    assert_eq!(data, fs::read(&pause)?);
+    println!(
+        "{}",
+        json!({"portable":output==Output::Portable,"initial_bytes":initial["install_bytes"],
+        "full_bytes":updated["install_bytes"],"patch_bytes":updated["update"]["bytes"],
+        "apply_ms":apply_ms,"resume_ms":resume_ms,"tick":continued["tick"]})
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+fn graphics(
+    root: &Path,
+    output: Output,
+    before: &Player<'_>,
+    after: &Player<'_>,
+    full: &Path,
+    save: &str,
+    reference: &Value,
+) -> Result<()> {
+    let shot = |player: &Player<'_>, name: &str| -> Result<_> {
+        let image = root.join(name);
+        let mut args = vec!["shot", image.to_str().unwrap(), "--resume", save];
+        if output == Output::Warp {
+            args.push("--warp");
+        }
+        let view = player.run(&args, true)?;
+        ensure!(view["rgba_sha256"].as_str().is_some_and(|s| s.len() == 64));
+        Ok((
+            view["rgba_sha256"].clone(),
+            taktvale_pack::hash(&fs::read(image)?),
+        ))
+    };
+    let baseline = shot(before, "before.png")?;
+    let updated = shot(after, "after.png")?;
+    let control = shot(
+        &Player {
+            install: full,
+            ..*after
+        },
+        "control.png",
+    )?;
+    assert_ne!(baseline.0, updated.0);
+    assert_eq!(control, updated);
+    if output == Output::Desktop {
+        if std::env::var("TAKTVALE_PLAY_CROSSING").as_deref() == Ok("1") {
+            after.run(&["play", "--resume", save], true)?;
+        }
+        let paused = root.join("desktop.json");
+        let path = paused.to_str().unwrap();
+        let smoke = after.run(
+            &["smoke", "--resume", save, "--save", path, "--sound"],
+            true,
+        )?;
+        assert_eq!(smoke["frames"], 10);
+        assert_eq!(smoke["submitted"], 1);
+        assert!(smoke["tick"].as_u64().unwrap() > 60);
+        same_run(
+            reference,
+            &after.run(&["advance", "180", "--resume", path], true)?,
+        );
+    }
+    Ok(())
+}

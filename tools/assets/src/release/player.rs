@@ -158,7 +158,32 @@ fn build_flags() -> Result<Vec<String>> {
     Ok(flags.split_whitespace().map(String::from).collect())
 }
 
-fn compile(manifest: &Path, bin: &str, output: &Path) -> Result<(PathBuf, Vec<String>)> {
+fn feature_args(features: &[String]) -> Result<Vec<&str>> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut args = Vec::new();
+    ensure!(features.len() <= 16, "too many player features");
+    for name in features {
+        ensure!(
+            (1..=64).contains(&name.len())
+                && !name.starts_with('-')
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                && seen.insert(name),
+            "invalid or duplicate player feature"
+        );
+        args.extend(["--features", name.as_str()]);
+    }
+    Ok(args)
+}
+
+fn compile(
+    manifest: &Path,
+    bin: &str,
+    features: &[String],
+    output: &Path,
+) -> Result<(PathBuf, Vec<String>)> {
+    let features = feature_args(features)?;
     let dir = manifest.parent().context("missing package directory")?;
     let mut paths = Vec::new();
     for name in [
@@ -217,6 +242,7 @@ fn compile(manifest: &Path, bin: &str, output: &Path) -> Result<(PathBuf, Vec<St
             "--manifest-path",
         ])
         .arg(manifest)
+        .args(&features)
         .output()?;
     ensure!(metadata.status.success(), "cannot resolve release metadata");
     let graph: Value = serde_json::from_slice(&metadata.stdout)?;
@@ -303,6 +329,7 @@ fn compile(manifest: &Path, bin: &str, output: &Path) -> Result<(PathBuf, Vec<St
         ])
         .arg(manifest)
         .args(["--target", target, "--package", selected, "--bin", bin])
+        .args(&features)
         .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
         .env("CARGO_PROFILE_RELEASE_STRIP", "symbols")
         .env("CARGO_PROFILE_RELEASE_DEBUG", "0")
@@ -340,12 +367,13 @@ fn compile(manifest: &Path, bin: &str, output: &Path) -> Result<(PathBuf, Vec<St
 }
 
 pub(super) fn build(manifest: &Path, bin: &str, output: &Path) -> Result<Value> {
-    Ok(stage(manifest, bin, output, None)?.1)
+    Ok(stage(manifest, bin, &[], output, None)?.1)
 }
 
 pub(super) fn stage(
     manifest: &Path,
     bin: &str,
+    features: &[String],
     output: &Path,
     package: Option<&Path>,
 ) -> Result<(blake3::Hash, Value)> {
@@ -362,7 +390,7 @@ pub(super) fn stage(
     let output = path(output)?;
     let root = output.parent().context("expected output directory")?;
     store::new_destination(root, &output)?;
-    let (player, roots) = compile(&manifest, bin, package.unwrap_or(root))?;
+    let (player, roots) = compile(&manifest, bin, features, package.unwrap_or(root))?;
     let bytes = read_bounded(&path(&player)?, LIMIT)?;
     let format = audit(&bytes, &roots)?;
     ensure!(format == NATIVE, "wrong player platform");

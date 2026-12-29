@@ -223,15 +223,13 @@ pub fn ci(root: &Path) -> Result<()> {
         )?;
         changes = Some(paths);
     }
-    let all = changes
-        .as_ref()
-        .is_none_or(|paths| paths.split_terminator('\0').any(affects_locks));
-    if all {
+    let selection = products::Selection::for_changes(changes.as_deref());
+    if selection.check_all() {
         check(root, false)?;
     } else {
         println!("Cargo inventory matches. No lock inputs changed.");
     }
-    products::exercise(root, changes.as_deref().filter(|_| !all))
+    products::exercise(root, selection)
 }
 
 #[cfg(test)]

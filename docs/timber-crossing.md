@@ -15,6 +15,10 @@ for the same command-line tools.
 [Retake the campfire portrait](#direct-a-campfire-scene) or inspect the
 [forester and fox models](character-art.md#timber-crossing).
 
+For an offline release with encrypted content, try the
+[protected player and update rehearsal](protected-crossing.md). It has
+a separate executable and keeps progress outside the installation.
+
 ## Create a mission
 
 Start from the [offline kit](#make-an-offline-kit) or build the

@@ -183,6 +183,7 @@ impl Install {
         dest: &Path,
         policy: Policy,
         key: Option<&[u8; 32]>,
+        mut remaining: u64,
     ) -> Result<u64> {
         self.check_update(old)?;
         for (name, part) in &self.files {
@@ -203,6 +204,9 @@ impl Install {
                     self.catalog.open_group(group.id(), &mut file, key)?;
                 }
             }
+            remaining = remaining
+                .checked_sub(size)
+                .ok_or_else(|| anyhow::anyhow!("install byte budget exceeded"))?;
             copy(file, &dest.join(name), size, name == PLAYER)?;
         }
         let installed = Self::open(dest, policy)?;

@@ -82,16 +82,62 @@ impl Inventory {
             let packages = metadata["packages"]
                 .as_array()
                 .context("Missing packages")?;
-            let [package] = packages.as_slice() else {
-                bail!("Review workspace ownership for {dir}")
+            // With --no-deps Cargo still returns every workspace member,
+            // even when invoked with a single member's manifest.
+            let workspace = relative(
+                root,
+                Path::new(
+                    metadata["workspace_root"]
+                        .as_str()
+                        .context("Missing Cargo workspace")?,
+                ),
+            )?;
+            let prefix = if workspace.is_empty() {
+                String::new()
+            } else {
+                format!("{workspace}/")
+            };
+            let definition = format!("{prefix}Cargo.toml");
+            ensure!(
+                self.files.contains_key(&definition),
+                "Untracked workspace {definition}"
+            );
+            let mut manifests = Names::from([definition]);
+            let mut selected = None;
+            for member in packages {
+                let path = relative(
+                    root,
+                    Path::new(
+                        member["manifest_path"]
+                            .as_str()
+                            .context("Missing member manifest")?,
+                    ),
+                )?;
+                ensure!(
+                    self.files.contains_key(&path),
+                    "Untracked workspace member {path}"
+                );
+                if path == manifest {
+                    ensure!(
+                        selected.replace(member).is_none(),
+                        "Duplicate Cargo package {path}"
+                    );
+                }
+                manifests.insert(path);
+            }
+            let Some(package) = selected else {
+                ensure!(
+                    workspace == *dir && !packages.is_empty(),
+                    "Missing Cargo package for {dir}"
+                );
+                continue; // A virtual workspace has no targets of its own.
             };
             let owner = format!("crate:{dir}");
             let tests = format!("checks:{dir}");
             self.add(
                 &owner,
                 &[
-                    &manifest,
-                    &format!("{dir}/Cargo.lock"),
+                    &format!("{prefix}Cargo.lock"),
                     &format!("{dir}/build.rs"),
                     &format!("{dir}/src/"),
                     "toolchain.lock",
@@ -99,6 +145,12 @@ impl Inventory {
                 &[],
                 &["rustc", "cargo"],
             );
+            // Resolving one member still reads its siblings' manifests.
+            self.consumers
+                .get_mut(&owner)
+                .unwrap()
+                .inputs
+                .extend(manifests);
             self.add(
                 &tests,
                 &[
