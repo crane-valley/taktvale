@@ -1,4 +1,14 @@
 #![cfg(feature = "release")]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(
+        all(windows, target_env = "msvc"),
+        all(target_os = "linux", target_env = "gnu")
+    )
+))]
+#[path = "release/package.rs"]
+mod package;
+
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{

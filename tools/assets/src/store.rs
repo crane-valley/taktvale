@@ -149,10 +149,38 @@ pub(crate) fn disjoint(a: &Path, b: &Path) -> Result<()> {
 
 struct Pending(PathBuf);
 
-fn stage(root: &Path) -> Result<(Pending, File)> {
+fn pending_path(root: &Path) -> Result<PathBuf> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let unique = NONCE.fetch_add(1, Ordering::Relaxed);
-    let path = root.join(format!(".pending-{}-{time}-{unique}", std::process::id()));
+    Ok(root.join(format!(".pending-{}-{time}-{unique}", std::process::id())))
+}
+
+#[cfg(feature = "release")]
+pub(crate) fn scratch(root: &Path) -> Result<File> {
+    let path = pending_path(root)?;
+    let mut options = File::options();
+    options.create_new(true).write(true).read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        options
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
+    }
+    let file = options.open(&path)?;
+    #[cfg(not(windows))]
+    fs::remove_file(path)?;
+    Ok(file)
+}
+
+fn stage(root: &Path) -> Result<(Pending, File)> {
+    let path = pending_path(root)?;
     let file = File::create_new(&path)?;
     Ok((Pending(path), file))
 }

@@ -37,9 +37,17 @@ impl Frame {
             Protection::Signed => 1,
             Protection::Encrypted => 2,
         };
-        if let Role::Mod(parent) = role {
-            body[9] = 1;
-            body[72..104].copy_from_slice(parent.as_bytes());
+        match role {
+            Role::Base => {}
+            Role::Mod(parent) => {
+                body[9] = 1;
+                body[72..104].copy_from_slice(parent.as_bytes());
+            }
+            Role::Group(id) => {
+                ensure!(id != 0, "missing group ID");
+                body[9] = 2;
+                body[72..76].copy_from_slice(&id.to_le_bytes());
+            }
         }
         if let Some(key) = policy.mod_publisher {
             body[10] = 1;
@@ -137,6 +145,18 @@ impl<R: Read + Seek> Source<R> {
             },
             pin,
         ))
+    }
+
+    pub(super) fn commitment(&self) -> Hash {
+        crate::hash(&self.header)
+    }
+
+    pub(super) fn mod_parent(&self, pin: Hash) -> Hash {
+        if self.header[9] == 2 {
+            self.commitment()
+        } else {
+            pin
+        }
     }
 
     fn check_frame(&mut self) -> io::Result<()> {

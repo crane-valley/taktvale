@@ -122,6 +122,30 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             cargo(check, "run", &["--frozen", "--bin", "build-report"]),
             args,
         ),
+        ("package", [flag, profile, plan, rest @ ..]) if flag == "--release" => {
+            match rest {
+                [] => {}
+                [previous, revision, install]
+                    if previous == "--previous" && !revision.is_empty() && !install.is_empty() => {}
+                _ => bail!("Expected package --release PROFILE PLAN [--previous REVISION INSTALL]"),
+            }
+            // Only the publisher consumes the private input stream. It builds
+            // the game with a closed stdin and never executes the result.
+            let mut cmd = cargo(
+                "tools/assets",
+                "run",
+                &["--locked", "--features", "release"],
+            );
+            cmd.args(["--", "package-release"])
+                .arg(profile)
+                .arg(plan)
+                .args(rest);
+            Recipe {
+                group: "release",
+                steps: vec![cmd],
+                after_output: Some(Vec::new()),
+            }
+        }
         ("package", _) => {
             match args {
                 [] => {}
@@ -248,6 +272,31 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_packages_accept_only_a_plan_and_an_optional_base() -> Result<()> {
+        let root = std::env::current_dir()?;
+        let args = [
+            "--release",
+            "policy.json",
+            "a plan.json",
+            "--previous",
+            "3",
+            "old install",
+        ]
+        .map(OsString::from);
+        let build = recipe(&root, &root, "package", &args)?;
+        assert_eq!(build.group, "release");
+        assert_eq!(build.steps.len(), 1);
+        let argv: Vec<_> = build.steps[0].get_args().collect();
+        assert_eq!(argv[argv.len() - 6], "package-release");
+        assert_eq!(&argv[argv.len() - 5..], &args[1..]);
+        assert!(build.after_output.unwrap().is_empty());
+        assert!(recipe(&root, &root, "package", &args[..3]).is_ok());
+        assert!(recipe(&root, &root, "package", &args[..4]).is_err());
+        assert!(recipe(&root, &root, "package", &args[..5]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn workflow_passes_one_literal_edit_path_to_the_runner() -> Result<()> {

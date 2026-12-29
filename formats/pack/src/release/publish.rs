@@ -1,7 +1,7 @@
 //! Offline writer for trusted, independently pinned cooked input.
 //! Keep signing material on the publisher. Never ship it with a player.
 use super::{
-    Hash, Policy, Protection, Role,
+    Group, Hash, Policy, Protection, Role,
     stream::{Frame, Source, nonce},
 };
 use crate::{PAGE, Pack};
@@ -36,7 +36,7 @@ pub fn public_key(seed: &[u8; 32]) -> Result<[u8; 32]> {
 
 /// The destination must be empty, seekable and private until successful readback.
 /// Always discard it on error. A mod uses its own signing seed and the
-/// independently verified base index digest.
+/// independently verified parent from `Release::mod_parent`.
 pub struct Publisher<'a> {
     pub policy: Policy,
     pub seed: &'a [u8; 32],
@@ -50,35 +50,37 @@ impl Publisher<'_> {
         pin: Hash,
         output: impl Read + Write + Seek,
     ) -> Result<()> {
-        self.write(source, pin, output, Role::Base)
+        self.write(source, pin, output, Role::Base).map(drop)
+    }
+
+    /// Seal a dependency-closed pack for use only through a signed catalog.
+    pub fn seal_group(
+        &self,
+        id: u32,
+        source: impl Read + Seek,
+        pin: Hash,
+        output: impl Read + Write + Seek,
+    ) -> Result<Group> {
+        let header = self.write(source, pin, output, Role::Group(id))?;
+        Ok(Group::new(id, self.policy, header))
     }
 
     pub fn seal_mod(
         &self,
         source: impl Read + Seek,
         pin: Hash,
-        base_pin: Hash,
+        parent: Hash,
         output: impl Read + Write + Seek,
     ) -> Result<()> {
-        self.write(source, pin, output, Role::Mod(base_pin))
+        self.write(source, pin, output, Role::Mod(parent)).map(drop)
     }
 
-    fn write(
-        &self,
-        mut source: impl Read + Seek,
-        pin: Hash,
-        mut output: impl Read + Write + Seek,
-        role: Role,
-    ) -> Result<()> {
+    pub(super) fn signer(&self, role: Role) -> Result<Ed25519KeyPair> {
         let publisher = self.policy.signer(role)?;
         let pair = signing_key(self.seed)?;
         ensure!(
             pair.public_key().as_ref() == publisher,
             "wrong signing seed"
-        );
-        ensure!(
-            output.seek(SeekFrom::End(0))? == 0,
-            "expected empty staging stream"
         );
         if let Some(key) = self.content_key {
             let derived = public_key(key)?;
@@ -87,6 +89,25 @@ impl Publisher<'_> {
                 "content key must differ from signing seeds"
             );
         }
+        ensure!(
+            self.content_key.is_some() == (self.policy.protection == Protection::Encrypted),
+            "protection mode and key disagree"
+        );
+        Ok(pair)
+    }
+
+    fn write(
+        &self,
+        mut source: impl Read + Seek,
+        pin: Hash,
+        mut output: impl Read + Write + Seek,
+        role: Role,
+    ) -> Result<Hash> {
+        let pair = self.signer(role)?;
+        ensure!(
+            output.seek(SeekFrom::End(0))? == 0,
+            "expected empty staging stream"
+        );
         let len = source.seek(SeekFrom::End(0))?;
         let mut plain = Pack::open(&mut source, pin, self.policy.target)?;
         if let Role::Mod(_) = role {
@@ -136,6 +157,8 @@ impl Publisher<'_> {
         let (checked, checked_pin) =
             Source::open(output, self.policy, role, self.content_key, u64::MAX)?;
         ensure!(checked_pin == pin, "unexpected release index");
-        Pack::open(checked, pin, self.policy.target)?.verify()
+        let header = checked.commitment();
+        Pack::open(checked, pin, self.policy.target)?.verify()?;
+        Ok(header)
     }
 }

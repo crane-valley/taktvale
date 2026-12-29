@@ -1,5 +1,6 @@
 //! Release commands keep secrets out of arguments, environment variables,
 //! profile documents and machine-readable results.
+mod package;
 mod player;
 
 use crate::{
@@ -105,11 +106,17 @@ fn open(file: &OsStr) -> Result<File> {
     store::regular(&path(Path::new(file))?)
 }
 
+#[derive(Clone, Copy)]
+enum Parent<'a> {
+    Pack(&'a OsStr),
+    Group(&'a OsStr, u32),
+}
+
 fn seal(
     profile: &OsStr,
     input: &OsStr,
     digest: &OsStr,
-    base: Option<&OsStr>,
+    base: Option<Parent<'_>>,
     output: &OsStr,
 ) -> Result<Value> {
     let policy = policy(profile)?;
@@ -129,14 +136,19 @@ fn seal(
         "mods disabled"
     );
     let mut parent = base
-        .map(|file| Release::open(open(file)?, policy, publisher.content_key))
+        .map(|base| match base {
+            Parent::Pack(file) => Release::open(open(file)?, policy, publisher.content_key),
+            Parent::Group(root, id) => {
+                package::group(policy, Path::new(root), id, publisher.content_key)
+            }
+        })
         .transpose()?;
     if let Some(parent) = &mut parent {
         parent.verify()?;
     }
     store::publish_new(directory, &dest, |file| {
         if let Some(parent) = &mut parent {
-            publisher.seal_mod(plain, index, parent.base_pin(), &mut *file)?;
+            publisher.seal_mod(plain, index, parent.mod_parent(), &mut *file)?;
             parent.mount_mod(file.try_clone()?, publisher.content_key, LIMIT as u64)?;
             parent.unmount_mod();
         } else {
@@ -215,17 +227,26 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             "profile": {"version":1, "game":"u64", "target":"u32", "revision":"u64",
                 "protection":["signed","encrypted"], "publisher":"Ed25519 public key, lowercase hex",
                 "mod_publisher":"optional separate Ed25519 public key, lowercase hex"},
+            "package_plan": {
+                "version":1, "game":"u64", "store":"object store", "manifest":"Cargo.toml",
+                "bin":"Cargo binary name", "notices":"approved UTF-8 file",
+                "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
+            },
             "commands":[
                 "release-public",
                 "seal-pack PROFILE SOURCE INDEX_DIGEST NEW_FILE",
                 "seal-mod PROFILE SOURCE INDEX_DIGEST PROTECTED_BASE NEW_FILE",
+                "seal-group-mod PROFILE SOURCE INDEX_DIGEST INSTALL GROUP NEW_FILE",
                 "check-release PROFILE FILE [--mod FILE]",
                 "load-release PROFILE FILE BUDGET [--mod FILE] ID...",
                 "window-release PROFILE FILE BUDGET [--mod FILE] ID OFFSET LENGTH",
                 "build-player MANIFEST BIN NEW_FILE",
-                "check-player FILE"
+                "check-player FILE",
+                "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
+                "check-package PROFILE INSTALL",
+                "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY"
             ],
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public and seal commands only. Then the 32-byte content key for encrypted packs only. Close the pipe.",
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. Then the 32-byte content key for encrypted packs only. Close the pipe.",
             "paths":"Use absolute local paths and new destination files."
         }),
         [op] if op == "release-public" => {
@@ -236,7 +257,11 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             seal(profile, source, digest, None, output)?
         }
         [op, profile, source, digest, base, output] if op == "seal-mod" => {
-            seal(profile, source, digest, Some(base), output)?
+            seal(profile, source, digest, Some(Parent::Pack(base)), output)?
+        }
+        [op, profile, source, digest, install, id, output] if op == "seal-group-mod" => {
+            let group = Parent::Group(install, text(id)?.parse()?);
+            seal(profile, source, digest, Some(group), output)?
         }
         [op, profile, file] if op == "check-release" => {
             inspect(profile, file, None, Request::Full)?
@@ -272,6 +297,13 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 )
             };
             inspect(profile, file, overlay, request)?
+        }
+        [op, profile, plan, rest @ ..] if op == "package-release" => {
+            package::command(profile, plan, rest)?
+        }
+        [op, profile, root] if op == "check-package" => package::check(profile, root)?,
+        [op, profile, revision, root, update, output] if op == "apply-update" => {
+            package::apply(profile, revision, root, update, output)?
         }
         [op, manifest, bin, output] if op == "build-player" => {
             player::build(Path::new(manifest), text(bin)?, Path::new(output))?

@@ -1,0 +1,232 @@
+# Package and update a player
+
+Use this opt-in path for a self-contained native Rust player that reads
+protected groups. It builds the player, verifies all selected data and
+produces a complete installation. Given a verified older installation,
+it also produces a directory containing only the files needed for an
+update and tests reconstruction before publishing.
+
+[Release policy and keys](release-protection.md) · [Pack lists](../formats/pack/README.md#build-a-release) · [Runtime API](../formats/pack/src/release/catalog.rs) · [Integration test](../tools/assets/tests/release/package.rs)
+
+## Choose group boundaries
+
+Assign stable, nonzero 32-bit IDs to 1–1,024 groups. Put products that
+change together in one group. Separate large, stable content from
+frequent edits. Use the existing pack list format for each group. Product
+IDs are local to a group. Every dependency must resolve within that list.
+Choose the same cook target for all groups.
+
+A change to the product set, kind, version, length, BLAKE3 digest,
+replacement permission or dependency edges rebuilds that group.
+Reordering rows or dependency IDs alone preserves it. The comparison
+uses the authenticated directory. An unchanged group needs no object
+reads from the cook store. Keep the source objects for clean builds.
+Never reuse a retired ID for an unrelated product or group.
+
+## Publish
+
+Use a trusted checkout, Cargo toolchain, game and private staging parent
+on local storage. Run one writer and keep inputs immutable during the run.
+Use absolute paths. Prepare a [trusted release profile](release-protection.md#set-the-game-policy)
+for this game, target and revision. Choose a distinct target for each
+platform. Allocate one published catalog per revision. Do not derive
+trust or select the current revision from an unverified download.
+
+The plan selects a Cargo package, binary, approved UTF-8 notices
+and the exact cook lists to publish. For example, a Linux plan could use
+
+```json
+{
+  "version": 1,
+  "game": 41,
+  "manifest": "/build/game/Cargo.toml",
+  "bin": "player",
+  "notices": "/build/legal/NOTICES.txt",
+  "store": "/build/cooked",
+  "groups": [
+    {"id": 1, "list": "/build/lists/terrain.json"},
+    {"id": 2, "list": "/build/lists/tables.json"}
+  ]
+}
+```
+
+Review the lists, player and notices before publication. The tool does
+not infer licenses, validate game semantics or detect all private strings.
+Use a locked default-feature binary on x86-64 Linux GNU or Windows MSVC.
+Keep Cargo builds and the object store outside the stage. The
+[release builder](release-protection.md#stage-a-native-player) remaps
+paths, strips symbols, inspects the executable and runs Cargo with closed
+stdin. The packager never executes the resulting player.
+
+Use the [managed launcher](artifact-retention.md) with the following
+arguments. On Linux, prefix `package` with `bash tools/check.sh`. On
+Windows, prefix it with `artifacts.exe project ROOT CHECKOUT`. Give the
+launcher the base signing seed and, for encrypted data, the content key
+through a **private binary stdin pipe**, then close the pipe. Each value
+is 32 bytes. Never supply a key in arguments, environment variables or
+a plan. Keep build logs private.
+
+```text
+package --release PROFILE PLAN
+package --release NEW_PROFILE PLAN --previous OLD_REVISION OLD_INSTALL
+```
+
+The launcher prints the retained parent directory on stderr. The first
+command is a clean build. For the second, advance the revision and set
+`OLD_INSTALL` to the previous `Taktvale` directory. The old policy must
+match the new one except for the revision. On key rotation or a policy
+change, make a clean release. Never fall back automatically on failed
+verification.
+
+To control the destination directly, build `taktvale-assets` with
+`--features release`. Run `release-help` for JSON. The equivalent
+`package-release` commands use the same stdin. For verification or
+application, pipe **only** the content key if encrypted. Signed plaintext
+needs no key for those two commands.
+
+```text
+taktvale-assets package-release PROFILE PLAN NEW_DIRECTORY
+taktvale-assets package-release NEW_PROFILE PLAN --previous OLD_REVISION OLD_INSTALL NEW_DIRECTORY
+taktvale-assets check-package PROFILE INSTALL
+taktvale-assets apply-update NEW_PROFILE OLD_REVISION OLD_INSTALL UPDATE NEW_DIRECTORY
+```
+
+Require exit success and JSON `ok` and `full_verified` before using the
+output. Check `sealed` and `reused` for group IDs. The optional `update`
+record gives the previous revision, files to transfer, their total bytes,
+unchanged bytes, removed group IDs and the result of rebuilding an
+installation. Preserve the trusted profile and receipts outside the depot.
+
+## Deliver and restore
+
+* **Full installation.** Publish only the contents of `Taktvale/`.
+  It contains `player` or `player.exe`, `NOTICES.txt`, `catalog.tvset`
+  and one `group-XXXXXXXX.tvseal` per group with a lowercase hexadecimal
+  ID. Keep profiles, plans, keys, build trees and test output outside.
+  The catalog binds the executable digest. Changing the executable
+  afterward, including adding a platform signature, invalidates it.
+  This workflow does not sign code for the OS or collect extra runtime
+  libraries. The existing sample packagers keep their behavior.
+* **Store updates.** Point the depot at the complete new installation
+  with stable paths. [SteamPipe](https://partner.steamgames.com/doc/sdk/uploading)
+  can reuse matching chunks across builds. Avoid wrapping everything in
+  a newly compressed archive. Steam handles delivery and installation.
+* **File updates.** Send only `update/` to a client with the specified
+  previous revision. It includes the new signed catalog. The installer
+  derives the exact set of changed files from the two verified catalogs.
+  It rejects missing, extra or substituted files. The catalog names
+  the live groups. No deletion script or arbitrary path comes from a patch.
+* **Activation.** Run `apply-update` in a trusted launcher. It verifies
+  the old installation and writes a separate new one. It checks the exact
+  inventory, executable, notices, signed headers and entire contents,
+  including unchanged groups. Switch to `NEW_DIRECTORY/Taktvale` only
+  after success and application checks. Keep saves and settings elsewhere.
+  Failed updates leave the old files in place. A killed process can
+  leave an incomplete stage. Discard it and retry with a fresh name.
+  On Unix the tool syncs the directories as well as the files. On
+  Windows it retries transient sharing errors during the final rename.
+  Retain the old version across restarts and recheck before launch.
+  Protect the revision selection and rollback policy in the delivery channel.
+
+Allow space for a complete new installation. Publishing an update also
+writes the patch and a reconstructed `install test/Taktvale` tree.
+The managed launcher reclaims the test copy only after comparing it
+to the complete installation. Normal release files remain in place.
+The publisher uses a temporary plaintext file for one changed group
+at a time inside the private output directory, outside the install tree.
+Use protected storage and restrict access to the staging parent. Do not
+upload this parent or an interrupted build.
+
+## Load a group
+
+Use `taktvale-pack` with `protection`. The game needs no writer. Read
+at most `MAX_CATALOG_BYTES + 1` bytes and reject excess data. With a
+trusted current policy and a key supplied independently, a player can
+read one group without opening unrelated groups.
+
+```rust
+use anyhow::{Context, Result};
+use std::{fs::File, path::Path};
+use taktvale_pack::release::{Catalog, Policy};
+
+fn table(root: &Path, bytes: &[u8], policy: Policy, key: Option<&[u8; 32]>) -> Result<Vec<u8>> {
+    let catalog = Catalog::open(bytes, policy)?;
+    let group = catalog.group(2).context("missing tables")?;
+    let file = File::open(root.join(group.file_name()))?;
+    let mut release = catalog.open_group(group.id(), file, key)?;
+    let batch = release.load(&[19], 2 << 20)?;
+    let (_, data) = batch.iter().find(|(p, _)| (p.id, p.kind, p.version) == (19, 4, 1))
+        .context("wrong table schema")?;
+    Ok(data.to_vec())
+}
+```
+
+A partial read authenticates the selected seal, directory and requested
+products. Check the full installation before activation. Validate product
+semantics in the game. A modified executable can bypass its own checks.
+Use a trusted launcher to verify the player before running it.
+
+## Approve a mod
+
+Keep overlays outside the installation. If the profile allows mods, use
+`seal-group-mod PROFILE SOURCE INDEX_DIGEST INSTALL GROUP NEW_FILE`
+with the separate mod signing seed and, if needed, the content key.
+Only a replaceable leaf with the same kind and version can be overridden.
+Use `Release::mount_mod` with a physical size limit.
+
+The mod parent for a standalone pack is its directory pin. For a group
+it is the BLAKE3 digest of the entire signed 232-byte header. Obtain it
+through `Release::mod_parent`. Also pin the current catalog revision.
+An old mod needs approval for the new revision even when its group is
+carried forward. Never use a group's original revision as the trusted
+current revision.
+
+## Catalog format
+
+`TVSET001` uses unsigned little-endian integers. Its 128-byte prefix and
+strictly increasing 44-byte rows form one Ed25519 message. The last
+64 bytes are the publisher signature. The total length determines the
+row count. The reader bounds the length and checks the signature and
+expected policy before accepting any row.
+
+| Offset | Bytes | Value |
+| ---: | ---: | --- |
+| 0 | 8 | `TVSET001` |
+| 8 | 4 | Mode 1 signed or 2 encrypted, mod flag, two zero bytes |
+| 12 | 4 | Target |
+| 16 | 8 | Game |
+| 24 | 8 | Current revision |
+| 32 | 32 | Approved mod public key or zero |
+| 64 | 32 | Player BLAKE3-256 |
+| 96 | 32 | Notices BLAKE3-256 |
+| 128 | 44 per row | Group ID (4), original seal revision (8), signed header BLAKE3-256 (32) |
+
+The row commits to the complete [TVSEAL01 header](release-protection.md#tvseal01-format),
+including the role, group ID, salt, directory pin and signature.
+A group cannot be opened as a standalone base. A new seal uses fresh
+randomness for encryption. Reuse means copying the original sealed bytes
+unchanged. The public catalog reveals group IDs, update history and
+file identities. The content key still has to reach the running game.
+
+## Measure updates
+
+A synthetic player on Windows and Linux used three encrypted groups of 8 MiB,
+2 MiB and 256 KiB. One byte changed in the smallest group. The player
+and notices were unchanged. The clean control sealed the same revised
+inputs at a separate revision. On each OS, the reconstructed six files
+matched the full installation byte for byte. Both players read the
+10,747,904 payload bytes. These are file sizes before transport.
+
+| Changed files relative to the first build | Bytes |
+| --- | ---: |
+| Fresh seals for all three groups and the catalog | 10,757,132 |
+| One new group | 262,680 |
+| New catalog | 324 |
+| Complete file update | 263,004 |
+
+A full rebuild is simpler for small releases. Fine-grained groups save
+transfer bytes when changes are localized, at the cost of more files,
+signatures and directory reads. One byte in a large encrypted group still
+replaces that entire group. This measurement does not predict Steam
+download size, store compression, patch time or local disk traffic.
+Check real store builds before deciding where to split large products.
