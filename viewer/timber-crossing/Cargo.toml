@@ -4,14 +4,23 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+default-run = "taktvale-crossing"
+
+[[bin]]
+name = "taktvale-crossing-protected"
+path = "src/bin/taktvale-crossing-protected.rs"
+required-features = ["protected-player"]
 
 [features]
+protected-player = ["dep:taktvale-pack", "dep:zeroize", "dep:taktvale-windows"]
 cooked-materials = ["dep:taktvale-procedural"]
 
 [build-dependencies]
 taktvale-procedural = { path = "../../materials/procedural", optional = true }
 
 [dependencies]
+taktvale-pack = { path = "../../formats/pack", features = ["protection", "compression"], optional = true }
+zeroize = { version = "=1.9.2", optional = true }
 taktvale-action = { path = "../../action" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -19,6 +28,7 @@ serde_json = "1"
 sha2 = "0.10"
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-windows = { path = "../../rhi/windows", features = ["sound"], optional = true }
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 png = "0.18"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }

@@ -5,6 +5,15 @@ cache. Descriptions and both data directories must be independent.
 The caller supplies all root paths as absolute paths on local storage.
 Use private directories in one trusted writer domain.
 
+To ship selected cooked objects, follow [Build a release](../../formats/pack/README.md#build-a-release).
+Use `build-pack` and `check-pack` for staging, `load-pack` for a dependency
+batch and `window-pack` to verify a product-relative range.
+For [signed packs, encrypted assets and stripped executables](../../docs/release-protection.md),
+add `--features release` to the asset tool build. Run `taktvale-assets release-help`
+for the JSON command list and the private pipe convention.
+[Package and update a player](../../docs/release-updates.md) with
+`package-release`, `check-package` and `apply-update`.
+
 ## Build and run
 
 Run the commands below from the repository root. The example uses
@@ -178,6 +187,8 @@ $slot.recipe.format_version = 2
 Run the [offline compression experiments](PAGE-TRIAL.md) to compare
 independently decodable blocks and prepare filtered mesh bytes. These
 examples leave the pack and the version 1 raw range contract unchanged.
+For release groups, see [independent page compression](../../docs/pack-compression.md)
+for the opt-in plan field, compatible reader and reproducible comparison.
 
 ## Description and storage contract
 

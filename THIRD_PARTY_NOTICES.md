@@ -18,11 +18,11 @@ The optional [forest pack](docs/forest-pack.md#credits-and-terms) uses models, t
 
 Each independent Cargo root has a lockfile that identifies exact package versions and checksums.
 
-- Rules and formats include [action](action/Cargo.lock), [settlement check](action/settlement/Cargo.lock), [expedition check](action/expedition/Cargo.lock), [observer](action/observer/Cargo.lock), [compound collision](physics/compound/Cargo.lock), [encounter directory](formats/encounter-index/Cargo.lock), [encounter](formats/encounter/Cargo.lock) and [expedition](formats/expedition/Cargo.lock).
+- Rules and formats include [action](action/Cargo.lock), [settlement check](action/settlement/Cargo.lock), [expedition check](action/expedition/Cargo.lock), [observer](action/observer/Cargo.lock), [compound collision](physics/compound/Cargo.lock), [cooked pack](formats/pack/Cargo.lock), [encounter directory](formats/encounter-index/Cargo.lock), [encounter](formats/encounter/Cargo.lock) and [expedition](formats/expedition/Cargo.lock).
 - Development tools include [localization](localization/Cargo.lock), [verification](tools/check/Cargo.lock), [external consumer](tests/consumer/Cargo.lock), [local assets](tools/assets/Cargo.lock), [backend conformance](tools/conformance/Cargo.lock), [test window control](tools/hand/Cargo.lock), [portable shaders](tools/shaders/Cargo.lock), [collision replay](tools/collision-lab/Cargo.lock), [forest compatibility](tools/forest-compat/Cargo.lock), [offline shaders](tools/forest-shaders/Cargo.lock) and [strike authoring](tools/strikes/Cargo.lock).
 - Rendering and players include the [viewer](viewer/Cargo.lock), [rendering layers](render/Cargo.lock), [platform shell](shell/Cargo.lock), [D3D12](rhi/d3d12/Cargo.lock), [Vulkan](rhi/vulkan/Cargo.lock), [Windows platform](rhi/windows/Cargo.lock), [Android platform](rhi/android/Cargo.lock), [mesh codec](viewer/mesh-codec/Cargo.lock), [shared presentation](viewer/presentation/Cargo.lock), [Alder Reach](viewer/alder-reach/Cargo.lock), [Bellback](viewer/bellback/Cargo.lock), [Fir Creek](viewer/fir-creek/Cargo.lock), [Ridgewater](viewer/ridgewater/Cargo.lock) and [Timber Crossing](viewer/timber-crossing/Cargo.lock).
 
-Together these lockfiles contain 296 distinct external package versions, counting optional and platform-specific dependencies once per version. The shared presentation library's optional glTF reader and the external client reuse PNG and Serde JSON versions already in the viewer inventory. The 3D viewer also links the in-tree action, compound collision and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+Together these lockfiles contain 297 distinct external package versions, counting optional and platform-specific dependencies once per version. The shared presentation library's optional glTF reader and the external client reuse PNG and Serde JSON versions already in the viewer inventory. The 3D viewer also links the in-tree action, compound collision and history libraries and enables the existing Serde derive dependency. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
@@ -40,7 +40,14 @@ Together these lockfiles contain 296 distinct external package versions, countin
 
 The optional [regional transport](docs/region-transport.md) and [online rooms](docs/online-play.md) use rustls and rcgen with AWS-LC. For a distribution with `region-tls` or `online-play`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
 
+The [protected pack](docs/release-protection.md), [release key tool](docs/release-keys.md), the optional protected Timber Crossing player and the external test client use ring 0.17.14 for Ed25519, HKDF and ChaCha20-Poly1305. Keep its `LICENSE`, `LICENSE-BoringSSL` and `LICENSE-other-bits` with the applicable notices for the target. Use the MIT option for zeroize 1.9.2, memchr 2.8.4 and object 0.39.1. The player inspector uses object and memchr. The final package audit also uses memchr.
+
 The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sys 2.2.0 with bundled [Zstandard 1.6.0](https://github.com/facebook/zstd/tree/v1.6.0). The kit builder checks the wrapper licenses and both bundled BSD texts before distribution.
+
+The [paged pack reader and writer](docs/pack-compression.md) use those
+same pinned versions. Include the wrapper license files and both bundled
+BSD license texts with distributed binaries. The offline format comparison
+uses miniz_oxide 0.9.1 and adler2 2.0.1 under the MIT option.
 
 The opt-in Windows DX12 comparison adds gpu-allocator 0.27.0, presser 0.3.1 and range-alloc 0.1.5 to the viewer lockfile. Each offers MIT or Apache-2.0. The test uses the operator's installed Windows SDK. The standard play kits omit this feature and the SDK binaries.
 

@@ -2,6 +2,20 @@
 
 Start with the [client](../tests/consumer/src/main.rs), its [Windows adapter](../tests/consumer/src/desktop.rs) and the [manifest](../tests/consumer/Cargo.toml). They form one small compatibility test. Its inputs are two synthetic button presses, blocks, an ordinal message, [two animated models](animated-assets.md) and a short PCM pulse. It needs no installed game, existing save, account or running game service.
 
+The client packs its own two synthetic GLBs and a small scene record as
+[TVPACK01](../formats/pack/README.md) and [TVPACK02](pack-compression.md).
+It checks the paged file is smaller, generates temporary keys, signs
+and encrypts the standalone pack, then seals a group and authorizes it
+for a [new catalog revision](release-updates.md). It drops the signing
+seed before reading the group. It also signs the same cooked data
+under a separate [expansion catalog](optional-content.md) with its
+own keys, checks a single byte of the scene record, verifies the full
+group and rejects a mismatched language pack ID. A background
+[protected reader](release-protection.md) resolves both models from the
+scene ID. Every product and byte must match a plain reference load before
+animation and rendering checks. A shipping client can enable
+`protection` and `compression` and keep the writer in a separate build tool.
+
 ## Run the check
 
 Use a clean, full Git checkout and the [pinned Rust toolchain](development.md). Commit the candidate locally first. The [runner](../tools/check/src/bin/consumer.rs) reads the manifest, lock and seven Rust source files from that commit. The first run needs Git, the Cargo registry or a populated cache, and a temporary directory outside the checkout. Allow Cargo to fetch the local Git source even with a populated registry.
@@ -37,7 +51,7 @@ The source manifest uses paths so [lock validation](development.md#check-cargo-d
 
 The staged lock adds that same source to internal packages, including the Windows shader build tool. It retains registry versions and checksums. Cargo metadata must resolve with `--locked` and identify every engine package at that revision. New or missing engine dependencies fail the check. Execution then uses `--frozen`. Inspect a regression with `cargo tree --locked --manifest-path tests/consumer/Cargo.toml` and compare the selected target and feature flags. Use `workflow:consumer` in the [build report](build-evidence.md) to inspect affected inputs.
 
-To adapt the client in another repository, copy only the manifest and the client’s `src` directory. Replace the five engine `path` entries with `git = "https://github.com/crane-valley/taktvale.git", rev = "<full published commit>"`, keeping each feature list and target guard. Generate and review the new project's own lockfile. Import crates through their public modules. Keep simulation rules and durable storage in the client. Here `History` provides proposals, confirmation and the resume boundary. The six-byte checkpoint illustrates a client format with a version byte, little-endian tick and score.
+To adapt the client in another repository, copy only the manifest and the client’s `src` directory. Replace the six engine `path` entries with `git = "https://github.com/crane-valley/taktvale.git", rev = "<full published commit>"`, keeping each feature list and target guard. Generate and review the new project's own lockfile. Import crates through their public modules. Keep simulation rules and durable storage in the client. Here `History` provides proposals, confirmation and the resume boundary. The six-byte checkpoint illustrates a client format with a version byte, little-endian tick and score.
 
 ## Scope
 

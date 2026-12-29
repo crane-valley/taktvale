@@ -4,7 +4,7 @@ use std::{env, ffi::OsStr, path::Path, process::ExitCode};
 use taktvale_assets::{
     Graph, Identity, Store,
     cook::Recipe,
-    impact,
+    impact, pack,
     range::{self, Manifest},
 };
 
@@ -15,7 +15,53 @@ fn utf8<'a>(value: &'a OsStr, label: &str) -> Result<&'a str> {
 }
 
 fn run(args: &[std::ffi::OsString]) -> Result<Value> {
+    #[cfg(feature = "release")]
+    if let Some(value) = taktvale_assets::release::command(args)? {
+        return Ok(value);
+    }
     match args {
+        [op, root, list, output] if op == "build-pack" => pack::build_pack(
+            &Store::open(Path::new(root))?,
+            Path::new(list),
+            Path::new(output),
+        ),
+        [op, file, digest, target] if op == "check-pack" => pack::check_pack(
+            Path::new(file),
+            utf8(digest, "index digest")?,
+            utf8(target, "target")?.parse()?,
+        ),
+        [op, file, digest, target, budget, id, offset, len] if op == "window-pack" => {
+            pack::window_pack(
+                Path::new(file),
+                utf8(digest, "index digest")?,
+                utf8(target, "target")?.parse()?,
+                utf8(budget, "budget")?.parse()?,
+                utf8(id, "product ID")?.parse()?,
+                utf8(offset, "offset")?.parse()?,
+                utf8(len, "length")?.parse()?,
+            )
+        }
+        [op, file, digest, target, budget, args @ ..] if op == "load-pack" => {
+            let (overlay, ids) = match args {
+                [flag, file, digest, ids @ ..] if flag == "--mod" => {
+                    (Some((Path::new(file), utf8(digest, "mod digest")?)), ids)
+                }
+                [flag, ..] if flag == "--mod" => anyhow::bail!("Expected --mod FILE INDEX_DIGEST"),
+                _ => (None, args),
+            };
+            let roots = ids
+                .iter()
+                .map(|id| Ok(utf8(id, "product ID")?.parse()?))
+                .collect::<Result<Vec<_>>>()?;
+            pack::load_pack(
+                Path::new(file),
+                utf8(digest, "index digest")?,
+                utf8(target, "target")?.parse()?,
+                utf8(budget, "budget")?.parse()?,
+                &roots,
+                overlay,
+            )
+        }
         [op, root, input] if op == "register" => {
             let (source, status) = Store::open(Path::new(root))?.register(Path::new(input))?;
             Ok(json!({"ok": true, "source": source, "status": status}))
@@ -97,7 +143,10 @@ fn run(args: &[std::ffi::OsString]) -> Result<Value> {
             "cook-key DESCRIPTIONS UUID RECIPE | cook-impact OLD_DESCRIPTIONS OLD_PLAN NEW_DESCRIPTIONS NEW_PLAN | ",
             "materialize STORE CACHE DESCRIPTIONS UUID | index-ranges LAYOUT SOURCE STORE | ",
             "hash-range SOURCE OFFSET BYTES | plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID... | ",
-            "fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID"
+            "fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID | build-pack STORE LIST NEW_FILE | ",
+            "check-pack FILE INDEX_DIGEST TARGET | window-pack FILE INDEX_DIGEST TARGET BUDGET ID OFFSET LENGTH | ",
+            "load-pack FILE INDEX_DIGEST TARGET BUDGET [--mod FILE INDEX_DIGEST] ID... | ",
+            "release-help (requires the release feature)"
         )),
     }
 }

@@ -2,7 +2,7 @@ use crate::{
     figures::{self, Figure},
     glb,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use taktvale_view::{
     gltf::{Model, Pose, Transform},
@@ -71,12 +71,137 @@ pub fn inspect() -> Result<()> {
     Ok(())
 }
 
-pub fn pair() -> Result<[(Figure, Model); 2]> {
-    let load = |f: Figure| -> Result<_> {
-        let model = Model::from_glb(&glb::build(&f)?.pack())?;
-        Ok((f, model))
+fn check_optional(
+    base: &taktvale_pack::release::Catalog,
+    bytes: &[u8],
+    pin: taktvale_pack::Hash,
+    base_policy: taktvale_pack::release::Policy,
+) -> Result<()> {
+    use std::io::Cursor;
+    use taktvale_pack::{
+        PAGE, hash,
+        release::{AddonCatalog, AddonId, Policy, publish},
     };
-    Ok([load(figures::fish())?, load(figures::lamp())?])
+
+    let seed = publish::random_key()?;
+    let key = publish::random_key()?;
+    let policy = Policy {
+        revision: 1,
+        publisher: publish::public_key(&seed)?,
+        ..base_policy
+    };
+    let publisher = publish::Publisher {
+        policy,
+        seed: &seed,
+        content_key: Some(&key),
+    };
+    let mut sealed = Cursor::new(Vec::new());
+    let number = 3u32.try_into()?;
+    let id = AddonId::Expansion(number);
+    let group = publisher.seal_addon_group(id, 5, Cursor::new(bytes), pin, &mut sealed)?;
+    let notices = hash(b"additional notices");
+    let catalog = publisher.sign_addon(base, id, 2..=3, notices, &[group])?;
+    drop(seed);
+
+    ensure!(AddonCatalog::open(&catalog, base, policy, AddonId::Language(number)).is_err());
+    let extra = AddonCatalog::open(&catalog, base, policy, id)?;
+    ensure!(extra.notices() == notices && extra.revision() == 1);
+    let mut data = extra.open_group(5, sealed, Some(&key))?;
+    drop(key);
+    ensure!(data.is_paged() && data.window(3, 1, 1, PAGE)?.bytes() == [2]);
+    data.verify()
+}
+
+pub fn pair() -> Result<[(Figure, Model); 2]> {
+    use taktvale_pack::{Pack, Product, build, hash};
+    let fish = figures::fish();
+    let lamp = figures::lamp();
+    let data = [
+        glb::build(&fish)?.pack(),
+        glb::build(&lamp)?.pack(),
+        vec![1, 2],
+    ];
+    let inputs = data
+        .iter()
+        .enumerate()
+        .map(|(i, bytes)| build::Input {
+            product: Product {
+                id: i as u32 + 1,
+                kind: if i < 2 { 1 } else { 2 },
+                version: 1,
+                bytes: bytes.len() as u64,
+                digest: hash(bytes),
+                replaceable: false,
+            },
+            dependencies: if i < 2 { Vec::new() } else { vec![2, 1] },
+        })
+        .collect::<Vec<_>>();
+    let mut raw = Vec::new();
+    let reference_pin = build::write(&mut raw, 1, &inputs, |p| {
+        Ok(data[p.id as usize - 1].as_slice())
+    })?;
+    let mut bytes = Vec::new();
+    let pin = build::try_write_paged(&mut bytes, 1, &inputs, |p| {
+        Ok(data[p.id as usize - 1].as_slice())
+    })?
+    .context("expected compressible model data")?;
+    ensure!(bytes.len() < raw.len());
+    drop(data);
+    use std::io::Cursor;
+    use taktvale_pack::release::{Catalog, Policy, Protection, Release, publish};
+    let seed = publish::random_key()?;
+    let key = publish::random_key()?;
+    let policy = Policy {
+        game: 1,
+        target: 1,
+        revision: 1,
+        protection: Protection::Encrypted,
+        publisher: publish::public_key(&seed)?,
+        mod_publisher: None,
+    };
+    let mut sealed = Cursor::new(Vec::new());
+    let mut publisher = publish::Publisher {
+        policy,
+        seed: &seed,
+        content_key: Some(&key),
+    };
+    let mut standalone = Cursor::new(Vec::new());
+    publisher.seal(Cursor::new(&bytes), pin, &mut standalone)?;
+    Release::open(standalone, policy, Some(&key))?.verify()?;
+    let group = publisher.seal_group(5, Cursor::new(&bytes), pin, &mut sealed)?;
+    publisher.policy.revision += 1;
+    let signed = publisher.sign_catalog(hash(b"player"), hash(b"notices"), &[group])?;
+    let catalog = Catalog::open(&signed, publisher.policy)?;
+    ensure!(catalog.groups() == [group] && group.sealed_revision() == 1);
+    drop(seed);
+    check_optional(&catalog, &bytes, pin, policy)?;
+    let mut reference = Pack::open(Cursor::new(raw), reference_pin, 1)?;
+    let compressed = catalog.open_group(5, sealed, Some(&key))?;
+    ensure!(compressed.is_paged());
+    let mut reader = compressed.worker(16 << 20)?;
+    drop(key);
+    reader.request(&[3])?;
+    let expected = reference.load(&[3], 16 << 20)?;
+    let batch = reader.wait()?;
+    ensure!(
+        expected.iter().eq(batch.iter()),
+        "protected pack differs from the cooked inputs"
+    );
+    let products = batch.iter().collect::<Vec<_>>();
+    let [(a, first), (b, second), (scene, ids)] = products.as_slice() else {
+        anyhow::bail!("incomplete scene");
+    };
+    ensure!(
+        (a.id, b.id, scene.id) == (1, 2, 3)
+            && (a.kind, b.kind, scene.kind) == (1, 1, 2)
+            && products.iter().all(|(p, _)| p.version == 1)
+            && *ids == [1, 2],
+        "invalid scene"
+    );
+    Ok([
+        (fish, Model::from_glb(first)?),
+        (lamp, Model::from_glb(second)?),
+    ])
 }
 
 pub fn sample(f: &Figure, model: &Model, t: f32, out: &mut Pose) -> Result<()> {

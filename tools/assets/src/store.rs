@@ -149,9 +149,102 @@ pub(crate) fn disjoint(a: &Path, b: &Path) -> Result<()> {
 
 struct Pending(PathBuf);
 
+pub(crate) fn pending_path(root: &Path) -> Result<PathBuf> {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let unique = NONCE.fetch_add(1, Ordering::Relaxed);
+    Ok(root.join(format!(".pending-{}-{time}-{unique}", std::process::id())))
+}
+
+#[cfg(feature = "release")]
+pub(crate) fn scratch(root: &Path) -> Result<File> {
+    let path = pending_path(root)?;
+    let mut options = File::options();
+    options.create_new(true).write(true).read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        options
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
+    }
+    let file = options.open(&path)?;
+    #[cfg(not(windows))]
+    fs::remove_file(path)?;
+    Ok(file)
+}
+
+fn stage(root: &Path) -> Result<(Pending, File)> {
+    let path = pending_path(root)?;
+    let file = File::create_new(&path)?;
+    Ok((Pending(path), file))
+}
+
+/// Publish a fully checked staging file without replacing a previous release.
+pub(crate) fn publish_pack<T>(
+    store: &Store,
+    path: &Path,
+    capture: impl FnOnce(&mut File) -> Result<(blake3::Hash, T)>,
+) -> Result<T> {
+    let root = directory(path.parent().context("Expected pack directory")?)?;
+    ensure!(
+        !within(&root, store.root()),
+        "Pack output must be outside the object store"
+    );
+    publish_new(&root, path, capture)
+}
+
+pub(crate) fn new_destination(root: &Path, path: &Path) -> Result<PathBuf> {
+    let name = path.file_name().context("Expected output file name")?;
+    #[cfg(windows)]
+    reject_stream(name)?;
+    let destination = root.join(name);
+    ensure!(absent(&destination)?, "Output already exists");
+    Ok(destination)
+}
+
+pub(crate) fn publish_new<T>(
+    root: &Path,
+    path: &Path,
+    capture: impl FnOnce(&mut File) -> Result<(blake3::Hash, T)>,
+) -> Result<T> {
+    let destination = new_destination(root, path)?;
+    #[cfg(unix)]
+    let directory = File::open(root)?;
+    let (pending, mut file) = stage(root)?;
+    let (pin, result) = capture(&mut file)?;
+    file.sync_all()?;
+    drop(file);
+    fs::hard_link(&pending.0, &destination).context("Publish new file")?;
+    let cleanup = pending.remove();
+    #[cfg(unix)]
+    directory.sync_all().with_context(|| {
+        format!(
+            "Published output with digest {pin}, but directory sync failed. Check it before reuse"
+        )
+    })?;
+    cleanup.with_context(|| {
+        format!("Published output with digest {pin}, but staging file removal failed")
+    })?;
+    Ok(result)
+}
+
+impl Pending {
+    fn remove(mut self) -> std::io::Result<()> {
+        fs::remove_file(std::mem::take(&mut self.0))
+    }
+}
+
 impl Drop for Pending {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        if !self.0.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.0);
+        }
     }
 }
 
@@ -239,7 +332,7 @@ impl Store {
         Ok(true)
     }
 
-    fn object(&self, expected: &Identity) -> Result<File> {
+    pub(crate) fn object(&self, expected: &Identity) -> Result<File> {
         expected.validate()?;
         let file = regular(&self.path(expected))
             .with_context(|| format!("Open object {}", expected.digest()))?;
@@ -260,15 +353,7 @@ impl Store {
         &self,
         capture: impl FnOnce(&mut File) -> Result<Identity>,
     ) -> Result<(Identity, Status)> {
-        let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let unique = NONCE.fetch_add(1, Ordering::Relaxed);
-        let path = self
-            .0
-            .join(format!(".pending-{}-{time}-{unique}", std::process::id()));
-        let file = File::create_new(&path)?;
-        let pending = Pending(path);
-        // Drop the file handle before removing the staged path on error.
-        let mut staged = file;
+        let (pending, mut staged) = stage(&self.0)?;
         let id = capture(&mut staged)?;
         staged.sync_all()?;
         drop(staged);

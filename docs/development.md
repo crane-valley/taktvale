@@ -112,6 +112,11 @@ The existing Linux `ci` command compares the proposed merge's tracked Cargo mani
 
 The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, Windows process budget, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
 
+The job also runs the [protected Timber Crossing update](protected-crossing.md)
+on full checks and pull requests touching its release inputs. An unrelated
+lockfile refresh still checks all dependency trees and the small release
+fixture without rebuilding the optimized game. Desktop checks stay local.
+
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
 
 ### Check the rendering layers

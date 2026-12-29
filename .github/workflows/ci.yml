@@ -53,7 +53,7 @@ jobs:
             echo 'compound=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              tests/consumer host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
+              tests/consumer formats/pack host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
               tools/conformance tools/hand tools/shaders \
               viewer/presentation viewer/src viewer/art/warden.tvr action/src/space3/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \

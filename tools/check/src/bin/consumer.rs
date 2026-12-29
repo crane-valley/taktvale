@@ -11,10 +11,11 @@ use std::{
 };
 
 const FIXTURE: &str = "tests/consumer";
-const DIRECT: [&str; 5] = [
+const DIRECT: [&str; 6] = [
     "taktvale-d3d12",
     "taktvale-history",
     "taktvale-localization",
+    "taktvale-pack",
     "taktvale-view",
     "taktvale-windows",
 ];
