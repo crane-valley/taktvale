@@ -9,7 +9,7 @@ use taktvale_pack::{
     build::{self, Input},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct List {
     version: u32,
@@ -17,10 +17,10 @@ struct List {
     products: Vec<Named>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct Named(#[serde(deserialize_with = "crate::object")] Row);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
     id: u32,
@@ -75,6 +75,27 @@ pub(crate) fn inputs(bytes: &[u8]) -> Result<(u32, Vec<Input>)> {
         });
     }
     Ok((list.target, inputs))
+}
+
+#[cfg(feature = "release")]
+pub(crate) fn encode(target: u32, inputs: &[Input]) -> Result<Vec<u8>> {
+    let mut products = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let product = input.product;
+        products.push(Named(Row {
+            id: product.id,
+            kind: product.kind,
+            version: product.version,
+            cooked: Identity::new(product.digest.to_hex().to_string(), product.bytes)?,
+            dependencies: input.dependencies.clone(),
+            replaceable: product.replaceable,
+        }));
+    }
+    Ok(serde_json::to_vec(&List {
+        version: 1,
+        target,
+        products,
+    })?)
 }
 
 pub(crate) fn write(

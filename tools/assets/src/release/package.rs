@@ -1,6 +1,7 @@
 //! Assemble a new player installation and optionally a changed-files-only update.
 mod audit;
 pub(super) mod depots;
+pub(super) mod grouping;
 mod install;
 
 use super::{
@@ -36,7 +37,14 @@ struct Plan {
     #[serde(default, deserialize_with = "signing::requested")]
     code_signing: Option<PathBuf>,
     notices: PathBuf,
-    groups: Vec<Named>,
+    groups: Sections,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Sections {
+    Manual(Vec<Named>),
+    Planned(PathBuf),
 }
 
 #[derive(Deserialize)]
@@ -155,6 +163,28 @@ impl Cook<'_> {
     }
 }
 
+fn manual(sections: Vec<Named>, policy: Policy) -> Result<grouping::Lists> {
+    ensure!(
+        (1..=MAX_GROUPS).contains(&sections.len()),
+        "invalid group count"
+    );
+    let mut lists = BTreeMap::new();
+    for Named(section) in sections {
+        let id = section.id;
+        ensure!(
+            id != 0 && !lists.contains_key(&id),
+            "zero or duplicate group ID"
+        );
+        // Keep one list in memory at a time and pin the validated bytes across Cargo.
+        let bytes = pack::list_bytes(&section.list)?;
+        let (target, inputs) = pack::inputs(&bytes)?;
+        ensure!(target == policy.target, "wrong pack target for group {id}");
+        taktvale_pack::build::validate(&inputs).with_context(|| format!("group {id}"))?;
+        lists.insert(id, (section.list, hash(&bytes)));
+    }
+    Ok(lists)
+}
+
 fn build(
     access: &Access,
     policy: Policy,
@@ -168,25 +198,15 @@ fn build(
         plan.version == 1 && plan.game == policy.game,
         "wrong plan version or game"
     );
-    ensure!(
-        (1..=MAX_GROUPS).contains(&plan.groups.len()),
-        "invalid group count"
-    );
-    let mut lists = BTreeMap::new();
-    for Named(section) in plan.groups {
-        let id = section.id;
-        ensure!(
-            id != 0 && !lists.contains_key(&id),
-            "zero or duplicate group ID"
-        );
-        // Keep one list in memory at a time and pin the validated bytes across Cargo.
-        let bytes = pack::list_bytes(&section.list)?;
-        let (target, inputs) = pack::inputs(&bytes)?;
-        ensure!(target == policy.target, "wrong pack target for group {id}");
-        taktvale_pack::build::validate(&inputs).with_context(|| format!("group {id}"))?;
-        lists.insert(id, (section.list, hash(&bytes)));
-    }
     let output = path(Path::new(output))?;
+    let lists = match plan.groups {
+        Sections::Manual(sections) => manual(sections, policy)?,
+        Sections::Planned(root) => {
+            let root = store::directory(&root)?;
+            store::disjoint(&output, &root)?;
+            grouping::lists(&root, policy)?
+        }
+    };
     let store = Store::open(&plan.store)?;
     store::disjoint(&output, store.root())?;
     let signing = plan

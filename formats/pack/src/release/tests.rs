@@ -59,6 +59,43 @@ impl Fixture {
     }
 }
 
+#[test]
+fn planned_layout_matches_the_writer_across_page_boundaries() -> Result<()> {
+    use crate::build::Layout;
+    for size in [1, 63, 64, PAGE - 1, PAGE, PAGE + 1, 2 * PAGE + 3] {
+        let data = vec![7; size];
+        let input = |id, dependencies| Input {
+            product: Product {
+                id,
+                kind: 1,
+                version: 1,
+                bytes: size as u64,
+                digest: hash(&data),
+                replaceable: false,
+            },
+            dependencies,
+        };
+        let left = [input(1, vec![]), input(2, vec![1])];
+        let right = [input(3, vec![])];
+        let layout = Layout::measure(&left)?
+            .combined(Layout::measure(&right)?)
+            .unwrap();
+        let all = [input(3, vec![]), input(2, vec![1]), input(1, vec![])];
+        assert_eq!(layout, Layout::measure(&all)?);
+        let mut raw = Vec::new();
+        let pin = write(&mut raw, 7, &all, |_| Ok(Cursor::new(&data)))?;
+        assert_eq!(raw.len() as u64, layout.bytes());
+        for mode in [Protection::Signed, Protection::Encrypted] {
+            let sealed = Fixture::new(mode)?.seal(&raw, pin)?;
+            assert_eq!(
+                sealed.len() as u64,
+                super::publish::sealed_bytes(layout, mode)
+            );
+        }
+    }
+    Ok(())
+}
+
 fn cook(data: &[u8], replaceable: bool, kind: u32) -> Result<(Vec<u8>, Hash)> {
     let mut raw = Vec::new();
     let input = Input {

@@ -82,13 +82,17 @@ impl Frame {
     }
 
     fn physical_len(&self) -> u64 {
-        let tags = if self.key.is_some() {
-            self.len.div_ceil(BLOCK) * TAG as u64
-        } else {
-            0
-        };
-        HEADER as u64 + self.len + tags
+        physical_len(self.len, self.key.is_some())
     }
+}
+
+pub(super) fn physical_len(len: u64, encrypted: bool) -> u64 {
+    let tags = if encrypted {
+        len.div_ceil(BLOCK) * TAG as u64
+    } else {
+        0
+    };
+    HEADER as u64 + len + tags
 }
 
 // Each seal derives a new file key with a fresh random salt. A writer
