@@ -168,6 +168,134 @@ fn list(root: &Path, part: u32, data: &[u8]) -> Result<Value> {
 }
 
 #[test]
+fn optional_compression_preserves_reuse_and_can_return_to_raw() -> Result<()> {
+    let temp = Temp::new("paged")?;
+    let root = &temp.0;
+    let store = root.join("objects");
+    fs::create_dir(&store)?;
+    let manifest = root.join("game/Cargo.toml");
+    create_player(root, &manifest)?;
+    let notices = root.join("approved.txt");
+    fs::write(&notices, "Synthetic fixture")?;
+    let profile = root.join("policy.json");
+    let plan = root.join("release.json");
+    let seed = publish::random_key()?;
+    let key = publish::random_key()?;
+    let public = blake3::Hash::from_bytes(publish::public_key(&seed)?);
+    let policy = |revision| {
+        write(
+            &profile,
+            &json!({
+                "version":1,"game":9,"target":3,"revision":revision,"protection":"encrypted",
+                "publisher":public.to_hex().as_str()
+            }),
+        )
+    };
+    let mut recipe = json!({
+        "version":1,"game":9,"store":store,"manifest":manifest,
+        "bin":"fixture","features":["shipping"],"notices":notices,
+        "groups":[list(root, 1, &vec![42; 2 * taktvale_pack::PAGE])?,list(root, 2, b"small")?]
+    });
+    let command = |args: &[&Path], ok| call("package-release", args, &[&*seed, &*key], ok);
+    let first = root.join("first");
+    policy(1)?;
+    for bad in [
+        json!(null),
+        json!(true),
+        json!("all"),
+        json!({"paged":null}),
+    ] {
+        recipe["compression"] = bad;
+        write(&plan, &recipe)?;
+        command(&[&profile, &plan, &first], false)?;
+        assert!(!first.exists());
+    }
+    recipe["compression"] = json!("paged");
+    write(&plan, &recipe)?;
+    let rejected = command(&[&profile, &plan, &first], false)?;
+    assert_eq!(rejected["cause"], "missing paged player reader");
+    assert!(!first.exists());
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formats/pack");
+    let package = fs::read_to_string(&manifest)?;
+    fs::write(
+        &manifest,
+        format!(
+            "{package}paged=['taktvale-pack/compression']\n[dependencies]\ntaktvale-pack={{path={},features=['protection']}}\n",
+            serde_json::to_string(&pack)?
+        ),
+    )?;
+    ensure!(
+        Command::new("cargo")
+            .current_dir(root.join("game"))
+            .env_remove("CARGO")
+            .args(["generate-lockfile", "--offline"])
+            .status()?
+            .success()
+    );
+    let rejected = command(&[&profile, &plan, &first], false)?;
+    assert_eq!(
+        rejected["cause"],
+        "player pack reader lacks compression or protection"
+    );
+    assert!(!first.exists());
+    recipe["features"] = json!(["shipping", "paged"]);
+    write(&plan, &recipe)?;
+    let compressed = command(&[&profile, &plan, &first], true)?;
+    assert_eq!(compressed["paged"], json!([1]));
+    assert_eq!(
+        compressed["audited_product_bytes"],
+        2 * taktvale_pack::PAGE + 5
+    );
+    let old = first.join("Taktvale");
+    let flag = Path::new("--previous");
+    policy(2)?;
+    let second = root.join("second");
+    let repeated = command(
+        &[&profile, &plan, flag, Path::new("1"), &old, &second],
+        true,
+    )?;
+    assert_eq!(repeated["paged"], json!([1]));
+    assert_eq!(repeated["reused"], json!([1, 2]));
+    assert_eq!(repeated["update"]["files"], json!(["catalog.tvset"]));
+    policy(3)?;
+    recipe["compression"] = json!("none");
+    write(&plan, &recipe)?;
+    let third = root.join("third");
+    let raw = command(
+        &[
+            &profile,
+            &plan,
+            flag,
+            Path::new("2"),
+            &second.join("Taktvale"),
+            &third,
+        ],
+        true,
+    )?;
+    assert_eq!(raw["paged"], json!([]));
+    assert_eq!(raw["sealed"], json!([1]));
+    assert_eq!(raw["reused"], json!([2]));
+    assert!(raw["install_bytes"].as_u64() > compressed["install_bytes"].as_u64());
+    policy(4)?;
+    recipe["compression"] = json!("paged");
+    write(&plan, &recipe)?;
+    let keep = command(
+        &[
+            &profile,
+            &plan,
+            flag,
+            Path::new("3"),
+            &third.join("Taktvale"),
+            &root.join("fourth"),
+        ],
+        true,
+    )?;
+    assert_eq!(keep["paged"], json!([]));
+    assert_eq!(keep["reused"], json!([1, 2]));
+    Ok(())
+}
+
+#[test]
 fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_install() -> Result<()>
 {
     let temp = Temp::new("delivery")?;

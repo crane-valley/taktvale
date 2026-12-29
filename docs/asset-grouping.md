@@ -54,6 +54,11 @@ dependency graphs, memberships and sizes before compiling. It pins the
 validated list bytes across compilation. Use a separate directory
 for the release output. Placing it inside the assignment is an error.
 
+The planner reads no payloads. Its `sealed_bytes` is exact for raw packs
+and a conservative ceiling with [optional compression](pack-compression.md).
+Keep the same assignment when switching codecs. A lucky compression
+ratio cannot make an oversized dependency component fit the policy.
+
 Each group's `history` contains pairs of product ID and recent edit bits.
 Use the current mapping to address each product by **group and product
 ID**. A runtime with fixed group IDs needs an explicit migration before

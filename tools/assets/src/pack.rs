@@ -104,12 +104,14 @@ pub(crate) fn write(
     target: u32,
     inputs: &[Input],
 ) -> Result<Hash> {
-    build::write(writer, target, inputs, |product| {
-        store.object(&Identity::new(
-            product.digest.to_hex().to_string(),
-            product.bytes,
-        )?)
-    })
+    build::write(writer, target, inputs, |p| object(store, p))
+}
+
+pub(crate) fn object(store: &Store, product: &Product) -> Result<File> {
+    store.object(&Identity::new(
+        product.digest.to_hex().to_string(),
+        product.bytes,
+    )?)
 }
 
 pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
@@ -147,6 +149,7 @@ pub fn window_pack(
     Ok(
         json!({"ok":true,"target":target,"index_blake3_256":digest,"id":id,
         "offset":offset,"length":len,"read_bytes":span.read_bytes(),
+        "stored_bytes":span.stored_bytes(),
         "blake3_256":blake3::hash(span.bytes()).to_hex().as_str(),"full_verified":false}),
     )
 }
@@ -180,5 +183,6 @@ pub fn load_pack(
     Ok(json!({"ok":true, "target":target, "products":products,
         "index_blake3_256":digest, "mod_index_blake3_256":overlay.map(|(_, pin)|pin),
         "batch_bytes":batch.plan().bytes(), "batch_reads":batch.plan().reads(),
+        "stored_bytes":batch.plan().stored_bytes(),
         "full_verified":false}))
 }

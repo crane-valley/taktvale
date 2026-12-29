@@ -9,7 +9,7 @@ publish = false
 unsafe_code = "forbid"
 
 [features]
-release = ["dep:memchr", "dep:object", "dep:ring", "dep:zeroize", "taktvale-pack/protection"]
+release = ["dep:memchr", "dep:object", "dep:ring", "dep:zeroize", "taktvale-pack/protection", "taktvale-pack/compression"]
 
 [dependencies]
 anyhow = "=1.0.105"

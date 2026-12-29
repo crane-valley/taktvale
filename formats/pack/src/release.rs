@@ -132,6 +132,11 @@ impl<R: Read + Seek> Release<R> {
         self.pack.base.index.pin
     }
 
+    /// Whether the authenticated base uses the paged representation.
+    pub fn is_paged(&self) -> bool {
+        self.pack.is_paged()
+    }
+
     /// Pass this commitment to the mod publisher. A group additionally
     /// binds the group ID and the original seal, even across revisions.
     pub fn mod_parent(&self) -> Hash {

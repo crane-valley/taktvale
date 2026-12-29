@@ -74,6 +74,14 @@ For example, the [protected game rehearsal](protected-crossing.md)
 selects `"bin": "taktvale-crossing-protected"` and
 `"features": ["protected-player"]`. Review the selected binary and all
 its features as trusted code.
+
+For [independent page compression](pack-compression.md), compile the
+player with the pack reader's `compression` feature and set
+`"compression": "paged"` in the plan. Omit the field or use `"none"`
+to require raw packs. The report lists actual paged group IDs in
+`paged`, including reused groups. Enabling the option keeps unchanged
+raw groups. Disabling it rebuilds previously paged groups for raw readers.
+
 Keep Cargo builds and the object store outside the stage. The
 [release builder](release-protection.md#stage-a-native-player) remaps
 paths, strips symbols, inspects the executable and runs Cargo with closed

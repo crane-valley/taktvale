@@ -1,6 +1,6 @@
 use super::{MAX_PRODUCTS, PAGE, Pack, Product, aligned};
 use anyhow::{Context, Result, ensure};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek};
 
 struct Item {
     product: Product,
@@ -9,7 +9,7 @@ struct Item {
 
 struct Run {
     overlay: bool,
-    offset: u64,
+    id: u32,
     start: usize,
 }
 
@@ -18,6 +18,8 @@ pub struct Plan {
     items: Vec<Item>,
     runs: Vec<Run>,
     bytes: usize,
+    reads: usize,
+    stored: usize,
 }
 
 impl Plan {
@@ -25,13 +27,19 @@ impl Plan {
         self.items.iter().map(|item| item.product)
     }
 
-    /// Bytes requested from both readers, including alignment between neighbors.
+    /// Decoded staging bytes, including any alignment between raw neighbors.
     pub fn bytes(&self) -> usize {
         self.bytes
     }
 
+    /// Bytes requested from the pack streams, before any outer protection.
+    pub fn stored_bytes(&self) -> usize {
+        self.stored
+    }
+
+    /// One read per adjacent raw run or independent page, before any short reads.
     pub fn reads(&self) -> usize {
-        self.runs.len()
+        self.reads
     }
 }
 
@@ -60,6 +68,7 @@ impl Batch {
 /// or the rest of the product.
 pub struct Window {
     bytes: Vec<u8>,
+    stored: usize,
     start: usize,
     len: usize,
 }
@@ -69,8 +78,14 @@ impl Window {
         &self.bytes[self.start..self.start + self.len]
     }
 
+    /// Decoded bytes, including the edges of intersecting pages.
     pub fn read_bytes(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// Encoded bytes requested before any outer protection.
+    pub fn stored_bytes(&self) -> usize {
+        self.stored
     }
 }
 
@@ -108,6 +123,8 @@ impl<R: Read + Seek> Pack<R> {
             items: Vec::new(),
             runs: Vec::new(),
             bytes: 0,
+            reads: 0,
+            stored: 0,
         };
         let mut previous = None;
         for (i, needed) in active.into_iter().enumerate() {
@@ -116,6 +133,16 @@ impl<R: Read + Seek> Pack<R> {
             }
             let (entry, overlay) = self.entry(i);
             let product = entry.product;
+            let len = usize::try_from(product.bytes)?;
+            let (stored, mut reads) = (len, 1);
+            #[cfg(feature = "compression")]
+            let stored = if entry.frames.is_empty() {
+                stored
+            } else {
+                reads = entry.frames.len();
+                previous = None;
+                entry.frames.iter().map(|frame| frame.len).sum()
+            };
             if let Some((same, end)) = previous
                 && same == overlay
                 && aligned(end) == entry.offset
@@ -124,10 +151,12 @@ impl<R: Read + Seek> Pack<R> {
                     .bytes
                     .checked_add((entry.offset - end) as usize)
                     .context("staging size overflow")?;
+                plan.stored += (entry.offset - end) as usize;
+                reads = 0;
             } else {
                 plan.runs.push(Run {
                     overlay,
-                    offset: entry.offset,
+                    id: product.id,
                     start: plan.bytes,
                 });
             }
@@ -138,13 +167,15 @@ impl<R: Read + Seek> Pack<R> {
             });
             plan.bytes = plan
                 .bytes
-                .checked_add(usize::try_from(product.bytes)?)
+                .checked_add(len)
                 .context("staging size overflow")?;
+            plan.reads += reads;
+            plan.stored += stored;
         }
         Ok(plan)
     }
 
-    /// Read each adjacent run into a single bounded buffer. No partial batch escapes.
+    /// Read into a bounded staging buffer. No partial batch escapes.
     pub fn load(&mut self, roots: &[u32], budget: usize) -> Result<Batch> {
         let plan = self.plan(roots)?;
         let mut bytes = buffer(plan.bytes, budget)?;
@@ -155,8 +186,7 @@ impl<R: Read + Seek> Pack<R> {
             } else {
                 &mut self.base
             };
-            layer.reader.seek(SeekFrom::Start(run.offset))?;
-            layer.reader.read_exact(&mut bytes[run.start..end])?;
+            layer.read(layer.slot(run.id)?, 0, &mut bytes[run.start..end])?;
         }
         let batch = Batch { plan, bytes };
         for (product, data) in batch.iter() {
@@ -173,13 +203,14 @@ impl<R: Read + Seek> Pack<R> {
     /// both edges of the window, even when the caller requests one byte.
     pub fn window(&mut self, id: u32, offset: u64, len: usize, budget: usize) -> Result<Window> {
         let base = self.base.slot(id)?;
-        let (reader, entry) = if let Some(layer) = &mut self.overlay
+        let (layer, slot) = if let Some(layer) = &mut self.overlay
             && let Some(&i) = layer.index.slots.get(&id)
         {
-            (&mut layer.reader, &layer.index.entries[i])
+            (layer, i)
         } else {
-            (&mut self.base.reader, &self.base.index.entries[base])
+            (&mut self.base, base)
         };
+        let entry = &layer.index.entries[slot];
         let end = offset
             .checked_add(u64::try_from(len)?)
             .context("window overflow")?;
@@ -190,13 +221,15 @@ impl<R: Read + Seek> Pack<R> {
         let start = offset / PAGE as u64 * PAGE as u64;
         let stop = end.next_multiple_of(PAGE as u64).min(entry.product.bytes);
         let mut bytes = buffer(usize::try_from(stop - start)?, budget)?;
-        reader.seek(SeekFrom::Start(entry.offset + start))?;
-        reader.read_exact(&mut bytes)?;
-        for (i, page) in bytes.chunks(PAGE).enumerate() {
-            entry.check_page((start / PAGE as u64) as usize + i, page)?;
+        let stored = layer.read(slot, start, &mut bytes)?;
+        if !layer.index.paged {
+            for (i, page) in bytes.chunks(PAGE).enumerate() {
+                layer.index.entries[slot].check_page((start / PAGE as u64) as usize + i, page)?;
+            }
         }
         Ok(Window {
             bytes,
+            stored,
             start: (offset - start) as usize,
             len,
         })

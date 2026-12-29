@@ -3,6 +3,8 @@
 [Reader](src/lib.rs) · [Staging tool](../../tools/assets/src/pack.rs) · [Example client](../../tests/consumer/src/models.rs) · [Runtime contract](../../docs/runtime-data.md)
 
 Use a TVPACK01 file when several cooked products need to travel together.
+For smaller files with verified windows, opt in to
+[TVPACK02](../../docs/pack-compression.md).
 A game selects a target and pins the small binary directory separately.
 A request names product IDs. The reader resolves dependencies, groups
 adjacent reads and returns verified bytes in dependency order. Existing
@@ -93,6 +95,10 @@ extracts files by names supplied in an archive.
 Depend on `taktvale-pack` from this directory with default features.
 It requires only `anyhow` and `blake3` directly. Enable the separate
 `build` feature for tools writing a pack to an empty staging stream.
+Add `compression` to read either format. With both features,
+`build::try_write_paged` yields a pin only when the file shrinks.
+Discard its entire output on error or `None`. On `None`, call
+`build::write` on a fresh stream to get the raw pack.
 The [external test client](../../docs/external-consumer.md) enables it
 to generate its own synthetic inputs.
 
@@ -132,6 +138,9 @@ payloads. One contiguous run can include alignment bytes between adjacent
 requested products. The returned slices omit them. Counts describe logical
 reads. A stream implementation can make several system calls per run.
 Budget the index, returned batches, decoding and GPU resources separately.
+For paged data a read covers one independently verified page.
+`Plan::bytes` and `Window::read_bytes` bound the decoded staging buffer.
+Their `stored_bytes` methods count input bytes before any outer seal.
 
 `window(id, offset, length, budget)` checks a nonempty product-relative
 range. It reads only the intersecting verification pages, including their
@@ -179,7 +188,8 @@ user from replacing their executable.
 
 ## File contract
 
-All integers are unsigned little endian. Only raw bytes are supported.
+This section specifies TVPACK01. All integers are unsigned little endian.
+This representation stores raw bytes.
 An offset is relative to the start of this file. No compression flags,
 native struct dumps or implicit conversions are permitted.
 
