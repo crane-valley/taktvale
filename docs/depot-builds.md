@@ -107,3 +107,5 @@ entries, ambiguous groups, changed scripts and mismatched signing policy.
 The publisher controls the plan and trusted profile. Inspect both
 independently. Raw file totals cannot establish the download size,
 the client's staging cost or whether the installed game will start.
+Keep both builds and receipts for the
+[delivery comparison](delivery-measurements.md).

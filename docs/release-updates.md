@@ -258,6 +258,10 @@ file identities. The content key still has to reach the running game.
 
 ## Measure updates
 
+Follow the [delivery measurement procedure](delivery-measurements.md)
+to compare a completed client job with local file changes. Preserve
+the exact plans, checked candidate directories and publisher records.
+
 A synthetic player on Windows and Linux used three encrypted groups of 8 MiB,
 2 MiB and 256 KiB. One byte changed in the smallest group. The player
 and notices were unchanged. The test launcher supplied the expected
