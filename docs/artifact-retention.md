@@ -104,6 +104,7 @@ Use `bash tools/check.sh artifacts` on Linux or the `$Artifacts` executable abov
 artifacts run ROOT cargo|stage GROUP KEY -- PROGRAM [ARG...]
 artifacts plan ROOT cargo|stage GROUP
 artifacts prune ROOT cargo|stage GROUP
+artifacts retire ROOT cargo GROUP KEY COMPLETION_ID [--unused]
 ```
 
 Choose an existing private `ROOT` with no redirected components and no `..`. Use a local disk, including when a drive letter could map to a network share. A group is a set of related builds such as one product on one platform. Group names and keys use 1 to 64 lowercase ASCII letters, digits or hyphens. Store paths are `ROOT/taktvale-KIND-GROUP/g-KEY/data`. The first run creates the group and its ownership file. The tool refuses to adopt existing unmarked directories. If Windows stops between creating a group and publishing its marker, use a new group name and inspect the empty directory manually. One nonblocking file lock covers the command, completion record and cleanup in that group. Use different groups for parallel work.
@@ -117,7 +118,7 @@ bash tools/check.sh artifacts run "$scratch" cargo action-linux rev-a -- \
 bash tools/check.sh artifacts plan "$scratch" cargo action-linux
 ```
 
-`cargo` sets `CARGO_TARGET_DIR` to the generation's data directory. Reuse a key while iterating, then rotate it at a revision or feature boundary. Keep at least the two newest successful, unchanged generations, including ties at the cutoff, and everything younger than 24 hours. The tool treats a Cargo tree as one unit, so it does not depend on Cargo's internal layout. A single repeatedly reused generation can still grow. Avoid target or build directory overrides that redirect writes elsewhere.
+`cargo` sets `CARGO_TARGET_DIR` to the generation's data directory. Start each task with a fresh key. Reuse it while iterating on that task. Routine sweeps and `prune` keep at least the two newest successful, unchanged generations, including ties at the cutoff, and everything younger than 24 hours. The tool treats a Cargo tree as one unit, so it does not depend on Cargo's internal layout. A single repeatedly reused generation can still grow. Avoid target or build directory overrides that redirect writes elsewhere.
 
 ### Verify a disposable Windows package
 
@@ -150,6 +151,60 @@ The JSON includes a reason for each `protected` entry. Unexpected files, unreada
 If removal fails, the report marks that entry `cleanup-failed` and the sweep continues. An explicit `prune` returns a failing status after reporting all results. A successful build stays successful if an earlier generation cannot be removed. Retry an unchanged generation after closing open files. If deletion stops partway through a tree, `removing.json` keeps the failure visible. Inspect that generation manually before removal. The wrapper cannot assume that every remaining file belonged to the original tree.
 
 Existing unmanaged outputs require a separate review of ownership, active processes, locks, hard links and retained evidence. No command migrates them or selects a machine's general Cargo or Bazel cache.
+
+## Retire a merged PR's build cache
+
+When removing a verified merged PR's worktree, retire its unused, dedicated
+Cargo generations immediately. This exception covers one identified build at
+a time, even within 24 hours or among the two newest builds. It never runs as
+part of a normal sweep. Leave shared caches, package stages, installed products,
+evidence and the launcher alone.
+
+1. Start with a fresh key per task. For project commands set
+   `TAKTVALE_BUILD_KEY` and record the full group including any lane suffix.
+   Keep the worktree, revision, host, root and group with the build record.
+   Keep the `taktvale.cargo-created.v1` line on stderr when the tool creates
+   the directory, even if the first command fails. The successful Cargo report
+   includes `completion.key`, `completion.created` and `completion.id`.
+   Keep the final successful ID for this work, including after a retry.
+   Track each store separately. A path or branch name alone cannot prove ownership.
+2. Verify the PR merge and match its head to the worktree being removed.
+   Confirm the task is finished and no other worktree, job, editor, watcher
+   or process uses the target or needs its contents. Check open files and
+   mounts on the host that owns the cache. Keep anything shared, pre-existing,
+   pinned, failed, interrupted, changed or uncertain. Report the reason.
+3. From a surviving checkout or launcher, preview the exact generation, then
+   pass `--unused` only after the checks above. Use the original absolute store
+   path with the same spelling and the saved ID from the build.
+   A later run under the same key needs fresh evidence.
+
+```bash
+bash tools/check.sh artifacts retire "$scratch" cargo "$group" "$key" "$id"
+bash tools/check.sh artifacts retire "$scratch" cargo "$group" "$key" "$id" --unused
+bash tools/check.sh artifacts plan "$scratch" cargo "$group"
+```
+
+The preview reports `ready`. Applying takes the group lock again, checks
+the store, receipt and inventory, rejects external hard links and rechecks
+the completion ID immediately before removal. Unix holds the receipt lock
+through inspection and removal. Linux also checks mount IDs.
+
+The caller verifies merge status, task ownership and other users. On Unix
+the tool does not check open data files. On Windows it probes regular files
+for sharing conflicts one at a time. Neither check detects all directory
+users or prevents independent writers from starting after inspection.
+Keep the store private and use the same wrapper for all writers.
+
+The Windows check uses `winapi-util` for link counts and `file-id` for
+128-bit file IDs. A 64-bit file index can collide on some local volumes.
+Both dependencies stay in the development tools. This avoids maintaining
+raw system calls in the checker.
+
+Verify `removed` and the absence of the selected key. Confirm unrelated
+generations remain. On a mismatch or a busy group, preserve it and report
+the skip. Avoid a group-wide prune or manual deletion as a fallback.
+Measure free space on each host separately. Virtual disk compaction requires
+separate coordination.
 
 ## Interrupted builds
 

@@ -4,7 +4,7 @@ To edit a sample outside the checkout, start with [Edit a game on Windows](docs/
 
 Follow [the language decisions](docs/languages.md). Use Rust for headless tools, verification and tests. Keep Python confined to required DCC integrations. For repository changes, run `bash tools/check.sh quick` in the pinned Linux environment and the suite covering the change.
 
-For recurring local Cargo builds and package checks, prefer [managed build directories](docs/artifact-retention.md). Reuse a Cargo key while iterating and rotate it at task boundaries. Keep shared targets and durable evidence outside disposable generations.
+For recurring local Cargo builds and package checks, prefer [managed build directories](docs/artifact-retention.md). Start each task with a fresh Cargo key and reuse it while iterating. Record the first creation and latest successful completion for each target. During [merged PR cleanup](docs/artifact-retention.md#retire-a-merged-prs-build-cache), retire only that task's verified, unused caches without waiting 24 hours. Keep shared targets and durable evidence outside disposable generations.
 
 Name directories, commands, milestones and reports after the capability they describe. Use source revisions and measured results for provenance.
 

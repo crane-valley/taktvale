@@ -23,5 +23,9 @@ rustix = { version = "1", features = ["event", "fs", "param", "pipe"] }
 taktvale-room = { path = "../../host/room" }
 taktvale-history = { path = "../../host/history" }
 
+[target.'cfg(windows)'.dependencies]
+file-id = "=0.2.3"
+winapi-util = "=0.1.11"
+
 [lints.rust]
 unsafe_code = "forbid"
