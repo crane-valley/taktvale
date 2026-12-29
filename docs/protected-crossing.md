@@ -71,8 +71,12 @@ Supply exactly 72 bytes on a private stdin pipe, then close it. Send the
 approved revision as an eight-byte little-endian integer, the 32-byte
 publisher public key and the 32-byte content key, in order. Never send
 the signing seed to the player. Never derive trust from the downloaded
-catalog. This example has no persistent key storage or entitlement
-service. See [key handling and limits](release-protection.md).
+catalog. The rehearsal also tests [managed envelopes](release-keys.md)
+with temporary wrapping keys. It checks that a retired authority or a
+wrong key prevents a save. It checks the issued identity, pins a profile
+outside the key directory and uses it to run `launch-package`. It compares the new save at turn 120 byte for
+byte with the same run through the original launch protocol. No external vault or
+entitlement service is involved. See [key handling and limits](release-protection.md).
 
 Use `advance TICK` to reach an absolute turn or `play` to open the
 Windows player. `advance` accepts `--input SEAT ACTION` for the first

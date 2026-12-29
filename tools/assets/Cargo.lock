@@ -211,6 +211,7 @@ dependencies = [
  "blake3",
  "memchr",
  "object",
+ "ring",
  "serde",
  "serde_json",
  "taktvale-pack",

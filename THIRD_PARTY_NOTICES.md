@@ -40,7 +40,7 @@ Together these lockfiles contain 297 distinct external package versions, countin
 
 The optional [regional transport](docs/region-transport.md) and [online rooms](docs/online-play.md) use rustls and rcgen with AWS-LC. For a distribution with `region-tls` or `online-play`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
 
-The [protected pack](docs/release-protection.md), the optional protected Timber Crossing player and the external test client use ring 0.17.14 for Ed25519, HKDF and ChaCha20-Poly1305. Keep its `LICENSE`, `LICENSE-BoringSSL` and `LICENSE-other-bits` with the applicable notices for the target. Use the MIT option for zeroize 1.9.2, memchr 2.8.4 and object 0.39.1. The last two serve the optional player inspection tool.
+The [protected pack](docs/release-protection.md), [release key tool](docs/release-keys.md), the optional protected Timber Crossing player and the external test client use ring 0.17.14 for Ed25519, HKDF and ChaCha20-Poly1305. Keep its `LICENSE`, `LICENSE-BoringSSL` and `LICENSE-other-bits` with the applicable notices for the target. Use the MIT option for zeroize 1.9.2, memchr 2.8.4 and object 0.39.1. The player inspector uses object and memchr. The final package audit also uses memchr.
 
 The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sys 2.2.0 with bundled [Zstandard 1.6.0](https://github.com/facebook/zstd/tree/v1.6.0). The kit builder checks the wrapper licenses and both bundled BSD texts before distribution.
 

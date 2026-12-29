@@ -129,6 +129,120 @@ fn desktop() -> Result<()> {
     rehearsal(Output::Desktop)
 }
 
+fn managed_launch(root: &Path, plan: &Path, pause: &Path, expected: &Path) -> Result<()> {
+    let publisher = publish::random_key()?;
+    let runtime = publish::random_key()?;
+    let set = root.join("private");
+    let current = root.join("managed");
+    let issued = call(
+        "new-keyset",
+        &[
+            Path::new(&GAME.to_string()),
+            Path::new(&TARGET.to_string()),
+            Path::new("4"),
+            &set,
+        ],
+        &[&publisher, &runtime],
+        true,
+    )?;
+    let approval = root.join("approved");
+    fs::create_dir(&approval)?;
+    let authority = approval.join("authority.json");
+    let profile = approval.join("profile.json");
+    let approved = &issued["authority"];
+    ensure!(
+        approved["game"] == GAME
+            && approved["target"] == TARGET
+            && approved["generation"] == 1
+            && approved["minimum_revision"] == 4
+            && approved["retired_through"] == 0
+    );
+    write(&authority, approved)?;
+    write(
+        &profile,
+        &json!({"version":1,"game":GAME,"target":TARGET,"revision":4,
+        "protection":"encrypted","publisher":approved["publisher"]}),
+    )?;
+    call(
+        "with-keyset",
+        &[
+            &authority,
+            &set.join("publisher.tvkey"),
+            Path::new("package-release"),
+            &profile,
+            plan,
+            &current,
+        ],
+        &[&publisher],
+        true,
+    )?;
+    let out = root.join("managed save.json");
+    let retired = root.join("retired.json");
+    call("retire-keyset", &[&authority, &retired], &[], true)?;
+    let launch = |trust: &Path, key: &[u8; 32], ok| {
+        call(
+            "with-keyset",
+            &[
+                trust,
+                &set.join("runtime.tvkey"),
+                Path::new("launch-package"),
+                &profile,
+                &current.join("Taktvale"),
+                Path::new("--"),
+                Path::new("advance"),
+                Path::new("120"),
+                Path::new("--resume"),
+                pause,
+                Path::new("--save"),
+                &out,
+            ],
+            &[key],
+            ok,
+        )
+    };
+    assert_eq!(
+        launch(&retired, &runtime, false)?["cause"],
+        "key generation retired"
+    );
+    assert_eq!(
+        launch(&authority, &publisher, false)?["cause"],
+        "envelope authentication failed"
+    );
+    ensure!(!out.exists());
+    let failed = call(
+        "with-keyset",
+        &[
+            &authority,
+            &set.join("runtime.tvkey"),
+            Path::new("launch-package"),
+            &profile,
+            &current.join("Taktvale"),
+            Path::new("--"),
+            Path::new("advance"),
+            Path::new("0"),
+            Path::new("--input"),
+            Path::new("1"),
+            Path::new("wait"),
+        ],
+        &[&runtime],
+        false,
+    )?;
+    ensure!(failed["cause"] == "player exited unsuccessfully");
+    ensure!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("player process ended")
+    );
+    let opened = launch(&authority, &runtime, true)?;
+    ensure!(opened["player_exited"] == true && opened["full_verified"] == true);
+    ensure!(
+        fs::read(&out)? == fs::read(expected)?,
+        "managed save differs"
+    );
+    Ok(())
+}
+
 fn rehearsal(output: Output) -> Result<()> {
     let temp = Temp::new("protected crossing")?;
     let root = &temp.0;
@@ -420,6 +534,7 @@ fn rehearsal(output: Output) -> Result<()> {
     if output != Output::Portable {
         graphics(root, output, &before, &after, &full, save, &reference)?;
     }
+    managed_launch(root, &plan, &pause, &next_save)?;
     assert_eq!(original, inventory(&old)?);
     assert_eq!(expected, inventory(&restored)?);
     assert_eq!(data, fs::read(&pause)?);

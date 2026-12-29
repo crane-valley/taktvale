@@ -95,6 +95,11 @@ match the new one except for the revision. On key rotation or a policy
 change, make a clean release. Never fall back automatically on failed
 verification.
 
+For encrypted releases, follow [issue and retire release keys](release-keys.md)
+to use separate vault wrapping keys for publishing and launching.
+Use the direct tool with `with-keyset` for that path. The managed build
+launcher above still takes raw key material.
+
 To control the destination directly, build `taktvale-assets` with
 `--features release`. Run `release-help` for JSON. The equivalent
 `package-release` commands use the same stdin. For verification or
@@ -105,9 +110,13 @@ needs no key for those two commands.
 taktvale-assets package-release PROFILE PLAN NEW_DIRECTORY
 taktvale-assets package-release NEW_PROFILE PLAN --previous OLD_REVISION OLD_INSTALL NEW_DIRECTORY
 taktvale-assets check-package PROFILE INSTALL
+taktvale-assets audit-package PROFILE INSTALL
 taktvale-assets apply-update NEW_PROFILE OLD_REVISION OLD_INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]
 ```
 
+Publication also inspects the native player, notices and authenticated
+plaintext. Use `audit-package` with the same input as `check-package` to
+repeat the [final inspection](release-keys.md#final-inspection).
 Require exit success and JSON `ok` and `full_verified` before using the
 output. Check `sealed` and `reused` for group IDs. The optional `update`
 record gives the previous revision, files to transfer, their total bytes,

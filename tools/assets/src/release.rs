@@ -1,5 +1,6 @@
 //! Release commands keep secrets out of arguments, environment variables,
 //! profile documents and machine-readable results.
+mod keyset;
 mod package;
 mod player;
 
@@ -69,6 +70,7 @@ fn policy(file: &OsStr) -> Result<Policy> {
 struct Keys {
     signing: Zeroizing<[u8; 32]>,
     content: Option<Zeroizing<[u8; 32]>>,
+    wrapping: Option<Zeroizing<[u8; 32]>>,
 }
 
 fn keys(sign: bool, encrypt: bool) -> Result<Keys> {
@@ -84,7 +86,11 @@ fn keys(sign: bool, encrypt: bool) -> Result<Keys> {
         }
         taktvale_pack::release::read_key_pipe(&mut fields).context("invalid key input")?;
     }
-    Ok(Keys { signing, content })
+    Ok(Keys {
+        signing,
+        content,
+        wrapping: None,
+    })
 }
 
 fn text(value: &OsStr) -> Result<&str> {
@@ -209,6 +215,33 @@ fn inspect(
     Ok(out)
 }
 
+fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> {
+    match args {
+        [op, profile, plan, rest @ ..] if op == "package-release" => {
+            package::command(access, profile, plan, rest)
+        }
+        [op, profile, root] if op == "check-package" || op == "audit-package" => {
+            package::check(access, profile, root, op == "audit-package")
+        }
+        [op, profile, root, sep, args @ ..] if op == "launch-package" && sep == "--" => {
+            package::launch(access, profile, root, args)
+        }
+        [op, profile, revision, root, update, output, rest @ ..] if op == "apply-update" => {
+            let limit = match rest {
+                [] => u64::MAX,
+                [flag, n] if flag == "--max-install-bytes" => text(n)?.parse::<u64>()?,
+                _ => anyhow::bail!("expected --max-install-bytes N"),
+            };
+            package::apply(access, profile, revision, root, update, output, limit)
+        }
+        _ => {
+            anyhow::bail!(
+                "expected package-release, check-package, audit-package, apply-update or launch-package"
+            )
+        }
+    }
+}
+
 pub fn command(args: &[OsString]) -> Result<Option<Value>> {
     Ok(Some(match args {
         [op] if op == "release-help" => json!({
@@ -223,6 +256,11 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
             },
             "commands":[
+                "new-keyset GAME TARGET FIRST_REVISION NEW_DIRECTORY",
+                "rotate-keyset AUTHORITY FIRST_REVISION NEW_DIRECTORY",
+                "retire-keyset AUTHORITY NEW_FILE",
+                "with-keyset AUTHORITY ENVELOPE PACKAGE_COMMAND ...",
+                "launch-package PROFILE INSTALL -- PLAYER_ARGS...",
                 "release-public",
                 "seal-pack PROFILE SOURCE INDEX_DIGEST NEW_FILE",
                 "seal-mod PROFILE SOURCE INDEX_DIGEST PROTECTED_BASE NEW_FILE",
@@ -234,9 +272,11 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "check-player FILE",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
                 "check-package PROFILE INSTALL",
+                "audit-package PROFILE INSTALL",
                 "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]"
             ],
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package and apply-update never take a signing seed. Close the pipe.",
+            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release or the runtime wrapping key and runtime.tvkey for check-package, audit-package, apply-update or launch-package. Pin the current authority separately.",
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Close the pipe. See keysets for managed commands.",
             "paths":"Use absolute local paths and new destination files or directories."
         }),
         [op] if op == "release-public" => {
@@ -288,17 +328,24 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             };
             inspect(profile, file, overlay, request)?
         }
-        [op, profile, plan, rest @ ..] if op == "package-release" => {
-            package::command(profile, plan, rest)?
+        [op, game, target, first, output] if op == "new-keyset" => {
+            keyset::create(game, target, first, output)?
         }
-        [op, profile, root] if op == "check-package" => package::check(profile, root)?,
-        [op, profile, revision, root, update, output, rest @ ..] if op == "apply-update" => {
-            let limit = match rest {
-                [] => u64::MAX,
-                [flag, n] if flag == "--max-install-bytes" => text(n)?.parse::<u64>()?,
-                _ => anyhow::bail!("expected --max-install-bytes N"),
-            };
-            package::apply(profile, revision, root, update, output, limit)?
+        [op, authority, first, output] if op == "rotate-keyset" => {
+            keyset::rotate(authority, first, output)?
+        }
+        [op, authority, output] if op == "retire-keyset" => keyset::retire(authority, output)?,
+        [op, authority, envelope, rest @ ..] if op == "with-keyset" => {
+            package_command(&keyset::Access::managed(authority, envelope)?, rest)?
+        }
+        [op, ..]
+            if op == "package-release"
+                || op == "check-package"
+                || op == "audit-package"
+                || op == "apply-update"
+                || op == "launch-package" =>
+        {
+            package_command(&keyset::Access::raw(), args)?
         }
         [op, manifest, bin, output] if op == "build-player" => {
             player::build(Path::new(manifest), text(bin)?, Path::new(output))?

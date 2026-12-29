@@ -55,6 +55,9 @@ description of the same settings. This example uses placeholders.
   Give the player only the necessary public keys and access to the
   content key. Never ship a signing seed. Rotate the trusted policy,
   pack and required key together. Revoke old trust through an update.
+  See [issue and retire release keys](release-keys.md) for separate
+  publisher and runtime envelopes, operator-controlled rotation and
+  final inspection.
 * A content key available to a running game can be recovered. Treat
   encryption as a barrier to casual inspection of stored data. An
   unmodified reader still checks publisher authorization independently
