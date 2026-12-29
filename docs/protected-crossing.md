@@ -135,6 +135,8 @@ are user data. They are neither encrypted nor evidence of fair play.
 During step 3, publish the mission and scene again as an independent
 expansion with fresh keys. Change the camera in just that pack, reuse
 its mission group and check the preview and candidate at both revisions.
+Check a [fixture record](optional-delivery.md) with the three fixed base
+manifests and one updated pack. Reject it if any base manifest changes.
 Reconstruct the new pack beside the restored player. Read back the
 updated scene through the add-on catalog. Run the same save with the
 pack present and again after removing it. The base installation,

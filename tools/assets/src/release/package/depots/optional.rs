@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fmt::Write,
     path::Path,
 };
@@ -84,6 +84,85 @@ pub(super) fn selected(base: &Build, name: &str) -> Result<u32> {
         .context("missing add-on depot route")
 }
 
+pub(super) fn base_candidate(
+    profile: &OsStr,
+    layout: &OsStr,
+    release: &OsStr,
+    packs: &[&Path],
+) -> Result<Build> {
+    let root = store::directory(Path::new(release))?;
+    for pack in packs {
+        store::disjoint(&root, pack)?;
+    }
+    Build::candidate(policy(profile)?, layout, root.as_os_str())
+}
+
+pub(super) struct Pack {
+    pub(super) install: Install<AddonCatalog>,
+    pub(super) sizes: super::install::Sizes,
+    pub(super) scripts: Scripts,
+    dest: std::path::PathBuf,
+}
+
+impl Pack {
+    pub(super) fn open(
+        base: &Build,
+        id: taktvale_pack::release::AddonId,
+        current: super::Policy,
+        root: &Path,
+        preview: bool,
+        prepare: bool,
+    ) -> Result<Self> {
+        let name = id.directory_name();
+        let depot = selected(base, &name)?;
+        let dest = script_directory(root, preview, prepare)?;
+        let install = Install::read(&root.join(&name), |bytes| {
+            AddonCatalog::open(bytes, &base.install.catalog, current, id)
+        })?;
+        let sizes = install.verify_metadata()?;
+        let pin = install.verified_index()?.0;
+        let generate = |preview| {
+            let mut files = vec![INDEX.to_owned(), NOTICES.to_owned()];
+            files.extend(install.catalog.groups().iter().map(|g| g.file_name()));
+            files.sort_unstable();
+            Scripts::render(
+                base.plan.app,
+                preview,
+                current.revision,
+                pin,
+                BTreeMap::from([(depot, files)]),
+                Layout::Addon {
+                    id,
+                    base: base.scripts.binding,
+                },
+            )
+        };
+        if !preview {
+            generate(true)?
+                .verify(&root.join("depot-preview"))
+                .context("expected a matching add-on preview")?;
+        }
+        let scripts = generate(preview)?;
+        if !prepare {
+            scripts.verify(&dest)?;
+        }
+        Ok(Self {
+            install,
+            sizes,
+            scripts,
+            dest,
+        })
+    }
+
+    pub(super) fn inspect(&mut self, keys: &crate::release::Keys) -> Result<u64> {
+        self.sizes
+            .extend(self.install.verify_groups(keys.content.as_deref())?);
+        let scanned = audit::inspect(&self.install, keys)?;
+        self.install.verified_index()?;
+        Ok(scanned)
+    }
+}
+
 pub(in crate::release) fn command(access: &Access, args: &[OsString]) -> Result<Value> {
     let [
         op,
@@ -107,46 +186,18 @@ pub(in crate::release) fn command(access: &Access, args: &[OsString]) -> Result<
     let name = id.directory_name();
     let current = access.profile(profile)?;
     let keys = access.read(current, Role::Runtime)?;
-    let base_root = store::directory(Path::new(base_root))?;
     let root = store::directory(Path::new(release))?;
-    store::disjoint(&root, &base_root)?;
-    let base = Build::candidate(policy(base_profile)?, layout, base_root.as_os_str())?;
-    let depot = selected(&base, &name)?;
-    let dest = script_directory(&root, preview, prepare)?;
-    let install = Install::read(&root.join(&name), |bytes| {
-        AddonCatalog::open(bytes, &base.install.catalog, current, id)
-    })?;
-    let mut sizes = install.verify_metadata()?;
-    let pin = install.verified_index()?.0;
+    let base = base_candidate(base_profile, layout, base_root, &[&root])?;
+    let mut pack = Pack::open(&base, id, current, &root, preview, prepare)?;
+    let scanned = pack.inspect(&keys)?;
+    let Pack {
+        sizes,
+        scripts,
+        dest,
+        ..
+    } = pack;
+    let pin = scripts.catalog;
     let base_pin = base.scripts.catalog;
-    let generate = |preview| {
-        let mut files = vec![INDEX.to_owned(), NOTICES.to_owned()];
-        files.extend(install.catalog.groups().iter().map(|g| g.file_name()));
-        files.sort_unstable();
-        Scripts::render(
-            base.plan.app,
-            preview,
-            current.revision,
-            pin,
-            BTreeMap::from([(depot, files)]),
-            Layout::Addon {
-                id,
-                base: base.scripts.binding,
-            },
-        )
-    };
-    if !preview {
-        generate(true)?
-            .verify(&root.join("depot-preview"))
-            .context("expected a matching add-on preview")?;
-    }
-    let scripts = generate(preview)?;
-    if !prepare {
-        scripts.verify(&dest)?;
-    }
-    sizes.extend(install.verify_groups(keys.content.as_deref())?);
-    let scanned = audit::inspect(&install, &keys)?;
-    install.verified_index()?;
     base.install.verified_index()?;
     let total: u64 = sizes.values().sum();
     let entries = scripts.report(sizes)?;
