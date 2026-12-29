@@ -38,6 +38,8 @@ struct Plan {
     code_signing: Option<PathBuf>,
     #[serde(default, deserialize_with = "crate::string_enum")]
     compression: Compression,
+    #[serde(default)]
+    omit_caller_locations: bool,
     notices: PathBuf,
     groups: Sections,
 }
@@ -258,13 +260,16 @@ fn build(
     let notices = install::notices(store::regular(&path(&plan.notices)?)?)?;
     stage(&output, |root, dest| {
         let player = dest.join(PLAYER);
-        let (build_digest, _) = player::stage(
+        let (build_digest, build) = player::stage(
             &plan.manifest,
             &plan.bin,
             &plan.features,
             &player,
             Some(root),
-            plan.compression == Compression::Paged,
+            player::Options {
+                paged: plan.compression == Compression::Paged,
+                omit_caller_locations: plan.omit_caller_locations,
+            },
         )?;
         let (player_digest, signature) = signing::finish(
             signing.as_ref(),
@@ -325,6 +330,8 @@ fn build(
         let mut report = json!({
             "ok":true,"revision":policy.revision,"install_bytes":total,
             "paged":paged,
+            "omit_caller_locations":plan.omit_caller_locations,
+            "build_source_markers":build["source_markers"],
             "sealed":sealed,"reused":reused,"full_verified":true,"audited_product_bytes":scanned
         });
         if let Some(signature) = signature {

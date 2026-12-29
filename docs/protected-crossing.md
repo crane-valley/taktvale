@@ -65,6 +65,10 @@ with the updated game. The rehearsal uses the repository's
 `THIRD_PARTY_NOTICES.md` as a local test input.
 Assemble and approve complete license texts before distributing a player.
 
+The plan also [omits tracked caller details](release-protection.md#reduce-tracked-caller-information).
+The report includes counts of remaining source markers in the built
+player. The rehearsal still exercises the same save and rollback flow.
+
 | Group | Content | Limit |
 | --- | --- | --- |
 | 1 | Four-seat mission | 128 KiB |

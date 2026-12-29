@@ -329,6 +329,13 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     let a = root.join("initial");
     let old = a.join("Taktvale");
     let publish = "package-release";
+    for bad in [Value::Null, json!("true"), json!(1)] {
+        let mut invalid = recipe.clone();
+        invalid["omit_caller_locations"] = bad;
+        write(&plan, &invalid)?;
+        call(publish, &[&profile, &plan, &a], signing, false)?;
+        assert!(!a.exists());
+    }
     for bad in [Value::Null, json!(root.join("missing settings")), json!({})] {
         let mut invalid = recipe.clone();
         invalid["code_signing"] = bad;
@@ -374,6 +381,7 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     assert!(first.get("code_signature").is_none());
     depots::verify(&profile, &a, reading)?;
     assert_eq!(first["sealed"], json!([1, 2]));
+    assert_eq!(first["omit_caller_locations"], false);
     assert_eq!(first["reused"], json!([]));
     let original = inventory(&old)?;
     #[cfg(unix)]

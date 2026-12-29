@@ -267,6 +267,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "version":1, "game":"u64", "store":"object store", "manifest":"Cargo.toml",
                 "bin":"Cargo binary name", "notices":"approved UTF-8 file",
                 "features":"optional list of additional Cargo features for this player",
+                "omit_caller_locations":"optional boolean to omit tracked Rust caller details with the pinned compiler",
                 "compression":"optional none (default) or paged for independent frames",
                 "code_signing":"optional absolute path to a trusted PE signing configuration",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
@@ -285,7 +286,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "check-release PROFILE FILE [--mod FILE]",
                 "load-release PROFILE FILE BUDGET [--mod FILE] ID...",
                 "window-release PROFILE FILE BUDGET [--mod FILE] ID OFFSET LENGTH",
-                "build-player MANIFEST BIN NEW_FILE",
+                "build-player MANIFEST BIN [--omit-caller-locations] NEW_FILE",
                 "check-player FILE",
                 "check-code-signature SETTINGS FILE",
                 "plan-groups PROFILE LIST RULES [--previous DIRECTORY] NEW_DIRECTORY",
@@ -381,7 +382,16 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             package_command(&keyset::Access::raw(), args)?
         }
         [op, manifest, bin, output] if op == "build-player" => {
-            player::build(Path::new(manifest), text(bin)?, Path::new(output))?
+            ensure!(
+                !output.as_encoded_bytes().starts_with(b"--"),
+                "expected an output path after build-player options"
+            );
+            player::build(Path::new(manifest), text(bin)?, Path::new(output), false)?
+        }
+        [op, manifest, bin, flag, output]
+            if op == "build-player" && flag == "--omit-caller-locations" =>
+        {
+            player::build(Path::new(manifest), text(bin)?, Path::new(output), true)?
         }
         [op, file] if op == "check-player" => player::check(Path::new(file))?,
         [op, settings, file] if op == "check-code-signature" => {

@@ -161,7 +161,7 @@ apply. It ignores an inherited `CARGO` executable path. An explicit
 rustup home and output overrides use the original working directory.
 
 ```text
-taktvale-assets build-player MANIFEST BIN NEW_FILE
+taktvale-assets build-player MANIFEST BIN [--omit-caller-locations] NEW_FILE
 taktvale-assets check-player FILE
 ```
 
@@ -190,6 +190,31 @@ canonical forms. The independent `check-player` scan has only the
 file and the generic patterns. The CLI limit is 256 MiB. The receipt
 includes the size and BLAKE3 digest. Retain a trusted copy for
 comparison after transfer.
+
+### Reduce tracked caller information
+
+Use `--omit-caller-locations` on the build command or set
+`"omit_caller_locations": true` in a release plan. The default preserves
+the project's settings. This opt-in passes
+[`-Zlocation-detail=none`](https://doc.rust-lang.org/beta/unstable-book/compiler-flags/location-detail.html)
+to the pinned nightly compiler for target code. An unsupported compiler
+fails the build. The tool never silently retries without the setting.
+
+This removes filenames, lines and columns supplied by tracked Rust
+caller sites. It changes panic output and what `Location::caller()`
+returns. Check any game logic, diagnostics or logging that relies on
+those values. Explicit `file!()` literals, user strings, native code and
+precompiled libraries can still contain source information. Keep path
+remapping, final scans and private crash diagnostics in place.
+
+`build-player` and `check-player` include `source_markers`. The counts
+in `rust_suffixes` and `remap_prefixes` match the literal byte
+sequences `.rs` and `@tv-` respectively across the image.
+Use them as signals when comparing two builds. Section names such as
+`.rsrc` can contribute, and some locations use other encodings.
+The counts neither identify files nor certify removal. A package
+receipt records the request and `build_source_markers` for the compiled
+player before optional code signing.
 
 The scanner reports the byte offset, encoding and marker type without
 printing the matched bytes. It treats ambiguous matches as errors.
