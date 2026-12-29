@@ -88,7 +88,15 @@ It accepts the native x86-64 linker layouts exercised by the pinned
 builds. A different linker or map layout may be rejected. Each attempt
 uses its own final output directory and reuses Cargo's configured
 [intermediate build directory](https://doc.rust-lang.org/cargo/reference/build-cache.html).
-Use one trusted writer for the workspace, cache and archive. The image
+Use one trusted writer for the workspace, cache and archive. Protect
+the build cache and its logs like the archive. They may retain build
+arguments, paths and a separate executable for every link attempt,
+including retries. Keep the cache out of shared uploads. Use a dedicated
+[managed Cargo generation](artifact-retention.md) for a release, rotate
+it at a release boundary and review the retention plan. Do not delete
+individual fingerprints or executables from an active cache.
+
+The image
 limit is 256 MiB and the map limit is 128 MiB. Archive files are
 owner-only on Unix. The builder, linker and build directory must be
 trusted throughout publication. Receipt checks detect swapped files
