@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, IsTerminal, Read},
     path::Path,
 };
 use taktvale_pack::{
@@ -76,26 +75,14 @@ fn keys(sign: bool, encrypt: bool) -> Result<Keys> {
     let mut signing = Zeroizing::new([0; 32]);
     let mut content = encrypt.then(|| Zeroizing::new([0; 32]));
     if sign || encrypt {
-        let mut input = io::stdin().lock();
-        ensure!(
-            !input.is_terminal(),
-            "provide binary keys through a private pipe"
-        );
+        let mut fields: Vec<&mut [u8]> = Vec::with_capacity(2);
         if sign {
-            input
-                .read_exact(&mut *signing)
-                .context("expected signing seed")?;
+            fields.push(&mut *signing);
         }
         if let Some(bytes) = &mut content {
-            input
-                .read_exact(&mut **bytes)
-                .context("expected content key")?;
+            fields.push(&mut **bytes);
         }
-        match input.read_exact(&mut *Zeroizing::new([0; 1])) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => (),
-            Err(e) => return Err(e.into()),
-            Ok(()) => anyhow::bail!("unexpected key input length"),
-        }
+        taktvale_pack::release::read_key_pipe(&mut fields).context("invalid key input")?;
     }
     Ok(Keys { signing, content })
 }
@@ -232,6 +219,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             "package_plan": {
                 "version":1, "game":"u64", "store":"object store", "manifest":"Cargo.toml",
                 "bin":"Cargo binary name", "notices":"approved UTF-8 file",
+                "features":"optional list of additional Cargo features for this player",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
             },
             "commands":[
@@ -246,7 +234,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "check-player FILE",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
                 "check-package PROFILE INSTALL",
-                "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY"
+                "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]"
             ],
             "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package and apply-update never take a signing seed. Close the pipe.",
             "paths":"Use absolute local paths and new destination files or directories."
@@ -304,8 +292,13 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             package::command(profile, plan, rest)?
         }
         [op, profile, root] if op == "check-package" => package::check(profile, root)?,
-        [op, profile, revision, root, update, output] if op == "apply-update" => {
-            package::apply(profile, revision, root, update, output)?
+        [op, profile, revision, root, update, output, rest @ ..] if op == "apply-update" => {
+            let limit = match rest {
+                [] => u64::MAX,
+                [flag, n] if flag == "--max-install-bytes" => text(n)?.parse::<u64>()?,
+                _ => anyhow::bail!("expected --max-install-bytes N"),
+            };
+            package::apply(profile, revision, root, update, output, limit)?
         }
         [op, manifest, bin, output] if op == "build-player" => {
             player::build(Path::new(manifest), text(bin)?, Path::new(output))?

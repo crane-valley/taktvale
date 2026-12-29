@@ -66,7 +66,7 @@ impl Inventory {
             .keys()
             .filter_map(|p| p.strip_suffix("/Cargo.toml").map(str::to_owned))
             .collect();
-        let mut dev_roots = Vec::new();
+        let mut resolution = Vec::new();
         for dir in &crates {
             let manifest = format!("{dir}/Cargo.toml");
             let metadata: Value =
@@ -82,16 +82,62 @@ impl Inventory {
             let packages = metadata["packages"]
                 .as_array()
                 .context("Missing packages")?;
-            let [package] = packages.as_slice() else {
-                bail!("Review workspace ownership for {dir}")
+            // With --no-deps Cargo still returns every workspace member,
+            // even when invoked with a single member's manifest.
+            let workspace = relative(
+                root,
+                Path::new(
+                    metadata["workspace_root"]
+                        .as_str()
+                        .context("Missing Cargo workspace")?,
+                ),
+            )?;
+            let prefix = if workspace.is_empty() {
+                String::new()
+            } else {
+                format!("{workspace}/")
+            };
+            let definition = format!("{prefix}Cargo.toml");
+            ensure!(
+                self.files.contains_key(&definition),
+                "Untracked workspace {definition}"
+            );
+            let mut manifests = Names::from([definition]);
+            let mut selected = None;
+            for member in packages {
+                let path = relative(
+                    root,
+                    Path::new(
+                        member["manifest_path"]
+                            .as_str()
+                            .context("Missing member manifest")?,
+                    ),
+                )?;
+                ensure!(
+                    self.files.contains_key(&path),
+                    "Untracked workspace member {path}"
+                );
+                if path == manifest {
+                    ensure!(
+                        selected.replace(member).is_none(),
+                        "Duplicate Cargo package {path}"
+                    );
+                }
+                manifests.insert(path);
+            }
+            let Some(package) = selected else {
+                ensure!(
+                    workspace == *dir && !packages.is_empty(),
+                    "Missing Cargo package for {dir}"
+                );
+                continue; // A virtual workspace has no targets of its own.
             };
             let owner = format!("crate:{dir}");
             let tests = format!("checks:{dir}");
             self.add(
                 &owner,
                 &[
-                    &manifest,
-                    &format!("{dir}/Cargo.lock"),
+                    &format!("{prefix}Cargo.lock"),
                     &format!("{dir}/build.rs"),
                     &format!("{dir}/src/"),
                     "toolchain.lock",
@@ -99,6 +145,12 @@ impl Inventory {
                 &[],
                 &["rustc", "cargo"],
             );
+            // Resolving one member still reads its siblings' manifests.
+            self.consumers
+                .get_mut(&owner)
+                .unwrap()
+                .inputs
+                .extend(manifests);
             self.add(
                 &tests,
                 &[
@@ -131,45 +183,49 @@ impl Inventory {
                 );
                 self.add(if is_check { &tests } else { &owner }, &[&path], &[], &[]);
             }
-            for dep in package["dependencies"]
-                .as_array()
-                .context("Missing dependencies")?
-            {
-                let Some(local) = dep["path"].as_str() else {
-                    continue;
-                };
-                let path = relative(root, Path::new(local))?;
-                ensure!(
-                    crates.contains(&path),
-                    "Unregistered dependency {path} in {dir}"
-                );
-                let consumer = if dep["kind"] == "dev" {
-                    dev_roots.push((owner.clone(), format!("crate:{path}")));
-                    &tests
-                } else {
-                    &owner
-                };
-                self.add(consumer, &[], &[&format!("crate:{path}")], &[]);
-                if path == "rhi/d3d12" {
-                    for f in dep["features"].as_array().context("Missing features")? {
-                        let shader = f.as_str().context("Invalid shader feature")?;
-                        self.add(consumer, &[], &[&format!("shader:{shader}")], &[]);
+            for member in packages {
+                for dep in member["dependencies"]
+                    .as_array()
+                    .context("Missing dependencies")?
+                {
+                    let Some(local) = dep["path"].as_str() else {
+                        continue;
+                    };
+                    let path = relative(root, Path::new(local))?;
+                    ensure!(
+                        crates.contains(&path),
+                        "Unregistered dependency {path} in {dir}"
+                    );
+                    let sibling = !std::ptr::eq(member, package);
+                    if sibling || dep["kind"] == "dev" {
+                        resolution.push((owner.clone(), format!("crate:{path}")));
                     }
-                }
-                self.path_dependencies.push(json!({"from":dir, "to":path, "kind":dep["kind"], "target":dep["target"],
+                    if sibling {
+                        continue;
+                    }
+                    let consumer = if dep["kind"] == "dev" { &tests } else { &owner };
+                    self.add(consumer, &[], &[&format!("crate:{path}")], &[]);
+                    if path == "rhi/d3d12" {
+                        for f in dep["features"].as_array().context("Missing features")? {
+                            let shader = f.as_str().context("Invalid shader feature")?;
+                            self.add(consumer, &[], &[&format!("shader:{shader}")], &[]);
+                        }
+                    }
+                    self.path_dependencies.push(json!({"from":dir, "to":path, "kind":dep["kind"], "target":dep["target"],
                     "features":dep["features"],"optional":dep["optional"],"default_features":dep["uses_default_features"]}));
+                }
             }
         }
-        for (owner, dev) in dev_roots {
-            self.resolution_manifests(&owner, dev);
+        for (owner, dependency) in resolution {
+            self.resolution_manifests(&owner, dependency);
         }
         Ok(())
     }
 
-    // Cargo resolves a root's example dependencies even for a frozen binary
-    // build. Walk the Cargo edges before adding any asset or recipe edges.
-    fn resolution_manifests(&mut self, owner: &str, dev: String) {
-        let mut pending = vec![dev];
+    // Only dependency manifests are needed to resolve examples and siblings.
+    // Walk Cargo edges before adding asset or recipe edges.
+    fn resolution_manifests(&mut self, owner: &str, dependency: String) {
+        let mut pending = vec![dependency];
         let mut seen = Names::new();
         while let Some(name) = pending.pop() {
             let Some(dir) = name.strip_prefix("crate:") else {

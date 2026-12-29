@@ -17,6 +17,46 @@ use anyhow::{Result, ensure};
 use std::io::{Read, Seek};
 use stream::Source;
 
+/// Read a single private launch or publishing message into caller-owned fields.
+///
+/// Call before any other stdin use. The trusted launcher writes the fields in
+/// order to a private binary pipe, then closes it. Reject a terminal, truncation
+/// or trailing bytes. Keep secret destinations in zeroizing storage, including
+/// on error. The caller is responsible for the origin and privacy of the pipe.
+pub fn read_key_pipe(fields: &mut [&mut [u8]]) -> Result<()> {
+    use std::io::{self, IsTerminal};
+
+    // Stdin's shared buffer could retain a copy of the key until process exit.
+    fn unbuffered() -> io::Result<std::fs::File> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsFd;
+            Ok(io::stdin().as_fd().try_clone_to_owned()?.into())
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsHandle;
+            Ok(io::stdin().as_handle().try_clone_to_owned()?.into())
+        }
+        #[cfg(not(any(unix, windows)))]
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    let mut input = unbuffered()?;
+    ensure!(
+        !input.is_terminal(),
+        "provide binary keys through a private pipe"
+    );
+    for field in fields {
+        input.read_exact(field)?;
+    }
+    match input.read_exact(&mut *zeroize::Zeroizing::new([0; 1])) {
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+        Err(e) => Err(e.into()),
+        Ok(()) => anyhow::bail!("unexpected key input length"),
+    }
+}
+
 /// Both modes require a publisher signature.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Protection {

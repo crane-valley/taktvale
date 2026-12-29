@@ -15,7 +15,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 use taktvale_pack::{Product, build, hash, release::publish};
 
@@ -23,9 +23,16 @@ struct Temp(PathBuf);
 
 impl Temp {
     fn new(label: &str) -> Result<Self> {
-        let root =
-            std::env::temp_dir().join(format!("pack release {label} {}", std::process::id()));
-        fs::create_dir(&root)?;
+        let nonce = publish::random_key()?;
+        let tag = blake3::hash(&nonce[..]).to_hex();
+        let root = std::env::temp_dir().join(format!("pack release {label} {}", &tag[..24]));
+        let create = &mut fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            create.mode(0o700);
+        }
+        create.create(&root)?;
         Ok(Self(root))
     }
 }
@@ -44,18 +51,57 @@ fn call(op: &str, args: &[&Path], keys: &[&[u8; 32]], ok: bool) -> Result<Value>
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    if let Some(mut pipe) = child.stdin.take() {
-        for key in keys {
-            pipe.write_all(&key[..])?;
-        }
-    }
-    let reply = child.wait_with_output()?;
+    let mut pipe = child.stdin.take().unwrap();
+    let sent = keys.iter().try_for_each(|key| pipe.write_all(&key[..]));
+    drop(pipe);
+    complete(op, child.wait_with_output()?, sent, ok)
+}
+
+fn complete(op: &str, reply: Output, sent: std::io::Result<()>, ok: bool) -> Result<Value> {
     let value: Value = serde_json::from_slice(&reply.stdout)?;
     ensure!(
-        reply.status.success() == ok && value["ok"] == ok,
+        reply.status.code() == Some(if ok { 0 } else { 1 }) && value["ok"] == ok,
         "unexpected {op} result: {value}"
     );
+    if !ok {
+        ensure!(value["cause"].as_str().is_some_and(|s| !s.is_empty()));
+    }
+    // An invalid catalog can be rejected before the child reads a single key.
+    if let Err(e) = sent
+        && (ok || e.kind() != std::io::ErrorKind::BrokenPipe)
+    {
+        return Err(e.into());
+    }
     Ok(value)
+}
+
+#[test]
+fn early_refusal_still_requires_the_expected_cli_result() -> Result<()> {
+    for (op, ok) in [("unknown", false), ("release-help", true)] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_taktvale-assets"))
+            .arg(op)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        // Hold the write end until the process has exited, independent of scheduling.
+        let mut pipe = child.stdin.take().unwrap();
+        let reply = child.wait_with_output()?;
+        let result = complete(op, reply, pipe.write_all(&[1; 32]), ok);
+        if ok {
+            assert_eq!(
+                result.unwrap_err().downcast::<std::io::Error>()?.kind(),
+                std::io::ErrorKind::BrokenPipe
+            );
+        } else {
+            assert!(
+                result?["cause"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Expected register")
+            );
+        }
+    }
+    Ok(())
 }
 
 fn cook(path: &Path, data: &[u8], leaf: bool) -> Result<PathBuf> {

@@ -12,6 +12,72 @@ fn fixture() -> Inventory {
 }
 
 #[test]
+fn workspace_members_share_resolution_inputs_but_keep_separate_sources() -> Result<()> {
+    workspace_members("ws/")?;
+    workspace_members("")
+}
+
+fn workspace_members(prefix: &str) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?;
+    let mut graph = Inventory::default();
+    let mut write = |name: &str, contents: &str| -> Result<()> {
+        let file = root.join(name);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, contents)?;
+        graph.files.insert(name.into(), digest(contents.as_bytes()));
+        Ok(())
+    };
+    write(
+        &format!("{prefix}Cargo.toml"),
+        "[workspace]\nresolver='3'\nmembers=['a','b']\nexclude=['c','d']\n",
+    )?;
+    for name in ["a", "b", "c", "d"] {
+        let dir = match name {
+            "a" | "b" => format!("{prefix}{name}"),
+            _ => name.to_string(),
+        };
+        let mut manifest = format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n");
+        if name == "b" {
+            let dep = if prefix.is_empty() { "../c" } else { "../../c" };
+            manifest.push_str(&format!("[dependencies.c]\npath='{dep}'\n"));
+        } else if name == "c" {
+            manifest.push_str("[build-dependencies.d]\npath='../d'\n");
+        }
+        write(&format!("{dir}/Cargo.toml"), &manifest)?;
+        write(&format!("{dir}/src/lib.rs"), "")?;
+    }
+    output(
+        cargo()
+            .current_dir(root.join(prefix))
+            .args(["generate-lockfile", "--offline"]),
+    )?;
+    let lock = format!("{prefix}Cargo.lock");
+    graph.files.insert(lock.clone(), hash(&root.join(&lock))?);
+    graph.cargo(&root)?;
+    let owners = graph.owners()?;
+    for member in ["a", "b"] {
+        let id = format!("crate:{prefix}{member}");
+        for shared in ["Cargo.toml", "Cargo.lock", "a/Cargo.toml", "b/Cargo.toml"] {
+            assert!(owners[&format!("{prefix}{shared}")].contains(&id));
+        }
+        assert!(owners[&format!("{prefix}{member}/src/lib.rs")].contains(&id));
+    }
+    assert!(!owners[&format!("{prefix}a/src/lib.rs")].contains(&format!("crate:{prefix}b")));
+    for dependency in ["c", "d"] {
+        let a = format!("crate:{prefix}a");
+        let b = format!("crate:{prefix}b");
+        assert!(owners[&format!("{dependency}/Cargo.toml")].contains(&a));
+        let users = &owners[&format!("{dependency}/src/lib.rs")];
+        assert!(users.contains(&b));
+        assert!(!users.contains(&a));
+    }
+    graph.files.remove(&format!("{prefix}b/Cargo.toml"));
+    assert!(graph.cargo(&root).is_err());
+    Ok(())
+}
+
+#[test]
 fn both_graphs_cover_deletions_renames_and_lost_edges() -> Result<()> {
     let mut next = fixture();
     let hash = next.files.remove("credits.md").unwrap();
@@ -87,6 +153,15 @@ fn recipe_fixture<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Invent
     }
     graph.recipes(include_bytes!("../products.json"))?;
     Ok(graph)
+}
+
+#[test]
+fn protected_rehearsal_tracks_the_project_test() -> Result<()> {
+    let test = "viewer/timber-crossing/tests/project.rs";
+    let mut graph = recipe_fixture([test])?;
+    graph.add("checks:viewer/timber-crossing", &[test], &[], &[]);
+    assert!(graph.owners()?[test].contains("workflow:protected-crossing"));
+    Ok(())
 }
 
 #[test]
@@ -170,6 +245,11 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
         ("checks:tools/check", "action/examples/hearthstead.json"),
         ("checks:tools/check", "viewer/bellback/examples/trail.json"),
         ("checks:tools/check", "viewer/cameras/hearthstead.json"),
+        (
+            "workflow:protected-crossing",
+            "action/examples/timber-crossing.json",
+        ),
+        ("workflow:protected-crossing", "THIRD_PARTY_NOTICES.md"),
         ("workflow:projects", "docs/workflow-edits.json"),
         ("workflow:projects", "action/examples/emberford.json"),
         ("workflow:projects", "action/examples/hearthstead.json"),
