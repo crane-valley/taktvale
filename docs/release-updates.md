@@ -73,7 +73,10 @@ Keep Cargo builds and the object store outside the stage. The
 [release builder](release-protection.md#stage-a-native-player) remaps
 paths, strips symbols, inspects the executable and runs Cargo with closed
 stdin. The packager reads the publisher's keys only after the player build
-finishes and never executes the resulting player.
+finishes and never executes the resulting player. To
+[sign and timestamp a PE player](player-signing.md) before finalizing
+the catalog, set `code_signing` to the absolute path of trusted signing
+settings. Check the separate `code_signature` receipt.
 
 Use the [managed launcher](artifact-retention.md) with the following
 arguments. On Linux, prefix `package` with `bash tools/check.sh`. On
@@ -137,8 +140,8 @@ game state.
   ID. Keep profiles, plans, keys, build trees and test output outside.
   The catalog binds the executable digest. Changing the executable
   afterward, including adding a platform signature, invalidates it.
-  This workflow does not sign code for the OS or collect extra runtime
-  libraries. The existing sample packagers keep their behavior.
+  Configure signing during publication. Supply any additional runtime
+  libraries separately. The existing sample packagers keep their behavior.
 * **Store updates.** Point the depot at the complete new installation
   with stable paths. [SteamPipe](https://partner.steamgames.com/doc/sdk/uploading)
   can reuse matching chunks across builds. Avoid wrapping everything in

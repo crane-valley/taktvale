@@ -202,12 +202,11 @@ There is no silent exception for an embedded path.
 Loader symbols, unwind tables, [PE linker metadata](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format),
 relative source locations and game strings may remain. The checks do
 not recognize every path, string, asset or secret. Review actual release
-contents, launch the staged build, apply the platform's executable
-signing process separately and record the final bytes. Preserve private
+contents, launch the staged build and record the final bytes. Preserve private
 diagnostics outside the distribution if required. This command does
 not sign the program or inspect all DLLs. The protected package command
-binds the inspected executable digest to a signed catalog. Operating
-system code signing is a separate concern.
+binds the inspected executable digest to a signed catalog. It can
+[sign and timestamp the staged player](player-signing.md) first.
 
 ## TVSEAL01 format
 

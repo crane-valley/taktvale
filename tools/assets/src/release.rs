@@ -3,6 +3,7 @@
 mod keyset;
 mod package;
 mod player;
+mod signing;
 
 use crate::{
     pack::{path, pin},
@@ -253,6 +254,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "version":1, "game":"u64", "store":"object store", "manifest":"Cargo.toml",
                 "bin":"Cargo binary name", "notices":"approved UTF-8 file",
                 "features":"optional list of additional Cargo features for this player",
+                "code_signing":"optional absolute path to a trusted PE signing configuration",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
             },
             "commands":[
@@ -270,6 +272,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "window-release PROFILE FILE BUDGET [--mod FILE] ID OFFSET LENGTH",
                 "build-player MANIFEST BIN NEW_FILE",
                 "check-player FILE",
+                "check-code-signature SETTINGS FILE",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
                 "check-package PROFILE INSTALL",
                 "audit-package PROFILE INSTALL",
@@ -351,6 +354,9 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             player::build(Path::new(manifest), text(bin)?, Path::new(output))?
         }
         [op, file] if op == "check-player" => player::check(Path::new(file))?,
+        [op, settings, file] if op == "check-code-signature" => {
+            signing::check(Path::new(settings), Path::new(file))?
+        }
         _ => return Ok(None),
     }))
 }
