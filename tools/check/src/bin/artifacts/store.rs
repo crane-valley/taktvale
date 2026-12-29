@@ -23,7 +23,7 @@ fn present(path: &Path) -> Result<bool> {
     }
 }
 
-fn metadata(path: &Path) -> Result<fs::Metadata> {
+pub(super) fn metadata(path: &Path) -> Result<fs::Metadata> {
     let m = fs::symlink_metadata(path).with_context(|| format!("Inspect {}", path.display()))?;
     #[cfg(windows)]
     {
@@ -232,7 +232,7 @@ impl Group {
         })
     }
 
-    fn generation(&self, key: &str) -> Result<PathBuf> {
+    pub(super) fn generation(&self, key: &str) -> Result<PathBuf> {
         validate(key)?;
         check_parents(&self.path)?;
         Ok(self.path.join(format!("g-{key}")))
@@ -310,7 +310,12 @@ impl Group {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn begin(&self, key: &str) -> Result<PathBuf> {
+        Ok(self.start(key)?.0)
+    }
+
+    pub(super) fn start(&self, key: &str) -> Result<(PathBuf, bool)> {
         let path = self.generation(key)?;
         if self.kind == Kind::Stage {
             self.check_fresh_stage(key)?;
@@ -335,7 +340,7 @@ impl Group {
                 Ok(())
             })?;
         }
-        Ok(path.join("data"))
+        Ok((path.join("data"), !reuse))
     }
 
     // A surviving Linux child can keep recovery blocked even after the
