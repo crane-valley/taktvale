@@ -305,13 +305,35 @@ fn rehearsal(output: Output) -> Result<()> {
         register(root, 3, &effect)?,
     ];
     let plan = root.join("plan.json");
-    write(
-        &plan,
-        &json!({"version":1,"game":GAME,"store":store,"manifest":game.join("Cargo.toml"),
+    let write_plan = |archive: &str| {
+        write(
+            &plan,
+            &json!({"version":1,"game":GAME,"store":store,"manifest":game.join("Cargo.toml"),
         "bin":"taktvale-crossing-protected","features":["protected-player"],"compression":"paged",
-        "omit_caller_locations":true,
+        "omit_caller_locations":true,"symbol_archive":root.join(archive),
         "notices":repo.join("THIRD_PARTY_NOTICES.md"),"groups":groups}),
-    )?;
+        )
+    };
+    let check_map = |install: &Path, archive: &str, report: &Value| -> Result<()> {
+        let receipt = &report["symbols"];
+        let digest = receipt["record_blake3_256"]
+            .as_str()
+            .context("missing receipt")?;
+        let proof = call(
+            "check-symbols",
+            &[
+                &install.join(PLAYER),
+                &root.join(archive),
+                Path::new(digest),
+            ],
+            &[],
+            true,
+        )?;
+        assert_eq!(&proof, receipt);
+        assert!(proof["code_symbols"].as_u64().unwrap() > 0);
+        Ok(())
+    };
+    write_plan("initial symbols")?;
     let seed = publish::random_key()?;
     let content = publish::random_key()?;
     let publisher = publish::public_key(&seed)?;
@@ -343,6 +365,7 @@ fn rehearsal(output: Output) -> Result<()> {
     let reading = &[&*content];
 
     let initial = call("package-release", &[&first, &plan, &a], signing, true)?;
+    check_map(&old, "initial symbols", &initial)?;
     assert_eq!(initial["sealed"], json!([1, 2, 3]));
     assert_eq!(initial["omit_caller_locations"], true);
     let checked = call(
@@ -464,6 +487,7 @@ fn rehearsal(output: Output) -> Result<()> {
         .find(|g| g["id"] == same[0])
         .unwrap();
     assert_eq!(stable["history"], json!([[1, 0], [3, 0]]));
+    write_plan("updated symbols")?;
     let updated = call(
         "package-release",
         &[
@@ -478,6 +502,7 @@ fn rehearsal(output: Output) -> Result<()> {
         true,
     )?;
     assert_eq!(updated["reused"], json!([1, 3]));
+    check_map(&full, "updated symbols", &updated)?;
     assert_eq!(updated["paged"], initial["paged"]);
     assert_eq!(updated["sealed"], json!([2]));
     let revised = prepare(&second, &b)?;
@@ -614,6 +639,7 @@ fn rehearsal(output: Output) -> Result<()> {
     let new_publisher = publish::public_key(&rotated_seed)?;
     let third = policy(3, new_publisher)?;
     let clean = root.join("rotated");
+    write_plan("rotated symbols")?;
     let changed_keys = call(
         "package-release",
         &[&third, &plan, &clean],
@@ -652,6 +678,7 @@ fn rehearsal(output: Output) -> Result<()> {
     if output != Output::Portable {
         graphics(root, output, &before, &after, &full, save, &reference)?;
     }
+    write_plan("managed symbols")?;
     managed_launch(root, &plan, &pause, &next_save)?;
     assert_eq!(original, inventory(&old)?);
     assert_eq!(expected, inventory(&restored)?);
@@ -661,6 +688,7 @@ fn rehearsal(output: Output) -> Result<()> {
         json!({"portable":output==Output::Portable,"initial_bytes":initial["install_bytes"],
         "build_source_markers":initial["build_source_markers"],
         "full_bytes":updated["install_bytes"],"patch_bytes":updated["update"]["bytes"],
+        "code_symbols":updated["symbols"]["code_symbols"],
         "apply_ms":apply_ms,"resume_ms":resume_ms,"tick":continued["tick"]})
     );
     Ok(())

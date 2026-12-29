@@ -15,7 +15,7 @@ use std::{
 pub(super) const LIMIT: usize = 256 << 20;
 const NATIVE: &str = if cfg!(windows) { "pe64" } else { "elf64" };
 
-fn audit(bytes: &[u8], roots: &[String]) -> Result<&'static str> {
+pub(super) fn audit(bytes: &[u8], roots: &[String]) -> Result<&'static str> {
     let file = File::parse(bytes)?;
     ensure!(
         file.architecture() == Architecture::X86_64 && file.entry() != 0,
@@ -223,9 +223,10 @@ fn reader_features(record: &Value, graph: &Value, target: &str) -> Option<bool> 
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct Options {
+pub(super) struct Options<'a> {
     pub paged: bool,
     pub omit_caller_locations: bool,
+    pub symbols: Option<&'a Path>,
 }
 
 fn compile(
@@ -233,7 +234,7 @@ fn compile(
     bin: &str,
     features: &[String],
     output: &Path,
-    options: Options,
+    options: Options<'_>,
 ) -> Result<(PathBuf, Vec<String>)> {
     let features = feature_args(features)?;
     let dir = manifest.parent().context("missing package directory")?;
@@ -321,6 +322,9 @@ fn compile(
         if let Some(value) = graph[name].as_str() {
             let tree = Path::new(value);
             check_build_tree(output, tree)?;
+            if let Some(root) = options.symbols {
+                check_build_tree(root, tree)?;
+            }
             remap(&mut roots, tree, "@tv-target")?;
         } else {
             ensure!(name != "target_directory", "missing Cargo target directory");
@@ -374,9 +378,14 @@ fn compile(
     }
     #[cfg(all(windows, target_env = "msvc"))]
     flags.push("-Clink-arg=/DEBUG:NONE".into());
-    let output = cargo()
+    let mut command = cargo();
+    command
         .args([
-            "build",
+            if options.symbols.is_some() {
+                "rustc"
+            } else {
+                "build"
+            },
             "--locked",
             "--release",
             "--message-format=json-render-diagnostics",
@@ -388,9 +397,31 @@ fn compile(
         .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
         .env("CARGO_PROFILE_RELEASE_STRIP", "symbols")
         .env("CARGO_PROFILE_RELEASE_DEBUG", "0")
-        .env("CARGO_INCREMENTAL", "0")
-        .output()?;
+        .env("CARGO_INCREMENTAL", "0");
+    // Cargo caches the binary but does not track a map written by the
+    // linker. Give each attempt its own argument, even on a retry.
+    let pending = options.symbols.map(store::pending_path).transpose()?;
+    if let (Some(root), Some(map)) = (options.symbols, &pending) {
+        // Isolate the final executable from concurrent copies into the normal
+        // Cargo target directory. Keep dependencies in the configured cache.
+        let cache = graph["build_directory"]
+            .as_str()
+            .or_else(|| graph["target_directory"].as_str())
+            .context("missing build directory")?;
+        command
+            .arg("--target-dir")
+            .arg(root.join("link"))
+            .env("CARGO_BUILD_BUILD_DIR", cache);
+        command.arg("--").args(super::symbols::linker_args(map)?);
+        // Check both native and canonical spellings in the image without
+        // changing compiler flags for every dependency on each release.
+        remap(&mut roots, root, "@tv-private")?;
+    }
+    let output = command.output()?;
     ensure!(output.status.success(), "release compilation failed");
+    if let Some(map) = pending {
+        super::symbols::collect(&map)?;
+    }
     let mut exe = None;
     let mut reader = false;
     for line in output
@@ -485,7 +516,7 @@ pub(super) fn stage(
     features: &[String],
     output: &Path,
     package: Option<&Path>,
-    options: Options,
+    options: Options<'_>,
 ) -> Result<(blake3::Hash, Value)> {
     let manifest = path(manifest)?;
     ensure!(
@@ -501,7 +532,16 @@ pub(super) fn stage(
     let root = output.parent().context("expected output directory")?;
     store::new_destination(root, &output)?;
     let (player, roots) = compile(&manifest, bin, features, package.unwrap_or(root), options)?;
-    let bytes = read_bounded(&path(&player)?, LIMIT)?;
+    let player = path(&player)?;
+    let bytes = read_bounded(&player, LIMIT)?;
+    if let Some(root) = options.symbols {
+        let snapshot = store::directory(&root.join("link"))?;
+        ensure!(
+            snapshot.parent() == Some(root) && store::within(&player, &snapshot),
+            "expected isolated linker output"
+        );
+        fs::remove_dir_all(snapshot)?;
+    }
     let format = audit(&bytes, &roots)?;
     ensure!(format == NATIVE, "wrong player platform");
     let pin = blake3::hash(&bytes);

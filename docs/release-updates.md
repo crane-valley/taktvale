@@ -86,6 +86,11 @@ To [omit tracked caller details](release-protection.md#reduce-tracked-caller-inf
 set `"omit_caller_locations": true`. Rehearse the resulting player and
 review diagnostic changes before making it the next baseline.
 
+To keep [private function maps](player-symbols.md), set `symbol_archive`
+to a new absolute directory outside the release. Retain the returned
+receipt separately from the map and the shipped files. Switching this
+setting can change the Windows player and require a new signature.
+
 Keep Cargo builds and the object store outside the stage. The
 [release builder](release-protection.md#stage-a-native-player) remaps
 paths, strips symbols, inspects the executable and runs Cargo with closed

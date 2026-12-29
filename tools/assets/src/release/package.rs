@@ -6,7 +6,7 @@ mod install;
 
 use super::{
     keyset::{Access, Role},
-    path, player, signing, text,
+    path, player, signing, symbols, text,
 };
 use crate::{Store, pack, parse_object, read_bounded, store};
 use anyhow::{Context, Result, ensure};
@@ -40,6 +40,8 @@ struct Plan {
     compression: Compression,
     #[serde(default)]
     omit_caller_locations: bool,
+    #[serde(default, deserialize_with = "signing::requested")]
+    symbol_archive: Option<PathBuf>,
     notices: PathBuf,
     groups: Sections,
 }
@@ -228,16 +230,30 @@ fn build(
         "wrong plan version or game"
     );
     let output = path(Path::new(output))?;
+    let archive = plan.symbol_archive.as_deref().map(path).transpose()?;
+    if let Some(dir) = &archive {
+        store::disjoint(dir, &output)?;
+        store::new_destination(dir.parent().context("missing archive parent")?, dir)?;
+        if let Some(prior) = &old {
+            store::disjoint(dir, &prior.root)?;
+        }
+    }
     let lists = match plan.groups {
         Sections::Manual(sections) => manual(sections, policy)?,
         Sections::Planned(root) => {
             let root = store::directory(&root)?;
             store::disjoint(&output, &root)?;
+            if let Some(dir) = &archive {
+                store::disjoint(dir, &root)?;
+            }
             grouping::lists(&root, policy)?
         }
     };
     let store = Store::open(&plan.store)?;
     store::disjoint(&output, store.root())?;
+    if let Some(dir) = &archive {
+        store::disjoint(dir, store.root())?;
+    }
     let signing = plan
         .code_signing
         .as_deref()
@@ -258,7 +274,7 @@ fn build(
         }
     }
     let notices = install::notices(store::regular(&path(&plan.notices)?)?)?;
-    stage(&output, |root, dest| {
+    let publish = |root: &Path, dest: &Path, private: Option<&Path>| {
         let player = dest.join(PLAYER);
         let (build_digest, build) = player::stage(
             &plan.manifest,
@@ -269,6 +285,7 @@ fn build(
             player::Options {
                 paged: plan.compression == Compression::Paged,
                 omit_caller_locations: plan.omit_caller_locations,
+                symbols: private,
             },
         )?;
         let (player_digest, signature) = signing::finish(
@@ -278,6 +295,9 @@ fn build(
             old.as_ref()
                 .map(|prior| (prior.root.join(PLAYER), prior.catalog.player())),
         )?;
+        let symbols = private
+            .map(|dir| symbols::finish(dir, &player, player_digest))
+            .transpose()?;
         install::write(&dest.join(NOTICES), &notices)?;
 
         let keys = access.read(policy, Role::Publisher)?;
@@ -337,6 +357,9 @@ fn build(
         if let Some(signature) = signature {
             report["code_signature"] = signature;
         }
+        if let Some(receipt) = symbols {
+            report["symbols"] = receipt;
+        }
         if let Some(old) = &old {
             let update = root.join("update");
             let (bytes, files) = current.delta(old, &update)?;
@@ -365,6 +388,9 @@ fn build(
             });
         }
         Ok(report)
+    };
+    symbols::reserve(archive.as_deref(), |private| {
+        stage(&output, |root, dest| publish(root, dest, private))
     })
 }
 
