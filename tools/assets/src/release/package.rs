@@ -3,6 +3,7 @@ mod audit;
 pub(super) mod depots;
 pub(super) mod grouping;
 mod install;
+pub(super) mod mods;
 pub(super) mod settings;
 
 use super::{

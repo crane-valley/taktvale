@@ -242,6 +242,11 @@ Use a trusted launcher to verify the player before running it.
 
 ## Approve a mod
 
+Follow the [data mod workflow](mod-publishing.md) to issue a kit,
+assemble a submission, review its exact contents, approve that digest
+and check an independently distributed overlay. These commands work
+offline and leave the installation unchanged.
+
 Keep overlays outside the installation. If the profile allows mods, use
 `seal-group-mod PROFILE SOURCE INDEX_DIGEST INSTALL GROUP NEW_FILE`
 with the separate mod signing seed and, if needed, the content key.

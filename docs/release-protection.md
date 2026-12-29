@@ -49,6 +49,8 @@ description of the same settings. This example uses placeholders.
   that field with a **different** Ed25519 public key in the same encoding.
   Set `replaceable` only on permitted leaf IDs when cooking the base.
   Both checks apply. Changing the mod authority requires a new signed base.
+  Use the [mod tools](mod-publishing.md) to share eligible IDs, review
+  replacements and distribute an approved overlay.
 * Keep separate random 32-byte Ed25519 seeds for the two signing roles.
   Keep them on the publisher. For encryption, provision a third random
   32-byte content key. Obtain key material from a secure provider.

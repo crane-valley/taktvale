@@ -8,6 +8,8 @@ mod depots;
 mod grouping;
 #[path = "keysets.rs"]
 mod keysets;
+#[path = "mods.rs"]
+mod mods;
 #[path = "settings.rs"]
 mod settings;
 #[cfg(windows)]
@@ -392,6 +394,13 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     check_modes(&old)?;
     assert_eq!(original.len(), 5);
     call("check-package", &[&profile, &old], reading, true)?;
+    let disabled = call(
+        "make-mod-kit",
+        &[&profile, &old, Path::new("2"), &root.join("no kit")],
+        &[],
+        false,
+    )?;
+    assert_eq!(disabled["cause"], "mods disabled");
     call("check-package", &[&profile, &old], &[&wrong], false)?;
     call(publish, &[&profile, &plan, &a], signing, false)?;
 
@@ -566,6 +575,7 @@ fn check_mod_updates(
     );
     signed["protection"] = json!("signed");
     recipe["preset"] = json!("signed_mods");
+    mods::add_leaves(root)?;
     write(&profile, &signed)?;
     let d = root.join("signed");
     recipe["groups"] = json!([changing, changing]);
@@ -578,6 +588,14 @@ fn check_mod_updates(
     assert_eq!(signed_mods["settings"]["preset"], "signed_mods");
     let shipped = d.join("Taktvale");
     call("check-package", &[&profile, &shipped], &[], true)?;
+    let signed_mod = mods::workflow(
+        &root.join("signed mods"),
+        &profile,
+        &shipped,
+        authority,
+        &[&mods],
+        &[],
+    )?;
     list(root, 3, b"replacement")?;
     let source = root.join("layer.tvpack");
     let recipe3 = root.join("recipe-3.json");
@@ -631,6 +649,7 @@ fn check_mod_updates(
     assert_eq!(update["sealed"], json!([3]));
     assert_eq!(update["reused"], json!([2]));
     reject_substitution(&profile, "11", &shipped, &e, "NOTICES.txt", &[])?;
+    signed_mod.stale(&profile, &e.join("Taktvale"), &[], &[&mods])?;
 
     let encrypted = root.join("encrypted");
     signed["revision"] = json!(13);
@@ -643,6 +662,14 @@ fn check_mod_updates(
     let encrypted_mods = call(publish, &[&profile, &plan, &encrypted], signing, true)?;
     assert_eq!(encrypted_mods["settings"]["preset"], "encrypted_mods");
     assert_eq!(encrypted_mods["omit_caller_locations"], true);
+    let encrypted_mod = mods::workflow(
+        &root.join("encrypted mods"),
+        &profile,
+        &encrypted.join("Taktvale"),
+        authority,
+        &[&mods, key],
+        &[key],
+    )?;
     let latest = root.join("same data");
     signed["revision"] = json!(14);
     write(&profile, &signed)?;
@@ -662,6 +689,7 @@ fn check_mod_updates(
     assert_eq!(tail["update"]["files"], json!(["catalog.tvset"]));
     assert_eq!(tail["reused"], json!([2, 3]));
     let current = latest.join("Taktvale");
+    encrypted_mod.stale(&profile, &current, &[key], &[&mods, key])?;
     let encrypted_overlay = root.join("encrypted.tvseal");
     let mut encrypted_args = mod_args;
     encrypted_args[3] = &current;
