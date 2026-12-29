@@ -4,13 +4,13 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 use taktvale_pack::release::publish;
 
-fn layout() -> Value {
+pub(super) fn layout() -> Value {
     json!({"version":1,"app":100,"game":9,"target":3,"primary":101,
         "depots":[{"id":101,"groups":[1]}],"isolate_base":true,
         "optional":[{"kind":"expansion","id":5,"depot":102},{"kind":"language","id":5,"depot":103}]})
 }
 
-fn scripts(policy: &Path, spec: &Path, root: &Path, key: &[u8; 32]) -> Result<Value> {
+pub(super) fn scripts(policy: &Path, spec: &Path, root: &Path, key: &[u8; 32]) -> Result<Value> {
     let invoke =
         |op: &str, mode: &str| call(op, &[policy, spec, root, Path::new(mode)], &[key], true);
     invoke("prepare-depots", "preview")?;
@@ -70,14 +70,14 @@ fn signed_optional_content_at_the_route_limit() -> Result<()> {
         &[&authority],
         true,
     )?;
-    let run = |op: &str, root: &Path, mode: &Path, ok| {
+    let run = |op: &str, current: &Path, root: &Path, mode: &Path, ok| {
         call(
             op,
             &[
                 &main,
                 &spec,
                 &game,
-                &policy,
+                current,
                 Path::new("expansion"),
                 Path::new("5"),
                 root,
@@ -88,19 +88,75 @@ fn signed_optional_content_at_the_route_limit() -> Result<()> {
         )
     };
     for nested in [game.as_path(), install.as_path(), root.as_path()] {
-        let denied = run("prepare-addon-depot", nested, preview, false)?;
+        let denied = run("prepare-addon-depot", &policy, nested, preview, false)?;
         assert!(denied["cause"].as_str().unwrap().contains("disjoint"));
     }
     let script = game.join("depot-preview/app_build_100.vdf");
     let original = fs::read(&script)?;
     fs::write(&script, "invalid")?;
-    run("prepare-addon-depot", &data, preview, false)?;
+    run("prepare-addon-depot", &policy, &data, preview, false)?;
     fs::write(&script, original)?;
-    for mode in [preview, candidate] {
-        let receipt = run("prepare-addon-depot", &data, mode, true)?;
-        assert_eq!(receipt["depots"][0]["id"], 205);
-        assert_eq!(run("check-addon-depot", &data, mode, true)?, receipt);
-    }
+    let prepare = |current: &Path, root: &Path| -> Result<Value> {
+        let stage = |mode: &Path| -> Result<Value> {
+            let receipt = run("prepare-addon-depot", current, root, mode, true)?;
+            assert_eq!(receipt["depots"][0]["id"], 205);
+            assert_eq!(
+                run("check-addon-depot", current, root, mode, true)?,
+                receipt
+            );
+            Ok(receipt)
+        };
+        stage(preview)?;
+        stage(candidate)
+    };
+    let first = prepare(&policy, &data)?;
+    let second = root.join("signed-next.json");
+    let revised = root.join("signed-next");
+    write(&second, &profile(2, &authority, "signed")?)?;
+    let published = call(
+        "package-addon",
+        &[
+            &main,
+            &install,
+            &second,
+            &recipe,
+            Path::new("--previous"),
+            Path::new("1"),
+            &data.join(EXPANSION),
+            &revised,
+        ],
+        &[&authority],
+        true,
+    )?;
+    let last = prepare(&second, &revised)?;
+    let record = root.join("signed-observation.json");
+    write(
+        &record,
+        &super::super::delivery::addon_fixture(&ready, &first, &last),
+    )?;
+    let checked = call(
+        "check-addon-delivery",
+        &[
+            &main,
+            &spec,
+            &game,
+            Path::new("expansion"),
+            Path::new("5"),
+            &policy,
+            &data,
+            &second,
+            &revised,
+            &record,
+        ],
+        &[],
+        true,
+    )?;
+    assert_eq!(checked["changed_depots"], json!([205]));
+    assert_eq!(checked["local_update"]["files"], json!(["catalog.tvset"]));
+    assert_eq!(
+        checked["local_update"]["bytes"],
+        published["update"]["bytes"]
+    );
     Ok(())
 }
 

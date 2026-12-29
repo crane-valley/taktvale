@@ -16,6 +16,19 @@ pub(super) fn fixture(before: &Value, after: &Value) -> Value {
         "download_bytes":1234,"expected_download_bytes":1234,"elapsed_ms":2345})
 }
 
+pub(super) fn addon_fixture(base: &Value, before: &Value, after: &Value) -> Value {
+    let mut record = fixture(before, after);
+    for key in ["before", "after"] {
+        let mounts = record[key]["depots"].as_array_mut().unwrap();
+        for entry in base["depots"].as_array().unwrap() {
+            mounts.push(json!({"id":entry["id"],"manifest":entry["id"].to_string()}));
+        }
+    }
+    json!({"version":1,"directory":before["directory"],
+        "base_catalog_blake3_256":base["catalog_blake3_256"],
+        "base_layout_blake3_256":base["layout_blake3_256"],"delivery":record})
+}
+
 pub(super) fn exercise(
     old: [&Path; 3],
     new: [&Path; 3],

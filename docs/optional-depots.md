@@ -121,3 +121,7 @@ The tool cannot confirm entitlement, installation on a client, transfer
 size or live behavior. Test the base alone, each pack separately and
 the supported combinations. Include language changes, removal, missing
 data and rollback while preserving affected saves.
+
+For an update of just one pack, retain both candidates and the same
+base release. [Check the delivery record](optional-delivery.md)
+including the unchanged base manifests and the selected depot.

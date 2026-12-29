@@ -1,3 +1,5 @@
+#[path = "optional_delivery.rs"]
+mod delivery;
 #[path = "optional_depots.rs"]
 mod depots;
 

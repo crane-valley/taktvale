@@ -53,8 +53,8 @@ pub(super) fn update(
     let number = Path::new("5");
     let signing = &[&*seed, &*content];
     let reading = &[&*content];
-    let prepare = |config: &Path, package: &Path, published: &Value| -> Result<()> {
-        for mode in ["preview", "candidate"] {
+    let prepare = |config: &Path, package: &Path, published: &Value| -> Result<Value> {
+        let run = |mode: &str| -> Result<Value> {
             let args = [
                 profile,
                 layout,
@@ -76,8 +76,10 @@ pub(super) fn update(
             ] {
                 assert_eq!(report[field], published[field]);
             }
-        }
-        Ok(())
+            Ok(report)
+        };
+        run("preview")?;
+        run("candidate")
     };
     let initial = call(
         "package-addon",
@@ -85,7 +87,7 @@ pub(super) fn update(
         signing,
         true,
     )?;
-    prepare(&first, &a, &initial)?;
+    let previous = prepare(&first, &a, &initial)?;
     let original = inventory(&old)?;
     register(&author, 2, revised)?;
     let prior = Path::new("7");
@@ -105,7 +107,7 @@ pub(super) fn update(
         true,
     )?;
     drop(seed);
-    prepare(&second, &b, &changed)?;
+    let next = prepare(&second, &b, &changed)?;
     assert_eq!(changed["reused"], json!([1]));
     assert_eq!(changed["sealed"], json!([2]));
     assert_eq!(changed["paged"], json!([1, 2]));
@@ -117,6 +119,43 @@ pub(super) fn update(
     let bytes = fs::metadata(delta.join("catalog.tvset"))?.len()
         + fs::metadata(delta.join("group-00000002.tvseal"))?.len();
     assert_eq!(changed["update"]["bytes"], bytes);
+    let parent = call(
+        "check-depots",
+        &[profile, layout, release, Path::new("candidate")],
+        &[player.content],
+        true,
+    )?;
+    let record = super::super::delivery::addon_fixture(&parent, &previous, &next);
+    let file = author.join("delivery.json");
+    write(&file, &record)?;
+    let args = [
+        profile, layout, release, kind, number, &first, &a, &second, &b, &file,
+    ];
+    let receipt = call("check-addon-delivery", &args, reading, true)?;
+    assert_eq!(receipt["observation"], record);
+    assert_eq!(receipt["changed_depots"], json!([104]));
+    assert_eq!(receipt["remote_verified"], false);
+    assert_eq!(receipt["local_update"]["bytes"], bytes);
+    assert_eq!(receipt["local_update"]["files"], changed["update"]["files"]);
+    let required = parent["depots"].as_array().unwrap();
+    assert_eq!(required.len(), 3);
+    for entry in required {
+        let mut mixed = record.clone();
+        let mount = mixed["delivery"]["after"]["depots"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|m| m["id"] == entry["id"])
+            .context("missing required depot")?;
+        mount["manifest"] = json!("10001");
+        write(&file, &mixed)?;
+        let denied = call("check-addon-delivery", &args, reading, false)?;
+        assert_eq!(
+            denied["cause"],
+            format!("manifest change mismatch for depot {}", entry["id"])
+        );
+    }
+    write(&file, &record)?;
     let output = author.join("restored");
     let applied = call(
         "apply-addon-update",
@@ -186,6 +225,8 @@ pub(super) fn update(
     assert_eq!(inventory(&old)?, original);
     Ok(
         json!({"install_bytes":changed["install_bytes"],"patch_bytes":bytes,
-        "reused":changed["reused"],"base_unchanged":true,"uploaded":false}),
+        "reused":changed["reused"],"base_unchanged":true,"uploaded":false,
+        "delivery_origin":receipt["observation"]["delivery"]["origin"],
+        "remote_verified":receipt["remote_verified"]}),
     )
 }

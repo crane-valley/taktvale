@@ -232,6 +232,9 @@ fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> 
         [op, ..] if op == "prepare-addon-depot" || op == "check-addon-depot" => {
             package::depots::optional::command(access, args)
         }
+        [op, ..] if op == "check-addon-delivery" => {
+            package::depots::delivery::addon::command(access, args)
+        }
         [op, ..] if op == "package-addon" || op == "check-addon" || op == "apply-addon-update" => {
             package::addons::command(access, args)
         }
@@ -261,7 +264,7 @@ fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> 
         }
         _ => {
             anyhow::bail!(
-                "expected package-release, check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, launch-package, package-addon, check-addon, apply-addon-update, prepare-addon-depot or check-addon-depot"
+                "expected package-release, check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, launch-package, package-addon, check-addon, apply-addon-update, prepare-addon-depot, check-addon-depot or check-addon-delivery"
             )
         }
     }
@@ -322,12 +325,13 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "check-depots PROFILE PLAN RELEASE preview|candidate",
                 "prepare-addon-depot BASE_PROFILE LAYOUT BASE_RELEASE PROFILE KIND ID RELEASE preview|candidate",
                 "check-addon-depot BASE_PROFILE LAYOUT BASE_RELEASE PROFILE KIND ID RELEASE preview|candidate",
+                "check-addon-delivery BASE_PROFILE LAYOUT BASE_RELEASE KIND ID OLD_PROFILE OLD_RELEASE NEW_PROFILE NEW_RELEASE RECORD",
                 "check-delivery OLD_PROFILE OLD_PLAN OLD_RELEASE NEW_PROFILE NEW_PLAN NEW_RELEASE RECORD",
                 "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]"
             ],
-            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release and package-addon, or the runtime wrapping key and runtime.tvkey for check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, launch-package, check-addon, apply-addon-update, prepare-addon-depot or check-addon-depot. Pin the current authority separately.",
-            "addons":"Use expansion or language and a nonzero decimal ID without a sign or leading zeros. Supply only add-on keys. package-addon uses the same order as package-release. check-addon, apply-addon-update and both add-on depot commands use runtime access. Base metadata is checked without the base content key.",
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing, approve-mod, package-release and package-addon. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, check-addon, apply-addon-update, prepare-addon-depot, check-addon-depot and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Use only the separate mod seed for approve-mod. make-mod needs no keys. make-mod-kit, review-mod and check-mod need only the content key for encrypted installations. Close the pipe. See keysets for managed commands.",
+            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release and package-addon, or the runtime wrapping key and runtime.tvkey for check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, launch-package, check-addon, apply-addon-update, prepare-addon-depot, check-addon-depot or check-addon-delivery. Pin the current authority separately.",
+            "addons":"Use expansion or language and a nonzero decimal ID without a sign or leading zeros. Supply only add-on keys. package-addon uses the same order as package-release. check-addon, apply-addon-update, check-addon-delivery and both add-on depot commands use runtime access. Base metadata is checked without the base content key.",
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing, approve-mod, package-release and package-addon. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, check-addon, apply-addon-update, prepare-addon-depot, check-addon-depot, check-addon-delivery and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Use only the separate mod seed for approve-mod. make-mod needs no keys. make-mod-kit, review-mod and check-mod need only the content key for encrypted installations. Close the pipe. See keysets for managed commands.",
             "paths":"Use absolute local paths and new destination files or directories."
         }),
         [op, profile, list, rules, rest @ ..] if op == "plan-groups" => {
@@ -417,6 +421,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 || op == "prepare-depots"
                 || op == "prepare-addon-depot"
                 || op == "check-addon-depot"
+                || op == "check-addon-delivery"
                 || op == "check-depots"
                 || op == "check-delivery"
                 || op == "apply-update"

@@ -59,9 +59,11 @@ managed RUNTIME_ENVELOPE launch-package PROFILE INSTALL -- advance 180 --resume 
 
 For [optional content](optional-content.md), use the add-on authority and
 publisher envelope for `package-addon`. Use its runtime envelope for
-`check-addon`, `apply-addon-update`, `prepare-addon-depot` and
-`check-addon-depot`. These operations read the trusted
-base profile and metadata without receiving any base key.
+`check-addon`, `apply-addon-update`, `prepare-addon-depot`,
+`check-addon-depot` and [`check-addon-delivery`](optional-delivery.md).
+Each pack profile in a delivery check must meet the current authority's
+minimum revision. The runtime envelope is opened once. These operations
+read the trusted base profile and metadata without receiving a base key.
 
 For a new revision in the same generation, increment the trusted profile
 revision. Do not change the game, target, publisher or protection mode.

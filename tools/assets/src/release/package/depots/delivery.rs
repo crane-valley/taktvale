@@ -1,4 +1,5 @@
 //! Validate a single operator observation against two private release trees.
+pub(in crate::release) mod addon;
 use super::{Access, Build, Policy, Role, parse_object, path, read_bounded};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -50,25 +51,30 @@ impl Record {
         let bytes = read_bounded(&path(Path::new(file))?, 1 << 20)?;
         let record: Self =
             parse_object(&bytes).map_err(|_| anyhow::anyhow!("invalid delivery record"))?;
+        record.validate()?;
+        Ok(record)
+    }
+
+    fn validate(&self) -> Result<()> {
         ensure!(
-            record.version == 1 && matches!(record.origin.as_str(), "fixture" | "client"),
+            self.version == 1 && matches!(self.origin.as_str(), "fixture" | "client"),
             "invalid delivery version or origin"
         );
         ensure!(
-            record.state == "complete"
-                && record.isolated_remote_update
-                && record.download_bytes > 0
-                && record.download_bytes == record.expected_download_bytes
-                && record.elapsed_ms > 0,
+            self.state == "complete"
+                && self.isolated_remote_update
+                && self.download_bytes > 0
+                && self.download_bytes == self.expected_download_bytes
+                && self.elapsed_ms > 0,
             "expected a complete isolated update with exact counters"
         );
         ensure!(
-            record.before.build != 0
-                && record.after.build != 0
-                && record.before.build != record.after.build,
+            self.before.build != 0
+                && self.after.build != 0
+                && self.before.build != self.after.build,
             "expected distinct nonzero build IDs"
         );
-        Ok(record)
+        Ok(())
     }
 }
 
@@ -78,9 +84,23 @@ impl Snapshot {
         build: &Build,
         owners: &mut BTreeMap<u64, u32>,
     ) -> Result<BTreeMap<u32, u64>> {
+        self.mounts(
+            build.policy.revision,
+            build.scripts.catalog,
+            build.scripts.depots.keys().copied(),
+            owners,
+        )
+    }
+
+    fn mounts(
+        &self,
+        revision: u64,
+        catalog: taktvale_pack::Hash,
+        depots: impl Iterator<Item = u32>,
+        owners: &mut BTreeMap<u64, u32>,
+    ) -> Result<BTreeMap<u32, u64>> {
         ensure!(
-            self.revision == build.policy.revision
-                && self.catalog_blake3_256 == build.scripts.catalog.to_hex().as_str(),
+            self.revision == revision && self.catalog_blake3_256 == catalog.to_hex().as_str(),
             "delivery catalog mismatch"
         );
         let mut manifests = BTreeMap::new();
@@ -105,11 +125,25 @@ impl Snapshot {
             );
         }
         ensure!(
-            manifests.keys().eq(build.scripts.depots.keys()),
+            manifests.keys().copied().eq(depots),
             "unexpected mounted depots"
         );
         Ok(manifests)
     }
+}
+
+fn policies(access: &Access, old: &OsStr, new: &OsStr) -> Result<(Policy, Policy)> {
+    let first = access.profile(old)?;
+    let second = access.profile(new)?;
+    ensure!(
+        first.revision < second.revision
+            && Policy {
+                revision: second.revision,
+                ..first
+            } == second,
+        "expected increasing revisions of one release policy"
+    );
+    Ok((first, second))
 }
 
 pub(in crate::release) fn command(
@@ -119,16 +153,7 @@ pub(in crate::release) fn command(
     file: &OsStr,
 ) -> Result<Value> {
     let record = Record::read(file)?;
-    let first = access.profile(old[0])?;
-    let second = access.profile(new[0])?;
-    ensure!(
-        first.revision < second.revision
-            && Policy {
-                revision: second.revision,
-                ..first
-            } == second,
-        "expected increasing revisions of one release policy"
-    );
+    let (first, second) = policies(access, old[0], new[0])?;
     let keys = access.read(second, Role::Runtime)?;
     let mut before = Build::candidate(first, old[1], old[2])?;
     let mut after = Build::candidate(second, new[1], new[2])?;
@@ -163,13 +188,17 @@ pub(in crate::release) fn command(
     }
     before.inspect(&keys)?;
     after.inspect(&keys)?;
-    let mut bytes = 0u64;
-    for name in &changed {
-        bytes += after.sizes.get(name).context("missing verified file")?;
-    }
     Ok(json!({
         "ok":true,"remote_verified":false,"full_verified":true,
         "observation":record,"changed_depots":changed_depots,
-        "local_update":{"files":changed,"bytes":bytes},
+        "local_update":local_update(&changed,&after.sizes)?,
     }))
+}
+
+fn local_update(changed: &BTreeSet<String>, sizes: &super::install::Sizes) -> Result<Value> {
+    let mut bytes = 0u64;
+    for name in changed {
+        bytes += sizes.get(name).context("missing verified file")?;
+    }
+    Ok(json!({"files":changed,"bytes":bytes}))
 }

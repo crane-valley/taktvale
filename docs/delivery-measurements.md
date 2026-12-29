@@ -7,32 +7,40 @@ bytes. The time to install includes staging and committing the files.
 
 ## Prepare the comparison
 
-1. Keep both complete [depot candidates](depot-builds.md), including
-   the previews, profiles, plans and check receipts. Choose increasing
-   revisions of the same game, target, protection and publisher. Keep
-   the app, primary depot, base directory layout, player signing
-   identity, optional assignments and mounted depots fixed. Isolate the base
-   update from any [optional depot](optional-depots.md) changes.
-   Test a key rotation or a change in distribution
-   separately. For signed players each candidate must independently
-   pass signature verification with the same certificate selector.
-2. For a real trial use only already authorized test builds and an
+For a **base update**, keep both complete
+[depot candidates](depot-builds.md), including the previews, profiles,
+plans and check receipts. Choose increasing revisions of the same game,
+target, protection and publisher. Keep the app, primary depot, base
+directory layout, player signing identity, optional assignments and
+mounted depots fixed. Mount only the required base depots. For signed
+players both candidates must pass verification with the same certificate
+selector. Test a change of signing keys or distribution separately.
+
+For an **expansion or language update**, use the
+[single-pack procedure](optional-delivery.md) to select a fixed base,
+two pack candidates and the correct record format.
+
+## Capture an isolated client job
+
+Use these steps after selecting the candidates for either trial.
+
+1. For a real trial use only already authorized test builds and an
    isolated branch. Confirm each build ID and its depot manifest IDs
    against the publisher's records. Match those records to the catalog
    digests in the receipts. Do not infer a build ID from a revision.
    A local candidate alone is insufficient for this step.
-3. Start the client at the earlier build. Verify the complete install
-   against the earlier catalog. Run the game and keep a save outside the
-   installation. Confirm there are no incomplete jobs, additional
+2. Start the client at the earlier build. Verify the complete install
+   against the approved starting catalogs. Run the game and keep a
+   save outside the installation. Confirm there are no incomplete jobs, additional
    downloads, preloads or staged copies of the new build. Disable local
    transfers and shared content caches for this trial. The old
    installation must stay in place.
-4. Record the app, installed build and all mounted depot manifests.
+3. Record the app, installed build and all mounted depot manifests.
    Consult the [client diagnostics](https://partner.steamgames.com/doc/sdk/uploading)
    including `app_status`, the application's install state file and
    the content log. Keep raw evidence private. Do not copy client logs,
    account details, credentials, machine names or paths into a report.
-5. Allow just the update to the selected second build. Time the interval
+4. Allow just the update to the selected second build. Time the interval
    from starting the job to the client's completed installation state
    with a monotonic clock. Stop before launching the game. Record
    the job's exact final downloaded bytes and expected
@@ -40,7 +48,7 @@ bytes. The time to install includes staging and committing the files.
    reuse and disk activity. Reject rounded displays, missing counters,
    other sources, retries, interruptions and concurrent jobs. If the
    client cannot report exact counts, leave the trial unmeasured.
-6. Recheck the installed build, all manifests and the new catalog.
+5. Recheck the installed build, all manifests and the expected catalogs.
    Audit the installed files, launch and resume the save. Record only
    successful trials. For repeats, restore the same starting state,
    including cache conditions. Report trials separately and retain
