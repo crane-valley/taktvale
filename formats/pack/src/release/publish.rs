@@ -44,6 +44,12 @@ pub struct Publisher<'a> {
 }
 
 impl Publisher<'_> {
+    /// Check the base signing seed and key policy before processing a large release.
+    /// An encrypted base still needs verification with the supplied content key.
+    pub fn validate_base_keys(&self) -> Result<()> {
+        self.signer(Role::Base).map(drop)
+    }
+
     pub fn seal(
         &self,
         source: impl Read + Seek,

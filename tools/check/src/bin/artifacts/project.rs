@@ -122,13 +122,16 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             cargo(check, "run", &["--frozen", "--bin", "build-report"]),
             args,
         ),
-        ("package", [flag, profile, plan, rest @ ..]) if flag == "--release" => {
-            match rest {
-                [] => {}
-                [previous, revision, install]
-                    if previous == "--previous" && !revision.is_empty() && !install.is_empty() => {}
-                _ => bail!("Expected package --release PROFILE PLAN [--previous REVISION INSTALL]"),
-            }
+        ("package", [flag, params @ ..]) if flag == "--release" => {
+            let valid = match params {
+                [_, _] => true,
+                [_, _, previous, _, _] => previous == "--previous",
+                _ => false,
+            };
+            ensure!(
+                valid && params.iter().all(|arg| !arg.is_empty()),
+                "Expected package --release PROFILE PLAN [--previous REVISION INSTALL]"
+            );
             // Only the publisher consumes the private input stream. It builds
             // the game with a closed stdin and never executes the result.
             let mut cmd = cargo(
@@ -136,10 +139,7 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
                 "run",
                 &["--locked", "--features", "release"],
             );
-            cmd.args(["--", "package-release"])
-                .arg(profile)
-                .arg(plan)
-                .args(rest);
+            cmd.args(["--", "package-release"]).args(params);
             Recipe {
                 group: "release",
                 steps: vec![cmd],
@@ -293,8 +293,15 @@ mod tests {
         assert_eq!(&argv[argv.len() - 5..], &args[1..]);
         assert!(build.after_output.unwrap().is_empty());
         assert!(recipe(&root, &root, "package", &args[..3]).is_ok());
-        assert!(recipe(&root, &root, "package", &args[..4]).is_err());
-        assert!(recipe(&root, &root, "package", &args[..5]).is_err());
+        for n in [1, 2, 4, 5] {
+            let err = recipe(&root, &root, "package", &args[..n]).err().unwrap();
+            assert!(err.to_string().contains("package --release"));
+        }
+        for i in 1..args.len() {
+            let mut missing = args.clone();
+            missing[i].clear();
+            assert!(recipe(&root, &root, "package", &missing).is_err());
+        }
         Ok(())
     }
 

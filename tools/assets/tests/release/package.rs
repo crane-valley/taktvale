@@ -21,6 +21,21 @@ fn write(path: &Path, value: &Value) -> Result<()> {
     Ok(fs::write(path, serde_json::to_vec(value)?)?)
 }
 
+#[cfg(unix)]
+fn check_modes(root: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    for item in fs::read_dir(root)? {
+        let item = item?;
+        let expected = if item.file_name() == "player" {
+            0o755
+        } else {
+            0o644
+        };
+        assert_eq!(item.metadata()?.permissions().mode() & 0o7777, expected);
+    }
+    Ok(())
+}
+
 fn create_player(root: &Path, manifest: &Path) -> Result<()> {
     fs::create_dir_all(root.join("game/src"))?;
     fs::write(
@@ -33,7 +48,12 @@ fn create_player(root: &Path, manifest: &Path) -> Result<()> {
     )?;
     fs::write(
         root.join("game/build.rs"),
-        r#"fn main() { assert!(std::io::Read::bytes(std::io::stdin().lock()).next().is_none()); }"#,
+        r#"fn main() {
+            assert!(std::io::Read::bytes(std::io::stdin().lock()).next().is_none());
+            if std::path::Path::new("../simulate-edit").exists() {
+                std::fs::write("../recipe-2.json", b"{}").unwrap();
+            }
+        }"#,
     )?;
     ensure!(
         Command::new("cargo")
@@ -46,13 +66,51 @@ fn create_player(root: &Path, manifest: &Path) -> Result<()> {
     Ok(())
 }
 
+fn reject_substitution(
+    profile: &Path,
+    previous: &str,
+    old: &Path,
+    package: &Path,
+    name: &str,
+    keys: &[&[u8; 32]],
+) -> Result<()> {
+    let update = package.join("update");
+    let dest = package.join("failed-install");
+    let path = update.join(name);
+    let original = fs::read(&path)?;
+    let mut changed = original.clone();
+    changed[0] ^= 1;
+    fs::write(&path, changed)?;
+    call(
+        "apply-update",
+        &[profile, Path::new(previous), old, &update, &dest],
+        keys,
+        false,
+    )?;
+    assert!(!dest.exists());
+    fs::write(path, original)?;
+    Ok(())
+}
+
 fn reject_invalid_updates(apply: &[&Path; 5], reading: &[&[u8; 32]], full: &Path) -> Result<()> {
     let update = "apply-update";
     let [_, _, old, delta, restored] = *apply;
+    let mut wrong_base = *apply;
+    wrong_base[1] = Path::new("6");
+    let rejected = call(update, &wrong_base, &[], false)?;
+    assert_eq!(rejected["cause"], "catalog policy mismatch");
+    let prior = old.join("NOTICES.txt");
+    let original = fs::read(&prior)?;
+    fs::write(&prior, b"altered")?;
+    let rejected = call(update, apply, reading, false)?;
+    assert_eq!(rejected["cause"], "notices mismatch");
+    fs::write(prior, original)?;
+    assert!(!restored.exists());
     let file = delta.join("group-00000002.tvseal");
     let good = fs::read(&file)?;
     fs::write(delta.join("extra"), b"no")?;
-    call(update, apply, reading, false)?;
+    let rejected = call(update, apply, &[], false)?;
+    assert_eq!(rejected["cause"], "unexpected package entry");
     fs::remove_file(delta.join("extra"))?;
     fs::remove_file(&file)?;
     call(update, apply, reading, false)?;
@@ -81,6 +139,20 @@ fn reject_invalid_updates(apply: &[&Path; 5], reading: &[&[u8; 32]], full: &Path
     Ok(())
 }
 
+fn list(root: &Path, part: u32, data: &[u8]) -> Result<Value> {
+    let source = root.join("unpublished source name");
+    fs::write(&source, data)?;
+    let (identity, _) = Store::open(&root.join("objects"))?.register(&source)?;
+    let path = root.join(format!("recipe-{part}.json"));
+    write(
+        &path,
+        &json!({"version":1,"target":3,"products":[{
+            "id":1,"kind":2,"version":1,"dependencies":[],"cooked":identity,"replaceable":part==2
+        }]}),
+    )?;
+    Ok(json!({"id":part,"list":path}))
+}
+
 #[test]
 fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_install() -> Result<()>
 {
@@ -106,21 +178,8 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
             "publisher":public.to_hex().as_str()
         })
     };
-    let list = |part, data: &[u8]| -> Result<_> {
-        let source = root.join("unpublished source name");
-        fs::write(&source, data)?;
-        let (identity, _) = Store::open(&store)?.register(&source)?;
-        let path = root.join(format!("recipe-{part}.json"));
-        write(
-            &path,
-            &json!({"version":1,"target":3,"products":[{
-                "id":1,"kind":2,"version":1,"dependencies":[],"cooked":identity,"replaceable":part==2
-            }]}),
-        )?;
-        Ok(json!({"id":part,"list":path}))
-    };
-    let stable = list(1, &vec![5; 2 << 20])?;
-    let changing = list(2, b"before")?;
+    let stable = list(root, 1, &vec![5; 2 << 20])?;
+    let changing = list(root, 2, b"before")?;
     let mut recipe = json!({"version":1,"game":9,"store":store,"manifest":manifest,
         "bin":"fixture","notices":notices,"groups":[changing,stable]});
     write(&profile, &policy(7))?;
@@ -128,10 +187,33 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     let a = root.join("initial");
     let old = a.join("Taktvale");
     let publish = "package-release";
+    // A bad dependency graph must fail before even inspecting a player manifest.
+    let recipe2 = root.join("recipe-2.json");
+    let mut broken_list: Value = serde_json::from_slice(&fs::read(&recipe2)?)?;
+    broken_list["products"][0]["replaceable"] = json!(false);
+    broken_list["products"][0]["dependencies"] = json!([2]);
+    write(&recipe2, &broken_list)?;
+    let mut no_player = recipe.clone();
+    no_player["manifest"] = json!(root.join("missing/Cargo.toml"));
+    write(&plan, &no_player)?;
+    let failure = call(publish, &[&profile, &plan, &a], &[], false)?;
+    assert_eq!(failure["cause"], "missing dependency 2");
+    assert!(!a.exists());
+    list(root, 2, b"before")?;
+    write(&plan, &recipe)?;
+    let marker = root.join("simulate-edit");
+    fs::write(&marker, [])?;
+    let failure = call(publish, &[&profile, &plan, &a], signing, false)?;
+    assert_eq!(failure["cause"], "pack list changed during build");
+    assert!(!a.exists());
+    fs::remove_file(marker)?;
+    list(root, 2, b"before")?;
     let first = call(publish, &[&profile, &plan, &a], signing, true)?;
     assert_eq!(first["sealed"], json!([1, 2]));
     assert_eq!(first["reused"], json!([]));
     let original = inventory(&old)?;
+    #[cfg(unix)]
+    check_modes(&old)?;
     assert_eq!(original.len(), 5);
     call("check-package", &[&profile, &old], reading, true)?;
     call("check-package", &[&profile, &old], &[&wrong], false)?;
@@ -152,7 +234,7 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     assert!(!b.exists());
     write(&profile, &policy(8))?;
     call("check-package", &[&profile, &old], reading, false)?;
-    list(2, b"after!")?;
+    list(root, 2, b"after!")?;
     // No read of the original object is needed to carry forward an authenticated group.
     let store = Store::open(&store)?;
     let stable_file = old.join("group-00000001.tvseal");
@@ -184,10 +266,13 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     let applied = restored.join("Taktvale");
     let apply = [&*profile, Path::new("7"), &*old, &*delta, &*restored];
     let update = "apply-update";
+    reject_substitution(&profile, "7", &old, &b, "catalog.tvset", &[])?;
     reject_invalid_updates(&apply, reading, &full)?;
     let result = call(update, &apply, reading, true)?;
     assert_eq!(result["install_bytes"], second["install_bytes"]);
     assert_eq!(inventory(&applied)?, expected);
+    #[cfg(unix)]
+    check_modes(&applied)?;
     call(update, &apply, reading, false)?;
     let player = format!("player{}", std::env::consts::EXE_SUFFIX);
     ensure!(
@@ -250,6 +335,14 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     assert_eq!(changed["update"]["files"], json!(["catalog.tvset", player]));
     assert_eq!(changed["sealed"], json!([]));
     assert_eq!(changed["reused"], json!([1]));
+    reject_substitution(
+        &profile,
+        "9",
+        &c.join("Taktvale"),
+        &player_only,
+        &player,
+        reading,
+    )?;
     let revised = player_only.join("install test/Taktvale");
     assert_eq!(
         inventory(&revised)?,
@@ -266,12 +359,29 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(revised.join(&player), fs::Permissions::from_mode(0o644))?;
-        let rejected = call("check-package", &[&profile, &revised], reading, false)?;
-        assert_eq!(rejected["cause"], "invalid player permissions");
+        for mode in [0o644, 0o775, 0o757] {
+            fs::set_permissions(revised.join(&player), fs::Permissions::from_mode(mode))?;
+            let rejected = call("check-package", &[&profile, &revised], reading, false)?;
+            assert_eq!(rejected["cause"], "invalid player permissions");
+        }
     }
 
-    let mut signed = policy(11);
+    check_mod_updates(root, policy(11), recipe, changing, signing)
+}
+
+fn check_mod_updates(
+    root: &Path,
+    mut signed: Value,
+    mut recipe: Value,
+    changing: Value,
+    signing: &[&[u8; 32]; 2],
+) -> Result<()> {
+    let publish = "package-release";
+    let [authority, key] = *signing;
+    let profile = root.join("policy.json");
+    let plan = root.join("release.json");
+    let notices = root.join("approved.txt");
+    let store = Store::open(&root.join("objects"))?;
     let mods = publish::random_key()?;
     signed["mod_publisher"] = json!(
         blake3::Hash::from_bytes(publish::public_key(&mods)?)
@@ -283,14 +393,14 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     let d = root.join("signed");
     recipe["groups"] = json!([changing, changing]);
     write(&plan, &recipe)?;
-    call(publish, &[&profile, &plan, &d], &[&authority], false)?;
+    call(publish, &[&profile, &plan, &d], &[authority], false)?;
     assert!(!d.exists());
     recipe["groups"] = json!([changing]);
     write(&plan, &recipe)?;
-    call(publish, &[&profile, &plan, &d], &[&authority], true)?;
+    call(publish, &[&profile, &plan, &d], &[authority], true)?;
     let shipped = d.join("Taktvale");
     call("check-package", &[&profile, &shipped], &[], true)?;
-    list(3, b"replacement")?;
+    list(root, 3, b"replacement")?;
     let source = root.join("layer.tvpack");
     let recipe3 = root.join("recipe-3.json");
     let raw = call("build-pack", &[store.root(), &recipe3, &source], &[], true)?;
@@ -303,7 +413,18 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
         Path::new("2"),
         &*overlay,
     ];
-    call("seal-group-mod", &mod_args, &[&authority], false)?;
+    let misplaced = shipped.join("overlay.tvseal");
+    let mut invalid = mod_args;
+    invalid[5] = &misplaced;
+    let rejected = call("seal-group-mod", &invalid, &[&mods], false)?;
+    assert_eq!(rejected["cause"], "keep mods outside the installation");
+    assert!(!misplaced.exists());
+    invalid = mod_args;
+    invalid[4] = Path::new("99");
+    let rejected = call("seal-group-mod", &invalid, &[&mods], false)?;
+    assert_eq!(rejected["cause"], "unknown catalog group");
+    call("check-package", &[&profile, &shipped], &[], true)?;
+    call("seal-group-mod", &mod_args, &[authority], false)?;
     call("seal-group-mod", &mod_args, &[&mods], true)?;
     // A changed notice and an added group must travel even if the player did not change.
     signed["revision"] = json!(12);
@@ -322,7 +443,7 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
             &shipped,
             &e,
         ],
-        &[&authority],
+        &[authority],
         true,
     )?;
     assert_eq!(
@@ -331,5 +452,37 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     );
     assert_eq!(update["sealed"], json!([3]));
     assert_eq!(update["reused"], json!([2]));
+    reject_substitution(&profile, "11", &shipped, &e, "NOTICES.txt", &[])?;
+
+    let encrypted = root.join("encrypted");
+    signed["revision"] = json!(13);
+    signed["protection"] = json!("encrypted");
+    write(&profile, &signed)?;
+    call(publish, &[&profile, &plan, &encrypted], signing, true)?;
+    let latest = root.join("same data");
+    signed["revision"] = json!(14);
+    write(&profile, &signed)?;
+    let tail = call(
+        publish,
+        &[
+            &profile,
+            &plan,
+            Path::new("--previous"),
+            Path::new("13"),
+            &encrypted.join("Taktvale"),
+            &latest,
+        ],
+        signing,
+        true,
+    )?;
+    assert_eq!(tail["update"]["files"], json!(["catalog.tvset"]));
+    assert_eq!(tail["reused"], json!([2, 3]));
+    let current = latest.join("Taktvale");
+    let encrypted_overlay = root.join("encrypted.tvseal");
+    let mut encrypted_args = mod_args;
+    encrypted_args[3] = &current;
+    encrypted_args[5] = &encrypted_overlay;
+    call("seal-group-mod", &encrypted_args, &[&mods, key], true)?;
+    call("check-package", &[&profile, &current], &[key], true)?;
     Ok(())
 }

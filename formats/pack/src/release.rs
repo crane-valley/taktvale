@@ -44,6 +44,11 @@ enum Role {
 }
 
 impl Policy {
+    /// Check identities and publisher separation without accessing signing material.
+    pub fn validate(&self) -> Result<()> {
+        self.signer(Role::Base).map(drop)
+    }
+
     fn signer(&self, role: Role) -> Result<&[u8; 32]> {
         ensure!(
             self.game != 0 && self.target != 0 && self.revision != 0,

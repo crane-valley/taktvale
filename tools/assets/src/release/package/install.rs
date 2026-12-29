@@ -49,7 +49,7 @@ pub(super) fn notices(file: File) -> Result<Vec<u8>> {
 pub(super) fn write(path: &Path, data: &[u8]) -> Result<()> {
     let mut dest = File::create_new(path)?;
     dest.write_all(data)?;
-    Ok(dest.sync_all()?)
+    finish_file(dest, false)
 }
 
 fn inventory<'a>(root: &Path, names: impl Iterator<Item = &'a String>) -> Result<()> {
@@ -74,12 +74,17 @@ pub(super) fn copy(mut source: File, dest: &Path, length: u64, executable: bool)
         io::copy(&mut source.take(length + 1), &mut output)? == length,
         "source changed during copy"
     );
+    finish_file(output, executable)
+}
+
+pub(super) fn finish_file(output: File, executable: bool) -> Result<()> {
     #[cfg(not(unix))]
     let _ = executable;
     #[cfg(unix)]
-    if executable {
+    {
         use std::os::unix::fs::PermissionsExt;
-        output.set_permissions(fs::Permissions::from_mode(0o755))?;
+        let mode = if executable { 0o755 } else { 0o644 };
+        output.set_permissions(fs::Permissions::from_mode(mode))?;
     }
     Ok(output.sync_all()?)
 }
@@ -109,33 +114,39 @@ impl Install {
     }
 
     pub fn verify(&self, key: Option<&[u8; 32]>) -> Result<u64> {
+        Ok(self.verify_metadata()? + self.verify_groups(key)?)
+    }
+
+    pub fn verify_metadata(&self) -> Result<u64> {
         inventory(&self.root, self.files.keys())?;
+        let index = read_bounded(&self.root.join(INDEX), MAX_CATALOG_BYTES)?;
+        ensure!(
+            self.files.get(INDEX) == Some(&Part::Index(hash(&index))),
+            "catalog changed"
+        );
+        let notices = notices(store::regular(&self.root.join(NOTICES))?)?;
+        ensure!(hash(&notices) == self.catalog.notices(), "notices mismatch");
+        let player = store::regular(&self.root.join(PLAYER))?;
+        let metadata = player.metadata()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            ensure!(
+                metadata.permissions().mode() & 0o7122 == 0o100,
+                "invalid player permissions"
+            );
+        }
+        player::verify(player, self.catalog.player())?;
+        Ok(metadata.len() + (index.len() + notices.len()) as u64)
+    }
+
+    pub fn verify_groups(&self, key: Option<&[u8; 32]>) -> Result<u64> {
         let mut total = 0;
-        for (name, part) in &self.files {
-            let file = store::regular(&self.root.join(name))?;
-            let metadata = file.metadata()?;
-            total += metadata.len();
-            match part {
-                Part::Player(pin) => {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        ensure!(
-                            metadata.permissions().mode() & 0o7100 == 0o100,
-                            "invalid player permissions"
-                        );
-                    }
-                    player::verify(file, *pin)?;
-                }
-                Part::Notices(pin) => ensure!(hash(&notices(file)?) == *pin, "notices mismatch"),
-                Part::Index(pin) => ensure!(
-                    hash(&read_file_bounded(file, MAX_CATALOG_BYTES)?) == *pin,
-                    "catalog changed"
-                ),
-                Part::Data(group) => {
-                    self.catalog.open_group(group.id(), file, key)?.verify()?;
-                }
-            }
+        for group in self.catalog.groups() {
+            let file = store::regular(&self.root.join(group.file_name()))?;
+            let length = file.metadata()?.len();
+            self.catalog.open_group(group.id(), file, key)?.verify()?;
+            total += length;
         }
         Ok(total)
     }
@@ -144,6 +155,10 @@ impl Install {
         self.files
             .iter()
             .filter_map(move |(name, part)| (old.files.get(name) != Some(part)).then_some(name))
+    }
+
+    pub fn check_update(&self, old: &Self) -> Result<()> {
+        inventory(&self.root, self.changes(old))
     }
 
     pub fn delta(&self, old: &Self, dest: &Path) -> Result<(u64, Vec<String>)> {
@@ -169,7 +184,7 @@ impl Install {
         policy: Policy,
         key: Option<&[u8; 32]>,
     ) -> Result<u64> {
-        inventory(&self.root, self.changes(old))?;
+        self.check_update(old)?;
         for (name, part) in &self.files {
             let from = if old.files.get(name) == Some(part) {
                 &old.root

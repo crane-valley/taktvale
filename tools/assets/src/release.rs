@@ -51,7 +51,7 @@ fn policy(file: &OsStr) -> Result<Policy> {
     let profile: Profile = parse_object(&read_bounded(&path(Path::new(file))?, 4096)?)
         .map_err(|_| anyhow::anyhow!("invalid release profile"))?;
     ensure!(profile.version == 1, "unsupported release profile");
-    Ok(Policy {
+    let policy = Policy {
         game: profile.game,
         target: profile.target,
         revision: profile.revision,
@@ -62,7 +62,9 @@ fn policy(file: &OsStr) -> Result<Policy> {
         },
         publisher: public(&profile.publisher)?,
         mod_publisher: profile.mod_publisher.as_deref().map(public).transpose()?,
-    })
+    };
+    policy.validate()?;
+    Ok(policy)
 }
 
 struct Keys {
@@ -139,7 +141,7 @@ fn seal(
         .map(|base| match base {
             Parent::Pack(file) => Release::open(open(file)?, policy, publisher.content_key),
             Parent::Group(root, id) => {
-                package::group(policy, Path::new(root), id, publisher.content_key)
+                package::group(policy, Path::new(root), id, publisher.content_key, &dest)
             }
         })
         .transpose()?;
@@ -246,8 +248,8 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "check-package PROFILE INSTALL",
                 "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY"
             ],
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. Then the 32-byte content key for encrypted packs only. Close the pipe.",
-            "paths":"Use absolute local paths and new destination files."
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package and apply-update never take a signing seed. Close the pipe.",
+            "paths":"Use absolute local paths and new destination files or directories."
         }),
         [op] if op == "release-public" => {
             let key = public_key(&keys(true, false)?.signing)?;

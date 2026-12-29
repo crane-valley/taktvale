@@ -13,6 +13,7 @@ use std::{
 };
 
 pub(super) const LIMIT: usize = 256 << 20;
+const NATIVE: &str = if cfg!(windows) { "pe64" } else { "elf64" };
 
 fn audit(bytes: &[u8], roots: &[String]) -> Result<&'static str> {
     let file = File::parse(bytes)?;
@@ -86,10 +87,7 @@ pub(super) fn check(file: &Path) -> Result<Value> {
 pub(super) fn verify(file: fs::File, expected: blake3::Hash) -> Result<()> {
     let bytes = crate::read_file_bounded(file, LIMIT)?;
     ensure!(blake3::hash(&bytes) == expected, "player mismatch");
-    ensure!(
-        audit(&bytes, &[])? == if cfg!(windows) { "pe64" } else { "elf64" },
-        "wrong player platform"
-    );
+    ensure!(audit(&bytes, &[])? == NATIVE, "wrong player platform");
     Ok(())
 }
 
@@ -367,6 +365,7 @@ pub(super) fn stage(
     let (player, roots) = compile(&manifest, bin, package.unwrap_or(root))?;
     let bytes = read_bounded(&path(&player)?, LIMIT)?;
     let format = audit(&bytes, &roots)?;
+    ensure!(format == NATIVE, "wrong player platform");
     let pin = blake3::hash(&bytes);
     let result = store::publish_new(root, &output, |staged| {
         staged.write_all(&bytes)?;

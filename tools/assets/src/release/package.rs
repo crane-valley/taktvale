@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use taktvale_pack::{
-    hash,
+    Hash, hash,
     release::{Group, MAX_GROUPS, Policy, Protection, publish::Publisher},
 };
 
@@ -116,9 +116,10 @@ struct Cook<'a> {
 }
 
 impl Cook<'_> {
-    fn group(&self, id: u32, list: &Path) -> Result<Group> {
-        let (target, inputs) = pack::inputs(list)?;
-        ensure!(target == self.publisher.policy.target, "wrong pack target");
+    fn group(&self, id: u32, list: &Path, digest: Hash) -> Result<Group> {
+        let bytes = pack::list_bytes(list)?;
+        ensure!(hash(&bytes) == digest, "pack list changed during build");
+        let (target, inputs) = pack::inputs(&bytes)?;
         if let Some(old) = self.old
             && let Some(group) = old.catalog.group(id)
         {
@@ -137,7 +138,7 @@ impl Cook<'_> {
         let pin = pack::write(self.store, &mut scratch, target, &inputs)?;
         let mut file = File::create_new(self.dest.join(Group::name_for(id)))?;
         let group = self.publisher.seal_group(id, scratch, pin, &mut file)?;
-        file.sync_all()?;
+        install::finish_file(file, false)?;
         Ok(group)
     }
 }
@@ -155,16 +156,29 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
     );
     let mut lists = BTreeMap::new();
     for Named(section) in plan.groups {
+        let id = section.id;
         ensure!(
-            section.id != 0 && lists.insert(section.id, section.list).is_none(),
+            id != 0 && !lists.contains_key(&id),
             "zero or duplicate group ID"
         );
+        // Keep one list in memory at a time and pin the validated bytes across Cargo.
+        let bytes = pack::list_bytes(&section.list)?;
+        let (target, inputs) = pack::inputs(&bytes)?;
+        ensure!(target == policy.target, "wrong pack target for group {id}");
+        taktvale_pack::build::validate(&inputs).with_context(|| format!("group {id}"))?;
+        lists.insert(id, (section.list, hash(&bytes)));
     }
     let output = path(Path::new(output))?;
     let store = Store::open(&plan.store)?;
     store::disjoint(&output, store.root())?;
     if let Some(old) = &old {
         store::disjoint(&output, &old.root)?;
+        old.verify_metadata()
+            .context("invalid previous installation")?;
+        if policy.protection == Protection::Signed {
+            old.verify_groups(None)
+                .context("invalid previous installation")?;
+        }
     }
     let notices = install::notices(store::regular(&path(&plan.notices)?)?)?;
     stage(&output, |root, dest| {
@@ -174,16 +188,21 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
 
         let keys = keys(true, policy.protection == Protection::Encrypted)?;
         let key = keys.content.as_deref();
-        if let Some(old) = &old {
-            old.verify(key).context("invalid previous installation")?;
+        let publisher = Publisher {
+            policy,
+            seed: &keys.signing,
+            content_key: key,
+        };
+        publisher.validate_base_keys()?;
+        if let Some(old) = &old
+            && key.is_some()
+        {
+            old.verify_groups(key)
+                .context("invalid previous installation")?;
         }
         let cook = Cook {
             store: &store,
-            publisher: Publisher {
-                policy,
-                seed: &keys.signing,
-                content_key: key,
-            },
+            publisher,
             old: old.as_ref(),
             scratch: root,
             dest,
@@ -191,9 +210,9 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
         let mut groups = Vec::new();
         let mut sealed = Vec::new();
         let mut reused = Vec::new();
-        for (id, list) in lists {
+        for (id, (list, digest)) in lists {
             let group = cook
-                .group(id, &list)
+                .group(id, &list, digest)
                 .with_context(|| format!("group {id}"))?;
             if group.sealed_revision() == policy.revision {
                 sealed.push(id);
@@ -262,9 +281,15 @@ pub(super) fn group(
     root: &Path,
     id: u32,
     key: Option<&[u8; 32]>,
+    dest: &Path,
 ) -> Result<taktvale_pack::release::Release<File>> {
     let install = Install::open(root, policy)?;
-    let file = store::regular(&install.root.join(Group::name_for(id)))?;
+    ensure!(
+        !store::within(dest, &install.root),
+        "keep mods outside the installation"
+    );
+    let group = install.catalog.group(id).context("unknown catalog group")?;
+    let file = store::regular(&install.root.join(group.file_name()))?;
     install.catalog.open_group(id, file, key)
 }
 
@@ -292,6 +317,7 @@ pub(super) fn apply(
     let output = path(Path::new(output))?;
     store::disjoint(&output, &old.root)?;
     store::disjoint(&output, &update.root)?;
+    update.check_update(&old)?;
     let keys = keys(false, policy.protection == Protection::Encrypted)?;
     let key = keys.content.as_deref();
     old.verify(key).context("invalid previous installation")?;

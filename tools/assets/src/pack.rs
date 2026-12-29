@@ -52,9 +52,12 @@ fn report(pack: &Pack<impl std::io::Read + std::io::Seek>, target: u32, index: H
         "full_verified":true})
 }
 
-pub(crate) fn inputs(list: &Path) -> Result<(u32, Vec<Input>)> {
-    let list: List =
-        parse_object(&read_bounded(&path(list)?, 4 << 20)?).context("Invalid pack list")?;
+pub(crate) fn list_bytes(list: &Path) -> Result<Vec<u8>> {
+    read_bounded(&path(list)?, 4 << 20)
+}
+
+pub(crate) fn inputs(bytes: &[u8]) -> Result<(u32, Vec<Input>)> {
+    let list: List = parse_object(bytes).context("Invalid pack list")?;
     ensure!(list.version == 1, "Unsupported pack list version");
     let mut inputs = Vec::new();
     for Named(row) in list.products {
@@ -89,7 +92,7 @@ pub(crate) fn write(
 }
 
 pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
-    let (target, inputs) = inputs(list)?;
+    let (target, inputs) = inputs(&list_bytes(list)?)?;
     store::publish_pack(store, output, |writer| {
         let index = write(store, writer, target, &inputs)?;
         let bytes = writer.metadata()?.len();

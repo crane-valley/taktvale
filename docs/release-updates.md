@@ -32,8 +32,17 @@ for this game, target and revision. Choose a distinct target for each
 platform. Allocate one published catalog per revision. Do not derive
 trust or select the current revision from an unverified download.
 
-The plan selects a Cargo package, binary, approved UTF-8 notices
-and the exact cook lists to publish. For example, a Linux plan could use
+Choose how the player learns the revision. A trusted launcher can supply
+the approved revision at startup, allowing the same executable to load
+the next catalog. If you compile the revision into the player, update it
+in the game before every build and expect a player update each time.
+The packager does not inject the revision into the build.
+
+The plan selects a Cargo package, binary, approved notices and the
+exact cook lists to publish. The notices must contain non-whitespace
+UTF-8 text and fit in 16 MiB. The publisher checks every list and
+dependency graph before invoking Cargo and rejects a changed list
+afterward. For example, a Linux plan could use
 
 ```json
 {
@@ -56,7 +65,8 @@ Use a locked default-feature binary on x86-64 Linux GNU or Windows MSVC.
 Keep Cargo builds and the object store outside the stage. The
 [release builder](release-protection.md#stage-a-native-player) remaps
 paths, strips symbols, inspects the executable and runs Cargo with closed
-stdin. The packager never executes the resulting player.
+stdin. The packager reads the publisher's keys only after the player build
+finishes and never executes the resulting player.
 
 Use the [managed launcher](artifact-retention.md) with the following
 arguments. On Linux, prefix `package` with `bash tools/check.sh`. On
@@ -97,6 +107,12 @@ record gives the previous revision, files to transfer, their total bytes,
 unchanged bytes, removed group IDs and the result of rebuilding an
 installation. Preserve the trusted profile and receipts outside the depot.
 
+`full_verified` covers the installation files. It cannot check the policy
+inside the player or how a launcher passes it. Before publishing, start
+the full installation and the restored update with the intended trusted
+revision and load representative content. Check both against the expected
+game state.
+
 ## Deliver and restore
 
 * **Full installation.** Publish only the contents of `Taktvale/`.
@@ -126,6 +142,11 @@ installation. Preserve the trusted profile and receipts outside the depot.
   On Unix the tool syncs the directories as well as the files. On
   Windows it retries transient sharing errors during the final rename.
   Retain the old version across restarts and recheck before launch.
+  On Unix the private staging directory is owner-only. Run the launcher
+  and player as the same user. The verifier rejects an executable writable
+  by the group or others. Shipped data files use mode 0644 and the
+  player uses 0755 regardless of the publisher's umask. For a shared
+  install, grant access through the platform installer after verification.
   Protect the revision selection and rollback policy in the delivery channel.
 
 Allow space for a complete new installation. Publishing an update also
@@ -212,7 +233,8 @@ file identities. The content key still has to reach the running game.
 
 A synthetic player on Windows and Linux used three encrypted groups of 8 MiB,
 2 MiB and 256 KiB. One byte changed in the smallest group. The player
-and notices were unchanged. The clean control sealed the same revised
+and notices were unchanged. The test launcher supplied the expected
+revision to the player at startup. The clean control sealed the same revised
 inputs at a separate revision. On each OS, the reconstructed six files
 matched the full installation byte for byte. Both players read the
 10,747,904 payload bytes. These are file sizes before transport.
