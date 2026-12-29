@@ -82,6 +82,10 @@ to require raw packs. The report lists actual paged group IDs in
 `paged`, including reused groups. Enabling the option keeps unchanged
 raw groups. Disabling it rebuilds previously paged groups for raw readers.
 
+To [omit tracked caller details](release-protection.md#reduce-tracked-caller-information),
+set `"omit_caller_locations": true`. Rehearse the resulting player and
+review diagnostic changes before making it the next baseline.
+
 Keep Cargo builds and the object store outside the stage. The
 [release builder](release-protection.md#stage-a-native-player) remaps
 paths, strips symbols, inspects the executable and runs Cargo with closed

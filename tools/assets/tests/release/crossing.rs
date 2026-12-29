@@ -309,6 +309,7 @@ fn rehearsal(output: Output) -> Result<()> {
         &plan,
         &json!({"version":1,"game":GAME,"store":store,"manifest":game.join("Cargo.toml"),
         "bin":"taktvale-crossing-protected","features":["protected-player"],"compression":"paged",
+        "omit_caller_locations":true,
         "notices":repo.join("THIRD_PARTY_NOTICES.md"),"groups":groups}),
     )?;
     let seed = publish::random_key()?;
@@ -343,6 +344,14 @@ fn rehearsal(output: Output) -> Result<()> {
 
     let initial = call("package-release", &[&first, &plan, &a], signing, true)?;
     assert_eq!(initial["sealed"], json!([1, 2, 3]));
+    assert_eq!(initial["omit_caller_locations"], true);
+    let checked = call(
+        "check-player",
+        &[&a.join("Taktvale").join(PLAYER)],
+        &[],
+        true,
+    )?;
+    assert_eq!(initial["build_source_markers"], checked["source_markers"]);
     let paged = initial["paged"].as_array().unwrap();
     assert!(paged.contains(&json!(1)) && paged.contains(&json!(2)));
     let layout = root.join("depots.json");
@@ -650,6 +659,7 @@ fn rehearsal(output: Output) -> Result<()> {
     println!(
         "{}",
         json!({"portable":output==Output::Portable,"initial_bytes":initial["install_bytes"],
+        "build_source_markers":initial["build_source_markers"],
         "full_bytes":updated["install_bytes"],"patch_bytes":updated["update"]["bytes"],
         "apply_ms":apply_ms,"resume_ms":resume_ms,"tick":continued["tick"]})
     );

@@ -284,7 +284,8 @@ fn release_build_stages_only_a_runnable_player_and_blocks_residual_paths() -> Re
     )?;
     fs::write(
         dependency.join("src/lib.rs"),
-        "pub fn location() -> &'static str { file!() }",
+        r#"pub fn location() -> &'static str { file!() }
+pub fn site() -> &'static std::panic::Location<'static> { std::panic::Location::caller() }"#,
     )?;
     fs::write(
         dependency.join(".cargo-checksum.json"),
@@ -305,7 +306,12 @@ fn release_build_stages_only_a_runnable_player_and_blocks_residual_paths() -> Re
     fs::write(
         src.join("main.rs"),
         r#"include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/view.rs"));
-fn main() { println!("{} {} {}", env!("TEST_RELEASE_CONFIG"), origin(), fixture::location()); }"#,
+mod tracked_site;
+fn main() { println!("{} {} {} {} {}", env!("TEST_RELEASE_CONFIG"), origin(), fixture::location(), fixture::site(), tracked_site::caller()); }"#,
+    )?;
+    fs::write(
+        src.join("tracked_site.rs"),
+        r#"pub fn caller() -> &'static std::panic::Location<'static> { std::panic::Location::caller() }"#,
     )?;
     fs::write(
         src.join("view.rs"),
@@ -321,11 +327,12 @@ fn main() { println!("{} {} {}", env!("TEST_RELEASE_CONFIG"), origin(), fixture:
             .success()
     );
     let player = dist.join(format!("tiny-player{}", std::env::consts::EXE_SUFFIX));
-    let build = |dest: &Path, ok| -> Result<Value> {
+    let stage = |dest: &Path, omit: bool, ok| -> Result<Value> {
         let output = Command::new(env!("CARGO_BIN_EXE_taktvale-assets"))
             .arg("build-player")
             .arg(&manifest)
             .arg("tiny-player")
+            .args(omit.then_some("--omit-caller-locations"))
             .arg(dest)
             .current_dir(&dist)
             .env("CARGO_TARGET_DIR", "../build")
@@ -340,6 +347,13 @@ fn main() { println!("{} {} {}", env!("TEST_RELEASE_CONFIG"), origin(), fixture:
         );
         Ok(report)
     };
+    let build = |dest: &Path, ok| stage(dest, false, ok);
+    let missing = build(Path::new("--omit-caller-locations"), false)?;
+    assert_eq!(
+        missing["cause"],
+        "expected an output path after build-player options"
+    );
+    assert!(!dist.join("--omit-caller-locations").exists());
     let scratch = tmp.0.join("build");
     fs::create_dir(&scratch)?;
     let overlap = build(&scratch.join("bad"), false)?;
@@ -351,13 +365,48 @@ fn main() { println!("{} {} {}", env!("TEST_RELEASE_CONFIG"), origin(), fixture:
     let locations = String::from_utf8_lossy(&result.stdout);
     assert!(!locations.contains("synthetic developer folder"));
     assert!(locations.contains("@tv-deps"), "{locations}");
+    assert!(!locations.contains("<redacted>"));
+    assert!(locations.contains("lib.rs:") && locations.contains("tracked_site.rs:"));
     assert_eq!(call("check-player", &[&player], &[], true)?, receipt);
+    let site = b"tracked_site.rs";
+    assert!(memchr::memmem::find(&fs::read(&player)?, site).is_some());
+    let compact_dir = tmp.0.join("compact");
+    fs::create_dir(&compact_dir)?;
+    let compact = compact_dir.join(player.file_name().unwrap());
+    let reduced = stage(&compact, true, true)?;
+    let result = Command::new(&compact).output()?;
+    assert!(result.status.success());
+    let output = String::from_utf8(result.stdout)?;
+    assert!(output.contains("@tv-deps"));
+    assert!(output.trim().ends_with("<redacted>:0:0 <redacted>:0:0"));
+    assert!(memchr::memmem::find(&fs::read(&compact)?, site).is_none());
+    assert_eq!(call("check-player", &[&compact], &[], true)?, reduced);
+    for (file, summary) in [(&player, &receipt), (&compact, &reduced)] {
+        let bytes = fs::read(file)?;
+        for (field, marker) in [
+            ("rust_suffixes", b".rs".as_slice()),
+            ("remap_prefixes", b"@tv-"),
+        ] {
+            let count = bytes
+                .windows(marker.len())
+                .filter(|window| *window == marker)
+                .count();
+            assert_eq!(summary["source_markers"][field], count);
+        }
+    }
+    println!(
+        "{}",
+        json!({"ordinary":receipt["source_markers"],"compact":reduced["source_markers"],
+        "ordinary_bytes":receipt["file_bytes"],"compact_bytes":reduced["file_bytes"]})
+    );
     build(&player, false)?;
     fs::write(
         src.join("view.rs"),
         r#"fn origin() -> &'static str { env!("CARGO_MANIFEST_DIR") }"#,
     )?;
     let leaked = dist.join("leaked");
+    stage(&leaked, true, false)?;
+    assert!(!leaked.exists());
     let rejected = build(&leaked, false)?;
     assert!(
         rejected["cause"]

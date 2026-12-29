@@ -68,9 +68,13 @@ fn audit(bytes: &[u8], roots: &[String]) -> Result<&'static str> {
     Ok(target)
 }
 
-fn report(format: &str, bytes: usize, digest: blake3::Hash) -> Value {
+fn report(format: &str, bytes: &[u8], digest: blake3::Hash) -> Value {
     json!({
-        "ok":true, "format":format, "file_bytes":bytes,
+        "ok":true, "format":format, "file_bytes":bytes.len(),
+        "source_markers":{
+            "rust_suffixes":memchr::memmem::find_iter(bytes,b".rs").count(),
+            "remap_prefixes":memchr::memmem::find_iter(bytes,b"@tv-").count()
+        },
         "blake3_256":digest.to_hex().as_str()
     })
 }
@@ -83,11 +87,7 @@ pub(super) fn check_data_paths(bytes: &[u8], first: bool) -> Result<()> {
 
 pub(super) fn check(file: &Path) -> Result<Value> {
     let bytes = read_bounded(&path(file)?, LIMIT)?;
-    Ok(report(
-        audit(&bytes, &[])?,
-        bytes.len(),
-        blake3::hash(&bytes),
-    ))
+    Ok(report(audit(&bytes, &[])?, &bytes, blake3::hash(&bytes)))
 }
 
 pub(super) fn verify(file: fs::File, expected: blake3::Hash) -> Result<()> {
@@ -222,12 +222,18 @@ fn reader_features(record: &Value, graph: &Value, target: &str) -> Option<bool> 
     )
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Options {
+    pub paged: bool,
+    pub omit_caller_locations: bool,
+}
+
 fn compile(
     manifest: &Path,
     bin: &str,
     features: &[String],
     output: &Path,
-    paged: bool,
+    options: Options,
 ) -> Result<(PathBuf, Vec<String>)> {
     let features = feature_args(features)?;
     let dir = manifest.parent().context("missing package directory")?;
@@ -363,6 +369,9 @@ fn compile(
     }
     flags.push("-Cstrip=symbols".into());
     flags.push("-Cdebuginfo=0".into());
+    if options.omit_caller_locations {
+        flags.push("-Zlocation-detail=none".into());
+    }
     #[cfg(all(windows, target_env = "msvc"))]
     flags.push("-Clink-arg=/DEBUG:NONE".into());
     let output = cargo()
@@ -390,7 +399,9 @@ fn compile(
         .filter(|s| !s.is_empty())
     {
         let record: Value = serde_json::from_slice(line)?;
-        if paged && let Some(compatible) = reader_features(&record, &graph, target) {
+        if options.paged
+            && let Some(compatible) = reader_features(&record, &graph, target)
+        {
             ensure!(
                 compatible,
                 "player pack reader lacks compression or protection"
@@ -414,7 +425,7 @@ fn compile(
             ));
         }
     }
-    ensure!(!paged || reader, "missing paged player reader");
+    ensure!(!options.paged || reader, "missing paged player reader");
     Ok((
         exe.context("missing player artifact")?,
         roots.into_keys().collect(),
@@ -448,8 +459,24 @@ fn reader_uses_target_artifacts_and_their_actual_features() {
     assert_eq!(check(&record), None);
 }
 
-pub(super) fn build(manifest: &Path, bin: &str, output: &Path) -> Result<Value> {
-    Ok(stage(manifest, bin, &[], output, None, false)?.1)
+pub(super) fn build(
+    manifest: &Path,
+    bin: &str,
+    output: &Path,
+    omit_caller_locations: bool,
+) -> Result<Value> {
+    Ok(stage(
+        manifest,
+        bin,
+        &[],
+        output,
+        None,
+        Options {
+            omit_caller_locations,
+            ..Options::default()
+        },
+    )?
+    .1)
 }
 
 pub(super) fn stage(
@@ -458,7 +485,7 @@ pub(super) fn stage(
     features: &[String],
     output: &Path,
     package: Option<&Path>,
-    paged: bool,
+    options: Options,
 ) -> Result<(blake3::Hash, Value)> {
     let manifest = path(manifest)?;
     ensure!(
@@ -473,7 +500,7 @@ pub(super) fn stage(
     let output = path(output)?;
     let root = output.parent().context("expected output directory")?;
     store::new_destination(root, &output)?;
-    let (player, roots) = compile(&manifest, bin, features, package.unwrap_or(root), paged)?;
+    let (player, roots) = compile(&manifest, bin, features, package.unwrap_or(root), options)?;
     let bytes = read_bounded(&path(&player)?, LIMIT)?;
     let format = audit(&bytes, &roots)?;
     ensure!(format == NATIVE, "wrong player platform");
@@ -489,7 +516,7 @@ pub(super) fn stage(
             use std::os::unix::fs::PermissionsExt;
             staged.set_permissions(fs::Permissions::from_mode(0o755))?;
         }
-        Ok((pin, report(format, bytes.len(), pin)))
+        Ok((pin, report(format, &bytes, pin)))
     })?;
     Ok((pin, result))
 }
