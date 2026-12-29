@@ -114,7 +114,7 @@ impl Role {
     }
 }
 
-fn derive(root: &Key, header: &[u8], salt: &[u8]) -> Result<LessSafeKey> {
+fn derive(root: &Key, header: &[u8], salt: &[u8; SALT]) -> Result<LessSafeKey> {
     ensure!(**root != [0; 32], "missing wrapping key");
     let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, salt).extract(&root[..]);
     let info = [b"Taktvale release key envelope v1".as_slice(), header];
@@ -139,7 +139,7 @@ fn wrap(
 ) -> Result<Vec<u8>> {
     let mut header = authority.header(role)?;
     let salt = random_key()?;
-    let aead = derive(root, &header, &salt[..])?;
+    let aead = derive(root, &header, &salt)?;
     header.extend_from_slice(&salt[..]);
     let mut data = Zeroizing::new(Vec::with_capacity(role.bytes() + TAG));
     if role == Role::Publisher {
@@ -154,15 +154,16 @@ fn wrap(
 
 fn unwrap_keys(authority: &Authority, role: Role, root: &Key, encoded: &[u8]) -> Result<Keys> {
     let header = authority.header(role)?;
-    let offset = header.len() + SALT;
-    ensure!(
-        encoded.len() == offset + role.bytes() + TAG && encoded.starts_with(&header),
-        "wrong envelope identity, role or length"
-    );
-    let aead = derive(root, &header, &encoded[header.len()..offset])?;
-    let mut data = Zeroizing::new(encoded[offset..].to_vec());
+    let (salt, payload) = encoded
+        .strip_prefix(header.as_slice())
+        .and_then(|rest| rest.split_first_chunk::<SALT>())
+        .filter(|(_, payload)| payload.len() == role.bytes() + TAG)
+        .context("wrong envelope identity, role or length")?;
+    let aead = derive(root, &header, salt)?;
+    let aad = Aad::from(&encoded[..encoded.len() - payload.len()]);
+    let mut data = Zeroizing::new(payload.to_vec());
     let plain = aead
-        .open_in_place(nonce(), Aad::from(&encoded[..offset]), &mut data)
+        .open_in_place(nonce(), aad, &mut data)
         .map_err(|_| anyhow::anyhow!("envelope authentication failed"))?;
     ensure!(plain.len() == role.bytes(), "invalid envelope payload");
     let mut signing = Zeroizing::new([0; 32]);
@@ -354,6 +355,16 @@ pub(super) fn retire(trust: &OsStr, output: &OsStr) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Seek};
+
+    fn read_back(envelope: &[u8]) -> Result<Vec<u8>> {
+        let mut file = store::scratch(&std::env::temp_dir())?;
+        file.write_all(envelope)?;
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
 
     #[test]
     fn envelopes_authenticate_identity_role_length_and_all_bytes() -> Result<()> {
@@ -396,12 +407,20 @@ mod tests {
             (Role::Publisher, Role::Runtime),
             (Role::Runtime, Role::Publisher),
         ] {
-            let encoded = wrap(&authority, role, &wrapping, &signing, &content)?;
-            let different = wrap(&authority, role, &wrapping, &signing, &content)?;
-            ensure!(encoded != different);
+            let issue = || read_back(&wrap(&authority, role, &wrapping, &signing, &content)?);
+            let encoded = issue()?;
+            let different = issue()?;
+            let identity = authority.header(role)?;
+            let salt = identity.len()..identity.len() + SALT;
+            for bytes in [&encoded, &different] {
+                ensure!(bytes.len() == salt.end + role.bytes() + TAG);
+                ensure!(bytes.starts_with(&identity));
+            }
+            ensure!(encoded[salt.clone()] != different[salt]);
             let read = |data: &[u8]| unwrap_keys(&authority, role, &wrapping, data);
             let keys = read(&encoded)?;
             ensure!(keys.content.as_deref() == Some(&*content));
+            ensure!(read(&different)?.content.as_deref() == Some(&*content));
             match role {
                 Role::Publisher => ensure!(*keys.signing == *signing),
                 Role::Runtime => ensure!(*keys.signing == [0; 32]),
