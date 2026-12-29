@@ -195,13 +195,14 @@ fn managed(
     job: impl FnOnce(&Path) -> Result<ExitStatus>,
 ) -> Result<ExitStatus> {
     check_interrupt()?;
+    let group_path = group.path.to_str().context("Expected a UTF-8 group path")?;
     let (data, created) = group.start(key)?;
     if created && group.kind == Kind::Cargo {
         eprintln!(
             "{}",
             serde_json::json!({
                 "format": "taktvale.cargo-created.v1",
-                "group": group.path.to_str(),
+                "group": group_path,
                 "key": key,
             })
         );

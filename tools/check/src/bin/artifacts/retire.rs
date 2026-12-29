@@ -8,16 +8,60 @@ pub(super) struct Completion {
     id: String,
 }
 
-fn identity(group: &Path, key: &str, receipt: &Receipt) -> Result<String> {
+fn open_record(path: &Path, exclusive: bool) -> Result<fs::File> {
+    let mut options = fs::File::options();
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        if exclusive {
+            options.share_mode(0);
+        }
+    }
+    let file = options.read(true).open(path)?;
+    ensure!(file.metadata()?.is_file(), "Expected a regular file");
+    #[cfg(unix)]
+    if exclusive {
+        file.try_lock().context("A build may still be running")?;
+    }
+    Ok(file)
+}
+
+fn fingerprint(
+    group: &Path,
+    key: &str,
+    receipt: &Receipt,
+    exclusive: bool,
+) -> Result<(String, fs::File)> {
     // Two runs can finish in the same clock tick without changing any output.
     // Sealing replaces the receipt file even in that case.
     let path = group.join(format!("g-{key}")).join("complete.json");
-    let metadata = store::metadata(&path)?;
-    // Device numbers can change when a Unix filesystem is remounted.
-    let ((_, file), count) = links(&path, &metadata, false)?;
+    let marker = open_record(&path, exclusive)?;
+    let meta = marker.metadata()?;
+    #[cfg(windows)]
+    let (file, count) = windows_links(&path, &marker)?;
+    #[cfg(unix)]
+    let (file, count) = {
+        use std::os::unix::fs::MetadataExt;
+        // Device numbers can change when a Unix filesystem is remounted.
+        (meta.ino(), meta.nlink())
+    };
     ensure!(count == 1, "Shared receipt");
-    let record = serde_json::to_vec(&(group, receipt, file, metadata.modified()?))?;
-    Ok(blake3::hash(&record).to_hex().to_string())
+    let current: Receipt = serde_json::from_slice(&store::read(&marker)?)?;
+    ensure!(&current == receipt, "Receipt changed during verification");
+    let record = serde_json::to_vec(&(group, receipt, file, meta.modified()?))?;
+    Ok((blake3::hash(&record).to_hex().to_string(), marker))
+}
+
+fn identity(group: &Path, key: &str, receipt: &Receipt) -> Result<String> {
+    Ok(fingerprint(group, key, receipt, false)?.0)
 }
 
 pub(super) fn completion(
@@ -41,27 +85,35 @@ pub(super) fn completion(
     }))
 }
 
-type FileId = (u64, u64);
-
-#[cfg(unix)]
-fn links(_path: &Path, metadata: &fs::Metadata, _exclusive: bool) -> Result<(FileId, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    Ok(((metadata.dev(), metadata.ino()), metadata.nlink()))
-}
+type FileId = (u64, u128);
 
 #[cfg(windows)]
-fn links(path: &Path, _metadata: &fs::Metadata, exclusive: bool) -> Result<(FileId, u64)> {
-    use std::os::windows::fs::OpenOptionsExt;
-    let mut options = fs::File::options();
-    if exclusive {
-        options.share_mode(0);
-    }
-    let file = options.read(true).open(path)?;
-    let info = winapi_util::file::information(&file)?;
-    Ok((
-        (info.volume_serial_number(), info.file_index()),
-        info.number_of_links(),
-    ))
+fn windows_links(path: &Path, file: &fs::File) -> Result<(FileId, u64)> {
+    let info = winapi_util::file::information(file)?;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u64 = 0x400;
+    ensure!(
+        info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        "Unexpected redirect"
+    );
+    // ReFS can assign the same 64-bit index to different files.
+    let file_id::FileId::HighRes {
+        volume_serial_number,
+        file_id,
+    } = file_id::get_high_res_file_id(path)?
+    else {
+        bail!("Expected a 128-bit file ID")
+    };
+    Ok(((volume_serial_number, file_id), info.number_of_links()))
+}
+
+fn count_link(counts: &mut BTreeMap<FileId, (u64, u64)>, file: FileId, links: u64) -> Result<()> {
+    let (expected, seen) = counts.entry(file).or_insert((links, 0));
+    ensure!(
+        *expected == links && *seen < links,
+        "Inconsistent hard link count"
+    );
+    *seen += 1;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -88,7 +140,7 @@ fn check_links(group: &Group, key: &str) -> Result<()> {
     };
     // Cargo can hard-link outputs within one target. Every name of a
     // multiply linked file must be accounted for in this generation.
-    let mut counts = BTreeMap::<FileId, u64>::new();
+    let mut counts = BTreeMap::new();
     let mut todo = vec![path];
     while let Some(dir) = todo.pop() {
         for item in fs::read_dir(dir)? {
@@ -99,18 +151,24 @@ fn check_links(group: &Group, key: &str) -> Result<()> {
             if metadata.is_dir() {
                 todo.push(p);
             } else {
-                let (id, n) = links(&p, &metadata, true)?;
-                if n != 1 {
-                    let left = counts.entry(id).or_insert(n);
-                    *left = left
-                        .checked_sub(1)
-                        .context("Inconsistent hard link count")?;
+                #[cfg(unix)]
+                let (id, n) = {
+                    use std::os::unix::fs::MetadataExt;
+                    (
+                        (metadata.dev(), u128::from(metadata.ino())),
+                        metadata.nlink(),
+                    )
+                };
+                #[cfg(windows)]
+                let (id, n) = windows_links(&p, &open_record(&p, true)?)?;
+                if n != 1 || counts.contains_key(&id) {
+                    count_link(&mut counts, id, n)?;
                 }
             }
         }
     }
     ensure!(
-        counts.values().all(|&left| left == 0),
+        counts.values().all(|&(expected, seen)| expected == seen),
         "File linked outside generation"
     );
     Ok(())
@@ -130,15 +188,26 @@ pub(super) fn select<'g>(group: &'g Group, key: &str, id: &str, apply: bool) -> 
         identity(&group.path, key, &receipt)? == id,
         "Completion does not match this build"
     );
-    #[cfg(target_os = "linux")]
-    let _lease = {
-        let marker = fs::File::open(group.generation(key)?.join("complete.json"))?;
-        marker.try_lock().context("A build may still be running")?;
-        marker
-    };
     check_links(group, key)?;
+    let verify = || {
+        let (current, marker) = fingerprint(&group.path, key, &receipt, true)?;
+        ensure!(current == id, "Completion changed during retirement");
+        // Unix keeps the lock through removal. Windows needs the exclusive
+        // handle closed before the marker can be renamed.
+        #[cfg(unix)]
+        {
+            Ok(Some(marker))
+        }
+        #[cfg(windows)]
+        {
+            drop(marker);
+            Ok(None)
+        }
+    };
     if apply {
-        group.discard(key, &receipt)?;
+        group.discard_checked(key, &receipt, verify)?;
+    } else {
+        verify()?;
     }
     Ok(Report {
         format: "taktvale.artifacts.v1",
@@ -168,6 +237,15 @@ mod tests {
         assert_eq!(record["key"], key);
         assert_eq!(record["created"], created);
         Ok(record["id"].as_str().unwrap().to_string())
+    }
+
+    #[test]
+    fn a_new_external_link_between_observations_blocks_removal() -> Result<()> {
+        let mut counts = BTreeMap::new();
+        count_link(&mut counts, (1, 2), 2)?;
+        assert!(count_link(&mut counts, (1, 2), 3).is_err());
+        assert!(count_link(&mut counts, (1, 2), 1).is_err());
+        Ok(())
     }
 
     #[test]
@@ -266,6 +344,7 @@ mod tests {
         let proof = id(&group, "task", true)?;
         let pin = data.parent().unwrap().join("KEEP");
         fs::write(&pin, b"")?;
+        assert!(select(&group, "task", &proof, false).is_err());
         assert!(select(&group, "task", &proof, true).is_err());
         fs::remove_file(pin)?;
         let external = root.path().join("outside");
@@ -278,10 +357,12 @@ mod tests {
         #[cfg(windows)]
         {
             let _reader = fs::File::open(&file)?;
+            assert!(select(&group, "task", &proof, false).is_err());
             assert!(select(&group, "task", &proof, true).is_err());
         }
         select(&group, "task", &proof, false)?;
         fs::write(data.join("extra"), b"unknown")?;
+        assert!(select(&group, "task", &proof, false).is_err());
         assert!(select(&group, "task", &proof, true).is_err());
         assert_eq!(fs::read(&file)?, b"keep");
         for (key, time, success) in [

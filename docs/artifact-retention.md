@@ -118,7 +118,7 @@ bash tools/check.sh artifacts run "$scratch" cargo action-linux rev-a -- \
 bash tools/check.sh artifacts plan "$scratch" cargo action-linux
 ```
 
-`cargo` sets `CARGO_TARGET_DIR` to the generation's data directory. Reuse a key while iterating, then rotate it at a revision or feature boundary. Routine sweeps and `prune` keep at least the two newest successful, unchanged generations, including ties at the cutoff, and everything younger than 24 hours. The tool treats a Cargo tree as one unit, so it does not depend on Cargo's internal layout. A single repeatedly reused generation can still grow. Avoid target or build directory overrides that redirect writes elsewhere.
+`cargo` sets `CARGO_TARGET_DIR` to the generation's data directory. Start each task with a fresh key. Reuse it while iterating on that task. Routine sweeps and `prune` keep at least the two newest successful, unchanged generations, including ties at the cutoff, and everything younger than 24 hours. The tool treats a Cargo tree as one unit, so it does not depend on Cargo's internal layout. A single repeatedly reused generation can still grow. Avoid target or build directory overrides that redirect writes elsewhere.
 
 ### Verify a disposable Windows package
 
@@ -183,13 +183,20 @@ bash tools/check.sh artifacts retire "$scratch" cargo "$group" "$key" "$id" --un
 bash tools/check.sh artifacts plan "$scratch" cargo "$group"
 ```
 
-The preview reports `ready`. Applying takes the group lock again, checks the
-completion against the exact store, receipt file and inventory, rejects external hard links
-and rechecks the receipt before removal. The caller verifies merge status,
-task ownership and other users. An idle group lock alone cannot establish
-those facts. The Windows check uses `winapi-util` to read file identities and
-link counts through safe handles. This keeps raw system calls out of the
-checker and adds no player dependency.
+The preview reports `ready`. Applying takes the group lock again, checks
+the store, receipt and inventory, rejects external hard links and rechecks
+the completion ID immediately before removal. Linux also checks mount IDs
+and holds the writer lock during removal.
+
+The caller verifies merge status, task ownership and other users. The checks
+observe links and open files at inspection time. They cannot prevent an
+independent writer from starting or detect every process using a directory.
+Keep the store private and use the same wrapper for all writers.
+
+The Windows check uses `winapi-util` for link counts and `file-id` for
+128-bit file IDs. A 64-bit file index can collide on some local volumes.
+Both dependencies stay in the development tools. This avoids maintaining
+raw system calls in the checker.
 
 Verify `removed` and the absence of the selected key. Confirm unrelated
 generations remain. On a mismatch or a busy group, preserve it and report

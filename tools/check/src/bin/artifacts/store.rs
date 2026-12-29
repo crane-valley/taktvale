@@ -74,7 +74,7 @@ fn check_parents(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read(file: &File) -> Result<Vec<u8>> {
+pub(super) fn read(file: &File) -> Result<Vec<u8>> {
     const LIMIT: u64 = 4096;
     let mut data = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut data)?;
@@ -502,6 +502,15 @@ impl Group {
     }
 
     pub(super) fn discard(&self, key: &str, before: &Receipt) -> Result<()> {
+        self.discard_checked(key, before, || Ok(None))
+    }
+
+    pub(super) fn discard_checked(
+        &self,
+        key: &str,
+        before: &Receipt,
+        verify: impl FnOnce() -> Result<Option<File>>,
+    ) -> Result<()> {
         ensure!(
             before.success && &self.inspect(key)? == before,
             "Generation changed during planning"
@@ -509,6 +518,7 @@ impl Group {
         let path = self.generation(key)?;
         let complete = path.join("complete.json");
         let removing = path.join("removing.json");
+        let _lease = verify()?;
         fs::rename(&complete, &removing)?;
         if let Err(e) = fs::remove_dir_all(path.join("data")) {
             // A retry is safe only while the original inventory still matches.
