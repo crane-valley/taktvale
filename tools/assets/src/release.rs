@@ -224,6 +224,9 @@ fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> 
         [op, profile, root] if op == "check-package" || op == "audit-package" => {
             package::check(access, profile, root, op == "audit-package")
         }
+        [op, profile, plan, root, mode] if op == "prepare-depots" || op == "check-depots" => {
+            package::depots::command(access, profile, plan, root, mode, op == "prepare-depots")
+        }
         [op, profile, root, sep, args @ ..] if op == "launch-package" && sep == "--" => {
             package::launch(access, profile, root, args)
         }
@@ -237,7 +240,7 @@ fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> 
         }
         _ => {
             anyhow::bail!(
-                "expected package-release, check-package, audit-package, apply-update or launch-package"
+                "expected package-release, check-package, audit-package, prepare-depots, check-depots, apply-update or launch-package"
             )
         }
     }
@@ -276,10 +279,12 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
                 "check-package PROFILE INSTALL",
                 "audit-package PROFILE INSTALL",
+                "prepare-depots PROFILE PLAN RELEASE preview|candidate",
+                "check-depots PROFILE PLAN RELEASE preview|candidate",
                 "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]"
             ],
-            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release or the runtime wrapping key and runtime.tvkey for check-package, audit-package, apply-update or launch-package. Pin the current authority separately.",
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Close the pipe. See keysets for managed commands.",
+            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release or the runtime wrapping key and runtime.tvkey for check-package, audit-package, prepare-depots, check-depots, apply-update or launch-package. Pin the current authority separately.",
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Close the pipe. See keysets for managed commands.",
             "paths":"Use absolute local paths and new destination files or directories."
         }),
         [op] if op == "release-public" => {
@@ -345,6 +350,8 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             if op == "package-release"
                 || op == "check-package"
                 || op == "audit-package"
+                || op == "prepare-depots"
+                || op == "check-depots"
                 || op == "apply-update"
                 || op == "launch-package" =>
         {

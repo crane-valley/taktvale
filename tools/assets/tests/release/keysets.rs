@@ -116,6 +116,28 @@ fn vault_roles_rotate_and_audit_before_activation() -> Result<()> {
     ensure!(!release.exists());
     let published = invoke(&publishing, &signer, &publish, true)?;
     assert_eq!(published["audited_product_bytes"], expected);
+    let layout = root.join("layout.json");
+    write(
+        &layout,
+        &json!({"version":1,"app":101,"game":9,"target":3,"primary":102,
+        "depots":[{"id":102,"groups":[1]}]}),
+    )?;
+    let mut prepare = [
+        Path::new("prepare-depots"),
+        &profile,
+        &layout,
+        &release,
+        Path::new("preview"),
+    ];
+    invoke(&publishing, &signer, &prepare, false)?;
+    let mut denied = prepare;
+    denied[3] = Path::new("invalid release path");
+    let rejected = invoke(&publishing, &signer, &denied, false)?;
+    assert_eq!(rejected["cause"], "wrong envelope identity, role or length");
+    let mapped = invoke(&runtime, &reader, &prepare, true)?;
+    assert_eq!(mapped["audited_product_bytes"], expected);
+    prepare[0] = Path::new("check-depots");
+    assert_eq!(invoke(&runtime, &reader, &prepare, true)?, mapped);
     let dir = release.join("Taktvale");
     let check = [inspect, &profile, &dir];
     let verified = invoke(&runtime, &reader, &check, true)?;
@@ -231,11 +253,16 @@ fn vault_roles_rotate_and_audit_before_activation() -> Result<()> {
     for command in [
         "check-package",
         "audit-package",
+        "prepare-depots",
+        "check-depots",
         "launch-package",
         "apply-update",
     ] {
         let mut args = vec![retired.as_path(), &reader, Path::new(command)];
         match command {
+            "prepare-depots" | "check-depots" => {
+                args.extend([&profile as &Path, &layout, &missing, Path::new("preview")])
+            }
             "launch-package" => args.extend([&profile as &Path, &missing, Path::new("--")]),
             "apply-update" => args.extend([&next as &Path, rev, &missing, &missing, &missing]),
             _ => args.extend([&profile as &Path, &missing]),

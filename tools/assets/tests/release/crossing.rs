@@ -303,6 +303,28 @@ fn rehearsal(output: Output) -> Result<()> {
 
     let initial = call("package-release", &[&first, &plan, &a], signing, true)?;
     assert_eq!(initial["sealed"], json!([1, 2, 3]));
+    let layout = root.join("depots.json");
+    write(
+        &layout,
+        &json!({"version":1,"app":100,"game":GAME,"target":TARGET,
+        "primary":101,"depots":[{"id":101,"groups":[3,1]},{"id":102,"groups":[2]}]}),
+    )?;
+    let prepare = |profile: &Path, release: &Path| -> Result<Value> {
+        let run = |mode: &str| -> Result<Value> {
+            let args = &[profile, &layout, release, Path::new(mode)];
+            let report = call("prepare-depots", args, reading, true)?;
+            assert_eq!(report, call("check-depots", args, reading, true)?);
+            assert_eq!(report["preview"], mode == "preview");
+            assert_eq!(report["uploaded"], false);
+            Ok(report)
+        };
+        let preview = run("preview")?;
+        let candidate = run("candidate")?;
+        assert_eq!(candidate["depots"], preview["depots"]);
+        Ok(candidate)
+    };
+    let baseline = prepare(&first, &a)?;
+    assert_eq!(baseline["install_bytes"], initial["install_bytes"]);
     let before = Player {
         install: &old,
         revision: 1,
@@ -396,6 +418,21 @@ fn rehearsal(output: Output) -> Result<()> {
     )?;
     assert_eq!(updated["reused"], json!([1, 3]));
     assert_eq!(updated["sealed"], json!([2]));
+    let revised = prepare(&second, &b)?;
+    assert_ne!(
+        revised["catalog_blake3_256"],
+        baseline["catalog_blake3_256"]
+    );
+    assert_eq!(revised["install_bytes"], updated["install_bytes"]);
+    assert_eq!(
+        revised["depots"][1]["files"],
+        json!(["group-00000002.tvseal"])
+    );
+    assert_eq!(
+        updated["update"]["bytes"],
+        fs::metadata(full.join("catalog.tvset"))?.len()
+            + revised["depots"][1]["bytes"].as_u64().unwrap()
+    );
     assert_eq!(
         updated["update"]["files"],
         json!(["catalog.tvset", "group-00000002.tvseal"])

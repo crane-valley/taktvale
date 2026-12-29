@@ -139,6 +139,12 @@ fn receipt(pin: Hash, reused: bool) -> Value {
 }
 
 pub(super) fn check(settings: &Path, file: &Path) -> Result<Value> {
+    let pin = verified_digest(settings, file)?;
+    Ok(json!({"ok":true,"verified":true,"timestamp_required":true,
+        "blake3_256":pin.to_hex().as_str()}))
+}
+
+pub(super) fn verified_digest(settings: &Path, file: &Path) -> Result<Hash> {
     let settings = Settings::read(settings)?;
     let file = path(file)?;
     let bytes = read_bounded(&file, player::LIMIT)?;
@@ -147,8 +153,7 @@ pub(super) fn check(settings: &Path, file: &Path) -> Result<Value> {
     drop(bytes);
     settings.run(Operation::Verify, &file)?;
     player::verify(store::regular(&file)?, pin)?;
-    Ok(json!({"ok":true,"verified":true,"timestamp_required":true,
-        "blake3_256":pin.to_hex().as_str()}))
+    Ok(pin)
 }
 
 pub(super) fn preflight(settings: Option<&Settings>, old: &Path, pin: Hash) -> Result<()> {

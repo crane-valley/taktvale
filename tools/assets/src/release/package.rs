@@ -1,5 +1,6 @@
 //! Assemble a new player installation and optionally a changed-files-only update.
 mod audit;
+pub(super) mod depots;
 mod install;
 
 use super::{
