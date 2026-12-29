@@ -10,8 +10,10 @@ bytes. The time to install includes staging and committing the files.
 1. Keep both complete [depot candidates](depot-builds.md), including
    the previews, profiles, plans and check receipts. Choose increasing
    revisions of the same game, target, protection and publisher. Keep
-   the app, primary depot, player signing identity and set of mounted
-   depot IDs fixed. Test a key rotation or a change in distribution
+   the app, primary depot, base directory layout, player signing
+   identity, optional assignments and mounted depots fixed. Isolate the base
+   update from any [optional depot](optional-depots.md) changes.
+   Test a key rotation or a change in distribution
    separately. For signed players each candidate must independently
    pass signature verification with the same certificate selector.
 2. For a real trial use only already authorized test builds and an

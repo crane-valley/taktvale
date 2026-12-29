@@ -140,8 +140,10 @@ pub(in crate::release) fn command(
         record.app == before.plan.app
             && record.app == after.plan.app
             && before.plan.primary == after.plan.primary
+            && before.plan.isolate_base == after.plan.isolate_base
+            && before.optional == after.optional
             && before.scripts.depots.keys().eq(after.scripts.depots.keys()),
-        "different app or depot sets"
+        "different app, installation layout or depot sets"
     );
     let mut owners = BTreeMap::new();
     let initial = record.before.validate(&before, &mut owners)?;

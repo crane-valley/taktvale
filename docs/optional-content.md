@@ -6,6 +6,9 @@ A pack has its own signed catalog, notices, release profile, revision
 counter and asset groups. It can be installed, replaced or removed without
 rewriting the base or another pack. There is no second player.
 
+For a store build, [map each optional pack](optional-depots.md) to a
+separate depot under the same app and check both sets of scripts.
+
 The game must support the selected assets, formats and languages. It
 chooses the supported IDs, checks entitlement and controls activation.
 A valid signature identifies published content. It does not grant a

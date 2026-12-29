@@ -111,7 +111,9 @@ are user data. They are neither encrypted nor evidence of fair play.
    inventory IDs. Verify that the camera edit leaves the other list
    unchanged. Publish the edit with the player's fixed group-local IDs.
    Generate and recheck the
-   [three-depot scripts](depot-builds.md) for both versions offline.
+   [three required depot scripts](depot-builds.md) for both versions offline.
+   Place the base in its own directory and reserve a fourth depot for
+   the [optional expansion](optional-depots.md).
    The second depot carries group 2. The third stays unchanged.
    Reject a new manifest for that unchanged depot. Check a
    [synthetic delivery record](delivery-measurements.md) against
@@ -129,6 +131,26 @@ are user data. They are neither encrypted nor evidence of fair play.
    profile, a changed input history and a save carrying a mission.
 5. Publish a fresh release under a new signing and content key pair.
    Reject each old key independently and finish the same run.
+
+During step 3, publish the mission and scene again as an independent
+expansion with fresh keys. Change the camera in just that pack, reuse
+its mission group and check the preview and candidate at both revisions.
+Reconstruct the new pack beside the restored player. Read back the
+updated scene through the add-on catalog. Run the same save with the
+pack present and again after removing it. The base installation,
+simulation and view hashes must remain unchanged. This tests optional
+data access and isolation. The sample player does not select an
+expansion or implement an entitlement service.
+
+The `expansion` report gives the pack's full and changed-file totals in
+bytes. It excludes the base, scripts and receipts. No upload occurs.
+
+The local expansion held 10,897 bytes on Windows and 10,833 on Linux.
+The notice file accounted for the difference (9,024 bytes with CRLF
+and 8,960 with LF). On each target the camera edit replaced the
+catalog and group 2 for 1,005 bytes in total. Group 1 and the notices
+stayed unchanged. The separate base trial replaced a catalog with one
+more group record and the same scene data for 1,049 bytes.
 
 The report gives staged file sizes, patch file bytes, elapsed
 `apply_ms` for verification and reconstruction, and `resume_ms`

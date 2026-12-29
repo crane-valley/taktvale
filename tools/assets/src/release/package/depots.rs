@@ -1,5 +1,6 @@
 //! Produce literal depot mappings for one authenticated native installation.
 pub(in crate::release) mod delivery;
+pub(in crate::release) mod optional;
 use super::Policy;
 use super::{
     Access, INDEX, Install, NOTICES, PLAYER, Role, audit, install, parse_object, path,
@@ -26,6 +27,10 @@ struct Plan {
     target: u32,
     primary: u32,
     depots: Vec<Named>,
+    #[serde(default)]
+    isolate_base: bool,
+    #[serde(default)]
+    optional: Vec<optional::Entry>,
     #[serde(default, deserialize_with = "signing::requested")]
     code_signing: Option<std::path::PathBuf>,
 }
@@ -40,14 +45,29 @@ struct Depot {
     groups: Vec<u32>,
 }
 
+enum Layout {
+    Player,
+    Isolated(super::Hash),
+    Addon {
+        id: taktvale_pack::release::AddonId,
+        base: super::Hash,
+    },
+}
+
 struct Scripts {
     catalog: super::Hash,
+    binding: super::Hash,
     files: BTreeMap<String, String>,
     depots: BTreeMap<u32, Vec<String>>,
 }
 
 impl Scripts {
-    fn generate(plan: &Plan, install: &Install, preview: bool) -> Result<Self> {
+    fn generate(
+        plan: &Plan,
+        install: &Install,
+        optional: &BTreeMap<String, u32>,
+        preview: bool,
+    ) -> Result<Self> {
         ensure!(
             plan.app != 0 && plan.primary != 0,
             "zero app or primary depot ID"
@@ -92,12 +112,49 @@ impl Scripts {
         ensure!(depots.contains_key(&plan.primary), "missing primary depot");
         ensure!(remaining.is_empty(), "unassigned release groups");
 
-        let mut files = BTreeMap::new();
-        let revision = install.catalog.revision();
         let pin = install.verified_index()?.0;
-        let mut app = format!(
-            "\"AppBuild\"\n{{\n\t\"AppID\" \"{}\"\n\t\"Desc\" \"Revision {revision} {pin}\"\n\t\"ContentRoot\" \"../Taktvale\"\n\t\"BuildOutput\" \"../depot-output\"\n\t\"Preview\" \"{}\"\n\t\"Depots\"\n\t{{\n",
+        let layout = if plan.isolate_base {
+            Layout::Isolated(optional::binding(plan.app, pin, &depots, optional)?)
+        } else {
+            Layout::Player
+        };
+        Self::render(
             plan.app,
+            preview,
+            install.catalog.revision(),
+            pin,
+            depots,
+            layout,
+        )
+    }
+
+    fn render(
+        app_id: u32,
+        preview: bool,
+        revision: u64,
+        pin: super::Hash,
+        depots: BTreeMap<u32, Vec<String>>,
+        layout: Layout,
+    ) -> Result<Self> {
+        let (directory, destination, label, binding) = match layout {
+            Layout::Player => ("Taktvale".to_owned(), ".".to_owned(), "Revision", pin),
+            Layout::Isolated(binding) => (
+                "Taktvale".to_owned(),
+                "Taktvale/".to_owned(),
+                "Isolated",
+                binding,
+            ),
+            Layout::Addon { id, base } => {
+                let directory = id.directory_name();
+                let binding = taktvale_pack::hash(format!("TVADD001 {base} {pin}").as_bytes());
+                let destination = format!("{directory}/");
+                (directory, destination, "Add-on", binding)
+            }
+        };
+        let description = format!("{label} {revision} {binding}");
+        let mut files = BTreeMap::new();
+        let mut app = format!(
+            "\"AppBuild\"\n{{\n\t\"AppID\" \"{app_id}\"\n\t\"Desc\" \"{description}\"\n\t\"ContentRoot\" \"../{directory}\"\n\t\"BuildOutput\" \"../depot-output\"\n\t\"Preview\" \"{}\"\n\t\"Depots\"\n\t{{\n",
             u8::from(preview)
         );
         for (id, names) in &depots {
@@ -108,16 +165,17 @@ impl Scripts {
                 // Names come solely from the catalog format and native player constants.
                 writeln!(
                     &mut script,
-                    "\t\"FileMapping\"\n\t{{\n\t\t\"LocalPath\" \"{name}\"\n\t\t\"DepotPath\" \".\"\n\t\t\"Recursive\" \"0\"\n\t}}"
+                    "\t\"FileMapping\"\n\t{{\n\t\t\"LocalPath\" \"{name}\"\n\t\t\"DepotPath\" \"{destination}\"\n\t\t\"Recursive\" \"0\"\n\t}}"
                 )?;
             }
             script.push_str("}\n");
             files.insert(filename, script);
         }
         app.push_str("\t}\n}\n");
-        files.insert(format!("app_build_{}.vdf", plan.app), app);
+        files.insert(format!("app_build_{app_id}.vdf"), app);
         Ok(Self {
             catalog: pin,
+            binding,
             files,
             depots,
         })
@@ -162,7 +220,40 @@ impl Scripts {
     }
 }
 
+fn preview_mode(mode: &OsStr) -> Result<bool> {
+    Ok(match mode.to_str() {
+        Some("preview") => true,
+        Some("candidate") => false,
+        _ => anyhow::bail!("expected preview or candidate script mode"),
+    })
+}
+
+fn script_directory(root: &Path, preview: bool, prepare: bool) -> Result<std::path::PathBuf> {
+    let folder = if preview {
+        "depot-preview"
+    } else {
+        "depot-candidate"
+    };
+    let dest = root.join(folder);
+    if prepare {
+        ensure!(
+            fs::symlink_metadata(&dest).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+            "expected a new script directory"
+        );
+    }
+    let output = root.join("depot-output");
+    match fs::symlink_metadata(&output) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+        Ok(_) => {
+            store::directory(&output)?;
+        }
+    }
+    Ok(dest)
+}
+
 struct Build {
+    optional: BTreeMap<String, u32>,
     policy: Policy,
     signer: Option<String>,
     plan: Plan,
@@ -184,11 +275,6 @@ impl Build {
         preview: bool,
         prepare: bool,
     ) -> Result<Self> {
-        let folder = if preview {
-            "depot-preview"
-        } else {
-            "depot-candidate"
-        };
         let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
             .map_err(|_| anyhow::anyhow!("invalid depot plan"))?;
         ensure!(
@@ -196,14 +282,8 @@ impl Build {
             "wrong depot plan version, game or target"
         );
         let root = store::directory(Path::new(release))?;
-        let dest = root.join(folder);
-        if prepare {
-            ensure!(
-                fs::symlink_metadata(&dest)
-                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
-                "expected a new script directory"
-            );
-        }
+        let optional = optional::routes(&plan)?;
+        let dest = script_directory(&root, preview, prepare)?;
         let install = Install::open(&root.join("Taktvale"), policy)?;
         let sizes = install.verify_metadata()?;
         let file = install.root.join(PLAYER);
@@ -220,23 +300,16 @@ impl Build {
             None
         };
         if !preview {
-            Scripts::generate(&plan, &install, true)?
+            Scripts::generate(&plan, &install, &optional, true)?
                 .verify(&root.join("depot-preview"))
                 .context("expected a matching depot preview")?;
         }
-        let scripts = Scripts::generate(&plan, &install, preview)?;
-        let output = root.join("depot-output");
-        match fs::symlink_metadata(&output) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e.into()),
-            Ok(_) => {
-                store::directory(&output)?;
-            }
-        }
+        let scripts = Scripts::generate(&plan, &install, &optional, preview)?;
         if !prepare {
             scripts.verify(&dest)?;
         }
         Ok(Self {
+            optional,
             policy,
             signer,
             plan,
@@ -264,16 +337,13 @@ pub(in crate::release) fn command(
     mode: &OsStr,
     prepare: bool,
 ) -> Result<Value> {
-    let preview = match mode.to_str() {
-        Some("preview") => true,
-        Some("candidate") => false,
-        _ => anyhow::bail!("expected preview or candidate script mode"),
-    };
+    let preview = preview_mode(mode)?;
     let policy = access.profile(profile)?;
     let keys = access.read(policy, Role::Runtime)?;
     let mut build = Build::open(policy, plan, release, preview, prepare)?;
     let scanned = build.inspect(&keys)?;
     let Build {
+        optional,
         plan,
         sizes,
         scripts,
@@ -288,6 +358,8 @@ pub(in crate::release) fn command(
     }
     Ok(
         json!({"ok":true,"full_verified":true,"app":plan.app,"primary":plan.primary,
+        "isolate_base":plan.isolate_base,"optional_depots":optional.len(),
+        "layout_blake3_256":plan.isolate_base.then(||scripts.binding.to_hex().to_string()),
         "game":policy.game,"target":policy.target,"revision":policy.revision,
         "preview":preview,"uploaded":false,"code_signature_verified":plan.code_signing.is_some(),
         "install_bytes":total,"audited_product_bytes":scanned,

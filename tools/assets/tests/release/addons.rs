@@ -1,3 +1,6 @@
+#[path = "optional_depots.rs"]
+mod depots;
+
 use super::{Temp, call, create_player, inventory, list, write};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};

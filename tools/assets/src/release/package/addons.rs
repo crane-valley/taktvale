@@ -22,13 +22,13 @@ use taktvale_pack::{
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(super) enum Kind {
     Expansion,
     Language,
 }
 
 impl Kind {
-    fn bind(self, id: u32) -> Result<AddonId> {
+    pub(super) fn bind(self, id: u32) -> Result<AddonId> {
         let id = std::num::NonZeroU32::new(id).context("expected a nonzero add-on ID")?;
         Ok(match self {
             Self::Expansion => AddonId::Expansion(id),
@@ -37,7 +37,7 @@ impl Kind {
     }
 }
 
-fn requested(kind: &OsStr, id: &OsStr) -> Result<AddonId> {
+pub(super) fn requested(kind: &OsStr, id: &OsStr) -> Result<AddonId> {
     let kind = match text(kind)? {
         "expansion" => Kind::Expansion,
         "language" => Kind::Language,
