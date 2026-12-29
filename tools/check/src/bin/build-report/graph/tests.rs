@@ -30,14 +30,22 @@ fn workspace_members(prefix: &str) -> Result<()> {
     };
     write(
         &format!("{prefix}Cargo.toml"),
-        "[workspace]\nresolver='3'\nmembers=['a','b']\n",
+        "[workspace]\nresolver='3'\nmembers=['a','b']\nexclude=['c','d']\n",
     )?;
-    for name in ["a", "b"] {
-        write(
-            &format!("{prefix}{name}/Cargo.toml"),
-            &format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n"),
-        )?;
-        write(&format!("{prefix}{name}/src/lib.rs"), "")?;
+    for name in ["a", "b", "c", "d"] {
+        let dir = match name {
+            "a" | "b" => format!("{prefix}{name}"),
+            _ => name.to_string(),
+        };
+        let mut manifest = format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n");
+        if name == "b" {
+            let dep = if prefix.is_empty() { "../c" } else { "../../c" };
+            manifest.push_str(&format!("[dependencies.c]\npath='{dep}'\n"));
+        } else if name == "c" {
+            manifest.push_str("[build-dependencies.d]\npath='../d'\n");
+        }
+        write(&format!("{dir}/Cargo.toml"), &manifest)?;
+        write(&format!("{dir}/src/lib.rs"), "")?;
     }
     output(
         cargo()
@@ -56,6 +64,14 @@ fn workspace_members(prefix: &str) -> Result<()> {
         assert!(owners[&format!("{prefix}{member}/src/lib.rs")].contains(&id));
     }
     assert!(!owners[&format!("{prefix}a/src/lib.rs")].contains(&format!("crate:{prefix}b")));
+    for dependency in ["c", "d"] {
+        let a = format!("crate:{prefix}a");
+        let b = format!("crate:{prefix}b");
+        assert!(owners[&format!("{dependency}/Cargo.toml")].contains(&a));
+        let users = &owners[&format!("{dependency}/src/lib.rs")];
+        assert!(users.contains(&b));
+        assert!(!users.contains(&a));
+    }
     graph.files.remove(&format!("{prefix}b/Cargo.toml"));
     assert!(graph.cargo(&root).is_err());
     Ok(())

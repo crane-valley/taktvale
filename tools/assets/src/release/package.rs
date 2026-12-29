@@ -338,7 +338,9 @@ pub(super) fn apply(
 
 #[test]
 fn storage_failure_discards_the_reserved_stage() -> Result<()> {
-    let root = std::env::temp_dir().join(format!("release-stage-{}", std::process::id()));
+    let nonce = taktvale_pack::release::publish::random_key()?;
+    let tag = blake3::hash(&nonce[..]).to_hex();
+    let root = std::env::temp_dir().join(format!("release-stage-{}", &tag[..24]));
     let error = stage(&root, |_, pending| {
         install::write(&pending.join("partial"), b"not activated")?;
         Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into())

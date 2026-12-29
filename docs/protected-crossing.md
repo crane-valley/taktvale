@@ -38,8 +38,10 @@ It opens the recovered game at turn 60. Use the
 and close the window to continue the automated checks. The scratch
 game, keys and progress expire with the test. An audio submission
 checks that XAudio2 accepted a buffer. Listen locally to check the mix.
-Interactive play opens the audio device in parallel and reports
-`cue_unavailable` if the opening cue fails. The desktop test requires it.
+Interactive play opens the audio device in parallel. It continues
+and reports `cue_unavailable` if the device cannot accept the cue.
+The desktop test requires a successful submission in `smoke --sound`
+before the hidden window writes its save.
 
 The existing Linux CI job selects the portable run on relevant changes
 and full verification. The normal player stays the default Cargo run

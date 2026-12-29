@@ -23,9 +23,16 @@ struct Temp(PathBuf);
 
 impl Temp {
     fn new(label: &str) -> Result<Self> {
-        let root =
-            std::env::temp_dir().join(format!("pack release {label} {}", std::process::id()));
-        fs::create_dir(&root)?;
+        let nonce = publish::random_key()?;
+        let tag = blake3::hash(&nonce[..]).to_hex();
+        let root = std::env::temp_dir().join(format!("pack release {label} {}", &tag[..24]));
+        let mut create = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            create.mode(0o700);
+        }
+        create.create(&root)?;
         Ok(Self(root))
     }
 }

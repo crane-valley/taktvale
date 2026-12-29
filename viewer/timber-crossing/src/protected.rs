@@ -291,12 +291,14 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
                     });
                     let view = display::run(&config, game, land, ticket, None);
                     closed.store(true, Ordering::Relaxed);
-                    let sound = pending.map(|task| {
-                        task.context("Cannot schedule opening cue")?
-                            .join()
-                            .map_err(|_| anyhow::anyhow!("Opening cue stopped"))?
-                    });
-                    Ok((view?, sound))
+                    let sound = pending
+                        .map(|task| {
+                            task.context("Cannot schedule opening cue")?
+                                .join()
+                                .map_err(|_| anyhow::anyhow!("Opening cue stopped"))
+                        })
+                        .transpose();
+                    Ok((view?, sound?))
                 })?
             };
             let submitted = match sound {

@@ -66,7 +66,7 @@ impl Inventory {
             .keys()
             .filter_map(|p| p.strip_suffix("/Cargo.toml").map(str::to_owned))
             .collect();
-        let mut dev_roots = Vec::new();
+        let mut resolution = Vec::new();
         for dir in &crates {
             let manifest = format!("{dir}/Cargo.toml");
             let metadata: Value =
@@ -183,45 +183,49 @@ impl Inventory {
                 );
                 self.add(if is_check { &tests } else { &owner }, &[&path], &[], &[]);
             }
-            for dep in package["dependencies"]
-                .as_array()
-                .context("Missing dependencies")?
-            {
-                let Some(local) = dep["path"].as_str() else {
-                    continue;
-                };
-                let path = relative(root, Path::new(local))?;
-                ensure!(
-                    crates.contains(&path),
-                    "Unregistered dependency {path} in {dir}"
-                );
-                let consumer = if dep["kind"] == "dev" {
-                    dev_roots.push((owner.clone(), format!("crate:{path}")));
-                    &tests
-                } else {
-                    &owner
-                };
-                self.add(consumer, &[], &[&format!("crate:{path}")], &[]);
-                if path == "rhi/d3d12" {
-                    for f in dep["features"].as_array().context("Missing features")? {
-                        let shader = f.as_str().context("Invalid shader feature")?;
-                        self.add(consumer, &[], &[&format!("shader:{shader}")], &[]);
+            for member in packages {
+                for dep in member["dependencies"]
+                    .as_array()
+                    .context("Missing dependencies")?
+                {
+                    let Some(local) = dep["path"].as_str() else {
+                        continue;
+                    };
+                    let path = relative(root, Path::new(local))?;
+                    ensure!(
+                        crates.contains(&path),
+                        "Unregistered dependency {path} in {dir}"
+                    );
+                    let sibling = !std::ptr::eq(member, package);
+                    if sibling || dep["kind"] == "dev" {
+                        resolution.push((owner.clone(), format!("crate:{path}")));
                     }
-                }
-                self.path_dependencies.push(json!({"from":dir, "to":path, "kind":dep["kind"], "target":dep["target"],
+                    if sibling {
+                        continue;
+                    }
+                    let consumer = if dep["kind"] == "dev" { &tests } else { &owner };
+                    self.add(consumer, &[], &[&format!("crate:{path}")], &[]);
+                    if path == "rhi/d3d12" {
+                        for f in dep["features"].as_array().context("Missing features")? {
+                            let shader = f.as_str().context("Invalid shader feature")?;
+                            self.add(consumer, &[], &[&format!("shader:{shader}")], &[]);
+                        }
+                    }
+                    self.path_dependencies.push(json!({"from":dir, "to":path, "kind":dep["kind"], "target":dep["target"],
                     "features":dep["features"],"optional":dep["optional"],"default_features":dep["uses_default_features"]}));
+                }
             }
         }
-        for (owner, dev) in dev_roots {
-            self.resolution_manifests(&owner, dev);
+        for (owner, dependency) in resolution {
+            self.resolution_manifests(&owner, dependency);
         }
         Ok(())
     }
 
-    // Cargo resolves a root's example dependencies even for a frozen binary
-    // build. Walk the Cargo edges before adding any asset or recipe edges.
-    fn resolution_manifests(&mut self, owner: &str, dev: String) {
-        let mut pending = vec![dev];
+    // Only dependency manifests are needed to resolve examples and siblings.
+    // Walk Cargo edges before adding asset or recipe edges.
+    fn resolution_manifests(&mut self, owner: &str, dependency: String) {
+        let mut pending = vec![dependency];
         let mut seen = Names::new();
         while let Some(name) = pending.pop() {
             let Some(dir) = name.strip_prefix("crate:") else {
