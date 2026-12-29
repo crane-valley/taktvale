@@ -23,7 +23,7 @@ fn present(path: &Path) -> Result<bool> {
     }
 }
 
-fn metadata(path: &Path) -> Result<fs::Metadata> {
+pub(super) fn metadata(path: &Path) -> Result<fs::Metadata> {
     let m = fs::symlink_metadata(path).with_context(|| format!("Inspect {}", path.display()))?;
     #[cfg(windows)]
     {
@@ -74,7 +74,7 @@ fn check_parents(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read(file: &File) -> Result<Vec<u8>> {
+pub(super) fn read(file: &File) -> Result<Vec<u8>> {
     const LIMIT: u64 = 4096;
     let mut data = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut data)?;
@@ -232,7 +232,7 @@ impl Group {
         })
     }
 
-    fn generation(&self, key: &str) -> Result<PathBuf> {
+    pub(super) fn generation(&self, key: &str) -> Result<PathBuf> {
         validate(key)?;
         check_parents(&self.path)?;
         Ok(self.path.join(format!("g-{key}")))
@@ -310,7 +310,12 @@ impl Group {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn begin(&self, key: &str) -> Result<PathBuf> {
+        Ok(self.start(key)?.0)
+    }
+
+    pub(super) fn start(&self, key: &str) -> Result<(PathBuf, bool)> {
         let path = self.generation(key)?;
         if self.kind == Kind::Stage {
             self.check_fresh_stage(key)?;
@@ -335,7 +340,7 @@ impl Group {
                 Ok(())
             })?;
         }
-        Ok(path.join("data"))
+        Ok((path.join("data"), !reuse))
     }
 
     // A surviving Linux child can keep recovery blocked even after the
@@ -497,6 +502,15 @@ impl Group {
     }
 
     pub(super) fn discard(&self, key: &str, before: &Receipt) -> Result<()> {
+        self.discard_checked(key, before, || Ok(()))
+    }
+
+    pub(super) fn discard_checked(
+        &self,
+        key: &str,
+        before: &Receipt,
+        verify: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         ensure!(
             before.success && &self.inspect(key)? == before,
             "Generation changed during planning"
@@ -504,6 +518,7 @@ impl Group {
         let path = self.generation(key)?;
         let complete = path.join("complete.json");
         let removing = path.join("removing.json");
+        verify()?;
         fs::rename(&complete, &removing)?;
         if let Err(e) = fs::remove_dir_all(path.join("data")) {
             // A retry is safe only while the original inventory still matches.

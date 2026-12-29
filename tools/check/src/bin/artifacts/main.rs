@@ -1,5 +1,6 @@
 //! Generation-based retention for disposable builds in a private local directory.
 mod project;
+mod retire;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ use store::{Group, Receipt};
 const USAGE: &str = "\
 artifacts run ROOT cargo|stage GROUP KEY -- PROGRAM [ARG...]
 artifacts plan|prune ROOT cargo|stage GROUP
+artifacts retire ROOT cargo GROUP KEY COMPLETION_ID [--unused]
 artifacts recover ROOT cargo GROUP KEY --writers-stopped
 artifacts project ROOT CHECKOUT quick|check|viewer|build-report|localize|consumer|workflow|package|playkit [ARG...]";
 const GRACE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -65,6 +67,8 @@ struct Report<'a> {
     group: &'a Path,
     applied: bool,
     entries: Vec<Entry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completion: Option<retire::Completion>,
 }
 
 fn sweep(group: &Group, now: SystemTime, apply: bool) -> Result<Report<'_>> {
@@ -148,6 +152,7 @@ fn sweep_with(
         group: &group.path,
         applied: apply,
         entries,
+        completion: None,
     })
 }
 
@@ -190,7 +195,18 @@ fn managed(
     job: impl FnOnce(&Path) -> Result<ExitStatus>,
 ) -> Result<ExitStatus> {
     check_interrupt()?;
-    let data = group.begin(key)?;
+    let group_path = group.path.to_str().context("Expected a UTF-8 group path")?;
+    let (data, created) = group.start(key)?;
+    if created && group.kind == Kind::Cargo {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "format": "taktvale.cargo-created.v1",
+                "group": group_path,
+                "key": key,
+            })
+        );
+    }
     eprintln!("Scratch directory: {}", data.display());
     #[cfg(target_os = "linux")]
     let result = group.writer(key).and_then(|_writer| job(&data));
@@ -214,7 +230,15 @@ fn managed(
         .complete(key, now, true)
         .with_context(|| format!("Command succeeded. Could not seal {}", data.display()))?;
     match sweep(group, now, true) {
-        Ok(report) => eprintln!("{}", serde_json::to_string(&report)?),
+        Ok(mut report) => {
+            if group.kind == Kind::Cargo {
+                match retire::completion(&report, key, created) {
+                    Ok(completion) => report.completion = completion,
+                    Err(e) => eprintln!("Could not identify the completed build: {e:#}"),
+                }
+            }
+            eprintln!("{}", serde_json::to_string(&report)?);
+        }
         Err(e) => eprintln!("Could not inspect scratch group: {e:#}"),
     }
     result
@@ -304,6 +328,17 @@ fn dispatch(args: &[OsString]) -> Result<ExitCode> {
                 true,
             )?;
             run(&group, key, program, rest).map(exit_code)
+        }
+        [op, root, kind, name, key, id, rest @ ..] if op == "retire" && kind == "cargo" => {
+            let apply = match rest {
+                [] => false,
+                [flag] if flag == "--unused" => true,
+                _ => bail!("{USAGE}"),
+            };
+            let group = Group::open(Path::new(text(root)?), Kind::Cargo, text(name)?, false)?;
+            let report = retire::select(&group, text(key)?, text(id)?, apply)?;
+            println!("{}", serde_json::to_string(&report)?);
+            Ok(ExitCode::SUCCESS)
         }
         [op, root, kind, name, key, confirmation]
             if op == "recover" && kind == "cargo" && confirmation == "--writers-stopped" =>
