@@ -1,0 +1,233 @@
+//! Produce literal depot mappings for one authenticated native installation.
+use super::{
+    Access, INDEX, Install, NOTICES, PLAYER, Role, audit, install, parse_object, path,
+    read_bounded, reserve, signing, store,
+};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    fmt::Write,
+    fs,
+    path::Path,
+};
+use taktvale_pack::release::MAX_GROUPS;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    version: u32,
+    app: u32,
+    game: u64,
+    target: u32,
+    primary: u32,
+    depots: Vec<Named>,
+    #[serde(default, deserialize_with = "signing::requested")]
+    code_signing: Option<std::path::PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct Named(#[serde(deserialize_with = "crate::object")] Depot);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Depot {
+    id: u32,
+    groups: Vec<u32>,
+}
+
+struct Scripts {
+    files: BTreeMap<String, String>,
+    depots: BTreeMap<u32, Vec<String>>,
+}
+
+impl Scripts {
+    fn generate(plan: &Plan, install: &Install, preview: bool) -> Result<Self> {
+        ensure!(
+            plan.app != 0 && plan.primary != 0,
+            "zero app or primary depot ID"
+        );
+        ensure!(
+            (1..=MAX_GROUPS + 1).contains(&plan.depots.len()),
+            "invalid depot count"
+        );
+        let mut remaining: BTreeSet<_> = install
+            .catalog
+            .groups()
+            .iter()
+            .map(|group| group.id())
+            .collect();
+        let mut depots = BTreeMap::new();
+        for Named(depot) in &plan.depots {
+            ensure!(
+                depot.id != 0 && !depots.contains_key(&depot.id),
+                "zero or duplicate depot ID"
+            );
+            ensure!(
+                depot.id == plan.primary || !depot.groups.is_empty(),
+                "empty data depot"
+            );
+            let mut names = Vec::new();
+            if depot.id == plan.primary {
+                names.extend([INDEX.to_owned(), NOTICES.to_owned(), PLAYER.to_owned()]);
+            }
+            for id in &depot.groups {
+                ensure!(remaining.remove(id), "unknown or repeated group {id}");
+                names.push(
+                    install
+                        .catalog
+                        .group(*id)
+                        .context("missing group")?
+                        .file_name(),
+                );
+            }
+            names.sort_unstable();
+            depots.insert(depot.id, names);
+        }
+        ensure!(depots.contains_key(&plan.primary), "missing primary depot");
+        ensure!(remaining.is_empty(), "unassigned release groups");
+
+        let mut files = BTreeMap::new();
+        let revision = install.catalog.revision();
+        let pin = install.verified_index()?.0;
+        let mut app = format!(
+            "\"AppBuild\"\n{{\n\t\"AppID\" \"{}\"\n\t\"Desc\" \"Revision {revision} {pin}\"\n\t\"ContentRoot\" \"../Taktvale\"\n\t\"BuildOutput\" \"../depot-output\"\n\t\"Preview\" \"{}\"\n\t\"Depots\"\n\t{{\n",
+            plan.app,
+            u8::from(preview)
+        );
+        for (id, names) in &depots {
+            let filename = format!("depot_build_{id}.vdf");
+            writeln!(&mut app, "\t\t\"{id}\" \"{filename}\"")?;
+            let mut script = format!("\"DepotBuild\"\n{{\n\t\"DepotID\" \"{id}\"\n");
+            for name in names {
+                // Names come solely from the catalog format and native player constants.
+                writeln!(
+                    &mut script,
+                    "\t\"FileMapping\"\n\t{{\n\t\t\"LocalPath\" \"{name}\"\n\t\t\"DepotPath\" \".\"\n\t\t\"Recursive\" \"0\"\n\t}}"
+                )?;
+            }
+            script.push_str("}\n");
+            files.insert(filename, script);
+        }
+        app.push_str("\t}\n}\n");
+        files.insert(format!("app_build_{}.vdf", plan.app), app);
+        Ok(Self { files, depots })
+    }
+
+    fn report(&self, mut sizes: install::Sizes) -> Result<Vec<Value>> {
+        let mut entries = Vec::new();
+        for (id, names) in &self.depots {
+            let mut bytes = 0u64;
+            for name in names {
+                bytes += sizes.remove(name).context("unverified depot file")?;
+            }
+            entries.push(json!({"id":id,"files":names,"bytes":bytes}));
+        }
+        ensure!(sizes.is_empty(), "unmapped installation files");
+        Ok(entries)
+    }
+
+    fn verify(&self, directory: &Path) -> Result<()> {
+        let root = store::directory(directory)?;
+        install::inventory(&root, self.files.keys())?;
+        for (name, expected) in &self.files {
+            ensure!(
+                read_bounded(&root.join(name), expected.len())? == expected.as_bytes(),
+                "unexpected depot script {name}"
+            );
+        }
+        Ok(())
+    }
+
+    fn publish(&self, dest: &Path) -> Result<()> {
+        reserve(dest, |root| {
+            for (name, text) in &self.files {
+                install::write(&root.join(name), text.as_bytes())?;
+            }
+            self.verify(root)?;
+            #[cfg(unix)]
+            fs::File::open(root)?.sync_all()?;
+            Ok(Value::Null)
+        })?;
+        Ok(())
+    }
+}
+
+pub(in crate::release) fn command(
+    access: &Access,
+    profile: &OsStr,
+    plan: &OsStr,
+    release: &OsStr,
+    mode: &OsStr,
+    prepare: bool,
+) -> Result<Value> {
+    let (preview, folder) = match mode.to_str() {
+        Some("preview") => (true, "depot-preview"),
+        Some("candidate") => (false, "depot-candidate"),
+        _ => anyhow::bail!("expected preview or candidate script mode"),
+    };
+    let policy = access.profile(profile)?;
+    let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
+        .map_err(|_| anyhow::anyhow!("invalid depot plan"))?;
+    ensure!(
+        plan.version == 1 && plan.game == policy.game && plan.target == policy.target,
+        "wrong depot plan version, game or target"
+    );
+    let root = store::directory(Path::new(release))?;
+    let dest = root.join(folder);
+    if prepare {
+        ensure!(
+            fs::symlink_metadata(&dest).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+            "expected a new script directory"
+        );
+    }
+    let install = Install::open(&root.join("Taktvale"), policy)?;
+    let mut sizes = install.verify_metadata()?;
+    let file = install.root.join(PLAYER);
+    if let Some(settings) = plan.code_signing.as_deref() {
+        ensure!(
+            signing::verified_digest(settings, &file)? == install.catalog.player(),
+            "player changed during inspection"
+        );
+    } else {
+        signing::preflight(None, &file, install.catalog.player())
+            .context("depot player policy mismatch")?;
+    }
+    let app = plan.app;
+    let primary = plan.primary;
+    if !preview {
+        Scripts::generate(&plan, &install, true)?
+            .verify(&root.join("depot-preview"))
+            .context("expected a matching depot preview")?;
+    }
+    let scripts = Scripts::generate(&plan, &install, preview)?;
+    let output = root.join("depot-output");
+    match fs::symlink_metadata(&output) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+        Ok(_) => {
+            store::directory(&output)?;
+        }
+    }
+    if !prepare {
+        scripts.verify(&dest)?;
+    }
+    let keys = access.read(policy, Role::Runtime)?;
+    sizes.extend(install.verify_groups(keys.content.as_deref())?);
+    let total: u64 = sizes.values().sum();
+    let depots = scripts.report(sizes)?;
+    let scanned = audit::inspect(&install, &keys)?;
+    let (catalog, _) = install.verified_index()?;
+    if prepare {
+        scripts.publish(&dest)?;
+    }
+    Ok(
+        json!({"ok":true,"full_verified":true,"app":app,"primary":primary,
+        "game":policy.game,"target":policy.target,"revision":policy.revision,
+        "preview":preview,"uploaded":false,"code_signature_verified":plan.code_signing.is_some(),
+        "install_bytes":total,"audited_product_bytes":scanned,
+        "catalog_blake3_256":catalog.to_hex().as_str(),"depots":depots}),
+    )
+}

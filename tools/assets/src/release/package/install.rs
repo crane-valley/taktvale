@@ -37,6 +37,8 @@ pub(super) struct Install {
     files: BTreeMap<String, Part>,
 }
 
+pub(super) type Sizes = BTreeMap<String, u64>;
+
 pub(super) fn notices(file: File) -> Result<Vec<u8>> {
     let data = read_file_bounded(file, NOTICE_LIMIT)?;
     ensure!(
@@ -52,7 +54,7 @@ pub(super) fn write(path: &Path, data: &[u8]) -> Result<()> {
     finish_file(dest, false)
 }
 
-fn inventory<'a>(root: &Path, names: impl Iterator<Item = &'a String>) -> Result<()> {
+pub(super) fn inventory<'a>(root: &Path, names: impl Iterator<Item = &'a String>) -> Result<()> {
     let mut expected: BTreeSet<_> = names.map(String::as_str).collect();
     for item in fs::read_dir(root)? {
         ensure!(
@@ -114,16 +116,24 @@ impl Install {
     }
 
     pub fn verify(&self, key: Option<&[u8; 32]>) -> Result<u64> {
-        Ok(self.verify_metadata()? + self.verify_groups(key)?)
+        let metadata = self.verify_metadata()?;
+        let groups = self.verify_groups(key)?;
+        Ok(metadata.values().chain(groups.values()).sum())
     }
 
-    pub fn verify_metadata(&self) -> Result<u64> {
-        inventory(&self.root, self.files.keys())?;
+    pub(super) fn verified_index(&self) -> Result<(Hash, u64)> {
         let index = read_bounded(&self.root.join(INDEX), MAX_CATALOG_BYTES)?;
+        let pin = hash(&index);
         ensure!(
-            self.files.get(INDEX) == Some(&Part::Index(hash(&index))),
+            self.files.get(INDEX) == Some(&Part::Index(pin)),
             "catalog changed"
         );
+        Ok((pin, index.len() as u64))
+    }
+
+    pub fn verify_metadata(&self) -> Result<Sizes> {
+        inventory(&self.root, self.files.keys())?;
+        let (_, index_bytes) = self.verified_index()?;
         let notices = notices(store::regular(&self.root.join(NOTICES))?)?;
         ensure!(hash(&notices) == self.catalog.notices(), "notices mismatch");
         let player = store::regular(&self.root.join(PLAYER))?;
@@ -137,18 +147,23 @@ impl Install {
             );
         }
         player::verify(player, self.catalog.player())?;
-        Ok(metadata.len() + (index.len() + notices.len()) as u64)
+        Ok(Sizes::from([
+            (PLAYER.to_owned(), metadata.len()),
+            (INDEX.to_owned(), index_bytes),
+            (NOTICES.to_owned(), notices.len() as u64),
+        ]))
     }
 
-    pub fn verify_groups(&self, key: Option<&[u8; 32]>) -> Result<u64> {
-        let mut total = 0;
+    pub fn verify_groups(&self, key: Option<&[u8; 32]>) -> Result<Sizes> {
+        let mut sizes = Sizes::new();
         for group in self.catalog.groups() {
-            let file = store::regular(&self.root.join(group.file_name()))?;
+            let name = group.file_name();
+            let file = store::regular(&self.root.join(&name))?;
             let length = file.metadata()?.len();
             self.catalog.open_group(group.id(), file, key)?.verify()?;
-            total += length;
+            sizes.insert(name, length);
         }
-        Ok(total)
+        Ok(sizes)
     }
 
     fn changes<'a>(&'a self, old: &'a Self) -> impl Iterator<Item = &'a String> {

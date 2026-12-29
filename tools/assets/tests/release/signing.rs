@@ -141,6 +141,24 @@ fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
     assert_eq!(report["blake3_256"], a["code_signature"]["blake3_256"]);
     call("audit-package", &[&profile, &restored], &[], true)?;
     assert_eq!(fs::read(tool.with_extension("events"))?, b"SVVVV");
+    let layout = root.join("depot.json");
+    let mut map = json!({"version":1,"app":100,"game":9,"target":3,"primary":101,
+        "depots":[{"id":101,"groups":[]},{"id":102,"groups":[1]}]});
+    let args = &[&*profile, &*layout, &*next, Path::new("preview")];
+    write(&layout, &map)?;
+    call("prepare-depots", args, &[], false)?;
+    map["code_signing"] = json!(settings);
+    write(&layout, &map)?;
+    let preview = call("prepare-depots", args, &[], true)?;
+    assert_eq!(preview["code_signature_verified"], true);
+    assert_eq!(preview, call("check-depots", args, &[], true)?);
+    let candidate = &[&*profile, &*layout, &*next, Path::new("candidate")];
+    let ready = call("prepare-depots", candidate, &[], true)?;
+    assert_eq!(ready["code_signature_verified"], true);
+    assert_eq!(ready, call("check-depots", candidate, &[], true)?);
+    configure("b")?;
+    call("check-depots", args, &[], false)?;
+    call("check-depots", candidate, &[], false)?;
     write(
         &settings,
         &json!({

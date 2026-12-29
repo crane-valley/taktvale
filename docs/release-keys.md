@@ -47,6 +47,10 @@ Use absolute local paths. These examples abbreviate
 managed PUBLISHER_ENVELOPE package-release PROFILE PLAN NEW_DIRECTORY
 managed PUBLISHER_ENVELOPE package-release NEXT_PROFILE PLAN --previous REVISION INSTALL NEW_DIRECTORY
 managed RUNTIME_ENVELOPE audit-package PROFILE INSTALL
+managed RUNTIME_ENVELOPE prepare-depots PROFILE PLAN RELEASE preview
+managed RUNTIME_ENVELOPE check-depots PROFILE PLAN RELEASE preview
+managed RUNTIME_ENVELOPE prepare-depots PROFILE PLAN RELEASE candidate
+managed RUNTIME_ENVELOPE check-depots PROFILE PLAN RELEASE candidate
 managed RUNTIME_ENVELOPE check-package PROFILE INSTALL
 managed RUNTIME_ENVELOPE apply-update NEXT_PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY
 managed RUNTIME_ENVELOPE launch-package PROFILE INSTALL -- advance 180 --resume SAVE

@@ -142,7 +142,8 @@ game state.
   afterward, including adding a platform signature, invalidates it.
   Configure signing during publication. Supply any additional runtime
   libraries separately. The existing sample packagers keep their behavior.
-* **Store updates.** Point the depot at the complete new installation
+* **Store updates.** [Generate and inspect depot mappings](depot-builds.md)
+  for the complete new installation
   with stable paths. [SteamPipe](https://partner.steamgames.com/doc/sdk/uploading)
   can reuse matching chunks across builds. Avoid wrapping everything in
   a newly compressed archive. Steam handles delivery and installation.

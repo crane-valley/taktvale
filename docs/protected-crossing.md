@@ -91,8 +91,10 @@ are user data. They are neither encrypted nor evidence of fair play.
 1. Verify the complete first release. Override an order for seat 1
    at turn 7. Keep a reference to turn 180 and save another run at 60.
    The recorded inputs must differ from the unedited guide.
-2. Publish a camera change. Require exactly the catalog and group 2
-   in the update. Refuse a truncated group and a staging budget one
+2. Publish a camera change. Generate and recheck the
+   [two-depot scripts](depot-builds.md) for both versions offline.
+   Only the second depot carries group 2. Require exactly the catalog
+   and group 2 in the update. Refuse a truncated group and a staging budget one
    byte too small. Leave an abandoned staging directory untouched.
    Verify that the old game still runs. Retry in a
    fresh stage and compare every file with a full installation.

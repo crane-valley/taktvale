@@ -1,5 +1,7 @@
 #[path = "crossing.rs"]
 mod crossing;
+#[path = "depots.rs"]
+mod depots;
 #[path = "keysets.rs"]
 mod keysets;
 #[cfg(windows)]
@@ -238,6 +240,7 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     list(root, 2, b"before")?;
     let first = call(publish, &[&profile, &plan, &a], signing, true)?;
     assert!(first.get("code_signature").is_none());
+    depots::verify(&profile, &a, reading)?;
     assert_eq!(first["sealed"], json!([1, 2]));
     assert_eq!(first["reused"], json!([]));
     let original = inventory(&old)?;
