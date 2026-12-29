@@ -3,6 +3,9 @@
 //! Build a policy from trusted game settings, never from a downloaded file.
 //! Opening checks the signed directory commitment. Use `verify` before
 //! publication and run the appropriate product decoder before activation.
+mod catalog;
+pub use catalog::{Catalog, Group, MAX_CATALOG_BYTES, MAX_GROUPS};
+
 #[cfg(feature = "build")]
 pub mod publish;
 mod stream;
@@ -36,10 +39,16 @@ pub struct Policy {
 #[derive(Clone, Copy)]
 enum Role {
     Base,
+    Group(u32),
     Mod(Hash),
 }
 
 impl Policy {
+    /// Check identities and publisher separation without accessing signing material.
+    pub fn validate(&self) -> Result<()> {
+        self.signer(Role::Base).map(drop)
+    }
+
     fn signer(&self, role: Role) -> Result<&[u8; 32]> {
         ensure!(
             self.game != 0 && self.target != 0 && self.revision != 0,
@@ -54,7 +63,7 @@ impl Policy {
             "use a distinct mod publisher"
         );
         match role {
-            Role::Base => Ok(&self.publisher),
+            Role::Base | Role::Group(_) => Ok(&self.publisher),
             Role::Mod(_) => self
                 .mod_publisher
                 .as_ref()
@@ -83,6 +92,12 @@ impl<R: Read + Seek> Release<R> {
         self.pack.base.index.pin
     }
 
+    /// Pass this commitment to the mod publisher. A group additionally
+    /// binds the group ID and the original seal, even across revisions.
+    pub fn mod_parent(&self) -> Hash {
+        self.pack.base.reader.mod_parent(self.base_pin())
+    }
+
     /// Retain both pins when recording a replay with a mod.
     pub fn mod_pin(&self) -> Option<Hash> {
         self.pack.overlay.as_ref().map(|layer| layer.index.pin)
@@ -94,7 +109,7 @@ impl<R: Read + Seek> Release<R> {
         let (source, pin) = Source::open(
             reader,
             self.policy,
-            Role::Mod(self.base_pin()),
+            Role::Mod(self.mod_parent()),
             key,
             max_bytes,
         )?;

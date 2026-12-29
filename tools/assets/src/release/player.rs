@@ -12,9 +12,10 @@ use std::{
     process::{Command, Stdio},
 };
 
-const LIMIT: usize = 256 << 20;
+pub(super) const LIMIT: usize = 256 << 20;
+const NATIVE: &str = if cfg!(windows) { "pe64" } else { "elf64" };
 
-fn audit(bytes: &[u8], roots: &[String]) -> Result<Value> {
+fn audit(bytes: &[u8], roots: &[String]) -> Result<&'static str> {
     let file = File::parse(bytes)?;
     ensure!(
         file.architecture() == Architecture::X86_64 && file.entry() != 0,
@@ -64,14 +65,30 @@ fn audit(bytes: &[u8], roots: &[String]) -> Result<Value> {
         );
     }
     paths::audit(bytes, roots)?;
-    Ok(json!({
-        "ok":true, "format":target, "file_bytes":bytes.len(),
-        "blake3_256":blake3::hash(bytes).to_hex().as_str()
-    }))
+    Ok(target)
+}
+
+fn report(format: &str, bytes: usize, digest: blake3::Hash) -> Value {
+    json!({
+        "ok":true, "format":format, "file_bytes":bytes,
+        "blake3_256":digest.to_hex().as_str()
+    })
 }
 
 pub(super) fn check(file: &Path) -> Result<Value> {
-    audit(&read_bounded(&path(file)?, LIMIT)?, &[])
+    let bytes = read_bounded(&path(file)?, LIMIT)?;
+    Ok(report(
+        audit(&bytes, &[])?,
+        bytes.len(),
+        blake3::hash(&bytes),
+    ))
+}
+
+pub(super) fn verify(file: fs::File, expected: blake3::Hash) -> Result<()> {
+    let bytes = crate::read_file_bounded(file, LIMIT)?;
+    ensure!(blake3::hash(&bytes) == expected, "player mismatch");
+    ensure!(audit(&bytes, &[])? == NATIVE, "wrong player platform");
+    Ok(())
 }
 
 type Remaps = BTreeMap<String, &'static str>;
@@ -323,6 +340,15 @@ fn compile(manifest: &Path, bin: &str, output: &Path) -> Result<(PathBuf, Vec<St
 }
 
 pub(super) fn build(manifest: &Path, bin: &str, output: &Path) -> Result<Value> {
+    Ok(stage(manifest, bin, output, None)?.1)
+}
+
+pub(super) fn stage(
+    manifest: &Path,
+    bin: &str,
+    output: &Path,
+    package: Option<&Path>,
+) -> Result<(blake3::Hash, Value)> {
     let manifest = path(manifest)?;
     ensure!(
         manifest.file_name().is_some_and(|n| n == "Cargo.toml"),
@@ -336,11 +362,12 @@ pub(super) fn build(manifest: &Path, bin: &str, output: &Path) -> Result<Value> 
     let output = path(output)?;
     let root = output.parent().context("expected output directory")?;
     store::new_destination(root, &output)?;
-    let (player, roots) = compile(&manifest, bin, root)?;
+    let (player, roots) = compile(&manifest, bin, package.unwrap_or(root))?;
     let bytes = read_bounded(&path(&player)?, LIMIT)?;
-    let result = audit(&bytes, &roots)?;
+    let format = audit(&bytes, &roots)?;
+    ensure!(format == NATIVE, "wrong player platform");
     let pin = blake3::hash(&bytes);
-    store::publish_new(root, &output, |staged| {
+    let result = store::publish_new(root, &output, |staged| {
         staged.write_all(&bytes)?;
         staged.rewind()?;
         let mut verifier = blake3::Hasher::new();
@@ -351,6 +378,7 @@ pub(super) fn build(manifest: &Path, bin: &str, output: &Path) -> Result<Value> 
             use std::os::unix::fs::PermissionsExt;
             staged.set_permissions(fs::Permissions::from_mode(0o755))?;
         }
-        Ok((pin, result))
-    })
+        Ok((pin, report(format, bytes.len(), pin)))
+    })?;
+    Ok((pin, result))
 }

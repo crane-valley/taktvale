@@ -52,9 +52,12 @@ fn report(pack: &Pack<impl std::io::Read + std::io::Seek>, target: u32, index: H
         "full_verified":true})
 }
 
-pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
-    let list: List =
-        parse_object(&read_bounded(&path(list)?, 4 << 20)?).context("Invalid pack list")?;
+pub(crate) fn list_bytes(list: &Path) -> Result<Vec<u8>> {
+    read_bounded(&path(list)?, 4 << 20)
+}
+
+pub(crate) fn inputs(bytes: &[u8]) -> Result<(u32, Vec<Input>)> {
+    let list: List = parse_object(bytes).context("Invalid pack list")?;
     ensure!(list.version == 1, "Unsupported pack list version");
     let mut inputs = Vec::new();
     for Named(row) in list.products {
@@ -71,17 +74,31 @@ pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
             dependencies: row.dependencies,
         });
     }
+    Ok((list.target, inputs))
+}
+
+pub(crate) fn write(
+    store: &Store,
+    writer: &mut File,
+    target: u32,
+    inputs: &[Input],
+) -> Result<Hash> {
+    build::write(writer, target, inputs, |product| {
+        store.object(&Identity::new(
+            product.digest.to_hex().to_string(),
+            product.bytes,
+        )?)
+    })
+}
+
+pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
+    let (target, inputs) = inputs(&list_bytes(list)?)?;
     store::publish_pack(store, output, |writer| {
-        let index = build::write(&mut *writer, list.target, &inputs, |product| {
-            store.object(&Identity::new(
-                product.digest.to_hex().to_string(),
-                product.bytes,
-            )?)
-        })?;
+        let index = write(store, writer, target, &inputs)?;
         let bytes = writer.metadata()?.len();
-        let mut pack = Pack::open(writer, index, list.target)?;
+        let mut pack = Pack::open(writer, index, target)?;
         pack.verify()?;
-        let mut summary = report(&pack, list.target, index);
+        let mut summary = report(&pack, target, index);
         summary["file_bytes"] = json!(bytes);
         Ok((index, summary))
     })

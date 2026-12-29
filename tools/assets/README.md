@@ -11,6 +11,8 @@ batch and `window-pack` to verify a product-relative range.
 For [signed packs, encrypted assets and stripped executables](../../docs/release-protection.md),
 add `--features release` to the asset tool build. Run `taktvale-assets release-help`
 for the JSON command list and the private pipe convention.
+[Package and update a player](../../docs/release-updates.md) with
+`package-release`, `check-package` and `apply-update`.
 
 ## Build and run
 

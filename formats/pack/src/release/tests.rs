@@ -1,5 +1,5 @@
 use super::{
-    Policy, Protection, Release,
+    Catalog, Policy, Protection, Release,
     publish::{Publisher, public_key, random_key},
 };
 use crate::{
@@ -74,6 +74,129 @@ fn cook(data: &[u8], replaceable: bool, kind: u32) -> Result<(Vec<u8>, Hash)> {
     };
     let pin = write(&mut raw, 7, &[input], |_| Ok(data))?;
     Ok((raw, pin))
+}
+
+#[test]
+fn catalog_pins_group_seals_and_reauthorizes_the_same_bytes() -> Result<()> {
+    for mode in [Protection::Signed, Protection::Encrypted] {
+        let f = Fixture::new(mode)?;
+        let data = vec![7; 4 * PAGE];
+        let (raw, pin) = cook(&data, true, 1)?;
+        let publisher = f.publisher(false);
+        let seal = |id| -> Result<_> {
+            let mut out = Cursor::new(Vec::new());
+            let group = publisher.seal_group(id, Cursor::new(&raw), pin, &mut out)?;
+            Ok((group, out.into_inner()))
+        };
+        let (a, first) = seal(10)?;
+        let (b, second) = seal(13)?;
+        let key = f.key.as_deref();
+        let player = hash(b"player");
+        let notices = hash(b"notices");
+        let bytes = publisher.sign_catalog(player, notices, &[b, a])?;
+        assert_eq!(publisher.sign_catalog(player, notices, &[a, b])?, bytes);
+        assert!(publisher.sign_catalog(player, notices, &[a, a]).is_err());
+        assert!(publisher.sign_catalog(player, notices, &[]).is_err());
+        assert!(seal(0).is_err());
+        assert!(f.open(&first).is_err());
+        let old = Catalog::open(&bytes, f.policy)?;
+        assert_eq!(old.player(), player);
+        assert_eq!(old.notices(), notices);
+        assert_eq!(old.groups(), [a, b]);
+        assert!(old.open_group(9, Cursor::new(&first), key).is_err());
+        assert!(old.open_group(10, Cursor::new(&second), key).is_err());
+        if mode == Protection::Encrypted {
+            let (_, alternate) = seal(10)?;
+            assert!(old.open_group(10, Cursor::new(alternate), key).is_err());
+        }
+        for i in [0, 8, 12, 24, 32, 64, 96, 128, 132, 140, bytes.len() - 1] {
+            let mut changed = bytes.clone();
+            changed[i] ^= 1;
+            assert!(Catalog::open(&changed, f.policy).is_err());
+        }
+        for len in [0, 64, 193, bytes.len() - 1, super::MAX_CATALOG_BYTES + 1] {
+            assert!(Catalog::open(&vec![0; len], f.policy).is_err());
+        }
+        let mut next = f.publisher(false);
+        next.policy.revision += 1;
+        let signed = next.sign_catalog(player, notices, &[a])?;
+        assert!(Catalog::open(&signed, f.policy).is_err());
+        assert!(Catalog::open(&bytes, next.policy).is_err());
+        let new = Catalog::open(&signed, next.policy)?;
+        assert!(new.open_group(13, Cursor::new(&second), key).is_err());
+        let mut base = new.open_group(10, Cursor::new(first), key)?;
+        assert_eq!(base.base_pin(), pin);
+        assert_eq!(base.window(19, 1, 2, PAGE)?.bytes(), &[7, 7]);
+        base.verify()?;
+        let (layer, layer_pin) = cook(b"overlay", false, 1)?;
+        let overlay = |policy, parent| -> Result<_> {
+            let mut out = Cursor::new(Vec::new());
+            let mut author = f.publisher(true);
+            author.policy = policy;
+            author.seal_mod(Cursor::new(&layer), layer_pin, parent, &mut out)?;
+            Ok(out)
+        };
+        let other = old.open_group(13, Cursor::new(&second), key)?;
+        for wrong in [
+            overlay(f.policy, base.mod_parent())?,
+            overlay(next.policy, pin)?,
+            overlay(next.policy, other.mod_parent())?,
+        ] {
+            assert!(base.mount_mod(wrong, key, u64::MAX).is_err());
+        }
+        base.mount_mod(overlay(next.policy, base.mod_parent())?, key, u64::MAX)?;
+        assert_eq!(base.mod_pin(), Some(layer_pin));
+        next.policy.revision = 1;
+        assert!(next.sign_catalog(player, notices, &[a]).is_err());
+        next.policy = Policy {
+            mod_publisher: None,
+            ..f.policy
+        };
+        assert!(next.sign_catalog(player, notices, &[a]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn reuse_compares_the_complete_dependency_graph_in_canonical_order() -> Result<()> {
+    let f = Fixture::new(Protection::Encrypted)?;
+    let input = |id, dependencies| Input {
+        product: Product {
+            id,
+            kind: 9,
+            version: 3,
+            bytes: 1,
+            digest: hash(b"x"),
+            replaceable: false,
+        },
+        dependencies,
+    };
+    let mut inputs = [
+        input(1, vec![]),
+        input(2, vec![]),
+        input(3, vec![1]),
+        input(4, vec![3, 2]),
+    ];
+    let mut raw = Vec::new();
+    let pin = write(&mut raw, f.policy.target, &inputs, |_| Ok(&b"x"[..]))?;
+    let sealed = f.seal(&raw, pin)?;
+    let release = f.open(&sealed)?;
+    inputs[3].dependencies.reverse();
+    inputs.swap(0, 1);
+    assert!(release.matches_inputs(&inputs)?);
+    inputs[2].dependencies[0] = 2;
+    assert!(!release.matches_inputs(&inputs)?);
+    inputs[2].dependencies[0] = 1;
+    inputs[1].product.replaceable = true;
+    assert!(!release.matches_inputs(&inputs)?);
+    inputs[1].product.replaceable = false;
+    inputs[1].product.version += 1;
+    assert!(!release.matches_inputs(&inputs)?);
+    inputs[3].dependencies = vec![1, 1];
+    assert!(release.matches_inputs(&inputs).is_err());
+    inputs[3].dependencies = vec![4];
+    assert!(release.matches_inputs(&inputs).is_err());
+    Ok(())
 }
 
 #[test]

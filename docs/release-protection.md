@@ -6,6 +6,8 @@ Choose the reader in trusted game code. Keep editable projects, source
 associations and debug builds separate from the files sent to players.
 These options apply to [cooked packs](../formats/pack/README.md). Existing
 games and their loose files keep their current behavior.
+To ship a complete player and reuse protected groups, follow
+[Package and update a player](release-updates.md).
 
 | Game's choice | Trusted input | What a player can read |
 | --- | --- | --- |
@@ -39,7 +41,7 @@ description of the same settings. This example uses placeholders.
 ```
 
 * Assign a stable nonzero 64-bit game ID and a nonzero 32-bit cook target.
-  Choose `signed` or `encrypted`. Use one base per nonzero 64-bit
+  Choose `signed` or `encrypted`. Use one standalone base or one release catalog per nonzero 64-bit
   revision within that game and target. Allocate a new revision for
   changed data or permissions. The player checks equality. Control which
   builds may run and any rollback through the delivery channel.
@@ -200,8 +202,9 @@ not recognize every path, string, asset or secret. Review actual release
 contents, launch the staged build, apply the platform's executable
 signing process separately and record the final bytes. Preserve private
 diagnostics outside the distribution if required. This command does
-not sign the program, inspect all DLLs or change existing packaging
-scripts.
+not sign the program or inspect all DLLs. The protected package command
+binds the inspected executable digest to a signed catalog. Operating
+system code signing is a separate concern.
 
 ## TVSEAL01 format
 
@@ -212,13 +215,13 @@ for the page number in the nonce. The publisher signs exactly the
 | Offset | Size | Field |
 | ---: | ---: | --- |
 | 0 | 8 | `TVSEAL01` |
-| 8 | 4 | Mode 1 signed or 2 encrypted, role 0 base or 1 mod, mod authorization 0 or 1, reserved zero |
+| 8 | 4 | Mode 1 signed or 2 encrypted, role 0 standalone base, 1 mod or 2 catalog group, mod authorization 0 or 1, reserved zero |
 | 12 | 4 | Cook target |
 | 16 | 8 | Game ID |
 | 24 | 8 | Revision |
 | 32 | 8 | Inner pack length |
 | 40 | 32 | BLAKE3 directory pin for the inner pack |
-| 72 | 32 | Base directory pin for mods, zero for a base |
+| 72 | 32 | Zero for a standalone base. A group stores its nonzero u32 ID then 28 zero bytes. A mod stores the [parent commitment](release-updates.md#approve-a-mod). |
 | 104 | 32 | Fresh random salt for encryption, zero for signed plaintext |
 | 136 | 32 | Approved mod public key or zero |
 | 168 | 64 | Signature by the pinned publisher for this role |

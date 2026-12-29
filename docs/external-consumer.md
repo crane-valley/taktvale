@@ -4,7 +4,9 @@ Start with the [client](../tests/consumer/src/main.rs), its [Windows adapter](..
 
 The client packs its own two synthetic GLBs and a small scene record with
 [TVPACK01](../formats/pack/README.md). It generates temporary keys, signs
-and encrypts the pack, then drops the signing seed. A background
+and encrypts the standalone pack, then seals a group and authorizes it
+for a [new catalog revision](release-updates.md). It drops the signing
+seed before reading the group. A background
 [protected reader](release-protection.md) resolves both models from the
 scene ID. Every product and byte must match a plain reference load before
 animation and rendering checks. A shipping client can enable

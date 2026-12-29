@@ -9,7 +9,8 @@ adjacent reads and returns verified bytes in dependency order. Existing
 loose files, editable kits and product codecs retain their own contracts.
 
 For [publisher verification, optional encryption and a separate mod authority](../../docs/release-protection.md),
-enable `protection` and use `release::Release`. Choose this at the game
+enable `protection` and use `release::Release`. For [incremental releases](../../docs/release-updates.md),
+open each group through `release::Catalog`. Choose this at the game
 boundary and keep the same cooked inputs. The plain reader below stays
 available to games that manage their own trust policy.
 

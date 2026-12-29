@@ -101,7 +101,7 @@ pub fn pair() -> Result<[(Figure, Model); 2]> {
     })?;
     drop(data);
     use std::io::Cursor;
-    use taktvale_pack::release::{Policy, Protection, Release, publish};
+    use taktvale_pack::release::{Catalog, Policy, Protection, Release, publish};
     let seed = publish::random_key()?;
     let key = publish::random_key()?;
     let policy = Policy {
@@ -113,15 +113,24 @@ pub fn pair() -> Result<[(Figure, Model); 2]> {
         mod_publisher: None,
     };
     let mut sealed = Cursor::new(Vec::new());
-    publish::Publisher {
+    let mut publisher = publish::Publisher {
         policy,
         seed: &seed,
         content_key: Some(&key),
-    }
-    .seal(Cursor::new(&bytes), pin, &mut sealed)?;
+    };
+    let mut standalone = Cursor::new(Vec::new());
+    publisher.seal(Cursor::new(&bytes), pin, &mut standalone)?;
+    Release::open(standalone, policy, Some(&key))?.verify()?;
+    let group = publisher.seal_group(5, Cursor::new(&bytes), pin, &mut sealed)?;
+    publisher.policy.revision += 1;
+    let signed = publisher.sign_catalog(hash(b"player"), hash(b"notices"), &[group])?;
+    let catalog = Catalog::open(&signed, publisher.policy)?;
+    ensure!(catalog.groups() == [group] && group.sealed_revision() == 1);
     drop(seed);
     let mut reference = Pack::open(Cursor::new(bytes), pin, 1)?;
-    let mut reader = Release::open(sealed, policy, Some(&key))?.worker(16 << 20)?;
+    let mut reader = catalog
+        .open_group(5, sealed, Some(&key))?
+        .worker(16 << 20)?;
     drop(key);
     reader.request(&[3])?;
     let expected = reference.load(&[3], 16 << 20)?;

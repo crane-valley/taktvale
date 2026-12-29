@@ -12,7 +12,13 @@ pub struct Input {
     pub dependencies: Vec<u32>,
 }
 
-fn order(inputs: &[Input]) -> Result<Vec<usize>> {
+/// Check product sizes and the complete dependency graph before building a player.
+/// The writer validates again when materializing the pack.
+pub fn validate(inputs: &[Input]) -> Result<()> {
+    order(inputs).map(drop)
+}
+
+pub(crate) fn order(inputs: &[Input]) -> Result<Vec<usize>> {
     ensure!(
         (1..=MAX_PRODUCTS).contains(&inputs.len()),
         "invalid product count"
