@@ -72,7 +72,11 @@ The report includes counts of remaining source markers in the built
 player. Each build uses a separate temporary [private function map](player-symbols.md).
 The test verifies the first two receipts against the installed images,
 then exercises the same save and rollback flow. The report includes the
-number of code symbols in the second map. No symbol names are reported.
+number of code symbols in the second map. The [panic check](player-symbols.md#check-a-panic-trace)
+uses that map on the reconstructed installation before resuming play.
+Expect `panic_lookup.matched_frames` to be 2. No symbol names or runtime
+addresses are reported. The check requires access to the child process's
+`/proc` entry on Linux or the system PowerShell on Windows.
 
 | Group | Content | Limit |
 | --- | --- | --- |
