@@ -183,11 +183,51 @@ fn feature_args(features: &[String]) -> Result<Vec<&str>> {
     Ok(args)
 }
 
+fn reader_features(record: &Value, graph: &Value, target: &str) -> Option<bool> {
+    if record["reason"] != "compiler-artifact" || record["target"]["name"] != "taktvale_pack" {
+        return None;
+    }
+    // With --target, build dependencies are host artifacts. A host-only
+    // compressor cannot read a release on the player's behalf.
+    let directory = Path::new(target).join("release");
+    if !record["filenames"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .any(|file| {
+            let path = Path::new(file);
+            path.extension().is_some_and(|ext| ext == "rlib")
+                && ["build_directory", "target_directory"]
+                    .iter()
+                    .filter_map(|key| graph[*key].as_str())
+                    .any(|root| {
+                        path.strip_prefix(root)
+                            .is_ok_and(|relative| relative.starts_with(&directory))
+                    })
+        })
+        || !graph["packages"]
+            .as_array()?
+            .iter()
+            .any(|p| p["id"] == record["package_id"] && p["name"] == "taktvale-pack")
+    {
+        return None;
+    }
+    let Some(features) = record["features"].as_array() else {
+        return Some(false);
+    };
+    Some(
+        ["compression", "protection"]
+            .iter()
+            .all(|feature| features.iter().any(|f| f == *feature)),
+    )
+}
+
 fn compile(
     manifest: &Path,
     bin: &str,
     features: &[String],
     output: &Path,
+    paged: bool,
 ) -> Result<(PathBuf, Vec<String>)> {
     let features = feature_args(features)?;
     let dir = manifest.parent().context("missing package directory")?;
@@ -343,12 +383,20 @@ fn compile(
         .output()?;
     ensure!(output.status.success(), "release compilation failed");
     let mut exe = None;
+    let mut reader = false;
     for line in output
         .stdout
         .split(|b| *b == b'\n')
         .filter(|s| !s.is_empty())
     {
         let record: Value = serde_json::from_slice(line)?;
+        if paged && let Some(compatible) = reader_features(&record, &graph, target) {
+            ensure!(
+                compatible,
+                "player pack reader lacks compression or protection"
+            );
+            reader = true;
+        }
         if record["reason"] == "compiler-artifact"
             && record["target"]["name"] == bin
             && record["target"]["kind"] == json!(["bin"])
@@ -366,14 +414,42 @@ fn compile(
             ));
         }
     }
+    ensure!(!paged || reader, "missing paged player reader");
     Ok((
         exe.context("missing player artifact")?,
         roots.into_keys().collect(),
     ))
 }
 
+#[cfg(test)]
+#[test]
+fn reader_uses_target_artifacts_and_their_actual_features() {
+    let graph = json!({
+        "packages":[{"name":"taktvale-pack","id":"reader"}],
+        "target_directory":"game/platform/target","build_directory":"other/cache"
+    });
+    let mut record = json!({
+        "reason":"compiler-artifact","package_id":"reader",
+        "target":{"name":"taktvale_pack"},
+        "features":["protection","compression"],
+        "filenames":["game/platform/target/release/deps/host.rlib"]
+    });
+    let check = |value: &Value| reader_features(value, &graph, "platform");
+    assert_eq!(check(&record), None);
+    record["filenames"] = json!(["other/cache/platform/release/build/pack/hash/out/file.rlib"]);
+    assert_eq!(check(&record), Some(true));
+    record["filenames"] = json!(["game/platform/target/platform/release/deps/file.rlib"]);
+    assert_eq!(check(&record), Some(true));
+    record["features"] = json!(["protection"]);
+    assert_eq!(check(&record), Some(false));
+    record["features"] = Value::Null;
+    assert_eq!(check(&record), Some(false));
+    record["package_id"] = json!("unrelated");
+    assert_eq!(check(&record), None);
+}
+
 pub(super) fn build(manifest: &Path, bin: &str, output: &Path) -> Result<Value> {
-    Ok(stage(manifest, bin, &[], output, None)?.1)
+    Ok(stage(manifest, bin, &[], output, None, false)?.1)
 }
 
 pub(super) fn stage(
@@ -382,6 +458,7 @@ pub(super) fn stage(
     features: &[String],
     output: &Path,
     package: Option<&Path>,
+    paged: bool,
 ) -> Result<(blake3::Hash, Value)> {
     let manifest = path(manifest)?;
     ensure!(
@@ -396,7 +473,7 @@ pub(super) fn stage(
     let output = path(output)?;
     let root = output.parent().context("expected output directory")?;
     store::new_destination(root, &output)?;
-    let (player, roots) = compile(&manifest, bin, features, package.unwrap_or(root))?;
+    let (player, roots) = compile(&manifest, bin, features, package.unwrap_or(root), paged)?;
     let bytes = read_bounded(&path(&player)?, LIMIT)?;
     let format = audit(&bytes, &roots)?;
     ensure!(format == NATIVE, "wrong player platform");

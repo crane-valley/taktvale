@@ -19,7 +19,7 @@ cooked-materials = ["dep:taktvale-procedural"]
 taktvale-procedural = { path = "../../materials/procedural", optional = true }
 
 [dependencies]
-taktvale-pack = { path = "../../formats/pack", features = ["protection"], optional = true }
+taktvale-pack = { path = "../../formats/pack", features = ["protection", "compression"], optional = true }
 zeroize = { version = "=1.9.2", optional = true }
 taktvale-action = { path = "../../action" }
 anyhow = "1"

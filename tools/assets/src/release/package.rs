@@ -36,8 +36,18 @@ struct Plan {
     features: Vec<String>,
     #[serde(default, deserialize_with = "signing::requested")]
     code_signing: Option<PathBuf>,
+    #[serde(default, deserialize_with = "crate::string_enum")]
+    compression: Compression,
     notices: PathBuf,
     groups: Sections,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Compression {
+    #[default]
+    None,
+    Paged,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +139,7 @@ fn stage(output: &Path, build: impl FnOnce(&Path, &Path) -> Result<Value>) -> Re
 
 struct Cook<'a> {
     store: &'a Store,
+    compression: Compression,
     publisher: Publisher<'a>,
     old: Option<&'a Install>,
     scratch: &'a Path,
@@ -136,7 +147,7 @@ struct Cook<'a> {
 }
 
 impl Cook<'_> {
-    fn group(&self, id: u32, list: &Path, digest: Hash) -> Result<Group> {
+    fn group(&self, id: u32, list: &Path, digest: Hash) -> Result<(Group, bool)> {
         let bytes = pack::list_bytes(list)?;
         ensure!(hash(&bytes) == digest, "pack list changed during build");
         let (target, inputs) = pack::inputs(&bytes)?;
@@ -148,18 +159,34 @@ impl Cook<'_> {
             let previous = old
                 .catalog
                 .open_group(id, &mut file, self.publisher.content_key)?;
-            if previous.matches_inputs(&inputs)? {
+            let paged = previous.is_paged();
+            if (!paged || self.compression == Compression::Paged)
+                && previous.matches_inputs(&inputs)?
+            {
                 drop(previous);
                 install::copy(file, &self.dest.join(group.file_name()), length, false)?;
-                return Ok(group);
+                return Ok((group, paged));
             }
         }
         let mut scratch = store::scratch(self.scratch)?;
-        let pin = pack::write(self.store, &mut scratch, target, &inputs)?;
+        let mut paged = None;
+        if self.compression == Compression::Paged {
+            paged = taktvale_pack::build::try_write_paged(&mut scratch, target, &inputs, |p| {
+                pack::object(self.store, p)
+            })?;
+            if paged.is_none() {
+                drop(scratch);
+                scratch = store::scratch(self.scratch)?;
+            }
+        }
+        let pin = match paged {
+            Some(pin) => pin,
+            None => pack::write(self.store, &mut scratch, target, &inputs)?,
+        };
         let mut file = File::create_new(self.dest.join(Group::name_for(id)))?;
         let group = self.publisher.seal_group(id, scratch, pin, &mut file)?;
         install::finish_file(file, false)?;
-        Ok(group)
+        Ok((group, paged.is_some()))
     }
 }
 
@@ -237,6 +264,7 @@ fn build(
             &plan.features,
             &player,
             Some(root),
+            plan.compression == Compression::Paged,
         )?;
         let (player_digest, signature) = signing::finish(
             signing.as_ref(),
@@ -263,6 +291,7 @@ fn build(
         }
         let cook = Cook {
             store: &store,
+            compression: plan.compression,
             publisher,
             old: old.as_ref(),
             scratch: root,
@@ -271,10 +300,14 @@ fn build(
         let mut groups = Vec::new();
         let mut sealed = Vec::new();
         let mut reused = Vec::new();
+        let mut paged = Vec::new();
         for (id, (list, digest)) in lists {
-            let group = cook
+            let (group, compressed) = cook
                 .group(id, &list, digest)
                 .with_context(|| format!("group {id}"))?;
+            if compressed {
+                paged.push(id);
+            }
             if group.sealed_revision() == policy.revision {
                 sealed.push(id);
             } else {
@@ -291,6 +324,7 @@ fn build(
         let scanned = audit::inspect(&current, &keys)?;
         let mut report = json!({
             "ok":true,"revision":policy.revision,"install_bytes":total,
+            "paged":paged,
             "sealed":sealed,"reused":reused,"full_verified":true,"audited_product_bytes":scanned
         });
         if let Some(signature) = signature {

@@ -279,6 +279,12 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
         ),
         ("checks:tools/assets", "tools/forest-shaders/Cargo.lock"),
         ("checks:tools/assets", "action/Cargo.lock"),
+        ("checks:tools/assets", "viewer/mesh-codec/Cargo.lock"),
+        (
+            "checks:formats/pack",
+            "action/examples/timber-crossing.json",
+        ),
+        ("checks:formats/pack", "viewer/timber-crossing/scene.json"),
         ("checks:action", "action/package/servercore.txt"),
         ("checks:viewer", "docs/forest-pack.md"),
         (

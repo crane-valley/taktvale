@@ -44,6 +44,11 @@ The [protected pack](docs/release-protection.md), [release key tool](docs/releas
 
 The [Fir Creek codec](docs/mesh-compression.md) uses zstd-safe 8.4.0 and zstd-sys 2.2.0 with bundled [Zstandard 1.6.0](https://github.com/facebook/zstd/tree/v1.6.0). The kit builder checks the wrapper licenses and both bundled BSD texts before distribution.
 
+The [paged pack reader and writer](docs/pack-compression.md) use those
+same pinned versions. Include the wrapper license files and both bundled
+BSD license texts with distributed binaries. The offline format comparison
+uses miniz_oxide 0.9.1 and adler2 2.0.1 under the MIT option.
+
 The opt-in Windows DX12 comparison adds gpu-allocator 0.27.0, presser 0.3.1 and range-alloc 0.1.5 to the viewer lockfile. Each offers MIT or Apache-2.0. The test uses the operator's installed Windows SDK. The standard play kits omit this feature and the SDK binaries.
 
 The [Windows platform checks](docs/direct-queue.md) use the existing windows 0.58 bindings. The optional shader build, the native forest and stage pipeline caches and the Fir Creek site cook and loader use blake3 1.8.9 and constant_time_eq 0.6.2 under the Apache-2.0 option. DXC and its companion libraries come from the operator's installed SDK. The application embeds the compiled shaders.

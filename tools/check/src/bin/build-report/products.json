@@ -277,8 +277,12 @@
     ]
   },
   {
+    "id": "checks:formats/pack",
+    "inputs": ["action/examples/timber-crossing.json", "viewer/timber-crossing/scene.json"]
+  },
+  {
     "id": "checks:tools/assets",
-    "inputs": ["tools/forest-shaders/Cargo.lock", "action/Cargo.lock"]
+    "inputs": ["tools/forest-shaders/Cargo.lock", "action/Cargo.lock", "viewer/mesh-codec/Cargo.lock"]
   },
   {
     "id": "checks:viewer",

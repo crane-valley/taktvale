@@ -137,12 +137,19 @@ const SUITES: &[(&str, &[&str])] = &[
     ),
     ("action/observer", &["action/src/", "action/examples/"]),
     ("formats/encounter-index", &["formats/encounter/"]),
-    ("formats/pack", &[]),
+    (
+        "formats/pack",
+        &[
+            "action/examples/timber-crossing.json",
+            "viewer/timber-crossing/scene.json",
+        ],
+    ),
     (
         "tools/assets",
         &[
             "formats/pack/",
             "tools/forest-shaders/Cargo.lock",
+            "viewer/mesh-codec/Cargo.lock",
             "action/Cargo.lock",
         ],
     ),
@@ -423,6 +430,9 @@ mod tests {
         );
         assert_eq!(suites("tools/assets/src/pack.rs\0"), ["tools/assets"]);
         assert!(suites("action/Cargo.lock\0").contains(&"tools/assets"));
+        assert!(suites("viewer/mesh-codec/Cargo.lock\0").contains(&"tools/assets"));
+        assert!(suites("viewer/timber-crossing/scene.json\0").contains(&"formats/pack"));
+        assert!(suites("action/examples/timber-crossing.json\0").contains(&"formats/pack"));
         for path in [
             "viewer/src/expedition/camp/dialogue.tsv\0",
             "viewer/bellback/src/hud/dialogue.tsv\0",

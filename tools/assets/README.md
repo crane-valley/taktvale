@@ -187,6 +187,8 @@ $slot.recipe.format_version = 2
 Run the [offline compression experiments](PAGE-TRIAL.md) to compare
 independently decodable blocks and prepare filtered mesh bytes. These
 examples leave the pack and the version 1 raw range contract unchanged.
+For release groups, see [independent page compression](../../docs/pack-compression.md)
+for the opt-in plan field, compatible reader and reproducible comparison.
 
 ## Description and storage contract
 

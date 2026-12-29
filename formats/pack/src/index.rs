@@ -11,6 +11,8 @@ use std::{
 pub(super) struct Layer<R> {
     pub reader: R,
     pub index: Index,
+    #[cfg(feature = "compression")]
+    decoder: Option<super::codec::Decoder>,
 }
 
 fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
@@ -32,7 +34,12 @@ impl<R: Read + Seek> Layer<R> {
         let mut footer = [0; FOOTER];
         reader.read_exact(&mut footer)?;
         let f = &mut footer.as_slice();
-        ensure!(take(f)? == *MAGIC, "unsupported pack");
+        let (paged, record) = match &take::<8>(f)? {
+            MAGIC => (false, 32),
+            #[cfg(feature = "compression")]
+            super::codec::MAGIC => (true, super::codec::RECORD),
+            _ => anyhow::bail!("unsupported pack"),
+        };
         ensure!(target != 0 && word(f)? == target, "wrong pack target");
         let count = word(f)? as usize;
         let edges = word(f)? as usize;
@@ -47,7 +54,7 @@ impl<R: Read + Seek> Layer<R> {
             data <= MAX_DATA && pages <= (MAX_DATA / PAGE as u64) as usize + count,
             "invalid pack size"
         );
-        let size = ROW * count + 4 * edges + 32 * pages;
+        let size = ROW * count + 4 * edges + record * pages;
         ensure!(
             data + size as u64 + FOOTER as u64 == end,
             "pack length mismatch"
@@ -67,6 +74,9 @@ impl<R: Read + Seek> Layer<R> {
         let mut entries = Vec::with_capacity(count);
         let mut slots = BTreeMap::new();
         let mut position = 0;
+        let mut raw_index = ROW * count + 4 * edges + FOOTER;
+        #[cfg(feature = "compression")]
+        let mut stored = 0;
         for i in 0..count {
             let id = word(&mut rows)?;
             let kind = word(&mut rows)?;
@@ -88,11 +98,16 @@ impl<R: Read + Seek> Layer<R> {
             product.check(n)?;
             ensure!(slots.insert(id, i).is_none(), "duplicate product ID");
             ensure!(
-                offset == position && bytes <= data - position,
+                offset == position && bytes <= MAX_DATA - position,
                 "invalid product extent"
             );
             position = aligned(offset + bytes);
-            ensure!(position <= data, "missing product padding");
+            ensure!(paged || position <= data, "invalid raw extent");
+            raw_index += hashes(bytes) * 32;
+            ensure!(
+                position + raw_index as u64 <= limit,
+                "expanded pack exceeds size limit"
+            );
             let mut dependencies = Vec::with_capacity(n);
             for _ in 0..n {
                 let dep = word(&mut links)? as usize;
@@ -102,29 +117,82 @@ impl<R: Read + Seek> Layer<R> {
                 );
                 dependencies.push(dep);
             }
-            let mut pages = Vec::with_capacity(hashes(bytes));
-            for _ in 0..hashes(bytes) {
+            let n = if paged {
+                bytes.div_ceil(PAGE as u64) as usize
+            } else {
+                hashes(bytes)
+            };
+            ensure!(n <= blocks.len() / record, "short page table");
+            let mut pages = Vec::with_capacity(n);
+            #[cfg(feature = "compression")]
+            let mut frames = Vec::with_capacity(if paged { n } else { 0 });
+            for _page in 0..n {
+                #[cfg(feature = "compression")]
+                if paged {
+                    let len = word(&mut blocks)? as usize;
+                    let remaining = bytes - _page as u64 * PAGE as u64;
+                    ensure!(
+                        (1..=PAGE).contains(&len) && len as u64 <= remaining,
+                        "invalid stored page length"
+                    );
+                    let encoded = Hash::from_bytes(take(&mut blocks)?);
+                    let decoded = Hash::from_bytes(take(&mut blocks)?);
+                    ensure!(
+                        len as u64 != remaining.min(PAGE as u64) || encoded == decoded,
+                        "inconsistent raw page digest"
+                    );
+                    frames.push(super::codec::Frame {
+                        offset: stored,
+                        len,
+                        stored: encoded,
+                    });
+                    stored += len as u64;
+                    ensure!(stored <= data, "invalid stored extent");
+                    pages.push(decoded);
+                    continue;
+                }
                 pages.push(Hash::from_bytes(take(&mut blocks)?));
+            }
+            if paged && pages.len() == 1 {
+                ensure!(
+                    pages[0] == product.digest,
+                    "inconsistent single-page digest"
+                );
             }
             entries.push(Entry {
                 product,
                 offset,
                 dependencies,
                 pages,
+                #[cfg(feature = "compression")]
+                frames,
             });
         }
         ensure!(
-            position == data && links.is_empty() && blocks.is_empty(),
+            (paged || position == data) && links.is_empty() && blocks.is_empty(),
             "unused pack data"
         );
+        #[cfg(feature = "compression")]
+        let decoder = if paged {
+            ensure!(
+                stored == data && end < position + raw_index as u64,
+                "invalid paged pack footprint"
+            );
+            Some(super::codec::Decoder::new()?)
+        } else {
+            None
+        };
         Ok(Self {
             reader,
+            #[cfg(feature = "compression")]
+            decoder,
             index: Index {
                 pin: expected,
                 target,
                 entries,
                 slots,
                 index_bytes: size + FOOTER,
+                paged,
             },
         })
     }
@@ -137,6 +205,30 @@ impl<R: Read + Seek> Layer<R> {
             .with_context(|| format!("unknown product {id}"))
     }
 
+    pub fn read(&mut self, slot: usize, start: u64, out: &mut [u8]) -> Result<usize> {
+        let entry = &self.index.entries[slot];
+        #[cfg(feature = "compression")]
+        if let Some(decoder) = &mut self.decoder {
+            let first = (start / PAGE as u64) as usize;
+            ensure!(
+                !out.is_empty() && first + out.len().div_ceil(PAGE) <= entry.frames.len(),
+                "invalid frame range"
+            );
+            self.reader
+                .seek(SeekFrom::Start(entry.frames[first].offset))?;
+            let mut stored = 0;
+            for (i, page) in out.chunks_mut(PAGE).enumerate() {
+                decoder.read(&mut self.reader, &entry.frames[first + i], page)?;
+                entry.check_page(first + i, page)?;
+                stored += entry.frames[first + i].len;
+            }
+            return Ok(stored);
+        }
+        self.reader.seek(SeekFrom::Start(entry.offset + start))?;
+        self.reader.read_exact(out)?;
+        Ok(out.len())
+    }
+
     pub fn verify(&mut self) -> Result<()> {
         self.reader.rewind()?;
         let mut buffer = vec![0; PAGE];
@@ -146,6 +238,13 @@ impl<R: Read + Seek> Layer<R> {
             let mut page = 0;
             while remaining != 0 {
                 let bytes = &mut buffer[..remaining.min(PAGE as u64) as usize];
+                #[cfg(feature = "compression")]
+                if let Some(decoder) = &mut self.decoder {
+                    decoder.read(&mut self.reader, &entry.frames[page], bytes)?;
+                } else {
+                    self.reader.read_exact(bytes)?;
+                }
+                #[cfg(not(feature = "compression"))]
                 self.reader.read_exact(bytes)?;
                 if !entry.pages.is_empty() {
                     entry.check_page(page, bytes)?;
@@ -158,9 +257,12 @@ impl<R: Read + Seek> Layer<R> {
                 hasher.finalize() == entry.product.digest,
                 "product digest mismatch"
             );
-            let pad = &mut buffer[..(aligned(entry.product.bytes) - entry.product.bytes) as usize];
-            self.reader.read_exact(pad)?;
-            ensure!(pad.iter().all(|&n| n == 0), "nonzero product padding");
+            if !self.index.paged {
+                let pad =
+                    &mut buffer[..(aligned(entry.product.bytes) - entry.product.bytes) as usize];
+                self.reader.read_exact(pad)?;
+                ensure!(pad.iter().all(|&n| n == 0), "nonzero product padding");
+            }
         }
         let mut index = blake3::Hasher::new();
         let mut rest = self.index.index_bytes;

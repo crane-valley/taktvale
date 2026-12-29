@@ -58,6 +58,13 @@ group contains one non-replaceable product with ID 1, version 1 and
 kind equal to its group ID. Each sealed file must fit in 1 MiB,
 including the index and authentication data.
 
+The plan requests [paged compression](pack-compression.md). The rehearsal
+checks both JSON groups actually use this representation. It checks reuse
+of the unchanged seals after a camera edit and compares a clean run
+with the updated game. The rehearsal uses the repository's
+`THIRD_PARTY_NOTICES.md` as a local test input.
+Assemble and approve complete license texts before distributing a player.
+
 | Group | Content | Limit |
 | --- | --- | --- |
 | 1 | Four-seat mission | 128 KiB |

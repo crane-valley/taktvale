@@ -308,7 +308,7 @@ fn rehearsal(output: Output) -> Result<()> {
     write(
         &plan,
         &json!({"version":1,"game":GAME,"store":store,"manifest":game.join("Cargo.toml"),
-        "bin":"taktvale-crossing-protected","features":["protected-player"],
+        "bin":"taktvale-crossing-protected","features":["protected-player"],"compression":"paged",
         "notices":repo.join("THIRD_PARTY_NOTICES.md"),"groups":groups}),
     )?;
     let seed = publish::random_key()?;
@@ -343,6 +343,8 @@ fn rehearsal(output: Output) -> Result<()> {
 
     let initial = call("package-release", &[&first, &plan, &a], signing, true)?;
     assert_eq!(initial["sealed"], json!([1, 2, 3]));
+    let paged = initial["paged"].as_array().unwrap();
+    assert!(paged.contains(&json!(1)) && paged.contains(&json!(2)));
     let layout = root.join("depots.json");
     write(
         &layout,
@@ -467,6 +469,7 @@ fn rehearsal(output: Output) -> Result<()> {
         true,
     )?;
     assert_eq!(updated["reused"], json!([1, 3]));
+    assert_eq!(updated["paged"], initial["paged"]);
     assert_eq!(updated["sealed"], json!([2]));
     let revised = prepare(&second, &b)?;
     let record = root.join("record.json");

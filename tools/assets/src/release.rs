@@ -202,11 +202,13 @@ fn inspect(
             out["offset"] = json!(offset);
             out["length"] = json!(len);
             out["read_bytes"] = json!(span.read_bytes());
+            out["stored_bytes"] = json!(span.stored_bytes());
             out["blake3_256"] = json!(blake3::hash(span.bytes()).to_hex().as_str());
         }
         Request::Batch(limit, ids) => {
             let batch = release.load(&ids, limit)?;
             out["batch_bytes"] = json!(batch.plan().bytes());
+            out["stored_bytes"] = json!(batch.plan().stored_bytes());
             out["batch_reads"] = json!(batch.plan().reads());
             out["products"] = json!(batch.iter().map(|(p, _)|json!({
             "id":p.id, "kind":p.kind, "version":p.version, "bytes":p.bytes, "blake3_256":p.digest.to_hex().as_str()
@@ -265,6 +267,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "version":1, "game":"u64", "store":"object store", "manifest":"Cargo.toml",
                 "bin":"Cargo binary name", "notices":"approved UTF-8 file",
                 "features":"optional list of additional Cargo features for this player",
+                "compression":"optional none (default) or paged for independent frames",
                 "code_signing":"optional absolute path to a trusted PE signing configuration",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
             },

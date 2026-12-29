@@ -2,7 +2,7 @@ use crate::{
     figures::{self, Figure},
     glb,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use taktvale_view::{
     gltf::{Model, Pose, Transform},
@@ -95,10 +95,16 @@ pub fn pair() -> Result<[(Figure, Model); 2]> {
             dependencies: if i < 2 { Vec::new() } else { vec![2, 1] },
         })
         .collect::<Vec<_>>();
-    let mut bytes = Vec::new();
-    let pin = build::write(&mut bytes, 1, &inputs, |p| {
+    let mut raw = Vec::new();
+    let reference_pin = build::write(&mut raw, 1, &inputs, |p| {
         Ok(data[p.id as usize - 1].as_slice())
     })?;
+    let mut bytes = Vec::new();
+    let pin = build::try_write_paged(&mut bytes, 1, &inputs, |p| {
+        Ok(data[p.id as usize - 1].as_slice())
+    })?
+    .context("expected compressible model data")?;
+    ensure!(bytes.len() < raw.len());
     drop(data);
     use std::io::Cursor;
     use taktvale_pack::release::{Catalog, Policy, Protection, Release, publish};
@@ -127,10 +133,10 @@ pub fn pair() -> Result<[(Figure, Model); 2]> {
     let catalog = Catalog::open(&signed, publisher.policy)?;
     ensure!(catalog.groups() == [group] && group.sealed_revision() == 1);
     drop(seed);
-    let mut reference = Pack::open(Cursor::new(bytes), pin, 1)?;
-    let mut reader = catalog
-        .open_group(5, sealed, Some(&key))?
-        .worker(16 << 20)?;
+    let mut reference = Pack::open(Cursor::new(raw), reference_pin, 1)?;
+    let compressed = catalog.open_group(5, sealed, Some(&key))?;
+    ensure!(compressed.is_paged());
+    let mut reader = compressed.worker(16 << 20)?;
     drop(key);
     reader.request(&[3])?;
     let expected = reference.load(&[3], 16 << 20)?;

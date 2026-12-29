@@ -229,6 +229,10 @@ for the page number in the nonce. The publisher signs exactly the
 | 168 | 64 | Signature by the pinned publisher for this role |
 | 232 | variable | Inner pack in file order, plain or encrypted by page |
 
+The inner pack can use raw storage or [independent compressed pages](pack-compression.md).
+Compression happens before sealing. The outer page number and tag cover
+the stored stream, so an inner page can straddle two encryption pages.
+
 The directory commits to product metadata, dependencies, digests and
 page identities. The signed header is public. It reveals sizes,
 identity, permissions and pins, so equal cooked content can be recognized.
