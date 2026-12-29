@@ -174,7 +174,8 @@ evidence and the launcher alone.
    mounts on the host that owns the cache. Keep anything shared, pre-existing,
    pinned, failed, interrupted, changed or uncertain. Report the reason.
 3. From a surviving checkout or launcher, preview the exact generation, then
-   pass `--unused` only after the checks above. Use the saved ID from the build.
+   pass `--unused` only after the checks above. Use the original absolute store
+   path with the same spelling and the saved ID from the build.
    A later run under the same key needs fresh evidence.
 
 ```bash
@@ -185,12 +186,13 @@ bash tools/check.sh artifacts plan "$scratch" cargo "$group"
 
 The preview reports `ready`. Applying takes the group lock again, checks
 the store, receipt and inventory, rejects external hard links and rechecks
-the completion ID immediately before removal. Linux also checks mount IDs
-and holds the writer lock during removal.
+the completion ID immediately before removal. Unix holds the receipt lock
+through inspection and removal. Linux also checks mount IDs.
 
-The caller verifies merge status, task ownership and other users. The checks
-observe links and open files at inspection time. They cannot prevent an
-independent writer from starting or detect every process using a directory.
+The caller verifies merge status, task ownership and other users. On Unix
+the tool does not check open data files. On Windows it probes regular files
+for sharing conflicts one at a time. Neither check detects all directory
+users or prevents independent writers from starting after inspection.
 Keep the store private and use the same wrapper for all writers.
 
 The Windows check uses `winapi-util` for link counts and `file-id` for

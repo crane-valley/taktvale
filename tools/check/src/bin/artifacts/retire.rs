@@ -20,10 +20,11 @@ fn open_record(path: &Path, exclusive: bool) -> Result<fs::File> {
     {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        const FILE_SHARE_READ: u32 = 1;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-        if exclusive {
-            options.share_mode(0);
-        }
+        // Keep the path from being replaced while the high-resolution
+        // file ID is looked up by name, including when reporting a build.
+        options.share_mode(if exclusive { 0 } else { FILE_SHARE_READ });
     }
     let file = options.read(true).open(path)?;
     ensure!(file.metadata()?.is_file(), "Expected a regular file");
@@ -179,31 +180,35 @@ pub(super) fn select<'g>(group: &'g Group, key: &str, id: &str, apply: bool) -> 
         group.kind == Kind::Cargo,
         "Only Cargo caches can be retired"
     );
+    #[cfg(unix)]
+    let lease = {
+        let path = group.generation(key)?;
+        ensure!(store::metadata(&path)?.is_dir(), "Expected a generation");
+        open_record(&path.join("complete.json"), true)?
+    };
     let receipt = group.inspect(key)?;
     ensure!(
         receipt.success && receipt.finished <= SystemTime::now(),
         "Expected a successful build with a valid completion time"
     );
-    ensure!(
-        identity(&group.path, key, &receipt)? == id,
-        "Completion does not match this build"
-    );
-    check_links(group, key)?;
-    let verify = || {
-        let (current, marker) = fingerprint(&group.path, key, &receipt, true)?;
-        ensure!(current == id, "Completion changed during retirement");
-        // Unix keeps the lock through removal. Windows needs the exclusive
-        // handle closed before the marker can be renamed.
+    let verify = || -> Result<()> {
+        let (current, marker) = fingerprint(&group.path, key, &receipt, cfg!(windows))?;
+        ensure!(current == id, "Completion does not match this build");
         #[cfg(unix)]
         {
-            Ok(Some(marker))
+            use std::os::unix::fs::MetadataExt;
+            let locked = lease.metadata()?;
+            let seen = marker.metadata()?;
+            ensure!(
+                (locked.dev(), locked.ino()) == (seen.dev(), seen.ino()),
+                "Receipt replaced"
+            );
         }
-        #[cfg(windows)]
-        {
-            drop(marker);
-            Ok(None)
-        }
+        drop(marker);
+        Ok(())
     };
+    verify()?;
+    check_links(group, key)?;
     if apply {
         group.discard_checked(key, &receipt, verify)?;
     } else {
@@ -237,6 +242,24 @@ mod tests {
         assert_eq!(record["key"], key);
         assert_eq!(record["created"], created);
         Ok(record["id"].as_str().unwrap().to_string())
+    }
+
+    #[test]
+    fn a_failed_last_check_leaves_the_generation_intact() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let group = Group::open(root.path(), Kind::Cargo, "checks", true)?;
+        let data = group.begin("task")?;
+        fs::write(data.join("item"), b"keep")?;
+        group.complete("task", SystemTime::now(), true)?;
+        let before = group.inspect("task")?;
+        assert!(
+            group
+                .discard_checked("task", &before, || bail!("Changed"))
+                .is_err()
+        );
+        assert_eq!(before, group.inspect("task")?);
+        assert_eq!(fs::read(data.join("item"))?, b"keep");
+        Ok(())
     }
 
     #[test]
