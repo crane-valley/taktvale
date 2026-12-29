@@ -67,7 +67,10 @@ Assemble and approve complete license texts before distributing a player.
 
 The plan also [omits tracked caller details](release-protection.md#reduce-tracked-caller-information).
 The report includes counts of remaining source markers in the built
-player. The rehearsal still exercises the same save and rollback flow.
+player. Each build uses a separate temporary [private function map](player-symbols.md).
+The test verifies the first two receipts against the installed images,
+then exercises the same save and rollback flow. The report includes the
+number of code symbols in the second map. No symbol names are reported.
 
 | Group | Content | Limit |
 | --- | --- | --- |

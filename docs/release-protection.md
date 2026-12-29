@@ -191,6 +191,10 @@ file and the generic patterns. The CLI limit is 256 MiB. The receipt
 includes the size and BLAKE3 digest. Retain a trusted copy for
 comparison after transfer.
 
+For offline crash triage, [retain a private linker map](player-symbols.md)
+when packaging the player. Check it against the exact final image before
+looking up a module-relative address.
+
 ### Reduce tracked caller information
 
 Use `--omit-caller-locations` on the build command or set

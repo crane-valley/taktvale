@@ -4,6 +4,7 @@ mod keyset;
 mod package;
 mod player;
 mod signing;
+mod symbols;
 
 use crate::{
     pack::{path, pin},
@@ -268,6 +269,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "bin":"Cargo binary name", "notices":"approved UTF-8 file",
                 "features":"optional list of additional Cargo features for this player",
                 "omit_caller_locations":"optional boolean to omit tracked Rust caller details with the pinned compiler",
+                "symbol_archive":"optional absolute path to a new, separate private directory for a linker map and record",
                 "compression":"optional none (default) or paged for independent frames",
                 "code_signing":"optional absolute path to a trusted PE signing configuration",
                 "groups":[{"id":"nonzero u32", "list":"build-pack input list"}]
@@ -288,6 +290,8 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "window-release PROFILE FILE BUDGET [--mod FILE] ID OFFSET LENGTH",
                 "build-player MANIFEST BIN [--omit-caller-locations] NEW_FILE",
                 "check-player FILE",
+                "check-symbols PLAYER ARCHIVE RECORD_DIGEST",
+                "locate-symbol PLAYER ARCHIVE RECORD_DIGEST RVA_HEX",
                 "check-code-signature SETTINGS FILE",
                 "plan-groups PROFILE LIST RULES [--previous DIRECTORY] NEW_DIRECTORY",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
@@ -394,6 +398,15 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
             player::build(Path::new(manifest), text(bin)?, Path::new(output), true)?
         }
         [op, file] if op == "check-player" => player::check(Path::new(file))?,
+        [op, file, archive, digest] if op == "check-symbols" => {
+            symbols::check(Path::new(file), Path::new(archive), text(digest)?, None)?
+        }
+        [op, file, archive, digest, rva] if op == "locate-symbol" => symbols::check(
+            Path::new(file),
+            Path::new(archive),
+            text(digest)?,
+            Some(text(rva)?),
+        )?,
         [op, settings, file] if op == "check-code-signature" => {
             signing::check(Path::new(settings), Path::new(file))?
         }

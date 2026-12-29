@@ -11,6 +11,8 @@ mod keysets;
 #[cfg(windows)]
 #[path = "signing.rs"]
 mod signing;
+#[path = "symbols.rs"]
+mod symbols;
 
 use super::{Temp, call};
 use anyhow::{Result, ensure};

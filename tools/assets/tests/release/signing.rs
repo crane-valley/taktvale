@@ -35,10 +35,7 @@ fn main() {
 }
 "#;
 
-#[test]
-fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
-    let temp = Temp::new("signing")?;
-    let root = &temp.0;
+pub(super) fn tool(root: &Path) -> Result<std::path::PathBuf> {
     let tool = root.join("fixture tool.exe");
     let source = root.join("tool.rs");
     fs::write(&source, TOOL)?;
@@ -51,6 +48,14 @@ fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
             .status()?
             .success()
     );
+    Ok(tool)
+}
+
+#[test]
+fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
+    let temp = Temp::new("signing")?;
+    let root = &temp.0;
+    let tool = tool(root)?;
     let manifest = root.join("game/Cargo.toml");
     create_player(root, &manifest)?;
     let store = root.join("objects");
@@ -127,7 +132,7 @@ fn sign_before_catalog_and_verify_both_old_and_staged_players() -> Result<()> {
     for invalid in [
         json!({"tool":"relative.exe"}),
         json!({"extra":true}),
-        json!({"tool":source}),
+        json!({"tool":manifest}),
     ] {
         let mut spec: serde_json::Value = serde_json::from_slice(&fs::read(&settings)?)?;
         spec.as_object_mut()

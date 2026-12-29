@@ -149,7 +149,7 @@ pub(crate) fn disjoint(a: &Path, b: &Path) -> Result<()> {
 
 struct Pending(PathBuf);
 
-fn pending_path(root: &Path) -> Result<PathBuf> {
+pub(crate) fn pending_path(root: &Path) -> Result<PathBuf> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let unique = NONCE.fetch_add(1, Ordering::Relaxed);
     Ok(root.join(format!(".pending-{}-{time}-{unique}", std::process::id())))
