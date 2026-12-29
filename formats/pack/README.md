@@ -3,10 +3,18 @@
 [Reader](src/lib.rs) · [Staging tool](../../tools/assets/src/pack.rs) · [Example client](../../tests/consumer/src/models.rs) · [Runtime contract](../../docs/runtime-data.md)
 
 Use a TVPACK01 file when several cooked products need to travel together.
+For smaller files with verified windows, opt in to
+[TVPACK02](../../docs/pack-compression.md).
 A game selects a target and pins the small binary directory separately.
 A request names product IDs. The reader resolves dependencies, groups
 adjacent reads and returns verified bytes in dependency order. Existing
 loose files, editable kits and product codecs retain their own contracts.
+
+For [publisher verification, optional encryption and a separate mod authority](../../docs/release-protection.md),
+enable `protection` and use `release::Release`. For [incremental releases](../../docs/release-updates.md),
+open each group through `release::Catalog`. Choose this at the game
+boundary and keep the same cooked inputs. The plain reader below stays
+available to games that manage their own trust policy.
 
 ## Build a release
 
@@ -87,6 +95,10 @@ extracts files by names supplied in an archive.
 Depend on `taktvale-pack` from this directory with default features.
 It requires only `anyhow` and `blake3` directly. Enable the separate
 `build` feature for tools writing a pack to an empty staging stream.
+Add `compression` to read either format. With both features,
+`build::try_write_paged` yields a pin only when the file shrinks.
+Discard its entire output on error or `None`. On `None`, call
+`build::write` on a fresh stream to get the raw pack.
 The [external test client](../../docs/external-consumer.md) enables it
 to generate its own synthetic inputs.
 
@@ -126,6 +138,9 @@ payloads. One contiguous run can include alignment bytes between adjacent
 requested products. The returned slices omit them. Counts describe logical
 reads. A stream implementation can make several system calls per run.
 Budget the index, returned batches, decoding and GPU resources separately.
+For paged data a read covers one independently verified page.
+`Plan::bytes` and `Window::read_bytes` bound the decoded staging buffer.
+Their `stored_bytes` methods count input bytes before any outer seal.
 
 `window(id, offset, length, budget)` checks a nonempty product-relative
 range. It reads only the intersecting verification pages, including their
@@ -171,9 +186,15 @@ sign a build, conceal program logic or prevent extraction from a running
 game. A mod policy controls the supported loader. It cannot prevent a
 user from replacing their executable.
 
+An [expansion or language pack](../../docs/optional-content.md) is a separate
+data catalog. Open it against an authenticated base with `AddonCatalog::open`.
+Use `open_group` on that catalog for partial reads and keep its product
+namespace separate. The game owns entitlement and activation decisions.
+
 ## File contract
 
-All integers are unsigned little endian. Only raw bytes are supported.
+This section specifies TVPACK01. All integers are unsigned little endian.
+This representation stores raw bytes.
 An offset is relative to the start of this file. No compression flags,
 native struct dumps or implicit conversions are permitted.
 
@@ -239,5 +260,5 @@ Small products pay for a row and alignment. Growing through a 64-byte
 boundary or changing the graph can still move later products. Follow
 [SteamPipe guidance](https://partner.steamgames.com/doc/sdk/uploading)
 on stable ordering and packs grouped by feature. Measure actual patches,
-cold reads, decoder costs and live memory before adopting compression,
-encryption, a platform I/O backend or a new default for a game.
+cold reads, decoder costs and live memory before making compression,
+encryption or a platform I/O backend the default for a game.

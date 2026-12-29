@@ -277,8 +277,12 @@
     ]
   },
   {
+    "id": "checks:formats/pack",
+    "inputs": ["action/examples/timber-crossing.json", "viewer/timber-crossing/scene.json"]
+  },
+  {
     "id": "checks:tools/assets",
-    "inputs": ["tools/forest-shaders/Cargo.lock"]
+    "inputs": ["tools/forest-shaders/Cargo.lock", "action/Cargo.lock", "viewer/mesh-codec/Cargo.lock"]
   },
   {
     "id": "checks:viewer",
@@ -503,6 +507,15 @@
     "inputs": [".github/workflows/ci.yml"],
     "needs": ["checks:tools/check", "crate:tests/consumer"],
     "external": ["Git", "Windows SDK DXC and WARP for the Windows run"]
+  },
+  {
+    "id": "workflow:protected-crossing",
+    "inputs": ["action/examples/timber-crossing.json", "THIRD_PARTY_NOTICES.md"],
+    "needs": ["checks:tools/assets", "checks:viewer/timber-crossing", "checks:tools/check"],
+    "external": [
+      "Windows SDK DXC for Windows builds",
+      "D3D12 WARP for software rendering or hardware D3D12 and audio for the desktop run"
+    ]
   },
   {
     "id": "workflow:projects",

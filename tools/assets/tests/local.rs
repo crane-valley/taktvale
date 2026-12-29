@@ -371,10 +371,17 @@ fn rejects_windows_streams_and_case_aliases() {
 }
 
 #[test]
-fn all_registry_packages_are_in_the_shader_tool_inventory() {
-    let inventory = include_str!("../../forest-shaders/Cargo.lock").replace("\r\n", "\n");
+fn registry_packages_match_reviewed_licenses() {
+    let codec = include_str!("../../../viewer/mesh-codec/Cargo.lock").replace("\r\n", "\n");
+    let shaders = include_str!("../../forest-shaders/Cargo.lock").replace("\r\n", "\n");
+    let action = include_str!("../../../action/Cargo.lock").replace("\r\n", "\n");
+    let inspector = concat!(
+        "name = \"object\"\nversion = \"0.39.1\"\n",
+        "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        "checksum = \"2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b\"",
+    );
     let lock = include_str!("../Cargo.lock").replace("\r\n", "\n");
-    let mut count = 0;
+    let mut found = false;
     for package in lock.split("[[package]]\n").skip(1) {
         let id = package.lines().take(4).collect::<Vec<_>>();
         if matches!(
@@ -385,12 +392,17 @@ fn all_registry_packages_are_in_the_shader_tool_inventory() {
             continue;
         }
         assert!(id[2].starts_with("source = \"registry+") && id[3].starts_with("checksum = "));
-        assert!(
-            inventory.contains(&id.join("\n")),
-            "Review the license inventory for {}",
-            id[0]
-        );
-        count += 1;
+        let record = id.join("\n");
+        if id[0] == "name = \"object\"" {
+            assert_eq!(record, inspector);
+            found = true;
+        } else {
+            assert!(
+                shaders.contains(&record) || action.contains(&record) || codec.contains(&record),
+                "Review the license inventory for {}",
+                id[0]
+            );
+        }
     }
-    assert!(count > 0);
+    assert!(found, "review player inspector notices");
 }

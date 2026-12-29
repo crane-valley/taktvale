@@ -52,13 +52,16 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
 
 * Cargo metadata supplies manifests, target roots, build and development
   dependencies, features and platform conditions. The inventory takes
-  the union of local edges. Each `checks:` root includes examples and tests.
-  Resolving a package also reads its local development dependencies'
-  manifests and their normal and build dependency manifests. The package
-  tracks those definitions even when only its checks compile their code.
+  the union of local edges. For a workspace each package owns its targets
+  and shares the workspace manifest, lockfile and all member manifests.
+  Each `checks:` root includes examples and tests.
+  Resolving a package also reads manifests for development dependencies
+  and siblings' path dependencies, including their transitive normal and
+  build dependencies. The package tracks these definitions without
+  taking ownership of unrelated source files.
   Declare cross-project fixtures on the consuming check. For example,
   `checks:formats/expedition` reads the Bellback campaign and trail,
-  and `checks:tools/assets` reads the shader tool's lock. Changing these
+  and `checks:tools/assets` reads the shader and action locks. Changing these
   files reaches the tests without making them production inputs of
   the tested crate.
   Keep running [locked resolution](development.md#check-cargo-dependencies)

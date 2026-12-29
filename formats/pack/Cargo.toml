@@ -10,7 +10,19 @@ unsafe_code = "forbid"
 
 [features]
 build = []
+compression = ["dep:zstd-safe"]
+protection = ["dep:ring", "dep:zeroize"]
 
 [dependencies]
 anyhow = "=1.0.105"
 blake3 = "=1.8.9"
+ring = { version = "=0.17.14", optional = true }
+zeroize = { version = "=1.9.2", optional = true }
+zstd-safe = { version = "=8.4.0", default-features = false, features = ["std", "vendored"], optional = true }
+
+[dev-dependencies]
+miniz_oxide = "=0.9.1"
+
+[[example]]
+name = "page_cost"
+required-features = ["build", "compression"]

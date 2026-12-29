@@ -3,6 +3,8 @@ pub mod cook;
 pub mod impact;
 pub mod pack;
 pub mod range;
+#[cfg(feature = "release")]
+pub mod release;
 pub mod space;
 mod store;
 pub use store::{Status, Store};
@@ -23,7 +25,10 @@ const MAX_DEPENDENCIES: usize = 64;
 const MAX_DEPTH: usize = 128;
 
 fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
-    let input = store::regular(path)?;
+    read_file_bounded(store::regular(path)?, limit)
+}
+
+fn read_file_bounded(input: fs::File, limit: usize) -> Result<Vec<u8>> {
     ensure!(
         input.metadata()?.len() <= limit as u64,
         "Document exceeds the size limit"

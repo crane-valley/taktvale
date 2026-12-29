@@ -11,7 +11,7 @@ png = "0.18"
 serde_json = "1"
 taktvale-history = { path = "../../host/history" }
 taktvale-localization = { path = "../../localization" }
-taktvale-pack = { path = "../../formats/pack", features = ["build"] }
+taktvale-pack = { path = "../../formats/pack", features = ["build", "protection", "compression"] }
 taktvale-view = { path = "../../viewer/presentation", features = ["gltf"] }
 taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] }
 

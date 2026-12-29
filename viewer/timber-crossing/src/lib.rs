@@ -25,6 +25,8 @@ mod parts;
 mod party;
 mod performance;
 mod project;
+#[cfg(feature = "protected-player")]
+mod protected;
 #[path = "../../src/rig_data.rs"]
 mod rig_data;
 mod scene;
@@ -93,6 +95,8 @@ struct Launch {
     resume: bool,
     debug: bool,
     warp: bool,
+    #[cfg(feature = "protected-player")]
+    protected: bool,
 }
 
 impl Launch {
@@ -531,6 +535,8 @@ impl Launch {
             resume,
             debug,
             warp,
+            #[cfg(feature = "protected-player")]
+            protected: false,
         })
     }
 }
@@ -557,7 +563,11 @@ fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(
+    feature = "protected-player",
+    test,
+    all(windows, target_arch = "x86_64")
+))]
 fn finish_session(config: &Launch, game: &Session<'_>, result: Result<Value>) -> Result<Value> {
     let Some(path) = &config.save else {
         return result;
@@ -567,10 +577,21 @@ fn finish_session(config: &Launch, game: &Session<'_>, result: Result<Value>) ->
     }
     // A failed display can still have a complete accepted prefix.
     // Live::capture rejects a turn interrupted in the host protocol.
-    finish_take(path, game.tick(), game.take(), result)
+    let take = game.take();
+    #[cfg(feature = "protected-player")]
+    let take = if config.protected {
+        take.and_then(protected::progress)
+    } else {
+        take
+    };
+    finish_take(path, game.tick(), take, result)
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(
+    feature = "protected-player",
+    test,
+    all(windows, target_arch = "x86_64")
+))]
 fn finish_take(
     path: &Path,
     tick: u32,
@@ -752,8 +773,19 @@ fn captures_reject_other_actions_and_devices() {
     }
 }
 
-fn main() {
-    match execute(&std::env::args().skip(1).collect::<Vec<_>>()) {
+/// Run the development player, including its project and recording commands.
+pub fn authoring() {
+    command(execute)
+}
+
+/// Run only the offline player that consumes the installed encrypted groups.
+#[cfg(feature = "protected-player")]
+pub fn protected_player() {
+    command(protected::run)
+}
+
+fn command(run: fn(&[String]) -> Result<Value>) {
+    match run(&std::env::args().skip(1).collect::<Vec<_>>()) {
         Ok(v) => {
             println!("{v}");
             if v.get("audit").is_some() && v["success"] != true {

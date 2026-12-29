@@ -9,7 +9,7 @@ use taktvale_pack::{
     build::{self, Input},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct List {
     version: u32,
@@ -17,10 +17,10 @@ struct List {
     products: Vec<Named>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct Named(#[serde(deserialize_with = "crate::object")] Row);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
     id: u32,
@@ -33,12 +33,12 @@ struct Row {
     replaceable: bool,
 }
 
-fn path(file: &Path) -> Result<std::path::PathBuf> {
+pub(crate) fn path(file: &Path) -> Result<std::path::PathBuf> {
     let root = store::directory(file.parent().context("Expected directory")?)?;
     Ok(root.join(file.file_name().context("Expected file")?))
 }
 
-fn pin(value: &str) -> Result<Hash> {
+pub(crate) fn pin(value: &str) -> Result<Hash> {
     ensure!(
         value.len() == 64 && value.bytes().all(crate::hex),
         "Expected lowercase BLAKE3-256"
@@ -52,9 +52,12 @@ fn report(pack: &Pack<impl std::io::Read + std::io::Seek>, target: u32, index: H
         "full_verified":true})
 }
 
-pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
-    let list: List =
-        parse_object(&read_bounded(&path(list)?, 4 << 20)?).context("Invalid pack list")?;
+pub(crate) fn list_bytes(list: &Path) -> Result<Vec<u8>> {
+    read_bounded(&path(list)?, 4 << 20)
+}
+
+pub(crate) fn inputs(bytes: &[u8]) -> Result<(u32, Vec<Input>)> {
+    let list: List = parse_object(bytes).context("Invalid pack list")?;
     ensure!(list.version == 1, "Unsupported pack list version");
     let mut inputs = Vec::new();
     for Named(row) in list.products {
@@ -71,17 +74,54 @@ pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
             dependencies: row.dependencies,
         });
     }
+    Ok((list.target, inputs))
+}
+
+#[cfg(feature = "release")]
+pub(crate) fn encode(target: u32, inputs: &[Input]) -> Result<Vec<u8>> {
+    let mut products = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let product = input.product;
+        products.push(Named(Row {
+            id: product.id,
+            kind: product.kind,
+            version: product.version,
+            cooked: Identity::new(product.digest.to_hex().to_string(), product.bytes)?,
+            dependencies: input.dependencies.clone(),
+            replaceable: product.replaceable,
+        }));
+    }
+    Ok(serde_json::to_vec(&List {
+        version: 1,
+        target,
+        products,
+    })?)
+}
+
+pub(crate) fn write(
+    store: &Store,
+    writer: &mut File,
+    target: u32,
+    inputs: &[Input],
+) -> Result<Hash> {
+    build::write(writer, target, inputs, |p| object(store, p))
+}
+
+pub(crate) fn object(store: &Store, product: &Product) -> Result<File> {
+    store.object(&Identity::new(
+        product.digest.to_hex().to_string(),
+        product.bytes,
+    )?)
+}
+
+pub fn build_pack(store: &Store, list: &Path, output: &Path) -> Result<Value> {
+    let (target, inputs) = inputs(&list_bytes(list)?)?;
     store::publish_pack(store, output, |writer| {
-        let index = build::write(&mut *writer, list.target, &inputs, |product| {
-            store.object(&Identity::new(
-                product.digest.to_hex().to_string(),
-                product.bytes,
-            )?)
-        })?;
+        let index = write(store, writer, target, &inputs)?;
         let bytes = writer.metadata()?.len();
-        let mut pack = Pack::open(writer, index, list.target)?;
+        let mut pack = Pack::open(writer, index, target)?;
         pack.verify()?;
-        let mut summary = report(&pack, list.target, index);
+        let mut summary = report(&pack, target, index);
         summary["file_bytes"] = json!(bytes);
         Ok((index, summary))
     })
@@ -109,6 +149,7 @@ pub fn window_pack(
     Ok(
         json!({"ok":true,"target":target,"index_blake3_256":digest,"id":id,
         "offset":offset,"length":len,"read_bytes":span.read_bytes(),
+        "stored_bytes":span.stored_bytes(),
         "blake3_256":blake3::hash(span.bytes()).to_hex().as_str(),"full_verified":false}),
     )
 }
@@ -142,5 +183,6 @@ pub fn load_pack(
     Ok(json!({"ok":true, "target":target, "products":products,
         "index_blake3_256":digest, "mod_index_blake3_256":overlay.map(|(_, pin)|pin),
         "batch_bytes":batch.plan().bytes(), "batch_reads":batch.plan().reads(),
+        "stored_bytes":batch.plan().stored_bytes(),
         "full_verified":false}))
 }

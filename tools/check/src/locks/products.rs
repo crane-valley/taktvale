@@ -137,10 +137,21 @@ const SUITES: &[(&str, &[&str])] = &[
     ),
     ("action/observer", &["action/src/", "action/examples/"]),
     ("formats/encounter-index", &["formats/encounter/"]),
-    ("formats/pack", &[]),
+    (
+        "formats/pack",
+        &[
+            "action/examples/timber-crossing.json",
+            "viewer/timber-crossing/scene.json",
+        ],
+    ),
     (
         "tools/assets",
-        &["formats/pack/", "tools/forest-shaders/Cargo.lock"],
+        &[
+            "formats/pack/",
+            "tools/forest-shaders/Cargo.lock",
+            "viewer/mesh-codec/Cargo.lock",
+            "action/Cargo.lock",
+        ],
     ),
     (
         "formats/encounter",
@@ -166,26 +177,188 @@ fn selected(dir: &str, shared: &[&str], changes: &str) -> bool {
     })
 }
 
-pub(super) fn exercise(root: &std::path::Path, changes: Option<&str>) -> Result<()> {
+// Releasing the real player invokes an optimized native build. A refresh of
+// unrelated lockfiles still checks all dependency trees without paying for it.
+fn delivery(paths: &str) -> bool {
+    selected(
+        "tools/assets",
+        &[
+            "formats/pack/",
+            "viewer/timber-crossing/",
+            "viewer/src/parts.rs",
+            "viewer/src/capture_set.rs",
+            "viewer/src/rig_data.rs",
+            "viewer/src/vector.rs",
+            "viewer/art/crossing.tvr",
+            "viewer/src/expedition/shapes.rs",
+            "viewer/src/expedition/shell/ticks.rs",
+            "materials/procedural/Cargo.toml",
+            "rhi/d3d12/Cargo.toml",
+            "rhi/windows/Cargo.toml",
+            "tools/forest-shaders/Cargo.toml",
+            "action/src/",
+            "action/build.rs",
+            "action/examples/",
+            "action/Cargo.",
+            "physics/compound/",
+            ".cargo/",
+            "toolchain.lock",
+            "tools/check/src/locks",
+            ".github/workflows/ci.yml",
+            "THIRD_PARTY_NOTICES.md",
+        ],
+        paths,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Selection<'a> {
+    Full,
+    LockInputs(&'a str),
+    Focused(&'a str),
+}
+
+impl<'a> Selection<'a> {
+    pub fn for_changes(paths: Option<&'a str>) -> Self {
+        match paths {
+            None => Self::Full,
+            Some(p) if p.split_terminator('\0').any(super::affects_locks) => Self::LockInputs(p),
+            Some(p) => Self::Focused(p),
+        }
+    }
+
+    pub fn check_all(self) -> bool {
+        !matches!(self, Self::Focused(_))
+    }
+
+    fn release(self) -> bool {
+        match self {
+            Self::Full => true,
+            Self::LockInputs(paths) | Self::Focused(paths) => delivery(paths),
+        }
+    }
+}
+
+fn rehearse(root: &std::path::Path, target: &std::path::Path) -> Result<()> {
     use std::{env, process::Command};
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let game = "viewer/timber-crossing/Cargo.toml";
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(&cargo);
+        cmd.current_dir(root)
+            .env("CARGO_TARGET_DIR", target)
+            .args(args);
+        cmd
+    };
+    let fetched = run(&[
+        "fetch",
+        "--locked",
+        "--target",
+        "x86_64-unknown-linux-gnu",
+        "--manifest-path",
+        game,
+    ])
+    .status()?;
+    ensure!(
+        fetched.success(),
+        "Cannot fetch the release player dependencies"
+    );
+    let game_test = run(&[
+        "test",
+        "--frozen",
+        "--manifest-path",
+        game,
+        "--features",
+        "protected-player",
+        "--lib",
+        "--test",
+        "project",
+    ])
+    .status()?;
+    ensure!(game_test.success(), "Player or editing tests failed");
+    let result = run(&[
+        "test",
+        "--locked",
+        "--manifest-path",
+        "tools/assets/Cargo.toml",
+        "--features",
+        "release",
+        "--test",
+        "release",
+        "--",
+        "--ignored",
+        "--exact",
+        "package::crossing::portable",
+    ])
+    .stderr(std::process::Stdio::inherit())
+    .output()?;
+    let report = String::from_utf8_lossy(&result.stdout);
+    print!("{report}");
+    ensure!(
+        result.status.success() && report.contains("test result: ok. 1 passed;"),
+        "Expected one successful protected player rehearsal"
+    );
+    Ok(())
+}
+
+pub(super) fn exercise(root: &std::path::Path, selection: Selection<'_>) -> Result<()> {
+    use std::{env, process::Command};
+    let target = env::var_os("CARGO_TARGET_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| root.join("action/target"), |dir| root.join(dir));
+    let target = std::path::absolute(target)?;
+    let release = cfg!(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_env = "gnu"
+    )) && selection.release();
     for &(dir, shared) in SUITES {
-        if changes.is_some_and(|paths| !selected(dir, shared, paths)) {
+        let player = dir == "tools/assets" && release;
+        if let Selection::Focused(paths) = selection
+            && !player
+            && !selected(dir, shared, paths)
+        {
             continue;
         }
         println!("Checking {dir}");
-        let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(root)
-            .args([
-                "test",
-                "--locked",
-                "--manifest-path",
-                &format!("{dir}/Cargo.toml"),
-                "--target-dir",
-                "action/target",
-            ])
-            .args(matches!(dir, "localization" | "viewer/presentation").then_some("--all-features"))
-            .status()?;
-        ensure!(status.success(), "Test {dir} failed with {status}");
+        let run = |action: &str, options: &[&str]| -> Result<()> {
+            let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+            let status = cargo
+                .current_dir(root)
+                .args([
+                    action,
+                    "--locked",
+                    "--manifest-path",
+                    &format!("{dir}/Cargo.toml"),
+                ])
+                .env("CARGO_TARGET_DIR", &target)
+                .args(options)
+                .status()?;
+            ensure!(
+                status.success(),
+                "Cargo {action} {dir} {options:?} failed with {status}"
+            );
+            Ok(())
+        };
+        match dir {
+            "localization" | "viewer/presentation" => run("test", &["--all-features"])?,
+            "formats/pack" => {
+                run("test", &[])?;
+                run(
+                    "check",
+                    &["--no-default-features", "--features", "protection"],
+                )?;
+                run("test", &["--all-features"])?;
+            }
+            "tools/assets" => {
+                run("test", &[])?;
+                run("test", &["--all-features", "--lib", "--test", "release"])?;
+                if player {
+                    rehearse(root, &target)?;
+                }
+            }
+            _ => run("test", &[])?,
+        }
     }
     Ok(())
 }
@@ -193,6 +366,50 @@ pub(super) fn exercise(root: &std::path::Path, changes: Option<&str>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_and_lock_runs_choose_the_player_separately() {
+        for (paths, all, player) in [
+            (None, true, true),
+            (Some("viewer/bellback/Cargo.lock\0"), true, false),
+            (Some("viewer/timber-crossing/Cargo.toml\0"), true, true),
+            (Some("formats/pack/src/release.rs\0"), false, true),
+            (Some("viewer/bellback/src/main.rs\0"), false, false),
+        ] {
+            let selection = Selection::for_changes(paths);
+            assert_eq!((selection.check_all(), selection.release()), (all, player));
+        }
+    }
+
+    #[test]
+    fn release_follows_package_inputs_even_when_other_suites_are_skipped() {
+        for name in [
+            "tools/assets/src/release.rs",
+            "formats/pack/src/release/catalog.rs",
+            "viewer/timber-crossing/src/protected.rs",
+            "action/examples/timber-crossing.json",
+            "action/src/crossing/replay/take.rs",
+            "action/src/navigation.rs",
+            "viewer/src/parts.rs",
+            "viewer/src/capture_set.rs",
+            "viewer/art/crossing.tvr",
+            "viewer/src/expedition/shapes.rs",
+            "viewer/src/expedition/shell/ticks.rs",
+            "viewer/timber-crossing/tests/project.rs",
+            "materials/procedural/Cargo.toml",
+            "rhi/d3d12/Cargo.toml",
+            "rhi/windows/Cargo.toml",
+            "tools/forest-shaders/Cargo.toml",
+            "action/src/party.rs",
+            "THIRD_PARTY_NOTICES.md",
+        ] {
+            assert!(delivery(&format!("old.rs\0{name}\0")), "{name}");
+            assert!(delivery(&format!("{name}\0new.rs\0")), "{name}");
+        }
+        assert!(!delivery(
+            "docs/design.md\0viewer/bellback/Cargo.lock\0action/tests/cli.rs\0"
+        ));
+    }
 
     #[test]
     fn source_tests_follow_shared_files_and_both_sides_of_a_rename() {
@@ -212,6 +429,10 @@ mod tests {
             ["formats/pack", "tools/assets"]
         );
         assert_eq!(suites("tools/assets/src/pack.rs\0"), ["tools/assets"]);
+        assert!(suites("action/Cargo.lock\0").contains(&"tools/assets"));
+        assert!(suites("viewer/mesh-codec/Cargo.lock\0").contains(&"tools/assets"));
+        assert!(suites("viewer/timber-crossing/scene.json\0").contains(&"formats/pack"));
+        assert!(suites("action/examples/timber-crossing.json\0").contains(&"formats/pack"));
         for path in [
             "viewer/src/expedition/camp/dialogue.tsv\0",
             "viewer/bellback/src/hud/dialogue.tsv\0",

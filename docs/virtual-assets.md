@@ -225,6 +225,11 @@ objects into one checked file. A separate runtime crate resolves requests
 by ID, verifies exact products or pages and supports opt-in leaf
 replacements. Keep original objects in the authoring store. Product
 decoders and authentication of the release reference remain separate.
+The optional [release envelope](release-protection.md) checks a publisher
+signature and supports encrypted range reads without changing the cook.
+The [release packager](release-updates.md) consumes the same object
+identities, skips rebuilding unchanged groups and tests the update
+against a verified previous installation.
 
 ### Storage trial
 

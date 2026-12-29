@@ -3,8 +3,12 @@
 //! Validate each product's schema and contents before activating a batch.
 #[cfg(any(feature = "build", test))]
 pub mod build;
+#[cfg(feature = "compression")]
+mod codec;
 mod index;
 mod load;
+#[cfg(feature = "protection")]
+pub mod release;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -88,6 +92,8 @@ struct Entry {
     // Strictly increasing indices into the preceding part of the directory.
     dependencies: Vec<usize>,
     pages: Vec<Hash>,
+    #[cfg(feature = "compression")]
+    frames: Vec<codec::Frame>,
 }
 
 struct Index {
@@ -96,6 +102,7 @@ struct Index {
     entries: Vec<Entry>,
     slots: BTreeMap<u32, usize>,
     index_bytes: usize,
+    paged: bool,
 }
 
 /// An immutable base graph and at most one explicitly supplied data overlay.
@@ -115,7 +122,7 @@ impl<R: Read + Seek> Pack<R> {
 
     /// Enable data mods explicitly. The base release alone decides eligibility.
     /// A failed mount leaves the previous selection intact.
-    /// The byte limit includes the directory and padding of the entire mod.
+    /// The byte limit covers both the stored mod and its equivalent raw pack.
     pub fn mount_mod(&mut self, reader: R, expected: Hash, max_bytes: u64) -> Result<()> {
         let mut layer = Layer::open(reader, expected, self.base.index.target, max_bytes)?;
         for entry in &layer.index.entries {
@@ -154,6 +161,11 @@ impl<R: Read + Seek> Pack<R> {
     /// Bytes in the authenticated base directory, including the footer.
     pub fn index_bytes(&self) -> usize {
         self.base.index.index_bytes
+    }
+
+    /// Whether the base uses independent, optionally compressed page records.
+    pub fn is_paged(&self) -> bool {
+        self.base.index.paged
     }
 
     /// Effective products in dependency order.

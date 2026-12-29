@@ -4,6 +4,20 @@ use super::{
 };
 use std::io::{self, Cursor, SeekFrom};
 
+#[cfg(feature = "compression")]
+mod paged;
+
+#[cfg(not(feature = "compression"))]
+#[test]
+fn raw_only_reader_rejects_an_unknown_paged_pack() -> Result<()> {
+    let (mut bytes, _) = cook(&[input(1, 1, &[])])?;
+    let end = bytes.len() - FOOTER;
+    bytes[end..end + 8].copy_from_slice(b"TVPACK02");
+    let digest = hash(&bytes[end - ROW..]);
+    assert!(Pack::open(Cursor::new(bytes), digest, 9).is_err());
+    Ok(())
+}
+
 fn input(id: u32, len: usize, dependencies: &[u32]) -> Input {
     Input {
         product: Product {
