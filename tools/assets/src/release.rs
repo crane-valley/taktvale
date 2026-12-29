@@ -219,8 +219,19 @@ fn inspect(
     Ok(out)
 }
 
+fn install_limit(rest: &[OsString]) -> Result<u64> {
+    match rest {
+        [] => Ok(u64::MAX),
+        [flag, n] if flag == "--max-install-bytes" => Ok(text(n)?.parse::<u64>()?),
+        _ => anyhow::bail!("expected --max-install-bytes N"),
+    }
+}
+
 fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> {
     match args {
+        [op, ..] if op == "package-addon" || op == "check-addon" || op == "apply-addon-update" => {
+            package::addons::command(access, args)
+        }
         [op, profile, plan, rest @ ..] if op == "package-release" => {
             package::command(access, profile, plan, rest)
         }
@@ -242,16 +253,12 @@ fn package_command(access: &keyset::Access, args: &[OsString]) -> Result<Value> 
             package::launch(access, profile, root, args)
         }
         [op, profile, revision, root, update, output, rest @ ..] if op == "apply-update" => {
-            let limit = match rest {
-                [] => u64::MAX,
-                [flag, n] if flag == "--max-install-bytes" => text(n)?.parse::<u64>()?,
-                _ => anyhow::bail!("expected --max-install-bytes N"),
-            };
+            let limit = install_limit(rest)?;
             package::apply(access, profile, revision, root, update, output, limit)
         }
         _ => {
             anyhow::bail!(
-                "expected package-release, check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update or launch-package"
+                "expected package-release, check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, launch-package, package-addon, check-addon or apply-addon-update"
             )
         }
     }
@@ -303,6 +310,9 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "plan-groups PROFILE LIST RULES [--previous DIRECTORY] NEW_DIRECTORY",
                 "release-settings PROFILE PLAN",
                 "package-release PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
+                "package-addon BASE_PROFILE BASE_INSTALL PROFILE PLAN [--previous REVISION INSTALL] NEW_DIRECTORY",
+                "check-addon BASE_PROFILE BASE_INSTALL PROFILE KIND ID INSTALL",
+                "apply-addon-update BASE_PROFILE BASE_INSTALL PROFILE KIND ID REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]",
                 "check-package PROFILE INSTALL",
                 "audit-package PROFILE INSTALL",
                 "prepare-depots PROFILE PLAN RELEASE preview|candidate",
@@ -310,8 +320,9 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "check-delivery OLD_PROFILE OLD_PLAN OLD_RELEASE NEW_PROFILE NEW_PLAN NEW_RELEASE RECORD",
                 "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]"
             ],
-            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release or the runtime wrapping key and runtime.tvkey for check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update or launch-package. Pin the current authority separately.",
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing, approve-mod and package-release. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Use only the separate mod seed for approve-mod. make-mod needs no keys. make-mod-kit, review-mod and check-mod need only the content key for encrypted installations. Close the pipe. See keysets for managed commands.",
+            "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release and package-addon, or the runtime wrapping key and runtime.tvkey for check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, launch-package, check-addon or apply-addon-update. Pin the current authority separately.",
+            "addons":"Use expansion or language and a nonzero decimal ID without a sign or leading zeros. Supply only add-on keys. package-addon uses the same order as package-release. check-addon and apply-addon-update use runtime access. Base metadata is checked without the base content key.",
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing, approve-mod, package-release and package-addon. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update, check-addon, apply-addon-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Use only the separate mod seed for approve-mod. make-mod needs no keys. make-mod-kit, review-mod and check-mod need only the content key for encrypted installations. Close the pipe. See keysets for managed commands.",
             "paths":"Use absolute local paths and new destination files or directories."
         }),
         [op, profile, list, rules, rest @ ..] if op == "plan-groups" => {
@@ -393,6 +404,9 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
         }
         [op, ..]
             if op == "package-release"
+                || op == "package-addon"
+                || op == "check-addon"
+                || op == "apply-addon-update"
                 || op == "check-package"
                 || op == "audit-package"
                 || op == "prepare-depots"

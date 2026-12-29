@@ -1,3 +1,5 @@
+#[path = "addons.rs"]
+mod addons;
 #[path = "crossing.rs"]
 mod crossing;
 #[path = "delivery.rs"]

@@ -71,6 +71,47 @@ pub fn inspect() -> Result<()> {
     Ok(())
 }
 
+fn check_optional(
+    base: &taktvale_pack::release::Catalog,
+    bytes: &[u8],
+    pin: taktvale_pack::Hash,
+    base_policy: taktvale_pack::release::Policy,
+) -> Result<()> {
+    use std::io::Cursor;
+    use taktvale_pack::{
+        PAGE, hash,
+        release::{AddonCatalog, AddonId, Policy, publish},
+    };
+
+    let seed = publish::random_key()?;
+    let key = publish::random_key()?;
+    let policy = Policy {
+        revision: 1,
+        publisher: publish::public_key(&seed)?,
+        ..base_policy
+    };
+    let publisher = publish::Publisher {
+        policy,
+        seed: &seed,
+        content_key: Some(&key),
+    };
+    let mut sealed = Cursor::new(Vec::new());
+    let number = 3u32.try_into()?;
+    let id = AddonId::Expansion(number);
+    let group = publisher.seal_addon_group(id, 5, Cursor::new(bytes), pin, &mut sealed)?;
+    let notices = hash(b"additional notices");
+    let catalog = publisher.sign_addon(base, id, 2..=3, notices, &[group])?;
+    drop(seed);
+
+    ensure!(AddonCatalog::open(&catalog, base, policy, AddonId::Language(number)).is_err());
+    let extra = AddonCatalog::open(&catalog, base, policy, id)?;
+    ensure!(extra.notices() == notices && extra.revision() == 1);
+    let mut data = extra.open_group(5, sealed, Some(&key))?;
+    drop(key);
+    ensure!(data.is_paged() && data.window(3, 1, 1, PAGE)?.bytes() == [2]);
+    data.verify()
+}
+
 pub fn pair() -> Result<[(Figure, Model); 2]> {
     use taktvale_pack::{Pack, Product, build, hash};
     let fish = figures::fish();
@@ -133,6 +174,7 @@ pub fn pair() -> Result<[(Figure, Model); 2]> {
     let catalog = Catalog::open(&signed, publisher.policy)?;
     ensure!(catalog.groups() == [group] && group.sealed_revision() == 1);
     drop(seed);
+    check_optional(&catalog, &bytes, pin, policy)?;
     let mut reference = Pack::open(Cursor::new(raw), reference_pin, 1)?;
     let compressed = catalog.open_group(5, sealed, Some(&key))?;
     ensure!(compressed.is_paged());

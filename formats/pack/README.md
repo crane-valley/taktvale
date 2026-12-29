@@ -186,6 +186,11 @@ sign a build, conceal program logic or prevent extraction from a running
 game. A mod policy controls the supported loader. It cannot prevent a
 user from replacing their executable.
 
+An [expansion or language pack](../../docs/optional-content.md) is a separate
+data catalog. Open it against an authenticated base with `AddonCatalog::open`.
+Use `open_group` on that catalog for partial reads and keep its product
+namespace separate. The game owns entitlement and activation decisions.
+
 ## File contract
 
 This section specifies TVPACK01. All integers are unsigned little endian.

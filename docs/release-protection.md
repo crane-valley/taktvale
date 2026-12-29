@@ -251,17 +251,23 @@ for the page number in the nonce. The publisher signs exactly the
 | Offset | Size | Field |
 | ---: | ---: | --- |
 | 0 | 8 | `TVSEAL01` |
-| 8 | 4 | Mode 1 signed or 2 encrypted, role 0 standalone base, 1 mod or 2 catalog group, mod authorization 0 or 1, reserved zero |
+| 8 | 4 | Mode 1 signed or 2 encrypted, role 0 standalone base, 1 mod, 2 base group or 3 add-on group, mod authorization 0 or 1, reserved zero |
 | 12 | 4 | Cook target |
 | 16 | 8 | Game ID |
 | 24 | 8 | Revision |
 | 32 | 8 | Inner pack length |
 | 40 | 32 | BLAKE3 directory pin for the inner pack |
-| 72 | 32 | Zero for a standalone base. A group stores its nonzero u32 ID then 28 zero bytes. A mod stores the [parent commitment](release-updates.md#approve-a-mod). |
+| 72 | 32 | Zero for a standalone base. A base group stores its nonzero u32 ID then 28 zero bytes. An add-on group uses the layout below. A mod stores the [parent commitment](release-updates.md#approve-a-mod). |
 | 104 | 32 | Fresh random salt for encryption, zero for signed plaintext |
 | 136 | 32 | Approved mod public key or zero |
 | 168 | 64 | Signature by the pinned publisher for this role |
 | 232 | variable | Inner pack in file order, plain or encrypted by page |
+
+For [optional content](optional-content.md), bytes 72–75 hold the group
+ID, byte 76 the kind (1 expansion or 2 language), bytes 77–79 zero,
+bytes 80–83 the nonzero pack number and bytes 84–103 zero. Role 3
+disables mod authorization. Base groups retain the original role 2
+and their existing encoding.
 
 The inner pack can use raw storage or [independent compressed pages](pack-compression.md).
 Compression happens before sealing. The outer page number and tag cover

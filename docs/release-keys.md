@@ -57,6 +57,11 @@ managed RUNTIME_ENVELOPE apply-update NEXT_PROFILE REVISION INSTALL UPDATE NEW_D
 managed RUNTIME_ENVELOPE launch-package PROFILE INSTALL -- advance 180 --resume SAVE
 ```
 
+For [optional content](optional-content.md), use the add-on authority and
+publisher envelope for `package-addon`. Use its runtime envelope for
+`check-addon` and `apply-addon-update`. These operations read the trusted
+base profile and metadata without receiving any base key.
+
 For a new revision in the same generation, increment the trusted profile
 revision. Do not change the game, target, publisher or protection mode.
 Keep input directories immutable to all writers throughout checking,
