@@ -75,6 +75,12 @@ fn report(format: &str, bytes: usize, digest: blake3::Hash) -> Value {
     })
 }
 
+pub(super) const PATH_OVERLAP: usize = paths::COMMON_OVERLAP;
+
+pub(super) fn check_data_paths(bytes: &[u8], first: bool) -> Result<()> {
+    paths::audit_content(bytes, first)
+}
+
 pub(super) fn check(file: &Path) -> Result<Value> {
     let bytes = read_bounded(&path(file)?, LIMIT)?;
     Ok(report(

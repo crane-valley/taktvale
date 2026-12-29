@@ -1,7 +1,11 @@
 //! Assemble a new player installation and optionally a changed-files-only update.
+mod audit;
 mod install;
 
-use super::{keys, path, player, policy, text};
+use super::{
+    keyset::{Access, Role},
+    path, player, text,
+};
 use crate::{Store, pack, parse_object, read_bounded, store};
 use anyhow::{Context, Result, ensure};
 use install::{INDEX, Install, NOTICES, PLAYER};
@@ -80,9 +84,9 @@ fn finish(pending: &Path, root: &Path) -> Result<()> {
     Ok(())
 }
 
-// Reserve the entire new output exclusively. The install name appears last.
-// Only this publisher may write in this private directory.
-fn stage(output: &Path, build: impl FnOnce(&Path, &Path) -> Result<Value>) -> Result<Value> {
+// Only the publisher may write here. Exclusive creation lets it discard
+// the entire new directory if any write or readback fails.
+pub(super) fn reserve(output: &Path, build: impl FnOnce(&Path) -> Result<Value>) -> Result<Value> {
     let create = &mut fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -92,20 +96,23 @@ fn stage(output: &Path, build: impl FnOnce(&Path, &Path) -> Result<Value>) -> Re
     create
         .create(output)
         .context("expected a new output directory")?;
-    let publish = || -> Result<Value> {
-        let root = store::directory(output)?;
-        let pending = root.join(".installing");
-        fs::create_dir(&pending)?;
-        let report = build(&root, &pending)?;
-        finish(&pending, &root)?;
-        Ok(report)
-    };
+    let publish = || build(&store::directory(output)?);
     publish().map_err(|error| match fs::remove_dir_all(output) {
         Ok(()) => error,
         Err(cleanup) => error.context(format!(
             "could not discard incomplete release at {}: {cleanup}",
             output.display()
         )),
+    })
+}
+
+fn stage(output: &Path, build: impl FnOnce(&Path, &Path) -> Result<Value>) -> Result<Value> {
+    reserve(output, |root| {
+        let pending = root.join(".installing");
+        fs::create_dir(&pending)?;
+        let report = build(root, &pending)?;
+        finish(&pending, root)?;
+        Ok(report)
     })
 }
 
@@ -145,7 +152,13 @@ impl Cook<'_> {
     }
 }
 
-fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> Result<Value> {
+fn build(
+    access: &Access,
+    policy: Policy,
+    plan: &OsStr,
+    old: Option<Install>,
+    output: &OsStr,
+) -> Result<Value> {
     let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
         .map_err(|_| anyhow::anyhow!("invalid release plan"))?;
     ensure!(
@@ -194,7 +207,7 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
         )?;
         install::write(&dest.join(NOTICES), &notices)?;
 
-        let keys = keys(true, policy.protection == Protection::Encrypted)?;
+        let keys = access.read(policy, Role::Publisher)?;
         let key = keys.content.as_deref();
         let publisher = Publisher {
             policy,
@@ -235,9 +248,10 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
         install::write(&dest.join(INDEX), &catalog)?;
         let current = Install::open(dest, policy)?;
         let total = current.verify(key)?;
+        let scanned = audit::inspect(&current, &keys)?;
         let mut report = json!({
             "ok":true,"revision":policy.revision,"install_bytes":total,
-            "sealed":sealed,"reused":reused,"full_verified":true
+            "sealed":sealed,"reused":reused,"full_verified":true,"audited_product_bytes":scanned
         });
         if let Some(old) = &old {
             let update = root.join("update");
@@ -270,11 +284,17 @@ fn build(policy: Policy, plan: &OsStr, old: Option<Install>, output: &OsStr) -> 
     })
 }
 
-pub(super) fn command(profile: &OsStr, plan: &OsStr, rest: &[OsString]) -> Result<Value> {
-    let policy = policy(profile)?;
+pub(super) fn command(
+    access: &Access,
+    profile: &OsStr,
+    plan: &OsStr,
+    rest: &[OsString],
+) -> Result<Value> {
+    let policy = access.profile(profile)?;
     match rest {
-        [output] => build(policy, plan, None, output),
+        [output] => build(access, policy, plan, None, output),
         [flag, revision, root, output] if flag == "--previous" => build(
+            access,
             policy,
             plan,
             Some(previous(policy, revision, root)?),
@@ -301,18 +321,106 @@ pub(super) fn group(
     install.catalog.open_group(id, file, key)
 }
 
-pub(super) fn check(profile: &OsStr, root: &OsStr) -> Result<Value> {
-    let policy = policy(profile)?;
+pub(super) fn check(
+    access: &Access,
+    profile: &OsStr,
+    root: &OsStr,
+    inspect: bool,
+) -> Result<Value> {
+    let policy = access.profile(profile)?;
     let install = Install::open(Path::new(root), policy)?;
-    let keys = keys(false, policy.protection == Protection::Encrypted)?;
+    let keys = access.read(policy, Role::Runtime)?;
     let bytes = install.verify(keys.content.as_deref())?;
+    let mut result = json!({"ok":true,"revision":policy.revision,"install_bytes":bytes,
+        "groups":install.catalog.groups().len(),"full_verified":true});
+    if inspect {
+        result["audited_product_bytes"] = json!(audit::inspect(&install, &keys)?);
+    }
+    Ok(result)
+}
+
+pub(super) fn launch(
+    access: &Access,
+    profile: &OsStr,
+    root: &OsStr,
+    args: &[OsString],
+) -> Result<Value> {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let policy = access.profile(profile)?;
+    ensure!(
+        policy.protection == Protection::Encrypted,
+        "expected encrypted launch profile"
+    );
+    ensure!(
+        policy.mod_publisher.is_none(),
+        "launch protocol does not carry a mod authority"
+    );
+    let install = Install::open(Path::new(root), policy)?;
+    let keys = access.read(policy, Role::Runtime)?;
+    let content = keys.content.as_deref().context("missing launch key")?;
+    let bytes = install.verify(Some(content))?;
+    // The trusted launcher must keep the verified directory immutable until exit.
+    let environment = [
+        "SystemRoot",
+        "SystemDrive",
+        "WINDIR",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "ProgramData",
+        "TEMP",
+        "TMP",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+    ]
+    .into_iter()
+    .filter_map(|name| std::env::var_os(name).map(|value| (name, value)));
+    let mut child = Command::new(install.root.join(PLAYER))
+        .env_clear()
+        .envs(environment)
+        .current_dir(&install.root)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("could not start approved player")?;
+    let sent = (|| -> Result<()> {
+        let mut pipe = child.stdin.take().context("missing launch pipe")?;
+        pipe.write_all(&policy.revision.to_le_bytes())?;
+        pipe.write_all(&policy.publisher)?;
+        pipe.write_all(content)?;
+        Ok(())
+    })();
+    drop(keys);
+    // A player that closes stdin early might still be running.
+    let stopped = sent.is_err() && child.kill().is_ok();
+    let status = child.wait()?;
+    if !status.success() || sent.is_err() {
+        return Err(anyhow::anyhow!("player exited unsuccessfully")).context(format!(
+            "player process ended with {status}, message sent {}, stop requested {stopped}",
+            sent.is_ok()
+        ));
+    }
     Ok(
-        json!({"ok":true,"revision":policy.revision,"install_bytes":bytes,
-        "groups":install.catalog.groups().len(),"full_verified":true}),
+        json!({"ok":true, "revision":policy.revision, "install_bytes":bytes, "full_verified":true, "player_exited":true}),
     )
 }
 
 pub(super) fn apply(
+    access: &Access,
     profile: &OsStr,
     revision: &OsStr,
     root: &OsStr,
@@ -320,14 +428,14 @@ pub(super) fn apply(
     output: &OsStr,
     limit: u64,
 ) -> Result<Value> {
-    let policy = policy(profile)?;
+    let policy = access.profile(profile)?;
     let old = previous(policy, revision, root)?;
     let update = Install::open(Path::new(update), policy)?;
     let output = path(Path::new(output))?;
     store::disjoint(&output, &old.root)?;
     store::disjoint(&output, &update.root)?;
     update.check_update(&old)?;
-    let keys = keys(false, policy.protection == Protection::Encrypted)?;
+    let keys = access.read(policy, Role::Runtime)?;
     let key = keys.content.as_deref();
     old.verify(key).context("invalid previous installation")?;
     stage(&output, |_, dest| {

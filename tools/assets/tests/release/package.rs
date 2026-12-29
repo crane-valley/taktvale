@@ -1,5 +1,7 @@
 #[path = "crossing.rs"]
 mod crossing;
+#[path = "keysets.rs"]
+mod keysets;
 
 use super::{Temp, call};
 use anyhow::{Result, ensure};
