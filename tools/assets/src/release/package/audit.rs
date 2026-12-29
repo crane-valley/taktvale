@@ -87,14 +87,11 @@ impl Scan {
     }
 }
 
-pub(super) fn inspect(install: &Install, keys: &Keys) -> Result<u64> {
+pub(super) fn inspect<C: install::Manifest>(install: &Install<C>, keys: &Keys) -> Result<u64> {
     let scan = Scan::new(keys);
-    {
+    if let Some(expected) = install.catalog.executable() {
         let player = read_bounded(&install.root.join(PLAYER), player::LIMIT)?;
-        ensure!(
-            hash(&player) == install.catalog.player(),
-            "player changed during audit"
-        );
+        ensure!(hash(&player) == expected, "player changed during audit");
         scan.inspect(&player).context("player audit")?;
     }
     {

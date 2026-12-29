@@ -6,6 +6,9 @@ produces a complete installation. Given a verified older installation,
 it also produces a directory containing only the files needed for an
 update and tests reconstruction before publishing.
 
+To distribute data separately, [package an expansion or language](optional-content.md)
+beside the base installation. Each has its own revision and verified update.
+
 [Release policy and keys](release-protection.md) · [Pack lists](../formats/pack/README.md#build-a-release) · [Runtime API](../formats/pack/src/release/catalog.rs) · [Integration test](../tools/assets/tests/release/package.rs)
 
 ## Choose group boundaries

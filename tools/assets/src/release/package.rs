@@ -1,4 +1,5 @@
 //! Assemble a new player installation and optionally a changed-files-only update.
+pub(super) mod addons;
 mod audit;
 pub(super) mod depots;
 pub(super) mod grouping;
@@ -75,17 +76,21 @@ struct Section {
     list: PathBuf,
 }
 
-fn previous(policy: Policy, revision: &OsStr, root: &OsStr) -> Result<Install> {
+fn prior_policy(policy: Policy, revision: &OsStr) -> Result<Policy> {
     let revision = text(revision)?.parse()?;
     ensure!(
         (1..policy.revision).contains(&revision),
         "expected an older release"
     );
-    Install::open(Path::new(root), Policy { revision, ..policy })
+    Ok(Policy { revision, ..policy })
 }
 
-fn finish(pending: &Path, root: &Path) -> Result<()> {
-    let dest = root.join("Taktvale");
+fn previous(policy: Policy, revision: &OsStr, root: &OsStr) -> Result<Install> {
+    Install::open(Path::new(root), prior_policy(policy, revision)?)
+}
+
+fn finish(pending: &Path, root: &Path, name: &str) -> Result<()> {
+    let dest = root.join(name);
     #[cfg(unix)]
     File::open(pending)?.sync_all()?;
     #[cfg(not(windows))]
@@ -136,25 +141,67 @@ pub(super) fn reserve(output: &Path, build: impl FnOnce(&Path) -> Result<Value>)
 }
 
 fn stage(output: &Path, build: impl FnOnce(&Path, &Path) -> Result<Value>) -> Result<Value> {
+    stage_named(output, "Taktvale", build)
+}
+
+fn stage_named(
+    output: &Path,
+    name: &str,
+    build: impl FnOnce(&Path, &Path) -> Result<Value>,
+) -> Result<Value> {
     reserve(output, |root| {
         let pending = root.join(".installing");
         fs::create_dir(&pending)?;
         let report = build(root, &pending)?;
-        finish(&pending, root)?;
+        finish(&pending, root, name)?;
         Ok(report)
     })
 }
 
-struct Cook<'a> {
+struct Cooked {
+    groups: Vec<Group>,
+    sealed: Vec<u32>,
+    reused: Vec<u32>,
+    paged: Vec<u32>,
+}
+
+struct Cook<'a, C> {
     store: &'a Store,
     compression: Compression,
     publisher: Publisher<'a>,
-    old: Option<&'a Install>,
+    addon: Option<taktvale_pack::release::AddonId>,
+    old: Option<&'a Install<C>>,
     scratch: &'a Path,
     dest: &'a Path,
 }
 
-impl Cook<'_> {
+impl<C: install::Manifest> Cook<'_, C> {
+    fn groups(&self, lists: grouping::Lists) -> Result<Cooked> {
+        let mut groups = Vec::new();
+        let mut sealed = Vec::new();
+        let mut reused = Vec::new();
+        let mut paged = Vec::new();
+        for (id, (list, digest)) in lists {
+            let (group, compressed) = self
+                .group(id, &list, digest)
+                .with_context(|| format!("group {id}"))?;
+            if compressed {
+                paged.push(id);
+            }
+            if group.sealed_revision() == self.publisher.policy.revision {
+                sealed.push(id);
+            } else {
+                reused.push(id);
+            }
+            groups.push(group);
+        }
+        Ok(Cooked {
+            groups,
+            sealed,
+            reused,
+            paged,
+        })
+    }
     fn group(&self, id: u32, list: &Path, digest: Hash) -> Result<(Group, bool)> {
         let bytes = pack::list_bytes(list)?;
         ensure!(hash(&bytes) == digest, "pack list changed during build");
@@ -192,7 +239,12 @@ impl Cook<'_> {
             None => pack::write(self.store, &mut scratch, target, &inputs)?,
         };
         let mut file = File::create_new(self.dest.join(Group::name_for(id)))?;
-        let group = self.publisher.seal_group(id, scratch, pin, &mut file)?;
+        let group = match self.addon {
+            Some(addon) => self
+                .publisher
+                .seal_addon_group(addon, id, scratch, pin, &mut file)?,
+            None => self.publisher.seal_group(id, scratch, pin, &mut file)?,
+        };
         install::finish_file(file, false)?;
         Ok((group, paged.is_some()))
     }
@@ -218,6 +270,25 @@ fn manual(sections: Vec<Named>, policy: Policy) -> Result<grouping::Lists> {
         lists.insert(id, (section.list, hash(&bytes)));
     }
     Ok(lists)
+}
+
+fn resolve_lists(
+    sections: Sections,
+    policy: Policy,
+    output: &Path,
+    archive: Option<&Path>,
+) -> Result<grouping::Lists> {
+    Ok(match sections {
+        Sections::Manual(sections) => manual(sections, policy)?,
+        Sections::Planned(root) => {
+            let root = store::directory(&root)?;
+            store::disjoint(output, &root)?;
+            if let Some(dir) = archive {
+                store::disjoint(dir, &root)?;
+            }
+            grouping::lists(&root, policy)?
+        }
+    })
 }
 
 fn resolve(policy: Policy, plan: &OsStr) -> Result<(Plan, settings::Settings)> {
@@ -258,17 +329,7 @@ fn build(
             store::disjoint(dir, &prior.root)?;
         }
     }
-    let lists = match plan.groups {
-        Sections::Manual(sections) => manual(sections, policy)?,
-        Sections::Planned(root) => {
-            let root = store::directory(&root)?;
-            store::disjoint(&output, &root)?;
-            if let Some(dir) = &archive {
-                store::disjoint(dir, &root)?;
-            }
-            grouping::lists(&root, policy)?
-        }
-    };
+    let lists = resolve_lists(plan.groups, policy, &output, archive.as_deref())?;
     let store = Store::open(&plan.store)?;
     store::disjoint(&output, store.root())?;
     if let Some(dir) = &archive {
@@ -335,6 +396,7 @@ fn build(
                 .context("invalid previous installation")?;
         }
         let cook = Cook {
+            addon: None,
             store: &store,
             compression: settings.compression,
             publisher,
@@ -342,24 +404,12 @@ fn build(
             scratch: root,
             dest,
         };
-        let mut groups = Vec::new();
-        let mut sealed = Vec::new();
-        let mut reused = Vec::new();
-        let mut paged = Vec::new();
-        for (id, (list, digest)) in lists {
-            let (group, compressed) = cook
-                .group(id, &list, digest)
-                .with_context(|| format!("group {id}"))?;
-            if compressed {
-                paged.push(id);
-            }
-            if group.sealed_revision() == policy.revision {
-                sealed.push(id);
-            } else {
-                reused.push(id);
-            }
-            groups.push(group);
-        }
+        let Cooked {
+            groups,
+            sealed,
+            reused,
+            paged,
+        } = cook.groups(lists)?;
         let catalog = cook
             .publisher
             .sign_catalog(player_digest, hash(&notices), &groups)?;
@@ -382,31 +432,8 @@ fn build(
             report["symbols"] = receipt;
         }
         if let Some(old) = &old {
-            let update = root.join("update");
-            let (bytes, files) = current.delta(old, &update)?;
-            let extracted = root.join("install test").join("Taktvale");
-            fs::create_dir_all(&extracted)?;
-            let patch = Install::open(&update, policy)?;
-            ensure!(patch.same_files(&current), "unexpected update catalog");
-            let installed = patch.apply(old, &extracted, policy, key, u64::MAX)?;
-            ensure!(installed == total, "reconstructed size mismatch");
-            #[cfg(unix)]
-            {
-                File::open(&update)?.sync_all()?;
-                File::open(&extracted)?.sync_all()?;
-                File::open(root.join("install test"))?.sync_all()?;
-            }
-            let removed: Vec<_> = old
-                .catalog
-                .groups()
-                .iter()
-                .filter(|g| current.catalog.group(g.id()).is_none())
-                .map(Group::id)
-                .collect();
-            report["update"] = json!({
-                "bytes":bytes,"files":files,"removed":removed,"install_verified":true,
-                "previous_revision":old.catalog.revision(),"unchanged_bytes":total-bytes
-            });
+            report["update"] =
+                current.rehearse(root, old, total, key, |dir| Install::open(dir, policy))?;
         }
         Ok(report)
     };
@@ -570,7 +597,7 @@ pub(super) fn apply(
     let key = keys.content.as_deref();
     old.verify(key).context("invalid previous installation")?;
     stage(&output, |_, dest| {
-        let total = update.apply(&old, dest, policy, key, limit)?;
+        let (_, total) = update.apply(&old, dest, |dir| Install::open(dir, policy), key, limit)?;
         Ok(json!({"ok":true,"revision":policy.revision,"install_bytes":total,"full_verified":true}))
     })
 }

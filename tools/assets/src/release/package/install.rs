@@ -11,7 +11,7 @@ use std::{
 };
 use taktvale_pack::{
     Hash, hash,
-    release::{Catalog, Group, MAX_CATALOG_BYTES, Policy},
+    release::{AddonCatalog, Catalog, Group, MAX_CATALOG_BYTES, Policy, Release},
 };
 
 pub(super) const PLAYER: &str = if cfg!(windows) {
@@ -31,9 +31,82 @@ enum Part {
     Data(Group),
 }
 
-pub(super) struct Install {
+pub(super) trait Manifest {
+    fn executable(&self) -> Option<Hash>;
+    fn notices(&self) -> Hash;
+    fn groups(&self) -> &[Group];
+    fn group(&self, id: u32) -> Option<Group>;
+    fn revision(&self) -> u64;
+    fn directory_name(&self) -> String;
+    fn open_group<R: Read + Seek>(
+        &self,
+        id: u32,
+        file: R,
+        key: Option<&[u8; 32]>,
+    ) -> Result<Release<R>>;
+}
+
+impl Manifest for Catalog {
+    fn revision(&self) -> u64 {
+        self.revision()
+    }
+    fn group(&self, id: u32) -> Option<Group> {
+        self.group(id)
+    }
+    fn directory_name(&self) -> String {
+        "Taktvale".to_owned()
+    }
+    fn executable(&self) -> Option<Hash> {
+        Some(self.player())
+    }
+    fn notices(&self) -> Hash {
+        self.notices()
+    }
+    fn groups(&self) -> &[Group] {
+        self.groups()
+    }
+    fn open_group<R: Read + Seek>(
+        &self,
+        id: u32,
+        file: R,
+        key: Option<&[u8; 32]>,
+    ) -> Result<Release<R>> {
+        self.open_group(id, file, key)
+    }
+}
+
+impl Manifest for AddonCatalog {
+    fn revision(&self) -> u64 {
+        self.revision()
+    }
+    fn group(&self, id: u32) -> Option<Group> {
+        self.group(id)
+    }
+    fn directory_name(&self) -> String {
+        self.id().directory_name()
+    }
+    fn executable(&self) -> Option<Hash> {
+        None
+    }
+    fn notices(&self) -> Hash {
+        self.notices()
+    }
+    fn groups(&self) -> &[Group] {
+        self.groups()
+    }
+    fn open_group<R: Read + Seek>(
+        &self,
+        id: u32,
+        file: R,
+        key: Option<&[u8; 32]>,
+    ) -> Result<Release<R>> {
+        self.open_group(id, file, key)
+    }
+}
+
+pub(super) struct Install<C = Catalog> {
     pub root: PathBuf,
-    pub catalog: Catalog,
+    pub catalog: C,
     files: BTreeMap<String, Part>,
 }
 
@@ -93,14 +166,22 @@ pub(super) fn finish_file(output: File, executable: bool) -> Result<()> {
 
 impl Install {
     pub fn open(root: &Path, policy: Policy) -> Result<Self> {
+        Self::read(root, |bytes| Catalog::open(bytes, policy))
+    }
+}
+
+impl<C: Manifest> Install<C> {
+    pub(super) fn read(root: &Path, decode: impl FnOnce(&[u8]) -> Result<C>) -> Result<Self> {
         let root = store::directory(root)?;
         let bytes = read_bounded(&root.join(INDEX), MAX_CATALOG_BYTES)?;
-        let catalog = Catalog::open(&bytes, policy)?;
+        let catalog = decode(&bytes)?;
         let mut files = BTreeMap::from([
-            (PLAYER.to_owned(), Part::Player(catalog.player())),
             (NOTICES.to_owned(), Part::Notices(catalog.notices())),
             (INDEX.to_owned(), Part::Index(hash(&bytes))),
         ]);
+        if let Some(pin) = catalog.executable() {
+            files.insert(PLAYER.to_owned(), Part::Player(pin));
+        }
         for group in catalog.groups() {
             files.insert(group.file_name(), Part::Data(*group));
         }
@@ -136,22 +217,25 @@ impl Install {
         let (_, index_bytes) = self.verified_index()?;
         let notices = notices(store::regular(&self.root.join(NOTICES))?)?;
         ensure!(hash(&notices) == self.catalog.notices(), "notices mismatch");
-        let player = store::regular(&self.root.join(PLAYER))?;
-        let metadata = player.metadata()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            ensure!(
-                metadata.permissions().mode() & 0o7122 == 0o100,
-                "invalid player permissions"
-            );
-        }
-        player::verify(player, self.catalog.player())?;
-        Ok(Sizes::from([
-            (PLAYER.to_owned(), metadata.len()),
+        let mut sizes = Sizes::from([
             (INDEX.to_owned(), index_bytes),
             (NOTICES.to_owned(), notices.len() as u64),
-        ]))
+        ]);
+        if let Some(expected) = self.catalog.executable() {
+            let player = store::regular(&self.root.join(PLAYER))?;
+            let metadata = player.metadata()?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                ensure!(
+                    metadata.permissions().mode() & 0o7122 == 0o100,
+                    "invalid player permissions"
+                );
+            }
+            player::verify(player, expected)?;
+            sizes.insert(PLAYER.to_owned(), metadata.len());
+        }
+        Ok(sizes)
     }
 
     pub fn verify_groups(&self, key: Option<&[u8; 32]>) -> Result<Sizes> {
@@ -190,16 +274,53 @@ impl Install {
         Ok((bytes, changed))
     }
 
+    pub(super) fn rehearse(
+        &self,
+        root: &Path,
+        old: &Self,
+        total: u64,
+        key: Option<&[u8; 32]>,
+        open: impl Fn(&Path) -> Result<Self>,
+    ) -> Result<serde_json::Value> {
+        let update = root.join("update");
+        let (bytes, files) = self.delta(old, &update)?;
+        let extracted = root
+            .join("install test")
+            .join(self.catalog.directory_name());
+        fs::create_dir_all(&extracted)?;
+        let patch = open(&update)?;
+        ensure!(patch.same_files(self), "unexpected update catalog");
+        let (_, installed) = patch.apply(old, &extracted, open, key, u64::MAX)?;
+        ensure!(installed == total, "reconstructed size mismatch");
+        #[cfg(unix)]
+        {
+            File::open(&update)?.sync_all()?;
+            File::open(&extracted)?.sync_all()?;
+            File::open(root.join("install test"))?.sync_all()?;
+        }
+        let removed: Vec<_> = old
+            .catalog
+            .groups()
+            .iter()
+            .filter(|g| self.catalog.group(g.id()).is_none())
+            .map(Group::id)
+            .collect();
+        Ok(serde_json::json!({
+            "bytes":bytes,"files":files,"removed":removed,"install_verified":true,
+            "previous_revision":old.catalog.revision(),"unchanged_bytes":total-bytes
+        }))
+    }
+
     /// Reconstruct in an empty directory. Bound every downloaded file
     /// before copying, then verify the installed bytes, including every page.
     pub fn apply(
         &self,
         old: &Self,
         dest: &Path,
-        policy: Policy,
+        open: impl FnOnce(&Path) -> Result<Self>,
         key: Option<&[u8; 32]>,
         mut remaining: u64,
-    ) -> Result<u64> {
+    ) -> Result<(Self, u64)> {
         self.check_update(old)?;
         for (name, part) in &self.files {
             let from = if old.files.get(name) == Some(part) {
@@ -224,8 +345,9 @@ impl Install {
                 .ok_or_else(|| anyhow::anyhow!("install byte budget exceeded"))?;
             copy(file, &dest.join(name), size, name == PLAYER)?;
         }
-        let installed = Self::open(dest, policy)?;
+        let installed = open(dest)?;
         ensure!(installed.same_files(self), "catalog changed during update");
-        installed.verify(key)
+        let total = installed.verify(key)?;
+        Ok((installed, total))
     }
 }

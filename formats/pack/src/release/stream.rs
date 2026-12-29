@@ -43,9 +43,17 @@ impl Frame {
                 body[9] = 1;
                 body[72..104].copy_from_slice(parent.as_bytes());
             }
-            Role::Group(id) => {
+            Role::Group { id, addon } => {
                 ensure!(id != 0, "missing group ID");
-                body[9] = 2;
+                if let Some(addon) = addon {
+                    ensure!(policy.mod_publisher.is_none(), "mods disabled for add-ons");
+                    let (kind, number) = addon.fields();
+                    body[9] = 3;
+                    body[76] = kind;
+                    body[80..84].copy_from_slice(&number.to_le_bytes());
+                } else {
+                    body[9] = 2;
+                }
                 body[72..76].copy_from_slice(&id.to_le_bytes());
             }
         }
@@ -156,7 +164,7 @@ impl<R: Read + Seek> Source<R> {
     }
 
     pub(super) fn mod_parent(&self, pin: Hash) -> Hash {
-        if self.header[9] == 2 {
+        if matches!(self.header[9], 2 | 3) {
             self.commitment()
         } else {
             pin

@@ -4,6 +4,7 @@
 //! Opening checks the signed directory commitment. Use `verify` before
 //! publication and run the appropriate product decoder before activation.
 mod catalog;
+pub use catalog::addon::{AddonCatalog, AddonId};
 pub use catalog::{Catalog, Group, MAX_CATALOG_BYTES, MAX_GROUPS};
 
 #[cfg(feature = "build")]
@@ -79,7 +80,7 @@ pub struct Policy {
 #[derive(Clone, Copy)]
 enum Role {
     Base,
-    Group(u32),
+    Group { id: u32, addon: Option<AddonId> },
     Mod(Hash),
 }
 
@@ -103,7 +104,7 @@ impl Policy {
             "use a distinct mod publisher"
         );
         match role {
-            Role::Base | Role::Group(_) => Ok(&self.publisher),
+            Role::Base | Role::Group { .. } => Ok(&self.publisher),
             Role::Mod(_) => self
                 .mod_publisher
                 .as_ref()

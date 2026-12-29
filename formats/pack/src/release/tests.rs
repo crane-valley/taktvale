@@ -195,6 +195,197 @@ fn catalog_pins_group_seals_and_reauthorizes_the_same_bytes() -> Result<()> {
 }
 
 #[test]
+fn optional_content_names_its_kind_publisher_and_compatible_base() -> Result<()> {
+    use super::{AddonCatalog, AddonId};
+    let game = Fixture::new(Protection::Signed)?;
+    let (raw, pin) = cook(&vec![7; PAGE * 4], false, 1)?;
+    let base = |game: &Fixture, revision| -> Result<_> {
+        let mut p = game.publisher(false);
+        p.policy.revision = revision;
+        let mut out = Cursor::new(Vec::new());
+        let group = p.seal_group(2, Cursor::new(&raw), pin, &mut out)?;
+        let signed = p.sign_catalog(hash(b"player"), hash(b"notices"), &[group])?;
+        Ok((Catalog::open(&signed, p.policy)?, signed, out.into_inner()))
+    };
+    let (current, base_bytes, base_group) = base(&game, 15)?;
+    let other = Fixture::new(Protection::Signed)?;
+    let (foreign, _, _) = base(&other, 15)?;
+    let (next, _, _) = base(&game, 16)?;
+    let (later, _, _) = base(&game, 17)?;
+    let (early, _, _) = base(&game, 14)?;
+    let notices = hash(b"optional notices");
+    let three = 3u32.try_into()?;
+    let four = 4u32.try_into()?;
+    assert_eq!(
+        AddonId::Expansion(three).directory_name(),
+        "expansion-00000003"
+    );
+    assert_eq!(
+        AddonId::Language(three).directory_name(),
+        "language-00000003"
+    );
+    for (mode, id) in [
+        (Protection::Signed, AddonId::Expansion(three)),
+        (Protection::Encrypted, AddonId::Language(three)),
+    ] {
+        let mut extra = Fixture::new(mode)?;
+        extra.policy.mod_publisher = None;
+        extra.policy.revision = 1;
+        let publisher = extra.publisher(false);
+        let mut out = Cursor::new(Vec::new());
+        let group = publisher.seal_addon_group(id, 2, Cursor::new(&raw), pin, &mut out)?;
+        let data = out.into_inner();
+        let (kind, number) = id.fields();
+        assert_eq!(data[9], 3);
+        assert_eq!(data[76], kind);
+        assert_eq!(data[80..84], number.to_le_bytes());
+        assert_eq!(&data[77..80], &[0; 3]);
+        assert_eq!(&data[84..104], &[0; 20]);
+        let mut repeated = Cursor::new(Vec::new());
+        publisher.seal_addon_group(id, 2, Cursor::new(&raw), pin, &mut repeated)?;
+        if mode == Protection::Encrypted {
+            assert_ne!(data[104..136], repeated.get_ref()[104..136]);
+        }
+        let base_only = publisher.seal_group(2, Cursor::new(&raw), pin, Cursor::new(Vec::new()))?;
+        assert!(
+            publisher
+                .sign_addon(&current, id, 15..=16, notices, &[base_only])
+                .is_err()
+        );
+        assert!(
+            publisher
+                .sign_catalog(hash(b"player"), notices, &[group])
+                .is_err()
+        );
+        let other_id = if id == AddonId::Language(three) {
+            AddonId::Expansion(three)
+        } else {
+            AddonId::Language(three)
+        };
+        let mut other_bytes = Cursor::new(Vec::new());
+        let other_group =
+            publisher.seal_addon_group(other_id, 2, Cursor::new(&raw), pin, &mut other_bytes)?;
+        assert!(
+            publisher
+                .sign_addon(&current, id, 15..=16, notices, &[other_group])
+                .is_err()
+        );
+        assert!(
+            publisher
+                .sign_addon(
+                    &current,
+                    AddonId::Language(four),
+                    15..=16,
+                    notices,
+                    &[group]
+                )
+                .is_err()
+        );
+        let sign =
+            |base: &Catalog, id, range| publisher.sign_addon(base, id, range, notices, &[group]);
+        let bytes = sign(&current, id, 15..=16)?;
+        assert_eq!(&bytes[10..12], &[0; 2]);
+        assert_eq!(&bytes[36..40], &[0; 4]);
+        assert_eq!(&bytes[56..64], &[0; 8]);
+        let open = |bytes: &[u8], base: &Catalog| AddonCatalog::open(bytes, base, extra.policy, id);
+        let addon = open(&bytes, &current)?;
+        assert_eq!(addon.id(), id);
+        assert_eq!(addon.revision(), 1);
+        assert_eq!(addon.base_revisions(), 15..=16);
+        assert_eq!(addon.notices(), notices);
+        assert_eq!(addon.groups(), [group]);
+        let key = extra.key.as_deref();
+        assert!(addon.open_group(2, other_bytes, key).is_err());
+        let mut verified = open(&bytes, &next)?.open_group(2, Cursor::new(&data), key)?;
+        assert_eq!(verified.window(19, 1, 2, PAGE)?.bytes(), [7, 7]);
+        verified.verify()?;
+        assert!(addon.open_group(2, Cursor::new(&base_group), key).is_err());
+        assert!(current.open_group(2, Cursor::new(&data), key).is_err());
+        assert!(addon.open_group(9, Cursor::new(&data), key).is_err());
+        assert!(open(&base_bytes, &current).is_err());
+        assert!(Catalog::open(&bytes, extra.policy).is_err());
+        for base in [&foreign, &early, &later] {
+            assert!(open(&bytes, base).is_err());
+        }
+        for wrong in [
+            AddonId::Expansion(three),
+            AddonId::Language(three),
+            AddonId::Expansion(four),
+        ] {
+            if id != wrong {
+                assert!(AddonCatalog::open(&bytes, &current, extra.policy, wrong).is_err());
+            }
+        }
+        for i in [0, 9, 32, 41, 48, 68, 96, 131, bytes.len() - 1] {
+            let mut changed = bytes.clone();
+            changed[i] ^= 1;
+            assert!(open(&changed, &current).is_err());
+        }
+        let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&*extra.signing)
+            .expect("valid add-on seed");
+        for offset in [8, 10, 11, 36, 39, 40, 56, 63] {
+            let mut altered = bytes.clone();
+            let (body, signature) = altered.split_at_mut(bytes.len() - 64);
+            if offset == 40 {
+                body[40..48].fill(0);
+            } else {
+                body[offset] ^= if offset == 8 { 3 } else { 1 };
+            }
+            signature.copy_from_slice(pair.sign(body).as_ref());
+            let Err(error) = open(&altered, &current) else {
+                panic!("invalid signed add-on header accepted at {offset}")
+            };
+            assert_eq!(
+                error.to_string(),
+                if offset == 40 {
+                    "incompatible base revision"
+                } else {
+                    "add-on identity mismatch"
+                }
+            );
+        }
+        assert!(sign(&current, id, 0..=16).is_err());
+        assert!(sign(&current, id, 16..=17).is_err());
+        assert!(
+            publisher
+                .sign_addon(&current, id, 15..=16, notices, &[])
+                .is_err()
+        );
+        assert!(
+            publisher
+                .sign_addon(&current, id, 15..=16, notices, &[group, group])
+                .is_err()
+        );
+        let mut newer = extra.publisher(false);
+        newer.policy.revision = 2;
+        let update = newer.sign_addon(&current, id, 15..=17, notices, &[group])?;
+        assert!(open(&update, &current).is_err());
+        assert!(AddonCatalog::open(&bytes, &current, newer.policy, id).is_err());
+        let carried = AddonCatalog::open(&update, &later, newer.policy, id)?;
+        assert_eq!(carried.group(2).unwrap().sealed_revision(), 1);
+        carried.open_group(2, Cursor::new(data), key)?.verify()?;
+        let mut invalid = extra.publisher(false);
+        invalid.policy.mod_publisher = Some(public_key(&extra.mods)?);
+        assert!(
+            invalid
+                .sign_addon(&current, id, 15..=16, notices, &[group])
+                .is_err()
+        );
+        let mut delegated = game.publisher(true);
+        delegated.policy.publisher = public_key(&game.mods)?;
+        delegated.policy.mod_publisher = None;
+        let g =
+            delegated.seal_addon_group(id, 2, Cursor::new(&raw), pin, Cursor::new(Vec::new()))?;
+        assert!(
+            delegated
+                .sign_addon(&current, id, 15..=16, notices, &[g])
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn reuse_compares_the_complete_dependency_graph_in_canonical_order() -> Result<()> {
     let f = Fixture::new(Protection::Encrypted)?;
     let input = |id, dependencies| Input {

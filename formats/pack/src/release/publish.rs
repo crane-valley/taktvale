@@ -1,7 +1,7 @@
 //! Offline writer for trusted, independently pinned cooked input.
 //! Keep signing material on the publisher. Never ship it with a player.
 use super::{
-    Group, Hash, Policy, Protection, Role,
+    AddonId, Group, Hash, Policy, Protection, Role,
     stream::{Frame, Source, nonce},
 };
 use crate::{PAGE, Pack};
@@ -72,8 +72,32 @@ impl Publisher<'_> {
         pin: Hash,
         output: impl Read + Write + Seek,
     ) -> Result<Group> {
-        let header = self.write(source, pin, output, Role::Group(id))?;
-        Ok(Group::new(id, self.policy, header))
+        self.seal_member(None, id, source, pin, output)
+    }
+
+    /// Bind a group to one expansion or language even if another uses
+    /// the same publisher, target, revision and local group number.
+    pub fn seal_addon_group(
+        &self,
+        addon: AddonId,
+        id: u32,
+        source: impl Read + Seek,
+        pin: Hash,
+        output: impl Read + Write + Seek,
+    ) -> Result<Group> {
+        self.seal_member(Some(addon), id, source, pin, output)
+    }
+
+    fn seal_member(
+        &self,
+        addon: Option<AddonId>,
+        id: u32,
+        source: impl Read + Seek,
+        pin: Hash,
+        output: impl Read + Write + Seek,
+    ) -> Result<Group> {
+        let header = self.write(source, pin, output, Role::Group { id, addon })?;
+        Ok(Group::new(id, self.policy, header, addon))
     }
 
     pub fn seal_mod(

@@ -7,7 +7,10 @@ The client packs its own two synthetic GLBs and a small scene record as
 It checks the paged file is smaller, generates temporary keys, signs
 and encrypts the standalone pack, then seals a group and authorizes it
 for a [new catalog revision](release-updates.md). It drops the signing
-seed before reading the group. A background
+seed before reading the group. It also signs the same cooked data
+under a separate [expansion catalog](optional-content.md) with its
+own keys, checks a single byte of the scene record, verifies the full
+group and rejects a mismatched language pack ID. A background
 [protected reader](release-protection.md) resolves both models from the
 scene ID. Every product and byte must match a plain reference load before
 animation and rendering checks. A shipping client can enable
