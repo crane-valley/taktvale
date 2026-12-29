@@ -287,6 +287,11 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "seal-pack PROFILE SOURCE INDEX_DIGEST NEW_FILE",
                 "seal-mod PROFILE SOURCE INDEX_DIGEST PROTECTED_BASE NEW_FILE",
                 "seal-group-mod PROFILE SOURCE INDEX_DIGEST INSTALL GROUP NEW_FILE",
+                "make-mod-kit PROFILE INSTALL GROUP NEW_FILE",
+                "make-mod KIT KIT_DIGEST INPUT_DIRECTORY NEW_DIRECTORY",
+                "review-mod PROFILE INSTALL GROUP SUBMISSION",
+                "approve-mod PROFILE INSTALL GROUP SUBMISSION REVIEW_DIGEST NEW_FILE",
+                "check-mod PROFILE INSTALL GROUP FILE FILE_DIGEST",
                 "check-release PROFILE FILE [--mod FILE]",
                 "load-release PROFILE FILE BUDGET [--mod FILE] ID...",
                 "window-release PROFILE FILE BUDGET [--mod FILE] ID OFFSET LENGTH",
@@ -306,7 +311,7 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 "apply-update PROFILE REVISION INSTALL UPDATE NEW_DIRECTORY [--max-install-bytes N]"
             ],
             "keysets":"Supply two distinct 32-byte vault keys for new-keyset and rotate-keyset, publishing then runtime. with-keyset takes just the publishing wrapping key and publisher.tvkey for package-release or the runtime wrapping key and runtime.tvkey for check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update or launch-package. Pin the current authority separately.",
-            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing and package-release only. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Close the pipe. See keysets for managed commands.",
+            "stdin":"Private binary pipe. First the 32-byte signing seed for release-public, sealing, approve-mod and package-release. For encrypted packs or installations supply the 32-byte content key after any required seed. check-package, audit-package, prepare-depots, check-depots, check-delivery, apply-update and launch-package never take a signing seed. launch-package requires encryption, no mod authority and just the content key. Use only the separate mod seed for approve-mod. make-mod needs no keys. make-mod-kit, review-mod and check-mod need only the content key for encrypted installations. Close the pipe. See keysets for managed commands.",
             "paths":"Use absolute local paths and new destination files or directories."
         }),
         [op, profile, list, rules, rest @ ..] if op == "plan-groups" => {
@@ -316,6 +321,15 @@ pub fn command(args: &[OsString]) -> Result<Option<Value>> {
                 _ => anyhow::bail!("expected [--previous DIRECTORY] NEW_DIRECTORY"),
             };
             package::grouping::command(policy(profile)?, list, rules, prior, dest)?
+        }
+        [op, ..]
+            if op == "make-mod-kit"
+                || op == "make-mod"
+                || op == "review-mod"
+                || op == "approve-mod"
+                || op == "check-mod" =>
+        {
+            package::mods::command(args)?
         }
         [op] if op == "release-public" => {
             let key = public_key(&keys(true, false)?.signing)?;

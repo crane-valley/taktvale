@@ -25,7 +25,7 @@ runtime key. The preset does not choose a key or change the order of
 - Pick a row with `_mods` only if the profile already names an independent
   mod publisher and the game has a compatible loading path. The fixed
   launch protocol does not carry a mod authority. A mod still requires
-  [review and a separate signature](release-updates.md#approve-a-mod).
+  [review and a separate signature](mod-publishing.md).
 - [Paged compression](pack-compression.md) requires the right player
   features. Unchanged raw groups can be reused and individual pages can
   stay raw. The package report lists which groups actually used pages.

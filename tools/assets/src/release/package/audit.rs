@@ -15,7 +15,7 @@ const EDGE: usize = 128;
 const _: () =
     assert!(BLOCK.is_multiple_of(PAGE) && EDGE <= PAGE && player::PATH_OVERLAP + 2 <= EDGE);
 
-struct Scan {
+pub(super) struct Scan {
     needles: Vec<Zeroizing<Vec<u8>>>,
 }
 
@@ -26,7 +26,7 @@ impl Scan {
             .push(Zeroizing::new(text.iter().flat_map(|b| [*b, 0]).collect()));
     }
 
-    fn new(keys: &Keys) -> Self {
+    pub(super) fn new(keys: &Keys) -> Self {
         let mut scan = Self {
             needles: Vec::new(),
         };
@@ -81,7 +81,7 @@ impl Scan {
         Ok(())
     }
 
-    fn content(&self, bytes: &[u8], first: bool) -> Result<()> {
+    pub(super) fn content(&self, bytes: &[u8], first: bool) -> Result<()> {
         self.inspect(bytes)?;
         player::check_data_paths(bytes, first)
     }
