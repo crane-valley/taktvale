@@ -309,8 +309,8 @@ fn rehearsal(output: Output) -> Result<()> {
         write(
             &plan,
             &json!({"version":1,"game":GAME,"store":store,"manifest":game.join("Cargo.toml"),
-        "bin":"taktvale-crossing-protected","features":["protected-player"],"compression":"paged",
-        "omit_caller_locations":true,"symbol_archive":root.join(archive),
+        "bin":"taktvale-crossing-protected","features":["protected-player"],
+        "preset":"encrypted_paged","symbol_archive":root.join(archive),
         "notices":repo.join("THIRD_PARTY_NOTICES.md"),"groups":groups}),
         )
     };
@@ -364,7 +364,12 @@ fn rehearsal(output: Output) -> Result<()> {
     let signing = &[&*seed, &*content];
     let reading = &[&*content];
 
+    let preview = call("release-settings", &[&first, &plan], &[], true)?;
+    assert_eq!(preview["settings"]["compression"], "paged");
     let initial = call("package-release", &[&first, &plan, &a], signing, true)?;
+    for field in ["game", "target", "revision", "settings"] {
+        assert_eq!(initial[field], preview[field]);
+    }
     check_map(&old, "initial symbols", &initial)?;
     assert_eq!(initial["sealed"], json!([1, 2, 3]));
     assert_eq!(initial["omit_caller_locations"], true);

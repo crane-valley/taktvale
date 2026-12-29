@@ -3,6 +3,7 @@ mod audit;
 pub(super) mod depots;
 pub(super) mod grouping;
 mod install;
+pub(super) mod settings;
 
 use super::{
     keyset::{Access, Role},
@@ -36,17 +37,19 @@ struct Plan {
     features: Vec<String>,
     #[serde(default, deserialize_with = "signing::requested")]
     code_signing: Option<PathBuf>,
-    #[serde(default, deserialize_with = "crate::string_enum")]
-    compression: Compression,
-    #[serde(default)]
-    omit_caller_locations: bool,
+    #[serde(default, deserialize_with = "settings::tag")]
+    preset: Option<settings::Preset>,
+    #[serde(default, deserialize_with = "settings::tag")]
+    compression: Option<Compression>,
+    #[serde(default, deserialize_with = "settings::flag")]
+    omit_caller_locations: Option<bool>,
     #[serde(default, deserialize_with = "signing::requested")]
     symbol_archive: Option<PathBuf>,
     notices: PathBuf,
     groups: Sections,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Compression {
     #[default]
@@ -216,6 +219,26 @@ fn manual(sections: Vec<Named>, policy: Policy) -> Result<grouping::Lists> {
     Ok(lists)
 }
 
+fn resolve(policy: Policy, plan: &OsStr) -> Result<(Plan, settings::Settings)> {
+    let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
+        .map_err(|_| anyhow::anyhow!("invalid release plan"))?;
+    ensure!(
+        plan.version == 1 && plan.game == policy.game,
+        "wrong plan version or game"
+    );
+    let settings = settings::Settings::resolve(&plan, policy)?;
+    Ok((plan, settings))
+}
+
+pub(super) fn preview(profile: &OsStr, plan: &OsStr) -> Result<Value> {
+    let policy = super::policy(profile)?;
+    let (plan, settings) = resolve(policy, plan)?;
+    Ok(
+        json!({"ok":true, "game":policy.game,"target":policy.target,"revision":policy.revision,
+        "settings":settings.report(&plan,policy)}),
+    )
+}
+
 fn build(
     access: &Access,
     policy: Policy,
@@ -223,12 +246,8 @@ fn build(
     old: Option<Install>,
     output: &OsStr,
 ) -> Result<Value> {
-    let plan: Plan = parse_object(&read_bounded(&path(Path::new(plan))?, 1 << 20)?)
-        .map_err(|_| anyhow::anyhow!("invalid release plan"))?;
-    ensure!(
-        plan.version == 1 && plan.game == policy.game,
-        "wrong plan version or game"
-    );
+    let (plan, settings) = resolve(policy, plan)?;
+    let applied = settings.report(&plan, policy);
     let output = path(Path::new(output))?;
     let archive = plan.symbol_archive.as_deref().map(path).transpose()?;
     if let Some(dir) = &archive {
@@ -283,8 +302,8 @@ fn build(
             &player,
             Some(root),
             player::Options {
-                paged: plan.compression == Compression::Paged,
-                omit_caller_locations: plan.omit_caller_locations,
+                paged: settings.compression == Compression::Paged,
+                omit_caller_locations: settings.omit_caller_locations,
                 symbols: private,
             },
         )?;
@@ -316,7 +335,7 @@ fn build(
         }
         let cook = Cook {
             store: &store,
-            compression: plan.compression,
+            compression: settings.compression,
             publisher,
             old: old.as_ref(),
             scratch: root,
@@ -348,9 +367,10 @@ fn build(
         let total = current.verify(key)?;
         let scanned = audit::inspect(&current, &keys)?;
         let mut report = json!({
-            "ok":true,"revision":policy.revision,"install_bytes":total,
+            "ok":true,"game":policy.game,"target":policy.target,"revision":policy.revision,"install_bytes":total,
             "paged":paged,
-            "omit_caller_locations":plan.omit_caller_locations,
+            "settings":applied,
+            "omit_caller_locations":settings.omit_caller_locations,
             "build_source_markers":build["source_markers"],
             "sealed":sealed,"reused":reused,"full_verified":true,"audited_product_bytes":scanned
         });
