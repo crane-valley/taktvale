@@ -9,7 +9,6 @@ pub(super) fn run(
     values: &str,
     flags: &[String],
 ) -> Result<Value> {
-    let column = column(lang)?;
     let mut columns = 48_u32;
     let mut lines = 5_usize;
     let mut batch = None;
@@ -32,6 +31,7 @@ pub(super) fn run(
         "Expected 1..512 columns and 1..100 lines"
     );
     let mut catalog = load(table)?;
+    let column = column(table, &catalog, lang)?;
     if let Some(path) = batch {
         ensure!(path != "-" || values != "-", "Only one input can use stdin");
         let job: Batch = serde_json::from_str(&input(path)?)?;

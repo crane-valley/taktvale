@@ -76,7 +76,8 @@ each input below 8 MiB.
 New messages can have empty target cells while translation is in
 progress. A partial update can report `written: true` and
 `complete: false`. Run `check` with the shared table and **all** tables
-for the product to detect missing translations and cross-table duplicates.
+for the product to detect missing translations, cross-table duplicates
+and tables that list different languages.
 A rejected command exits with failure and reports a JSON error on stdout.
 Review the actual screen for fit and meaning after the automated checks.
 
@@ -181,8 +182,22 @@ Wood	Wood	木材	木材	木材	목재	Holz	Bois	Madera	Madeira	Древесин�
 Stock	{item:msg} × {count}	{item:msg} × {count}	{item:msg} × {count}	{item:msg} × {count}	{item:msg} × {count}	{count} × {item:msg}	{item:msg} × {count}	{item:msg} × {count}	{item:msg} × {count}	{item:msg} × {count}
 ```
 
+List only the languages the game ships. Start with `en`, the source and
+fallback, and keep the others in the order above. A game in English and
+Japanese needs two columns.
+
+```tsv
+id	en	ja
+Wood	Wood	木材
+Lamps	{count, plural, one {# lamp} other {# lamps}}	{count, plural, other {ランプ#個}}
+```
+
+The compiler checks every listed language and no others. This plural row
+needs only the English and Japanese cases.
+
 Call the [compiler](../localization/src/lib.rs) from `build.rs`.
 Pass multiple paths to combine shared terms with game-specific rows.
+They must all list the same languages.
 Cargo watches each input. Rebuild the game after editing translations.
 
 ```rust
@@ -217,8 +232,8 @@ values without interpreting braces in the values.
 ## Author a message
 
 - Use unique IDs starting with an uppercase ASCII letter, then letters
-  or digits. Keep the ten columns in header order. Every cell must have
-  text. The compiler reports the source and row for malformed entries.
+  or digits. Keep the cells in header order. Every cell must have text.
+  The compiler reports the source and row for malformed entries.
 - Write a [complete message](https://www.w3.org/International/articles/composite-messages/).
   Use `{count}` for a supplied string and `{item:msg}` for another
   localized message. Translators can move fields. Keep each field once
@@ -228,15 +243,15 @@ values without interpreting braces in the values.
   line per ID and the Unicode Basic Multilingual Plane. Check long values
   in the target layout. The Windows font path also limits completed rows.
 - Give the renderer a resolved [language tag](player-services.md#menu-languages).
-  The generated code matches tags without regard to ASCII case and
-  falls back to English for an unknown tag. It does not negotiate locales.
+  The generated code matches tags without regard to ASCII case and falls
+  back to English for a tag outside the header. It does not negotiate locales.
   Keep numbers and input bindings outside translatable strings until
   rendering. Use a typed selector for agreement.
 
 The settings panel uses fixed Rust tables for a small set of controls.
 Writing game messages there would make changes to a campaign part of
 shared code. Separate tables let authors edit a game's vocabulary in one
-place. Build-time validation trades a rebuild and space for all ten
+place. Build-time validation trades a rebuild and space for all listed
 languages in the executable for predictable offline use. Render short
 messages on the CPU and reuse the existing HUD pipeline and bounded mask
 cache. Long text or frequently changing numbers can still increase

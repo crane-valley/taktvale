@@ -244,3 +244,26 @@ fn main() {
 "#;
     run("words", &program);
 }
+
+#[test]
+fn a_catalog_with_two_languages_renders_english_for_every_other_tag() {
+    let mut program = compile(&[
+        ("terms", "id\ten\tja\nWood\tWood\t木材\nStock\t{item:msg}: {count}\t{count}個の{item:msg}\n"),
+        ("story", "dialogue\ten\tja\tcontext\nBoats\t{n, plural, one {# boat} other {# boats}}\t{n, plural, other {船#隻}}\tHarbour sign\n"),
+    ])
+    .unwrap();
+    program.push_str(
+        r#"
+fn main() {
+    let stock = Message::Stock { item: &Message::Wood, count: "4" };
+    let boats = Message::Boats { n: 1 };
+    assert_eq!(Message::LANGUAGES, ["en", "ja"]);
+    assert_eq!([stock.render("ja"), boats.render("JA")], ["4個の木材", "船1隻"]);
+    for tag in ["en", "ru", "zh-CN", "unknown"] {
+        assert_eq!([stock.render(tag), boats.render(tag)], ["Wood: 4", "1 boat"]);
+    }
+}
+"#,
+    );
+    run("two-languages", &program);
+}

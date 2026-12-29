@@ -26,6 +26,7 @@ pub fn build(paths: &[&str]) {
 
 #[derive(Default)]
 struct Compiler {
+    languages: Vec<&'static str>,
     ids: BTreeSet<String>,
     variants: String,
     arms: String,
@@ -37,6 +38,7 @@ struct Compiler {
 }
 
 /// A draft may contain empty cells. Use `compile` to validate all translations.
+/// The text follows LANGUAGES and stays empty for languages outside the header.
 #[derive(Debug, Clone, Copy)]
 pub struct Row<'a> {
     pub id: &'a str,
@@ -45,20 +47,33 @@ pub struct Row<'a> {
     pub context: &'a str,
 }
 
+/// Read the languages a catalog lists in its header.
+pub fn languages(name: &str, input: &str) -> Result<Vec<&'static str>, String> {
+    let header = input.lines().next().unwrap_or_default();
+    let columns = header.strip_suffix("\tcontext").unwrap_or(header);
+    let (kind, tags) = columns.split_once('\t').unwrap_or_default();
+    let mut listed = LANGUAGES.to_vec();
+    listed.retain(|tag| tags.split('\t').any(|t| t == *tag));
+    if !matches!(kind, "id" | "dialogue")
+        || listed.first() != Some(&"en")
+        || listed.join("\t") != tags
+    {
+        return Err(format!(
+            "{name}:1: expected id or dialogue, en, any of {} in this order and optional context, separated by tabs",
+            LANGUAGES[1..].join(", ")
+        ));
+    }
+    Ok(listed)
+}
+
 /// Read the structure shared by the compiler and translation tools. The
 /// optional final context column never becomes part of the generated code.
 pub fn rows<'a>(name: &str, input: &'a str) -> Result<Vec<Row<'a>>, String> {
+    let listed = languages(name, input)?;
     let mut lines = input.lines();
     let first = lines.next().unwrap_or_default();
     let dialogue = first.starts_with("dialogue\t");
-    let kind = if dialogue { "dialogue" } else { "id" };
-    let header = format!("{kind}\t{}", LANGUAGES.join("\t"));
-    let notes = first.strip_suffix("\tcontext") == Some(header.as_str());
-    if !notes && first != header {
-        return Err(format!(
-            "{name}:1: expected {header:?} with optional context"
-        ));
-    }
+    let notes = first.ends_with("\tcontext");
     let mut ids = BTreeSet::new();
     let mut records = Vec::new();
     for (index, line) in lines.enumerate() {
@@ -76,6 +91,9 @@ pub fn rows<'a>(name: &str, input: &'a str) -> Result<Vec<Row<'a>>, String> {
         }
         let mut text = [""; LANGUAGES.len()];
         for (cell, tag) in text.iter_mut().zip(LANGUAGES) {
+            if !listed.contains(&tag) {
+                continue;
+            }
             *cell = cells
                 .next()
                 .ok_or_else(|| format!("{name}:{number}: {id}: missing {tag}"))?;
@@ -122,6 +140,9 @@ impl Compiler {
         }
         let mut patterns: Vec<Pattern<'_>> = Vec::new();
         for (tag, cell) in LANGUAGES.into_iter().zip(row.text) {
+            if !self.languages.contains(&tag) {
+                continue;
+            }
             let pattern =
                 parse(cell, Some(tag), row.dialogue).map_err(|e| format!("{id} {tag}: {e}"))?;
             if let Some(first) = patterns.first()
@@ -308,18 +329,26 @@ impl Pattern<'_> {
 /// Generate a module with Message variants and a render(tag) method. Input
 /// ordering controls only the order of the generated definitions.
 pub fn compile(sources: &[(&str, &str)]) -> Result<String, String> {
-    let mut compiler = Compiler::default();
+    let &(first, input) = sources.first().ok_or("no game catalogs")?;
+    let mut compiler = Compiler {
+        languages: languages(first, input)?,
+        ..Compiler::default()
+    };
     for &(name, input) in sources {
+        if languages(name, input)? != compiler.languages {
+            return Err(format!(
+                "{name}:1: expected the same languages as {first}: {}",
+                compiler.languages.join(", ")
+            ));
+        }
         for (i, row) in rows(name, input)?.into_iter().enumerate() {
             compiler
                 .row(row)
                 .map_err(|e| format!("{name}:{}: {e}", i + 2))?;
         }
     }
-    if compiler.ids.is_empty() {
-        return Err("no game catalogs".into());
-    }
     let Compiler {
+        languages,
         variants,
         arms,
         dynamic,
@@ -387,7 +416,7 @@ pub enum Message<'a> {{
 }}
 
 impl<'a> Message<'a> {{
-    pub const LANGUAGES: [&'static str; {len}] = {LANGUAGES:?};
+    pub const LANGUAGES: [&'static str; {len}] = {languages:?};
 
     pub fn render(self, tag: &str) -> std::borrow::Cow<'a, str> {{
         let column = Self::LANGUAGES.iter().position(|t| t.eq_ignore_ascii_case(tag)).unwrap_or(0);
@@ -408,6 +437,6 @@ impl<'a> Message<'a> {{
 {gender}
 {join}
 "#,
-        len = LANGUAGES.len()
+        len = languages.len()
     ))
 }
