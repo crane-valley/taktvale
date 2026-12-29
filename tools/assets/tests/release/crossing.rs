@@ -1,6 +1,8 @@
 //! Rehearse a real, native, encrypted game release in a disposable directory.
 #[path = "crossing_expansion.rs"]
 mod expansion;
+#[path = "crossing_symbols.rs"]
+mod symbols;
 use super::{Temp, call, inventory, write};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -598,6 +600,11 @@ fn rehearsal(output: Output) -> Result<()> {
         ..before
     };
     after.verified(&second)?;
+    let panic_lookup = symbols::check(
+        &restored,
+        &root.join("updated symbols"),
+        &updated["symbols"],
+    )?;
     call("check-package", &[&second, &old], reading, false)?;
     let started = Instant::now();
     let continued = after.run(&resume, true)?;
@@ -710,6 +717,7 @@ fn rehearsal(output: Output) -> Result<()> {
         "build_source_markers":initial["build_source_markers"],
         "full_bytes":updated["install_bytes"],"patch_bytes":updated["update"]["bytes"],
         "code_symbols":updated["symbols"]["code_symbols"],
+        "panic_lookup":panic_lookup,
         "expansion":expansion,
         "apply_ms":apply_ms,"resume_ms":resume_ms,"tick":continued["tick"]})
     );

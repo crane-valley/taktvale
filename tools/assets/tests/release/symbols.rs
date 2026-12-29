@@ -1,5 +1,5 @@
 use super::{Temp, call, create_player, inventory, list, write};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 use taktvale_pack::release::publish;
@@ -10,14 +10,22 @@ const PLAYER: &str = if cfg!(windows) {
     "player"
 };
 
-fn named_offset(bytes: &[u8]) -> Result<(usize, String)> {
+pub(super) fn named_symbol(
+    bytes: &[u8],
+    elf: &[u8],
+    pe: &[u8],
+) -> Result<(usize, u64, Option<u64>)> {
     let mut base = 0;
+    let mut found = None;
+    let mut functions = Vec::new();
+    let hex =
+        |value: &[u8]| -> Result<u64> { Ok(u64::from_str_radix(std::str::from_utf8(value)?, 16)?) };
     for (i, line) in bytes.split(|b| *b == b'\n').enumerate() {
         if let Some(data) = line
             .trim_ascii()
             .strip_prefix(b"Preferred load address is ")
         {
-            base = u64::from_str_radix(std::str::from_utf8(data)?, 16)?;
+            base = hex(data)?;
         }
         let fields: Vec<_> = line
             .split(u8::is_ascii_whitespace)
@@ -37,16 +45,40 @@ fn named_offset(bytes: &[u8]) -> Result<(usize, String)> {
             }
             (fields[4], fields[0])
         };
-        if !name
-            .windows(b"archive_probe".len())
-            .any(|s| s == b"archive_probe")
-        {
-            continue;
+        if cfg!(windows) {
+            let start = hex(value)?
+                .checked_sub(base)
+                .context("invalid PE address")?;
+            functions.push(start);
+            // The pinned PE names end with the encoded crate and its path
+            // after the crate disambiguator. ELF names are demangled.
+            if name.starts_with(b"_R") && name.ends_with(pe) {
+                ensure!(found.is_none(), "ambiguous PE symbol");
+                found = Some((i + 1, start, None));
+            }
+        } else if name == elf {
+            ensure!(found.is_none(), "ambiguous ELF symbol");
+            let start = hex(value)?;
+            let end = start
+                .checked_add(hex(fields[2])?)
+                .context("invalid ELF size")?;
+            found = Some((i + 1, start, Some(end)));
         }
-        let address = u64::from_str_radix(std::str::from_utf8(value)?, 16)?;
-        return Ok((i + 1, format!("{:x}", address - base)));
     }
-    anyhow::bail!("missing fixture symbol")
+    let (line, start, end) = found.context("missing expected code symbol")?;
+    // PE rows have no size. Public and static functions can be in separate
+    // lists, so the next higher address need not be on the following line.
+    let end = end.or_else(|| functions.into_iter().filter(|&n| n > start).min());
+    Ok((line, start, end))
+}
+
+fn probe(bytes: &[u8]) -> Result<(usize, u64)> {
+    let (line, start, _) = named_symbol(
+        bytes,
+        b"fixture::archive_probe",
+        b"_7fixture13archive_probe",
+    )?;
+    Ok((line, start))
 }
 
 #[test]
@@ -136,7 +168,8 @@ fn main() { assert_eq!(archive_probe(), 7); }"#,
     );
     let map = archive.join("player.map");
     let bytes = fs::read(&map)?;
-    let (line, rva) = named_offset(&bytes)?;
+    let (line, start) = probe(&bytes)?;
+    let rva = format!("{start:x}");
     let lookup = call(
         "locate-symbol",
         &[&image, &archive, digest, Path::new(&rva)],
@@ -168,6 +201,25 @@ fn main() { assert_eq!(archive_probe(), 7); }"#,
     changed.push(0);
     fs::write(&other, changed)?;
     call("check-symbols", &[&other, &archive, digest], &[], false)?;
+    let reject_lookup = |player: &Path| -> Result<()> {
+        let reply = call(
+            "locate-symbol",
+            &[player, &archive, digest, Path::new(&rva)],
+            &[],
+            false,
+        )?;
+        assert_eq!(reply["cause"], "symbol archive or player mismatch");
+        assert!(reply.get("match").is_none());
+        Ok(())
+    };
+    reject_lookup(&other)?;
+    let mut renamed = bytes.clone();
+    let row = renamed.split_mut(|b| *b == b'\n').nth(line - 1).unwrap();
+    let name = memchr::memmem::find(row, b"archive_probe").unwrap();
+    row[name] = b'x';
+    fs::write(&map, renamed)?;
+    reject_lookup(&image)?;
+    fs::write(&map, &bytes)?;
     #[cfg(windows)]
     for (marker, cause) in [
         ("Timestamp is ", "unexpected map timestamp"),
@@ -248,9 +300,9 @@ fn main() { assert_eq!(archive_probe(), 7); }"#,
         true,
     )?;
     assert_eq!(again["match"]["symbol_rva"], rva);
-    let (next_line, next_rva) = named_offset(&fs::read(revised.join("player.map"))?)?;
+    let (next_line, next_start) = probe(&fs::read(revised.join("player.map"))?)?;
     assert_eq!(again["match"]["line"], next_line);
-    assert_eq!(next_rva, rva);
+    assert_eq!(next_start, start);
     ensure!(inventory(&second.join("update"))?.len() == 1);
     assert_eq!(inventory(&install)?, contents);
     assert_eq!(inventory(&archive)?, private);
