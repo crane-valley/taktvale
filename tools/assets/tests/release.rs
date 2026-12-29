@@ -26,7 +26,7 @@ impl Temp {
         let nonce = publish::random_key()?;
         let tag = blake3::hash(&nonce[..]).to_hex();
         let root = std::env::temp_dir().join(format!("pack release {label} {}", &tag[..24]));
-        let mut create = fs::DirBuilder::new();
+        let create = &mut fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
