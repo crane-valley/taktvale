@@ -42,6 +42,11 @@ branch composition or remote mounting rules. Every group in a base
 catalog is required. Do not use a conditionally delivered depot for one
 of those groups.
 
+To distribute optional data, [assign dedicated depots](optional-depots.md).
+Use `isolate_base` to place the player and all required files under
+`Taktvale/` and keep each optional directory outside that installation.
+Existing plans map directly to the app root.
+
 If the player carries a platform signature, add `code_signing` with
 the absolute path to the [trusted signing settings](player-signing.md).
 The verifier checks the current identity, including during renewal.

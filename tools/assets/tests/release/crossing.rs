@@ -1,4 +1,6 @@
 //! Rehearse a real, native, encrypted game release in a disposable directory.
+#[path = "crossing_expansion.rs"]
+mod expansion;
 use super::{Temp, call, inventory, write};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -386,6 +388,7 @@ fn rehearsal(output: Output) -> Result<()> {
     write(
         &layout,
         &json!({"version":1,"app":100,"game":GAME,"target":TARGET,
+        "isolate_base":true,"optional":[{"kind":"expansion","id":5,"depot":104}],
         "primary":101,"depots":[{"id":101,"groups":[1]},{"id":102,"groups":[2]},{"id":103,"groups":[3]}]}),
     )?;
     let prepare = |profile: &Path, release: &Path| -> Result<Value> {
@@ -481,7 +484,8 @@ fn rehearsal(output: Output) -> Result<()> {
 
     ensure!(edit["camera"]["azimuth"].as_f64() != Some(75.0));
     edit["camera"]["azimuth"] = json!(75.0);
-    register(root, 2, &serde_json::to_vec(&edit)?)?;
+    let revised_scene = serde_json::to_vec(&edit)?;
+    register(root, 2, &revised_scene)?;
     let later = plan_inventory(root, &second, Some(&prior), &root.join("planned update"))?;
     let same = later["same_lists"].as_array().unwrap();
     assert_eq!(same.len(), 1);
@@ -606,6 +610,18 @@ fn rehearsal(output: Output) -> Result<()> {
             .is_some_and(|s| s.len() == 64)
     );
     assert_ne!(reference["view_hash"], continued["view_hash"]);
+    let expansion = expansion::update(
+        root,
+        [&second, &layout, &b],
+        &after,
+        [&mission, &scene, &revised_scene],
+        || {
+            let run = after.run(&resume, true)?;
+            same_run(&continued, &run);
+            assert_eq!(continued["view_hash"], run["view_hash"]);
+            Ok(())
+        },
+    )?;
     let next_save = root.join("after-update.json");
     let path = next_save.to_str().unwrap();
     after.run(&["advance", "120", "--resume", save, "--save", path], true)?;
@@ -694,6 +710,7 @@ fn rehearsal(output: Output) -> Result<()> {
         "build_source_markers":initial["build_source_markers"],
         "full_bytes":updated["install_bytes"],"patch_bytes":updated["update"]["bytes"],
         "code_symbols":updated["symbols"]["code_symbols"],
+        "expansion":expansion,
         "apply_ms":apply_ms,"resume_ms":resume_ms,"tick":continued["tick"]})
     );
     Ok(())
