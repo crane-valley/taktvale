@@ -84,7 +84,7 @@ leaving stdout available for the program's JSON or checksums.
   a predictable destination such as `ROOT/taktvale-stage-action/product-demo`
   with key `demo`. Repeating the key fails even after cleanup if the product
   still exists. The CLI prints the retained path on stderr.
-* `playkit alder-reach` is the only kit. Populate the dependency cache
+* `playkit` accepts only `alder-reach`. Populate the dependency cache
   before running the frozen playkit and report commands.
 
 CI builds the package example in the action tests' target directory.
