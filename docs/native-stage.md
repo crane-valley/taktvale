@@ -111,12 +111,17 @@ The shell's `Event::Shown` supplies such a handle. Finish and drop the
 stage before returning to the host. A leaked stage retains resources
 without extending the borrowed window's lifetime.
 
+If your own winit event loop stores an `Arc<Window>`, pass
+`Arc::clone(&window)` to `Stage::window`. With winit 0.30 and the
+`rwh_06` feature this works directly and returns an owned `Stage`.
+
 This event-driven function takes a stationary scene and a camera.
 Use the [fixture's lighting values](../tests/consumer/src/desktop.rs)
 for a small floor. Space changes the label background. The loop waits
-for an event and retries occluded frames. For animation, use a finite
-wait and advance the simulation on its own clock. Rebuild the projection
-when the aspect ratio changes.
+for an event and retries occluded frames. In the [Windows shell](../rhi/windows/src/window.rs)
+a timed wait with no event returns `None`. A close request sends
+`Event::Stop`. For animation, use a finite wait and advance the simulation
+on its own clock. Rebuild the projection when the aspect ratio changes.
 
 ```rust
 use anyhow::Result;
@@ -139,7 +144,9 @@ fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()>
         let mut active = config.activate;
         loop {
             let wait = retry.map(|at| at.saturating_duration_since(Instant::now()));
-            match shell.next(wait) {
+            let event = shell.next(wait);
+            let due = retry.is_some_and(|at| Instant::now() >= at);
+            match event {
                 Some(Event::Shown(handle)) => {
                     if let Some(mut old) = stage.take() { old.finish()?; }
                     pending = Some(handle);
@@ -148,13 +155,16 @@ fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()>
                     size = new_size;
                     if let Some(s) = &mut stage { s.resize(size)?; }
                 }
-                Some(Event::Active(value)) => active = value,
+                Some(Event::Active(value)) => {
+                    active = value;
+                    if !active && !due { continue; }
+                }
                 Some(Event::Key { key: Key::Space, down: true, again: false }) if active => {
                     bright = !bright;
                 }
                 Some(Event::Key { key: Key::Escape, down: true, .. }
                     | Event::Stop | Event::Gone) => break,
-                _ if retry.is_some_and(|at| Instant::now() >= at) => {}
+                _ if due => {}
                 None if retry.is_some() => continue,
                 None => break,
                 _ => continue,

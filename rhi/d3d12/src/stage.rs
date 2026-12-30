@@ -591,6 +591,8 @@ impl DeviceRequest {
     /// Hold one device across independent offscreen jobs. Each stage still
     /// selects its adapter. D3D12 can return the live singleton for the same
     /// adapter without retaining any stage, queue or scene between jobs.
+    /// This hold creates no pipelines. Set [Self::without_pipeline_cache]
+    /// on each job's stage request to skip its pipeline library.
     pub fn with_captures<T>(self, capture: impl FnOnce(DeviceCalls) -> Result<T>) -> Result<T> {
         let (held, _, _) = self.open()?;
         let result = capture(held.calls)?;

@@ -186,6 +186,11 @@ With caching off, `stage.pipeline_cache()` reports `source` as `disabled`
 and `save` as `none`. This only controls the application's pipeline
 library. Use a separate request for each stage.
 
+WARP always bypasses the library. On Windows x64 with a hardware
+adapter, unset `TAKTVALE_PIPELINE_CACHE` and run the ignored stage test
+`stage::tests::hardware_stage_can_decline_the_pipeline_library` to check
+the opt-out on hardware. It verifies the adapter and the read/write report.
+
 ## Repeat the comparison
 
 Use the [player build settings](warm-startup.md#reproduce-the-warm-comparison)
