@@ -372,7 +372,6 @@ fn rejects_windows_streams_and_case_aliases() {
 #[test]
 fn registry_packages_match_reviewed_licenses() {
     let pack = include_str!("../../../formats/pack/Cargo.lock").replace("\r\n", "\n");
-    let shaders = include_str!("../../forest-shaders/Cargo.lock").replace("\r\n", "\n");
     let action = include_str!("../../../action/Cargo.lock").replace("\r\n", "\n");
     let inspector = concat!(
         "name = \"object\"\nversion = \"0.39.1\"\n",
@@ -397,7 +396,7 @@ fn registry_packages_match_reviewed_licenses() {
             found = true;
         } else {
             assert!(
-                shaders.contains(&record) || action.contains(&record) || pack.contains(&record),
+                action.contains(&record) || pack.contains(&record),
                 "Review the license inventory for {}",
                 id[0]
             );

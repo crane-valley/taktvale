@@ -4,13 +4,19 @@ mod figures;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod frames;
 mod glb;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod layout;
 mod models;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod reference;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod render;
 mod replay;
 
 use anyhow::{Result, bail, ensure};
 use std::{env, fs, io::Write};
+#[cfg(all(windows, target_arch = "x86_64"))]
+use taktvale_client::{gpu, kit};
 use taktvale_history::History;
 use taktvale_localization::{Argument, parse};
 use taktvale_view::{

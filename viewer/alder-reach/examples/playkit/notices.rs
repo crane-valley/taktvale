@@ -2,19 +2,6 @@ use super::*;
 
 const MISSING: &[&str] = &["asn1-rs-impl-0.2.0", "dunce-1.0.5"];
 
-const NATIVE_APACHE: &[(&str, &str, &str)] = &[
-    (
-        "blake3-1.8.9",
-        "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
-        "LICENSE_A2",
-    ),
-    (
-        "constant_time_eq-0.6.2",
-        "CC0-1.0 OR MIT-0 OR Apache-2.0",
-        "LICENSE-APACHE",
-    ),
-];
-
 fn companion(file: &str) -> bool {
     let upper = file.to_ascii_uppercase();
     [
@@ -45,12 +32,6 @@ fn checked_id(name: &str, ver: &str) -> Result<String> {
 }
 
 fn choice(name: &str, expression: &str) -> Result<&'static str> {
-    if NATIVE_APACHE
-        .iter()
-        .any(|&(id, terms, _)| name == id && expression == terms)
-    {
-        return Ok("Apache-2.0");
-    }
     if matches!(
         (name, expression),
         ("asn1-rs-impl-0.2.0", "MIT/Apache-2.0")
@@ -133,12 +114,6 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
                 "Missing combined terms for {id}"
             );
         }
-        if let Some(&(_, _, file)) = NATIVE_APACHE.iter().find(|&&(name, _, _)| name == id) {
-            ensure!(
-                texts.iter().any(|text| text == file),
-                "Missing Apache-2.0 text for {id}"
-            );
-        }
     }
     Ok(())
 }
@@ -146,10 +121,14 @@ fn package(root: &Path, crate_dir: &Path, out: &Path, id: &str, terms: &str) -> 
 const LOCAL: &[&str] = &[
     "taktvale-action",
     "taktvale-alder",
+    "taktvale-client",
     "taktvale-compound",
     "taktvale-d3d12",
-    "taktvale-forest-shaders",
+    "taktvale-frame",
+    "taktvale-gpu",
+    "taktvale-kit",
     "taktvale-localization",
+    "taktvale-shaders",
     "taktvale-shell",
     "taktvale-windows",
 ];
@@ -223,10 +202,9 @@ mod tests {
     #[test]
     fn review_unknown_terms_and_dependencies() {
         assert!(choice("demo-1.0.0", "MIT AND GPL-3.0").is_err());
-        for &(id, expression, _) in NATIVE_APACHE {
-            assert_eq!(choice(id, expression).unwrap(), "Apache-2.0");
-            assert!(choice("different-version", expression).is_err());
-        }
+        let dunce = "CC0-1.0 OR MIT-0 OR Apache-2.0";
+        assert_eq!(choice("dunce-1.0.5", dunce).unwrap(), "Apache-2.0");
+        assert!(choice("dunce-1.0.6", dunce).is_err());
         for (n, v) in [
             ("../file", "1.0"),
             ("foo/bar", "1"),

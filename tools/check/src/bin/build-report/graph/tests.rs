@@ -229,7 +229,6 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
             "checks:localization",
             "viewer/alder-reach/src/client/camp/strings.tsv",
         ),
-        ("checks:tools/assets", "tools/forest-shaders/Cargo.lock"),
         ("checks:tools/assets", "action/Cargo.lock"),
         ("checks:tools/assets", "formats/pack/Cargo.lock"),
         ("checks:formats/pack", "action/examples/alder-reach.json"),
@@ -300,14 +299,14 @@ fn cameras_and_shader_dependencies_are_independent_of_cargo() -> Result<()> {
     let rig = "viewer/presentation/art/warden.tvr";
     let graph = recipe_fixture([
         "docs/contact-results.json",
-        "rhi/d3d12/src/stage/stage.hlsl",
+        "viewer/alder-reach/shaders/village.hlsl",
         "rules/combat/movement",
         camera,
         rig,
     ])?;
     let map = graph.owners()?;
     assert!(map["docs/contact-results.json"].contains("checks:tools/check"));
-    assert!(map["rhi/d3d12/src/stage/stage.hlsl"].contains("shader:stage"));
+    assert!(map["viewer/alder-reach/shaders/village.hlsl"].contains("generated:shaders"));
     assert!(map["rules/combat/movement"].contains("proof:combat"));
     assert!(map[camera].contains("kit:alder-reach"));
     assert!(!map[camera].contains("crate:viewer/alder-reach"));

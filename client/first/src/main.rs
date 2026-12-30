@@ -6,7 +6,7 @@ use shape::Shape;
 use std::{f32::consts::TAU, path::PathBuf, sync::LazyLock};
 use taktvale_client::{
     Client, Failure, Frame, Open, Screen,
-    d3d12::gpu::{Config, Direct3d12},
+    d3d12::{Config, Direct3d12},
     gpu::{self, Format, Pace, SurfaceDesc},
     kit, run,
     shell::{Button, Key},

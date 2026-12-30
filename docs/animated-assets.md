@@ -2,15 +2,15 @@
 
 Use this path for a self-contained model with a PNG base colour. The
 [portable reader](../viewer/presentation/src/gltf.rs) samples a pose at
-an absolute time in seconds. The Windows x64 [native stage](native-stage.md)
-can draw that pose in a window or return RGBA bytes. The client owns
+an absolute time in seconds. The [renderer of the external client](../tests/consumer/src/render.rs)
+draws that pose in a window or returns RGBA bytes on Windows x64. The client owns
 the asset, the camera and the clock. Sampling does not advance gameplay.
 
 ## Inspect one file
 
 Use the [external client](external-consumer.md) and the pinned Rust toolchain.
-Run from the repository root. On Windows x64 set `TAKTVALE_DXC` as in the
-client guide. Point `CARGO_TARGET_DIR` at your development build directory.
+Run from the repository root. Windows x64 needs an installed Windows
+SDK for the shaders. Point `CARGO_TARGET_DIR` at your development build directory.
 
 ```sh
 cargo run --locked --manifest-path tests/consumer/Cargo.toml -- inspect actor.glb rest 0
@@ -35,41 +35,30 @@ outside the checkout. The fixture and CI create all test geometry in Rust.
 
 ## Connect a client
 
-Enable `gltf` on `taktvale-view`. Enable `stage` on `taktvale-d3d12` only
-for Windows x64. See the [manifest](../tests/consumer/Cargo.toml) and the
+Enable `gltf` on `taktvale-view` and take `taktvale-client` for Windows
+x64. See the [manifest](../tests/consumer/Cargo.toml) and the
 [revision pinning instructions](external-consumer.md#dependency-boundary).
 Pass bytes to `Model::from_glb` once. When reading a file, bound the read
 as in [load](../tests/consumer/src/models.rs).
 
-The following functions use a single model. Start with a linear stage
-created by `Stage::offscreen` or `Stage::window`. Choose the view and
-lighting in the caller's `Frame`.
+The game owns the shaders and the pipelines. Copy
+[render.rs](../tests/consumer/src/render.rs), its
+[layout](../tests/consumer/src/layout.rs), its
+[shaders](../tests/consumer/shaders/scene.hlsl) and the
+[build script](../tests/consumer/build.rs) that compiles them with
+`taktvale-shaders`. The layout takes `gpu` and `kit` from the crate root, as in
+[main.rs](../tests/consumer/src/main.rs). Change what your game needs. It has
+three steps.
 
-```rust
-use anyhow::Result;
-use taktvale_d3d12::stage::{BaseColor, Frame, Stage, Textured};
-use taktvale_view::gltf::{Model, Pose, Transform};
+1. Upload `model.images()` once as `Rgba8Srgb` textures and make one group for
+   each of them. The sampler is a part of the group layout.
+2. Call `model.sample` for the time of the frame.
+3. Write the `vertices` of every part into one vertex buffer. Draw each part
+   with the group of its `image`, its `factor` as inline data and, unless it is
+   `double_sided`, a pipeline that culls back faces.
 
-fn attach(stage: Stage, model: &Model) -> Result<Stage> {
-    let images: Vec<_> = model.images().iter().map(|i| BaseColor {
-        size: i.size,
-        rgba: &i.rgba,
-    }).collect();
-    stage.with_base_colors(&images)
-}
-
-fn capture(stage: &mut Stage, frame: &Frame<'_>, model: &Model,
-           pose: &mut Pose, seconds: f32) -> Result<Vec<u8>> {
-    model.sample(Some(0), seconds, Transform::default(), pose)?;
-    let draws: Vec<_> = pose.parts().map(|p| Textured {
-        image: p.image,
-        vertices: p.vertices,
-        factor: p.factor,
-        double_sided: p.double_sided,
-    }).collect();
-    stage.capture_textured(frame, &draws)
-}
-```
+A vertex has [`VERTEX`](../viewer/presentation/src/gltf.rs) bytes: position,
+normal and UV as little-endian floats. Front faces are counterclockwise.
 
 - Reuse `Pose::default()` scratch space. Keep one pose per simultaneous
   instance. Pass `None` for the rest pose. Each channel holds the nearest
@@ -87,16 +76,12 @@ fn capture(stage: &mut Stage, frame: &Frame<'_>, model: &Model,
   Sampling fails if the three corners disagree on orientation.
 - To combine models, concatenate their images once and add each model's
   starting slot to its local `Part::image`. Share those slots between
-  instances. For a window call `present_textured` and check `Presentation`.
-  Finish the stage before closing. The [executable example](../tests/consumer/src/frames.rs)
-  shares one table between two objects.
-- Textured draws share the ordinary frame depth, sun and lamp shadow passes.
-  They precede the HUD. The stage samples the sRGB image at the interpolated
-  UV, multiplies by the linear factor and applies its linear lighting.
-  Back faces disappear unless the material is double-sided. Shadow maps
-  retain both sides, as for other stage triangles. The existing stage
-  library key still covers the same 21 shaders. Attaching images creates
-  a separate pipeline outside that library.
+  instances. The [executable example](../tests/consumer/src/frames.rs) draws
+  two objects this way.
+- The sampler repeats and blends between texels in linear light. The example
+  multiplies by the linear factor, has a fixed light from above and casts no
+  shadows. A normal of a back face points away, so turn it around with
+  `SV_IsFrontFace`.
 
 ## Export profile
 
@@ -113,7 +98,7 @@ that it fits this profile.
 | Skin | At most one skin, 1–256 distinct joints. If supplied, use exactly one float `MAT4` inverse bind per joint in skin order. `JOINTS_0` as unsigned bytes or shorts and `WEIGHTS_0` as float or normalized unsigned bytes or shorts. Four influences per vertex. Combine repeated active joints and normalize weights before export. |
 | Motion | Up to 64 clips and 262,144 channel keys in total. Strictly increasing nonnegative float seconds with min/max. Float translation, rotation and scale tracks. STEP, LINEAR with short-arc rotation, and CUBICSPLINE with time-scaled tangents. No morph targets or blending between clips. Singular node transforms fail at sampling. |
 | Appearance | Opaque materials, embedded 8-bit RGB or RGBA PNG base colour, UV set zero, linear repeat, one sampled level. Alpha is ignored. Export no secondary maps or tangents. Metallic and roughness scalars are checked but do not select a PBR shader. |
-| Budgets | Up to 64 images, 4,096 pixels per axis, 64 MiB decoded per model. One stage holds up to 128 images and 128 MiB of their RGBA bytes. Each frame accepts up to 4,096 textured draws. Actors, textured triangle lists, HUD and constants together fit in the 32 MiB frame upload. |
+| Budgets | Up to 64 images, 4,096 pixels per axis, 64 MiB decoded per model. The example has a vertex buffer of 64 MiB for each frame, the size is up to the game. |
 
 ## Reproduce the acceptance test
 

@@ -56,7 +56,7 @@ fn uses(device: &ID3D12Device, format: DXGI_FORMAT) -> (i32, i32) {
 }
 
 // A runtime refuses the question for a model that is newer than itself.
-fn shader_model(device: &ID3D12Device) -> i32 {
+pub(crate) fn shader_model(device: &ID3D12Device) -> i32 {
     let known = [
         D3D_SHADER_MODEL_6_5,
         D3D_SHADER_MODEL_6_4,

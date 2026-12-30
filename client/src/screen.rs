@@ -21,7 +21,7 @@ pub trait Paced: Device {
     fn paced(&self, surface: Surface) -> Option<Ready>;
 }
 #[cfg(all(windows, feature = "d3d12"))]
-impl Paced for taktvale_d3d12::gpu::Direct3d12 {
+impl Paced for taktvale_d3d12::Direct3d12 {
     fn paced(&self, surface: Surface) -> Option<Ready> {
         self.frame_ready(surface).ok()
     }

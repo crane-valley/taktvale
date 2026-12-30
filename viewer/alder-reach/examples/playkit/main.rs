@@ -243,13 +243,10 @@ fn package(out: &Path, product: Product) -> Result<Value> {
         Product::Online => cfg!(target_os = "linux"),
         Product::Alder(_) => false,
     };
-    if !headless {
-        ensure!(cfg!(windows), "Build the player kit on Windows x64");
-        ensure!(
-            env::var_os("TAKTVALE_DXC").is_some_and(|path| !path.is_empty()),
-            "Set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe"
-        );
-    }
+    ensure!(
+        headless || cfg!(windows),
+        "Build the player kit on Windows x64"
+    );
     let stage = out.join("Taktvale");
     fs::create_dir(out).context("Provide a new, private output directory")?;
     fs::create_dir(&stage)?;
@@ -324,9 +321,6 @@ fn main() -> Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
-        println!(
-            "For --alder-reach, --settlement or --online on Windows, set TAKTVALE_DXC to the installed Windows SDK x64 dxc.exe."
-        );
         return Ok(());
     }
     let (dir, product) = request(&args)?;

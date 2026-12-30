@@ -3,7 +3,7 @@ use super::{
     format::formats,
     memory::{Core, Descriptors},
 };
-use crate::{IN_FLIGHT, Validation};
+use crate::{Validation, platform::IN_FLIGHT};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     os::windows::io::{FromRawHandle, OwnedHandle},

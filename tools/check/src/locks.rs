@@ -25,7 +25,6 @@ const ROOTS: &[&str] = &[
     "tools/assets",
     "tools/check",
     "tools/conformance",
-    "tools/forest-shaders",
     "tools/hand",
     "tools/shaders",
     "viewer/alder-reach",

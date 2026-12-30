@@ -10,7 +10,10 @@ use super::{
     screen::Screen,
     support::{Tiers, support, tiers},
 };
-use crate::{IN_FLIGHT, Options, Validation, platform::Platform};
+use crate::{
+    Options, Validation,
+    platform::{IN_FLIGHT, Platform},
+};
 use std::{
     collections::VecDeque,
     sync::{

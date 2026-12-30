@@ -47,14 +47,13 @@ players discard suspended time on resume. A local preference cannot stop
 a remote party or server. Online clients keep servicing replies with
 released controls. The world may have advanced while the view was paused.
 
-Target Windows 10 22H2 and Windows 11 on x64. The D3D12 stage requires a
-hardware device at feature level 11.0 or higher and [Shader Model 6.0](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_shader_model).
-Device creation alone does not establish shader support. Try hardware
-adapters in the existing performance order and check the required shader
-model before creating queues and pipelines. Keep explicit WARP tests
-separate. The general capability report can still inspect a lesser device.
+Target Windows 10 22H2 and Windows 11 on x64. The player needs a hardware
+device at feature level 11.0 or higher and [Shader Model 6.0](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_shader_model).
+Device creation alone does not establish shader support, so the
+[backend](../rhi/d3d12/src/platform.rs) asks for both. It takes the first
+adapter in the order of performance that has them and never falls back to WARP.
 
-The [swap chain](../rhi/d3d12/src/surface.rs) uses flip discard and
+The [swap chain](../rhi/d3d12/src/screen.rs) uses flip discard and
 disables automatic DXGI Alt+Enter. With a compatible display configuration
 the [flip model](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-model)
 can bypass composition in a borderless window. No exclusive mode is offered.
@@ -127,9 +126,8 @@ labels. It does not install a Steamworks binding or publish an official layout.
 
 ## In a game with its own window
 
-A game that opens its window with [taktvale-windows](../rhi/windows/src/window.rs)
-and without winit gets these parts for its settings. The two sample players
-use the same bindings and frame limit. The list of actions, the pages and the
+A game on the [client](external-consumer.md) gets these parts for its settings.
+Alder Reach uses the same bindings and frame limit. The list of actions, the pages and the
 settings file belong to the game, see [player settings](adr/0004-player-settings-layers.md).
 
 | Setting | Part |
@@ -236,7 +234,7 @@ Install appropriate optional fonts to qualify East Asian languages. No
 font files are redistributed. The panel and game share a cache of up to
 128 label masks and 262,144 horizontal runs in total. The panel also
 keeps one current mesh. This trades triangle uploads for reuse of the
-stage pipeline. Measure those uploads before expanding to large bodies
+overlay pipeline. Measure those uploads before expanding to large bodies
 of text. Consider a glyph atlas
 and a shaping engine for paragraphs, bidirectional text or other scripts.
 
@@ -251,10 +249,10 @@ file uses defaults and disables saving for that session. Close the player,
 back up the file and move it aside to recover.
 
 An explicit save [locks](https://doc.rust-lang.org/std/fs/struct.File.html#method.try_lock)
-a stable sibling, checks the last observed bytes, syncs a stage file and
+a stable sibling, checks the last observed bytes, syncs a temporary file and
 renames it. Two cooperating windows cannot silently overwrite an unseen
 edit. Reopen a stale window before saving again. A closed process releases
-its lock. The next writer can replace an abandoned stage. These checks
+its lock. The next writer can replace an abandoned one. These checks
 assume a trusted user directory on a local disk. They do not provide a
 power-loss guarantee or protect against a hostile local writer.
 
@@ -287,39 +285,29 @@ measurements. No subjective listening advantage has been established.
 
 ## Verify on Windows x64
 
-Use the [pinned compiler and managed targets](artifact-retention.md) and
-the same SDK shader compiler as for the players. Run each player's normal
-tests, then these focused checks in its managed build directory.
+Use the [pinned compiler and managed targets](artifact-retention.md) and an
+installed Windows SDK. Run the player's normal tests, then these focused checks
+in its managed build directory.
 
 ```powershell
 cargo test --locked --manifest-path rhi/windows/Cargo.toml --all-features
-cargo test --locked --manifest-path tools/forest-shaders/Cargo.toml --lib dxc_reads_and_writes_beyond_max_path -- --ignored
 cargo test --locked --manifest-path rhi/windows/Cargo.toml --features sound a_new_output_costs_no_time -- --ignored
-cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage warp_settlement_cutaway_keeps_the_target_and_measures_forward_metres -- --ignored
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml player_settings_readback -- --ignored
 ```
 
-Point `TAKTVALE_DXC` at the installed x64 Windows SDK compiler. The DXC
-check uses long file paths like those under a nested release target.
-The compiler receives verbatim paths. The MSVC linker can still reject
-a long library path. Use a short [managed build root or Cargo key](artifact-retention.md)
+The MSVC linker can reject a long library path. Use a short [managed build root or Cargo key](artifact-retention.md)
 if linking fails with LNK1104 on an existing dependency at that limit.
 Each filtered command must report one passed test. A zero-test exit
 does not qualify the adapter. The endpoint check queues silence. A real listening test is separate.
 Run the window test on a disposable Windows desktop. It opens a temporary
 window, checks both sizes and verifies that changes wait while hidden.
 Run the font test on an installation with coverage for all ten languages.
-The two hardware D3D12 readbacks write 42 PNGs when
+The hardware readback writes 21 PNGs when
 `TAKTVALE_SETTINGS_IMAGES` names a fresh directory. Check the English
 rebinding capture and both tabs in all ten languages at maximum text
-size for each player. The test uses 1280 by 800 and 1920 by 1080 and synthetic
-button events. Also try `taktvale-alder --lean capture 0`
-with a new output directory. An orbit view used to return the clear colour
-behind the HUD. The settlement cutaway now measures forward distance
-from world position and the camera matrix. Its WARP check compares the
-foreground occluder, the retained target and depth at two distances under
-one and four samples. The [project comparison](project-workflow.md)
-exercises both players after packaging.
+size. The test uses 1280 by 800 and synthetic button events. Also try `taktvale-alder --lean capture 0`
+with a new output directory. The [project comparison](project-workflow.md)
+exercises the player after packaging.
 
 Before shipping, repeat focus, minimize, restore, monitor changes and
 suspend on both Windows versions. Test unplugging an Xbox pad or a

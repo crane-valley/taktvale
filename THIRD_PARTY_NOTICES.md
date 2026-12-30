@@ -15,15 +15,14 @@ The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://git
 Each independent Cargo root has a lockfile that identifies exact package versions and checksums.
 
 - Rules and formats include [action](action/Cargo.lock), [settlement check](action/settlement/Cargo.lock), [expedition check](action/expedition/Cargo.lock), [observer](action/observer/Cargo.lock), [compound collision](physics/compound/Cargo.lock), [replay checker](action/replay/Cargo.lock), [cooked pack](formats/pack/Cargo.lock) and [procedural materials](materials/procedural/Cargo.lock).
-- Development tools include [localization](localization/Cargo.lock), [verification](tools/check/Cargo.lock), [external consumer](tests/consumer/Cargo.lock), [local assets](tools/assets/Cargo.lock), [backend conformance](tools/conformance/Cargo.lock), [test window control](tools/hand/Cargo.lock), [portable shaders](tools/shaders/Cargo.lock) and [stage shaders](tools/forest-shaders/Cargo.lock).
+- Development tools include [localization](localization/Cargo.lock), [verification](tools/check/Cargo.lock), [external consumer](tests/consumer/Cargo.lock), [local assets](tools/assets/Cargo.lock), [backend conformance](tools/conformance/Cargo.lock), [test window control](tools/hand/Cargo.lock) and [shaders](tools/shaders/Cargo.lock).
 - Rendering and players include the [game client](client/Cargo.lock), [rendering layers](render/Cargo.lock), [platform shell](shell/Cargo.lock), [D3D12](rhi/d3d12/Cargo.lock), [Vulkan](rhi/vulkan/Cargo.lock), [Windows platform](rhi/windows/Cargo.lock), [Android platform](rhi/android/Cargo.lock), [shared presentation](viewer/presentation/Cargo.lock) and [Alder Reach](viewer/alder-reach/Cargo.lock).
 
-Together these lockfiles contain 239 distinct external package versions, counting optional and platform-specific dependencies once per version. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
+Together these lockfiles contain 142 distinct external package versions, counting optional and platform-specific dependencies once per version. The action CLI uses the same SHA-256 implementation as the verification tools and uses libc constants on Unix to open recorded cases. The following table gives one licensing choice available under each package's declared terms. Where multiple options exist, the original choices remain available.
 
 | License choice | Packages in the lockfiles |
 | --- | --- |
-| Apache-2.0 | blake3, constant_time_eq, unicode-linebreak, winit |
-| Apache-2.0 AND MIT | dpi |
+| Apache-2.0 | blake3, constant_time_eq, dunce, unicode-linebreak |
 | MIT AND Unicode-3.0 | unicode-ident |
 | ISC | libloading, rustls-webpki, untrusted |
 | Apache-2.0 AND ISC | aws-lc-rs, ring |
@@ -43,7 +42,7 @@ The [paged pack reader and writer](docs/pack-compression.md) use zstd-safe
 BSD license texts with distributed binaries. The offline format comparison
 uses miniz_oxide 0.9.1 and adler2 2.0.1 under the MIT option.
 
-The [Windows platform](rhi/windows/Cargo.toml) uses the windows 0.58 bindings. The optional shader build and the stage pipeline cache use blake3 1.8.9 and constant_time_eq 0.6.2 under the Apache-2.0 option. DXC and its companion libraries come from the operator's installed SDK. The application embeds the compiled shaders.
+The [Windows platform](rhi/windows/Cargo.toml) uses the windows 0.58 bindings. The packs and the development tools use blake3 1.8.9 and constant_time_eq 0.6.2 under the Apache-2.0 option. DXC and its companion libraries come from the operator's installed SDK. The application embeds the compiled shaders.
 
 The [Vulkan backend](rhi/vulkan/Cargo.toml) uses ash 0.38.0 under its MIT option and libloading. The validation layers and the shader compiler that writes SPIR-V come from the operator's installed Vulkan SDK.
 

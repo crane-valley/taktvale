@@ -12,18 +12,18 @@ use std::{
 const FIXTURE: &str = "tests/consumer";
 const DIRECT: [&str; 8] = [
     "taktvale-client",
-    "taktvale-d3d12",
     "taktvale-history",
     "taktvale-localization",
     "taktvale-pack",
     "taktvale-replay",
+    "taktvale-shaders",
     "taktvale-view",
     "taktvale-windows",
 ];
 
-const WINDOWS: [&str; 2] = ["taktvale-client", "taktvale-d3d12"];
+const WINDOWS: [&str; 2] = ["taktvale-client", "taktvale-shaders"];
 const INDIRECT: [&str; 5] = [
-    "taktvale-forest-shaders",
+    "taktvale-d3d12",
     "taktvale-frame",
     "taktvale-gpu",
     "taktvale-kit",
@@ -181,14 +181,19 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
     );
     git(dir, &["init", "--quiet", "--template="])?;
     fs::create_dir(dir.join("src"))?;
+    fs::create_dir(dir.join("shaders"))?;
     for file in [
+        "build.rs",
+        "shaders/scene.hlsl",
         "src/main.rs",
         "src/desktop.rs",
         "src/figures.rs",
         "src/glb.rs",
+        "src/layout.rs",
         "src/models.rs",
         "src/frames.rs",
         "src/reference.rs",
+        "src/render.rs",
         "src/replay.rs",
     ] {
         fs::write(dir.join(file), fixture(file)?)?;
@@ -335,12 +340,12 @@ mod tests {
     fn pinning_preserves_feature_flags_and_registry_checksums() {
         let template = DIRECT
             .iter()
-            .map(|name| format!("{name} = {{ path = \"../local\", features = [\"stage\"] }}\n"))
+            .map(|name| format!("{name} = {{ path = \"../local\", features = [\"text\"] }}\n"))
             .collect::<String>();
         let pinned = manifest(&template, "file:///source", "abc").unwrap();
         assert_eq!(
             pinned
-                .matches("git = \"file:///source\", rev = \"abc\", features = [\"stage\"]")
+                .matches("git = \"file:///source\", rev = \"abc\", features = [\"text\"]")
                 .count(),
             DIRECT.len()
         );
@@ -348,10 +353,10 @@ mod tests {
         assert!(manifest(&template.replace("taktvale-view", "unexpected"), "", "").is_err());
         assert!(manifest(&template.replace("path =", "path="), "", "").is_err());
         let registry = "name = \"third-party\"\nversion = \"1.0.0\"\nsource = \"registry+index\"\nchecksum = \"unchanged\"\n";
-        let shader = "name = \"taktvale-forest-shaders\"\nversion = \"0.1.0\"\n";
+        let local = "name = \"taktvale-shaders\"\nversion = \"0.1.0\"\n";
         assert_eq!(
-            lock(&format!("{shader}{registry}"), "pinned"),
-            format!("{shader}source = \"pinned\"\n{registry}")
+            lock(&format!("{local}{registry}"), "pinned"),
+            format!("{local}source = \"pinned\"\n{registry}")
         );
     }
 

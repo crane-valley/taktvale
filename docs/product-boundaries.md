@@ -63,9 +63,9 @@ when the suite source ID changes. No new compatibility exception applies.
 ## Check the view
 
 [Projection](../viewer/presentation/src/tests.rs) compares the CPU lens
-with the four stage rows at off-axis points and both depth planes.
+with its four clip rows at off-axis points and both depth planes.
 The same tests check a traveller pose and reject a missing joint. The
-library has no shader source. The native stage uses its own HLSL.
+library has no shader source. Each game has its own HLSL.
 
 Check both [isolated builds](build-evidence.md#rebuild-from-measured-inputs)
 and run `bash tools/check.sh locks --frozen`. The production tree uses

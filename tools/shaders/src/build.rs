@@ -52,8 +52,12 @@ pub fn build(jobs: &[Job], forms: &[Form]) -> Result<()> {
             Path::new(".").join(folder).display()
         )
     }
+    let compiler = find()?;
+    for file in compiler.files() {
+        println!("cargo:rerun-if-changed={}", file.display())
+    }
     let out = env::var("OUT_DIR").map_err(|_| "only a build script has an OUT_DIR")?;
-    write(&find()?, jobs, forms, Path::new(&out))
+    write(&compiler, jobs, forms, Path::new(&out))
 }
 
 fn write(compiler: &Compiler, jobs: &[Job], forms: &[Form], out: &Path) -> Result<()> {
@@ -93,9 +97,10 @@ fn write(compiler: &Compiler, jobs: &[Job], forms: &[Form], out: &Path) -> Resul
                     .map(|d| format!("{} as {kind}: {d}", job.name)),
             );
             known.insert(job.name, shader.interface);
-            let file = out.join(format!("{}.{kind}", job.name));
+            let name = format!("{}.{kind}", job.name);
+            let file = out.join(&name);
             fs::write(&file, shader.code).map_err(|e| format!("{}: {e}", file.display()))?;
-            let _ = writeln!(arms, "{:?} => include_bytes!({file:?}),", job.name);
+            let _ = writeln!(arms, "{:?} => include_bytes!({name:?}),", job.name);
         }
         let _ = writeln!(
             code,

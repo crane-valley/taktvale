@@ -1,27 +1,22 @@
-//! Append pixel-space triangles for the native stage's `Frame::overlay`.
+//! Append pixel-space triangles to a vertex buffer, 24 bytes per corner:
+//! position as two floats, then linear RGB and opacity as four.
 //!
 //! The origin is the top left, x grows right and y grows down. Supply linear
 //! RGB and straight opacity in 0..=1. Draw order is append order. Clear and
 //! reuse the buffer between frames. Errors leave the existing bytes intact.
 //! Rectangles require positive dimensions. A mask can be empty, but each run
 //! must have positive width. Triangles and quads may have zero area.
-//! The stage checks the combined upload budget including actors and particles.
 
 use crate::math::V;
 use anyhow::{Result, ensure};
 
-const TRIANGLE: usize = 3 * 40;
-// Even an overlay-only frame needs the stage's 256-byte globals.
-const MAX_BYTES: usize = (32 << 20) - 256;
+const VERTEX: usize = 24;
+const TRIANGLE: usize = 3 * VERTEX;
 
 fn validate(out: &[u8], colour: V, opacity: &[f32]) -> Result<()> {
     ensure!(
         out.len().is_multiple_of(TRIANGLE),
         "Incomplete overlay triangle"
-    );
-    ensure!(
-        out.len() <= MAX_BYTES,
-        "Overlay exceeds stage upload budget"
     );
     ensure!(
         colour
@@ -42,18 +37,14 @@ fn append<const N: usize>(
     indices: &[usize],
 ) -> Result<()> {
     ensure!(
-        out.len() <= MAX_BYTES - 40 * indices.len(),
-        "Overlay exceeds stage upload budget"
-    );
-    ensure!(
         points.iter().flatten().all(|p| p.is_finite()),
         "Non-finite overlay position"
     );
     let V(r, g, b) = colour;
-    out.reserve(40 * indices.len());
+    out.reserve(VERTEX * indices.len());
     for &i in indices {
         let [x, y] = points[i];
-        for value in [x, y, 0., 0., 0., 1., r, g, b, opacity[i]] {
+        for value in [x, y, r, g, b, opacity[i]] {
             out.extend_from_slice(&value.to_le_bytes());
         }
     }

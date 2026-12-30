@@ -14,7 +14,7 @@ use std::{
 };
 use taktvale_client::{
     self as client, Client, Failure, Frame, Open, Screen, Wait,
-    d3d12::gpu::Direct3d12,
+    d3d12::Direct3d12,
     gpu::{Acquired, Format, Pace, SurfaceDesc},
     shell::{Button, input::Input},
     windows::{

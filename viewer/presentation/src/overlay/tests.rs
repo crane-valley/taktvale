@@ -1,7 +1,7 @@
 use super::*;
 
-fn vertex(data: &[u8], index: usize) -> [f32; 10] {
-    let bytes = &data.as_chunks::<40>().0[index];
+fn vertex(data: &[u8], index: usize) -> [f32; 6] {
+    let bytes = &data.as_chunks::<VERTEX>().0[index];
     std::array::from_fn(|i| f32::from_le_bytes(bytes.as_chunks::<4>().0[i]))
 }
 
@@ -30,11 +30,11 @@ fn corners_keep_their_position_and_opacity_in_draw_order() -> Result<()> {
     triangle(&mut out, [points[0], points[1], points[2]], tint, [1.; 3])?;
     quad(&mut out, points, tint, opacity)?;
     assert_eq!(out.len(), 3 * TRIANGLE);
-    assert_eq!(vertex(&out, 0), [1., 2., 0., 0., 0., 1., 0.25, 0.5, 1., 1.]);
+    assert_eq!(vertex(&out, 0), [1., 2., 0.25, 0.5, 1., 1.]);
     for (i, j) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
         let v = vertex(&out, 3 + i);
         assert_eq!(v[..2], points[j]);
-        assert_eq!(v[9], opacity[j]);
+        assert_eq!(v[5], opacity[j]);
     }
     Ok(())
 }
@@ -46,7 +46,7 @@ fn scaled_runs_multiply_straight_opacity_and_roll_back_on_error() -> Result<()> 
     let span = (1, 2, 3, 0.25);
     mask(&mut out, [-1., 3.], 2., [span], colour, 0.5)?;
     assert_eq!(out.len(), 2 * TRIANGLE);
-    assert_eq!(vertex(&out, 0), [1., 7., 0., 0., 0., 1., 1., 0., 0., 0.125]);
+    assert_eq!(vertex(&out, 0), [1., 7., 1., 0., 0., 0.125]);
     assert_eq!(vertex(&out, 2)[..2], [7., 9.]);
     let expected = out.clone();
     mask(&mut out, [0.; 2], 1., [], colour, 1.)?;

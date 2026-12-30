@@ -1,25 +1,33 @@
-use crate::{Adapter, Options, Validation};
-use anyhow::{Context, Result, bail, ensure};
-use serde_json::{Value, json};
-use std::{
-    mem::size_of,
-    sync::OnceLock,
-    time::{Duration, Instant},
-};
+use crate::{Identity, support::shader_model};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use std::{mem::size_of, sync::OnceLock};
 use windows::{
     Win32::Graphics::{Direct3D::*, Direct3D12::*, Dxgi::*},
     core::Interface,
 };
 
-/// Wall time of individual calls, including all attempted hardware adapters.
-#[derive(Default, Clone, Copy, Debug)]
-pub struct DeviceCalls {
-    pub validation: Duration,
-    pub factory: Duration,
-    pub adapters: Duration,
-    pub create: Duration,
-    pub attempts: u32,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Adapter {
+    #[default]
+    Hardware,
+    Warp,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Validation {
+    #[default]
+    Off,
+    Debug,
+    Gpu,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    pub adapter: Adapter,
+    pub validation: Validation,
+}
+
+pub(crate) const IN_FLIGHT: usize = 3;
 
 #[derive(Clone)]
 pub(crate) struct Platform {
@@ -67,125 +75,30 @@ fn configure(mode: Validation) -> Result<()> {
 
 impl Platform {
     pub fn open(options: Options) -> Result<Self> {
-        Ok(Self::open_timed(options)?.0)
-    }
-
-    pub fn open_timed(options: Options) -> Result<(Self, DeviceCalls)> {
-        Self::open_matching(options, |_| Ok(()))
-    }
-
-    pub(crate) fn open_matching(
-        options: Options,
-        require: impl Fn(&ID3D12Device) -> Result<()>,
-    ) -> Result<(Self, DeviceCalls)> {
-        let start = Instant::now();
         validation(options.validation)?;
-        let validated = Instant::now();
         // SAFETY: DXGI owns the adapter interfaces. Each typed output is checked
         // before use. Explicit adapter selection never falls back to WARP.
         unsafe {
             let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))
                 .context("Could not open DXGI 1.6. Check Windows and the graphics driver.")?;
-            let enumerating = Instant::now();
-            let mut calls = DeviceCalls {
-                validation: validated.duration_since(start),
-                factory: enumerating.duration_since(validated),
-                ..DeviceCalls::default()
-            };
-            let mut try_adapter = |adapter: &IDXGIAdapter4| {
-                let begin = Instant::now();
-                let device = create(adapter);
-                calls.create += begin.elapsed();
-                calls.attempts += 1;
-                device
-            };
             let (adapter, device) = match options.adapter {
                 Adapter::Warp => {
                     let adapter: IDXGIAdapter4 = factory.EnumWarpAdapter()?;
-                    let device = try_adapter(&adapter)?;
-                    require(&device)?;
+                    let device = create(&adapter)?;
                     (adapter, device)
                 }
-                Adapter::Hardware => {
-                    let mut choice = None;
-                    let mut unsupported = None;
-                    for index in 0..128 {
-                        let adapter: IDXGIAdapter4 = match factory
-                            .EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
-                        {
-                            Ok(a) => a,
-                            Err(e) if e.code() == DXGI_ERROR_NOT_FOUND => break,
-                            Err(e) => return Err(e.into()),
-                        };
-                        if adapter
-                            .GetDesc3()?
-                            .Flags
-                            .contains(DXGI_ADAPTER_FLAG3_SOFTWARE)
-                        {
-                            continue;
-                        }
-                        if let Ok(device) = try_adapter(&adapter) {
-                            if let Err(error) = require(&device) {
-                                unsupported.get_or_insert(error);
-                                continue;
-                            }
-                            choice = Some((adapter, device));
-                            break;
-                        }
-                    }
-                    choice.ok_or_else(|| {
-                        unsupported.unwrap_or_else(|| {
-                            anyhow::anyhow!(
-                                "No hardware D3D12 adapter with feature level 11.0 or higher"
-                            )
-                        })
-                    })?
-                }
+                Adapter::Hardware => hardware(&factory)?,
             };
-            calls.adapters = start
-                .elapsed()
-                .saturating_sub(calls.validation + calls.factory + calls.create);
-            Ok((
-                Self {
-                    factory,
-                    adapter,
-                    device,
-                    validation: options.validation,
-                },
-                calls,
-            ))
+            Ok(Self {
+                factory,
+                adapter,
+                device,
+                validation: options.validation,
+            })
         }
     }
 
-    pub fn describe(&self) -> Result<Value> {
-        // SAFETY: These DXGI calls return a value and write no application memory.
-        let (desc, driver) = unsafe {
-            (
-                self.adapter.GetDesc3()?,
-                self.adapter.CheckInterfaceSupport(&IDXGIDevice::IID).ok(),
-            )
-        };
-        let len = desc
-            .Description
-            .iter()
-            .position(|x| *x == 0)
-            .unwrap_or(desc.Description.len());
-        let luid = desc.AdapterLuid;
-        let name = String::from_utf16_lossy(&desc.Description[..len]);
-        Ok(json!({
-            "backend":"D3D12","name":name,"vendor":desc.VendorId,"device":desc.DeviceId,
-            "luid":format!("{:08x}{:08x}",luid.HighPart,luid.LowPart),
-            "software":desc.Flags.contains(DXGI_ADAPTER_FLAG3_SOFTWARE),
-            "dedicated_bytes":desc.DedicatedVideoMemory,
-            "shared_bytes":desc.SharedSystemMemory,
-            "driver_version":driver.map(|d|format!("{}.{}.{}.{}",(d>>48)&65535,(d>>32)&65535,(d>>16)&65535,d&65535)),
-            "validation":format!("{:?}",self.validation),
-            "capabilities":crate::capabilities::query(&self.device,&self.adapter)
-        }))
-    }
-
-    #[cfg(feature = "gpu")]
-    pub fn identity(&self) -> taktvale_gpu::Result<crate::gpu::Identity> {
+    pub fn identity(&self) -> taktvale_gpu::Result<Identity> {
         // SAFETY: Both calls return a value.
         let (desc, driver) = unsafe {
             let desc = self.adapter.GetDesc3();
@@ -194,7 +107,7 @@ impl Platform {
         let desc = desc.map_err(|e| taktvale_gpu::Error::Invalid(format!("adapter: {e}")))?;
         let name = desc.Description.split(|&c| c == 0).next();
         let part = |shift: u32| driver.as_ref().map_or(0, |d| d >> shift & 0xffff);
-        Ok(crate::gpu::Identity {
+        Ok(Identity {
             name: String::from_utf16_lossy(name.unwrap_or_default()),
             vendor: desc.VendorId,
             device: desc.DeviceId,
@@ -287,11 +200,42 @@ impl Platform {
     }
 }
 
+fn hardware(factory: &IDXGIFactory6) -> Result<(IDXGIAdapter4, ID3D12Device)> {
+    let mut why = None;
+    for index in 0.. {
+        // SAFETY: Both calls return owned values and write no application memory.
+        let (adapter, desc) = unsafe {
+            let order = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
+            let adapter: IDXGIAdapter4 = match factory.EnumAdapterByGpuPreference(index, order) {
+                Ok(a) => a,
+                Err(e) if e.code() == DXGI_ERROR_NOT_FOUND => break,
+                Err(e) => return Err(e.into()),
+            };
+            let desc = adapter.GetDesc3()?;
+            (adapter, desc)
+        };
+        if desc.Flags.contains(DXGI_ADAPTER_FLAG3_SOFTWARE) {
+            continue;
+        }
+        match create(&adapter) {
+            Ok(device) => return Ok((adapter, device)),
+            Err(e) => why = why.or(Some(e)),
+        }
+    }
+    let why = why.unwrap_or_else(|| anyhow!("Windows lists no graphics adapter"));
+    Err(why.context("No adapter for Direct3D 12 with feature level 11.0 and Shader Model 6.0"))
+}
+
 fn create(adapter: &IDXGIAdapter4) -> Result<ID3D12Device> {
     let mut device = None;
     // SAFETY: The adapter is retained and the out parameter has the requested IID.
     unsafe {
         D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
     }
-    device.context("Missing D3D12 device")
+    let device = device.context("Missing D3D12 device")?;
+    ensure!(
+        shader_model(&device) >= D3D_SHADER_MODEL_6_0.0,
+        "The driver has no Shader Model 6.0"
+    );
+    Ok(device)
 }

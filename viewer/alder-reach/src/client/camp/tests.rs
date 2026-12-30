@@ -511,6 +511,29 @@ fn localized_hud_readback() -> Result<()> {
 
 #[test]
 #[ignore = "requires hardware D3D12"]
+fn a_used_renderer_draws_like_a_fresh_one() -> Result<()> {
+    let plan = plan(&["--fair".into()])?;
+    let size = [640, 360];
+    let look = Look {
+        light: 1,
+        ..Look::default()
+    };
+    let mut used = Easel::new(&terrain(), size, look)?;
+    let picture = |inputs, easel: &mut Easel| {
+        let mut g = Village::new(simulate(&plan, inputs)?, inputs as u64);
+        g.look = look;
+        let lens = g.lens(size[0] as f32 / size[1] as f32);
+        g.frame(Mode::Colour, lens, false, false, |f| easel.pixels(f))
+    };
+    for inputs in [56, 59, 100, 155] {
+        let fresh = picture(inputs, &mut Easel::new(&terrain(), size, look)?)?;
+        assert!(picture(inputs, &mut used)? == fresh, "{inputs}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires hardware D3D12"]
 fn player_settings_readback() -> Result<()> {
     let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0);
     let state = g.world.digest();

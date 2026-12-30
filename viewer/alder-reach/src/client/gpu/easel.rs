@@ -2,7 +2,7 @@ use super::{Frame, Gpu, adapter, api::Format, options};
 use crate::{lighting::Look, mesh::Mesh};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::Value;
-use taktvale_client::{Failure, d3d12::gpu::Direct3d12, gpu::Surface};
+use taktvale_client::{Failure, d3d12::Direct3d12, gpu::Surface};
 
 pub struct Easel {
     device: Direct3d12,

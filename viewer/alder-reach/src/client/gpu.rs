@@ -8,10 +8,7 @@ use sha2::{Digest, Sha256};
 use std::{result::Result, sync::Arc};
 use taktvale_client::{
     Failure,
-    d3d12::{
-        Options, Validation,
-        gpu::{Config, Direct3d12},
-    },
+    d3d12::{Config, Direct3d12, Options, Validation},
     frame::{Ledger, Scope},
     gpu::{self as api, *},
     kit::{self, content},

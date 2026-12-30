@@ -51,7 +51,7 @@ jobs:
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
               tests/consumer action/replay action/src/check.rs action/src/protocol.rs action/src/mcp/message.rs action/src/scenario/project \
-              formats/pack host/history localization client render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
+              formats/pack host/history localization client render shell rhi/windows rhi/vulkan rhi/d3d12 \
               tools/conformance tools/hand tools/shaders \
               viewer/presentation action/src/space3/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
@@ -320,7 +320,6 @@ jobs:
         shell: pwsh
         env:
           CHECK_ACTION: ${{ needs.verify.outputs.action }}
-          TAKTVALE_PIPELINE_CACHE: 'off'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if ($env:CHECK_ACTION -cne 'true') {
@@ -328,7 +327,6 @@ jobs:
             if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
           }
           rustup component add clippy --toolchain $env:RUSTUP_TOOLCHAIN
-          $env:TAKTVALE_DXC = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe'
           $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'action\target'
           cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path tools/check/Cargo.toml --bin consumer
@@ -336,8 +334,8 @@ jobs:
           foreach ($root in 'rhi/vulkan', 'tools/conformance', 'tools/hand', 'tools/shaders') {
             cargo clippy --locked --manifest-path "$root/Cargo.toml" --all-targets -- -D warnings
           }
-          cargo clippy --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --all-targets -- -D warnings
-          cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --lib
+          cargo clippy --locked --manifest-path rhi/d3d12/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --lib
           cargo clippy --locked --manifest-path client/Cargo.toml --workspace --all-targets --features vulkan -- -D warnings
           cargo test --locked --manifest-path client/Cargo.toml --workspace
           cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . warp

@@ -60,7 +60,7 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
   build dependencies. The package tracks these definitions without
   taking ownership of unrelated source files.
   Declare cross-project fixtures on the consuming check. For example,
-  `checks:tools/assets` reads the shader and action locks. Changing these
+  `checks:tools/assets` reads the pack and action locks. Changing these
   files reaches the tests without making them production inputs of
   the tested crate.
   Keep running [locked resolution](development.md#check-cargo-dependencies)
@@ -74,7 +74,7 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
   with `embedded_recipes` and a recipe digest.
 * `inputs` lists the selected consumer, its transitive prerequisites, the
   external requirements and the expected hash of each repository file.
-  Try `shader:stage`, `kit:alder-reach` or `proof:combat`. For an independent
+  Try `generated:shaders`, `kit:alder-reach` or `proof:combat`. For an independent
   check, copy only the listed files from the trusted revision into an
   empty tree, preserving paths and checking hashes. Use fresh target
   directories to capture the binary there and in the complete tree.
@@ -119,8 +119,8 @@ Use the same settings as the artifact under review.
 )
 ```
 
-In PowerShell 7.4 or newer, use the Windows toolchain, configure the
-[shader compiler](native-stage.md#build-and-check) and prepare `$Artifacts` and `$Scratch`
+In PowerShell 7.4 or newer, use the Windows toolchain with an installed
+Windows SDK and prepare `$Artifacts` and `$Scratch`
 using the [launcher setup](artifact-retention.md#project-commands).
 Set `$Evidence` to an existing private directory outside the managed
 build. Set `$kit` to the directory **containing** a pristine
@@ -197,10 +197,10 @@ kit checks for the other products.
 ### Generated data, proof and distribution
 
 * `generated` lists consumed outputs relative to each producer's output
-  directory. The common collision rig comes from the action build. A shader build records
-  generated Rust, the manifest, bytecode and tools. The [shader check](../tools/check/src/bin/build-report/shaders.rs)
-  reconciles the SDK files and the DXIL set in compiler inputs with the
-  manifest and verifies its content identities. It does not measure pixels.
+  directory. The common collision rig comes from the action build. The [shader build](../tools/shaders/src/build.rs)
+  of the player adds the generated Rust and the bytecode that the program
+  includes. The capture hashes them, every file of the watched shader folders
+  and the libraries of the SDK compiler. It does not measure pixels.
 * Use `--kit` on **each** executable that needs attribution. The full
   extracted file list must agree with the kit manifest. Compare the same
   package ID across binaries. Match each selected executable to the file

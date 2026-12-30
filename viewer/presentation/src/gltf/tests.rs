@@ -96,7 +96,7 @@ fn cubic_tangents_scale_with_key_duration_and_placement() {
     let part = pose.parts().next().unwrap();
     assert!(part.double_sided);
     let read = |n: usize| f32::from_le_bytes(part.vertices.as_chunks::<4>().0[n]);
-    assert_eq!([read(1), read(10), read(16), read(27)], [1., 3., 1., 1.]);
+    assert_eq!([read(1), read(8), read(14), read(23)], [1., 3., 1., 1.]);
     assert!(model.sample(Some(1), 1., placement, &mut pose).is_err());
     assert_eq!(pose.parts().len(), 0);
 }
@@ -212,7 +212,7 @@ fn shared_mesh_materials_follow_primitive_order_and_negative_scale() {
     assert_eq!(parts[0].vertices, parts[1].vertices);
     assert_eq!(parts[1].factor, [0.5, 0.25, 1.]);
     let read = |word: usize| f32::from_le_bytes(parts[0].vertices.as_chunks::<4>().0[word]);
-    assert_eq!([read(10), read(11), read(20), read(21)], [0., 1., -1., 0.]);
+    assert_eq!([read(8), read(9), read(16), read(17)], [0., 1., -1., 0.]);
     doc["nodes"][0]["matrix"][4] = json!(0.25);
     assert!(Model::from_glb(&glb(&doc, &bytes)).is_err());
 }
@@ -261,8 +261,8 @@ fn skin_winding_includes_joint_reflection_and_placement() {
         model.sample(None, 0., placement, &mut pose).unwrap();
         let part = pose.parts().next().unwrap();
         let read = |word: usize| f32::from_le_bytes(part.vertices.as_chunks::<4>().0[word]);
-        assert_eq!([read(10), read(11), read(20), read(21)], expected);
-        assert_eq!(read(15), 1.);
+        assert_eq!([read(8), read(9), read(16), read(17)], expected);
+        assert_eq!(read(13), 1.);
     }
 }
 
@@ -278,7 +278,7 @@ fn collapsed_blend_uses_the_first_strongest_joint_for_the_normal() {
     let part = pose.parts().next().unwrap();
     let read = |word: usize| f32::from_le_bytes(part.vertices.as_chunks::<4>().0[word]);
     assert_eq!(
-        [read(20), read(21), read(22), read(23), read(24), read(25)],
+        [read(16), read(17), read(18), read(19), read(20), read(21)],
         [0., 0., 0., 0., 0., 1.]
     );
     doc["nodes"][2] = json!({"scale":[-2,1,1]});
@@ -306,9 +306,9 @@ fn nearly_collapsed_blend_does_not_invert_a_rounding_error() {
         model.sample(None, 0., placement, &mut pose).unwrap();
         let part = pose.parts().next().unwrap();
         let read = |word: usize| f32::from_le_bytes(part.vertices.as_chunks::<4>().0[word]);
-        let position = V(read(20), read(21), read(22)) * (1. / scale);
+        let position = V(read(16), read(17), read(18)) * (1. / scale);
         assert!((position - V(2. / 9., 4. / 9., 4. / 9.)).length() < 1e-5);
-        assert!((V(read(23), read(24), read(25)) - crate::math::Z).length() < 1e-5);
+        assert!((V(read(19), read(20), read(21)) - crate::math::Z).length() < 1e-5);
     }
 }
 
@@ -346,7 +346,7 @@ fn rotated_inverse_bind_matches_a_second_joint_out_of_plane() {
         .next()
         .unwrap()
         .vertices
-        .as_chunks::<40>()
+        .as_chunks::<VERTEX>()
         .0
         .iter()
         .zip([V::default(), crate::math::Y, crate::math::Z])

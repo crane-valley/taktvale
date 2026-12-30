@@ -67,7 +67,8 @@ game.
 - Bad, because `Screen` counts tries and not time. A driver update that takes
   longer than all pauses ends the game.
 - Sound came after this record, with [one stream](0007-one-stream-for-sound.md).
-- Alder Reach and Emberford move to the crate next. Then `stage` and winit go.
+- Alder Reach [moved to the crate](0008-alder-reach-on-the-rendering-layers.md)
+  after this record, and `stage` and winit went. Emberford is next.
 
 ### Confirmation
 

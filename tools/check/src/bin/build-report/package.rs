@@ -207,7 +207,7 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                 "Invitation material in a play kit"
             );
         }
-        if !build.shaders.is_empty() {
+        if !build.sdk.is_empty() {
             ensure!(
                 !actual.keys().any(|path| matches!(
                     path.rsplit('/')
