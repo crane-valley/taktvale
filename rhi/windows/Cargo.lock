@@ -48,6 +48,7 @@ dependencies = [
  "raw-window-handle",
  "taktvale-shell",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

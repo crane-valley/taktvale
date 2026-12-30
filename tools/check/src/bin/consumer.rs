@@ -277,7 +277,7 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
         "first_replay_change": 2,
         "changed_pixels": null,
         "presented": null,
-        "submitted_buffers": null,
+        "heard_frames": null,
     });
     if mode != "portable" {
         let captured = exercise(dir, "warp")?;
@@ -302,8 +302,8 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
             "missing presentation"
         );
         report["presented"] = json!(true);
-        ensure!(exercise(dir, "sound")? == "submitted 1", "missing sound");
-        report["submitted_buffers"] = json!(1);
+        ensure!(exercise(dir, "sound")? == "heard 960", "missing sound");
+        report["heard_frames"] = json!(960);
     }
     temp.close()?;
     Ok(report)

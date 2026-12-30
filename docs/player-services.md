@@ -72,8 +72,7 @@ select a version at least as recent as the build tools in Steam's
 Test first launch and an offline restart on a clean Windows installation
 without a developer SDK.
 [XInput 1.4](https://learn.microsoft.com/en-us/windows/win32/xinput/xinput-versions)
-and [XAudio 2.9](https://learn.microsoft.com/en-us/windows/win32/xaudio2/xaudio2-versions)
-are Windows components on both target versions.
+is a Windows component on both target versions.
 
 ## One controller per local player
 
@@ -274,26 +273,17 @@ events as playback advances. Seeking does not replay the skipped sounds.
 The village reacts to receipts. The menu suppresses game cues while open
 and gives feedback on settings changes. These signals supplement the HUD.
 
-The Windows adapter uses the existing Windows bindings and the system
-[XAudio2 engine](https://learn.microsoft.com/en-us/windows/win32/xaudio2/how-to--initialize-xaudio2).
-A dedicated worker handles COM, eight source voices and device errors.
-A bounded queue drops excess sounds. The worker skips cues older than
-80 ms so a slow device open cannot replay a backlog. The seven immutable mono clips
-stay live while the engine [reads their samples](https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/nf-xaudio2-ixaudio2sourcevoice-submitsourcebuffer).
-The worker [destroys the voices](https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/nf-xaudio2-ixaudio2voice-destroyvoice)
-before it releases the engine. The next cue detects a stopped worker.
-Further cues can restart it after two seconds. Repeated failures double
-the delay up to a minute and print one warning per outage. There is no
-driver call per game tick. No sound module runs on Linux or on the server.
+The effects are [clips](../rhi/windows/src/sound/clips.rs) on one
+[stream](../rhi/windows/src/sound/stream.rs) of the Windows adapter, which
+opens with the services unless the volume is zero. The game never waits for it:
+a bounded queue drops excess sounds, eight play at once, and a cue that waited
+for more than 80 ms is skipped. The stream follows the default output, opens
+the next one when a device goes away and tries again twice a second without
+any. Alder Reach only shows that there is no output.
+No sound module runs on Linux or on the server.
 
-The previous players gave visual feedback alone. A separate mixer on
-WASAPI would require device format and buffer management. A portable
-audio library would add dependencies for a second output platform we
-have yet to qualify. This choice bounds the queue and keeps audio out of
-the renderer and headless tools. It trades portability for a small Windows
-adapter. No latency, throughput or subjective listening advantage has
-been established. Revisit the backend for streaming, spatial audio or a
-second interactive platform.
+[ADR 0007](adr/0007-one-stream-for-sound.md) has the reasons and the
+measurements. No subjective listening advantage has been established.
 
 ## Verify on Windows x64
 
@@ -304,7 +294,7 @@ tests, then these focused checks in its managed build directory.
 ```powershell
 cargo test --locked --manifest-path rhi/windows/Cargo.toml --all-features
 cargo test --locked --manifest-path tools/forest-shaders/Cargo.toml --lib dxc_reads_and_writes_beyond_max_path -- --ignored
-cargo test --locked --manifest-path rhi/windows/Cargo.toml --features sound silent_pcm_reaches_the_device_and_drains -- --ignored
+cargo test --locked --manifest-path rhi/windows/Cargo.toml --features sound a_new_output_costs_no_time -- --ignored
 cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage warp_settlement_cutaway_keeps_the_target_and_measures_forward_metres -- --ignored
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml player_settings_readback -- --ignored
 ```
