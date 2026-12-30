@@ -149,7 +149,7 @@ fn handshake_discovery_and_framing_recover_after_errors() {
     c.send(&json!({"jsonrpc":"2.0","id":"\0".repeat(1024),"method":"tools/list"}).to_string());
     assert_eq!(c.read()["result"], list["result"]);
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 79);
+    assert_eq!(tools.len(), 61);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(
