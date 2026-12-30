@@ -118,6 +118,41 @@ fn passed(output: Output) {
 }
 
 #[test]
+fn fast_rejects_invalid_arguments_before_setup() -> Result<()> {
+    let f = Fixture::new()?;
+    let failed = f.script("check.sh", &["fast", "one", "two"]).output()?;
+    assert_eq!(failed.status.code(), Some(2));
+    assert!(String::from_utf8(failed.stderr)?.contains("fast [BUNDLE]"));
+    for path in ["missing", ".", ""] {
+        let failed = f.script("check.sh", &["fast", path]).output()?;
+        assert_eq!(failed.status.code(), Some(2));
+        assert!(String::from_utf8(failed.stderr)?.contains("regular bundle file"));
+    }
+    assert!(!f.home.path().join("taktvale-phase1/run.lock").exists());
+    Ok(())
+}
+
+#[test]
+fn invalid_local_limits_stop_before_a_build() -> Result<()> {
+    let f = Fixture::new()?;
+    for jobs in ["0", "-1", "1.5"] {
+        let failed = f
+            .script("check.sh", &["fast", "bundle"])
+            .env("TAKTVALE_BAZEL_JOBS", jobs)
+            .output()?;
+        assert_eq!(failed.status.code(), Some(2));
+        assert!(String::from_utf8(failed.stderr)?.contains("TAKTVALE_BAZEL_JOBS"));
+    }
+    let failed = f
+        .script("check.sh", &["quick"])
+        .env("TAKTVALE_CPU_LIST", "invalid")
+        .output()?;
+    assert!(!failed.status.success());
+    assert!(!f.home.path().join("bootstrap").exists());
+    Ok(())
+}
+
+#[test]
 fn quick_shares_one_generation_and_stops_at_the_first_failure() -> Result<()> {
     let f = Fixture::new()?;
     let failed = f
