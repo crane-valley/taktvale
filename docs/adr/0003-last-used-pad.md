@@ -44,7 +44,8 @@ Option 3.
   setting ranks lower, or as high as the holder, waits 50 ms. If the holder
   moves within that time, both are one pad and the holder stays. A source that
   ranks higher takes over at once, and also when the holder began only just
-  before it.
+  before it. It does not take over within 50 ms after the holder came to rest:
+  that press is the copy of a short tap.
 - Until a pad has been used, the setting alone decides.
 - Losing the focus keeps the holder. Losing the pad ends its buttons, and the
   next one has to be at rest once.

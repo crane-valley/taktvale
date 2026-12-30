@@ -99,6 +99,28 @@ fn keyboard_and_pad_holds_cannot_release_each_other_or_leak_through_focus() {
 }
 
 #[test]
+fn the_press_that_wins_the_seat_acts_and_a_copy_continues_it() {
+    use Family::{DualSense, Xbox};
+    let mut m = Menu::silent(SAMPLE);
+    let mut now = Instant::now();
+    let mut sample = |m: &mut Menu, family, mask, x| {
+        now += Duration::from_millis(8);
+        let state = State::xinput(mask, [0; 2], [x, 0, 0, 0]);
+        m.process(Some(family), state, now, false).keys
+    };
+    assert_eq!(sample(&mut m, Xbox, 0x1000, 0), [(KeyE, true)]);
+    assert_eq!(sample(&mut m, Xbox, 0, 0), [(KeyE, false)]);
+    assert_eq!(sample(&mut m, DualSense, 0x1000, 0), [(KeyE, true)]);
+    assert!(sample(&mut m, Xbox, 0x1000, 0).is_empty());
+    assert!(m.pad.last_pad);
+    assert_eq!(sample(&mut m, Xbox, 0, 0), [(KeyE, false)]);
+    assert_eq!(sample(&mut m, DualSense, 0, i16::MAX), [(KeyD, true)]);
+    assert!(sample(&mut m, DualSense, 0, i16::MAX).is_empty());
+    assert_eq!(sample(&mut m, Xbox, 0, 0), [(KeyD, false)]);
+    assert!(!m.pad.last_pad);
+}
+
+#[test]
 fn pad_can_edit_save_reset_and_quit_without_a_keyboard() {
     let mut m = Menu::silent(SAMPLE);
     let mut now = Instant::now();

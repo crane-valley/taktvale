@@ -359,7 +359,7 @@ impl Seat {
             };
             let echo = near(busy, asked);
             let wins = if input.rank(track.family) < rank {
-                !active || near(began, asked)
+                if active { near(began, asked) } else { !echo }
             } else if !echo && now < asked + ECHO {
                 continue;
             } else {
@@ -470,19 +470,19 @@ mod tests {
         assert_eq!(desk.at(20, &[(X, 1, held)]), (Some(X), held));
         assert_eq!(desk.at(200, &[(X, 1, held), (D, 3, held)]), (Some(X), held));
         desk.at(210, &[(X, 1, rest), (D, 3, rest)]);
-        assert_eq!(desk.at(220, &[(X, 1, rest), (D, 3, held)]), (Some(D), held));
-        assert_eq!(desk.at(230, &[(X, 1, held), (D, 3, held)]), (Some(D), held));
-        assert_eq!(desk.at(300, &[(X, 1, held)]), (Some(X), rest));
-        desk.at(310, &[(X, 1, rest)]);
-        assert_eq!(desk.at(320, &[(X, 1, held)]), (Some(X), held));
-        assert_eq!(desk.at(330, &[]), (None, rest));
+        assert_eq!(desk.at(280, &[(X, 1, rest), (D, 3, held)]), (Some(D), held));
+        assert_eq!(desk.at(290, &[(X, 1, held), (D, 3, held)]), (Some(D), held));
+        assert_eq!(desk.at(360, &[(X, 1, held)]), (Some(X), rest));
+        desk.at(370, &[(X, 1, rest)]);
+        assert_eq!(desk.at(380, &[(X, 1, held)]), (Some(X), held));
+        assert_eq!(desk.at(390, &[]), (None, rest));
 
-        desk.at(340, &[(D, 3, rest)]);
-        assert_eq!(desk.at(350, &[(D, 3, held)]), (Some(D), held));
+        desk.at(400, &[(D, 3, rest)]);
+        assert_eq!(desk.at(410, &[(D, 3, held)]), (Some(D), held));
         desk.seat.reset();
-        assert_eq!(desk.at(360, &[(D, 3, held)]), (Some(D), rest));
+        assert_eq!(desk.at(420, &[(D, 3, held)]), (Some(D), rest));
         desk.input = Input::XInput;
-        assert_eq!(desk.at(370, &[(D, 3, rest)]), (None, rest));
+        assert_eq!(desk.at(430, &[(D, 3, rest)]), (None, rest));
     }
 
     #[test]
@@ -563,6 +563,30 @@ mod tests {
                     }
                     assert_eq!(presses, 15, "{input:?} {late} {frame} {alone}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_that_ends_before_its_copy_begins_is_one_press() {
+        let (rest, held) = (State::default(), press());
+        for (input, first) in [(Input::Auto, D), (Input::PreferDualSense, X)] {
+            let copy = if first == D { X } else { D };
+            for late in (0..=40).step_by(8) {
+                let mut desk = Desk::new(input);
+                let (mut presses, mut last) = (0, rest);
+                for at in (0..3000).step_by(8) {
+                    let state = |at: u64| if at % 200 >= 176 { held } else { rest };
+                    let pads = [
+                        (first, 1, state(at)),
+                        (copy, 2, state(at.saturating_sub(late))),
+                    ];
+                    let shown = if at < 1000 { 1 } else { 2 };
+                    let (_, now) = desk.at(at, &pads[..shown]);
+                    presses += u32::from(now == held && last == rest);
+                    last = now;
+                }
+                assert_eq!(presses, 15, "{input:?} {late}");
             }
         }
     }
