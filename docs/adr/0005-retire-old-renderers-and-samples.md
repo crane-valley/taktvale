@@ -70,6 +70,8 @@ reference path. The two native backends now check each other.
   room identity covers the action sources, and they changed.
 - Bad, because navigation and the release tools lost the game that exercised them.
   Their own tests remain.
+- Bad, because `build-report isolate` rebuilt the Ridgewater player from its
+  measured inputs alone. It now covers only the settlement and expedition crates.
 
 A directory with region keys that `taktvale-party frontier regions provision` wrote is no
 longer read by anything. Delete it by hand.

@@ -80,7 +80,8 @@ jobs:
               "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
             fi
             if ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-                viewer action/src action/build.rs action/package/data.rs localization physics/compound shell; then
+                viewer action/src action/Cargo.toml action/build.rs action/package/data.rs localization physics/compound \
+                shell toolchain.lock .github/workflows/ci.yml; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then

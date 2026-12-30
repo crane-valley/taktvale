@@ -189,8 +189,7 @@ The executable digest in the report belongs to the second build. Executable
 byte equality is a separate question.
 
 `audit` checks every file in `isolated_inputs` for a matching hash and a
-path to the product in the inventory, including manifests used only for
-resolution. The temporary directory is removed after the check. This is
+path to the product in the inventory. The temporary directory is removed after the check. This is
 an input test for trusted sources. A program could still use an external
 absolute path or access the network. Keep ordinary captures and installed
 kit checks for the other products.

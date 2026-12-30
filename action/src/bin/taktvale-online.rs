@@ -75,17 +75,17 @@ fn lobby() -> io::Result<()> {
         }
         _ => {
             let host = action != "play";
-            let folder = path(if host {
-                "Host identity folder"
-            } else {
-                "Your player identity folder"
-            })?;
             if !cfg!(windows) && !host {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "Use a Windows player for a settlement or race",
                 ));
             }
+            let folder = path(if host {
+                "Host identity folder"
+            } else {
+                "Your player identity folder"
+            })?;
             let mut args = vec![action, folder];
             if host {
                 args.push(path(if args[0] == "host" {

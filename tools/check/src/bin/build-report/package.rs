@@ -77,16 +77,17 @@ fn licenses(root: &Path, target: &str) -> Result<Files> {
     Ok(files)
 }
 
-fn recipe(metadata: &Value) -> &'static str {
+fn recipe(metadata: &Value) -> Result<&'static str> {
     for (key, id) in [
         ("online_server", "kit:online-server"),
         ("online", "kit:online"),
+        ("alder_reach", "kit:alder-reach"),
     ] {
         if !metadata[key].is_null() {
-            return id;
+            return Ok(id);
         }
     }
-    "kit:alder-reach"
+    bail!("Unknown kit")
 }
 
 pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
@@ -254,7 +255,7 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
         );
     }
     Ok(
-        json!({"manifest":name,"recipe":if playkit {recipe(&metadata)} else {"archive:action"},
+        json!({"manifest":name,"recipe":if playkit {recipe(&metadata)?} else {"archive:action"},
             "checked_sources":sources,"verified_binary":installed,"files":actual}),
     )
 }
