@@ -71,7 +71,7 @@ reference path. The two native backends now check each other.
 - Bad, because navigation and the release tools lost the game that exercised them.
   Their own tests remain.
 
-A directory with region keys that `taktvale-party regions provision` wrote is no
+A directory with region keys that `taktvale-party frontier regions provision` wrote is no
 longer read by anything. Delete it by hand.
 
 ### Confirmation

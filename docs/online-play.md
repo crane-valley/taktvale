@@ -63,11 +63,15 @@ actual listening IP, reachable endpoint and private paths. Distribute each
 identity separately before use.
 
 ```sh
-./taktvale-online provision emberford 2 ../private/team
+./taktvale-online provision alder 2 ../private/team
 ./taktvale-online host ../private/team/host ../private/save --listen 192.168.1.20:42423
-./taktvale-online play ../private/team/player-1 --direct 192.168.1.20:42423 ../trip-1.json
-./taktvale-online play ../private/team/player-2 --direct 192.168.1.20:42423 ../trip-2.json
+./taktvale-online play ../private/team/player-1 --direct 192.168.1.20:42423
+./taktvale-online play ../private/team/player-2 --direct 192.168.1.20:42423
 ```
+
+Emberford has no window in this revision. Its rooms still provision, host,
+relay and observe. `play` refuses them. Use `join` with the same identity
+and route, then connect your own client to the loopback port it reports.
 
 For an Internet game put the relay on an operator-controlled host with
 one reachable TCP port. Run it first. The world stays on the game host.
