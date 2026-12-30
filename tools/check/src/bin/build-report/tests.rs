@@ -21,7 +21,7 @@ fn kit(dir: &Path) -> Result<capture::Capture> {
     let exe = format!("{}{}", build.product, env::consts::EXE_SUFFIX);
     fs::write(stage.join(&exe), b"binary")?;
     files.insert(exe, build.binary.clone());
-    let manifest = json!({"format":1,"files":files,"target":build.target,"rustflags":build.flags,"rustc":build.compiler});
+    let manifest = json!({"format":1,"alder_reach":{},"files":files,"target":build.target,"rustflags":build.flags,"rustc":build.compiler});
     fs::write(stage.join("kit.json"), serde_json::to_vec(&manifest)?)?;
     build.kit = Some(package::verify(dir, &stage, &build)?);
     Ok(build)
