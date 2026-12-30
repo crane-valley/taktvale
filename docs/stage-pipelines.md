@@ -186,10 +186,18 @@ With caching off, `stage.pipeline_cache()` reports `source` as `disabled`
 and `save` as `none`. This only controls the application's pipeline
 library. Use a separate request for each stage.
 
-WARP always bypasses the library. On Windows x64 with a hardware
-adapter, unset `TAKTVALE_PIPELINE_CACHE` and run the ignored stage test
-`stage::tests::hardware_stage_can_decline_the_pipeline_library` to check
-the opt-out on hardware. It verifies the adapter and the read/write report.
+WARP always bypasses the library. To check the per-stage opt-out on
+Windows x64, use a hardware adapter and the [SDK setup](direct-queue.md#run-on-windows-x64).
+Start a fresh PowerShell session at the repository root and clear the
+process override so it cannot disable the cache for the whole test.
+
+```powershell
+$env:TAKTVALE_PIPELINE_CACHE = $null
+cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage --lib -- --ignored --exact stage::tests::hardware_stage_can_decline_the_pipeline_library
+```
+
+Check for one passing test. It asserts a hardware device, `source` set
+to `disabled`, `save` set to `none` and zero bytes read or written.
 
 ## Repeat the comparison
 

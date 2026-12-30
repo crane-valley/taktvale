@@ -111,17 +111,21 @@ The shell's `Event::Shown` supplies such a handle. Finish and drop the
 stage before returning to the host. A leaked stage retains resources
 without extending the borrowed window's lifetime.
 
-If your own winit event loop stores an `Arc<Window>`, pass
-`Arc::clone(&window)` to `Stage::window`. With winit 0.30 and the
-`rwh_06` feature this works directly and returns an owned `Stage`.
+With winit 0.30 and the `rwh_06` feature, an event loop that stores an
+`Arc<Window>` can use `Stage::window(Arc::clone(&window), size, world, options)?`.
+The resulting `Stage` owns that clone until the swap chain is dropped.
+Leaking it also retains the clone.
 
 This event-driven function takes a stationary scene and a camera.
 Use the [fixture's lighting values](../tests/consumer/src/desktop.rs)
 for a small floor. Space changes the label background. The loop waits
 for an event and retries occluded frames. In the [Windows shell](../rhi/windows/src/window.rs)
 a timed wait with no event returns `None`. A close request sends
-`Event::Stop`. For animation, use a finite wait and advance the simulation
-on its own clock. Rebuild the projection when the aspect ratio changes.
+`Event::Stop`. This static example waits indefinitely between changes
+unless a retry is pending. For animation, also set a frame deadline and
+handle its timeout by advancing the simulation and drawing the next
+frame. Keep `None => break` only for an indefinite wait. Rebuild the
+projection when the aspect ratio changes.
 
 ```rust
 use anyhow::Result;
