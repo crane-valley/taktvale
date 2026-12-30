@@ -16,6 +16,46 @@ scene ID. Every product and byte must match a plain reference load before
 animation and rendering checks. A shipping client can enable
 `protection` and `compression` and keep the writer in a separate build tool.
 
+## Start a game in your own crate
+
+Start in your own Rust 2024 project. This repository has separate Cargo
+manifests. There is no workspace manifest at the root. With the full
+checkout in `../engine`, these dependencies support a local simulation and
+a Windows x64 [window with text](native-stage.md#draw-inside-a-window-callback).
+
+```toml
+[dependencies]
+anyhow = "1"
+taktvale-history = { path = "../engine/host/history" }
+taktvale-view = { path = "../engine/viewer/presentation" }
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-d3d12 = { path = "../engine/rhi/d3d12", features = ["stage"] }
+taktvale-shell = { path = "../engine/shell" }
+taktvale-windows = { path = "../engine/rhi/windows", features = ["window", "player"] }
+```
+
+Set [`TAKTVALE_DXC`](direct-queue.md#run-on-windows-x64) to the absolute
+path to the installed x64 Windows SDK compiler **before the first build**
+with `stage`, including a check or an offline build. Compile the desktop
+module under `#[cfg(all(windows, target_arch = "x86_64"))]`. Keep the rules
+and their tests independent of the desktop module.
+
+| Need | Start here |
+| --- | --- |
+| Edit earlier inputs | [`taktvale-history`](../host/history/src/lib.rs) gives the state before an edit and the affected input suffix. Replay each returned input and commit the full trace. Editing keeps the current cursor. Confirmed inputs are final. Keep a separate undo list if undo removes a turn. |
+| Compare two runs | Add [`taktvale-replay`](../action/replay/Cargo.toml) and [implement the adapter](#replay-your-own-inputs). Include everything that affects the recorded result in the replay. |
+| Generate shapes, a camera and a HUD | [`taktvale-view`](../viewer/presentation/src/lib.rs) provides `mesh`, `math` and `overlay`. See [colour and vertex formats](native-stage.md#choose-a-colour). |
+| Open a native window and receive keys | Use [`taktvale-shell`](../shell/src/lib.rs) with [`taktvale-windows`](../rhi/windows/src/window.rs) feature `window`. Feature `player` adds controller decoding and Windows text. Enable `sound` for [PCM playback](../rhi/windows/src/sound.rs). |
+| Draw or capture a frame | [`taktvale-d3d12`](../rhi/d3d12/src/stage.rs) feature `stage` accepts an owned or borrowed handle. Use `Stage::offscreen` with the same frame to test without a window. The default adapter is hardware. Select `Adapter::Warp` for a software check. |
+
+For an existing event loop, keep the host and pass its window to the
+stage. The [desktop fixture](../tests/consumer/src/desktop.rs) borrows
+a winit window, rasterizes a line of text, and shows concrete camera,
+shadow, bias and fog values for a nine-metre floor. It also checks the
+overlay colours on readback. [Pin a published revision](#dependency-boundary)
+when moving the client to its own repository.
+
 ## Replay your own inputs
 
 The built-in `taktvale project` and `mcp --projects` commands select
@@ -37,6 +77,11 @@ check and inspection loop without linking either game. See the
    with your own game ID and source field. The fixture changes the second
    button input, checks the score and event, verifies both endpoints and
    rejects an incorrect expectation, a short prefix and invalid input.
+
+In `open`, return `Fault::at("invalid_input", &format!("inputs/{index}"))`
+for a bad array element. The runner prefixes the side and source for
+you, for example `observed/recording/inputs/2`. Use `Fault::new` for
+errors without a field. In `advance` return a static error code.
 
 The adapter is trusted code linked at build time. An inline request
 cannot load it. The library provides no project store, write approval,
@@ -69,8 +114,8 @@ $tool = "$root\launcher\debug\artifacts.exe"
 | Mode | Required result |
 | --- | --- |
 | `portable` | Decode Xbox and DualSense reports, apply the focus policy, render a score as an English ordinal and generate a mesh. Save at tick 2, resume in a fresh process and match uninterrupted execution at tick 4. Publish only the new event. Reject a truncated save without modifying it. Check the poses of two textured GLBs and reject twelve malformed variants. |
-| `warp` | Also render three 640 × 360 D3D12 frames with the [WARP software adapter](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp). Moving the block must change some pixels. Restoring it must reproduce every byte on the same run. For the two models, check three more frames against an independent reference and an exact repeat after seeking. |
-| `desktop` | Also create a hidden native window, submit the block and textured model frames through the swap chain and require one successful XAudio2 buffer submission. A dropped request cannot satisfy the check. |
+| `warp` | Also render three 640 × 360 D3D12 frames with the [WARP software adapter](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp). Check an opaque swatch, a half-coverage run and the background. Moving the block must change some pixels. Restoring it must reproduce every byte on the same run. For the two models, check three more frames against an independent reference and an exact repeat after seeking. |
+| `desktop` | Also borrow a hidden native window, draw a text label, submit the block and textured model frames through the swap chain and require one successful XAudio2 buffer submission. A dropped request cannot satisfy the check. |
 
 Read the process exit status first. On success stdout contains one JSON object with `format` equal to `taktvale.consumer.v1`, the exact `revision`, `mode`, `checkpoint_tick`, `resumed_tick`, `first_replay_change` (2), `truncated_rejected`, `animated_models`, `malformed_models_rejected`, `model_frames`, `changed_pixels`, `presented` and `submitted_buffers`. `model_frames` gives `changed` counts per model and `outside_tolerance` counts per time and model. Unrequested device checks have null values. Build diagnostics go to stderr. The runner removes the temporary project and save. The managed target and standard Cargo caches remain reusable.
 

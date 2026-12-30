@@ -10,8 +10,12 @@ use taktvale_d3d12::{
 use taktvale_view::{
     math::{Camera, V, View},
     mesh::{Mesh, STONE},
+    overlay,
 };
-use taktvale_windows::sound::Output;
+use taktvale_windows::{
+    player::{Language, text},
+    sound::Output,
+};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -19,6 +23,20 @@ use winit::{
     event_loop::{ActiveEventLoop, EventLoop},
     window::{Window, WindowId},
 };
+
+fn hud(desktop: bool) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    overlay::rect(&mut data, [4., 4., 124., 32.], V::default(), 1.)?;
+    overlay::rect(&mut data, [8., 8., 24., 24.], V::srgb(0x4080c0), 1.)?;
+    let white = V::srgb(0xffffff);
+    overlay::mask(&mut data, [36., 8.], 8., [(0, 1, 2, 0.5)], white, 1.)?;
+    if desktop {
+        let label = text::label(Language::English, "Ready", 18).context("missing label")?;
+        ensure!(label.spans().len() > 0, "empty label");
+        overlay::mask(&mut data, [56., 8.], 1., label.spans(), white, 1.)?;
+    }
+    Ok(data)
+}
 
 fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
     let mut terrain = Mesh::default();
@@ -53,13 +71,14 @@ fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
         lamp_radius: 0.,
         emission: [0.; 3],
     };
+    let overlay = hud(window.is_some())?;
     let frame = Frame {
         light,
         actors: &mesh.data,
-        overlay: &[],
+        overlay: &overlay,
     };
     if let Some(window) = window {
-        let mut stage = Stage::window(window, size, scene, options)?;
+        let mut stage = Stage::window(&window, size, scene, options)?;
         ensure!(
             stage.present(&frame)? == Presentation::Submitted,
             "frame not submitted"
@@ -72,13 +91,25 @@ fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
         let moved = stage.capture(&Frame {
             light,
             actors: &super::actor(0).data,
-            overlay: &[],
+            overlay: &overlay,
         })?;
         let repeat = stage.capture(&frame)?;
         stage.finish()?;
         assert_eq!(first.len(), 640 * 360 * 4);
         assert_eq!(moved.len(), first.len());
         assert!(first == repeat);
+        for (x, y, expected) in [
+            (12, 12, [64, 128, 192]),
+            (40, 20, [188; 3]),
+            (40, 12, [0; 3]),
+        ] {
+            let start = 4 * (y * 640 + x);
+            let rgb = &first[start..start + 3];
+            ensure!(
+                rgb.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) <= 1),
+                "unexpected overlay colour at ({x}, {y}): {rgb:?}"
+            );
+        }
         let changed = first
             .as_chunks::<4>()
             .0

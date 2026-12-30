@@ -1,6 +1,6 @@
 //! Native stage for a resident world, moving actors and a pixel-space overlay.
 //! Triangle lists use 10 little-endian floats per vertex. Ordinary geometry has
-//! position, normal, linear RGB and material (opacity for overlays). [Textured]
+//! position, normal, RGB and material (opacity for overlays). [Textured]
 //! draws use the last four floats for UV and two zeros.
 use crate::{
     IN_FLIGHT, Options, Presentation,
@@ -145,6 +145,8 @@ impl Lighting {
 pub struct Frame<'a> {
     pub light: Lighting,
     pub actors: &'a [u8],
+    /// Pixel-space triangles with linear RGB and straight opacity.
+    /// Build them with `taktvale_view::overlay` or supply the vertex bytes directly.
     pub overlay: &'a [u8],
 }
 
@@ -272,8 +274,8 @@ impl Photo {
     }
 }
 
-enum Output {
-    Display(Surface),
+enum Output<'window> {
+    Display(Surface<'window>),
     Capture(Photo),
 }
 
@@ -379,12 +381,12 @@ fn mesh_view(buffer: ID3D12Resource, bytes: usize) -> Resident {
     (buffer, view)
 }
 
-struct Resources {
+struct Resources<'window> {
     pipeline: Pipeline,
     shading: Shading,
     contacts: Option<[u8; 256]>,
     targets: Targets,
-    output: Output,
+    output: Output<'window>,
     resident: [Option<Resident>; 3],
     uploads: [Upload; IN_FLIGHT],
     rig: Option<rig::Rig>,
@@ -489,7 +491,7 @@ impl DeviceStart {
     pub fn finish(self) -> Result<DeviceRequest> {
         let wait = Instant::now();
         let opened = self.0.join()?;
-        Ok(DeviceRequest(Source::Ready(opened, wait.elapsed())))
+        Ok(DeviceRequest::new(Source::Ready(opened, wait.elapsed())))
     }
 }
 
@@ -499,19 +501,38 @@ enum Source {
 }
 
 /// Consume a completed device once or open it during stage construction.
-pub struct DeviceRequest(Source);
+pub struct DeviceRequest {
+    source: Source,
+    pipeline_cache: bool,
+}
 
 impl From<Options> for DeviceRequest {
     fn from(options: Options) -> Self {
-        Self(Source::Select(options))
+        Self::new(Source::Select(options))
     }
 }
 
 impl DeviceRequest {
+    fn new(source: Source) -> Self {
+        Self {
+            source,
+            pipeline_cache: true,
+        }
+    }
+
+    /// Skip reads and writes of the application pipeline library for this stage.
+    /// Pass the returned request to `prepare_with_device` or `prepare_with_materials`.
+    /// Other stages, driver caches and the process environment are unaffected.
+    #[must_use]
+    pub fn without_pipeline_cache(mut self) -> Self {
+        self.pipeline_cache = false;
+        self
+    }
+
     /// Start creating the direct queue only after the caller has accepted the
     /// scene. Keep DXGI, fence events and command recording on the owner.
     pub fn start_window_queue(&mut self) {
-        if let Source::Ready(opened, _) = &mut self.0
+        if let Source::Ready(opened, _) = &mut self.source
             && opened.direct.is_none()
             && queue_worker(crate::startup::limit())
         {
@@ -522,7 +543,7 @@ impl DeviceRequest {
     }
 
     fn open(self) -> Result<(Opened, bool, Duration)> {
-        Ok(match self.0 {
+        Ok(match self.source {
             Source::Ready(opened, wait) => (opened, true, wait),
             Source::Select(options) => {
                 let opened = Opened::open(options)?;
@@ -566,26 +587,44 @@ pub struct Preparation {
     pub resources: Duration,
 }
 
-pub struct Stage(Lifetime<Resources>);
+/// A stage backed by an owned window or an offscreen target.
+pub type Stage = ScopedStage<'static>;
+
+/// A stage that keeps its window handle alive until after the swap chain is dropped.
+/// Use this type when storing a stage for the lifetime of a shell callback.
+///
+/// A stage borrowing a window cannot escape as an owned stage.
+///
+/// ```compile_fail
+/// use raw_window_handle::HasWindowHandle;
+/// use taktvale_d3d12::{Options, stage::{Stage, World}};
+///
+/// fn escape(window: &impl HasWindowHandle, world: World<'_>) -> anyhow::Result<Stage> {
+///     Stage::window(window, [640, 360], world, Options::default())
+/// }
+/// ```
+pub struct ScopedStage<'window>(Lifetime<Resources<'window>>);
 
 impl Stage {
-    pub fn window(
-        window: impl HasWindowHandle + 'static,
+    /// Accepts an owned window, a reference or a Taktvale shell window.
+    /// Drop a borrowed stage before returning the window to the host.
+    pub fn window<'window>(
+        window: impl HasWindowHandle + 'window,
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
-    ) -> Result<Self> {
+    ) -> Result<ScopedStage<'window>> {
         Self::window_sampled(window, size, scene, options, Sampling::Single)
     }
 
-    pub fn window_sampled(
-        window: impl HasWindowHandle + 'static,
+    pub fn window_sampled<'window>(
+        window: impl HasWindowHandle + 'window,
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
         settings: impl Into<Settings>,
-    ) -> Result<Self> {
-        Ok(Self::prepare(
+    ) -> Result<ScopedStage<'window>> {
+        Ok(ScopedStage::prepare(
             Some(Box::new(window)),
             size,
             scene,
@@ -608,11 +647,13 @@ impl Stage {
     ) -> Result<Self> {
         Ok(Self::prepare(None, size, scene, options, settings.into(), true)?.0)
     }
+}
 
+impl<'window> ScopedStage<'window> {
     /// Open the same stage with an optional display and return startup counters.
     /// Hardware with validation off may prepare pipelines and a large landscape on workers.
     pub fn prepare(
-        window: Option<Box<dyn HasWindowHandle>>,
+        window: Option<Box<dyn HasWindowHandle + 'window>>,
         size: [u32; 2],
         scene: World<'_>,
         options: Options,
@@ -625,7 +666,7 @@ impl Stage {
     /// Consume a one-shot request, including any pending queue for the first window.
     /// `allow_worker` controls additional workers started within this call.
     pub fn prepare_with_device(
-        window: Option<Box<dyn HasWindowHandle>>,
+        window: Option<Box<dyn HasWindowHandle + 'window>>,
         size: [u32; 2],
         scene: World<'_>,
         request: DeviceRequest,
@@ -646,7 +687,7 @@ impl Stage {
     /// Select a smaller scene shader when the declared material set allows it.
     /// Keep the same declaration when replacing terrain or attaching a rig.
     pub fn prepare_with_materials(
-        window: Option<Box<dyn HasWindowHandle>>,
+        window: Option<Box<dyn HasWindowHandle + 'window>>,
         size: [u32; 2],
         scene: World<'_>,
         request: DeviceRequest,
@@ -679,6 +720,7 @@ impl Stage {
             matches!(lamp_shadow, 0 | 128 | 256 | 512),
             "Expected 0, 128, 256 or 512 for the lamp shadow"
         );
+        let pipeline_cache = request.pipeline_cache;
         let (opening, early_device, platform_wait) = request.open()?;
         let Opened {
             direct,
@@ -697,7 +739,7 @@ impl Stage {
             1
         };
         let program = pipeline::Program::new(settings, lamp_shadow != 0, materials);
-        let cache = if hardware {
+        let cache = if hardware && pipeline_cache {
             crate::library::Cache::open(&platform, program.recipe(format))
         } else {
             crate::library::Cache::bypass("disabled")
@@ -1283,7 +1325,7 @@ fn draw(list: &ID3D12GraphicsCommandList, view: &D3D12_VERTEX_BUFFER_VIEW) {
     }
 }
 
-impl Resources {
+impl Resources<'_> {
     fn draw(
         &self,
         slot: &mut Slot,

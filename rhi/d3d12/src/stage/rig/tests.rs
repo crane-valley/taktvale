@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Adapter, Options, Validation,
-    stage::{Frame, World},
+    stage::{Frame, Stage, World},
 };
 
 const TRI: [(i16, i16); 3] = [(-4096, -4096), (0, 4096), (4096, -4096)];

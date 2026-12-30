@@ -1,6 +1,6 @@
 //! Settlement-specific bindings in the second frame block.
 mod wind;
-use super::{Frame, Output, Pose, Presentation, Shading, Stage};
+use super::{Frame, Output, Pose, Presentation, ScopedStage, Shading};
 use anyhow::{Result, ensure};
 pub(super) use wind::Wind;
 pub use wind::WindField;
@@ -71,7 +71,7 @@ impl SettlementView<'_> {
     }
 }
 
-impl Stage {
+impl ScopedStage<'_> {
     pub fn present_settlement(
         &mut self,
         frame: &Frame<'_>,

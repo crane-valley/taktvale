@@ -13,6 +13,21 @@ pub enum Error {
     Stale,
 }
 
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Busy => "history is not ready for this operation",
+            Self::Range => "tick or trace length is outside the history range",
+            Self::Exhausted => "history ticket counter exhausted",
+            Self::Rejected => "history proposal rejected",
+            Self::Paused => "history proposal is paused",
+            Self::Stale => "history ticket is no longer current",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ticket {
     pub id: u64,
@@ -108,6 +123,29 @@ impl<S: Copy, I: Copy, E> History<S, I, E> {
         }
         self.propose(self.entries.len(), inputs.to_vec())
     }
+    /// Replace one provisional input and replay through the current cursor.
+    /// `request` returns the state before `tick` and the entire affected suffix.
+    /// The published prefix and the cursor stay fixed.
+    ///
+    /// ```
+    /// use taktvale_history::{Error, History};
+    ///
+    /// let mut history = History::new(0, 0_i32);
+    /// let first = history.append(&[1, 2, 3])?;
+    /// history.commit(first, vec![(1, ()), (3, ()), (6, ())])?;
+    /// let edit = history.edit(1, -1)?;
+    /// let (mut score, inputs) = history.request(edit)?;
+    /// assert_eq!((score, inputs), (1, &[-1, 3][..]));
+    /// let trace = inputs.iter().map(|step| {
+    ///     score += step;
+    ///     (score, ())
+    /// }).collect();
+    /// history.commit(edit, trace)?;
+    /// assert_eq!((history.cursor(), history.state()), (3, 3));
+    /// history.confirm(2)?;
+    /// assert_eq!(history.edit(1, 2), Err(Error::Range));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn edit(&mut self, tick: u32, input: I) -> Result<Ticket, Error> {
         self.idle()?;
         let i = tick.checked_sub(self.first).ok_or(Error::Range)? as usize;

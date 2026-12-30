@@ -25,9 +25,9 @@ use taktvale_windows::player::{
 
 type Run = History<u8, bool, bool>;
 
-fn advance(run: &mut Run, inputs: &[bool]) -> Vec<u32> {
-    let ticket = run.append(inputs).unwrap();
-    let (mut score, pending) = run.request(ticket).unwrap();
+fn advance(run: &mut Run, inputs: &[bool]) -> Result<Vec<u32>> {
+    let ticket = run.append(inputs)?;
+    let (mut score, pending) = run.request(ticket)?;
     let trace = pending
         .iter()
         .map(|&pressed| {
@@ -35,13 +35,13 @@ fn advance(run: &mut Run, inputs: &[bool]) -> Vec<u32> {
             (score, pressed)
         })
         .collect();
-    run.commit(ticket, trace).unwrap();
-    let events = run.confirm(run.cursor()).unwrap();
-    assert!(run.confirm(run.cursor()).unwrap().is_empty());
-    events
+    run.commit(ticket, trace)?;
+    let events = run.confirm(run.cursor())?;
+    assert!(run.confirm(run.cursor())?.is_empty());
+    Ok(events
         .into_iter()
         .filter_map(|(tick, hit)| hit.then_some(tick))
-        .collect()
+        .collect())
 }
 
 fn actor(score: u8) -> Mesh {
@@ -83,7 +83,7 @@ fn main() -> Result<std::process::ExitCode> {
     assert!(!Inactive::Pause.activity(false, true, false, None).simulate);
 
     let mut reference = Run::new(0, 0);
-    assert_eq!(advance(&mut reference, &inputs), [0, 2]);
+    assert_eq!(advance(&mut reference, &inputs)?, [0, 2]);
     assert_eq!((reference.cursor(), reference.state()), (4, 2));
     let locale = Language::from_tag("en").unwrap();
     let text = parse(
@@ -107,7 +107,7 @@ fn main() -> Result<std::process::ExitCode> {
         Some("models") => models::check()?,
         Some("save") => {
             let mut run = Run::new(0, 0);
-            assert_eq!(advance(&mut run, &inputs[..2]), [0]);
+            assert_eq!(advance(&mut run, &inputs[..2])?, [0]);
             let mut save = fs::File::create_new("checkpoint.bin")?;
             save.write_all(&[1])?;
             save.write_all(&run.cursor().to_le_bytes())?;
@@ -118,7 +118,7 @@ fn main() -> Result<std::process::ExitCode> {
             let bytes = fs::read("checkpoint.bin")?;
             let mut run = restore(&bytes)?;
             assert_eq!((run.cursor(), run.state()), (2, 1));
-            assert_eq!(advance(&mut run, &inputs[2..]), [2]);
+            assert_eq!(advance(&mut run, &inputs[2..])?, [2]);
             assert_eq!(run.cursor(), reference.cursor());
             assert_eq!(run.state(), reference.state());
             println!("resumed {} {}", run.cursor(), run.state());

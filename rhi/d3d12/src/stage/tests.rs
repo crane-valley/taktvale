@@ -1,5 +1,77 @@
 use super::*;
 
+#[test]
+fn cache_preference_is_local_to_the_request() {
+    let request = DeviceRequest::from(Options::default()).without_pipeline_cache();
+    assert!(!request.pipeline_cache);
+    assert!(DeviceRequest::from(Options::default()).pipeline_cache);
+}
+
+#[test]
+#[ignore = "requires a D3D12 hardware adapter"]
+fn hardware_stage_can_decline_the_pipeline_library() -> Result<()> {
+    let world = World {
+        vertices: &[],
+        shadow: 512,
+        lamp_shadow: 0,
+        background: [0.; 3],
+    };
+    let request = DeviceRequest::from(Options::default()).without_pipeline_cache();
+    let (mut stage, _) =
+        Stage::prepare_with_device(None, [32, 32], world, request, Settings::default(), false)?;
+    let info = stage.pipeline_cache();
+    assert_eq!(info["source"], "disabled");
+    assert_eq!(info["save"], "none");
+    assert_eq!(info["read_bytes"], 0);
+    assert_eq!(info["written_bytes"], 0);
+    stage.finish()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Windows desktop and D3D12 WARP"]
+fn present_inside_native_window_lifetime() -> Result<()> {
+    use crate::Adapter;
+    use taktvale_shell::{Event, Shell};
+    use taktvale_windows::window;
+
+    let config = window::Config {
+        title: "Taktvale stage test".into(),
+        size: [320, 240],
+        activate: false,
+        assets: std::env::temp_dir(),
+        folder: std::env::temp_dir(),
+    };
+    window::run(&config, |shell| -> Result<()> {
+        let Some(Event::Shown(window)) = shell.next(Some(Duration::from_secs(5))) else {
+            anyhow::bail!("Missing window");
+        };
+        let scene = World {
+            vertices: &[],
+            shadow: 512,
+            lamp_shadow: 0,
+            background: [0.03, 0.08, 0.12],
+        };
+        let frame = Frame {
+            light: light(),
+            actors: &[],
+            overlay: &[],
+        };
+        let options = Options {
+            adapter: Adapter::Warp,
+            ..Options::default()
+        };
+        let mut stage = Stage::window(window, config.size, scene, options)?;
+        assert_eq!(stage.present(&frame)?, Presentation::Submitted);
+        stage.resize([0, 0])?;
+        assert_eq!(stage.present(&frame)?, Presentation::Suspended);
+        stage.resize(config.size)?;
+        assert_eq!(stage.present(&frame)?, Presentation::Submitted);
+        stage.finish()?;
+        Ok(())
+    })?
+}
+
 pub(super) fn light() -> Lighting {
     Lighting {
         clip: [
