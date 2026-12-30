@@ -225,7 +225,10 @@ fn binary_deps(exe: &Path, id: &str, root: &Path, binary: &str) -> Result<BTreeS
 impl Capture {
     fn collect(&mut self, root: &Path, messages: &Messages) -> Result<()> {
         let exe = messages.executable.as_ref().context("Missing executable")?;
-        let mut all = deps(&exe.with_extension("d"), root)?;
+        let mut all = BTreeSet::new();
+        for path in deps(&exe.with_extension("d"), root)? {
+            all.extend(files(path)?)
+        }
         let mut out_dirs = Vec::new();
         let mut action_env = None;
         let mut rerun = vec![];
