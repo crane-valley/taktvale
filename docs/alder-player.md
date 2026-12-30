@@ -188,7 +188,7 @@ cargo test --release --locked --manifest-path $m --test hearthstead -- --ignored
 & $alder --debug --lean smoke --hearthstead
 ```
 
-The last two commands need Windows Graphics Tools. The hidden window check reports submissions, visible presentation results and occlusion separately.
+The last two commands need Windows Graphics Tools. The window check fails if a frame does not reach the window within five seconds.
 
 On a GeForce RTX 4070 Ti, the built-in brief, a file and a world continued from a Linux save at input 37 produced identical pixels for both 1920 × 1080 dusk shots at 83. Each pair uploaded the scenery and wind once. The full landscape contained 172,734,720 vertex bytes, the lean landscape 53,471,760. A Linux build verified both shots in all three captures and in the calm, breeze and gale runs. The hidden Lean run submitted nine frames over 54 display ticks. DXGI reported all nine as occluded. These checks cover image reproduction and command submission. Interactive frame times and display latency remain open.
 

@@ -48,6 +48,14 @@ fn a_still_world_is_drawn_again_only_after_a_change() -> Result<()> {
 }
 
 #[test]
+fn a_low_cap_of_frames_leaves_the_village_its_turns() {
+    for cap in 1..=240 {
+        assert!(cap * turns(cap) >= TURNS, "{cap}")
+    }
+    assert_eq!([240, 60, 30, 1].map(turns), [1, 1, 2, 60])
+}
+
+#[test]
 fn a_tap_shorter_than_a_frame_acts_once_and_is_not_held() -> Result<()> {
     let (mut hand, mut g, mut frame) = still()?;
     frame.input.pressed.set(Key::P, true);

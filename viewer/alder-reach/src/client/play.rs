@@ -10,7 +10,7 @@ use serde_json::json;
 use std::{
     path::PathBuf,
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use taktvale_client::{
     self as client, Client, Failure, Frame, Open, Screen, Wait,
@@ -24,6 +24,8 @@ use taktvale_client::{
 };
 
 const IDLE: Duration = Duration::from_millis(16);
+const TURNS: u16 = 60;
+const SHOWN: Duration = Duration::from_secs(5);
 const LONGEST_LOOK: Duration = Duration::from_millis(50);
 
 type Shown<'w> = Screen<'w, Direct3d12, Gpu>;
@@ -86,15 +88,21 @@ fn draw(screen: &mut Shown, g: &Village, input: &Input) -> Result<Acquired> {
     shown.map_err(|e| anyhow!(e))
 }
 
+fn turns(cap: u16) -> u16 {
+    TURNS.div_ceil(cap.max(1))
+}
+
 fn play(client: &mut Client, screen: &mut Shown, g: &mut Village) -> Result<()> {
     let window = client.window();
     let mut hand = Hand::default();
     let (mut wait, mut fps) = (Wait::default(), g.fps);
+    let mut since = 0u16;
     let mut full = g.menu.borderless();
     g.menu.native_pads(client.native_pads());
     loop {
         client.pads = g.menu.pads();
-        let frame = client.frame(wait, fps);
+        let frame = client.frame(wait, fps.map(|cap| cap * turns(cap)));
+        since = since.saturating_add(1);
         let activity = hand.turn(g, &frame)?;
         if hand.leave || frame.input.stop {
             return Ok(());
@@ -107,17 +115,20 @@ fn play(client: &mut Client, screen: &mut Shown, g: &mut Village) -> Result<()> 
             ready: None,
             rest: IDLE,
         };
-        if hand.stale {
+        if hand.stale && since < fps.map_or(1, turns) {
+            wait = Wait::default()
+        } else if hand.stale {
             hand.stale = draw(screen, g, &frame.input)? != Acquired::Ready;
-            wait = screen.wait()
+            wait = screen.wait();
+            since = 0
         }
     }
 }
 
 fn check(client: &mut Client, screen: &mut Shown, g: &mut Village) -> Result<()> {
-    let (frames, mut presented, mut size) = (9, 0, [0; 2]);
+    let (frames, mut size) = (9, [0; 2]);
     for i in 0..frames {
-        let input = client.frame(screen.wait(), None).input;
+        let mut input = client.frame(screen.wait(), None).input;
         let keys: &[Key] = match i {
             0 => &[],
             1 | 8 => &[Key::F5],
@@ -129,7 +140,12 @@ fn check(client: &mut Client, screen: &mut Shown, g: &mut Village) -> Result<()>
         };
         keys.iter().try_for_each(|&key| g.button(key))?;
         g.update(Duration::from_millis(100))?;
-        presented += u32::from(draw(screen, g, &input)? == Acquired::Ready);
+        let start = Instant::now();
+        while draw(screen, g, &input)? != Acquired::Ready {
+            let waits = !input.stop && start.elapsed() < SHOWN;
+            ensure!(waits, "The window does not show the village");
+            input = client.frame(screen.wait(), None).input
+        }
         size = input.size
     }
     let ticks = g.tick();
@@ -138,7 +154,7 @@ fn check(client: &mut Client, screen: &mut Shown, g: &mut Village) -> Result<()>
     let open = screen.get().ok_or(lost)?;
     println!(
         "{}",
-        json!({"submitted":frames,"presented":presented,"ticks":ticks,"size":size,
+        json!({"presented":frames,"ticks":ticks,"size":size,
             "adapter":adapter(&open.device)?,"geometry":open.content.geometry()})
     );
     Ok(())
