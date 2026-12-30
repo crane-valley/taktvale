@@ -82,7 +82,7 @@ jobs:
               git show "HEAD^1:$policy" | rustc --edition=2024 --crate-name dco -o "$RUNNER_TEMP/dco" -
               "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
             fi
-            if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host tools/viewer.sh action/package/data.rs; then
+            if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host shell tools/viewer.sh action/package/data.rs; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then

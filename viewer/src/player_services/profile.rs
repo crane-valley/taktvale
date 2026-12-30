@@ -6,6 +6,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
+use taktvale_shell::bind;
 use taktvale_windows::player::pad::Family;
 use winit::keyboard::KeyCode::{self, *};
 
@@ -56,7 +57,7 @@ struct Stored {
 pub(super) struct Profile {
     pub volume: u8,
     pub preferences: Preferences,
-    physical: [KeyCode; KEYS.len()],
+    physical: bind::Bindings<KeyCode>,
 }
 
 impl Default for Profile {
@@ -64,7 +65,7 @@ impl Default for Profile {
         Self {
             volume: 50,
             preferences: Preferences::default(),
-            physical: std::array::from_fn(|i| KEYS[i].0),
+            physical: bind::Bindings::new(&KEYS.iter().map(|k| k.0).collect::<Vec<_>>()),
         }
     }
 }
@@ -82,20 +83,19 @@ fn lookup(key: &str) -> Result<usize> {
 impl Profile {
     pub fn key(&self, physical: KeyCode) -> KeyCode {
         self.physical
-            .iter()
-            .position(|&k| k == physical)
+            .action(physical)
             .map_or(physical, |i| KEYS[i].0)
     }
 
     pub fn label(&self, action: KeyCode) -> &'static str {
-        index(action).map_or("", |i| KEYS[index(self.physical[i]).unwrap()].1)
+        index(action).map_or("", |i| KEYS[index(self.physical.input(i)).unwrap()].1)
     }
 
     pub fn bind(&mut self, action: KeyCode, key: KeyCode) -> bool {
-        let (Some(a), Some(b)) = (index(action), index(self.key(key))) else {
+        let (Some(a), Some(_)) = (index(action), index(key)) else {
             return false;
         };
-        self.physical.swap(a, b);
+        self.physical.bind(a, key);
         true
     }
 
@@ -126,7 +126,7 @@ impl Profile {
         );
         let preferences = stored.preferences.unwrap_or_default();
         ensure!(preferences.valid(), "Invalid player preferences");
-        let mut seen = [false; KEYS.len()];
+        let mut wanted = [None; KEYS.len()];
         let mut profile = Self {
             volume: stored.volume,
             preferences,
@@ -134,13 +134,14 @@ impl Profile {
         };
         for (action, key) in stored.bindings {
             let i = lookup(&action)?;
-            ensure!(!seen[i], "Repeated control");
-            seen[i] = true;
-            profile.physical[i] = KEYS[lookup(&key)?].0;
+            ensure!(wanted[i].is_none(), "Repeated control");
+            let key = KEYS[lookup(&key)?].0;
+            wanted[i] = Some(key);
+            profile.physical.bind(i, key);
         }
-        for (i, key) in profile.physical.iter().enumerate() {
+        for (i, key) in wanted.into_iter().enumerate() {
             ensure!(
-                !profile.physical[..i].contains(key),
+                profile.physical.input(i) == key.unwrap_or(KEYS[i].0),
                 "Conflicting key assignments"
             );
         }
@@ -228,14 +229,7 @@ impl<'a> Legend<'a> {
 
 impl Profile {
     pub fn legend(&self) -> Legend<'_> {
-        Legend(
-            self.physical
-                .iter()
-                .zip(KEYS)
-                .any(|(k, (action, _))| k != action)
-                .then_some(self),
-            None,
-        )
+        Legend(self.physical.changes().next().map(|_| self), None)
     }
 }
 

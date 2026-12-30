@@ -1,5 +1,9 @@
 use taktvale_shell::Key::{self, *};
 
+pub fn code(key: Key) -> Option<u16> {
+    (0..0x200).find(|&code| at(code) == Some(key))
+}
+
 pub fn at(code: u16) -> Option<Key> {
     Some(match code {
         0x01 => Escape,
@@ -125,6 +129,13 @@ mod tests {
                 let key = at(code).map(|k| format!("{k:?}"));
                 assert_eq!(key, Some(format!("{before}{name}")), "{code:#x}")
             }
+        }
+    }
+
+    #[test]
+    fn every_key_has_a_code() {
+        for &key in Key::ALL {
+            assert_eq!(code(key).and_then(at), Some(key))
         }
     }
 

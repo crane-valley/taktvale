@@ -38,6 +38,7 @@ fn present_inside_native_window_lifetime() -> Result<()> {
     let config = window::Config {
         title: "Taktvale stage test".into(),
         size: [320, 240],
+        full: false,
         activate: false,
         assets: std::env::temp_dir(),
         folder: std::env::temp_dir(),

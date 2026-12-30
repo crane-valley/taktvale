@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 pub(super) struct Policy {
     local: &'static [&'static str],
     stage: bool,
+    shell: bool,
 }
 
 pub(super) fn policy(dir: &str) -> Option<Policy> {
@@ -56,6 +57,7 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
             dir,
             "viewer/ridgewater" | "viewer/bellback" | "viewer/alder-reach"
         ),
+        shell: matches!(dir, "viewer/bellback" | "viewer/alder-reach"),
     })
 }
 
@@ -64,6 +66,9 @@ impl Policy {
         let mut required: BTreeSet<_> = self.local.iter().copied().collect();
         if self.stage && windows {
             required.extend(["taktvale-d3d12", "taktvale-windows"]);
+            if self.shell {
+                required.insert("taktvale-shell");
+            }
             if cfg!(windows) {
                 required.insert("taktvale-forest-shaders");
             }
@@ -113,6 +118,7 @@ const SUITES: &[(&str, &[&str])] = &[
     ),
     ("materials/procedural", &[]),
     ("render", &[]),
+    ("shell", &[]),
     ("rhi/android", &["shell/"]),
     (
         "rhi/vulkan",
@@ -196,6 +202,7 @@ fn delivery(paths: &str) -> bool {
             "materials/procedural/Cargo.toml",
             "rhi/d3d12/Cargo.toml",
             "rhi/windows/Cargo.toml",
+            "shell/Cargo.toml",
             "tools/forest-shaders/Cargo.toml",
             "action/src/",
             "action/build.rs",
@@ -400,6 +407,7 @@ mod tests {
             "materials/procedural/Cargo.toml",
             "rhi/d3d12/Cargo.toml",
             "rhi/windows/Cargo.toml",
+            "shell/Cargo.toml",
             "tools/forest-shaders/Cargo.toml",
             "action/src/party.rs",
             "THIRD_PARTY_NOTICES.md",
@@ -423,7 +431,10 @@ mod tests {
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
         assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
         assert_eq!(suites("render/gpu/src/lib.rs\0"), ["render", "rhi/vulkan"]);
-        assert_eq!(suites("shell/src/lib.rs\0"), ["rhi/android", "rhi/windows"]);
+        assert_eq!(
+            suites("shell/src/lib.rs\0"),
+            ["shell", "rhi/android", "rhi/windows"]
+        );
         assert_eq!(suites("localization/src/lib.rs\0"), ["localization"]);
         assert_eq!(
             suites("formats/pack/src/lib.rs\0"),

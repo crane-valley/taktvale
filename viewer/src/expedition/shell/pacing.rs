@@ -1,5 +1,6 @@
 //! Timed window redraws. The player clock and the presentation deadline are independent.
-use std::time::{Duration, Instant};
+use std::time::Instant;
+use taktvale_shell::beat::Beat;
 
 #[derive(Clone, Copy)]
 pub struct Playback {
@@ -9,8 +10,8 @@ pub struct Playback {
 
 #[derive(Default)]
 pub(super) struct Pacer {
-    previous: Option<Instant>,
-    changed: bool,
+    beat: Beat,
+    drawn: bool,
     pub zero_size: bool,
     pub occluded: bool,
     pub suspended: bool,
@@ -22,56 +23,40 @@ pub(super) enum Wake {
     Draw,
 }
 
-fn interval(rate: u16) -> Duration {
-    Duration::from_nanos(1_000_000_000_u64.div_ceil(u64::from(rate.max(1))))
-}
-
 impl Pacer {
     pub fn available(&self, active: bool) -> bool {
         active && !(self.zero_size || self.occluded || self.suspended)
     }
     pub fn invalidate(&mut self) {
-        self.changed = true;
+        self.drawn = false;
     }
     pub fn reset(&mut self) {
-        self.previous = None;
+        self.beat.reset();
         self.invalidate();
     }
     pub fn began(&mut self, now: Instant, state: Playback) {
-        // Absorb small event-loop wakeup delays without replaying missed frames.
-        let mut anchor = now;
-        if let (Some(last), Some(rate)) = (self.previous, state.fps) {
-            let span = interval(rate);
-            let due = last + span;
-            if due <= now && now - due <= (span / 8).min(Duration::from_millis(2)) {
-                anchor = due;
-            }
-        }
-        self.previous = Some(anchor);
-        self.changed = false;
+        self.beat.began(now, state.fps);
+        self.drawn = true;
     }
     pub fn wake(&self, now: Instant, active: bool, state: Playback) -> Wake {
         if !self.available(active) {
             return Wake::Idle;
         }
-        if let Some(start) = self.previous {
-            if state.paused && !self.changed {
-                return Wake::Idle;
-            }
-            if let Some(rate) = state.fps {
-                let due = start + interval(rate);
-                if now < due {
-                    return Wake::At(due);
-                }
-            }
+        if state.paused && self.drawn {
+            return Wake::Idle;
         }
-        Wake::Draw
+        match self.beat.due(state.fps) {
+            Some(due) if now < due => Wake::At(due),
+            _ => Wake::Draw,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
     #[test]
     fn deadlines_limit_input_bursts_without_catching_up_missed_presents() {
         let mut p = Pacer::default();
@@ -104,28 +89,6 @@ mod tests {
             ),
             Wake::Draw
         );
-    }
-    #[test]
-    fn small_timer_errors_do_not_accumulate_and_stalls_rebase_the_schedule() {
-        let t = Instant::now();
-        let mut p = Pacer::default();
-        let state = Playback {
-            fps: Some(60),
-            paused: false,
-        };
-        p.began(t, state);
-        let span = interval(60);
-        for i in 1..=600 {
-            let due = t + span * i;
-            assert_eq!(
-                p.wake(due - Duration::from_nanos(1), true, state),
-                Wake::At(due)
-            );
-            p.began(due + Duration::from_micros(600), state);
-        }
-        let late = t + span * 640;
-        p.began(late, state);
-        assert_eq!(p.wake(late, true, state), Wake::At(late + span));
     }
     #[test]
     fn pause_hides_repeated_work_and_inactive_windows_cannot_schedule_frames() {

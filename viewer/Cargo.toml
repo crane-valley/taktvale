@@ -48,6 +48,7 @@ taktvale-mesh-codec = { path = "mesh-codec", optional = true }
 taktvale-room = { path = "../host/room", optional = true }
 taktvale-action = { path = "../action" }
 taktvale-history = { path = "../host/history" }
+taktvale-shell = { path = "../shell" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
