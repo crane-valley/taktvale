@@ -57,7 +57,7 @@ The native form is `artifacts project ROOT CHECKOUT TASK [ARG...]`.
 Use `package`, `playkit`, `workflow portable` or `build-report` on either host.
 Paths in arguments
 are relative to the calling directory. Use the Linux scripts for the
-pinned proof environment, build lock and viewer runtime. `quick` holds one
+pinned proof environment and build lock. `quick` holds one
 generation through format, lint and test. `locks --frozen` also freezes
 the launcher. A failed step stops the sequence. Diagnostics go to stderr,
 leaving stdout available for the program's JSON or checksums.
@@ -84,10 +84,8 @@ leaving stdout available for the program's JSON or checksums.
   a predictable destination such as `ROOT/taktvale-stage-action/product-demo`
   with key `demo`. Repeating the key fails even after cleanup if the product
   still exists. The CLI prints the retained path on stderr.
-* For `playkit`, choose `viewer` for the portable kit or the matching
-  `alder-reach`, `bellback`, `fir-creek`, `ridgewater` or `timber-crossing`
-  crate for a Windows kit. Populate the dependency cache before running
-  the frozen playkit and report commands.
+* `playkit alder-reach` is the only kit. Populate the dependency cache
+  before running the frozen playkit and report commands.
 
 CI builds the package example in the action tests' target directory.
 It runs that executable through a single-use `stage` on each disposable
@@ -130,7 +128,7 @@ For an intentionally cold run, use a single-use target instead of the reusable p
 
 `stage` uses a fresh key for each verification. The child receives a private Cargo target and a new package destination via `TAKTVALE_STAGE`. Each standalone `{stage}` argument becomes that destination without shell expansion. The package directory is `ROOT/taktvale-stage-GROUP/product-KEY`. Keep the original kit, distribution archives, checksums and probe reports there. They have no automatic expiry.
 
-After a successful command the wrapper compares the extracted installation with its original. It recognizes the action packager's `fresh install/taktvale` and `install test/Taktvale` from the viewer and protected release packagers. Only a matching tree with identical BLAKE3 file digests, matching Unix permission bits where applicable and no extra entries moves to disposable storage. A comparison or move error leaves the extraction with the product and does not prevent cleanup of the private build target. That target and any verified extraction expire after 24 hours, even for the newest successful stage. Review retained products separately when they are no longer needed.
+After a successful command the wrapper compares the extracted installation with its original. It recognizes the action packager's `fresh install/taktvale` and `install test/Taktvale` from the player kit and protected release packagers. Only a matching tree with identical BLAKE3 file digests, matching Unix permission bits where applicable and no extra entries moves to disposable storage. A comparison or move error leaves the extraction with the product and does not prevent cleanup of the private build target. That target and any verified extraction expire after 24 hours, even for the newest successful stage. Review retained products separately when they are no longer needed.
 
 ## Inspect and reclaim
 

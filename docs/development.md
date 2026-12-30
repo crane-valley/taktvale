@@ -154,7 +154,7 @@ The current Rattle fork supports a normal Git for Windows clone. The older compi
 
 Every pull request into `main` runs **Taktvale CI** against the proposed merge. CI uses the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin) on the base branch to check sign-offs before building. In a full clone, run `cargo run --locked --manifest-path tools/check/Cargo.toml --bin dco -- origin/main HEAD` after fetching the base. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
-Pull requests that change the viewer, host, viewer launcher or shared packaging helper in `action/package/data.rs` also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
+Pull requests that change `viewer/`, the action sources or a crate that the player builds on also run formatting and Clippy for the player and the shared view in the same job. Run graphical tests and latency trials locally.
 
 The [external consumer](external-consumer.md) runs on Linux and Windows when its fixture, engine inputs, verification entry points or toolchain change. Weekly and manual runs include it. The Windows job reuses the native target when both suites run. A consumer-only change runs the WARP client without starting the action tests or pulling Server Core.
 
