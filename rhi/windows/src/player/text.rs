@@ -8,13 +8,24 @@ use windows::{
     core::{PCWSTR, w},
 };
 
+#[derive(Clone, Debug)]
 pub struct Mask {
     pub width: u16,
     pub height: u16,
     pub runs: Vec<Run>,
 }
 
-#[derive(Clone, Copy)]
+impl Mask {
+    /// Pixel (x, y, width) and normalized coverage for each horizontal run.
+    /// Pass the iterator directly to `taktvale_view::overlay::mask`.
+    pub fn spans(&self) -> impl ExactSizeIterator<Item = (u16, u16, u16, f32)> + '_ {
+        self.runs
+            .iter()
+            .map(|r| (r.x, r.y, r.width, f32::from(r.coverage) / 8.))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Run {
     pub x: u16,
     pub y: u16,
@@ -144,8 +155,9 @@ fn encode(text: &str, max: usize) -> Option<Vec<u16>> {
     Some(text.encode_utf16().collect())
 }
 
-/// Rasterize a bounded, left-to-right BMP string. None means unsupported
-/// input, unavailable glyphs or a GDI failure. Callers can fall back by row.
+/// Rasterize a bounded, left-to-right BMP string at a height of 10 to 96 pixels.
+/// An empty string, unsupported input, unavailable glyphs or a GDI failure
+/// returns `None`. Spaces can produce a valid mask with no ink.
 pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
     let units = encode(text, 1024)?;
     let metrics = Metrics::new(language, height)?;
@@ -288,6 +300,12 @@ mod tests {
         let l = Language::English;
         let m = label(l, "Settings", 23).unwrap();
         assert!(!m.runs.is_empty() && m.width > 23 && m.height >= 23);
+        assert_eq!(m.spans().len(), m.runs.len());
+        for (span, run) in m.spans().zip(&m.runs) {
+            let (x, y, width, opacity) = span;
+            assert_eq!((x, y, width), (run.x, run.y, run.width));
+            assert_eq!(opacity * 8., f32::from(run.coverage));
+        }
         for r in m.runs {
             assert!(r.x + r.width <= m.width && r.y < m.height && (1..=8).contains(&r.coverage));
         }

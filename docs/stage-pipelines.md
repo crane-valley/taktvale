@@ -172,6 +172,33 @@ save is a snapshot, so confirm publication with a subsequent process.
 Set `TAKTVALE_PIPELINE_CACHE=off` in the child to bypass reads and writes.
 Validation and software devices bypass this stage cache as well.
 
+To opt out for just one stage in an existing process, create
+`let request = DeviceRequest::from(options).without_pipeline_cache();`
+and open it with `request.window(handle, size, world, settings)?` or
+`request.offscreen(size, world, settings)?`. A request from
+`DeviceStart::finish` has the same methods. To also get startup timings,
+pass the request to `ScopedStage::prepare_with_device` or
+`ScopedStage::prepare_with_materials`. For a borrowed window,
+`ScopedStage` infers the lifetime from `Some(Box::new(handle))`.
+The `Stage` alias fixes it to `'static`.
+
+With caching off, `stage.pipeline_cache()` reports `source` as `disabled`
+and `save` as `none`. This only controls the application's pipeline
+library. Use a separate request for each stage.
+
+WARP always bypasses the library. To check the per-stage opt-out on
+Windows x64, use a hardware adapter and the [SDK setup](direct-queue.md#run-on-windows-x64).
+Start a fresh PowerShell session at the repository root and clear the
+process override so it cannot disable the cache for the whole test.
+
+```powershell
+$env:TAKTVALE_PIPELINE_CACHE = $null
+cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage --lib -- --ignored --exact stage::tests::hardware_stage_can_decline_the_pipeline_library
+```
+
+Check for one passing test. It asserts a hardware device, `source` set
+to `disabled`, `save` set to `none` and zero bytes read or written.
+
 ## Repeat the comparison
 
 Use the [player build settings](warm-startup.md#reproduce-the-warm-comparison)

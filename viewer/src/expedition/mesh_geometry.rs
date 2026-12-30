@@ -72,13 +72,16 @@ impl Mesh {
         }
     }
     pub fn halo(&mut self, p: V, a: V, b: V, r: f32, c: u32, m: f32) {
+        self.halo_rgb(p, a, b, r, V::rgb(c), m);
+    }
+    pub fn halo_rgb(&mut self, p: V, a: V, b: V, r: f32, c: V, m: f32) {
         let dir = |i: usize| {
             let (s, t) = (TAU * i as f32 / 32.).sin_cos();
             a * s + b * t
         };
         for i in 0..32 {
             let (u, v) = (dir(i), dir(i + 1));
-            self.quad(
+            self.quad_rgb(
                 [
                     p + u * (r - 0.019),
                     p + v * (r - 0.019),
@@ -93,13 +96,16 @@ impl Mesh {
     }
 
     pub fn outline(&mut self, lo: V, hi: V, c: u32, r: f32) {
+        self.outline_rgb(lo, hi, V::rgb(c), r);
+    }
+    pub fn outline_rgb(&mut self, lo: V, hi: V, c: V, r: f32) {
         for (u, v, w) in [
             (X * (hi.0 - lo.0), Y * (hi.1 - lo.1), Z * (hi.2 - lo.2)),
             (Y * (hi.1 - lo.1), Z * (hi.2 - lo.2), X * (hi.0 - lo.0)),
             (Z * (hi.2 - lo.2), X * (hi.0 - lo.0), Y * (hi.1 - lo.1)),
         ] {
             for a in [lo, lo + v, lo + w, lo + v + w] {
-                self.rod(a, a + u, r, c, WIRE);
+                self.rod_rgb(a, a + u, r, c, WIRE);
             }
         }
     }

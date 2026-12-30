@@ -54,7 +54,8 @@ impl Replay for Buttons {
     }
     fn advance(&mut self) -> Result<(bool, Vec<u32>), &'static str> {
         let pressed = self.inputs[self.run.cursor() as usize];
-        Ok((pressed, advance(&mut self.run, &[pressed])))
+        let hits = advance(&mut self.run, &[pressed]).map_err(|_| "history_failed")?;
+        Ok((pressed, hits))
     }
     fn state(&self) -> String {
         digest(&[self.run.cursor() as u8, self.run.state()])

@@ -25,7 +25,7 @@ For imported meshes, see [Draw a textured, animated GLB](animated-assets.md).
 `capture_textured` and `present_textured` take sampled triangle lists
 and share depth and shadows with ordinary draws.
 
-1. Open `Stage::window` with an owned window handle or
+1. Open `Stage::window` with an owned or borrowed window handle or
    `Stage::offscreen` with a fixed image size. Supply a `World` with
    immutable triangles, linear background colour and a square shadow
    side of 512, 1024 or 2048. Set `World::lamp_shadow` to 0 for an
@@ -55,12 +55,155 @@ and share depth and shadows with ordinary draws.
 The first upload moves at most 128 MiB to a resident default buffer.
 Each retired slot can [share a single upload](https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources)
 between an aligned 256-byte [root constant buffer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-descriptors-directly-in-the-root-signature),
-an additional 256 bytes for valley ground contacts when enabled,
-actor triangles and the overlay, up to 32 MiB total. One map writes
+an additional 256 bytes for valley or settlement contacts when enabled,
+actors, particles and the overlay, up to 32 MiB total. One map writes
 the used prefix. Each of the three slots owns its buffer until the
 corresponding fence completes. A presentation failure ends the session.
 The window path waits for slot reuse, resize and shutdown. Offscreen
 readback also waits for its own submission.
+
+## Choose a colour
+
+Each ordinary vertex is ten little-endian `f32` values. Positions are
+in metres for the scene and output pixels for the overlay.
+
+| Byte offset | Geometry | Overlay |
+| --- | --- | --- |
+| 0 | x, y, z | x right, y down, 0 |
+| 12 | normal x, y, z | unused, the helper writes 0, 0, 1 |
+| 24 | RGB tint | linear RGB |
+| 36 | material tag | straight opacity from 0 to 1 |
+
+Use `V::srgb(0x4080c0)` to decode a display colour to linear light.
+`V::rgb` only normalizes a 24-bit triple. In `taktvale-view`, use
+`mesh.block_rgb(centre, size, V::srgb(hex), STONE)` to preserve dark
+colours. The `_rgb` variants of `tri`, `quad`, `block`, `box_axes`, `rod`,
+`taper`, `stone`, `halo` and `outline` store floating-point tints directly.
+For integer tints, `V::srgb(hex).to_rgb8()` gives rounded linear bytes.
+`to_rgb8` clamps and rounds each channel without changing colour space.
+Keep floats for the overlay. The sRGB render target encodes the final
+blended colour.
+
+| Render path | What happens to the supplied tint |
+| --- | --- |
+| `Shading::Linear` | The base colour is linear. Material 3 skips lighting. |
+| `Shading::Painted` | The shader squares tags 6, 8 and 19 or higher before lighting. Other base colours are linear. The finish for 5 uses `1.65 * base * base`. Tag 3 uses `base * (1.75 + rim)`, so even a front-facing surface brightens. |
+| `Shading::Valley` and `Shading::Settlement` | The shader also squares the remaining base tints below 19. These paths have their own surface effects. |
+| `Frame::overlay` | All modes blend linear RGB with straight opacity after scene shading. |
+
+The painted palettes use an artistic square and display curve. Applying
+a full sRGB decode before squaring a tint can make it much darker.
+The procedural sky (20) has its own colour. For special finishes, see
+[`illuminate`](../rhi/d3d12/src/stage/stage.hlsl).
+
+For ordinary painted surfaces, fog starts 12 metres from the eye.
+At distance `d`, the shader mixes in the haze tint with weight
+`1 - exp2(-fog_density * max(d - 12, 0)^2)`. Linear shading uses the full
+distance and `mist` as the tint. Set `Lighting::fog_density` to zero to
+disable this effect in either mode.
+
+## Draw inside a window callback
+
+Use the [client dependencies](external-consumer.md#start-a-game-in-your-own-crate).
+`Stage` is the owned or offscreen type. A stage created with a borrowed
+window has type `ScopedStage<'_>` and stays inside its owner's lifetime.
+The shell's `Event::Shown` supplies such a handle. Finish and drop the
+stage before returning to the host. A leaked stage retains resources
+without extending the borrowed window's lifetime.
+
+With winit 0.30 and the `rwh_06` feature, an event loop that stores an
+`Arc<Window>` can use `Stage::window(Arc::clone(&window), size, world, options)?`.
+The resulting `Stage` owns that clone until the swap chain is dropped.
+Leaking it also retains the clone.
+
+This event-driven function takes a stationary scene and a camera.
+Use the [fixture's lighting values](../tests/consumer/src/desktop.rs)
+for a small floor. Space changes the label background. The loop waits
+for an event and retries occluded frames. In the [Windows shell](../rhi/windows/src/window.rs)
+a timed wait with no event returns `None`. A close request sends
+`Event::Stop`. This static example waits indefinitely between changes
+unless a retry is pending. For animation, also set a frame deadline and
+handle its timeout by advancing the simulation and drawing the next
+frame. Keep `None => break` only for an indefinite wait. Rebuild the
+projection when the aspect ratio changes.
+
+```rust
+use anyhow::Result;
+use std::time::{Duration, Instant};
+use taktvale_d3d12::{Options, Presentation, stage::{Frame, Lighting, ScopedStage, Stage, World}};
+use taktvale_shell::{Event, Key, Shell};
+use taktvale_view::{math::V, overlay};
+use taktvale_windows::{player::{Language, text}, window};
+
+fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()> {
+    window::run(config, |shell| -> Result<()> {
+        let label = text::label(Language::English, "Space", 18)
+            .ok_or_else(|| anyhow::anyhow!("missing label"))?;
+        let mut stage: Option<ScopedStage<'_>> = None;
+        let mut pending = None;
+        let mut size = config.size;
+        let mut retry: Option<Instant> = None;
+        let mut hud = Vec::new();
+        let mut bright = false;
+        let mut active = config.activate;
+        loop {
+            let wait = retry.map(|at| at.saturating_duration_since(Instant::now()));
+            let event = shell.next(wait);
+            let due = retry.is_some_and(|at| Instant::now() >= at);
+            match event {
+                Some(Event::Shown(handle)) => {
+                    if let Some(mut old) = stage.take() { old.finish()?; }
+                    pending = Some(handle);
+                }
+                Some(Event::Resized(new_size)) => {
+                    size = new_size;
+                    if let Some(s) = &mut stage { s.resize(size)?; }
+                }
+                Some(Event::Active(value)) => {
+                    active = value;
+                    if !active && !due { continue; }
+                }
+                Some(Event::Key { key: Key::Space, down: true, again: false }) if active => {
+                    bright = !bright;
+                }
+                Some(Event::Key { key: Key::Escape, down: true, .. }
+                    | Event::Stop | Event::Gone) => break,
+                _ if due => {}
+                None if retry.is_some() => continue,
+                None => break,
+                _ => continue,
+            }
+            retry = None;
+            if size.contains(&0) { continue; }
+            if let Some(handle) = pending.take() {
+                let world = World {
+                    vertices, shadow: 512, lamp_shadow: 0, background: [0.02; 3],
+                };
+                stage = Some(Stage::window(handle, size, world, Options::default())?);
+            }
+            let Some(s) = &mut stage else { continue };
+            hud.clear();
+            let tint = V::srgb(if bright { 0x186558 } else { 0x22293a });
+            overlay::rect(&mut hud, [12., 12., 112., 36.], tint, 1.)?;
+            overlay::mask(&mut hud, [20., 18.], 1., label.spans(), V::srgb(0xffffff), 1.)?;
+            let frame = Frame { light, actors: &[], overlay: &hud };
+            if s.present(&frame)? == Presentation::Occluded {
+                retry = Some(Instant::now() + Duration::from_millis(100));
+            }
+        }
+        if let Some(mut s) = stage { s.finish()?; }
+        Ok(())
+    })?
+}
+```
+
+The [overlay functions](../viewer/presentation/src/overlay.rs) append
+triangles, quads, rectangles and coverage runs to a reusable byte vector.
+Cache a [label](../rhi/windows/src/player/text.rs) until its language, text
+or height changes. Its `spans()` iterator yields horizontal runs with
+normalized coverage. Each run costs 240 bytes of the shared upload budget.
+Use a scale of 1 and integer origins for one mask pixel per output pixel.
+A failed append leaves the earlier bytes intact.
 
 ## Valley photographs
 

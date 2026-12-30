@@ -4,13 +4,13 @@ use anyhow::{Result, ensure};
 use std::{fs, io::Write, path::Path};
 use taktvale_d3d12::{
     Adapter, Options, Presentation,
-    stage::{BaseColor, Frame, Lighting, Stage, Textured, World},
+    stage::{BaseColor, Frame, Lighting, ScopedStage, Stage, Textured, World},
 };
 use taktvale_view::gltf::{Model, Pose};
 
 type Models = [(Figure, Model); 2];
 
-fn upload(stage: Stage, pair: &Models) -> Result<Stage> {
+fn upload<'w>(stage: ScopedStage<'w>, pair: &Models) -> Result<ScopedStage<'w>> {
     let colours: Vec<_> = pair
         .iter()
         .map(|(_, model)| {
@@ -72,7 +72,7 @@ fn frame() -> Frame<'static> {
     }
 }
 
-pub fn present(stage: Stage) -> Result<()> {
+pub fn present(stage: ScopedStage<'_>) -> Result<()> {
     let pair = models::pair()?;
     let mut stage = upload(stage, &pair)?;
     let mut poses = Default::default();

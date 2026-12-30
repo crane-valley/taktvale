@@ -1,5 +1,5 @@
 //! A checked character book and frame-local articulation inputs.
-use super::{ARTICULATE, STRIDE, Stage, pipeline, retire};
+use super::{ARTICULATE, STRIDE, ScopedStage, pipeline, retire};
 use crate::{
     IN_FLIGHT, objects,
     queue::Slot,
@@ -300,7 +300,7 @@ impl Rig {
     }
 }
 
-impl Stage {
+impl ScopedStage<'_> {
     /// Diagnostic only. Wait for one dispatch and read back the 40-byte
     /// vertices. Normal rendering keeps the posed geometry on the GPU.
     pub fn read_pose(&mut self, pose: Pose<'_>) -> Result<Vec<u8>> {

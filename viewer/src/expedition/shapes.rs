@@ -30,36 +30,55 @@ impl Mesh {
         self.data.extend_from_slice(record.as_flattened());
     }
     pub fn tri(&mut self, points: [V; 3], out: V, colour: u32, material: f32) {
+        self.tri_rgb(points, out, V::rgb(colour), material);
+    }
+    /// Store the supplied floating-point tint directly in the vertex stream.
+    pub fn tri_rgb(&mut self, points: [V; 3], out: V, colour: V, material: f32) {
         let [a, b, c] = points;
         let mut n = (b - a).cross(c - a).unit();
         if n.dot(out) < 0. {
             n = -n;
         }
         for p in points {
-            self.vertex(p, n, V::rgb(colour), material);
+            self.vertex(p, n, colour, material);
         }
     }
     pub fn quad(&mut self, points: [V; 4], out: V, c: u32, m: f32) {
+        self.quad_rgb(points, out, V::rgb(c), m);
+    }
+    pub fn quad_rgb(&mut self, points: [V; 4], out: V, c: V, m: f32) {
         let [a, b, d, e] = points;
-        self.tri([a, b, d], out, c, m);
-        self.tri([a, d, e], out, c, m);
+        self.tri_rgb([a, b, d], out, c, m);
+        self.tri_rgb([a, d, e], out, c, m);
     }
     pub fn block(&mut self, centre: V, size: V, c: u32, m: f32) {
-        self.box_axes(centre, X * size.0, Y * size.1, Z * size.2, c, m);
+        self.block_rgb(centre, size, V::rgb(c), m);
+    }
+    pub fn block_rgb(&mut self, centre: V, size: V, c: V, m: f32) {
+        self.box_axes_rgb(centre, X * size.0, Y * size.1, Z * size.2, c, m);
     }
     pub fn box_axes(&mut self, centre: V, x: V, y: V, z: V, c: u32, m: f32) {
+        self.box_axes_rgb(centre, x, y, z, V::rgb(c), m);
+    }
+    pub fn box_axes_rgb(&mut self, centre: V, x: V, y: V, z: V, c: V, m: f32) {
         let (x, y, z) = (x * 0.5, y * 0.5, z * 0.5);
         for (n, r, t) in [(x, y, z), (y, z, x), (z, x, y)] {
             for dir in [n, -n] {
                 let p = centre + dir;
-                self.quad([p - r - t, p + r - t, p + r + t, p - r + t], dir, c, m);
+                self.quad_rgb([p - r - t, p + r - t, p + r + t, p - r + t], dir, c, m);
             }
         }
     }
     pub fn rod(&mut self, a: V, b: V, r: f32, colour: u32, m: f32) {
-        self.taper(a, b, [r, r], 6, colour, m);
+        self.rod_rgb(a, b, r, V::rgb(colour), m);
+    }
+    pub fn rod_rgb(&mut self, a: V, b: V, r: f32, colour: V, m: f32) {
+        self.taper_rgb(a, b, [r, r], 6, colour, m);
     }
     pub fn taper(&mut self, a: V, b: V, r: [f32; 2], sides: usize, c: u32, m: f32) {
+        self.taper_rgb(a, b, r, sides, V::rgb(c), m);
+    }
+    pub fn taper_rgb(&mut self, a: V, b: V, r: [f32; 2], sides: usize, c: V, m: f32) {
         let axis = (b - a).unit();
         let cross = if axis.1.abs() > 0.93 { Z } else { Y };
         let l = axis.cross(cross).unit();
@@ -72,16 +91,19 @@ impl Mesh {
             let (p, q) = (circle(i), circle(i + 1));
             let (aa, ab, ba, bb) = (a + p * r[0], a + q * r[0], b + p * r[1], b + q * r[1]);
             if r[0] > 0. {
-                self.tri([aa, ab, ba], p + q, c, m);
-                self.tri([a, aa, ab], -axis, c, m);
+                self.tri_rgb([aa, ab, ba], p + q, c, m);
+                self.tri_rgb([a, aa, ab], -axis, c, m);
             }
             if r[1] > 0. {
-                self.tri([ab, bb, ba], p + q, c, m);
-                self.tri([b, bb, ba], axis, c, m);
+                self.tri_rgb([ab, bb, ba], p + q, c, m);
+                self.tri_rgb([b, bb, ba], axis, c, m);
             }
         }
     }
     pub fn stone(&mut self, centre: V, size: V, sides: usize, c: u32, m: f32) {
+        self.stone_rgb(centre, size, sides, V::rgb(c), m);
+    }
+    pub fn stone_rgb(&mut self, centre: V, size: V, sides: usize, c: V, m: f32) {
         let point = |ring: usize, i: usize| {
             let (y, r) = match ring {
                 0 => (-1., 0.),
@@ -102,10 +124,10 @@ impl Mesh {
                     point(ring + 1, i + 1),
                 );
                 if ring > 0 {
-                    self.tri([a, b, d], a - centre, c, m);
+                    self.tri_rgb([a, b, d], a - centre, c, m);
                 }
                 if ring < 3 {
-                    self.tri([b, d, e], e - centre, c, m);
+                    self.tri_rgb([b, d, e], e - centre, c, m);
                 }
             }
         }

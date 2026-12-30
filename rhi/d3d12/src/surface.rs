@@ -34,12 +34,12 @@ pub(crate) struct BackBuffer {
     pub rtv: D3D12_CPU_DESCRIPTOR_HANDLE,
 }
 
-pub(crate) struct Surface {
+pub(crate) struct Surface<'window> {
     views: Vec<BackBuffer>,
     heap: ID3D12DescriptorHeap,
     chain: IDXGISwapChain3,
     // Drop the application window after all DXGI interfaces.
-    _window: Box<dyn HasWindowHandle>,
+    _window: Box<dyn HasWindowHandle + 'window>,
     pub size: [u32; 2],
     suspended: bool,
 }
@@ -52,11 +52,11 @@ fn dimensions([w, h]: [u32; 2]) -> Result<()> {
     Ok(())
 }
 
-impl Surface {
+impl<'window> Surface<'window> {
     pub fn new(
         device: &Platform,
         queue: &Queue,
-        window: Box<dyn HasWindowHandle>,
+        window: Box<dyn HasWindowHandle + 'window>,
         size: [u32; 2],
     ) -> Result<Self> {
         dimensions(size)?;
@@ -185,7 +185,7 @@ impl Surface {
 }
 
 /// Window-only diagnostic path. Keep this object on the application's UI thread.
-pub struct Presenter(Lifetime<Surface>);
+pub struct Presenter(Lifetime<Surface<'static>>);
 impl Presenter {
     pub fn new(
         window: impl HasWindowHandle + 'static,

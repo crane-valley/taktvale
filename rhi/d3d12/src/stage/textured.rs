@@ -1,7 +1,7 @@
 //! Resident sRGB images and textured draws over the normal frame upload.
 use super::{
-    Frame, Heap, Layers, Output, PHOTO, Resources, STRIDE, Shading, Stage, Targets, Texture, lamp,
-    pipeline, retire, transfer, transition,
+    Frame, Heap, Layers, Output, PHOTO, Resources, STRIDE, ScopedStage, Shading, Targets, Texture,
+    lamp, pipeline, retire, transfer, transition,
 };
 use crate::{Presentation, queue::Slot, surface::OUTPUT};
 use anyhow::{Context, Result, ensure};
@@ -51,7 +51,7 @@ pub(super) fn validate(colors: &[BaseColor<'_>]) -> Result<()> {
     Ok(())
 }
 
-impl Stage {
+impl ScopedStage<'_> {
     /// Install all actor images once on a linear stage. Draws refer to this order.
     pub fn with_base_colors(mut self, colors: &[BaseColor<'_>]) -> Result<Self> {
         validate(colors)?;
@@ -160,7 +160,7 @@ impl Images {
     }
 }
 
-impl Resources {
+impl Resources<'_> {
     pub(super) fn check_draws(&self, draws: &[Textured<'_>]) -> Result<()> {
         if draws.is_empty() {
             return Ok(());

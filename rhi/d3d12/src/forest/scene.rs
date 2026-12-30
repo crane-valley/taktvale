@@ -403,7 +403,7 @@ struct State {
     programs: Vec<Pipeline>,
     accumulate: Option<Pipeline>,
     history: history::History,
-    surface: Option<Surface>,
+    surface: Option<Surface<'static>>,
     targets: Targets,
     tables: Tables,
     lean: bool,
