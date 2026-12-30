@@ -10,6 +10,7 @@ pub enum Scope<'a, C: Commands> {
     Raster(&'a mut C::Raster),
     Compute(&'a mut C::Compute),
     Copies(&'a mut C::Copies),
+    /// With the timer for the native calls, and outside of every pass.
     External(&'a mut C, Option<u16>),
 }
 
@@ -116,6 +117,9 @@ impl Plan {
 }
 
 impl<R: Recording> Run<'_, R> {
+    /// A cut inside passes that run as one, or between those that draw into the
+    /// surface, moves behind them. Gives one part more than there are cuts, some
+    /// perhaps empty.
     pub fn parts(&self, cuts: &[PassId]) -> Result<Vec<Part<'_, R::Commands<'_>>>> {
         let s = &self.plan.scratch;
         let shown = |step: &Step| match &step.job {
@@ -142,6 +146,7 @@ impl<R: Recording> Run<'_, R> {
         ends.into_iter().map(part).collect()
     }
 
+    /// Takes all parts in any order.
     pub fn submit(self, parts: impl IntoIterator<Item = Done<R::Finished>>) -> Result<Submitted> {
         let mut parts: Vec<_> = parts.into_iter().collect();
         parts.sort_by_key(|p| (p.steps.start, p.steps.end));

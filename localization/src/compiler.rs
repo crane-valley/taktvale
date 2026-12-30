@@ -5,6 +5,7 @@ pub const LANGUAGES: [&str; 10] = [
     "en", "ja", "zh-CN", "zh-TW", "ko", "de", "fr", "es-ES", "pt-BR", "ru",
 ];
 
+/// Cargo build script entry point. Paths are relative to the package root.
 pub fn build(paths: &[&str]) {
     let files: Vec<_> = paths
         .iter()
@@ -36,6 +37,8 @@ struct Compiler {
     gender: bool,
 }
 
+/// A draft may contain empty cells. Use `compile` to validate all translations.
+/// The text follows LANGUAGES and stays empty for languages outside the header.
 #[derive(Debug, Clone, Copy)]
 pub struct Row<'a> {
     pub id: &'a str,
@@ -44,6 +47,7 @@ pub struct Row<'a> {
     pub context: &'a str,
 }
 
+/// Read the languages a catalog lists in its header.
 pub fn languages(name: &str, input: &str) -> Result<Vec<&'static str>, String> {
     let header = input.lines().next().unwrap_or_default();
     let columns = header.strip_suffix("\tcontext").unwrap_or(header);
@@ -62,6 +66,8 @@ pub fn languages(name: &str, input: &str) -> Result<Vec<&'static str>, String> {
     Ok(listed)
 }
 
+/// Read the structure shared by the compiler and translation tools. The
+/// optional final context column never becomes part of the generated code.
 pub fn rows<'a>(name: &str, input: &'a str) -> Result<Vec<Row<'a>>, String> {
     let listed = languages(name, input)?;
     let mut lines = input.lines();
@@ -118,6 +124,7 @@ pub fn rows<'a>(name: &str, input: &'a str) -> Result<Vec<Row<'a>>, String> {
     Ok(records)
 }
 
+/// Check a proposed cell against its source before the other languages are ready.
 pub fn translation(source: &str, value: &str) -> Result<(), String> {
     if parse(source, None, false)?.fields != parse(value, None, false)?.fields {
         return Err("named fields or their types differ from the source".into());
@@ -319,6 +326,8 @@ impl Pattern<'_> {
     }
 }
 
+/// Generate a module with Message variants and a render(tag) method. Input
+/// ordering controls only the order of the generated definitions.
 pub fn compile(sources: &[(&str, &str)]) -> Result<String, String> {
     let &(first, input) = sources.first().ok_or("no game catalogs")?;
     let mut compiler = Compiler {

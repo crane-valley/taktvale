@@ -6,6 +6,7 @@ pub const REGION: i64 = 64 * METRE;
 pub const WORLD_LIMIT: i64 = REGION * (1_i64 << 31);
 pub type Cell = [i32; 3];
 
+/// A signed vector in grid units, independent of any region or origin.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Displacement(pub [i64; 3]);
@@ -41,6 +42,7 @@ impl Position {
         }))
     }
 
+    /// Subtract the camera or simulation origin before any conversion to floats.
     pub fn relative_to(self, origin: Self) -> Result<Displacement> {
         Ok(Displacement(crate::geometry::sub(
             self.world()?,
@@ -48,6 +50,7 @@ impl Position {
         )))
     }
 
+    /// Map a local point or a directed movement into the world without wraparound.
     pub fn translated(self, offset: Displacement) -> Result<Self> {
         let mut result = self.world()?;
         for (v, d) in result.iter_mut().zip(offset.0) {

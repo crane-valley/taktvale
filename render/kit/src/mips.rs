@@ -24,11 +24,15 @@ rows! {
     }
 }
 
+/// Fills the mips of four channel textures with eight bits from their first
+/// one. sRGB texels are averaged as light.
 pub struct Mips {
     layout: GroupLayout,
     pipeline: ComputePipeline,
 }
 
+/// One texture whose first mip is written and in `SAMPLED_COMPUTE`, while the
+/// others are undefined. All of them end in `after`.
 #[derive(Clone, Copy)]
 pub struct Item<'a> {
     pub texture: Texture,

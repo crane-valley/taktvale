@@ -23,8 +23,11 @@ pub struct Transition {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Evidence {
+    /// Exact intersection at some time in a straight relative sweep.
     Sweep,
+    /// Confirmed overlap at an endpoint or an interior sample of the trajectory.
     Sample,
+    /// The interval could not be separated within the work or precision limit.
     Uncertain,
 }
 
@@ -37,6 +40,8 @@ pub struct Crossing {
 }
 
 impl Rig {
+    /// A sphere centre or each oriented capsule endpoint moves linearly between
+    /// keys. Split at changes to membership, teleports and curved trajectories.
     pub fn transition(&self, from: &Pose, to: &Pose) -> Result<Transition> {
         let mut start = World::default();
         let mut end = World::default();

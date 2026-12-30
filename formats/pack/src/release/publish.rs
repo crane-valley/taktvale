@@ -1,3 +1,5 @@
+//! Offline writer for trusted, independently pinned cooked input.
+//! Keep signing material on the publisher. Never ship it with a player.
 use super::{
     AddonId, Group, Hash, Policy, Protection, Role,
     stream::{Frame, Source, nonce},
@@ -12,10 +14,12 @@ use ring::{
 use std::io::{Read, Seek, SeekFrom, Write};
 use zeroize::Zeroizing;
 
+/// Size of a sealed layout, including the signed header and any page tags.
 pub fn sealed_bytes(layout: crate::build::Layout, protection: Protection) -> u64 {
     super::stream::physical_len(layout.bytes(), protection == Protection::Encrypted)
 }
 
+/// Generate separate random values for signing seeds and content keys.
 pub fn random_key() -> Result<Zeroizing<[u8; 32]>> {
     let mut bytes = Zeroizing::new([0; 32]);
     SystemRandom::new()
@@ -30,10 +34,14 @@ fn signing_key(seed: &[u8; 32]) -> Result<Ed25519KeyPair> {
         .map_err(|_| anyhow::anyhow!("invalid Ed25519 signing seed"))
 }
 
+/// Derive the verifier once and pin it independently in the trusted game.
 pub fn public_key(seed: &[u8; 32]) -> Result<[u8; 32]> {
     Ok(signing_key(seed)?.public_key().as_ref().try_into()?)
 }
 
+/// The destination must be empty, seekable and private until successful readback.
+/// Always discard it on error. A mod uses its own signing seed and the
+/// independently verified parent from `Release::mod_parent`.
 pub struct Publisher<'a> {
     pub policy: Policy,
     pub seed: &'a [u8; 32],
@@ -41,6 +49,8 @@ pub struct Publisher<'a> {
 }
 
 impl Publisher<'_> {
+    /// Check the base signing seed and key policy before processing a large release.
+    /// An encrypted base still needs verification with the supplied content key.
     pub fn validate_base_keys(&self) -> Result<()> {
         self.signer(Role::Base).map(drop)
     }
@@ -54,6 +64,7 @@ impl Publisher<'_> {
         self.write(source, pin, output, Role::Base).map(drop)
     }
 
+    /// Seal a dependency-closed pack for use only through a signed catalog.
     pub fn seal_group(
         &self,
         id: u32,
@@ -64,6 +75,8 @@ impl Publisher<'_> {
         self.seal_member(None, id, source, pin, output)
     }
 
+    /// Bind a group to one expansion or language even if another uses
+    /// the same publisher, target, revision and local group number.
     pub fn seal_addon_group(
         &self,
         addon: AddonId,

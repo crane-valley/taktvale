@@ -7,10 +7,17 @@ pub mod bind;
 #[non_exhaustive]
 pub enum Event<W> {
     Shown(W),
+    /// The system takes the window. Whatever draws into it has to let go before
+    /// the next call of `next`, which answers this event.
     Gone,
+    /// In pixels, `[0, 0]` while the window is minimised.
     Resized([u32; 2]),
     Active(bool),
-    Key { key: Key, down: bool, again: bool },
+    Key {
+        key: Key,
+        down: bool,
+        again: bool,
+    },
     Pointer(Pointer),
     Stop,
 }

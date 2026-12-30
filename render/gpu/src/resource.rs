@@ -18,6 +18,7 @@ flags!(TextureUse: u8 {
     DEPTH = 1 << 3,
     COPY_SOURCE = 1 << 4,
     COPY_TARGET = 1 << 5,
+    /// Never together with samples. Compute writes a cube by its layers.
     STORAGE_WRITE = 1 << 6,
 });
 
@@ -31,8 +32,11 @@ pub struct BufferDesc<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Shape {
     Flat,
+    /// Square layers in groups of six: +x, -x, +y, -y, +z, -z.
     Cube,
-    Volume { depth: u32 },
+    Volume {
+        depth: u32,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,6 +83,7 @@ impl<'a> TextureDesc<'a> {
     pub fn check(&self, support: &Support) -> Result<()> {
         self.check_shape(support).map_err(|e| e.at(self.name))
     }
+    /// What a loader can make. Its queue may copy nothing but colour.
     pub fn check_loaded(&self, support: &Support) -> Result<()> {
         self.check(support)?;
         if self.format.is_depth() || self.samples > 1 {
@@ -262,10 +267,17 @@ pub struct DepthView {
     pub layer: u32,
 }
 
+/// All attachments but `resolves` have the same number of samples. `inputs` are
+/// the textures that the pass reads at the pixel it writes, by input number.
+///
+/// The target of a surface ends when `SurfaceInfo::chain` counts up. It can only
+/// be destroyed then.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct TargetDesc<'a> {
     pub name: &'a str,
     pub colors: &'a [ColorView],
+    /// Where the samples of the colour of the same number are averaged at the
+    /// end of the pass. Empty, or one entry for each colour.
     pub resolves: &'a [Option<ColorView>],
     pub depth: Option<DepthView>,
     pub inputs: &'a [Option<Texture>],
@@ -275,9 +287,13 @@ pub struct TargetDesc<'a> {
 pub struct TransientDesc<'a> {
     pub texture: TextureDesc<'a>,
     pub span: (u32, u32),
+    /// Never loaded, stored or read outside one pass, so a tile GPU needs no
+    /// memory for it.
     pub on_tile: bool,
 }
 
+/// `shares` lists the entries of the same call that occupy some of the same
+/// memory. The caller orders their uses.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Transient {
     pub texture: Texture,

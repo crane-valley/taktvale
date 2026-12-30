@@ -148,11 +148,13 @@ party builds. Keep running the existing checks for every affected product.
 
 ## Source comments
 
-Write a comment only where the code differs from the usual way to do it and a reader could not learn the reason from the code. State the requirement, the measured result or the verified failure behind it, in at most three lines. Everything else goes without a comment, tests and public interfaces included. Describe interfaces, background and design under `docs/` or, for the rendering contract, in the [mapping](../render/MAPPING.md).
+Write a comment only where the code differs from the usual way to do it and a reader could not learn the reason from the code. State the requirement, the measured result or the verified failure behind it, in at most three lines. Everything else goes without a comment, tests included. Describe background and design under `docs/`.
+
+The public API of the engine's libraries is the exception. A doc comment there tells a caller what the signature does not show, such as an order of calls, a unit, a limit or an error. The rules of the sample games, players, tools and private items are not part of it.
 
 Keep what a tool or the law reads: license notices, compiler and linter directives, `// SAFETY:` before an `unsafe` block, `# Safety` on an unsafe function and doctests.
 
-[A test](../tools/check/src/comments.rs) runs with `tools/check.sh quick` and in CI. It reads the Rust, HLSL, Rattle and AnTT sources and rejects other doc comments, longer comments, and more comments than the size of a file or of the whole tree allows. To run it alone on Linux or Windows:
+[A test](../tools/check/src/comments.rs) runs with `tools/check.sh quick` and in CI. It reads the Rust, HLSL, Rattle and AnTT sources and rejects other doc comments, longer comments, and more comments than the size of a file or of the whole tree allows. Its `ENGINE` list names the libraries with a public API, whose descriptions count toward no limit. To run it alone on Linux or Windows:
 
 ```bash
 cargo test --locked --manifest-path tools/check/Cargo.toml --lib comments

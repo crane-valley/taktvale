@@ -11,6 +11,8 @@ const SIGNATURE: usize = 64;
 pub const MAX_GROUPS: usize = 1024;
 pub const MAX_CATALOG_BYTES: usize = PREFIX + RECORD * MAX_GROUPS + SIGNATURE;
 
+/// Authorization for one immutable group. A previous catalog can supply
+/// this record only after verification of the files being carried forward.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Group {
     id: u32,
@@ -68,6 +70,8 @@ fn identity(policy: Policy) -> [u8; 64] {
     bytes
 }
 
+/// Authenticate the catalog with a current, independently trusted policy.
+/// A launcher must also compare the player and notice digests before use.
 pub struct Catalog {
     policy: Policy,
     player: Hash,
@@ -174,6 +178,8 @@ impl Catalog {
         select(&self.groups, id)
     }
 
+    /// Verify the selected seal and directory. Other groups and unrequested
+    /// pages need not be loaded. Mods require approval for the current catalog revision.
     pub fn open_group<R: Read + Seek>(
         &self,
         id: u32,
@@ -186,6 +192,8 @@ impl Catalog {
 
 #[cfg(feature = "build")]
 impl super::publish::Publisher<'_> {
+    /// Sign one authorization for the full installation. Verify reused
+    /// groups under their previous catalog and the new installation on disk.
     pub fn sign_catalog(&self, player: Hash, notices: Hash, groups: &[Group]) -> Result<Vec<u8>> {
         let mut body = identity(self.policy).to_vec();
         body.extend(player.as_bytes());
@@ -232,6 +240,8 @@ impl super::publish::Publisher<'_> {
 
 #[cfg(feature = "build")]
 impl<R: Read + Seek> Release<R> {
+    /// Compare a new cook plan to the authenticated base directory without
+    /// staging plaintext or opening the source objects. Verify the old file too.
     pub fn matches_inputs(&self, inputs: &[crate::build::Input]) -> Result<bool> {
         let order = crate::build::order(inputs)?;
         let index = &self.pack.base.index;

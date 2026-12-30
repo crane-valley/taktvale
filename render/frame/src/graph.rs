@@ -190,6 +190,8 @@ impl Graph {
     pub fn transient(&mut self, name: &str, info: TextureInfo) -> Image {
         self.single(name, Origin::Transient, info)
     }
+    /// Belongs to the caller and keeps its content. `first` fills the parts
+    /// that are read before anything was drawn into them.
     pub fn kept(&mut self, texture: Texture, desc: &TextureDesc, first: Option<Clear>) -> Image {
         Image {
             resource: self.resource(Origin::Kept { texture, first }, desc),
@@ -239,6 +241,9 @@ impl Graph {
         });
         PassId(self.passes.len() as u32 - 1)
     }
+    /// Passes run in the order of declaration wherever their uses allow it.
+    /// Times are reported by section. Passes that run as one have one time, which
+    /// belongs to the section of the first.
     pub fn raster(&mut self, section: &str, name: &str) -> PassId {
         self.pass(section, name, Kind::Raster)
     }
@@ -248,9 +253,11 @@ impl Graph {
     pub fn copies(&mut self, section: &str, name: &str) -> PassId {
         self.pass(section, name, Kind::Copies)
     }
+    /// A pass whose calls the contract does not see. It never has the surface.
     pub fn external(&mut self, section: &str, name: &str) -> PassId {
         self.pass(section, name, Kind::External)
     }
+    /// A frame may leave this pass out. Its results then stay as they were.
     pub fn optional(&mut self, pass: PassId) {
         self.passes[pass.0 as usize].optional = true
     }
@@ -342,6 +349,9 @@ impl Graph {
     pub fn color(&mut self, pass: PassId, image: Image, load: Load<[f32; 4]>) -> Image {
         self.draw(pass, image, load, None)
     }
+    /// Draws with several samples per pixel and leaves their average in `into`
+    /// at the end of the pass. The samples themselves are stored only if a
+    /// later pass draws on.
     pub fn color_resolved(
         &mut self,
         pass: PassId,
@@ -467,6 +477,9 @@ impl Graph {
             )
         }
     }
+    /// What a pass writes with `Binding::TextureWrite`. Texels that it leaves
+    /// alone are lost unless it `keeps` them, and so is what the same binding
+    /// would read.
     pub fn write_texture(
         &mut self,
         pass: PassId,
@@ -486,6 +499,8 @@ impl Graph {
         let version = self.write(pass, resource, image.version, parts, access, keeps);
         Image { version, ..image }
     }
+    /// `input` is the number in `Binding::PixelInput`. Passes that share their
+    /// attachments share these numbers.
     pub fn pixel(&mut self, pass: PassId, image: Image, input: u8) {
         if !self.check(pass, image.resource, Parts::ONE, &[Kind::Raster]) {
             return;
@@ -547,9 +562,13 @@ impl Graph {
         let kinds = [Kind::Compute, Kind::External];
         self.write_blob(pass, blob, Access::STORAGE_WRITE, &kinds)
     }
+    /// The calls of the pass do with the buffer what they like. They find it in
+    /// `Access::EXTERNAL` and leave it there.
     pub fn hand_over_buffer(&mut self, pass: PassId, blob: Blob) -> Blob {
         self.write_blob(pass, blob, Access::EXTERNAL, &[Kind::External])
     }
+    /// The same for every part of an image. `uses` is what these calls need it
+    /// made for, if the plan makes it.
     pub fn hand_over(
         &mut self,
         pass: PassId,

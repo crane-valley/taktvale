@@ -460,6 +460,8 @@ impl Vulkan {
         Ok(self.screens.insert(screen))
     }
 
+    /// The window has to live until the surface is destroyed, or until
+    /// `set_window` takes it away.
     pub fn create_surface(
         &mut self,
         window: &impl HasWindowHandle,

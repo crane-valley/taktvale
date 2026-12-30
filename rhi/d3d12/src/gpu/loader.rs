@@ -27,6 +27,7 @@ pub struct NewBlock {
     pub size: u64,
 }
 
+/// What a loader made. Its copies may still run.
 pub struct Batch {
     pub(super) core: Arc<Core>,
     pub(super) value: u64,

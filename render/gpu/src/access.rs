@@ -27,6 +27,8 @@ flags!(Access: u32 {
     DEPTH_WRITE = 1 << 15,
     COPY_TARGET = 1 << 16,
     STORAGE_WRITE = 1 << 17,
+    /// For calls outside of the contract, see `Native`. They find a resource in
+    /// the general state of its API and leave it there.
     EXTERNAL = 1 << 18,
 });
 
@@ -76,9 +78,11 @@ impl Access {
     }
     pub const ATTACHED: Self = Self::PIXEL_INPUT.with(Self::DEPTH_READ);
 
-    // The source of a texture copy stands alone, because it has its own layout on some APIs. An
-    // attachment that is only read combines only with fragment reads: some APIs store it when
-    // the pass ends, and only the next fragments wait for that.
+    /// Reads of one resource combine. A write stands alone, and so does the
+    /// source of a texture copy, which has its own layout on some APIs. An
+    /// attachment that is only read combines with nothing but reads of the
+    /// fragment stage: some APIs store it again when the pass ends, and only
+    /// the fragments of the next pass wait for that without a barrier.
     pub const fn is_valid(self, texture: bool) -> bool {
         let alone = self.writes() || texture && self.contains(Self::COPY_SOURCE);
         let beside = Self::ATTACHED.with(Self::SAMPLED_FRAGMENT);

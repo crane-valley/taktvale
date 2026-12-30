@@ -25,16 +25,19 @@ impl Draw {
 }
 
 impl Book {
+    /// Start with only the rig used by the travelling characters.
     pub fn travellers() -> Result<Self> {
         let mut book = Self::default();
         book.add(include_bytes!("../art/warden.tvr"))?;
         Ok(book)
     }
 
+    /// Articulate only character vertices. The scene mesh uses its own buffer.
     pub fn batch(&self, mesh: &Mesh, air: &Volume) -> Result<Batch> {
         Batch::build(&self.ranges, mesh, air, 0)
     }
 
+    /// Packed index word and index count for each character part.
     pub fn spans(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.ranges.values().copied()
     }

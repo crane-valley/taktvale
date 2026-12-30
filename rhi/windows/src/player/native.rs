@@ -34,6 +34,8 @@ pub fn system_language(steam: Option<&str>) -> Language {
     )
 }
 
+/// Create this once on the application's message-pumping UI thread.
+/// An existing gamepad registration is left alone. XInput remains available.
 pub struct Controllers {
     window: Option<Receiver>,
     seat: Seat,
@@ -59,6 +61,8 @@ impl Controllers {
         self.window.is_some()
     }
 
+    /// Discard transitions on focus loss, including ones queued before
+    /// the application received a matching focus notification.
     pub fn reset(&mut self) {
         self.seat.reset();
         self.scan = None;

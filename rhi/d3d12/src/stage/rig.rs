@@ -17,6 +17,8 @@ const MAX_TILES: usize = 65_535;
 const MAX_JOINTS: usize = 4_096;
 const MAX_BYTES: u32 = 64 << 20;
 
+/// One 112-byte record per joint, followed separately by one u32 joint
+/// index per group of up to 128 vertices. All fields are little-endian.
 #[derive(Clone, Copy, Default)]
 pub struct Pose<'a> {
     pub joints: &'a [u8],
@@ -297,6 +299,8 @@ impl Rig {
 }
 
 impl ScopedStage<'_> {
+    /// Diagnostic only. Wait for one dispatch and read back the 40-byte
+    /// vertices. Normal rendering keeps the posed geometry on the GPU.
     pub fn read_pose(&mut self, pose: Pose<'_>) -> Result<Vec<u8>> {
         let inner = &mut self.0;
         let r = &mut *inner.resources;

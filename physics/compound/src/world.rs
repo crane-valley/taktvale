@@ -140,6 +140,7 @@ pub struct World {
 }
 
 impl World {
+    /// Publish all changed cells at once. Any validation error retains the prior pose.
     pub fn place(&mut self, id: &str, rig: &Rig, pose: &Pose) -> Result<()> {
         name(id)?;
         if pose.version != 1
@@ -284,6 +285,8 @@ impl World {
         })
     }
 
+    /// All intersections of a straight sweep in stable key order, including tangency.
+    /// Responses describe each shape independently. They do not sort by time.
     pub fn probe(&self, probe: Probe) -> Result<Query> {
         let (core, bounds, cells) = probe.prepare()?;
         let candidates: BTreeSet<_> = cells

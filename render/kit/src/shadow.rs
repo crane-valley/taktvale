@@ -12,8 +12,9 @@ pub struct Directional {
 #[derive(Clone, Copy, Debug)]
 pub struct DirectionalPasses {
     pub whole: PassId,
-    // Its first draw has to wipe the part, because no API clears a part of an attachment while
-    // it keeps the rest.
+    /// Draws a part of `still` over again. Optional. Its first draw has to
+    /// wipe the part, because no API clears a part of an attachment while it
+    /// keeps the rest.
     pub patch: PassId,
     pub live: PassId,
     pub maps: [Image; 2],
@@ -140,6 +141,8 @@ impl<K: Copy + PartialEq> Cubes<K> {
     pub fn reset(&mut self) {
         self.slots.fill(None)
     }
+    /// Returns the slot of each light, and which lights to draw now: all that have
+    /// no map yet, and `budget` of the changed ones, which take turns.
     pub fn assign(
         &mut self,
         wanted: &[K],

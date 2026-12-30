@@ -6,6 +6,8 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+/// One persistent reader thread. At most one request can be queued, running
+/// or waiting for pickup. The game chooses when to activate the returned data.
 pub struct Worker {
     submit: Option<SyncSender<Vec<u32>>>,
     finished: Receiver<Result<Batch>>,
@@ -14,6 +16,7 @@ pub struct Worker {
 }
 
 impl<R: Read + Seek + Send + 'static> Pack<R> {
+    /// Fix the active layers and staging budget for this worker's lifetime.
     pub fn worker(mut self, budget: usize) -> Result<Worker> {
         ensure!(budget != 0, "empty staging budget");
         let (submit, pending) = mpsc::sync_channel::<Vec<u32>>(1);
@@ -37,6 +40,7 @@ impl<R: Read + Seek + Send + 'static> Pack<R> {
 }
 
 impl Worker {
+    /// True from successful submission until pickup, even if the result is ready.
     pub fn is_pending(&self) -> bool {
         self.busy
     }
@@ -56,6 +60,7 @@ impl Worker {
         Ok(())
     }
 
+    /// Return None while idle or waiting. A failed batch also clears the pending state.
     pub fn poll(&mut self) -> Result<Option<Batch>> {
         match self.finished.try_recv() {
             Ok(result) => {

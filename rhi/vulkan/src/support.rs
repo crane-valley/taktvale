@@ -21,6 +21,7 @@ pub struct Known {
     pub memory: vk::PhysicalDeviceMemoryProperties,
     pub lazy: u32,
     pub clock: (f64, u64),
+    /// The extension through which a pass leaves alone what it only reads.
     pub store_none: Option<&'static CStr>,
 }
 

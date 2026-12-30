@@ -239,7 +239,8 @@ fn table(root: &Path, bytes: &[u8], policy: Policy, key: Option<&[u8; 32]>) -> R
 A partial read authenticates the selected seal, directory and requested
 products. Check the full installation before activation. Validate product
 semantics in the game. A modified executable can bypass its own checks.
-Use a trusted launcher to verify the player before running it.
+Use a trusted launcher to verify the player before running it. Keep the
+installation unchanged until the player exits.
 
 ## Approve a mod
 

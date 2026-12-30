@@ -4,6 +4,8 @@ use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::DXGI_FORMAT_R8G8B8A8
 
 pub const CELLS: usize = 32 * 8 * 32;
 
+/// One x-fast lattice of signed normalized velocity and gust samples.
+/// Advance the revision whenever the data changes, including after a seek.
 #[derive(Clone, Copy, Debug)]
 pub struct WindField<'a> {
     pub cells: &'a [[u8; 4]; CELLS],

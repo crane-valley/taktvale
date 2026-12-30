@@ -1,3 +1,4 @@
+//! Shared quantized wind field sampled by CPU poses and terrain rendering.
 use crate::math::{V, X, Y};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -145,6 +146,8 @@ impl Gust {
         serde_json::json!({"kind":self.kind,"at":self.at.array(),"direction":self.direction.array(),"front_m":self.front,"width_m":self.width,"speed_mps":self.speed})
     }
 }
+/// The focus and all gusts in this frame use meters relative to the
+/// containing 1.25 m cell. Only the cell key needs world precision.
 #[derive(Clone, Copy, Debug)]
 pub struct WorldFocus {
     cell: [i64; 3],
@@ -191,6 +194,7 @@ fn offset(x: usize, y: usize, z: usize) -> usize {
     (z * LAYERS + y) * SIDE + x
 }
 impl Volume {
+    /// Local cached tick. A world field records its full unsigned tick separately.
     pub fn tick(&self) -> Option<i64> {
         match self.key?.1 {
             Clock::Local(tick) => Some(tick),

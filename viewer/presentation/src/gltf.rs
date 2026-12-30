@@ -1,3 +1,6 @@
+//! Sample a self-contained glTF 2.0 model without a filesystem or a device.
+//! The stage receives opaque, linear-lit base colour and already skinned vertices.
+//! These floating-point poses are for presentation, never authoritative motion.
 mod animation;
 mod data;
 mod geometry;
@@ -12,6 +15,7 @@ use geometry::Primitive;
 use std::ops::Range;
 pub use transform::{Affine, Transform};
 
+/// Top-down RGBA8. RGB is sRGB. Upload each image once in model order.
 pub struct Image {
     pub size: [u32; 2],
     pub rgba: Vec<u8>,
@@ -25,6 +29,7 @@ pub struct Model {
 }
 
 impl Model {
+    /// Import one mesh with optional skin and clips. No external resource is opened.
     pub fn from_glb(bytes: &[u8]) -> Result<Self> {
         let data = data::Data::read(bytes)?;
         let skeleton = Skeleton::read(&data).context("Read node hierarchy and skin")?;
@@ -44,14 +49,19 @@ impl Model {
         &self.images
     }
 
+    /// Clip names and end times in seconds, in file order. Names need not be unique.
     pub fn clips(&self) -> impl ExactSizeIterator<Item = (&str, f32)> {
         self.clips.iter().map(|clip| (clip.name.as_str(), clip.end))
     }
 
+    /// Joint names in skin order, matching the transforms in [Pose::joints].
     pub fn joint_names(&self) -> impl ExactSizeIterator<Item = &str> {
         self.skeleton.joints.iter().map(|joint| joint.name.as_str())
     }
 
+    /// Sample absolute seconds, holding each channel outside its key range.
+    /// Use None for the original node transforms. The caller chooses looping.
+    /// On error the output has no drawable parts or attachment points.
     pub fn sample(
         &self,
         clip: Option<usize>,
@@ -90,6 +100,7 @@ impl Model {
     }
 }
 
+/// Reuse this scratch space for successive samples or for another model.
 #[derive(Default)]
 pub struct Pose {
     local: Vec<Transform>,
@@ -101,14 +112,17 @@ pub struct Pose {
     parts: Vec<(Range<usize>, material::Material)>,
 }
 
+/// One triangle list for a textured stage draw. The image index is local to the model.
 pub struct Part<'a> {
     pub image: usize,
     pub factor: [f32; 3],
     pub double_sided: bool,
+    /// Little-endian position, normal, UV and two zero floats per vertex.
     pub vertices: &'a [u8],
 }
 
 impl Pose {
+    /// Placed joint frames before inverse bind, for attachments and inspection.
     pub fn joints(&self) -> &[Affine] {
         &self.joints
     }

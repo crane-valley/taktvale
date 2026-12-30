@@ -17,6 +17,7 @@ pub fn buffer(
     Ok(new)
 }
 
+/// `images` gives the first `mips` mips.
 pub fn texture<'a>(
     loader: &mut impl Loader,
     desc: &TextureDesc,

@@ -1,3 +1,5 @@
+//! Ridgewater's height field in whole global metres. Interpolate the same
+//! triangles for vegetation, camera clearance and animal foot placement.
 #[derive(Clone, Copy)]
 pub struct Site {
     pub y: f32,

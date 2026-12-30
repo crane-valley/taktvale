@@ -65,6 +65,9 @@ impl Draws {
             .iter()
             .any(|d| !bank.meshes[d.mesh as usize].parts[part].is_empty())
     }
+    /// Draws one part of every mesh of one geometry, with the instance numbers
+    /// in stream 1. `begin` binds the pipeline and what it needs. Nothing is
+    /// bound when there is nothing to draw.
     pub fn record<R: Raster>(
         &self,
         raster: &mut R,

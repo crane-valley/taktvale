@@ -77,6 +77,7 @@ fn touch(access: Access) -> D3D12_BARRIER_ACCESS {
         out
     }
 }
+/// Where enhanced barriers have brought a texture.
 pub fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
     match access {
         Access::NONE => D3D12_BARRIER_LAYOUT_UNDEFINED,
@@ -98,6 +99,7 @@ pub fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
 const ALL_SHADERS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0,
 );
+/// Where the older barriers have brought a resource.
 pub fn states(access: Access) -> D3D12_RESOURCE_STATES {
     let mut out = D3D12_RESOURCE_STATE_COMMON;
     let pixel = Access::SAMPLED_FRAGMENT | Access::STORAGE_FRAGMENT | Access::PIXEL_INPUT;

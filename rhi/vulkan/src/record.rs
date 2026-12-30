@@ -207,6 +207,9 @@ const FLAT: Part = Part {
 };
 
 impl<'r> Commands<'r> {
+    /// Calls of Vulkan between two passes. They leave the command buffer open and
+    /// outside of a render pass, and every resource in the access that the last
+    /// barrier gave it, see `layout`.
     pub fn native(
         &mut self,
         _: &str,
@@ -658,6 +661,9 @@ fn rect(r: Rect) -> vk::Rect2D {
 }
 
 impl Raster<'_> {
+    /// Draws of Vulkan inside of the pass, see `Vulkan::render_pass`. They leave
+    /// the pass open. Afterwards the next draw needs a pipeline, groups, data
+    /// and streams.
     pub fn native(&mut self, calls: impl FnOnce(&Vulkan, vk::CommandBuffer) -> Result<()>) {
         if !self.open || self.c.notes.fault.is_some() {
             return;

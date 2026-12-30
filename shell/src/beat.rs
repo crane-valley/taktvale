@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+/// Says when the next frame is due under a limit of frames in a second. Small
+/// delays do not add up, and after a long one the beat starts anew.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Beat {
     last: Option<Instant>,
@@ -10,6 +12,7 @@ fn interval(rate: u16) -> Duration {
 }
 
 impl Beat {
+    /// `None` means at once.
     pub fn due(&self, rate: Option<u16>) -> Option<Instant> {
         Some(self.last? + interval(rate?))
     }

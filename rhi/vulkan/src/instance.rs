@@ -79,8 +79,8 @@ pub struct Shared {
     _entry: ash::Entry,
 }
 
-// A process keeps one to its end: the NVIDIA driver 621.47 crashes now and then
-// when the last instance of a process goes and another one comes.
+/// A process keeps one to its end: the NVIDIA driver 621.47 crashes now and then
+/// when the last instance of a process goes and another one comes.
 #[derive(Clone)]
 pub struct Instance(pub(crate) Arc<Shared>);
 

@@ -1,3 +1,4 @@
+//! Opt-in desktop player services. Policy and input decoding also run in headless tests.
 #[cfg(windows)]
 mod native;
 pub mod pad;
@@ -6,6 +7,8 @@ pub use native::{Controllers, system_language};
 #[cfg(windows)]
 pub mod text;
 
+/// The stable IDs are language tags, never array offsets. Steam keys are
+/// supplied by the caller so that the player has no client or SDK dependency.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Language {
     #[default]
@@ -21,6 +24,8 @@ pub enum Language {
     Russian,
 }
 
+/// Cardinal categories for whole counts displayed without an exponent.
+/// Fractional quantities, ordinal numbers and ranges need separate rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cardinal {
     One,
@@ -52,6 +57,7 @@ impl Language {
     }
 }
 
+/// A complete translation row. Adding a language requires updating each row.
 pub struct Localized<T>(pub [T; Language::ALL.len()]);
 
 impl<T> Localized<T> {
@@ -109,6 +115,8 @@ impl Language {
             .find(|l| l.steam().eq_ignore_ascii_case(name))
     }
 
+    /// Use an exact match for persisted and storefront values. Desktop
+    /// preferences may carry a country or script, e.g. en-GB or zh-Hant-HK.
     pub fn preferred(saved: Option<Self>, steam: Option<&str>, desktop: &str) -> Self {
         saved
             .or_else(|| steam.and_then(Self::from_steam))
@@ -152,9 +160,13 @@ pub enum Inactive {
     Reduce,
 }
 
+/// A service can receive replies with no local time advancing. Presentation
+/// has a separate budget and is never required just to advance the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Activity {
     pub simulate: bool,
+    /// A visible window can paint an invalidated frame even when local
+    /// time is paused. Only schedule continuous draws while simulating.
     pub present: bool,
     pub fps: Option<u16>,
 }

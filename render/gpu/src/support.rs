@@ -6,6 +6,7 @@ pub struct Limits {
     pub texture_side: u32,
     pub texture_depth: u32,
     pub texture_layers: u32,
+    /// The sample counts that work, added up: 1 + 4 means 1 and 4.
     pub sample_counts: u32,
     pub groups: u32,
     pub constant_range: u32,
@@ -13,6 +14,8 @@ pub struct Limits {
     pub inline_bytes: u32,
     pub constant_align: u32,
     pub storage_align: u32,
+    /// Where an image inside a buffer starts and how its rows are spaced, for
+    /// `Copies::unpack_texture`.
     pub copy_offset_align: u32,
     pub copy_row_align: u32,
     pub stage_samplers: u32,
@@ -23,7 +26,10 @@ pub struct Limits {
     pub stage_pixel_inputs: u32,
     pub stage_resources: u32,
     pub color_attachments: u32,
+    /// Colour outputs and storage buffers together, in the fragment stage.
     pub fragment_outputs: u32,
+    /// Bytes per pixel of all colour attachments of a pass, which have to fit
+    /// into the tile memory of a tile GPU.
     pub color_bytes: u32,
     pub vertex_buffers: u32,
     pub vertex_attributes: u32,
@@ -35,6 +41,8 @@ pub struct Limits {
     pub upload_bytes: u64,
 }
 
+/// What a device may lack. A caller that uses one of these has a tested
+/// fallback for its absence.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Caps {
     pub anisotropy: u8,
@@ -43,6 +51,7 @@ pub struct Caps {
     pub sampled_depth_attachment: bool,
     pub indirect_first_instance: bool,
     pub shaders: ShaderFeatures,
+    /// The least and the most threads that run together.
     pub subgroup_size: [u32; 2],
 }
 
@@ -52,6 +61,7 @@ flags!(Beyond: u8 {
     RAY_PIPELINES = 1 << 2,
     SHADING_RATE_DRAW = 1 << 3,
     SHADING_RATE_IMAGE = 1 << 4,
+    /// Arrays of textures whose length no layout names.
     UNBOUNDED_TEXTURES = 1 << 5,
 });
 
@@ -59,6 +69,8 @@ flags!(Beyond: u8 {
 pub struct Support {
     pub limits: Limits,
     pub caps: Caps,
+    /// What the device could do for calls outside of the contract. It does not
+    /// say that a backend has switched it on.
     pub beyond: Beyond,
     pub formats: FormatTable,
 }
@@ -80,6 +92,7 @@ impl Support {
         }
         Ok(())
     }
+    /// What works on both, to run a large device like a small one.
     pub fn both(&self, other: &Self) -> Self {
         let (a, b) = (&self.limits, &other.limits);
         macro_rules! limits {
@@ -125,7 +138,8 @@ impl Support {
             formats: self.formats.both(&other.formats),
         }
     }
-    // `D16` is too coarse for a scene, and `check` makes sure that one of these two is there.
+    /// The depth format of a scene. `D16` is too coarse for one, and
+    /// `check` makes sure that one of these two is there.
     pub fn precise_depth(&self) -> Format {
         if self
             .formats
@@ -301,8 +315,8 @@ const fn portable(precise: Format) -> Support {
     }
 }
 
-// Two of them, because VP_ANDROID_vulkan_profile_2022 leaves open which of `D32`
-// and `D24` can be drawn into. MAPPING.md names every entry.
+/// Two of them, because VP_ANDROID_vulkan_profile_2022 leaves open which of `D32`
+/// and `D24` can be drawn into. MAPPING.md names every entry.
 pub const PORTABLE_D32: Support = portable(D32Float);
 pub const PORTABLE_D24: Support = portable(D24Unorm);
 

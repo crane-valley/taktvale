@@ -202,6 +202,9 @@ impl Compiler {
         Ok(Compiled { code, interface })
     }
 
+    /// Code for calls that one backend makes outside of the contract. `target`
+    /// is a profile of dxc such as `ms_6_5`, and `environment` what SPIR-V is
+    /// made for, such as `vulkan1.1`. Nothing compares it with the program.
     pub fn plain(
         &self,
         file: &Path,

@@ -20,11 +20,13 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Core {
     pub platform: Shared<Platform>,
     pub device: Shared<ID3D12Device>,
+    /// Only with enhanced barriers, which need textures that start in a layout.
     pub modern: Option<Shared<ID3D12Device10>>,
     pub support: Support,
     pub copies: Shared<ID3D12CommandQueue>,
     pub copied: Shared<ID3D12Fence>,
     pub last_copy: Mutex<u64>,
+    /// Batches that were dropped before their copies were done.
     pub dropped: Mutex<Vec<(u64, Vec<Shared<ID3D12Resource>>)>>,
     pub made: AtomicU64,
 }

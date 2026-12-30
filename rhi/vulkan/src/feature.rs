@@ -18,6 +18,8 @@ impl std::fmt::Debug for Feature {
 }
 
 impl Feature {
+    /// A bit of the structure that belongs to an extension. The structures of
+    /// whole versions of Vulkan repeat bits that the backend asks for itself.
     pub fn of<T>(name: &'static str, bit: fn(&mut T) -> &mut vk::Bool32) -> Self
     where
         T: vk::ExtendsPhysicalDeviceFeatures2 + vk::TaggedStructure + Default,

@@ -261,6 +261,9 @@ fn lend(d: &Direct3d12, slot: usize) -> Result<Lent<'_>> {
 }
 
 impl<'r> Commands<'r> {
+    /// Calls of Direct3D 12 between two passes. They leave the list open, outside
+    /// of a render pass and without a predicate, and every resource in the access
+    /// that the last barrier gave it, see `layout` and `states`.
     pub fn native(
         &mut self,
         _: &str,
@@ -879,6 +882,9 @@ fn ending(store: Store) -> D3D12_RENDER_PASS_ENDING_ACCESS {
 }
 
 impl Raster<'_> {
+    /// Draws of Direct3D 12 inside of the pass, with its attachments and what
+    /// else the calls bind. They leave the pass open and the attachments as they
+    /// are. Afterwards the next draw needs a pipeline, groups, data and streams.
     pub fn native(
         &mut self,
         calls: impl FnOnce(&Direct3d12, &ID3D12GraphicsCommandList4) -> Result<()>,

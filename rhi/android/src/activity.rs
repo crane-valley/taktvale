@@ -160,6 +160,10 @@ impl Finish {
     }
 }
 
+/// Runs the game on a thread of its own until it returns, then finishes the
+/// activity. It may be called again in the same process, also while the game of
+/// an older activity still runs.
+///
 /// # Safety
 /// Only `ANativeActivity_onCreate` may call it, once, with its activity.
 pub unsafe fn create(

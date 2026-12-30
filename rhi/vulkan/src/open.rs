@@ -23,6 +23,7 @@ pub enum Pick {
 pub struct Config {
     pub pick: Pick,
     pub within: Option<Support>,
+    /// For calls outside of the contract. A device without them does not fit.
     pub extensions: Vec<&'static CStr>,
     pub features: Vec<Feature>,
 }

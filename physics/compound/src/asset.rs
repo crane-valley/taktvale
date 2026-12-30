@@ -88,6 +88,7 @@ pub struct Damage {
 }
 
 impl Part {
+    /// Apply one admitted impact. Multiple colliders may identify the same part.
     pub fn damage(&self, remaining: Option<u32>, base: u32) -> Result<Damage> {
         match (remaining, self.break_hp) {
             (None, None) => {}
@@ -113,6 +114,7 @@ pub enum Geometry {
     Convex { points: Vec<Point> },
 }
 
+/// Quaternion components in XYZW order. Scale cancels in the rotation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Rotation(pub [i32; 4]);
 
@@ -188,6 +190,7 @@ pub struct Shape<I = String> {
 pub struct Mass {
     pub grams: u32,
     pub center: Point,
+    /// Diagonal in the bone's principal axes, in gram square centimetres.
     pub inertia_g_cm2: [u64; 3],
 }
 
@@ -375,6 +378,7 @@ fn slot<T>(table: &[T], name: impl Fn(&T) -> &str, key: String) -> Result<u8> {
         .map_err(|_| format!("unknown reference {key}"))
 }
 
+/// Only validated, canonical assets can be posed. Slots are local to one rig.
 #[derive(Debug)]
 pub struct Rig {
     pub(crate) data: Arc<Asset<u8>>,
@@ -384,6 +388,7 @@ pub struct Rig {
 }
 
 impl Rig {
+    /// Accept both editable JSON and a cooked rig in authoring tools.
     pub fn read(bytes: &[u8]) -> Result<Self> {
         if bytes.starts_with(crate::cook::MAGIC) {
             Self::from_cooked(bytes)
@@ -396,6 +401,7 @@ impl Rig {
         Self::compile(crate::decode(bytes)?)
     }
 
+    /// Reconstruct string links on demand for callers editing the authored representation.
     pub fn asset(&self) -> &Asset {
         self.named.get_or_init(|| {
             self.indexed()
@@ -409,6 +415,7 @@ impl Rig {
         })
     }
 
+    /// Canonical tables. Shape part/material and joint parent/child are zero-based indices.
     pub fn indexed(&self) -> &Asset<u8> {
         &self.data
     }

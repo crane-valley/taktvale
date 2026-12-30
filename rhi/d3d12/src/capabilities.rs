@@ -13,6 +13,8 @@ use windows::{
     core::HRESULT,
 };
 
+/// Snapshot node zero for the calling process without opening a second graphics
+/// device. A vendor/device pair alone can be ambiguous on a multi-GPU system.
 pub fn node_zero_memory(vendor: u32, device: u32, luid: Option<&str>) -> anyhow::Result<Value> {
     let mut match_info = None;
     // SAFETY: DXGI returns owned interfaces. Enumeration ends at NOT_FOUND.

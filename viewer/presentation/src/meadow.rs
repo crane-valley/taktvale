@@ -1,3 +1,4 @@
+//! Shared plant and stone geometry for the native outdoor stages.
 use crate::{
     math::{V, X, Y, Z},
     mesh::{GLOW, GOLD, Mesh, Noise, PLANT, STONE, WOOD},

@@ -8,6 +8,7 @@ use windows::Win32::Graphics::{
 #[derive(Clone, Copy)]
 pub struct NativeTexture<'a> {
     pub resource: &'a ID3D12Resource,
+    /// What the resource, a view that reads it and a view that writes it have.
     pub memory: DXGI_FORMAT,
     pub sampled: DXGI_FORMAT,
     pub target: DXGI_FORMAT,
@@ -47,6 +48,7 @@ impl Direct3d12 {
             size: b.size,
         })
     }
+    /// `None` for a surface without a window.
     pub fn swap_chain(&self, surface: Surface) -> Result<Option<&IDXGISwapChain3>> {
         Ok(self.screens.get(surface)?.raw())
     }

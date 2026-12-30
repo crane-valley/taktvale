@@ -4,6 +4,7 @@ use anyhow::{Result, ensure};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     pub translation: [f32; 3],
+    /// Unit quaternion in x, y, z, w order.
     pub rotation: [f32; 4],
     pub scale: [f32; 3],
 }
@@ -58,6 +59,7 @@ pub(super) fn unit(q: [f32; 4]) -> Result<[f32; 4]> {
     Ok(q.map(|v| v / len))
 }
 
+/// A placed frame with three basis vectors and an origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine(pub(super) [V; 4]);
 

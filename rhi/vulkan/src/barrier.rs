@@ -70,8 +70,9 @@ pub fn scope(access: Access, depth: bool) -> (S, A) {
     out
 }
 
-// Every read of a depth texture has the same layout, so that a pass can test against it, sample
-// it and read it as an input at once.
+/// Where barriers have brought an image. Every read of a depth texture has the
+/// same layout, so that a pass can test against it, sample it and read it as an
+/// input at once.
 pub fn layout(access: Access, depth: bool) -> vk::ImageLayout {
     use vk::ImageLayout as L;
     match access {

@@ -1,4 +1,4 @@
-Use English for the repository and pull requests. Comment only [unusual code whose reason it cannot show](docs/development.md#source-comments).
+Use English for the repository and pull requests. Comment only [the engine's public API and unusual code whose reason it cannot show](docs/development.md#source-comments).
 
 To edit a sample outside the checkout, start with [Edit a game on Windows](docs/game-editing.md). Run `taktvale --help` for game names, editable inputs and a read-only example. Work on a copy and check the first replay difference before packaging. To [verify your own changes](docs/project-workflow.md#verify-your-own-edits), pass `--edits FILE` to `workflow portable` or `workflow kits`. Inspect `summary` in the resulting report.
 

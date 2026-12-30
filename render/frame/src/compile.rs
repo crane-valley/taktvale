@@ -717,6 +717,8 @@ impl Plan {
         Ok(())
     }
 
+    /// For a surface whose images are new and as large as before. Everything
+    /// else stays, history too.
     pub fn renew_surface<D: Device>(&mut self, device: &mut D) -> Result<()> {
         let surface = |c: &ColorView| matches!(c, ColorView::Surface(_));
         for made in &mut self.owned_targets {
@@ -742,6 +744,8 @@ impl Plan {
         Ok(())
     }
 
+    /// The texture behind an image. History pairs swap with every submitted
+    /// frame, so a group that names one is made for each `side`.
     pub fn texture(&self, image: Image, side: usize) -> Result<Texture> {
         let both = self
             .textures

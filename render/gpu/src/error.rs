@@ -4,8 +4,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Error {
+    /// The device is gone. Every object made from it is gone with it.
     Lost(String),
     OutOfMemory(String),
+    /// The handle names an object that was destroyed or belongs to another
+    /// device.
     Stale(String),
     Invalid(String),
     Unsupported(String),

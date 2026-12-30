@@ -8,6 +8,8 @@ use std::{
     ops::RangeInclusive,
 };
 
+/// Project-owned, nonzero IDs. Keep the namespace separate from base groups
+/// and other add-ons, even if they use the same local product numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddonId {
     Expansion(NonZeroU32),
@@ -58,6 +60,9 @@ fn header(
     Ok(bytes)
 }
 
+/// Verify the base catalog first. Supply the independently trusted add-on ID,
+/// exact add-on revision and publisher. Verify notices before activation.
+/// Deciding whether the player owns this content belongs to the game.
 pub struct AddonCatalog {
     policy: Policy,
     id: AddonId,
@@ -104,6 +109,7 @@ impl AddonCatalog {
         select(&self.groups, id)
     }
 
+    /// Open just the selected group with the add-on's own content key.
     pub fn open_group<R: Read + Seek>(
         &self,
         id: u32,
@@ -116,6 +122,8 @@ impl AddonCatalog {
 
 #[cfg(feature = "build")]
 impl crate::release::publish::Publisher<'_> {
+    /// Sign a data-only release under the add-on policy. The base publisher
+    /// and allowed base revisions are part of the signed commitment.
     pub fn sign_addon(
         &self,
         base: &Catalog,

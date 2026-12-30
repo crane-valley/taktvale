@@ -25,6 +25,11 @@ impl Rect {
     }
 }
 
+/// `before` is what the last barrier said, or `NONE` for a part that nothing
+/// ever used. To throw away the content of one that was used, say its last
+/// access here and `Load::Undefined` in the pass, or `Begin` for a transient.
+/// Every use after a pass that wrote needs one, even with the same access. From
+/// a read to the same read, or for a surface, one is a mistake.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Barrier {
     Buffer {
@@ -39,6 +44,8 @@ pub enum Barrier {
         before: Access,
         after: Access,
     },
+    /// Starts the life of a transient. Its content is undefined afterwards.
+    /// `others` is the last use of everything that shares its memory.
     Begin {
         texture: Texture,
         before: Access,
@@ -51,6 +58,7 @@ pub enum Barrier {
 pub enum Load<C> {
     Keep,
     Clear(C),
+    /// The pass writes every pixel it is later read at.
     Undefined,
 }
 
@@ -79,6 +87,8 @@ pub struct PassDesc<'a> {
     pub target: Target,
     pub colors: &'a [ColorOps],
     pub depth: Option<DepthOps>,
+    /// The part of the target that the pass touches. Needs `Load::Keep` on
+    /// every attachment. The default is the whole target.
     pub area: Option<Rect>,
     pub timer: Option<u16>,
 }
@@ -103,7 +113,9 @@ impl IndexFormat {
 pub struct DrawArgs {
     pub vertices: u32,
     pub instances: u32,
+    /// 0 for a pipeline without a vertex stream.
     pub first_vertex: u32,
+    /// 0 unless the device has `Caps::indirect_first_instance`.
     pub first_instance: u32,
 }
 
@@ -114,6 +126,7 @@ pub struct DrawIndexedArgs {
     pub instances: u32,
     pub first_index: u32,
     pub base_vertex: i32,
+    /// 0 unless the device has `Caps::indirect_first_instance`.
     pub first_instance: u32,
 }
 
@@ -149,6 +162,7 @@ pub struct TexturePart {
     pub origin: [u32; 2],
 }
 
+/// Rows of blocks inside a buffer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BufferImage {
     pub buffer: Buffer,
@@ -170,16 +184,23 @@ impl TexturePart {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct Submission(pub u64);
 
+/// Whether there is an image to draw into. Record the rest of the frame either
+/// way. After anything but `Ready` nothing was acquired.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Acquired {
     Ready,
+    /// Nothing can be shown now: no window, a hidden one, or no image became
+    /// free within a bounded time. Wait a little before the next frame.
     Skip,
+    /// The images do not fit the window any more. Call `resize_surface`. Not
+    /// every driver tells, so hand on each new size of the window as well.
     Resize,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Timings {
     pub submission: Submission,
+    /// Milliseconds from the first command of the submission to its last.
     pub total: f32,
     pub spans: Vec<(u16, f32)>,
 }

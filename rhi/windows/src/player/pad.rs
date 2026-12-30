@@ -1,12 +1,17 @@
-// A translated pad and its physical HID reports must never contribute to the same frame.
+//! One controller per local seat. A translated pad and its physical HID
+//! reports must never contribute to the same frame.
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Input {
+    /// Accept both. XInput stands for a controller that both show.
     #[default]
     Auto,
+    /// Only accept an XInput provider.
     XInput,
+    /// Only accept native reports.
     DualSense,
+    /// Accept both. Native reports stand for a controller that both show.
     PreferDualSense,
 }
 
@@ -70,7 +75,7 @@ impl Button {
         Self::RightTrigger,
     ];
 
-    // Stays the same between versions, so a settings file can hold it.
+    /// Stays the same between versions, so a settings file can hold it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Up => "Up",
@@ -95,6 +100,8 @@ impl Button {
         Self::ALL.into_iter().find(|b| b.name() == name)
     }
 
+    /// Compact prompt for a Unicode-capable surface. Keep `label` for
+    /// stroke fonts and for systems that lack the symbol.
     pub fn symbol(self, family: Family) -> &'static str {
         match (self, family) {
             (Self::Up, _) => "↑",
@@ -132,6 +139,7 @@ impl Button {
     }
 }
 
+/// Both sticks use right/up positive axes after a circular dead zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct State {
     held: u16,
@@ -184,6 +192,8 @@ impl State {
         }
     }
 
+    /// Accept the USB state, Bluetooth basic (including Windows padding)
+    /// and Bluetooth extended input reports. Never switch device modes.
     pub fn dualsense(bytes: &[u8]) -> Option<Self> {
         let (axes, trigger, buttons) = match (bytes.first()?, bytes.len()) {
             (1, 10 | 78) => (&bytes[1..5], &bytes[8..10], &bytes[5..8]),
@@ -238,6 +248,8 @@ fn crc(data: &[u8]) -> u32 {
     !sum
 }
 
+/// What one provider reports for one device. A translator can show the same
+/// controller a second time under another family.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Source {
     pub family: Family,
@@ -295,6 +307,9 @@ impl Track {
     }
 }
 
+/// The controller used last holds the seat, so another one can stay connected.
+/// A source counts only after it was at rest once. A disconnect emits a release
+/// even if another device is already reporting a press.
 #[derive(Default)]
 pub struct Seat {
     tracks: Vec<Track>,
@@ -303,6 +318,8 @@ pub struct Seat {
 }
 
 impl Seat {
+    /// Require every source to rest again, for example after a focus loss,
+    /// but remember which one was used last.
     pub fn reset(&mut self) {
         self.tracks.clear();
     }

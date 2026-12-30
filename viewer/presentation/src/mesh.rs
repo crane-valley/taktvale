@@ -34,6 +34,7 @@ pub struct Puff {
     pub phase: f32,
 }
 
+/// Submit the entire translucent layer back-to-front, including overlapping emitters.
 pub fn billboards(puffs: &mut [Puff], lens: Lens) -> Vec<u8> {
     let depth = |p: &Puff| lens.forward.dot(p.center - lens.eye);
     puffs.sort_by(|a, b| depth(b).total_cmp(&depth(a)));

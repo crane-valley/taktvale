@@ -1,3 +1,12 @@
+//! Append pixel-space triangles for the native stage's `Frame::overlay`.
+//!
+//! The origin is the top left, x grows right and y grows down. Supply linear
+//! RGB and straight opacity in 0..=1. Draw order is append order. Clear and
+//! reuse the buffer between frames. Errors leave the existing bytes intact.
+//! Rectangles require positive dimensions. A mask can be empty, but each run
+//! must have positive width. Triangles and quads may have zero area.
+//! The stage checks the combined upload budget including actors and particles.
+
 use crate::math::V;
 use anyhow::{Result, ensure};
 
@@ -51,6 +60,7 @@ fn append<const N: usize>(
     Ok(())
 }
 
+/// Append one triangle with opacity per corner.
 pub fn triangle(
     out: &mut Vec<u8>,
     points: [[f32; 2]; 3],
@@ -63,11 +73,13 @@ pub fn triangle(
 
 const QUAD: &[usize] = &[0, 1, 2, 0, 2, 3];
 
+/// Append a convex quad in perimeter order. The diagonal joins corners 0 and 2.
 pub fn quad(out: &mut Vec<u8>, points: [[f32; 2]; 4], colour: V, opacity: [f32; 4]) -> Result<()> {
     validate(out, colour, &opacity)?;
     append(out, points, colour, opacity, QUAD)
 }
 
+/// Append an axis-aligned rectangle given `[left, top, width, height]` in pixels.
 pub fn rect(out: &mut Vec<u8>, bounds: [f32; 4], colour: V, opacity: f32) -> Result<()> {
     validate(out, colour, &[opacity])?;
     append_rect(out, bounds, colour, opacity)
@@ -87,6 +99,9 @@ fn append_rect(out: &mut Vec<u8>, [x, y, w, h]: [f32; 4], colour: V, opacity: f3
     )
 }
 
+/// Place horizontal (x, y, width, coverage) runs at a top-left origin.
+/// One mask pixel spans `scale` output pixels on each axis. Coverage is in
+/// 0..=1. For a Windows text label, pass `label.spans()` without cloning it.
 pub fn mask(
     out: &mut Vec<u8>,
     [left, top]: [f32; 2],

@@ -1,3 +1,5 @@
+//! A bounded bank for short, immutable 48 kHz mono effects.
+//! All engine and voice calls stay on one COM worker.
 use std::{
     sync::{
         Arc,
@@ -186,6 +188,7 @@ fn serve(rx: Receiver<Clip>, progress: &Progress) -> Result<()> {
     result
 }
 
+/// The player may discard a cosmetic sound when the queue or the mixer is full.
 pub struct Output {
     tx: Option<SyncSender<Clip>>,
     worker: Option<JoinHandle<()>>,
@@ -209,10 +212,13 @@ impl Output {
         })
     }
 
+    /// A completed open distinguishes a device loss from a failed retry.
     pub fn opened(&self) -> bool {
         self.progress.opened.load(Ordering::Acquire)
     }
 
+    /// Buffers accepted by XAudio2 since this output opened. This excludes
+    /// dropped requests and makes no claim about audible playback.
     pub fn submitted(&self) -> u64 {
         self.progress.submitted.load(Ordering::Relaxed)
     }
@@ -221,6 +227,7 @@ impl Output {
         self.worker.as_ref().is_some_and(JoinHandle::is_finished)
     }
 
+    /// False means the device worker is unavailable. Drop bursts without blocking.
     pub fn play(&self, samples: &'static [i16], level: u8) -> bool {
         if !(1..=48_000).contains(&samples.len()) || !(1..=100).contains(&level) {
             return false;

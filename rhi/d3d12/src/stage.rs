@@ -1,3 +1,11 @@
+//! Native stage for a resident world, moving actors and a pixel-space overlay.
+//! Triangle lists use 10 little-endian floats per vertex. Ordinary geometry has
+//! position, normal, RGB and material (opacity for overlays). [Textured]
+//! draws use the last four floats for UV and two zeros.
+//!
+//! Before building on Windows x64, set `TAKTVALE_DXC` to the absolute path
+//! to the x64 Windows SDK `dxc.exe`. The default hardware adapter does not
+//! fall back to software. Select [crate::Adapter::Warp] for software rendering.
 use crate::{
     IN_FLIGHT, Options, Presentation,
     objects::{self, Heap, Texture},
@@ -43,6 +51,8 @@ include!(concat!(env!("OUT_DIR"), "/stage_dxil.rs"));
 const PHOTO: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 const STRIDE: u32 = 40;
 
+/// Projection rows map local positions into D3D clip space. The orthographic
+/// shadow projection omits its constant w row. Colours are linear RGB.
 #[derive(Clone, Copy, Debug)]
 pub struct Lighting {
     pub clip: [[f32; 4]; 4],
@@ -139,9 +149,14 @@ impl Lighting {
 pub struct Frame<'a> {
     pub light: Lighting,
     pub actors: &'a [u8],
+    /// Pixel-space triangles with linear RGB and straight opacity.
+    /// Build them with `taktvale_view::overlay` or supply the vertex bytes directly.
     pub overlay: &'a [u8],
 }
 
+/// Optional world-space particles are sampled after opaque geometry and before the HUD.
+/// Supply back-to-front triangles on a painted stage. Each 40-byte vertex stores
+/// position, signed quad coordinates and noise phase, linear RGB and opacity.
 #[derive(Clone, Copy, Default)]
 pub struct Layers<'a> {
     pub pose: Pose<'a>,
@@ -162,7 +177,9 @@ pub enum Shading {
     #[default]
     Linear,
     Painted,
+    /// A resident landscape with replaceable buildings and a follow camera.
     Settlement,
+    /// Integer metre offsets for the district's repeating surface textures.
     Valley {
         origin_m: [i32; 2],
     },
@@ -192,21 +209,28 @@ impl From<Sampling> for Settings {
     }
 }
 
+/// Material tags that the caller can rule out for the entire stage, including
+/// replacement meshes, actors and rig parts. Use `All` for open-ended content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Materials {
     #[default]
     All,
+    /// The background clear is visible wherever geometry ends. No sky triangle (20).
     NoSky,
+    /// No meadow (40) or flowing trail water (41). Ordinary water (2) is available.
     NoTrail,
 }
 
 pub struct World<'a> {
     pub vertices: &'a [u8],
     pub shadow: u32,
+    /// Cube face width for the local light. Zero omits the map and its pipeline.
     pub lamp_shadow: u32,
     pub background: [f32; 3],
 }
 
+/// Nanoseconds between GPU timestamps. These exclude vertex uploads, readback
+/// and presentation. A displayed frame retires asynchronously on slot reuse.
 #[derive(Clone, Copy, Debug)]
 pub struct Timings {
     pub submission: u64,
@@ -378,6 +402,8 @@ struct Resources<'window> {
     usable: bool,
 }
 
+/// Wall times for the first direct queue. The owner waits for a worker or
+/// spends the whole call on its own thread.
 #[derive(Debug)]
 pub struct QueueTiming {
     pub worker: bool,
@@ -447,6 +473,8 @@ impl Opened {
     }
 }
 
+/// One speculative hardware open with validation off. Dropping the ticket
+/// joins it. The worker never creates a queue or a window.
 pub struct DeviceStart(crate::startup::Worker<Opened>);
 
 fn queue_worker(budget: usize) -> bool {
@@ -463,6 +491,7 @@ impl DeviceStart {
             .map(Self)
     }
 
+    /// Finish before creating the window. Propagate failure without restarting selection.
     pub fn finish(self) -> Result<DeviceRequest> {
         let wait = Instant::now();
         let opened = self.0.join()?;
@@ -475,6 +504,7 @@ enum Source {
     Ready(Opened, Duration),
 }
 
+/// Consume a completed device once or open it during stage construction.
 pub struct DeviceRequest {
     source: Source,
     pipeline_cache: bool,
@@ -494,12 +524,18 @@ impl DeviceRequest {
         }
     }
 
+    /// Skip reads and writes of the application pipeline library for this stage.
+    /// Use [Self::window] or [Self::offscreen] to open the stage.
+    /// For startup timings, see [ScopedStage::prepare_with_device] and
+    /// [ScopedStage::prepare_with_materials].
+    /// Other stages, driver caches and the process environment are unaffected.
     #[must_use]
     pub fn without_pipeline_cache(mut self) -> Self {
         self.pipeline_cache = false;
         self
     }
 
+    /// Open a window stage with this request, including any prepared device.
     pub fn window<'window>(
         self,
         window: impl HasWindowHandle + 'window,
@@ -518,6 +554,7 @@ impl DeviceRequest {
         .0)
     }
 
+    /// Open an offscreen stage with this request.
     pub fn offscreen(
         self,
         size: [u32; 2],
@@ -527,6 +564,8 @@ impl DeviceRequest {
         Ok(Stage::prepare_with_device(None, size, scene, self, settings.into(), true)?.0)
     }
 
+    /// Start creating the direct queue only after the caller has accepted the
+    /// scene. Keep DXGI, fence events and command recording on the owner.
     pub fn start_window_queue(&mut self) {
         if let Source::Ready(opened, _) = &mut self.source
             && opened.direct.is_none()
@@ -549,6 +588,12 @@ impl DeviceRequest {
         })
     }
 
+    /// Hold one device across independent offscreen jobs. Each stage still
+    /// selects its adapter. D3D12 can return the live singleton for the same
+    /// adapter without retaining any stage, queue or scene between jobs.
+    /// The hold creates no pipelines and does not pass its cache preference
+    /// to other requests. Call [Self::without_pipeline_cache] on each
+    /// stage request to skip its pipeline library.
     pub fn with_captures<T>(self, capture: impl FnOnce(DeviceCalls) -> Result<T>) -> Result<T> {
         let (held, _, _) = self.open()?;
         let result = capture(held.calls)?;
@@ -557,6 +602,7 @@ impl DeviceRequest {
     }
 }
 
+/// CPU wall times. An early platform open can begin before stage construction.
 pub struct Preparation {
     pub early_device: bool,
     pub platform_started: Instant,
@@ -564,17 +610,32 @@ pub struct Preparation {
     pub platform: Duration,
     pub calls: DeviceCalls,
     pub pipelines: Duration,
+    /// Main scene graphics PSO construction alone, on either thread.
     pub scene_pipeline: Duration,
+    /// From pipeline setup start to the caller's resource preparation.
+    /// Includes the scene PSO when using the serial path.
     pub pipeline_owner: Duration,
     pub pipeline_threads: usize,
     pub direct_queue: QueueTiming,
+    /// Whether a scoped worker wrote the initial landscape upload.
     pub landscape_worker: bool,
+    /// Owner join for a worker, or all pipeline work on the serial path.
     pub pipeline_wait: Duration,
+    /// Caller-side queue wait, setup, output, targets and initial mesh recording.
     pub resources: Duration,
 }
 
+/// A stage backed by an owned window or an offscreen target.
 pub type Stage = ScopedStage<'static>;
 
+/// A stage whose use is bounded by the window owner's lifetime.
+/// Normal teardown releases the swap chain before the stored handle. Call
+/// `finish` and drop the stage inside the shell callback. Leaking a stage
+/// (including a reference cycle) leaks native resources and does not extend
+/// a borrowed window's lifetime. A failed GPU drain can also retain resources.
+///
+/// A borrowed stage can be returned with the lifetime of the window.
+///
 /// ```
 /// use taktvale_d3d12::{Options, stage::{HasWindowHandle, ScopedStage, Stage, World}};
 ///
@@ -582,6 +643,8 @@ pub type Stage = ScopedStage<'static>;
 ///     Stage::window(window, [640, 360], world, Options::default())
 /// }
 /// ```
+///
+/// It cannot escape as an owned stage.
 ///
 /// ```compile_fail
 /// use taktvale_d3d12::{Options, stage::{HasWindowHandle, ScopedStage, Stage, World}};
@@ -593,6 +656,8 @@ pub type Stage = ScopedStage<'static>;
 pub struct ScopedStage<'window>(Lifetime<Resources<'window>>);
 
 impl Stage {
+    /// Accepts an owned window, a reference or a Taktvale shell window.
+    /// Drop a borrowed stage before returning the window to the host.
     pub fn window<'window>(
         window: impl HasWindowHandle + 'window,
         size: [u32; 2],
@@ -627,6 +692,8 @@ impl Stage {
 }
 
 impl<'window> ScopedStage<'window> {
+    /// Open the same stage with an optional display and return startup counters.
+    /// Hardware with validation off may prepare pipelines and a large landscape on workers.
     pub fn prepare(
         window: Option<Box<dyn HasWindowHandle + 'window>>,
         size: [u32; 2],
@@ -638,6 +705,8 @@ impl<'window> ScopedStage<'window> {
         Self::prepare_with_device(window, size, scene, options.into(), settings, allow_worker)
     }
 
+    /// Consume a one-shot request, including any pending queue for the first window.
+    /// `allow_worker` controls additional workers started within this call.
     pub fn prepare_with_device(
         window: Option<Box<dyn HasWindowHandle + 'window>>,
         size: [u32; 2],
@@ -657,6 +726,8 @@ impl<'window> ScopedStage<'window> {
         )
     }
 
+    /// Select a smaller scene shader when the declared material set allows it.
+    /// Keep the same declaration when replacing terrain or attaching a rig.
     pub fn prepare_with_materials(
         window: Option<Box<dyn HasWindowHandle + 'window>>,
         size: [u32; 2],
@@ -820,6 +891,8 @@ impl<'window> ScopedStage<'window> {
         Ok((stage, preparation))
     }
 
+    /// Stream a new valley district on the direct queue. Discard contact
+    /// positions with the old origin. Lamp shadow caches need a fixed world.
     pub fn replace_valley(&mut self, vertices: &[u8], origin_m: [i32; 2]) -> Result<()> {
         let r = &self.0.resources;
         ensure!(
@@ -833,6 +906,8 @@ impl<'window> ScopedStage<'window> {
         Ok(())
     }
 
+    /// Replace an expedition landscape without changing the camera targets,
+    /// static rig or surface. A cached lamp requires rebuilding the stage.
     pub fn replace_painted(&mut self, vertices: &[u8]) -> Result<()> {
         let r = &self.0.resources;
         ensure!(
@@ -846,6 +921,8 @@ impl<'window> ScopedStage<'window> {
         self.upload_resident(world, Layer::Landscape)
     }
 
+    /// Replace only the trees, buildings and resources that change between orders.
+    /// An empty slice removes this layer. The immutable landscape stays resident.
     pub fn replace_scenery(&mut self, vertices: &[u8]) -> Result<()> {
         ensure!(
             self.0.resources.shading == Shading::Settlement,
@@ -893,6 +970,8 @@ impl<'window> ScopedStage<'window> {
         Ok(())
     }
 
+    /// Attach immutable packed parts once. Each span gives the first index
+    /// in words and the triangle-list index count after that part's points.
     pub fn with_rig(mut self, book: &[u8], spans: &[(u32, u32)]) -> Result<Self> {
         let inner = &mut self.0;
         ensure!(
@@ -919,6 +998,7 @@ impl<'window> ScopedStage<'window> {
         Ok(self)
     }
 
+    /// Snapshot of graphics PSO reuse and any outstanding device-local write.
     pub fn pipeline_cache(&self) -> Value {
         let pipeline = &self.0.resources.pipeline;
         let mut info = pipeline.report.info();
@@ -945,6 +1025,9 @@ impl<'window> ScopedStage<'window> {
         }
         Ok(info)
     }
+    /// Replace up to sixteen local (x, y, z, radius) ground occluders in metres.
+    /// Each valley frame copies this list into its own upload slot. An empty
+    /// list clears the effect. Failed edits leave the previous list intact.
     pub fn set_ground_contacts(&mut self, points: &[[f32; 4]]) -> Result<()> {
         ensure!(
             matches!(self.0.resources.shading, Shading::Valley { .. }),
@@ -1029,6 +1112,7 @@ impl<'window> ScopedStage<'window> {
         self.render(frame, layers.into(), false, None, &[])
     }
 
+    /// Render a synchronous offscreen sample without copying colour back to the CPU.
     pub fn measure(&mut self, frame: &Frame<'_>) -> Result<Timings> {
         self.measure_posed(frame, Pose::default())
     }
@@ -1046,6 +1130,7 @@ impl<'window> ScopedStage<'window> {
         self.timings().context("Missing stage sample timings")
     }
 
+    /// Returns tightly packed RGBA8 sRGB pixels in top-to-bottom order.
     pub fn capture(&mut self, frame: &Frame<'_>) -> Result<Vec<u8>> {
         self.capture_posed(frame, Pose::default())
     }

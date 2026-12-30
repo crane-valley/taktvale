@@ -213,6 +213,8 @@ impl Direct3d12 {
         })
     }
 
+    /// The window has to live until the surface is destroyed. It holds one
+    /// surface at a time.
     pub fn create_surface(
         &mut self,
         window: &impl HasWindowHandle,
@@ -308,6 +310,8 @@ impl Direct3d12 {
         idle
     }
 
+    /// Signalled when the display takes one more frame. Wait for it once after
+    /// every frame that was shown, before the input of the next one is read.
     pub fn frame_ready(&self, surface: Surface) -> Result<OwnedHandle> {
         let chain = self.screens.get(surface)?.chain.as_ref();
         let chain = chain.ok_or_else(|| Error::invalid("an offscreen surface has no pace"))?;

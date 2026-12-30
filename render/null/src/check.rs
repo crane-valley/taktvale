@@ -22,12 +22,15 @@ pub struct Pass {
     pub draws: u32,
     pub instances: u64,
     pub elements: u64,
+    /// Attachment bytes a tile GPU moves in and out of its tile memory.
     pub loaded: u64,
     pub stored: u64,
     pub uploaded: u64,
+    /// Only with `Config::keep_bytes`.
     pub sent: Vec<Sent>,
 }
 
+/// `into` is empty for per-draw data.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Sent {
     pub into: String,

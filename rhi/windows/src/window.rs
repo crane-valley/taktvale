@@ -69,10 +69,15 @@ pub struct Window<'w> {
     _run: PhantomData<&'w ()>,
 }
 impl Window<'_> {
+    /// Covers the monitor without a frame, or goes back to the size and place
+    /// from before. The new size comes as an event.
     pub fn set_full(&self, full: bool) {
         // SAFETY: Only posts a message with plain values.
         let _ = unsafe { PostMessageW(hwnd(self.handle), FULL, WPARAM(full.into()), LPARAM(0)) };
     }
+    /// What the player's keyboard layout has on this place, in upper case: `A`
+    /// for `Key::Q` on AZERTY. Letters stay Latin on a layout such as Russian.
+    /// `None` without a visible character and on the numeric keypad.
     pub fn printed(&self, key: Key) -> Option<char> {
         let code = u32::from(key::code(key)?);
         let extended = if code > 0xff { 0xe000 } else { 0 };

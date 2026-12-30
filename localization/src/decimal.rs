@@ -1,3 +1,4 @@
+/// A signed quantity in ordinary notation. Trailing zeros are significant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Decimal {
     negative: bool,
@@ -7,6 +8,7 @@ pub struct Decimal {
 }
 
 impl Decimal {
+    /// Convert fixed-point units without floating-point rounding.
     pub const fn from_scaled(units: i64, places: u8) -> Option<Self> {
         if places > 18 {
             return None;
@@ -34,6 +36,7 @@ impl Decimal {
         }
     }
 
+    /// Append ordinary digits with the same separator as a message's # marker.
     pub fn write_to(self, out: &mut String, tag: &str) {
         use std::fmt::Write;
         if self.negative {
@@ -53,6 +56,7 @@ impl Decimal {
     }
 }
 
+/// Decimal point for a catalog tag. Unknown tags use the English fallback.
 pub fn decimal_separator(tag: &str) -> char {
     if ["de", "fr", "es-ES", "pt-BR", "ru"]
         .iter()

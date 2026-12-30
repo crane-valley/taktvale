@@ -11,6 +11,7 @@ use taktvale_gpu::*;
 pub struct Config {
     pub support: Support,
     pub in_flight: u64,
+    /// Keeps what is written into resources and per-draw data in `Pass::sent`.
     pub keep_bytes: bool,
 }
 

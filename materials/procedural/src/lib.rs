@@ -1,3 +1,9 @@
+//! Deterministic, tileable material generation for offline cooks.
+//!
+//! A recipe combines signed layers over a base surface. Coordinates are
+//! top down. Normals point along positive Y towards the previous row.
+//! See the crate example for a minimal, renderer-independent cook.
+//!
 //! ```
 //! use taktvale_procedural::{Layer, Pattern, Recipe};
 //! let fields = [Layer { pattern: Pattern::Noise, cells: 8,
@@ -11,26 +17,35 @@
 mod field;
 mod presets;
 
-// Increment when the same input can produce different texels.
+/// Increment when the same input can produce different texels.
 pub const REVISION: u32 = 1;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Pattern {
+    /// Smooth, interpolated lattice values.
     Noise,
+    /// Rounded grains with randomized radii, raised above a zero background.
     Grains,
+    /// Long, split ridges running along the tile's vertical axis.
     Bark,
+    /// Jittered mineral plates with recessed joints.
     Rock,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Layer {
     pub pattern: Pattern,
+    /// Cells across the tile, from 1 to half the size. Bark elongates
+    /// its vertical features by using fewer rows.
     pub cells: u16,
+    /// Signed change in height, palette position and perceptual roughness at full strength.
+    /// Grains range from 0 to 1. All other patterns range from -1 to 1.
     pub relief: i16,
     pub tint: i16,
     pub roughness: i16,
 }
 
+/// All colours are sRGB bytes. Linear data channels use the full byte range.
 #[derive(Clone, Copy, Debug)]
 pub struct Recipe<'a> {
     pub seed: u32,
@@ -38,14 +53,18 @@ pub struct Recipe<'a> {
     pub light: [u8; 3],
     pub height: u8,
     pub roughness: u8,
+    /// Vertical extent of the full height range in thousandths of the tile width.
     pub relief_scale: u8,
+    /// One to sixteen layers. Order assigns independent seed streams.
     pub layers: &'a [Layer],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Texel {
     pub albedo: [u8; 3],
+    /// Tangent-space +Y normal encoded as unsigned RGB.
     pub normal: [u8; 3],
+    /// Local cavity approximation, not baked scene visibility.
     pub occlusion: u8,
     pub roughness: u8,
     pub height: u8,
@@ -70,6 +89,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Recipe<'_> {
+    /// Cook one square tile in row-major order. Invalid budgets fail before allocation.
     pub fn cook(&self, size: usize) -> Result<Vec<Texel>, Error> {
         if !(4..=4096).contains(&size) || !size.is_power_of_two() {
             return Err(Error::Size);

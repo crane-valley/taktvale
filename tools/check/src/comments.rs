@@ -1,9 +1,22 @@
 use anyhow::{Result, ensure};
-use std::{fs, path::Path};
+use std::{ffi::OsStr, fs, path::Path};
 
 const BLOCK: usize = 3;
 const FILE: usize = 60;
 const TREE: usize = 350;
+const ENGINE: [&str; 11] = [
+    "action/replay/src",
+    "formats",
+    "host",
+    "localization/src",
+    "materials",
+    "physics",
+    "render",
+    "rhi",
+    "shell/src",
+    "tools/shaders/src",
+    "viewer/presentation/src",
+];
 
 struct Line<'a> {
     number: usize,
@@ -103,7 +116,66 @@ fn read_by_tools(block: &[Line<'_>]) -> bool {
     }) && !fenced
 }
 
-fn check(source: &str) -> (usize, Vec<String>) {
+fn engine(path: &Path) -> bool {
+    ENGINE.iter().any(|dir| path.starts_with(dir)) && path.iter().any(|part| part == "src")
+}
+
+fn exported(path: &Path) -> bool {
+    let (Some(name), Some(dir)) = (path.file_stem().and_then(OsStr::to_str), path.parent()) else {
+        return false;
+    };
+    let module = format!("pub mod {name};");
+    name == "lib"
+        || [dir.with_extension("rs"), dir.join("lib.rs")]
+            .iter()
+            .any(|parent| {
+                fs::read_to_string(parent)
+                    .is_ok_and(|source| source.lines().any(|line| line.trim() == module))
+            })
+}
+
+fn public(lines: &[&str]) -> impl Fn(usize) -> bool {
+    let depth = |line: &str| line.len() - line.trim_start().len();
+    move |mut at| {
+        while let Some(line) = lines.get(at).filter(|l| l.trim_start().starts_with("#[")) {
+            if line.trim() == "#[macro_export]" {
+                return true;
+            }
+            if !line.ends_with(']') {
+                let rest = lines[at + 1..].iter();
+                at += 1 + rest.take_while(|l| depth(l) > depth(line)).count();
+            }
+            at += 1;
+        }
+        let Some(item) = lines.get(at) else {
+            return false;
+        };
+        let (mut edge, mut open) = (depth(item), item.trim_start().starts_with("pub "));
+        for line in lines[..at].iter().rev() {
+            let text = line.trim_start();
+            let opens = text.starts_with(char::is_alphabetic) && !text.starts_with("where");
+            if depth(line) >= edge || !opens {
+                continue;
+            }
+            edge = depth(line);
+            if ["pub enum ", "pub trait ", "pub unsafe trait ", "flags!("]
+                .iter()
+                .any(|start| text.starts_with(start))
+            {
+                open = true;
+            } else if !text.starts_with(char::is_uppercase)
+                && !(open && (text.starts_with("pub ") || text.starts_with("impl")))
+            {
+                return false;
+            }
+        }
+        open
+    }
+}
+
+fn check(source: &str, api: Option<bool>) -> (usize, Vec<String>) {
+    let rows: Vec<_> = source.lines().collect();
+    let public = public(&rows);
     let lines = comments(source);
     let blocks = lines.chunk_by(|a, b| {
         a.own && b.own && a.number + 1 == b.number && marker(a.text) == marker(b.text)
@@ -119,8 +191,10 @@ fn check(source: &str) -> (usize, Vec<String>) {
                     problems.push(format!("{number}: a comment has at most {BLOCK} lines"));
                 }
             }
+            "//!" if api == Some(true) => {}
+            "///" if api.is_some() && public(number + block.len() - 1) => {}
             _ if !read_by_tools(block) => problems.push(format!(
-                "{number}: a doc comment holds only `# Safety` or a doctest"
+                "{number}: a doc comment describes the engine's public API, `# Safety` or a doctest"
             )),
             _ => {}
         }
@@ -156,11 +230,15 @@ fn comments_only_explain_unusual_code() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let (mut count, mut lines, mut problems) = (0, 0, Vec::new());
     visit(&root, &mut |path, source| {
-        let (found, wrong) = check(source);
+        let name = path.strip_prefix(&root).unwrap_or(path);
+        let (found, wrong) = check(source, engine(name).then(|| exported(path)));
         count += found;
         lines += source.lines().count();
-        let name = path.strip_prefix(&root).unwrap_or(path).display();
-        problems.extend(wrong.iter().map(|text| format!("{name}:{text}")));
+        problems.extend(
+            wrong
+                .iter()
+                .map(|text| format!("{}:{text}", name.display())),
+        );
     })?;
     let limit = lines / TREE;
     if count > limit {
@@ -178,7 +256,7 @@ fn comments_only_explain_unusual_code() -> Result<()> {
 
 #[test]
 fn comment_forms_are_told_apart_from_code() {
-    let problems = |source: &str| check(source).1.len();
+    let problems = |source: &str| check(source, None).1.len();
     for source in [
         "let url = \"https://example.org\"; let s = r#\"/// \"x\" /* \"#;\n",
         "fn f<'a>(c: char) -> bool { c == '\"' || c == '\\'' || c == '\\u{2f}' } // one\n",
@@ -204,4 +282,31 @@ fn comment_forms_are_told_apart_from_code() {
     ] {
         assert_eq!(problems(source), 1, "{source}");
     }
+}
+
+#[test]
+fn only_the_public_api_of_the_engine_is_described() {
+    let problems = |source: &str, api| check(source, api).1.len();
+    for source in [
+        "/// Opens the window.\n#[derive(\n    Debug,\n)]\npub struct Window {\n    /// In pixels.\n    pub size: u32,\n}\n",
+        "pub enum Event {\n    /// The window is gone.\n    Gone,\n    Key {\n        /// As the system names it.\n        code: u32,\n    },\n}\n",
+        "impl Window {\n    fn a() {}\n\n    /// Closes it.\n    pub fn close(self) {}\n}\n",
+        "pub trait Device {\n    /// Never waits.\n    fn ready(&self) -> bool;\n}\n",
+        "flags!(Access: u32 {\n    /// Any stage.\n    READ = 1,\n});\n",
+    ] {
+        assert_eq!(problems(source, Some(false)), 0, "{source}");
+        assert!(problems(source, None) > 0, "{source}");
+    }
+    for source in [
+        "//! Window services.\n",
+        "/// Opens it.\nfn open() {}\n",
+        "/// Opens it.\npub(crate) fn open() {}\n",
+        "struct Window {\n    /// In pixels.\n    pub size: u32,\n}\n",
+        "pub struct Window {\n    /// In pixels.\n    size: u32,\n}\n",
+        "impl Device for Window {\n    /// Never waits.\n    fn ready(&self) -> bool {\n        true\n    }\n}\n",
+        "mod tests {\n    /// Opens it.\n    pub fn open() {}\n}\n",
+    ] {
+        assert_eq!(problems(source, Some(false)), 1, "{source}");
+    }
+    assert_eq!(problems("//! Window services.\n", Some(true)), 0);
 }

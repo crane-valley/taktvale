@@ -4,8 +4,12 @@ use crate::{
 };
 
 flags!(ShaderFeatures: u8 {
+    /// Votes, ballots and arithmetic across the threads that run together. Only
+    /// the compute stage has them.
     SUBGROUPS = 1,
+    /// 16 bit floats and integers, in arithmetic and in storage buffers.
     SHORT = 1 << 1,
+    /// 64 bit integers.
     LONG = 1 << 2,
 });
 
@@ -77,11 +81,12 @@ pub struct VertexStream<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Topology {
     Triangles,
-    // No index of a strip is the largest one, because Metal always starts a
-    // new strip there.
+    /// No index of a strip is the largest one, because Metal always starts a
+    /// new strip there.
     TriangleStrip,
 }
 
+/// Front faces wind counterclockwise on screen, with y up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cull {
     None,
@@ -93,6 +98,8 @@ pub enum Cull {
 pub struct DepthState {
     pub compare: Compare,
     pub write: bool,
+    /// Constant and slope bias in units of the depth format. Positive moves
+    /// toward the near plane.
     pub bias: (i32, f32),
 }
 
@@ -119,6 +126,8 @@ pub struct Blend {
     pub alpha: BlendOp,
 }
 
+/// The attachments of a pass as its graph knows them. A pipeline fits every
+/// pass with an equal one.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Outputs {
     pub colors: Vec<Format>,
@@ -138,6 +147,7 @@ pub struct PipelineDesc<'a> {
     pub cull: Cull,
     pub outputs: &'a Outputs,
     pub blends: &'a [Option<Blend>],
+    /// `None` neither tests nor writes the depth of the pass.
     pub depth: Option<DepthState>,
 }
 

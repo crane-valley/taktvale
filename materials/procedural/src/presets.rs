@@ -11,6 +11,7 @@ const fn layer(pattern: Pattern, cells: u16, relief: i16, tint: i16, roughness: 
 }
 
 impl Recipe<'static> {
+    /// Warm, vertically split bark. Cook at 128 pixels or larger.
     pub fn bark(seed: u32) -> Self {
         Self {
             seed,
@@ -32,6 +33,7 @@ impl Recipe<'static> {
         }
     }
 
+    /// Fractured grey rock with fine pitting. Cook at 128 pixels or larger.
     pub fn rock(seed: u32) -> Self {
         Self {
             seed,
