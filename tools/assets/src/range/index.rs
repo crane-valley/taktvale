@@ -1,4 +1,3 @@
-//! Produce a raw sidecar from one sequential read of a pinned local source.
 use super::{
     Chunk, Codec, Document, Kind, MAX_MANIFEST, NamedChunk, Target, local_path, validate_ranges,
 };
@@ -32,8 +31,6 @@ struct Layout {
     chunks: Vec<NamedSpan>,
 }
 
-/// Build a manifest only after the entire source has matched the layout.
-/// Return the identity of its exact JSON bytes in the local store.
 pub fn index(layout: &Path, source: &Path, output: &Store) -> Result<(Identity, Status)> {
     let mut plan: Layout = parse_object(&read_bounded(&local_path(layout)?, MAX_MANIFEST)?)
         .context("Invalid range layout JSON")?;

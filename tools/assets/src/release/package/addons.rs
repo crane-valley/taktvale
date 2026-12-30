@@ -1,4 +1,3 @@
-//! An independent, data-only catalog beside a verified base release.
 use super::{
     Access, Compression, Cook, Cooked, INDEX, Install, NOTICES, Role, Sections, audit, install,
     path, prior_policy, resolve_lists, stage_named, text,

@@ -1,4 +1,3 @@
-//! Read the independent combat runner's retained evidence. Never execute a supplied program.
 use super::*;
 
 fn combat(data: &[u8]) -> Result<(usize, usize)> {
@@ -49,7 +48,6 @@ fn dependencies(mut rules: Value, recorded: &Value) -> Result<()> {
     let all = rules
         .as_object_mut()
         .context("Missing proof dependencies")?;
-    // The runner keeps test-only dependencies in its raw Bazel query.
     all.retain(|name, _| !name.ends_with(".tests"));
     ensure!(
         rules == *recorded

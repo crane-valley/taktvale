@@ -44,9 +44,7 @@ then sweeps X, Z and Y in that order. It accepts tangency. Cache a posed
 world only while the aim and both zone samples are unchanged. Rebuild it
 from the simulation after a load. This is a discrete pose per tick.
 The host does not yet sweep a rotating bone between two animation keys
-or simulate joints, broken parts, hair or cloth. The native player can
-use the same guardian's ragdoll and cloth channels as obstacles for
-[Warden dynamics](bellback-dynamics.md). Those poses stay local to the client.
+or simulate joints, broken parts, hair or cloth.
 
 Under rules 2 Bellback can keep targeting the closest traveler at the
 head as well as at the body. A helper within crown range can attack during
@@ -57,28 +55,12 @@ guide only. The normal mission still has 2,600 HP.
 
 ## Verification
 
-Use the [collision laboratory](../tools/collision-lab/README.md) for the
-original journal, its rules 2 replay with identical inputs and 470 HP, the
-updated guide and translated world anchors. The old recording intersects
-a chin, muzzle or skull volume on 68 boundaries. Both the fixed-input
-trial and the current guide have zero standing movement overlaps.
-The latter covers 1,428 traveler observations. A shorter fight has fewer
+An old recording intersects a chin, muzzle or skull volume on 68
+boundaries. Its rules 2 replay with identical inputs and 470 HP and the
+updated guide both have zero standing movement overlaps. The guide
+covers 1,428 traveler observations. A shorter fight has fewer
 samples, so compare the same input prefix separately from the guide.
+An old save deliberately retains its original placement.
 
 The native stage also checks the actual hat, mask, visor and jaw vertices.
 Run from the repository root with the pinned toolchain.
-
-```sh
-cargo test --locked --manifest-path viewer/bellback/Cargo.toml --bin taktvale-bellback the_front_traveler -- --nocapture
-```
-
-On the frontal approach the test compares the foremost face vertex with
-the rearmost hat or mask vertex along world +Z. It samples boundaries
-1046–1101 and 1245–1257 with and without the authored guardian motion.
-The smallest gap in these 138 poses was 0.053 m at 1257 with motion and
-0.055 m without it. This bound covers those meshes and poses. It excludes
-weapons, decorative whiskers, other angles and user-edited animations.
-For a visual check, use the [stage](bellback-stage.md) to capture the
-same boundary from a courtyard camera and a side camera. Hold the scene,
-wind, journal commands and initial health fixed within each comparison.
-An old save deliberately retains its original placement.

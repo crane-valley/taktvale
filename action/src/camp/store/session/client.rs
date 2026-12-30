@@ -7,7 +7,6 @@ use std::{
     time::Instant,
 };
 
-/// A synchronous, single-flight connection. Display clients keep it on a worker.
 pub struct Client {
     connection: Option<TcpStream>,
     role: Role,

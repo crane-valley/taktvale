@@ -1,6 +1,3 @@
-//! Preview every permitted continuation. A local mission sees just its
-//! authored pack. Dispatch, travel time and depot totals affect admission
-//! and settlement, never the commands chosen by the expedition.
 use super::*;
 use crate::frontier::Game;
 

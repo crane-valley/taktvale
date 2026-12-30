@@ -1,5 +1,3 @@
-//! Solids use rational half-space clipping. Rounded cores use exact prefix
-//! intersection. The resulting tick bounds the arrival from above.
 use super::{Core, Point, V, cross, diff, dot, square};
 use crate::RAY_STEPS;
 
@@ -9,7 +7,6 @@ impl Core {
     pub(crate) fn ray_tick(&self, from: Point, to: Point, radius: i64) -> Option<u32> {
         let d = diff(to, from);
         if self.solid {
-            // Clipping without rounding the interval catches thin hulls.
             let (mut lo, mut hi) = ((0_i128, 1_i128), (1_i128, 1_i128));
             for f in &self.faces {
                 let offset = f.side(from);

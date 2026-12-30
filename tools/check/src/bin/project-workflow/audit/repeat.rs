@@ -1,4 +1,3 @@
-//! Reproduce the result outside the submission using the operator's binaries.
 use super::super::replay::request;
 use super::*;
 
@@ -17,14 +16,13 @@ pub(super) fn play(
     let source = load(&case.join("source.json"))?;
     let mut cli = program(bin, "taktvale");
     cli.arg("--read-only");
-    let reply = match (route, game) {
-        (Route::Common, _) => call(
+    let reply = match route {
+        Route::Common => call(
             cli.args(["project", "check"]),
             Some(&request(game, &source)),
             0,
         )?,
-        (Route::Native, Emberford) => call(cli.args(["frontier", "run"]), Some(&source), 0)?,
-        (Route::Native, Alder) => {
+        Route::Native => {
             let composed = call(
                 program(bin, "taktvale").args(["--read-only", "camp", "compose"]),
                 Some(&source),
@@ -76,33 +74,20 @@ pub(super) fn resume(
         first["selected"] == recovery["interrupted"] && first["effects"] == recovery["remaining"],
         "Different interruption"
     );
-    // Use absolute native stops to check the common handoff in the other direction.
     let advance = |to: &Value| -> Result<()> {
         let stop = to["boundary"]
             .as_u64()
             .context("Expected an absolute stop")?
             .to_string();
-        match game {
-            Emberford => call(
-                program(bin, "taktvale-party")
-                    .args(["frontier", "advance"])
-                    .arg(path)
-                    .arg(stop),
-                None,
-                0,
-            )?,
-            Alder => call(
-                program(bin, "taktvale-camp").arg("run").arg(path).arg(stop),
-                Some(&load(&reference.join("common.json"))?),
-                0,
-            )?,
-        };
+        call(
+            program(bin, "taktvale-camp").arg("run").arg(path).arg(stop),
+            Some(&load(&reference.join("common.json"))?),
+            0,
+        )?;
         Ok(())
     };
-    if matches!(game, Alder) {
-        recovery::check_ack(&first, false)?;
-        advance(after)?;
-    }
+    recovery::check_ack(&first, false)?;
+    advance(after)?;
     let suffix = read(&after["boundary"], &end["boundary"])?;
     ensure!(
         suffix["selected"] == *after && suffix["target"] == *end && suffix["outcome"] == "ready",

@@ -1,4 +1,3 @@
-//! Compile short building instructions into the ordinary settlement input stream.
 use super::*;
 use std::collections::BTreeMap;
 mod work;
@@ -114,7 +113,6 @@ impl Step {
     }
 }
 
-/// A step can already be satisfied. In that case both boundaries coincide.
 #[derive(Debug, Serialize)]
 pub struct Span {
     pub first: usize,
@@ -168,7 +166,6 @@ pub enum Cause {
 }
 
 #[cfg(taktvale_suite)]
-/// A validated addition to an existing world. It cannot replace the map.
 pub struct Extension {
     pub(super) digest: [u8; 32],
     storehouse: Option<Id>,

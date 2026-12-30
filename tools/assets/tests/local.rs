@@ -360,7 +360,6 @@ fn rejects_windows_streams_and_case_aliases() {
         format!("{:#}", store.register(&stream).unwrap_err()).contains("alternate data streams")
     );
     let alias = scratch.0.join("sToRe");
-    // A case-sensitive parent needs both spellings for the conservative check.
     fs::create_dir_all(alias.join("nested")).unwrap();
     let alias = Store::open(&alias).unwrap();
     let identity = store.register(&input).unwrap().0;
@@ -372,7 +371,7 @@ fn rejects_windows_streams_and_case_aliases() {
 
 #[test]
 fn registry_packages_match_reviewed_licenses() {
-    let codec = include_str!("../../../viewer/mesh-codec/Cargo.lock").replace("\r\n", "\n");
+    let pack = include_str!("../../../formats/pack/Cargo.lock").replace("\r\n", "\n");
     let shaders = include_str!("../../forest-shaders/Cargo.lock").replace("\r\n", "\n");
     let action = include_str!("../../../action/Cargo.lock").replace("\r\n", "\n");
     let inspector = concat!(
@@ -398,7 +397,7 @@ fn registry_packages_match_reviewed_licenses() {
             found = true;
         } else {
             assert!(
-                shaders.contains(&record) || action.contains(&record) || codec.contains(&record),
+                shaders.contains(&record) || action.contains(&record) || pack.contains(&record),
                 "Review the license inventory for {}",
                 id[0]
             );

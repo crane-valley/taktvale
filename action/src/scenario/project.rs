@@ -1,4 +1,3 @@
-//! Project operations on bounded inline sources. A boundary counts applied inputs.
 pub(super) mod expedition;
 mod replay;
 mod schema;

@@ -1,4 +1,3 @@
-//! Reconstruct the shipped source predicate without linking the auditor to action.
 use super::{capture::Capture, *};
 #[cfg(test)]
 mod tests;
@@ -118,8 +117,7 @@ fn profile(c: &Capture) -> Profile {
             ) || path == "action/src/mcp/message.rs")
         {
             &mut p.tools
-        } else if path.starts_with("action/src/frontier/world/handoff/quorum/replica")
-            || path.contains("/store/")
+        } else if path.contains("/store/")
             || path.ends_with("/store.rs")
             || path.ends_with("/journal.rs")
             || path.ends_with("/record.rs")
@@ -127,9 +125,7 @@ fn profile(c: &Capture) -> Profile {
             || path.ends_with("/publication.rs")
         {
             &mut p.storage
-        } else if path.starts_with("action/src/frontier/world/handoff/quorum")
-            || path.starts_with("action/src/bin/party/")
-            || path.starts_with("action/src/crossing/lobby")
+        } else if path.starts_with("action/src/bin/party/")
             || path.starts_with("action/src/party")
             || path.starts_with("action/src/wire")
             || matches!(path.as_str(), SCHEMA | GENERATOR)
@@ -213,27 +209,7 @@ pub fn identities(c: &Capture) -> Result<Value> {
             .and_then(|k| k["files"].as_object())
             .into_iter()
             .flatten()
-            .filter(|(name, _)| {
-                name.ends_with(".tvv")
-                    || matches!(
-                        name.as_str(),
-                        "scene.json"
-                            | "Source/scene.json"
-                            | "Source/kiln-scene.json"
-                            | "Source/quay.json"
-                            | "trail.json"
-                            | "dusk.json"
-                            | "guardian.json"
-                            | "fighters.json"
-                            | "river-bank.json"
-                            | "field-trip.json"
-                            | "three-moments.json"
-                            | "display.json"
-                            | "fire.json"
-                            | "fir-creek.tvfc"
-                            | "fir-creek.tvf"
-                    )
-            })
+            .filter(|(name, _)| matches!(name.as_str(), "settlement.json" | "cameras.json"))
             .map(|(n, h)| {
                 Ok((
                     n.clone(),
@@ -252,8 +228,6 @@ const REQUIRED: &[&str] = &[
     "action/src/lib.rs",
     "action/src/hunt/bellback.physics.json",
     "action/src/space3.rs",
-    "action/src/frontier/world/handoff/quorum/network.rs",
-    "action/src/frontier/world/handoff/quorum/route.rs",
     "action/src/frontier/journal.rs",
     "action/src/frontier/world/record.rs",
     "physics/compound/src/lib.rs",
@@ -267,7 +241,6 @@ pub const SCHEMA: &str = "action/src/schema/frames.json";
 pub const GENERATOR: &str = "action/src/schema/generate.rs";
 pub const FRAMES: &str = "action/frames.rs";
 
-// Captures predating the first schema have none of these entries.
 pub fn uses_frames(c: &Capture) -> bool {
     c.inputs.contains_key(SCHEMA)
         || c.inputs.contains_key(GENERATOR)

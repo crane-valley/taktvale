@@ -3,13 +3,14 @@
 For a shell-only example, see [Check a change on Linux](#check-a-change-on-linux).
 
 Change one strike in [Emberford](emberford.md), find the first different
-event, then build a playable ZIP and verify its replay. Work on a copy.
-You can stop after the replay if you only need to test a rule.
-For a repeatable check, [pass your edits to the workflow](project-workflow.md#verify-your-own-edits)
+event and check the replay. Work on a copy. Emberford has no player in this
+revision. For a game with a window, [try Alder Reach](#try-alder-reach) and
+build its verified ZIP. For a repeatable check of that game,
+[pass your edits to the workflow](project-workflow.md#verify-your-own-edits)
 to replay, interrupt a save, verify the ZIP and undo in one command.
 The workflow checks a guarded list of replacements or a complete
-before-and-after source pair for a supported game. Pass the edit request
-to `--edits`, keeping the mission file itself for the player and packager.
+before-and-after source pair. Pass the edit request
+to `--edits`, keeping the brief itself for the player and packager.
 
 | Game | CLI command | Project ID | Editable input |
 | --- | --- | --- | --- |
@@ -21,7 +22,7 @@ to `--edits`, keeping the mission file itself for the player and packager.
 Use Windows 10 or 11 x64, [PowerShell 7.4 or later](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows),
 Git for Windows and [Rustup](https://rust-lang.org/tools/install/). Install the
 [Visual Studio C++ build tools](https://learn.microsoft.com/cpp/build/vscpp-step-0-installation)
-with the x64 MSVC toolset and Windows SDK. For the ZIP, include the x64
+with the x64 MSVC toolset and Windows SDK. For the Alder Reach ZIP, include the x64
 shader compiler (DXC). The build and installation checks run without
 a GPU, WSL, Rattle or an editor.
 
@@ -179,68 +180,13 @@ and compare `$Seen.expected.view` with `$Seen.observed.view`.
 The native command `frontier inspect 1231` selects the input by its
 zero-based index. See [project operations](project-operations.md).
 
-## Build and check the ZIP
-
-Emberford uses the Bellback player. Adjust `10.0.26100.0` to your Windows
-SDK version. The [managed packager](artifact-retention.md#project-commands)
-builds offline, so fetch the locked dependencies for both the player and
-the expedition cooker first.
-
-This block replays the file again, cooks it with the
-[scene](../viewer/bellback/examples/trail.json) and uses a fresh stage
-key. The packager extracts the ZIP, checks every file and runs the
-installed tools. Match the archive digest and packaged replay to this edit.
-
-```powershell
-$Run = (Invoke-TaktvaleProject (Read-TaktvaleMission)).observed
-$Sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/10.0.26100.0/x64'
-$env:TAKTVALE_DXC = Join-Path $Sdk 'dxc.exe'
-foreach ($Name in 'dxc.exe', 'dxcompiler.dll', 'dxil.dll') {
-    Get-Item -LiteralPath (Join-Path $Sdk $Name) | Select-Object -ExpandProperty Name
-}
-Get-Item -LiteralPath "$env:SystemRoot/System32/tar.exe" | Select-Object -ExpandProperty Name
-cargo build --locked --manifest-path tools/check/Cargo.toml --bin artifacts --target-dir $Tools
-$Artifacts = Join-Path $Tools 'debug/artifacts.exe'
-foreach ($Crate in 'viewer/bellback', 'formats/expedition') {
-    cargo fetch --locked --manifest-path "$Crate/Cargo.toml" --target x86_64-pc-windows-msvc
-}
-
-$env:TAKTVALE_BUILD_LANE = 'edit'
-$env:TAKTVALE_STAGE_KEY = [guid]::NewGuid().ToString('N')
-$Receipt = & $Artifacts project $Scratch . playkit bellback --expedition mission $File --scene viewer/bellback/examples/trail.json |
-    ConvertFrom-Json
-$Product = Join-Path $Scratch "taktvale-stage-playkit-edit/product-$env:TAKTVALE_STAGE_KEY"
-$Zip = Join-Path $Product "dist/$($Receipt.archive)"
-$Kit = (Get-Content -LiteralPath "$Product/Taktvale/kit.json" -Raw | ConvertFrom-Json).expedition
-$Digest = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash
-if ($Receipt.installed_checks -ne $true -or $Digest -ne $Receipt.sha256 -or
-    $Kit.mission -cne $Run.content -or $Kit.state -cne $Run.state -or $Kit.trace -cne $Run.trace -or
-    $Kit.ticks -ne $Run.position.boundary) { throw 'Package verification failed' }
-$Receipt | Select-Object archive, installed_checks, files, sha256,
-    @{ Name = 'zip'; Expression = { [IO.Path]::GetRelativePath($Scratch, $Zip) } } |
-    ConvertTo-Json -Compress
-```
-
-The last JSON object gives the verified ZIP's path relative to `$Scratch`.
-Keep that receipt, the revision and first difference. The packager retains
-the ZIP in `product-<key>/dist`. The archive includes recoverable mission
-data and recorded orders. Binaries can contain local build paths. Review
-the contents before sharing.
-
-For a visual check, extract the whole ZIP into a new directory on a
-Direct3D 12 machine. Run `Taktvale/Start.cmd` to watch or
-`Taktvale/Play.cmd` to take control. For another
-[expedition kit](play-kit.md#cooked-expedition), update the copy or
-choose another file and rerun the replay and ZIP steps.
-
 ## Undo the example edit
 
 Replaying the built-in sample leaves the copy untouched. To restore the
 example working file, start in the original shell setup. This checks
 the entire edited mission against the one-change example before replacing
-it, and keeps the edited copy under a fresh name. Keep the directory private and stop other writers first. The ZIP and
-any saves are separate. Use [workflow undo](project-workflow.md#read-a-custom-result)
-to compare rebuilt products and installed files as well.
+it, and keeps the edited copy under a fresh name. Keep the directory private and stop other writers first. Any
+saves are separate.
 
 ```powershell
 $Source = (& $Cli --help | ConvertFrom-Json).games.frontier.file
@@ -299,8 +245,10 @@ $Plan = Invoke-TaktvaleProject $Village
 $Plan.comparison.first_input_difference | ConvertTo-Json -Compress
 ```
 
-Use the [settlement kit](alder-direct.md#make-a-kit) to package a brief
+Use the [settlement kit](alder-player.md#make-a-kit) to package a brief
 or pass the same request to the [read-only MCP tools](mcp.md).
+Use [workflow undo](project-workflow.md#read-a-custom-result)
+to compare rebuilt products and installed files as well.
 
 ## Check a change on Linux
 

@@ -2,8 +2,6 @@
 #include "taktvale/math.hlsli"
 #include "taktvale/screen.hlsli"
 
-// Depth is 1 at the light and 0 at its reach, so the nearest caster is the
-// largest value.
 float caster(Texture2D<float> still, Texture2D<float> live, float2 uv) {
     return max(nearest(still, uv), nearest(live, uv));
 }
@@ -13,7 +11,6 @@ struct CubePlace {
     float2 across;
     float along;
 };
-// Faces and their axes in the order of the contract, seen from inside.
 CubePlace cube_place(float3 q) {
     float3 a = abs(q);
     CubePlace o;

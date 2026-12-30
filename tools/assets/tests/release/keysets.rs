@@ -100,7 +100,6 @@ fn vault_roles_rotate_and_audit_before_activation() -> Result<()> {
     );
     ensure!(!release.exists());
     input(b"first")?;
-    // The second product spans three windows and follows a five-byte product.
     let large = root.join("large");
     fs::write(&large, vec![12; (2 << 20) + 291])?;
     let (second, _) = taktvale_assets::Store::open(&store)?.register(&large)?;

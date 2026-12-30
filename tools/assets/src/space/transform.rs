@@ -1,4 +1,3 @@
-//! Coordinate conversion for already evaluated affine transforms.
 use super::Frame;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -65,7 +64,6 @@ impl Frame {
         mul(transpose(self.basis()), p).map(|v| v / self.scale())
     }
 
-    /// Source and destination of this local transform both use the same payload convention.
     pub(super) fn affine(&self, m: Affine) -> Result<Affine> {
         m.validate()?;
         let b = self.basis();
@@ -76,7 +74,6 @@ impl Frame {
     }
 }
 
-/// Four columns, translation last. The homogeneous row [0,0,0,1] is implicit.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Affine([Point; 4]);

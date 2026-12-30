@@ -10,7 +10,6 @@ pub fn cases<D: Device>() -> Vec<Case<D>> {
 
 const WRITTEN: Access = Access::STORAGE_WRITE;
 
-/// `None` if the device cannot run it, which the pipeline has to say too.
 fn compute<D: Device>(b: &mut Bed<D>, entry: &str, stride: u32, given: &[u8]) -> Option<Vec<u8>> {
     let needs = shaders::needs(entry);
     let binding = Binding::StorageWrite { stride };

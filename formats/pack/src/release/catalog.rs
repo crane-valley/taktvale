@@ -1,4 +1,3 @@
-//! Bind one delivery revision to exact files without re-encrypting unchanged groups.
 pub(super) mod addon;
 use super::{Hash, Pack, Policy, Protection, Release, Role, Source};
 use addon::AddonId;

@@ -24,13 +24,9 @@ taktvale-shell = { path = "../../shell" }
 taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
-[[example]]
-name = "playkit"
-path = "../examples/playkit/main.rs"
-
 [lints.rust]
 unsafe_code = "forbid"
 
 [lints.rust.unexpected_cfgs]
 level = "warn"
-check-cfg = ["cfg(fir_creek_standalone)", "cfg(alder_standalone)", "cfg(alder_display)"]
+check-cfg = ["cfg(alder_display)"]

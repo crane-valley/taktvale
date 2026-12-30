@@ -1,4 +1,3 @@
-//! A separately signed set of data groups compatible with a range of base releases.
 use super::{
     Catalog, Group, Hash, Policy, Release, authenticate, open_member, prefix, records, select,
 };

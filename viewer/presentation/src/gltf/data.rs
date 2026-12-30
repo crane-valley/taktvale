@@ -1,5 +1,5 @@
-//! One JSON chunk and one embedded buffer. Check the final byte of every
-//! accessor before letting a reader walk it, including interleaved layouts.
+// Check the final byte of every accessor before letting a reader walk it, including interleaved
+// layouts.
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 

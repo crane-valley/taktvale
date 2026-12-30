@@ -1,4 +1,3 @@
-//! Sparse region membership is per shape, never per actor origin.
 mod motion;
 pub use motion::*;
 mod ray;
@@ -233,7 +232,6 @@ impl World {
         self.remove(id);
         let mut members = Vec::with_capacity(updated.len());
         for (key, shape) in updated {
-            // Membership, cell buckets and the ordered shape index share the same key.
             let key = Arc::new(key);
             for &cell in &shape.cells {
                 self.grid.entry(cell).or_default().insert(key.clone());

@@ -1,5 +1,5 @@
-//! Strict movement tests against a frozen pose. The public query also reports
-//! tangency and distances, so it keeps the general convex path.
+// Strict movement tests against a frozen pose. The public query also reports
+// tangency and distances, so it keeps the general convex path.
 use super::{Bound, Probe};
 use crate::geometry::Core;
 use crate::{Bounds, Point, Result};

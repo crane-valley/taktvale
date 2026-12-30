@@ -1,6 +1,3 @@
-//! Rebuild decisions between two cook plans. Cook keys alone decide, so a
-//! truncated list of reasons can never hide a rebuild.
-
 use crate::{
     Description, Graph,
     cook::{CookKey, Recipe, token},
@@ -183,8 +180,6 @@ impl<'a> Reasons<'a> {
     }
 }
 
-/// Compare the products of two plans by name, using declared metadata only.
-/// An unchanged key still requires verification of the cached product.
 pub fn analyze(
     old_graph: &Graph,
     old_plan: &Path,
@@ -286,7 +281,6 @@ fn explain<'a>(
         .collect::<BTreeSet<_>>();
     for edge in edges {
         let (consumer, dependency) = edge;
-        // An added or removed asset already implies its own outgoing edges.
         if !old_assets.contains_key(consumer) || !new_assets.contains_key(consumer) {
             continue;
         }

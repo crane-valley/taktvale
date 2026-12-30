@@ -1,4 +1,3 @@
-//! Prepare one fixed A* slice per eligible request, then commit in request order.
 use super::{Checkpoint, MAX_SEARCH_NODES, Nav, Request, RequestId, Search, SearchStatus};
 pub use crate::jobs::Delivery;
 use crate::jobs::{Ticket, Workers};
@@ -191,7 +190,6 @@ pub struct Finished {
     pub status: SearchStatus,
 }
 
-/// Run a bounded group with one eligible tick and stable, unique request IDs.
 pub fn group(
     nav: &Nav,
     requests: &[Request],

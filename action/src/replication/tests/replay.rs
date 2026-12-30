@@ -1,5 +1,3 @@
-//! Compare identical projected samples with full delivery and perturb a
-//! separate observer while replaying the original command and receipt lanes.
 use super::*;
 use sha2::{Digest, Sha256};
 

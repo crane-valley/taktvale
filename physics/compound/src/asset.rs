@@ -1,4 +1,3 @@
-//! Authored data is independent of the mesh topology, the pose and the instance.
 use crate::geometry::{Core, SIZE, add, bounded};
 use crate::{Point, Result, coords};
 use serde::{Deserialize, Serialize};
@@ -309,7 +308,6 @@ impl<I> Shape<I> {
 }
 
 impl<I> Asset<I> {
-    // The editor and the runtime share all fields except the cross-table references.
     fn map_links<O>(
         self,
         part: impl Fn(&[Part], I) -> Result<O>,

@@ -1,4 +1,3 @@
-//! Parse the same pattern for the compiler, translation checks and preview.
 use crate::{Decimal, LANGUAGES, cardinal, ordinal};
 use std::collections::{BTreeMap, BTreeSet};
 

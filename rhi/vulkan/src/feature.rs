@@ -57,8 +57,6 @@ impl Feature {
     }
 }
 
-/// The structures that a list of features needs, each of them once. Every one
-/// starts with its type and the next one, and holds nothing but bits.
 pub struct Chain(Vec<(vk::StructureType, Vec<u64>)>);
 
 impl Chain {
@@ -117,7 +115,6 @@ impl Answer {
     }
 }
 
-/// Every feature belongs to Vulkan 1.1 or to an extension of the device.
 pub fn ask(instance: &ash::Instance, device: vk::PhysicalDevice, all: &[Feature]) -> Answer {
     let mut rest = Chain::of(all);
     let mut core = vk::PhysicalDeviceFeatures2 {

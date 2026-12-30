@@ -1,8 +1,5 @@
-//! Local co-op harness, dedicated host and recording inspector.
 #[path = "party/campaign.rs"]
 mod campaign;
-#[path = "party/crossing.rs"]
-mod crossing;
 #[path = "party/frontier.rs"]
 mod frontier;
 #[path = "party/route.rs"]
@@ -294,7 +291,6 @@ fn run(args: &[String]) -> Result<Value> {
         [op,rest @ ..] if op=="observe"=>observe(rest),
         [op,rest @ ..] if op=="frontier"=>frontier::run(rest),
         [op,rest @ ..] if op=="campaign"=>campaign::run(rest),
-        [op,rest @ ..] if op=="crossing"=>crossing::run(rest),
         [op,rest @ ..] if op=="route"=>route::run(rest),
         [op,rest @ ..] if op=="wilds"=>wilds::run(rest),
         [op,mode,seats,out,tail @ ..] if op=="lab"=>{
@@ -307,7 +303,7 @@ fn run(args: &[String]) -> Result<Value> {
         }
         [op,port,slot,src @ ..] if op=="bot"=>bot(port.parse()?,slot.parse()?,source(src)?),
         [op,file,tail @ ..] if op=="replay"&&tail.len()<=1=>replay(Path::new(file),tail.first().map(String::as_str)),
-        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], crossing PLAN OPERATION, wilds PLAN OPERATION, observe emberford|alder PORT SEAT BYTES SAMPLES or campaign help".into())
+        _=>Err("Expected lab player|dedicated SEATS NEW_DIR [--paced] [SOURCE], serve PORT SEATS NEW_DIR [SOURCE], bot PORT SLOT [SOURCE], replay FILE [TICK], route PLAN STAGE [save SLICES NEW_FILE | resume FILE], wilds PLAN OPERATION, observe emberford|alder PORT SEAT BYTES SAMPLES or campaign help".into())
     }
 }
 
@@ -325,9 +321,10 @@ fn main() -> Result<ExitCode> {
             )
         }
         Err(e)
-            if args.first().is_some_and(|op| {
-                matches!(op.as_str(), "route" | "crossing" | "wilds" | "campaign")
-            }) || matches!(args.as_slice(), [group, op, ..] if group == "frontier" && op == "regions") =>
+            if args
+                .first()
+                .is_some_and(|op| matches!(op.as_str(), "route" | "wilds" | "campaign"))
+                || matches!(args.as_slice(), [group, op, ..] if group == "frontier" && op == "regions") =>
         {
             let message = e.to_string().chars().take(1024).collect::<String>();
             println!(

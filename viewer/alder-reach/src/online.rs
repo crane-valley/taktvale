@@ -1,4 +1,3 @@
-//! The display consumes verified states. Only this worker reads from the socket.
 use anyhow::{Context, Result, anyhow, ensure};
 use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},

@@ -23,7 +23,7 @@ use windows::{
 };
 
 const COUNT: u32 = IN_FLIGHT as u32;
-/// One frame on its way to the display and one that the processor works on.
+// One frame on its way to the display and one that the processor works on.
 const LATENCY: u32 = 2;
 
 pub(super) struct Chain {
@@ -46,7 +46,7 @@ pub(super) struct Screen {
     chain: Option<Chain>,
 }
 
-/// What a flip swap chain takes. An sRGB format is a view of the plain one.
+// What a flip swap chain takes. An sRGB format is a view of the plain one.
 fn buffer(format: Format) -> Option<DXGI_FORMAT> {
     Some(match format {
         Format::Bgra8Unorm | Format::Bgra8Srgb => DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -319,8 +319,6 @@ impl Direct3d12 {
         copied.map_err(|e| Error::invalid(format!("frame latency: {e}")))
     }
 
-    /// What DXGI said since the last call. It does not reach the queue of the
-    /// device.
     pub(super) fn dxgi_messages(&self) -> Result<u64> {
         if self.core.platform.0.validation == Validation::Off {
             return Ok(0);

@@ -1,4 +1,3 @@
-//! A consumer owns its simulation, checkpoint format and presentation decisions.
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod desktop;
 mod figures;
@@ -55,7 +54,6 @@ fn actor(score: u8) -> Mesh {
     mesh
 }
 
-// One version byte, a little-endian tick and the score at that confirmed boundary.
 fn restore(bytes: &[u8]) -> Result<Run> {
     let [1, tick @ .., score] = bytes else {
         bail!("invalid checkpoint")

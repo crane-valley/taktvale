@@ -1,5 +1,3 @@
-//! Bounded joint input search. Only the combat engine advances a simulated tick.
-
 use super::{
     Fault, Goal, Input, Scenario,
     reduce::{Failure, combat_failure},
@@ -72,7 +70,6 @@ impl Branch {
         }
     }
 
-    // Enumerate the Cartesian product lazily. The lowest actor ID changes fastest.
     fn inputs(&mut self) -> Option<Vec<Command>> {
         let mut index = self.next;
         let mut inputs = Vec::new();
@@ -145,7 +142,6 @@ impl Search {
                 }
             }
         }
-        // Replay through the ordinary runner, including idle ticks after an early violation.
         let Ok((goals, replayed)) = scenario.simulate() else {
             return self.unfinished(3, "replay_divergence");
         };
@@ -219,7 +215,6 @@ impl Search {
                 }
                 witness.get_or_insert_with(|| path.clone());
             } else if visited.insert(next) {
-                // Tick, generations, locks and contact memory are all part of Arena equality.
                 stack.push(Branch::new(next, &targets));
                 continue;
             }

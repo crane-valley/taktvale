@@ -1,4 +1,3 @@
-//! A bounded interchange check for evaluated data, independent of any DCC runtime.
 use super::{Frame, cook, object, transform::*};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};

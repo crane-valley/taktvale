@@ -1,10 +1,8 @@
-//! Reconstruct the decisions on the input immediately before a saved boundary.
 pub mod evasion;
 use super::*;
 use hunt::{ADVERSARY, Check, Decision, Hit, PLAYERS, Zone};
 use std::time::Instant;
 
-/// Maximum recorded combat inputs on each side of a contact.
 pub const CONTEXT_INPUTS: u32 = 8;
 
 #[derive(Clone, Copy, Serialize, Debug, Eq, PartialEq)]
@@ -185,7 +183,6 @@ impl History {
             }
             let m = before.members[i];
             let accepted = events.dodges.contains(&(i as u8));
-            // Record the first closed gate at input time, before stamina recovery or damage.
             let blocked = if accepted {
                 None
             } else if m.hp == 0 && t < m.recover_at {
@@ -305,7 +302,6 @@ impl History {
 }
 
 impl Save {
-    /// Explain the transition ending at `boundary` on the recorded expedition clock.
     pub fn explain(&self, boundary: u32, timed: bool) -> Result<Explanation> {
         if boundary == 0 || boundary > self.tick {
             return Err("invalid_boundary");

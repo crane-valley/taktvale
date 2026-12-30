@@ -48,7 +48,6 @@ pub fn node_zero_memory(vendor: u32, device: u32, luid: Option<&str>) -> anyhow:
     match_info.ok_or_else(|| anyhow::anyhow!("No matching DXGI adapter"))
 }
 
-/// Snapshot for the adapter used to create this device.
 pub(crate) fn query(device: &ID3D12Device, adapter: &IDXGIAdapter4) -> Value {
     let shader = shader_model(device);
     let binding = check(device, D3D12_FEATURE_DATA_D3D12_OPTIONS::default())
@@ -205,7 +204,6 @@ fn shader_model_version(model: D3D_SHADER_MODEL) -> Option<String> {
 
 #[cfg(feature = "stage")]
 pub(crate) fn require_stage_shaders(device: &ID3D12Device) -> anyhow::Result<()> {
-    // Only ask for the model used by the shipped stage pipelines.
     let result = check(
         device,
         D3D12_FEATURE_DATA_SHADER_MODEL {
@@ -248,8 +246,6 @@ fn direct_descriptor_indexing(
     shader: Result<(D3D_SHADER_MODEL, D3D_SHADER_MODEL), HRESULT>,
     binding: Result<D3D12_RESOURCE_BINDING_TIER, HRESULT>,
 ) -> Value {
-    // SM 6.6 dynamic resources require Tier 3 and the corresponding global
-    // root signature flags on the PSO. This check covers hardware support.
     let shader_supported = shader.map(|(highest, _)| highest.0 >= D3D_SHADER_MODEL_6_6.0);
     let binding_supported = binding.map(|tier| tier.0 >= D3D12_RESOURCE_BINDING_TIER_3.0);
     let status = match (shader_supported, binding_supported) {
@@ -353,12 +349,6 @@ fn memory_info(
     // writable storage of the exact structure the call expects.
     unsafe { adapter.QueryVideoMemoryInfo(node, segment, &mut info) }?;
     Ok(info)
-}
-
-#[cfg(feature = "forest")]
-pub(crate) fn available_local(adapter: &IDXGIAdapter4) -> Option<u64> {
-    let info = memory_info(adapter, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL).ok()?;
-    Some(info.Budget.saturating_sub(info.CurrentUsage))
 }
 
 fn video_memory(adapter: &IDXGIAdapter4, node: u32, segment: DXGI_MEMORY_SEGMENT_GROUP) -> Value {

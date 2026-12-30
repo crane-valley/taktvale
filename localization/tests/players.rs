@@ -1,4 +1,3 @@
-//! Check both real catalog combinations even on hosts without a graphics device.
 #![cfg(feature = "compiler")]
 
 use std::{
@@ -10,46 +9,33 @@ use taktvale_localization::{Argument, LANGUAGES, compile, parse, rows};
 
 macro_rules! table {
     ($path:literal) => {
-        ($path, include_str!(concat!("../../", $path)))
+        (
+            $path,
+            include_str!(concat!("../../viewer/alder-reach/src/", $path)),
+        )
     };
 }
 
 #[test]
-fn the_two_games_can_define_their_own_terms_without_sharing_game_data() {
-    let common = table!("viewer/src/player_services/common.tsv");
-    let expedition = compile(&[
-        common,
-        table!("viewer/bellback/src/hud/strings.tsv"),
-        table!("viewer/bellback/src/hud/story.tsv"),
-        table!("viewer/bellback/src/hud/dialogue.tsv"),
+fn a_game_adds_its_own_terms_to_the_shared_catalog() {
+    let camp = compile(&[
+        table!("player_services/common.tsv"),
+        table!("client/camp/strings.tsv"),
+        table!("client/camp/dialogue.tsv"),
     ])
     .unwrap();
-    let settlement = compile(&[
-        common,
-        table!("viewer/src/expedition/camp/strings.tsv"),
-        table!("viewer/src/expedition/camp/dialogue.tsv"),
-    ])
-    .unwrap();
-    assert!(!settlement.contains("Self::Guardian {"));
-    assert!(!expedition.contains("Self::Harvest {"));
 
-    let program = format!("pub mod road {{ {expedition} }}\npub mod camp {{ {settlement} }}\n")
+    let program = format!("pub mod camp {{ {camp} }}\n")
         + r#"
 fn main() {
-    use road::Message as R;
     use camp::Message as C;
-    assert_eq!(R::LANGUAGES, C::LANGUAGES);
-    assert_eq!(R::Metres { distance:"1.00".parse().unwrap() }.render("es-ES"), "1,00 metro");
-    assert_eq!(R::PagePosition { page:11, total:"25" }.render("en"), "11th of 25");
+    assert_eq!(C::PagePosition { page:11, total:"25" }.render("en"), "11th of 25");
     assert_eq!(C::PagePosition { page:21, total:"25" }.render("en"), "21st of 25");
-    assert!(R::Telling { actor:road::Gender::Female, count:22 }.render("ru").contains("22 фонаря"));
     assert!(C::Telling { actor:camp::Gender::Male, count:11 }.render("ru").contains("11 досок"));
-    for tag in R::LANGUAGES {
+    for tag in C::LANGUAGES {
         let wood = C::Timber.render(tag);
         let offer = C::GivePlayer { item: &C::Timber, player: "{7}" }.render(tag);
         assert!(offer.contains(&*wood) && offer.contains("{7}"));
-        assert_eq!(wood, R::Timber.render(tag));
-        assert!(R::Guardian { hp: "123" }.render(tag).contains("123"));
     }
     let give = C::GivePlayer { item: &C::Timber, player: "7" };
     assert_eq!(give.render("unknown"), "Give Timber to P7");

@@ -50,9 +50,7 @@ pub(crate) struct Scratch {
     gathered: Vec<Barrier>,
     pub colors: Vec<ColorOps>,
     pub states: Vec<State>,
-    /// Of every barrier, the first step it can stand before.
     earliest: Vec<usize>,
-    /// Of every part, the step after its last use.
     free: Vec<usize>,
     begun: Vec<bool>,
     ahead: Vec<Access>,
@@ -67,8 +65,6 @@ impl Scratch {
             .push(parts.map(|p| self.free[p]).max().unwrap_or(0));
         self.barriers.push(barrier)
     }
-    /// Lets every barrier share the stop of another one where it can: when one
-    /// has to stand somewhere, all others that may stand there join it.
     fn gather_barriers(&mut self) {
         let mut out = std::mem::take(&mut self.gathered);
         out.clear();
@@ -135,8 +131,6 @@ impl Plan {
         Ok(())
     }
 
-    /// Walks the frame from its end: which reads follow each read before the
-    /// next write, and whether anything still needs what a pass wrote.
     fn look_ahead(&self, s: &mut Scratch) {
         let total = s.states.len();
         s.ahead.clear();

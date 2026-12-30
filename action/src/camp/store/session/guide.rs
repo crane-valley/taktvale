@@ -1,4 +1,3 @@
-//! Route a recorded plan through four distinct builder connections and one clock owner.
 use super::*;
 
 #[derive(Debug, Serialize)]

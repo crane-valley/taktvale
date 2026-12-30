@@ -166,8 +166,6 @@ impl Authority {
             if self.clock == Clock::Race && !self.race().allows(camp, r) {
                 return Outcome::Forbidden;
             }
-            // Independent seats can act on the same view. Require an exact
-            // retained prefix and enough room for the action and receipts.
             if !self.after(from).is_some_and(|n| n < RECENT - RECEIPTS) {
                 return Outcome::Stale;
             }

@@ -4,29 +4,28 @@ Keep source trees, saved games, captures, logs, proof records and published kits
 
 ## Proof runs
 
-After a successful local round, the checker calls Bazel's synchronous `clean --expunge` in that round's newly created workspace. Bazel owns the [output base and convenience links](https://bazel.build/remote/output-directories). Each round already uses a fresh workspace, so keeping the old output base would consume space without warming the next round. Rounds that compare combat or [consensus](region-consensus.md) decisions with Rust also release their private `action-target` after comparison and controls. A cleanup error fails the run before publication of `passed.json`.
+After a successful local round, the checker calls Bazel's synchronous `clean --expunge` in that round's newly created workspace. Bazel owns the [output base and convenience links](https://bazel.build/remote/output-directories). Each round already uses a fresh workspace, so keeping the old output base would consume space without warming the next round. Rounds that compare combat decisions with Rust also release their private `action-target` after comparison and controls. A cleanup error fails the run before publication of `passed.json`.
 
 The checker retains staged inputs, binaries, theorems, verdicts, rule metadata, logs and comparison data. An unsuccessful proof round requests server shutdown and keeps that round's build files for diagnosis. Setting `TAKTVALE_KEEP_PROOF_BUILD` to any value also retains intermediate files on success. Unset it to restore cleanup. The CI suite continues to use shutdown on the disposable runner. Bootstrap outputs, shared dependency caches and previous runs are outside this cleanup.
 
 ## Project commands
 
-`tools/check.sh`, the proof wrappers and `tools/viewer.sh` use the Rust
+`tools/check.sh` and the proof wrappers use the Rust
 `artifacts` CLI automatically. On Linux, keep using the [pinned environment](development.md).
 The small launcher builds in `~/taktvale-phase1/artifact-tool` outside the
 generations it inspects. The store root defaults to `~/taktvale-phase1`.
 Set `TAKTVALE_ARTIFACT_ROOT` to another existing private Linux directory
-to relocate the managed outputs. Neither the old `check-target` and
-`viewer-target` directories nor an inherited Cargo target are adopted.
+to relocate the managed outputs. Neither the old `check-target`
+directory nor an inherited Cargo target is adopted.
 
 | Linux entry point | Cargo group | Additional stage group |
 | --- | --- | --- |
 | `bash tools/check.sh quick`, locks, worker and proof commands | `check` | |
-| `bash tools/viewer.sh WORKER` | `viewer` | |
 | `bash tools/check.sh build-report ...` | `report` | |
 | [`bash tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]`](project-workflow.md#verify-your-own-edits) | `workflow` | |
 | `bash tools/check.sh package [--clean UBUNTU_BASE]` | `action` | `action` |
 | [`bash tools/check.sh package --release PROFILE PLAN [--previous REVISION INSTALL]`](release-updates.md) | `release` | `release` |
-| `bash tools/check.sh playkit CRATE [OPTIONS]` | `playkit` | `playkit` |
+| `bash tools/check.sh playkit alder-reach [OPTIONS]` | `playkit` | `playkit` |
 
 For a Windows build, use PowerShell from the repository root. Set
 `$Scratch` to an existing private local directory with room for the build.
@@ -58,7 +57,7 @@ The native form is `artifacts project ROOT CHECKOUT TASK [ARG...]`.
 Use `package`, `playkit`, `workflow portable` or `build-report` on either host.
 Paths in arguments
 are relative to the calling directory. Use the Linux scripts for the
-pinned proof environment, build lock and viewer runtime. `quick` holds one
+pinned proof environment and build lock. `quick` holds one
 generation through format, lint and test. `locks --frozen` also freezes
 the launcher. A failed step stops the sequence. Diagnostics go to stderr,
 leaving stdout available for the program's JSON or checksums.
@@ -85,10 +84,8 @@ leaving stdout available for the program's JSON or checksums.
   a predictable destination such as `ROOT/taktvale-stage-action/product-demo`
   with key `demo`. Repeating the key fails even after cleanup if the product
   still exists. The CLI prints the retained path on stderr.
-* For `playkit`, choose `viewer` for the portable kit or the matching
-  `alder-reach`, `bellback`, `fir-creek`, `ridgewater` or `timber-crossing`
-  crate for a Windows kit. Populate the dependency cache before running
-  the frozen playkit and report commands.
+* `playkit` accepts only `alder-reach`. Populate the dependency cache
+  before running the frozen playkit and report commands.
 
 CI builds the package example in the action tests' target directory.
 It runs that executable through a single-use `stage` on each disposable
@@ -131,7 +128,7 @@ For an intentionally cold run, use a single-use target instead of the reusable p
 
 `stage` uses a fresh key for each verification. The child receives a private Cargo target and a new package destination via `TAKTVALE_STAGE`. Each standalone `{stage}` argument becomes that destination without shell expansion. The package directory is `ROOT/taktvale-stage-GROUP/product-KEY`. Keep the original kit, distribution archives, checksums and probe reports there. They have no automatic expiry.
 
-After a successful command the wrapper compares the extracted installation with its original. It recognizes the action packager's `fresh install/taktvale` and `install test/Taktvale` from the viewer and protected release packagers. Only a matching tree with identical BLAKE3 file digests, matching Unix permission bits where applicable and no extra entries moves to disposable storage. A comparison or move error leaves the extraction with the product and does not prevent cleanup of the private build target. That target and any verified extraction expire after 24 hours, even for the newest successful stage. Review retained products separately when they are no longer needed.
+After a successful command the wrapper compares the extracted installation with its original. It recognizes the action packager's `fresh install/taktvale` and `install test/Taktvale` from the player kit and protected release packagers. Only a matching tree with identical BLAKE3 file digests, matching Unix permission bits where applicable and no extra entries moves to disposable storage. A comparison or move error leaves the extraction with the product and does not prevent cleanup of the private build target. That target and any verified extraction expire after 24 hours, even for the newest successful stage. Review retained products separately when they are no longer needed.
 
 ## Inspect and reclaim
 

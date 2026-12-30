@@ -282,7 +282,6 @@ fn rejects_malformed_image_rows_before_creating_a_device() {
 #[test]
 #[ignore = "Requires Windows Graphics Tools and WARP"]
 fn warp_filters_textured_actors_in_linear_light_and_restores_the_hud() -> Result<()> {
-    // Exact UVs at the centres of four texels and a fifth sample between all four.
     let mut vertices = Vec::new();
     for (x, y) in [
         (-1., -1.),
@@ -313,7 +312,6 @@ fn warp_filters_textured_actors_in_linear_light_and_restores_the_hud() -> Result
     let mut frame = Frame {
         light: Lighting {
             sunlight: [0.; 3],
-            // A Z normal and a black sky remove the stage's rim contribution.
             ground: [2.; 3],
             sky: [0.; 3],
             ..light()
@@ -446,7 +444,6 @@ fn warp_shares_sun_and_lamp_shadows_between_ordinary_and_textured_actors() -> Re
     };
     let mut stage = make_stage(128)?;
     let receiver = [0., 0., 0.75];
-    // The two light rays pass through this blocker. The view ray misses it.
     let blocker = [0.375, 0., 0.25];
     let ordinary = quad(receiver, 0.8, [1.; 3], 0.);
     let caster = quad(blocker, 0.14, [1.; 3], 0.);
@@ -501,7 +498,6 @@ fn warp_shares_sun_and_lamp_shadows_between_ordinary_and_textured_actors() -> Re
         );
     }
 
-    // With no shadow cube, an active lamp still lights each type of receiver.
     let mut unshadowed = make_stage(0)?;
     let plain = center(unshadowed.capture(&frame)?);
     frame.actors = &caster;
@@ -607,8 +603,6 @@ fn warp_reduced_material_sets_match_the_complete_scene() -> Result<()> {
         actors: &trail,
         overlay: &[],
     };
-    // The last two pairs disable the lamp in both draws so the full
-    // pipeline with a cube map should match the one without a cube.
     for (shading, reference_shadow, lamp_shadow, reduced, frame) in [
         (Shading::Linear, 128, 128, Materials::NoSky, &lit),
         (Shading::Linear, 0, 0, Materials::NoSky, &lit),
@@ -772,7 +766,6 @@ fn warp_lights_both_sides_of_a_leaf_but_respects_a_caster() -> Result<()> {
     let shaded = stage.capture(&frame)?[mid];
     assert_eq!(stage.finish()?, 0);
     println!("Backlit leaf green codes: open {open}, behind caster {shaded}");
-    // Both expected values lie on the power-law branch of the sRGB curve.
     let encode = |linear: f32| ((1.055 * linear.powf(1. / 2.4) - 0.055) * 255.).round() as u8;
     assert!(open.abs_diff(encode(0.5 * (0.1 + 0.8 * 0.63))) <= 1);
     assert!(shaded.abs_diff(encode(0.5 * 0.1)) <= 1);
@@ -813,7 +806,6 @@ fn warp_averages_scene_and_overlay_coverage_in_linear_light() -> Result<()> {
     assert!(stage.timings().unwrap().submission > sample.submission);
     assert_eq!(pixel(&scene, 31), [255, 0, 0, 255]);
     assert_eq!(pixel(&scene, 33), [0, 0, 0, 255]);
-    // Two of four samples have linear red = 1 on this edge.
     let [red, g, b, a] = pixel(&scene, 32);
     assert!((187..=189).contains(&red), "sRGB half red {red}");
     assert_eq!([g, b, a], [0, 0, 255]);
@@ -908,8 +900,6 @@ fn warp_checks_each_lamp_face_against_an_off_axis_blocker() -> Result<()> {
         [0.61, 0.61, -0.42],
         [-0.56, -0.56, 0.56],
     ] {
-        // The lamp, occluder and receiver are collinear but the camera
-        // looks along Z. The blocker never covers the centre pixel.
         light.lamp = [-ray[0], -ray[1], 0.5 - ray[2]];
         light.emission = [0.8; 3];
         let mut plane = quad([0., 0., 0.5], 0.38, [0.8; 3], 0.);
@@ -1045,7 +1035,6 @@ fn warp_keeps_warm_light_on_a_backlit_blade() -> Result<()> {
     })?[mid];
     assert_eq!(stage.finish()?, 0);
     println!("Grazing blade {open} and {shaded}");
-    // The unoccluded wrapped term at dot = -0.08 / length(to_lamp).
     let r2 = 0.8f32.powi(2) + 0.08f32.powi(2);
     let lamp = 3. * (1. - r2 / 4.).powi(2) * (0.2 - 0.8 * 0.08 / r2.sqrt());
     let code = |linear: f32| ((1.055 * linear.powf(1. / 2.4) - 0.055) * 255.).round() as u8;
@@ -1495,8 +1484,6 @@ fn warp_settlement_shares_wind_with_the_sun_and_reuses_still_views() -> Result<(
     let moved = shot(&mut stage, 1, &east)?;
     assert_eq!(shot(&mut stage, 1, &east)?, moved);
     assert_eq!(stage.wind_uploads(), 2);
-    // The light projects the leaf to the left of its on-screen silhouette.
-    // The two disjoint windows would catch motion missing in either pass.
     for region in [39..69, 70..95] {
         assert!((10..34).any(|y| region.clone().any(|x| {
             let i = 4 * (y * 129 + x);

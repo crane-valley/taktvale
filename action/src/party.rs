@@ -1,4 +1,3 @@
-//! Local, trusted lockstep turns for the Bellback experiment.
 mod client;
 mod codec;
 mod host;

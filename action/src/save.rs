@@ -1,4 +1,3 @@
-//! Portable rules-1 arena snapshots. Trace JSON omits per-fighter wind-up.
 use super::{Arena, Attack, SLOTS, Side};
 use sha2::{Digest, Sha256};
 
@@ -18,7 +17,6 @@ pub enum LoadError {
 use LoadError::*;
 
 impl Arena {
-    /// Encode a committed tick boundary. The checksum detects accidental damage.
     pub fn save(&self) -> [u8; SAVE_BYTES] {
         let mut bytes = [0; SAVE_BYTES];
         bytes[..8].copy_from_slice(HEADER);
@@ -50,8 +48,6 @@ impl Arena {
         bytes
     }
 
-    /// Validate a snapshot without changing the running arena. This does not
-    /// establish reachability from a particular scenario or authenticate a sender.
     pub fn load(bytes: &[u8]) -> Result<Self, LoadError> {
         if bytes.len() != SAVE_BYTES {
             return Err(Length);

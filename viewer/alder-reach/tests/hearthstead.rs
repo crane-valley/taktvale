@@ -1,8 +1,7 @@
-//! Exercise the exact binary and JSON interface a coding agent uses.
 use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::process::Command;
-const CAMERA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../cameras/hearthstead.json");
+const CAMERA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cameras/hearthstead.json");
 const BRIEF: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../action/examples/hearthstead.json"

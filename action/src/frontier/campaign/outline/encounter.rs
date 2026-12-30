@@ -1,4 +1,3 @@
-//! Resolve authoring names to the existing move slots and sampled weapons.
 use super::{Book, Built, MAX_CHAPTERS, Mission, ProjectError, Stop};
 use crate::{
     frontier,

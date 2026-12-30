@@ -1,4 +1,3 @@
-//! Small authoring requests expand into ordinary, self-contained campaign projects.
 use super::*;
 use crate::hunt::{MAX_CYCLE, Pattern, PhasePlan, Shift};
 
@@ -121,7 +120,6 @@ impl Stop {
             if !(1..=MAX_CYCLE).contains(&shift.cycle.len()) {
                 return Err(err("phase_cycle", "shift/cycle"));
             }
-            // Slots differ between encounters. Resolve names after selecting the moves.
             let moves = &mission.boss.moves;
             let cycle = shift
                 .cycle
@@ -165,8 +163,6 @@ pub fn compose(bytes: &[u8]) -> Built<Book> {
     Ok(compile(bytes)?.book)
 }
 
-/// Keep author-facing attack names only for this rehearsal. The compiled
-/// campaign and its save identity depend on the resolved moves.
 pub fn review(bytes: &[u8]) -> Built<(Book, Value)> {
     let Compiled { book, labels } = compile(bytes)?;
     let report = survey(&book, &labels).map_err(|code| ProjectError::at(code, ""))?;
@@ -247,7 +243,6 @@ fn survey(book: &Book, labels: &[Vec<String>]) -> Result<Value> {
     Ok(report)
 }
 
-/// Discovery for both read-only tools and the standalone offline authoring kit.
 pub fn schema() -> Value {
     let title = json!({"type":"string","minLength":1,"maxLength":80});
     let id = json!({"type":"string","pattern":"^[a-z0-9-]{1,24}$"});

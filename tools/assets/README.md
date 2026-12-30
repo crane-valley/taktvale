@@ -70,7 +70,7 @@ Start with the JSON fixture or export the optional Blender scene.
 
 Use [a range layout](examples/fir-creek-ranges.json) to give an agent a
 short list of named spans. The example describes one mesh page and three
-texture mips in the [pinned forest pack](../../docs/forest-pack.md).
+texture mips in the pack of a retired sample. Use it as a template.
 The tool treats them as opaque bytes. The renderer keeps its existing
 TVF reader. Use separate, local directories for original data, generated
 manifests and the disposable chunk cache.
@@ -82,7 +82,7 @@ taktvale-assets plan-ranges MANIFEST MANIFEST_DIGEST CACHE ID...
 taktvale-assets fetch-range MANIFEST MANIFEST_DIGEST SOURCE CACHE ID
 ```
 
-Use the build above and set `$Pack` to the absolute path of the TVF.
+With that pack (built at `dad65e3`), set `$Pack` to its absolute path.
 The example keeps the trusted manifest digest alongside the layout in
 this guide. For a new layout, authorize the new digest in a trusted
 release or build record before passing it to consumers.

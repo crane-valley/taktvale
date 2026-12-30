@@ -694,8 +694,6 @@ fn plan_files_must_be_absolute_and_bounded() -> Result<()> {
     let error = format!("{:#}", fixture.analyze().unwrap_err());
     assert!(error.contains("size limit"), "{error}");
 
-    // This file exists relative to the package root, so reaching the parser
-    // would mean that the relative path was accepted.
     let graph = fixture.graph("old")?;
     let relative = Path::new("tests/impact.rs");
     let result = analyze(&graph, relative, &graph, &fixture.plan_path("old"));

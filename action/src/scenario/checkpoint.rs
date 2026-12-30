@@ -1,4 +1,3 @@
-//! The complete checkpoint response is also the input to resume.
 use super::{Fault, Scenario, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

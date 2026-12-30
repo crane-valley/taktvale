@@ -1,4 +1,3 @@
-//! All operation codes and byte positions are independent of Rust enum layouts.
 use super::*;
 use crate::camp::{Item, Structure};
 use crate::frames::{DecodeError, SettlementInputV1 as Frame, SettlementInputV1Tag as Op};

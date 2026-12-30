@@ -740,7 +740,7 @@ impl Raster<'_> {
         self.cut(self.area);
         Ok(())
     }
-    /// Upside down, so that the clip space has its y axis up.
+    // Upside down, so that the clip space has its y axis up.
     fn viewport_of(&self, r: Rect) {
         let v = [vk::Viewport {
             x: r.x as f32,

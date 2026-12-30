@@ -1,4 +1,3 @@
-//! Indexes refer to the immutable, sorted baseline, never the list being edited.
 use super::*;
 use binary::{Reader, WriteResult, Writer};
 use sha2::{Digest, Sha256};

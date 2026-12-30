@@ -76,7 +76,7 @@ fn signed(code: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// By the bit in `GetRequiresFlags`.
+// By the bit in `GetRequiresFlags`.
 const REQUIRES: [&str; 29] = [
     "doubles",
     "early depth and stencil",

@@ -1,4 +1,3 @@
-//! Dedicated readers accept just the v1 check and inspect operations.
 use crate::{
     protocol::{self, Fault},
     replay::{self, Replay},
@@ -18,8 +17,6 @@ fn execute<R: Replay>(args: &[String], input: impl Read) -> Result<(u8, Value), 
     replay::classify::<R>(replay::run::<R>(&request, at))
 }
 
-/// Accept `["check"]` or `["inspect", "N"]` and one complete v1 JSON request.
-/// Returns the process exit code and the same response as the dedicated CLI.
 pub fn evaluate<R: Replay>(args: &[String], input: impl Read) -> (u8, Value) {
     response(execute::<R>(args, input))
 }
@@ -32,7 +29,6 @@ fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
     (code, value)
 }
 
-/// Read one request from stdin and write one JSON response to stdout.
 pub fn main<R: Replay>() -> ExitCode {
     let args = std::env::args_os()
         .skip(1)

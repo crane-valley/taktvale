@@ -2,7 +2,7 @@ use super::*;
 
 fn kit(dir: &Path) -> Result<capture::Capture> {
     let mut build = capture::Capture {
-        product: "taktvale-3d".into(),
+        product: "taktvale-alder".into(),
         target: "host".into(),
         compiler: "compiler".into(),
         flags: "flags".into(),
@@ -21,7 +21,7 @@ fn kit(dir: &Path) -> Result<capture::Capture> {
     let exe = format!("{}{}", build.product, env::consts::EXE_SUFFIX);
     fs::write(stage.join(&exe), b"binary")?;
     files.insert(exe, build.binary.clone());
-    let manifest = json!({"format":1,"files":files,"target":build.target,"rustflags":build.flags,"rustc":build.compiler});
+    let manifest = json!({"format":1,"alder_reach":{},"files":files,"target":build.target,"rustflags":build.flags,"rustc":build.compiler});
     fs::write(stage.join("kit.json"), serde_json::to_vec(&manifest)?)?;
     build.kit = Some(package::verify(dir, &stage, &build)?);
     Ok(build)
@@ -101,12 +101,11 @@ fn listing_requires_relative_tracked_files_and_preserves_unrelated_data() -> Res
 #[test]
 fn presentation_tracks_cameras_and_shader_outputs_separately_from_a_client_build() -> Result<()> {
     let mut capture = capture::Capture {
-        product: "taktvale-bellback".into(),
+        product: "taktvale-alder".into(),
         ..Default::default()
     };
-    capture
-        .inputs
-        .insert("viewer/bellback/src/camera.rs".into(), digest(b"first"));
+    let camera = "viewer/alder-reach/src/director.rs";
+    capture.inputs.insert(camera.into(), digest(b"first"));
     let a = region::identities(&capture)?;
     capture
         .inputs
@@ -114,9 +113,7 @@ fn presentation_tracks_cameras_and_shader_outputs_separately_from_a_client_build
     let b = region::identities(&capture)?;
     assert_ne!(a["build"], b["build"]);
     assert_eq!(a["presentation"], b["presentation"]);
-    capture
-        .inputs
-        .insert("viewer/bellback/src/camera.rs".into(), digest(b"second"));
+    capture.inputs.insert(camera.into(), digest(b"second"));
     let c = region::identities(&capture)?;
     assert_ne!(b["presentation"], c["presentation"]);
     capture.shaders.push(json!({"version":1,"entries":[]}));
@@ -131,17 +128,17 @@ fn presentation_tracks_cameras_and_shader_outputs_separately_from_a_client_build
 #[test]
 fn installing_a_different_view_changes_only_package_and_presentation() -> Result<()> {
     let mut captured = capture::Capture {
-        product: "taktvale-bellback".into(),
-        kit: Some(json!({"files":{"scene.tvv":digest(b"camera")},"verified_binary":"player"})),
+        product: "taktvale-alder".into(),
+        kit: Some(json!({"files":{"cameras.json":digest(b"camera")},"verified_binary":"player"})),
         ..Default::default()
     };
     captured
         .inputs
-        .insert("viewer/bellback/src/main.rs".into(), digest(b"player"));
+        .insert("viewer/alder-reach/src/main.rs".into(), digest(b"player"));
     let a = region::identities(&captured)?;
     captured.kit.as_mut().unwrap()["verified_binary"] = json!("companion");
     assert_eq!(a["package"], region::identities(&captured)?["package"]);
-    captured.kit.as_mut().unwrap()["files"]["scene.tvv"] = json!(digest(b"moved"));
+    captured.kit.as_mut().unwrap()["files"]["cameras.json"] = json!(digest(b"moved"));
     let b = region::identities(&captured)?;
     assert_eq!(a["build"], b["build"]);
     assert_ne!(a["presentation"], b["presentation"]);

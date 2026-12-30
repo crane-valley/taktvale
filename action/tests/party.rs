@@ -67,7 +67,6 @@ impl Drop for Temp {
     }
 }
 
-// Each host owns a different output directory and an ephemeral listener.
 fn compare_hosts(seats: u32, run: impl Fn(&str, u32) -> Vec<u8> + Sync) {
     thread::scope(|scope| {
         let player = scope.spawn(|| run("player", seats - 1));

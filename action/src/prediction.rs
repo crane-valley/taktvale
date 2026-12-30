@@ -1,4 +1,3 @@
-//! Reversible presentation for a single player. Never feeds the authority.
 use crate::{Action, Arena, Command, Error, Id, Side};
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +12,6 @@ pub struct Pose {
 }
 
 impl Arena {
-    /// None means there is no live player at the requested generation.
     pub fn pose(&self, actor: Id) -> Option<Pose> {
         let f = self.get(actor).ok()?;
         (f.side == Side::Player).then(|| Pose {
@@ -26,8 +24,6 @@ impl Arena {
         })
     }
 
-    /// The first entry targets this snapshot's next input tick. Neutral entries
-    /// advance timers. Ignore busy inputs exactly as session admission does.
     pub fn preview_local(
         &self,
         actor: Id,

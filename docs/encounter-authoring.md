@@ -8,25 +8,11 @@ Change either attack in one place to tune both fights.
 
 ## Playtest a change
 
-Use a recent campaign book kit in a writable Windows folder. The outline, trial and
-atlas commands work headlessly. Choose unused output names.
-
-```powershell
-$tool = '.\taktvale-expedition.exe'
-& $tool book hunt Bell.json
-if ($LASTEXITCODE) { throw "Choose a fresh plan file" }
-# Edit encounters[0].moves[2].windup in Bell.json.
-$test = & $tool book trial Bell.json Bell.tvb | ConvertFrom-Json
-if ($LASTEXITCODE -notin 0,3) { throw "Check the outline and output path" }
-$tide = $test.trials | Where-Object id -eq tide
-$tide.attacks | Format-Table id, first_cast, first_active, first_hit
-& $tool book atlas Bell.tvb $test.file_blake3_256 rope,tide Tide.html
-```
-
-The trial keeps a valid book even on a loss. Inspect `paths[].issue` if a
-chapter is missing. A party that runs out of supplies or fails an earlier
-delivery cannot depart. Use `book compose Bell.json Project.json` to
-export the full project only after every path succeeds.
+Run `taktvale --read-only frontier campaign outline`, change
+`hunt_outline.encounters[0].moves[2].windup` and pass the outline to
+`taktvale --read-only frontier campaign compose` on stdin. Inspect
+`paths[].issue` if a chapter is missing. A party that runs out of supplies
+or fails an earlier delivery cannot depart.
 
 From an [MCP client](mcp.md), request
 `taktvale_frontier_campaign_outline` and pass its `hunt_outline` as
@@ -54,58 +40,10 @@ these boundaries in `tide`.
 | echo | 1551 | 1593 | 1606 |
 | backhand | 1722 | 1743 | 1749 |
 
-For a D3D12 still, copy the [matching scene](../viewer/bellback/examples/last-bell.json)
-to `BellScene.json` or use `trail.json` in The Last Bell kit. Select a new
-boundary after an edit. A manual party can take a different path.
-
-```powershell
-$player = '.\taktvale-bellback.exe'
-$hit = ($tide.attacks | Where-Object id -eq backhand).first_hit
-if ($null -ne $hit) {
-    & $player --book Bell.tvb $test.file_blake3_256 --scene BellScene.json --route rope,tide shot $hit Hit.png
-}
-```
-
 `casts_by_phase` counts starts in the opening and the four possible
 later phases, in that order. `hits_by_seat` counts accepted strikes
 against players one through four. Each row also carries the zero-based
 compiled move `slot`. Review long cycles for moves the guide never sees.
-
-### Keep the camera on one move
-
-In the matching scene, replace the numeric boundary with `backhand` or
-`reel` to frame the first player struck by the return sweep. The
-`reel` camera tracks that same player five ticks after the strike.
-Swap `rope,tide` for `rope,kiln` and the same shot follows the foundry
-fight. Check `plan` before shooting.
-
-```json
-{
-  "id": "reel",
-  "event": {"guardian": {"slot": 2, "kind": "sweep", "when": "hit"}},
-  "shift": 5,
-  "camera": {"focus": "event", "azimuth": -18, "elevation": 8, "distance": 5.4, "height": 1.2, "fov": 42}
-}
-```
-
-Choose `cast`, `active` or `hit` for `when`. Only `hit` supplies a player
-for event focus. On simultaneous strikes the first recorded target
-wins. The slot is zero-based. Use the compiled move order. The player
-checks the kind as well as the slot. A missing match leaves the shot
-unavailable. After reordering two moves of the same kind, update these
-slots from the new trial. Older scenes with string events still work.
-This scene needs a player that understands guardian events.
-
-With [portable games](portable-games.md), build the scene and the
-outline together. The result reports the same attack boundaries.
-
-```powershell
-$game = & $player road build Bell.json Bell.tvg --scene BellScene.json | ConvertFrom-Json
-if ($LASTEXITCODE) { throw "Check the scene, outline and all routes" }
-$bundle = @('--game', 'Bell.tvg', $game.game.file_blake3_256)
-& $player @bundle --route rope,tide plan
-& $player @bundle --route rope,tide shot reel Reaction.png
-```
 
 ## Edit the encounter
 

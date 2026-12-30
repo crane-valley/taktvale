@@ -1,12 +1,12 @@
 # The first hardware device in a fresh process
 
-[Stage measurements](stage-startup.md) · [Repeated captures](device-lifetime.md)
+[Stage measurements](stage-startup.md)
 
 Each launch in this investigation opened its own D3D12 device. No
 other process held the player's device for it. The test PC ran
 Windows x64 build 26300 on a Core i5-13500 and a GeForce RTX 4070 Ti
 with driver 32.0.16.2147. OS and driver caches stayed intact.
-[Earlier warm launches](warm-startup.md#where-the-time-went) spent
+Earlier warm launches spent
 184–190 ms inside `D3D12CreateDevice` at the median across five stage
 workloads. The duration depends on host load.
 
@@ -18,7 +18,7 @@ fell in all 30 pairs. [Unused paths](#unused-paths) gave mixed results.
 
 ## Inside the first call
 
-The [lifetime probe](device-lifetime.md#reproduce-the-lifetime-probe)
+The [lifetime probe](../rhi/d3d12/src/stage/lifetime.rs)
 reproduces the delay without a window, command queue, pipeline or game
 content. For more detail we sampled a separate local Rust probe.
 Use the same high-performance hardware adapter and feature level 11.0.
@@ -207,15 +207,13 @@ Single offscreen captures and batches keep their original schedule.
 With the window absent, a trial across Timber Crossing and Alder Reach
 found little room to hide the queue. Creating targets earlier too
 helped the smaller landscape but slowed some settlement launches.
-Fir Creek uses a separate uploader and reuses its queue. The Vulkan
-reference path has no D3D12 queue.
 
 ## Reproduce on a stage
 
-Use the [kit build settings](warm-startup.md#reproduce-the-warm-comparison)
-and the [stage](stage-startup.md#compare-schedules) and
-[cooked trip](device-startup.md#repeat-the-comparison) commands. Use
-`startup present` without `--late-device`. Start one process per frame
+Use a release build with the kit flags and the
+[stage](stage-startup.md#compare-schedules) commands. The players for
+Timber Crossing, Ridgewater and Bellback are gone, so only the Alder Reach
+rows can be repeated. Use `startup present` without `--late-device`. Start one process per frame
 with the same hardware adapter and driver, four samples, 1280 × 720,
 normal affinity and validation off. Leave at least two seconds between
 starts. Use a separate local application directory per condition.

@@ -11,17 +11,13 @@ pub struct Things {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Draws {
-    /// Only another heap, viewport and scissor.
     Nothing,
-    /// The whole pass in green, cut to the left quarter.
     Mesh,
 }
 
 pub trait Foreign<D: Device>: Sized {
     fn new(d: &D, things: &Things) -> Result<Self>;
     fn meshes(&self) -> bool;
-    /// Runs `fill` of `outside.hlsl`. What was `handed` over is in
-    /// `Access::EXTERNAL`, else in `Access::STORAGE_WRITE`.
     fn fill<'a: 'r, 'r>(&self, c: &mut CommandsOf<'a, 'r, D>, handed: bool)
     where
         D: 'a,

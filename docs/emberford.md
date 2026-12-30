@@ -2,12 +2,8 @@
 
 Four travelers gather supplies, forge equipment, light a hearth, face a creature in its den and carry a seal to a signal tower. Edit the entire expedition in [one JSON file](../action/examples/emberford.json). Run it offline with the action CLI or [local MCP tools](mcp.md). The four seats share a clock, a camp inventory and one instance of the [wildlife simulation](ridgewater.md).
 
-[Play in 3D or capture a report](emberford-player.md) from the same mission or checkpoint. A report can include both exploration and combat.
-
-Start with [Cinder Bend](expedition-projects.md) to design another
-expedition. Change its routes, camera shots, wind, events and success
-criteria in JSON. A single command rehearses the party and checks the
-result without opening a window.
+This revision has rules, party hosts and saves but no window. A player on
+the engine's rendering layers will use the same missions and saves.
 
 Chain missions into [The Beacon Road](expedition-campaigns.md). A party
 can bring home supplies, choose its next route and resume on another host.
@@ -49,15 +45,11 @@ Get-Content -Raw trip.json | taktvale frontier resume
 | First input on the return trip | 1,358 | 1,406 |
 | Seal delivered | 1,623 | 1,719 |
 
-Use the unwrapped `save.mission` with `frontier play` and
-[party hosts](emberford-party.md) or `save` with
-[replay and review](emberford-player.md). The
-[play kit](play-kit.md) includes the brief, guide and recording
-and separate play and watch shortcuts. Once compiled, the guide
-uses ordinary absolute controls. If a human delays the party during
-play, those inputs stay on the compiled ticks. A recording keeps
-the exact mission and inputs that produced it. A new brief cannot
-replace the mission inside an old save.
+Use the unwrapped `save.mission` with [party hosts](emberford-party.md)
+or `save` with a replay. Once compiled, the guide uses ordinary absolute
+controls. If a human delays the party during play, those inputs stay on
+the compiled ticks. A recording keeps the exact mission and inputs that
+produced it. A new brief cannot replace the mission inside an old save.
 
 ### Write and check a cue
 
@@ -194,11 +186,9 @@ request. No future input is generated.
 
 `profile` adds a separate `timing` array with at most 17 rows. Each
 `inspect_ns` measures one CPU journal inspection, including the step,
-check collection and journal append. Input decoding, report building,
-GPU work and the ordinary verification pass are outside the interval.
+check collection and journal append. Input decoding, report building
+and the ordinary verification pass are outside the interval.
 Treat the samples as local diagnostics. Compare the other fields exactly.
-For the visible poses and the same sweep against two defensive choices,
-see [the counterattack](bellback-stage.md#try-a-different-decision).
 
 ### Find a dodge in a recording
 
@@ -251,8 +241,7 @@ A valid search returns 0 even when no candidate qualifies. A null
 recording before drawing conclusions. At boundary 1020 the example still
 needs input evidence through 1044. No extrapolated inputs enter the search.
 A corrupt save, an unknown slot or a boundary without a new incoming hit
-on that slot returns 2. The [offline player](bellback-stage.md#try-a-different-decision)
-can also open a recorded scene and export a local comparison.
+on that slot returns 2.
 
 ## Authoring rules
 

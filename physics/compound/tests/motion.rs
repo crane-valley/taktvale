@@ -94,8 +94,6 @@ fn no_silent_fallback_on_unsupported_pose_changes() {
 fn a_near_tangent_interval_can_remain_uncertain() {
     let (rig, from, to, _, _) = whip();
     let t = rig.transition(&from, &to).unwrap();
-    // The outermost extent only touches at an instant between samples.
-    // One more grid unit of separation is rejected by the swept bounds.
     let end_y = 14336 + 1360 + 256;
     let miss = Probe::ball(Channel::Attack, [123, end_y + 1, -25500], 256);
     assert!(t.probe(miss).unwrap().is_empty());

@@ -1,4 +1,3 @@
-//! Stage new files with the current packager's permissions.
 use std::{fs::File, io, path::Path};
 
 pub fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> io::Result<()> {

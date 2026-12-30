@@ -2,7 +2,7 @@
 
 Taktvale is a game engine research project for cooperative action games and persistent worlds. A player and a coding agent can replay the same inputs, inspect a single tick and check what changed after an edit.
 
-**[Edit a game on Windows](docs/game-editing.md)** · Change a mission in JSON, replay the first affected hit and make a verified ZIP. For a headless edit on Linux, try the [shell example](docs/game-editing.md#check-a-change-on-linux).
+**[Edit a game on Windows](docs/game-editing.md)** · Change a mission in JSON and replay the first affected hit. For a headless edit on Linux, try the [shell example](docs/game-editing.md#check-a-change-on-linux).
 
 With just the executable, run `taktvale --read-only project source emberford` or `taktvale --read-only project source alder-reach`. Keep the returned `request.observed` as the original, edit a copy and [check the result](docs/project-operations.md#verify-an-intended-change). The [MCP project tools](docs/project-operations.md#local-mcp) expose the same sources and limits.
 
@@ -10,42 +10,20 @@ With just the executable, run `taktvale --read-only project source emberford` or
 
 [Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Engine development](docs/development.md) · [MCP tools](docs/mcp.md)
 
-![Moss Vault, a two-player puzzle with an editable input history](docs/moss-vault.png)
-
-**[Moss Vault](docs/viewer.md)** is the first 2D experiment. Guide two players to the seal and gate, change an earlier move and replay the result. The Linux viewer lets you edit up to 12 provisional ticks. See the [recorded run](docs/viewer.md#recorded-run) and the [worker I/O proof](docs/io-history.md).
-
 ## Try a sample
 
-| [Fir Creek](docs/fir-creek.md) | [Lotus Crossing](docs/lotus-crossing.md) |
-| :---: | :---: |
-| [![A fallen trunk spans the stream below a campsite among sunlit firs](docs/screenshots/fir-creek.jpg)](docs/fir-creek.md) | [![Lanterns float among lotus flowers below a red arched bridge at dusk](docs/screenshots/lotus-crossing.jpg)](docs/lotus-crossing.md) |
+[![Four builders gather around a cooking fire below the windmill at the harvest fair](docs/screenshots/alder-reach.jpg)](docs/alder-player.md)
 
-| [Bellback](docs/bellback-stage.md) | [Timber Crossing](docs/timber-crossing.md) |
-| :---: | :---: |
-| [![Travelers in red and blue attack the antlered guardian on the lake court](docs/screenshots/bellback.jpg)](docs/bellback-stage.md) | [![A forester waves beside a campfire while a fox explores the log pile](docs/screenshots/timber-crossing.jpg)](docs/timber-crossing.md) |
+[Alder Reach](docs/alder-player.md) is the one sample with a window in this revision. [Build its kit](docs/alder-player.md#make-a-kit) for a folder with the player, an editable plan and its cameras. The other samples run headless through the CLI, [MCP](docs/mcp.md) and local hosts. [ADR 0005](docs/adr/0005-retire-old-renderers-and-samples.md) explains why.
 
-| [Ridgewater](docs/ridgewater-trail.md) | [Alder Reach](docs/alder-player.md) |
-| :---: | :---: |
-| [![A traveller in a red cloak meets two deer beside a riverside stone arch](docs/screenshots/ridgewater.jpg)](docs/ridgewater-trail.md) | [![Four builders gather around a cooking fire below the windmill at the harvest fair](docs/screenshots/alder-reach.jpg)](docs/alder-player.md) |
-
-[Build a native play kit](docs/play-kit.md) with six playable worlds, editable scenes, two recordings and optional streamed terrain. Start with the [controls and first edit](viewer/examples/playkit/START-HERE.md).
-
-| Sample | What you can try in the research builds |
+| Sample | What you can try |
 | --- | --- |
-| [Timber Crossing](docs/timber-crossing.md) | [Create a four-player mission](docs/timber-crossing.md#create-a-mission) from JSON. Guide a fox past a fallen tree, build shelter and keep a fire burning. Replay the team’s actions and find the first turn someone went cold, even if everyone recovered. |
-| [Fir Creek](docs/fir-creek.md) | Walk from a sunlit stream to a woodland camp, compose a close-up and retake it after a JSON edit. This separate sample uses an optional [CC0 forest pack](docs/forest-pack.md). Run the [dedicated Direct3D 12 player](docs/direct-forest.md#dedicated-player) on Windows x64 or use the [Vulkan reference kit](docs/fir-creek.md#windows-field-kit). |
-| [Copper Wake](docs/passage-kit.md) | Stock a ferry, sail with up to four players on one PC and build in the village you return to. [Plan another voyage](docs/copper-wake.md#choose-the-next-voyage-from-a-saved-village) around a shortage and [check the camera shots](docs/shot-checks.md) from JSON. |
-| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Play, record or photograph the trip](docs/emberford-player.md) and [host a party](docs/emberford-party.md). [Recover a host](docs/emberford-recovery.md) or [play co-op over a LAN or relay](docs/online-play.md). |
-| [Bellback](docs/bellback-player.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and [explain a disputed hit](docs/bellback.md). |
+| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Host a party](docs/emberford-party.md) of headless clients, [recover a host](docs/emberford-recovery.md) or [join over a LAN or relay](docs/online-play.md) with your own client. |
+| [Bellback](docs/bellback.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and explain a disputed hit. |
 | [Ridgewater](docs/ridgewater.md) | Trace herds near moving players. Request one region, apply a delta and measure recovery after packet loss in a local simulation. |
-| [Ridgewater trail](docs/ridgewater-trail.md) | Walk a valley, record a route or follow an animal by ID. Generate a field report with images directly from JSON. |
 | [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. [Invite friends or race another builder](docs/online-play.md). |
-| [Taktvale Studio](docs/studio.md) | Edit a course, check the camera and generate a [before and after report](docs/studio.md#edit-and-report-without-a-window) with the CLI. Open the optional editor for hands-on checks. |
-| [Lotus Crossing](docs/lotus-crossing.md) | Cross a curved bridge and jump between islands. Edit the route, import a heron sculpture and check the reflections in the pond. |
-| [Lantern Tor](docs/lantern-player.md) | Run, jump and light three beacons on a floating island. Record an [editable route](docs/lantern-tor.md) and inspect a contact from three cameras. |
+| [Lantern Tor](docs/lantern-tor.md) | Run, jump and light three beacons on a floating island. Change an input and compare the route. |
 | [Crossfire](docs/action.md) | [Install the native sample](docs/action-package.md), replay a six-tick encounter and [resume it on another platform](docs/saves.md). |
-
-[Import a landmark](docs/scenery-import.md) from a triangulated OBJ and a JSON plan. Adjust its finish, test the detail budget and [photograph the same frame](docs/cameras.md) after an edit.
 
 ## Investigate a hit
 
@@ -66,9 +44,9 @@ For a longer workflow, [find a failing schedule](docs/playtest.md), [reduce and 
 ## Engineering notes
 
 Windows x64 is the client and player-host target. Windows and Linux x64
-share the headless server. The existing Linux viewers remain useful for
-research. See the [target decisions](docs/engine-targets.md), [renderer
-comparison](docs/windows-renderer.md) and [Virtual Assets](docs/virtual-assets.md).
+share the headless server. See the [target decisions](docs/engine-targets.md),
+the [rendering layers](docs/adr/0002-rendering-layers.md) and
+[Virtual Assets](docs/virtual-assets.md).
 The [local asset CLI](tools/assets/README.md) verifies originals, fills a
 cache for a chosen UUID and derives target-specific cook keys.
 

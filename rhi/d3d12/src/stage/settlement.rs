@@ -1,4 +1,3 @@
-//! Settlement-specific bindings in the second frame block.
 mod wind;
 use super::{Frame, Output, Pose, Presentation, ScopedStage, Shading};
 use anyhow::{Result, ensure};

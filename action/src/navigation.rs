@@ -1,4 +1,3 @@
-//! A bounded, deterministic ground navigation prototype for the portable server.
 pub mod jobs;
 mod search;
 
@@ -30,12 +29,10 @@ const _: () = assert!(RADIUS > 0 && HEIGHT >= 2 * RADIUS);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Revision {
-    /// The authority assigns a world or branch identity.
     pub world: u64,
     pub revision: u64,
 }
 
-/// Equal revision numbers on different save branches need not identify equal geometry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stamp {
@@ -64,16 +61,13 @@ impl TileId {
     }
 }
 
-/// Bit k is the cell with local x = k % 8 and z = k / 8.
+// Bit k is the cell with local x = k % 8 and z = k / 8.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TileSeed {
     pub id: TileId,
-    /// The entire cell is supported at the selected feet height.
     pub cells: u64,
-    /// Certified support across the positive-X boundary of each cell.
     pub east: u64,
-    /// Certified support across the positive-Z boundary of each cell.
     pub south: u64,
 }
 
@@ -181,7 +175,6 @@ impl Node {
 }
 
 impl Nav {
-    /// Rebuild derived tiles from the committed layout, shapes and save stamp.
     pub fn new(
         scope: Revision,
         plane: i64,
@@ -240,7 +233,6 @@ impl Nav {
         self.solids.values().copied()
     }
 
-    /// Publish all affected edge owners and the updated solid set under one revision.
     pub fn commit(&mut self, edits: &[Edit]) -> Result<Update, WorldError> {
         if edits.len() > MAX_EDITS {
             return Err(WorldError::TooManyEdits);
@@ -321,7 +313,6 @@ impl Nav {
         })
     }
 
-    // This is an authority replay fingerprint, independent of the asset store.
     fn refresh_stamp(&mut self) {
         let mut h = Sha256::new();
         h.update(b"Taktvale navigation state\0");

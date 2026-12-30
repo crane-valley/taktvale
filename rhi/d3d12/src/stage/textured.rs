@@ -1,4 +1,3 @@
-//! Resident sRGB images and textured draws over the normal frame upload.
 use super::{
     Frame, Heap, Layers, Output, PHOTO, Resources, STRIDE, ScopedStage, Shading, Targets, Texture,
     lamp, pipeline, retire, transfer, transition,

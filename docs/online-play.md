@@ -1,7 +1,7 @@
 # Direct and relayed play
 
-Use the [player guide](../viewer/examples/playkit/ONLINE.md) for invitations,
-joining, controls and restarts. The [dedicated server guide](../viewer/examples/playkit/ONLINE-SERVER.md)
+Use the [player guide](../viewer/alder-reach/examples/playkit/ONLINE.md) for invitations,
+joining, controls and restarts. The [dedicated server guide](../viewer/alder-reach/examples/playkit/ONLINE-SERVER.md)
 covers deployment without a client. Both guides ship as `START-HERE.md` in
 their respective archives.
 
@@ -28,15 +28,15 @@ provisioning time. The default room issues player invitations only.
 ## Install and invite
 
 Build the Windows x64 play kit with the [managed launcher](artifact-retention.md)
-and the [Windows shader toolchain](bellback-stage.md). Use a new key for
+and the [Windows shader toolchain](native-stage.md#build-and-check). Use a new key for
 each archive. The Windows packaging tool uses the SDK. The extracted server does not.
 
 ```powershell
 $env:TAKTVALE_BUILD_LANE = "online"
 $env:TAKTVALE_STAGE_KEY = "players-01"
-& $tool project $base . playkit bellback --online
+& $tool project $base . playkit alder-reach --online
 $env:TAKTVALE_STAGE_KEY = "host-01"
-& $tool project $base . playkit bellback --online-server
+& $tool project $base . playkit alder-reach --online-server
 ```
 
 On Linux x86-64 use the native headless artifact for a dedicated server
@@ -44,7 +44,7 @@ or a reachable relay.
 
 ```sh
 TAKTVALE_BUILD_LANE=online TAKTVALE_STAGE_KEY=host-01 \
-  bash tools/check.sh artifacts project "$HOME/taktvale-phase1" . playkit bellback --online-server
+  bash tools/check.sh artifacts project "$HOME/taktvale-phase1" . playkit alder-reach --online-server
 ```
 
 The server payload contains one executable, notices, license texts, the
@@ -63,11 +63,15 @@ actual listening IP, reachable endpoint and private paths. Distribute each
 identity separately before use.
 
 ```sh
-./taktvale-online provision emberford 2 ../private/team
+./taktvale-online provision alder 2 ../private/team
 ./taktvale-online host ../private/team/host ../private/save --listen 192.168.1.20:42423
-./taktvale-online play ../private/team/player-1 --direct 192.168.1.20:42423 ../trip-1.json
-./taktvale-online play ../private/team/player-2 --direct 192.168.1.20:42423 ../trip-2.json
+./taktvale-online play ../private/team/player-1 --direct 192.168.1.20:42423
+./taktvale-online play ../private/team/player-2 --direct 192.168.1.20:42423
 ```
+
+Emberford has no window in this revision. Its rooms still provision, host,
+relay and observe. `play` refuses them. Use `join` with the same identity
+and route, then connect your own client to the loopback port it reports.
 
 For an Internet game put the relay on an operator-controlled host with
 one reachable TCP port. Run it first. The world stays on the game host.
@@ -122,9 +126,8 @@ router configuration.
 
 ## Authority and transport
 
-The [online module](../action/src/online.rs) is optional. It reuses
-[the existing TLS stack](region-transport.md) and the same gameplay and
-storage implementations as the local host. The game and relay authenticate
+The [online module](../action/src/online.rs) is optional. It uses
+the same gameplay and storage implementations as the local host. The game and relay authenticate
 both ends using [rustls](https://docs.rs/rustls/latest/rustls/server/struct.WebPkiClientVerifier.html)
 and [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446). The organizer creates
 one issuer for the room and a distinct identity for each role with

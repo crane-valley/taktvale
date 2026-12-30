@@ -65,7 +65,6 @@ pub fn jittered(rows: &Rows, pixels: [f32; 2], size: [u32; 2]) -> Rows {
     let mut out = *rows;
     for i in 0..4 {
         out[0][i] += rows[3][i] * 2. * pixels[0] / size[0] as f32;
-        // Pixels count downward and clip space upward.
         out[1][i] -= rows[3][i] * 2. * pixels[1] / size[1] as f32
     }
     out

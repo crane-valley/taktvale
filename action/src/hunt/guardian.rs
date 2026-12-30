@@ -1,4 +1,3 @@
-//! Rules 2. The host poses a movement rig before testing weapon contacts.
 use super::{Aim, Body, Boss, Error, Hunt, METRE, Point, Zones};
 use crate::space3::{HEIGHT, RADIUS};
 use taktvale_compound::{Bone, EmbeddedRig, Pose, Rotation, Walk, World};
@@ -7,7 +6,6 @@ pub const ASSET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bellback.tvcp
 const _: () = assert!(METRE == taktvale_compound::METRE);
 const _: () = assert!(crate::space3::REGION == taktvale_compound::REGION);
 const _: () = assert!(crate::space3::LIMIT == taktvale_compound::WORLD_LIMIT);
-/// Movement and presentation share one immutable collision rig.
 pub static RIG: EmbeddedRig = EmbeddedRig::new(ASSET);
 
 // Use the well-conditioned half-angle expression at either pole. Local +Z
@@ -32,8 +30,6 @@ pub fn traveler(feet: Point) -> Walk {
     }
 }
 
-// This cache is derived entirely from committed or proposed pose inputs.
-// It is never serialized. Branches share the frozen pose until one moves.
 pub(super) struct Obstacle {
     key: (Aim, Zones),
     pub(super) world: World,
@@ -62,8 +58,6 @@ impl Hunt {
         }
     }
 
-    /// Reconstruct the pose used by the last committed input. A legacy
-    /// journal can inspect this pose without changing its movement rules.
     pub fn guardian_pose(&self) -> Pose {
         let boss = self.state.boss;
         Self::obstacle_pose((

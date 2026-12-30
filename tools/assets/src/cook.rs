@@ -1,5 +1,3 @@
-//! Versioned keys for declared, non-shader cook inputs.
-
 use crate::{AssetType, Description, Graph, Identity, canonical_uuid};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -8,8 +6,6 @@ use std::{collections::BTreeMap, fmt, path::Path};
 const DOMAIN: &[u8] = b"TAKTVALE\0COOK\0";
 const MAX_TOKEN: usize = 64;
 
-/// The common product contract is portable across hosts. The client contract
-/// names the renderer as well as the platform.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 #[serde(tag = "platform", deny_unknown_fields)]
 pub enum Target {
@@ -28,7 +24,6 @@ impl Target {
     }
 }
 
-/// Semantic role of the derived product. Keying is independent of producing it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Product {
@@ -56,8 +51,6 @@ impl Product {
     }
 }
 
-/// Use the identity of an immutable tool build or of a manifest that includes
-/// the tool and its relevant runtime components.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tool {
@@ -66,8 +59,6 @@ pub struct Tool {
     pub build: Identity,
 }
 
-/// Both description versions list dependencies as a set. The trusted cook
-/// recipe supplies the semantic role of each edge in the selected closure.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DependencyUse {
@@ -89,8 +80,6 @@ pub struct Recipe {
     pub importer: Tool,
     #[serde(deserialize_with = "crate::object")]
     pub cooker: Tool,
-    /// Identity of a normalized record of extra switches and inputs. Use a
-    /// canonical empty record when there are no recipe-specific options.
     #[serde(deserialize_with = "crate::object")]
     pub configuration: Identity,
     #[serde(deserialize_with = "roles")]
@@ -141,8 +130,6 @@ impl Recipe {
 }
 
 impl Graph {
-    /// Calculate a key from declared metadata. Verify the actual sources
-    /// against their identities before using a cook result.
     pub fn cook_key(&self, root: &str, recipe: &Recipe) -> Result<CookKey> {
         ensure!(
             recipe.version == CookKey::VERSION,

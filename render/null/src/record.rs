@@ -2,8 +2,6 @@ use crate::{NullDevice, check::Checker};
 use std::{ops::Range, sync::Mutex};
 use taktvale_gpu::*;
 
-/// A call as a recorder saw it. Nothing is checked before the submission puts
-/// all recorders in order.
 #[derive(Clone, Debug)]
 pub(crate) enum Op {
     Barriers(Vec<Barrier>),

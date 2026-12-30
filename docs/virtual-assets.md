@@ -3,8 +3,7 @@
 New assets have a small editable description and a separate immutable
 payload. This decision defines identity and integrity. The local tools,
 backend protocols and distribution format can evolve independently.
-Keep [the existing forest pack](forest-pack.md), provider checksums,
-previous evidence, saves and replays readable under their original
+Keep provider checksums, previous evidence, saves and replays readable under their original
 versions.
 
 Start with the [local CLI](../tools/assets/README.md) or the
@@ -114,7 +113,7 @@ exercise deduplication. Preserve the original line endings of the
 | UUID | Type | Source | Dependencies |
 | --- | --- | --- | --- |
 | `11111111-1111-4111-8111-111111111111` | scene | Emberford mission | none |
-| `22222222-2222-4222-8222-222222222222` | binary | [Fir Creek TVF](forest-pack.md) | none |
+| `22222222-2222-4222-8222-222222222222` | binary | A packed mesh library | none |
 | `33333333-3333-4333-8333-333333333333` | scene | same TVF | second UUID |
 
 The client source was 540,542,528 bytes with SHA-256
@@ -233,7 +232,7 @@ against a verified previous installation.
 
 ### Storage trial
 
-Replay the same page demand from Fir Creek. Hold scene, camera,
+Replay the page demand of a real scene. Hold scene, camera,
 device, requested detail and cache state constant. Compare ordinary
 file reads, existing compressed GPU texture data, CPU decompression
 and supported CPU and GPU paths in

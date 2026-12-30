@@ -871,7 +871,7 @@ mod tests {
         let post = Post::new().unwrap();
         let config = config();
         let shell = Shell::new(&post, &config);
-        assert!(shell.read("lib.rs").unwrap().starts_with(b"//!"));
+        assert_eq!(shell.read("lib.rs").unwrap(), include_bytes!("lib.rs"));
         for outside in ["../Cargo.toml", "/lib.rs", "C:/lib.rs"] {
             let kind = shell.read(outside).unwrap_err().kind();
             assert_eq!(kind, io::ErrorKind::InvalidInput, "{outside}")

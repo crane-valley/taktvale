@@ -1,4 +1,3 @@
-//! Operations on an existing directory chosen by the local host.
 use super::*;
 use crate::{Access, artifact};
 use std::path::Path;

@@ -1,5 +1,3 @@
-//! Scan the exact player, notices and authenticated plaintext that will ship.
-//! Always pair this bounded inspection with complete catalog and pack verification.
 use super::{Install, NOTICES, PLAYER, install, player, read_bounded, store};
 use crate::release::Keys;
 use anyhow::{Context, Result, ensure};

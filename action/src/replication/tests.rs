@@ -99,8 +99,6 @@ fn single_axis_patch_references_the_confirmed_row_and_suppresses_idle_samples() 
         }
     );
     assert_eq!(rx.view().unwrap().actors[0].at, [255, 254]);
-    // The ACK for the motion was lost. A return to the old position still
-    // has to replace the newer state already on the observer's screen.
     let back = tx.publish(Source::Alder(&camp(), 3)).unwrap().unwrap();
     assert_eq!(back.len(), wire::HEADER);
     assert_eq!(

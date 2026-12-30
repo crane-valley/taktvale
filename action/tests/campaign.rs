@@ -1,4 +1,3 @@
-//! Exercise the files a player host, a dedicated server and a campaign share.
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf, process::Command};
 

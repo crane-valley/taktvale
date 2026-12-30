@@ -1,4 +1,3 @@
-//! Test relative motion between two sampled poses without touching a live world.
 use super::{Bounds, Key, Pose, Probe, Response, Rig, World};
 use crate::{
     Geometry, Point, Result,

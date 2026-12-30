@@ -1,4 +1,3 @@
-//! The collision map and renderer both sample these integer lattice points.
 use super::{Coord, M, Result, dist2};
 use crate::wilds::{RADIUS, SIDE};
 use serde::{Deserialize, Serialize};

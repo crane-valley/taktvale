@@ -1,5 +1,3 @@
-//! The single writer services at most one request per peer per turn.
-//! Partial reads or a stalled consumer must never block another builder.
 use super::{
     host::Authority,
     wire::{REQUEST, RequestFrame},
@@ -125,9 +123,6 @@ impl Server {
             observations,
         })
     }
-    /// Start an optional, trusted loopback feed on a separate port.
-    /// The final response window is shared by all readers. Choose zero for
-    /// a single nonblocking pass, or up to two seconds for graceful shutdown.
     pub fn enable_observations(&mut self, port: u16, grace: Duration) -> io::Result<u16> {
         Feed::enable(&mut self.observations, &self.listener, port, grace)
     }
@@ -140,11 +135,9 @@ impl Server {
     pub fn store(&self) -> &Store {
         self.authority.store()
     }
-    /// Start recording from an exact input prefix before accepting players.
     pub fn record(&mut self, plan: Plan) -> io::Result<()> {
         self.authority.record(plan)
     }
-    /// Publish a new file only if all committed inputs and receipts replay.
     pub fn export_recording(&self, path: &std::path::Path) -> io::Result<()> {
         self.authority.export_recording(path)
     }
@@ -273,7 +266,6 @@ impl Server {
         Ok(active)
     }
 
-    /// Finish any interrupted live delivery before announcing the starting tip.
     pub fn prepare(&mut self) -> io::Result<()> {
         if !self.prepared {
             self.authority.start()?;
@@ -281,8 +273,6 @@ impl Server {
         }
         Ok(())
     }
-    /// Dispose of the server after any error. A durable write might have
-    /// committed even when the peer received no response.
     pub fn run(&mut self, mut stop: impl FnMut() -> bool) -> io::Result<()> {
         self.prepare()?;
         while !stop() {

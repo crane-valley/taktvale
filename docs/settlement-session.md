@@ -46,7 +46,7 @@ combined byte counts, operation counts and final digests.
 
 The [Hearthstead](settlement-authoring.md) example ends at cursor 83 and
 revision 124. Enter `stop` in the server terminal to close the world and
-publish the recording. The [Direct3D 12 player](alder-direct.md) can now
+publish the recording. The [Direct3D 12 player](alder-player.md) can now
 replay and photograph the session.
 
 ```sh

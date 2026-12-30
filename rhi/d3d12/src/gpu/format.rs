@@ -1,8 +1,6 @@
 use taktvale_gpu::Format;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
-/// The formats one contract format needs: memory, sampled view, attachment view
-/// and a copy to or from a buffer.
 #[derive(Clone, Copy, Debug)]
 pub struct Formats {
     pub memory: DXGI_FORMAT,

@@ -3,9 +3,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::io::{self, Write};
 
-/// Give a native reader the compact JSON of the source object. If the reader
-/// rejects it, use the same type to locate decoding errors. Semantic failures
-/// keep the native code, since deserialization defaults can be valid omissions.
+// Semantic failures keep the native code, since deserialization defaults can be valid
+// omissions.
 pub fn read<T: DeserializeOwned>(
     source: &Value,
     reader: impl FnOnce(&[u8]) -> Result<T, &'static str>,

@@ -1,4 +1,3 @@
-//! Check duplicate keys before converting tool arguments back to CLI document bytes.
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, SeqAccess, Visitor},

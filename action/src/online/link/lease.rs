@@ -1,4 +1,3 @@
-//! One authenticated connection holds the room across individual seat renewals.
 use super::{Active, Identity, Inbox, SocketAddr, invalid, transport};
 use std::{
     io::{self, Read},

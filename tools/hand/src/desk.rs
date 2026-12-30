@@ -71,8 +71,8 @@ pub fn minimise(window: &impl HasWindowHandle) -> Result<()> {
 pub fn restore(window: &impl HasWindowHandle) -> Result<()> {
     show(window, SW_SHOWNOACTIVATE)
 }
-/// Windows has no way to maximise without the focus, so the window is barred
-/// from it meanwhile.
+// Windows has no way to maximise without the focus, so the window is barred
+// from it meanwhile.
 pub fn maximise(window: &impl HasWindowHandle) -> Result<()> {
     let raw = hwnd(window)?;
     // SAFETY: Plain values.
@@ -131,8 +131,7 @@ pub fn picture(window: &impl HasWindowHandle) -> Result<([u32; 2], Vec<u8>)> {
     Ok((size, bytes))
 }
 
-/// Removes the Direct3D 12 device that this process has open. Direct3D keeps one
-/// for each adapter, so opening it again gives the same one.
+// Direct3D keeps one device for each adapter, so opening it again gives the one to remove.
 pub fn remove_d3d12_device() -> Result<()> {
     // SAFETY: Every interface is alive during its calls.
     unsafe {

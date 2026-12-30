@@ -1,5 +1,3 @@
-//! The coordinator is the only publisher. A pending tape holds exactly one
-//! extra input. Its predecessor is still the only confirmed checkpoint.
 use super::{Frame, Receipt, Replay, VERSION, WorldSave, checksum, region};
 use crate::{
     frontier::world::MAX_WORLD_SAVE,
@@ -115,7 +113,6 @@ impl Replay {
     }
 }
 
-/// Adopt a verified prefix, including all transfers up to its final boundary.
 pub fn create(dir: &Path, seed: WorldSave) -> io::Result<Value> {
     let replay = seed
         .regional_replay(seed.expedition().tick)
@@ -152,8 +149,6 @@ fn check_extension(current: &WorldSave, tape: &WorldSave, until: u32) -> io::Res
     Ok(())
 }
 
-/// Admit up to the requested boundary, stopping on the first proposed transfer.
-/// A delayed recipient cannot cause another input to run on either side.
 pub fn advance(
     dir: &Path,
     writer: &str,
@@ -205,8 +200,6 @@ pub fn advance(
     checked.publish(&files, next, phase)
 }
 
-/// Validate the destination's receipt under the same lock as the publication.
-/// Reconstruct old receipts from the confirmed prefix even after a return trip.
 pub fn commit(dir: &Path, writer: &str, boundary: u32, receipt: &str) -> io::Result<Receipt> {
     let files = Files::acquire(dir, false)?;
     let (record, replay) = Record::read(&files)?;
@@ -226,7 +219,6 @@ pub fn commit(dir: &Path, writer: &str, boundary: u32, receipt: &str) -> io::Res
     Ok(transfer)
 }
 
-/// Export only the confirmed world, even during an interrupted transfer.
 pub fn export(dir: &Path, path: &Path) -> io::Result<Value> {
     let files = Files::acquire(dir, false)?;
     let (record, replay) = Record::read(&files)?;
@@ -241,7 +233,6 @@ pub fn export(dir: &Path, path: &Path) -> io::Result<Value> {
     replay.status(record.phase)
 }
 
-/// The destination independently replays this portable world checkpoint.
 pub fn offer(dir: &Path, path: &Path) -> io::Result<Value> {
     let files = Files::acquire(dir, false)?;
     let (record, replay) = Record::read(&files)?;

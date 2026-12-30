@@ -1,4 +1,3 @@
-//! Alder Reach. Planning is available without a window or a graphics device.
 use anyhow::Result;
 
 #[cfg(alder_display)]
@@ -9,31 +8,27 @@ use camp::places;
 pub(crate) use client::*;
 
 pub mod capture;
-#[path = "../../src/expedition/director.rs"]
 pub mod director;
 #[cfg(any(test, alder_display))]
-#[path = "../../src/game_text.rs"]
 pub mod game_text;
-#[path = "../../src/expedition/math.rs"]
+#[path = "../../presentation/src/math.rs"]
 #[allow(dead_code, reason = "Shared camera code also supports traversal views")]
 pub mod math;
 use taktvale_action::space3;
 #[cfg(not(alder_display))]
-#[path = "../../src/expedition/mode.rs"]
+#[path = "../../presentation/src/mesh/mode.rs"]
 mod mode;
 #[cfg(alder_display)]
 mod online;
 #[cfg(not(alder_display))]
-#[path = "../../src/expedition/camp/places.rs"]
+#[path = "client/camp/places.rs"]
 mod places;
 #[cfg(alder_display)]
-#[path = "../../src/player_services.rs"]
 mod player_services;
 mod project;
 #[cfg(alder_display)]
-#[path = "../../src/stage_startup.rs"]
 mod startup;
-#[path = "../../src/vector.rs"]
+#[path = "../../presentation/src/vector.rs"]
 mod vector;
 #[cfg(not(alder_display))]
 mod gpu {

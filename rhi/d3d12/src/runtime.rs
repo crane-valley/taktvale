@@ -126,17 +126,6 @@ impl Runtime {
             },
         })
     }
-    #[cfg(feature = "forest")]
-    pub fn forest_pipelines(&self) -> Result<Value> {
-        crate::forest::validate_pipelines(&self.inner.platform)
-    }
-    #[cfg(feature = "forest")]
-    pub fn forest_shadow(
-        &mut self,
-        input: &crate::forest::ShadowInput<'_>,
-    ) -> Result<crate::forest::ShadowOutput> {
-        crate::forest::draw_shadow(&self.inner.platform, input)
-    }
     pub fn info(&self) -> Result<Value> {
         // SAFETY: This query reads only the retained factory's generation.
         let current = unsafe { self.inner.platform.factory.IsCurrent().as_bool() };

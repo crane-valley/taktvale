@@ -14,7 +14,6 @@ const SOURCE: &[u8] = br#"{
             "geometry":{"kind":"sphere","radius":65536}}]}]
 }"#;
 
-// Written against the v1 wire layout, including signed coordinates and 64-bit inertia.
 const GOLDEN: &[u8] = &[
     84, 86, 67, 80, 1, 0, 1, 1, 1, 1, 0, 1, 109, 1, 114, 232, 3, 40, 0, 1, 112, 208, 7, 4, 3, 2, 1,
     1, 98, 1, 107, 2, 0, 1, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0,

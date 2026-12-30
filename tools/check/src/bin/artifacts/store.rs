@@ -374,8 +374,6 @@ impl Group {
         self.path.join(format!("product-{key}"))
     }
 
-    // Only the packagers' verified extraction is disposable. The original kit,
-    // archive and probe output keep their paths outside the generation.
     fn collect_extraction(&self, key: &str, generation: &Path) -> Result<()> {
         let product = self.product(key);
         let data = generation.join("data");
@@ -521,7 +519,6 @@ impl Group {
         verify()?;
         fs::rename(&complete, &removing)?;
         if let Err(e) = fs::remove_dir_all(path.join("data")) {
-            // A retry is safe only while the original inventory still matches.
             if inventory(&path)
                 .is_ok_and(|(bytes, hash)| bytes == before.bytes && hash == before.tree)
             {

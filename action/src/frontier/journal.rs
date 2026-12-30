@@ -1,4 +1,3 @@
-//! A portable replay prefix. The world is rebuilt only from admitted commands.
 use super::*;
 pub const MAX_SAVE: usize = MAX_BYTES + 4 * MAX_TICKS as usize + 4096;
 const GLYPHS: &[u8; 63] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-";
@@ -111,7 +110,6 @@ impl Save {
         self.verify_with((), |_, _, _| {}).map(|(log, ())| log)
     }
 
-    /// Build a private index during replay. Only use it after the final digests agree.
     pub fn verify_with<T>(
         &self,
         mut index: T,

@@ -131,7 +131,6 @@ fn check_hunt_clock(rules: u8, returned: u32) {
     let mut reference = Game::new(mission.clone()).unwrap();
     let mut journal = Journal::new(mission).unwrap();
     let first = (1_u64 << 32) - 1801;
-    // Entry is on input 900. Combat includes the return input.
     let duration = returned - 900;
     let travel = TickSpan::new(WorldTick(first), LocalTick(0)..LocalTick(901)).unwrap();
     let fight = TickSpan::new(travel.end_world(), LocalTick(0)..LocalTick(duration)).unwrap();
@@ -202,7 +201,6 @@ fn shifted(point: Point, offset: Point) -> Point {
     std::array::from_fn(|i| point[i] + offset[i])
 }
 
-// Exercise the normal scene decoder, capsule sweep, pickups and return plane.
 fn check_route(original: &Room, offset: Point) -> (bool, usize) {
     let spawn = position(shifted(original.scene().spawn, offset));
     let placed = original.relocated(spawn).unwrap();
@@ -264,7 +262,6 @@ fn check_route(original: &Room, offset: Point) -> (bool, usize) {
 fn lantern_tor_replays_at_all_eight_world_corners_and_across_region_seams() {
     let room = sample();
     assert_eq!(room.inputs().len(), 306);
-    // Flush one face of the authored extent against each selected world edge.
     for x in [-LIMIT + 12 * METRE, LIMIT - 1 - 12 * METRE] {
         for y in [-LIMIT + 4 * METRE, LIMIT - 1 - 21504] {
             for z in [-LIMIT + 14 * METRE, LIMIT - 1 - 14 * METRE] {

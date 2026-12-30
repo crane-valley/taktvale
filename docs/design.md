@@ -46,13 +46,13 @@ The following rules govern new work and incremental extraction. The [foundation 
 | Development tools | Use one bounded operation and authorization contract from the CLI and local MCP. Keep the GUI optional and route player input through the same admission checks as remote input. |
 | Verification | Maintain Rattle and AnTT witnesses, reference implementations, historical fixtures and expected results independently of the product code under test. |
 
-Dependencies point from entry points through the selected project to shared services. A player must be able to reuse a view without linking another player's application. Introduce a package boundary only when a dependency check or a product build can demonstrate what it removes. The [product comparison](product-boundaries.md) measures dedicated replay checks and the shared CPU view used by Ridgewater and Bellback.
+Dependencies point from entry points through the selected project to shared services. A player must be able to reuse a view without linking another player's application. Introduce a package boundary only when a dependency check or a product build can demonstrate what it removes. The [product comparison](product-boundaries.md) measures dedicated replay checks and the shared CPU view.
 
 Separate build provenance, portable rule and content identity, wire and storage versions, and presentation identity. Keep the current admission checks authoritative through the [compatibility comparison](engine-foundation.md#compatibility-and-rollback). These design rules change no existing format or connection policy.
 
 ### Product targets and data ownership
 
-Use a Windows x64 client with a thin Rust rendering hardware interface (RHI) over Direct3D 12. The current wgpu and Vulkan renderer remains the [comparison path](windows-renderer.md). The client can host the same authority as a headless Windows or Linux dedicated server. Only the dedicated server is a Linux product target. Retain Linux proof, development, CI and reference viewer paths.
+Use a Windows x64 client with a thin Rust rendering hardware interface (RHI) over Direct3D 12. A [Vulkan backend](adr/0001-native-client-backends.md) runs the same passes. The client can host the same authority as a headless Windows or Linux dedicated server. Only the dedicated server is a Linux product target. Retain Linux proof, development and CI paths.
 
 The [shared simulation](engine-targets.md) owns collision, navigation, AI, resources and world progression. Presentation consumes immutable snapshots. Put gameplay shapes, navigation tiles and sampled motion in the common cook. Keep render geometry, textures, shaders and sound in client data. [Virtual Assets](virtual-assets.md) use stable UUIDs for logical references and BLAKE3-256 for new payload identities. Existing packs, external hashes, saves and replays keep their versioned contracts.
 
@@ -102,7 +102,7 @@ against the supplied table. Return a complete fixed record or the occupied
 prefix of a bounded buffer. Send it only after successful encoding. Keep
 partial network transfers, deadlines and recovery with the stream owner.
 
-For [cooked queries](cooked-ranges.md), pin the range directory separately.
+For cooked queries, pin the range directory separately.
 Validate its complete layout, then borrow a verified page from resident
 bytes or caller-owned scratch. Keep a partial answer out of admission.
 Bind a client scene to the expected common file ID. A headless host can
@@ -140,7 +140,7 @@ In Phase 1, run the same history and correction tests against a counter with no 
 
 ### Development tools for coding agents
 
-Phase 2 introduces one versioned Rust command API. Implement the headless CLI first and generate a [local Model Context Protocol (MCP) adapter](mcp.md) from the same definitions. Use the offline CLI as the primary authoring path. Produce local change reports and clean game captures without starting an editor. Keep the native [course editor](studio.md) optional at build time. It shares project validation and replay with the CLI. It accepts a revision-bound data proposal on explicit review. Keep general file access outside the MCP surface. Keep the CLI usable offline without an editor or model account. Bundle the supported operations, schemas, limits and examples with each build.
+Phase 2 introduces one versioned Rust command API. Implement the headless CLI first and generate a [local Model Context Protocol (MCP) adapter](mcp.md) from the same definitions. Use the offline CLI as the primary authoring path. Produce local change reports and clean game captures without starting an editor. Keep general file access outside the MCP surface. Keep the CLI usable offline without an editor or model account. Bundle the supported operations, schemas, limits and examples with each build.
 
 | Operation | Phase 2 contract |
 | --- | --- |
@@ -313,7 +313,7 @@ The host starts a worker with dedicated standard input and output pipes. Each re
 
 ## 7. Room proof obligations
 
-Define an independent reference function over integers and finite sequences. The specification must remain independent of the optimized implementation. See the [Phase 1 acceptance record](viewer.md#faults-and-proof-boundaries) and [worker I/O proof](io-history.md) for checked statements and their limits.
+Define an independent reference function over integers and finite sequences. The specification must remain independent of the optimized implementation. See the [Room checks](room.md) and [worker I/O proof](io-history.md) for checked statements and their limits.
 
 | ID | Goal | Key checks |
 | --- | --- | --- |

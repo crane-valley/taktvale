@@ -1,4 +1,3 @@
-//! Integer, axis-swept upright capsules against static boxes.
 use serde::{Deserialize, Serialize};
 
 mod units;
@@ -15,17 +14,12 @@ pub struct Position {
     local: [u32; 3],
 }
 
-/// Signed displacement in 1/4096 m units. Only the translated point must fit
-/// the world, so an axis can be wider than the absolute coordinate range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Displacement(pub [i64; 3]);
 
-/// Signed position relative to a simulation anchor, in the same grid units.
-/// Individual simulations may impose tighter limits than the integer range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalPosition(pub [i32; 3]);
 
-/// Fixed origin for a bounded simulation. A camera move leaves it intact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldAnchor {
     origin: Position,
@@ -45,7 +39,6 @@ impl WorldAnchor {
             .checked_offset(Displacement(local.0.map(i64::from)))
     }
 
-    /// Returns None when any axis lies outside the signed local range.
     pub fn local_position(self, world: Position) -> Option<LocalPosition> {
         let [x, y, z] = world.delta_from(self.origin).0;
         Some(LocalPosition([
@@ -62,8 +55,6 @@ pub struct WorldTick(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LocalTick(pub u32);
 
-/// One uninterrupted sequence of input ticks at the world rate. Each input
-/// advances the boundary by one. A pause has no corresponding local update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TickSpan {
     first_world: WorldTick,
@@ -72,8 +63,6 @@ pub struct TickSpan {
 }
 
 impl TickSpan {
-    /// Map a nonempty half-open interval. The final state boundary must fit
-    /// both clocks, including the transition after the last input.
     pub fn new(first_world: WorldTick, inputs: std::ops::Range<LocalTick>) -> Option<Self> {
         if inputs.is_empty() {
             return None;
@@ -98,12 +87,10 @@ impl TickSpan {
         self.first_local..self.end_local
     }
 
-    /// World boundary after the last input, excluded from this span.
     pub fn end_world(self) -> WorldTick {
         WorldTick(self.first_world.0 + u64::from(self.end_local.0 - self.first_local.0))
     }
 
-    /// Continue with the next local input, allowing a gap in world time.
     pub fn resume_at(self, first_world: WorldTick, end_local: LocalTick) -> Option<Self> {
         if first_world < self.end_world() {
             return None;
@@ -135,8 +122,6 @@ impl Position {
         })
     }
 
-    /// Validate a stored region and its nonnegative remainders. Moving across
-    /// a region boundary is an explicit offset operation, never a decode side effect.
     pub fn from_parts(region: [i32; 3], local: [u32; 3]) -> Result<Self, Error> {
         if local.iter().any(|&v| i64::from(v) >= REGION) {
             return Err(Error::RegionOverflow);
@@ -148,15 +133,12 @@ impl Position {
         std::array::from_fn(|i| i64::from(self.region[i]) * REGION + i64::from(self.local[i]))
     }
 
-    /// Signed displacement from an origin in lattice units. Subtract here before
-    /// narrowing the result for a camera or a bounded simulation.
     pub fn delta_from(self, origin: Self) -> Displacement {
         let point = self.world();
         let base = origin.world();
         Displacement(std::array::from_fn(|i| point[i] - base[i]))
     }
 
-    /// Apply an arbitrary displacement without wrapping or clipping at either limit.
     pub fn checked_offset(self, delta: Displacement) -> Result<Self, Error> {
         let mut point = self.world();
         for (value, step) in point.iter_mut().zip(delta.0) {
@@ -165,8 +147,7 @@ impl Position {
         Self::new(point)
     }
 
-    /// Exact squared distance in lattice units. Each axis spans less than 2^50
-    /// units, so even the three-axis diagonal fits in 102 bits.
+    // Each axis spans less than 2^50 units, so the sum fits in 102 bits.
     pub fn distance_squared(self, other: Self) -> u128 {
         self.delta_from(other)
             .0
@@ -265,7 +246,6 @@ fn interval(s: &Solid, axis: usize) -> (i64, i64) {
     }
 }
 
-// For fixed orthogonal coordinates, only this open interval penetrates the box.
 fn forbidden(s: &Solid, point: Point, axis: usize) -> Option<(i64, i64)> {
     let mut remaining = RADIUS * RADIUS;
     for (i, p) in point.into_iter().enumerate() {
@@ -358,7 +338,6 @@ impl Space {
         })
     }
 
-    /// Apply a second, dynamic obstacle to an already integrated arena move.
     pub(crate) fn after_obstacle(&self, intended: Body, feet: Point) -> Result<Body, Error> {
         if feet == intended.feet.world() {
             return Ok(intended);
@@ -370,10 +349,6 @@ impl Space {
         Ok(body)
     }
 
-    /// Sweep one horizontal axis by a signed distance for this tick.
-    /// A collision can shorten the move. Both the start and the resulting
-    /// pose must be supported in this space. Navigation certifies support
-    /// between them. The returned body has zero vertical velocity.
     pub fn advance_grounded(
         &self,
         body: Body,
@@ -409,7 +384,6 @@ impl Space {
         ))
     }
 
-    /// The source pose stays untouched on failure, including world boundary overflow.
     pub fn advance(&self, body: Body, input: Input) -> Result<(Body, Vec<Contact>), Error> {
         if !(-1..=1).contains(&input.x) || !(-1..=1).contains(&input.z) {
             return Err(Error::InvalidInput);

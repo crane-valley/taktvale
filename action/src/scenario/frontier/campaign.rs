@@ -1,4 +1,3 @@
-//! Assemble user-provided sources without opening any project files or sockets.
 use super::{Fault, Read, Value, integer, json, list, shape};
 use taktvale_action::frontier::{
     MAX_BYTES,

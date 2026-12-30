@@ -39,7 +39,6 @@ fn four_travelers_stay_clear_while_circling_jumping_and_rejoining() {
             for hit in world.probe(probe).unwrap().contacts {
                 assert!(hit.tangent, "seat {slot}, tick {tick}: {hit:?}");
             }
-            // A sweep stops at the last clear grid point before penetration.
             if !touched[slot] {
                 probe.radius += 1;
                 touched[slot] = !world.probe(probe).unwrap().contacts.is_empty();

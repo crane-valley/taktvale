@@ -55,7 +55,7 @@ fn uses(device: &ID3D12Device, format: DXGI_FORMAT) -> (i32, i32) {
     ask(device, D3D12_FEATURE_FORMAT_SUPPORT, data).map_or((0, 0), |d| (d.Support1.0, d.Support2.0))
 }
 
-/// A runtime refuses the question for a model that is newer than itself.
+// A runtime refuses the question for a model that is newer than itself.
 fn shader_model(device: &ID3D12Device) -> i32 {
     let known = [
         D3D_SHADER_MODEL_6_5,

@@ -1,4 +1,3 @@
-//! Acceptance runs are opt-in, on an otherwise idle host with a pinned worker.
 use crate::{hash, movement::Cases};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -168,7 +167,6 @@ fn latency(worker: &Path) -> Result<Value> {
     let mut trials = Vec::new();
     let mut passed = true;
     for correction in [false, true] {
-        // Move in a loop away from the devices. Keep both axes active on both bodies.
         let keys = [0x99, 0x55, 0x66, 0xaa];
         if correction {
             client.append(&keys.repeat(3))?;

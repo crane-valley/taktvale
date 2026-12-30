@@ -1,4 +1,3 @@
-//! Black-box game clients talk only to the loopback ends of independent processes.
 #![cfg(feature = "online-play")]
 use serde_json::Value;
 use std::{
@@ -201,7 +200,7 @@ fn lobby_reopens_a_direct_game_through_the_relay() {
     let private = root.0.join("room invitations");
     let host = private.join("host");
     let world = root.0.join("world save");
-    let (mut create, issued) = play(format!("1\n3\n\"{}\"", private.display()), "issued");
+    let (mut create, issued) = play(format!("1\n2\n\"{}\"", private.display()), "issued");
     assert_eq!(issued["game"], "race");
     assert_eq!(issued["seats"], 2);
     assert!(create.finish());
@@ -406,6 +405,9 @@ fn a_host_must_reserve_its_seats_before_creating_a_world() {
         assert!(rejected.rx.try_recv().is_err());
         assert!(!root.0.join("no-world").exists());
     }
+    let mut unsupported = root.run(&["play", "private/player-1", "--relay", &endpoint]);
+    assert!(!unsupported.finish());
+    assert!(unsupported.rx.try_recv().is_err());
     let mut host = root.run(&["host", "private/host", "world", "--relay", &endpoint]);
     assert_eq!(host.message("hosting")["cursor"], 0);
     let mut second = root.run(&["host", "private/host", "duplicate", "--relay", &endpoint]);

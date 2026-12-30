@@ -1,5 +1,3 @@
-//! One append-only Crossfire edit history per explicitly chosen working directory.
-
 use crate::{
     SAMPLE, SCHEMA,
     artifact::{digest, open},
@@ -136,7 +134,6 @@ impl History {
         }
         let case = scenario(to)?;
         let after = hash(&case);
-        // The whole schedule must remain legal. A changed HP outcome is reviewable.
         case.play(None)?;
         let change = Change {
             operation,

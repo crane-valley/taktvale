@@ -21,9 +21,8 @@ replay, recovery, package verification and undo on both projects.
 
 The repository has independent build roots. At
 [`c1a4ce9`](https://github.com/crane-valley/taktvale/tree/c1a4ce988706c9c00df2c3dfbcf10b9fd4733fb1),
-[Ridgewater's camera](../viewer/ridgewater/src/camera.rs) used Bellback's
-journey, terrain, rig and wind. Changes to [Bellback](../viewer/bellback/Cargo.toml)
-left Ridgewater's lock missing two local dependency edges and the encounter
+Ridgewater's camera used Bellback's
+journey, terrain, rig and wind. Changes to Bellback left Ridgewater's lock missing two local dependency edges and the encounter
 and expedition packages. Building the parent viewer alone could not detect
 this. The [lock check](../tools/check/src/locks.rs) resolves every registered
 root when dependency inputs change, including consumers whose own manifests
@@ -50,8 +49,8 @@ Include the compiler, cooker and output identities. Check the list against
 [compiler dependency files](https://doc.rust-lang.org/cargo/reference/build-cache.html#dep-info-files),
 [build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#change-detection)
 and observed reads on both systems. Review required and forbidden inputs.
-For example, a change to [forest credits](forest-pack.md) can affect the
-[kit](../viewer/examples/playkit/creek.rs) even though its source is Markdown.
+For example, a change to a [kit guide](../viewer/alder-reach/examples/playkit/ONLINE.md)
+affects the archive even though its source is Markdown.
 
 Report affected consumers using both the old and new dependency graphs.
 Include deleted and moved inputs. First run this report without suppressing
@@ -65,7 +64,7 @@ witness ran, that its output agrees and that the negative controls fail.
 
 The [build script](../action/build.rs) currently includes tooling in the
 source identity used for both [reproduction](../action/src/artifact.rs) and
-[regional admission](../action/src/frontier/world/handoff/quorum/network.rs).
+[room admission](../action/src/online/identity.rs).
 A tooling-only change can affect admission. The [save reader](../action/src/frontier/journal.rs)
 uses a mission digest for a different purpose. Preserve those meanings.
 
@@ -105,7 +104,6 @@ Retain the verified A copy. Resume with B, advance, interrupt publication
 and test recovery. A must accept B's selected prefix with identical results
 or refuse before writing. For a refusal, demonstrate restoration and quantify
 lost progress. A representation-only change must preserve all progress.
-Never rewind a live voter log. Use [quorum recovery](region-quorum.md#recover-after-loss).
 
 ## Shared operations for agents
 
@@ -117,7 +115,7 @@ recorded prefix only.
 A [separate Rust client](external-consumer.md#replay-your-own-inputs) also
 uses the same loop for its own input history. Public entry points are
 limited to read-only replay. The built-in tools keep their fixed game IDs.
-Keep the existing [expedition project](../viewer/bellback/src/project/source.rs)
+Keep the existing [mission](../action/src/frontier/mission.rs)
 and [settlement brief or plan](../viewer/alder-reach/src/project.rs).
 A versioned project index may select installed rules, stable IDs, relative
 source roots, recipes, supported targets and test inputs. Reject escaping
@@ -182,8 +180,7 @@ A matching selection after a lost reply cannot identify the caller.
 
 ## Remove dependencies and qualify the workflow
 
-1. Keep bounded [directory reads](../formats/encounter-index/src/lib.rs)
-   separate from [rule admission](../formats/encounter/src/lib.rs). Every playable
+1. Keep bounded directory reads separate from rule admission. Every playable
    path must still validate rules, dependencies and replay. Reject overlapping,
    truncated or stale ranges before publication.
 2. Build the [settlement](../action/settlement/Cargo.toml) and
@@ -192,11 +189,7 @@ A matching selection after a lost reply cannot identify the caller.
    Build each dedicated product with unrelated sources and client assets
    absent. Follow the [target checks](engine-targets.md#check-the-build-boundary).
 3. Keep the [view library](../viewer/presentation/src/lib.rs) independent
-   of either player. Check rigs, projections, terrain and wildlife. Require
-   Ridgewater's production graph to omit the Bellback player and unrelated
-   encounter and expedition readers. Compare both players' state and images.
-   Use [Fir Creek](forest-timing.md) for fixed-route streaming and rendering
-   comparisons. Keep capped display, queued work and synchronous timings separate.
+   of any player. Check rigs, projections, terrain and wind.
 4. Run [the two projects](project-workflow.md#run-the-comparison) with
    `workflow kits` on Windows x64. Repeat the portable checks on Linux.
    Change a camera and an admitted rule input separately. Check the first

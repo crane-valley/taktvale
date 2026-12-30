@@ -60,8 +60,7 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
   build dependencies. The package tracks these definitions without
   taking ownership of unrelated source files.
   Declare cross-project fixtures on the consuming check. For example,
-  `checks:formats/expedition` reads the Bellback campaign and trail,
-  and `checks:tools/assets` reads the shader and action locks. Changing these
+  `checks:tools/assets` reads the shader and action locks. Changing these
   files reaches the tests without making them production inputs of
   the tested crate.
   Keep running [locked resolution](development.md#check-cargo-dependencies)
@@ -75,7 +74,7 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
   with `embedded_recipes` and a recipe digest.
 * `inputs` lists the selected consumer, its transitive prerequisites, the
   external requirements and the expected hash of each repository file.
-  Try `shader:stage`, `kit:passage` or `proof:combat`. For an independent
+  Try `shader:stage`, `kit:alder-reach` or `proof:combat`. For an independent
   check, copy only the listed files from the trusted revision into an
   empty tree, preserving paths and checking hashes. Use fresh target
   directories to capture the binary there and in the complete tree.
@@ -85,8 +84,8 @@ report_build inventory "$out/snapshot" "$out/names.nul" > "$out/snapshot.json"
   `affected`, `unknown` and `unmatched_patterns`. A move contributes a
   removal and an addition. An edge can disappear while the input bytes
   remain unchanged. Keep an old owner in the review. The broad shared
-  viewer and example edges intentionally overestimate impact. A Markdown
-  file can supply [installed credits](forest-pack.md#credits-and-terms).
+  edges intentionally overestimate impact. A Markdown
+  file can supply an installed guide.
 
 All records use format 1. The inventory and capture envelopes include
 a SHA-256 of the serialized data for detecting accidental changes. Store
@@ -98,15 +97,14 @@ Choose a fresh `TAKTVALE_BUILD_KEY` for each source revision you capture,
 even when the reporter checkout stays the same. The capture command builds
 one binary for the native x86-64 host, with locked offline dependencies,
 an explicit target, no default features and the baseline release flags
-for that OS. Add `--release` for an optimized build and `--region-tls`
-for the optional regional transport. For a [private play kit](online-play.md),
-capture `taktvale-online`, `taktvale-camp --online-play`, `taktvale-bellback`
+for that OS. Add `--release` for an optimized build. For a [private play kit](online-play.md),
+capture `taktvale-online`, `taktvale-camp --online-play`
 and `taktvale-alder` separately against the same installation. For the
 dedicated `--online-server` archive, capture just `taktvale-online`.
 The check rejects the scene, a player binary or another payload outside
 the server inventory. The
 [product list](../tools/check/src/bin/build-report/capture.rs) selects the
-room service feature automatically and specifies the forest and room viewers.
+room service feature automatically.
 Use the same settings as the artifact under review.
 
 ```bash
@@ -122,11 +120,11 @@ Use the same settings as the artifact under review.
 ```
 
 In PowerShell 7.4 or newer, use the Windows toolchain, configure the
-[shader compiler](direct-forest.md) and prepare `$Artifacts` and `$Scratch`
+[shader compiler](native-stage.md#build-and-check) and prepare `$Artifacts` and `$Scratch`
 using the [launcher setup](artifact-retention.md#project-commands).
 Set `$Evidence` to an existing private directory outside the managed
 build. Set `$kit` to the directory **containing** a pristine
-`kit.json`. Use a matching [Bellback kit](cooked-views.md) for this example.
+`kit.json`. Use a matching [Alder Reach kit](alder-player.md#make-a-kit) for this example.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -137,7 +135,7 @@ try {
     $env:TAKTVALE_BUILD_KEY = "capture-$(git rev-parse --verify HEAD)"
     & $Artifacts project $Scratch . build-report inventory . > "$Evidence/tree.json"
     & $Artifacts project $Scratch . build-report dependencies . > "$Evidence/dependencies.json"
-    & $Artifacts project $Scratch . build-report capture . taktvale-bellback --release --kit $kit > "$Evidence/client.json"
+    & $Artifacts project $Scratch . build-report capture . taktvale-alder --release --kit $kit > "$Evidence/client.json"
     & $Artifacts project $Scratch . build-report audit "$Evidence/tree.json" "$Evidence/client.json"
 } finally {
     $env:TAKTVALE_BUILD_KEY = $previousKey
@@ -175,7 +173,7 @@ after the binary name to compare release builds.
 
 ```bash
 report_build inventory . > "$out/local.json"
-for bin in taktvale-settlement-check taktvale-expedition-check taktvale-ridgewater; do
+for bin in taktvale-settlement-check taktvale-expedition-check; do
   report_build isolate . "$bin" > "$out/$bin.json"
   report_build audit "$out/local.json" "$out/$bin.json"
 done
@@ -183,21 +181,15 @@ done
 
 `isolate` builds the named binary, checks required and forbidden source
 inputs and copies the measured local files into an empty temporary tree.
-It includes five additional manifest paths for Ridgewater's development
-and native dependencies, counting overlaps once. The Linux build needs
-`rhi/windows/Cargo.toml` to resolve the stage dependency even though it
-compiles no Windows helper code. The second build starts with an empty
+The second build starts with an empty
 target directory. Both builds use the same host tools and frozen registry.
-A difference in source hashes, compilation units, generated payloads or
-SDK evidence fails the command. The stage Rust wrapper uses a per-build
-directory name. Check each include against the verified manifest and
-compare every DXIL payload before ignoring that directory name.
+A difference in source hashes, compilation units or generated payloads
+fails the command.
 The executable digest in the report belongs to the second build. Executable
 byte equality is a separate question.
 
 `audit` checks every file in `isolated_inputs` for a matching hash and a
-path to the product in the inventory, including manifests used only for
-resolution. The temporary directory is removed after the check. This is
+path to the product in the inventory. The temporary directory is removed after the check. This is
 an input test for trusted sources. A program could still use an external
 absolute path or access the network. Keep ordinary captures and installed
 kit checks for the other products.
@@ -205,25 +197,17 @@ kit checks for the other products.
 ### Generated data, proof and distribution
 
 * `generated` lists consumed outputs relative to each producer's output
-  directory. The common collision rig comes from the action build. The
-  Bellback player also requires both client rigs. A shader build records
-  generated Rust, the manifest, bytecode and tools. Check the stage HLSL
-  separately from the ordered forest WGSL parts, joined source, translated
-  HLSL and DXIL. The [shader check](../tools/check/src/bin/build-report/shaders.rs)
+  directory. The common collision rig comes from the action build. A shader build records
+  generated Rust, the manifest, bytecode and tools. The [shader check](../tools/check/src/bin/build-report/shaders.rs)
   reconciles the SDK files and the DXIL set in compiler inputs with the
-  manifest and verifies its content identities. It does not independently
-  reimplement translation or measure pixels.
+  manifest and verifies its content identities. It does not measure pixels.
 * Use `--kit` on **each** executable that needs attribution. The full
   extracted file list must agree with the kit manifest. Compare the same
   package ID across binaries. Match each selected executable to the file
   built from source. The [packaging check](../tools/check/src/bin/build-report/package.rs)
-  also checks notices, selected guide and scene inputs, forest credits,
+  also checks notices, selected guide and scene inputs
   and the standalone action archive's compiler and dependency licenses.
-  For a cooked forest it checks the pack directory, binding to the site and
-  each site section. For cooked Bellback it checks the common product and
-  the four view receipts against their authoring files. For a passage kit,
-  check the combined game sections, editable scene and settlement transfer
-  seal and recorded tip. Keep the packer's own archive and installed
+  Keep the packer's own archive and installed
   checks. A staged inventory cannot show which files a particular play
   session read or prove how an external asset was produced.
 * On the pinned Linux host run the independent suite, then pass the
@@ -254,9 +238,8 @@ Use two `taktvale-party` captures. Check each against its own inventory
 first. Inspect `candidate`, `differences`, `tool_changes`,
 `evidence_gaps` and `follow_up` in the JSON. A successful comparison
 command means the comparison ran. **Every result has
-`can_authorize: false`.** The original [voter](../action/src/frontier/world/handoff/quorum/network.rs)
-and [client](../action/src/frontier/world/handoff/quorum/route.rs)
-predicates stay in force. Continue deploying verified matching builds.
+`can_authorize: false`.** The [room identity](../action/src/online/identity.rs)
+check stays in force. Continue deploying verified matching builds.
 
 | Identity | Scope |
 | --- | --- |
@@ -306,7 +289,8 @@ It does not establish that a binary changed.
 | 77eee55 | 1c4b615 | 36 | 8 | 20 |
 | 1c4b615 | 280229a | 26 | 6 | 40 |
 
-At `c1a4ce9` and `6193b57` the forest compatibility tool used
+Several rows cover products that this revision no longer has. At
+`c1a4ce9` and `6193b57` the forest compatibility tool used
 `viewer/src/forest_pack.rs`. The embedded recipe also looks for the
 `viewer/src/forest_pack/` subtree added in [the forest cook](https://github.com/crane-valley/taktvale/pull/207).
 Those two archives report that missing pattern. The other five match
@@ -331,7 +315,7 @@ exercise the same distinction for generated data.
 
 The Windows release checks at `1c4b615` covered Ridgewater (157
 installed files), cooked Bellback (188, including both executables) and
-cooked Fir Creek (210). All four binaries from [Copper Wake](passage-kit.md)
+cooked Fir Creek (210). All four binaries from Copper Wake
 matched the same 178-file kit. There were 15 stage and 24 forest DXIL entries.
 The forest cook carried 36,266 placements. The separate action archives
 had 39 files on Windows and 40 on Linux. Keep counts as observations.
@@ -351,55 +335,6 @@ for 7,848 cases and 102,544 ticks. Both negative controls failed at the
 expected checks. The staging set contains the checker itself. Changes
 to the checker require fresh evidence for the new revision. The reader
 refused to attribute that run to a later inventory.
-
-### Compare the old source predicate with the candidate
-
-The following controls use [77eee55](https://github.com/crane-valley/taktvale/tree/77eee55c9e57f47916c7bf2e76e59f1e7017ccef)
-in isolated source copies. Reproduce A by extracting `action`,
-`physics/compound` and `toolchain.lock` from that revision. Start each
-variation from A and rebuild the same debug target. The unchanged list
-contains 180 ordered inputs. In the default party build on both systems,
-13 compiler inputs were outside the hash. See
-`action.compiler_inputs_outside_hash` in the capture.
-
-* Three embedded examples were absent from the list, the cedar task,
-  crossing hearth and frostbank relay JSON files.
-* The executable includes `src/bin/party/lobby.rs`. Its action library also
-  compiles seven crossing sources (audit, compose, orders, path, lobby,
-  handshake and survey) and both frontier contact and evasion sources.
-* The inverse set, `hashed_outside_compiler`, contained 37 files, including
-  CLI and MCP code, inactive TLS sources, manifests, a lock, schemas,
-  examples and the input to the collision cooker. An indirect generator
-  input can be essential. Do not prune this list by subtraction.
-
-| Change from A | Legacy source equal | Candidate | Reason to inspect |
-| --- | --- | --- | --- |
-| Same capture | Yes | match | Replay baseline |
-| B, change only the leading comment in `action/src/mcp.rs` | No | match | Tooling outside the party compiler units |
-| In `crossing/lobby/handshake.rs`, change `PENDING` from 8 to 7 | Yes | mismatch | Compiled wire input outside the legacy list |
-| In `space3.rs`, change `STEP` from 1280 to 1281 | No | mismatch | Movement rules |
-| Change plate friction from 360 to 361 in `bellback.physics.json` | No | mismatch | Both source and cooked common bytes changed |
-| In regional `route.rs`, emit version 99 | No | mismatch | Wire |
-| In world `record.rs`, set `VERSION` to 99 | No | mismatch | Storage |
-| Change host or enable `region-tls` | Yes | unknown | Different build evidence |
-
-The edits in the table were compiled on Windows. The A and B pair was
-also compiled on Linux. With A and B as receivers on both systems, the
-seven default source tags in the table gave the predicted results for
-both voter `Probe` and client `Locate` (56 local checks). These tests used
-the existing loopback test listeners with a fixed cluster and valid
-endpoints. They submitted no inputs or votes. The crossing lobby
-difference establishes a coverage gap. Its effect on an actual
-expedition would need a separate behavioral test.
-
-With [individual region players](https://github.com/crane-valley/taktvale/pull/211)
-at `280229a`, the ordered list grew to 182. The two new entries were
-`quorum/roster.rs` and `quorum/route/players.rs`. The same 13 inputs
-remained outside the legacy list. In the Windows and Linux party builds,
-38 listed files were outside direct compiler inputs by default and 35 with
-`region-tls`. Both feature choices emitted the same legacy source tag.
-The report calls the pairing `unknown`. A comparison across the merge
-also reports changes to the build recipe, wire and storage inputs.
 
 ### Roll back on disposable copies
 
@@ -435,5 +370,4 @@ all three invocations.
 All sixteen exports agreed at boundary 1 without a duplicate effect.
 These were simulated write errors in the single-writer coordinator.
 Physical power loss, a distributed upgrade, an authenticated mixed-version
-session and independent machine recovery remain open. Never roll back
-a live voter log.
+session and independent machine recovery remain open.

@@ -1,4 +1,3 @@
-//! Produce literal depot mappings for one authenticated native installation.
 pub(in crate::release) mod delivery;
 pub(in crate::release) mod optional;
 use super::Policy;

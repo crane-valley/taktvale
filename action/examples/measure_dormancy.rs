@@ -1,5 +1,3 @@
-//! Check restart timings with files just written on a local drive.
-//! Run these deterministic cases with a new directory on each invocation.
 use serde_json::{Value, json};
 use std::{env, fs, path::Path, time::Instant};
 use taktvale_action::wilds::{

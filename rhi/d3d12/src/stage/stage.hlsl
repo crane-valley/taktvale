@@ -1,4 +1,3 @@
-// Column vectors are projected by explicit rows, matching the CPU camera.
 cbuffer Frame : register(b0) {
     float4 clip_x, clip_y, clip_z, clip_w;
     float4 shadow_x, shadow_y, shadow_z;
@@ -29,7 +28,6 @@ struct Vertex {
 
 struct Surface {
     float4 clip : SV_Position;
-    // A thin triangle can cover samples without covering the pixel centre.
     centroid float3 world : TEXCOORD0;
     centroid float3 normal : TEXCOORD1;
     centroid float3 colour : COLOR;
@@ -53,7 +51,6 @@ float lamp_z(float forward) {
 }
 
 float4 lamp_vs(Vertex vertex) : SV_Position {
-    // Emissive geometry includes the flame and the source inside a lantern.
     if (vertex.material == 3 || vertex.material == 20 || vertex.material == 25 || vertex.material == 27) return float4(0, 0, -1, 1);
     float3 p = vertex.position - lamp.xyz;
     float3 q;
@@ -70,7 +67,6 @@ float4 lamp_vs(Vertex vertex) : SV_Position {
 
 Surface scene_vs(Vertex vertex) {
     float4 p = float4(vertex.position, 1);
-    // The range follows the view horizontally, never the local chart origin.
     if (vertex.material == 27) {
         p.xyz *= float3(1.38,1.28,1.38);
         p.xz += eye_time.xz;
@@ -79,7 +75,6 @@ Surface scene_vs(Vertex vertex) {
     surface.clip = float4(dot(clip_x,p), dot(clip_y,p), dot(clip_z,p), dot(clip_w,p));
     surface.world = p.xyz;
     if (vertex.material == 20) {
-        // Reconstruct a perspective ray from the scaled projection rows.
         surface.clip = float4(p.xy, 1, 1);
         float3 dx = clip_x.xyz / max(1e-6, dot(clip_x.xyz, clip_x.xyz));
         float3 dy = clip_y.xyz / max(1e-6, dot(clip_y.xyz, clip_y.xyz));
@@ -126,7 +121,6 @@ float coverage(float3 position, float3 normal) {
     float3 s = project_sun(position + normal * direction.w);
     float2 uv = float2(s.x, -s.y) * 0.5 + 0.5;
     if (any(uv < 0) || any(uv > 1) || s.z <= 0 || s.z >= 1) return 1;
-    // The separable tent sums to four on each axis at every subtexel offset.
     float2 p = uv * output_size.z - 0.5;
     float2 grid = floor(p);
     int2 origin = (int2)grid;
@@ -166,7 +160,6 @@ float water_phase_span(float2x2 footprint, float2 phase) {
 }
 
 float water_glints(float3 world) {
-    // Slow +X drift matches the creek behind the clearing.
     float2 q = world.xz - eye_time.w * float2(0.19, 0.017);
     const float2 ripple = float2(0.58, 9.4);
     const float2 packet = float2(4.9, 2.7);
@@ -282,8 +275,6 @@ float3 stone(float3 base, float3 p, float distance) {
     return base * (0.61+0.51*soft+0.21*marble+detail*pores);
 }
 
-// The trail uses two material tags. Only this terrain carries the meadow
-// and path palette. Keep the variation anchored to the simulation grid.
 float3 meadow(float3 dye, float3 p, float range) {
     float2 q = float2(p.x + p.z * 0.31, p.z - p.x * 0.31);
     float drift = veil(q * 0.54);
@@ -504,7 +495,6 @@ float4 illuminate(Surface surface, bool painted, bool valley, bool settlement, u
         if (m == 25) colour = 6.2 * base;
         if (m == 5) colour = 1.65 * base * base;
         if (m == 6) colour += sun * shadow * pow(spec,56.0) * lerp(base,1,0.55);
-        // These mutually exclusive finishes only differ in coordinates and tint.
         if (m == 0 || m == 7 || (settlement && m == 12)) {
             float2 grain_uv = float2(texture_pos.x + texture_pos.z, texture_pos.y);
             float2 scale = m == 7 ? float2(15,1.25) : float2(23,1.24);
@@ -569,7 +559,6 @@ Texture2D<float4> base_colour : register(t3);
 SamplerState linear_repeat : register(s2);
 cbuffer Material : register(b2) { float4 tint_sided; };
 
-// Keep UVs at full precision in the same stream used by both shadow passes.
 float4 textured_ps(Surface surface, bool front : SV_IsFrontFace) : SV_Target {
     float3 texel = base_colour.Sample(linear_repeat, surface.colour.xy).rgb;
     if (!front && tint_sided.w == 0) discard;
@@ -603,7 +592,6 @@ float4 painted_court_ps(Surface surface) : SV_Target {
 }
 
 float4 settlement_view(Surface surface, uint features) {
-    // Measure forward distance in metres, including for centroid samples at edges.
     float depth = surface.material == 20 ? 32 : max(0, dot(clip_w, float4(surface.world,1)));
     if (ground_contacts[14].x > 0) {
         float t = saturate(depth/32);
@@ -643,8 +631,6 @@ float4 valley_trail_ps(Surface surface) : SV_Target {
     return illuminate(surface, true, true, false, SKY_TRIANGLE | TRAIL);
 }
 
-// Normal.xy holds the signed quad coordinates. The third component is a
-// per-puff noise phase so the grain follows the moving particle.
 float4 particle_ps(Surface surface) : SV_Target {
     float2 p = surface.normal.xy;
     float2 q = p * 2.7 + surface.normal.z;
@@ -674,9 +660,6 @@ float4 hud_ps(Overlay hud) : SV_Target {
     return hud.colour;
 }
 
-// The scene and resolve entry points bind different views to t0.
-// Texture loads decode sRGB before averaging. The destination sRGB view
-// encodes once, on both the RGBA capture and BGRA presentation paths.
 Texture2DMS<float4, 4> samples : register(t0);
 
 float4 resolve_vs(uint vertex : SV_VertexID) : SV_Position {
@@ -691,8 +674,6 @@ float4 resolve_ps(float4 position : SV_Position) : SV_Target {
     return float4(sum * 0.25, 1);
 }
 
-// Each group writes up to 128 triangle-list vertices of one rigid part.
-// Addresses in the character book and the four-word header count u32s.
 ByteAddressBuffer book : register(t0, space1);
 ByteAddressBuffer joints : register(t1, space1);
 ByteAddressBuffer tiles : register(t2, space1);

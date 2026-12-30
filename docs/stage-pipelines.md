@@ -9,6 +9,8 @@ across directories, executable names and, for the same variant, games.
 The server, save files and distributable kits never need that library.
 See [first use without a library](stage-materials.md) for the current
 material choices and comparisons with an empty application cache.
+The measurements below include players that [ADR 0005](adr/0005-retire-old-renderers-and-samples.md)
+removed. Only the Alder Reach rows can be repeated in this revision.
 
 ## Which wait grew?
 
@@ -130,8 +132,7 @@ and one library per variant on separate unused paths. Both beat ordinary
 creation in all eight comparisons across four styles, with no consistent
 winner between the two. For 19 graphics states in four 4x variants the
 libraries occupied 201,260 bytes against 216,630 bytes in individual blobs.
-The stage shares the [forest](direct-forest.md#pipeline-library)
-implementation. It keeps a separate namespace and an independent recipe.
+The stage keeps its own namespace and recipe.
 
 - The per-user location is
   `%LOCALAPPDATA%\Taktvale\PipelineCache\Stage\00.bin` through
@@ -187,7 +188,7 @@ and `save` as `none`. This only controls the application's pipeline
 library. Use a separate request for each stage.
 
 WARP always bypasses the library. To check the per-stage opt-out on
-Windows x64, use a hardware adapter and the [SDK setup](direct-queue.md#run-on-windows-x64).
+Windows x64, use a hardware adapter and the [SDK setup](native-stage.md#build-and-check).
 Start a fresh PowerShell session at the repository root and clear the
 process override so it cannot disable the cache for the whole test.
 
@@ -201,12 +202,9 @@ to `disabled`, `save` set to `none` and zero bytes read or written.
 
 ## Repeat the comparison
 
-Use the [player build settings](warm-startup.md#reproduce-the-warm-comparison)
+Use a release build with the kit flags
 and the normal hardware adapter with validation off. Test
-[Timber Crossing, Alder Reach and Ridgewater](stage-startup.md#compare-schedules)
-with Cedar at 4x, Hearthstead and River Bank. For [cooked
-trips](replay-startup.md), use Bellback at dusk and the long Emberford
-recording. Keep the input bytes and quality settings fixed. Use the
+[Alder Reach](stage-startup.md#compare-schedules) with Hearthstead. Keep the input bytes and quality settings fixed. Use the
 default scheduling policy. Give the child process a private absolute
 `LOCALAPPDATA` directory. Keep the shader compiler, OS and driver
 configuration unchanged.

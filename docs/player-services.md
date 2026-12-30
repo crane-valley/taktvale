@@ -1,7 +1,6 @@
 # Player settings on Windows
 
-[Alder Reach](alder-direct.md) and the [Emberford player](bellback-stage.md)
-share a settings panel. In a visible session press **F4**, **Menu** on Xbox
+[Alder Reach](alder-player.md) has a settings panel. In a visible session press **F4**, **Menu** on Xbox
 or **Options** on DualSense. Use **Tab** or a shoulder button to switch
 between Controls and Preferences. You can also click a tab.
 
@@ -64,8 +63,8 @@ in frame times or latency with the same resolution, refresh, sync policy
 and workload. The window tests do not measure scanout or prove a speedup.
 
 Inspect the installed executables with `dumpbin /dependents` on the build
-machine. The Windows [kit builder](../viewer/examples/playkit/main.rs) sets
-`+crt-static`. Neither x64 kit player imports `VCRUNTIME140.dll` directly.
+machine. The Windows [kit builder](../viewer/alder-reach/examples/playkit/main.rs) sets
+`+crt-static`. The x64 kit player does not import `VCRUNTIME140.dll` directly.
 Ordinary development builds can depend on it. If the shipping binaries
 need the shared [x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170),
 select a version at least as recent as the build tools in Steam's
@@ -212,15 +211,14 @@ match that hint. Windows regional and script variants are resolved separately.
 | Portuguese (Brazil) | pt-BR | brazilian |
 | Russian | ru | russian |
 
-Each [menu entry](../viewer/src/player_services/strings.rs) has a fixed
+Each [menu entry](../viewer/alder-reach/src/player_services/strings.rs) has a fixed
 column per language. The action count uses the generated `ActionCount`
-message in the [shared catalog](../viewer/src/player_services/common.tsv)
+message in the [shared catalog](../viewer/alder-reach/src/player_services/common.tsv)
 and each language's integer
 [plural rules](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
 The same selection applies to [gameplay and HUD messages](game-localization.md)
-including objectives, recipes and session feedback. The expedition
-waypoint keeps one fractional digit below ten metres. The conversation
-header in both games uses the same [number rules](game-localization.md#decimals-and-ordinals)
+including recipes and session feedback. The conversation
+header uses the same [number rules](game-localization.md#decimals-and-ordinals)
 to display the current page in the selected language. Choose **Field notes**
 with F1, right stick press or a click while the menu is open to read the
 [localized conversations](game-localization.md#dialogue-layout). Navigate
@@ -260,8 +258,8 @@ power-loss guarantee or protect against a hostile local writer.
 
 ## What reaches the game
 
-The [shared menu](../viewer/src/player_services.rs) translates inputs before
-the existing input handlers run. Each game lists its own actions and draws
+The [shared menu](../viewer/alder-reach/src/player_services.rs) translates inputs before
+the existing input handlers run. The game lists its own actions and draws
 the shared overlay in place of the regular HUD while settings are open. A replay records the resulting commands.
 Changing a key, the volume or the presence of an audio endpoint leaves the
 command format, tick rate and server simulation alone. Hidden acceptance
@@ -305,9 +303,6 @@ cargo test --locked --manifest-path rhi/windows/Cargo.toml --all-features
 cargo test --locked --manifest-path tools/forest-shaders/Cargo.toml --lib dxc_reads_and_writes_beyond_max_path -- --ignored
 cargo test --locked --manifest-path rhi/windows/Cargo.toml --features sound silent_pcm_reaches_the_device_and_drains -- --ignored
 cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage warp_settlement_cutaway_keeps_the_target_and_measures_forward_metres -- --ignored
-cargo test --locked --manifest-path viewer/bellback/Cargo.toml installed_fonts_cover_the_entire_catalog -- --ignored
-cargo test --locked --manifest-path viewer/bellback/Cargo.toml window_round_trips_without_an_exclusive_mode -- --ignored
-cargo test --locked --manifest-path viewer/bellback/Cargo.toml player_settings_readback -- --ignored
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml player_settings_readback -- --ignored
 ```
 

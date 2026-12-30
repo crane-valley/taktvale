@@ -1,9 +1,6 @@
-//! Search one recorded hit without rescripting the other three lanes.
 use super::*;
 use std::cmp::Reverse;
 
-/// Each policy replaces the proposed button with a dodge. Additional
-/// changes affect attack buttons only, leaving all movement untouched.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Policy {
@@ -190,8 +187,6 @@ impl Search<'_> {
         })
     }
 
-    // Validate the chosen branch through the ordinary expedition journal,
-    // including its event trace and the active window after the recorded hit.
     fn materialize(&self, trial: Trial) -> Result<(Save, Vec<Change>)> {
         let mut journal = Journal::new(self.source.mission.clone())?;
         let mut changes = Vec::new();
@@ -236,8 +231,6 @@ impl Search<'_> {
 }
 
 impl Save {
-    /// Try each input whose protection could cover this impact. Return only
-    /// verified prefixes ending at the close of the original attack window.
     pub fn evade(&self, boundary: u32, slot: u8) -> Result<Evasion> {
         let index = usize::from(slot);
         if index >= PLAYERS {

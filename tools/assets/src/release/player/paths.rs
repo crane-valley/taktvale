@@ -1,4 +1,3 @@
-//! Check UTF-8 and UTF-16LE build markers without copying the whole player.
 use anyhow::{Result, bail};
 use memchr::memmem;
 
@@ -15,7 +14,6 @@ pub(super) const COMMON_OVERLAP: usize = {
     let mut i = 0;
     let mut longest = 0;
     while i < COMMON.len() {
-        // A UTF-16LE marker needs at most two bytes per UTF-8 byte.
         let size = COMMON[i].0.len() * 2;
         if size > longest {
             longest = size;
@@ -140,7 +138,6 @@ mod tests {
                 assert!(super::audit_content(data, true).is_err());
             }
         }
-        // The previous window covers a marker starting at the boundary.
         super::audit_content(b"/users/", false).unwrap();
         assert!(super::audit_content(b" /users/", false).is_err());
     }

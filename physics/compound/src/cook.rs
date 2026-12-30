@@ -1,4 +1,3 @@
-//! TVCP v1. Explicit little-endian fields keep file bytes independent of Rust layout.
 use crate::asset::MAX_NAME;
 use crate::geometry::{MAX_HULL, SIZE};
 use crate::{

@@ -1,4 +1,3 @@
-//! Bounded, device-local D3D12 libraries for native renderers.
 pub(super) mod disk;
 
 use crate::{Validation, platform::Platform};
@@ -206,82 +205,12 @@ impl Cache {
         Ok(result)
     }
 
-    #[cfg(feature = "forest")]
-    pub(super) fn can_overlap(&self) -> bool {
-        self.loaded.is_some() || self.is_miss()
-    }
-
-    #[cfg(feature = "forest")]
-    pub(super) fn is_miss(&self) -> bool {
-        self.report.source == "miss"
-            && self.loaded.is_none()
-            && self
-                .save
-                .as_ref()
-                .is_some_and(|save| save.states.is_empty())
-    }
-
-    #[cfg(feature = "forest")]
-    pub(super) fn record(&mut self, threads: usize, states: Vec<State>) -> Result<()> {
-        ensure!(self.is_miss(), "Expected an empty pipeline library");
-        let Some(save) = &mut self.save else {
-            anyhow::bail!("Missing pipeline library destination");
-        };
-        save.states = states.into_iter().enumerate().collect();
-        self.report.threads = threads;
-        Ok(())
-    }
-
-    #[cfg(feature = "forest")]
-    pub(super) fn state(
-        &mut self,
-        create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
-    ) -> WinResult<State> {
-        let Some(save) = &mut self.save else {
-            return create(None);
-        };
-        let state = if let Some(read) = &self.loaded {
-            let name = name(save.prefix, save.states.len());
-            match create(Some((&read.library, PCWSTR(name.as_ptr())))) {
-                Ok(state) => {
-                    self.report.hits += 1;
-                    state
-                }
-                Err(_) => {
-                    // StorePipeline cannot replace an existing name. Rebuild the
-                    // whole library from live PSOs, including any earlier hits.
-                    self.report.source = "rejected";
-                    self.loaded = None;
-                    create(None)?
-                }
-            }
-        } else {
-            create(None)?
-        };
-        save.states.push((save.states.len(), state.clone()));
-        Ok(state)
-    }
-
-    #[cfg(feature = "forest")]
-    pub(super) fn finish(self) -> Report {
-        self.publish(true)
-    }
-
-    #[cfg(all(test, feature = "forest"))]
-    pub(super) fn progress(&self) -> Value {
-        let mut info = self.report.info();
-        info["loaded"] = self.loaded.is_some().into();
-        info["recorded"] = self.save.as_ref().map_or(0, |s| s.states.len()).into();
-        info
-    }
-
     #[cfg(feature = "stage")]
     pub(super) fn indexed(
         &self,
         index: usize,
         create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
     ) -> WinResult<State> {
-        // Stage construction assigns one unique index to each concurrent pass.
         if let (Some(read), Some(save)) = (&self.loaded, &self.save) {
             let name = name(save.prefix, index);
             if let Ok(state) = create(Some((&read.library, PCWSTR(name.as_ptr())))) {
@@ -304,7 +233,6 @@ impl Cache {
             if self.report.hits == states.clone().into_iter().count() {
                 return self.report;
             }
-            // Rebuild a partial library from every live state, including hits.
             self.report.source = "rejected";
             self.loaded = None;
         }

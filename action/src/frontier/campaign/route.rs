@@ -1,4 +1,3 @@
-//! The file host and the read-only authoring tools admit the same departures.
 use super::*;
 
 pub struct Leg {
@@ -14,7 +13,6 @@ pub struct Rehearsal<'a> {
 }
 
 impl<'a> Progress<'a> {
-    /// Consume this view of the ledger. A rejected route never publishes a prefix.
     pub fn rehearse(mut self, route: &str) -> Result<Rehearsal<'a>> {
         let path: Vec<_> = route.split(',').take(MAX_CHAPTERS + 1).collect();
         if path.len() > MAX_CHAPTERS || path.iter().any(|id| id.is_empty()) {

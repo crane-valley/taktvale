@@ -89,7 +89,6 @@ impl Product {
 struct Entry {
     product: Product,
     offset: u64,
-    // Strictly increasing indices into the preceding part of the directory.
     dependencies: Vec<usize>,
     pages: Vec<Hash>,
     #[cfg(feature = "compression")]
@@ -139,7 +138,6 @@ impl<R: Read + Seek> Pack<R> {
                 p.id
             );
         }
-        // Mods must pass full byte verification before replacing a working layer.
         layer.verify()?;
         self.overlay = Some(layer);
         Ok(())

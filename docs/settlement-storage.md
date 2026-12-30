@@ -18,7 +18,7 @@ that can replace the save and recompute its checksums.
 
 The input cursor counts successfully published input attempts including
 refusals, cached requests and mode changes. A completed
-[expedition exchange](copper-wake.md) is also one input. Check the expected tip before
+[expedition exchange](#return-from-a-campaign) is also one input. Check the expected tip before
 sending a new input. A lost reply requires reopening and reading the
 committed cursor and state. Reuse the original operation ID when querying
 or retrying a request. Never retry a relative clock advance blindly.
@@ -87,7 +87,7 @@ An upgraded writer can log a `freight` event. The payload carries the
 storehouse ID, outgoing and incoming u8 triples in timber, stone and
 fruit order, and the storage codec digest of the final delivery head.
 The preceding tip binds the revision. Only the checked
-[return path](copper-wake.md#what-is-committed) can create that event.
+[return path](#return-from-a-campaign) can create that event.
 Builders cannot submit it as an `Input`. It updates the plan prefix and
 cursor once. Receiver counters, settlement time and all player orders
 stay in place. A version 1 input plan cannot cross this event. Resume

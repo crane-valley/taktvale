@@ -1,4 +1,3 @@
-//! A read-only project request. Both dedicated checks and the suite use this loop.
 #[path = "diagnostic.rs"]
 pub(super) mod diagnostic;
 #[path = "expect.rs"]
@@ -15,19 +14,14 @@ use std::io::Read;
 // The v1 envelope accepts two complete world saves plus the request fields.
 pub const MAX_BYTES: usize = 566_528;
 
-/// A deterministic, read-only adapter. Validate the entire source in `open`.
-/// Keep each input, ordered event set and view bounded and JSON-serializable.
-/// A boundary counts calls to `advance`, starting at zero.
 pub trait Replay: Sized {
     type Input: Serialize + Eq;
     type Events: Serialize + Eq;
     const GAME: &'static str;
-    /// The complete successful outcome allowed in an explicit expectation.
     const SUCCESS: &'static str;
     const POSITION: &'static str;
     const NAV_BUDGET: Option<u32> = None;
     const MAX: u32;
-    /// Source field name and its embedded JSON object.
     const SAMPLE: (&'static str, &'static str);
 
     fn open(kind: &str, source: &Value) -> Result<Self, Fault>;
@@ -38,8 +32,6 @@ pub trait Replay: Sized {
     fn state(&self) -> String;
     fn trace(&self) -> String;
     fn view(&self) -> Value;
-    /// Terminal label and exit code (0 complete, 3 failed, 5 incomplete).
-    /// Called only after `finished()`. Inspections before then report `prefix`.
     fn outcome(&self) -> (&'static str, u8);
     fn same_state(&self, other: &Self) -> bool;
     fn placement(&self) -> Option<Value> {

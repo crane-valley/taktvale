@@ -1,4 +1,4 @@
-//! Run each ignored test alone in a fresh process without a window or scene.
+// Run each ignored test alone in a fresh process without a window or scene.
 use super::*;
 use serde_json::json;
 use windows::Win32::System::Threading::{

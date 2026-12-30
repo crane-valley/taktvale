@@ -1,7 +1,6 @@
 mod accept;
 mod audit;
 mod combat;
-mod consensus;
 mod io;
 mod movement;
 mod room;
@@ -24,7 +23,6 @@ const MOVEMENT: &str = "//tests/movement:movement";
 const WITNESS: &str = "//tests/witness:witness";
 const WORKER: &str = "//bin/worker:worker";
 const DUEL: &str = "//tests/combat:duel";
-const BALLOTS: &str = "//tests/consensus:ballots";
 const COMPLETION: &str = "//tests/completion:completion";
 type Hashes = BTreeMap<String, String>;
 
@@ -104,18 +102,8 @@ fn stage(work: &Path, root: &Path, rattle: &Path, targets: &[&str]) -> Result<Ha
     ] {
         snapshot(root, Path::new(path), work, &mut inputs)?;
     }
-    if targets.contains(&DUEL) || targets.contains(&BALLOTS) {
-        for path in ["action", "physics/compound"] {
-            snapshot(root, Path::new(path), work, &mut inputs)?;
-        }
-    }
     if targets.contains(&DUEL) {
-        for path in ["rules/combat", "tests/combat"] {
-            snapshot(root, Path::new(path), work, &mut inputs)?;
-        }
-    }
-    if targets.contains(&BALLOTS) {
-        for path in ["rules/consensus", "tests/consensus"] {
+        for path in ["action", "physics/compound", "rules/combat", "tests/combat"] {
             snapshot(root, Path::new(path), work, &mut inputs)?;
         }
     }
@@ -220,9 +208,6 @@ fn exercise(dir: &Path, targets: &[&str]) -> Result<Value> {
     if targets.contains(&DUEL) {
         tests["combat"] = combat::check(dir)?;
     }
-    if targets.contains(&BALLOTS) {
-        tests["consensus"] = consensus::check(dir)?;
-    }
     Ok(tests)
 }
 
@@ -248,13 +233,12 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         "contact" => &[CAT, ECHO, ROOM],
         "movement" => &[MOVEMENT, WITNESS],
         "combat" => &[DUEL],
-        "consensus" => &[BALLOTS],
         "room" => &[WORKER, COMPLETION],
         "all" | "ci" => &[
-            CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION, DUEL, BALLOTS,
+            CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION, DUEL,
         ],
         _ => {
-            anyhow::bail!("Expected probes, contact, movement, room, combat, consensus, all or ci")
+            anyhow::bail!("Expected probes, contact, movement, room, combat, all or ci")
         }
     };
     let rounds = if matches!(suite, "probes" | "all") {
@@ -333,7 +317,7 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
             return Err(e);
         }
         finish?;
-        if discard && (targets.contains(&DUEL) || targets.contains(&BALLOTS)) {
+        if discard && targets.contains(&DUEL) {
             fs::remove_dir_all(dir.join("action-target"))?;
         }
     }
@@ -364,7 +348,7 @@ fn main() -> Result<()> {
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
         [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
         _ => anyhow::bail!(
-            "Use tools/check.sh <locks [--frozen]|probes|contact|movement|room|combat|consensus|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
+            "Use tools/check.sh <locks [--frozen]|probes|contact|movement|room|combat|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
         ),
     }
 }

@@ -1,4 +1,3 @@
-//! One device volume shared by settlement poses, views and sun casters.
 use super::super::{IN_FLIGHT, Texture, transfer::TextureUpload, transition};
 use anyhow::Result;
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::DXGI_FORMAT_R8G8B8A8_SNORM};

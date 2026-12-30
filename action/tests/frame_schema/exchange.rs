@@ -1,4 +1,3 @@
-//! Standalone, test-only exchange between the two generated modules.
 #![forbid(unsafe_code)]
 #[allow(dead_code)]
 #[path = "../../src/binary.rs"]
@@ -33,7 +32,6 @@ impl From<new::DecodeError> for Rejected {
 }
 
 impl Body {
-    // Route on an explicit version. A successful read also has to round-trip.
     fn rewrite(self, version: u16, bytes: &[u8]) -> Result<Vec<u8>, Rejected> {
         match (self, version) {
             (Self::Expedition, 1) => Ok(new::ExpeditionSubmissionV1::decode(bytes)?
@@ -63,7 +61,6 @@ impl Body {
         }
     }
 
-    // Only these two experiments are prefix extensions. Validate both endpoints.
     fn upgrade(self, bytes: &[u8]) -> Result<Vec<u8>, Rejected> {
         let mut next = self.rewrite(1, bytes)?;
         next.extend([0; 5]);

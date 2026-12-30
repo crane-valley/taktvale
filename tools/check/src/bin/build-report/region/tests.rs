@@ -69,7 +69,7 @@ fn four_source_and_review_outcomes_never_confer_permission() -> Result<()> {
             "replay_offline_only",
         ),
         (
-            edit("action/src/crossing/lobby/handshake.rs", false),
+            edit("action/src/party/client.rs", false),
             true,
             "mismatch",
             "investigate_uncovered_input",
@@ -97,7 +97,7 @@ fn four_source_and_review_outcomes_never_confer_permission() -> Result<()> {
 #[test]
 fn contract_changes_and_tooling_that_enters_the_binary_are_visible() -> Result<()> {
     for (path, category) in [
-        ("action/src/frontier/world/handoff/quorum/route.rs", "wire"),
+        ("action/src/party/host.rs", "wire"),
         ("action/src/frontier/world/record.rs", "storage"),
         ("action/src/hunt/bellback.physics.json", "common_content"),
         ("action/src/space3.rs", "rules"),
@@ -153,7 +153,7 @@ fn missing_or_unreviewed_build_evidence_cannot_match() -> Result<()> {
     let mut c = example();
     c.target = "x86_64-unknown-linux-gnu".into();
     let mut d = example();
-    d.features.push("region-tls".into());
+    d.features.push("online-play".into());
     let mut e = example();
     e.generated
         .insert("action/another.bin".into(), digest(b"unclassified"));

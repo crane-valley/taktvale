@@ -1,9 +1,7 @@
-//! Portable authoring input. Only the manifest assigns file names and play order.
 use super::*;
 use std::collections::BTreeMap;
 
 pub const PROJECT_VERSION: u8 = 1;
-// Each compact entry adds a 24-byte ID and the enclosing field names.
 pub const MAX_PROJECT_BYTES: usize = MAX_MANIFEST + MAX_CHAPTERS * (MAX_BYTES + 64) + 128;
 
 #[derive(Serialize, Deserialize)]
@@ -96,7 +94,6 @@ impl Book {
         json!({"version":PROJECT_VERSION, "campaign":self.manifest, "missions":entries})
     }
 
-    /// Publish the manifest last so an interrupted import has no playable index.
     pub fn project_files(&self) -> impl Iterator<Item = (String, Vec<u8>)> + '_ {
         let missions = self
             .manifest

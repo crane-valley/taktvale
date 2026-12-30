@@ -1,4 +1,3 @@
-//! A checked character book and frame-local articulation inputs.
 use super::{ARTICULATE, STRIDE, ScopedStage, pipeline, retire};
 use crate::{
     IN_FLIGHT, objects,
@@ -47,7 +46,6 @@ impl Parts {
         let mut begin = 0;
         let words = (book.len() / 4) as u32;
         for &(first, count) in &parts {
-            // Each part stores packed points, then absolute word indices.
             ensure!(
                 first > begin
                     && first <= words

@@ -10,8 +10,8 @@ folder. Keep the original to try a different ending.
 Use the [action tools](development.md) from the repository root. The
 commands below use PowerShell and assume the executables are on the path.
 Stop any player or host that owns the source. Run the first command only
-for a fresh example. For a completed [Copper Wake](copper-wake.md)
-voyage use its `Home/Village` directory in place of `Quay`.
+for a fresh example. For a village of your own use its
+directory in place of `Quay`.
 
 ```powershell
 taktvale-camp upgrade --brief action/examples/copper-quay.json Quay
@@ -34,11 +34,12 @@ other with the same closed world and identical file bytes.
 
 To walk around your new village on Windows, use
 `taktvale-alder --fps 30 --light dusk resume Lodge`. To take a picture
-without entering play, run the [camera tool](alder-direct.md) against
-the closed save. Use a fresh album path.
+without entering play, run the [camera tool](alder-player.md) against
+the closed save. Write `cameras.json` for the new
+buildings and use a fresh album path.
 
 ```powershell
-taktvale-alder --fps 30 --light dusk --clean saved Lodge Album viewer/cameras/quay.json
+taktvale-alder --fps 30 --light dusk --clean saved Lodge Album cameras.json
 ```
 
 ### Put the two endings to work

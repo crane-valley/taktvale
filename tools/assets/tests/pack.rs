@@ -1,4 +1,3 @@
-//! The public distribution commands can run without an editor or a game.
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{

@@ -1,4 +1,3 @@
-//! Read-only world checkpoint operations shared by the CLI and MCP.
 use super::{Fault, Read, Value, exit, integer, json, list, save_schema, shape};
 use taktvale_action::{
     frontier::{

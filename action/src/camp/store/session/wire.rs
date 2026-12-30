@@ -1,4 +1,3 @@
-//! Version one uses a fixed request and bounded response over a single ordered stream.
 use super::*;
 use crate::binary::{self, Reader, Writer};
 mod input;
@@ -199,7 +198,6 @@ pub(super) fn push(to: &mut Vec<u8>, value: Input) -> io::Result<()> {
     Ok(())
 }
 
-/// Use the same canonical body for a cooked operation and a live input.
 pub fn encode_input(value: Input) -> io::Result<[u8; INPUT]> {
     if !value.valid() {
         return Err(invalid("Invalid settlement operation"));
@@ -207,7 +205,6 @@ pub fn encode_input(value: Input) -> io::Result<[u8; INPUT]> {
     Ok(input::frame(value).encode()?)
 }
 
-/// Decode exactly one canonical settlement body, including all reserved bytes.
 pub fn operation(b: &[u8]) -> io::Result<Input> {
     input::decode(b)
 }

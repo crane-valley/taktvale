@@ -6,8 +6,6 @@ Both routes end at the northern crown. The second expedition depends on
 the first one's cargo. Each expedition has its own terrain, supplies,
 encounter and return path.
 
-[Play the campaign](beacon-road.md) on Windows or use its headless
-practice command to hold a chapter and resume from the same input.
 
 [Author a new campaign](campaign-authoring.md) as one editable JSON
 document. Inspect the routes from a read-only agent, then import it
@@ -92,20 +90,6 @@ taktvale-party campaign claim Road ford Team/save.json Camp --from First/progres
 taktvale-party campaign run Road crown Home --from Camp/progress.json
 ```
 
-For manual play on Windows, build the current [Bellback player](bellback-world.md).
-From the repository root, start from the same order as above.
-
-```powershell
-$Scene = 'viewer/bellback/examples/trail.json'
-taktvale-bellback --save Order/start.json --scene $Scene play Trip.json
-taktvale-party campaign claim Road ford Trip.json MyCamp --from First/progress.json
-```
-
-If you stop early, resume with `--save Trip.json` and a new output file.
-Submit the final placed save only after delivery. A receipt records the
-admitted inputs' trace, each seat's rewards, the camp transfers and the
-clock boundaries. Use the [placed host](placed-hosts.md) for a durable log
-of a leg in progress. A campaign file covers completed legs.
 
 ## Source and save contract
 

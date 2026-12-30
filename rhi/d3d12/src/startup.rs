@@ -1,4 +1,3 @@
-//! Startup budgets and workers shared by the native forest and stages.
 use anyhow::{Result, anyhow};
 use std::{
     env,
@@ -46,7 +45,6 @@ impl<T: Send + 'static> Worker<T> {
 impl<T> Drop for Worker<T> {
     fn drop(&mut self) {
         if let Some(handle) = self.handle.take() {
-            // Stop between slots and join any driver call already in flight.
             self.cancel.store(true, Ordering::Relaxed);
             let _ = handle.join();
         }

@@ -48,15 +48,12 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- action physics/compound .github/workflows/ci.yml toolchain.lock .gitattributes; then
             echo 'action=true' >> "$GITHUB_OUTPUT"
-            echo 'compound=true' >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet --no-renames HEAD^1 HEAD -- tools/collision-lab; then
-            echo 'compound=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
               tests/consumer action/replay action/src/check.rs action/src/protocol.rs action/src/mcp/message.rs action/src/scenario/project \
               formats/pack host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
               tools/conformance tools/hand tools/shaders \
-              viewer/presentation viewer/src viewer/art/warden.tvr action/src/space3/units.rs \
+              viewer/presentation action/src/space3/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
               tools/check/Cargo.toml tools/check/Cargo.lock toolchain.lock .cargo .gitattributes .github/workflows/ci.yml; then
             echo 'consumer=true' >> "$GITHUB_OUTPUT"
@@ -82,7 +79,9 @@ jobs:
               git show "HEAD^1:$policy" | rustc --edition=2024 --crate-name dco -o "$RUNNER_TEMP/dco" -
               "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
             fi
-            if ! git diff --quiet --no-renames HEAD^1 HEAD -- viewer host shell tools/viewer.sh action/package/data.rs; then
+            if ! git diff --quiet --no-renames HEAD^1 HEAD -- \
+                viewer action/src action/Cargo.toml action/build.rs action/package/data.rs localization physics/compound \
+                shell rhi/windows rhi/d3d12 toolchain.lock .github/workflows/ci.yml; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
@@ -171,20 +170,19 @@ jobs:
         working-directory: action
         run: |
           cargo fmt --check
-          cargo clippy --locked --features region-tls --all-targets -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --features online-play --bin taktvale-online --test online_play -- -D warnings
-          cargo test --locked --features region-tls,online-play
+          cargo test --locked --features online-play
           cargo test --locked --release
 
       - name: Check compound collision and replay fixtures
-        if: steps.scope.outputs.compound == 'true'
+        if: steps.scope.outputs.action == 'true'
         run: |
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/action/target"
-          for manifest in physics/compound/Cargo.toml tools/collision-lab/Cargo.toml; do
-            cargo fmt --manifest-path "$manifest" --check
-            cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
-            cargo test --locked --manifest-path "$manifest"
-          done
+          manifest=physics/compound/Cargo.toml
+          cargo fmt --manifest-path "$manifest" --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
 
       - name: Build and unpack the Linux archive
         if: steps.scope.outputs.package == 'true'
@@ -210,11 +208,14 @@ jobs:
             cargo clippy --locked --manifest-path "$root/Cargo.toml" --target aarch64-linux-android -- -D warnings
           done
 
-      - name: Check the viewer when its inputs change
+      - name: Check the player when its inputs change
         if: steps.scope.outputs.viewer == 'true'
         run: |
-          cargo fmt --manifest-path viewer/Cargo.toml --check
-          cargo check --locked --manifest-path viewer/Cargo.toml --all-targets
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/action/target"
+          for root in viewer/alder-reach viewer/presentation; do
+            cargo fmt --manifest-path "$root/Cargo.toml" --check
+            cargo clippy --locked --manifest-path "$root/Cargo.toml" --all-targets -- -D warnings
+          done
 
       - name: Build, prove and exercise the checked executables
         if: steps.scope.outputs.docs != 'true'
@@ -236,7 +237,6 @@ jobs:
       contents: read
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
-      # No edited sources to recompile on this disposable runner.
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -282,59 +282,22 @@ jobs:
             }
           }
           $release = $null
-          $others = $null
           try {
             rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
             if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
-            if ([Environment]::ProcessorCount -ge 4) {
-              $plan = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-              $targets = $plan.packages[0].targets
-              $tests = @($targets | Where-Object { $_.test -and $_.kind[0] -ceq 'test' })
-              # Preserve Cargo's default selection for any unrecognized manifest shape.
-              # --bins lets Cargo apply feature gates. Named integration tests must be unconditional.
-              $unsupported = $targets | Where-Object {
-                ($_.'required-features' -and $_.kind[0] -cne 'bin') -or $_.kind.Count -ne 1 -or
-                ($_.kind[0] -cin 'lib','bin' -and !$_.test) -or
-                ($_.test -and $_.kind[0] -cnotin 'lib','bin','test') -or
-                $_.name -cnotmatch '\A[a-zA-Z0-9_-]+\z'
-              }
-              if ($plan.packages.Count -eq 1 -and !$unsupported -and
-                  ($targets | Where-Object { $_.kind[0] -ceq 'lib' -and $_.doctest }) -and
-                  ($targets | Where-Object { $_.kind[0] -ceq 'bin' -and !$_.'required-features' }) -and
-                  $tests.Count -gt 1 -and $tests.name -ccontains 'region_quorum') {
-                # The library and region_quorum both reserve voter addresses across restarts.
-                $separate = @($tests | Where-Object name -CNE 'region_quorum' |
-                              ForEach-Object { "--test=$($_.name)" })
-                cargo test --locked --no-run
-                $first = '--lib', '--bins', '--test=region_quorum'
-                $release = Start-Job -WorkingDirectory $PWD.Path -ArgumentList $first -ScriptBlock {
-                  $ErrorActionPreference = 'Stop'
-                  $PSNativeCommandUseErrorActionPreference = $true
-                  [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
-                  # Cargo writes progress to stderr. Return it as ordinary job output.
-                  cargo test --locked --release --no-run @args 2>&1 | ForEach-Object { "$_" }
-                }
-              }
+            cargo test --locked --no-run
+            $release = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
+              $ErrorActionPreference = 'Stop'
+              $PSNativeCommandUseErrorActionPreference = $true
+              [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
+              # Cargo writes progress to stderr. Return it as ordinary job output.
+              cargo test --locked --release --no-run 2>&1 | ForEach-Object { "$_" }
             }
             cargo test --locked
-            if ($null -ne $release) {
-              Receive-Job -Job $release -Wait -ErrorAction Stop
-              $others = Start-Job -WorkingDirectory $PWD.Path -ArgumentList $separate -ScriptBlock {
-                $ErrorActionPreference = 'Stop'
-                $PSNativeCommandUseErrorActionPreference = $true
-                # Keep the full default build, including examples, while the first tests run.
-                cargo test --locked --release --no-run 2>&1 | ForEach-Object { "$_" }
-                cargo test --locked --release @args 2>&1 | ForEach-Object { "$_" }
-              }
-              cargo test --locked --release @first
-              Receive-Job -Job $others -Wait -ErrorAction Stop
-              cargo test --locked --release --doc
-            } else {
-              cargo test --locked --release
-            }
+            Receive-Job -Job $release -Wait -ErrorAction Stop
+            cargo test --locked --release
             if ($null -ne $pull) { Receive-Job -Job $pull -Wait -ErrorAction Stop }
           } finally {
-            if ($null -ne $others) { Remove-Job -Job $others -Force }
             if ($null -ne $release) { Remove-Job -Job $release -Force }
             if ($null -ne $pull) { Remove-Job -Job $pull -Force }
           }

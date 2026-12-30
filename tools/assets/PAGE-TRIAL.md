@@ -30,7 +30,7 @@ Errors return a nonzero exit status and `"status": "error"`.
 A block predicts each byte from the byte 1, 2, 3, 4, 6, 8, 12, 16,
 24, 32 or 36 positions earlier in that block. Offsets before the start
 predict zero. The last choice covers the
-[packed forest vertex](../../viewer/src/forest_pack.rs) stride.
+[packed forest vertex](https://github.com/crane-valley/taktvale/blob/dad65e3/viewer/src/forest_pack.rs) stride.
 
 The encoder folds signed differences modulo 256 into unsigned residuals,
 mapping 0, -1, 1, -2 to 0, 1, 2, 3. For each lag it counts residuals
@@ -140,7 +140,7 @@ pages shrank relative to the plain frames. All came from one pack.
 ### Choosing one filter before compression
 
 For each mesh block, sum the bytes overlapping vertex records according
-to the ordered [mesh groups](../../viewer/src/forest_pack.rs). Each group
+to the ordered [mesh groups](https://github.com/crane-valley/taktvale/blob/dad65e3/viewer/src/forest_pack.rs). Each group
 contains `36 * vertices` vertex bytes followed by `4 * indices` index
 bytes. Choose selector 7 if vertex bytes occupy at least half the actual
 block length and selector 5 otherwise. Try that frame once and keep

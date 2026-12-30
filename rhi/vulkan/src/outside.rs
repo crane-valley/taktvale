@@ -15,7 +15,6 @@ pub struct NativeBuffer {
     pub size: u64,
 }
 
-/// What it hands out belongs to the device. Nobody else destroys it.
 impl Vulkan {
     pub fn instance(&self) -> &ash::Instance {
         &self.gpu.instance.raw

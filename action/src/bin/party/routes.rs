@@ -1,4 +1,3 @@
-//! A group inherits the plan's terrain, stage and path budget.
 use super::*;
 use taktvale_action::navigation::jobs::{self, Delivery};
 

@@ -26,8 +26,6 @@ const COLUMN: [VertexStream; 1] = [VertexStream {
     }],
 }];
 
-/// The upper left eighth of the picture, 32 by 16 pixels, goes round the
-/// corners clockwise.
 fn turned<D: Device>(b: &mut Bed<D>) {
     let stages = Stages::GRAPHICS;
     let signature = b.signature([None; GROUPS], DrawData::Inline { bytes: 32, stages });
@@ -130,7 +128,6 @@ fn streams<D: Device>(b: &mut Bed<D>) {
     assert_eq!([at(8, 8), at(24, 8)], [of(0, 0), [0; 4]]);
     assert_eq!([at(40, 8), at(56, 8)], [of(1, 2), [0; 4]]);
     if free == 1 {
-        // Instances 1 and 2 of the stream, then 2 again as the first of a draw.
         assert_eq!([at(8, 40), at(40, 40)], [of(0, 0), of(0, 2)]);
         assert_eq!([at(24, 40), at(56, 40)], [[0; 4]; 2])
     } else {

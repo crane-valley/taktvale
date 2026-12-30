@@ -1,6 +1,6 @@
 # Bellback at Reed Hollow
 
-[Control a fighter](bellback-player.md), capture any tick or resume from its turn history.
+Capture any tick or resume from its turn history.
 
 [Run a loopback party](party.md) to compare the offline result with separate client processes and a saved command stream.
 
@@ -95,10 +95,6 @@ separately. An accelerated run is a duration in simulation time. Live network
 and wall-clock tests need their own evidence.
 
 ## Sampling and arbitration
-
-[Edit a recorded attack](../tools/strikes/README.md) in JSON or Blender.
-Check the first accepted zone at two adjacent weapon heights, then replay
-the same four input lanes in an expedition.
 
 Every `path` row is one tick, encoded as
 `[window, side, height, forward]`. Windows start at 1, increase by at most

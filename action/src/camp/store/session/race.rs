@@ -1,4 +1,3 @@
-//! A two-builder race in the existing settlement. The ordered camp inputs are the scoreboard.
 use super::*;
 use crate::camp::{Item, Stock};
 
@@ -59,8 +58,6 @@ impl Race {
             .filter(|node| node.source.item == Item::Stone)
             .map(|node| u16::from(node.remaining))
             .sum::<u16>();
-        // Each timber source starts with enough wood for both players. Reject a
-        // foreign store that could give an active axe only one log on a cut.
         if winners > 1
             || camp.nodes().iter().any(|node| {
                 node.source.item == Item::Timber && u16::from(node.remaining) < wood_needed

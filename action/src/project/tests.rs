@@ -92,7 +92,6 @@ fn checked_prefix(write: impl Fn(&Path)) -> Contents {
     let [native, shared] = ["native", "shared"].map(|name| seed.path(name));
     write(&native);
     write(&shared);
-    // Preserve the independent writers' byte comparison before reusing a prefix.
     let prefix = contents(&native);
     assert_eq!(prefix, contents(&shared));
     prefix

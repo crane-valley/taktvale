@@ -35,7 +35,7 @@ taktvale-shell = { path = "../engine/shell" }
 taktvale-windows = { path = "../engine/rhi/windows", features = ["window", "player"] }
 ```
 
-Set [`TAKTVALE_DXC`](direct-queue.md#run-on-windows-x64) to the absolute
+Set [`TAKTVALE_DXC`](native-stage.md#build-and-check) to the absolute
 path to the installed x64 Windows SDK compiler **before the first build**
 with `stage`, including a check or an offline build. Compile the desktop
 module under `#[cfg(all(windows, target_arch = "x86_64"))]`. Keep the rules
@@ -100,7 +100,7 @@ On Linux use the [managed build directory](artifact-retention.md).
 bash tools/check.sh consumer portable
 ```
 
-On Windows x64, use a local drive for the checkout. Set `TAKTVALE_DXC` to the installed [Windows SDK compiler](direct-queue.md). Choose an absolute build root outside the checkout and adapt the SDK version to the installation. Run from the repository root with a desktop session and an audio endpoint for the last command. The desktop check submits a quiet 20 ms pulse.
+On Windows x64, use a local drive for the checkout. Set `TAKTVALE_DXC` to the installed [Windows SDK compiler](native-stage.md#build-and-check). Choose an absolute build root outside the checkout and adapt the SDK version to the installation. Run from the repository root with a desktop session and an audio endpoint for the last command. The desktop check submits a quiet 20 ms pulse.
 
 ```powershell
 $root = 'D:\build\consumer-checks'

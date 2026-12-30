@@ -157,7 +157,6 @@ pub fn window(mesh: &Mesh) -> Result<()> {
 }
 
 pub fn sound() -> Result<()> {
-    // A short, quiet, synthetic pulse. No asset or decoder is required.
     static PULSE: [i16; 960] = {
         let mut samples = [0; 960];
         let mut i = 0;

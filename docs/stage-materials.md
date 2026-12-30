@@ -7,6 +7,8 @@ Picking a smaller pixel program for each known material set cut the
 wait by a median of 20.9 ms across 42 paired starts. The median
 paired saving through the first hidden Present was 20.4 ms, with
 substantial variation across runs and views.
+The measurements below include players that [ADR 0005](adr/0005-retire-old-renderers-and-samples.md)
+removed. Only the Alder Reach rows can be repeated in this revision.
 
 ## Pick one scene program
 
@@ -27,12 +29,11 @@ Use `Stage::prepare_with_device` for open-ended content. It requests
 zero, so Painted and Valley can omit lookups and keep the light.
 For `Stage::prepare_with_materials`, the declaration must cover
 replacement meshes, actors and rig parts throughout the stage lifetime.
-`NoSky` rules out tag 20 and `NoTrail` rules out [40 and 41](../viewer/bellback/src/arena/trail.rs).
+`NoSky` rules out tag 20 and `NoTrail` rules out 40 and 41.
 Tag 2 is ordinary water. Unsupported combinations use a broader shader.
 
-Tests inspect the [court](../viewer/bellback/src/arena.rs),
-[village](../viewer/src/expedition/camp/tests.rs) and
-[crossing](../viewer/timber-crossing/src/tests.rs). The [rig reader](../viewer/src/parts.rs)
+Tests inspect the [village](../viewer/alder-reach/src/client/camp/tests.rs).
+The [rig reader](../viewer/presentation/src/parts.rs)
 restricts tags to 3, 6, 8, 19 and 21–24. Change the material declaration
 if adding a new tag. The stage does not scan vertices to make this choice.
 
@@ -47,11 +48,8 @@ the original image.
 
 ## What costs time
 
-The [forest](direct-forest.md#overlapping-cold-builds-with-material-uploads)
-already hid 180–192 ms of PSO work behind other tasks, with median
-waits of 5.5–7.0 µs. The two [Vulkan rooms](cold-startup.md) use a
-different backend. The [stage](stage-pipelines.md#new-executable-paths)
-still waited tens of milliseconds for a scene PSO on an empty cache.
+The [stage](stage-pipelines.md#new-executable-paths)
+waited tens of milliseconds for a scene PSO on an empty cache.
 
 [NVIDIA's PSO guidance](https://developer.nvidia.com/blog/advanced-api-performance-pipeline-state-objects/)
 identifies shader complexity as a source of compilation cost.
@@ -251,7 +249,7 @@ Eleven more PNGs matched byte for byte (14,745,600 pixels), including
 the trail, court, Ridgewater and village at dusk and night. WARP
 checks panels with both kinds of water, moving vertices, distant
 peaks and several lamp settings. Three more Timber Crossing PNGs
-(2,764,800 pixels) matched with [cooked palettes](procedural-materials.md#timber-crossing-comparison)
+(2,764,800 pixels) matched with cooked palettes
 enabled in both builds on `41c31ae`. All three differ from the default
 palette.
 
@@ -286,13 +284,12 @@ threads, validation off and one process at a time.
    render targets, geometry, pose and lighting fixed. Exclude setup and
    readback from the timestamps. Rotate the order of the draws.
 
-The two extra views omit the local shadow map. The last command checks
+The lean view omits the local shadow map. The last command checks
 the material panels and the two Painted slots with [Graphics Tools](native-stage.md#build-and-check)
 and a hardware adapter supporting pipeline libraries.
 
 ```powershell
 taktvale-alder --lean startup present --hearthstead
-taktvale-crossing startup present --size hd --samples 1
 cargo test --locked --release --manifest-path rhi/d3d12/Cargo.toml --features stage --lib -- --ignored --test-threads=1 warp_reduced_material_sets court_and_trail_coexist
 ```
 

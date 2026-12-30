@@ -1,4 +1,3 @@
-//! CPU-written globals and dynamic triangle lists for a retired frame slot.
 use crate::{
     objects::{self, MeshSource},
     resource::buffer,
@@ -128,8 +127,6 @@ impl Layout {
 }
 
 impl Upload {
-    /// The slot's previous use must have retired. The slot must retain this
-    /// upload through completion of commands using the returned addresses.
     pub(super) fn write(
         &mut self,
         device: &ID3D12Device,

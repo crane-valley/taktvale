@@ -1,4 +1,3 @@
-//! Local settlement publisher. World directories are explicit host choices.
 #[path = "camp/session.rs"]
 mod session;
 use serde_json::{Value, json};

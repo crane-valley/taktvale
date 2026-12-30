@@ -1,4 +1,3 @@
-//! Read-only expedition product. No store, live host or other project adapter.
 mod check;
 #[path = "scenario/project/expedition.rs"]
 mod expedition;

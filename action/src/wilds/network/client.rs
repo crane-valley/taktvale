@@ -37,8 +37,6 @@ fn subject(view: &View, id: u64) -> Value {
     json!({"tick":view.tick(),"visible":visible})
 }
 
-/// The client reconstructs each view from wire bytes. It never runs the
-/// movement plan or opens the host's checkpoint.
 pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<Value> {
     Ok(receive(plan, config, |_| {})?.report)
 }

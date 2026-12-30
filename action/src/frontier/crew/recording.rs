@@ -1,4 +1,3 @@
-//! Portable local saves and placed world checkpoints share the input stream.
 use super::*;
 use crate::{
     frontier::{
@@ -8,7 +7,6 @@ use crate::{
     space3::{WorldAnchor, WorldTick},
 };
 
-/// A fixed mapping for the lifetime of this expedition, including reconnects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
     pub anchor: WorldAnchor,
@@ -29,13 +27,11 @@ impl Placement {
         self.bind(b"taktvale-emberford-party-placed-v1\0", id)
     }
 
-    /// For a mirror replaying the admitted commands on its local clocks.
     pub fn stamp(self, game: &Game) -> [u8; 32] {
         self.bind(b"taktvale-emberford-sync-placed-v1\0", stamp(game))
     }
 }
 
-/// Keep the original envelope on disk. Plain inputs never acquire a default anchor.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Recording {

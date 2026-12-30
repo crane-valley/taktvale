@@ -1,4 +1,3 @@
-//! Checkpoints for a single participant in a private trial directory.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

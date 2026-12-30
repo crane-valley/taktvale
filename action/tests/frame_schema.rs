@@ -1,4 +1,3 @@
-//! Exercise the same schema compiler that produced the library under test.
 #[path = "frame_schema/compat.rs"]
 mod compat;
 #[path = "frame_schema/evolution.rs"]
@@ -18,7 +17,6 @@ fn frames() -> Value {
     serde_json::from_str(SOURCE).unwrap()
 }
 
-// Keep indexed mutations tied to the frozen examples as the product evolves.
 fn examples() -> Value {
     serde_json::from_str(compat::PUBLISHED).unwrap()
 }

@@ -1,5 +1,3 @@
-//! Independent check for this orthographic camera and two opaque objects.
-//! Use the fixture vertices, planar joint angles and original atlas bytes.
 use crate::figures::{Figure, SIZE};
 use anyhow::{Result, ensure};
 use taktvale_view::math::V;
@@ -26,7 +24,6 @@ fn srgb(c: f32) -> u8 {
 }
 
 fn colour(f: &Figure, p: V, n: V, uv: V) -> [u8; 3] {
-    // Each chart leaves a one-pixel gutter, so all four taps stay on its tile.
     let x = uv.0 * SIZE[0] as f32 - 0.5;
     let y = uv.1 * SIZE[1] as f32 - 0.5;
     let n = n.unit();
@@ -122,7 +119,6 @@ pub fn check(figures: [&Figure; 2], t: f32, rgba: &[u8]) -> Result<[usize; 2]> {
             errors[side] += 1;
         }
     }
-    // Edge rules, subpixel vertex snapping and finite texture filter precision.
     for i in 0..2 {
         ensure!(
             coverage[i] > 7500 && errors[i] * 1000 <= coverage[i],

@@ -1,4 +1,3 @@
-//! Attribute an actual native build, retaining only repository-relative names.
 use super::*;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -33,16 +32,7 @@ pub fn product(bin: &str) -> Result<(&'static str, &'static [&'static str])> {
         "taktvale" | "taktvale-party" | "taktvale-camp" => ("action", &[]),
         "taktvale-settlement-check" => ("action/settlement", &[]),
         "taktvale-expedition-check" => ("action/expedition", &[]),
-        "taktvale-encounter" => ("formats/encounter", &[]),
-        "taktvale-bellback" => ("viewer/bellback", &[]),
         "taktvale-alder" => ("viewer/alder-reach", &[]),
-        "taktvale-crossing" => ("viewer/timber-crossing", &[]),
-        "taktvale-ridgewater" => ("viewer/ridgewater", &[]),
-        "taktvale-fir-creek" => ("viewer/fir-creek", &["fir-creek", "native-forest"]),
-        "taktvale-viewer" => ("viewer", &["vault"]),
-        "taktvale-3d" | "taktvale-art" => ("viewer", &[]),
-        "taktvale-expedition" => ("formats/expedition", &[]),
-        "taktvale-strike" => ("tools/strikes", &[]),
         _ => bail!("Unsupported product {bin}"),
     })
 }
@@ -374,9 +364,6 @@ pub(super) fn build_in(
     while let Some(flag) = opts.next() {
         match flag.as_str() {
             "--release" if !release => release = true,
-            "--region-tls" if dir == "action" && features.is_empty() => {
-                features.push("region-tls".into())
-            }
             "--online-play" if bin == "taktvale-camp" && features.is_empty() => {
                 features.push("online-play".into())
             }

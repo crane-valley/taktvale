@@ -1,5 +1,3 @@
-//! Verify two players and their read-only projections against a fresh remote room.
-//! See docs/online-observations.md for the host command and timing boundaries.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -160,7 +158,6 @@ fn snapshots(src: Source) -> [Value; 2] {
         .unwrap()
     })
 }
-// Retain both expected projections at every committed boundary. Polls can skip ticks.
 fn travel(cfg: &Config<'_>, end: &str) -> (Value, Vec<[Value; 2]>) {
     let mut links = vec![];
     let count = cfg.count;
@@ -200,8 +197,6 @@ fn travel(cfg: &Config<'_>, end: &str) -> (Value, Vec<[Value; 2]>) {
     (json!({"state":state,"sha256":sha,"cursor":count}), images)
 }
 
-// A live clock can commit work between the two builders. Replay the complete
-// ordered delivery stream seen by the first builder, including clock advances.
 struct Exact {
     map: Camp,
     images: Vec<[Value; 2]>,
@@ -426,7 +421,6 @@ fn main() {
         );
     }
     let count = n.parse().unwrap();
-    // At 20 Hz allow at least the nominal script duration plus a final poll.
     let range = match game.as_str() {
         "emberford" => 2..=Mission::read(SAMPLE.as_bytes()).unwrap().ticks as usize,
         "alder" => 71..=1200,

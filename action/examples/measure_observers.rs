@@ -1,5 +1,3 @@
-//! Exercise real loopback sockets and a saved world with a fresh directory.
-//! The timer includes all participants, checkpoint I/O and thread startup.
 use serde_json::{Value, json};
 use std::{env, fs, io, path::Path, sync::mpsc, thread, time::Instant};
 use taktvale_action::wilds::{

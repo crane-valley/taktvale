@@ -62,8 +62,6 @@ fn fresh() -> Lab {
 const QUAY: &[u8] = include_bytes!("../examples/copper-quay.json");
 
 fn seed_quay(lab: &Lab, source: &str, world: &str) -> &'static Value {
-    // Publish once through the CLI. After the child exits, the first caller
-    // keeps its own world and the others get independent copies of every file.
     static SEED: OnceLock<(history::Contents, Value)> = OnceLock::new();
     fs::write(lab.0.join(source), QUAY).unwrap();
     let path = lab.0.join(world);

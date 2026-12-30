@@ -1,5 +1,3 @@
-//! Absolute coordinates have the same bounds as action::space3::Position.
-//! Floor division is important for cells immediately west or below the origin.
 use crate::{Bounds, METRE, Point, Result};
 use serde::{Deserialize, Serialize};
 use std::array::from_fn;

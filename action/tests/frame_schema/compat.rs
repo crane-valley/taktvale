@@ -1,4 +1,3 @@
-//! Check the history of fixed layouts independently of Rust's generated spelling.
 use super::generate;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -72,7 +71,6 @@ fn history(versions: &[Value]) -> Result<(), String> {
 }
 
 fn checked(text: &str) -> Result<Vec<Value>, String> {
-    // Only inspect the bounded, fully validated vocabulary of the real compiler.
     generate(text)?;
     let mut value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     // Serde can also decode structs from positional arrays. Only named records
@@ -110,7 +108,6 @@ fn checked(text: &str) -> Result<Vec<Value>, String> {
     Ok(frames)
 }
 
-/// Return the number of distinct new layouts, never permission to exchange them.
 pub fn compare(published: &str, candidate: &str) -> Result<usize, String> {
     let old = checked(published).map_err(|e| format!("published schema: {e}"))?;
     let new = checked(candidate).map_err(|e| format!("candidate schema: {e}"))?;

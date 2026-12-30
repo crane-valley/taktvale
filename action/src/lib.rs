@@ -1,9 +1,6 @@
-//! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
-
 mod admission;
 mod binary;
 pub mod camp;
-pub mod crossing;
 mod frames {
     include!(concat!(env!("OUT_DIR"), "/frames.rs"));
 }
@@ -153,7 +150,6 @@ impl Default for Arena {
 }
 
 impl Arena {
-    /// Next input tick at this committed boundary.
     pub fn tick(&self) -> u32 {
         self.tick
     }

@@ -1,4 +1,3 @@
-//! Source templates for the two routes through the Beacon Road.
 use super::*;
 use crate::frontier::{Hill, PropKind, SAMPLE};
 

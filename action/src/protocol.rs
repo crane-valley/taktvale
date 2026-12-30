@@ -1,4 +1,3 @@
-//! Bounded JSON input, comparisons and the v1 command response.
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

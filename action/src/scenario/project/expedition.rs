@@ -118,7 +118,6 @@ impl Replay for Expedition {
             let first = first_tick.0;
             let origin = anchor.origin();
             let anchor = json!({"region":origin.region(),"local":origin.local()});
-            // Full verification checked the final tick. Every inspected prefix is earlier.
             let world = first + u64::from(self.game.state().tick);
             json!({"anchor":anchor,"first_tick":first.to_string(),"world_tick":world.to_string()})
         })

@@ -1,4 +1,3 @@
-//! A bounded 60 Hz wildlife simulation. No allocation depends on the map area.
 #[cfg(any(taktvale_suite, taktvale_observer))]
 pub mod feed;
 mod herd;

@@ -108,10 +108,6 @@ group and reports which sealed files it reused.
   authentication tags. The budget excludes the player, catalog,
   notices and local staging space. It does not predict transfer bytes.
 
-The public [protected rehearsal](protected-crossing.md) exercises
-planning on the same cooked objects with unique inventory IDs. It
-checks that an isolated camera edit leaves the mission and sound list
-unchanged. The player continues to use its fixed group-local IDs.
 The [release tests](../tools/assets/tests/release/grouping.rs) publish
 generated lists, compare the planned and actual sealed file sizes,
 and verify an incremental installation.

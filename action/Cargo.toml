@@ -18,7 +18,6 @@ required-features = ["online-play"]
 
 [features]
 online-play = ["dep:rcgen", "dep:rustls", "dep:time", "dep:zeroize"]
-region-tls = ["dep:rcgen", "dep:rustls", "dep:time", "dep:zeroize"]
 
 [dependencies]
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "zeroize"], optional = true }

@@ -1,4 +1,3 @@
-//! Common trace for the native tests and the checked Linux executable.
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{env, fs::File, io::Write, path::Path};
@@ -44,7 +43,6 @@ fn encode(frame: Frame) -> [u8; 20] {
             _ => panic!("movement outside the stationary subset"),
         };
     }
-    // Check order and multiplicity before projecting events onto fixed lanes.
     let mut last = None;
     for event in frame.events {
         let (lane, value) = match event {
@@ -130,7 +128,6 @@ fn reference() {
             [12, 6, 12],
             &[[2, 1], [0, 0], [1, 0], [0, 0], [0, 0], [0, 0]],
         );
-        // Every pair of requests for three ticks, aligned to the first enemy contact.
         for mut code in 0..729 {
             let mut requests = [[1, 1]; 12];
             requests[..usize::from(w - 1)].fill([0, 0]);

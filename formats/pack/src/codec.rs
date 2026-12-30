@@ -1,4 +1,3 @@
-//! Independent records for the authenticated directory of a paged pack.
 use super::{Hash, PAGE};
 use anyhow::{Context, Result, ensure};
 use std::io::Read;

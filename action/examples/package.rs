@@ -1,4 +1,3 @@
-//! Build and test a native, offline Crossfire archive from a trusted checkout.
 #[path = "../package/data.rs"]
 mod data;
 

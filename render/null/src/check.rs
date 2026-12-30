@@ -546,8 +546,8 @@ impl<'a> Checker<'a> {
         }
         self.frame.passes.push(active.pass)
     }
-    /// Nobody knows what native calls wrote. What they may have written holds
-    /// something afterwards, and what was handed to them waits for a barrier.
+    // Nobody knows what native calls wrote. What they may have written holds
+    // something afterwards, and what was handed to them waits for a barrier.
     fn touch(&mut self) {
         let states = &mut self.device.states;
         let note = |p: &mut Part| {
@@ -1109,8 +1109,6 @@ impl<'a> Checker<'a> {
     fn check_dispatch(&mut self) -> Result<()> {
         self.check_bindings()
     }
-    /// Commands that the CPU wrote are checked like direct ones. Those of a
-    /// compute shader are unknown here.
     fn draw_indirect(
         &mut self,
         args: Buffer,

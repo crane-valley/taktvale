@@ -1,4 +1,3 @@
-//! Use the normal packagers, including their fresh extraction and installed checks.
 use super::*;
 use std::{
     collections::BTreeSet,
@@ -18,14 +17,10 @@ impl Case<'_> {
             .arg(&self.tools.checkout)
             .arg("playkit")
             .env("TAKTVALE_STAGE_KEY", &key);
-        let (options, view): (&[&str], _) = match self.game {
-            Emberford => (&["bellback", "--expedition", "mission"], "--scene"),
-            Alder => (&["alder-reach", "--settlement"], "--cameras"),
-        };
         let mut receipt = call(
-            cmd.args(options)
+            cmd.args(["alder-reach", "--settlement"])
                 .arg(self.dir.join("source.json"))
-                .arg(view)
+                .arg("--cameras")
                 .arg(self.dir.join("view.json")),
             None,
             0,
@@ -45,44 +40,23 @@ impl Case<'_> {
         let mut expected: Files = serde_json::from_value(manifest["files"].clone())?;
         expected.insert("kit.json".to_owned(), hash(&kit.join("kit.json"))?);
         ensure!(expected == files, "Kit inventory changed after extraction");
-        let (metadata, pairs): (&Value, &[(&str, &str)]) = match self.game {
-            Emberford => (
-                &manifest["expedition"],
-                &[
-                    ("journey.tvx", "journey.tvx"),
-                    ("scene.tvv", "scene.tvv"),
-                    ("view.json", "scene.json"),
-                ],
-            ),
-            Alder => (
-                &manifest["alder_reach"],
-                &[
-                    ("source.json", "settlement.json"),
-                    ("view.json", "cameras.json"),
-                ],
-            ),
-        };
+        let metadata = &manifest["alder_reach"];
         ensure!(metadata["state"] == end["state"], "Packaged replay differs");
-        for (input, name) in pairs {
+        for (input, name) in [
+            ("source.json", "settlement.json"),
+            ("view.json", "cameras.json"),
+        ] {
             ensure!(
-                files.get(*name) == Some(&hash(&self.dir.join(input))?),
+                files.get(name) == Some(&hash(&self.dir.join(input))?),
                 "Wrong installed {name}"
             );
         }
-        match self.game {
-            Emberford => ensure!(
-                metadata["trace"] == end["trace"]
-                    && metadata["mission"] == end["content"]
-                    && metadata["ticks"] == end["position"]["boundary"],
-                "Wrong packaged journey"
-            ),
-            Alder => ensure!(
-                metadata["inputs"] == end["position"]["boundary"]
-                    && load(&folder.join("settlement-plan.json"))?
-                        == load(&self.dir.join("common.json"))?,
-                "Wrong packaged settlement"
-            ),
-        }
+        ensure!(
+            metadata["inputs"] == end["position"]["boundary"]
+                && load(&folder.join("settlement-plan.json"))?
+                    == load(&self.dir.join("common.json"))?,
+            "Wrong packaged settlement"
+        );
         receipt["directory"] = json!(folder);
         save(&self.dir.join("files.json"), &json!(files))?;
         Ok((receipt, files))
@@ -126,30 +100,16 @@ pub(super) fn verify_archive(folder: &Path, receipt: &Value, files: &Files) -> R
     Ok(())
 }
 
-pub fn compare<'a>(
-    game: Game,
-    change: Change,
-    base: &Files,
-    files: &'a Files,
-) -> Result<BTreeSet<&'a str>> {
+pub fn compare<'a>(change: Change, base: &Files, files: &'a Files) -> Result<BTreeSet<&'a str>> {
     let mut allowed = BTreeSet::new();
     if change.source() || change.view() {
         allowed.insert("kit.json");
-        if let Emberford = game {
-            allowed.extend(["Start.cmd", "Play.cmd"]);
-        }
     }
     if change.source() {
-        allowed.insert(match game {
-            Emberford => "journey.tvx",
-            Alder => "settlement.json",
-        });
+        allowed.insert("settlement.json");
     }
     if change.view() {
-        match game {
-            Emberford => allowed.extend(["scene.json", "scene.tvv"]),
-            Alder => allowed.extend(["cameras.json"]),
-        }
+        allowed.insert("cameras.json");
     }
     ensure!(files.keys().eq(base.keys()), "Kit membership changed");
     let changed: BTreeSet<_> = files

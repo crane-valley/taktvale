@@ -1,4 +1,3 @@
-//! The suite and the standalone expedition use the same checked physics product.
 use std::{env, fs, path::PathBuf};
 
 pub fn main() {

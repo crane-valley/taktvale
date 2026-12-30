@@ -1,7 +1,6 @@
 use crate::{mesh::Mesh, wind::Volume};
 use anyhow::Result;
 
-#[path = "../../src/expedition/rig/core.rs"]
 mod core;
 pub use core::{Batch, Book, Draw};
 
@@ -29,7 +28,7 @@ impl Book {
     /// Start with only the rig used by the travelling characters.
     pub fn travellers() -> Result<Self> {
         let mut book = Self::default();
-        book.add(include_bytes!("../../art/warden.tvr"))?;
+        book.add(include_bytes!("../art/warden.tvr"))?;
         Ok(book)
     }
 

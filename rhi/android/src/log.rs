@@ -12,7 +12,7 @@ pub enum Level {
     Error,
 }
 
-/// The system cuts a longer entry.
+// The system cuts a longer entry.
 const ENTRY: usize = 4000;
 
 fn write(priority: c_int, text: &str) {

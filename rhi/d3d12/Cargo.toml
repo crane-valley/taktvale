@@ -10,13 +10,11 @@ include = ["src/**", "examples/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 path = "src/lib.rs"
 
 [features]
-forest = ["dep:blake3", "dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
-compat-probe = ["dep:taktvale-forest-shaders", "taktvale-forest-shaders/wgsl"]
 stage = ["dep:blake3", "dep:taktvale-forest-shaders"]
 gpu = ["dep:taktvale-gpu"]
 
 [target.'cfg(windows)'.build-dependencies]
-taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true, default-features = false }
+taktvale-forest-shaders = { path = "../../tools/forest-shaders", optional = true }
 
 [dependencies]
 anyhow = "1"

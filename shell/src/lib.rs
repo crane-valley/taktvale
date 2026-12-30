@@ -48,7 +48,7 @@ macro_rules! keys {
         impl Key {
             pub const ALL: &[Self] = &[$(Self::$key),*];
 
-            /// Stays the same between versions, so a settings file can hold it.
+            // Stays the same between versions, so a settings file can hold it.
             pub fn name(self) -> &'static str {
                 match self {
                     $(Self::$key => stringify!($key),)*

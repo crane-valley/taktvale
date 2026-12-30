@@ -2,7 +2,6 @@
 
 Ridgewater simulates a moving window of wildlife on a large map. Follow four travelers, find the animal that fled, or check which actors left a region. The CLI needs no window, assets, server or graphics device.
 
-For a visual check, [record a walk or photograph the herd](ridgewater-trail.md) with the same world file and actor IDs.
 
 ## Read one region
 

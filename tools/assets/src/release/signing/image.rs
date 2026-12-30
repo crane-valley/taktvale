@@ -1,5 +1,3 @@
-//! Compare the complete linked PE32+ image, including overlays before a signature.
-//! Only the checksum, security directory entry and terminal certificate may differ.
 use anyhow::{Context, Result, ensure};
 use object::{
     LittleEndian as LE,

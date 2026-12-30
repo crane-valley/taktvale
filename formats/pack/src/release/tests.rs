@@ -571,7 +571,6 @@ fn independent_file_keys_and_bounded_reads_do_not_mask_corruption() -> Result<()
     assert_ne!(sealed[232..232 + PAGE], other[232..232 + PAGE]);
     assert!(!sealed.windows(16).any(|window| window == &bytes[..16]));
     assert!(!sealed.windows(8).any(|window| window == b"TVPACK01"));
-    // A complete, valid ciphertext page from a second publication is still foreign.
     let at = 232 + 5 * (PAGE + 16);
     sealed[at..at + PAGE + 16].copy_from_slice(&other[at..at + PAGE + 16]);
     let count = std::rc::Rc::new(std::cell::Cell::new(0));

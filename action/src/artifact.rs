@@ -1,5 +1,3 @@
-//! The caller chooses the working directory. Only a single generated leaf name is used.
-
 use crate::scenario::{
     Fault, Scenario, decode,
     reduce::{self, Failure, Search},

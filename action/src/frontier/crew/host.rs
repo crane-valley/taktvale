@@ -79,9 +79,6 @@ impl Host {
             observations,
         })
     }
-    /// Start an optional, trusted loopback feed on a separate port.
-    /// The final response window is shared by all readers. Choose zero for
-    /// a single nonblocking pass, or up to two seconds for graceful shutdown.
     pub fn enable_observations(&mut self, port: u16, grace: Duration) -> io::Result<u16> {
         Feed::enable(&mut self.observations, &self.listener, port, grace)
     }

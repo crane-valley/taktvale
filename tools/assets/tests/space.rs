@@ -301,8 +301,6 @@ fn malformed_rigs_are_refused_as_a_whole() -> Result<()> {
 fn all_signed_bases_preserve_a_joint_in_motion() -> Result<()> {
     let f = Fixture::new()?;
     let mut doc = f.register(RIG.as_bytes())?;
-    // End of the blade in payload coordinates after the parent translation
-    // and the joint's quarter turn. Compare integer units independently.
     let point = [2048_i64, 3584, 0];
     let pivot = [1024, 0, 2048];
     let mut count = 0;
@@ -369,8 +367,6 @@ fn inherited_nonuniform_scale_preserves_the_evaluated_surface() -> Result<()> {
     let doc = f.register(rig.to_string().as_bytes())?;
     let report = f.probe(&doc, [0; 3])?;
     let face = &report["sample"]["frames"][0]["triangles"][0];
-    // These two edges are no longer perpendicular. Their cross product
-    // gives an independent normal in the converted space.
     let edge = [1.2_f64, 0.0, -0.8];
     let other = [-1.6, 0.5, -0.6];
     let normal = [0.4_f64, 2.0, 0.6];

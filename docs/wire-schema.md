@@ -335,7 +335,7 @@ before changing defaults.
   [canonical encoding](https://protobuf.dev/programming-guides/serialization-not-canonical/).
 * [FlatBuffers verification](https://flatbuffers.dev/languages/rust/) and
   [schema evolution](https://flatbuffers.dev/evolution/) guide the
-  [cooked range reader](cooked-ranges.md). It validates the directory before
+  cooked range reader. It validates the directory before
   exposing any ranges, supports unaligned slices and keeps a borrowed view
   tied to its storage. The optional settlement cook reuses the V1 body.
 * Unreal Engine's [structured archive](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Core/FStructuredArchive)

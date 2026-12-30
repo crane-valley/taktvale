@@ -1,4 +1,3 @@
-//! Recheck retained action evidence using trusted, explicitly selected executables.
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -63,7 +62,6 @@ impl Trial {
             if original {
                 assert!(corrected["observed"].is_null());
             } else {
-                // The reduced horizon ends before the final intended player hit.
                 assert_eq!(corrected["observed"]["code"], "hp_mismatch");
             }
         }

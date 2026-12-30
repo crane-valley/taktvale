@@ -6,7 +6,6 @@ use windows::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-/// Where a full window goes back to.
 #[derive(Default)]
 pub struct Full(Mutex<Option<WINDOWPLACEMENT>>);
 impl Full {
@@ -64,14 +63,12 @@ impl Full {
     }
 }
 
-/// Applies a new style. A full window also finds its monitor again, see `cover`.
 pub fn settle(window: HWND) {
     let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
     // SAFETY: Takes plain values.
     let _ = unsafe { SetWindowPos(window, None, 0, 0, 0, 0, keep | SWP_FRAMECHANGED) };
 }
 
-/// Turns any new place of a full window into the whole monitor there.
 pub fn cover(window: HWND, to: &mut WINDOWPOS) {
     let mut there = RECT::default();
     let mut monitor = MONITORINFO {

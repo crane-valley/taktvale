@@ -335,7 +335,6 @@ pub fn maple(
         m.taper(b, c, [radius * 0.23, 0.022], 5, 0x654733, WOOD);
         for sign in [-1., 1.] {
             let tip = c + side * (sign * width * 0.14) + Y * h * rng.between(-0.036, 0.073);
-            // Densely shaded inner foliage holds the crown together at a distance.
             for clump in [-1., 1.] {
                 let knot = tip + axis * (width * clump * 0.048) + Y * (h * 0.014 * clump);
                 m.stone(

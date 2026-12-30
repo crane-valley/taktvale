@@ -1,11 +1,9 @@
-//! Demand plans describe missing objects without a source file or cache writes.
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::OsString, fs, path::PathBuf};
 use taktvale_assets::{Store, range::Manifest};
 
 const SOURCE: &str = "samehead!sametail-datasame";
-// `early` aliases `middle` and `late`, which exposes any use of unselected offsets.
 const RANGES: [(&str, u64, &str); 5] = [
     ("early", 0, "same"),
     ("head", 4, "head!"),
@@ -206,7 +204,6 @@ fn fetching_each_representative_turns_its_miss_into_a_hit() -> Result<()> {
 #[test]
 fn invalid_selections_fail_before_any_cache_lookup() -> Result<()> {
     let fixture = Fixture::new("invalid")?;
-    // Looking up `head` would report damage, so these errors prove no lookup happened.
     fs::write(fixture.object("head!"), "HEAD!")?;
     for (ids, expected) in [
         (vec![], "Requested range count out of bounds"),

@@ -1,4 +1,3 @@
-//! Sign only a private staged copy. The catalog commits to every final byte.
 mod image;
 
 use super::{path, player};
@@ -91,7 +90,6 @@ impl Settings {
         if let Some(dir) = self.tool.parent() {
             command.current_dir(dir);
         }
-        // The thumbprint selects the certificate. Both new digests use SHA-256.
         match op {
             Operation::Sign => {
                 command.args([

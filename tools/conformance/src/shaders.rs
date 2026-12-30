@@ -12,7 +12,6 @@ pub(crate) fn needs(entry: &str) -> ShaderFeatures {
     }
 }
 
-/// Where the code of an entry point comes from.
 pub struct Shaders {
     find: Find,
     known: RefCell<HashMap<String, Rc<[u8]>>>,
@@ -25,7 +24,6 @@ impl Shaders {
             known: RefCell::default(),
         }
     }
-    /// What `save` wrote on another machine.
     pub fn folder(folder: impl Into<PathBuf>) -> Self {
         let folder = folder.into();
         Self::new(Box::new(move |entry, _| {
@@ -49,7 +47,6 @@ mod compiled {
     const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
     impl Shaders {
-        /// With the compiler that TAKTVALE_SHADERS_DXC names.
         pub fn compiled(form: Form) -> Self {
             let dxc = std::env::var_os("TAKTVALE_SHADERS_DXC")
                 .expect("TAKTVALE_SHADERS_DXC names dxc.exe");
@@ -69,7 +66,6 @@ mod compiled {
                 compiler.compile(&source, form).unwrap().code
             }))
         }
-        /// Every entry point of the test, one file for each.
         pub fn save(&self, folder: &Path) -> std::io::Result<usize> {
             let text = fs::read_to_string(Path::new(HERE).join("hlsl/conformance.hlsl"))?;
             let mut n = 0;

@@ -10,7 +10,7 @@ opening a session.
 | Windows x64 player | Input, graphics, audio, interpolation and a local prediction history | Authority lives behind the same command boundary as a remote server. |
 | Windows x64 player host | Player plus the portable server, a local bounded queue and the same admission checks for all seats | GPU stalls and display cadence must never select a simulation result. |
 | Windows and Linux x64 dedicated processes | The same Rust server, headless commands, common content, storage, transport and diagnostics | No graphics interface, GPU runtime, display, audio, editor, client assets or client SDK. |
-| Linux research and automation | Rattle, AnTT, test oracles, cookers, CI and existing reference viewers | Separate from the dedicated artifact. A Linux player is outside the current product targets. |
+| Linux research and automation | Rattle, AnTT, test oracles, cookers and CI | Separate from the dedicated artifact. A Linux player is outside the current product targets. |
 
 ## Shared simulation
 
@@ -51,11 +51,6 @@ missing.
 The [ground query](navigation.md) exercises revision changes, fixed
 slices and checkpoint replay on a single layer of square cells. Use
 `taktvale-party route` to reproduce the tile-border detour.
-[Timber Crossing](timber-crossing.md) connects these queries to a
-walking creature, four recorded seats and changes to collision geometry.
-[Accepted inputs](timber-crossing.md#record-and-replay-a-take) can
-override individual seats. Verify the same inputs against edited plans
-and recheck a suffix through a player host or dedicated loopback.
 
 Give a request a stable sequence number, entity generation, start and
 goal, navigation revision and eligible tick. Reserve a bounded number
@@ -94,15 +89,8 @@ Include long runs across region sleep and wake, with rendering omitted,
 then with a congested render queue. Track tick p50, p95, p99, maximum,
 missed deadlines, memory high water, queue depth, path latency in ticks
 and save recovery time. Repeat with different thread counts and
-supported CPUs. [Timber Crossing](timber-crossing.md#verification)
-covers the small, single-threaded recording and cross-platform restores.
-[Ownership cells](crossing-ownership.md) add collision page workers,
-group transfers, process interruption and retry with the original inputs.
-[Batched path queries](navigation.md#route-a-group) exercise concurrent
-searches and a [mid-search edit](navigation.md#interrupt-an-active-route)
-under the same worker budget. [Resident pages](crossing-storage.md)
-separate the storage grid from ownership and local observer queries.
-Test independent job completion times, visual streaming, paced long runs
+supported CPUs. [Batched path queries](navigation.md#route-a-group) exercise concurrent
+searches under one worker budget. Test independent job completion times, visual streaming, paced long runs
 and graphics contention separately. Local loopback tests cannot cover physical LAN, relay, host
 invitation or cross-machine failures.
 
@@ -128,13 +116,11 @@ Test narrower products independently. The [settlement and expedition
 checks](product-boundaries.md) consume v1 documents without storage or
 network services. Check their normal and build edges with
 `bash tools/check.sh locks --frozen`. [Rebuild each](build-evidence.md#rebuild-from-measured-inputs)
-without the other adapter or client files. Also rebuild Ridgewater without
-Bellback and compare its recording and images. Development tools may use a
+without the other adapter or client files. Development tools may use a
 wider graph than the executable.
 
 At revision `6964e26` the locked action trees inspected on Windows MSVC
-and Linux GNU x64 excluded wgpu, winit and audio libraries. The
-corresponding reference viewer depended on wgpu 26.0.1 and winit 0.30.13.
+and Linux GNU x64 excluded wgpu, winit and audio libraries.
 Inspect the installed binaries and exercise the server without graphics
 drivers or client files before making an installation claim. Continue
 to compare native outcomes to the checked reference only where its

@@ -1,4 +1,3 @@
-//! Compare the effects a client presented to the authority's ordered log.
 use super::{Fault, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

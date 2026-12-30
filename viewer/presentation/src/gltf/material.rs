@@ -1,4 +1,3 @@
-//! Opaque base colour in texture space, converted to linear light by the stage.
 use super::{
     Image,
     data::{Data, default_num, fields, floats, id, list},

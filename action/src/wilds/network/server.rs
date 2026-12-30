@@ -45,7 +45,6 @@ impl Peer {
     ) -> io::Result<Frame> {
         let frame = view.frame(base, scratch).map_err(invalid)?;
         let len = scratch.len();
-        // The RWA1 body already has a tick and checksum. Add only its length.
         let header = (len as u16).to_le_bytes();
         send_parts(
             &mut self.socket,
@@ -209,8 +208,6 @@ impl Group {
     }
 }
 
-/// Validate the saved starting state before listening. An exact retry returns
-/// the existing commit without opening a lobby or sending duplicate snapshots.
 pub fn broadcast(
     plan: Plan,
     config: Broadcast<'_>,

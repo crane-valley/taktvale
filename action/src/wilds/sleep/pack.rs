@@ -1,5 +1,3 @@
-//! Packs use the existing world digest order, active keys followed by sleeping
-//! keys. Reconstruct the keys and traveller schedule before trusting any row.
 use super::{
     Index, MAX_PAGES,
     cache::{Cache, decode, encode, page_size},

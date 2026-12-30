@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_EXPANSIONS_PER_TICK: u32 = 256;
 pub const MAX_SEARCH_NODES: u32 = 16_384;
 
-/// Stable lexicographic dispatch order is entity, generation, then sequence.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestId {
@@ -101,7 +100,6 @@ pub enum Failure {
 pub struct Path {
     pub request: RequestId,
     pub stamp: Stamp,
-    /// Cardinal cell-to-cell steps. The two endpoint connectors are outside this cost.
     pub steps: u32,
     pub waypoints: Vec<Point>,
 }
@@ -115,7 +113,6 @@ pub enum SearchStatus {
     Limited(Failure),
 }
 
-/// Replay the full slices from the original request on the exact committed graph.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Checkpoint {
@@ -202,7 +199,6 @@ impl Nav {
         })
     }
 
-    /// The outer save must identify the same cooked inputs and committed solids.
     pub fn restore(&self, checkpoint: Checkpoint) -> Result<Search, RestoreError> {
         if checkpoint.format != FORMAT_VERSION {
             return Err(RestoreError::UnsupportedFormat);

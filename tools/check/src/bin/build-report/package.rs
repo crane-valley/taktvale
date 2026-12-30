@@ -1,6 +1,4 @@
-//! Check an extracted, pristine archive. Never run the installed programs.
 use super::{capture::Capture, *};
-mod cooked;
 
 fn scan(base: &Path, dir: &Path, files: &mut Files) -> Result<()> {
     for item in fs::read_dir(dir)? {
@@ -14,57 +12,6 @@ fn scan(base: &Path, dir: &Path, files: &mut Files) -> Result<()> {
                 "Duplicate installed file"
             );
         }
-    }
-    Ok(())
-}
-
-fn forest(root: &Path, dir: &Path, entry: &Value, files: &Files) -> Result<()> {
-    let guide = fs::read_to_string(root.join("docs/forest-pack.md"))?;
-    let (_, credits) = guide
-        .split_once("## Credits and terms")
-        .context("Missing credits")?;
-    ensure!(
-        files.get("ART.md") == Some(&digest(format!("# Fir Creek art{credits}").as_bytes())),
-        "Stale forest credits"
-    );
-    let pack = files.get("fir-creek.tvf").context("Missing forest pack")?;
-    ensure!(
-        entry["pack"] == "fir-creek.tvf"
-            && entry["sha256"] == *pack
-            && entry["bytes"] == fs::metadata(dir.join("fir-creek.tvf"))?.len(),
-        "Incorrect forest pack"
-    );
-    match entry["format"].as_u64() {
-        Some(1) => {
-            for (staged, source) in [("scene.json", "scenes"), ("fire.json", "effects")] {
-                ensure!(
-                    files.get(staged)
-                        == Some(&hash(
-                            &root.join(format!("viewer/{source}/fir-creek.json"))
-                        )?),
-                    "Stale forest {staged}"
-                );
-            }
-            ensure!(
-                !files.contains_key("fir-creek.tvfc"),
-                "Unexpected cooked site"
-            );
-        }
-        Some(2) => ensure!(
-            entry["site"] == "fir-creek.tvfc"
-                && files.contains_key("fir-creek.tvfc")
-                && entry["product"]["format"] == "TVFC0001"
-                && entry["directory"]["format"] == "TVFIR003"
-                && entry["directory"]["bytes"] == entry["bytes"]
-                && entry["directory"]["pack"].is_string()
-                && entry["directory"]["pack"] == entry["product"]["directory_sha256"]
-                && entry["product"]["bytes"] == fs::metadata(dir.join("fir-creek.tvfc"))?.len()
-                && !["scene.json", "fire.json", "authoring.tvf"]
-                    .iter()
-                    .any(|name| files.contains_key(*name)),
-            "Incorrect cooked kit contents"
-        ),
-        _ => bail!("Unrecognized forest kit"),
     }
     Ok(())
 }
@@ -129,26 +76,17 @@ fn licenses(root: &Path, target: &str) -> Result<Files> {
     Ok(files)
 }
 
-fn recipe(metadata: &Value) -> &'static str {
+fn recipe(metadata: &Value) -> Result<&'static str> {
     for (key, id) in [
         ("online_server", "kit:online-server"),
         ("online", "kit:online"),
-        ("ridgewater", "kit:ridgewater"),
-        ("fir_creek", "kit:fir-creek"),
-        ("bellback", "kit:bellback"),
         ("alder_reach", "kit:alder-reach"),
-        ("timber_crossing", "kit:timber-crossing"),
-        ("passage", "kit:passage"),
-        ("campaign_book", "kit:expedition"),
-        ("expedition", "kit:expedition"),
-        ("beacon_road", "kit:expedition"),
-        ("campaign", "kit:expedition"),
     ] {
         if !metadata[key].is_null() {
-            return id;
+            return Ok(id);
         }
     }
-    "kit:viewer"
+    bail!("Unknown kit")
 }
 
 pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
@@ -162,12 +100,7 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
         metadata["target"] == build.target && metadata["rustflags"] == build.flags,
         "Wrong target or compiler flags"
     );
-    let program = if build.product == "taktvale-fir-creek" {
-        "taktvale-3d"
-    } else {
-        &build.product
-    };
-    let installed = format!("{program}{}", env::consts::EXE_SUFFIX);
+    let installed = format!("{}{}", build.product, env::consts::EXE_SUFFIX);
     ensure!(
         actual.get(&installed) == Some(&build.binary),
         "Installed program differs from the captured binary: {installed}"
@@ -233,7 +166,9 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                     online.is_null()
                         && build.product == "taktvale-online"
                         && actual.get("START-HERE.md")
-                            == Some(&source("viewer/examples/playkit/ONLINE-SERVER.md")?)
+                            == Some(&source(
+                                "viewer/alder-reach/examples/playkit/ONLINE-SERVER.md"
+                            )?)
                         && actual.keys().all(|file| file == &entry
                             || file.starts_with("licenses/")
                             || matches!(
@@ -247,20 +182,12 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                     "Unexpected dedicated room installation"
                 );
             } else {
-                let scene = source("viewer/bellback/examples/trail.json")?;
                 ensure!(
-                    online["scene"] == scene
-                        && actual.get("trail.json") == Some(&scene)
-                        && actual.get("START-HERE.md")
-                            == Some(&source("viewer/examples/playkit/ONLINE.md")?),
-                    "Stale online room, scene or guide"
+                    actual.get("START-HERE.md")
+                        == Some(&source("viewer/alder-reach/examples/playkit/ONLINE.md")?),
+                    "Stale online room guide"
                 );
-                for bin in [
-                    "taktvale-online",
-                    "taktvale-camp",
-                    "taktvale-alder",
-                    "taktvale-bellback",
-                ] {
+                for bin in ["taktvale-online", "taktvale-camp", "taktvale-alder"] {
                     let exe = format!("{bin}{}", env::consts::EXE_SUFFIX);
                     ensure!(
                         actual.contains_key(&exe),
@@ -275,78 +202,10 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
             ensure!(
                 !actual.keys().any(|name| {
                     let leaf = name.rsplit('/').next().unwrap().to_ascii_lowercase();
-                    matches!(
-                        leaf.as_str(),
-                        "room.json" | "key.pk8" | "departure.json" | "role"
-                    )
+                    matches!(leaf.as_str(), "room.json" | "key.pk8" | "role")
                 }),
                 "Invitation material in a play kit"
             );
-        }
-        if !metadata["fir_creek"].is_null() {
-            source("docs/forest-pack.md")?;
-            if metadata["fir_creek"]["format"] == 1 {
-                source("viewer/scenes/fir-creek.json")?;
-                source("viewer/effects/fir-creek.json")?;
-            } else {
-                cooked::site(dir, &metadata["fir_creek"])?;
-            }
-            forest(root, dir, &metadata["fir_creek"], &actual)?;
-        }
-        if !metadata["passage"].is_null() {
-            ensure!(
-                actual.get("README.md") == Some(&source("docs/passage-kit.md")?),
-                "Stale passage guide"
-            );
-            cooked::passage(dir, &metadata["passage"])?;
-            if metadata["passage"]["quay_examples"] == true {
-                for (path, input) in [
-                    ("Source/settlement.json", "action/examples/copper-quay.json"),
-                    ("Source/route.json", "action/examples/copper-wake.json"),
-                    ("Source/scene.json", "viewer/bellback/examples/trail.json"),
-                    ("Source/quay.json", "viewer/cameras/quay.json"),
-                    ("Source/quay-lodge.json", "action/examples/quay-lodge.json"),
-                    ("Source/quay-fires.json", "action/examples/quay-fires.json"),
-                    ("Source/kiln-tide.json", "action/examples/kiln-tide.json"),
-                    (
-                        "Source/kiln-scene.json",
-                        "viewer/bellback/examples/kiln-tide.json",
-                    ),
-                    (
-                        "Source/kiln-sight.json",
-                        "viewer/bellback/examples/kiln-sight.json",
-                    ),
-                ] {
-                    ensure!(
-                        actual.get(path) == Some(&source(input)?),
-                        "Stale passage input {path}"
-                    );
-                }
-            }
-        }
-        cooked::views(root, dir, &metadata, &mut source)?;
-        if build.product == "taktvale-ridgewater" {
-            for (staged, name) in [
-                ("ridgewater.json", "action/examples/ridgewater.json"),
-                (
-                    "river-bank.json",
-                    "viewer/ridgewater/examples/river-bank.json",
-                ),
-                (
-                    "field-trip.json",
-                    "viewer/ridgewater/examples/field-trip.json",
-                ),
-                (
-                    "three-moments.json",
-                    "viewer/ridgewater/examples/three-moments.json",
-                ),
-                ("START-HERE.md", "viewer/examples/playkit/RIDGEWATER.md"),
-            ] {
-                ensure!(
-                    actual.get(staged) == Some(&source(name)?),
-                    "Stale kit input {staged}"
-                );
-            }
         }
         if !build.shaders.is_empty() {
             ensure!(
@@ -395,7 +254,7 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
         );
     }
     Ok(
-        json!({"manifest":name,"recipe":if playkit {recipe(&metadata)} else {"archive:action"},
+        json!({"manifest":name,"recipe":if playkit {recipe(&metadata)?} else {"archive:action"},
             "checked_sources":sources,"verified_binary":installed,"files":actual}),
     )
 }

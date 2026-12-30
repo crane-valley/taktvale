@@ -1,29 +1,37 @@
 # Alder Reach player
 
-For a shared village or a two-player race across computers, use
-[the private play kit](online-play.md). The authenticated room assigns
-the builder. The commands below also cover local play and authoring.
+Turn a [settlement brief](settlement-authoring.md) into a playable village and a pair of named shots. The four builders share one local world. A player can switch roles. A tool can edit the brief and cameras, replay them, check the result and prepare a Windows kit without opening an editor.
 
 ![Four builders gather around a cooking fire below the windmill at the harvest fair](screenshots/alder-reach.jpg)
 
-For the standalone Windows x64 build, start with [Alder Reach on Direct3D 12](alder-direct.md). It reads a settlement brief directly and can create a small editable kit.
+Use the [startup probe](stage-startup.md) to compare the opening view
+and device wait for a local settlement plan.
 
-The following commands use the Vulkan reference. Build the [3D player](lantern-player.md#play-and-record) and
-put it on your path. Work in a scratch directory. Every output below
-needs a fresh path. Use the harvest fair to see a finished settlement,
-or watch four builders gather materials and raise the roofs.
+In a visible game, open [settings](player-services.md) with **F4**, Xbox
+**Menu** or DualSense **Options**. The village keeps running while the
+panel is open. Use Preferences for language, display, FPS and focus policy.
+Focus loss pauses local play by default. It cannot pause a remote host.
 
-```sh
-taktvale-3d --light dusk camp play --fair
-taktvale-3d camp demo --fair
-taktvale-3d camp play
+## Run Hearthstead
+
+Use the [pinned Rust toolchain](development.md) and set `TAKTVALE_DXC` to the x64 Windows SDK compiler [at build time](native-stage.md#build-and-check). From the repository root in PowerShell, with a fresh output directory name, run the following commands.
+
+```powershell
+$m = 'viewer/alder-reach/Cargo.toml'
+cargo build --locked --release --manifest-path $m
+$target = (cargo metadata --locked --no-deps --format-version 1 --manifest-path $m | ConvertFrom-Json).target_directory
+$alder = Join-Path $target 'release/taktvale-alder.exe'
+$brief = 'action/examples/hearthstead.json'
+$views = 'viewer/alder-reach/cameras/hearthstead.json'
+& $alder cameras end $views --brief $brief
+& $alder --light dusk shots end $views first --brief $brief
+& $alder verify first $views --brief $brief
+& $alder --fps 30 --lean demo --brief $brief
 ```
 
-`play` starts on the original map with empty packs. Pass a plan path
-or `--fair` to take control after its last input. `demo` runs the
-64-input [crossing](alder-reach.md) by default. With either plan it
-applies one recorded input every 30 simulation frames, with no extra
-clock steps or acknowledgements. It pauses at the end.
+`cameras` returns the resolved lenses, anchors and state. At the last boundary of Hearthstead, look for cursor 83, two shots and state `15b7654a4174e4e32731cca0bdca1297163ed44fede35705f327b4365b2c969d`. Send the two PNGs along with `capture.json` for review. The state describes the simulation. It stays the same under different lighting or wind.
+
+To move the campfire, copy the brief, change the hearth position from `[259,244]` to `[258,245]` and pass the new file to the commands above. Both cameras follow `building10002`. If you change the build order, use `inspect end` to look up the new IDs. At boundary 37 the hearth does not exist yet. The camera check will name the missing anchor and list the available ones.
 
 ## Build a storehouse
 
@@ -44,10 +52,10 @@ counts change only on accepted transfers.
 | B, X | Make a board or an axe. |
 | G, V, N | Place a hearth, storehouse or cabin about five cells ahead. Turn the camera in orbit mode to move the site. |
 | Tab, T, R | Cycle items, give one to a builder or storehouse, take one from a storehouse. |
-| U, J | Activate the first unloaded region, advance 600 world ticks. |
+| U, J | Activate the first unloaded region, advance 600 world ticks. Off in a hosted session. |
 | P, period | Pause or resume, step one input in a paused demo. |
 | H, F1, F2, F3 | Recipes, hide the HUD, depth, reach and region guides. |
-| F5 to F8 | Change sun, indirect light, postprocessing and bounce count where available. |
+| F5, F6, F11 | Change the sun, toggle the fill lights, cycle the frame limit. |
 | Esc | Finish outstanding work and exit. |
 
 The live clock requests 60 world ticks per active second. Walking is
@@ -64,10 +72,10 @@ Choose a plan recording for a short editable run. Choose a
 paused. Press P to begin.
 
 ```sh
-taktvale-3d camp record trip.json
-taktvale-3d camp demo trip.json
-taktvale-3d camp new village --fair
-taktvale-3d camp resume village
+taktvale-alder record trip.json
+taktvale-alder demo trip.json
+taktvale-alder new village --fair
+taktvale-alder resume village
 taktvale-camp inspect village
 ```
 
@@ -84,123 +92,114 @@ drains the accepted request. After a storage error, inspect the last
 published cursor and receipts before resuming. The four seats share
 this window and have no network connection.
 
-## Inspect the fair
+## Commands
 
-The [fair plan](../viewer/scenes/alder-fair.json) and
-[camera file](../viewer/cameras/camp.json) are also embedded. In a
-shell with UTF-8 redirection, run
+The source can be `--brief FILE`, the bundled `--hearthstead`, a version 1 plan file or the recorded harvest `--fair`. Use a count of inputs already applied, including receipts, or `end`. A count of zero selects the initial map. One input may advance many ticks.
 
-```sh
-taktvale-3d camp fair > fair.json
-taktvale camp run < fair.json
-taktvale-3d shots camp > cameras.json
-taktvale-3d camp capture 6 crossing
-taktvale-3d --light dusk camp shots 155 cameras.json from-file fair.json
-taktvale-3d --light dusk camp shots 155 cameras.json embedded --fair
-taktvale-3d camp compare from-file embedded
-taktvale-3d --light dusk camp saved village from-disk cameras.json
+| Command | Result |
+| --- | --- |
+| `plan [SOURCE]` | Export ordinary replay JSON. |
+| `inspect COUNT [SOURCE]` | Print the world and camera anchors at a boundary. |
+| `cameras COUNT CAMERAS [SOURCE]` | Validate the shot list and return the resolved cameras. |
+| `verify DIR CAMERAS [SOURCE]` | Recompute the state and lenses, decode the listed PNGs and check pixel hashes. |
+| `host ADDRESS NEW_DIR [SOURCE]` | Create a saved world and play as builder 1. |
+| `rehost ADDRESS WORLD` | Resume the existing world and play as builder 1. |
+| `join ADDRESS 1\|2\|3\|4\|watch` | Join a free seat or follow the players. |
+| `live ADDRESS NEW_DIR [CAMERAS]` | Photograph a single server snapshot while others play. |
+| `demo [SOURCE]` | Start at zero and play the scripted inputs. Pause at the end. |
+| `play [SOURCE]` | Take control at the end of a plan. |
+| `record NEW_FILE [SOURCE]` | Extend a recording. Start paused and write the verified plan on normal exit. |
+| `new NEW_DIR [SOURCE]`, `resume WORLD` | Open a persistent village, initially paused. |
+| `shots COUNT CAMERAS NEW_DIR [SOURCE]` | Render a named set of shots. |
+| `capture COUNT NEW_DIR [SOURCE]` | Use the built-in inspection views. |
+| `saved WORLD NEW_DIR [CAMERAS]` | Photograph a closed world. Supply the matching plan to verify named shots. |
+| `compare [--portable] A B` | Compare two replay captures with the same plan, count, cameras and presentation. |
+
+With no source, `host`, `play`, `record` and `new` start empty. The other commands that take a source default to the original Alder Reach example. The first four commands also build and run on Linux without a window system, shader compiler or graphics device. They print JSON on success and exit unsuccessfully on invalid input. The display and capture commands require Windows x64.
+
+Place display options before the command. Choose `--light day|dusk|night`, `--wind calm|breeze|gale|combat` or a weather JSON path, `--clean` to suppress the HUD, `--lean` for a lighter scene and `--fps 1` through `--fps 240` or `--fps unlimited`. The default limit is 60. Active simulation and demo stepping use their own fixed clock. F11 cycles the cap. Pause, switch to the overview or change builders with P, C and 1 to 4. F5 cycles sunlight, F6 toggles the fill lights. See the [building controls](#build-a-storehouse) and [save rules](settlement-storage.md). Close the host before copying its store.
+
+A plan capture embeds its inputs. `saved` records a snapshot and no original plan. `verify` checks the matching supplied history up to the recorded boundary. It cannot prove who made a capture or recover missing inputs. Strict comparison also checks executable and adapter identity. `--portable` permits a different binary or adapter under the existing image tolerance. Both modes still require matching shader metadata. Inspect alternate looks side by side.
+
+## Share a village on one computer
+
+Across machines use [private play](online-play.md) for the shared village or a race.
+
+Choose a trusted PC. A [settlement session](settlement-session.md) uses IPv4 loopback only. Any local process can read the settlement and claim an open seat. There are no accounts or network authentication. Use one host per port and a separate save directory for each village.
+
+In the first terminal, start from the end of the brief. The player starts a headless writer and claims builder 1 before printing the address. A port of zero chooses an unused port. Pass the printed address to the other commands.
+
+```powershell
+taktvale-alder host 127.0.0.1:42730 Cooperative --hearthstead
 ```
 
-The number is a **count**. Zero shows the initial state. Six includes
-input index 5, the move waiting on a region. Compare `world.waiting` in
-`capture.json` with `taktvale camp inspect 5 --sample`. `capture` saves
-two views in colour, depth and contact modes. `shots` accepts a
-[camera plan](cameras.md#set-the-camera). Start with
-`shot-wide-colour.png` and retarget the other cameras to any player,
-node or building present at that count. A still uses the logical world
-clock for wind and a settled pose for each builder.
+Run each of the following separately while the host is open. A human, another window or an agent using `taktvale-camp join` can take each of the three remaining seats.
 
-`compare` replays both embedded plans and checks the worlds, input
-counts, camera bindings and decoded pixels. Use `--portable` before
-the directory names for the [cross-adapter thresholds](lantern-player.md#capture-acceptance-criteria).
-`saved` needs a closed world. It takes a snapshot under the lock and
-releases the lock before rendering. This capture contains no original
-plan. Compare its state and pixel digests directly with an equivalent
-plan capture. The replay comparator requires plans on both sides.
-
-## Stream the meadow
-
-```sh
-taktvale-3d mesh cook camp meadow.tvm
-taktvale-3d mesh verify meadow.tvm
-taktvale-3d --mesh meadow.tvm --cache-mib 24 --light dusk camp play --fair
-taktvale-3d --mesh meadow.tvm --cache-mib 24 camp bench 360 --fair
+```powershell
+taktvale-alder join 127.0.0.1:42730 2
+taktvale-alder --fps 30 join 127.0.0.1:42730 watch
+taktvale-alder --light dusk live 127.0.0.1:42730 Visit $views
 ```
 
-## Compatibility
+The observer can follow any builder with 1 to 4. The builders can only control their own seat. P pauses the local view. The host continues advancing while a builder is connected, even if that window is paused or in the background. Time skips with J are disabled. A worker polls at most ten times a second when active and keeps an idle connection alive without requesting redraws. An order gets its own request. The player displays changes only after checking the host reply. At most one poll and one local command can be outstanding.
 
-The 3D settlement player consumes the existing
-[version 1 plan](alder-reach.md) and
-[version 2 world store](settlement-storage.md). Only a host command
-with an explicit directory writes the latter. The player changes no
-simulation rules, receipt format, network protocol, proof obligation
-or existing replay. Positions use the global XZ quarter-metre grid and
-the scene origin is [256,256]. The generated meadow height, scenery,
-poses, wind, light and camera are presentation only. The grid has no
-tree or house collision rule.
+Close guests before leaving the player host with Esc. Use `taktvale-alder rehost 127.0.0.1:42730 Cooperative` to continue. If a connection breaks, inspect the saved world or rejoin to check which actions committed before repeating an order. A connection loss does not start a local game. If the host cannot bind the port after creating a new save, inspect the directory and use `rehost` with a free port.
 
-The optional [mesh archive](mesh-streaming.md) adds scene tag 3 for
-this landscape. The directory, pages and limits are unchanged. Tags
-1 and 2 retain their meanings. Previous players reject tag 3. The
-archive contains fixed ground and background geometry. Resources,
-buildings, actors and lights come from the active state, so a cooked
-meadow never overrides a plan's economy.
+For automated tours, run a [dedicated writer](settlement-session.md#reproduce-an-authored-settlement) in guided mode instead. The player can watch the director but cannot take a builder seat in that mode. The `live` command releases its observer connection before creating the graphics device. All cameras use the same checked snapshot. Find its input cursor and `session.ordinal` and `session.tip` in `capture.json`. Supply the corresponding recording for `verify`. That command checks the world, camera and image data. It does not validate the storage tip. For a hidden nine-frame window test, use `host-smoke` or `join-smoke` with the corresponding command arguments. Host and builder smoke tests open real seats and can advance a live world. Use a disposable save.
 
+## Make a kit
 
-Buildings and resources share a retained prefix in the moving vertex
-buffer. Its immutable owner changes with node stock or a building
-update. Replacing the buffer also invalidates the prefix. The mill,
-fire, builders and markers follow it. The same complete buffer feeds
-sun shadows, voxel lighting, colour and depth.
+In the same Windows build environment, prepare the [artifact launcher](artifact-retention.md#project-commands) from the repository root. Each command prints its own retained package directory.
 
-## Local validation
+```powershell
+cargo fetch --locked --manifest-path $m --target x86_64-pc-windows-msvc
+& $Artifacts project $Scratch . playkit alder-reach --alder-reach
+& $Artifacts project $Scratch . playkit alder-reach --settlement $brief --cameras $views
+```
 
-The four fair builders commit 75 orders with no refusals, acknowledge
-all 75 receipts and advance the clock five times. They finish at tick
-775 with four cabins, two storehouses and a hearth. The ledger balances
-after every input. The final state is
+Distribute `dist/taktvale-alder-reach-x86_64-pc-windows-msvc.zip` from the chosen directory. The packager validates the compiled inputs and final cameras with the staged executable, creates fixed launchers, then checks the extracted archive. The [kit guide](../viewer/alder-reach/examples/playkit/HEARTHSTEAD.md) covers playback, free play, local sessions, persistence and photography. The kit includes the player and the headless settlement host. New villages read the local JSON. A changed brief only affects a new game. Keep the original archive to reproduce the shipped version.
+
+## Rules behind the view
+
+Positions use the global XZ quarter-metre grid and the scene origin is
+[256,256]. The generated meadow height, scenery, poses, wind, light and
+camera are presentation only. The grid has no tree or house collision
+rule. The player consumes the [version 1 plan](alder-reach.md) and the
+[version 2 world store](settlement-storage.md) and changes no rule,
+receipt or protocol. Only a command with an explicit directory writes a
+store.
+
+The bundled fair has four builders commit 75 orders with no refusals.
+It ends at tick 775 with four cabins, two storehouses and a hearth. The
+final state is
 `47c09e233651618d56ea80f2e8d4da27570711e620eb89636bcc8f3b5d6a4bd3`.
-Tests replay keyboard gathering, crafting, construction and transfers,
-compare the crossing at 30, 60 and 144 display updates per second,
-exercise the recording limit and close a writer during a harvest.
-A synthetic recipe tests 96 fruit nodes and 64 cabins in the moving
-buffer. It does not measure playability at that density.
 
-On Windows a world upgraded from the fair yielded the same three
-dusk shots as the embedded plan. The saved head stayed at publication
-230 and input 155. Changing the cursor or world tick failed comparison.
-An unavailable building failed before output creation.
-All 30 settlement images kept identical decoded bytes on Windows
-when the retained prefix was introduced. Strict repeats and portable
-comparisons covered the same 30 images, six encounter images and nine
-island images on Windows Vulkan and Linux software Vulkan. Both Windows
-and Linux verified all 1,350 pages of each locally produced archive.
-The 675 patches cover 333,420 base triangles and 2,660,230 at maximum
-detail. Each file occupied 231,753,292 bytes. Native file digests
-differ, so each comparison pair used the same file.
+## Rendering and limits
 
-A 24 MiB [tour](mesh-streaming.md#camera-test) at two pixels on
-Windows read 98,487,048 bytes and peaked at 25,159,680 bytes of detail
-per archive with no read errors. The 40,010,400 decoded base bytes,
-moving geometry, driver staging and lighting are separate. At zero
-budget the tour read no detail.
+The Windows executable uses the direct stage and has no editor or graphics portability layer. The terrain stays resident.
 
-On one Windows Vulkan RTX 4070 Ti, each `camp bench 360 --fair` run
-warmed 12 frames, then took one orbit at 1280 × 720 with 169,699
-moving triangles at peak. Values below are ranges over three runs per
-setting. Each time includes CPU assembly, submission and a GPU wait.
-The world is fixed after replay. This excludes startup, simulation,
-journal writes, presentation and input latency.
+* Full uses four samples, a 2048-square sun shadow and a 256-square cube face for the nearest light. Lean uses one sample, a 1024-square sun shadow and no local shadow cube. Four additional lamps can provide fill.
+* Landscape buffers split on whole triangles at 128 MiB per page, with at most two pages. A separate resident layer changes when the resources or buildings change. Replacement invalidates cached local shadows. Actors and the overlay use retired frame slots.
+* One 32 × 8 × 32 signed wind lattice drives cloth on the CPU and grass, leaves and flags on the GPU. Colour and sun passes sample the same field. Unchanged views reuse it. The lamp cube caches static geometry in its rest pose. The small wind deflections in the sun shadow can differ from that local shadow.
+* Geometry in `capture.json` reports vertex bytes and cumulative uploads. These are distinct from total device memory use. Wind, light selection and cutaways affect the display only.
 
-| Setting | p50 ms | p95 ms | p99 ms | Worst ms | Above 16.67 ms |
-| --- | --- | --- | --- | --- | --- |
-| Full procedural | 3.28–3.44 | 3.62–4.08 | 4.00–4.63 | 7.48 | 0/1080 |
-| Full with 24 MiB of detail | 2.93–2.97 | 3.39–3.54 | 3.74–4.09 | 5.33 | 0/1080 |
-| Lean procedural | 1.46–1.53 | 1.60–1.86 | 1.72–2.12 | 2.46 | 0/1080 |
+## Reproduce the checks
 
-Each run uploaded the 7,211,520-byte prefix once. Rebuilding the
-moving buffer with the same lot bytes every frame had taken
-7.35–8.08 ms at the median in the full procedural case on this host.
-One streamed frame in the earlier three runs took 17.44 ms. Different
-GPU loads and detail sets affect these observations. They establish no
-minimum hardware specification.
+```powershell
+cargo test --release --locked --manifest-path $m --all-targets
+cargo test --release --locked --manifest-path $m --test hearthstead -- --ignored
+cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage --lib -- stage::tests::warp_ --ignored
+& $alder --debug --lean smoke --hearthstead
+```
+
+The last three commands need Windows Graphics Tools. The stage tests use software rendering. One checks leaf motion separately from motion in the shadow it casts. Another replaces a building across frame slots and checks the lamp cache. The hidden window check reports submissions, visible presentation results and occlusion separately.
+
+On a GeForce RTX 4070 Ti, the built-in brief, a file and a world continued from a Linux save at input 37 produced identical pixels for both 1920 × 1080 dusk shots at 83. Each pair uploaded the scenery and wind once. The full landscape contained 172,734,720 vertex bytes, the lean landscape 53,471,760. A Linux build verified both shots in all three captures and in the calm, breeze and gale runs. The hidden Lean run submitted nine frames over 54 display ticks. DXGI reported all nine as occluded. These checks cover image reproduction and command submission. Interactive frame times and display latency remain open.
+
+### Connected player checks
+
+On the same computer, a Linux debug writer and the Windows release player ran the guided Hearthstead tour. The player connected as an observer and took two 1920 × 1080 dusk shots while the writer still owned the directory. At input 83, tick 600 and ordinal 124, both PNG files matched a local replay of the server recording byte for byte on the same GPU. A second tour to the same boundary found the original tip unchanged. The Windows kit reproduced both images with its own writer.
+
+For free play, the hidden Windows player hosted a fresh village as builder 1. A separate terminal client took seat 2 and gathered node 101. After both closed, the reopened world had two inputs, ordinal three and one acknowledgement for seat 2. A controller test also pressed the gather key, checked that a spectator could follow the work but could not gather, and verified that the builder could not switch seats or skip time. The tests did not measure visible latency or run on separate machines.
+
+The kit check replays the player's generated plan through the extracted headless host and reopens the resulting store. It compares every persistent field. The checkpoint and replay count describe how each process opened the files and can differ.

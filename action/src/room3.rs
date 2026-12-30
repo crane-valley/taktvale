@@ -1,4 +1,3 @@
-//! Lantern Tor, a replayable 3D room shared by the headless tools and player.
 use crate::space3::{Body, Contact, Error, Input, LIMIT, METRE, Point, Position, Solid, Space};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -170,9 +169,6 @@ impl Room {
         })
     }
 
-    /// Translate the entire layout so its spawn is at the requested world position.
-    /// This constructs a fresh room before play. The route and rules stay local to
-    /// the layout, and all authored points must fit in the destination world.
     pub fn relocated(&self, spawn: Position) -> Result<Self, Reject> {
         let delta = spawn.delta_from(self.spawn.feet());
         let translate = |point| {

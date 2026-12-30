@@ -27,8 +27,6 @@ fn replay_matches_continuous_travel_and_both_sides_of_the_frozen_valley() {
         Mission::read(SAMPLE.as_bytes()).unwrap(),
         [-LIMIT + 10000 * REGION - 1, -17, LIMIT - 10000 * REGION + 1],
     );
-    // Derive the oracle from the four independently placed positions and
-    // the actual admitted events. Do not use the writer's region function.
     let locate = |world: &WorldJournal| {
         let points = world.valley_positions().unwrap().map(Position::world);
         let address = [0, 2].map(|axis| {

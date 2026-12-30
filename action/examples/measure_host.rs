@@ -1,4 +1,3 @@
-//! Local synchronous host timing with a fixed burst of duplicate inputs.
 use serde_json::json;
 use std::{env, path::Path, time::Instant};
 use taktvale_action::{

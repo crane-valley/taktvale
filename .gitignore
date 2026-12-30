@@ -1,6 +1,6 @@
 /bazel-*/
 /tools/check/target/
-/viewer/target/
+/viewer/*/target/
 /action/target/
 # Local regional transport identities
 region-key.pk8

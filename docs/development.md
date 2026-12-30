@@ -57,7 +57,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 
 | Command after `bash` | Checks |
 | --- | --- |
-| `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection, stale lock regression and a live Linux pipe control |
+| `tools/check.sh quick` | Formatting, Clippy, [comments](#source-comments), contact, dependency rejection, stale lock regression and a live Linux pipe control |
 | `tools/check.sh consumer portable` | [Build an independent client at the current Git commit](external-consumer.md) and verify input and restart |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
 | `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
@@ -65,16 +65,14 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/check.sh localize ...` | [Export translation work, render grammar and page previews, and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
 | `tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]` | [Edit, replay, recover and undo on two projects](project-workflow.md). Run `workflow kits` on Windows x64 for the eight reference installations or [verify your own edits](project-workflow.md#verify-your-own-edits) with three installations per selected game. |
 | `tools/check.sh package [--clean UBUNTU_BASE]` | [Build the action archive and verify its installation](action-package.md#build-and-check) |
-| `tools/check.sh playkit viewer [OPTIONS]` | [Build and verify a playable kit](play-kit.md#build-and-verify) |
+| `tools/check.sh playkit alder-reach [OPTIONS]` | [Build and verify a playable kit](alder-player.md#make-a-kit) |
 | `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
 | `tools/contact.sh` | [Core isolation and short transfers](contact.md) |
 | `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
 | `tools/room.sh` | [Streaming worker, replay and history](replay.md) and the completion witness |
-| `tools/viewer.sh WORKER` | [Play, edit and replay](viewer.md) on WSLg or Linux with X11 and Vulkan |
-| `tools/check.sh accept WORKER` | [Fixed-seed comparisons and timing](viewer.md#latency) on an idle machine |
+| `tools/check.sh accept WORKER` | Fixed-seed comparisons and timing on an idle machine |
 | `tools/check.sh combat` | [Stationary combat](combat.md), Rust replay comparison and two proof regressions |
-| `tools/check.sh consensus` | [Fixed and changing voters](region-consensus.md), 8,049 ballot pairs, 1,039 thresholds and 14 proof regressions |
-| `tools/check.sh all` | All ten executables, two fresh builds, identical artifacts and proof settings, all negative controls |
+| `tools/check.sh all` | All nine executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
 
@@ -102,20 +100,18 @@ The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-la
 In a native checkout, inspect a failing root with the same toolchain. For example, with a populated Windows cache run the following commands.
 
 ```powershell
-cargo tree --frozen --manifest-path viewer/ridgewater/Cargo.toml --depth 0
-cargo test --frozen --manifest-path viewer/ridgewater/Cargo.toml --all-targets
+cargo tree --frozen --manifest-path viewer/alder-reach/Cargo.toml --depth 0
+cargo test --frozen --manifest-path viewer/alder-reach/Cargo.toml --all-targets
 ```
 
-For an intended dependency change, update each affected consumer with `cargo tree --offline --manifest-path PATH --depth 0` when the cache permits. Review each lock diff, check the [third-party inventory](../THIRD_PARTY_NOTICES.md) and rerun the frozen checks. Register new or moved roots in the checker. Test the product on its actual target and features, including the [kit](ridgewater-kit.md#build-and-exercise-the-archive) where applicable.
+For an intended dependency change, update each affected consumer with `cargo tree --offline --manifest-path PATH --depth 0` when the cache permits. Review each lock diff, check the [third-party inventory](../THIRD_PARTY_NOTICES.md) and rerun the frozen checks. Register new or moved roots in the checker. Test the product on its actual target and features, including the [kit](alder-player.md#make-a-kit) where applicable.
 
 The existing Linux `ci` command compares the proposed merge's tracked Cargo manifests and lockfiles with the reviewed inventory. On a pull request it resolves all roots when a manifest, lock, Cargo configuration, toolchain selection, checker or verification workflow changes. It uses both sides of renames. Scheduled and manual verification resolve all roots. Documentation-only pull requests keep the fast path. The local command uses the reviewed list so it also works on source snapshots without a usable Git index.
 
 The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, Windows process budget, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
 
-The job also runs the [protected Timber Crossing update](protected-crossing.md)
-on full checks and pull requests touching its release inputs. An unrelated
-lockfile refresh still checks all dependency trees and the small release
-fixture without rebuilding the optimized game. Desktop checks stay local.
+An unrelated lockfile refresh still checks all dependency trees. Desktop
+checks stay local.
 
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
 
@@ -150,6 +146,22 @@ trees. List prerequisites with `inputs`. Use `capture` and `audit` for
 one actual build, `proof` for a retained combat run and `compare` for two
 party builds. Keep running the existing checks for every affected product.
 
+## Source comments
+
+Write a comment only where the code differs from the usual way to do it and a reader could not learn the reason from the code. State the requirement, the measured result or the verified failure behind it, in at most three lines. Everything else goes without a comment, tests included. Describe background and design under `docs/`.
+
+The public API of the engine's libraries is the exception. A doc comment there tells a caller what the signature does not show, such as an order of calls, a unit, a limit or an error. The rules of the sample games, players, tools and private items are not part of it.
+
+Keep what a tool or the law reads: license notices, compiler and linter directives, `// SAFETY:` before an `unsafe` block, `# Safety` on an unsafe function and doctests.
+
+[A test](../tools/check/src/comments.rs) runs with `tools/check.sh quick` and in CI. It reads the Rust, HLSL, Rattle and AnTT sources and rejects other doc comments, longer comments, and more comments than the size of a file or of the whole tree allows. Its `ENGINE` list names the libraries with a public API, whose descriptions count toward no limit. To run it alone on Linux or Windows:
+
+```bash
+cargo test --locked --manifest-path tools/check/Cargo.toml --lib comments
+```
+
+The test cannot tell whether a comment is needed. Judge that in review. When the test fails, delete the comments that this section does not call for. Do not split or relabel a comment, or raise a limit, to keep it.
+
 ## Inspect the fork from Windows
 
 The current Rattle fork supports a normal Git for Windows clone. The older compiler revision pinned by Taktvale still contains reserved Windows filenames. Inspect that revision with `git show` or use the Linux snapshot created by `prepare`. Build on the Linux filesystem so symlinks and executable bits are preserved.
@@ -158,7 +170,7 @@ The current Rattle fork supports a normal Git for Windows clone. The older compi
 
 Every pull request into `main` runs **Taktvale CI** against the proposed merge. CI uses the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin) on the base branch to check sign-offs before building. In a full clone, run `cargo run --locked --manifest-path tools/check/Cargo.toml --bin dco -- origin/main HEAD` after fetching the base. The fast checks validate shell syntax, formatting, Clippy, historical verdicts, core dependency rejection and the live pipe harness. Run `bash tools/check.sh quick` locally and `bash -n` on each changed shell script.
 
-Pull requests that change the viewer, host, viewer launcher or shared packaging helper in `action/package/data.rs` also run viewer formatting and compilation checks in the same job. Run graphical tests and latency trials locally.
+Pull requests that change `viewer/`, the action sources or a crate that the player builds on also run formatting and Clippy for the player and the shared view in the same job. Run graphical tests and latency trials locally.
 
 The [external consumer](external-consumer.md) runs on Linux and Windows when its fixture, engine inputs, verification entry points or toolchain change. Weekly and manual runs include it. The Windows job reuses the native target when both suites run. A consumer-only change runs the WARP client without starting the action tests or pulling Server Core.
 
@@ -166,15 +178,13 @@ The [portable action suite](action.md#reproduce-the-checks) runs in debug and re
 
 Windows CI disables [incremental compilation](https://doc.rust-lang.org/cargo/reference/profiles.html#incremental) on the disposable runner. To reproduce the full native suite, run `cargo test --locked` followed by `cargo test --locked --release` in `action/`. The two profiles never run socket tests at the same time.
 
-On runners with at least four logical processors, CI uses [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html) to select two groups of release tests. During the debug tests, an [idle-priority](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities#priority-class) build prepares the library, binaries and `region_quorum`. The library and `region_quorum` reserve voter addresses across restarts, so they run in sequence. While that group runs, a full [`--no-run` build](https://doc.rust-lang.org/cargo/commands/cargo-test.html#test-options) compiles the remaining targets, including examples, then Cargo runs the other integration tests. Documentation tests run last. A failure in either group fails the job.
+During the debug tests, an [idle-priority](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities#priority-class) [`--no-run` build](https://doc.rust-lang.org/cargo/commands/cargo-test.html#test-options) compiles the release tests. They run after the debug tests.
 
-The optional [room server](online-play.md) requires `online-play`. Cargo applies [target feature requirements](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-required-features-field) to the entire `--bins` selection. The Windows split requires at least one ordinary binary. Feature-gated integration targets would be selected by name, so they still trigger the full sequence. The Linux suite enables both `region-tls` and `online-play` for debug tests and checks the default feature set in release.
-
-Smaller runners and manifests outside the supported layout use the two full commands in sequence. New ordinary integration tests join the second group automatically. Keep tests that need the same reserved ports in the same group.
+The optional [room server](online-play.md) requires `online-play`. The Linux suite enables it for debug tests and checks the default feature set in release.
 
 The [Windows package check](action-package.md#windows) builds a separate executable with a statically linked C runtime and verifies a clean installation on Server Core. It runs on manual dispatch and on pull requests that change `action/package/`, `action/examples/package.rs` or `.github/workflows/ci.yml`.
 
-Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all ten executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
+Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all nine executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 
 ```bash
 cargo run --release --locked --manifest-path tools/check/Cargo.toml -- ci "$PWD" "$RATTLE_ROOT" 1

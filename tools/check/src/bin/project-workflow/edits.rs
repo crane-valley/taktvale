@@ -1,4 +1,3 @@
-//! Declarative, guarded replacements on fresh copies of the public projects.
 #[path = "../../../../../action/src/mcp/message.rs"]
 mod message;
 use super::*;
@@ -103,10 +102,7 @@ impl Batch {
             "Use named edit fields and omit unused expectations"
         );
         ensure!(batch.version == 1, "Expected edit version 1");
-        ensure!(
-            (1..=2).contains(&batch.projects.len()),
-            "Select one or two projects"
-        );
+        ensure!(!batch.projects.is_empty(), "Select a project");
         let mut games = BTreeSet::new();
         for project in &batch.projects {
             ensure!(games.insert(project.game.name()), "Duplicate project");
@@ -188,7 +184,7 @@ impl Project {
                 .pointer_mut(path)
                 .with_context(|| format!("Missing baseline field {path}"))?;
             let expand = |mut value: Value| {
-                if path == "/source" && matches!(self.game, Alder) && value.get("map").is_none() {
+                if path == "/source" && value.get("map").is_none() {
                     value["map"] = base["source"]["map"].clone();
                 }
                 value
@@ -309,7 +305,6 @@ impl Project {
 }
 
 fn visible_field_at_end(proof: &Value) -> Option<&str> {
-    // The first state difference can be a digest even when other fields change.
     let left = proof["expected"]["view"].as_object()?;
     let right = proof["observed"]["view"].as_object()?;
     left.keys()

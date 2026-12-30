@@ -15,7 +15,6 @@ const PAGE_HEADER_BYTES: usize = 12;
 const OFFSET_BYTES: usize = 4;
 const BLOCK_HEADER_BYTES: usize = 4;
 const STORED: u8 = 0;
-// Include the packed forest vertex stride as well as smaller index and texture strides.
 const LAGS: [u8; 11] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 36];
 // A parameter of 7 spends at least 8 bits per byte, so it can never beat a stored block.
 const MAX_RICE_K: u8 = 6;
@@ -471,7 +470,6 @@ mod tests {
         raw[7] = 255;
         raw[13] = 128;
         raw[24] = 1;
-        // Lag 1 and k 0 give 108 bits, including two 20-bit escapes at 13 and 14.
         let record = [
             1, 0, 63, 0, 0x80, 6, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0x16, 0, 0, 0, 0, 0,
         ];

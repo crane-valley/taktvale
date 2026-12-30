@@ -1,4 +1,3 @@
-//! Exercise the packaging contract with a synthetic signature, without a key store.
 use super::{Temp, call, create_player, list, write};
 use anyhow::{Result, ensure};
 use serde_json::json;

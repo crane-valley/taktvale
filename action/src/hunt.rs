@@ -1,4 +1,3 @@
-//! Four cooperative seats and a path-sampled opponent in a bounded 3D arena.
 mod control;
 mod data;
 pub mod guardian;
@@ -129,7 +128,7 @@ pub struct Member {
 #[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq)]
 pub struct Cast {
     pub start: u32,
-    /// Move lookup key. Rules 1 and 2 use the cast ordinal, rules 3 a slot.
+    // Move lookup key. Rules 1 and 2 use the cast ordinal, rules 3 a slot.
     pub index: u32,
     pub mark: Point,
     pub hit: u8,
@@ -142,7 +141,6 @@ pub struct Boss {
     pub aim: Aim,
     pub cast: Option<Cast>,
     pub next: u32,
-    /// Total casts started in this round, including the active cast.
     pub pattern: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<Rotation>,
@@ -185,7 +183,7 @@ pub struct Events {
     pub departed: Vec<u8>,
     pub joined: Vec<u8>,
     pub dodges: Vec<u8>,
-    /// Accepted inputs before hit resolution. Keep historical event bytes unchanged.
+    // Skipped so that the bytes of historical events stay unchanged.
     #[serde(skip)]
     pub starts: [Option<Button>; PLAYERS],
     pub strikes: Vec<Hit>,

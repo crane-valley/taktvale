@@ -1,4 +1,3 @@
-//! Bounded handshakes and full-duplex forwarding for one authenticated room route.
 use super::{
     identity::{HOST, Identity, RELAY},
     invalid,

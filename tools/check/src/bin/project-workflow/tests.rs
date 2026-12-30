@@ -43,30 +43,27 @@ fn a_blocked_probe_is_timed_out_and_reaped() -> Result<()> {
 }
 
 #[test]
-fn scoring_requires_both_installations_at_each_revision() -> Result<()> {
+fn scoring_requires_an_installation_at_each_revision() -> Result<()> {
     let rows: Vec<_> = ["base", "camera", "rule", "undo"].map(|name| {
         json!({"case":name,"measurements":{"package":{"result":{"installed_checks":true}}}})
     }).into();
-    let mut checks = json!({"emberford":rows,"alder-reach":rows});
-    assert_eq!(verified_kits(&checks, true, None)?, 8);
+    let mut checks = json!({"alder-reach":rows});
+    assert_eq!(verified_kits(&checks, true, None)?, 4);
     assert!(verified_kits(&checks, false, None).is_err());
     checks["alder-reach"][3]["measurements"] = json!({});
     assert!(verified_kits(&checks, true, None).is_err());
-    checks["emberford"] = json!([]);
+    checks["alder-reach"] = json!([]);
     assert!(verified_kits(&checks, false, None).is_err());
     Ok(())
 }
 
 #[test]
-fn the_selected_lens_and_orientation_must_reach_the_player() -> Result<()> {
-    let camera = json!({"focal":1,"right":[0,0,1],"eye":[1,2,3]});
-    let mut view = json!({"shots":[{"camera":{"azimuth":-90,"fov":90},"fov_y":90}]});
-    products::check_camera(Emberford, &view["shots"][0], &camera)?;
-    products::check_camera(Alder, &view["shots"][0], &camera)?;
-    view["shots"][0]["camera"]["azimuth"] = json!(-89);
-    view["shots"][0]["fov_y"] = json!(91);
-    assert!(products::check_camera(Emberford, &view["shots"][0], &camera).is_err());
-    assert!(products::check_camera(Alder, &view["shots"][0], &camera).is_err());
+fn the_selected_lens_must_reach_the_player() -> Result<()> {
+    let camera = json!({"focal":1,"eye":[1,2,3]});
+    let mut shot = json!({"fov_y":90});
+    products::check_camera(&shot, &camera)?;
+    shot["fov_y"] = json!(91);
+    assert!(products::check_camera(&shot, &camera).is_err());
     Ok(())
 }
 
@@ -87,25 +84,15 @@ fn stale_undo_cannot_select_modified_data() -> Result<()> {
 
 #[test]
 fn edits_branch_from_the_same_revision_and_reject_drift() -> Result<()> {
-    for (game, base) in [
-        (
-            Emberford,
-            json!({"source":{"boss":{"moves":[{},{"damage":35}]}},
-            "view":{"shots":[{"camera":{"azimuth":-95}}]}}),
-        ),
-        (
-            Alder,
-            json!({"source":{"map":{"recipes":{"hearth":[1]}}},"view":{"shots":[{"fov_y":38}]}}),
-        ),
-    ] {
-        let camera = game.edit(&base, Change::Camera)?;
-        let rule = game.edit(&base, Change::Rule)?;
-        assert_eq!(base["source"], camera["source"]);
-        assert_eq!(base["view"], rule["view"]);
-        assert!(game.edit(&camera, Change::Camera).is_err());
-        assert!(game.edit(&rule, Change::Rule).is_err());
-        assert!(game.edit(&Value::Null, Change::Rule).is_err());
-    }
+    let game = Game::Alder;
+    let base = json!({"source":{"map":{"recipes":{"hearth":[1]}}},"view":{"shots":[{"fov_y":38}]}});
+    let camera = game.edit(&base, Change::Camera)?;
+    let rule = game.edit(&base, Change::Rule)?;
+    assert_eq!(base["source"], camera["source"]);
+    assert_eq!(base["view"], rule["view"]);
+    assert!(game.edit(&camera, Change::Camera).is_err());
+    assert!(game.edit(&rule, Change::Rule).is_err());
+    assert!(game.edit(&Value::Null, Change::Rule).is_err());
     Ok(())
 }
 
@@ -155,15 +142,15 @@ fn package_changes_must_match_the_entire_expected_set() -> Result<()> {
     ]);
     let mut camera = base.clone();
     camera.insert("cameras.json".into(), "new".into());
-    assert!(kits::compare(Alder, Change::Camera, &base, &camera).is_err());
+    assert!(kits::compare(Change::Camera, &base, &camera).is_err());
     camera.insert("kit.json".into(), "new".into());
-    kits::compare(Alder, Change::Camera, &base, &camera)?;
-    assert!(kits::compare(Alder, Change::Rule, &base, &camera).is_err());
-    assert!(kits::compare(Alder, Change::Undo, &base, &camera).is_err());
+    kits::compare(Change::Camera, &base, &camera)?;
+    assert!(kits::compare(Change::Rule, &base, &camera).is_err());
+    assert!(kits::compare(Change::Undo, &base, &camera).is_err());
     camera.insert("player.exe".into(), "unrelated".into());
-    assert!(kits::compare(Alder, Change::Camera, &base, &camera).is_err());
+    assert!(kits::compare(Change::Camera, &base, &camera).is_err());
     camera.remove("player.exe");
-    assert!(kits::compare(Alder, Change::Camera, &base, &camera).is_err());
+    assert!(kits::compare(Change::Camera, &base, &camera).is_err());
     Ok(())
 }
 
@@ -391,7 +378,7 @@ fn duplicate_replacements_and_duplicate_nested_source_keys_are_rejected() -> Res
         fs::write(
             &file,
             format!(
-                r#"{{"version":1,"projects":[{{"game":"emberford","changes":[{replacement}]}}]}}"#
+                r#"{{"version":1,"projects":[{{"game":"alder-reach","changes":[{replacement}]}}]}}"#
             ),
         )?;
         assert!(edits::Batch::read(&file).is_err());
@@ -422,7 +409,7 @@ fn a_second_camera_change_cannot_hide_an_ignored_field() -> Result<()> {
 fn the_documented_request_still_applies_to_the_public_inputs() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let batch = edits::Batch::read(&root.join("docs/workflow-edits.json"))?;
-    assert_eq!(batch.projects.len(), 2);
+    assert_eq!(batch.projects.len(), 1);
     for project in batch.projects {
         let inputs = project.game.inputs_from(&root)?;
         assert_ne!(project.apply(&inputs)?, inputs);
@@ -434,7 +421,7 @@ fn the_documented_request_still_applies_to_the_public_inputs() -> Result<()> {
 #[test]
 fn requests_are_bounded_and_unambiguous() -> Result<()> {
     let edit = json!({"path":"/view/height","from":900,"to":1000});
-    let project = json!({"game":"emberford","changes":[edit]});
+    let project = json!({"game":"alder-reach","changes":[edit]});
     let doc = json!({"version":1,"projects":[project]});
     let batch = parse_edits(&doc)?;
     assert_eq!(
@@ -501,38 +488,21 @@ fn combined_kit_deltas_require_the_union_and_nothing_else() -> Result<()> {
         source: true,
         view: true,
     };
-    for (game, names) in [
-        (
-            Emberford,
-            &[
-                "journey.tvx",
-                "scene.tvv",
-                "scene.json",
-                "Start.cmd",
-                "Play.cmd",
-                "kit.json",
-            ][..],
-        ),
-        (Alder, &["settlement.json", "cameras.json", "kit.json"][..]),
-    ] {
-        let base: Files = names
-            .iter()
-            .copied()
-            .chain(["player.exe"])
-            .map(|name| (name.into(), "a".into()))
-            .collect();
-        let mut edited = base.clone();
-        for &name in names {
-            assert!(kits::compare(game, both, &base, &edited).is_err());
-            edited.insert(name.into(), "b".into());
-        }
-        assert_eq!(
-            kits::compare(game, both, &base, &edited)?.len(),
-            names.len()
-        );
-        edited.insert("player.exe".into(), "c".into());
-        assert!(kits::compare(game, both, &base, &edited).is_err());
+    let names = ["settlement.json", "cameras.json", "kit.json"];
+    let base: Files = names
+        .iter()
+        .copied()
+        .chain(["player.exe"])
+        .map(|name| (name.into(), "a".into()))
+        .collect();
+    let mut edited = base.clone();
+    for name in names {
+        assert!(kits::compare(both, &base, &edited).is_err());
+        edited.insert(name.into(), "b".into());
     }
+    assert_eq!(kits::compare(both, &base, &edited)?.len(), names.len());
+    edited.insert("player.exe".into(), "c".into());
+    assert!(kits::compare(both, &base, &edited).is_err());
     Ok(())
 }
 
@@ -604,6 +574,6 @@ fn interruption_requires_an_interior_delivery() -> Result<()> {
         assert!(recovery::delivery(&json!({"inputs":inputs})).is_err());
     }
     let barrier = recovery::delivery(&json!({"inputs":[{}, {}, ack, {}]}))?;
-    assert!(matches!(barrier, recovery::Barrier::Delivery{at:2,key} if key == ack["ack"]));
+    assert!(matches!(barrier, recovery::Barrier{at:2,key} if key == ack["ack"]));
     Ok(())
 }

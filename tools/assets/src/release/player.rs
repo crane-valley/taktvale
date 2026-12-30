@@ -1,4 +1,3 @@
-//! Build trusted Cargo inputs. Only one inspected executable is published.
 use crate::{pack::path, read_bounded, store};
 use anyhow::{Context, Result, ensure};
 mod paths;
@@ -264,7 +263,6 @@ fn compile(
             paths.push((name, absolute));
         }
     }
-    // Resolve the game's Cargo configuration and rustup overrides from its package.
     let cargo = || {
         let mut cmd = Command::new("cargo");
         cmd.current_dir(dir)

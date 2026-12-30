@@ -1,4 +1,3 @@
-//! A local two-player checkpoint exercise. The caller owns this directory.
 use serde_json::json;
 use std::{env, path::Path};
 use taktvale_action::{

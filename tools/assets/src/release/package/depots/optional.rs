@@ -1,4 +1,3 @@
-//! Route one independently verified data catalog to its own depot.
 use super::super::addons::{Kind, requested};
 use super::{
     Access, Build, INDEX, Install, Layout, NOTICES, Plan, Role, Scripts, audit, preview_mode,

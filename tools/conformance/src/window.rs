@@ -11,7 +11,7 @@ const DESC: SurfaceDesc = SurfaceDesc {
     formats: &FORMATS,
     pace: Pace::Display,
 };
-/// Presenting tells nobody when the picture stands on the display.
+// Presenting tells nobody when the picture stands on the display.
 const ARRIVAL: Duration = Duration::from_secs(2);
 const RED: [f32; 4] = [1., 0., 0.2, 1.];
 const GREEN: [f32; 4] = [0., 0.8, 0.4, 1.];
@@ -31,11 +31,10 @@ pub struct Stage<'a, D: Device> {
     pub create: Box<Create<'a, D>>,
     pub away: Box<Change<'a, D, ()>>,
     pub back: Box<Change<'a, D, Surface>>,
-    /// Says whether this kind of window can do it.
     pub act: Box<dyn Fn(Act) -> bool + 'a>,
     pub seen: Box<Seen<'a>>,
-    /// Whether `acquire` has to notice a window of another size. Android never
-    /// says it to Vulkan.
+    // Whether `acquire` has to notice a window of another size. Android never
+    // says it to Vulkan.
     pub notices: bool,
 }
 
@@ -102,7 +101,6 @@ impl<D: Device> Bed<'_, D> {
         recording.submit([done]).unwrap();
         answer
     }
-    /// The display may need a moment to give an image back.
     fn frame(&mut self, show: &mut Show, color: [f32; 4]) -> Acquired {
         for _ in 0..40 {
             match self.try_frame(show, color) {
@@ -223,7 +221,6 @@ fn dropped<D: Device>(b: &mut Bed<D>) {
         assert_eq!(c.acquire(show.surface).unwrap(), Acquired::Ready);
         let _ = c.raster(&pass(target, &[cleared(GREEN)])).end().finish();
     };
-    // More often than there are images.
     for _ in 0..12 {
         drop_one(b, &mut show)
     }

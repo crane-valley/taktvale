@@ -224,8 +224,6 @@ fn protect_active_and_dormant_pages_and_check_a_modified_but_plausible_pose() ->
     fs::write(&index, serde_json::to_vec(&altered)?)?;
     assert!(call(Operation::Inspect).is_err());
     fs::write(&index, &bytes)?;
-    // A trusted writer can issue a well-formed but incorrect generation.
-    // Only the independent replay guarantees agreement with the original plan.
     {
         let files = Files::acquire(dir, false)?;
         let parent = Published::read(&files, &short())?;

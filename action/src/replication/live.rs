@@ -1,5 +1,3 @@
-//! Read-only feeds for trusted loopback and certificate-bound room routes.
-//! Observations never share a socket or command parser with a player.
 use super::*;
 use crate::{
     admission::Admission,
@@ -90,8 +88,6 @@ impl Feed {
             .retain_mut(|peer| peer.step(now, source, false).is_ok());
     }
 
-    // After all game traffic has completed, allow one last poll per established
-    // viewer. All peers share one deadline, including any backlogged writers.
     pub(crate) fn finish(mut self, source: Source<'_>) {
         self.peers.retain(|p| p.publisher.is_some());
         let deadline = Instant::now() + self.grace;
@@ -172,7 +168,6 @@ impl Peer {
         Ok(())
     }
 
-    // At most one read, one bounded projection and one write per host pass.
     fn step(&mut self, now: Instant, source: Source<'_>, ending: bool) -> io::Result<()> {
         if now >= self.deadline {
             return Err(ErrorKind::TimedOut.into());
@@ -219,7 +214,6 @@ impl Peer {
     }
 }
 
-/// Trusted loopback reader. Reconnect after any I/O or framing error.
 pub struct Subscriber {
     stream: Option<TcpStream>,
     receiver: Receiver,
@@ -240,7 +234,6 @@ fn read_packet(stream: &mut impl Read, budget: usize) -> io::Result<(Vec<u8>, bo
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Sample {
-    /// Explicit end of feed. An incomplete reply or an abrupt disconnect is an error.
     pub ended: bool,
     pub payload_bytes: usize,
     pub update: Option<Update>,

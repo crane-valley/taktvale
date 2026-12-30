@@ -1,4 +1,3 @@
-//! Validate one independently delivered add-on against a fixed base.
 use super::super::{
     optional::{Pack, base_candidate, selected},
     store,

@@ -185,7 +185,6 @@ fn stage(root: &Path) -> Result<(Pending, File)> {
     Ok((Pending(path), file))
 }
 
-/// Publish a fully checked staging file without replacing a previous release.
 pub(crate) fn publish_pack<T>(
     store: &Store,
     path: &Path,
@@ -348,7 +347,6 @@ impl Store {
         self.0.join(identity.digest())
     }
 
-    /// Capture returns the checked identity of exactly what it wrote to the staging file.
     pub(crate) fn publish(
         &self,
         capture: impl FnOnce(&mut File) -> Result<Identity>,

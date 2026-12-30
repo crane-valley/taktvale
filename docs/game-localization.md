@@ -13,11 +13,9 @@ returns to the menu. F4 closes both.
 
 | Screen | Where to edit |
 | --- | --- |
-| Resource names, action count, conversation page, settings shortcut and binding prompts | [Shared terms](../viewer/src/player_services/common.tsv) |
-| Combat, expedition objectives, waypoints, player status, travel and supplies | [Bellback and Emberford](../viewer/bellback/src/hud/strings.tsv) |
-| Built-in campaign and chapter titles, places and materials | [Campaign terms](../viewer/bellback/src/hud/story.tsv) |
-| Gathering, recipes, placement, race, saves, recovery and session feedback | [Alder Reach](../viewer/src/expedition/camp/strings.tsv) |
-| Conversations at the ferry and in the settlement | [Expedition dialogue](../viewer/bellback/src/hud/dialogue.tsv) and [Settlement dialogue](../viewer/src/expedition/camp/dialogue.tsv) |
+| Resource names, action count, conversation page, settings shortcut and binding prompts | [Shared terms](../viewer/alder-reach/src/player_services/common.tsv) |
+| Gathering, recipes, placement, race, saves, recovery and session feedback | [Alder Reach](../viewer/alder-reach/src/client/camp/strings.tsv) |
+| Conversations in the settlement | [Settlement dialogue](../viewer/alder-reach/src/client/camp/dialogue.tsv) |
 
 ## Translate with a coding agent
 
@@ -31,13 +29,14 @@ arguments work with the Windows `localize.exe` built with
 `cargo build --locked --manifest-path tools/check/Cargo.toml --bin localize`.
 
 ```bash
-catalog=viewer/src/expedition/camp/strings.tsv
+catalog=viewer/alder-reach/src/client/camp/strings.tsv
 job=$(mktemp)
 bash tools/check.sh localize export "$catalog" de --from ja --id GivePlayer > "$job"
 # Edit only entries[].translation in the JSON file.
 bash tools/check.sh localize preview "$catalog" de "$job"
 bash tools/check.sh localize apply "$catalog" de "$job"
-bash tools/check.sh localize check viewer/src/player_services/common.tsv "$catalog" viewer/src/expedition/camp/dialogue.tsv
+bash tools/check.sh localize check viewer/alder-reach/src/player_services/common.tsv \
+    "$catalog" viewer/alder-reach/src/client/camp/dialogue.tsv
 git diff -- "$catalog"
 ```
 
@@ -83,7 +82,7 @@ Review the actual screen for fit and meaning after the automated checks.
 
 ## Preview dialogue before writing
 
-Use the conversation at the ferry to rehearse an edit. For an existing
+Use the conversation in the settlement to rehearse an edit. For an existing
 translation, export just the affected message. For new rows, use
 `--pending`. In the JSON, change only `translation`. Keep `requirements`
 intact. Its field types, byte limit, required numeric categories, allowed
@@ -91,7 +90,7 @@ gender labels and available break controls describe the **target**.
 The tool recomputes these constraints from the live source and locale.
 
 ```bash
-catalog=viewer/bellback/src/hud/dialogue.tsv
+catalog=viewer/alder-reach/src/client/camp/dialogue.tsv
 job=$(mktemp)
 bash tools/check.sh localize export "$catalog" ru --id Telling > "$job"
 # Fill in entries[0].translation before previewing the proposal.
@@ -111,8 +110,8 @@ bash tools/check.sh localize render "$catalog" ru Telling - \
 JSON
 # Review all variants and page breaks before applying.
 bash tools/check.sh localize apply "$catalog" ru "$job"
-bash tools/check.sh localize check viewer/src/player_services/common.tsv \
-    viewer/bellback/src/hud/strings.tsv viewer/bellback/src/hud/story.tsv "$catalog"
+bash tools/check.sh localize check viewer/alder-reach/src/player_services/common.tsv \
+    viewer/alder-reach/src/client/camp/strings.tsv "$catalog"
 git diff -- "$catalog"
 ```
 
@@ -326,7 +325,7 @@ only one variant.
 {page, ordinal, one {#st} two {#nd} few {#rd} other {#th}} of {total}
 ```
 
-Use the two rows in the real catalogs to check a translation. Add
+Use the ordinal row in the shared catalog to check a translation. Add
 `--batch "$job"` to render a pending proposal for the same table and
 target. Read `requirements.decimal_required` and `ordinal_required`
 in each exported entry. The corresponding `decimal_input` and
@@ -334,27 +333,20 @@ in each exported entry. The corresponding `decimal_input` and
 Change only `translation`. Re-export a draft if its requirements change.
 
 ```bash
-trail=viewer/bellback/src/hud/strings.tsv
-shared=viewer/src/player_services/common.tsv
-bash tools/check.sh localize export "$trail" es-ES --id Metres
-bash tools/check.sh localize render "$trail" es-ES Metres - <<'JSON'
-[{"distance":"1"},{"distance":"1.00"},{"distance":"1.5"}]
-JSON
+shared=viewer/alder-reach/src/player_services/common.tsv
 bash tools/check.sh localize render "$shared" en PagePosition - <<'JSON'
 [{"page":11,"total":"25"},{"page":21,"total":"25"}]
 JSON
 bash tools/check.sh localize render "$shared" en PagePosition --examples --offset 0
 ```
 
-Expect `1 metro`, `1,00 metro` and `1,5 metros` for the first set.
-The second gives `11th of 25` and `21st of 25`. The total is a plain
+Expect `11th of 25` and `21st of 25`. The total is a plain
 text field. Automatic samples show `[total]` until you supply a value.
 
 ### Preserve the displayed precision
 
 Round to the precision you intend to show **before** selecting a form.
-The expedition waypoint uses tenths below ten metres and whole metres
-at or above ten. A quoted decimal preserves zeros that a JSON
+A quoted decimal preserves zeros that a JSON
 number or floating-point conversion could lose. For example, English
 uses `one` for `"1"` and `other` for `"1.0"`.
 
@@ -449,9 +441,9 @@ whole line including any padding in the same units as `width`, or
 `None` for missing metrics. Inspect `text`, `width` and `emergency`
 on each line of each page. Bound formatted passages to 65,536 bytes.
 An unsupported input, invalid size, missing measurement or indivisible
-cluster wider than the line returns an error. The [reader](../viewer/src/player_services/reader.rs)
+cluster wider than the line returns an error. The [reader](../viewer/alder-reach/src/player_services/reader.rs)
 keeps speakers separate, reflows on resize and reuses its current book
-and cached page geometry. The two games supply their own text and
+and cached page geometry. A game supplies its own text and
 parameters through `Menu::with_dialogue`.
 
 The breaker uses [Unicode line opportunities](https://www.unicode.org/reports/tr14/)
@@ -480,14 +472,10 @@ There is no speed comparison with full shaping or message libraries.
 
 Store an action, outcome and parameters in a pending notice. Resolve the
 words when drawing so that an existing notice follows a language change.
-[Campaign titles](../viewer/bellback/src/hud/titles.rs) match both the
-chapter ID and the original title in the authored data because campaigns
-reuse IDs. Editing the English translation does not change this lookup.
-Custom names stay literal. If a title cannot be displayed, the supply
-screen can show a chapter ID or a short heading. Never write a display
+Names from the authored data stay literal. Never write a display
 translation back into authored data, a save, replay, protocol or digest.
 
-The [Windows HUD](../viewer/src/player_services/labels.rs) shares the
+The [Windows HUD](../viewer/alder-reach/src/player_services/labels.rs) shares the
 settings font cache. It fits a [measured row](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-gettextextentpoint32w)
 to its space. A missing glyph retries the entire message in English,
 including nested terms. The last fallback uses simple strokes. Silent
@@ -505,7 +493,6 @@ On Windows x64 with D3D12, the debug layer and fonts for all ten
 languages, run these commands separately.
 
 ```powershell
-cargo test --locked --release --manifest-path viewer/bellback/Cargo.toml --bin taktvale-bellback localized_hud_ -- --ignored --test-threads=1
 cargo test --locked --release --manifest-path viewer/alder-reach/Cargo.toml --bin taktvale-alder localized_hud_ -- --ignored --test-threads=1
 ```
 
@@ -516,11 +503,8 @@ current game digest after every turn. Font tests exercise 100%, 115%
 and 130% sizes with the upload budget.
 
 Set `TAKTVALE_HUD_IMAGES` to a fresh existing directory outside the source
-tree to save the 70 frames. Inspect battle, depot and three trail distances
-at 1920 × 1080. Compare the waypoint at 11 (`trail`), 1.5 (`tenths`) and
-1.0 (`unit`) for agreement and the decimal mark. Check gathering and
-recipes at 1280 × 800. Each scene requires ten different
-readbacks with the same game digest. A separate geometry check keeps each
+tree to save the 20 frames. Check gathering and recipes at 1280 × 800.
+Each scene requires ten different readbacks with the same game digest. A separate geometry check keeps each
 HUD below 16 MiB at 3840 × 2160 with 130% text. This check does not capture
 a 4K frame. Review legibility, names and terminology with native speakers
 before claiming language support for a shipping game. Store pages,

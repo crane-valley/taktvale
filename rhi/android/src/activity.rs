@@ -123,7 +123,6 @@ impl taktvale_shell::Shell for Shell {
     }
 }
 
-/// What the thread of the system knows about one activity.
 struct Host {
     post: Arc<Post<Window>>,
     game: Option<JoinHandle<()>>,
@@ -284,8 +283,6 @@ unsafe extern "C" fn queue_destroyed(_: *mut ANativeActivity, queue: *mut ndk::A
     // SAFETY: The queue lives until this returns.
     unsafe { ndk::AInputQueue_detachLooper(queue) }
 }
-/// Says of every event that nobody used it, so the system does what it does by
-/// itself, such as going back.
 unsafe extern "C" fn drain(_: c_int, _: c_int, queue: *mut c_void) -> c_int {
     let (queue, mut event) = (queue.cast(), std::ptr::null_mut());
     // SAFETY: The looper calls this only while the queue is attached. An event

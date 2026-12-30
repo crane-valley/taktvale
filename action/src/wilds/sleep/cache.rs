@@ -1,5 +1,3 @@
-//! Store just the state that can change. Home, species and ID follow from
-//! the checked plan, the region key and the original slot within the herd.
 use super::{MAX_PAGES, invalid};
 use crate::{
     publication::Files,

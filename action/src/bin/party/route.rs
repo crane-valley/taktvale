@@ -1,4 +1,3 @@
-//! Headless queries against a selected prefix of ordered terrain edits.
 #[path = "routes.rs"]
 mod routes;
 use super::{Result, write_new};
