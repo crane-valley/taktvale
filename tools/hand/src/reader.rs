@@ -8,8 +8,8 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-/// From media/NdkImageReader.h, media/NdkImage.h, android/native_window.h and
-/// android/hardware_buffer.h of NDK 27.2.
+// From media/NdkImageReader.h, media/NdkImage.h, android/native_window.h and
+// android/hardware_buffer.h of NDK 27.2.
 mod ndk {
     use std::ffi::{c_int, c_void};
 
@@ -104,7 +104,6 @@ unsafe extern "C" fn arrived(last: *mut c_void, reader: *mut ndk::AImageReader) 
     }
 }
 
-/// A window without an activity. It keeps the last picture that was presented.
 pub struct Reader {
     raw: NonNull<ndk::AImageReader>,
     window: NonNull<c_void>,
@@ -147,8 +146,6 @@ impl Reader {
         *self.size.lock().unwrap_or_else(PoisonError::into_inner) = size;
         done(set, "size of the window")
     }
-    /// In the byte order of a Windows bitmap. Black until a picture of the size
-    /// of the window arrived.
     pub fn picture(&self) -> Result<([u32; 2], Vec<u8>)> {
         let size = *self.size.lock().unwrap_or_else(PoisonError::into_inner);
         let [w, h] = size.map(|v| v as usize);

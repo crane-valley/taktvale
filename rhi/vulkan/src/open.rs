@@ -23,7 +23,6 @@ pub enum Pick {
 pub struct Config {
     pub pick: Pick,
     pub within: Option<Support>,
-    /// For calls outside of the contract. A device without them does not fit.
     pub extensions: Vec<&'static CStr>,
     pub features: Vec<Feature>,
 }
@@ -35,8 +34,7 @@ struct Candidate {
     presents: bool,
 }
 
-/// The family that draws, and the one that only copies. A family whose copies
-/// come in tiles does not fit the contract.
+// A family whose copies come in tiles does not fit the contract.
 fn families(
     all: &[vk::QueueFamilyProperties],
     presents: impl Fn(u32) -> bool,

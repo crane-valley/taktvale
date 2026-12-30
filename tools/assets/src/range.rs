@@ -1,4 +1,3 @@
-//! Verify individual stored ranges against an externally authenticated manifest.
 use crate::{Identity, MAX_PAYLOAD, Status, Store, hex, object, parse_object, read_bounded, store};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -68,7 +67,6 @@ struct Document {
     chunks: Vec<NamedChunk>,
 }
 
-/// An experimental raw range manifest whose exact JSON bytes were authenticated.
 pub struct Manifest {
     digest: String,
     document: Document,
@@ -95,7 +93,6 @@ pub struct RangeHash {
 }
 
 impl Manifest {
-    /// `expected` is a BLAKE3-256 digest supplied by the caller's trusted channel.
     pub fn open(path: &Path, expected: &str) -> Result<Self> {
         Self::parse(&read_bounded(&local_path(path)?, MAX_MANIFEST)?, expected)
     }
@@ -121,7 +118,6 @@ impl Manifest {
         })
     }
 
-    /// A verified cache hit does not need to open the source file.
     pub fn fetch(&self, source: &Path, cache: &Store, id: &str) -> Result<Fetch> {
         let chunk = self
             .document
@@ -271,7 +267,6 @@ fn end_of_span(source_bytes: u64, offset: u64, bytes: u64) -> Result<u64> {
     Ok(end)
 }
 
-/// Authoring helper for a range in a trusted local input.
 pub fn hash(source: &Path, offset: u64, bytes: u64) -> Result<RangeHash> {
     let mut file = store::regular(&local_path(source)?)?;
     let source_bytes = file.metadata()?.len();
@@ -392,7 +387,6 @@ mod tests {
             chunk("a", 4, 4, 'a'),
         ]))?;
         reject(&document(vec![]), "chunk count out of bounds");
-        // Check the count limit directly so the 1 MiB parse limit is independent.
         let entries = (0..=MAX_CHUNKS)
             .map(|i| chunk(&i.to_string(), 0, 1, 'a'))
             .collect();

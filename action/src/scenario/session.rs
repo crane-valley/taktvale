@@ -1,4 +1,3 @@
-//! Offline delivery schedules exercise the same admission code as a host.
 use super::{Fault, Input, Scenario, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

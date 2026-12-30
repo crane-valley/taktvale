@@ -63,8 +63,6 @@ fn mix(a: i32, b: i32, t: i32) -> i32 {
 }
 
 fn bark(seed: u32, u: i32, v: i32, columns: i32, rows: i32) -> i32 {
-    // A groove belongs to a boundary shared by two columns. Its centre
-    // meanders between rows but stays within a quarter cell of that edge.
     let groove = |col: i32| {
         let at = |row: i32| {
             let bits = hash(seed, col.rem_euclid(columns), row.rem_euclid(rows));

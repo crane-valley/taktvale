@@ -1,5 +1,3 @@
-//! Bounded, read-only observer streams on trusted loopback connections.
-//! Only a completed group of receipts lets the host publish its next save.
 #[cfg(taktvale_suite)]
 mod client;
 pub mod record;

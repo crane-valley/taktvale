@@ -1,11 +1,9 @@
-//! Settlement-specific bindings in the second frame block.
 mod wind;
 use super::{Frame, Output, Pose, Presentation, ScopedStage, Shading};
 use anyhow::{Result, ensure};
 pub(super) use wind::Wind;
 pub use wind::WindField;
 
-/// An unshadowed local light with a finite radius in metres.
 #[derive(Clone, Copy, Debug)]
 pub struct PointLight {
     pub position: [f32; 3],
@@ -13,8 +11,6 @@ pub struct PointLight {
     pub intensity: [f32; 3],
 }
 
-/// Ground contacts are (x, y, z, radius) in metres. Set a focus only for
-/// follow cameras. A depth inspection always displays the full scene.
 #[derive(Default, Debug)]
 pub struct SettlementView<'a> {
     pub contacts: &'a [[f32; 4]],

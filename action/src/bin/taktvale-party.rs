@@ -1,4 +1,3 @@
-//! Local co-op harness, dedicated host and recording inspector.
 #[path = "party/campaign.rs"]
 mod campaign;
 #[path = "party/frontier.rs"]

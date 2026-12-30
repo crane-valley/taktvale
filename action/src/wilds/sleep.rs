@@ -1,5 +1,3 @@
-//! An opt-in disk-backed route for Ridgewater. Animal steps and all changes
-//! of interest use the ordinary world. Only the dormant store differs.
 mod cache;
 mod pack;
 #[cfg(test)]
@@ -84,8 +82,6 @@ impl Published {
     }
 }
 
-/// Each operation holds the private directory lock through inspection or
-/// publication. Read a group without adding that region to active interest.
 pub enum Operation<'a> {
     Save(u32),
     Advance { tip: &'a str, stop: u32 },

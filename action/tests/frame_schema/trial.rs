@@ -1,4 +1,3 @@
-//! Compile the historical and experimental layouts together, outside the product.
 use super::{
     compat::{PUBLISHED, compare},
     examples, generate,
@@ -43,7 +42,6 @@ fn generated_readers_and_writers_cross_versions_without_losing_values() {
     let candidate = experiment();
     assert_eq!(compare(PUBLISHED, &candidate), Ok(2));
 
-    // Compile only the fixtures built above. Proposal paths never supply executable input.
     let out = Path::new(env!("OUT_DIR")).join(format!("exchange-{}", std::process::id()));
     fs::create_dir(&out).unwrap();
     let _scratch = Scratch(out.clone());

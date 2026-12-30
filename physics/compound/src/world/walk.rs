@@ -1,5 +1,5 @@
-//! Strict movement tests against a frozen pose. The public query also reports
-//! tangency and distances, so it keeps the general convex path.
+// Strict movement tests against a frozen pose. The public query also reports
+// tangency and distances, so it keeps the general convex path.
 use super::{Bound, Probe};
 use crate::geometry::Core;
 use crate::{Bounds, Point, Result};
@@ -25,7 +25,6 @@ impl Sweep {
             min: from_fn(|i| a[i].min(b[i]) + delta[i].min(0) - radius),
             max: from_fn(|i| a[i].max(b[i]) + delta[i].max(0) + radius),
         };
-        // Reject a sweep outside world or span limits even with no candidates.
         bounds.cell_range()?;
         Ok(Self {
             probe,

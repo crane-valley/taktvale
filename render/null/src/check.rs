@@ -22,15 +22,12 @@ pub struct Pass {
     pub draws: u32,
     pub instances: u64,
     pub elements: u64,
-    /// Attachment bytes a tile GPU moves in and out of its tile memory.
     pub loaded: u64,
     pub stored: u64,
     pub uploaded: u64,
-    /// Only with `Config::keep_bytes`.
     pub sent: Vec<Sent>,
 }
 
-/// `into` is empty for per-draw data.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Sent {
     pub into: String,
@@ -546,8 +543,8 @@ impl<'a> Checker<'a> {
         }
         self.frame.passes.push(active.pass)
     }
-    /// Nobody knows what native calls wrote. What they may have written holds
-    /// something afterwards, and what was handed to them waits for a barrier.
+    // Nobody knows what native calls wrote. What they may have written holds
+    // something afterwards, and what was handed to them waits for a barrier.
     fn touch(&mut self) {
         let states = &mut self.device.states;
         let note = |p: &mut Part| {
@@ -1109,8 +1106,6 @@ impl<'a> Checker<'a> {
     fn check_dispatch(&mut self) -> Result<()> {
         self.check_bindings()
     }
-    /// Commands that the CPU wrote are checked like direct ones. Those of a
-    /// compute shader are unknown here.
     fn draw_indirect(
         &mut self,
         args: Buffer,

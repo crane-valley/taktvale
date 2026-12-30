@@ -5,7 +5,6 @@ use crate::{
 
 pub const REGISTERS: u8 = 16;
 
-/// Groups 0 to 2. The per-draw data is group 3.
 pub const GROUPS: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -73,9 +72,6 @@ pub enum Binding {
     StorageWrite {
         stride: u32,
     },
-    /// One mip. `D2` is the first layer, any other is written as `D2Array`.
-    /// `read` lets the same binding read it. The dispatches of one pass have no
-    /// order, so no two of them touch a texel that one writes.
     TextureWrite {
         dimension: Dimension,
         format: Format,
@@ -85,8 +81,6 @@ pub enum Binding {
         dimension: Dimension,
         sample: Sample,
     },
-    /// Class t. Only the texel under the pixel that is being written, taken
-    /// from input `input` of the target.
     PixelInput {
         input: u8,
         sample: Sample,
@@ -174,8 +168,6 @@ pub struct Bound {
     pub resource: Resource,
 }
 
-/// Every slot of the layout but the samplers, in any order. A storage range
-/// starts at a multiple of its stride and of `Limits::storage_align`.
 #[derive(Clone, Copy, Debug)]
 pub struct GroupDesc<'a> {
     pub name: &'a str,
@@ -205,9 +197,6 @@ impl DrawData {
     }
 }
 
-/// Everything the pipelines of one kind can reach. Groups and per-draw data
-/// stay bound across pipelines that share a signature. A pipeline of another
-/// signature forgets all of them.
 #[derive(Clone, Copy, Debug)]
 pub struct SignatureDesc<'a> {
     pub name: &'a str,

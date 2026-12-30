@@ -1,5 +1,3 @@
-//! Checked little-endian fields for the fixed records and their enclosing messages.
-//! Domain checks (seats, clocks, legal commands) belong to the protocol adapters.
 use std::io;
 
 #[cfg(test)]
@@ -56,7 +54,6 @@ impl<'a> Reader<'a> {
         Ok(u64::from_le_bytes(self.array()?))
     }
 
-    /// Resolve a one-byte reference without consuming an unknown index.
     pub(crate) fn lookup<T: Copy>(&mut self, table: &[T]) -> Result<T, Bounds> {
         let (&index, rest) = self.0.split_first().ok_or(Bounds)?;
         let value = *table.get(usize::from(index)).ok_or(Bounds)?;
@@ -64,7 +61,6 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
-    /// Check the smallest possible payload before the caller reserves storage.
     pub(crate) fn count(&mut self, max: usize, min_width: usize) -> Result<usize, Bounds> {
         let (&value, rest) = self.0.split_first().ok_or(Bounds)?;
         let n = usize::from(value);
@@ -84,7 +80,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Build the full I/O error only when crossing a stream or public API boundary.
 pub(crate) type WriteResult<T> = Result<T, io::ErrorKind>;
 
 pub(crate) struct Writer<'a> {
@@ -98,7 +93,6 @@ impl<'a> Writer<'a> {
         Self { storage, used: 0 }
     }
 
-    /// A short destination leaves the entire field and cursor unchanged.
     #[inline]
     pub(crate) fn put(&mut self, bytes: &[u8]) -> WriteResult<()> {
         let (field, _) = self.storage[self.used..]
@@ -140,7 +134,6 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// Keep a fixed record private until every byte has been supplied.
 #[inline]
 pub(crate) fn fixed<const N: usize>(
     fill: impl FnOnce(&mut Writer<'_>) -> WriteResult<()>,

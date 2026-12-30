@@ -1,4 +1,3 @@
-//! A consumer owns the image table, camera, placement and sampling clock.
 use crate::{figures::Figure, glb, models, reference};
 use anyhow::{Result, ensure};
 use std::{fs, io::Write, path::Path};

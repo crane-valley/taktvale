@@ -34,8 +34,8 @@ impl Ranges {
     }
 }
 
-/// Buffers and images never share a block, so the granularity between them
-/// never matters.
+// Buffers and images never share a block, so the granularity between them
+// never matters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Content {
     Buffers,
@@ -121,7 +121,6 @@ pub enum Side {
 }
 
 impl Gpu {
-    /// The first type in the order of the device, which puts the plainest first.
     fn memory_type(&self, bits: u32, side: Side) -> Result<u32> {
         use vk::MemoryPropertyFlags as Flag;
         let wishes: &[Flag] = match side {
@@ -555,7 +554,6 @@ impl Arena {
         write(room, from);
         Ok((room.raw, from))
     }
-    /// A page with a set for `size` bytes, `old` itself where that has room.
     pub fn page(
         &mut self,
         gpu: &Arc<Gpu>,
@@ -640,7 +638,6 @@ impl Arena {
     }
 }
 
-/// A part of an arena that one list fills on its own, without a lock.
 pub struct Page {
     at: Pointer,
     chunk: usize,

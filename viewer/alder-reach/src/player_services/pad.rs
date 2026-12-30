@@ -323,7 +323,6 @@ impl Menu {
     }
 }
 
-// Only the player decides whether a seat or replay command is available.
 fn shortcut(button: Button, shift: bool) -> Option<KeyCode> {
     if !shift {
         return None;

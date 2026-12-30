@@ -1,5 +1,3 @@
-//! Coverage sampling for the native stage. The shadow map and presentation
-//! target are always single-sampled.
 use super::*;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]

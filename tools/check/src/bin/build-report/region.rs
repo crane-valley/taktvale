@@ -1,4 +1,3 @@
-//! Reconstruct the shipped source predicate without linking the auditor to action.
 use super::{capture::Capture, *};
 #[cfg(test)]
 mod tests;
@@ -242,7 +241,6 @@ pub const SCHEMA: &str = "action/src/schema/frames.json";
 pub const GENERATOR: &str = "action/src/schema/generate.rs";
 pub const FRAMES: &str = "action/frames.rs";
 
-// Captures predating the first schema have none of these entries.
 pub fn uses_frames(c: &Capture) -> bool {
     c.inputs.contains_key(SCHEMA)
         || c.inputs.contains_key(GENERATOR)

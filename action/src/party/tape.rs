@@ -77,7 +77,6 @@ impl Timeline {
         self.append(orders, record, events);
         Ok(record)
     }
-    /// Commit the same turn and expose the contact checks before damage removes a swing.
     pub fn commit_inspected(&mut self, orders: Orders) -> io::Result<Vec<Check>> {
         let record = encode_turn(orders)?;
         let (events, checks) = self.hunt.inspect(orders).map_err(reject)?;
@@ -96,7 +95,6 @@ impl Timeline {
         out.flush()?;
         out.get_ref().sync_all()
     }
-    /// Encode the portable recording. The caller owns flushing and publication.
     pub fn write(&self, mut out: impl Write) -> io::Result<()> {
         out.write_all(MAGIC)?;
         out.write_all(&(self.script.len() as u32).to_le_bytes())?;

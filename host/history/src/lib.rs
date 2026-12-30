@@ -1,4 +1,3 @@
-//! Bounded provisional history. Only confirmation publishes events.
 #![forbid(unsafe_code)]
 
 pub const WINDOW: usize = 12;
@@ -123,10 +122,6 @@ impl<S: Copy, I: Copy, E> History<S, I, E> {
         }
         self.propose(self.entries.len(), inputs.to_vec())
     }
-    /// Replace one provisional input and replay through the current cursor.
-    /// `request` returns the state before `tick` and the entire affected suffix.
-    /// The published prefix and the cursor stay fixed.
-    ///
     /// ```
     /// use taktvale_history::{Error, History};
     ///
@@ -166,7 +161,6 @@ impl<S: Copy, I: Copy, E> History<S, I, E> {
         }
         Ok((self.at(p.offset), &p.inputs))
     }
-    /// The adapter must validate every state and event before handing over the trace.
     pub fn commit(&mut self, ticket: Ticket, trace: Vec<(S, E)>) -> Result<(), Error> {
         if self.request(ticket)?.1.len() != trace.len() {
             return Err(Error::Range);
@@ -190,7 +184,6 @@ impl<S: Copy, I: Copy, E> History<S, I, E> {
         self.pending = None;
         Ok(())
     }
-    /// Call after retiring the failed worker. Never move either history boundary here.
     pub fn failed(&mut self, ticket: Ticket) -> Result<Ticket, Error> {
         self.request(ticket)?;
         let p = self.pending.as_mut().unwrap();

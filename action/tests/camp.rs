@@ -204,7 +204,6 @@ fn growth_is_settled_before_wake_and_stops_while_unloaded() {
     for _ in 0..3 {
         act(&mut c, Task::Walk([8, 0]));
     }
-    // Move the remaining three players into the same chunk.
     for id in 2..=4 {
         for _ in 0..6 {
             let input = c.next(id, Task::Walk([8, 0])).unwrap();

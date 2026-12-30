@@ -1,4 +1,3 @@
-//! One local light, with a separate depth view per cube face.
 use super::{Heap, Lighting, Texture, draw, objects, transition};
 use anyhow::Result;
 use std::cell::Cell;

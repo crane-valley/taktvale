@@ -1,4 +1,3 @@
-//! Standalone test fixture, compiled outside the archive and never shipped.
 #![forbid(unsafe_code)]
 
 use std::{env, error::Error, fs, process::Command};

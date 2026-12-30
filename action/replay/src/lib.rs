@@ -1,7 +1,3 @@
-//! Bounded, read-only replay for a statically linked project adapter.
-//! Use `evaluate` for an in-process request, or return `run_cli::<Adapter>()`
-//! from a dedicated binary. The adapter owns source validation and game rules.
-//! No file selection, store recovery, write grants or game dependencies.
 #[path = "../../src/check.rs"]
 mod check;
 #[path = "../../src/mcp/message.rs"]

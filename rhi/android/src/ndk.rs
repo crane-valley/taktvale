@@ -1,5 +1,5 @@
-//! From the headers of NDK 27.2: android/native_activity.h, native_window.h,
-//! asset_manager.h, input.h, looper.h and log.h.
+// From the headers of NDK 27.2: android/native_activity.h, native_window.h,
+// asset_manager.h, input.h, looper.h and log.h.
 #![allow(non_snake_case)]
 
 use std::ffi::{c_char, c_int, c_void};

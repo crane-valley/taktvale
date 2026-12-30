@@ -132,7 +132,6 @@ pub(crate) fn nameless(d: &TextureDesc) -> TextureDesc<'static> {
 impl Vulkan {
     pub fn open(on: &Instance, config: Config) -> Result<Self> {
         let gpu = open(on, &config)?;
-        // One for each frame, and one for the load that it adopts.
         gpu.prepare(2 * IN_FLIGHT)?;
         let mut turns = vec![];
         for _ in 0..IN_FLIGHT {
@@ -419,7 +418,6 @@ impl Vulkan {
             ty,
             descriptor_count,
         };
-        // One set never holds more than the registers of each class.
         let sizes = [
             size(T::UNIFORM_BUFFER, SETS * 2),
             size(T::STORAGE_BUFFER, SETS * 2),

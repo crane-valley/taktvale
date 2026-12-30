@@ -197,7 +197,6 @@ fn stage_recovers_missing_passes_and_corruption_across_serial_and_parallel_opens
         assert_eq!(timing.threads, if worker { 2 } else { 1 });
         Ok::<_, anyhow::Error>(pipeline)
     };
-    // A failed resource setup must not publish a speculative library.
     let failure =
         Pipeline::with_resources::<()>(&platform.device, PHOTO, program, true, open()?, || {
             anyhow::bail!("setup failed")
@@ -208,7 +207,6 @@ fn stage_recovers_missing_passes_and_corruption_across_serial_and_parallel_opens
     assert_eq!(plain.report.info()["source"], "disabled");
     assert!(!file.exists());
 
-    // Deliberately seed just the scene, which is requested by the worker.
     let partial = open()?.finish_indexed(1, [(Pass::Painted as usize, &plain.scene)]);
     assert_eq!(partial.info()["source"], "miss");
     assert_eq!(partial.info()["save"], "stored");

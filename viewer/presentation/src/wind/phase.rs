@@ -1,4 +1,3 @@
-//! Time and lattice phase for the shared weather field.
 use super::{LAYERS, SIDE, STEP, TAU, V};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

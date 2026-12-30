@@ -1,4 +1,3 @@
-//! Compare the actual common and display products with the editable inputs.
 use super::*;
 use recovery::Barrier;
 

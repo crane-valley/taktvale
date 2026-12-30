@@ -11,7 +11,6 @@ use windows::{
     core::Interface,
 };
 
-/// Wall time of individual calls, including all attempted hardware adapters.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct DeviceCalls {
     pub validation: Duration,

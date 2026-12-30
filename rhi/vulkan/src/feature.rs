@@ -18,8 +18,6 @@ impl std::fmt::Debug for Feature {
 }
 
 impl Feature {
-    /// A bit of the structure that belongs to an extension. The structures of
-    /// whole versions of Vulkan repeat bits that the backend asks for itself.
     pub fn of<T>(name: &'static str, bit: fn(&mut T) -> &mut vk::Bool32) -> Self
     where
         T: vk::ExtendsPhysicalDeviceFeatures2 + vk::TaggedStructure + Default,
@@ -57,8 +55,6 @@ impl Feature {
     }
 }
 
-/// The structures that a list of features needs, each of them once. Every one
-/// starts with its type and the next one, and holds nothing but bits.
 pub struct Chain(Vec<(vk::StructureType, Vec<u64>)>);
 
 impl Chain {
@@ -117,7 +113,6 @@ impl Answer {
     }
 }
 
-/// Every feature belongs to Vulkan 1.1 or to an extension of the device.
 pub fn ask(instance: &ash::Instance, device: vk::PhysicalDevice, all: &[Feature]) -> Answer {
     let mut rest = Chain::of(all);
     let mut core = vk::PhysicalDeviceFeatures2 {

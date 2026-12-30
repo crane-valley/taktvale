@@ -1,5 +1,3 @@
-//! Shared ridge and rock geometry. Each caller chooses its own level of
-//! subdivision, material and residency policy.
 use crate::{math::*, mesh::Mesh};
 use std::f32::consts::TAU;
 

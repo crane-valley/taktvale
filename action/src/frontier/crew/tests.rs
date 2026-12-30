@@ -57,7 +57,6 @@ fn published_emberford_inputs_replay_through_the_live_codec() -> io::Result<()> 
     for tick in 0..old.tick {
         let mut commands = old.at(tick).map_err(invalid)?;
         for command in &mut commands {
-            // Saved lanes contain controls, not connection generations.
             let body = submission(1, tick, *command)?;
             hash.update(body);
             *command = admit(1, tick, body)?;

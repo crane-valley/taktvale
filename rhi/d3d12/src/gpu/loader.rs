@@ -27,7 +27,6 @@ pub struct NewBlock {
     pub size: u64,
 }
 
-/// What a loader made. Its copies may still run.
 pub struct Batch {
     pub(super) core: Arc<Core>,
     pub(super) value: u64,
@@ -89,7 +88,6 @@ impl Loader {
         }
         Ok(())
     }
-    /// A place of `size` bytes in a sheet with an open list.
     fn room(&mut self, size: u64, align: u64) -> Result<u64> {
         if let Some(s) = self.sheets.back_mut().filter(|s| s.open)
             && let Some(at) = s.chunk.take(size, align)

@@ -1,4 +1,3 @@
-//! One writer for a placed party, its shared stores and the paused valley.
 mod store;
 pub use store::{advance, commit, create, export, inspect, offer};
 
@@ -147,8 +146,6 @@ struct Replay {
 }
 
 impl WorldSave {
-    /// Inspect a resulting boundary in a fully verified record. The receipt
-    /// identifies a reproducible transition and grants no write access.
     pub fn handoff(&self, boundary: u32) -> Result<Handoff> {
         Ok(self.regional_replay(boundary)?.report)
     }
@@ -178,7 +175,6 @@ impl WorldSave {
                 history.update(serde_json::to_vec(&(tick, world.world_tick().0, current)).unwrap());
                 last = Some(current);
             }
-            // The mission input limit bounds the generation by MAX_TICKS + 1.
             if tick.checked_add(1) == Some(boundary) {
                 let save = world.save()?;
                 before = Some(Frame::capture(

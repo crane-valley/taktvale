@@ -33,7 +33,6 @@ pub enum Kind {
 pub struct Actor {
     pub kind: Kind,
     pub id: u64,
-    /// Horizontal coordinates in eighths of a metre or settlement cells.
     pub at: [i32; 2],
     pub value: u32,
     pub tag: u8,
@@ -62,7 +61,6 @@ impl Actor {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct View {
-    /// Source boundary of the last visible change, not a command receipt.
     pub at: u64,
     pub phase: Phase,
     pub actors: Vec<Actor>,

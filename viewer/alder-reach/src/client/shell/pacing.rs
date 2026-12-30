@@ -1,4 +1,3 @@
-//! Timed window redraws. The player clock and the presentation deadline are independent.
 use std::time::Instant;
 use taktvale_shell::beat::Beat;
 

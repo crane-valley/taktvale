@@ -1,4 +1,3 @@
-//! A local, single-writer history. A single selector chooses the committed prefix.
 use super::*;
 use crate::{
     frontier::world::MAX_WORLD_SAVE,
@@ -135,7 +134,6 @@ impl Log {
         }
         Ok(())
     }
-    /// Create a fresh directory at this verified boundary. Keep the lock while hosting.
     pub fn persist(mut self, root: &Path) -> io::Result<Self> {
         if self.stored() {
             return Err(invalid("Expedition already has a writer"));
@@ -160,7 +158,6 @@ impl Log {
         });
         Ok(self)
     }
-    /// Replay the last published prefix under the directory lock.
     pub fn open(root: &Path) -> io::Result<Self> {
         let files = Files::acquire(root, false)?;
         let (log, tape) = Self::read_tape(files.reader())?;
@@ -223,7 +220,6 @@ impl Log {
             .ok_or_else(|| invalid("Expected a stored expedition"))?;
         publication::export(&disk.files, path, &serde_json::to_vec(&self.recording()?)?)
     }
-    /// Extend by a complete verified recording. Publishing an identical prefix is a no-op.
     pub fn append(&mut self, save: &Save) -> io::Result<()> {
         self.ready()?;
         self.extend_with(Self::restore(save)?)
@@ -240,7 +236,6 @@ impl Log {
         }
         self.install(next)
     }
-    /// Test the scripted suffix before committing it as one publication.
     pub fn advance_to(&mut self, at: u32) -> io::Result<()> {
         self.ready()?;
         if at < self.boundary() || at > self.game().mission().ticks {

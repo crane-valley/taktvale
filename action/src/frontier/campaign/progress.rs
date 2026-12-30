@@ -36,8 +36,6 @@ impl From<Supplies> for Stock {
     }
 }
 
-// An eight-stop itinerary can add at most eight packs and eight
-// bounties to the initial 99 of any one material.
 impl Stock {
     fn plus(self, p: Supplies) -> Self {
         Self {
@@ -74,8 +72,6 @@ impl Chapter {
     }
 }
 
-/// The only persisted facts are complete, replayable deliveries. Rebuild
-/// the depot, available routes, personal rewards and world time on load.
 pub struct Progress<'a> {
     book: &'a Book,
     history: History,
@@ -160,8 +156,6 @@ impl<'a> Progress<'a> {
         Ok((i, mission, c.anchor.checked()?, WorldTick(tick)))
     }
 
-    /// Repeating a departure from the same progress gives the same ticket.
-    /// Failed attempts cannot reserve materials or exhaust a route.
     pub fn start(&self, id: &str) -> Result<WorldJournal> {
         let (_, mission, anchor, first) = self.order(id)?;
         WorldJournal::new(Journal::new(mission)?, anchor, first)

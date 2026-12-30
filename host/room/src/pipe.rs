@@ -19,7 +19,6 @@ impl Drop for Running {
     }
 }
 
-/// A single writer and a single in-flight frame per worker.
 pub struct Pipe {
     process: Running,
     tx: std::process::ChildStdin,

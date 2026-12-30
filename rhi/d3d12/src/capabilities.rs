@@ -13,8 +13,6 @@ use windows::{
     core::HRESULT,
 };
 
-/// Snapshot node zero for the calling process without opening a second graphics
-/// device. A vendor/device pair alone can be ambiguous on a multi-GPU system.
 pub fn node_zero_memory(vendor: u32, device: u32, luid: Option<&str>) -> anyhow::Result<Value> {
     let mut match_info = None;
     // SAFETY: DXGI returns owned interfaces. Enumeration ends at NOT_FOUND.
@@ -48,7 +46,6 @@ pub fn node_zero_memory(vendor: u32, device: u32, luid: Option<&str>) -> anyhow:
     match_info.ok_or_else(|| anyhow::anyhow!("No matching DXGI adapter"))
 }
 
-/// Snapshot for the adapter used to create this device.
 pub(crate) fn query(device: &ID3D12Device, adapter: &IDXGIAdapter4) -> Value {
     let shader = shader_model(device);
     let binding = check(device, D3D12_FEATURE_DATA_D3D12_OPTIONS::default())
@@ -205,7 +202,6 @@ fn shader_model_version(model: D3D_SHADER_MODEL) -> Option<String> {
 
 #[cfg(feature = "stage")]
 pub(crate) fn require_stage_shaders(device: &ID3D12Device) -> anyhow::Result<()> {
-    // Only ask for the model used by the shipped stage pipelines.
     let result = check(
         device,
         D3D12_FEATURE_DATA_SHADER_MODEL {
@@ -248,8 +244,6 @@ fn direct_descriptor_indexing(
     shader: Result<(D3D_SHADER_MODEL, D3D_SHADER_MODEL), HRESULT>,
     binding: Result<D3D12_RESOURCE_BINDING_TIER, HRESULT>,
 ) -> Value {
-    // SM 6.6 dynamic resources require Tier 3 and the corresponding global
-    // root signature flags on the PSO. This check covers hardware support.
     let shader_supported = shader.map(|(highest, _)| highest.0 >= D3D_SHADER_MODEL_6_6.0);
     let binding_supported = binding.map(|tier| tier.0 >= D3D12_RESOURCE_BINDING_TIER_3.0);
     let status = match (shader_supported, binding_supported) {

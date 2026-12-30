@@ -1,4 +1,3 @@
-//! Replay real Emberford rows and time history encoding separately from gameplay.
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{env, fs::File, hint::black_box, io::Read, time::Instant};

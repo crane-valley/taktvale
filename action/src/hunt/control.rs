@@ -145,7 +145,6 @@ impl Hunt {
         Ok(())
     }
 
-    /// Produce the four independent default commands for this boundary.
     pub fn agents(&self) -> [Command; PLAYERS] {
         std::array::from_fn(|i| self.bot(i))
     }

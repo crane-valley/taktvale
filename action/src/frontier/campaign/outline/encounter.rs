@@ -1,4 +1,3 @@
-//! Resolve authoring names to the existing move slots and sampled weapons.
 use super::{Book, Built, MAX_CHAPTERS, Mission, ProjectError, Stop};
 use crate::{
     frontier,
@@ -90,7 +89,6 @@ fn bounded<T: Ord>(v: T, min: T, max: T, field: &str) -> Built<T> {
     Ok(v)
 }
 
-// All callers bound the input to [-400, 1200] cm before rounding.
 fn units(cm: i64) -> i64 {
     (cm * METRE + cm.signum() * 50) / 100
 }

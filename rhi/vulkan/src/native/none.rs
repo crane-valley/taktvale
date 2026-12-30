@@ -13,13 +13,9 @@ impl Calls {
     pub fn new(_: &ash::Entry, _: &ash::Instance) -> Self {
         Self
     }
-    /// # Safety
-    /// None is needed here.
     pub unsafe fn presents(&self, _: vk::PhysicalDevice, _: u32) -> bool {
         false
     }
-    /// # Safety
-    /// None is needed here.
     pub unsafe fn surface(&self, handle: Handle) -> Result<vk::SurfaceKHR> {
         match handle {}
     }

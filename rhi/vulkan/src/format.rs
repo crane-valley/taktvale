@@ -131,7 +131,7 @@ pub fn aspect(f: Format) -> vk::ImageAspectFlags {
     }
 }
 
-/// What SPIR-V writes without `StorageImageExtendedFormats`.
+// What SPIR-V writes without `StorageImageExtendedFormats`.
 pub fn plain_storage(f: Format) -> bool {
     use Format::*;
     matches!(

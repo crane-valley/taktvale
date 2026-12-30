@@ -20,13 +20,11 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Core {
     pub platform: Shared<Platform>,
     pub device: Shared<ID3D12Device>,
-    /// Only with enhanced barriers, which need textures that start in a layout.
     pub modern: Option<Shared<ID3D12Device10>>,
     pub support: Support,
     pub copies: Shared<ID3D12CommandQueue>,
     pub copied: Shared<ID3D12Fence>,
     pub last_copy: Mutex<u64>,
-    /// Batches that were dropped before their copies were done.
     pub dropped: Mutex<Vec<(u64, Vec<Shared<ID3D12Resource>>)>>,
     pub made: AtomicU64,
 }
@@ -110,7 +108,6 @@ impl Core {
         self.buffer(desc.name, size, D3D12_HEAP_TYPE_DEFAULT, flags)
     }
 
-    /// `loaded` textures start in the layout that a copy queue can write.
     pub fn texture(&self, desc: &TextureDesc, loaded: bool) -> Result<ID3D12Resource> {
         let (old, clear) = (resource_desc(desc)?, clear_value(desc));
         let clear = clear.as_ref().map(|c| c as *const _);
@@ -269,7 +266,7 @@ fn newer(d: &D3D12_RESOURCE_DESC) -> D3D12_RESOURCE_DESC1 {
         SamplerFeedbackMipRegion: Default::default(),
     }
 }
-/// Zero for colour and for depth, which is far away. Only this one is fast.
+// Zero for colour and for depth, which is far away. Only this one is fast.
 fn clear_value(desc: &TextureDesc) -> Option<D3D12_CLEAR_VALUE> {
     let format = formats(desc.format)?.target;
     let drawn = desc.uses.intersects(TextureUse::COLOR | TextureUse::DEPTH);
@@ -400,7 +397,6 @@ impl Chunk {
     pub fn reset(&mut self) {
         self.used = 0
     }
-    /// The offset of `size` bytes that nobody else has.
     pub fn take(&mut self, size: u64, align: u64) -> Option<u64> {
         let start = self.used.next_multiple_of(align);
         (start + size <= self.size).then(|| {
@@ -454,8 +450,8 @@ impl Arena {
     }
 }
 
-/// A part of an arena that belongs to one list, so that small pieces need no
-/// lock. A locked instruction also empties the write buffers of upload memory.
+// Each list fills its own page: a locked instruction would empty the write buffers of upload
+// memory.
 pub struct Page {
     pub address: u64,
     at: Shared<*mut u8>,
@@ -488,7 +484,6 @@ impl Page {
     }
 }
 
-/// Writes rows into a chunk with the distance that a texture copy needs.
 pub fn write_rows(c: &Chunk, at: u64, pitch: u32, row: u32, distance: u32, bytes: &[u8]) {
     for (i, line) in bytes.chunks(distance as usize).enumerate() {
         c.write(at + i as u64 * pitch as u64, &line[..row as usize])

@@ -16,15 +16,12 @@ float2 hash2(float2 p) {
 float luma(float3 c) {
     return dot(c, float3(.2126, .7152, .0722));
 }
-// The columns of the matrix in the order they are written.
 float2 turned(float4 columns, float2 v) {
     return float2(columns.x * v.x + columns.z * v.y, columns.y * v.x + columns.w * v.y);
 }
-// By the golden angle, so that equal steps never meet.
 float2 golden(float2 v) {
     return turned(float4(-.73737, .67549, -.67549, -.73737), v);
 }
-// A unit vector on the square from -1 to 1.
 float2 fold(float3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     float2 s = float2(n.x >= 0.f ? 1.f : -1.f, n.y >= 0.f ? 1.f : -1.f);

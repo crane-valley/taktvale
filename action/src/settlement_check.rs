@@ -1,4 +1,3 @@
-//! Read-only settlement product. No store, live host or other project adapter.
 pub mod camp;
 mod check;
 #[path = "mcp/message.rs"]

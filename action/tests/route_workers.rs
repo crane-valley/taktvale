@@ -1,4 +1,3 @@
-//! Public navigation workers must preserve the per-tick and per-request results.
 use serde_json::Value;
 use std::process::Command;
 use taktvale_action::{

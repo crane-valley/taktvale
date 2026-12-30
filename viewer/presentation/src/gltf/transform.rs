@@ -1,11 +1,9 @@
-//! Column transforms in right-handed, Y-up glTF space.
 use super::V;
 use anyhow::{Result, ensure};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     pub translation: [f32; 3],
-    /// Unit quaternion in x, y, z, w order.
     pub rotation: [f32; 4],
     pub scale: [f32; 3],
 }
@@ -60,7 +58,6 @@ pub(super) fn unit(q: [f32; 4]) -> Result<[f32; 4]> {
     Ok(q.map(|v| v / len))
 }
 
-/// A placed frame with three basis vectors and an origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine(pub(super) [V; 4]);
 
@@ -120,7 +117,6 @@ impl Affine {
         Ok(self)
     }
 
-    /// Apply the inverse transpose of the blended linear part, including reflections.
     pub(super) fn normal(self, n: V, strongest: Self) -> Result<(V, bool)> {
         let [mut x, mut y, mut z, _] = self.0;
         let mut yz = y.cross(z);

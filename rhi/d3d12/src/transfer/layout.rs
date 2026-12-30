@@ -110,7 +110,6 @@ impl Layout {
             let staging = cpu_size(footprint.Offset)?;
             let pitch = native.RowPitch as usize;
             let row_bytes = cpu_size(expected_row_bytes)?;
-            // Each volume slice uses the physical row pitch, including padding.
             let row_count = cpu_size(u64::from(block_rows) * u64::from(depth))?;
             let occupied = checked_end(pitch, row_count - 1, row_bytes)?;
             let end = staging
@@ -259,8 +258,6 @@ impl Texture {
             "Texture has too many subresources"
         );
 
-        // Only single-plane formats are allowed. Packed bytes retain the
-        // texture's native channel order and compressed block encoding.
         let (block_side, block_bytes) = match desc.Format {
             DXGI_FORMAT_BC3_TYPELESS
             | DXGI_FORMAT_BC3_UNORM

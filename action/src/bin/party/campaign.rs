@@ -1,4 +1,3 @@
-//! Each command reads immutable sources. Outputs go to a fresh directory.
 use super::{File, Path, Read, Result, Value, Write, fs, json, write_new};
 use taktvale_action::frontier::{
     MAX_BYTES, Mission,

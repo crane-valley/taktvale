@@ -1,4 +1,3 @@
-//! Listing tools and fetching the fragments of one result use different protocols.
 #[path = "../../src/mcp/limits.rs"]
 mod limits;
 #[path = "../../src/mcp/message.rs"]

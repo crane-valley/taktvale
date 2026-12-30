@@ -1,4 +1,3 @@
-//! Validated descriptions, dependency graphs and immutable local payloads.
 pub mod cook;
 pub mod impact;
 pub mod pack;

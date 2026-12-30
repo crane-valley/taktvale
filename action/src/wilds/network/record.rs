@@ -1,5 +1,3 @@
-//! Store only snapshots that the follower accepted. Wait for the final
-//! publication notice before returning anything the caller can persist.
 use super::{FULL_PERIOD, History, LIMIT, PERIOD, invalid, next, valid_tip};
 #[cfg(taktvale_suite)]
 use super::{Follow, client};
@@ -57,8 +55,6 @@ fn seal(header: Header, packets: &[u8]) -> io::Result<Vec<u8>> {
     Ok(file)
 }
 
-/// Follow a live stream. Include a repaired full view and omit the
-/// discarded delta, so playback never needs the failed baseline.
 #[cfg(taktvale_suite)]
 pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<(Value, Vec<u8>)> {
     let slot = config.slot;
@@ -79,7 +75,6 @@ pub fn follow(plan: Plan, config: Follow<'_>) -> io::Result<(Value, Vec<u8>)> {
     Ok((finished.report, seal(header, &packets)?))
 }
 
-/// Generate a local reference without claiming a network exchange or save.
 pub fn reference(plan: Plan, slot: u8, start: u32, stop: u32) -> io::Result<Vec<u8>> {
     if !(1..=LIMIT).contains(&stop.saturating_sub(start)) {
         return Err(invalid("Expected 1..3600 ticks"));
@@ -129,8 +124,6 @@ fn take<'a>(bytes: &mut &'a [u8], n: usize) -> io::Result<&'a [u8]> {
     Ok(part)
 }
 
-/// A checked sequence of reconstructed interest sets. Reading the record
-/// runs the follower decoder only. Use verify() for an independent replay.
 pub struct Recording {
     header: Header,
     views: Vec<View>,

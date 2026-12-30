@@ -1,5 +1,3 @@
-//! Keep whole dependency components together. Prefer their previous group
-//! before placing new and displaced components by decreasing footprint.
 use super::{Previous, Rules, Tier};
 use anyhow::{Context, Result, ensure};
 use std::{

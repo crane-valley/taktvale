@@ -369,7 +369,6 @@ fn process_loss_brackets_the_commit_and_guest_reply() {
         let acceptance = take::<ACCEPT>(&mut stream).unwrap();
         assert_eq!(acceptance[0], READY);
         let binding = u32::from_le_bytes(acceptance[1..5].try_into().unwrap());
-        // Send a non-scripted input and wait for the instrumented child to stop.
         let msg = submission(binding, before.local().tick, manual()).unwrap();
         stream.write_all(&msg).unwrap();
         child.until(|| root.join("paused").exists().then_some(()));

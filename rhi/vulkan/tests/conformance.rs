@@ -6,7 +6,6 @@ use taktvale_vulkan::{Checks, Config, Instance, Pick, Vulkan};
 #[cfg(windows)]
 mod outside;
 
-/// One for all tests of the process, see `Instance`.
 fn instance() -> &'static Instance {
     static ONE: OnceLock<Instance> = OnceLock::new();
     ONE.get_or_init(|| {
@@ -28,9 +27,9 @@ fn shaders() -> Shaders {
     Shaders::folder(env::var_os("SHADERS").expect("SHADERS names what save_shaders wrote"))
 }
 
-/// WITHOUT=Astc is for the Android emulator, which freezes when a queue that
-/// only copies writes such a texture. WITHOUT=StoreNone is a driver that writes
-/// what a pass only reads.
+// WITHOUT=Astc is for the Android emulator, which freezes when a queue that
+// only copies writes such a texture. WITHOUT=StoreNone is a driver that writes
+// what a pass only reads.
 fn within() -> Option<Support> {
     let without = env::var("WITHOUT").ok()?;
     let mut known = open(Config::default()).support().clone();

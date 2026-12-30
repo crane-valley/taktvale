@@ -92,7 +92,6 @@ fn checked_prefix(write: impl Fn(&Path)) -> Contents {
     let [native, shared] = ["native", "shared"].map(|name| seed.path(name));
     write(&native);
     write(&shared);
-    // Preserve the independent writers' byte comparison before reusing a prefix.
     let prefix = contents(&native);
     assert_eq!(prefix, contents(&shared));
     prefix
@@ -333,7 +332,6 @@ fn only_the_missing_ack_is_approved_after_delivery_and_a_blind_retry_is_detectab
         }
     ));
 
-    // A blind repeat looks successful and has identical inventory, but consumes another input.
     let reply = expected.step(&expected.tip(), p.inputs[35]).unwrap();
     assert_eq!(reply.status, camp::Status::Acknowledged);
     assert_eq!(expected.camp().digest(), after.state);

@@ -104,7 +104,6 @@ pub(super) fn examples(
     );
     let start = offset.unwrap_or(0);
     ensure!(start < total, "Offset {start} must be below {total}");
-    // Decode only the requested page, with the last field varying fastest.
     let mut samples = Vec::new();
     for mut index in start..total.min(start.saturating_add(64)) {
         let mut sample = json!({});

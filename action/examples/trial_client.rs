@@ -1,4 +1,3 @@
-//! Single-call stdio client for local agent trials. Run beside a trusted action binary.
 #[path = "trial_client/paging.rs"]
 mod paging;
 

@@ -1,4 +1,3 @@
-//! Sparse region membership is per shape, never per actor origin.
 mod motion;
 pub use motion::*;
 mod ray;
@@ -141,7 +140,6 @@ pub struct World {
 }
 
 impl World {
-    /// Publish all changed cells at once. Any validation error retains the prior pose.
     pub fn place(&mut self, id: &str, rig: &Rig, pose: &Pose) -> Result<()> {
         name(id)?;
         if pose.version != 1
@@ -233,7 +231,6 @@ impl World {
         self.remove(id);
         let mut members = Vec::with_capacity(updated.len());
         for (key, shape) in updated {
-            // Membership, cell buckets and the ordered shape index share the same key.
             let key = Arc::new(key);
             for &cell in &shape.cells {
                 self.grid.entry(cell).or_default().insert(key.clone());
@@ -287,8 +284,6 @@ impl World {
         })
     }
 
-    /// All intersections of a straight sweep in stable key order, including tangency.
-    /// Responses describe each shape independently. They do not sort by time.
     pub fn probe(&self, probe: Probe) -> Result<Query> {
         let (core, bounds, cells) = probe.prepare()?;
         let candidates: BTreeSet<_> = cells

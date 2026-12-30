@@ -6,8 +6,8 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-/// Names one device for the life of the process, so that a handle kept across
-/// a device loss can never name an object of the next device.
+// Names one device for the life of the process, so that a handle kept across
+// a device loss can never name an object of the next device.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct DeviceId(u32);
 

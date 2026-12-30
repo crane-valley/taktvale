@@ -1,11 +1,8 @@
-//! The checkout and the caller's working directory can differ. Only manifests
-//! are relative to the checkout. Worker, scene and evidence paths stay literal.
 use super::*;
 
 struct Recipe {
     group: &'static str,
     steps: Vec<Command>,
-    // A package takes its output path before --clean, a playkit after all options.
     after_output: Option<Vec<OsString>>,
 }
 
@@ -111,8 +108,6 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
                 valid && params.iter().all(|arg| !arg.is_empty()),
                 "Expected package --release PROFILE PLAN [--previous REVISION INSTALL]"
             );
-            // Only the publisher consumes the private input stream. It builds
-            // the game with a closed stdin and never executes the result.
             let mut cmd = cargo(
                 "tools/assets",
                 "run",

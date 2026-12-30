@@ -1,4 +1,3 @@
-//! Assemble a new player installation and optionally a changed-files-only update.
 pub(super) mod addons;
 mod audit;
 pub(super) mod depots;
@@ -262,7 +261,6 @@ fn manual(sections: Vec<Named>, policy: Policy) -> Result<grouping::Lists> {
             id != 0 && !lists.contains_key(&id),
             "zero or duplicate group ID"
         );
-        // Keep one list in memory at a time and pin the validated bytes across Cargo.
         let bytes = pack::list_bytes(&section.list)?;
         let (target, inputs) = pack::inputs(&bytes)?;
         ensure!(target == policy.target, "wrong pack target for group {id}");
@@ -520,7 +518,6 @@ pub(super) fn launch(
     let keys = access.read(policy, Role::Runtime)?;
     let content = keys.content.as_deref().context("missing launch key")?;
     let bytes = install.verify(Some(content))?;
-    // The trusted launcher must keep the verified directory immutable until exit.
     let environment = [
         "SystemRoot",
         "SystemDrive",

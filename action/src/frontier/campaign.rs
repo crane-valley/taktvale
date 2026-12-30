@@ -1,5 +1,3 @@
-//! Branching expeditions share a depot and a world clock. Each departure is
-//! a regular placed mission, so party hosts need no campaign-specific turns.
 pub mod outline;
 mod progress;
 mod route;
@@ -120,8 +118,6 @@ impl Manifest {
         Self::checked(named(data, MAX_MANIFEST, "invalid_campaign")?)
     }
 
-    /// Build a manifest from typed input. File and product readers share the
-    /// same route, clock, placement and resource checks.
     pub fn checked(m: Definition) -> Result<Self> {
         let valid_version = match &m.outpost {
             None => m.version == VERSION,
@@ -188,7 +184,6 @@ impl Manifest {
             .map(|c| format!("mission-{}.json", c.id))
     }
 
-    /// Consume one ordinary mission per chapter, in manifest order.
     pub fn bind(self, templates: Vec<Mission>) -> Result<Book> {
         let manifest = self.0;
         if templates.len() != manifest.chapters.len() {

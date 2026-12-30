@@ -8,8 +8,8 @@ use std::{
 use taktvale_gpu::{Error, Result};
 
 pub const NAME: Option<&CStr> = Some(khr::android_surface::NAME);
-/// The driver of the emulator (image BE2A.250530.026.F3) crashes in
-/// vkSetDebugUtilsObjectNameEXT with every kind of object.
+// The driver of the emulator (image BE2A.250530.026.F3) crashes in
+// vkSetDebugUtilsObjectNameEXT with every kind of object.
 pub const NAMES_OBJECTS: bool = false;
 
 #[derive(Clone, Copy)]
@@ -26,10 +26,7 @@ impl Calls {
     pub fn new(entry: &ash::Entry, instance: &ash::Instance) -> Self {
         Self(khr::android_surface::Instance::new(entry, instance))
     }
-    /// The specification promises it for every family of every device.
-    ///
-    /// # Safety
-    /// None is needed here.
+    // The specification promises it for every family of every device.
     pub unsafe fn presents(&self, _: vk::PhysicalDevice, _: u32) -> bool {
         true
     }

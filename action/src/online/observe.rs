@@ -1,5 +1,3 @@
-//! Read-only room clients. The outer relay and the inner host check the same
-//! route independently. No plaintext observation port is opened for the caller.
 use super::{Game, Identity, addresses, invalid, report, transport};
 use crate::replication::{self, Receiver, Sample, Subscription, Update, View};
 use serde::Serialize;
@@ -12,15 +10,12 @@ use std::{
 
 const REPLY: Duration = Duration::from_secs(30);
 
-/// Client-side TCP payload through a completed response. Includes TLS records
-/// on the outermost socket. Excludes TCP/IP headers, retransmits and teardown.
 #[derive(Clone, Copy, Default, Debug, Serialize)]
 pub struct TransportBytes {
     pub sent: u64,
     pub received: u64,
 }
 
-/// An authenticated read-only subscription to one invited viewpoint.
 pub struct Observer {
     remote: Option<transport::Remote>,
     receiver: Receiver,
@@ -31,8 +26,6 @@ pub struct Observer {
 }
 
 impl Observer {
-    /// Use an observer-N directory, never a player's private directory.
-    /// A relay adds an outer TLS layer around the connection to the host.
     pub fn connect(
         dir: &Path,
         endpoint: &str,
@@ -78,13 +71,10 @@ impl Observer {
         self.bytes
     }
 
-    /// Retain the displayed view while requesting a new full image.
     pub fn request_full(&mut self) {
         self.receiver.request_full();
     }
 
-    /// An error invalidates this stream but preserves the last verified view.
-    /// Reconnect to start a new channel and history.
     pub fn poll(&mut self) -> io::Result<Sample> {
         let mut remote = self
             .remote

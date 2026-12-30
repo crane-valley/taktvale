@@ -1,4 +1,3 @@
-//! Measure warm in-memory loads and pose publication separately. No GPU or window.
 use serde_json::json;
 use std::{env, fs::File, hint::black_box, io::Read, path::Path, time::Instant};
 use taktvale_compound::{Bone, MAX_BYTES, Pose, Rig, Rotation, World};

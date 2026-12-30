@@ -8,7 +8,6 @@ const DIM: u32 = 0xb2c5cb;
 const INK: u32 = 0x0c1921;
 const NAMES: [M<'static>; 5] = [M::Timber, M::Stone, M::Fruit, M::Board, M::Axe];
 
-/// Resolve the receipt when drawing so an active notice survives language changes.
 #[derive(Clone, Copy)]
 pub(super) enum Notice {
     Message(M<'static>),
@@ -58,7 +57,6 @@ impl Words<'_> {
         let [dx, dy] = self.scale;
         let density = dx.min(dy);
         if let Some(ink) = self.game.menu.ink(row, w * dx / density, h * 1.35, density) {
-            // Scene coordinates fill the target. Keep type square on wide windows.
             let left = x * dx / density
                 + if centered {
                     (w * dx / density - ink.width()) * 0.5
@@ -217,7 +215,6 @@ fn pointer(ui: &mut Hud, words: Words<'_>, l: Lens, p: V, text: M<'_>, color: u3
         return;
     };
     let (x, y) = (x * 1280., y * 720.);
-    // A build marker is only useful on the visible side of the field guide.
     if !(115.0..1165.).contains(&x) || !(165.0..574.).contains(&y) || (words.game.help && x >= 721.)
     {
         return;

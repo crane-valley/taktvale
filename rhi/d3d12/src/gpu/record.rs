@@ -90,7 +90,6 @@ pub struct Recording<'a> {
     pub(super) slot: usize,
 }
 
-/// A list that goes back to its slot when it is dropped.
 struct Lent<'r> {
     d: &'r Direct3d12,
     slot: usize,
@@ -262,9 +261,6 @@ fn lend(d: &Direct3d12, slot: usize) -> Result<Lent<'_>> {
 }
 
 impl<'r> Commands<'r> {
-    /// Calls of Direct3D 12 between two passes. They leave the list open, outside
-    /// of a render pass and without a predicate, and every resource in the access
-    /// that the last barrier gave it, see `layout` and `states`.
     pub fn native(
         &mut self,
         _: &str,
@@ -641,7 +637,7 @@ pub fn subresource(desc: &TextureDesc, mip: u32, layer: u32) -> (u32, u32) {
         _ => (mip + layer * desc.mips, 0),
     }
 }
-/// Whole blocks, also where a mip ends inside of one. Depth is copied whole.
+// Whole blocks, also where a mip ends inside of one. Depth is copied whole.
 fn part(desc: &TextureDesc, [x, y]: [u32; 2], z: u32, [w, h]: [u32; 2]) -> Option<D3D12_BOX> {
     let block = desc.format.block();
     (!desc.format.is_depth()).then(|| D3D12_BOX {
@@ -653,7 +649,6 @@ fn part(desc: &TextureDesc, [x, y]: [u32; 2], z: u32, [w, h]: [u32; 2]) -> Optio
         back: z + 1,
     })
 }
-/// A place in a texture. It borrows the resource without counting it.
 pub fn place(resource: &ID3D12Resource, index: u32) -> D3D12_TEXTURE_COPY_LOCATION {
     D3D12_TEXTURE_COPY_LOCATION {
         // SAFETY: One interface pointer that is never released through this copy.
@@ -664,7 +659,6 @@ pub fn place(resource: &ID3D12Resource, index: u32) -> D3D12_TEXTURE_COPY_LOCATI
         },
     }
 }
-/// An image in a buffer. It borrows the resource without counting it.
 pub fn footprint(
     resource: &ID3D12Resource,
     offset: u64,
@@ -851,7 +845,7 @@ pub struct Raster<'r> {
     area: RECT,
     view: Rect,
     cut: RECT,
-    /// The runtime reads them again when the pass ends, so they never move.
+    // The runtime reads them again when the pass ends, so they never move.
     _resolves: Vec<D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS>,
 }
 
@@ -885,9 +879,6 @@ fn ending(store: Store) -> D3D12_RENDER_PASS_ENDING_ACCESS {
 }
 
 impl Raster<'_> {
-    /// Draws of Direct3D 12 inside of the pass, with its attachments and what
-    /// else the calls bind. They leave the pass open and the attachments as they
-    /// are. Afterwards the next draw needs a pipeline, groups, data and streams.
     pub fn native(
         &mut self,
         calls: impl FnOnce(&Direct3d12, &ID3D12GraphicsCommandList4) -> Result<()>,

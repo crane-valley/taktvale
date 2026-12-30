@@ -1,4 +1,3 @@
-//! Start independent observer processes with no access to the host directory argument.
 use serde_json::{Value, json};
 use std::{
     env, fs,

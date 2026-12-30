@@ -1,4 +1,3 @@
-//! Local, sequential MCP over newline-delimited JSON-RPC. No client-selected paths.
 mod limits;
 use crate::{Access, Fault, artifact, commands::Catalog, message, response};
 pub use limits::{MAX_DOCUMENT, MAX_FRAME, PAGE_BYTES};
@@ -98,7 +97,6 @@ fn tools(catalog: Catalog, params: &Map<String, Value>) -> Result<Value, RpcErro
             Err(PARAMS)
         };
     }
-    // Bind the continuation to this ordered catalog. Result pages have their own revision.
     items.insert(0, page);
     let cursor = artifact::digest(&serde_json::to_vec(&items).unwrap());
     let rest = items.split_off(2);
@@ -218,7 +216,6 @@ impl Session {
         }
         let params = fields.remove("params").unwrap_or_else(|| json!({}));
         let Some(id) = fields.remove("id") else {
-            // Never execute a tool sent as a notification.
             if method == "notifications/initialized"
                 && params.is_object()
                 && matches!(self.phase, Phase::Initializing)

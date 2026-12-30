@@ -1,4 +1,3 @@
-//! Native process lab. Only the controller advances logical time.
 #[path = "session_lab/feedback.rs"]
 mod feedback;
 use feedback::{Profile, Stream};
@@ -283,7 +282,6 @@ fn check_events(
     Ok(())
 }
 
-// Independent countdown model for this fixture's one-tick wind-up.
 fn reference(view: Arena, actor: Id, pending: &[(u32, Action)], end: u32) -> Option<Pose> {
     let mut pose = view.pose(actor)?;
     for tick in view.tick()..end {

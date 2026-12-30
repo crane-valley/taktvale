@@ -1,4 +1,3 @@
-//! The optional, delayed view must not become a player or a source of receipts.
 use std::{
     fs,
     io::{self, Write},

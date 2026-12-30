@@ -1,4 +1,3 @@
-//! Bounded observer snapshots. Each delta indexes one immutable, sorted baseline.
 use super::{Body, Coord, Kind, MAX_HERD, MAX_PATHS, Motion, RADIUS, Result, SIDE, World};
 use sha2::{Digest, Sha256};
 
@@ -269,7 +268,6 @@ pub struct Replica {
     limit: u32,
 }
 impl Replica {
-    /// Join a remote view without allocating or simulating any active herd.
     pub fn from_plan(mut plan: super::Plan, slot: u8) -> Result<Self> {
         let id = plan.prepare()?.finalize().into();
         if usize::from(slot) >= plan.paths.len() {

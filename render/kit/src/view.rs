@@ -1,5 +1,5 @@
-//! Matrices as four rows, in the conventions of the contract: x right, y up,
-//! z from 1 at the near plane to 0 at the far plane.
+// Matrices as four rows, in the conventions of the contract: x right, y up,
+// z from 1 at the near plane to 0 at the far plane.
 
 pub type Point = [f32; 3];
 pub type Rows = [[f32; 4]; 4];
@@ -65,7 +65,6 @@ pub fn jittered(rows: &Rows, pixels: [f32; 2], size: [u32; 2]) -> Rows {
     let mut out = *rows;
     for i in 0..4 {
         out[0][i] += rows[3][i] * 2. * pixels[0] / size[0] as f32;
-        // Pixels count downward and clip space upward.
         out[1][i] -= rows[3][i] * 2. * pixels[1] / size[1] as f32
     }
     out
@@ -108,9 +107,6 @@ impl Frustum {
     }
 }
 
-/// The views of the layers of a cube, in the order of the contract. `width`
-/// is the tangent of half the angle: a little over 1 gives a filter that
-/// crosses the edge something to read.
 pub fn cube_face(at: Point, face: usize, width: f32, near: f32, far: f32) -> Rows {
     const AXES: [[Point; 2]; 6] = [
         [[1., 0., 0.], [0., 1., 0.]],

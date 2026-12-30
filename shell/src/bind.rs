@@ -1,6 +1,3 @@
-/// Every action always has one input, and no input has two actions. To load a
-/// saved table, `bind` each of its `changes` on fresh defaults, in any order.
-/// If the defaults are not the same any more, the result is still complete.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bindings<T> {
     defaults: Vec<T>,
@@ -8,7 +5,6 @@ pub struct Bindings<T> {
 }
 
 impl<T: Copy + PartialEq> Bindings<T> {
-    /// Panics if two actions have the same input.
     pub fn new(defaults: &[T]) -> Self {
         for (action, input) in defaults.iter().enumerate() {
             let other = defaults[..action].iter().position(|i| i == input);
@@ -25,7 +21,6 @@ impl<T: Copy + PartialEq> Bindings<T> {
     pub fn action(&self, input: T) -> Option<usize> {
         self.inputs.iter().position(|&i| i == input)
     }
-    /// If another action has the input, the two swap. Returns that action.
     pub fn bind(&mut self, action: usize, input: T) -> Option<usize> {
         let other = self.action(input).filter(|&o| o != action);
         let old = std::mem::replace(&mut self.inputs[action], input);

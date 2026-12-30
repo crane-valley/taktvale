@@ -196,7 +196,6 @@ fn selecting_a_language_immediately_resolves_an_existing_notice() {
     assert!(!menu.visible());
 }
 
-// Select every option through the public input path used by the window.
 impl Menu {
     pub(crate) fn test_text_size(&mut self, value: u8) {
         assert!(!self.live);
@@ -253,8 +252,6 @@ impl Menu {
         for _ in 0..=language as usize {
             selected.input(ArrowRight, true);
         }
-        // Borderless, reduced background redraw, controller, large text,
-        // faster camera and toggle modifiers.
         for direction in [
             ArrowRight,
             ArrowLeft,
@@ -291,7 +288,6 @@ impl Menu {
             }
         );
         assert!(selected.pad.last_pad);
-        // Leave at least half the 32 MiB upload slot for the scene and effects.
         let original = selected.status;
         for status in [original, Text::Failed, Text::BadFile, Text::Missing] {
             selected.status = status;
@@ -585,7 +581,6 @@ fn each_controller_opens_reads_and_returns_without_sending_actions() {
 }
 
 impl Menu {
-    // Check the actual paginated text and traverse the real page input.
     pub(crate) fn open_test_notes(
         &mut self,
         language: Language,

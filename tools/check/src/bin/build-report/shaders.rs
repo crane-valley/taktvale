@@ -1,4 +1,3 @@
-//! Check the actual DXIL set against the source order, SDK and manifest.
 use super::*;
 
 fn check_content(id: &Value, bytes: &[u8]) -> Result<()> {

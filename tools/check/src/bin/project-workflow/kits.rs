@@ -1,4 +1,3 @@
-//! Use the normal packagers, including their fresh extraction and installed checks.
 use super::*;
 use std::{
     collections::BTreeSet,

@@ -1,5 +1,3 @@
-//! A conversation belongs to a player. Only page turns and local font metrics
-//! affect the reader, outside of world state, input journals and saved settings.
 use super::Menu;
 use crate::game_text::Message;
 use std::cell::{Ref, RefCell};
@@ -12,7 +10,6 @@ type Conversation = &'static [(Line, Line)];
 pub(super) const WIDTH: f32 = 872.;
 const HEIGHT: f32 = 261.;
 
-// Retain the passage across reflow, even when a page moves to a new index.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Position {
     turn: usize,

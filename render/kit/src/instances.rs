@@ -45,9 +45,6 @@ impl Moving {
             before: HashMap::new(),
         }
     }
-    /// Starts a frame. `meshes` is sorted. The instances of a mesh keep their
-    /// order between frames as long as their number stays the same. Otherwise,
-    /// and when they are new, they count as standing still.
     pub fn follow(&mut self, meshes: &[usize]) -> Vec<u32> {
         self.halves.flip();
         let [now, then] = self.halves.rows();

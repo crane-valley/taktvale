@@ -7,8 +7,8 @@ pub type Result<T> = std::result::Result<T, String>;
 const MAGIC: u32 = 0x0723_0203;
 const NEWEST: u32 = 0x0001_0300;
 
-/// What `VP_ANDROID_vulkan_profile_2022` promises, with the feature behind it.
-/// The rest belongs to Vulkan itself.
+// What `VP_ANDROID_vulkan_profile_2022` promises, with the feature behind it.
+// The rest belongs to Vulkan itself.
 pub(crate) const CAPABILITIES: [(u32, Option<&str>); 15] = [
     (0, None),
     (1, None),
@@ -43,7 +43,7 @@ const EXTENSIONS: [&str; 4] = [
     "SPV_KHR_variable_pointers",
 ];
 
-/// By the number that `OpTypeImage` has for it, from 1.
+// By the number that `OpTypeImage` has for it, from 1.
 const IMAGES: [Option<Format>; 39] = {
     use Format::*;
     [

@@ -1,4 +1,3 @@
-//! A bounded 60 Hz wildlife simulation. No allocation depends on the map area.
 #[cfg(any(taktvale_suite, taktvale_observer))]
 pub mod feed;
 mod herd;
@@ -149,7 +148,6 @@ impl Plan {
                     return Err("invalid_leg");
                 }
                 remaining -= ticks;
-                // At most 36,000 steps from the checked extent fit in i32.
                 for (axis, n) in at.iter_mut().zip(step) {
                     *axis += i32::from(n) * ticks as i32;
                 }

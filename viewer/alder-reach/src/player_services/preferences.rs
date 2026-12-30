@@ -36,7 +36,6 @@ pub(super) enum Controller {
 impl Controller {
     pub fn source(self) -> Input {
         match self {
-            // Keep a usable pad when changing preferences or unplugging a device.
             Self::DualSense => Input::PreferDualSense,
             Self::Auto | Self::Xbox | Self::SteamSony => Input::Auto,
         }
@@ -102,7 +101,6 @@ fn step<T: PartialEq + Copy>(items: &[T], current: T, forward: bool) -> T {
 }
 
 impl Preferences {
-    /// Apply a transition once. Releases do not undo a toggle.
     pub fn modifier(&self, active: bool, pressed: bool) -> bool {
         if self.toggle {
             active ^ pressed

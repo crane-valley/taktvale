@@ -50,7 +50,6 @@ impl Authority {
     pub fn record(&mut self, mut plan: Plan) -> io::Result<()> {
         let end = usize::try_from(self.store.cursor())
             .map_err(|_| invalid("Plan cursor exceeds recording limit"))?;
-        // At the current cursor run_plan only checks the recorded prefix.
         self.store.run_plan(&plan, end)?;
         plan.inputs.truncate(end);
         self.recording = Some(plan);
@@ -166,8 +165,6 @@ impl Authority {
             if self.clock == Clock::Race && !self.race().allows(camp, r) {
                 return Outcome::Forbidden;
             }
-            // Independent seats can act on the same view. Require an exact
-            // retained prefix and enough room for the action and receipts.
             if !self.after(from).is_some_and(|n| n < RECENT - RECEIPTS) {
                 return Outcome::Stale;
             }

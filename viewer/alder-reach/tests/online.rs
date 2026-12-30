@@ -1,4 +1,3 @@
-//! Exercise the player's socket worker without a window or a graphics device.
 #[path = "../src/online.rs"]
 mod online;
 
@@ -88,7 +87,6 @@ fn builders_can_submit_while_watching_a_shared_world() -> Result<()> {
         assert!(first.send(Input::Advance(60)).is_err());
         assert!(observer.send(harvest).is_err());
         assert!(!observer.busy());
-        // Queue a poll first, then close one window with both replies outstanding.
         thread::sleep(Duration::from_millis(110));
         assert!(second.poll()?.is_none());
         second.send(harvest_b)?;

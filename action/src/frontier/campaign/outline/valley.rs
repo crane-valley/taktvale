@@ -1,4 +1,3 @@
-//! Place a shared landscape and turn each traveler's errands into ordinary mission routes.
 use super::{Built, MAX_CHAPTERS, Mission, ProjectError, Stop};
 use crate::frontier::{
     self, Cell, Costs, Hill, Kind, Land, MAX_HILLS, MAX_PROPS, MAX_SITES, MAX_TASKS, Prop, Site,
@@ -109,8 +108,6 @@ impl Valley {
             return Err(fail("together", "route_limit"));
         }
         errand(land, &self.together, i, "together")?;
-        // The land checks require exactly one of each. Resolve by role so the
-        // creator can rename either endpoint without touching the party.
         let endpoint = |kind| {
             land.sites
                 .iter()

@@ -1,4 +1,3 @@
-//! Declarative, guarded replacements on fresh copies of the public projects.
 #[path = "../../../../../action/src/mcp/message.rs"]
 mod message;
 use super::*;
@@ -306,7 +305,6 @@ impl Project {
 }
 
 fn visible_field_at_end(proof: &Value) -> Option<&str> {
-    // The first state difference can be a digest even when other fields change.
     let left = proof["expected"]["view"].as_object()?;
     let right = proof["observed"]["view"].as_object()?;
     left.keys()

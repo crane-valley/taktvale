@@ -1,4 +1,3 @@
-//! Reject ambiguous references before looking up any buffer or node.
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, SeqAccess, Visitor},

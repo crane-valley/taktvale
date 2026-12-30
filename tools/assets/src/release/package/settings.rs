@@ -1,4 +1,3 @@
-//! Resolve a protection preset against the independently trusted profile.
 use super::{Compression, Plan};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Deserializer, Serialize};

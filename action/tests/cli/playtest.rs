@@ -58,7 +58,6 @@ fn distinguishes_the_last_unsuccessful_branch_from_a_cutoff() {
     let mut case = sample();
     case["commands"] = json!([]);
     case["ticks"] = json!(1);
-    // Seven choices for each of two players, including idle.
     assert_eq!(search(&case, "48", 5)["search"]["steps"], 48);
     let result = search(&case, "49", 3);
     assert_eq!(result["search"]["steps"], 49);

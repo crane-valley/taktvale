@@ -3,7 +3,6 @@ use super::{
     feed,
 };
 
-/// A single live traveler. Only a finalized route has a replay identity.
 pub struct Hike {
     simulation: World,
     route: Plan,
@@ -83,14 +82,12 @@ impl Hike {
                 step: input,
             });
         }
-        // The provisional path has a single leg spanning the entire live session.
         self.simulation.players[0].path.legs[0].step = input;
         self.simulation.advance()?;
         self.route.ticks += 1;
         Ok(())
     }
 
-    /// Rebuild from the recorded inputs before exposing a portable replay.
     pub fn finish(&self) -> Result<(&Plan, World)> {
         if self.tick() == 0 {
             return Err("empty_route");

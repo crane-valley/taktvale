@@ -1,5 +1,3 @@
-//! Small, reproducible in-memory comparison for the release format.
-//! Run with --release. No network, disk cache or store traffic is timed.
 use anyhow::{Context, Result, ensure};
 use miniz_oxide::{
     deflate::core::{
@@ -138,7 +136,6 @@ fn compare(name: &str, objects: &[&[u8]]) -> Result<()> {
     let methods = [Method::Raw, Method::Deflate, Method::Standard];
     let mut trials: Vec<_> = methods.into_iter().map(Trial::new).collect::<Result<_>>()?;
     let mut timings = [[[0; 7]; 3]; 3];
-    // Rotate order and discard the first round for every method.
     for round in 0..8 {
         for offset in 0..trials.len() {
             let index = (round + offset) % trials.len();

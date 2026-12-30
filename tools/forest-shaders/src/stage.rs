@@ -1,4 +1,3 @@
-//! Direct HLSL path for a closed set of application-owned entry points.
 use super::{Dxc, content_identity, derived, identity, run_dxc};
 use anyhow::{Context, Result, ensure};
 use serde_json::json;

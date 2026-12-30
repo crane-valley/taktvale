@@ -2,8 +2,6 @@ use crate::{NullDevice, check::Checker};
 use std::{ops::Range, sync::Mutex};
 use taktvale_gpu::*;
 
-/// A call as a recorder saw it. Nothing is checked before the submission puts
-/// all recorders in order.
 #[derive(Clone, Debug)]
 pub(crate) enum Op {
     Barriers(Vec<Barrier>),
@@ -112,8 +110,6 @@ pub struct NullCommands<'r> {
     ops: Vec<Op>,
 }
 impl NullCommands<'_> {
-    /// Stands for calls outside of the contract. Whatever is in
-    /// `Access::EXTERNAL` counts as written by them.
     pub fn native(&mut self, name: &str, timer: Option<u16>) {
         let name = name.to_owned();
         self.ops.push(Op::Native { name, timer })
@@ -127,7 +123,6 @@ pub struct NullRaster<'r>(NullCommands<'r>);
 pub struct NullCompute<'r>(NullCommands<'r>);
 
 impl NullRaster<'_> {
-    /// Stands for draws outside of the contract. What was bound is gone.
     pub fn native(&mut self) {
         self.0.ops.push(Op::NativeDraws)
     }

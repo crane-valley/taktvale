@@ -1,4 +1,3 @@
-//! Play a settlement, inspect a replay, or host one local save.
 pub(crate) mod alder;
 mod host;
 mod mill;
@@ -284,7 +283,6 @@ impl Village {
             if let Some(race) = link.race
                 && !matches!(input, Input::Issue(order) if race.allows(&self.world,order))
             {
-                // The scoreboard already shows the live seat and winner state.
                 if !race.running() {
                     return Ok(());
                 }

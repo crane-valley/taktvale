@@ -1,4 +1,3 @@
-//! A dedicated install must work without the client executables.
 use super::*;
 
 const GUIDE: &str = include_str!("../ONLINE-SERVER.md");

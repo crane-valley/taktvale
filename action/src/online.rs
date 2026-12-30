@@ -1,5 +1,3 @@
-//! Private play rooms. The command owns its workers for the lifetime of one
-//! process. Keep the game listeners private even when the relay is public.
 mod identity;
 mod link;
 mod observe;
@@ -351,7 +349,6 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
 
 const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR [--observers], observe OBSERVER_ID --direct HOST:PORT|--relay HOST:PORT BUDGET SAMPLES [--full], relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join ID --direct HOST:PORT|--relay HOST:PORT, play ALDER_OR_RACE_ID --direct HOST:PORT|--relay HOST:PORT [--smoke]";
 
-/// Process entry point. A dedicated host or relay owns one room.
 pub fn run(args: &[String]) -> io::Result<()> {
     match args {
         [op] if op == "info" => report(json!({"event":"capabilities",

@@ -1,4 +1,3 @@
-//! Exchange the same files across two native runners without a shared runtime.
 use sha2::{Digest, Sha256};
 use std::{
     env,

@@ -33,13 +33,12 @@ struct Now {
 
 struct Window {
     gpu: Arc<Gpu>,
-    /// What a lost surface is made from again. `None` while there is no window.
     handle: Option<Handle>,
     surface: vk::SurfaceKHR,
     chain: vk::SwapchainKHR,
     pace: Pace,
-    /// One for each image. An image that comes back tells that the display is
-    /// done with its semaphore, which nothing says about a frame.
+    // One for each image: an image that comes back tells that the display is done with its
+    // semaphore, which nothing says about a frame.
     drawn: Vec<vk::Semaphore>,
     now: Mutex<Now>,
 }
@@ -388,8 +387,8 @@ impl Window {
         *lock(&self.now) = Now::default();
         Ok(images)
     }
-    /// An acquired image cannot be given back, so an empty submission uses up
-    /// its semaphore.
+    // An acquired image cannot be given back, so an empty submission uses up
+    // its semaphore.
     fn settle(&mut self) {
         let mut now = lock(&self.now);
         now.stale = true;
@@ -461,8 +460,6 @@ impl Vulkan {
         Ok(self.screens.insert(screen))
     }
 
-    /// The window has to live until the surface is destroyed, or until
-    /// `set_window` takes it away.
     pub fn create_surface(
         &mut self,
         window: &impl HasWindowHandle,

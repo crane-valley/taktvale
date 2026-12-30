@@ -1,5 +1,3 @@
-/// The memory one transient needs, as its device reports it. Items of different
-/// `class` never share memory.
 #[derive(Clone, Copy, Debug)]
 pub struct Footprint {
     pub size: u64,

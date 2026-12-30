@@ -1,5 +1,3 @@
-//! An explicit parent-first traversal works even when the skin palette, node
-//! array and traversal all use different orders.
 use super::{
     Affine, Pose, Transform,
     data::{Data, default_num, fields, floats, id, list, one},

@@ -65,7 +65,6 @@ impl Stream {
                 event: event.clone(),
             };
             self.effects.push(effect());
-            // The negative control repeats one presentation without corrupting the network cursor.
             if duplicate && tick >= RESUME && !self.injected {
                 self.effects.push(effect());
                 self.injected = true;

@@ -391,8 +391,6 @@ fn optional_depots_bind_both_catalogs_and_use_disjoint_directories() -> Result<(
     assert_eq!(inventory(&data)?, before);
     assert_eq!(ready, run(check, candidate, true)?);
 
-    // Another compatible base can load the pack, but it cannot reuse a
-    // preview prepared against the earlier release.
     let new_main = root.join("next.json");
     write(&new_main, &profile(31, &seed, "encrypted")?)?;
     let next = root.join("next");

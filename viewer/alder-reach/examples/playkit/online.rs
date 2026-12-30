@@ -1,4 +1,3 @@
-//! Build a neutral play kit. All invitations stay outside the archive.
 use super::*;
 mod race;
 pub(super) mod server;
@@ -54,7 +53,6 @@ pub(super) fn install(dir: &Path) -> Result<Value> {
     check(dir)
 }
 
-// Always reap the host and both guests before removing temporary identities.
 struct Peer {
     child: Child,
     events: Receiver<String>,

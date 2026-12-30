@@ -1,4 +1,3 @@
-//! Private single-writer directories shared by local world formats.
 #[cfg(test)]
 pub(crate) mod faults;
 use std::io;

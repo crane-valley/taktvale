@@ -1,5 +1,3 @@
-//! Compile phase-relative authoring cues into ordinary expedition controls.
-
 use super::{
     Button, Effect, Events, Game, Input, Journal, MAX_SPANS, MAX_TICKS, Mission, Progress, Save,
     Span, Stage,
@@ -297,8 +295,6 @@ pub fn compose(mission: Mission, sheet: &Sheet) -> Result<Composition, Problem> 
     compose_with(mission, sheet, (), |_, _, _| {}).map(|(guide, ())| guide)
 }
 
-/// Build a private index during the compiled guide's replay. Publish it only
-/// after every command, lane, final state and trace agrees with the cue trial.
 pub fn compose_with<T>(
     mission: Mission,
     sheet: &Sheet,
@@ -362,7 +358,6 @@ pub fn compose_with<T>(
         input: sheet.cues[cue.cue].input,
     }));
 
-    // Re-run the normal guide; the compiled mission has a new identity.
     let trial = trial.save();
     let mut replay = Journal::new(compiled).map_err(Problem::new)?;
     while !replay.game().finished() {

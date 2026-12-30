@@ -67,7 +67,6 @@ fn steer(a: &mut Body, seed: u32, tick: u32, observers: &[Coord]) -> bool {
         }
     }
     if let Some(mut delta) = escape {
-        // This population stays in its home region. Turn along the edge.
         let parity = if a.id & 1 == 0 { 1 } else { -1 };
         for (v, pos) in delta.iter_mut().zip(a.local) {
             if (pos < 2 * M && *v < 0) || (pos > SIDE - 2 * M && *v > 0) {

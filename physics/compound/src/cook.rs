@@ -1,4 +1,3 @@
-//! TVCP v1. Explicit little-endian fields keep file bytes independent of Rust layout.
 use crate::asset::MAX_NAME;
 use crate::geometry::{MAX_HULL, SIZE};
 use crate::{
@@ -17,8 +16,6 @@ const _: () = assert!(
         <= MAX_BYTES
 );
 
-/// Keep one validated copy of a small, statically linked rig for the process lifetime.
-/// Streamed assets use `Rig::from_cooked` directly so their owner can unload them.
 pub struct EmbeddedRig {
     bytes: &'static [u8],
     decoded: std::sync::OnceLock<Result<Rig>>,
@@ -41,7 +38,6 @@ impl EmbeddedRig {
 }
 
 impl Rig {
-    /// Encode a validated rig. Table order and JSON spelling do not affect the payload.
     pub fn cook(&self) -> Vec<u8> {
         let a = self.indexed();
         let mut w = Writer(Vec::new());
@@ -119,7 +115,6 @@ impl Rig {
         w.0
     }
 
-    /// Load just the binary format. Both decoders use the same semantic checks.
     pub fn from_cooked(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader(bytes);
         if bytes.len() > MAX_BYTES || &r.take()? != MAGIC || r.u16()? != VERSION {

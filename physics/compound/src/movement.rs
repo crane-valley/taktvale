@@ -1,5 +1,3 @@
-//! Axis-ordered motion relative to a frozen pose. Deliberately separate from
-//! ground support, step climbing and the host's policy for a crushed player.
 use crate::geometry::{SIZE, add, bounded};
 use crate::world::displaced;
 use crate::{Channel, Key, Point, Probe, Result, WORLD_LIMIT, World, coords};

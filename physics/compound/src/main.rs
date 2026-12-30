@@ -1,4 +1,3 @@
-//! Bounded authoring checks and binary cooking. The CLI never writes the source or opens a window.
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;

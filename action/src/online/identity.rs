@@ -1,4 +1,3 @@
-//! One issuer per room. Only the role-specific directory travels to that peer.
 use super::{Game, invalid};
 use crate::publication;
 use rcgen::{

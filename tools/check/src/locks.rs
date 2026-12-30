@@ -1,4 +1,3 @@
-//! Resolve independent Cargo roots without compiling the products.
 mod products;
 use anyhow::{Context, Result, ensure};
 use std::{collections::BTreeSet, env, path::Path, process::Command};
@@ -64,7 +63,6 @@ pub struct ProductionTree {
     local_packages: Vec<String>,
 }
 
-/// Resolve only the bounded products, offline, on this build host.
 pub fn dependencies(root: &Path) -> Result<Vec<ProductionTree>> {
     let mut trees = Vec::new();
     for package in ROOTS {

@@ -360,8 +360,6 @@ fn inputs<D: Device>(b: &mut Bed<D>) {
     assert_eq!(right, [0; 4])
 }
 
-/// Many passes in a row read the same attachments without a barrier between
-/// them, and the contract calls that right.
 fn again<D: Device>(b: &mut Bed<D>) {
     let i = inputs_of(b);
     let [color, depth, _, tested] = i.textures;
@@ -746,9 +744,8 @@ fn transients<D: Device>(b: &mut Bed<D>) {
     }
 }
 
-/// The first transient is filled slowly, so that its writes land in the picture
-/// of the second one if nothing holds them back. The third one lives through
-/// all of it and may not be touched.
+// The first transient is filled slowly, so that its writes land in the picture of the second
+// one if nothing holds them back.
 fn handed_on<D: Device>(b: &mut Bed<D>) {
     const ROUNDS: usize = 24;
     let size = [256; 2];

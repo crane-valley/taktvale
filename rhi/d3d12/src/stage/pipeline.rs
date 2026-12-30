@@ -1,4 +1,3 @@
-//! Pipeline state for the native procedural stage.
 use super::{
     HUD_PS, HUD_VS, LAMP_VS, LINEAR_GROUND_PS, LINEAR_PLAIN_PS, Materials, PAINTED_COURT_PS,
     PAINTED_PS, PAINTED_TRAIL_PS, PARTICLE_PS, PHOTO, RESOLVE_PS, RESOLVE_VS, SCENE_PS, SCENE_VS,
@@ -44,7 +43,6 @@ pub(super) struct Setup {
     pub threads: usize,
 }
 
-/// Freeze shader selection before opening the matching pipeline library.
 #[derive(Clone, Copy)]
 pub(super) struct Program {
     settings: Settings,
@@ -184,7 +182,6 @@ impl Pipeline {
                         },
                     ));
                 };
-                // Join on every Result path, including resource creation failures.
                 let others =
                     depth().and_then(|d| Ok((d, extras()?, start.elapsed(), resources()?)));
                 let wait = Instant::now();

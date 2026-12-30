@@ -1,4 +1,3 @@
-//! Windows player bindings for the existing village controller.
 #[path = "../../presentation/src/actors.rs"]
 pub mod actors;
 pub mod camp;

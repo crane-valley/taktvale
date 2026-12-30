@@ -1,4 +1,3 @@
-//! Reproduce the layout-based prefilter on one packed forest mesh page.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{

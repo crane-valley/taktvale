@@ -1,4 +1,4 @@
-// CLDR 49 ordinal rules for the ten catalog languages.
+// CLDR 49 ordinal rules.
 fn ordinal(tag: &str, n: u64) -> &'static str {
     match tag {
         "en" if !(11..=13).contains(&(n % 100)) => match n % 10 {

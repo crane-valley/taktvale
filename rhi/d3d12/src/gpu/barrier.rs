@@ -9,8 +9,6 @@ const SAMPLED: Access = Access::sampled(taktvale_gpu::Stages::GRAPHICS)
 const STORAGE: Access =
     Access::storage(taktvale_gpu::Stages::GRAPHICS).with(Access::STORAGE_COMPUTE);
 
-/// A pointer that borrows the interface without counting it, as the barrier
-/// structures want it.
 fn borrowed(resource: &ID3D12Resource) -> ManuallyDrop<Option<ID3D12Resource>> {
     // SAFETY: Both have the layout of one interface pointer. The copy is never
     // dropped and the barrier call returns before `resource` goes away.
@@ -79,7 +77,6 @@ fn touch(access: Access) -> D3D12_BARRIER_ACCESS {
         out
     }
 }
-/// Where enhanced barriers have brought a texture.
 pub fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
     match access {
         Access::NONE => D3D12_BARRIER_LAYOUT_UNDEFINED,
@@ -96,12 +93,11 @@ pub fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
     }
 }
 
-/// A descriptor table names more stages than one barrier does, and the older
-/// states have to cover the table.
+// A descriptor table names more stages than one barrier does, and the older
+// states have to cover the table.
 const ALL_SHADERS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0,
 );
-/// Where the older barriers have brought a resource.
 pub fn states(access: Access) -> D3D12_RESOURCE_STATES {
     let mut out = D3D12_RESOURCE_STATE_COMMON;
     let pixel = Access::SAMPLED_FRAGMENT | Access::STORAGE_FRAGMENT | Access::PIXEL_INPUT;
@@ -130,9 +126,9 @@ pub fn states(access: Access) -> D3D12_RESOURCE_STATES {
     out
 }
 
-/// The access in which the old content is thrown away. What can be an attachment
-/// is discarded as one and as nothing else, and a resolve or a write of a
-/// shader counts as a use of content.
+// The access in which the old content is thrown away. What can be an attachment
+// is discarded as one and as nothing else, and a resolve or a write of a
+// shader counts as a use of content.
 pub fn born(uses: TextureUse, after: Access) -> Access {
     let hides = [Access::RESOLVE, Access::STORAGE_WRITE, Access::EXTERNAL].contains(&after);
     match uses {
@@ -142,7 +138,7 @@ pub fn born(uses: TextureUse, after: Access) -> Access {
     }
 }
 
-/// Direct3D orders attachment writes to one pixel by itself.
+// Direct3D orders attachment writes to one pixel by itself.
 fn ordered(before: Access, after: Access) -> bool {
     before == after && [Access::COLOR, Access::DEPTH_WRITE].contains(&before)
 }
@@ -197,7 +193,6 @@ impl Batch {
             )
         }
     }
-    /// From the layout that a copy queue and a surface leave behind.
     pub fn common(&mut self, resource: &ID3D12Resource, planes: u32, part: Part, after: Access) {
         let from = (
             D3D12_BARRIER_SYNC_NONE,
@@ -232,8 +227,8 @@ impl Batch {
             Flags: D3D12_TEXTURE_BARRIER_FLAG_NONE,
         })
     }
-    /// `others` still uses the memory. A global barrier writes its caches back
-    /// before the texture is born in the same place.
+    // `others` still uses the memory. A global barrier writes its caches back
+    // before the texture is born in the same place.
     pub fn begin(
         &mut self,
         resource: &ID3D12Resource,

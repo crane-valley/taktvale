@@ -1,5 +1,3 @@
-//! Fixed-capacity, integer combat for the action sample. One call commits one whole tick.
-
 mod admission;
 mod binary;
 pub mod camp;
@@ -74,7 +72,6 @@ struct Fighter {
     x: u8,
     y: u8,
     hp: u8,
-    // Constant throughout a run and recorded once in the content header.
     #[serde(skip)]
     windup: u8,
     dodge_until: u32,
@@ -152,7 +149,6 @@ impl Default for Arena {
 }
 
 impl Arena {
-    /// Next input tick at this committed boundary.
     pub fn tick(&self) -> u32 {
         self.tick
     }

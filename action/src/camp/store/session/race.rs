@@ -1,4 +1,3 @@
-//! A two-builder race in the existing settlement. The ordered camp inputs are the scoreboard.
 use super::*;
 use crate::camp::{Item, Stock};
 
@@ -18,8 +17,6 @@ fn timber(pack: Stock) -> u16 {
 
 impl Race {
     pub const BOARDS: u8 = 2;
-    // A local operator can also select the race clock on an existing store.
-    // Check the assumptions used by the material limits after every reopen.
     pub(super) fn check(camp: &Camp) -> io::Result<()> {
         let map = Plan::read(crate::camp::SAMPLE.as_bytes())
             .map_err(invalid)?
@@ -59,8 +56,6 @@ impl Race {
             .filter(|node| node.source.item == Item::Stone)
             .map(|node| u16::from(node.remaining))
             .sum::<u16>();
-        // Each timber source starts with enough wood for both players. Reject a
-        // foreign store that could give an active axe only one log on a cut.
         if winners > 1
             || camp.nodes().iter().any(|node| {
                 node.source.item == Item::Timber && u16::from(node.remaining) < wood_needed
@@ -89,8 +84,6 @@ impl Race {
         self.connected == 3 && self.winner.is_none()
     }
 
-    // Cap surplus materials so that a player cannot lock the other builder
-    // out of the objective or fill their own pack with an unusable item.
     pub fn allows(self, camp: &Camp, request: Request) -> bool {
         let id = request.id.0;
         if !(1..=2).contains(&id) || !self.running() {

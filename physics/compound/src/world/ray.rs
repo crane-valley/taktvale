@@ -6,7 +6,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{array::from_fn, collections::BTreeSet};
 
-/// 4096 metres per component. One time bin moves at most one grid unit per axis.
 pub const RAY_STEPS: u32 = 1 << 24;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -91,7 +90,6 @@ impl Ray {
 }
 
 impl World {
-    /// Finite zero-width segment. Keep hits behind the first blocker for inspection.
     pub fn trace(&self, ray: Ray) -> Result<Trace> {
         let cells = ray.cells()?;
         let candidates: BTreeSet<_> = cells

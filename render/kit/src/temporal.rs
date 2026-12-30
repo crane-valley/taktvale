@@ -32,7 +32,6 @@ impl Temporal {
     pub fn frame(&self) -> u32 {
         self.frame
     }
-    /// Pixels right and down from the middle, at most half of one.
     pub fn jitter(&self) -> [f32; 2] {
         let i = (self.frame + 1) % self.count + 1;
         [halton(i, 2) - 0.5, 0.5 - halton(i, 3)]

@@ -1,5 +1,3 @@
-//! Optional, replaceable observations. Neither the sequence nor its acknowledgement
-//! is a command cursor, proof of replay, or permission to act.
 mod live;
 mod projection;
 #[cfg(test)]
@@ -13,11 +11,9 @@ pub use projection::{Actor, Kind, Phase, View};
 use serde::Serialize;
 use std::{collections::VecDeque, io};
 
-/// Limits on the encoded observation itself, independent of transport framing.
 pub const MAX_BYTES: usize = 512;
 pub const MIN_BYTES: usize = wire::HEADER + wire::ROW;
 pub const HISTORY: usize = 8;
-/// The local command-line hosts share this shutdown window across all viewers.
 pub const DEFAULT_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
 pub const ACK_BYTES: usize = 20;
 
@@ -33,8 +29,6 @@ pub enum Game {
     Alder = 2,
 }
 
-/// Sample a committed turn in Emberford or an input cursor in Alder Reach.
-/// The settlement clock alone cannot distinguish two actions at the same time.
 #[derive(Clone, Copy)]
 pub enum Source<'a> {
     Emberford(&'a frontier::Game),
@@ -49,7 +43,6 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    /// Seats are one-based in both games. Only a trusted host selects the scope.
     pub fn new(game: Game, seat: u8, budget: usize) -> io::Result<Self> {
         if !(1..=4).contains(&seat) || !(MIN_BYTES..=MAX_BYTES).contains(&budget) {
             return Err(invalid("Invalid observation seat or byte budget"));
@@ -62,7 +55,6 @@ impl Subscription {
     }
 }
 
-/// Each connection needs a fresh nonzero ID, including reconnections to one seat.
 #[derive(Clone, Copy)]
 pub struct Channel {
     subscription: Subscription,
@@ -119,8 +111,6 @@ impl Publisher {
         }
     }
 
-    /// Confirm only a retained state sent on this channel. A receiver that has
-    /// lost its cache requests a refresh with zero sequence and zero digest.
     pub fn acknowledge(&mut self, bytes: &[u8]) -> io::Result<()> {
         let mut r = binary::Reader::new(bytes);
         if r.u64()? != self.channel.id {
@@ -142,14 +132,13 @@ impl Publisher {
         Ok(())
     }
 
-    /// Discard pre-refresh acknowledgements without reusing sequence numbers.
     pub fn refresh(&mut self) {
         self.confirmed = 0;
         self.sent.0.clear();
     }
 
-    /// No payload for unchanged, confirmed state. With packets in flight, even
-    /// returning to the baseline must supersede a possibly displayed change.
+    // With packets in flight, even returning to the baseline must supersede a possibly
+    // displayed change.
     pub fn publish(&mut self, source: Source<'_>) -> io::Result<Option<Vec<u8>>> {
         let view = self.channel.subscription.project(source)?;
         if view.at < self.sampled {
@@ -213,7 +202,6 @@ impl Receiver {
         wire::HEADER + wire::ROW * self.view().expect("Connected reader").actors.len()
     }
 
-    /// Keep the last good view visible until a fresh full image arrives.
     pub fn request_full(&mut self) {
         self.refresh = true;
     }
@@ -228,7 +216,6 @@ impl Receiver {
         .expect("Fixed observation acknowledgement")
     }
 
-    /// Install a complete validated view or leave the displayed state intact.
     pub fn receive(&mut self, packet: &[u8]) -> io::Result<Update> {
         let header = wire::read_header(self.channel, packet)?;
         if self

@@ -27,7 +27,6 @@ fn views_follow_the_conventions() {
     let rows = EYE.perspective([0.5, 0.25], 0.5, 50.);
     let seen = |x: f32, y: f32, z: f32| project(&rows, [1. + x, 2. + y, 3. - z]);
     assert!((seen(0., 0., 0.5)[2] - 1.).abs() < 1e-4 && seen(0., 0., 50.)[2].abs() < 1e-4);
-    // Right and up on screen are a larger u and a smaller v.
     assert!(close(&seen(4., 2., 8.)[..2], &[1., 0.]));
     let moved = project(&jittered(&rows, [0.5, 0.25], [100, 50]), [1., 2., -5.]);
     assert!(close(&moved[..2], &[0.5 + 0.5 / 100., 0.5 + 0.25 / 50.]));
@@ -48,7 +47,6 @@ fn a_frustum_keeps_what_it_shows() {
 
 #[test]
 fn the_faces_of_a_cube_agree_with_a_cube_lookup() {
-    // Major axis, then u and v as every API defines them for a direction.
     let lookup = |[x, y, z]: Point| {
         let (a, face, s, t) = if x.abs() >= y.abs() && x.abs() >= z.abs() {
             if x > 0. {

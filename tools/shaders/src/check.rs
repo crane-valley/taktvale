@@ -16,11 +16,9 @@ pub enum What {
     Constant {
         bytes: u32,
     },
-    /// Per-draw data outside of the groups. Only SPIR-V tells it apart.
     Inline {
         bytes: u32,
     },
-    /// Only SPIR-V tells it from a texture.
     PixelInput {
         input: u32,
         sample: Option<Sample>,
@@ -35,7 +33,6 @@ pub enum What {
         dimension: Option<Dimension>,
         sample: Option<Sample>,
     },
-    /// Only SPIR-V knows the format, and whether the shader reads it.
     TextureWrite {
         dimension: Option<Dimension>,
         sample: Option<Sample>,
@@ -79,12 +76,11 @@ pub struct Interface {
     pub form: Form,
     pub resources: Vec<Found>,
     pub inputs: Vec<Input>,
-    /// Empty for DXIL, whose stages meet by name when the pipeline is made.
     pub passed: Vec<Passed>,
     pub targets: u32,
     pub group_size: [u32; 3],
-    /// DXIL reads a texture of another format than R32 through a binding that
-    /// writes, and does not say which.
+    // DXIL reads a texture of another format than R32 through a binding that
+    // writes, and does not say which.
     pub reads_written: bool,
     pub needs: ShaderFeatures,
     pub requires: Vec<String>,
@@ -207,8 +203,7 @@ fn components(format: VertexFormat) -> u32 {
 }
 
 impl Interface {
-    /// Every way in which the shader and the program disagree. A resource that
-    /// only the program knows is none: the shader may not need it.
+    // A resource that only the program knows is no mismatch: the shader may not need it.
     pub fn compare(&self, expected: &Expected) -> Vec<String> {
         let mut wrong = vec![];
         for r in &self.resources {
@@ -312,8 +307,6 @@ impl Interface {
         wrong
     }
 
-    /// Whether the vertex stage gives a fragment stage what it takes, where the
-    /// two meet by number, and nothing that a tile GPU would store in vain.
     pub fn feeds(&self, fragment: &Self) -> Vec<String> {
         let missing = |p: &&Passed| !self.passed.contains(p);
         let taken = |p: &Passed| fragment.passed.iter().any(|f| f.location == p.location);

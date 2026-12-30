@@ -1,4 +1,3 @@
-//! Plan the objects a selection still needs from the observed cache state.
 use super::{MAX_CHUNKS, Manifest, valid_id};
 use crate::{Identity, Store};
 use anyhow::{Context, Result, ensure};
@@ -23,8 +22,6 @@ struct Object<'a> {
 }
 
 impl Manifest {
-    /// Estimate missing bytes from the current cache. Concurrent changes can invalidate the result.
-    /// The source is never opened, so the result says nothing about its authenticity.
     pub fn demand(&self, cache: &Store, ids: &[&str]) -> Result<Value> {
         ensure!(
             (1..=MAX_CHUNKS).contains(&ids.len()),
@@ -36,7 +33,6 @@ impl Manifest {
             .iter()
             .map(|c| (c.0.id.as_str(), &c.0))
             .collect();
-        // Validated ranges are nonempty and disjoint, so offsets are unique keys.
         let mut selected = BTreeMap::new();
         for (index, &id) in ids.iter().enumerate() {
             // Rejected IDs are untrusted text, so report only their positions.

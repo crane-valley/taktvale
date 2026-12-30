@@ -1,4 +1,3 @@
-//! Generation-based retention for disposable builds in a private local directory.
 mod project;
 mod retire;
 mod store;
@@ -109,7 +108,6 @@ fn sweep_with(
             receipt,
         });
     }
-    // Count only complete, unchanged generations toward the reusable cache floor.
     let mut times: Vec<_> = entries
         .iter()
         .filter_map(|e| e.receipt.as_ref())

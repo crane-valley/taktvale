@@ -1,5 +1,3 @@
-//! The two players submit the same pixel-space triangles to the D3D12 stage.
-//! Keep only the current panel. A resize or a visible edit rebuilds it.
 use super::{Capture, Menu, Profile, Text};
 use std::{cell::RefCell, rc::Rc};
 use taktvale_windows::player::{
@@ -185,7 +183,6 @@ impl Canvas {
         true
     }
 
-    // Last resort if the Windows font service cannot supply even English.
     pub fn fallback(&mut self, [x, y, width]: [f32; 3], text: &str, colour: u32) {
         let unit = (width / (12. * text.len().max(1) as f32)).min(1.3);
         for (i, ch) in text.chars().enumerate() {

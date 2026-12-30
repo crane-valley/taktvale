@@ -18,7 +18,6 @@ fn main() {
             });
         }
     }
-    // Discard the first block to warm the allocator. No I/O inside a block.
     for block in 0..=5 {
         let start = Instant::now();
         for _ in 0..100000 {

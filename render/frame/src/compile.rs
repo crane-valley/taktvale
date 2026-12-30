@@ -41,7 +41,6 @@ pub(crate) struct Node {
     pub uses: Vec<Use>,
     pub colors: Vec<ColorUse>,
     pub depth: Option<DepthUse>,
-    /// Passes with the same number share a target and may join into one.
     pub bundle: usize,
     pub surface: Option<Surface>,
 }
@@ -234,8 +233,6 @@ fn check(graph: &Graph, support: &Support) -> Result<()> {
     Ok(())
 }
 
-/// A pass that always runs cannot depend on content that only optional passes
-/// write.
 fn check_optional(graph: &Graph) -> Result<()> {
     for (own, pass) in (0..).zip(&graph.passes).filter(|p| !p.1.optional) {
         for u in pass
@@ -276,9 +273,8 @@ fn extent(graph: &Graph, pass: &Pass) -> ([u32; 2], u32) {
     })
 }
 
-/// Numbers the runs of passes that draw into the same attachments and could
-/// join into one. Their pixel inputs become one list, because a tile GPU wants
-/// to know all of them when it opens the target.
+// The pixel inputs of a run become one list, because a tile GPU wants to know all of them when
+// it opens the target.
 fn bundles(graph: &mut Graph, order: &[u32], joins: bool) -> Result<Vec<usize>> {
     let mut bundle: Vec<usize> = (0..graph.passes.len()).collect();
     if !joins {
@@ -323,7 +319,6 @@ fn bundles(graph: &mut Graph, order: &[u32], joins: bool) -> Result<Vec<usize>> 
         if !pass.optional || bundle[i as usize] != i as usize {
             last = Some(i)
         }
-        // The samples are averaged when the target closes.
         if pass.colors.iter().any(|c| c.into.is_some()) {
             last = None
         }
@@ -722,8 +717,6 @@ impl Plan {
         Ok(())
     }
 
-    /// For a surface whose images are new and as large as before. Everything
-    /// else stays, history too.
     pub fn renew_surface<D: Device>(&mut self, device: &mut D) -> Result<()> {
         let surface = |c: &ColorView| matches!(c, ColorView::Surface(_));
         for made in &mut self.owned_targets {
@@ -749,8 +742,6 @@ impl Plan {
         Ok(())
     }
 
-    /// The texture behind an image. History pairs swap with every submitted
-    /// frame, so a group that names one is made for each `side`.
     pub fn texture(&self, image: Image, side: usize) -> Result<Texture> {
         let both = self
             .textures

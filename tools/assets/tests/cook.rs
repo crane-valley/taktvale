@@ -138,7 +138,6 @@ fn key_normalizes_document_names_json_and_dependency_order() -> Result<()> {
     );
     assert_eq!(first.digest().len(), 32);
 
-    // A role is an edge property, even when the dependency set is unchanged.
     let swapped = [edge(A, B, "mask"), edge(A, C, "geometry")];
     assert_ne!(graph.cook_key(A, &recipe(&fingerprint, &swapped))?, first);
     Ok(())

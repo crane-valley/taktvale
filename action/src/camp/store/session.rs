@@ -1,5 +1,3 @@
-//! Ordered settlement replication for a trusted loopback party.
-//! Clients follow the committed host. A seat belongs to a connection.
 use super::{Event, Hash, Image, Kind, Store, change_bytes, codec, invalid};
 use crate::camp::{Camp, Id, Input, Key, Mode, Plan, Reply, Request, Task};
 use serde::Serialize;
@@ -90,7 +88,6 @@ pub struct Update {
     pub outcome: Outcome,
     pub delivery: Delivery,
     pub payload_bytes: usize,
-    /// Includes the other players' inputs committed since the previous update.
     pub inputs: Vec<(Input, Reply)>,
 }
 

@@ -85,7 +85,6 @@ impl Hunt {
         })
     }
 
-    /// For a circular wave the closest bearing is target-specific.
     pub fn hazard(&self, boss: Boss, tick: u32, toward: Point) -> Option<Sample> {
         let c = boss.cast?;
         let p = self.pattern(c.index);

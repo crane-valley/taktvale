@@ -1,4 +1,3 @@
-//! Exercise the installed party entry point with real loopback guest processes.
 use serde_json::Value;
 use std::{
     fs,

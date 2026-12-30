@@ -22,7 +22,7 @@ impl Checks {
 }
 
 const VALIDATION: &CStr = c"VK_LAYER_KHRONOS_validation";
-/// Tells which features the layer switches on for its own shader code.
+// Tells which features the layer switches on for its own shader code.
 const OWN_NEEDS: &CStr = c"WARNING-Setting-Limit-Adjusted";
 
 unsafe extern "system" fn hear(
@@ -74,13 +74,13 @@ pub struct Shared {
     pub raw: ash::Instance,
     pub windows: Option<Windows>,
     messenger: Option<Messenger>,
-    /// The messenger holds the address of the list.
+    // The messenger holds the address of the list.
     messages: Box<Mutex<Vec<String>>>,
     _entry: ash::Entry,
 }
 
-/// A process keeps one to its end: the NVIDIA driver 621.47 crashes now and then
-/// when the last instance of a process goes and another one comes.
+// A process keeps one to its end: the NVIDIA driver 621.47 crashes now and then
+// when the last instance of a process goes and another one comes.
 #[derive(Clone)]
 pub struct Instance(pub(crate) Arc<Shared>);
 

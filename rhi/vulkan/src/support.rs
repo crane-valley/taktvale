@@ -21,7 +21,6 @@ pub struct Known {
     pub memory: vk::PhysicalDeviceMemoryProperties,
     pub lazy: u32,
     pub clock: (f64, u64),
-    /// The extension through which a pass leaves alone what it only reads.
     pub store_none: Option<&'static CStr>,
 }
 
@@ -110,7 +109,6 @@ fn beyond() -> [(Beyond, &'static CStr, Feature); 7] {
     ]
 }
 
-/// The size, if the compute stage has every operation that the contract names.
 fn subgroups(instance: &ash::Instance, device: vk::PhysicalDevice) -> Option<u32> {
     use vk::SubgroupFeatureFlags as Flag;
     let mut own = vk::PhysicalDeviceSubgroupProperties::default();

@@ -1,6 +1,5 @@
 use super::*;
 
-// Lobed fruit with a darker base and a highlight along the upper shoulders.
 pub(super) fn apple(m: &mut Mesh, p: V, col: u32, size: f32) {
     let point = |i: u32, j: u32| {
         let angle = TAU * (i % 10) as f32 / 10.;

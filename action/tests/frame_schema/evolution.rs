@@ -1,4 +1,3 @@
-//! Rehearse a proposal without replacing the product schema.
 use super::{
     SOURCE,
     compat::{PUBLISHED, compare},
@@ -8,7 +7,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, fs::File, io::Read, process::Command};
 
-// Each release keeps every earlier layout. Add a snapshot instead of rebuilding an old one.
 const RELEASES: &[(&str, &str)] = &[(
     PUBLISHED,
     "06a2122b529d8beae61831b495ca60b5c6f895bed039e8f377ad742041fe0e8c",
@@ -128,7 +126,6 @@ fn extending_a_closed_enum_requires_a_new_layout() {
     let published = next.to_string();
     assert_eq!(compare(PUBLISHED, &published), Ok(1));
 
-    // Once published, the second version has the same protection as the first.
     next["frames"][2]["fields"][0]["type"]["enum8"]
         .as_array_mut()
         .unwrap()
@@ -213,7 +210,6 @@ fn every_field_and_variant_keeps_its_identity_in_place_and_across_versions() {
             append_version(&mut added, edited["frames"][i].clone(), 2);
             for (proposal, expected) in [(&edited, "v1 changed"), (&added, reason)] {
                 let text = proposal.to_string();
-                // The compiler alone accepts each of these layouts.
                 super::generate(&text).unwrap();
                 let error = compare(PUBLISHED, &text).unwrap_err();
                 assert!(

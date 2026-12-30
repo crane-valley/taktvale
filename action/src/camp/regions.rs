@@ -65,7 +65,6 @@ impl Camp {
         }
     }
     pub(super) fn ready(&self, from: Cell, to: Cell) -> bool {
-        // Check both side chunks of a diagonal seam crossing before committing.
         [from, to, [from[0], to[1]], [to[0], from[1]]]
             .into_iter()
             .all(|at| self.zones[chunk(at) as usize].mode != Mode::Unloaded)

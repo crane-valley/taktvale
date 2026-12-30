@@ -1,4 +1,3 @@
-//! SDK validation and offline shader builds for the Windows client.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

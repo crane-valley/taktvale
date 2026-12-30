@@ -1,15 +1,12 @@
 flags!(FormatUse: u16 {
     SAMPLED = 1,
-    /// Linear filtering without comparison.
     LINEAR = 1 << 1,
     COLOR = 1 << 2,
     BLEND = 1 << 3,
     DEPTH = 1 << 4,
     MULTISAMPLE = 1 << 5,
     RESOLVE = 1 << 6,
-    /// A compute shader may write it, see `Binding::TextureWrite`.
     STORAGE = 1 << 7,
-    /// The same binding may read it too.
     STORAGE_READ = 1 << 8,
 });
 
@@ -133,7 +130,7 @@ formats! {
 }
 
 impl Format {
-    /// The others have no form in SPIR-V that a shader could write.
+    // The others have no form in SPIR-V that a shader could write.
     pub const fn is_storable(self) -> bool {
         use Format::*;
         matches!(

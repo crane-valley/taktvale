@@ -163,7 +163,6 @@ fn frames_use_fixed_width_canonical_operations() -> io::Result<()> {
             generation: 3,
         },
     ];
-    // Published TVJOIN01 bodies. Compare the two directions independently.
     let legacy: [[u8; 24]; 11] = [
         [
             1, 248, 7, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -256,7 +255,6 @@ fn a_short_settlement_write_stops_at_the_last_complete_field() {
         } else {
             assert_eq!(result, Err(io::ErrorKind::WriteZero));
         }
-        // Four single bytes precede five little-endian words.
         let used = if room < 4 { room } else { room / 4 * 4 };
         assert_eq!(out.written(), &bytes[..used]);
         assert_eq!(buf[0], 0xa5);

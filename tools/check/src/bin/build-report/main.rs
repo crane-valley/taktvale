@@ -1,4 +1,3 @@
-//! Offline diagnostics for trusted checkouts. Reports never grant access or skip work.
 mod capture;
 mod graph;
 mod isolate;
@@ -122,7 +121,6 @@ fn file(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-// The checksum detects accidental edits to a local record. It authenticates no producer.
 fn wrap(kind: &str, data: impl Serialize) -> Result<Value> {
     let data = serde_json::to_value(data)?;
     Ok(

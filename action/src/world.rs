@@ -1,5 +1,3 @@
-//! Single-writer crash recovery for a private, host-owned local directory.
-//! All writers must use this API. External modification during play is unsupported.
 use crate::{
     Arena, Frame, SAVE_BYTES,
     session::{Delivery, Receipt, Record, Session},
@@ -133,8 +131,6 @@ enum Slot {
     Saved(u32),
 }
 
-/// One full checkpoint per committed step, so recovery has no log tail.
-/// A failed publish ends the session. Reopen to resolve ambiguous failures.
 pub struct World {
     ring: Option<Ring>,
     store: Store,
@@ -146,12 +142,10 @@ pub struct World {
 }
 
 impl World {
-    /// Create a new directory. Never initialize an existing world implicitly.
     pub fn create(dir: &Path, arena: Arena) -> io::Result<Self> {
         Self::initialize(dir, arena, false)
     }
 
-    /// Opt in to a fixed-size checkpoint ring for new worlds only.
     pub fn create_ring(dir: &Path, arena: Arena) -> io::Result<Self> {
         Self::initialize(dir, arena, true)
     }
@@ -186,8 +180,6 @@ impl World {
         })
     }
 
-    /// Reserve a new session ID before admitting inputs, even on fallback.
-    /// Unknown versions and storage errors always fail closed.
     pub fn resume(dir: &Path, allow_recovery: bool) -> io::Result<Self> {
         if !regular(&dir.join(EPOCH))? {
             return Err(invalid("Missing session generation"));
@@ -294,7 +286,6 @@ impl World {
         Ok(self.session.snapshot())
     }
 
-    /// A queue receipt is provisional until advance succeeds.
     pub fn deliver(&mut self, delivery: Delivery) -> io::Result<Receipt> {
         self.running()?;
         Ok(self.session.deliver(delivery))

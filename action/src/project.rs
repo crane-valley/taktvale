@@ -1,4 +1,3 @@
-//! Admission and recovery for existing local project stores. Native writers own publication.
 use crate::publication::{Files, Reader};
 use serde::Serialize;
 use serde_json::Value;
@@ -8,12 +7,10 @@ use std::{io, path::Path};
 #[cfg(test)]
 mod tests;
 
-/// The complete input prefix ending at the requested boundary.
 pub trait Target {
     fn project(&self, request: Request<'_>) -> Result<Report, Failure>;
 }
 
-/// Admission failures precede publication. A failure during publication returns Uncertain.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Failure {
     Source(&'static str),
@@ -49,7 +46,6 @@ pub struct Position {
     pub native: Value,
 }
 
-/// Fallback repairs describe this read, independently of the logical position.
 #[derive(Debug, Eq, PartialEq, Serialize)]
 pub struct Selection {
     pub selected: Position,
@@ -78,7 +74,6 @@ pub enum Report {
         store: Selection,
         effects: Value,
     },
-    /// Nothing after the last successful call is safe to announce until a fresh read.
     Uncertain {
         attempt: Attempt,
         reason: &'static str,
@@ -92,7 +87,6 @@ pub enum WriteStage {
     Readback,
 }
 
-/// Completed native calls give a lower bound on progress, never a substitute for reopening.
 #[derive(Debug, Eq, PartialEq, Serialize)]
 pub struct Attempt {
     pub stage: WriteStage,
@@ -109,8 +103,6 @@ pub(crate) struct Prepared<F> {
     pub publish: F,
 }
 
-/// A grant is local to the directory, resolved source, selected prefix and proposed write.
-/// Omit it for a non-mutating comparison.
 pub struct Request<'a> {
     pub root: &'a Path,
     pub from: u32,

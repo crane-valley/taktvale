@@ -1,4 +1,3 @@
-//! A single-writer local settlement with bounded recovery and a durable receipt sink.
 mod codec;
 mod construction;
 mod freight;
@@ -152,7 +151,6 @@ fn recover(files: &Reader, head: &Frame<Head>, group: u64) -> io::Result<Recover
     })
 }
 
-/// Keep this handle for the lifetime of the host. Reopen after an I/O error.
 pub struct Store {
     files: Files,
     image: Image,
@@ -240,7 +238,6 @@ impl Store {
         let f: Frame<Image> = codec::decode(Kind::Transfer, &data)?;
         Self::init(new_root, f.at, f.link, f.item)
     }
-    /// The same validated transfer bytes as a file export.
     pub fn transfer(&self) -> io::Result<Vec<u8>> {
         self.check()?;
         codec::encode(Kind::Transfer, self.at, self.tip, &self.image)
@@ -248,8 +245,6 @@ impl Store {
     pub fn export(&self, new_file: &Path) -> io::Result<()> {
         files::export(&self.files, new_file, &self.transfer()?)
     }
-    /// Reserve a new directory for a derived product while this writer holds
-    /// the source lock. A product can never be placed inside its source.
     pub fn create_export_directory(&self, path: &Path) -> io::Result<()> {
         self.check()?;
         self.files.outside(path)?;
@@ -344,7 +339,6 @@ impl Store {
         self.expect(expected_tip)?;
         self.apply(input)
     }
-    /// Consume a bounded number of receipts in player and sequence order.
     pub fn notify(&mut self, expected_tip: &str, limit: usize) -> io::Result<usize> {
         self.expect(expected_tip)?;
         if !(1..=HISTORY).contains(&limit) {
@@ -363,7 +357,6 @@ impl Store {
         }
         Ok(limit)
     }
-    /// Resume only a matching input history. The stop is an absolute input count.
     pub fn run_plan(&mut self, plan: &Plan, stop: usize) -> io::Result<()> {
         self.check()?;
         if self.camp().map() != &plan.map

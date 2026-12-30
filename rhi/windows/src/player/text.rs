@@ -1,4 +1,3 @@
-//! Measure and rasterize text with the same font, DC settings and side padding.
 use super::Language;
 use windows::{
     Win32::{
@@ -16,8 +15,6 @@ pub struct Mask {
 }
 
 impl Mask {
-    /// Pixel (x, y, width) and normalized coverage for each horizontal run.
-    /// Pass the iterator directly to `taktvale_view::overlay::mask`.
     pub fn spans(&self) -> impl ExactSizeIterator<Item = (u16, u16, u16, f32)> + '_ {
         self.runs
             .iter()
@@ -64,8 +61,6 @@ impl Drop for Surface {
     }
 }
 
-/// A private measurement DC for one font. Reuse it for all width probes in
-/// a paragraph. This allocates no bitmaps and uses the same padding as label.
 pub struct Metrics(Surface);
 
 impl Metrics {
@@ -108,8 +103,6 @@ impl Metrics {
         }
     }
 
-    /// Padded width and line height in pixels. Probes can be wider than
-    /// the raster limit so the caller can keep searching for a shorter line.
     pub fn measure(&self, text: &str) -> Option<[u32; 2]> {
         let units = encode(text, 65_536)?;
         let size = self.extent(&units)?;
@@ -155,9 +148,6 @@ fn encode(text: &str, max: usize) -> Option<Vec<u16>> {
     Some(text.encode_utf16().collect())
 }
 
-/// Rasterize a bounded, left-to-right BMP string at a height of 10 to 96 pixels.
-/// An empty string, unsupported input, unavailable glyphs or a GDI failure
-/// returns `None`. Spaces can produce a valid mask with no ink.
 pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
     let units = encode(text, 1024)?;
     let metrics = Metrics::new(language, height)?;

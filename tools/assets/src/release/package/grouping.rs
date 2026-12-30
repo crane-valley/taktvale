@@ -1,4 +1,3 @@
-//! Plan private pack lists for one trusted, globally numbered inventory.
 mod partition;
 
 use super::{

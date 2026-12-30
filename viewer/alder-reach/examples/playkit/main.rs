@@ -1,4 +1,3 @@
-//! Prepare and exercise a native kit from a trusted source tree and local Cargo cache.
 mod alder;
 #[path = "../../../../action/package/data.rs"]
 mod data;

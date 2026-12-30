@@ -1,4 +1,3 @@
-//! Settlement locations shared by the game, camera planner and still captures.
 use crate::{
     director::Anchors,
     math::{V, Y, Z},

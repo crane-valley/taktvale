@@ -442,7 +442,6 @@ pub fn image_copy(
         image_extent: extent(size),
     }
 }
-/// The layer of a volume is a place along its depth.
 pub fn slice(desc: &TextureDesc, mip: u32, layer: u32) -> (vk::ImageSubresourceLayers, u32) {
     let volume = matches!(desc.shape, Shape::Volume { .. });
     let part = vk::ImageSubresourceLayers {

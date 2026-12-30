@@ -15,7 +15,6 @@ pub struct NativeBuffer {
     pub size: u64,
 }
 
-/// What it hands out belongs to the device. Nobody else destroys it.
 impl Vulkan {
     pub fn instance(&self) -> &ash::Instance {
         &self.gpu.instance.raw
@@ -29,7 +28,6 @@ impl Vulkan {
     pub fn family(&self) -> u32 {
         self.gpu.draws.family
     }
-    /// Nobody submits or presents while `calls` runs.
     pub fn queue<T>(&self, calls: impl FnOnce(vk::Queue) -> T) -> T {
         let _turn = lock(&self.gpu.draws.turn);
         calls(self.gpu.draws.raw)
@@ -49,11 +47,9 @@ impl Vulkan {
             size: b.size,
         })
     }
-    /// A pipeline made for it fits every pass with these outputs.
     pub fn render_pass(&self, outputs: &Outputs) -> Result<vk::RenderPass> {
         self.gpu.pass(&Key::of(outputs))
     }
-    /// `None` for a surface without a window.
     pub fn swap_chain(&self, surface: Surface) -> Result<Option<vk::SwapchainKHR>> {
         Ok(self.screens.get(surface)?.raw())
     }

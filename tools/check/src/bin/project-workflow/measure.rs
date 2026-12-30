@@ -1,5 +1,4 @@
-//! Measure a fresh project server after it has returned a complete replay.
-//! Keeping the session open makes its OS high-water mark readable on both hosts.
+// Keeping the session open makes its OS high-water mark readable on both hosts.
 use super::*;
 use runner::Client;
 use std::{

@@ -1,4 +1,3 @@
-//! Grid and geometry shared by simulation and presentation.
 use serde::{Deserialize, Serialize};
 
 pub const METRE: i64 = 4096;

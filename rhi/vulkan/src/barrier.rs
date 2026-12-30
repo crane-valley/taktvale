@@ -16,8 +16,8 @@ const WRITES: A = A::from_raw(
         | A::MEMORY_WRITE.as_raw(),
 );
 
-/// An attachment that is only read is written all the same: Vulkan 1.1 has no
-/// store operation that leaves it alone.
+// An attachment that is only read is written all the same: Vulkan 1.1 has no
+// store operation that leaves it alone.
 pub fn scope(access: Access, depth: bool) -> (S, A) {
     if access.contains(Access::EXTERNAL) {
         return (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE);
@@ -70,9 +70,8 @@ pub fn scope(access: Access, depth: bool) -> (S, A) {
     out
 }
 
-/// Where barriers have brought an image. Every read of a depth texture has the
-/// same layout, so that a pass can test against it, sample it and read it as an
-/// input at once.
+// Every read of a depth texture has the same layout, so that a pass can test against it, sample
+// it and read it as an input at once.
 pub fn layout(access: Access, depth: bool) -> vk::ImageLayout {
     use vk::ImageLayout as L;
     match access {
@@ -112,8 +111,8 @@ struct Step {
     images: Vec<vk::ImageMemoryBarrier<'static>>,
 }
 
-/// Barriers of one call. Those between other stages stay apart, or an upload
-/// for the vertex stage would make it wait for the last pass.
+// Barriers between other stages stay apart, or an upload for the vertex stage would make it
+// wait for the last pass.
 #[derive(Default)]
 pub struct Batch(Vec<Step>);
 
@@ -181,8 +180,8 @@ impl Batch {
         };
         self.image_between(image, range(format, part), side(before), side(after))
     }
-    /// What used the memory before may be another texture, which a barrier of
-    /// this one does not reach.
+    // What used the memory before may be another texture, which a barrier of
+    // this one does not reach.
     pub fn begin(
         &mut self,
         image: vk::Image,
@@ -246,8 +245,8 @@ impl Batch {
             self.step(S::TRANSFER, S::empty()).buffers.push(b)
         }
     }
-    /// The submission waits for the copies at the transfer stage, and these
-    /// barriers carry the wait to whoever uses the resource.
+    // The submission waits for the copies at the transfer stage, and these
+    // barriers carry the wait to whoever uses the resource.
     pub fn accept_image(&mut self, m: &Move, image: vk::Image, range: vk::ImageSubresourceRange) {
         let (to, reads) = scope(m.after, m.depth);
         let b = m.image(image, range).dst_access_mask(reads);

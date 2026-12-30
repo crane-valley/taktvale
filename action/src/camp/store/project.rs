@@ -115,7 +115,6 @@ impl Target for Plan {
                 let publish_delivery = delivery.is_some() && preview.at >= head.at;
                 if let Some(key) = delivery {
                     preview.advance(Event::Deliver(key))?;
-                    // The head can select the notification without selecting its acknowledgement.
                     if preview.matches(&head)? {
                         trace = Some(preview.history.digest());
                     }
@@ -143,7 +142,6 @@ impl Target for Plan {
             if recovered.image.camp.map() != &self.map {
                 problem = Some("map_mismatch");
             } else if trace.is_none() {
-                // An earlier batch may end one native delivery behind the selected head.
                 if preview.followed_by_delivery(&head, &recovered.image)? {
                     trace = Some(preview.history.digest());
                 } else {

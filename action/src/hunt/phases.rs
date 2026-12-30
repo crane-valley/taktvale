@@ -20,13 +20,9 @@ pub struct Shift {
 
 #[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq)]
 pub struct Rotation {
-    /// Zero for the opening. Subsequent phases follow the authored order.
     pub phase: u8,
-    /// Encounter input that started the first cast of this phase.
     pub since: u32,
-    /// HP at selection, before that input's simultaneous contacts.
     pub entry_hp: u32,
-    /// Zero-based ordinal of the latest cast in the phase.
     pub turn: u32,
 }
 

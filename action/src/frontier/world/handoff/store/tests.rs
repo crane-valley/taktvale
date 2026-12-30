@@ -51,8 +51,6 @@ impl Drop for Scratch {
     }
 }
 
-// Two travelers reach for the same timber while crossing east, then
-// immediately reverse. The controller uses recorded input, not the guide.
 fn circuit(first: u64, alternate: bool) -> (WorldSave, WorldSave) {
     let mut mission = Mission::read(SAMPLE.as_bytes()).unwrap();
     mission.spawn[0] = [3, 14];

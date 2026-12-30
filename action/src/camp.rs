@@ -1,4 +1,3 @@
-//! Authoritative operations for a small settlement with persistent player identities.
 pub mod brief;
 mod economy;
 pub use economy::Ledger;
@@ -11,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 
-/// The input and reply trace shared by plan replay and durable prefix verification.
 pub struct History(Sha256);
 
 impl History {

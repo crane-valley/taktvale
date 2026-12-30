@@ -52,7 +52,6 @@ struct Stored {
     preferences: Option<Preferences>,
 }
 
-/// Each action has exactly one physical key, including currently unused letters.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Profile {
     pub volume: u8,
@@ -199,7 +198,6 @@ impl<'a> Legend<'a> {
             .map_or(token, |&(key, _)| profile.label(key))
     }
 
-    /// Only for action legends. Keep spacing and ordinary UI text intact.
     pub fn text(self, line: &str) -> std::borrow::Cow<'_, str> {
         if self.0.is_none() {
             return line.into();

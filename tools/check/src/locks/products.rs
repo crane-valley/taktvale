@@ -1,5 +1,4 @@
-//! Enforce local package edges, including transitive build dependencies.
-//! Cargo resolves development tools into a lock even when a player omits them.
+// Cargo resolves development tools into a lock even when a player omits them.
 use anyhow::{Result, ensure};
 use std::collections::BTreeSet;
 
@@ -69,8 +68,6 @@ impl Policy {
     }
 }
 
-// Keep source-sharing roots in the existing Linux job. Use the action
-// target for common dependencies, even when a change needs only one test.
 const SUITES: &[(&str, &[&str])] = &[
     (
         "localization",

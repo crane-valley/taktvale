@@ -360,7 +360,6 @@ fn rejects_windows_streams_and_case_aliases() {
         format!("{:#}", store.register(&stream).unwrap_err()).contains("alternate data streams")
     );
     let alias = scratch.0.join("sToRe");
-    // A case-sensitive parent needs both spellings for the conservative check.
     fs::create_dir_all(alias.join("nested")).unwrap();
     let alias = Store::open(&alias).unwrap();
     let identity = store.register(&input).unwrap().0;

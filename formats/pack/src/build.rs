@@ -1,4 +1,3 @@
-//! Offline layout and streaming writer. Discard the staging output on error.
 use super::{Hash, MAGIC, MAX_DATA, MAX_PRODUCTS, PAGE, Product, aligned, hashes};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -8,17 +7,13 @@ use std::{
 
 pub struct Input {
     pub product: Product,
-    /// Direct product IDs, in any order. Duplicate dependencies are errors.
     pub dependencies: Vec<u32>,
 }
 
-/// Check product sizes and the complete dependency graph before building a player.
-/// The writer validates again when materializing the pack.
 pub fn validate(inputs: &[Input]) -> Result<()> {
     order(inputs).map(drop)
 }
 
-/// Exact raw footprint before sealing. Also an upper bound with optional paging.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Layout {
     products: usize,
@@ -43,8 +38,6 @@ impl Layout {
         })
     }
 
-    /// Size check for disjoint dependency components. Validate the final
-    /// product set again before writing. A layout has no product identities.
     pub fn combined(self, other: Self) -> Option<Self> {
         let products = self.products + other.products;
         let data = self.data + other.data;
@@ -108,8 +101,6 @@ pub(crate) fn order(inputs: &[Input]) -> Result<Vec<usize>> {
     Ok(sorted)
 }
 
-/// Stream into a fresh, empty staging file. The returned index digest must be
-/// distributed independently. The source callback must start at byte zero.
 pub fn write<R: Read>(
     output: impl Write,
     target: u32,
@@ -119,8 +110,6 @@ pub fn write<R: Read>(
     encode(output, target, inputs, source, Encoding::Raw).map(|(pin, _)| pin)
 }
 
-/// Try a paged pack in a fresh staging file. Discard the file on error or
-/// `None`. In the latter case use `write` for an equal or smaller raw pack.
 #[cfg(feature = "compression")]
 pub fn try_write_paged<R: Read>(
     output: impl Write,

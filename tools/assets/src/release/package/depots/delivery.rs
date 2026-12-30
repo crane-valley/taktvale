@@ -1,4 +1,3 @@
-//! Validate a single operator observation against two private release trees.
 pub(in crate::release) mod addon;
 use super::{Access, Build, Policy, Role, parse_object, path, read_bounded};
 use anyhow::{Context, Result, ensure};

@@ -1,5 +1,3 @@
-//! Where the existing game servers accept a connection. Online rooms have no
-//! local listening port. A verified channel carries one immutable seat.
 #[cfg(feature = "online-play")]
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::{

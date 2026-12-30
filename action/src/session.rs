@@ -1,5 +1,3 @@
-//! Transport-independent tick admission. The host supplies authenticated
-//! actor bindings and serializes link changes and input deliveries.
 use crate::{Action, Arena, Command, Error, Frame, Id, SLOTS, Side};
 use serde::{Deserialize, Serialize};
 
@@ -86,7 +84,6 @@ pub struct Session {
 const _: () = assert!(std::mem::size_of::<Session>() <= 65_536);
 
 impl Session {
-    /// Start a fresh session with the current player IDs and connection 1.
     pub fn new(id: u32, arena: Arena) -> Self {
         let mut seats = [None; SLOTS];
         for (actor, f) in arena.living() {
@@ -170,7 +167,6 @@ impl Session {
         }
     }
 
-    /// Close one inbox and step exactly once. A failed step leaves the inbox intact.
     pub fn advance(&mut self) -> Result<(Frame, Vec<Record>), Error> {
         let mut records = Vec::with_capacity(SLOTS);
         let mut inputs = Vec::with_capacity(SLOTS);

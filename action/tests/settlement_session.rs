@@ -1,4 +1,3 @@
-//! A real listener, four independent clients and an ordinary durable world.
 use std::{
     fs,
     io::{self, Write},
@@ -77,8 +76,6 @@ fn four_connected_builders_match_local_publication_across_a_restart() -> io::Res
         let mut reference = local.open()?;
         live.run(Clock::Guided, |addr| {
             let mut watch = Client::join(addr, Role::Observer)?;
-            // The reference and the live host own separate durable worlds.
-            // Join at each restart boundary before comparing or reopening either.
             let (tour, update, export) = thread::scope(|scope| -> io::Result<_> {
                 let offline = scope.spawn(|| {
                     reference.run_plan(&plan, end)?;
@@ -146,8 +143,6 @@ fn live_connections_are_isolated_and_lost_replies_do_not_repeat_a_harvest() -> i
             one.submit(order(1, 3, Task::Eat))?.outcome,
             Outcome::OutOfOrder
         );
-        // Both players saw the same base. The second write must include
-        // the first player's receipt in the suffix returned to that client.
         assert_eq!(one.submit(a)?.outcome, Outcome::Applied);
         drop(one);
         let update = two.submit(b)?;

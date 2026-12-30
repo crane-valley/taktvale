@@ -1,4 +1,3 @@
-//! One bounded file per output and rendering variant, replaced only after a complete write.
 use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},

@@ -1,4 +1,3 @@
-//! Rehearse an isolated language update using a separate runtime envelope.
 use super::super::delivery::addon_fixture;
 use super::{
     LANGUAGE, Temp, base, call,

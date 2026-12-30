@@ -1,4 +1,3 @@
-//! Check an extracted, pristine archive. Never run the installed programs.
 use super::{capture::Capture, *};
 
 fn scan(base: &Path, dir: &Path, files: &mut Files) -> Result<()> {

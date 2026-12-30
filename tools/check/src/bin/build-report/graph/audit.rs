@@ -1,4 +1,3 @@
-//! Check the reviewed product graph against an independently built artifact.
 use super::{capture::Capture, *};
 
 fn required(c: &Capture, graph: &Inventory) -> Result<Vec<(&'static str, &'static str)>> {
@@ -47,8 +46,8 @@ fn forbidden(c: &Capture, dir: &str) -> Names {
     result
 }
 
-/// Check actual compiler inputs as well as Cargo edges. A path import or an
-/// embedded asset can bypass a perfectly clean production package graph.
+// Check actual compiler inputs as well as Cargo edges. A path import or an
+// embedded asset can bypass a perfectly clean production package graph.
 pub(crate) fn boundary(c: &Capture, dir: &str) -> (Names, Names) {
     let mut unwanted = forbidden(c, dir);
     let mut missing = Names::new();

@@ -62,8 +62,6 @@ pub(super) struct Picture {
     pub resource: Shared<ID3D12Resource>,
     pub desc: TextureDesc<'static>,
     pub formats: Formats,
-    /// The state of every subresource after the last submission. Only the older
-    /// barriers need it, for content that is undefined.
     pub last: Vec<D3D12_RESOURCE_STATES>,
     _heap: Option<Arc<Shared<ID3D12Heap>>>,
 }
@@ -137,7 +135,6 @@ enum Garbage {
     Depths(u32, u32),
 }
 
-/// A texture that came from the copy queue and waits for its first barrier.
 struct Arrival {
     resource: Shared<ID3D12Resource>,
     desc: TextureDesc<'static>,
@@ -169,8 +166,6 @@ pub struct Direct3d12 {
     pub(super) readings: Mutex<Pool<ReadbackKind, Reading>>,
     pub(super) fresh: Mutex<Vec<Readback>>,
     pub(super) indirect: [Shared<ID3D12CommandSignature>; 3],
-    /// The last copies whose results may be destroyed before a submission has
-    /// waited for them.
     adopted: u64,
     garbage: Vec<(u64, u64, Garbage)>,
     arrivals: Vec<Arrival>,
@@ -483,8 +478,6 @@ impl Direct3d12 {
         Ok(self.textures.insert(Picture::new(resource, desc, state)?))
     }
 
-    /// The first barriers of everything that arrived, and with the older ones
-    /// what every buffer that decayed to the common state has to become.
     pub(super) fn prologue(
         &mut self,
         list: &List,

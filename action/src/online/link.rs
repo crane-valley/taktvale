@@ -306,7 +306,6 @@ impl Entrance {
                     })?;
             }
             Self::Relay(addresses) => {
-                // Pin every reservation and renewal to the same live relay.
                 let (session, addr) = lease::monitor(&id, &addresses, &active)?;
                 endpoint = addr;
                 let mut pending = vec![];

@@ -1338,7 +1338,6 @@ impl Native<NullDevice> for Outside {
     }
 }
 
-/// Knows no backend, like a renderer that is written for all of them.
 fn frame_of<D: Device>(
     d: &mut D,
     (plan, ledger): (&mut Plan, &mut Ledger),

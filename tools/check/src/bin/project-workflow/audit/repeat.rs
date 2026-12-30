@@ -1,4 +1,3 @@
-//! Reproduce the result outside the submission using the operator's binaries.
 use super::super::replay::request;
 use super::*;
 
@@ -75,7 +74,6 @@ pub(super) fn resume(
         first["selected"] == recovery["interrupted"] && first["effects"] == recovery["remaining"],
         "Different interruption"
     );
-    // Use absolute native stops to check the common handoff in the other direction.
     let advance = |to: &Value| -> Result<()> {
         let stop = to["boundary"]
             .as_u64()

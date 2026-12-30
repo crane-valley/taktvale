@@ -165,7 +165,6 @@ pub(super) fn mantle(m: &mut Form) {
         m.line(corner, corner - Y * 0.061, 0.009, DARK);
         m.jewel(corner - Y * 0.084, X * 0.021, Y * 0.037, Z * 0.021, JADE);
     }
-    // A sickle moon below the scroll, embroidered directly on the folds.
     for (r, shade) in [(0.195, INK), (0.166, LINEN)] {
         m.sheet(
             [28, 3],

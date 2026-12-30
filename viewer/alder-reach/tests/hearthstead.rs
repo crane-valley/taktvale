@@ -1,4 +1,3 @@
-//! Exercise the exact binary and JSON interface a coding agent uses.
 use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::process::Command;

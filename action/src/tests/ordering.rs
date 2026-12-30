@@ -73,7 +73,6 @@ fn all_roster_and_contact_orders_preserve_the_exchange() {
         let mut orders = 0;
         permutations(&mut hits, 0, &mut |order| {
             let mut state = frame.before;
-            // Resolve receives the advanced clock and the previous snapshot's contacts.
             state.tick += 1;
             assert_eq!(state.resolve(order.to_vec()).unwrap(), expected);
             assert_eq!(state, frame.after);

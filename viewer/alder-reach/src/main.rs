@@ -1,4 +1,3 @@
-//! Alder Reach. Planning is available without a window or a graphics device.
 use anyhow::Result;
 
 #[cfg(alder_display)]

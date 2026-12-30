@@ -1,4 +1,3 @@
-//! Versioned JSON around an unmodified expedition save.
 use super::{Clock, Interval, Result, WorldAnchor, WorldJournal, WorldTick};
 use crate::{
     frontier::{MAX_SAVE, Save},
@@ -106,7 +105,6 @@ impl WorldSave {
         format!("{:x}", hash.finalize())
     }
 
-    /// Parse the envelope and check its version, limits and integrity before replay.
     pub fn read(bytes: &[u8]) -> Result<Self> {
         let saved: Self = decode(bytes)?;
         saved.check()?;
@@ -140,12 +138,10 @@ impl WorldSave {
         Ok(())
     }
 
-    /// Verify every recorded input before publishing a resumable journal.
     pub fn verify(&self) -> Result<WorldJournal> {
         self.replay(|_, _| Ok(()))
     }
 
-    /// Index accepted inputs privately. The clock and transcript must both pass before use.
     pub fn verify_with<T>(
         &self,
         mut index: T,
@@ -165,8 +161,6 @@ impl WorldSave {
         &self.digest
     }
 
-    // Observations stay private until the entire tape, including its suffix,
-    // has passed the ordinary state, transcript and clock checks.
     pub(super) fn replay(
         &self,
         mut observe: impl FnMut(&WorldJournal, Option<&super::Events>) -> Result<()>,
@@ -189,7 +183,6 @@ impl WorldSave {
         Ok(world)
     }
 
-    /// Compact receipt for a verified checkpoint, without copying the mission or input lanes.
     pub fn summary(&self) -> serde_json::Value {
         serde_json::json!({
             "version":self.version, "anchor":self.anchor, "first_tick":self.first_tick,
@@ -203,8 +196,6 @@ impl WorldSave {
 }
 
 impl WorldJournal {
-    /// Explicitly place an existing expedition prefix. No default origin is
-    /// inferred when an old save is accidentally passed to the world reader.
     pub fn place(bytes: &[u8]) -> Result<Self> {
         let request: Placement = decode(bytes)?;
         let anchor = request.anchor.checked()?;

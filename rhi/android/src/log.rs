@@ -12,7 +12,7 @@ pub enum Level {
     Error,
 }
 
-/// The system cuts a longer entry.
+// The system cuts a longer entry.
 const ENTRY: usize = 4000;
 
 fn write(priority: c_int, text: &str) {
@@ -36,8 +36,8 @@ pub fn log(level: Level, text: &str) {
     write(priority, text)
 }
 
-/// Ends the program where the panic happens, so that the report of the crash
-/// shows that place and not the end of the thread.
+// Ends the program where the panic happens, so that the report of the crash
+// shows that place and not the end of the thread.
 pub fn end_at_panic() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {

@@ -1,4 +1,3 @@
-//! Short non-musical transients for confirmed events. The mixer never runs on a server.
 use std::{
     sync::LazyLock,
     time::{Duration, Instant},

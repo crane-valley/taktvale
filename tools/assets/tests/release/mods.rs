@@ -189,7 +189,6 @@ pub(super) fn workflow(
     );
     let mut tagged = *content;
     tagged[..8].copy_from_slice(b"TVKEY001");
-    // A creator can bypass make-mod and submit a consistent request directly.
     let reject_marker = |bytes: &[u8; 32], review_visible: bool| -> Result<()> {
         let altered = std::str::from_utf8(&encoded)?.replace(
             blake3::hash(content).to_hex().as_str(),

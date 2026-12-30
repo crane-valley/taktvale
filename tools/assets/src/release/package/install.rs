@@ -1,5 +1,3 @@
-//! The signed catalog is the complete allowlist. An update has no independent
-//! instructions for the filesystem and never mutates its source installation.
 use super::{player, read_bounded, store};
 use crate::read_file_bounded;
 use anyhow::{Result, ensure};
@@ -311,8 +309,6 @@ impl<C: Manifest> Install<C> {
         }))
     }
 
-    /// Reconstruct in an empty directory. Bound every downloaded file
-    /// before copying, then verify the installed bytes, including every page.
     pub fn apply(
         &self,
         old: &Self,

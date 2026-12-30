@@ -1,4 +1,3 @@
-//! Bounded, device-local D3D12 libraries for native renderers.
 pub(super) mod disk;
 
 use crate::{Validation, platform::Platform};
@@ -212,7 +211,6 @@ impl Cache {
         index: usize,
         create: impl Fn(Option<(&Library, PCWSTR)>) -> WinResult<State>,
     ) -> WinResult<State> {
-        // Stage construction assigns one unique index to each concurrent pass.
         if let (Some(read), Some(save)) = (&self.loaded, &self.save) {
             let name = name(save.prefix, index);
             if let Ok(state) = create(Some((&read.library, PCWSTR(name.as_ptr())))) {
@@ -235,7 +233,6 @@ impl Cache {
             if self.report.hits == states.clone().into_iter().count() {
                 return self.report;
             }
-            // Rebuild a partial library from every live state, including hits.
             self.report.source = "rejected";
             self.loaded = None;
         }

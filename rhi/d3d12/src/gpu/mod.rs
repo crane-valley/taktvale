@@ -22,7 +22,6 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_DRIVER_INTERNAL_ERROR,
 };
 
-/// An interface of Direct3D 12 that is used from several threads.
 pub(crate) struct Shared<T>(pub T);
 // SAFETY: Direct3D 12 allows calls to every interface from any thread. Command
 // lists and allocators must not be used by two at once, and each of them is

@@ -1,4 +1,3 @@
-//! A conservative source inventory, independent of the current checkout's target directory.
 use super::*;
 mod audit;
 mod proof;
@@ -130,7 +129,7 @@ impl Inventory {
                     workspace == *dir && !packages.is_empty(),
                     "Missing Cargo package for {dir}"
                 );
-                continue; // A virtual workspace has no targets of its own.
+                continue;
             };
             let owner = format!("crate:{dir}");
             let tests = format!("checks:{dir}");
@@ -222,8 +221,6 @@ impl Inventory {
         Ok(())
     }
 
-    // Only dependency manifests are needed to resolve examples and siblings.
-    // Walk Cargo edges before adding asset or recipe edges.
     fn resolution_manifests(&mut self, owner: &str, dependency: String) {
         let mut pending = vec![dependency];
         let mut seen = Names::new();
@@ -367,7 +364,6 @@ pub fn inventory(root: &Path, list: Option<&String>) -> Result<Inventory> {
     if report.files.contains_key(RECIPES) {
         report.recipes(&read(&file(root, RECIPES)?)?)?;
     } else {
-        // Older revisions have no reviewed product graph of their own.
         report.embedded_recipes = true;
         report.recipes(include_bytes!("products.json"))?;
     }

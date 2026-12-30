@@ -1,4 +1,3 @@
-//! Build two independent, embedded GLBs entirely inside the consumer.
 use crate::figures::{Figure, SIZE};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -82,7 +81,6 @@ pub fn image(size: [u32; 2], pixels: &[u8]) -> Result<Vec<u8>> {
 
 pub fn build(f: &Figure) -> Result<Asset> {
     let mut buffer = Buffer::default();
-    // Interleaved positions, normals, UV, joint indices and UNORM8 weights.
     let mut stream = Vec::new();
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];

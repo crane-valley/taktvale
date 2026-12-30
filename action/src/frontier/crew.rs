@@ -1,4 +1,3 @@
-//! Trusted local parties. Every machine commits the same four commands.
 mod guest;
 mod host;
 mod recording;
@@ -24,12 +23,9 @@ use std::{
 };
 
 const MAGIC: &[u8; 4] = b"TVF1";
-// Only an authenticated room can opt in. One request remains on the wire
-// for each tick, but the input sampled now is committed five turns later.
 const BUFFERED: &[u8; 4] = b"TVQ1";
 const LEAD: u32 = 5;
 const GUIDED: u8 = u8::MAX;
-// Room-only replies mark a scheduled boundary or a pause without another tick.
 const LAST: u32 = 1 << 31;
 const PAUSED: u32 = u32::MAX;
 const HELLO: usize = 73;
@@ -159,7 +155,6 @@ impl Log {
     pub fn game(&self) -> &Game {
         self.journal.game()
     }
-    /// Local projection for existing simulation clients. Persist with recording().
     pub fn save(&self) -> Save {
         self.journal.local().save()
     }
@@ -196,7 +191,6 @@ impl Log {
     }
     fn prefix(&self, t: u32) -> Option<[u8; 32]> {
         let mut hash = Sha256::new();
-        // Connection history is transient. A save retains only the admitted commands.
         for row in self.rows.get(..t as usize)? {
             hash.update(&row[..3]);
         }

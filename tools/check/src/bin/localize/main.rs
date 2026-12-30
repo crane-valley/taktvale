@@ -1,4 +1,3 @@
-//! Offline translation batches. Only the command line can select a file to edit.
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -266,7 +265,6 @@ fn revise(original: &str, target: &str, batch: &Batch) -> Result<(String, Vec<St
         if next != text[b] {
             changes.push(id.to_owned());
         }
-        // Preserve untouched bytes, including an optional context and the original line ending.
         let start = line.match_indices('\t').nth(tab).unwrap().0 + 1;
         result.push_str(&line[..start]);
         result.push_str(next);

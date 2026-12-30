@@ -77,7 +77,6 @@ fn textures<D: Device>(b: &mut Bed<D>) {
     let mut wrote = vec![];
     for desc in &forms {
         let texture = loader.create_texture(desc, BYTES).unwrap();
-        // The last mip stays unwritten.
         for mip in 0..desc.mips - 1 {
             for layer in 0..desc.slices(mip) {
                 let (size, f) = (desc.mip_size(mip), desc.format);

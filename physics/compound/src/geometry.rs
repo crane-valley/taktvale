@@ -1,6 +1,6 @@
-//! Squared distances between a convex core and a swept segment, plus their radii.
-//! Only test overlapping bounds of width <=64 m each. A difference is at most
-//! 2^19. A scalar triple product is below 2^60, so its square fits in i128.
+// Squared distances between a convex core and a swept segment, plus their radii.
+// Only test overlapping bounds of width <=64 m each. A difference is at most
+// 2^19. A scalar triple product is below 2^60, so its square fits in i128.
 mod ray;
 use crate::{Point, Result};
 use serde::Serialize;
@@ -194,8 +194,8 @@ impl Core {
         }
     }
 
-    /// For small hulls all supporting triples cover the boundary. Extra diagonals
-    /// on a coplanar face belong to the solid and cannot create exterior hits.
+    // For small hulls all supporting triples cover the boundary. Extra diagonals
+    // on a coplanar face belong to the solid and cannot create exterior hits.
     pub(crate) fn convex(mut points: Vec<Point>) -> Result<Self> {
         if !(4..=MAX_HULL).contains(&points.len())
             || points

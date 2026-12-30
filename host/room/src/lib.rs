@@ -1,4 +1,3 @@
-//! Shared Linux transport and independent Room validator for the viewer and test runner.
 #![forbid(unsafe_code)]
 
 mod pipe;

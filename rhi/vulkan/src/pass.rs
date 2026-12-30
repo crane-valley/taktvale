@@ -28,8 +28,8 @@ pub struct Key {
 }
 
 impl Key {
-    /// Passes with the same formats and samples are compatible, whatever the
-    /// rest says, so this one is enough for framebuffers and pipelines.
+    // Passes with the same formats and samples are compatible, whatever the
+    // rest says, so this one is enough for framebuffers and pipelines.
     pub fn of(o: &Outputs) -> Self {
         Self {
             samples: o.samples,
@@ -40,9 +40,9 @@ impl Key {
             shared: None,
         }
     }
-    /// Without STORE_OP_NONE a pass stores what it only reads, and no barrier of
-    /// the contract tells the passes around it. Only passes with equal waits are
-    /// compatible, so a depth that is written has them too.
+    // Without STORE_OP_NONE a pass stores what it only reads, and no barrier of
+    // the contract tells the passes around it. Only passes with equal waits are
+    // compatible, so a depth that is written has them too.
     fn own_stores(&self) -> Vec<vk::SubpassDependency> {
         let inputs = || self.inputs.iter().flatten();
         let (mut stages, mut wrote, mut again) = (S::empty(), A::empty(), A::empty());

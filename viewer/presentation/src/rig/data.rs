@@ -1,4 +1,3 @@
-//! Shared packed mesh and joint records for the stage and expedition shaders.
 use crate::{parts, vector::V};
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;

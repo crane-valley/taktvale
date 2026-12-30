@@ -7,7 +7,6 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Vector
 
-# Payload node order. The two mesh instances share the same source triangle.
 NAMES = ("root", "arm", "left-socket", "blade", "mirror", "contact-box", "camera")
 PARENTS = (None, 0, 1, 0, None, 0, None)
 TIMES = (0, 3, 7)
@@ -183,7 +182,6 @@ def check(folder):
         counts["poses"] += 1
         if len(frame["nodes"]) != len(NAMES) or len(frame["triangles"]) != 2:
             raise ValueError("Incomplete scene")
-        # Transform each returned frame back into the authoring application's axes.
         basis = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0))).to_4x4()
         for m, name, node in zip(world, NAMES, frame["nodes"]):
             if node["id"] != name or len(node["matrix"]) != 4 or any(len(c) != 3 for c in node["matrix"]):

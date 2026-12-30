@@ -184,7 +184,6 @@ impl<'window> Surface<'window> {
     }
 }
 
-/// Window-only diagnostic path. Keep this object on the application's UI thread.
 pub struct Presenter(Lifetime<Surface<'static>>);
 impl Presenter {
     pub fn new(

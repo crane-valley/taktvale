@@ -16,8 +16,7 @@ impl Part {
     };
 }
 
-/// What the submissions so far have done to the resources. Kept apart from the
-/// objects, so that a refused submission can be taken back.
+// Kept apart from the objects, so that a refused submission can be taken back.
 #[derive(Clone, Default)]
 pub struct States {
     pub buffers: HashMap<Buffer, Part>,
@@ -197,7 +196,6 @@ pub struct TargetObject {
 #[derive(Clone, Copy, Debug)]
 pub struct SurfaceObject {
     pub info: SurfaceInfo,
-    /// How the display is turned now. `info` has it after the next resize.
     pub turn: Turn,
     pub hidden: bool,
     pub state: Acquired,

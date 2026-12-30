@@ -1,10 +1,3 @@
-//! Translate a room to an absolute spawn in 1/4096 m units, then verify the route.
-//! From the action crate, pipe the output to `taktvale room3 run` or `room3 inspect`.
-//!
-//! ```sh
-//! cargo run --locked --example place_room -- 4096000000 0 -4096000000 --sample
-//! cargo run --locked --example place_room -- -1 0 1 < examples/lantern-tor.json
-//! ```
 use std::{
     env,
     error::Error,
@@ -35,7 +28,6 @@ fn place(args: &[OsString], input: impl Read) -> Result<Vec<u8>, Box<dyn Error>>
         _ => return Err("Expected X Y Z [--sample]".into()),
     };
     let room = source.relocated(spawn)?;
-    // A route can walk beyond the world even when all static objects fit.
     let mut state = room.initial();
     for &input in room.inputs() {
         state = room.step(state, input)?.0;

@@ -1,4 +1,3 @@
-//! Author and approve bounded data replacements for one signed catalog group.
 use super::{Install, audit, install, reserve};
 use crate::{
     pack::{path, pin},
@@ -29,7 +28,6 @@ use taktvale_pack::{
 const FORMAT: &str = "taktvale.mod-kit.v1";
 const REQUEST: &str = "request.json";
 const DOCUMENT: usize = 1 << 20;
-// Allow for the fixed header and a full kit or request with maximum-width IDs.
 const _: () = assert!(1024 + MAX_PRODUCTS * 192 <= DOCUMENT);
 const LIMIT: usize = 64 << 20;
 

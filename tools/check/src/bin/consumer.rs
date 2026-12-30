@@ -1,4 +1,3 @@
-//! Build a separate consumer from the exact Git revision under test.
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{

@@ -91,8 +91,6 @@ impl Painter<'_> {
         fallback: &str,
         tint: u32,
     ) {
-        // Rasterize for the actual back buffer. One mask pixel maps to one
-        // output pixel unless a row needs to shrink or hits the size bound.
         let density = self.canvas.density();
         let wanted = height * self.scale * density;
         let height = wanted.round().clamp(10., 96.) as u16;
@@ -174,7 +172,6 @@ impl Menu {
     }
 
     fn close_button(&self) -> Button {
-        // East is a binding candidate while listening for a button.
         if self.capture == Some(Capture::Pad) {
             Button::Menu
         } else {

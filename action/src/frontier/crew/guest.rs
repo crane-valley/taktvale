@@ -61,10 +61,6 @@ impl Guest {
         Self::open(log, port, slot, false)
     }
 
-    /// An authenticated room can keep six turns in flight. The first five
-    /// use neutral input for manual control, or the guide for automatic play.
-    /// Later calls schedule an input five ticks ahead and verify this tick.
-    /// Uncommitted requests are discarded on disconnect or mission end.
     pub fn connect_buffered(log: Log, port: u16, slot: u8) -> io::Result<Self> {
         Self::open(log, port, slot, true)
     }
@@ -123,7 +119,6 @@ impl Guest {
             queue: buffered.then(|| std::collections::VecDeque::with_capacity(LEAD as usize + 1)),
         })
     }
-    /// The host paused and the local recording matches its final stamp.
     pub fn paused(&self) -> bool {
         self.paused
     }
@@ -140,8 +135,6 @@ impl Guest {
         self.exchange(local, None)
     }
 
-    /// For a window that may close during a pending receive. On interruption,
-    /// keep the admitted log and drop this guest before rejoining.
     pub fn advance_cancellable(
         &mut self,
         local: Option<Input>,

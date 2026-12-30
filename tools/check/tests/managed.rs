@@ -9,8 +9,6 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-// Exercise the shipping scripts and real artifact store. Only Cargo is a fixture.
-// Its bootstrap invocation must stay outside both managed and inherited targets.
 const CARGO: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 = run && $7 = --bin && $8 = artifacts ]]; then
@@ -389,7 +387,6 @@ fn a_terminal_interrupt_marks_failure_and_reuses_the_warm_cache() -> Result<()> 
     let mut line = String::new();
     output.read_line(&mut line)?;
     assert_eq!(line, "ready\n");
-    // Signal only the new fixture group, as a terminal interrupt would.
     let group = format!("-{}", launcher.id());
     assert!(
         Command::new("kill")

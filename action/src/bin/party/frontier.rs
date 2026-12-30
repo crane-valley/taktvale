@@ -1,4 +1,3 @@
-//! Headless multiplayer expeditions and independent worker processes.
 #[path = "frontier/regions.rs"]
 mod regions;
 #[path = "frontier/store.rs"]
@@ -187,7 +186,6 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log, observe: Option<u16>)
     }) {
         return Err("Use an invited slot and two increasing interior boundaries".into());
     }
-    // Reject unreachable test boundaries before launching any guest.
     let offline = if lab {
         let end = start_record.scripted_end()?;
         if gap.is_some_and(|g| g.back >= end.local().tick) {

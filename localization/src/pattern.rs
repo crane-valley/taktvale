@@ -1,4 +1,3 @@
-//! Parse the same pattern for the compiler, translation checks and preview.
 use crate::{Decimal, LANGUAGES, cardinal, ordinal};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,8 +62,6 @@ fn add<'a>(fields: &mut Fields<'a>, key: &'a str, ty: Field) -> Result<(), Strin
     Ok(())
 }
 
-/// Use a canonical tag when checking a target. An unspecified tag only
-/// checks the structure, as in the original two-string translation helper.
 pub fn parse<'a>(line: &'a str, tag: Option<&str>, dialogue: bool) -> Result<Pattern<'a>, String> {
     if let Some(lang) = tag
         && !LANGUAGES.contains(&lang)
@@ -261,8 +258,6 @@ impl<'a> Parser<'a, '_> {
     }
 }
 
-/// A message argument in the editor is its already translated text. Values
-/// never enter the parser. A player uses the generated Rust types instead.
 #[derive(Clone, Copy, Debug)]
 pub enum Argument<'a> {
     Text(&'a str),
@@ -272,7 +267,6 @@ pub enum Argument<'a> {
     Ordinal(u64),
 }
 
-/// The exact labels that produced the text, including defaults and =number cases.
 #[derive(Debug, Default)]
 pub struct Preview<'a> {
     pub text: String,
@@ -297,7 +291,6 @@ impl<'a> Pattern<'a> {
         }
     }
 
-    /// Include exact labels inside any branch alongside locale boundaries.
     pub fn example_counts(&self, tag: &str) -> BTreeMap<&str, BTreeSet<u64>> {
         let mut counts = BTreeMap::new();
         for (&key, kind) in &self.fields {
@@ -324,7 +317,6 @@ impl<'a> Pattern<'a> {
         counts
     }
 
-    /// Keep precision intact when presenting cases to a translator.
     pub fn example_decimals(&self, tag: &str) -> BTreeMap<&str, BTreeSet<&str>> {
         let mut numbers = BTreeMap::new();
         for (&key, kind) in &self.fields {

@@ -216,9 +216,9 @@ impl Queue {
     }
 }
 
-/// D3D12 command lists do not retain the resources they use. On an
-/// unrecoverable fence error with a live device, keep the entire submission
-/// alive until process exit instead of risking an in-flight release.
+// D3D12 command lists do not retain the resources they use. On an
+// unrecoverable fence error with a live device, keep the entire submission
+// alive until process exit instead of risking an in-flight release.
 pub(crate) struct Lifetime<T> {
     pub platform: Platform,
     pub queue: ManuallyDrop<Queue>,

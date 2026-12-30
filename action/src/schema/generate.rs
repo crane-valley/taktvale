@@ -1,4 +1,3 @@
-//! Build-time compiler for fixed, little-endian wire records.
 use serde::Deserialize;
 use std::{collections::BTreeSet, fmt::Write};
 

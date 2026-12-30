@@ -1,5 +1,3 @@
-//! Left-to-right dialogue using a caller's whole-line advance measurements.
-//! The same breaker serves a font-backed player and an editor's column estimate.
 use unicode_linebreak::{BreakClass, break_property, linebreaks};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -7,7 +5,6 @@ use unicode_segmentation::UnicodeSegmentation;
 pub struct Line<'a> {
     pub text: &'a str,
     pub width: u32,
-    /// True only for a split inside an otherwise unbreakable word.
     pub emergency: bool,
 }
 
@@ -24,10 +21,6 @@ pub enum Error {
     TooNarrow,
 }
 
-/// Fit the complete text without shrinking it or truncating the last page.
-/// Measure the full slice in the same units as width, including any padding.
-/// A newline starts a line, a blank line separates paragraphs and a form feed
-/// starts a page. Consume ordinary spaces at a soft wrap, never a no-break space.
 pub fn paginate(
     text: &str,
     width: u32,

@@ -32,7 +32,6 @@ impl Mesh {
     pub fn tri(&mut self, points: [V; 3], out: V, colour: u32, material: f32) {
         self.tri_rgb(points, out, V::rgb(colour), material);
     }
-    /// Store the supplied floating-point tint directly in the vertex stream.
     pub fn tri_rgb(&mut self, points: [V; 3], out: V, colour: V, material: f32) {
         let [a, b, c] = points;
         let mut n = (b - a).cross(c - a).unit();

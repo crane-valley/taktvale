@@ -9,7 +9,6 @@ use taktvale_view::{
     math::V,
 };
 
-/// Read caller-supplied bytes only. Keep filenames and output policy in the consumer.
 pub fn load(path: &std::path::Path) -> Result<Model> {
     use std::io::Read;
     let mut bytes = Vec::new();

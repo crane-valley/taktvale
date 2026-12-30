@@ -1,4 +1,3 @@
-//! Interrupt a lock holder in a disposable world. The control uses the native CLI.
 use super::*;
 use runner::Client;
 use std::{process::Stdio, thread, time::Duration};
@@ -27,7 +26,6 @@ impl Case<'_> {
         Ok(())
     }
 
-    // Selecting the old revision must never roll the edited store back.
     pub fn refuse_rewind(&self, rule: &Path, edited: &Value, end: &Value) -> Result<Value> {
         let mut request = self.request();
         request["from"] = json!(0);
@@ -328,7 +326,6 @@ impl Interval<'_> {
 
 pub(super) fn delivery(plan: &Value) -> Result<Barrier> {
     let inputs = plan["inputs"].as_array().context("Missing plan inputs")?;
-    // An acknowledgement with both a prefix and a suffix exercises a real retry.
     inputs
         .iter()
         .enumerate()

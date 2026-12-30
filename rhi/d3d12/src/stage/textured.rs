@@ -1,4 +1,3 @@
-//! Resident sRGB images and textured draws over the normal frame upload.
 use super::{
     Frame, Heap, Layers, Output, PHOTO, Resources, STRIDE, ScopedStage, Shading, Targets, Texture,
     lamp, pipeline, retire, transfer, transition,
@@ -7,15 +6,11 @@ use crate::{Presentation, queue::Slot, surface::OUTPUT};
 use anyhow::{Context, Result, ensure};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::DXGI_FORMAT};
 
-/// Row-major RGBA8, top row first. Opaque surfaces ignore alpha.
 pub struct BaseColor<'a> {
     pub size: [u32; 2],
     pub rgba: &'a [u8],
 }
 
-/// Position, normal, UV and two zeros as 10 little-endian floats per vertex.
-/// The stage interpolates UVs, samples a repeating sRGB image and multiplies
-/// by the linear material factor. Front faces are counterclockwise.
 pub struct Textured<'a> {
     pub image: usize,
     pub factor: [f32; 3],
@@ -52,7 +47,6 @@ pub(super) fn validate(colors: &[BaseColor<'_>]) -> Result<()> {
 }
 
 impl ScopedStage<'_> {
-    /// Install all actor images once on a linear stage. Draws refer to this order.
     pub fn with_base_colors(mut self, colors: &[BaseColor<'_>]) -> Result<Self> {
         validate(colors)?;
         let inner = &mut self.0;
@@ -87,7 +81,6 @@ impl ScopedStage<'_> {
         Ok(self)
     }
 
-    /// Present textured actors alongside the regular world, actors and overlay.
     pub fn present_textured(
         &mut self,
         frame: &Frame<'_>,

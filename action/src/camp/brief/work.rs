@@ -103,8 +103,6 @@ impl Crew {
                     .copied()
                     .ok_or(Cause::ReplayMismatch)?;
                 let left = count - self.builder(player).pack[item as usize];
-                // Prefer finished tools and boards. Ask for the whole raw deficit
-                // so the normal refusal reports the exact missing quantity.
                 let want = if recipe.is_some() {
                     left.min(depot.stock[item as usize])
                 } else {

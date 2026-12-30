@@ -1,4 +1,3 @@
-//! Check the real game catalog even on hosts without a graphics device.
 #![cfg(feature = "compiler")]
 
 use std::{

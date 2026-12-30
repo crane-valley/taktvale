@@ -1,4 +1,3 @@
-//! Foreground-only Raw Input for DualSense pads and polled XInput slots.
 use super::{
     Language,
     pad::{Family, Input, Seat, Source, State},
@@ -35,8 +34,6 @@ pub fn system_language(steam: Option<&str>) -> Language {
     )
 }
 
-/// Create this once on the application's message-pumping UI thread.
-/// An existing gamepad registration is left alone. XInput remains available.
 pub struct Controllers {
     window: Option<Receiver>,
     seat: Seat,
@@ -62,8 +59,6 @@ impl Controllers {
         self.window.is_some()
     }
 
-    /// Discard transitions on focus loss, including ones queued before
-    /// the application received a matching focus notification.
     pub fn reset(&mut self) {
         self.seat.reset();
         self.scan = None;
@@ -167,7 +162,6 @@ impl Reports {
         if d.wait_for_neutral && !state.neutral() {
             return;
         }
-        // Keep short button taps, coalesce stick noise and cap the backlog.
         if !d.lost && (first || d.wait_for_neutral || state.buttons() != d.state.buttons()) {
             if d.pending.len() == 32 {
                 // Re-arm from the latest sample only. A stale neutral transition
@@ -191,7 +185,6 @@ impl Reports {
         }
     }
 
-    /// A lost device is missing from one sample, even if it is back already.
     fn take(&mut self, now: Instant, out: &mut Vec<Source>) {
         self.0.retain_mut(|d| {
             let lost = std::mem::take(&mut d.lost);

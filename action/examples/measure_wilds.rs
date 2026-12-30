@@ -1,4 +1,3 @@
-//! Single-process observer exercise. All clients read the encoded bytes.
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use taktvale_action::wilds::{

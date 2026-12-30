@@ -7,9 +7,7 @@ use taktvale_shell::Event;
 
 struct State<W> {
     queue: VecDeque<Event<W>>,
-    /// From the moment the game hears `Shown` until it answers `Gone`.
     holds: bool,
-    /// The last event was `Gone`, so the next question is its answer.
     asked: bool,
     over: bool,
 }
@@ -43,7 +41,6 @@ impl<W> Post<W> {
         }
         self.changed.notify_all()
     }
-    /// Returns when the game has let go of its window.
     pub fn take_window(&self) {
         let mut state = self.lock();
         state.queue.retain(|e| !matches!(e, Event::Shown(_)));

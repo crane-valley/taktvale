@@ -1,4 +1,3 @@
-//! Black-box game clients talk only to the loopback ends of independent processes.
 #![cfg(feature = "online-play")]
 use serde_json::Value;
 use std::{
@@ -627,7 +626,6 @@ fn a_restarted_host_can_reclaim_a_silent_relay_pair() -> io::Result<()> {
     room.host.interrupt();
     held[0].shutdown(Shutdown::Both)?;
 
-    // The relay processes the loss of the control stream asynchronously.
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         let mut replacement =

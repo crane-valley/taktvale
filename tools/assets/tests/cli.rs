@@ -1,4 +1,3 @@
-//! Exercise the JSON and exit-code contract used by an unattended asset client.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{

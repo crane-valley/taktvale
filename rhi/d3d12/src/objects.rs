@@ -1,4 +1,3 @@
-//! Resources for immediate D3D12 command recording.
 use crate::{
     queue::Slot,
     resource::{allocate, buffer, transition},
@@ -280,7 +279,6 @@ pub(super) fn mesh_parts(
     MeshSource { upload, len }.record(device, slot)
 }
 
-/// An initialized, single-use upload kept alive through its copy fence.
 pub(super) struct MeshSource {
     upload: ID3D12Resource,
     len: u64,

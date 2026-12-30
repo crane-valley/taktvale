@@ -63,7 +63,6 @@ struct CompletedPlan {
 static COMPLETE: LazyLock<CompletedPlan> = LazyLock::new(|| {
     let seed = Scratch::new();
     let writer = seed.create(64);
-    // The uninterrupted writer supplies the oracle independently of recovery.
     let (camp, tip, at) = (writer.camp().clone(), writer.tip(), writer.at);
     let transfer = writer.transfer().unwrap();
     drop(writer);
@@ -247,7 +246,6 @@ fn injected_write_failures_leave_recoverable_heads() {
         independent(&["partial", "flushed", "verified", "replaced"], |&stage| {
             let d = Scratch::new();
             let mut s = d.restore(&prefix);
-            // Commit the last good input on the writer that will fail.
             s.run_plan(&plan, 31).unwrap();
             install(&name, stage, None);
             let err = s.run_plan(&plan, 32).unwrap_err();

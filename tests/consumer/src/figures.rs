@@ -1,5 +1,3 @@
-//! Original test geometry in metres. The expected poses use planar angles,
-//! independent of glTF node order, quaternion interpolation and bind matrices.
 use std::f32::consts::{PI, TAU};
 use taktvale_view::math::V;
 

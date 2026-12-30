@@ -1,5 +1,5 @@
-//! Release commands keep secrets out of arguments, environment variables,
-//! profile documents and machine-readable results.
+// Release commands keep secrets out of arguments, environment variables,
+// profile documents and machine-readable results.
 mod keyset;
 mod package;
 mod player;

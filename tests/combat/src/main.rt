@@ -1,4 +1,3 @@
-//! Test transport only. The combat library owns the total transition.
 #![targets("x86_64-linux")]
 
 use std::io::{self, Read, Write};

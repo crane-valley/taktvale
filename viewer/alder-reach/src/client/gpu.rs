@@ -1,4 +1,3 @@
-//! A persistent landscape and scenery buffer, with one submission per displayed frame.
 use crate::{
     lighting::{self, Look},
     math::{Lens, V, Y, Z},
@@ -283,7 +282,6 @@ impl Gpu {
         )
     }
     pub fn present(&self, f: &Frame<'_>) -> Result<bool> {
-        // DXGI accepts the rendered submission but can report a hidden surface.
         let status = self.render(f, |s, d, p, v| s.present_settlement(d, p, v))?;
         if matches!(status, Presentation::Occluded) {
             self.occluded.set(self.occluded.get().saturating_add(1));

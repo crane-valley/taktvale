@@ -29,7 +29,6 @@ pub struct Bench<'a, D: Device> {
     pub surface: fn(&mut D, Format, [u32; 2]) -> Result<Surface>,
     pub shown: fn(&mut D, Surface) -> Result<Vec<u8>>,
     pub quiet: fn(&D) -> Result<()>,
-    /// A real window. Only the cases of `run_in_window` need it.
     pub window: Option<Stage<'a, D>>,
 }
 

@@ -1,4 +1,3 @@
-//! A placed Emberford journal. The local simulation stays on its original clocks.
 #[cfg(taktvale_suite)]
 pub mod handoff;
 mod record;
@@ -23,8 +22,6 @@ pub struct Interval {
     pub span: TickSpan,
 }
 
-/// The inner journal is read-only to callers. Every new input must be checked
-/// against the world clock before it is admitted to the expedition.
 pub struct WorldJournal {
     journal: Journal,
     anchor: WorldAnchor,
@@ -37,8 +34,6 @@ fn height_units(cm: i32) -> i32 {
 }
 
 impl WorldJournal {
-    /// Reserve the valley's entire XZ domain and terrain height range, including
-    /// tiles the party has yet to visit. This check applies to every placement.
     pub fn new(journal: Journal, anchor: WorldAnchor, first_tick: WorldTick) -> Result<Self> {
         let game = journal.game();
         first_tick
@@ -77,14 +72,10 @@ impl WorldJournal {
         self.first_tick
     }
 
-    /// State boundary before the next input. The constructor and step check
-    /// the sum before making a later boundary observable.
     pub fn world_tick(&self) -> WorldTick {
         WorldTick(self.first_tick.0 + u64::from(self.game().state().tick))
     }
 
-    /// During a fight these are the four positions in the paused valley.
-    /// Combat positions remain in the encounter's local arena.
     pub fn valley_positions(&self) -> Result<[Position; 4]> {
         let game = self.game();
         let [a, b, c, d] = game.state().team.map(|traveler| {
@@ -97,9 +88,6 @@ impl WorldJournal {
         Ok([a?, b?, c?, d?])
     }
 
-    /// Both mission rulesets allow one encounter. Its entry input belongs to the
-    /// valley and its return input belongs to the fight. Rebuild actual spans
-    /// from the verified prefix, including when the save ends mid-fight.
     pub fn intervals(&self) -> Result<Vec<Interval>> {
         let game = self.game();
         let state = game.state();

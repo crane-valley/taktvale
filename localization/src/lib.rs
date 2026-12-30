@@ -1,5 +1,3 @@
-//! Compile game catalogs on the build host. The optional layout feature can
-//! be used on its own by a player rendering the resulting text.
 #[cfg(feature = "compiler")]
 mod compiler;
 #[cfg(feature = "compiler")]

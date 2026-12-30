@@ -1,4 +1,3 @@
-//! A self-contained, editable settlement for the native Alder Reach player.
 use super::*;
 
 const EXE: &str = "taktvale-alder";
@@ -125,7 +124,6 @@ pub(super) fn install(root: &Path, dir: &Path, source: Option<&Source>) -> Resul
 }
 
 fn committed(mut report: Value) -> Result<Value> {
-    // A reopened world can use a newer checkpoint than its original writer.
     let opened = report
         .as_object_mut()
         .and_then(|obj| obj.remove("opened"))

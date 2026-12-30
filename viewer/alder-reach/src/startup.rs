@@ -1,4 +1,3 @@
-//! Single-frame startup comparison for native stage players.
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

@@ -1,4 +1,3 @@
-//! Windows platform boundary for Taktvale's direct command queue.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 #[cfg(windows)]
@@ -57,5 +56,4 @@ pub struct Options {
     pub validation: Validation,
 }
 
-/// The number of command allocators and sets of frame-local resources.
 pub const IN_FLIGHT: usize = 3;

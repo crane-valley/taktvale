@@ -1,4 +1,3 @@
-//! Offline CPU samples for the exact framing used by the loopback host.
 use serde_json::{Value, json};
 use std::{hint::black_box, time::Instant};
 use taktvale_action::{

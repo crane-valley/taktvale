@@ -1,10 +1,7 @@
-//! Preview a branch with all the ordinary inputs and receipt deliveries.
-//! The destination only needs a checkpoint. The original history stays put.
 use super::*;
 use brief::{Addition, Blocked, Extension};
 use serde_json::{Value, json};
 
-/// Keep the source writer locked between validation and publication.
 pub struct Construction<'a> {
     base: &'a Store,
     preview: Preview,

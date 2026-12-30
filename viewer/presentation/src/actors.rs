@@ -56,12 +56,10 @@ pub fn guide_arm(shoulder: V, rest: V, reach: &Reach) -> V {
     shoulder + delta * (length.clamp(0.16, 0.505) / length)
 }
 
-/// Return the free glove position after fitting the two arm segments.
 pub fn pose_traveller(m: &mut Mesh, pose: &Walker, action: Option<&Reach>) -> V {
     perform(m, pose, action, &Effort::default())
 }
 
-/// Additional motion in world space. Feet stay on their own support when the upper body recoils.
 #[derive(Clone, Copy, Default)]
 pub struct Effort {
     pub hips: V,

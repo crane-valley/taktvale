@@ -1,4 +1,3 @@
-//! Identical capture labels, metadata checks and pixel tolerances for all 3D players.
 use super::{close, errors, read_pixels};
 use crate::{
     director::Plan,

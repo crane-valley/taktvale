@@ -1,4 +1,3 @@
-//! Range fetches use a separate trusted manifest and preserve whole-object CLI behavior.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -61,7 +60,6 @@ fn cli_verifies_and_reuses_only_the_selected_range() -> Result<()> {
     let sidecar = scratch.0.join("manifest.json");
     let cache = scratch.0.join("cache");
     fs::create_dir(&cache)?;
-    // The selected span crosses a 64 KiB reader block and is separated from the next entry.
     let mut original = vec![b'x'; 128 * 1024];
     let data = (0..65_543).map(|i| (i % 239) as u8).collect::<Vec<_>>();
     let offset = 19;
@@ -98,7 +96,6 @@ fn cli_verifies_and_reuses_only_the_selected_range() -> Result<()> {
             .contains("manifest digest mismatch")
     );
     request(&source, &digest, "missing", false)?;
-    // A file with the wrong archive length and a same-length range substitution both fail.
     fs::write(&source, &original[..offset + 1])?;
     assert!(
         request(&source, &digest, "selected", false)?["error"]
@@ -117,7 +114,6 @@ fn cli_verifies_and_reuses_only_the_selected_range() -> Result<()> {
     );
     assert_eq!(fs::read_dir(&cache)?.count(), 0);
 
-    // Only the requested bytes are checked, so a change outside the span is allowed.
     tampered[offset + 3] ^= 1;
     tampered[100_003] ^= 1;
     fs::write(&source, &tampered)?;

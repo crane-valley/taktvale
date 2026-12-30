@@ -1,4 +1,3 @@
-//! Keep content identity, a change of state, and the first changed public event distinct.
 use super::*;
 
 pub(super) fn request(game: Game, source: &Value) -> Value {
@@ -65,7 +64,6 @@ impl Case<'_> {
     pub fn check(&self, change: Change) -> Result<Value> {
         let result = self.replay(&self.request(), None, false)?;
         let obs = &result["observed"];
-        // Both readers use the same rules. Anchor their agreement to the checked histories.
         let end = obs["position"]["boundary"]
             .as_u64()
             .context("Missing end boundary")?;
@@ -116,7 +114,6 @@ impl Case<'_> {
             self.replay(&doc, None, edited)?
         };
         let diff = &result["comparison"];
-        // The settlement content ID covers the map. Orders can change independently.
         let content_changed = self.inputs["source"]["map"] != base["observed"]["brief"]["map"];
         ensure!(
             result["expected"] == *expected
@@ -177,7 +174,6 @@ impl Case<'_> {
     fn verify_changes(&self, doc: &Value, report: &Value) -> Result<()> {
         let diff = &report["comparison"];
         if diff["first_difference"].is_null() {
-            // Appending inputs may preserve every transition in the common prefix.
             let through = diff["through"]
                 .as_u64()
                 .context("Missing common boundary")?;
@@ -276,7 +272,6 @@ pub(super) fn verify_named(key: &str, first: &Value, at: &Value, boundary: u64) 
             "state" => &run["view"],
             _ => bail!("Unexpected difference kind {kind}"),
         };
-        // When one array ends first the comparison reports the missing element as null.
         ensure!(
             field.pointer(path).unwrap_or(&Value::Null) == &first[side],
             "{side} difference not reproduced at {boundary} ({kind} {path})"

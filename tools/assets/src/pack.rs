@@ -1,4 +1,3 @@
-//! Build distribution packs from an explicit list of already cooked objects.
 use crate::{Identity, Store, parse_object, read_bounded, store};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;

@@ -1,4 +1,3 @@
-//! Bounded queues for independent snapshots. Only the caller can publish a result.
 use serde::{Deserialize, Serialize};
 use std::{
     io,

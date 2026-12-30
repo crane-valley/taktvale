@@ -18,8 +18,6 @@ fn glb(doc: &Value, bytes: &[u8]) -> Vec<u8> {
     data
 }
 
-// A non-indexed static triangle with normalized UVs, an RGB image and a
-// parent animated by a cubic spline over [1, 3] seconds.
 fn triangle() -> (Value, Vec<u8>) {
     let mut bytes = Vec::new();
     let mut views = Vec::new();
@@ -297,7 +295,6 @@ fn collapsed_blend_uses_the_first_strongest_joint_for_the_normal() {
 #[test]
 fn nearly_collapsed_blend_does_not_invert_a_rounding_error() {
     let (mut doc, bytes) = skinned_triangle();
-    // A half turn about a non-cardinal axis leaves a small residual in f32.
     doc["nodes"][2]["rotation"] = json!([1. / 3., 2. / 3., 2. / 3., 0.]);
     let model = Model::from_glb(&glb(&doc, &bytes)).unwrap();
     let mut pose = Pose::default();
@@ -330,7 +327,6 @@ fn rotated_inverse_bind_matches_a_second_joint_out_of_plane() {
         .as_array_mut()
         .unwrap()
         .push(json!({"bufferView":8,"componentType":5126,"count":2,"type":"MAT4"}));
-    // Both palette entries rotate first about Y, then X, mapping (x,y,z) to (z,x,y).
     bytes.extend(
         [
             0f32, 0., -1., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0., 0., 0., 1., 1., 0., 0., 0., 0.,

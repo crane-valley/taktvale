@@ -1,4 +1,3 @@
-//! Attribute an actual native build, retaining only repository-relative names.
 use super::*;
 
 #[derive(Default, Serialize, Deserialize)]

@@ -1,4 +1,3 @@
-//! Exercise both installed settlement clients against a relayed room.
 use super::*;
 
 struct Builder {

@@ -1,5 +1,3 @@
-//! A linker map stays in a separate private directory. Only an independently
-//! pinned receipt can associate it with the final, possibly signed player.
 use super::{package, path, pin, player};
 use crate::{read_bounded, store};
 use anyhow::{Context, Result, ensure};
@@ -15,8 +13,8 @@ const MAP: &str = "player.map";
 const RECORD: &str = "record.json";
 const LIMIT: usize = 128 << 20;
 
-/// Pass only to the final compiler invocation. Dependencies and build
-/// scripts must never race to populate the same map.
+// Pass only to the final compiler invocation. Dependencies and build
+// scripts must never race to populate the same map.
 pub(super) fn linker_args(dest: &Path) -> Result<Vec<String>> {
     let name = dest.to_str().context("expected UTF-8 archive path")?;
     ensure!(

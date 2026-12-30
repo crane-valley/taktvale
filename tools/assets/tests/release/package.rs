@@ -362,7 +362,6 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
         assert_eq!(failure["cause"], "invalid or duplicate player feature");
         assert!(!a.exists());
     }
-    // A bad dependency graph must fail before even inspecting a player manifest.
     let recipe2 = root.join("recipe-2.json");
     let mut broken_list: Value = serde_json::from_slice(&fs::read(&recipe2)?)?;
     broken_list["products"][0]["replaceable"] = json!(false);
@@ -420,7 +419,6 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     write(&profile, &policy(8))?;
     call("check-package", &[&profile, &old], reading, false)?;
     list(root, 2, b"after!")?;
-    // No read of the original object is needed to carry forward an authenticated group.
     let store = Store::open(&store)?;
     let stable_file = old.join("group-00000001.tvseal");
     let original_file = fs::read(&stable_file)?;
@@ -497,7 +495,6 @@ fn encrypted_update_carries_only_the_changed_group_and_restores_the_complete_ins
     assert_eq!(inventory(&old)?, original);
     assert_eq!(inventory(&full)?, expected);
 
-    // A new executable must travel even when every group is unchanged.
     let player_only = root.join("new player");
     write(&profile, &policy(10))?;
     fs::write(
@@ -622,7 +619,6 @@ fn check_mod_updates(
     call("check-package", &[&profile, &shipped], &[], true)?;
     call("seal-group-mod", &mod_args, &[authority], false)?;
     call("seal-group-mod", &mod_args, &[&mods], true)?;
-    // A changed notice and an added group must travel even if the player did not change.
     signed["revision"] = json!(12);
     write(&profile, &signed)?;
     fs::write(&notices, b"Revised notices")?;

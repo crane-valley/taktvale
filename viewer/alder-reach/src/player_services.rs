@@ -1,4 +1,3 @@
-//! Client settings. Only action transitions reach the game.
 mod effects;
 mod labels;
 mod overlay;
@@ -183,8 +182,6 @@ impl Menu {
         self.panel.pointer = None;
     }
 
-    /// Aggregate sources before dispatch, so releasing one input does not
-    /// stop an action still held on the other.
     pub fn input(&mut self, key: KeyCode, pressed: bool) -> Option<KeyCode> {
         if pressed {
             self.pad.last_pad = false;

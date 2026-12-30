@@ -13,7 +13,6 @@ struct Run {
     start: usize,
 }
 
-/// An inspection snapshot. Loading replans against the currently mounted data.
 pub struct Plan {
     items: Vec<Item>,
     runs: Vec<Run>,
@@ -27,23 +26,19 @@ impl Plan {
         self.items.iter().map(|item| item.product)
     }
 
-    /// Decoded staging bytes, including any alignment between raw neighbors.
     pub fn bytes(&self) -> usize {
         self.bytes
     }
 
-    /// Bytes requested from the pack streams, before any outer protection.
     pub fn stored_bytes(&self) -> usize {
         self.stored
     }
 
-    /// One read per adjacent raw run or independent page, before any short reads.
     pub fn reads(&self) -> usize {
         self.reads
     }
 }
 
-/// Products in dependency order, made available only after the entire read succeeds.
 pub struct Batch {
     plan: Plan,
     bytes: Vec<u8>,
@@ -64,8 +59,6 @@ impl Batch {
     }
 }
 
-/// A verified slice of a single product. This does not validate dependencies
-/// or the rest of the product.
 pub struct Window {
     bytes: Vec<u8>,
     stored: usize,
@@ -78,12 +71,10 @@ impl Window {
         &self.bytes[self.start..self.start + self.len]
     }
 
-    /// Decoded bytes, including the edges of intersecting pages.
     pub fn read_bytes(&self) -> usize {
         self.bytes.len()
     }
 
-    /// Encoded bytes requested before any outer protection.
     pub fn stored_bytes(&self) -> usize {
         self.stored
     }
@@ -100,8 +91,6 @@ fn buffer(len: usize, budget: usize) -> Result<Vec<u8>> {
 }
 
 impl<R: Read + Seek> Pack<R> {
-    /// Resolve roots exactly once, without reading payloads. Each dependency
-    /// has a lower slot, so one reverse pass suffices for any graph depth.
     pub fn plan(&self, roots: &[u32]) -> Result<Plan> {
         ensure!(
             (1..=MAX_PRODUCTS).contains(&roots.len()),
@@ -175,7 +164,6 @@ impl<R: Read + Seek> Pack<R> {
         Ok(plan)
     }
 
-    /// Read into a bounded staging buffer. No partial batch escapes.
     pub fn load(&mut self, roots: &[u32], budget: usize) -> Result<Batch> {
         let plan = self.plan(roots)?;
         let mut bytes = buffer(plan.bytes, budget)?;
@@ -199,8 +187,6 @@ impl<R: Read + Seek> Pack<R> {
         Ok(batch)
     }
 
-    /// Read only the intersecting verification pages. The budget includes
-    /// both edges of the window, even when the caller requests one byte.
     pub fn window(&mut self, id: u32, offset: u64, len: usize, budget: usize) -> Result<Window> {
         let base = self.base.slot(id)?;
         let (layer, slot) = if let Some(layer) = &mut self.overlay

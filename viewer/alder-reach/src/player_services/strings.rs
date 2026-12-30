@@ -1,5 +1,3 @@
-//! Player interface strings in Language::ALL order. Keep the action
-//! identifier stable when editing the text, including its English column.
 use taktvale_windows::player::{Language, Localized};
 
 macro_rules! messages {

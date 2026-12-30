@@ -1,8 +1,6 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-/// First observed boundaries and strike counts for a compiled move slot.
-/// The caller supplies the local clock so travel time stays in the shot list.
 #[derive(Copy, Clone, Debug, Default, Serialize)]
 pub struct AttackRecord {
     pub casts_by_phase: [u32; MAX_SHIFTS + 1],
@@ -26,7 +24,6 @@ impl AttackLog {
         self.slots.get(slot)
     }
 
-    /// Call once after each combat input on the same recording.
     pub fn observe(&mut self, boundary: u32, h: &Hunt, events: &Events) {
         let state = h.state();
         let Some(cast) = state.boss.cast else { return };
@@ -56,8 +53,6 @@ impl AttackLog {
     }
 }
 
-/// Bounded summary over every committed command, state and event.
-/// Timing and optional contact diagnostics stay outside the digest.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Summary {
     pub ticks: u32,

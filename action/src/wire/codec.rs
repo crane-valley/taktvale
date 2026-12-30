@@ -97,7 +97,6 @@ fn snapshot(fields: &mut Reader<'_>, boundary: u32) -> io::Result<[u8; SAVE_BYTE
 }
 
 impl Request {
-    /// Largest complete frame produced by this protocol version.
     pub const MAX_ENCODED: usize = 2 + 1 + 3 * 4 + 1;
 
     pub fn send(&self, out: &mut impl Write) -> io::Result<()> {
@@ -106,7 +105,6 @@ impl Request {
         out.flush()
     }
 
-    /// Encode into caller-owned memory. Only the returned prefix may be sent.
     #[inline]
     pub fn encode_into<'a>(&self, storage: &'a mut [u8]) -> io::Result<&'a [u8]> {
         packet(storage, REQUEST_BYTES, |b| {
@@ -138,7 +136,6 @@ impl Request {
         Self::parse(read_frame(input, &mut buf)?)
     }
 
-    /// Decode exactly one length-prefixed message, rejecting trailing bytes.
     pub fn decode(frame: &[u8]) -> io::Result<Self> {
         Self::parse(body(frame, REQUEST_BYTES)?)
     }
@@ -167,7 +164,6 @@ impl Request {
 }
 
 impl Response {
-    /// Largest complete frame produced by this protocol version.
     pub const MAX_ENCODED: usize = 2 + 1 + 3 * 4 + SAVE_BYTES + 2 + SLOTS * 4 + SLOTS * SLOTS * 12;
 
     pub fn send(&self, out: &mut impl Write) -> io::Result<()> {
@@ -176,7 +172,6 @@ impl Response {
         out.flush()
     }
 
-    /// Encode into caller-owned memory. Only the returned prefix may be sent.
     #[inline]
     pub fn encode_into<'a>(&self, storage: &'a mut [u8]) -> io::Result<&'a [u8]> {
         packet(storage, RESPONSE_BYTES, |b| {
@@ -246,7 +241,6 @@ impl Response {
         Self::parse(read_frame(input, &mut buf)?)
     }
 
-    /// Decode exactly one length-prefixed message, rejecting trailing bytes.
     pub fn decode(frame: &[u8]) -> io::Result<Self> {
         Self::parse(body(frame, RESPONSE_BYTES)?)
     }

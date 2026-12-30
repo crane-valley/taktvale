@@ -1,10 +1,8 @@
-//! Checks shared by the Linux proof runner and native build reports.
 pub mod locks;
 
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
-/// Check before the launcher opens its Cargo group and again at the runner's write boundary.
 pub fn workflow_paths(checkout: &Path, root: &Path, output: &Path) -> Result<()> {
     let project = checkout.canonicalize()?;
     let scratch = root

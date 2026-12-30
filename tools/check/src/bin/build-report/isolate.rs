@@ -1,5 +1,3 @@
-//! Rebuild a supported product with only its measured local inputs.
-//! The trusted checkout supplies all sources. No external report selects files.
 use super::*;
 
 pub(super) fn supported(dir: &str) -> Result<()> {

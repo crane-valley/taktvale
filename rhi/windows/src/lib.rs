@@ -1,5 +1,3 @@
-//! Windows host services. Dedicated servers do not depend on this crate.
-
 #[cfg(feature = "player")]
 pub mod player;
 
@@ -14,8 +12,6 @@ fn process_budget(estimate: usize, mask: usize) -> usize {
     estimate.min(mask.count_ones() as usize).max(1)
 }
 
-/// Cap the startup estimate by the process affinity mask. An empty mask or
-/// a failed query leaves the startup work on the caller.
 #[cfg(windows)]
 pub fn startup_parallelism() -> usize {
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask};

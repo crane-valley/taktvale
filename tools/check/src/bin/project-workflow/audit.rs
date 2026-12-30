@@ -1,5 +1,3 @@
-//! Compare a participant's files with a separate, trusted Windows workflow run.
-//! Do not execute submitted tools or trust a submitted directory name.
 mod repeat;
 use super::*;
 
@@ -9,8 +7,6 @@ enum Route {
     Native,
 }
 
-// The operator supplies a closed copy with no concurrent writers. Scan it
-// before opening an individual reply or following a nested kit directory.
 fn submitted(root: &Path) -> Result<Files> {
     let metadata = fs::symlink_metadata(root)?;
     ensure!(metadata.is_dir(), "Expected a submission directory");

@@ -1,4 +1,3 @@
-//! Exercise checkout binaries selected by Cargo, even on a warm target.
 use super::*;
 use std::{
     io::Write,
@@ -129,7 +128,6 @@ impl Tools {
     }
 }
 
-// Reap our children even when an assertion fails.
 pub struct Client(pub std::process::Child);
 
 impl Drop for Client {

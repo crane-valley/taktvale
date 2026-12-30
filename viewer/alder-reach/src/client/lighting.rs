@@ -1,4 +1,3 @@
-//! Local presentation settings. The authoritative clock is always independent.
 use crate::{math::V, wind::Weather};
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};

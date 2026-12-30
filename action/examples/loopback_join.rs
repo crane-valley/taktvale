@@ -1,4 +1,3 @@
-//! Two to four controlled loopback clients and one recoverable action host.
 use serde_json::json;
 use std::{
     env,

@@ -1,5 +1,3 @@
-//! Compare recorded data without constructing a live arena from untrusted state.
-
 use crate::scenario::{Content, Fault, MAX_TICKS, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -153,7 +151,6 @@ fn command(frame: &RecordedFrame, slot: usize, side: Side) -> Option<&Command> {
         .find(|c| usize::from(c.actor.0) == slot && frame.before.side(c.actor) == Some(side))
 }
 
-// The two snapshots have fixed keys and array lengths. Only descend into equal shapes.
 fn field_diff(mut path: String, a: &Value, b: &Value) -> (String, Value, Value) {
     match (a, b) {
         (Value::Object(left), Value::Object(right)) => {
@@ -231,7 +228,6 @@ pub fn compare(data: &[u8]) -> Result<(u8, Value), Fault> {
                 }
             }
         }
-        // Later input changes must not hide an earlier divergence under equal inputs.
         if outcome.is_none() {
             outcome = if before_changed && tick == 0 {
                 Some("initial_state_changed")

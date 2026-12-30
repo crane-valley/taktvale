@@ -1,4 +1,3 @@
-//! Replay this consumer's own history without importing either game.
 use super::{Run, advance};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};

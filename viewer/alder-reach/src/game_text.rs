@@ -1,10 +1,7 @@
-//! Generated data belongs to the current player. Never record a translated line.
 use std::borrow::Cow;
 
 include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 
-/// Separate commands on the same visual line. Within a command, the
-/// translator chooses where each named value (including a binding) goes.
 pub fn line<'a>(tag: &str, messages: &[Message<'a>]) -> Cow<'a, str> {
     if let [only] = messages {
         return only.render(tag);
@@ -22,7 +19,6 @@ pub fn line<'a>(tag: &str, messages: &[Message<'a>]) -> Cow<'a, str> {
     output.into()
 }
 
-/// The silent capture path has only Latin strokes and a few symbols.
 pub fn stroke_line(messages: &[Message<'_>]) -> String {
     let mut ascii = String::new();
     for symbol in line("en", messages).chars() {

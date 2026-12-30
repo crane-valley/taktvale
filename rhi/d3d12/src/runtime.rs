@@ -114,7 +114,6 @@ impl TestCase {
 }
 
 impl Runtime {
-    /// Open before any other graphics API if validation is requested.
     pub fn open(options: Options) -> Result<Self> {
         let platform = Platform::open(options)?;
         let queue = Queue::new(&platform.device)?;
@@ -240,7 +239,6 @@ impl Runtime {
         self.inner.queue.submit()?;
         Ok(())
     }
-    /// Exercise packed transfers, frame-slot reuse, fence ordering and timestamps.
     pub fn validate(&mut self) -> Result<Value> {
         let mut results = vec![];
         for (n, case) in cases().into_iter().enumerate() {

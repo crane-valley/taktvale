@@ -1,5 +1,3 @@
-/// What a shader and its program agree on. The shader build compares it with
-/// the compiled shader.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Field {
     pub name: &'static str,
@@ -50,8 +48,6 @@ impl<const N: usize> Member for [[f32; 4]; N] {
     }
 }
 
-/// A structure of rows of four floats, which has the same layout in every
-/// shading language.
 #[macro_export]
 macro_rules! rows {
     ($($vis:vis struct $name:ident { $($field:ident: $kind:ty,)* })*) => {$(

@@ -1,4 +1,3 @@
-//! Explicit authoring and payload spaces for mesh and scene descriptions.
 mod probe;
 mod transform;
 
@@ -129,7 +128,6 @@ impl Convention {
 }
 
 impl Graph {
-    /// Inspect declared frames. Optionally validate a small evaluated rig from the local store.
     pub fn inspect_space(&self, id: &str, probe: Option<(&Store, [i64; 3])>) -> Result<Value> {
         canonical_uuid(id)?;
         let asset = self.docs.get(id).context("Missing asset")?;

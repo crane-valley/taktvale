@@ -1,4 +1,3 @@
-//! Share measured font masks between settings, controls and live messages.
 use super::Menu;
 use crate::game_text::{Message, line};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
@@ -86,8 +85,8 @@ impl Ink {
 }
 
 impl Menu {
-    /// Render the whole row again on a font miss. A nested term must use
-    /// the same catalog as its sentence, including the fallback pass.
+    // A font miss renders the whole row again, because a nested term must use the same catalog
+    // as its sentence.
     pub fn ink(&self, row: &[Message<'_>], width: f32, height: f32, density: f32) -> Option<Ink> {
         // Silent command captures are deterministic on hosts with different installed fonts.
         if !self.live && self.profile.preferences.language == "system" {

@@ -1,5 +1,3 @@
-//! Offline, role-separated key envelopes. The operator supplies the current
-//! trusted authority and fresh vault keys independently of the installation.
 use super::{Keys, keys, path, public, text};
 use crate::{parse_object, read_bounded, store};
 use anyhow::{Context, Result, ensure};

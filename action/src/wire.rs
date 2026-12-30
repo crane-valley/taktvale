@@ -1,5 +1,3 @@
-//! Bounded stream framing for the local host experiment. A trusted adapter
-//! pairs each stream with one seat before this protocol starts.
 use crate::{
     Action, Command, Event, Id,
     session::{Delivery, Operation},
@@ -70,7 +68,6 @@ impl Binding {
     pub fn actor(&self) -> Id {
         self.actor
     }
-    /// Each stream gets exactly one successful handshake.
     pub fn join(&mut self, expected: Version, request: Request) -> bool {
         if self.joined || !matches!(request,Request::Join{version} if version==expected) {
             return false;

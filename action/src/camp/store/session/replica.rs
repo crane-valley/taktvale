@@ -1,4 +1,3 @@
-//! Only expose a replacement after the entire update checks against its final tip.
 use super::{wire::Header, *};
 
 #[derive(Clone)]

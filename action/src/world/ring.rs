@@ -1,5 +1,4 @@
-//! Three separately spaced records. A new step overwrites only the oldest
-//! or an unused record. Never assume the filesystem writes a record atomically.
+// Never assume the filesystem writes a record atomically.
 use super::{MAX, SLOTS, Store, encode, invalid, regular};
 use crate::{Arena, SAVE_BYTES};
 use std::{

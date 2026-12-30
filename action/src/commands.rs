@@ -1,4 +1,3 @@
-//! The action CLI and MCP discovery share this closed set of commands.
 use crate::{Access, Fault, SCHEMA, compare, execute, playtest, scenario};
 use serde_json::{Map, Value, json};
 
@@ -640,8 +639,6 @@ impl Catalog {
     }
 }
 
-// Each tool is a separate JSON Schema document. A mission can also
-// appear under an existing local definition, for example in a comparison.
 pub(crate) fn share_weapons(schema: &mut Value) {
     fn visit(node: &mut Value, definition: &mut Option<Value>) {
         if let Some(pair) = node.pointer_mut("/properties/weapons/properties")

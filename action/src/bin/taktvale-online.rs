@@ -1,4 +1,3 @@
-//! Interactive setup and headless entry point for a private room.
 use std::{
     env,
     io::{self, Write},

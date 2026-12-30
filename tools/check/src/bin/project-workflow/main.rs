@@ -1,4 +1,3 @@
-//! One edit, playback, interruption, packaging and undo comparison for a project.
 mod audit;
 mod edits;
 mod kits;
@@ -43,7 +42,6 @@ impl Game {
     fn inputs(self, tools: &Tools) -> Result<Value> {
         let mut inputs = self.inputs_from(&tools.checkout)?;
         let source = &mut inputs["source"];
-        // Make the implicit project map explicit before taking the first revision.
         let plan = products::compose(tools, source)?;
         source["map"] = plan["map"].clone();
         ensure!(
@@ -469,7 +467,6 @@ fn main() -> Result<()> {
     let (tools, builds) = Tools::build(checkout, launcher.into(), std::path::absolute(root)?)?;
     let mut games = json!({});
     let mut timings = json!({});
-    // Check every requested field before starting any of the package builds.
     let mut ready = Vec::new();
     for (game, project) in projects(batch.as_ref()) {
         let base = game.inputs(&tools)?;
@@ -509,7 +506,6 @@ fn main() -> Result<()> {
         "builds":builds,"host":env::consts::OS,"dependencies":dependencies,
         "checkout_files":sources.len(),"checkout_sha256":revision(&json!(sources))?,"checkout_changed":0,"kits_verified":count});
     if let Some(spec) = &batch {
-        // User input must never qualify as the fixed four-installation reference.
         report["version"] = json!(2);
         let key = revision(&json!(spec))?;
         ensure!(
