@@ -136,9 +136,8 @@ forest policy.
 The game rules and the journal, trip, view and wire formats are unchanged.
 The earlier movement optimization added an [action build input](../action/build.rs)
 and changed the build source ID. The device scheduling change leaves the
-action inputs intact. [Region quorum peers](../action/src/frontier/world/handoff/quorum/network.rs)
-continue to require identical source IDs. Check that ID separately before
-deploying to a cluster.
+action inputs intact. [Online rooms](../action/src/online/identity.rs)
+require identical source IDs.
 
 ## Replay measurements
 

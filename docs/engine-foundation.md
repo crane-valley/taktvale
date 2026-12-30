@@ -65,7 +65,7 @@ witness ran, that its output agrees and that the negative controls fail.
 
 The [build script](../action/build.rs) currently includes tooling in the
 source identity used for both [reproduction](../action/src/artifact.rs) and
-[regional admission](../action/src/frontier/world/handoff/quorum/network.rs).
+[room admission](../action/src/online/identity.rs).
 A tooling-only change can affect admission. The [save reader](../action/src/frontier/journal.rs)
 uses a mission digest for a different purpose. Preserve those meanings.
 
@@ -105,7 +105,6 @@ Retain the verified A copy. Resume with B, advance, interrupt publication
 and test recovery. A must accept B's selected prefix with identical results
 or refuse before writing. For a refusal, demonstrate restoration and quantify
 lost progress. A representation-only change must preserve all progress.
-Never rewind a live voter log. Use [quorum recovery](region-quorum.md#recover-after-loss).
 
 ## Shared operations for agents
 

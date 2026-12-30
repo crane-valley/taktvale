@@ -122,9 +122,8 @@ router configuration.
 
 ## Authority and transport
 
-The [online module](../action/src/online.rs) is optional. It reuses
-[the existing TLS stack](region-transport.md) and the same gameplay and
-storage implementations as the local host. The game and relay authenticate
+The [online module](../action/src/online.rs) is optional. It uses
+the same gameplay and storage implementations as the local host. The game and relay authenticate
 both ends using [rustls](https://docs.rs/rustls/latest/rustls/server/struct.WebPkiClientVerifier.html)
 and [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446). The organizer creates
 one issuer for the room and a distinct identity for each role with

@@ -73,8 +73,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/viewer.sh WORKER` | [Play, edit and replay](viewer.md) on WSLg or Linux with X11 and Vulkan |
 | `tools/check.sh accept WORKER` | [Fixed-seed comparisons and timing](viewer.md#latency) on an idle machine |
 | `tools/check.sh combat` | [Stationary combat](combat.md), Rust replay comparison and two proof regressions |
-| `tools/check.sh consensus` | [Fixed and changing voters](region-consensus.md), 8,049 ballot pairs, 1,039 thresholds and 14 proof regressions |
-| `tools/check.sh all` | All ten executables, two fresh builds, identical artifacts and proof settings, all negative controls |
+| `tools/check.sh all` | All nine executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
 
@@ -166,15 +165,13 @@ The [portable action suite](action.md#reproduce-the-checks) runs in debug and re
 
 Windows CI disables [incremental compilation](https://doc.rust-lang.org/cargo/reference/profiles.html#incremental) on the disposable runner. To reproduce the full native suite, run `cargo test --locked` followed by `cargo test --locked --release` in `action/`. The two profiles never run socket tests at the same time.
 
-On runners with at least four logical processors, CI uses [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html) to select two groups of release tests. During the debug tests, an [idle-priority](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities#priority-class) build prepares the library, binaries and `region_quorum`. The library and `region_quorum` reserve voter addresses across restarts, so they run in sequence. While that group runs, a full [`--no-run` build](https://doc.rust-lang.org/cargo/commands/cargo-test.html#test-options) compiles the remaining targets, including examples, then Cargo runs the other integration tests. Documentation tests run last. A failure in either group fails the job.
+During the debug tests, an [idle-priority](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities#priority-class) [`--no-run` build](https://doc.rust-lang.org/cargo/commands/cargo-test.html#test-options) compiles the release tests. They run after the debug tests.
 
-The optional [room server](online-play.md) requires `online-play`. Cargo applies [target feature requirements](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-required-features-field) to the entire `--bins` selection. The Windows split requires at least one ordinary binary. Feature-gated integration targets would be selected by name, so they still trigger the full sequence. The Linux suite enables both `region-tls` and `online-play` for debug tests and checks the default feature set in release.
-
-Smaller runners and manifests outside the supported layout use the two full commands in sequence. New ordinary integration tests join the second group automatically. Keep tests that need the same reserved ports in the same group.
+The optional [room server](online-play.md) requires `online-play`. The Linux suite enables it for debug tests and checks the default feature set in release.
 
 The [Windows package check](action-package.md#windows) builds a separate executable with a statically linked C runtime and verifies a clean installation on Server Core. It runs on manual dispatch and on pull requests that change `action/package/`, `action/examples/package.rs` or `.github/workflows/ci.yml`.
 
-Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all ten executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
+Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all nine executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
 
 ```bash
 cargo run --release --locked --manifest-path tools/check/Cargo.toml -- ci "$PWD" "$RATTLE_ROOT" 1

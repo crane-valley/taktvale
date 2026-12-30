@@ -118,8 +118,7 @@ fn profile(c: &Capture) -> Profile {
             ) || path == "action/src/mcp/message.rs")
         {
             &mut p.tools
-        } else if path.starts_with("action/src/frontier/world/handoff/quorum/replica")
-            || path.contains("/store/")
+        } else if path.contains("/store/")
             || path.ends_with("/store.rs")
             || path.ends_with("/journal.rs")
             || path.ends_with("/record.rs")
@@ -127,8 +126,7 @@ fn profile(c: &Capture) -> Profile {
             || path.ends_with("/publication.rs")
         {
             &mut p.storage
-        } else if path.starts_with("action/src/frontier/world/handoff/quorum")
-            || path.starts_with("action/src/bin/party/")
+        } else if path.starts_with("action/src/bin/party/")
             || path.starts_with("action/src/crossing/lobby")
             || path.starts_with("action/src/party")
             || path.starts_with("action/src/wire")
@@ -252,8 +250,6 @@ const REQUIRED: &[&str] = &[
     "action/src/lib.rs",
     "action/src/hunt/bellback.physics.json",
     "action/src/space3.rs",
-    "action/src/frontier/world/handoff/quorum/network.rs",
-    "action/src/frontier/world/handoff/quorum/route.rs",
     "action/src/frontier/journal.rs",
     "action/src/frontier/world/record.rs",
     "physics/compound/src/lib.rs",

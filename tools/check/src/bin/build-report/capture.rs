@@ -374,9 +374,6 @@ pub(super) fn build_in(
     while let Some(flag) = opts.next() {
         match flag.as_str() {
             "--release" if !release => release = true,
-            "--region-tls" if dir == "action" && features.is_empty() => {
-                features.push("region-tls".into())
-            }
             "--online-play" if bin == "taktvale-camp" && features.is_empty() => {
                 features.push("online-play".into())
             }

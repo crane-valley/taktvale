@@ -98,8 +98,7 @@ Choose a fresh `TAKTVALE_BUILD_KEY` for each source revision you capture,
 even when the reporter checkout stays the same. The capture command builds
 one binary for the native x86-64 host, with locked offline dependencies,
 an explicit target, no default features and the baseline release flags
-for that OS. Add `--release` for an optimized build and `--region-tls`
-for the optional regional transport. For a [private play kit](online-play.md),
+for that OS. Add `--release` for an optimized build. For a [private play kit](online-play.md),
 capture `taktvale-online`, `taktvale-camp --online-play`, `taktvale-bellback`
 and `taktvale-alder` separately against the same installation. For the
 dedicated `--online-server` archive, capture just `taktvale-online`.
@@ -254,9 +253,8 @@ Use two `taktvale-party` captures. Check each against its own inventory
 first. Inspect `candidate`, `differences`, `tool_changes`,
 `evidence_gaps` and `follow_up` in the JSON. A successful comparison
 command means the comparison ran. **Every result has
-`can_authorize: false`.** The original [voter](../action/src/frontier/world/handoff/quorum/network.rs)
-and [client](../action/src/frontier/world/handoff/quorum/route.rs)
-predicates stay in force. Continue deploying verified matching builds.
+`can_authorize: false`.** The [room identity](../action/src/online/identity.rs)
+check stays in force. Continue deploying verified matching builds.
 
 | Identity | Scope |
 | --- | --- |
@@ -352,55 +350,6 @@ expected checks. The staging set contains the checker itself. Changes
 to the checker require fresh evidence for the new revision. The reader
 refused to attribute that run to a later inventory.
 
-### Compare the old source predicate with the candidate
-
-The following controls use [77eee55](https://github.com/crane-valley/taktvale/tree/77eee55c9e57f47916c7bf2e76e59f1e7017ccef)
-in isolated source copies. Reproduce A by extracting `action`,
-`physics/compound` and `toolchain.lock` from that revision. Start each
-variation from A and rebuild the same debug target. The unchanged list
-contains 180 ordered inputs. In the default party build on both systems,
-13 compiler inputs were outside the hash. See
-`action.compiler_inputs_outside_hash` in the capture.
-
-* Three embedded examples were absent from the list, the cedar task,
-  crossing hearth and frostbank relay JSON files.
-* The executable includes `src/bin/party/lobby.rs`. Its action library also
-  compiles seven crossing sources (audit, compose, orders, path, lobby,
-  handshake and survey) and both frontier contact and evasion sources.
-* The inverse set, `hashed_outside_compiler`, contained 37 files, including
-  CLI and MCP code, inactive TLS sources, manifests, a lock, schemas,
-  examples and the input to the collision cooker. An indirect generator
-  input can be essential. Do not prune this list by subtraction.
-
-| Change from A | Legacy source equal | Candidate | Reason to inspect |
-| --- | --- | --- | --- |
-| Same capture | Yes | match | Replay baseline |
-| B, change only the leading comment in `action/src/mcp.rs` | No | match | Tooling outside the party compiler units |
-| In `crossing/lobby/handshake.rs`, change `PENDING` from 8 to 7 | Yes | mismatch | Compiled wire input outside the legacy list |
-| In `space3.rs`, change `STEP` from 1280 to 1281 | No | mismatch | Movement rules |
-| Change plate friction from 360 to 361 in `bellback.physics.json` | No | mismatch | Both source and cooked common bytes changed |
-| In regional `route.rs`, emit version 99 | No | mismatch | Wire |
-| In world `record.rs`, set `VERSION` to 99 | No | mismatch | Storage |
-| Change host or enable `region-tls` | Yes | unknown | Different build evidence |
-
-The edits in the table were compiled on Windows. The A and B pair was
-also compiled on Linux. With A and B as receivers on both systems, the
-seven default source tags in the table gave the predicted results for
-both voter `Probe` and client `Locate` (56 local checks). These tests used
-the existing loopback test listeners with a fixed cluster and valid
-endpoints. They submitted no inputs or votes. The crossing lobby
-difference establishes a coverage gap. Its effect on an actual
-expedition would need a separate behavioral test.
-
-With [individual region players](https://github.com/crane-valley/taktvale/pull/211)
-at `280229a`, the ordered list grew to 182. The two new entries were
-`quorum/roster.rs` and `quorum/route/players.rs`. The same 13 inputs
-remained outside the legacy list. In the Windows and Linux party builds,
-38 listed files were outside direct compiler inputs by default and 35 with
-`region-tls`. Both feature choices emitted the same legacy source tag.
-The report calls the pairing `unknown`. A comparison across the merge
-also reports changes to the build recipe, wire and storage inputs.
-
 ### Roll back on disposable copies
 
 The A and B builds based on `77eee55` shared the mission digest
@@ -435,5 +384,4 @@ all three invocations.
 All sixteen exports agreed at boundary 1 without a duplicate effect.
 These were simulated write errors in the single-writer coordinator.
 Physical power loss, a distributed upgrade, an authenticated mixed-version
-session and independent machine recovery remain open. Never roll back
-a live voter log.
+session and independent machine recovery remain open.

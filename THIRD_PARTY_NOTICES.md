@@ -38,7 +38,7 @@ Together these lockfiles contain 297 distinct external package versions, countin
 | BSD-3-Clause AND BSD-2-Clause | zstd-sys |
 | MIT | All other external packages in these lockfiles |
 
-The optional [regional transport](docs/region-transport.md) and [online rooms](docs/online-play.md) use rustls and rcgen with AWS-LC. For a distribution with `region-tls` or `online-play`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
+The optional [online rooms](docs/online-play.md) use rustls and rcgen with AWS-LC. For a distribution with `online-play`, include the notices for the selected crates and the bundled native code. Inspect `LICENSE` in aws-lc-rs 1.20.0 and aws-lc-sys 0.48.0, including `aws-lc/LICENSE` in the latter. The action lockfile and Cargo metadata also list ring. The `taktvale-party` release build graphs on Windows and Linux select only the AWS-LC provider.
 
 The [protected pack](docs/release-protection.md), [release key tool](docs/release-keys.md), the optional protected Timber Crossing player and the external test client use ring 0.17.14 for Ed25519, HKDF and ChaCha20-Poly1305. Keep its `LICENSE`, `LICENSE-BoringSSL` and `LICENSE-other-bits` with the applicable notices for the target. Use the MIT option for zeroize 1.9.2, memchr 2.8.4 and object 0.39.1. The player inspector uses object and memchr. The final package audit also uses memchr.
 

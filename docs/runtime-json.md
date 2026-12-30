@@ -49,11 +49,6 @@ load on a rendered frame.
 
 ## Different compatibility constraints
 
-- [Quorum messages](../action/src/frontier/world/handoff/quorum/network.rs)
-  and [replica storage](../action/src/frontier/world/handoff/quorum/replica.rs)
-  perform live serialization and decoding. Measure messages per step,
-  CPU, bytes, durable writes and recovery together. A future binary
-  transport needs a protocol version and a mixed-peer decision.
 - [Expedition crew recordings](../action/src/frontier/crew/recording.rs),
   [Timber ownership](../action/src/crossing/ownership/store.rs),
   [sleep indices](../action/src/wilds/sleep.rs) and [Wilds recording
