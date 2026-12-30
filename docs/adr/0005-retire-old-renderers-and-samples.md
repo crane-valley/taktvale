@@ -41,8 +41,9 @@ Removed:
 - The rules of Timber Crossing with their commands and MCP tools.
 - The encounter, expedition and campaign formats, their tools and the collision
   and weapon-track labs.
-- The regional voting servers, their transport and the `regions` commands that
-  set them up. One coordinator still hands a region from one server to another.
+- The regional voting servers, their transport, the `regions` commands that set
+  them up and the proved ballot rules in `rules/consensus`. One coordinator
+  still hands a region from one server to another.
 
 Kept:
 
