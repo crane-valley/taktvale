@@ -18,6 +18,7 @@ fn hardware_stage_can_decline_the_pipeline_library() -> Result<()> {
     };
     let request = DeviceRequest::from(Options::default()).without_pipeline_cache();
     let mut stage = request.offscreen([32, 32], world, Settings::default())?;
+    assert_eq!(stage.info()?["software"], false);
     let info = stage.pipeline_cache();
     assert_eq!(info["source"], "disabled");
     assert_eq!(info["save"], "none");
@@ -42,10 +43,17 @@ fn present_inside_native_window_lifetime() -> Result<()> {
         folder: std::env::temp_dir(),
     };
     window::run(&config, |shell| -> Result<()> {
-        let Some(Event::Shown(window)) = shell.next(Some(Duration::from_secs(5))) else {
-            anyhow::bail!("Missing window");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let window = loop {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            ensure!(!wait.is_zero(), "Timed out waiting for the window");
+            match shell.next(Some(wait)) {
+                Some(Event::Shown(window)) => break window,
+                Some(Event::Stop | Event::Gone) | None => anyhow::bail!("Missing window"),
+                _ => {}
+            }
         };
-        let scene = World {
+        let scene = || World {
             vertices: &[],
             shadow: 512,
             lamp_shadow: 0,
@@ -60,14 +68,24 @@ fn present_inside_native_window_lifetime() -> Result<()> {
             adapter: Adapter::Warp,
             ..Options::default()
         };
-        let mut stage = Stage::window(window, config.size, scene, options)?;
+        let mut stage = Stage::window(window, config.size, scene(), options)?;
         assert_eq!(stage.present(&frame)?, Presentation::Submitted);
         let _ = shell.next(Some(Duration::ZERO));
         stage.resize([0, 0])?;
         assert_eq!(stage.present(&frame)?, Presentation::Suspended);
         stage.resize(config.size)?;
         assert_eq!(stage.present(&frame)?, Presentation::Submitted);
-        stage.finish()?;
+        drop(stage);
+        let (mut reopened, _) = ScopedStage::prepare_with_device(
+            Some(Box::new(window)),
+            config.size,
+            scene(),
+            DeviceRequest::from(options).without_pipeline_cache(),
+            Settings::default(),
+            false,
+        )?;
+        assert_eq!(reopened.present(&frame)?, Presentation::Submitted);
+        reopened.finish()?;
         Ok(())
     })?
 }

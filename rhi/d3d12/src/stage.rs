@@ -2,6 +2,10 @@
 //! Triangle lists use 10 little-endian floats per vertex. Ordinary geometry has
 //! position, normal, RGB and material (opacity for overlays). [Textured]
 //! draws use the last four floats for UV and two zeros.
+//!
+//! Before building on Windows x64, set `TAKTVALE_DXC` to the absolute path
+//! to the x64 Windows SDK `dxc.exe`. The default hardware adapter does not
+//! fall back to software. Select [crate::Adapter::Warp] for software rendering.
 use crate::{
     IN_FLIGHT, Options, Presentation,
     objects::{self, Heap, Texture},
@@ -522,6 +526,8 @@ impl DeviceRequest {
 
     /// Skip reads and writes of the application pipeline library for this stage.
     /// Use [Self::window] or [Self::offscreen] to open the stage.
+    /// For startup timings, see [ScopedStage::prepare_with_device] and
+    /// [ScopedStage::prepare_with_materials].
     /// Other stages, driver caches and the process environment are unaffected.
     #[must_use]
     pub fn without_pipeline_cache(mut self) -> Self {
@@ -625,11 +631,20 @@ pub type Stage = ScopedStage<'static>;
 /// (including a reference cycle) leaks native resources and does not extend
 /// a borrowed window's lifetime. A failed GPU drain can also retain resources.
 ///
-/// A stage borrowing a window cannot escape as an owned stage.
+/// A borrowed stage can be returned with the lifetime of the window.
+///
+/// ```
+/// use taktvale_d3d12::{Options, stage::{HasWindowHandle, ScopedStage, Stage, World}};
+///
+/// fn borrow<'w>(window: &'w impl HasWindowHandle, world: World<'_>) -> anyhow::Result<ScopedStage<'w>> {
+///     Stage::window(window, [640, 360], world, Options::default())
+/// }
+/// ```
+///
+/// It cannot escape as an owned stage.
 ///
 /// ```compile_fail
-/// use raw_window_handle::HasWindowHandle;
-/// use taktvale_d3d12::{Options, stage::{Stage, World}};
+/// use taktvale_d3d12::{Options, stage::{HasWindowHandle, ScopedStage, Stage, World}};
 ///
 /// fn escape(window: &impl HasWindowHandle, world: World<'_>) -> anyhow::Result<Stage> {
 ///     Stage::window(window, [640, 360], world, Options::default())

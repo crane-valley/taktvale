@@ -78,8 +78,8 @@ Use `V::srgb(0x4080c0)` to decode a display colour to linear light.
 `V::rgb` only normalizes a 24-bit triple. In `taktvale-view`, use
 `mesh.block_rgb(centre, size, V::srgb(hex), STONE)` to preserve dark
 colours. The `_rgb` variants of `tri`, `quad`, `block`, `box_axes`, `rod`,
-`taper` and `stone` store floating-point tints directly. For helpers that
-take an integer, `V::srgb(hex).to_rgb8()` gives rounded linear bytes.
+`taper`, `stone`, `halo` and `outline` store floating-point tints directly.
+For integer tints, `V::srgb(hex).to_rgb8()` gives rounded linear bytes.
 `to_rgb8` clamps and rounds each channel without changing colour space.
 Keep floats for the overlay. The sRGB render target encodes the final
 blended colour.
@@ -87,7 +87,7 @@ blended colour.
 | Render path | What happens to the supplied tint |
 | --- | --- |
 | `Shading::Linear` | The base colour is linear. Material 3 skips lighting. |
-| `Shading::Painted` | The shader squares tags 6, 8 and 19 or higher before lighting. Other base colours are linear. The finish for 5 squares its base and 3 gets a rim boost. |
+| `Shading::Painted` | The shader squares tags 6, 8 and 19 or higher before lighting. Other base colours are linear. The finish for 5 uses `1.65 * base * base`. Tag 3 uses `base * (1.75 + rim)`, so even a front-facing surface brightens. |
 | `Shading::Valley` and `Shading::Settlement` | The shader also squares the remaining base tints below 19. These paths have their own surface effects. |
 | `Frame::overlay` | All modes blend linear RGB with straight opacity after scene shading. |
 
@@ -95,6 +95,12 @@ The painted palettes use an artistic square and display curve. Applying
 a full sRGB decode before squaring a tint can make it much darker.
 The procedural sky (20) has its own colour. For special finishes, see
 [`illuminate`](../rhi/d3d12/src/stage/stage.hlsl).
+
+For ordinary painted surfaces, fog starts 12 metres from the eye.
+At distance `d`, the shader mixes in the haze tint with weight
+`1 - exp2(-fog_density * max(d - 12, 0)^2)`. Linear shading uses the full
+distance and `mist` as the tint. Set `Lighting::fog_density` to zero to
+disable this effect in either mode.
 
 ## Draw inside a window callback
 
@@ -114,7 +120,7 @@ when the aspect ratio changes.
 
 ```rust
 use anyhow::Result;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use taktvale_d3d12::{Options, Presentation, stage::{Frame, Lighting, ScopedStage, Stage, World}};
 use taktvale_shell::{Event, Key, Shell};
 use taktvale_view::{math::V, overlay};
@@ -127,12 +133,13 @@ fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()>
         let mut stage: Option<ScopedStage<'_>> = None;
         let mut pending = None;
         let mut size = config.size;
-        let mut retry = None;
+        let mut retry: Option<Instant> = None;
         let mut hud = Vec::new();
         let mut bright = false;
         let mut active = config.activate;
         loop {
-            match shell.next(retry) {
+            let wait = retry.map(|at| at.saturating_duration_since(Instant::now()));
+            match shell.next(wait) {
                 Some(Event::Shown(handle)) => {
                     if let Some(mut old) = stage.take() { old.finish()?; }
                     pending = Some(handle);
@@ -147,7 +154,8 @@ fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()>
                 }
                 Some(Event::Key { key: Key::Escape, down: true, .. }
                     | Event::Stop | Event::Gone) => break,
-                None if retry.is_some() => {}
+                _ if retry.is_some_and(|at| Instant::now() >= at) => {}
+                None if retry.is_some() => continue,
                 None => break,
                 _ => continue,
             }
@@ -166,7 +174,7 @@ fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()>
             overlay::mask(&mut hud, [20., 18.], 1., label.spans(), V::srgb(0xffffff), 1.)?;
             let frame = Frame { light, actors: &[], overlay: &hud };
             if s.present(&frame)? == Presentation::Occluded {
-                retry = Some(Duration::from_millis(100));
+                retry = Some(Instant::now() + Duration::from_millis(100));
             }
         }
         if let Some(mut s) = stage { s.finish()?; }

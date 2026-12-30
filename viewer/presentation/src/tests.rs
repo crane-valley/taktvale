@@ -20,6 +20,8 @@ fn floating_tints_preserve_dark_details_and_packed_geometry() {
     packed.rod(X, Y, 0.3, hex, 5.);
     packed.taper(Y, Z, [0., 1.], 7, hex, 6.);
     packed.stone(Z, size, 4, hex, 7.);
+    packed.halo(X, X, Z, 0.42, hex, 3.);
+    packed.outline(-size, size, hex, 0.05);
     let mut exact = Mesh::default();
     exact.tri_rgb([X, Y, Z], X, rgb, 1.);
     exact.quad_rgb([X, Y, -X, -Y], Z, rgb, 2.);
@@ -28,6 +30,8 @@ fn floating_tints_preserve_dark_details_and_packed_geometry() {
     exact.rod_rgb(X, Y, 0.3, rgb, 5.);
     exact.taper_rgb(Y, Z, [0., 1.], 7, rgb, 6.);
     exact.stone_rgb(Z, size, 4, rgb, 7.);
+    exact.halo_rgb(X, X, Z, 0.42, rgb, 3.);
+    exact.outline_rgb(-size, size, rgb, 0.05);
     assert!(exact.data == packed.data);
 
     let dim = V::srgb(0x010203);
@@ -35,6 +39,10 @@ fn floating_tints_preserve_dark_details_and_packed_geometry() {
     exact.data.clear();
     exact.block_rgb(X, size, dim, 3.);
     assert_eq!(exact.count(), 36);
+    exact.halo_rgb(X, X, Z, 0.42, dim, 3.);
+    assert_eq!(exact.count(), 36 + 32 * 6);
+    exact.outline_rgb(-size, size, dim, 0.05);
+    assert!(exact.count() > 36 + 32 * 6);
     let (vertices, tail) = exact.data.as_chunks::<40>();
     assert!(tail.is_empty());
     for vertex in vertices {

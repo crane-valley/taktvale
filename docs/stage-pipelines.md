@@ -177,10 +177,14 @@ To opt out for just one stage in an existing process, create
 and open it with `request.window(handle, size, world, settings)?` or
 `request.offscreen(size, world, settings)?`. A request from
 `DeviceStart::finish` has the same methods. To also get startup timings,
-pass the request to `prepare_with_device` or `prepare_with_materials`. The
-`stage.pipeline_cache()` report shows `source` as `disabled` and
-`save` as `none`. This only controls the application's pipeline library.
-Use a separate request for each stage.
+pass the request to `ScopedStage::prepare_with_device` or
+`ScopedStage::prepare_with_materials`. For a borrowed window,
+`ScopedStage` infers the lifetime from `Some(Box::new(handle))`.
+The `Stage` alias fixes it to `'static`.
+
+With caching off, `stage.pipeline_cache()` reports `source` as `disabled`
+and `save` as `none`. This only controls the application's pipeline
+library. Use a separate request for each stage.
 
 ## Repeat the comparison
 
