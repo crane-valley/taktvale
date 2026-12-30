@@ -46,12 +46,7 @@ fn select(label: &str, options: &[&str]) -> io::Result<String> {
 fn lobby() -> io::Result<()> {
     println!("\n  TAKTVALE   /   PRIVATE PLAY\n");
     println!("  1   Create invitations     2   Host a new world");
-    let join = if cfg!(windows) {
-        "Join as a player"
-    } else {
-        "Join a guided expedition"
-    };
-    println!("  3   Resume a world         4   {join}");
+    println!("  3   Resume a world         4   Join as a player");
     println!("  5   Run a relay\n");
     println!("  Use full folder paths outside the kit. You can drag a folder here.");
     println!("  Keep all keys private. Give each player only their own folder.\n");
@@ -61,10 +56,7 @@ fn lobby() -> io::Result<()> {
     )?;
     match action.as_str() {
         "provision" => {
-            let game = select(
-                "1 Emberford co-op    2 Alder co-op    3 Alder race",
-                &["emberford", "alder", "race"],
-            )?;
+            let game = select("1 Alder co-op    2 Alder race", &["alder", "race"])?;
             let count = if game == "race" {
                 "2".into()
             } else {
@@ -88,11 +80,10 @@ fn lobby() -> io::Result<()> {
             } else {
                 "Your player identity folder"
             })?;
-            let recording = !host && Path::new(&folder).join("departure.json").is_file();
-            if !cfg!(windows) && !host && !recording {
+            if !cfg!(windows) && !host {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Use a Windows player for a settlement or race, or choose an expedition invitation",
+                    "Use a Windows player for a settlement or race",
                 ));
             }
             let mut args = vec![action, folder];
@@ -111,12 +102,6 @@ fn lobby() -> io::Result<()> {
                 _ => "Relay name or IP and port",
             })?;
             args.extend([route, address]);
-            if recording {
-                args.push(path("New expedition recording file (.json)")?);
-                if !cfg!(windows) {
-                    args.push("--guide".into());
-                }
-            }
             if host {
                 println!("  Keep this host open. Type stop to save and exit.");
                 if cfg!(windows) {

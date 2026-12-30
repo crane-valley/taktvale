@@ -63,15 +63,9 @@ impl Tools {
         let mut bins = BTreeMap::new();
         let mut builds = Vec::new();
         for (project, names) in [
-            (
-                "action",
-                &["taktvale", "taktvale-party", "taktvale-camp"][..],
-            ),
+            ("action", &["taktvale", "taktvale-camp"][..]),
             ("action/settlement", &["taktvale-settlement-check"]),
-            ("action/expedition", &["taktvale-expedition-check"]),
-            ("formats/expedition", &["taktvale-expedition"]),
             ("viewer/alder-reach", &["taktvale-alder"]),
-            ("viewer/bellback", &["taktvale-bellback"]),
             ("action", &["writer-test"]),
         ] {
             let test = names == ["writer-test"];

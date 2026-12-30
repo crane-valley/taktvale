@@ -240,8 +240,8 @@ fn layout(name: &str, objects: &[&[u8]]) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let mission = include_bytes!("../../../action/examples/timber-crossing.json");
-    let scene = include_bytes!("../../../viewer/timber-crossing/scene.json");
+    let map = include_bytes!("../../../action/examples/alder-reach.json");
+    let scene = include_bytes!("../../../viewer/alder-reach/scenes/alder-fair.json");
     let mut records = Vec::with_capacity(16 * PAGE);
     for i in 0..(16 * PAGE / 16) as u32 {
         for field in [i / 16, i % 64, (i / 128) % 256, 0] {
@@ -261,7 +261,7 @@ fn main() -> Result<()> {
         println!(
             "data,raw_bytes,file_bytes,paged,index_bytes,batch_stored,window_stored,window_decoded"
         );
-        layout("crossing", &[mission, scene])?;
+        layout("project", &[map, scene])?;
         layout("records", &[&records])?;
         layout("noise", &[&noise])?;
         return Ok(());
@@ -269,7 +269,7 @@ fn main() -> Result<()> {
     println!(
         "data,method,pages,payload_bytes,middle_bytes,replacement_bytes,encode_ns,decode_ns,middle_ns"
     );
-    compare("crossing", &[mission, scene])?;
+    compare("project", &[map, scene])?;
     compare("records", &[&records])?;
     compare("noise", &[&noise])?;
     Ok(())

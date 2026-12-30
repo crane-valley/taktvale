@@ -3,7 +3,6 @@
 mod admission;
 mod binary;
 pub mod camp;
-pub mod crossing;
 mod frames {
     include!(concat!(env!("OUT_DIR"), "/frames.rs"));
 }

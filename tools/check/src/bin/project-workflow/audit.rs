@@ -37,8 +37,8 @@ fn replay(route: Route, game: Game, expected: &Value, output: &Value) -> Result<
     );
     digest(&expected["state"])?;
     digest(&expected["trace"])?;
-    let (state, trace) = match (route, game) {
-        (Route::Common, _) => {
+    let (state, trace) = match route {
+        Route::Common => {
             let obs = &output["observed"];
             ensure!(
                 output["game"] == game.name()
@@ -56,16 +56,7 @@ fn replay(route: Route, game: Game, expected: &Value, output: &Value) -> Result<
             );
             (&obs["state"], &obs["trace"])
         }
-        (Route::Native, Emberford) => {
-            ensure!(
-                output["stage"] == "won"
-                    && output["tick"] == expected["boundary"]
-                    && output["mission"] == expected["content"],
-                "Wrong expedition"
-            );
-            (&output["state"], &output["trace"])
-        }
-        (Route::Native, Alder) => {
+        Route::Native => {
             ensure!(
                 output["final"]["map"] == expected["content"]
                     && output["summary"]["refused"] == 0
@@ -122,38 +113,19 @@ fn selection(
     Ok(())
 }
 
-fn native(game: Game, reply: &Value, selected: &Value) -> Result<()> {
-    match game {
-        Emberford => {
-            let run = &reply["run"];
-            ensure!(
-                reply["op"] == "inspect"
-                    && reply["version"] == 1
-                    && reply["before"] == selected["boundary"]
-                    && reply["committed"] == 0
-                    && run["tick"] == selected["boundary"]
-                    && run["mission"] == selected["native"]["mission"]
-                    && reply["tick"] == selected["boundary"]
-                    && run["state"] == selected["state"]
-                    && run["trace"] == selected["trace"]
-                    && run["stage"] == selected["native"]["stage"]
-                    && run["survey"]["field_tick"] == selected["native"]["wildlife_tick"],
-                "Wrong expedition inspection"
-            );
-        }
-        Alder => ensure!(
-            reply["requires_reopen"] == false
-                && reply["storage"] == 2
-                && reply["world"]["map"] == selected["native"]["map"]
-                && reply["world"]["tick"] == selected["native"]["tick"]
-                && reply["cursor"] == selected["boundary"]
-                && reply["ordinal"] == selected["ordinal"]
-                && reply["tip"] == selected["tip"]
-                && reply["world"]["state"] == selected["state"]
-                && reply["receivers"] == selected["native"]["receivers"],
-            "Wrong settlement inspection"
-        ),
-    }
+fn native(reply: &Value, selected: &Value) -> Result<()> {
+    ensure!(
+        reply["requires_reopen"] == false
+            && reply["storage"] == 2
+            && reply["world"]["map"] == selected["native"]["map"]
+            && reply["world"]["tick"] == selected["native"]["tick"]
+            && reply["cursor"] == selected["boundary"]
+            && reply["ordinal"] == selected["ordinal"]
+            && reply["tip"] == selected["tip"]
+            && reply["world"]["state"] == selected["state"]
+            && reply["receivers"] == selected["native"]["receivers"],
+        "Wrong settlement inspection"
+    );
     Ok(())
 }
 
@@ -185,37 +157,30 @@ fn recovery(
         "Recovered files differ from uninterrupted play"
     );
     let effects = repeat::resume(bin, game, reference, attempt, expected, &preserved)?;
-    let settlement = matches!(game, Alder);
     match route {
         Route::Common => {
             let source = digest(&evidence["replay"]["source_revision"])?;
             let read = |reply: &Value, outcome: &str, position: &Value| {
                 selection(game, source, reply, outcome, position)
             };
-            read(
-                &reopened,
-                if settlement { "ready" } else { "selected" },
-                interrupted,
-            )?;
+            read(&reopened, "ready", interrupted)?;
             ensure!(
                 reopened["from"] == expected["before"]["boundary"]
                     && reopened["through"] == after["boundary"]
                     && reopened["effects"] == expected["remaining"],
                 "Wrong lost interval"
             );
-            if settlement {
-                recovery::check_ack(&reopened, false)?;
-                ensure!(reopened["target"] == *after, "Wrong acknowledgement target");
-                let ack = load(&attempt.join("ack.json"))?;
-                read(&ack, "applied", after)?;
-                ensure!(
-                    ack["effects"] == reopened["effects"]
-                        && ack["from"] == reopened["from"]
-                        && ack["through"] == reopened["through"],
-                    "Changed delivery on acknowledgement"
-                );
-                read(&load(&attempt.join("settled.json"))?, "selected", after)?;
-            }
+            recovery::check_ack(&reopened, false)?;
+            ensure!(reopened["target"] == *after, "Wrong acknowledgement target");
+            let ack = load(&attempt.join("ack.json"))?;
+            read(&ack, "applied", after)?;
+            ensure!(
+                ack["effects"] == reopened["effects"]
+                    && ack["from"] == reopened["from"]
+                    && ack["through"] == reopened["through"],
+                "Changed delivery on acknowledgement"
+            );
+            read(&load(&attempt.join("settled.json"))?, "selected", after)?;
             let preview = load(&attempt.join("preview.json"))?;
             let commit = load(&attempt.join("commit.json"))?;
             read(&preview, "ready", after)?;
@@ -236,11 +201,9 @@ fn recovery(
             );
         }
         Route::Native => {
-            native(game, &reopened, interrupted)?;
-            if settlement {
-                native(game, &load(&attempt.join("settled.json"))?, after)?;
-            }
-            native(game, &final_read, end)?;
+            native(&reopened, interrupted)?;
+            native(&load(&attempt.join("settled.json"))?, after)?;
+            native(&final_read, end)?;
         }
     }
     Ok(())
@@ -258,11 +221,8 @@ pub(super) fn check(
         "native" => Route::Native,
         _ => bail!("Expected common or native"),
     };
-    let g = match game {
-        "emberford" => Emberford,
-        "alder-reach" => Alder,
-        _ => bail!("Expected emberford or alder-reach"),
-    };
+    let g = Game::Alder;
+    ensure!(game == g.name(), "Expected {}", g.name());
     let trusted = bin.canonicalize()?;
     ensure!(
         !trusted.starts_with(attempt.canonicalize()?),
@@ -274,8 +234,8 @@ pub(super) fn check(
         report["version"] == 1
             && report["scope"] == "kits"
             && report["host"] == "windows"
-            && report["kits_verified"] == 8
-            && verified_kits(&report["measurements"], true, None)? == 8,
+            && report["kits_verified"] == 4
+            && verified_kits(&report["measurements"], true, None)? == 4,
         "Expected a complete Windows kits reference"
     );
     let reference = reference.join(game);
@@ -346,7 +306,7 @@ pub(super) fn check(
         if change == Change::Base {
             baseline = files.clone();
         }
-        let changed = kits::compare(g, change, &baseline, &files)?;
+        let changed = kits::compare(change, &baseline, &files)?;
         cases.push(json!({"case":name,"files":files.len(),"changed":changed,
             "archive_sha256":receipt["sha256"],"inventory_sha256":revision(&json!(files))?,
             "trace":evidence["replay"]["trace"]}));
@@ -363,33 +323,34 @@ mod tests {
 
     #[test]
     fn a_matching_state_cannot_hide_a_partial_check_or_changed_history() -> Result<()> {
-        let expected = json!({"source_revision":"input","content":"rules","boundary":17,"outcome":"won",
+        let expected = json!({"source_revision":"input","content":"rules","boundary":17,"outcome":"plan_replayed",
             "state":"1".repeat(64),"trace":"2".repeat(64)});
-        let mut run = json!({"api":1,"status":"ok","game":"emberford","version":1,"operation":"check",
+        let mut run = json!({"api":1,"status":"ok","game":"alder-reach","version":1,"operation":"check",
             "expected":null,"comparison":null,"observed":{"revision":"input","content":"rules",
-            "outcome":"won","state":expected["state"],"trace":expected["trace"],
+            "outcome":"plan_replayed","state":expected["state"],"trace":expected["trace"],
             "position":{"at_end":true,"boundary":17},"work":{"inputs":17}}});
-        replay(Route::Common, Emberford, &expected, &run)?;
+        replay(Route::Common, Game::Alder, &expected, &run)?;
         for (path, bad) in [
             ("/status", json!("incomplete")),
             ("/observed/position/at_end", json!(false)),
             ("/observed/work/inputs", json!(16)),
             ("/observed/trace", json!("3".repeat(64))),
             ("/expected", json!({})),
-            ("/game", json!("alder-reach")),
+            ("/game", json!("emberford")),
         ] {
             let mut changed = run.clone();
             *changed.pointer_mut(path).unwrap() = bad;
             assert!(
-                replay(Route::Common, Emberford, &expected, &changed).is_err(),
+                replay(Route::Common, Game::Alder, &expected, &changed).is_err(),
                 "{path}"
             );
         }
-        run = json!({"api":1,"status":"ok","stage":"won","mission":"rules","tick":17,
-           "state":expected["state"],"trace":expected["trace"]});
-        replay(Route::Native, Emberford, &expected, &run)?;
+        run = json!({"api":1,"status":"ok","trace":expected["trace"],
+            "final":{"map":"rules","state":expected["state"]},
+            "summary":{"refused":0,"statuses":{"committed":16,"acknowledged":1}}});
+        replay(Route::Native, Game::Alder, &expected, &run)?;
         run["trace"] = json!("f".repeat(64));
-        assert!(replay(Route::Native, Emberford, &expected, &run).is_err());
+        assert!(replay(Route::Native, Game::Alder, &expected, &run).is_err());
         Ok(())
     }
 
@@ -421,17 +382,20 @@ mod tests {
     fn a_cursor_does_not_prove_delivery() -> Result<()> {
         let position = json!({"boundary":37,"ordinal":56,"tip":"a","state":"b","native":{"receivers":[7,12],"map":"c","tick":0}});
         let mut reply = json!({"cursor":37,"ordinal":56,"tip":"a","storage":2,"requires_reopen":false,"world":{"state":"b","map":"c","tick":0},"receivers":[7,12]});
-        native(Alder, &reply, &position)?;
+        native(&reply, &position)?;
         reply["receivers"] = json!([7, 13]);
-        assert!(native(Alder, &reply, &position).is_err());
+        assert!(native(&reply, &position).is_err());
         let mut report = json!({"api":1,"version":1,"game":"alder-reach","operation":"recover",
             "status":"ok","outcome":"ready","from":37,"through":38,"requester":"unknown",
             "pending_repairs":[],"approval":"a".repeat(64),"revision":"rule","selected":position});
-        selection(Alder, "rule", &report, "ready", &position)?;
-        assert!(selection(Alder, "base", &report, "ready", &position).is_err());
-        assert!(selection(Alder, "rule", &report, "applied", &position).is_err());
+        let selection = |rule, report: &Value, outcome| {
+            super::selection(Game::Alder, rule, report, outcome, &position)
+        };
+        selection("rule", &report, "ready")?;
+        assert!(selection("base", &report, "ready").is_err());
+        assert!(selection("rule", &report, "applied").is_err());
         report["selected"]["ordinal"] = json!(55);
-        assert!(selection(Alder, "rule", &report, "ready", &position).is_err());
+        assert!(selection("rule", &report, "ready").is_err());
         Ok(())
     }
 }

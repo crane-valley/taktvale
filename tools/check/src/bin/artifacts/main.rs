@@ -23,7 +23,7 @@ artifacts run ROOT cargo|stage GROUP KEY -- PROGRAM [ARG...]
 artifacts plan|prune ROOT cargo|stage GROUP
 artifacts retire ROOT cargo GROUP KEY COMPLETION_ID [--unused]
 artifacts recover ROOT cargo GROUP KEY --writers-stopped
-artifacts project ROOT CHECKOUT quick|check|viewer|build-report|localize|consumer|workflow|package|playkit [ARG...]";
+artifacts project ROOT CHECKOUT quick|check|build-report|localize|consumer|workflow|package|playkit [ARG...]";
 const GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 

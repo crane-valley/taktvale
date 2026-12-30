@@ -2,11 +2,7 @@
 use super::*;
 
 pub(super) fn request(game: Game, source: &Value) -> Value {
-    let observed = match game {
-        Emberford => json!({"mission":source}),
-        Alder => json!({"brief":source}),
-    };
-    json!({"version":1,"game":game.name(),"observed":observed})
+    json!({"version":1,"game":game.name(),"observed":{"brief":source}})
 }
 
 impl Case<'_> {
@@ -19,10 +15,7 @@ impl Case<'_> {
     }
 
     fn checked_replay(&self, doc: &Value, at: Option<u64>, codes: &[i32]) -> Result<Value> {
-        let reader = match self.game {
-            Emberford => "taktvale-expedition-check",
-            Alder => "taktvale-settlement-check",
-        };
+        let reader = "taktvale-settlement-check";
         let args = match at {
             None => vec!["check".to_owned()],
             Some(n) => vec!["inspect".into(), n.to_string()],
@@ -76,35 +69,24 @@ impl Case<'_> {
         let end = obs["position"]["boundary"]
             .as_u64()
             .context("Missing end boundary")?;
-        let outcome = match self.game {
-            Emberford => "won",
-            Alder => "plan_replayed",
-        };
         ensure!(
             end > 0
                 && obs["position"]["at_end"] == true
-                && obs["outcome"] == outcome
+                && obs["outcome"] == "plan_replayed"
                 && obs["work"]["inputs"] == end,
             "Incomplete replay"
         );
         if !matches!(change, Change::Edited { source: true, .. }) {
-            let (boundary, trace) = match (self.game, change.source()) {
-                (Emberford, false) => (
-                    3518,
-                    "886af01e9d3041c658ac0a953f2fd1eceff8546f69287eaae87d4ff2d7efd457",
-                ),
-                (Emberford, true) => (
-                    3518,
-                    "43b4ec3e4fe8f953ee6d40714ff41e4bf0aaab464291ac6ae7cf725966fa3445",
-                ),
-                (Alder, false) => (
-                    83,
-                    "9b84d74edb7041d34cc73f5c54224f9f2918f2f5d50060242f6a8688b0d61986",
-                ),
-                (Alder, true) => (
+            let (boundary, trace) = if change.source() {
+                (
                     85,
                     "7c8297085fa5a21a00be6463840a04487c26fd4524328574fdb51ace58f019ea",
-                ),
+                )
+            } else {
+                (
+                    83,
+                    "9b84d74edb7041d34cc73f5c54224f9f2918f2f5d50060242f6a8688b0d61986",
+                )
             };
             ensure!(
                 boundary == end && obs["trace"] == trace,
@@ -135,10 +117,7 @@ impl Case<'_> {
         };
         let diff = &result["comparison"];
         // The settlement content ID covers the map. Orders can change independently.
-        let content_changed = match self.game {
-            Emberford => edited,
-            Alder => self.inputs["source"]["map"] != base["observed"]["brief"]["map"],
-        };
+        let content_changed = self.inputs["source"]["map"] != base["observed"]["brief"]["map"];
         ensure!(
             result["expected"] == *expected
                 && result["observed"] == *end
@@ -168,59 +147,30 @@ impl Case<'_> {
             diagnosis["unavailable"] = result["unavailable"].clone();
             return Ok(diagnosis);
         }
-        let event = match self.game {
-            Emberford => {
-                ensure!(
-                    first
-                        == &json!({"boundary":1232,"input_index":1231,"kind":"events",
-                    "path":"/combat/strikes/0/damage","expected":35,"observed":34}),
-                    "Wrong first strike difference: {first}"
-                );
-                let before = self.replay(&doc, Some(1231), false)?;
-                ensure!(
-                    before["comparison"]["first_difference"].is_null()
-                        && before["comparison"]["through"] == 1231,
-                    "Earlier strike"
-                );
-                let hit = self.replay(&doc, Some(1232), true)?;
-                ensure!(
-                    hit["comparison"]["first_difference"] == *first
-                        && hit["expected"]["transition"]["events"]["combat"]["strikes"][0]["damage"]
-                            == 35
-                        && hit["observed"]["transition"]["events"]["combat"]["strikes"][0]["damage"]
-                            == 34,
-                    "Strike report does not reproduce"
-                );
-                first.clone()
-            }
-            Alder => {
-                ensure!(
-                    first["boundary"] == 0
-                        && first["kind"] == "state"
-                        && first["path"] == "/map"
-                        && first["expected"] == result["expected"]["content"]
-                        && first["observed"] == end["content"],
-                    "Wrong first settlement difference: {first}"
-                );
-                let before = self.replay(&doc, Some(70), true)?;
-                let at = self.replay(&doc, Some(71), true)?;
-                for field in ["first_input_difference", "first_event_difference"] {
-                    ensure!(
-                        before["comparison"].get(field) == Some(&Value::Null),
-                        "Earlier {field}"
-                    );
-                    verify_named(field, &diff[field], &at, 71)?;
-                }
-                check_receipt(&at["expected"]["transition"], &at["observed"]["transition"])?;
-                let mut event = diff["first_event_difference"].clone();
-                ensure!(
-                    event["kind"] == "events" && event["path"] == "/receipts/0/effect",
-                    "Wrong receipt path"
-                );
-                event.as_object_mut().unwrap().remove("kind");
-                event
-            }
-        };
+        ensure!(
+            first["boundary"] == 0
+                && first["kind"] == "state"
+                && first["path"] == "/map"
+                && first["expected"] == result["expected"]["content"]
+                && first["observed"] == end["content"],
+            "Wrong first settlement difference: {first}"
+        );
+        let before = self.replay(&doc, Some(70), true)?;
+        let at = self.replay(&doc, Some(71), true)?;
+        for field in ["first_input_difference", "first_event_difference"] {
+            ensure!(
+                before["comparison"].get(field) == Some(&Value::Null),
+                "Earlier {field}"
+            );
+            verify_named(field, &diff[field], &at, 71)?;
+        }
+        check_receipt(&at["expected"]["transition"], &at["observed"]["transition"])?;
+        let mut event = diff["first_event_difference"].clone();
+        ensure!(
+            event["kind"] == "events" && event["path"] == "/receipts/0/effect",
+            "Wrong receipt path"
+        );
+        event.as_object_mut().unwrap().remove("kind");
         Ok(json!({"first_difference":first,"first_event":event}))
     }
 

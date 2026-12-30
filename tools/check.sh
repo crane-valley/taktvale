@@ -41,10 +41,6 @@ case ${1:-} in
     ;;
   quick|package|consumer) ;;
   playkit|build-report|localize|workflow) mode=--frozen ;;
-  viewer)
-    export TAKTVALE_VIEWER_RUNTIME="$home/viewer-runtime/usr"
-    set -- viewer "${2:-$home/viewer-worker}" "${@:3}"
-    ;;
   probes|contact|movement|room|combat|all)
     exec 9>"$home/run.lock"
     flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
@@ -52,6 +48,6 @@ case ${1:-} in
     cmp "$rattle/build/stage5/rattle" "$rattle/build/rattle"
     set -- check "$1" "$project" "$rattle" "$BAZEL_JOBS"
     ;;
-  *) echo 'Usage: bash tools/check.sh quick | artifacts ... | build-report ... | localize ... | consumer portable|warp|desktop | workflow portable|kits NEW_DIRECTORY [--edits FILE] | package [--clean UBUNTU_BASE] | package --release PROFILE PLAN [--previous REVISION INSTALL] | playkit CRATE [OPTIONS] | viewer [WORKER [ARGS...]] | locks [--frozen] | probes | contact | movement | room | combat | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/check.sh quick | artifacts ... | build-report ... | localize ... | consumer portable|warp|desktop | workflow portable|kits NEW_DIRECTORY [--edits FILE] | package [--clean UBUNTU_BASE] | package --release PROFILE PLAN [--previous REVISION INSTALL] | playkit CRATE [OPTIONS] | locks [--frozen] | probes | contact | movement | room | combat | all | accept WORKER | demo WORKER | test-worker WORKER | replay WORKER LOG [TICK=HEX ...]' >&2; exit 2 ;;
 esac
 artifacts project "$root" "$project" "$@"

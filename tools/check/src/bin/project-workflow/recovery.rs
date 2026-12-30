@@ -3,9 +3,9 @@ use super::*;
 use runner::Client;
 use std::{process::Stdio, thread, time::Duration};
 
-pub(super) enum Barrier {
-    Encounter(u64),
-    Delivery { at: u64, key: Value },
+pub(super) struct Barrier {
+    pub at: u64,
+    pub key: Value,
 }
 
 struct Interval<'a> {
@@ -16,28 +16,14 @@ struct Interval<'a> {
 
 impl Case<'_> {
     fn create(&self, store: &str) -> Result<()> {
-        match self.game {
-            Emberford => {
-                call(
-                    self.tools
-                        .cmd("taktvale-party")
-                        .current_dir(&self.dir)
-                        .args(["frontier", "create", store, "--mission", "source.json"]),
-                    None,
-                    0,
-                )?;
-            }
-            Alder => {
-                call(
-                    self.tools
-                        .cmd("taktvale-camp")
-                        .current_dir(&self.dir)
-                        .args(["create", store]),
-                    Some(&self.inputs["source"]["map"]),
-                    0,
-                )?;
-            }
-        }
+        call(
+            self.tools
+                .cmd("taktvale-camp")
+                .current_dir(&self.dir)
+                .args(["create", store]),
+            Some(&self.inputs["source"]["map"]),
+            0,
+        )?;
         Ok(())
     }
 
@@ -62,11 +48,12 @@ impl Case<'_> {
         let through = end["position"]["boundary"]
             .as_u64()
             .context("Missing end")?;
-        let reason = match self.game {
-            _ if at > through => "past_target",
-            Emberford => "mission_mismatch",
-            Alder if edited["native"]["map"] == end["content"] => "history_mismatch",
-            Alder => "map_mismatch",
+        let reason = if at > through {
+            "past_target"
+        } else if edited["native"]["map"] == end["content"] {
+            "history_mismatch"
+        } else {
+            "map_mismatch"
         };
         ensure!(
             refusal["reason"] == reason
@@ -89,24 +76,14 @@ impl Case<'_> {
         doc["from"] = json!(from);
         doc["through"] = json!(through);
         let to = through.to_string();
-        let control = match self.game {
-            Emberford => call(
-                self.tools
-                    .cmd("taktvale-party")
-                    .current_dir(&self.dir)
-                    .args(["frontier", "advance", "control", &to]),
-                None,
-                0,
-            )?,
-            Alder => call(
-                self.tools
-                    .cmd("taktvale-camp")
-                    .current_dir(&self.dir)
-                    .args(["run", "control", &to]),
-                Some(&load(&self.dir.join("common.json"))?),
-                0,
-            )?,
-        };
+        let control = call(
+            self.tools
+                .cmd("taktvale-camp")
+                .current_dir(&self.dir)
+                .args(["run", "control", &to]),
+            Some(&load(&self.dir.join("common.json"))?),
+            0,
+        )?;
         let replay = self.inspect(through)?;
         let mut step = Interval {
             case: self,
@@ -114,16 +91,12 @@ impl Case<'_> {
             expected: Value::Null,
         };
         let selected = step.recover("control", "selected")?["selected"].clone();
-        let native = match self.game {
-            Emberford => &control["run"],
-            Alder => &control["world"],
-        };
         ensure!(
             selected["boundary"] == through
                 && selected["phase"] == "input_boundary"
                 && selected["state"] == replay["state"]
                 && selected["trace"] == replay["trace"]
-                && native["state"] == replay["state"]
+                && control["world"]["state"] == replay["state"]
                 && selected["ordinal"].is_u64(),
             "Control and replay disagree at {through}"
         );
@@ -133,10 +106,8 @@ impl Case<'_> {
     }
 
     pub fn recover(&self, end: &Value, barrier: Barrier) -> Result<Value> {
-        let (before, after, key) = match barrier {
-            Barrier::Encounter(entry) => (entry - 1, entry + 1, Value::Null),
-            Barrier::Delivery { at, key } => (at, at + 1, key),
-        };
+        let Barrier { at: before, key } = barrier;
+        let after = before + 1;
         let finish_at = end["position"]["boundary"].as_u64().context("No end")?;
         ensure!(before > 0 && after < finish_at, "Missing recovery interval");
         self.create("control")?;
@@ -153,19 +124,10 @@ impl Case<'_> {
         let ordinal = prefix.expected["ordinal"]
             .as_u64()
             .context("Missing prefix ordinal")?;
-        if self.project.is_none() && matches!(self.game, Alder) {
+        if self.project.is_none() {
             ensure!(ordinal == 55, "Wrong order prefix");
         }
-        match self.game {
-            Emberford => ensure!(
-                prefix.expected["native"]["stage"] == "explore"
-                    && step.expected["native"]["stage"] == "encounter"
-                    && step.expected["native"]["wildlife_tick"] == before + 1
-                    && step.expected["native"]["combat_tick"] == 1,
-                "Wrong expedition clocks"
-            ),
-            Alder => check_delivery(&proposal, true, before, &key, ordinal)?,
-        }
+        check_delivery(&proposal, true, before, &key, ordinal)?;
         step.interrupt(&proposal)?;
         let live = self.dir.join("world");
         let copy = self.dir.join("preserved");
@@ -176,16 +138,9 @@ impl Case<'_> {
             fs::copy(live.join(name), copy.join(name))?;
         }
         ensure!(inventory(&copy)? == interrupted, "Incomplete recovery copy");
-        let outcome = match self.game {
-            Emberford => "selected",
-            Alder => "ready",
-        };
-        let stored = step.recover("preserved", outcome)?;
+        let stored = step.recover("preserved", "ready")?;
         let retry = step.write(&proposal, 4, "refused")?;
-        let reason = match self.game {
-            Emberford => "stale_position",
-            Alder => "approval_mismatch",
-        };
+        let reason = "approval_mismatch";
         ensure!(
             retry["reason"] == reason
                 && retry["selected"] == stored["selected"]
@@ -194,22 +149,17 @@ impl Case<'_> {
             "Stale approval or recovery changed the store"
         );
         let selected = &stored["selected"];
-        match self.game {
-            Emberford => ensure!(*selected == step.expected, "Missing committed encounter"),
-            Alder => {
-                let ack = step.preview()?;
-                check_delivery(&ack, false, before, &key, ordinal)?;
-                ensure!(
-                    ack["selected"] == *selected
-                        && stored["target"] == step.expected
-                        && stored["effects"] == ack["effects"]
-                        && ack["approval"] != stored["approval"]
-                        && ack["approval"] != proposal["approval"],
-                    "Recovery approval is not specific to this store"
-                );
-                step.commit(&ack)?;
-            }
-        }
+        let ack = step.preview()?;
+        check_delivery(&ack, false, before, &key, ordinal)?;
+        ensure!(
+            ack["selected"] == *selected
+                && stored["target"] == step.expected
+                && stored["effects"] == ack["effects"]
+                && ack["approval"] != stored["approval"]
+                && ack["approval"] != proposal["approval"],
+            "Recovery approval is not specific to this store"
+        );
+        step.commit(&ack)?;
         let last = self.interval(after, finish_at)?;
         let finish = last.preview()?;
         ensure!(
@@ -309,23 +259,17 @@ impl Interval<'_> {
         digest(&offer["revision"])?;
         let effects = &offer["effects"];
         let count = self.doc["through"].as_u64().unwrap() - self.doc["from"].as_u64().unwrap();
-        match self.case.game {
-            Emberford => ensure!(effects["turns"] == count, "Wrong expedition count"),
-            Alder => {
-                let statuses = effects["statuses"]
-                    .as_array()
-                    .context("Missing status list")?;
-                ensure!(
-                    statuses.len() as u64 == count
-                        && statuses.iter().all(|s| matches!(
-                            s.as_str(),
-                            Some("committed" | "acknowledged" | "updated")
-                        ))
-                        && effects["checkpoint_repairs"] == json!([]),
-                    "Unexpected settlement effect"
-                );
-            }
-        }
+        let statuses = effects["statuses"]
+            .as_array()
+            .context("Missing status list")?;
+        ensure!(
+            statuses.len() as u64 == count
+                && statuses
+                    .iter()
+                    .all(|s| matches!(s.as_str(), Some("committed" | "acknowledged" | "updated")))
+                && effects["checkpoint_repairs"] == json!([]),
+            "Unexpected settlement effect"
+        );
         Ok(offer)
     }
 
@@ -391,7 +335,7 @@ pub(super) fn delivery(plan: &Value) -> Result<Barrier> {
         .filter(|(i, _)| *i > 0 && i + 1 < inputs.len())
         .filter_map(|(i, input)| Some((i, input.get("ack")?)))
         .min_by_key(|(i, _)| i.abs_diff(inputs.len() / 2))
-        .map(|(i, key)| Barrier::Delivery {
+        .map(|(i, key)| Barrier {
             at: i as u64,
             key: key.clone(),
         })

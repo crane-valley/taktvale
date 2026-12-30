@@ -69,7 +69,7 @@ fn four_source_and_review_outcomes_never_confer_permission() -> Result<()> {
             "replay_offline_only",
         ),
         (
-            edit("action/src/crossing/lobby/handshake.rs", false),
+            edit("action/src/party/client.rs", false),
             true,
             "mismatch",
             "investigate_uncovered_input",

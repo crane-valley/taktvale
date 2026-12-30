@@ -11,9 +11,6 @@ const ROOTS: &[&str] = &[
     "action/observer",
     "action/replay",
     "action/settlement",
-    "formats/encounter",
-    "formats/encounter-index",
-    "formats/expedition",
     "formats/pack",
     "localization",
     "materials/procedural",
@@ -27,21 +24,12 @@ const ROOTS: &[&str] = &[
     "tests/consumer",
     "tools/assets",
     "tools/check",
-    "tools/collision-lab",
     "tools/conformance",
-    "tools/forest-compat",
     "tools/forest-shaders",
     "tools/hand",
     "tools/shaders",
-    "tools/strikes",
-    "viewer",
     "viewer/alder-reach",
-    "viewer/bellback",
-    "viewer/fir-creek",
-    "viewer/mesh-codec",
     "viewer/presentation",
-    "viewer/ridgewater",
-    "viewer/timber-crossing",
 ];
 
 const VIA_CHECK: &[(&str, &str)] = &[
@@ -249,7 +237,7 @@ mod tests {
             tracked.push_str(&format!("{member}/Cargo.toml\0"));
         }
         inventory(&tracked).unwrap();
-        assert!(inventory(&tracked.replace("viewer/ridgewater/Cargo.lock\0", "")).is_err());
+        assert!(inventory(&tracked.replace("viewer/alder-reach/Cargo.lock\0", "")).is_err());
         assert!(inventory(&format!("{tracked}new/Cargo.toml\0new/Cargo.lock\0")).is_err());
         assert!(inventory(&format!("{tracked}host/room/Cargo.lock\0")).is_err());
     }
@@ -259,7 +247,7 @@ mod tests {
         for path in [
             "Cargo.toml",
             "action/Cargo.toml",
-            "viewer/bellback/Cargo.lock",
+            "viewer/alder-reach/Cargo.lock",
             "nested/.cargo/config.toml",
             "toolchain.lock",
             "tools/check/src/locks.rs",
@@ -267,7 +255,7 @@ mod tests {
             assert!(affects_locks(path), "{path}");
         }
         assert!(!affects_locks("docs/roadmap.md"));
-        assert!(!affects_locks("viewer/src/main.rs"));
+        assert!(!affects_locks("viewer/alder-reach/src/main.rs"));
     }
 
     #[test]

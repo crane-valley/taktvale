@@ -5,7 +5,6 @@ use crate::{
     wind::Gust,
 };
 
-#[path = "../../src/expedition/mesh_geometry.rs"]
 mod geometry;
 pub use geometry::*;
 

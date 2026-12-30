@@ -64,27 +64,6 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             cargo(check, "run", &["--release", "--locked"]),
             args,
         ),
-        ("viewer", _) => {
-            let mut cmd = cargo("viewer", "run", &["--release", "--locked"]);
-            if cfg!(target_os = "linux")
-                && let Some(root) = env::var_os("TAKTVALE_VIEWER_RUNTIME").map(PathBuf::from)
-                && root.is_absolute()
-                && root.is_dir()
-            {
-                // Keep optional viewer binaries and libraries out of the launcher.
-                let lib = root.join("lib/x86_64-linux-gnu");
-                for (name, mut dirs) in [
-                    ("PATH", vec![root.join("bin")]),
-                    ("LD_LIBRARY_PATH", vec![lib.clone(), lib.join("pulseaudio")]),
-                ] {
-                    if let Some(old) = env::var_os(name).filter(|s| !s.is_empty()) {
-                        dirs.extend(env::split_paths(&old));
-                    }
-                    cmd.env(name, env::join_paths(dirs)?);
-                }
-            }
-            single("viewer", cmd, args)
-        }
         ("workflow", [mode, output, tail @ ..])
             if (mode == "portable" || mode == "kits")
                 && (tail.is_empty()
@@ -166,24 +145,11 @@ fn recipe(root: &Path, project: &Path, task: &str, args: &[OsString]) -> Result<
             )
         }
         ("playkit", [name, rest @ ..]) => {
-            let dir = match name.to_str() {
-                Some("viewer") => "viewer".to_owned(),
-                Some(
-                    name @ ("alder-reach" | "bellback" | "fir-creek" | "ridgewater"
-                    | "timber-crossing"),
-                ) => format!("viewer/{name}"),
-                _ => bail!("Expected a playkit crate name, such as viewer or bellback"),
-            };
+            ensure!(name == "alder-reach", "Expected playkit alder-reach");
             package(
                 "playkit",
-                &dir,
-                &[
-                    "--frozen",
-                    "--release",
-                    "--no-default-features",
-                    "--example",
-                    "playkit",
-                ],
+                "viewer/alder-reach",
+                &["--frozen", "--release", "--example", "playkit"],
                 rest,
                 &[],
             )
@@ -315,7 +281,7 @@ mod tests {
             "portable".into(),
             output.as_os_str().to_owned(),
             "--edits".into(),
-            "two games.json".into(),
+            "an edit.json".into(),
         ];
         let build = recipe(tmp.path(), &repo, "workflow", &args)?;
         let argv: Vec<_> = build.steps[0].get_args().collect();

@@ -14,7 +14,6 @@ use std::{
 const CARGO: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 = run && $7 = --bin && $8 = artifacts ]]; then
-  [[ $PATH != *viewer-runtime* && ${LD_LIBRARY_PATH:-} != *viewer-runtime* ]]
   [[ $3 = --manifest-path && $4 = */tools/check/Cargo.toml && $5 = --target-dir ]]
   [[ $6 = "$HOME/taktvale-phase1/artifact-tool" && $9 = -- ]]
   printf '%s\n' "$2" > "$HOME/bootstrap"
@@ -23,11 +22,6 @@ if [[ $1 = run && $7 = --bin && $8 = artifacts ]]; then
 fi
 [[ $CARGO_BUILD_JOBS = 1 && $CARGO_TARGET_DIR = "$HOME"/'local builds'/taktvale-cargo-* ]]
 [[ ! -v CARGO_BUILD_BUILD_DIR && ! -v CARGO_BUILD_TARGET_DIR ]]
-if [[ $CARGO_TARGET_DIR == */taktvale-cargo-viewer-* && -d $TAKTVALE_VIEWER_RUNTIME ]]; then
-  [[ $PATH = "$TAKTVALE_VIEWER_RUNTIME/bin:"* ]]
-  lib="$TAKTVALE_VIEWER_RUNTIME/lib/x86_64-linux-gnu"
-  [[ $LD_LIBRARY_PATH = "$lib:$lib/pulseaudio:/other" ]]
-fi
 printf '%s\n' "$1" >> "$HOME/steps"
 printf '%s\0' "$CARGO_TARGET_DIR" "$@" > "$HOME/args"
 printf 'object\n' >> "$CARGO_TARGET_DIR/cache"
@@ -165,7 +159,7 @@ fn quick_shares_one_generation_and_stops_at_the_first_failure() -> Result<()> {
 }
 
 #[test]
-fn frozen_resolution_viewer_replay_and_reports_forward_literal_arguments() -> Result<()> {
+fn frozen_resolution_replay_and_reports_forward_literal_arguments() -> Result<()> {
     let f = Fixture::new()?;
     passed(f.script("check.sh", &["locks"]).output()?);
     assert_eq!(f.read("bootstrap"), "--locked\n");
@@ -180,21 +174,6 @@ fn frozen_resolution_viewer_replay_and_reports_forward_literal_arguments() -> Re
             .output()?,
     );
     assert!(f.args().ends_with(&args.map(String::from)));
-    passed(f.script("viewer.sh", &[]).output()?);
-    assert!(f.args()[0].ends_with("/taktvale-cargo-viewer-test/g-dev/data"));
-    assert!(
-        f.args()
-            .last()
-            .unwrap()
-            .ends_with("/taktvale-phase1/viewer-worker")
-    );
-    fs::create_dir_all(f.home.path().join("taktvale-phase1/viewer-runtime/usr"))?;
-    passed(
-        f.script("viewer.sh", &["worker a", "--check"])
-            .env("LD_LIBRARY_PATH", "/other")
-            .output()?,
-    );
-    assert!(f.args().ends_with(&["worker a".into(), "--check".into()]));
     let report = f
         .script("check.sh", &["build-report", "inventory", "tree b"])
         .output()?;
@@ -202,7 +181,6 @@ fn frozen_resolution_viewer_replay_and_reports_forward_literal_arguments() -> Re
     passed(report);
     assert_eq!(f.read("bootstrap"), "--frozen\n");
     assert!(f.args().ends_with(&["inventory".into(), "tree b".into()]));
-    assert!(!f.home.path().join("taktvale-phase1/viewer-target").exists());
     Ok(())
 }
 
@@ -251,28 +229,32 @@ fn installations_are_single_use_even_when_packagers_share_warm_builds() -> Resul
 
     let args = [
         "playkit",
-        "fir-creek",
-        "--fir-creek-native",
-        "pack with spaces.tvf",
+        "alder-reach",
+        "--settlement",
+        "brief with spaces.json",
     ];
     passed(
         f.script("check.sh", &args)
-            .env("TAKTVALE_STAGE_KEY", "fir")
+            .env("TAKTVALE_STAGE_KEY", "alder")
             .output()?,
     );
     let stage = f.root.join("taktvale-stage-playkit-test");
     assert!(
         f.args()
             .iter()
-            .any(|a| a.ends_with("/viewer/fir-creek/Cargo.toml"))
+            .any(|a| a.ends_with("/viewer/alder-reach/Cargo.toml"))
     );
     assert!(f.args().ends_with(&[
         args[2].into(),
         args[3].into(),
-        stage.join("product-fir").display().to_string()
+        stage.join("product-alder").display().to_string()
     ]));
-    assert!(stage.join("product-fir/Taktvale/bin").is_file());
-    assert!(stage.join("g-fir/data/install test/Taktvale/bin").is_file());
+    assert!(stage.join("product-alder/Taktvale/bin").is_file());
+    assert!(
+        stage
+            .join("g-alder/data/install test/Taktvale/bin")
+            .is_file()
+    );
     Ok(())
 }
 

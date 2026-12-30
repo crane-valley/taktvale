@@ -28,7 +28,6 @@ impl Field {
             }
             Text("detail") => json!({"type":"string","enum":["project"]}),
             Text("game") => json!({"type":"string","enum":["emberford","alder-reach"]}),
-            Text("variant") => json!({"type":"string","enum":["hearth","frostbank","cedar"]}),
             Text("first_tick") => {
                 json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","default":"0","description":"Unsigned 64-bit decimal first input tick. The final boundary must fit."})
             }
@@ -56,18 +55,6 @@ impl Field {
                 };
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
-            }
-            Document("crossing") => scenario::crossing::schema(),
-            Document("crossing_brief") => scenario::crossing::brief_schema(),
-            Document("crossing_save") => scenario::crossing::save_schema(),
-            Document("crossing_take") => scenario::crossing::take_schema(),
-            Document("crossing_extension") => scenario::crossing::extension_schema(),
-            Document("crossing_edit") => scenario::crossing::retake_schema(),
-            Document("crossing_handoff") => scenario::crossing::handoff_schema(),
-            Document("crossings") => {
-                root["$defs"] = json!({"crossing":scenario::crossing::schema()});
-                json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
-                 "properties":{"expected":{"$ref":"#/$defs/crossing"},"observed":{"$ref":"#/$defs/crossing"}}})
             }
             Document("campaign_outline") => taktvale_action::frontier::campaign::outline::schema(),
             Document("campaign_project") => scenario::frontier::campaign::schema(),
@@ -166,135 +153,6 @@ const COMMANDS: &[Command] = &[
         "audit",
         "Find the first wrong confirmed effect in one client's completed session lab capture.",
         &[Document("capture")],
-        &[],
-    ),
-    command(
-        "crossing schema",
-        "Read the four-seat recording format and navigation budgets.",
-        &[],
-        &[],
-    ),
-    command(
-        "crossing sample",
-        "Get the editable Timber Crossing plan. Choose hearth or frostbank for campfires, or cedar to carry timber before building.",
-        &[Text("variant")],
-        &["variant"],
-    ),
-    command(
-        "crossing brief",
-        "Get a Cedar Run brief with stages and assigned tasks for the crossing composer.",
-        &[],
-        &[],
-    ),
-    command(
-        "crossing compose",
-        "Compile tasks to a new crossing and audit the result. Check composition.problem and the returned audit before reusing the plan.",
-        &[Document("crossing_brief")],
-        &[],
-    ),
-    command(
-        "crossing run",
-        "Check felling, construction, creature arrival and optional survival goals. Omit crossing for Timber Crossing.",
-        &[Document("crossing")],
-        &["crossing"],
-    ),
-    command(
-        "crossing audit",
-        "Replay a guide and locate unmet goals, repeated actions, path issues and first exposure per seat. Omit crossing for the sample.",
-        &[Document("crossing")],
-        &["crossing"],
-    ),
-    command(
-        "crossing audit take",
-        "Verify and diagnose exactly the recorded prefix. The remaining guide is never played.",
-        &[Document("crossing_take")],
-        &[],
-    ),
-    command(
-        "crossing survey",
-        "Inspect positions, geometric reach, first losses and actual tracks through a boundary. Omit crossing for the sample.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
-            Document("crossing"),
-        ],
-        &["crossing"],
-    ),
-    command(
-        "crossing survey take",
-        "Survey a verified take through a recorded boundary. Return tracks and reach without playing the guide.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
-            Document("crossing_take"),
-        ],
-        &[],
-    ),
-    command(
-        "crossing inspect",
-        "Inspect a zero-based turn including claims, contacts and path decisions.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS - 1),
-            Document("crossing"),
-        ],
-        &["crossing"],
-    ),
-    command(
-        "crossing checkpoint",
-        "Capture the boundary before a turn as an inline save. The end boundary is valid.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
-            Document("crossing"),
-        ],
-        &["crossing"],
-    ),
-    command(
-        "crossing resume",
-        "Verify the inline save against its plan and finish the crossing.",
-        &[Document("crossing_save")],
-        &[],
-    ),
-    command(
-        "crossing record",
-        "Record all four seats up to a boundary. Omit crossing for the sample. Use zero to start empty.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
-            Document("crossing"),
-        ],
-        &["crossing"],
-    ),
-    command(
-        "crossing extend",
-        "Append up to 128 four-seat steps to a verified take. Use null to follow a seat's guide, wait to hold.",
-        &[Document("crossing_extension")],
-        &[],
-    ),
-    command(
-        "crossing playback",
-        "Verify a take. Inspect a boundary and the next recorded turn, if any.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS),
-            Document("crossing_take"),
-        ],
-        &[],
-    ),
-    command(
-        "crossing retake",
-        "Apply recorded inputs to an edited crossing. Return a new take and the first changed outcome.",
-        &[Document("crossing_edit")],
-        &[],
-    ),
-    command(
-        "crossing handoff",
-        "Locate cell transfers and compare all five owners and bundles before and after one input. Omit crossing_handoff for Cedar Run. At tick 0 check index.first_loaded.",
-        &[
-            Number("tick", 0, taktvale_action::crossing::MAX_TICKS - 1),
-            Document("crossing_handoff"),
-        ],
-        &["crossing_handoff"],
-    ),
-    command(
-        "crossing compare",
-        "Compare two plans and find the first changed crossing turn.",
-        &[Document("crossings")],
         &[],
     ),
     command(
@@ -483,7 +341,7 @@ const COMMANDS: &[Command] = &[
     ),
     command(
         "camp brief",
-        "Get a four-builder settlement brief and step schema. Omit map to use the crossing settlement.",
+        "Get a four-builder settlement brief and step schema. Omit map to use the sample settlement.",
         &[],
         &[],
     ),
@@ -727,7 +585,6 @@ pub fn help() -> Value {
                 "source": "brief", "file": "action/examples/hearthstead.json",
                 "sample_matches_file":false,"get":"taktvale --read-only project source alder-reach"
             },
-            "crossing": {"title": "Timber Crossing"},
             "hunt": {"title": "Bellback"},
             "room3": {"title": "Lantern Tor"},
             "wilds": {"title": "Ridgewater"},
@@ -867,8 +724,6 @@ impl Command {
                         | "world"
                         | "mission"
                         | "placement"
-                        | "crossing_handoff"
-                        | "crossing"
                 ) {
                     args.push("--sample".into());
                 }

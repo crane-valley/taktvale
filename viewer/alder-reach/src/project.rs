@@ -17,7 +17,7 @@ Windows x64: [--light day|dusk|night] [--lean] [--clean] [--fps 1..240|unlimited
   join ADDRESS 1|2|3|4|watch | join-smoke ADDRESS ROLE | live ADDRESS NEW_DIR [CAMERAS]
 SOURCE is --hearthstead, --brief FILE, --fair, a plan file or omitted for the original sample.
 With no source, play, new and record start empty. COUNT is a boundary or end.";
-const FAIR: &str = include_str!("../../scenes/alder-fair.json");
+const FAIR: &str = include_str!("../scenes/alder-fair.json");
 
 fn read(path: &str) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -169,7 +169,7 @@ mod tests {
         let mut args = [
             "cameras",
             "end",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../cameras/hearthstead.json"),
+            concat!(env!("CARGO_MANIFEST_DIR"), "/cameras/hearthstead.json"),
             "--hearthstead",
         ]
         .map(String::from);

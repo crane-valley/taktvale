@@ -1,4 +1,4 @@
-//! One edit, playback, interruption, packaging and undo comparison for both projects.
+//! One edit, playback, interruption, packaging and undo comparison for a project.
 mod audit;
 mod edits;
 mod kits;
@@ -10,7 +10,6 @@ mod runner;
 #[cfg(test)]
 mod tests;
 
-use Game::*;
 use anyhow::{Context, Result, bail, ensure};
 use runner::{Tools, call};
 use serde_json::{Value, json};
@@ -26,53 +25,37 @@ use std::{
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Game {
-    Emberford,
     #[serde(rename = "alder-reach")]
     Alder,
 }
 
 impl Game {
     fn name(self) -> &'static str {
-        match self {
-            Emberford => "emberford",
-            Alder => "alder-reach",
-        }
+        "alder-reach"
     }
 
     fn inputs_from(self, root: &Path) -> Result<Value> {
-        let (rules, view) = match self {
-            Emberford => (
-                "action/examples/emberford.json",
-                "viewer/bellback/examples/trail.json",
-            ),
-            Alder => (
-                "action/examples/hearthstead.json",
-                "viewer/cameras/hearthstead.json",
-            ),
-        };
+        let rules = "action/examples/hearthstead.json";
+        let view = "viewer/alder-reach/cameras/hearthstead.json";
         Ok(json!({"source":load(&root.join(rules))?,"view":load(&root.join(view))?}))
     }
 
     fn inputs(self, tools: &Tools) -> Result<Value> {
         let mut inputs = self.inputs_from(&tools.checkout)?;
         let source = &mut inputs["source"];
-        if let Alder = self {
-            // Make the implicit project map explicit before taking the first revision.
-            let plan = products::compose(tools, source)?;
-            source["map"] = plan["map"].clone();
-            ensure!(
-                products::compose(tools, source)? == plan,
-                "Materializing the map changed the baseline"
-            );
-        }
+        // Make the implicit project map explicit before taking the first revision.
+        let plan = products::compose(tools, source)?;
+        source["map"] = plan["map"].clone();
+        ensure!(
+            products::compose(tools, source)? == plan,
+            "Materializing the map changed the baseline"
+        );
         Ok(inputs)
     }
 
     fn preflight(self, root: &Path, edits: &edits::Project) -> Result<()> {
         let mut base = self.inputs_from(root)?;
-        if let Alder = self
-            && base["source"].get("map").is_none()
-        {
+        if base["source"].get("map").is_none() {
             base["source"]["map"] =
                 load(&root.join("action/examples/alder-reach.json"))?["map"].take();
         }
@@ -81,11 +64,9 @@ impl Game {
     }
 
     fn edit(self, base: &Value, change: Change) -> Result<Value> {
-        let (path, old, new) = match (self, change) {
-            (Emberford, Change::Camera) => ("/view/shots/0/camera/azimuth", -95, -94),
-            (Emberford, Change::Rule) => ("/source/boss/moves/1/damage", 35, 34),
-            (Alder, Change::Camera) => ("/view/shots/0/fov_y", 38, 39),
-            (Alder, Change::Rule) => ("/source/map/recipes/hearth/0", 1, 2),
+        let (path, old, new) = match change {
+            Change::Camera => ("/view/shots/0/fov_y", 38, 39),
+            Change::Rule => ("/source/map/recipes/hearth/0", 1, 2),
             _ => bail!("Expected a data edit"),
         };
         let mut next = base.clone();
@@ -304,7 +285,6 @@ fn exercise(
     let mut request = Value::Null;
     let mut expected = Value::Null;
     let mut rule_store = None;
-    let mut base_index = Value::Null;
     let mut originals = Files::new();
     for change in schedule(project) {
         let label = change.name();
@@ -347,16 +327,8 @@ fn exercise(
         let diagnosis_ms = ms(diagnose);
         let mut stats = measure::server(&case, &replay)?;
         let cook = Instant::now();
-        let (products, barrier) = case.products(end, &diagnosis, &mut stats, change)?;
+        let (products, barrier) = case.products(end, &mut stats, change)?;
         stats["product_checks_ms"] = json!(ms(cook));
-        let index = &stats["range"]["index"];
-        if change == Change::Base {
-            base_index = index.clone();
-        }
-        ensure!(
-            (index["blake3"] != base_index["blake3"]) == change.source(),
-            "Unexpected cooked input index change"
-        );
         let timer = Instant::now();
         let recovery = case.recover(end, barrier)?;
         stats["recovery_ms"] = json!(ms(timer));
@@ -379,7 +351,7 @@ fn exercise(
             if change == Change::Base {
                 packed = files.clone();
             }
-            let diff = kits::compare(game, change, &packed, &files)?;
+            let diff = kits::compare(change, &packed, &files)?;
             stats["package"] = json!({"result":kit,"changed_files":diff,"wall_ms":ms(start)});
         }
         stats["replay_pair_ms"] = json!(replay_ms);
@@ -411,7 +383,7 @@ fn exercise(
 fn projects(batch: Option<&edits::Batch>) -> Vec<(Game, Option<&edits::Project>)> {
     match batch {
         Some(b) => b.projects.iter().map(|p| (p.game, Some(p))).collect(),
-        None => vec![(Emberford, None), (Alder, None)],
+        None => vec![(Game::Alder, None)],
     }
 }
 
@@ -537,7 +509,7 @@ fn main() -> Result<()> {
         "builds":builds,"host":env::consts::OS,"dependencies":dependencies,
         "checkout_files":sources.len(),"checkout_sha256":revision(&json!(sources))?,"checkout_changed":0,"kits_verified":count});
     if let Some(spec) = &batch {
-        // User input must never qualify as the fixed eight-installation reference.
+        // User input must never qualify as the fixed four-installation reference.
         report["version"] = json!(2);
         let key = revision(&json!(spec))?;
         ensure!(

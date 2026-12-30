@@ -16,10 +16,6 @@ fn main() -> anyhow::Result<()> {
     let mut report = runtime.info()?;
     if run {
         report["transfers"] = runtime.validate()?;
-        #[cfg(feature = "forest")]
-        {
-            report["forest"] = runtime.forest_pipelines()?;
-        }
     }
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())

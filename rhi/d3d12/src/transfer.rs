@@ -2,10 +2,6 @@
 //! queue submission, and resource lifetime through the completion fence.
 
 mod layout;
-#[cfg(feature = "forest")]
-mod staging;
-#[cfg(feature = "forest")]
-pub(crate) use staging::{MaterialStaging, StagingStats};
 
 use std::{ffi::c_void, mem::ManuallyDrop, ptr};
 
@@ -33,28 +29,12 @@ pub(crate) struct TextureUpload {
 }
 
 impl TextureUpload {
-    #[cfg(feature = "forest")]
-    pub(crate) fn destination(&self) -> &ID3D12Resource {
-        &self.dest
-    }
-
     pub(crate) fn new(
         device: &ID3D12Device,
         dest: &ID3D12Resource,
         first: u32,
         count: u32,
         bytes: usize,
-    ) -> Result<Self> {
-        Self::with_buffer(device, dest, first, count, bytes, |_| None)
-    }
-
-    fn with_buffer(
-        device: &ID3D12Device,
-        dest: &ID3D12Resource,
-        first: u32,
-        count: u32,
-        bytes: usize,
-        take: impl FnOnce(u64) -> Option<ID3D12Resource>,
     ) -> Result<Self> {
         let layout = Layout::query(device, dest, first, count)?;
         ensure!(
@@ -63,15 +43,12 @@ impl TextureUpload {
             layout.packed_bytes(),
             bytes
         );
-        let buffer = match take(layout.staging_bytes()) {
-            Some(buffer) => buffer,
-            None => staging_buffer(
-                device,
-                &layout,
-                D3D12_HEAP_TYPE_UPLOAD,
-                D3D12_RESOURCE_STATE_GENERIC_READ,
-            )?,
-        };
+        let buffer = staging_buffer(
+            device,
+            &layout,
+            D3D12_HEAP_TYPE_UPLOAD,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+        )?;
         Ok(Self {
             dest: dest.clone(),
             layout,
@@ -296,7 +273,7 @@ fn copy(list: &ID3D12GraphicsCommandList, dest: &CopyLocation, source: &CopyLoca
 ///
 /// # Safety
 /// The GPU must have completed writing all bytes in this range.
-#[cfg(any(feature = "compat-probe", feature = "stage"))]
+#[cfg(feature = "stage")]
 pub(crate) unsafe fn packed_buffer(buffer: &ID3D12Resource, len: usize) -> Result<Vec<u8>> {
     let range = D3D12_RANGE { Begin: 0, End: len };
     let mapped = Mapping::new(buffer, range, D3D12_RANGE::default())?;

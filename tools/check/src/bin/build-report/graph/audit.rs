@@ -13,26 +13,8 @@ fn required(c: &Capture, graph: &Inventory) -> Result<Vec<(&'static str, &'stati
     if dir == "action/expedition" {
         required.push(("generated:bellback.tvcp", "action/expedition/bellback.tvcp"));
     }
-    if dir == "viewer/bellback" || c.compiled.contains_key("viewer/bellback") {
-        required.extend([
-            ("generated:warden.tvcp", "viewer/bellback/warden.tvcp"),
-            (
-                "generated:bellback-fall.tvcp",
-                "viewer/bellback/bellback-fall.tvcp",
-            ),
-        ]);
-    }
-    if c.target == "x86_64-pc-windows-msvc" {
-        match dir {
-            "viewer/fir-creek" => required.push(("shader:forest", "rhi/d3d12/forest_dxil.rs")),
-            "viewer/bellback"
-            | "viewer/ridgewater"
-            | "viewer/alder-reach"
-            | "viewer/timber-crossing" => {
-                required.push(("shader:stage", "rhi/d3d12/stage_dxil.rs"))
-            }
-            _ => {}
-        }
+    if c.target == "x86_64-pc-windows-msvc" && dir == "viewer/alder-reach" {
+        required.push(("shader:stage", "rhi/d3d12/stage_dxil.rs"));
     }
     Ok(required)
 }
@@ -85,19 +67,6 @@ pub(crate) fn boundary(c: &Capture, dir: &str) -> (Names, Names) {
             "action/src/hunt/bellback.physics.json",
             "physics/compound/src/lib.rs",
         ],
-        "viewer/ridgewater" => &[
-            "action/src/wilds/network/record.rs",
-            "viewer/src/expedition/wilds/fauna.rs",
-            "viewer/src/expedition/math.rs",
-            "viewer/presentation/src/rig.rs",
-            "viewer/art/warden.tvr",
-        ],
-        "viewer/bellback" if c.compiled.contains_key("viewer/presentation") => &[
-            "viewer/src/expedition/math.rs",
-            "viewer/presentation/src/rig.rs",
-            "viewer/art/warden.tvr",
-            "viewer/art/bellback.tvr",
-        ],
         _ => &[],
     };
     for &path in required {
@@ -128,21 +97,6 @@ pub(crate) fn boundary(c: &Capture, dir: &str) -> (Names, Names) {
             "action/src/wilds/hike",
             "action/src/wilds/sleep",
         ],
-        "viewer/ridgewater" => &[
-            "viewer/bellback/",
-            "viewer/art/bellback.tvr",
-            "viewer/art/emberford.tvr",
-            "viewer/src/expedition/battle",
-            "viewer/src/expedition/rig.wgsl",
-            "viewer/src/dynamics/",
-            "action/src/frontier",
-            "action/src/hunt",
-            "action/src/camp",
-            "action/src/wilds/network/client",
-            "action/src/wilds/network/server",
-            "action/src/wilds/network/socket",
-            "physics/",
-        ],
         _ => &[],
     };
     if !excluded.is_empty() {
@@ -170,14 +124,7 @@ pub(crate) fn boundary(c: &Capture, dir: &str) -> (Names, Names) {
             }
         }
         for owner in c.compiled.keys().chain(c.script_inputs.keys()) {
-            if matches!(
-                owner.as_str(),
-                "action"
-                    | "viewer/bellback"
-                    | "formats/encounter"
-                    | "formats/encounter-index"
-                    | "formats/expedition"
-            ) {
+            if owner == "action" {
                 unwanted.insert(owner.clone());
             }
         }
@@ -218,22 +165,6 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
                 && kit["verified_binary"] != *name
             {
                 other_programs.push(name);
-            }
-            let generator = match name.rsplit('.').next() {
-                Some("tvv") => "generated:scene.tvv",
-                Some("tvx") => "generated:journey.tvx",
-                Some("tvg") => "generated:portable-game",
-                Some("tvc") => "generated:village.tvc",
-                Some("tvb") => "generated:campaign.tvb",
-                Some("tvf") => "generated:fir-creek.tvf",
-                Some("tvfc") => "generated:fir-creek.tvfc",
-                _ => continue,
-            };
-            if !graph
-                .dependents(&Names::from([generator.into()]))
-                .contains(recipe)
-            {
-                undeclared.insert(format!("{generator} -> {recipe}"));
             }
         }
         if !graph
@@ -283,36 +214,14 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
                 "action/build.rs",
                 "physics/compound/src/cook.rs",
             ],
-            "generated:warden.tvcp" => &[
-                "viewer/bellback/examples/warden.physics.json",
-                "viewer/bellback/build.rs",
-                "physics/compound/src/cook.rs",
-            ],
-            "generated:bellback-fall.tvcp" => &[
-                "viewer/bellback/examples/bellback-fall.physics.json",
-                "viewer/bellback/build.rs",
-                "physics/compound/src/cook.rs",
-            ],
             "shader:stage" => &[
                 "rhi/d3d12/src/stage/stage.hlsl",
                 "rhi/d3d12/build.rs",
                 "tools/forest-shaders/src/stage.rs",
             ],
-            "shader:forest" => &[
-                "viewer/src/expedition/gpu/woodland_shader_sources.rs",
-                "rhi/d3d12/build.rs",
-                "tools/forest-shaders/src/wgsl.rs",
-            ],
             _ => bail!("Unknown generator {recipe}"),
         };
-        for input in inputs.iter().copied().chain(
-            c.shaders
-                .iter()
-                .filter(|_| recipe == "shader:forest")
-                .filter_map(|shader| shader["source_parts"].as_array())
-                .flatten()
-                .filter_map(|p| p["name"].as_str()),
-        ) {
+        for &input in inputs {
             if !c.inputs.contains_key(input)
                 || !owners.get(input).is_some_and(|set| set.contains(recipe))
             {
@@ -326,21 +235,19 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
         {
             missing.insert(recipe.into());
         }
-        if recipe.starts_with("shader:") {
-            let version = if recipe == "shader:stage" { 1 } else { 2 };
-            if c.shaders.len() != 1 || c.shaders[0]["version"] != version || c.sdk.len() != 3 {
-                missing.insert("DXIL manifest or SDK".into());
-            }
+        if recipe == "shader:stage"
+            && (c.shaders.len() != 1 || c.shaders[0]["version"] != 1 || c.sdk.len() != 3)
+        {
+            missing.insert("DXIL manifest or SDK".into());
         }
     }
     if let Some(staged) = &c.isolated_inputs {
-        let expected = isolate::inputs(dir, &c.inputs)?;
         for path in staged.keys() {
-            if !expected.contains(path) {
+            if !c.inputs.contains_key(path) {
                 forbidden.insert(format!("isolation input {path}"));
             }
         }
-        for path in &expected {
+        for path in c.inputs.keys() {
             if !staged.contains_key(path) {
                 missing.insert(format!("isolation input {path}"));
             }

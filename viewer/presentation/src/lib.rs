@@ -1,27 +1,20 @@
 //! CPU view data shared by the native players.
 //! The caller owns the simulation, device, assets and camera policy.
 
-#[path = "../../src/expedition/actor_pose.rs"]
 pub mod actors;
-#[path = "../../src/expedition/wilds/land/basin.rs"]
 pub mod basin;
 #[cfg(feature = "gltf")]
 pub mod gltf;
-#[path = "../../src/expedition/math.rs"]
 pub mod math;
 pub mod meadow;
 pub mod mesh;
 pub mod overlay;
-#[path = "../../src/expedition/particles/source.rs"]
 pub mod particles;
-#[path = "../../src/parts.rs"]
 mod parts;
 pub mod rig;
 #[path = "../../../action/src/space3/units.rs"]
 pub mod space3;
-#[path = "../../src/vector.rs"]
 mod vector;
-#[path = "../../src/expedition/wind/field.rs"]
 pub mod wind;
 
 impl math::V {

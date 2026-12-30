@@ -5,19 +5,11 @@
 mod capabilities;
 #[cfg(windows)]
 pub use capabilities::node_zero_memory;
-#[cfg(all(windows, feature = "compat-probe"))]
-pub mod compat_probe;
-#[cfg(all(windows, feature = "forest"))]
-pub mod forest;
 #[cfg(all(windows, feature = "gpu"))]
 pub mod gpu;
-#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+#[cfg(all(windows, feature = "stage"))]
 mod library;
-#[cfg(all(
-    windows,
-    any(feature = "forest", feature = "compat-probe", feature = "stage")
-))]
-#[path = "forest/objects.rs"]
+#[cfg(all(windows, feature = "stage"))]
 mod objects;
 #[cfg(windows)]
 mod platform;
@@ -35,9 +27,9 @@ mod transfer;
 pub use runtime::Runtime;
 #[cfg(all(windows, feature = "stage"))]
 pub mod stage;
-#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+#[cfg(all(windows, feature = "stage"))]
 mod startup;
-#[cfg(all(windows, any(feature = "forest", feature = "stage")))]
+#[cfg(all(windows, feature = "stage"))]
 pub use startup::startup_parallelism;
 #[cfg(windows)]
 mod surface;

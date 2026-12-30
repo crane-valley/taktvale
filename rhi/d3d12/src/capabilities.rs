@@ -355,12 +355,6 @@ fn memory_info(
     Ok(info)
 }
 
-#[cfg(feature = "forest")]
-pub(crate) fn available_local(adapter: &IDXGIAdapter4) -> Option<u64> {
-    let info = memory_info(adapter, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL).ok()?;
-    Some(info.Budget.saturating_sub(info.CurrentUsage))
-}
-
 fn video_memory(adapter: &IDXGIAdapter4, node: u32, segment: DXGI_MEMORY_SEGMENT_GROUP) -> Value {
     report(
         memory_info(adapter, node, segment).map_err(|error| error.code()),

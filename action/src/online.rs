@@ -109,15 +109,6 @@ fn stop_signal() -> io::Result<Arc<AtomicBool>> {
 }
 fn start(game: Game, seats: u8, dir: &Path, observers: bool) -> io::Result<()> {
     identity::provision(game, seats, dir, observers)?;
-    if game == Game::Emberford {
-        let bytes = serde_json::to_vec(&expedition()?.recording()?)?;
-        for n in 1..=seats {
-            let path = dir.join(format!("player-{n}")).join("departure.json");
-            let mut file = std::fs::File::create_new(path)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-        }
-    }
     report(
         json!({"event":"issued","game":game,"seats":seats,"observers":observers,"source":env!("ACTION_SOURCE")}),
     )
@@ -254,62 +245,18 @@ fn stopped_report(mut end: Value, active: link::Active) -> io::Result<()> {
     report(end)
 }
 
-fn player(
-    id: &Identity,
-    dir: &Path,
-    port: u16,
-    options: &[String],
-    buffered: bool,
-) -> io::Result<Child> {
-    let seat = id.seat()?;
-    let exe = std::env::current_exe()?;
-    let mut cmd = if id.game() == Game::Emberford {
-        let Some((path, flags)) = options.split_first() else {
-            return Err(invalid("Give the expedition a new recording path"));
-        };
-        match flags {
-            [] => {}
-            [mode] | [mode, _, _] if mode == "--guide" || mode == "--smoke" => {
-                if flags.len() == 3 && (flags[1] != "--until" || flags[2].parse::<u32>().is_err()) {
-                    return Err(invalid("Expected --until BOUNDARY"));
-                }
-            }
-            _ => {
-                return Err(invalid(
-                    "Expected a new recording and optional --guide or --smoke",
-                ));
-            }
-        }
-        if Path::new(path).try_exists()? {
-            return Err(invalid("Choose a new recording file"));
-        }
-        let mut app = Command::new(sibling(&exe, "taktvale-bellback"));
-        app.arg("--save")
-            .arg(dir.join("departure.json"))
-            .arg("--scene")
-            .arg(exe.with_file_name("trail.json"))
-            .arg("join")
-            .arg(port.to_string())
-            .arg((seat - 1).to_string())
-            .arg(path);
-        if buffered {
-            app.arg("--buffered");
-        }
-        app.args(flags);
-        app
-    } else {
-        let op = match options {
-            [] => "join",
-            [mode] if mode == "--smoke" => "join-smoke",
-            _ => return Err(invalid("Alder Reach saves on the host")),
-        };
-        let mut app = Command::new(sibling(&exe, "taktvale-alder"));
-        app.arg(op)
-            .arg(format!("127.0.0.1:{port}"))
-            .arg(seat.to_string());
-        app
+fn player(id: &Identity, port: u16, options: &[String]) -> io::Result<Child> {
+    let op = match options {
+        [] => "join",
+        [mode] if mode == "--smoke" => "join-smoke",
+        _ => return Err(invalid("Alder Reach saves on the host")),
     };
-    cmd.stdin(Stdio::null()).spawn()
+    Command::new(sibling(&std::env::current_exe()?, "taktvale-alder"))
+        .arg(op)
+        .arg(format!("127.0.0.1:{port}"))
+        .arg(id.seat()?.to_string())
+        .stdin(Stdio::null())
+        .spawn()
 }
 fn sibling(exe: &Path, name: &str) -> PathBuf {
     exe.with_file_name(name)
@@ -337,6 +284,12 @@ fn relayed(method: &str) -> io::Result<bool> {
 fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) -> io::Result<()> {
     let id = Identity::read(dir)?;
     let seat = id.seat()?;
+    if launch && id.game() == Game::Emberford {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Emberford has no player. Use join and connect your own client",
+        ));
+    }
     let endpoint = addresses(addr)?;
     let relayed = relayed(method)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -355,7 +308,7 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
             Duration::from_secs(120)
         };
     let mut app = Starting(if launch {
-        Some(player(&id, dir, port, options, relayed)?)
+        Some(player(&id, port, options)?)
     } else {
         None
     });
@@ -396,7 +349,7 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
     report(json!({"event":"closed","game":id.game(),"seat":seat}))
 }
 
-const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR [--observers], observe OBSERVER_ID --direct HOST:PORT|--relay HOST:PORT BUDGET SAMPLES [--full], relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join|play ID --direct HOST:PORT|--relay HOST:PORT [NEW_SAVE for Emberford play] [--smoke or --guide [--until TICK]]";
+const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR [--observers], observe OBSERVER_ID --direct HOST:PORT|--relay HOST:PORT BUDGET SAMPLES [--full], relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join ID --direct HOST:PORT|--relay HOST:PORT, play ALDER_OR_RACE_ID --direct HOST:PORT|--relay HOST:PORT [--smoke]";
 
 /// Process entry point. A dedicated host or relay owns one room.
 pub fn run(args: &[String]) -> io::Result<()> {

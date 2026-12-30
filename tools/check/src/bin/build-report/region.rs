@@ -127,7 +127,6 @@ fn profile(c: &Capture) -> Profile {
         {
             &mut p.storage
         } else if path.starts_with("action/src/bin/party/")
-            || path.starts_with("action/src/crossing/lobby")
             || path.starts_with("action/src/party")
             || path.starts_with("action/src/wire")
             || matches!(path.as_str(), SCHEMA | GENERATOR)
@@ -211,27 +210,7 @@ pub fn identities(c: &Capture) -> Result<Value> {
             .and_then(|k| k["files"].as_object())
             .into_iter()
             .flatten()
-            .filter(|(name, _)| {
-                name.ends_with(".tvv")
-                    || matches!(
-                        name.as_str(),
-                        "scene.json"
-                            | "Source/scene.json"
-                            | "Source/kiln-scene.json"
-                            | "Source/quay.json"
-                            | "trail.json"
-                            | "dusk.json"
-                            | "guardian.json"
-                            | "fighters.json"
-                            | "river-bank.json"
-                            | "field-trip.json"
-                            | "three-moments.json"
-                            | "display.json"
-                            | "fire.json"
-                            | "fir-creek.tvfc"
-                            | "fir-creek.tvf"
-                    )
-            })
+            .filter(|(name, _)| matches!(name.as_str(), "settlement.json" | "cameras.json"))
             .map(|(n, h)| {
                 Ok((
                     n.clone(),
