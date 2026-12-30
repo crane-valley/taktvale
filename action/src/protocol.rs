@@ -67,13 +67,48 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+pub fn segment(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+pub fn mismatch(code: &'static str, submitted: &Value, canonical: &Value) -> Fault {
+    let mut path = String::new();
+    let (mut left, mut right) = (submitted, canonical);
+    loop {
+        match (left, right) {
+            (Value::Object(a), Value::Object(b)) => {
+                let Some(key) = a.keys().chain(b.keys()).find(|k| a.get(*k) != b.get(*k)) else {
+                    break;
+                };
+                path.push('/');
+                path.push_str(&segment(key));
+                (left, right) = (&left[key], &right[key]);
+            }
+            (Value::Array(a), Value::Array(b)) => {
+                let Some(i) = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i)) else {
+                    break;
+                };
+                path.push('/');
+                path.push_str(&i.to_string());
+                (left, right) = (&left[i], &right[i]);
+            }
+            _ => break,
+        }
+    }
+    if path.is_empty() || path.len() > 512 {
+        Fault::new(code)
+    } else {
+        Fault::at(code, &path)
+    }
+}
+
 pub fn change(a: &Value, b: &Value, path: &mut String) -> Value {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) if x.keys().eq(y.keys()) => {
             for (k, v) in x {
                 if v != &y[k] {
                     path.push('/');
-                    path.push_str(k);
+                    path.push_str(&segment(k));
                     return change(v, &y[k], path);
                 }
             }
@@ -101,10 +136,29 @@ pub fn decode<T: serde::de::DeserializeOwned + Serialize>(
         ..Fault::new(code)
     })?;
     // Reject positional structs and missing nullable fields accepted by Serde.
-    if serde_json::from_slice::<Value>(bytes).map_err(|_| Fault::new(code))? != json!(&data) {
-        return Err(Fault::new(code));
+    let submitted = serde_json::from_slice::<crate::message::Unique>(bytes)
+        .map_err(|err| Fault {
+            location: Some((err.line(), err.column())),
+            ..Fault::new(code)
+        })?
+        .0;
+    let canonical = json!(&data);
+    if submitted != canonical {
+        return Err(mismatch(code, &submitted, &canonical));
     }
     Ok(data)
+}
+
+#[test]
+fn nested_free_form_values_cannot_hide_duplicate_keys() {
+    let error = decode::<Value>(br#"{"data":{"value":3,"value":4}}"#, "invalid").unwrap_err();
+    assert_eq!(error.location.unwrap().0, 1);
+    let mismatch = mismatch(
+        "invalid",
+        &json!({"items":[{"a/b~":null}]}),
+        &json!({"items":[{}]}),
+    );
+    assert_eq!(mismatch.field.as_deref(), Some("/items/0/a~1b~0"));
 }
 
 pub fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {

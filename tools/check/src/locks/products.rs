@@ -14,6 +14,7 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
         "action/settlement" => &["taktvale-settlement-check"],
         "action/expedition" => &["taktvale-expedition-check", "taktvale-compound"],
         "action/observer" => &["taktvale-observer"],
+        "action/replay" => &["taktvale-replay"],
         "formats/encounter-index" => &["taktvale-encounter-index"],
         "formats/pack" => &["taktvale-pack"],
         "formats/encounter" => &[

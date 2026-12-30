@@ -235,7 +235,7 @@ fn a_batch_replaces_only_existing_fields_on_a_copy() -> Result<()> {
             Change::Undo
         ]
     );
-    p.check_difference(&json!({"kind":"input","boundary":4,"path":"/kind"}))?;
+    p.check_difference(&json!({"first_difference":{"kind":"input","boundary":4,"path":"/kind"}}))?;
     for (key, value) in [
         ("boundary", json!(5)),
         ("kind", json!("events")),
@@ -243,7 +243,10 @@ fn a_batch_replaces_only_existing_fields_on_a_copy() -> Result<()> {
     ] {
         let mut first = doc["projects"][0]["expect"].clone();
         first[key] = value;
-        assert!(p.check_difference(&first).is_err());
+        assert!(
+            p.check_difference(&json!({"first_difference":first}))
+                .is_err()
+        );
     }
     p.check_cameras(
         &edited["view"],
@@ -255,6 +258,144 @@ fn a_batch_replaces_only_existing_fields_on_a_copy() -> Result<()> {
             Ok(json!({"focal": 1}))
         },
     )?;
+    Ok(())
+}
+
+#[test]
+fn a_source_control_keeps_every_other_edit_and_rejects_an_inert_field() -> Result<()> {
+    let doc = json!({"version":1,"projects":[{"game":"alder-reach","changes":[
+        {"path":"/source/a","from":1,"to":2},
+        {"path":"/source/b","from":3,"to":4},
+        {"path":"/view/title","from":"A","to":"B"}
+    ]}]});
+    let batch = parse_edits(&doc)?;
+    let p = &batch.projects[0];
+    let inputs = p.apply(&json!({"source":{"a":1,"b":3},"view":{"title":"A"}}))?;
+    let changed = json!({"comparison":{"first_input_difference":{"boundary":1,"kind":"input","path":"/advance"}}});
+    let map_only = json!({"comparison":{"first_state_difference":{"boundary":0,"kind":"state","path":"/map"}}});
+    let mut controls = vec![];
+    let error = p
+        .check_sources(&inputs, &changed, |source| {
+            controls.push(source.clone());
+            Ok(if source["b"] == 3 {
+                map_only.clone()
+            } else {
+                changed.clone()
+            })
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("/source/b"));
+    let mut opaque = map_only.clone();
+    opaque["expected"] = json!({"view":{"map":"a","state":"a","stock":5}});
+    opaque["observed"] = json!({"view":{"map":"b","state":"b","stock":5}});
+    for path in ["/map", "/wildlife", "/state", ""] {
+        opaque["comparison"]["first_state_difference"]["path"] = json!(path);
+        assert!(
+            p.check_sources(&inputs, &changed, |_| Ok(opaque.clone()))
+                .is_err()
+        );
+        let mut visible = opaque.clone();
+        visible["observed"]["view"]["stock"] = json!(6);
+        let evidence = p.check_sources(&inputs, &changed, |_| Ok(visible.clone()))?;
+        assert_eq!(evidence["/source/b"]["visible_field_at_end"], "stock");
+        assert!(evidence["/source/b"]["first"].is_null());
+    }
+    let invalid = p
+        .check_sources(&inputs, &changed, |_| anyhow::bail!("invalid control"))
+        .unwrap_err();
+    assert!(invalid.to_string().contains("/source/a"));
+    assert!(invalid.to_string().contains("whole /source object"));
+    assert_eq!(invalid.root_cause().to_string(), "invalid control");
+    assert_eq!(controls, [json!({"a":1,"b":4}), json!({"a":2,"b":3})]);
+    let verified = p.check_sources(&inputs, &changed, |_| Ok(changed.clone()))?;
+    assert_eq!(verified["/source/a"]["effect"], "replay_changed");
+    assert_eq!(verified["/source/b"]["first"]["boundary"], 1);
+    assert!(verified.get("/view/title").is_none());
+    Ok(())
+}
+
+#[test]
+fn an_event_expectation_can_pin_the_change_behind_a_map_difference() -> Result<()> {
+    let event = json!({"boundary":71,"kind":"events","path":"/receipts/0/effect",
+        "expected":"moved","observed":{"harvested":{"count":1,"item":"timber","source":120}}});
+    let state = json!({"kind":"state","boundary":0,"path":"/map"});
+    let mut doc = json!({"version":1,"projects":[{"game":"alder-reach","changes":[
+        {"path":"/source/map/recipes/hearth/0","from":1,"to":2}
+    ],"expect":state,"expect_event":event}]});
+    let spec = parse_edits(&doc)?;
+    let p = &spec.projects[0];
+    let mut comparison = json!({"first_difference":state, "first_event_difference":event});
+    p.check_difference(&comparison)?;
+    comparison["first_event_difference"]["observed"]["harvested"]["count"] = json!(2);
+    assert!(p.check_difference(&comparison).is_err());
+    comparison["first_event_difference"] = Value::Null;
+    assert!(p.check_difference(&comparison).is_err());
+    let mut bad = doc.clone();
+    bad["projects"][0]["expect_event"]["boundary"] = json!(0);
+    assert!(parse_edits(&bad).is_err());
+    bad = doc.clone();
+    bad["projects"][0]["expect"]["kind"] = json!("input");
+    assert!(parse_edits(&bad).is_err());
+    doc["projects"][0]["expect_event"]
+        .as_object_mut()
+        .unwrap()
+        .remove("expected");
+    assert!(parse_edits(&doc).is_err());
+    doc["projects"][0]["expect_event"] = state;
+    assert!(parse_edits(&doc).is_err());
+    Ok(())
+}
+
+#[test]
+fn an_authored_brief_can_append_a_step_but_must_match_the_whole_baseline() -> Result<()> {
+    let base = json!({"source":{"version":1,"steps":[{"advance":1}],"map":{"version":1}}});
+    let mut doc = json!({"version":1,"projects":[{"game":"alder-reach","changes":[
+        {"path":"/source","from":{"version":1,"steps":[{"advance":1}]},
+            "to":{"version":1,"steps":[{"advance":1},{"advance":2}]}}
+    ]}]});
+    let spec = parse_edits(&doc)?;
+    let project = &spec.projects[0];
+    let next = project.apply(&base)?;
+    assert_eq!(next["source"]["map"], base["source"]["map"]);
+    assert_eq!(next["source"]["steps"][1]["advance"], 2);
+    assert!(project.change().source());
+    let proof = json!({"expected":{"position":{"boundary":1,"at_end":true}},
+        "observed":{"position":{"boundary":2,"at_end":true}},"comparison":{"through":1}});
+    let effects = project.check_sources(&next, &proof, |_| unreachable!())?;
+    assert_eq!(effects["/source"]["observed_end"], 2);
+    assert!(
+        project
+            .check_sources(&next, &json!({}), |_| unreachable!())
+            .is_err()
+    );
+    let mut other = base.clone();
+    other["source"]["steps"][0]["advance"] = json!(5);
+    assert!(project.apply(&other).is_err());
+    doc["projects"][0]["changes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"path":"/source/steps/0/advance","from":1,"to":2}));
+    assert!(parse_edits(&doc).is_err());
+    Ok(())
+}
+
+#[test]
+fn duplicate_replacements_and_duplicate_nested_source_keys_are_rejected() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("edits.json");
+    for replacement in [
+        r#"{"path":"/source/n","from":1,"to":2,"to":3}"#,
+        r#"{"path":"/source","from":{"n":1},"to":{"n":2,"n":3}}"#,
+        r#"{"path":"/source","from":{"n":1},"to":{"n":2,"\u006e":3}}"#,
+    ] {
+        fs::write(
+            &file,
+            format!(
+                r#"{{"version":1,"projects":[{{"game":"emberford","changes":[{replacement}]}}]}}"#
+            ),
+        )?;
+        assert!(edits::Batch::read(&file).is_err());
+    }
     Ok(())
 }
 
@@ -444,9 +585,9 @@ fn inspect_must_reproduce_both_sides_of_the_first_change() -> Result<()> {
             "expected":{"view":{"hp":3},"transition":{"index":6,"input":{"step":3},"events":{"hits":[]}}},
             "observed":{"view":{"hp":4},"transition":{"index":6,"input":{"step":4},"events":{"hits":[4]}}}
         });
-        replay::verify_difference(&first, &at, n)?;
+        replay::verify_named("first_difference", &first, &at, n)?;
         at["observed"] = at["expected"].clone();
-        assert!(replay::verify_difference(&first, &at, n).is_err());
+        assert!(replay::verify_named("first_difference", &first, &at, n).is_err());
     }
     Ok(())
 }

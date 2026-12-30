@@ -40,10 +40,23 @@ pub fn execute(
             Operation::Store(store::Operation::parse(args, access)?)
         }
         [op] if op == "schema" => return Ok((0, schema::describe())),
+        [op, game] if op == "source" => {
+            let (kind, bytes, sample) = match game.as_str() {
+                "emberford" => ("mission", frontier::SAMPLE, true),
+                "alder-reach" => ("brief", camp::brief::EXAMPLE, false),
+                _ => return Err(Fault::at("unsupported_game", "game")),
+            };
+            let source: Value = serde_json::from_str(bytes).expect("embedded editor source");
+            return Ok((
+                0,
+                json!({"version":1,"sample_matches_source":sample,
+                "request":{"version":1,"game":game,"observed":{(kind):source}}}),
+            ));
+        }
         _ => Operation::Replay(replay::parse(args)?),
     };
     let extra: &[&str] = match &operation {
-        Operation::Replay(_) => &["expected"],
+        Operation::Replay(_) => &["expected", "expect"],
         Operation::Store(_) => &["from", "through"],
     };
     let request = replay::request(input, extra)?;

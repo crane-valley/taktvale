@@ -1,5 +1,7 @@
 //! Local, sequential MCP over newline-delimited JSON-RPC. No client-selected paths.
+mod limits;
 use crate::{Access, Fault, artifact, commands::Catalog, message, response};
+pub use limits::{MAX_DOCUMENT, MAX_FRAME, PAGE_BYTES};
 use serde_json::{Map, Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
@@ -7,8 +9,23 @@ use std::{
 };
 
 pub const VERSION: &str = "2025-11-25";
-pub const MAX_FRAME: u64 = 1_048_576;
-pub const PAGE_BYTES: usize = 16_384;
+
+#[derive(Default)]
+struct Document(Vec<u8>);
+
+impl Write for Document {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > MAX_DOCUMENT - self.0.len() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 struct Snapshot {
     revision: String,
@@ -17,6 +34,25 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    fn publish(slot: &mut Option<Self>, data: Value) -> Value {
+        let mut document = Document::default();
+        if serde_json::to_writer(&mut document, &data).is_err() {
+            *slot = None;
+            // The command may have published a write before the transport limit was reached.
+            return json!({"api":1,"status":"error","error":{"code":"result_limit","max_bytes":MAX_DOCUMENT},
+                "command_status":data["status"],"automatic_retry":false});
+        }
+        if document.0.len() <= PAGE_BYTES {
+            return data;
+        }
+        slot.insert(Self {
+            revision: artifact::digest(&document.0),
+            status: data["status"].clone(),
+            document: String::from_utf8(document.0).expect("serialized JSON"),
+        })
+        .page(0)
+    }
+
     fn page(&self, offset: usize) -> Value {
         let mut end = (offset + PAGE_BYTES).min(self.document.len());
         while !self.document.is_char_boundary(end) {
@@ -119,17 +155,7 @@ impl Session {
         } else {
             let command = self.catalog.find(&name).ok_or((-32602, "Unknown tool"))?;
             let (_, data) = response(command.call(args, &self.access));
-            let document = data.to_string();
-            if document.len() > PAGE_BYTES {
-                let snapshot = Snapshot {
-                    revision: artifact::digest(document.as_bytes()),
-                    status: data["status"].clone(),
-                    document,
-                };
-                self.snapshot.insert(snapshot).page(0)
-            } else {
-                data
-            }
+            Snapshot::publish(&mut self.snapshot, data)
         };
         Ok(
             json!({"content":[{"type":"text","text":payload.to_string()}],
@@ -162,7 +188,7 @@ impl Session {
                 "serverInfo":{"name":"taktvale","version":env!("CARGO_PKG_VERSION")},
                 "instructions":match self.catalog {
                     Catalog::Standard => "Use taktvale_schema for limits. Read large results with taktvale_page before another large call. Writes require host approval of the exact ID at startup.",
-                    Catalog::Projects => "Follow tools/list nextCursor for project inspection. Use inline sources only. Read large results with taktvale_page.",
+                    Catalog::Projects => "Follow tools/list nextCursor for project tools. Start with taktvale_project_source or taktvale_project_schema. Use inline sources only. Read large results with taktvale_page.",
                     Catalog::Store => "Follow tools/list nextCursor. Recover the host-selected store without writing. One write attempt requires exact host approval at startup. After interruption recover before requesting a new approval. Never retry automatically.",
                 }
             }));
@@ -219,12 +245,12 @@ impl Session {
             bytes.clear();
             let n = input
                 .by_ref()
-                .take(MAX_FRAME + 1)
+                .take(MAX_FRAME as u64 + 1)
                 .read_until(b'\n', &mut bytes)?;
             if n == 0 {
                 return Ok(());
             }
-            let reply = if n as u64 > MAX_FRAME {
+            let reply = if n > MAX_FRAME {
                 if !bytes.ends_with(b"\n") {
                     input.skip_until(b'\n')?;
                 }
@@ -243,6 +269,23 @@ impl Session {
             }
         }
     }
+}
+
+#[test]
+fn oversized_results_invalidate_the_snapshot_without_inviting_a_retry() {
+    let mut slot = None;
+    let mut data = json!({"api":1,"status":"ok","result":""});
+    let capacity = MAX_DOCUMENT - data.to_string().len();
+    data["result"] = json!("x".repeat(capacity));
+    let first = Snapshot::publish(&mut slot, data.clone());
+    assert_eq!(first["page"]["total_bytes"], MAX_DOCUMENT);
+    assert!(slot.is_some());
+    data["result"] = json!("x".repeat(capacity + 1));
+    let response = Snapshot::publish(&mut slot, data);
+    assert_eq!(response["error"]["code"], "result_limit");
+    assert_eq!(response["command_status"], "ok");
+    assert_eq!(response["automatic_retry"], false);
+    assert!(slot.is_none());
 }
 
 fn error(id: Value, (code, message): RpcError) -> Value {

@@ -863,6 +863,7 @@ dependencies = [
  "taktvale-history",
  "taktvale-localization",
  "taktvale-pack",
+ "taktvale-replay",
  "taktvale-view",
  "taktvale-windows",
  "winit",
@@ -1209,6 +1210,15 @@ dependencies = [
  "ring",
  "zeroize",
  "zstd-safe",
+]
+
+[[package]]
+name = "taktvale-replay"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

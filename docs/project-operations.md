@@ -14,6 +14,12 @@ For a single-game deployment, the [dedicated readers](product-boundaries.md#chec
 
 The following commands use a shell with `taktvale` on the path.
 They send the same versioned request to the same binary.
+For an editable input, run `taktvale --read-only project source GAME`
+with `emberford` or `alder-reach`. Keep the response's `request.observed`
+as `expected` and edit a copy for `observed`. Submit just the nested
+`request` object to the CLI. The Emberford mission matches the sample.
+The Hearthstead brief takes 83 inputs and differs from the 64-input
+Alder Reach sample.
 
 ```bash
 taktvale --read-only project schema
@@ -68,6 +74,16 @@ first difference even if a later step converges. The returned views are
 at the end of the requested replay. To see the change itself, resubmit
 the same document to `project inspect` with the reported boundary.
 
+The comparison also retains `first_input_difference`,
+`first_event_difference`, `first_state_difference` and
+`first_placement_difference` separately. Each has the same shape and is
+`null` until the first difference of that kind in the shared prefix.
+For example, materialize the Hearthstead map with `camp compose` and
+change `map.recipes.hearth[0]` from 1 to 2. The first state difference
+is `/map` at zero. The first input and event changes occur at boundary 71.
+Inspect 70 and 71 to see the receipt change from `moved` to a timber harvest.
+Both plans finish, after 83 and 85 inputs respectively.
+
 To see an event change in Emberford, start from the `mission` in
 `frontier sample`. Set `costs.gear[0]` to 99 in the observed mission
 and use `{"sample":true}` for the expected source. Inspecting boundary
@@ -86,14 +102,53 @@ Both sides have the same input and the same public events.
 No input is inferred after a checkpoint or plan ends. Inspecting beyond
 both sources can report `both`. A known difference takes precedence
 over a later missing boundary. When both sources end at the same position,
-`check` compares through that position.
+`check` compares through that position. A confirmed `frozen` mission
+on either side also takes precedence over a shorter prefix on `check`.
+The response still tells you where the comparison stopped.
+
+## Verify an intended change
+
+A plain comparison fails when it finds a difference. To verify a reviewed
+change instead, add `expect` to a paired `check`. Pin the full first
+difference, including its direction, and the successful outcome and final
+boundary on **both** sides. For example, changing the second Emberford
+boss move from 35 damage to 33 gives this expectation.
+
+```json
+{
+  "first_difference": {
+    "kind": "events", "boundary": 1232, "input_index": 1231,
+    "path": "/combat/strikes/0/damage", "expected": 35, "observed": 33
+  },
+  "expected": { "boundary": 3518, "outcome": "won" },
+  "observed": { "boundary": 3370, "outcome": "won" }
+}
+```
+
+Optionally add `first_event_difference` with the same six fields to
+verify an event behind an earlier state change. Require exit 0 and
+`comparison.expectation_matched` equal to `true`. This permits an explicitly
+declared length change. The comparison still stops at `through` and reports
+`unavailable` for unequal lengths. It checks only the specified differences
+and endings. Validate any other gameplay requirements separately.
+A no-op, failed mission, incomplete run or checkpoint cannot satisfy
+this expectation. If both runs completed and a pinned change is absent,
+the check fails with exit 3 even if their lengths differ. Without
+`expect` an otherwise identical prefix of unequal length returns 5.
+Remove `expect` for `inspect`. The
+[editing guide](game-editing.md#verify-the-example-change) gives a complete example.
 
 ## Input and result contract
 
-Read `project schema` for the JSON Schema, source byte limits and boundary
-limits. Send UTF-8 JSON on stdin. The outer document may contain only
-`version`, `game`, `observed` and optional `expected`. Each side may select
-`{"sample":true}` or one of the following sources.
+Read `project schema` for the source byte limits and boundary limits.
+Use `schema` and `result_schema` as separate JSON Schema documents.
+The first describes a check request. The second describes the common
+fields of a check or inspection reply, including errors. Reassemble
+MCP pages before applying it. The view and transition are game-specific.
+Send UTF-8 JSON on stdin. The outer document accepts
+`version`, `game`, `observed`, optional `expected` and, for paired checks,
+optional `expect`. Each side may select `{"sample":true}` or one of the
+following sources.
 
 | Game | Source key | Value |
 | --- | --- | --- |
@@ -142,13 +197,17 @@ Read the following fields on each side.
 
 | Exit | Status | Interpretation |
 | --- | --- | --- |
-| 0 | `ok` | The requested inspection or check succeeded, with no verified difference |
+| 0 | `ok` | Successful inspection or check with no difference, or an exact match for a declared change |
 | 1 | `error` | Internal replay inconsistency |
 | 2 | `invalid` | Invalid or unsupported request, bounds, source or save |
-| 3 | `failed` | Replay difference, frozen expedition, failed building instruction or unbalanced stock |
+| 3 | `failed` | Unexpected difference, unmet expectation, frozen expedition, failed building instruction or unbalanced stock |
 | 5 | `incomplete` | Missing prefix, unresolved cue, unfinished mission or exhausted navigation budget |
 
-Read `error.code` and the affected `field` when present. Compilation
+For a malformed request or duplicate key, `error.location` gives the line
+and byte column in the submitted CLI document. A tool call uses the
+compact request generated from MCP arguments. For a bad field, look for
+`error.field`, such as `observed/mission/boss/moves/1/damage`. Some native
+rule errors identify only the side. Read `error.code` in every case. Compilation
 failures may include a step or cue in `error.detail`. No report can prove
 durability, delivery acknowledgements, recovery or requester identity
 from these inputs. To verify the selected history of a closed copy or
@@ -166,25 +225,52 @@ project session is read-only and cannot be combined with write grants.
    `nextCursor` as `{"cursor":"…"}` to the next `tools/list` request
    until the field is absent. Discard the partial list on a repeat or
    invalid cursor. A stale cursor returns JSON-RPC `-32602`.
-2. Call `taktvale_project_check` with `{"request":…}` or
+2. Call `taktvale_project_schema` with `{}` for limits and
+   `taktvale_project_source` with `{"game":"alder-reach"}` or
+   `{"game":"emberford"}` for an editable request.
+   Call `taktvale_project_check` with `{"request":…}` or
    `taktvale_project_inspect` with `{"request":…,"boundary":6}`.
    The nested request is the CLI document. Resolve references against the
    tool's `inputSchema`. Check `structuredContent.status` even when the
    JSON-RPC request succeeded.
-3. For a result longer than 16,384 bytes, use `taktvale_page` with
-   `revision` and `offset` from the result. Read all fragments before
-   another large result replaces them. Verify the final length and SHA-256.
+3. For results over 16,384 bytes, append each decoded `page.json`
+   fragment in order. While `page.truncated` is true, call `taktvale_page`
+   with `revision` set to `page.revision` and **`offset` set to
+   `page.next_offset`**. The current `page.offset` would repeat the same
+   fragment. Stop when `truncated` is false and `next_offset` is null.
+   Verify the UTF-8 length against `page.total_bytes` and its SHA-256
+   against `page.revision` before parsing. Finish before another large call.
    [Discovery cursors](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)
    and result offsets are independent.
 
-With [trial_client](../action/examples/trial_client.rs) installed beside
-the trusted executable, try the same two commands in either game.
+Build [trial_client](../action/examples/trial_client.rs) and the server
+together. The client starts the executable beside it. Use a fresh private
+directory outside the checkout and run from the repository root.
 
-```bash
-trial_client tools/list --projects
-printf '%s\n' '{"request":{"version":1,"game":"emberford","observed":{"sample":true}},"boundary":6}' |
-  trial_client taktvale_project_inspect --projects
+```sh
+work=$(mktemp -d)
+cargo build --locked --manifest-path action/Cargo.toml --bin taktvale --example trial_client --target-dir "$work"
+cp "$work/debug/examples/trial_client" "$work/debug/trial_client"
+"$work/debug/trial_client" tools/list --projects
+printf '%s\n' '{"game":"alder-reach"}' |
+  "$work/debug/trial_client" taktvale_project_source --projects
 ```
+
+In PowerShell 7 with the [editing setup](game-editing.md#start-each-shell)
+and a fresh `$Tools` directory, use the same layout.
+
+```powershell
+cargo build --locked --manifest-path action/Cargo.toml --bin taktvale --example trial_client --target-dir $Tools
+$Client = Join-Path $Tools 'debug/trial_client.exe'
+[IO.File]::Copy((Join-Path $Tools 'debug/examples/trial_client.exe'), $Client, $false)
+& $Client tools/list --projects
+'{"game":"alder-reach"}' | & $Client taktvale_project_source --projects
+```
+
+The client prints the complete result even for a nonzero tool status.
+It uses the CLI exit codes, including 4 for a refused operation.
+A successful listing exits 0. Transport errors exit 1 and report a
+bounded JSON-RPC code and message when available.
 
 The client limits each frame and the accumulated compact catalog to 1 MiB,
 discovery to 32 pages and assembled results to 4 MiB. Duplicate names,
@@ -206,7 +292,8 @@ Emberford boundary 6 or Alder Reach boundary 9. It checks the same native
 view and history in both modes. Elapsed time includes local JSON, transport
 and replay through the first result. It excludes process start and handshake.
 
-On a Core i5-13500, two sets of six pairs per game and OS returned
+The following measurements predate the source and schema tools and
+explicit expectations. On a Core i5-13500, two sets of six pairs per game and OS returned
 the same view and trace across catalogs in every pair. The table shows
 bytes per session and the median elapsed milliseconds of each set.
 The same machine ran Windows x64 and Linux x64 under WSL 2. Each session

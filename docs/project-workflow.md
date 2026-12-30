@@ -111,8 +111,11 @@ bash tools/check.sh workflow portable "$parent/results" --edits "$parent/edits.j
 
 Supply a UTF-8 JSON object of at most 64 KiB with `version` set to `1`.
 List each selected game once in `projects`. A project contains `game`,
-`changes` and optionally `expect`. To try a new value, omit `expect`
-until you have reviewed the first difference.
+`changes` and optionally `expect` and `expect_event`. Omit both expectations
+on the first run if you need to review the differences. The runner
+rejects duplicate keys, missing paths and stale values before creating
+the output directory or building the game tools. It repeats the baseline
+check after the native compilers have prepared the inputs.
 
 ```json
 {
@@ -137,9 +140,24 @@ until you have reviewed the first difference.
   settlement map, read `alder-reach/base/source.json` from a previous
   run. These paths address JSON fields. The request cannot name a
   store, executable, approval or list of files to ignore.
+* To use an authored mission or brief, replace the entire `/source`
+  object in one change. Put the original object in `from` and the full
+  proposed object in `to`. Keep each object inline. This permits edits
+  such as appending a brief step. An omitted settlement map selects the
+  original map. Do not mix this replacement with other source edits.
+  View edits can accompany it. Both sources count toward the 64 KiB
+  request limit and the recorded digest covers both.
 * Source changes must finish the expedition with a win or replay the
-  settlement plan, change the trace and produce an observable first
-  difference. All shots must resolve. The runner interrupts the first
+  settlement plan and change the trace. For each source replacement, the
+  runner restores just that field and compares this control with the
+  edited replay using both readers. It requires a changed input, event,
+  visible first state difference, visible final field or completed
+  length. A map, wildlife or state digest alone is insufficient.
+  `visible_field_at_end` names a differing field in the final views.
+  It does not identify when that field changed. If restoring one field
+  alone would invalidate the source, replace the whole `/source` object
+  in one change. The runner then verifies its combined effect.
+  All shots must resolve. The runner interrupts the first
   encounter transition or an intermediate settlement delivery. Keep
   enough play on both sides for recovery. An unchanged map can still
   have different inputs. A view-only edit must preserve play and recovery.
@@ -151,8 +169,27 @@ until you have reviewed the first difference.
   (`input`, `events` or `state`) and `path` into `expect` on a project
   with a source change. This path is relative to the reported transition
   input, event set or state view. It can differ from the edited field.
-  The runner replays the reported boundary and its predecessor when one
-  exists. A difference at boundary zero has no input index.
+  Optionally supply both non-null values as `expected` and `observed`
+  to check the direction and size. Use `expect_event` with the same
+  fields and `kind: "events"` to check the first event independently.
+  The runner also inspects the affected boundaries and their predecessors.
+  A difference at boundary zero has no input index.
+
+For example, the following project entry pins the first changed receipt
+even though the map differs from boundary zero.
+
+```json
+{
+  "game": "alder-reach",
+  "changes": [{"path": "/source/map/recipes/hearth/0", "from": 1, "to": 2}],
+  "expect": {"boundary": 0, "kind": "state", "path": "/map"},
+  "expect_event": {
+    "boundary": 71, "kind": "events", "path": "/receipts/0/effect",
+    "expected": "moved",
+    "observed": {"harvested": {"count": 1, "item": "timber", "source": 120}}
+  }
+}
+```
 
 ### Read a custom result
 
@@ -164,11 +201,14 @@ arrays in `base`, `edited`, `undo` order.
 | Field | Meaning |
 | --- | --- |
 | `paths` | Requested fields in order |
-| `first_difference` | First replay change with both values, or `null` for a view-only edit |
+| `effects` | One entry per path. `replay_changed` includes the control and edited end positions. `camera_changed` confirms the resolved camera changed. Other view fields are `unchecked` for visual effect. |
+| `first_difference` | First change with both values, or `null` for an unchanged shared prefix |
+| `first_input_difference`, `first_event_difference`, `first_state_difference`, `first_placement_difference` | First change of each kind in the shared prefix, otherwise `null` |
+| `unavailable` | Short side and first missing boundary when lengths differ, otherwise `null` |
 | `changed_products` | Common or display products invalidated by the edit |
 | `changed_cameras` | Zero-based indices of shots with a different resolved camera, including effects of source changes |
 | `changed_files` | Sorted paths added, removed or changed under the edited case relative to its base, including recovery evidence |
-| `kit` | Edited ZIP path, SHA-256 and changed installation files, or `null` in portable mode |
+| `kit` | Edited ZIP path relative to the artifact root (`$Scratch` above), SHA-256 and changed installation files, or `null` in portable mode |
 | `undo` | Empty `changed_files` and, for kits, empty `kit_changed_files`. Portable runs report `null` for the latter. |
 
 For the example, expect strike damage 35 → 33 at boundary 1232 and
@@ -207,8 +247,10 @@ The runner checks every revision's bytes again after the last case.
 The settlement comparison first expands the implicit map in the
 [brief](../action/examples/hearthstead.json) and checks that the resulting
 plan is identical. Use the 83-input project brief here. The built-in
-64-input settlement sample is a separate fixture. Since the map already
-differs at zero, the runner compares each transition up to boundary 71.
+64-input settlement sample is a separate fixture. The runner verifies
+the initial map difference and the independently reported input and event
+changes by inspecting the last matching transition at 70 and the new
+receipt at 71.
 The expedition checks the last matching prefix and the first affected
 strike. The full CLI and the two [dedicated readers](product-boundaries.md)
 must return identical reports and exit codes. Since both readers share

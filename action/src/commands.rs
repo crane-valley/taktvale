@@ -15,7 +15,7 @@ use Field::*;
 impl Field {
     fn name(self) -> &'static str {
         match self {
-            Document("store_request") => "request",
+            Document("store_request" | "inspect_request") => "request",
             Text(name) | Number(name, ..) | Coordinate(name) | Document(name) => name,
             Original => "original",
         }
@@ -27,6 +27,7 @@ impl Field {
                 json!({"type":"string","maxLength":199,"pattern":"^[a-z0-9-]{1,24}(,[a-z0-9-]{1,24}){0,7}$"})
             }
             Text("detail") => json!({"type":"string","enum":["project"]}),
+            Text("game") => json!({"type":"string","enum":["emberford","alder-reach"]}),
             Text("variant") => json!({"type":"string","enum":["hearth","frostbank","cedar"]}),
             Text("first_tick") => {
                 json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","default":"0","description":"Unsigned 64-bit decimal first input tick. The final boundary must fit."})
@@ -80,7 +81,8 @@ impl Field {
                 json!({"type":"object","additionalProperties":false,"required":["expected","observed"],
                  "properties":{"expected":{"$ref":"#/$defs/mission"},"observed":{"$ref":"#/$defs/mission"}}})
             }
-            Document("request") => scenario::project::request_schema(root),
+            Document("request") => scenario::project::request_schema(root, true),
+            Document("inspect_request") => scenario::project::request_schema(root, false),
             Document("store_request") => scenario::project::store_schema(root),
             Document("world") => scenario::wilds::schema(),
             Document("query") => scenario::wilds::query_schema(),
@@ -667,8 +669,20 @@ const PROJECTS: &[Command] = &[
         "Inspect a boundary after N inputs, including zero. Compare optional expected through that boundary. Alder Reach accepts up to 2048 inputs. No files or writes.",
         &[
             Number("boundary", 0, scenario::project::MAX_BOUNDARY),
-            Document("request"),
+            Document("inspect_request"),
         ],
+        &[],
+    ),
+    command(
+        "project source",
+        "Get an editable Emberford mission or Alder Reach Hearthstead brief as a ready-to-check request. Keep observed as the baseline before editing a copy.",
+        &[Text("game")],
+        &[],
+    ),
+    command(
+        "project schema",
+        "Get per-game limits, check schema, comparison fields and exit codes. Omit expect for inspect. Use taktvale_page for large results.",
+        &[],
         &[],
     ),
 ];
@@ -689,18 +703,29 @@ const STORE: &[Command] = &[
 ];
 
 pub fn help() -> Value {
+    let mut commands = COMMANDS
+        .iter()
+        .chain(PROJECTS)
+        .chain(STORE)
+        .map(|c| (c.path.to_owned(), json!(c.description)))
+        .collect::<Map<_, _>>();
+    commands.insert("project store-schema".into(),json!("Get the recovery and write contract. The host selects the directory and approves each exact write ID."));
     json!({
         "usage": "taktvale [--read-only] COMMAND [ARGS...]",
         "quickstart": "docs/game-editing.md",
+        "paths_relative_to": "repository root",
+        "commands":commands,
         "operations": operations(),
         "games": {
             "frontier": {
                 "title": "Emberford", "project": "emberford",
-                "source": "mission", "file": "action/examples/emberford.json"
+                "source": "mission", "file": "action/examples/emberford.json",
+                "sample_matches_file":true,"get":"taktvale --read-only project source emberford"
             },
             "camp": {
                 "title": "Alder Reach", "project": "alder-reach",
-                "source": "brief", "file": "action/examples/hearthstead.json"
+                "source": "brief", "file": "action/examples/hearthstead.json",
+                "sample_matches_file":false,"get":"taktvale --read-only project source alder-reach"
             },
             "crossing": {"title": "Timber Crossing"},
             "hunt": {"title": "Bellback"},
@@ -712,6 +737,10 @@ pub fn help() -> Value {
             "schema": "taktvale --read-only project schema",
             "check": "taktvale --read-only project check",
             "inspect": "taktvale --read-only project inspect N",
+            "store_schema":"taktvale --read-only project store-schema",
+            "recover":"taktvale --read-only project recover DIR",
+            "write":"taktvale project write DIR ID",
+            "write_requires":"host_approval",
             "input": "Send one JSON request on stdin. N counts applied inputs, starting at zero.",
             "example": {"version": 1, "game": "emberford", "observed": {"sample": true}},
             "mcp": "taktvale mcp --projects"
@@ -803,6 +832,12 @@ impl Command {
             if !self.optional.contains(&name) {
                 schema["required"].as_array_mut().unwrap().push(json!(name));
             }
+        }
+        if self.path == "project inspect" {
+            schema["if"] =
+                json!({"properties":{"request":{"properties":{"game":{"const":"alder-reach"}}}}});
+            schema["then"] =
+                json!({"properties":{"boundary":{"maximum":taktvale_action::camp::MAX_ACTIONS}}});
         }
         share_weapons(&mut schema);
         json!({"name":self.name(),"description":self.description,"inputSchema":schema,

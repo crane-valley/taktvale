@@ -1,10 +1,15 @@
 # Edit a game on Windows
 
+For a shell-only example, see [Check a change on Linux](#check-a-change-on-linux).
+
 Change one strike in [Emberford](emberford.md), find the first different
 event, then build a playable ZIP and verify its replay. Work on a copy.
 You can stop after the replay if you only need to test a rule.
 For a repeatable check, [pass your edits to the workflow](project-workflow.md#verify-your-own-edits)
 to replay, interrupt a save, verify the ZIP and undo in one command.
+The workflow checks a guarded list of replacements or a complete
+before-and-after source pair for a supported game. Pass the edit request
+to `--edits`, keeping the mission file itself for the player and packager.
 
 | Game | CLI command | Project ID | Editable input |
 | --- | --- | --- | --- |
@@ -97,8 +102,11 @@ $Base | Select-Object outcome, position, trace | ConvertTo-Json -Compress
 Expect `won` after 3518 inputs. Help returns one JSON object and exits
 with code 0. Look up the game by CLI command, for example
 `$Help.games.camp`. The two entries with a `project` ID also give the
-`source` key and editable `file`. For the full request schema run
-`& $Cli --read-only project schema`.
+the `source` key and editable `file`. Use this repository-relative path
+or get the
+same editable input from the executable. The `get` field gives the
+command. Check `sample_matches_file` before using a sample as a baseline.
+For the full request schema run `& $Cli --read-only project schema`.
 
 ## Edit a copy once
 
@@ -128,15 +136,29 @@ $Run | Select-Object outcome, position, trace | ConvertTo-Json -Compress
 
 ## Verify the example change
 
-Both runs win after 3518 inputs. Check the first different event to
-confirm the edit took effect. For this comparison only, the expected
-response is `failed` with exit code 3. For your own edits, check the
-difference against your intent.
+Both runs win after 3518 inputs. Pin both endings and the exact first
+change before checking the copy. Without `expect`, a difference returns
+exit 3, which also covers a lost game. Review both outcomes before
+accepting any new change.
 
 ```powershell
 $Request = Read-TaktvaleMission
 $Request.expected = @{ sample = $true }
-$Pair = Invoke-TaktvaleProject $Request -ExpectedExit 3
+$End = @{ outcome = 'won'; boundary = 3518 }
+$Request.expect = @{
+    expected = $End
+    observed = $End
+    first_difference = @{
+        kind = 'events'
+        boundary = 1232
+        input_index = 1231
+        path = '/combat/strikes/0/damage'
+        expected = 35
+        observed = 34
+    }
+}
+$Pair = Invoke-TaktvaleProject $Request
+if (!$Pair.comparison.expectation_matched) { throw 'Unexpected result' }
 foreach ($Result in $Pair.expected, $Pair.observed) {
     if ($Result.outcome -cne 'won' -or $Result.position.boundary -ne 3518) { throw 'Unexpected ending' }
 }
@@ -150,9 +172,10 @@ if ($First.input_index -ne 1231 -or $First.boundary -ne 1232 -or
 ```
 
 Input 1231 changes the strike at boundary 1232. A boundary counts applied
-inputs. To inspect both states, append
+inputs. Remove the check-only expectation with `$Request.Remove('expect')`
+before inspecting the two states. Run
 `$Seen = Invoke-TaktvaleProject $Request -Boundary 1232 -ExpectedExit 3`
-to the block above. Read `$Seen.expected.view` and `$Seen.observed.view`.
+and compare `$Seen.expected.view` with `$Seen.observed.view`.
 The native command `frontier inspect 1231` selects the input by its
 zero-based index. See [project operations](project-operations.md).
 
@@ -206,27 +229,103 @@ the contents before sharing.
 
 For a visual check, extract the whole ZIP into a new directory on a
 Direct3D 12 machine. Run `Taktvale/Start.cmd` to watch or
-`Taktvale/Play.cmd` to take control. To undo the edit, go back to
-[the original replay](#find-a-game-and-replay-the-original). For another
+`Taktvale/Play.cmd` to take control. For another
 [expedition kit](play-kit.md#cooked-expedition), update the copy or
 choose another file and rerun the replay and ZIP steps.
+
+## Undo the example edit
+
+Replaying the built-in sample leaves the copy untouched. To restore the
+example working file, start in the original shell setup. This checks
+the entire edited mission against the one-change example before replacing
+it, and keeps the edited copy under a fresh name. Keep the directory private and stop other writers first. The ZIP and
+any saves are separate. Use [workflow undo](project-workflow.md#read-a-custom-result)
+to compare rebuilt products and installed files as well.
+
+```powershell
+$Source = (& $Cli --help | ConvertFrom-Json).games.frontier.file
+$Expected = Get-Content -LiteralPath $Source -Raw | ConvertFrom-Json
+$Expected.boss.moves[1].damage = 34
+$Copy = Get-Item -LiteralPath $File -Force
+if ($Copy.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+    $Copy.FullName -cne [IO.Path]::GetFullPath((Join-Path $Scratch 'mission.json'))) {
+    throw 'Expected the example working copy'
+}
+$Current = (Read-TaktvaleMission).observed.mission
+if (($Current | ConvertTo-Json -Depth 64 -Compress) -cne ($Expected | ConvertTo-Json -Depth 64 -Compress)) {
+    throw 'Other edits found. Preserve this file.'
+}
+$Backup = Join-Path $Scratch ("edited-" + [guid]::NewGuid().ToString('N') + ".json")
+Move-Item -LiteralPath $File -Destination $Backup
+[IO.File]::Copy((Resolve-Path -LiteralPath $Source).ProviderPath, $File, $false)
+$Restored = Read-TaktvaleMission
+$Restored.expected = @{ sample = $true }
+$Check = Invoke-TaktvaleProject $Restored
+if ($Check.comparison.revision_changed) { throw 'Original mission not restored' }
+```
 
 ## Try Alder Reach
 
 Use the same CLI with the [Hearthstead brief](settlement-authoring.md).
+The built-in sample is a different 64-input plan. Keep the original
+83-input brief as `expected`. The following example changes only the last
+wait. Its duration is in simulation ticks, and each wait counts as one input.
 
 ```powershell
-$Brief = (& $Cli --help | ConvertFrom-Json).games.camp.file
+$Original = (& $Cli --read-only project source alder-reach | ConvertFrom-Json).request.observed
+$Edited = $Original | ConvertTo-Json -Depth 64 | ConvertFrom-Json
+if ($Edited.brief.steps[11].advance -ne 600) { throw 'Unexpected wait' }
+$Edited.brief.steps[11].advance = 720
+$End = @{ outcome = 'plan_replayed'; boundary = 83 }
 $Village = @{
     version = 1
     game = 'alder-reach'
-    observed = @{ brief = (Get-Content -Raw -LiteralPath $Brief | ConvertFrom-Json) }
+    expected = $Original
+    observed = $Edited
+    expect = @{
+        expected = $End
+        observed = $End
+        first_difference = @{
+            kind = 'input'
+            path = '/advance'
+            boundary = 83
+            input_index = 82
+            expected = 600
+            observed = 720
+        }
+    }
 }
-$Plan = (Invoke-TaktvaleProject $Village).observed
-$Plan | Select-Object outcome, position | ConvertTo-Json -Compress
+$Plan = Invoke-TaktvaleProject $Village
+$Plan.comparison.first_input_difference | ConvertTo-Json -Compress
 ```
 
-Expect `plan_replayed` after 83 inputs. The built-in `camp` sample has
-64 inputs. In a brief, `advance` specifies game ticks. See the
-[settlement kit](alder-direct.md#make-a-kit) or use the same JSON requests
-with the [read-only MCP tools](mcp.md).
+Use the [settlement kit](alder-direct.md#make-a-kit) to package a brief
+or pass the same request to the [read-only MCP tools](mcp.md).
+
+## Check a change on Linux
+
+From the repository root with the [pinned toolchain](development.md),
+use a fresh build directory outside the checkout. The shell constructs
+the request in memory. The checked-in brief stays untouched.
+
+```sh
+set -eu
+work=$(mktemp -d)
+cargo build --locked --manifest-path action/Cargo.toml --bin taktvale --target-dir "$work"
+cli="$work/debug/taktvale"
+base=$(cat action/examples/hearthstead.json)
+edited=$(printf '%s\n' "$base" | sed 's/"advance": 600/"advance": 720/')
+test "$edited" != "$base"
+"$cli" --read-only project check <<EOF
+{"version":1,"game":"alder-reach",
+ "expected":{"brief":$base},"observed":{"brief":$edited},
+ "expect":{"expected":{"outcome":"plan_replayed","boundary":83},
+           "observed":{"outcome":"plan_replayed","boundary":83},
+           "first_difference":{"kind":"input","path":"/advance","boundary":83,
+                               "input_index":82,"expected":600,"observed":720}}}
+EOF
+```
+
+Require exit 0 and `comparison.expectation_matched` set to `true`.
+For another edit, omit `expect` on the first comparison and inspect
+[the differences](project-operations.md#verify-an-intended-change).

@@ -74,7 +74,9 @@ fn project_discovery_is_opt_in_read_only_and_separate_from_result_pages() {
         [
             "taktvale_page",
             "taktvale_project_check",
-            "taktvale_project_inspect"
+            "taktvale_project_inspect",
+            "taktvale_project_source",
+            "taktvale_project_schema"
         ]
     );
     for tool in &tools {
@@ -86,11 +88,89 @@ fn project_discovery_is_opt_in_read_only_and_separate_from_result_pages() {
     }
     let schema = invoke(&["project", "schema"], &[], 0);
     check_refs(&schema["schema"], &schema["schema"]);
-    for tool in &tools[1..] {
-        let mut request = tool["inputSchema"]["properties"]["request"].clone();
-        request["$defs"] = tool["inputSchema"]["$defs"].clone();
-        assert_eq!(request, schema["schema"]);
+    let result = &schema["result_schema"];
+    check_refs(result, result);
+    for name in schema["comparison"]["nullable"].as_array().unwrap() {
+        let key = name.as_str().unwrap();
+        let comparison = &result["properties"]["comparison"];
+        assert!(comparison["required"].as_array().unwrap().contains(name));
+        assert_eq!(
+            comparison["properties"][key]["oneOf"][1]["$ref"],
+            "#/$defs/change"
+        );
     }
+    let inspect = &tools[2]["inputSchema"];
+    assert_eq!(
+        inspect["if"]["properties"]["request"]["properties"]["game"]["const"],
+        "alder-reach"
+    );
+    assert_eq!(inspect["then"]["properties"]["boundary"]["maximum"], 2048);
+    let mut request = tools[1]["inputSchema"]["properties"]["request"].clone();
+    request["$defs"] = tools[1]["inputSchema"]["$defs"].clone();
+    assert_eq!(request, schema["schema"]);
+    for variant in request["oneOf"].as_array().unwrap() {
+        let props = &variant["properties"];
+        let game = props["game"]["const"].as_str().unwrap();
+        let (outcome, limit) = match game {
+            "emberford" => (
+                "won",
+                schema["limits"]["emberford"]["max_boundary"]
+                    .as_u64()
+                    .unwrap(),
+            ),
+            "alder-reach" => ("plan_replayed", 2048),
+            _ => panic!("unknown game {game}"),
+        };
+        let expect = &props["expect"]["properties"];
+        for side in ["observed", "expected"] {
+            let end = &expect[side]["properties"];
+            assert_eq!(end["outcome"]["const"], outcome);
+            assert_eq!(end["boundary"]["maximum"], limit);
+        }
+        for name in ["first_difference", "first_event_difference"] {
+            let change = &expect[name]["properties"];
+            assert_eq!(change["boundary"]["maximum"], limit);
+            assert_eq!(change["input_index"]["maximum"], limit - 1);
+        }
+        let event = &expect["first_event_difference"]["properties"];
+        assert_eq!(event["kind"]["const"], "events");
+        assert_eq!(event["boundary"]["minimum"], 1);
+    }
+    for variant in tools[2]["inputSchema"]["properties"]["request"]["oneOf"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(variant["properties"].get("expect").is_none());
+    }
+    let discovery = paging::assemble(client.call("project_schema", json!({})), |args| {
+        Ok(client.call("page", args))
+    })
+    .unwrap();
+    assert_eq!(discovery, schema);
+    assert_eq!(schema["limits"]["alder-reach"]["max_boundary"], 2048);
+    assert_eq!(schema["exit_codes"]["incomplete"], 5);
+    for (game, kind, end, sample) in [
+        ("emberford", "mission", 3518, true),
+        ("alder-reach", "brief", 83, false),
+    ] {
+        let editor = paging::assemble(
+            client.call("project_source", json!({"game":game})),
+            |args| Ok(client.call("page", args)),
+        )
+        .unwrap();
+        assert_eq!(
+            editor,
+            invoke(&["--read-only", "project", "source", game], &[], 0)
+        );
+        assert!(editor["request"]["observed"][kind].is_object());
+        assert_eq!(editor["sample_matches_source"], sample);
+        let check = project(&mut client, &editor["request"], None, 0);
+        assert_eq!(check["observed"]["position"]["boundary"], end);
+    }
+    assert_eq!(
+        client.call("project_source", json!({"game":"other"}))["error"]["code"],
+        "unsupported_game"
+    );
     for params in [
         json!({"cursor":"stale"}),
         json!({"cursor":cursor,"start":0}),
@@ -236,6 +316,185 @@ fn both_games_locate_first_affected_boundary_with_the_same_contract() {
 }
 
 #[test]
+fn an_initial_map_change_does_not_hide_later_inputs_or_receipts() {
+    let mut client = Client::ready(&["--projects"], None);
+    let brief: Value =
+        serde_json::from_str(include_str!("../../../examples/hearthstead.json")).unwrap();
+    let map = invoke(&["camp", "compose"], brief.to_string().as_bytes(), 0)["plan"]["map"].take();
+    let mut request = json!({"version":1,"game":"alder-reach","expected":{"brief":brief},"observed":{"brief":brief}});
+    request["observed"]["brief"]["map"] = map;
+    request["observed"]["brief"]["map"]["recipes"]["hearth"][0] = json!(2);
+    let before = project(&mut client, &request, Some(70), 3);
+    let change = &before["comparison"];
+    assert_eq!(change["first_state_difference"], change["first_difference"]);
+    assert_eq!(change["first_difference"]["path"], "/map");
+    for field in [
+        "first_input_difference",
+        "first_event_difference",
+        "first_placement_difference",
+    ] {
+        assert_eq!(change.get(field), Some(&Value::Null));
+    }
+    let at = project(&mut client, &request, Some(71), 3);
+    let end = project(&mut client, &request, None, 3);
+    let diff = &end["comparison"];
+    assert_eq!(diff["through"], 83);
+    assert_eq!(end["observed"]["position"]["boundary"], 85);
+    assert_eq!(diff["first_difference"], change["first_difference"]);
+    assert_eq!(diff["first_input_difference"]["boundary"], 71);
+    assert_eq!(
+        diff["first_event_difference"],
+        json!({"boundary":71,"input_index":70,"kind":"events",
+        "path":"/receipts/0/effect","expected":"moved","observed":{"harvested":{"count":1,"item":"timber","source":120}}})
+    );
+    for field in ["first_input_difference", "first_event_difference"] {
+        assert_eq!(at["comparison"][field], diff[field]);
+    }
+    request["expect"] = json!({"first_difference":diff["first_difference"],
+        "first_event_difference":diff["first_event_difference"],
+        "expected":{"outcome":"plan_replayed","boundary":83},"observed":{"outcome":"plan_replayed","boundary":85}});
+    let pinned = project(&mut client, &request, None, 0);
+    assert_eq!(pinned["comparison"]["expectation_matched"], true);
+    assert_eq!(pinned["unavailable"]["boundary"], 84);
+    request["expect"]["first_event_difference"]["expected"] = json!("incorrect");
+    assert_eq!(
+        project(&mut client, &request, None, 3)["comparison"]["expectation_matched"],
+        false
+    );
+}
+
+#[test]
+fn a_pinned_change_requires_the_exact_values_and_both_successful_ends() {
+    let mut client = Client::ready(&["--projects"], None);
+    let mut request = invoke(&["project", "source", "emberford"], &[], 0)["request"].take();
+    request["expected"] = json!({"sample":true});
+    request["observed"]["mission"]["boss"]["moves"][1]["damage"] = json!(33);
+    let result = project(&mut client, &request, None, 3);
+    request["expect"] = json!({"first_difference":result["comparison"]["first_difference"],
+        "observed":{"outcome":"won","boundary":3370},"expected":{"outcome":"won","boundary":3518}});
+    assert_eq!(
+        project(&mut client, &request, None, 0)["comparison"]["expectation_matched"],
+        true
+    );
+    for (path, value) in [
+        ("/expect/observed/boundary", json!(3519)),
+        ("/expect/expected/boundary", json!(3517)),
+        ("/expect/first_difference/observed", json!(-1)),
+        ("/observed/mission/boss/moves/1/damage", json!(35)),
+        ("/observed/mission/costs/fire/0", json!(5)),
+        ("/observed/mission/ticks", json!(1300)),
+    ] {
+        let mut bad = request.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert_eq!(
+            project(&mut client, &bad, None, 3)["comparison"]["expectation_matched"],
+            false
+        );
+    }
+    for (path, value) in [
+        ("/expect", json!(null)),
+        ("/expect/first_difference", json!({})),
+        ("/expect/first_difference/input_index", json!(0)),
+        ("/expect/observed/outcome", json!("frozen")),
+        ("/expect/expected/outcome", json!("plan_replayed")),
+    ] {
+        let mut bad = request.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert_eq!(
+            project(&mut client, &bad, None, 2)["error"]["field"],
+            "expect"
+        );
+    }
+    project(&mut client, &request, Some(1232), 2);
+    request.as_object_mut().unwrap().remove("expected");
+    project(&mut client, &request, None, 2);
+}
+
+#[test]
+fn an_absent_pin_fails_even_if_the_completed_replays_have_different_lengths() {
+    let mut client = Client::ready(&["--projects"], None);
+    let mut pair = json!({"game":"alder-reach","version":1,
+        "observed":{"brief":{"version":1,"steps":[{"advance":1}]}},
+        "expected":{"brief":{"version":1,"steps":[{"advance":1},{"advance":2}]}}});
+    project(&mut client, &pair, None, 5);
+    pair["expect"] = json!({
+        "expected":{"outcome":"plan_replayed","boundary":2},
+        "observed":{"outcome":"plan_replayed","boundary":1},
+        "first_difference":{"kind":"input","boundary":1,"input_index":0,"path":"/advance","expected":1,"observed":2}
+    });
+    let unfulfilled = project(&mut client, &pair, None, 3);
+    assert_eq!(unfulfilled["comparison"]["expectation_matched"], false);
+    assert_eq!(unfulfilled["unavailable"]["boundary"], 2);
+    for (path, value) in [
+        ("/expect/expected/boundary", json!(2049)),
+        ("/expect/observed/outcome", json!("won")),
+        ("/expect/first_difference/kind", json!("placement")),
+    ] {
+        let mut bad = pair.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert_eq!(
+            project(&mut client, &bad, None, 2)["error"]["field"],
+            "expect"
+        );
+    }
+    pair["expect"]["first_difference"]["boundary"] = json!(0);
+    pair["expect"]["first_difference"]["input_index"] = Value::Null;
+    for kind in ["input", "events"] {
+        pair["expect"]["first_difference"]["kind"] = json!(kind);
+        assert_eq!(
+            project(&mut client, &pair, None, 2)["error"]["field"],
+            "expect"
+        );
+    }
+}
+
+#[test]
+fn a_missing_optional_map_does_not_mask_brief_errors() {
+    let mut client = Client::ready(&["--projects"], None);
+    let mut doc = json!({"game":"alder-reach","version":1,
+        "observed":{"brief":{"version":1,"steps":[{"advance":0}]}}});
+    assert_eq!(
+        project(&mut client, &doc, None, 2)["error"],
+        json!({"code":"invalid_step","field":"observed/brief/steps"})
+    );
+    doc["observed"]["brief"] = json!({"version":99,"steps":[{"advance":1}]});
+    assert_eq!(
+        project(&mut client, &doc, None, 2)["error"],
+        json!({"code":"brief_version","field":"observed/brief/version"})
+    );
+    doc["a/b~"] = json!(true);
+    assert_eq!(
+        project(&mut client, &doc, None, 2)["error"]["field"],
+        "a~1b~0"
+    );
+}
+
+#[test]
+fn a_short_checkpoint_does_not_hide_a_known_loss_on_either_side() {
+    let mut client = Client::ready(&["--projects"], None);
+    let mut mission = invoke(&["frontier", "sample"], &[], 0)["mission"].take();
+    mission["costs"]["fire"][0] = json!(5);
+    let save = invoke(
+        &["frontier", "checkpoint", "7"],
+        mission.to_string().as_bytes(),
+        0,
+    )["save"]
+        .take();
+    for (short, long) in [("expected", "observed"), ("observed", "expected")] {
+        let request = json!({"version":1,"game":"emberford",(short):{"save":save},(long):{"mission":mission}});
+        let result = project(&mut client, &request, None, 3);
+        assert_eq!(result[long]["outcome"], "frozen");
+        assert_eq!(result[short]["outcome"], "verified_checkpoint");
+        assert!(result["comparison"]["first_difference"].is_null());
+        assert_eq!(
+            result["unavailable"],
+            json!({"code":"prefix_unavailable","side":short,"boundary":8})
+        );
+        project(&mut client, &request, Some(8), 5);
+    }
+}
+
+#[test]
 fn a_recipe_edit_can_change_an_event_before_any_input_changes() {
     let mut client = Client::ready(&["--projects"], None);
     let mut mission = invoke(&["frontier", "sample"], &[], 0)["mission"].take();
@@ -334,6 +593,49 @@ fn the_brief_and_its_compiled_plan_agree_including_large_results() {
 }
 
 #[test]
+fn invalid_edits_locate_the_source_and_do_not_quote_user_values() {
+    let mut client = Client::ready(&["--projects"], None);
+    let base = invoke(&["project", "source", "emberford"], &[], 0)["request"].take();
+    let mut request = base.clone();
+    request["observed"]["mission"]["boss"]["moves"][1]["damage"] = json!(-1);
+    let rejected = project(&mut client, &request, None, 2);
+    assert_eq!(
+        rejected["error"],
+        json!({"code":"invalid_mission","field":"observed/mission/boss/moves/1/damage"})
+    );
+    request["expected"] = base["observed"].clone();
+    request["observed"] = json!({"sample":true});
+    request["expected"]["mission"]["boss"]["moves"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("damage");
+    assert_eq!(
+        project(&mut client, &request, None, 2)["error"]["field"],
+        "expected/mission/boss/moves/1/damage"
+    );
+    request["expected"]["mission"]["boss"]["moves"][1]["bad/~key"] = json!("never echoed");
+    let unknown = project(&mut client, &request, None, 2);
+    assert_eq!(
+        unknown["error"]["field"],
+        "expected/mission/boss/moves/1/bad~1~0key"
+    );
+    assert!(!unknown.to_string().contains("never echoed"));
+    request["unrecognized"] = json!(true);
+    assert_eq!(
+        project(&mut client, &request, None, 2)["error"]["field"],
+        "unrecognized"
+    );
+    for raw in [
+        b"{\n\"version\": invalid}".as_slice(),
+        b"{\n\"version\":1,\"version\":2}",
+    ] {
+        let invalid = invoke(&["project", "check"], raw, 2);
+        assert_eq!(invalid["error"]["location"][0], 2);
+        assert!(invalid["error"]["location"][1].as_u64().unwrap() > 1);
+    }
+}
+
+#[test]
 fn no_paths_or_writes_and_no_success_for_invalid_or_incomplete_requests() {
     let mut client = Client::ready(&["--projects"], None);
     let mut mission = invoke(&["frontier", "sample"], &[], 0)["mission"].take();
@@ -423,6 +725,10 @@ fn world_checkpoints_keep_exact_clocks_and_compare_placement_only_when_available
     assert_eq!(
         changed["comparison"]["first_difference"]["kind"],
         "placement"
+    );
+    assert_eq!(
+        changed["comparison"]["first_placement_difference"],
+        changed["comparison"]["first_difference"]
     );
     assert_eq!(changed["comparison"]["first_difference"]["boundary"], 0);
     assert_eq!(changed["observed"]["outcome"], "verified_checkpoint");

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::{
     env,
     io::{self, BufRead, BufReader, Read, Write},
-    process::{Command, Stdio},
+    process::{Command, ExitCode, Stdio},
 };
 
 fn session(
@@ -54,7 +54,19 @@ fn session(
     paging::assemble(call(name, arguments)?, |args| call("taktvale_page", args))
 }
 
-fn main() -> Result<()> {
+fn exit_code(status: &Value) -> Result<ExitCode> {
+    Ok(ExitCode::from(match status.as_str() {
+        Some("ok") => 0,
+        Some("error") => 1,
+        Some("invalid") => 2,
+        Some("failed") => 3,
+        Some("refused") => 4,
+        Some("incomplete") => 5,
+        _ => return Err("Unknown tool status".into()),
+    }))
+}
+
+fn main() -> Result<ExitCode> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("Expected tools/list or a tool name")?;
     let server = env::current_exe()?.with_file_name(format!("taktvale{}", env::consts::EXE_SUFFIX));
@@ -85,6 +97,26 @@ fn main() -> Result<()> {
     if !child.wait()?.success() {
         return Err("Server failed".into());
     }
-    println!("{}", result?);
-    Ok(())
+    let result = result?;
+    let exit = if name == "tools/list" {
+        ExitCode::SUCCESS
+    } else {
+        exit_code(&result["status"])?
+    };
+    println!("{result}");
+    Ok(exit)
+}
+
+#[test]
+fn tool_results_follow_cli_exit_codes() {
+    for (code, status) in ["ok", "error", "invalid", "failed", "refused", "incomplete"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            exit_code(&json!(status)).unwrap(),
+            ExitCode::from(code as u8)
+        );
+    }
+    assert!(exit_code(&json!("unexpected")).is_err());
 }

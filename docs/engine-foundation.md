@@ -114,6 +114,9 @@ sources. The CLI and the opt-in `mcp --projects` session share the request
 schema and replay loop. The adapters retain native rules, clocks, receipts
 and digests. They never open a store. A verified export establishes the
 recorded prefix only.
+A [separate Rust client](external-consumer.md#replay-your-own-inputs) also
+uses the same loop for its own input history. Public entry points are
+limited to read-only replay. The built-in tools keep their fixed game IDs.
 Keep the existing [expedition project](../viewer/bellback/src/project/source.rs)
 and [settlement brief or plan](../viewer/alder-reach/src/project.rs).
 A versioned project index may select installed rules, stable IDs, relative

@@ -8,6 +8,14 @@ use std::{
 };
 
 pub fn output(cmd: &mut Command, input: Option<&Value>, code: i32) -> Result<Vec<u8>> {
+    Ok(run(cmd, input, &[code])?.1)
+}
+
+pub(super) fn run(
+    cmd: &mut Command,
+    input: Option<&Value>,
+    codes: &[i32],
+) -> Result<(i32, Vec<u8>)> {
     let mut child = cmd
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -26,13 +34,16 @@ pub fn output(cmd: &mut Command, input: Option<&Value>, code: i32) -> Result<Vec
     });
     let reply = child.wait_with_output()?;
     ensure!(
-        reply.status.code() == Some(code),
-        "{cmd:?} returned {}, expected {code}\n{}",
+        reply
+            .status
+            .code()
+            .is_some_and(|code| codes.contains(&code)),
+        "{cmd:?} returned {}, expected {codes:?}\n{}",
         reply.status,
         String::from_utf8_lossy(&reply.stdout[..reply.stdout.len().min(640)])
     );
     sent.transpose()?;
-    Ok(reply.stdout)
+    Ok((reply.status.code().unwrap(), reply.stdout))
 }
 
 pub fn call(cmd: &mut Command, input: Option<&Value>, code: i32) -> Result<Value> {

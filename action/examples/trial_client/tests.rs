@@ -89,6 +89,20 @@ fn responses_require_complete_bounded_frames_and_matching_ids() {
 }
 
 #[test]
+fn server_errors_preserve_the_code_and_only_a_bounded_escaped_message() {
+    let reply = json!({"jsonrpc":"2.0","id":3,"error":{"code":-32602,
+        "message":format!("Unknown tool\n{}tail", "x".repeat(300)),"data":"private"}});
+    let error = read(&mut format!("{reply}\n").as_bytes(), 3)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("-32602"));
+    assert!(error.contains("Unknown tool\\n"));
+    assert!(!error.contains(['\n', '\r']));
+    assert!(!error.contains("tail"));
+    assert!(!error.contains("private"));
+}
+
+#[test]
 fn result_offsets_are_bytes_and_revision_is_verified() {
     use sha2::{Digest, Sha256};
     let wanted = json!({"api":1,"status":"failed","details":"été"});
