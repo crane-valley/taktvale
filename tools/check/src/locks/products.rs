@@ -77,6 +77,7 @@ const SUITES: &[(&str, &[&str])] = &[
             "viewer/alder-reach/src/client/camp/dialogue.tsv",
         ],
     ),
+    ("client", &["render/", "shell/"]),
     ("materials/procedural", &[]),
     ("render", &[]),
     ("shell", &[]),
@@ -240,10 +241,19 @@ mod tests {
         };
         assert!(suites("docs/design.md\0viewer/presentation-old/src/lib.rs\0").is_empty());
         assert_eq!(suites("rhi/windows/src/lib.rs\0"), ["rhi/windows"]);
-        assert_eq!(suites("render/gpu/src/lib.rs\0"), ["render", "rhi/vulkan"]);
+        assert_eq!(
+            suites("render/gpu/src/lib.rs\0"),
+            ["client", "render", "rhi/vulkan"]
+        );
         assert_eq!(
             suites("shell/src/lib.rs\0"),
-            ["shell", "rhi/android", "rhi/windows", "viewer/alder-reach"]
+            [
+                "client",
+                "shell",
+                "rhi/android",
+                "rhi/windows",
+                "viewer/alder-reach"
+            ]
         );
         assert_eq!(
             suites("localization/src/lib.rs\0"),

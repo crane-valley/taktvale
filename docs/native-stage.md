@@ -102,8 +102,10 @@ disable this effect in either mode.
 
 ## Draw inside a window callback
 
-Use the [client dependencies](external-consumer.md#start-a-game-in-your-own-crate).
-`Stage` is the owned or offscreen type. A stage created with a borrowed
+Start a new game on the [game client](external-consumer.md#start-a-game-in-your-own-crate)
+instead. This example needs `taktvale-d3d12` with feature `stage`,
+`taktvale-shell`, `taktvale-view` and `taktvale-windows` with features
+`window` and `player`. `Stage` is the owned or offscreen type. A stage created with a borrowed
 window has type `ScopedStage<'_>` and stays inside its owner's lifetime.
 The shell's `Event::Shown` supplies such a handle. Finish and drop the
 stage before returning to the host. A leaked stage retains resources

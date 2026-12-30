@@ -122,11 +122,14 @@ Dependency resolution does not check Rust inclusions, generated files, target-sp
 ```bash
 cargo test --locked --manifest-path render/Cargo.toml
 cargo test --locked --manifest-path rhi/vulkan/Cargo.toml
+cargo test --locked --manifest-path client/Cargo.toml
 ```
+
+On Windows x64, `--workspace` adds the picture of the [smallest game](../client/first) on the software adapter to the last command.
 
 Every backend also passes one [shared test](../tools/conformance/src/lib.rs) that compares bytes and pixels. It needs a device with its debug or validation layer, and a desktop for the cases in a window. CI does not run it. Run it on Windows x64 when you change the contract, a backend or the shader tool.
 
-Set `TAKTVALE_SHADERS_DXC` to a `dxc.exe` that also writes SPIR-V, such as the one in the Vulkan SDK. The Windows SDK compiler does not. `TAKTVALE_DXC` stays the Windows SDK compiler for the shaders of the [native stage](native-stage.md).
+Set `TAKTVALE_SHADERS_DXC` to a `dxc.exe`. The Windows SDK compiler is enough for Direct3D 12. Vulkan and `tools/shaders` need one that also writes SPIR-V, such as the one in the Vulkan SDK. `TAKTVALE_DXC` stays the Windows SDK compiler for the shaders of the [native stage](native-stage.md).
 
 ```powershell
 $env:TAKTVALE_SHADERS_DXC = Join-Path $env:VULKAN_SDK 'Bin\dxc.exe'

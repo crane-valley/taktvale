@@ -10,6 +10,7 @@ const ROOTS: &[&str] = &[
     "action/observer",
     "action/replay",
     "action/settlement",
+    "client",
     "formats/pack",
     "localization",
     "materials/procedural",
@@ -36,7 +37,13 @@ const VIA_CHECK: &[(&str, &str)] = &[
     ("host/room", "taktvale-room"),
 ];
 
-const RENDER: &[&str] = &["render/frame", "render/gpu", "render/kit", "render/null"];
+const MEMBERS: &[&str] = &[
+    "client/first",
+    "render/frame",
+    "render/gpu",
+    "render/kit",
+    "render/null",
+];
 
 fn inventory(tracked: &str) -> Result<()> {
     let mut expected = BTreeSet::new();
@@ -44,7 +51,7 @@ fn inventory(tracked: &str) -> Result<()> {
         expected.insert(format!("{root}/Cargo.toml"));
         expected.insert(format!("{root}/Cargo.lock"));
     }
-    for root in VIA_CHECK.iter().map(|(root, _)| root).chain(RENDER) {
+    for root in VIA_CHECK.iter().map(|(root, _)| root).chain(MEMBERS) {
         expected.insert(format!("{root}/Cargo.toml"));
     }
     let actual = tracked.split_terminator('\0').map(str::to_owned).collect();
@@ -231,7 +238,7 @@ mod tests {
             tracked.push_str(&format!("{root}/Cargo.toml\0{root}/Cargo.lock\0"));
         }
         tracked.push_str("host/history/Cargo.toml\0host/room/Cargo.toml\0");
-        for member in RENDER {
+        for member in MEMBERS {
             tracked.push_str(&format!("{member}/Cargo.toml\0"));
         }
         inventory(&tracked).unwrap();

@@ -74,7 +74,11 @@ fn main() -> Result<std::process::ExitCode> {
     let report = [1, 128, 128, 128, 128, 0x28, 0, 0, 0, 0];
     let dual = State::dualsense(&report).unwrap();
     assert!(State::dualsense(&report[..9]).is_none());
-    assert_eq!(x, dual);
+    assert_eq!(
+        Button::ALL.map(|b| x.held(b)),
+        Button::ALL.map(|b| dual.held(b))
+    );
+    assert_eq!([x.left, x.right], [dual.left, dual.right]);
     let idle = State::default().held(Button::South);
     let inputs = [x.held(Button::South), idle, dual.held(Button::South), idle];
     assert_eq!(inputs, [true, false, true, false]);

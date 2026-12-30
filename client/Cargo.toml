@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["first"]
+
+[package]
+name = "taktvale-client"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+default = ["d3d12"]
+d3d12 = ["dep:taktvale-d3d12"]
+vulkan = ["dep:taktvale-vulkan"]
+
+[dependencies]
+taktvale-frame = { path = "../render/frame" }
+taktvale-gpu = { path = "../render/gpu" }
+taktvale-kit = { path = "../render/kit" }
+taktvale-shell = { path = "../shell" }
+taktvale-vulkan = { path = "../rhi/vulkan", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+taktvale-d3d12 = { path = "../rhi/d3d12", features = ["gpu"], optional = true }
+taktvale-windows = { path = "../rhi/windows", features = ["player", "window"] }
+
+[dev-dependencies]
+taktvale-gpu-null = { path = "../render/null" }
+
+[target.'cfg(windows)'.dev-dependencies]
+taktvale-hand = { path = "../tools/hand" }
+
+[lints.rust]
+unsafe_code = "forbid"
