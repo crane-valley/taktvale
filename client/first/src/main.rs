@@ -3,17 +3,30 @@ mod shape;
 
 use picture::Picture;
 use shape::Shape;
-use std::path::PathBuf;
+use std::{f32::consts::TAU, path::PathBuf, sync::LazyLock};
 use taktvale_client::{
     Client, Failure, Frame, Open, Screen,
     d3d12::gpu::{Config, Direct3d12},
     gpu::{self, Format, Pace, SurfaceDesc},
     kit, run,
     shell::{Button, Key},
-    windows::window::{self, Window},
+    windows::{
+        sound::{Clips, RATE},
+        window::{self, Window},
+    },
 };
 
 const SPEED: f32 = 1.5;
+
+static KNOCK: LazyLock<Vec<i16>> = LazyLock::new(|| {
+    let frames = RATE / 10;
+    let sample = |i| {
+        let fade = 1. - i as f32 / frames as f32;
+        let wave = (TAU * 330. * i as f32 / RATE as f32).sin();
+        (16_000. * fade.powi(3) * wave) as i16
+    };
+    (0..frames).map(sample).collect()
+});
 
 #[derive(Default)]
 struct Game {
@@ -64,6 +77,7 @@ fn open(window: Window) -> Result<Open<Direct3d12, Picture>, Failure> {
 fn play(client: &mut Client) -> Result<(), Failure> {
     let window = client.window();
     let mut screen = Screen::open(|| open(window))?;
+    let clips = Clips::start()?;
     let (mut game, mut full) = (Game::default(), false);
     loop {
         let frame = client.frame(screen.wait(), None);
@@ -74,6 +88,9 @@ fn play(client: &mut Client) -> Result<(), Failure> {
         if input.pressed.has(Key::F11) {
             full = !full;
             window.set_full(full)
+        }
+        if input.clicked.has(Button::Left) {
+            clips.play(&KNOCK, 50);
         }
         game.step(&frame);
         let shape = game.shape(input.size);

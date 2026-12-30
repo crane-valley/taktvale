@@ -23,7 +23,7 @@ taktvale-vulkan = { path = "../rhi/vulkan", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 taktvale-d3d12 = { path = "../rhi/d3d12", features = ["gpu"], optional = true }
-taktvale-windows = { path = "../rhi/windows", features = ["player", "window"] }
+taktvale-windows = { path = "../rhi/windows", features = ["player", "sound", "window"] }
 
 [dev-dependencies]
 taktvale-gpu-null = { path = "../render/null" }

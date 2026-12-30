@@ -66,8 +66,7 @@ game.
   `Input` build everywhere.
 - Bad, because `Screen` counts tries and not time. A driver update that takes
   longer than all pauses ends the game.
-- Sound is not in the crate yet. It follows with a stream that survives a change
-  of the default output.
+- Sound came after this record, with [one stream](0007-one-stream-for-sound.md).
 - Alder Reach and Emberford move to the crate next. Then `stage` and winit go.
 
 ### Confirmation
