@@ -72,6 +72,7 @@ struct Fighter {
     x: u8,
     y: u8,
     hp: u8,
+    // Constant throughout a run and recorded once in the content header.
     #[serde(skip)]
     windup: u8,
     dodge_until: u32,

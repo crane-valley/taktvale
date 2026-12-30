@@ -18,6 +18,7 @@ const STALLED: Duration = Duration::from_secs(12);
 const READY: u8 = 1;
 const BUF: usize = 16 * 1024;
 
+// All reads and writes during setup share a deadline, including fragmented records.
 pub(super) struct Wire {
     pub socket: TcpStream,
     pub bytes: super::TransportBytes,

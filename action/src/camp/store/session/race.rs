@@ -17,6 +17,8 @@ fn timber(pack: Stock) -> u16 {
 
 impl Race {
     pub const BOARDS: u8 = 2;
+    // A local operator can also select the race clock on an existing store.
+    // Check the assumptions used by the material limits after every reopen.
     pub(super) fn check(camp: &Camp) -> io::Result<()> {
         let map = Plan::read(crate::camp::SAMPLE.as_bytes())
             .map_err(invalid)?
@@ -84,6 +86,8 @@ impl Race {
         self.connected == 3 && self.winner.is_none()
     }
 
+    // Cap surplus materials so that a player cannot lock the other builder
+    // out of the objective or fill their own pack with an unusable item.
     pub fn allows(self, camp: &Camp, request: Request) -> bool {
         let id = request.id.0;
         if !(1..=2).contains(&id) || !self.running() {

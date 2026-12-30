@@ -97,6 +97,7 @@ fn tools(catalog: Catalog, params: &Map<String, Value>) -> Result<Value, RpcErro
             Err(PARAMS)
         };
     }
+    // Bind the continuation to this ordered catalog.
     items.insert(0, page);
     let cursor = artifact::digest(&serde_json::to_vec(&items).unwrap());
     let rest = items.split_off(2);
@@ -216,6 +217,7 @@ impl Session {
         }
         let params = fields.remove("params").unwrap_or_else(|| json!({}));
         let Some(id) = fields.remove("id") else {
+            // Never execute a tool sent as a notification.
             if method == "notifications/initialized"
                 && params.is_object()
                 && matches!(self.phase, Phase::Initializing)

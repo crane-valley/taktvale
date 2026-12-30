@@ -147,6 +147,7 @@ impl Position {
         Self::new(point)
     }
 
+    // Each axis spans less than 2^50 units, so the sum fits in 102 bits.
     pub fn distance_squared(self, other: Self) -> u128 {
         self.delta_from(other)
             .0

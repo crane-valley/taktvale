@@ -205,6 +205,7 @@ impl<R: Read + Seek> Read for Source<R> {
             return Ok(0);
         }
         if self.position == self.frame.len {
+            // Full pack verification probes exactly one byte past the inner directory.
             self.check_frame()?;
             return Ok(0);
         }

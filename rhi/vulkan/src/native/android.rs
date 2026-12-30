@@ -27,6 +27,8 @@ impl Calls {
         Self(khr::android_surface::Instance::new(entry, instance))
     }
     // The specification promises it for every family of every device.
+    /// # Safety
+    /// None is needed here.
     pub unsafe fn presents(&self, _: vk::PhysicalDevice, _: u32) -> bool {
         true
     }

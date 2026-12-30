@@ -1,3 +1,13 @@
+//! ```
+//! use taktvale_procedural::{Layer, Pattern, Recipe};
+//! let fields = [Layer { pattern: Pattern::Noise, cells: 8,
+//!     relief: 40, tint: 80, roughness: -20 }];
+//! let map = Recipe { seed: 8, dark: [40, 45, 47], light: [115, 110, 109],
+//!     height: 128, roughness: 200, relief_scale: 12, layers: &fields }.cook(256)?;
+//! assert_eq!(map.len(), 256 * 256);
+//! # Ok::<(), taktvale_procedural::Error>(())
+//! ```
+
 mod field;
 mod presets;
 

@@ -50,6 +50,7 @@ impl Authority {
     pub fn record(&mut self, mut plan: Plan) -> io::Result<()> {
         let end = usize::try_from(self.store.cursor())
             .map_err(|_| invalid("Plan cursor exceeds recording limit"))?;
+        // At the current cursor run_plan only checks the recorded prefix.
         self.store.run_plan(&plan, end)?;
         plan.inputs.truncate(end);
         self.recording = Some(plan);

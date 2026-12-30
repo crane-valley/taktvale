@@ -77,9 +77,13 @@ fn marker(text: &str) -> &str {
 }
 
 fn read_by_tools(block: &[Line<'_>]) -> bool {
-    let text: Vec<_> = block.iter().map(|l| l.text[3..].trim()).collect();
+    let mut text: Vec<_> = block.iter().map(|l| l.text[3..].trim()).collect();
     if text[0] == "# Safety" {
-        return (2..=BLOCK + 1).contains(&text.len());
+        let end = text.iter().position(|l| l.is_empty()).unwrap_or(text.len());
+        if !(2..=BLOCK + 1).contains(&end) {
+            return false;
+        }
+        text.drain(..end);
     }
     let mut fenced = false;
     text.iter().all(|line| {
@@ -87,7 +91,12 @@ fn read_by_tools(block: &[Line<'_>]) -> bool {
         let allowed = if fenced {
             !fence || *line == "```"
         } else {
-            ["", "```", "```compile_fail"].contains(line)
+            line.is_empty()
+                || line.strip_prefix("```").is_some_and(|tags| {
+                    tags.split(',').all(|tag| {
+                        ["", "rust", "no_run", "compile_fail", "should_panic"].contains(&tag)
+                    })
+                })
         };
         fenced ^= fence;
         allowed
@@ -175,6 +184,7 @@ fn comment_forms_are_told_apart_from_code() {
         "fn f<'a>(c: char) -> bool { c == '\"' || c == '\\'' || c == '\\u{2f}' } // one\n",
         "/// # Safety\n/// The window is alive.\nunsafe fn f() {}\n",
         "/// ```\n/// let a = 1;\n/// ```\n///\n/// ```compile_fail\n/// a\n/// ```\nfn f() {}\n",
+        "/// # Safety\n/// It is open.\n///\n/// ```rust,no_run\n/// f();\n/// ```\nunsafe fn f() {}\n",
         "// one\n// two\n// three\n\n// four\n",
     ] {
         assert_eq!(problems(source), 0, "{source}");
@@ -185,6 +195,7 @@ fn comment_forms_are_told_apart_from_code() {
         "/// Adds.\n/// ```\n/// add();\n/// ```\nfn add() {}\n",
         "/// ```text\n/// diagram\n/// ```\nfn f() {}\n",
         "/// # Safety\nunsafe fn f() {}\n",
+        "/// # Safety\n/// It is open.\n///\n/// Closes it.\nunsafe fn f() {}\n",
         "/* one */\n",
         "// one\n// two\n// three\n// four\n",
         "// SAFETY: one\n// two\n// three\n// four\n",

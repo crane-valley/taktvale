@@ -242,6 +242,7 @@ pub struct Sample {
 impl Subscriber {
     pub fn connect(port: u16, sub: Subscription) -> io::Result<(Self, Sample)> {
         let mut stream = TcpStream::connect_timeout(&address(port).into(), TIMEOUT)?;
+        // The host can be waiting for game receipts even with an active reader.
         stream.set_read_timeout(Some(IDLE))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         stream.set_nodelay(true)?;

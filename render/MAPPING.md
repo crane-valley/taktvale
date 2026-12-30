@@ -471,7 +471,8 @@ Recording
 - acquire once for each submission, in the commands of the first pass that
   writes the surface and right before it. After anything but Ready nothing was
   acquired, and the rest of the frame is recorded all the same. After Skip, wait
-  a little before the next frame. After Resize, call resize_surface.
+  a little before the next frame. After Resize, call resize_surface. Not every
+  driver tells, so hand on each new size of the window as well.
 - resize_surface with [0, 0] hides the surface: acquire says Skip and the
   targets stay valid.
 - Rows of blocks lie row_bytes apart in the bytes that a call takes.
@@ -483,9 +484,9 @@ Barriers and content
 - Every use after a pass that wrote needs a barrier, with the same access too.
   From a read to the same read, or for a surface, one is a mistake.
 - Load::Undefined promises that the pass writes every pixel that is read later.
-- The writes of one pass have no order, and neither have its dispatches. No two
-  of them reach the same bytes or texels, and what needs the result of another
-  belongs into the next pass.
+- The writes of one copy pass have no order, so no two of them reach the same
+  bytes or texels. The dispatches of one pass have none either, so none touches
+  what another one writes. What needs such a result belongs into the next pass.
 
 Bindings and draws
 - A group names every slot of its layout but the samplers. A storage range
@@ -504,14 +505,17 @@ Graph
   write.
 - kept takes a texture of the caller. first fills the parts that are read before
   anything was drawn into them.
-- write_texture loses the texels that a pass leaves alone, unless it keeps them.
+- write_texture loses the texels that a pass leaves alone, and what the same
+  binding would read, unless the pass keeps them.
 - Passes that share their attachments share the numbers of their pixel inputs.
-- parts moves a cut behind passes that run as one, so a part may be empty.
-  submit takes the parts in any order.
+- parts moves a cut behind passes that run as one, and behind all passes that
+  draw into the surface. It gives one part more than there are cuts, and a part
+  may be empty. submit takes the parts in any order.
 
 Kit
 - Moving::follow takes the meshes sorted. An instance keeps its motion only
-  while its mesh has as many instances as in the frame before.
+  while its mesh has as many instances as in the frame before. Keep their order
+  within the mesh, or one takes the motion of another.
 
 Shell
 - After Gone, whatever draws into the window lets go of it before the next call

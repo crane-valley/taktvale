@@ -97,6 +97,8 @@ pub(super) fn encode(
     let mut image = [0; MAX_BYTES];
     let len = full(&view.actors, &mut image[..sub.budget - HEADER])?;
     let mut frame = [0; MAX_BYTES];
+    // An oversized patch cannot fit in this slice. A full refresh is always
+    // affordable because the selector reserves space for every complete row.
     let mut patch = Writer::new(&mut frame[HEADER..HEADER + len]);
     let (baseline, count, payload) = if let Some(base) = base
         && base.view.phase == view.phase

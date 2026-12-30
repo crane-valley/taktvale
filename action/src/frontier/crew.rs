@@ -23,6 +23,8 @@ use std::{
 };
 
 const MAGIC: &[u8; 4] = b"TVF1";
+// Only an authenticated room can opt in. One request remains on the wire
+// for each tick, but the input sampled now is committed five turns later.
 const BUFFERED: &[u8; 4] = b"TVQ1";
 const LEAD: u32 = 5;
 const GUIDED: u8 = u8::MAX;

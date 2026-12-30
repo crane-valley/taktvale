@@ -36,6 +36,8 @@ impl From<Supplies> for Stock {
     }
 }
 
+// An eight-stop itinerary can add at most eight packs and eight
+// bounties to the initial 99 of any one material.
 impl Stock {
     fn plus(self, p: Supplies) -> Self {
         Self {

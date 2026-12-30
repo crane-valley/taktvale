@@ -11,6 +11,7 @@ struct Ledger<'a> {
 }
 
 impl<'a> Ledger<'a> {
+    // A gap in the sequence of *declared* layouts retires the symbol forever.
     fn record(
         &mut self,
         index: usize,

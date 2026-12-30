@@ -154,6 +154,18 @@ from the plaintext staging budget and directory. Batch read counts
 describe logical runs. Page authentication can split a run into several
 physical reads.
 
+A caller also keeps these rules:
+
+* Call `read_key_pipe` before anything else reads standard input. Keep the
+  fields in memory that is cleared on every exit, errors included. The
+  function cannot tell who wrote to the pipe or who else can read it.
+* Give `Publisher` an empty, seekable file that nobody else can read until
+  the readback succeeds. Discard the file after any error.
+* `Catalog` authenticates the list. Compare the digests of the player and
+  the notices with it before use.
+* Keep an installation unchanged from its verification until the player
+  exits.
+
 ## Stage a native player
 
 Run from a trusted build environment. Cargo can execute build scripts.

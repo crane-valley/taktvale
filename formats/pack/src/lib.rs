@@ -38,6 +38,7 @@ fn at_eof(reader: &mut impl Read) -> std::io::Result<bool> {
 }
 
 fn aligned(n: u64) -> u64 {
+    // Called only on offsets bounded by MAX_DATA.
     n.next_multiple_of(64)
 }
 

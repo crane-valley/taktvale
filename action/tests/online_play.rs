@@ -626,6 +626,7 @@ fn a_restarted_host_can_reclaim_a_silent_relay_pair() -> io::Result<()> {
     room.host.interrupt();
     held[0].shutdown(Shutdown::Both)?;
 
+    // The relay processes the loss of the control stream asynchronously.
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         let mut replacement =
