@@ -75,8 +75,11 @@ in metres for the scene and output pixels for the overlay.
 | 36 | material tag | straight opacity from 0 to 1 |
 
 Use `V::srgb(0x4080c0)` to decode a display colour to linear light.
-`V::rgb` only normalizes a 24-bit triple. For mesh helpers that take
-an integer, `V::srgb(hex).to_rgb8()` gives rounded linear bytes.
+`V::rgb` only normalizes a 24-bit triple. In `taktvale-view`, use
+`mesh.block_rgb(centre, size, V::srgb(hex), STONE)` to preserve dark
+colours. The `_rgb` variants of `tri`, `quad`, `block`, `box_axes`, `rod`,
+`taper` and `stone` store floating-point tints directly. For helpers that
+take an integer, `V::srgb(hex).to_rgb8()` gives rounded linear bytes.
 `to_rgb8` clamps and rounds each channel without changing colour space.
 Keep floats for the overlay. The sRGB render target encodes the final
 blended colour.
@@ -98,19 +101,21 @@ The procedural sky (20) has its own colour. For special finishes, see
 Use the [client dependencies](external-consumer.md#start-a-game-in-your-own-crate).
 `Stage` is the owned or offscreen type. A stage created with a borrowed
 window has type `ScopedStage<'_>` and stays inside its owner's lifetime.
-The shell's `Event::Shown` supplies such a handle. The stage releases its
-swap chain before the host destroys the window.
+The shell's `Event::Shown` supplies such a handle. Finish and drop the
+stage before returning to the host. A leaked stage retains resources
+without extending the borrowed window's lifetime.
 
 This event-driven function takes a stationary scene and a camera.
 Use the [fixture's lighting values](../tests/consumer/src/desktop.rs)
-for a small floor. Space changes the label background. The loop blocks
-until the next event. For animation, use a finite wait and advance the
-simulation on its own clock. Rebuild the projection when the aspect
-ratio changes.
+for a small floor. Space changes the label background. The loop waits
+for an event and retries occluded frames. For animation, use a finite
+wait and advance the simulation on its own clock. Rebuild the projection
+when the aspect ratio changes.
 
 ```rust
 use anyhow::Result;
-use taktvale_d3d12::{Options, stage::{Frame, Lighting, ScopedStage, Stage, World}};
+use std::time::Duration;
+use taktvale_d3d12::{Options, Presentation, stage::{Frame, Lighting, ScopedStage, Stage, World}};
 use taktvale_shell::{Event, Key, Shell};
 use taktvale_view::{math::V, overlay};
 use taktvale_windows::{player::{Language, text}, window};
@@ -120,33 +125,49 @@ fn show(config: &window::Config, vertices: &[u8], light: Lighting) -> Result<()>
         let label = text::label(Language::English, "Space", 18)
             .ok_or_else(|| anyhow::anyhow!("missing label"))?;
         let mut stage: Option<ScopedStage<'_>> = None;
+        let mut pending = None;
+        let mut size = config.size;
+        let mut retry = None;
         let mut hud = Vec::new();
         let mut bright = false;
         let mut active = config.activate;
-        while let Some(event) = shell.next(None) {
-            match event {
-                Event::Shown(handle) => {
-                    let world = World {
-                        vertices, shadow: 512, lamp_shadow: 0, background: [0.02; 3],
-                    };
-                    stage = Some(Stage::window(handle, config.size, world, Options::default())?);
+        loop {
+            match shell.next(retry) {
+                Some(Event::Shown(handle)) => {
+                    if let Some(mut old) = stage.take() { old.finish()?; }
+                    pending = Some(handle);
                 }
-                Event::Resized(size) => {
+                Some(Event::Resized(new_size)) => {
+                    size = new_size;
                     if let Some(s) = &mut stage { s.resize(size)?; }
                 }
-                Event::Active(value) => active = value,
-                Event::Key { key: Key::Space, down: true, again: false } if active => {
+                Some(Event::Active(value)) => active = value,
+                Some(Event::Key { key: Key::Space, down: true, again: false }) if active => {
                     bright = !bright;
                 }
-                Event::Key { key: Key::Escape, down: true, .. } | Event::Stop | Event::Gone => break,
+                Some(Event::Key { key: Key::Escape, down: true, .. }
+                    | Event::Stop | Event::Gone) => break,
+                None if retry.is_some() => {}
+                None => break,
                 _ => continue,
+            }
+            retry = None;
+            if size.contains(&0) { continue; }
+            if let Some(handle) = pending.take() {
+                let world = World {
+                    vertices, shadow: 512, lamp_shadow: 0, background: [0.02; 3],
+                };
+                stage = Some(Stage::window(handle, size, world, Options::default())?);
             }
             let Some(s) = &mut stage else { continue };
             hud.clear();
             let tint = V::srgb(if bright { 0x186558 } else { 0x22293a });
             overlay::rect(&mut hud, [12., 12., 112., 36.], tint, 1.)?;
             overlay::mask(&mut hud, [20., 18.], 1., label.spans(), V::srgb(0xffffff), 1.)?;
-            s.present(&Frame { light, actors: &[], overlay: &hud })?;
+            let frame = Frame { light, actors: &[], overlay: &hud };
+            if s.present(&frame)? == Presentation::Occluded {
+                retry = Some(Duration::from_millis(100));
+            }
         }
         if let Some(mut s) = stage { s.finish()?; }
         Ok(())

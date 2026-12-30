@@ -12,7 +12,7 @@ use crate::{
     transfer::{self, Readback},
 };
 use anyhow::{Context, Result, ensure};
-use raw_window_handle::HasWindowHandle;
+pub use raw_window_handle::HasWindowHandle;
 use serde_json::Value;
 use std::{
     mem::ManuallyDrop,
@@ -521,12 +521,41 @@ impl DeviceRequest {
     }
 
     /// Skip reads and writes of the application pipeline library for this stage.
-    /// Pass the returned request to `prepare_with_device` or `prepare_with_materials`.
+    /// Use [Self::window] or [Self::offscreen] to open the stage.
     /// Other stages, driver caches and the process environment are unaffected.
     #[must_use]
     pub fn without_pipeline_cache(mut self) -> Self {
         self.pipeline_cache = false;
         self
+    }
+
+    /// Open a window stage with this request, including any prepared device.
+    pub fn window<'window>(
+        self,
+        window: impl HasWindowHandle + 'window,
+        size: [u32; 2],
+        scene: World<'_>,
+        settings: impl Into<Settings>,
+    ) -> Result<ScopedStage<'window>> {
+        Ok(ScopedStage::prepare_with_device(
+            Some(Box::new(window)),
+            size,
+            scene,
+            self,
+            settings.into(),
+            true,
+        )?
+        .0)
+    }
+
+    /// Open an offscreen stage with this request.
+    pub fn offscreen(
+        self,
+        size: [u32; 2],
+        scene: World<'_>,
+        settings: impl Into<Settings>,
+    ) -> Result<Stage> {
+        Ok(Stage::prepare_with_device(None, size, scene, self, settings.into(), true)?.0)
     }
 
     /// Start creating the direct queue only after the caller has accepted the
@@ -590,8 +619,11 @@ pub struct Preparation {
 /// A stage backed by an owned window or an offscreen target.
 pub type Stage = ScopedStage<'static>;
 
-/// A stage that keeps its window handle alive until after the swap chain is dropped.
-/// Use this type when storing a stage for the lifetime of a shell callback.
+/// A stage whose use is bounded by the window owner's lifetime.
+/// Normal teardown releases the swap chain before the stored handle. Call
+/// `finish` and drop the stage inside the shell callback. Leaking a stage
+/// (including a reference cycle) leaks native resources and does not extend
+/// a borrowed window's lifetime. A failed GPU drain can also retain resources.
 ///
 /// A stage borrowing a window cannot escape as an owned stage.
 ///
@@ -624,15 +656,7 @@ impl Stage {
         options: Options,
         settings: impl Into<Settings>,
     ) -> Result<ScopedStage<'window>> {
-        Ok(ScopedStage::prepare(
-            Some(Box::new(window)),
-            size,
-            scene,
-            options,
-            settings.into(),
-            true,
-        )?
-        .0)
+        DeviceRequest::from(options).window(window, size, scene, settings)
     }
 
     pub fn offscreen(size: [u32; 2], scene: World<'_>, options: Options) -> Result<Self> {
@@ -645,7 +669,7 @@ impl Stage {
         options: Options,
         settings: impl Into<Settings>,
     ) -> Result<Self> {
-        Ok(Self::prepare(None, size, scene, options, settings.into(), true)?.0)
+        DeviceRequest::from(options).offscreen(size, scene, settings)
     }
 }
 

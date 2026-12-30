@@ -155,8 +155,9 @@ fn encode(text: &str, max: usize) -> Option<Vec<u16>> {
     Some(text.encode_utf16().collect())
 }
 
-/// Rasterize a bounded, left-to-right BMP string. None means unsupported
-/// input, unavailable glyphs or a GDI failure. Callers can fall back by row.
+/// Rasterize a bounded, left-to-right BMP string at a height of 10 to 96 pixels.
+/// An empty string, unsupported input, unavailable glyphs or a GDI failure
+/// returns `None`. Spaces can produce a valid mask with no ink.
 pub fn label(language: Language, text: &str, height: u16) -> Option<Mask> {
     let units = encode(text, 1024)?;
     let metrics = Metrics::new(language, height)?;

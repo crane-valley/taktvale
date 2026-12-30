@@ -5,7 +5,7 @@ use std::{
 };
 use taktvale_d3d12::{
     Adapter, Options, Presentation,
-    stage::{Frame, Lighting, Stage, World},
+    stage::{DeviceRequest, Frame, Lighting, Sampling, Stage, World},
 };
 use taktvale_view::{
     math::{Camera, V, View},
@@ -40,7 +40,7 @@ fn hud(desktop: bool) -> Result<Vec<u8>> {
 
 fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
     let mut terrain = Mesh::default();
-    terrain.block(V(0., -0.12, 0.), V(9., 0.2, 9.), 0x465469, STONE);
+    terrain.block_rgb(V(0., -0.12, 0.), V(9., 0.2, 9.), V::srgb(0x465469), STONE);
     let scene = World {
         vertices: &terrain.data,
         shadow: 512,
@@ -78,7 +78,8 @@ fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
         overlay: &overlay,
     };
     if let Some(window) = window {
-        let mut stage = Stage::window(&window, size, scene, options)?;
+        let request = DeviceRequest::from(options).without_pipeline_cache();
+        let mut stage = request.window(&window, size, scene, Sampling::Single)?;
         ensure!(
             stage.present(&frame)? == Presentation::Submitted,
             "frame not submitted"

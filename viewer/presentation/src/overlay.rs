@@ -3,6 +3,8 @@
 //! The origin is the top left, x grows right and y grows down. Supply linear
 //! RGB and straight opacity in 0..=1. Draw order is append order. Clear and
 //! reuse the buffer between frames. Errors leave the existing bytes intact.
+//! Rectangles require positive dimensions. A mask can be empty, but each run
+//! must have positive width. Triangles and quads may have zero area.
 //! The stage checks the combined upload budget including actors and particles.
 
 use crate::math::V;

@@ -8,6 +8,44 @@ use super::{
 };
 
 #[test]
+fn floating_tints_preserve_dark_details_and_packed_geometry() {
+    let hex = 0x25496a;
+    let rgb = V::rgb(hex);
+    let size = V(2., 3., 4.);
+    let mut packed = Mesh::default();
+    packed.tri([X, Y, Z], X, hex, 1.);
+    packed.quad([X, Y, -X, -Y], Z, hex, 2.);
+    packed.block(X, size, hex, 3.);
+    packed.box_axes(X, Z, X, Y, hex, 4.);
+    packed.rod(X, Y, 0.3, hex, 5.);
+    packed.taper(Y, Z, [0., 1.], 7, hex, 6.);
+    packed.stone(Z, size, 4, hex, 7.);
+    let mut exact = Mesh::default();
+    exact.tri_rgb([X, Y, Z], X, rgb, 1.);
+    exact.quad_rgb([X, Y, -X, -Y], Z, rgb, 2.);
+    exact.block_rgb(X, size, rgb, 3.);
+    exact.box_axes_rgb(X, Z, X, Y, rgb, 4.);
+    exact.rod_rgb(X, Y, 0.3, rgb, 5.);
+    exact.taper_rgb(Y, Z, [0., 1.], 7, rgb, 6.);
+    exact.stone_rgb(Z, size, 4, rgb, 7.);
+    assert!(exact.data == packed.data);
+
+    let dim = V::srgb(0x010203);
+    assert_eq!(dim.to_rgb8(), 0);
+    exact.data.clear();
+    exact.block_rgb(X, size, dim, 3.);
+    assert_eq!(exact.count(), 36);
+    let (vertices, tail) = exact.data.as_chunks::<40>();
+    assert!(tail.is_empty());
+    for vertex in vertices {
+        assert_eq!(
+            vertex[24..36],
+            dim.array().map(f32::to_ne_bytes).as_flattened()[..]
+        );
+    }
+}
+
+#[test]
 fn stage_rows_match_projection_and_depth_planes() {
     let lens = Lens {
         eye: V(2., 1., -3.),

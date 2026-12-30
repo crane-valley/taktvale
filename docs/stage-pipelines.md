@@ -172,13 +172,12 @@ save is a snapshot, so confirm publication with a subsequent process.
 Set `TAKTVALE_PIPELINE_CACHE=off` in the child to bypass reads and writes.
 Validation and software devices bypass this stage cache as well.
 
-To opt out for just one stage in an existing process, pass
-`DeviceRequest::from(options).without_pipeline_cache()` to
-`Stage::prepare_with_device` or `Stage::prepare_with_materials`. A request
-from `DeviceStart::finish` has the same method. For an offscreen target
-pass `None` as the window. For a borrowed window use
-`ScopedStage::prepare_with_device(Some(Box::new(handle)), size, world, request, settings, true)`.
-The result includes the stage and startup timings. Its
+To opt out for just one stage in an existing process, create
+`let request = DeviceRequest::from(options).without_pipeline_cache();`
+and open it with `request.window(handle, size, world, settings)?` or
+`request.offscreen(size, world, settings)?`. A request from
+`DeviceStart::finish` has the same methods. To also get startup timings,
+pass the request to `prepare_with_device` or `prepare_with_materials`. The
 `stage.pipeline_cache()` report shows `source` as `disabled` and
 `save` as `none`. This only controls the application's pipeline library.
 Use a separate request for each stage.

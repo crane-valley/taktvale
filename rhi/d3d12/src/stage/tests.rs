@@ -17,8 +17,7 @@ fn hardware_stage_can_decline_the_pipeline_library() -> Result<()> {
         background: [0.; 3],
     };
     let request = DeviceRequest::from(Options::default()).without_pipeline_cache();
-    let (mut stage, _) =
-        Stage::prepare_with_device(None, [32, 32], world, request, Settings::default(), false)?;
+    let mut stage = request.offscreen([32, 32], world, Settings::default())?;
     let info = stage.pipeline_cache();
     assert_eq!(info["source"], "disabled");
     assert_eq!(info["save"], "none");
@@ -63,6 +62,7 @@ fn present_inside_native_window_lifetime() -> Result<()> {
         };
         let mut stage = Stage::window(window, config.size, scene, options)?;
         assert_eq!(stage.present(&frame)?, Presentation::Submitted);
+        let _ = shell.next(Some(Duration::ZERO));
         stage.resize([0, 0])?;
         assert_eq!(stage.present(&frame)?, Presentation::Suspended);
         stage.resize(config.size)?;
