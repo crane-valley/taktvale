@@ -81,7 +81,7 @@ jobs:
             fi
             if ! git diff --quiet --no-renames HEAD^1 HEAD -- \
                 viewer action/src action/Cargo.toml action/build.rs action/package/data.rs localization physics/compound \
-                shell rhi/windows rhi/d3d12 toolchain.lock .github/workflows/ci.yml; then
+                client render shell rhi tools/shaders toolchain.lock .github/workflows/ci.yml; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
             if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
