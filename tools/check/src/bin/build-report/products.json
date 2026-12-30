@@ -117,6 +117,7 @@
   {
     "id": "generated:shaders",
     "inputs": [
+      "render/kit/hlsl/",
       "viewer/alder-reach/build.rs",
       "viewer/alder-reach/shaders/",
       "viewer/alder-reach/src/client/gpu/layout.rs"
