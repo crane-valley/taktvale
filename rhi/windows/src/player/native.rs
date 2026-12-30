@@ -1,7 +1,7 @@
-//! Foreground-only Raw Input for one DualSense and a polled XInput seat.
+//! Foreground-only Raw Input for DualSense pads and polled XInput slots.
 use super::{
     Language,
-    pad::{Family, Input, Seat, State},
+    pad::{Family, Input, Seat, Source, State},
 };
 use std::{
     cell::RefCell,
@@ -40,7 +40,9 @@ pub fn system_language(steam: Option<&str>) -> Language {
 pub struct Controllers {
     window: Option<Receiver>,
     seat: Seat,
-    slot: Option<u32>,
+    sources: Vec<Source>,
+    slots: [bool; 4],
+    probe: usize,
     scan: Option<Instant>,
 }
 
@@ -49,7 +51,9 @@ impl Controllers {
         Self {
             window: Receiver::open(),
             seat: Seat::default(),
-            slot: None,
+            sources: Vec::new(),
+            slots: [false; 4],
+            probe: 0,
             scan: None,
         }
     }
@@ -61,8 +65,7 @@ impl Controllers {
     /// Discard transitions on focus loss, including ones queued before
     /// the application received a matching focus notification.
     pub fn reset(&mut self) {
-        self.seat = Seat::default();
-        self.slot = None;
+        self.seat.reset();
         self.scan = None;
         if self.window.is_some() {
             REPORTS.with(|cell| cell.borrow_mut().reset());
@@ -70,44 +73,35 @@ impl Controllers {
     }
 
     pub fn sample(&mut self, now: Instant, input: Input) -> (Option<Family>, State) {
-        let x = if input == Input::DualSense {
-            None
-        } else {
-            self.xinput(now)
-        };
-        let raw = self.window.as_ref().and_then(|_| {
-            REPORTS.with(|cell| {
-                let mut r = cell.borrow_mut();
-                if input == Input::XInput || (input == Input::Auto && x.is_some()) {
-                    r.pending.clear();
-                    return None;
-                }
-                r.take(now)
-            })
-        });
-        self.seat.sample(input, x, raw)
+        self.sources.clear();
+        if input != Input::DualSense {
+            self.xinput(now);
+        }
+        if self.window.is_some() {
+            REPORTS.with(|cell| cell.borrow_mut().take(now, &mut self.sources));
+        }
+        self.seat.sample(input, now, &self.sources)
     }
 
-    fn xinput(&mut self, now: Instant) -> Option<(usize, State)> {
-        if let Some(slot) = self.slot {
-            if let Some(state) = xinput(slot) {
-                return Some((slot as usize, state));
+    fn xinput(&mut self, now: Instant) {
+        let all = self.scan.is_none();
+        let due = self.scan.is_none_or(|next| next <= now);
+        if due {
+            self.scan = Some(now + Duration::from_millis(200));
+            self.probe = (self.probe + 1) % self.slots.len();
+        }
+        for (id, connected) in self.slots.iter_mut().enumerate() {
+            if !(*connected || all || due && id == self.probe) {
+                continue;
             }
-            self.slot = None;
-            self.scan = Some(now + Duration::from_millis(250));
-            return None;
+            let state = xinput(id as u32);
+            *connected = state.is_some();
+            self.sources.extend(state.map(|state| Source {
+                family: Family::Xbox,
+                id,
+                state,
+            }));
         }
-        if self.scan.is_some_and(|next| now < next) {
-            return None;
-        }
-        self.scan = Some(now + Duration::from_millis(750));
-        for slot in 0..4 {
-            if let Some(state) = xinput(slot) {
-                self.slot = Some(slot);
-                return Some((slot as usize, state));
-            }
-        }
-        None
     }
 }
 
@@ -125,73 +119,98 @@ fn xinput(index: u32) -> Option<State> {
     ))
 }
 
-#[derive(Default)]
-struct Reports {
-    device: Option<usize>,
+struct Device {
+    id: usize,
     last: Option<Instant>,
     state: State,
     pending: VecDeque<State>,
-    disconnected: bool,
+    lost: bool,
     wait_for_neutral: bool,
 }
 
+#[derive(Default)]
+struct Reports(Vec<Device>);
+
 impl Reports {
+    fn knows(&self, id: usize) -> bool {
+        self.0.iter().any(|d| d.id == id)
+    }
+
     fn reset(&mut self) {
-        self.pending.clear();
-        // Foreground reports can stop during a short focus change. The old
-        // neutral sample cannot tell us whether a button is now held.
-        self.wait_for_neutral = self.device.is_some();
-        self.state = State::default();
+        self.0.retain(|d| d.last.is_some() || !d.lost);
+        for d in &mut self.0 {
+            d.pending.clear();
+            // Foreground reports can stop during a short focus change. The old
+            // neutral sample cannot tell us whether a button is now held.
+            d.wait_for_neutral = true;
+            d.state = State::default();
+            d.last = None;
+            d.lost = false;
+        }
     }
 
     fn push(&mut self, id: usize, state: State, now: Instant) {
-        if self.device.is_some_and(|other| other != id) {
-            return;
-        }
-        if self.wait_for_neutral && !state.neutral() {
-            self.last = Some(now);
+        let at = self.0.iter().position(|d| d.id == id);
+        let at = at.unwrap_or_else(|| {
+            self.0.push(Device {
+                id,
+                last: None,
+                state: State::default(),
+                pending: VecDeque::new(),
+                lost: false,
+                wait_for_neutral: false,
+            });
+            self.0.len() - 1
+        });
+        let d = &mut self.0[at];
+        let first = d.last.replace(now).is_none();
+        if d.wait_for_neutral && !state.neutral() {
             return;
         }
         // Keep short button taps, coalesce stick noise and cap the backlog.
-        if !self.disconnected
-            && (self.wait_for_neutral
-                || self.device.is_none()
-                || state.buttons() != self.state.buttons())
-        {
-            if self.pending.len() == 32 {
+        if !d.lost && (first || d.wait_for_neutral || state.buttons() != d.state.buttons()) {
+            if d.pending.len() == 32 {
                 // Re-arm from the latest sample only. A stale neutral transition
                 // must not make the next held button look like a new press.
-                self.pending.clear();
-                self.disconnected = true;
+                d.pending.clear();
+                d.lost = true;
             } else {
-                self.pending.push_back(state);
+                d.pending.push_back(state);
             }
         }
-        self.wait_for_neutral = false;
-        self.device = Some(id);
-        self.last = Some(now);
-        self.state = state;
+        d.wait_for_neutral = false;
+        d.state = state;
     }
 
     fn remove(&mut self, id: usize) {
-        if self.device == Some(id) {
-            *self = Self {
-                disconnected: true,
-                ..Self::default()
-            };
+        if let Some(d) = self.0.iter_mut().find(|d| d.id == id) {
+            d.pending.clear();
+            d.lost = true;
+            d.last = None;
+            d.wait_for_neutral = false;
         }
     }
 
-    fn take(&mut self, now: Instant) -> Option<(usize, State)> {
-        if std::mem::take(&mut self.disconnected) {
-            return None;
-        }
-        let id = self.device?;
-        if now.saturating_duration_since(self.last?) > Duration::from_millis(500) {
-            self.remove(id);
-            return None;
-        }
-        Some((id, self.pending.pop_front().unwrap_or(self.state)))
+    /// A lost device is missing from one sample, even if it is back already.
+    fn take(&mut self, now: Instant, out: &mut Vec<Source>) {
+        self.0.retain_mut(|d| {
+            let lost = std::mem::take(&mut d.lost);
+            if lost && d.last.is_none() {
+                return false;
+            }
+            let last = *d.last.get_or_insert(now);
+            if now.saturating_duration_since(last) > Duration::from_millis(500) {
+                return false;
+            }
+            if !lost {
+                out.push(Source {
+                    family: Family::DualSense,
+                    id: d.id,
+                    state: d.pending.pop_front().unwrap_or(d.state),
+                });
+            }
+            true
+        });
     }
 }
 
@@ -362,11 +381,10 @@ fn on_input(handle: raw::HRAWINPUT) {
         return;
     }
     let id = header.hDevice.0 as usize;
-    let current = REPORTS
-        .try_with(|cell| cell.try_borrow().ok().and_then(|r| r.device))
-        .ok()
-        .flatten();
-    if current != Some(id) && (current.is_some() || !supported(header.hDevice)) {
+    let known = REPORTS
+        .try_with(|cell| cell.try_borrow().is_ok_and(|r| r.knows(id)))
+        .unwrap_or(false);
+    if !known && !supported(header.hDevice) {
         return;
     }
     let payload = &data[HEAD..];
@@ -391,6 +409,12 @@ fn on_input(handle: raw::HRAWINPUT) {
 mod tests {
     use super::*;
 
+    fn take(r: &mut Reports, now: Instant) -> Vec<(usize, State)> {
+        let mut out = Vec::new();
+        r.take(now, &mut out);
+        out.iter().map(|s| (s.id, s.state)).collect()
+    }
+
     #[test]
     fn taps_survive_polling_and_removal_cannot_leave_a_held_action() {
         let mut r = Reports::default();
@@ -401,13 +425,15 @@ mod tests {
             r.push(id, button, now)
         }
         for state in [rest, tap, rest, rest] {
-            assert_eq!(r.take(now), Some((2, state)));
+            assert_eq!(take(&mut r, now), [(2, state), (12, tap)]);
         }
         r.push(2, tap, now);
         r.remove(2);
-        assert_eq!(r.take(now), None);
+        assert_eq!(take(&mut r, now), [(12, tap)]);
+        r.remove(12);
+        assert_eq!(take(&mut r, now), []);
         r.push(3, tap, now);
-        assert_eq!(r.take(now + Duration::from_secs(1)), None);
+        assert_eq!(take(&mut r, now + Duration::from_secs(1)), []);
     }
 
     #[test]
@@ -420,13 +446,17 @@ mod tests {
             r.push(1, rest, now);
             r.push(1, press, now);
         }
-        assert_eq!(r.take(now), None);
-        assert_eq!(r.take(now), Some((1, press)));
+        assert_eq!(take(&mut r, now), []);
+        assert_eq!(take(&mut r, now), [(1, press)]);
         r.remove(1);
         r.push(2, rest, now);
         r.push(2, press, now);
-        assert_eq!(r.take(now), None);
-        assert_eq!(r.take(now), Some((2, press)));
+        assert_eq!(take(&mut r, now), [(2, rest)]);
+        assert_eq!(take(&mut r, now), [(2, press)]);
+        r.remove(2);
+        r.push(2, press, now);
+        assert_eq!(take(&mut r, now), []);
+        assert_eq!(take(&mut r, now), [(2, press)]);
     }
 
     #[test]
@@ -437,21 +467,24 @@ mod tests {
         let press = State::xinput(0x1000, [0; 2], [0; 4]);
         let moving = State::xinput(0, [0; 2], [30000, 0, 0, 0]);
         r.push(7, rest, now);
-        assert_eq!(r.take(now), Some((7, rest)));
+        assert_eq!(take(&mut r, now), [(7, rest)]);
         r.reset();
-        assert_eq!(r.take(now), Some((7, rest)));
+        assert_eq!(take(&mut r, now), [(7, rest)]);
         for held in [press, moving, press] {
             r.push(7, held, now);
-            assert_eq!(r.take(now), Some((7, rest)));
+            assert_eq!(take(&mut r, now), [(7, rest)]);
         }
         r.push(7, rest, now);
         r.push(7, press, now);
-        assert_eq!(r.take(now), Some((7, rest)));
-        assert_eq!(r.take(now), Some((7, press)));
+        assert_eq!(take(&mut r, now), [(7, rest)]);
+        assert_eq!(take(&mut r, now), [(7, press)]);
         r.reset();
         r.push(7, press, now);
-        assert_eq!(r.take(now), Some((7, rest)));
-        assert_eq!(r.take(now + Duration::from_secs(1)), None);
+        assert_eq!(take(&mut r, now), [(7, rest)]);
+        r.reset();
+        let later = now + Duration::from_secs(60);
+        assert_eq!(take(&mut r, later), [(7, rest)]);
+        assert_eq!(take(&mut r, later + Duration::from_secs(1)), []);
     }
 
     #[test]

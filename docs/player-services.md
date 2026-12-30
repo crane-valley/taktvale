@@ -78,17 +78,23 @@ are Windows components on both target versions.
 
 ## One controller per local player
 
-| Setting | Preferred input | Button names |
+| Setting | Input for a pad that both show | Button names |
 | --- | --- | --- |
-| Automatic | XInput, then native DualSense | Follow the selected input |
-| Xbox / XInput | XInput, then native DualSense | Xbox |
-| DualSense | Native DualSense, then XInput | DualSense |
-| DualSense / Steam Input | XInput, then native DualSense | DualSense even through translation |
+| Automatic | XInput | Follow the selected input |
+| Xbox / XInput | XInput | Xbox |
+| DualSense | Native DualSense | DualSense |
+| DualSense / Steam Input | XInput | DualSense even through translation |
 
-The last active input changes the prompts. Leave sticks and buttons at
-rest after connecting or changing sources. There is only one active pad
-at a time, even when a translator exposes the same pad twice. A keyboard
-and pad can hold the same action. It ends when both release it.
+The last active input changes the prompts. The pad used last is the only
+active one, so a second pad can stay connected, for example to charge.
+Press a button on the other pad, or push a stick more than half way, to
+change over while the first is at rest. A translator can show the same pad
+twice. Presses within 50 ms of each other count as one pad, and the setting
+picks the input. For this reason the first press on the other pad can take
+50 ms longer. [Last-used pad](adr/0003-last-used-pad.md) gives the reasons.
+
+Leave sticks and buttons at rest after connecting a pad. A keyboard and pad
+can hold the same action. It ends when both release it.
 
 Use the left stick to move and the right stick to orbit. With LT or L2
 active, the shoulder buttons zoom. Up, right, down and left on the D-pad
@@ -106,7 +112,8 @@ and reset on focus loss. The two sample players use [XInput](https://learn.micro
 and a foreground [Raw Input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)
 receiver for Sony USB and Bluetooth gamepad reports. The receiver leaves
 an existing gamepad registration alone. A host that owns registration can
-pass reports to `State::dualsense` and arbitrate with `Seat` itself.
+pass reports to `State::dualsense` and every pad it knows to `Seat`, which
+picks one.
 
 XInput alone cannot distinguish a translated PlayStation pad. Native input
 adds a small report parser and requires testing USB, basic and enhanced
@@ -262,9 +269,10 @@ exercises both players after packaging.
 
 Before shipping, repeat focus, minimize, restore, monitor changes and
 suspend on both Windows versions. Test unplugging an Xbox pad or a
-DualSense during movement, reconnecting at rest, changing input and
-quitting without a keyboard. Repeat with Steam Input on and off, over USB
-and Bluetooth as applicable. Check actual prompts, a saved rebinding and
-a clean offline restart. Verify the same replay after each change. Review
-the translations with native speakers. Synthetic reports, font checks and
-image readbacks alone do not qualify physical controllers or a handheld.
+DualSense during movement, reconnecting at rest, changing input, using two
+pads in turn and quitting without a keyboard. Repeat with Steam Input on
+and off, over USB and Bluetooth as applicable. Check actual prompts, a
+saved rebinding and a clean offline restart. Verify the same replay after
+each change. Review the translations with native speakers. Synthetic
+reports, font checks and image readbacks alone do not qualify physical
+controllers or a handheld.

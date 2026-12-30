@@ -1,15 +1,33 @@
 //! One controller per local seat. A translated pad and its physical HID
 //! reports must never contribute to the same frame.
+use std::time::{Duration, Instant};
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Input {
+    /// Accept both. XInput stands for a controller that both show.
     #[default]
     Auto,
     /// Only accept an XInput provider.
     XInput,
     /// Only accept native reports.
     DualSense,
-    /// Keep an XInput fallback when native reports are unavailable.
+    /// Accept both. Native reports stand for a controller that both show.
     PreferDualSense,
+}
+
+impl Input {
+    fn accepts(self, family: Family) -> bool {
+        match self {
+            Self::Auto | Self::PreferDualSense => true,
+            Self::XInput => family == Family::Xbox,
+            Self::DualSense => family == Family::DualSense,
+        }
+    }
+
+    fn rank(self, family: Family) -> u8 {
+        let native = family == Family::DualSense;
+        u8::from(if self == Self::Auto { native } else { !native })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -125,6 +143,12 @@ impl State {
     pub fn neutral(self) -> bool {
         self == Self::default()
     }
+    fn pressed_since(self, old: Self) -> bool {
+        let far = |s: [f32; 2]| s[0].hypot(s[1]) > 0.5;
+        self.held & !old.held != 0
+            || far(self.left) && !far(old.left)
+            || far(self.right) && !far(old.right)
+    }
 
     pub fn xinput(mask: u16, triggers: [u8; 2], axes: [i16; 4]) -> Self {
         let [lx, ly, rx, ry] = axes;
@@ -198,40 +222,156 @@ fn crc(data: &[u8]) -> u32 {
     !sum
 }
 
-/// Arm a new source only after it has returned to neutral. A disconnect
-/// emits a release even if another device is already reporting a press.
+/// What one provider reports for one device. A translator can show the same
+/// controller a second time under another family.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Source {
+    pub family: Family,
+    pub id: usize,
+    pub state: State,
+}
+
+// A translator passes a press on a little later, often one frame. Waiting this long tells
+// its copy from a second controller.
+const ECHO: Duration = Duration::from_millis(50);
+
+struct Track {
+    family: Family,
+    id: usize,
+    state: State,
+    armed: bool,
+    began: Option<Instant>,
+    busy: Option<Instant>,
+    asked: Option<Instant>,
+}
+
+impl Track {
+    fn new(source: &Source) -> Self {
+        Self {
+            family: source.family,
+            id: source.id,
+            state: State::default(),
+            armed: false,
+            began: None,
+            busy: None,
+            asked: None,
+        }
+    }
+
+    fn is(&self, source: &Source) -> bool {
+        (self.family, self.id) == (source.family, source.id)
+    }
+
+    fn active(&self) -> bool {
+        self.armed && !self.state.neutral()
+    }
+
+    fn feed(&mut self, state: State, now: Instant) {
+        let old = std::mem::replace(&mut self.state, state);
+        self.armed |= state.neutral();
+        if !self.active() {
+            self.began = None;
+            return;
+        }
+        self.began.get_or_insert(now);
+        self.busy = Some(now);
+        if state.pressed_since(old) {
+            self.asked = Some(now);
+        }
+    }
+}
+
+/// The controller used last holds the seat, so another one can stay connected.
+/// A source counts only after it was at rest once. A disconnect emits a release
+/// even if another device is already reporting a press.
 #[derive(Default)]
 pub struct Seat {
+    tracks: Vec<Track>,
     current: Option<(Family, usize)>,
-    armed: bool,
+    used: bool,
 }
 
 impl Seat {
+    /// Require every source to rest again, for example after a focus loss,
+    /// but remember which one was used last.
+    pub fn reset(&mut self) {
+        self.tracks.clear();
+    }
+
     pub fn sample(
         &mut self,
         input: Input,
-        xbox: Option<(usize, State)>,
-        sony: Option<(usize, State)>,
+        now: Instant,
+        sources: &[Source],
     ) -> (Option<Family>, State) {
-        let xbox = xbox.map(|(id, s)| ((Family::Xbox, id), s));
-        let sony = sony.map(|(id, s)| ((Family::DualSense, id), s));
-        let current = match input {
-            Input::Auto => xbox.or(sony),
-            Input::PreferDualSense => sony.or(xbox),
-            Input::XInput => xbox,
-            Input::DualSense => sony,
-        };
-        let source = current.map(|(device, _)| device);
-        if source != self.current {
-            self.armed = false;
-            self.current = source;
+        self.tracks.retain(|t| sources.iter().any(|s| t.is(s)));
+        for source in sources.iter().filter(|s| input.accepts(s.family)) {
+            let at = self.tracks.iter().position(|t| t.is(source));
+            let at = at.unwrap_or_else(|| {
+                self.tracks.push(Track::new(source));
+                self.tracks.len() - 1
+            });
+            self.tracks[at].feed(source.state, now);
         }
-        let state = current.map_or_else(State::default, |(_, s)| s);
-        self.armed |= state.neutral();
+        self.tracks.retain(|t| input.accepts(t.family));
+        self.tracks.sort_by_key(|t| input.rank(t.family));
+
+        let mut at = self
+            .tracks
+            .iter()
+            .position(|t| self.current == Some((t.family, t.id)));
+        if at.is_none() {
+            if self.current.is_some() {
+                for t in &mut self.tracks {
+                    t.armed = t.state.neutral();
+                    t.asked = None;
+                }
+            }
+            self.used = false;
+        }
+        if !self.used {
+            at = (!self.tracks.is_empty()).then_some(0);
+        }
+        if let Some(from) = at {
+            let to = self.contest(input, now, from);
+            self.used |= to != from || self.tracks[to].active();
+            at = Some(to);
+        }
+        let holder = at.map(|i| &self.tracks[i]);
+        self.current = holder.map(|t| (t.family, t.id));
         (
-            source.map(|s| s.0),
-            if self.armed { state } else { State::default() },
+            holder.map(|t| t.family),
+            holder
+                .filter(|t| t.armed)
+                .map_or_else(State::default, |t| t.state),
         )
+    }
+
+    fn contest(&mut self, input: Input, now: Instant, from: usize) -> usize {
+        let holder = &self.tracks[from];
+        let (rank, active) = (input.rank(holder.family), holder.active());
+        let (began, busy) = (holder.began, holder.busy);
+        let near = |at: Option<Instant>, asked: Instant| at.is_some_and(|t| t + ECHO >= asked);
+        let mut to = from;
+        for (i, track) in self.tracks.iter_mut().enumerate() {
+            let Some(asked) = track.asked.filter(|_| i != from) else {
+                continue;
+            };
+            let echo = near(busy, asked);
+            let wins = if input.rank(track.family) < rank {
+                if active { near(began, asked) } else { !echo }
+            } else if !echo && now < asked + ECHO {
+                continue;
+            } else {
+                !echo
+            };
+            track.asked = None;
+            if wins && to == from {
+                to = i;
+            }
+        }
+        self.tracks[from].asked = None;
+        to
     }
 }
 
@@ -289,52 +429,170 @@ mod tests {
         assert!(State::xinput(0xc00, [30, 1], [6500, 2000, 0, 8000]).neutral());
     }
 
-    #[test]
-    fn preference_can_fall_back_but_a_new_source_needs_a_release() {
-        let mut seat = Seat::default();
-        let rest = State::default();
-        let held = State::xinput(0x1000, [0; 2], [0; 4]);
-        let sample = |seat: &mut Seat, x, s| seat.sample(Input::PreferDualSense, Some((1, x)), s);
-        assert_eq!(sample(&mut seat, rest, None), (Some(Family::Xbox), rest));
-        assert_eq!(sample(&mut seat, held, None), (Some(Family::Xbox), held));
-        assert_eq!(
-            sample(&mut seat, held, Some((3, held))),
-            (Some(Family::DualSense), rest)
-        );
-        sample(&mut seat, held, Some((3, rest)));
-        assert_eq!(
-            sample(&mut seat, rest, Some((3, held))),
-            (Some(Family::DualSense), held)
-        );
-        assert_eq!(sample(&mut seat, held, None), (Some(Family::Xbox), rest));
+    const X: Family = Family::Xbox;
+    const D: Family = Family::DualSense;
+
+    fn press() -> State {
+        State::xinput(0x1000, [0; 2], [0; 4])
+    }
+
+    struct Desk {
+        seat: Seat,
+        start: Instant,
+        input: Input,
+    }
+
+    impl Desk {
+        fn new(input: Input) -> Self {
+            Self {
+                seat: Seat::default(),
+                start: Instant::now(),
+                input,
+            }
+        }
+
+        fn at(&mut self, ms: u64, pads: &[(Family, usize, State)]) -> (Option<Family>, State) {
+            let pads = pads
+                .iter()
+                .map(|&(family, id, state)| Source { family, id, state })
+                .collect::<Vec<_>>();
+            let now = self.start + Duration::from_millis(ms);
+            self.seat.sample(self.input, now, &pads)
+        }
     }
 
     #[test]
-    fn mappings_do_not_alias_or_double_count_a_translated_pad() {
-        let mut seat = Seat::default();
-        let idle = State::default();
-        let press = State::xinput(0x1000, [0; 2], [0; 4]);
-        assert!(
-            seat.sample(Input::Auto, Some((0, press)), Some((2, press)))
-                .1
-                .neutral()
-        );
-        seat.sample(Input::Auto, Some((0, idle)), Some((2, press)));
-        assert_eq!(
-            seat.sample(Input::Auto, Some((0, press)), Some((2, press))),
-            (Some(Family::Xbox), press)
-        );
-        assert!(seat.sample(Input::Auto, None, Some((2, press))).1.neutral());
-        seat.sample(Input::Auto, None, Some((2, idle)));
-        assert_eq!(
-            seat.sample(Input::DualSense, Some((0, idle)), Some((2, press))),
-            (Some(Family::DualSense), press)
-        );
-        assert_eq!(
-            seat.sample(Input::XInput, None, Some((2, press))),
-            (None, idle)
-        );
-        assert!(seat.sample(Input::Auto, Some((1, press)), None).1.neutral());
+    fn a_source_needs_a_release_before_it_counts() {
+        let (rest, held) = (State::default(), press());
+        let mut desk = Desk::new(Input::PreferDualSense);
+        assert_eq!(desk.at(0, &[(X, 1, held)]), (Some(X), rest));
+        desk.at(10, &[(X, 1, rest)]);
+        assert_eq!(desk.at(20, &[(X, 1, held)]), (Some(X), held));
+        assert_eq!(desk.at(200, &[(X, 1, held), (D, 3, held)]), (Some(X), held));
+        desk.at(210, &[(X, 1, rest), (D, 3, rest)]);
+        assert_eq!(desk.at(280, &[(X, 1, rest), (D, 3, held)]), (Some(D), held));
+        assert_eq!(desk.at(290, &[(X, 1, held), (D, 3, held)]), (Some(D), held));
+        assert_eq!(desk.at(360, &[(X, 1, held)]), (Some(X), rest));
+        desk.at(370, &[(X, 1, rest)]);
+        assert_eq!(desk.at(380, &[(X, 1, held)]), (Some(X), held));
+        assert_eq!(desk.at(390, &[]), (None, rest));
+
+        desk.at(400, &[(D, 3, rest)]);
+        assert_eq!(desk.at(410, &[(D, 3, held)]), (Some(D), held));
+        desk.seat.reset();
+        assert_eq!(desk.at(420, &[(D, 3, held)]), (Some(D), rest));
+        desk.input = Input::XInput;
+        assert_eq!(desk.at(430, &[(D, 3, rest)]), (None, rest));
+    }
+
+    #[test]
+    fn a_resting_pad_does_not_silence_the_one_in_use() {
+        let (rest, held) = (State::default(), press());
+        for input in [Input::Auto, Input::PreferDualSense] {
+            for pads in [[(X, 0), (D, 9)], [(D, 7), (D, 9)], [(X, 0), (X, 1)]] {
+                let mut desk = Desk::new(input);
+                let mut now = 0;
+                let mut step = |used: usize, state: State| {
+                    now += 10;
+                    let all = [0, 1].map(|i| {
+                        let (family, id) = pads[i];
+                        (family, id, if i == used { state } else { rest })
+                    });
+                    desk.at(now, &all)
+                };
+                step(0, rest);
+                for used in [0, 1, 0, 1, 1] {
+                    let mut seen = Vec::new();
+                    for _ in 0..8 {
+                        seen.push(step(used, held));
+                    }
+                    assert_eq!(seen[7], (Some(pads[used].0), held));
+                    assert!(seen.is_sorted_by_key(|s| s.1 == held));
+                    for _ in 0..8 {
+                        assert_eq!(step(used, rest), (Some(pads[used].0), rest));
+                    }
+                }
+                for used in [0, 1] {
+                    step(used, held);
+                    for _ in 0..8 {
+                        step(used, rest);
+                    }
+                    assert_eq!(step(used, held), (Some(pads[used].0), held));
+                    for _ in 0..8 {
+                        step(used, rest);
+                    }
+                }
+                desk.seat.reset();
+                let all = pads.map(|(family, id)| (family, id, rest));
+                assert_eq!(desk.at(5000, &all).0, Some(pads[1].0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_translated_pad_stays_one_pad_with_one_press() {
+        let (rest, held) = (State::default(), press());
+        for (input, family) in [(Input::Auto, X), (Input::PreferDualSense, D)] {
+            for (late, frame) in [(-40, 8), (-16, 8), (0, 8), (16, 8), (33, 33), (16, 66)] {
+                for alone in [0, 1000] {
+                    let mut desk = Desk::new(input);
+                    let (mut presses, mut last) = (0, rest);
+                    for at in (0_i64..3000).step_by(frame) {
+                        let state = |late: i64| {
+                            let at = at - late;
+                            if at > 0 && at % 200 > 100 { held } else { rest }
+                        };
+                        let native = (D, 5, state(0.max(-late)));
+                        let copy = (X, 0, state(0.max(late)));
+                        let (best, other) = if family == D {
+                            (native, copy)
+                        } else {
+                            (copy, native)
+                        };
+                        let both = [best, other];
+                        let pads = if at < alone { &both[1..] } else { &both };
+                        let (seen, now) = desk.at(at as u64, pads);
+                        if alone == 0 {
+                            assert_eq!((seen, now), (Some(family), best.2));
+                        }
+                        presses += u32::from(now == held && last == rest);
+                        last = now;
+                        if at > alone + 200 {
+                            assert_eq!(seen, Some(family), "{input:?} {late} {frame} {at}");
+                        }
+                    }
+                    assert_eq!(presses, 15, "{input:?} {late} {frame} {alone}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_that_ends_before_its_copy_begins_is_one_press() {
+        let (rest, held) = (State::default(), press());
+        for (input, first) in [(Input::Auto, D), (Input::PreferDualSense, X)] {
+            let copy = if first == D { X } else { D };
+            for late in (0..=40).step_by(8) {
+                let mut desk = Desk::new(input);
+                let (mut presses, mut last) = (0, rest);
+                for at in (0..3000).step_by(8) {
+                    let state = |at: u64| if at % 200 >= 176 { held } else { rest };
+                    let pads = [
+                        (first, 1, state(at)),
+                        (copy, 2, state(at.saturating_sub(late))),
+                    ];
+                    let shown = if at < 1000 { 1 } else { 2 };
+                    let (_, now) = desk.at(at, &pads[..shown]);
+                    presses += u32::from(now == held && last == rest);
+                    last = now;
+                }
+                assert_eq!(presses, 15, "{input:?} {late}");
+            }
+        }
+    }
+
+    #[test]
+    fn mappings_do_not_alias() {
         for (index, button) in Button::ALL.into_iter().enumerate() {
             let bit = match index {
                 0..=9 => 1 << index,

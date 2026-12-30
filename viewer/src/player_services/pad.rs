@@ -173,13 +173,15 @@ impl Menu {
         let mut out = Update::default();
         if self.pad.family != family {
             self.pad.family = family;
-            self.pad.modifier = false;
-            self.pad.last_pad = false;
-            self.pad.waiting = true;
             out.redraw = true;
+            if state.neutral() {
+                self.pad.modifier = false;
+                self.pad.last_pad = false;
+            }
             if self.capture == Some(super::Capture::Pad) {
                 self.capture = None;
                 self.status = Text::Live;
+                self.pad.waiting = true;
             }
         }
         let state = if self.pad.waiting {
