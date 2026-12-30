@@ -1586,6 +1586,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktvale-shell"
+version = "0.1.0"
+
+[[package]]
 name = "taktvale-viewer"
 version = "0.1.0"
 dependencies = [
@@ -1604,6 +1608,7 @@ dependencies = [
  "taktvale-mesh-codec",
  "taktvale-procedural",
  "taktvale-room",
+ "taktvale-shell",
  "taktvale-windows",
  "wgpu",
  "winit",

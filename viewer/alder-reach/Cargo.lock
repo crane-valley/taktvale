@@ -1145,6 +1145,7 @@ dependencies = [
  "taktvale-action",
  "taktvale-d3d12",
  "taktvale-localization",
+ "taktvale-shell",
  "taktvale-windows",
  "winit",
 ]
@@ -1187,6 +1188,10 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "taktvale-shell"
+version = "0.1.0"
 
 [[package]]
 name = "taktvale-windows"

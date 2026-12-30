@@ -1185,6 +1185,7 @@ dependencies = [
  "taktvale-d3d12",
  "taktvale-pack",
  "taktvale-procedural",
+ "taktvale-shell",
  "taktvale-windows",
  "winit",
  "zeroize",
@@ -1226,6 +1227,10 @@ dependencies = [
 
 [[package]]
 name = "taktvale-procedural"
+version = "0.1.0"
+
+[[package]]
+name = "taktvale-shell"
 version = "0.1.0"
 
 [[package]]

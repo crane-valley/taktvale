@@ -99,6 +99,7 @@ fn a_window_does_what_the_contract_says() {
     let config = window::Config {
         title: "taktvale-d3d12".into(),
         size: [320, 240],
+        full: false,
         activate: false,
         assets: env::temp_dir(),
         folder: env::temp_dir(),

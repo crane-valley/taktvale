@@ -125,6 +125,72 @@ may be preferable for more devices, native glyph lookup and action sets.
 The sample's Steam Input choice uses translated gamepad input and manual
 labels. It does not install a Steamworks binding or publish an official layout.
 
+## In a game with its own window
+
+A game that opens its window with [taktvale-windows](../rhi/windows/src/window.rs)
+and without winit gets these parts for its settings. The two sample players
+use the same bindings and frame limit. The list of actions, the pages and the
+settings file belong to the game, see [player settings](adr/0004-player-settings-layers.md).
+
+| Setting | Part |
+| --- | --- |
+| Key and pad bindings | [`Bindings`](../shell/src/bind.rs) for `Key` or `Button`, one table for each |
+| Names in the settings file | `name` and `named` of [`Key`](../shell/src/lib.rs) and [`Button`](../rhi/windows/src/player/pad.rs) |
+| Names in prompts | `Window::printed` for keys, `label` or `symbol` for buttons |
+| Full screen | `Config::full` at the start, `Window::set_full` later |
+| Frame limit | [`Beat`](../shell/src/beat.rs) with the wait of `Shell::next` |
+
+Every action has one input from the start, and binding an input that is in
+use swaps the two. Save only `changes` and bind each of them on fresh
+defaults when loading.
+
+```rust
+let mut keys = Bindings::new(&[Key::W, Key::S, Key::E]);
+for (action, name) in saved {
+    if let Some(key) = Key::named(name) {
+        keys.bind(action, key);
+    }
+}
+```
+
+`Bindings` numbers its actions. Give them names in the file, so that a later
+version can reorder them. The table stays complete when that version has other
+defaults or fewer actions. Decide in the game which keys may be bound and keep
+the one that opens the settings out of the table.
+
+A `Key` is a place on the keyboard. `printed` gives the character that the
+current layout has there, such as A for `Key::Q` on AZERTY. Ask again when
+you draw a prompt, because the player can switch the layout. For letter keys
+Windows [answers](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-mapvirtualkeyexw)
+with a Latin letter on every layout, also on a Russian one. The game names
+Space, Tab, arrows and the numeric keypad itself.
+
+`set_full` covers the monitor that the window is on, without an exclusive
+mode or a change of the resolution. The new size arrives as `Event::Resized`.
+Going back restores the size, the place and a maximised window. Alt+Enter
+does nothing by itself. The game gets both keys and can call `set_full`.
+
+`due` says when the next frame may start and `began` notes that it did.
+`None` means at once, before the first frame and without a limit.
+
+```rust
+let wait = beat.due(limit).map_or(Duration::ZERO, |due| {
+    due.saturating_duration_since(Instant::now())
+});
+match shell.next(Some(wait)) {
+    Some(event) => handle(event),
+    None => {
+        beat.began(Instant::now(), limit);
+        draw();
+    }
+}
+```
+
+A wait of `next` or `next_or` uses a [high-resolution timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw).
+On the development PC it ended 0.3 to 0.6 ms after its deadline while a core
+was free. An event ends it at once. Without such a timer it can end one tick
+of the system late, up to 15.6 ms.
+
 ## Menu languages
 
 An explicit choice wins. **System** uses an optional storefront hint,

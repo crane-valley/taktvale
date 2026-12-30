@@ -1290,6 +1290,7 @@ dependencies = [
  "taktvale-action",
  "taktvale-d3d12",
  "taktvale-mesh-codec",
+ "taktvale-shell",
  "winit",
 ]
 
@@ -1311,6 +1312,10 @@ dependencies = [
  "anyhow",
  "zstd-safe",
 ]
+
+[[package]]
+name = "taktvale-shell"
+version = "0.1.0"
 
 [[package]]
 name = "taktvale-windows"

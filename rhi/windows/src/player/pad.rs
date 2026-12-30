@@ -74,6 +74,32 @@ impl Button {
         Self::LeftTrigger,
         Self::RightTrigger,
     ];
+
+    /// Stays the same between versions, so a settings file can hold it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Up => "Up",
+            Self::Down => "Down",
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::Menu => "Menu",
+            Self::View => "View",
+            Self::LeftStick => "LeftStick",
+            Self::RightStick => "RightStick",
+            Self::LeftBumper => "LeftBumper",
+            Self::RightBumper => "RightBumper",
+            Self::South => "South",
+            Self::East => "East",
+            Self::West => "West",
+            Self::North => "North",
+            Self::LeftTrigger => "LeftTrigger",
+            Self::RightTrigger => "RightTrigger",
+        }
+    }
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.name() == name)
+    }
+
     /// Compact prompt for a Unicode-capable surface. Keep `label` for
     /// stroke fonts and for systems that lack the symbol.
     pub fn symbol(self, family: Family) -> &'static str {
@@ -394,6 +420,15 @@ mod tests {
                 ["↑", "→", "↓", "←"]
             );
         }
+    }
+
+    #[test]
+    fn a_name_in_a_settings_file_gives_its_button_back() {
+        for button in Button::ALL {
+            assert_eq!(button.name(), format!("{button:?}"));
+            assert_eq!(Button::named(button.name()), Some(button));
+        }
+        assert_eq!(Button::named("A"), None);
     }
 
     #[test]

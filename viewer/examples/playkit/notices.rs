@@ -186,7 +186,10 @@ fn shared_support(name: &str, license: &Value, target: &str) -> bool {
     license == "Apache-2.0"
         && (matches!(
             name,
-            "taktvale-mesh-codec" | "taktvale-compound" | "taktvale-localization"
+            "taktvale-mesh-codec"
+                | "taktvale-compound"
+                | "taktvale-localization"
+                | "taktvale-shell"
         ) || (name == "taktvale-windows" && target == "x86_64-pc-windows-msvc"))
 }
 
@@ -280,6 +283,7 @@ mod tests {
             assert!(shared_support("taktvale-mesh-codec", &license, target));
             assert!(shared_support("taktvale-compound", &license, target));
             assert!(shared_support("taktvale-localization", &license, target));
+            assert!(shared_support("taktvale-shell", &license, target));
         }
     }
 

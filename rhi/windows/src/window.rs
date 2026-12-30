@@ -11,15 +11,18 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_shell::{Button, Event, Pointer};
+use taktvale_shell::{Button, Event, Key, Pointer};
 use windows::{
     Win32::{
-        Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM},
+        Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH},
         System::{
             LibraryLoader::GetModuleHandleW,
             SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_XBUTTON1, MK_XBUTTON2},
-            Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
+            Threading::{
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateEventW, CreateWaitableTimerExW,
+                INFINITE, SetEvent, SetWaitableTimer, TIMER_ALL_ACCESS, WaitForMultipleObjects,
+            },
         },
         UI::{
             HiDpi::{
@@ -29,7 +32,10 @@ use windows::{
             },
             Input::{
                 Ime::{HIMC, ImmAssociateContext},
-                KeyboardAndMouse::{GetActiveWindow, ReleaseCapture, SetCapture, VK_SPACE},
+                KeyboardAndMouse::{
+                    GetActiveWindow, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX,
+                    MapVirtualKeyExW, ReleaseCapture, SetCapture, VK_DIVIDE, VK_NUMPAD0, VK_SPACE,
+                },
             },
             WindowsAndMessaging::*,
         },
@@ -37,17 +43,20 @@ use windows::{
     core::{PCWSTR, w},
 };
 
+mod full;
 mod key;
 
 const CLASS: PCWSTR = w!("taktvale");
 const STYLE: WINDOW_STYLE = WS_OVERLAPPEDWINDOW;
 const OVER: u32 = WM_APP;
+const FULL: u32 = WM_APP + 1;
 const BUTTONS: u32 = MK_LBUTTON.0 | MK_RBUTTON.0 | MK_MBUTTON.0 | MK_XBUTTON1.0 | MK_XBUTTON2.0;
 
 #[derive(Clone, Debug)]
 pub struct Config {
     pub title: String,
     pub size: [u32; 2],
+    pub full: bool,
     pub activate: bool,
     pub assets: PathBuf,
     pub folder: PathBuf,
@@ -58,6 +67,36 @@ pub struct Window<'w> {
     handle: NonZeroIsize,
     module: Option<NonZeroIsize>,
     _run: PhantomData<&'w ()>,
+}
+impl Window<'_> {
+    /// Covers the monitor without a frame, or goes back to the size and place
+    /// from before. The new size comes as an event.
+    pub fn set_full(&self, full: bool) {
+        // SAFETY: Only posts a message with plain values.
+        let _ = unsafe { PostMessageW(hwnd(self.handle), FULL, WPARAM(full.into()), LPARAM(0)) };
+    }
+    /// What the player's keyboard layout has on this place, in upper case: `A`
+    /// for `Key::Q` on AZERTY. Letters stay Latin on a layout such as Russian.
+    /// `None` without a visible character and on the numeric keypad.
+    pub fn printed(&self, key: Key) -> Option<char> {
+        let code = u32::from(key::code(key)?);
+        let extended = if code > 0xff { 0xe000 } else { 0 };
+        // SAFETY: All calls take and return plain values.
+        let (letter, sign) = unsafe {
+            let thread = GetWindowThreadProcessId(hwnd(self.handle), None);
+            let layout = GetKeyboardLayout(thread);
+            let letter = MapVirtualKeyExW(extended | code & 0xff, MAPVK_VSC_TO_VK_EX, layout);
+            (letter, MapVirtualKeyExW(letter, MAPVK_VK_TO_CHAR, layout))
+        };
+        if (VK_NUMPAD0.0..=VK_DIVIDE.0).contains(&(letter as u16)) {
+            return None;
+        }
+        // The high word only marks a dead key.
+        let sign = char::from_u32(sign & 0xffff)?;
+        let mut upper = sign.to_uppercase();
+        let single = upper.next().filter(|_| upper.next().is_none());
+        Some(single.unwrap_or(sign)).filter(|c| !c.is_control() && !c.is_whitespace())
+    }
 }
 impl HasWindowHandle for Window<'_> {
     fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, HandleError> {
@@ -78,6 +117,7 @@ pub enum Wake<'w> {
 struct Post {
     queue: Mutex<VecDeque<Event<Window<'static>>>>,
     news: OwnedHandle,
+    full: full::Full,
 }
 impl Post {
     fn new() -> io::Result<Self> {
@@ -89,6 +129,7 @@ impl Post {
         Ok(Self {
             queue: Mutex::default(),
             news,
+            full: Default::default(),
         })
     }
     fn queue(&self) -> MutexGuard<'_, VecDeque<Event<Window<'static>>>> {
@@ -112,27 +153,51 @@ impl Post {
 pub struct Shell<'w> {
     post: &'w Post,
     config: &'w Config,
+    timer: Option<OwnedHandle>,
 }
 impl<'w> Shell<'w> {
+    fn new(post: &'w Post, config: &'w Config) -> Self {
+        let (kind, access) = (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0);
+        // SAFETY: Creates a timer, which belongs to the caller.
+        let timer = unsafe {
+            let raw = CreateWaitableTimerExW(None, None, kind, access);
+            raw.map(|t| OwnedHandle::from_raw_handle(t.0)).ok()
+        };
+        Self {
+            post,
+            config,
+            timer,
+        }
+    }
+    fn alarm(&self, left: Duration) -> Option<HANDLE> {
+        let timer = HANDLE(self.timer.as_ref()?.as_raw_handle());
+        // Below zero counts from now, zero and above is a date.
+        let due = -i64::try_from(left.as_nanos().div_ceil(100)).ok()?;
+        // SAFETY: The timer lives as long as this object. The time outlives the call.
+        let set = || unsafe { SetWaitableTimer(timer, &due, 0, None, None, false) };
+        (due < 0 && set().is_ok()).then_some(timer)
+    }
     pub fn next_or(&mut self, ready: Option<BorrowedHandle>, wait: Option<Duration>) -> Wake<'w> {
         let until = wait.map(|w| Instant::now() + w);
         let mut all = vec![HANDLE(self.post.news.as_raw_handle())];
         all.extend(ready.map(|r| HANDLE(r.as_raw_handle())));
+        let others = all.len();
         loop {
             if let Some(event) = self.post.queue().pop_front() {
                 return Wake::Event(event);
             }
             let left = until.map(|u| u.saturating_duration_since(Instant::now()));
-            let ms = left.map_or(INFINITE, |l| {
+            all.truncate(others);
+            all.extend(left.and_then(|l| self.alarm(l)));
+            let ms = left.filter(|_| all.len() == others).map_or(INFINITE, |l| {
                 l.as_micros().div_ceil(1000).min(INFINITE as u128 - 1) as u32
             });
-            // SAFETY: Both handles are alive during the call.
+            // SAFETY: All handles are alive during the call.
             let woken = unsafe { WaitForMultipleObjects(&all, false, ms) };
-            if woken.0 == WAIT_OBJECT_0.0 + 1 {
-                return Wake::Ready;
-            }
-            if woken != WAIT_OBJECT_0 {
-                return Wake::Timeout;
+            match woken.0 as usize {
+                1 if ready.is_some() => return Wake::Ready,
+                n if n < all.len() => {}
+                _ => return Wake::Timeout,
             }
         }
     }
@@ -172,12 +237,8 @@ pub fn run<T: Send>(
     thread::scope(|s| {
         let game = s.spawn(|| {
             let _over = Over(window.handle);
-            game(&mut Shell {
-                post: &post,
-                config,
-            })
+            game(&mut Shell::new(&post, config))
         });
-        post.send(Event::Shown(window));
         let show = if config.activate {
             SW_SHOWNORMAL
         } else {
@@ -284,11 +345,14 @@ fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
         ImmAssociateContext(raw, HIMC::default());
         SetWindowLongPtrW(raw, GWLP_USERDATA, (&raw const *post) as isize);
         let handle = NonZeroIsize::new(raw.0 as isize).ok_or_else(io::Error::last_os_error)?;
-        Ok(Window {
+        let window = Window {
             handle,
             module: NonZeroIsize::new(module.0 as isize),
             _run: PhantomData,
-        })
+        };
+        post.send(Event::Shown(window));
+        post.full.set(raw, config.full);
+        Ok(window)
     }
 }
 
@@ -310,6 +374,7 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             }
             send(Event::Pointer(Pointer::Button { button, down }))
         };
+        let full = post.is_some_and(|p| p.full.on());
         let notches = (a.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32;
         match message {
             WM_SIZE => {
@@ -349,11 +414,18 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             WM_MOUSEHWHEEL => send(Event::Pointer(Pointer::Wheel([notches, 0.0]))),
             WM_CLOSE => send(Event::Stop),
             WM_ENDSESSION if a.0 != 0 => send(Event::Stop),
+            WM_WINDOWPOSCHANGING if full => full::cover(window, &mut *(b.0 as *mut WINDOWPOS)),
+            WM_DISPLAYCHANGE | WM_DPICHANGED if full => full::settle(window),
             WM_DPICHANGED => {
                 let r = &*(b.0 as *const RECT);
                 let (w, h) = (r.right - r.left, r.bottom - r.top);
                 let flags = SWP_NOZORDER | SWP_NOACTIVATE;
                 let _ = SetWindowPos(window, None, r.left, r.top, w, h, flags);
+            }
+            FULL => {
+                if let Some(post) = post {
+                    post.full.set(window, a.0 != 0)
+                }
             }
             OVER => {
                 let _ = DestroyWindow(window);
@@ -368,8 +440,14 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use taktvale_shell::{Key, Shell as _};
-    use windows::Win32::UI::Input::{Ime::ImmGetContext, KeyboardAndMouse::*};
+    use taktvale_shell::Shell as _;
+    use windows::Win32::{
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
+        System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL},
+        UI::Input::{Ime::ImmGetContext, KeyboardAndMouse::*},
+    };
 
     const ALT: isize = 1 << 29;
     const AGAIN: isize = 1 << 30;
@@ -379,6 +457,7 @@ mod tests {
         Config {
             title: "taktvale window test".into(),
             size: [320, 200],
+            full: false,
             activate: false,
             assets: Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
             folder: std::env::temp_dir(),
@@ -652,14 +731,131 @@ mod tests {
         assert!(ime.is_invalid())
     }
 
+    fn state(window: Window) -> (WINDOW_STYLE, RECT, RECT) {
+        let window = hwnd(window.handle);
+        let mut message = MSG::default();
+        let (mut outer, mut inner) = (RECT::default(), RECT::default());
+        // SAFETY: The window belongs to this thread. Every pointer outlives its call.
+        unsafe {
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+            GetWindowRect(window, &mut outer).unwrap();
+            GetClientRect(window, &mut inner).unwrap();
+            let style = WINDOW_STYLE(GetWindowLongPtrW(window, GWL_STYLE) as u32);
+            assert!(!style.contains(WS_VISIBLE));
+            (style, outer, inner)
+        }
+    }
+    fn monitor(window: Window) -> RECT {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: The structure outlives the call.
+        unsafe {
+            let at = MonitorFromWindow(hwnd(window.handle), MONITOR_DEFAULTTONEAREST);
+            GetMonitorInfoW(at, &mut info).unwrap()
+        }
+        info.rcMonitor
+    }
+
+    #[test]
+    fn a_window_covers_its_monitor_and_goes_back() {
+        let post = Post::new().unwrap();
+        let window = open(&config(), &post).unwrap();
+        let _over = Over(window.handle);
+        let (before, all) = (state(window), monitor(window));
+        let size = [all.right - all.left, all.bottom - all.top].map(|v| v as u32);
+        post.queue().clear();
+        for _ in 0..2 {
+            window.set_full(true);
+            let (style, outer, inner) = state(window);
+            assert!(style.contains(WS_POPUP) && !style.contains(WS_CAPTION));
+            assert_eq!(outer, all);
+            assert_eq!([inner.right, inner.bottom].map(|v| v as u32), size)
+        }
+        assert_eq!(input(&post), [Event::Resized(size)]);
+
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        // SAFETY: The window belongs to this thread.
+        unsafe { SetWindowPos(hwnd(window.handle), None, 9, 9, 99, 99, flags) }.unwrap();
+        assert_eq!(state(window).1, monitor(window));
+        assert_eq!(input(&post), []);
+
+        for _ in 0..2 {
+            window.set_full(false);
+            assert_eq!(state(window), before)
+        }
+        assert_eq!(input(&post), [Event::Resized([320, 200])])
+    }
+
+    #[test]
+    fn a_window_that_opened_full_goes_back_to_its_configured_size() {
+        let post = Post::new().unwrap();
+        let config = Config {
+            full: true,
+            ..config()
+        };
+        let window = open(&config, &post).unwrap();
+        let _over = Over(window.handle);
+        assert_eq!(post.queue().front(), Some(&Event::Shown(window)));
+        assert_eq!(state(window).1, monitor(window));
+        window.set_full(false);
+        let (style, _, inner) = state(window);
+        assert!(style.contains(STYLE) && !style.contains(WS_POPUP));
+        assert_eq!([inner.right, inner.bottom], [320, 200])
+    }
+
+    #[test]
+    fn only_keys_with_a_visible_character_have_a_print() {
+        let post = Post::new().unwrap();
+        let window = open(&config(), &post).unwrap();
+        let _over = Over(window.handle);
+        for &key in Key::ALL {
+            let print = window.printed(key);
+            let name = key.name();
+            if name.len() == 1 || name.starts_with("Digit") {
+                assert!(print.is_some(), "{name}")
+            }
+        }
+        for key in [
+            Key::Tab,
+            Key::Enter,
+            Key::Space,
+            Key::F1,
+            Key::ArrowUp,
+            Key::ShiftRight,
+            Key::Numpad1,
+            Key::NumpadAdd,
+            Key::NumpadDivide,
+        ] {
+            assert_eq!(window.printed(key), None, "{}", key.name())
+        }
+    }
+
+    #[test]
+    fn a_wait_ends_close_to_its_deadline_and_never_before() {
+        let (post, config) = (Post::new().unwrap(), config());
+        let mut shell = Shell::new(&post, &config);
+        let wait = Duration::from_millis(5);
+        // SAFETY: Only for the thread of this test, which else waits for a core on a busy machine.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) }.unwrap();
+        let mut all = [(); 50].map(|()| {
+            let start = Instant::now();
+            assert_eq!(shell.next(Some(wait)), None);
+            start.elapsed()
+        });
+        all.sort();
+        assert!(all[0] >= wait, "{all:?}");
+        assert!(all[25] < wait + Duration::from_millis(3), "{all:?}")
+    }
+
     #[test]
     fn a_handle_ends_a_wait_but_an_event_comes_first() {
         let (post, ready) = (Post::new().unwrap(), Post::new().unwrap());
         let config = config();
-        let mut shell = Shell {
-            post: &post,
-            config: &config,
-        };
+        let mut shell = Shell::new(&post, &config);
         let hour = Some(Duration::from_secs(3600));
         use std::os::windows::io::AsHandle;
         ready.send(Event::Stop);
@@ -674,10 +870,7 @@ mod tests {
     fn a_game_reads_only_its_own_files() {
         let post = Post::new().unwrap();
         let config = config();
-        let shell = Shell {
-            post: &post,
-            config: &config,
-        };
+        let shell = Shell::new(&post, &config);
         assert!(shell.read("lib.rs").unwrap().starts_with(b"//!"));
         for outside in ["../Cargo.toml", "/lib.rs", "C:/lib.rs"] {
             let kind = shell.read(outside).unwrap_err().kind();
