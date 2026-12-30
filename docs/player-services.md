@@ -106,8 +106,10 @@ select, A or Cross to depart and Y or Triangle to follow the guide.
 The optional `player` feature in [taktvale-windows](../rhi/windows/src/player.rs)
 provides language selection, activity policy and controller states without
 a game, window toolkit or renderer dependency. On Windows, create
-`Controllers` once on the message-pumping UI thread, sample while focused,
-and reset on focus loss. The two sample players use [XInput](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput)
+`Controllers` and sample it on one thread, which needs no message loop. Sample
+while focused and reset on focus loss. A game on
+[taktvale-client](external-consumer.md#start-a-game-in-your-own-crate) gets this
+with every frame. The two sample players use [XInput](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput)
 and a foreground [Raw Input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)
 receiver for Sony USB and Bluetooth gamepad reports. The receiver leaves
 an existing gamepad registration alone. A host that owns registration can
@@ -133,11 +135,12 @@ settings file belong to the game, see [player settings](adr/0004-player-settings
 
 | Setting | Part |
 | --- | --- |
+| Dead zone and trigger threshold | `State::raw` has the [values of the pad](../rhi/windows/src/player/pad.rs) before the engine applies its own |
 | Key and pad bindings | [`Bindings`](../shell/src/bind.rs) for `Key` or `Button`, one table for each |
 | Names in the settings file | `name` and `named` of [`Key`](../shell/src/lib.rs) and [`Button`](../rhi/windows/src/player/pad.rs) |
 | Names in prompts | `Window::printed` for keys, `label` or `symbol` for buttons |
 | Full screen | `Config::full` at the start, `Window::set_full` later |
-| Frame limit | [`Beat`](../shell/src/beat.rs) with the wait of `Shell::next` |
+| Frame limit | `Client::frame`, or [`Beat`](../shell/src/beat.rs) with the wait of `Shell::next` |
 
 Every action has one input from the start, and binding an input that is in
 use swaps the two. Save only `changes` and bind each of them on fresh

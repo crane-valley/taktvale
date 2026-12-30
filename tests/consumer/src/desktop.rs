@@ -3,6 +3,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use taktvale_client::{
+    Wait,
+    windows::window::{Config, Window},
+};
 use taktvale_d3d12::{
     Adapter, Options, Presentation,
     stage::{DeviceRequest, Frame, Lighting, Sampling, Stage, World},
@@ -15,13 +19,6 @@ use taktvale_view::{
 use taktvale_windows::{
     player::{Language, text},
     sound::Output,
-};
-use winit::{
-    application::ApplicationHandler,
-    dpi::PhysicalSize,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
-    window::{Window, WindowId},
 };
 
 fn hud(desktop: bool) -> Result<Vec<u8>> {
@@ -79,7 +76,7 @@ fn draw(mesh: &Mesh, window: Option<Window>) -> Result<()> {
     };
     if let Some(window) = window {
         let request = DeviceRequest::from(options).without_pipeline_cache();
-        let mut stage = request.window(&window, size, scene, Sampling::Single)?;
+        let mut stage = request.window(window, size, scene, Sampling::Single)?;
         ensure!(
             stage.present(&frame)? == Presentation::Submitted,
             "frame not submitted"
@@ -131,29 +128,20 @@ pub fn warp(mesh: &Mesh) -> Result<()> {
     draw(mesh, None)
 }
 
-struct Client<'a> {
-    mesh: &'a Mesh,
-    result: Option<Result<()>>,
-}
-
-impl ApplicationHandler for Client<'_> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let attributes = Window::default_attributes()
-            .with_visible(false)
-            .with_inner_size(PhysicalSize::new(640, 360));
-        self.result = Some((|| {
-            draw(self.mesh, Some(event_loop.create_window(attributes)?))
-        })());
-        event_loop.exit();
-    }
-
-    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-}
-
 pub fn window(mesh: &Mesh) -> Result<()> {
-    let mut client = Client { mesh, result: None };
-    EventLoop::new()?.run_app(&mut client)?;
-    client.result.context("window never opened")?
+    let config = Config {
+        title: "Taktvale consumer".into(),
+        size: [640, 360],
+        full: false,
+        activate: false,
+        assets: Default::default(),
+        folder: Default::default(),
+    };
+    taktvale_client::run(&config, |client| {
+        let size = client.frame(Wait::default(), None).input.size;
+        ensure!(size == config.size, "unexpected window size {size:?}");
+        draw(mesh, Some(client.window()))
+    })?
 }
 
 pub fn sound() -> Result<()> {

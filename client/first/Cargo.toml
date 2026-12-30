@@ -1,0 +1,18 @@
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+taktvale-client = { path = ".." }
+
+[build-dependencies]
+taktvale-shaders = { path = "../../tools/shaders" }
+
+[dev-dependencies]
+taktvale-hand = { path = "../../tools/hand" }
+
+[lints.rust]
+unsafe_code = "forbid"

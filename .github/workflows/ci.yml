@@ -51,7 +51,7 @@ jobs:
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
               tests/consumer action/replay action/src/check.rs action/src/protocol.rs action/src/mcp/message.rs action/src/scenario/project \
-              formats/pack host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
+              formats/pack host/history localization client render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
               tools/conformance tools/hand tools/shaders \
               viewer/presentation action/src/space3/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
@@ -59,7 +59,7 @@ jobs:
             echo 'consumer=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              render shell rhi tools/conformance tools/hand tools/shaders toolchain.lock .cargo .gitattributes \
+              client render shell rhi tools/conformance tools/hand tools/shaders toolchain.lock .cargo .gitattributes \
               .github/workflows/ci.yml; then
             echo 'rendering=true' >> "$GITHUB_OUTPUT"
           fi
@@ -207,6 +207,8 @@ jobs:
           for root in render rhi/vulkan rhi/android; do
             cargo clippy --locked --manifest-path "$root/Cargo.toml" --target aarch64-linux-android -- -D warnings
           done
+          cargo fmt --all --manifest-path client/Cargo.toml --check
+          cargo clippy --locked --manifest-path client/Cargo.toml --all-targets --features vulkan -- -D warnings
 
       - name: Check the player when its inputs change
         if: steps.scope.outputs.viewer == 'true'
@@ -336,4 +338,6 @@ jobs:
           }
           cargo clippy --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --all-targets -- -D warnings
           cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features gpu --lib
+          cargo clippy --locked --manifest-path client/Cargo.toml --workspace --all-targets --features vulkan -- -D warnings
+          cargo test --locked --manifest-path client/Cargo.toml --workspace
           cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . warp

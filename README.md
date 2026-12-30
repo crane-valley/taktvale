@@ -6,7 +6,7 @@ Taktvale is a game engine research project for cooperative action games and pers
 
 With just the executable, run `taktvale --read-only project source emberford` or `taktvale --read-only project source alder-reach`. Keep the returned `request.observed` as the original, edit a copy and [check the result](docs/project-operations.md#verify-an-intended-change). The [MCP project tools](docs/project-operations.md#local-mcp) expose the same sources and limits.
 
-**[Start a game in your own Rust crate](docs/external-consumer.md#start-a-game-in-your-own-crate)** · Pick the engine crates, [draw in a native window](docs/native-stage.md#draw-inside-a-window-callback) and [replay your own inputs](docs/external-consumer.md#replay-your-own-inputs). The built-in project commands select the two games above. Recovery, packaging and MCP registration still belong to the host.
+**[Start a game in your own Rust crate](docs/external-consumer.md#start-a-game-in-your-own-crate)** · Copy the [smallest game](client/first/src/main.rs) with its window, input and shader build, and [replay your own inputs](docs/external-consumer.md#replay-your-own-inputs). The built-in project commands select the two games above. Recovery, packaging and MCP registration still belong to the host.
 
 [Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Engine development](docs/development.md) · [MCP tools](docs/mcp.md)
 

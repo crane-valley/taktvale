@@ -2,6 +2,7 @@ use std::{io, path::Path, time::Duration};
 
 pub mod beat;
 pub mod bind;
+pub mod input;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[non_exhaustive]

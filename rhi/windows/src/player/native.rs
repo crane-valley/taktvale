@@ -34,7 +34,7 @@ pub fn system_language(steam: Option<&str>) -> Language {
     )
 }
 
-/// Create this once on the application's message-pumping UI thread.
+/// Create one and sample it on the same thread, which needs no message loop.
 /// An existing gamepad registration is left alone. XInput remains available.
 pub struct Controllers {
     window: Option<Receiver>,
@@ -66,7 +66,8 @@ impl Controllers {
     pub fn reset(&mut self) {
         self.seat.reset();
         self.scan = None;
-        if self.window.is_some() {
+        if let Some(window) = &self.window {
+            window.pump();
             REPORTS.with(|cell| cell.borrow_mut().reset());
         }
     }
@@ -76,7 +77,8 @@ impl Controllers {
         if input != Input::DualSense {
             self.xinput(now);
         }
-        if self.window.is_some() {
+        if let Some(window) = &self.window {
+            window.pump();
             REPORTS.with(|cell| cell.borrow_mut().take(now, &mut self.sources));
         }
         self.seat.sample(input, now, &self.sources)
@@ -283,6 +285,20 @@ impl Receiver {
             };
             raw::RegisterRawInputDevices(&[device], DEVICE_SIZE).ok()?;
             Some(receiver)
+        }
+    }
+
+    fn pump(&self) {
+        let mut message = MSG::default();
+        // SAFETY: The window belongs to this thread. The message outlives the calls.
+        unsafe {
+            while PeekMessageW(&mut message, self.hwnd, 0, 0, PM_REMOVE).as_bool() {
+                if message.message == WM_QUIT {
+                    PostQuitMessage(message.wParam.0 as i32);
+                    break;
+                }
+                DispatchMessageW(&message);
+            }
         }
     }
 }
@@ -510,6 +526,23 @@ mod tests {
             first.sample(now, Input::DualSense),
             (Some(Family::DualSense), press)
         );
+        let (removal, pad) = (WPARAM(GIDC_REMOVAL as usize), LPARAM(42));
+        let window = first.window.as_ref().unwrap().hwnd;
+        // SAFETY: Only posts a message to the window of this test.
+        unsafe { PostMessageW(window, WM_INPUT_DEVICE_CHANGE, removal, pad) }.unwrap();
+        assert_eq!(first.sample(now, Input::DualSense), (None, rest));
+        send(rest);
+        // SAFETY: The messages go to the window and the thread of this test.
+        unsafe {
+            PostMessageW(window, WM_INPUT_DEVICE_CHANGE, removal, pad).unwrap();
+            PostQuitMessage(7)
+        }
+        first.reset();
+        assert!(!REPORTS.with(|cell| cell.borrow().knows(42)));
+        let mut last = MSG::default();
+        // SAFETY: The message outlives the call.
+        let found = unsafe { PeekMessageW(&mut last, None, 0, 0, PM_REMOVE) };
+        assert!(found.as_bool() && last.message == WM_QUIT && last.wParam == WPARAM(7));
         let other = Controllers::open();
         assert!(!other.raw_available());
         drop(first);

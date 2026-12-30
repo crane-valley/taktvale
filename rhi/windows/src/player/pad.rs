@@ -139,12 +139,24 @@ impl Button {
     }
 }
 
+/// What the pad itself says, for a game with a dead zone or a threshold of its
+/// own. A stick at rest is close to the middle and seldom on it. Its axes point
+/// right and up like those of `State` and go from -1 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Raw {
+    pub left: [f32; 2],
+    pub right: [f32; 2],
+    /// How far each trigger is pulled, from 0 to 1.
+    pub triggers: [f32; 2],
+}
+
 /// Both sticks use right/up positive axes after a circular dead zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct State {
     held: u16,
     pub left: [f32; 2],
     pub right: [f32; 2],
+    pub raw: Raw,
 }
 
 fn stick(x: i16, y: i16, dead: f32) -> [f32; 2] {
@@ -167,7 +179,7 @@ impl State {
         self.held & (1 << key as u32) != 0
     }
     pub fn neutral(self) -> bool {
-        self == Self::default()
+        self.held == 0 && [self.left, self.right] == [[0.; 2]; 2]
     }
     fn pressed_since(self, old: Self) -> bool {
         let far = |s: [f32; 2]| s[0].hypot(s[1]) > 0.5;
@@ -185,10 +197,16 @@ impl State {
                 held |= 1 << (Button::LeftTrigger as usize + i);
             }
         }
+        let push = |v: i16| (f32::from(v) / 32767.).max(-1.);
         Self {
             held,
             left: stick(lx, ly, 7849.),
             right: stick(rx, ry, 8689.),
+            raw: Raw {
+                left: [push(lx), push(ly)],
+                right: [push(rx), push(ry)],
+                triggers: triggers.map(|v| f32::from(v) / 255.),
+            },
         }
     }
 
@@ -224,7 +242,7 @@ impl State {
         }
         let axis = |i: usize| ((i32::from(axes[i]) * 257) - 32768) as i16;
         let pressure = |i: usize| if b & (4 << i) != 0 { 255 } else { trigger[i] };
-        Some(Self::xinput(
+        let mut state = Self::xinput(
             mask,
             [pressure(0), pressure(1)],
             [
@@ -233,7 +251,9 @@ impl State {
                 axis(2),
                 axis(3).saturating_neg(),
             ],
-        ))
+        );
+        state.raw.triggers = [trigger[0], trigger[1]].map(|v| f32::from(v) / 255.);
+        Some(state)
     }
 }
 
@@ -432,6 +452,25 @@ mod tests {
     }
 
     #[test]
+    fn a_small_push_is_only_in_the_raw_values() {
+        let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6;
+        let xbox = State::xinput(0, [30, 0], [4000, -5000, 0, 8000]);
+        assert!(xbox.neutral());
+        assert!(near(xbox.raw.left, [4000. / 32767., -5000. / 32767.]));
+        assert!(near(xbox.raw.right, [0., 8000. / 32767.]));
+        assert!(near(xbox.raw.triggers, [30. / 255., 0.]));
+        assert_eq!(State::xinput(0, [0; 2], [i16::MIN; 4]).raw.left, [-1.; 2]);
+
+        let mut report = [1, 128, 128, 128, 128, 8, 0, 0, 0, 0];
+        assert!(State::dualsense(&report).unwrap().neutral());
+        (report[2], report[6], report[8]) = (112, 4, 9);
+        let pad = State::dualsense(&report).unwrap();
+        assert!(pad.held(LeftTrigger) && pad.left == [0.; 2]);
+        assert!(pad.raw.left[1] > 0.1 && pad.raw.left[1] < 0.13);
+        assert!(near(pad.raw.triggers, [9. / 255., 0.]))
+    }
+
+    #[test]
     fn both_transports_agree_on_directions_buttons_and_triggers() {
         let short = [1, 0, 255, 128, 128, 0x21, 0x25, 0, 255, 0];
         let mut usb = [0; 64];
@@ -446,7 +485,9 @@ mod tests {
         let expected = State::xinput(0x1119, [255, 0], [i16::MIN, -32767, 0, 0]);
         for input in [&short[..], &usb, &padded, &bt] {
             let actual = State::dualsense(input).unwrap();
-            assert_eq!(actual, expected);
+            assert_eq!((actual.held, actual.left), (expected.held, expected.left));
+            assert_eq!(actual.right, [0.; 2]);
+            assert_eq!(actual.raw.triggers, [1., 0.]);
             assert!(actual.left[0] < -0.7 && actual.left[1] < -0.7);
             assert_eq!(
                 Button::ALL

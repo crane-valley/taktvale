@@ -10,7 +10,8 @@ use std::{
 };
 
 const FIXTURE: &str = "tests/consumer";
-const DIRECT: [&str; 7] = [
+const DIRECT: [&str; 8] = [
+    "taktvale-client",
     "taktvale-d3d12",
     "taktvale-history",
     "taktvale-localization",
@@ -18,6 +19,15 @@ const DIRECT: [&str; 7] = [
     "taktvale-replay",
     "taktvale-view",
     "taktvale-windows",
+];
+
+const WINDOWS: [&str; 2] = ["taktvale-client", "taktvale-d3d12"];
+const INDIRECT: [&str; 5] = [
+    "taktvale-forest-shaders",
+    "taktvale-frame",
+    "taktvale-gpu",
+    "taktvale-kit",
+    "taktvale-shell",
 ];
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
@@ -106,9 +116,11 @@ fn verify(metadata: &Value, source: &str) -> Result<()> {
     let mut required = BTreeSet::from(DIRECT);
     let mut client = false;
     if cfg!(windows) {
-        required.insert("taktvale-forest-shaders");
+        required.extend(INDIRECT);
     } else {
-        required.remove("taktvale-d3d12");
+        for name in WINDOWS {
+            required.remove(name);
+        }
     }
     for package in metadata["packages"]
         .as_array()
@@ -347,12 +359,14 @@ mod tests {
     fn rejects_stale_or_local_sources_and_game_dependencies() {
         let mut packages = vec![json!({"name": "outside-client","source": null})];
         for name in DIRECT {
-            if cfg!(windows) || name != "taktvale-d3d12" {
+            if cfg!(windows) || !WINDOWS.contains(&name) {
                 packages.push(json!({"name":name,"source":"pinned"}));
             }
         }
         if cfg!(windows) {
-            packages.push(json!({"name":"taktvale-forest-shaders","source":"pinned"}));
+            for name in INDIRECT {
+                packages.push(json!({"name":name,"source":"pinned"}));
+            }
         }
         let mut meta = json!({"packages":packages});
         verify(&meta, "pinned").unwrap();
