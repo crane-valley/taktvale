@@ -184,6 +184,26 @@ impl Platform {
         }))
     }
 
+    #[cfg(feature = "gpu")]
+    pub fn identity(&self) -> taktvale_gpu::Result<crate::gpu::Identity> {
+        // SAFETY: Both calls return a value.
+        let (desc, driver) = unsafe {
+            let desc = self.adapter.GetDesc3();
+            (desc, self.adapter.CheckInterfaceSupport(&IDXGIDevice::IID))
+        };
+        let desc = desc.map_err(|e| taktvale_gpu::Error::Invalid(format!("adapter: {e}")))?;
+        let name = desc.Description.split(|&c| c == 0).next();
+        let part = |shift: u32| driver.as_ref().map_or(0, |d| d >> shift & 0xffff);
+        Ok(crate::gpu::Identity {
+            name: String::from_utf16_lossy(name.unwrap_or_default()),
+            vendor: desc.VendorId,
+            device: desc.DeviceId,
+            driver: [48, 32, 16, 0].map(|s| part(s).to_string()).join("."),
+            software: desc.Flags.contains(DXGI_ADAPTER_FLAG3_SOFTWARE),
+            validation: self.validation,
+        })
+    }
+
     pub fn healthy(&self) -> Result<()> {
         // SAFETY: Call only on a live device interface. After removal DRED owns
         // the returned diagnostic objects. We never follow driver-owned lists.

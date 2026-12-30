@@ -1,9 +1,11 @@
 use super::Menu;
 use crate::game_text::Message;
 use std::cell::{Ref, RefCell};
+use taktvale_client::{
+    shell::Key,
+    windows::player::{Language, text::Metrics},
+};
 use taktvale_localization::layout::paginate;
-use taktvale_windows::player::{Language, text::Metrics};
-use winit::keyboard::KeyCode::{self, *};
 
 type Line = Message<'static>;
 type Conversation = &'static [(Line, Line)];
@@ -122,14 +124,14 @@ impl Reader {
         *self.book.get_mut() = None;
     }
 
-    pub fn input(&mut self, key: KeyCode) {
+    pub fn input(&mut self, key: Key) {
         let Some(position) = self.position else {
-            if key == F1 && self.available() {
+            if key == Key::F1 && self.available() {
                 self.position = Some(Position::default());
             }
             return;
         };
-        if matches!(key, F1 | Escape) {
+        if matches!(key, Key::F1 | Key::Escape) {
             self.close();
             return;
         }
@@ -138,10 +140,12 @@ impl Reader {
         };
         let i = book.index(position);
         let new = match key {
-            ArrowUp | ArrowLeft | PageUp => i.saturating_sub(1),
-            ArrowDown | ArrowRight | PageDown | Enter | Space => (i + 1).min(book.pages.len() - 1),
-            Home => 0,
-            End => book.pages.len() - 1,
+            Key::ArrowUp | Key::ArrowLeft | Key::PageUp => i.saturating_sub(1),
+            Key::ArrowDown | Key::ArrowRight | Key::PageDown | Key::Enter | Key::Space => {
+                (i + 1).min(book.pages.len() - 1)
+            }
+            Key::Home => 0,
+            Key::End => book.pages.len() - 1,
             _ => return,
         };
         self.position = Some(book.pages[new].start);
@@ -192,10 +196,10 @@ fn maintain_the_same_turn_and_reading_position_across_resizes() {
             (M::VoiceTwo, M::Answer),
         ],
     );
-    menu.input(F4, true);
-    menu.input(F1, true);
+    menu.input(Key::F4, true);
+    menu.input(Key::F1, true);
     menu.overlay([1280, 720]);
-    menu.input(End, true);
+    menu.input(Key::End, true);
     let here = menu.reader.position.unwrap();
     assert_eq!(here.turn, 1);
     assert!(here.offset > 0);
@@ -205,6 +209,6 @@ fn maintain_the_same_turn_and_reading_position_across_resizes() {
         assert!(book.pages.get(i + 1).is_none_or(|next| next.start > here));
         assert_eq!(book.pages[i].start.turn, 1);
     }
-    menu.input(F4, true);
+    menu.input(Key::F4, true);
     assert!(!menu.visible() && menu.reader.position.is_none());
 }

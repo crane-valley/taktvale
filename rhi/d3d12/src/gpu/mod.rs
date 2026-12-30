@@ -10,7 +10,7 @@ mod screen;
 mod support;
 
 pub use barrier::{layout, states};
-pub use device::{Barriers, Config, Direct3d12, VideoMemory};
+pub use device::{Barriers, Config, Direct3d12, Identity, VideoMemory};
 pub use loader::{Batch, Loader};
 pub use native::{NativeBuffer, NativeTexture};
 pub use record::{Commands, Compute, Copies, Finished, Raster, Recording};

@@ -1,15 +1,10 @@
 use super::{Menu, Text, preferences::Preferences};
-use std::time::{Duration, Instant};
-use taktvale_windows::player::{
-    Controllers,
-    pad::{
+use taktvale_client::{
+    shell::Key,
+    windows::player::pad::{
         Button::{self, *},
         Family, State,
     },
-};
-use winit::{
-    event_loop::ControlFlow,
-    keyboard::KeyCode::{self, *},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,21 +83,19 @@ impl Slot {
 
 #[derive(Default)]
 pub(super) struct Pad {
-    pub reader: Option<Controllers>,
+    pub native: bool,
     pub family: Option<Family>,
     pub last_pad: bool,
     last: State,
     waiting: bool,
-    latched: Vec<(Button, KeyCode)>,
+    latched: Vec<(Button, Key)>,
     movement: [bool; 4],
     modifier: bool,
-    last_time: Option<Instant>,
-    next: Option<Instant>,
 }
 
 #[derive(Default)]
 pub(crate) struct Update {
-    pub keys: Vec<(KeyCode, bool)>,
+    pub keys: Vec<(Key, bool)>,
     pub look: [f32; 2],
     pub zoom: f32,
     pub clear: bool,
@@ -110,24 +103,15 @@ pub(crate) struct Update {
 }
 
 impl Pad {
-    fn forget(&mut self) {
+    pub fn reset(&mut self) {
         self.last = State::default();
         self.latched.clear();
         self.movement = [false; 4];
         self.modifier = false;
-        self.last_time = None;
         self.waiting = true;
     }
-    pub fn reset(&mut self) {
-        self.forget();
-        if let Some(c) = &mut self.reader {
-            c.reset();
-        }
-        // A paused player may have no future redraw to wake the pad.
-        self.next = self.reader.as_ref().map(|_| Instant::now());
-    }
-    pub fn holds(&self, key: KeyCode) -> bool {
-        [KeyW, KeyS, KeyA, KeyD]
+    pub fn holds(&self, key: Key) -> bool {
+        [Key::W, Key::S, Key::A, Key::D]
             .iter()
             .position(|&k| k == key)
             .is_some_and(|i| self.movement[i])
@@ -136,40 +120,7 @@ impl Pad {
 }
 
 impl Menu {
-    pub fn poll(&mut self, now: Instant, board: bool) -> Update {
-        if self.pad.next.is_some_and(|next| next > now) {
-            return Update::default();
-        }
-        let Some(reader) = &mut self.pad.reader else {
-            return Update::default();
-        };
-        let (family, state) = reader.sample(now, self.profile.preferences.controller.source());
-        self.pad.next = Some(now + Duration::from_millis(if family.is_some() { 8 } else { 150 }));
-        self.process(family, state, now, board)
-    }
-
-    pub fn deadline(&self, policy: ControlFlow) -> ControlFlow {
-        let Some(next) = self.pad.next else {
-            return policy;
-        };
-        Self::wake_by(policy, next)
-    }
-
-    pub fn wake_by(policy: ControlFlow, next: Instant) -> ControlFlow {
-        match policy {
-            ControlFlow::Poll => policy,
-            ControlFlow::Wait => ControlFlow::WaitUntil(next),
-            ControlFlow::WaitUntil(time) => ControlFlow::WaitUntil(time.min(next)),
-        }
-    }
-
-    pub(crate) fn process(
-        &mut self,
-        family: Option<Family>,
-        state: State,
-        now: Instant,
-        board: bool,
-    ) -> Update {
+    pub(crate) fn process(&mut self, family: Option<Family>, state: State) -> Update {
         let mut out = Update::default();
         if self.pad.family != family {
             self.pad.family = family;
@@ -191,9 +142,6 @@ impl Menu {
             state
         };
         let old = std::mem::replace(&mut self.pad.last, state);
-        let elapsed = self.pad.last_time.replace(now).map_or(0., |last| {
-            now.saturating_duration_since(last).as_secs_f32().min(0.05)
-        });
         let pressed = |b| state.held(b) && !old.held(b);
         if !state.neutral() && old != state {
             self.pad.last_pad = true;
@@ -224,7 +172,7 @@ impl Menu {
                         slots.swap(from, other);
                         self.capture = None;
                         self.status = Text::Edited;
-                        self.pad.forget();
+                        self.pad.reset();
                     }
                 }
                 return out;
@@ -232,50 +180,35 @@ impl Menu {
             let [x, y] = state.left;
             let [a, b] = old.left;
             let key = if pressed(East) {
-                Escape
+                Key::Escape
             } else if pressed(RightStick) {
-                F1
+                Key::F1
             } else if pressed(RightBumper) || pressed(LeftBumper) {
-                Tab
+                Key::Tab
             } else if pressed(North) {
-                KeyS
+                Key::S
             } else if pressed(West) {
-                Delete
+                Key::Delete
             } else if pressed(South) {
-                Enter
+                Key::Enter
             } else if pressed(Up) || y > 0.55 && b <= 0.55 {
-                ArrowUp
+                Key::ArrowUp
             } else if pressed(Down) || y < -0.55 && b >= -0.55 {
-                ArrowDown
+                Key::ArrowDown
             } else if pressed(Left) || x < -0.55 && a >= -0.55 {
-                ArrowLeft
+                Key::ArrowLeft
             } else if pressed(Right) || x > 0.55 && a <= 0.55 {
-                ArrowRight
+                Key::ArrowRight
             } else {
                 return out;
             };
-            if self.capture.is_none() || key == Escape {
+            if self.capture.is_none() || key == Key::Escape {
                 self.command(key, super::Capture::Pad);
                 out.clear = !self.open;
                 out.redraw = true;
             }
             return out;
         }
-        if board {
-            for (button, key) in [
-                (Left, ArrowLeft),
-                (Right, ArrowRight),
-                (South, Enter),
-                (North, KeyG),
-            ] {
-                if pressed(button) {
-                    out.keys.push((key, true));
-                    break;
-                }
-            }
-            return out;
-        }
-
         let keyboard = &self.held;
         self.pad.latched.retain(|&(b, k)| {
             if state.held(b) {
@@ -287,7 +220,7 @@ impl Menu {
             false
         });
         let [x, y] = state.left;
-        for ((key, amount), held) in [(KeyW, y), (KeyS, -y), (KeyA, -x), (KeyD, x)]
+        for ((key, amount), held) in [(Key::W, y), (Key::S, -y), (Key::A, -x), (Key::D, x)]
             .into_iter()
             .zip(&mut self.pad.movement)
         {
@@ -318,23 +251,23 @@ impl Menu {
                 }
             }
         }
-        out.look = state.right.map(|v| v * elapsed * self.sensitivity());
+        out.look = state.right.map(|v| v * self.sensitivity());
         out
     }
 }
 
-fn shortcut(button: Button, shift: bool) -> Option<KeyCode> {
+fn shortcut(button: Button, shift: bool) -> Option<Key> {
     if !shift {
         return None;
     }
     match button {
-        Up => Some(Digit1),
-        Right => Some(Digit2),
-        Down => Some(Digit3),
-        Left => Some(Digit4),
-        LeftStick => Some(ArrowLeft),
-        RightStick => Some(ArrowRight),
-        RightTrigger => Some(Period),
+        Up => Some(Key::Digit1),
+        Right => Some(Key::Digit2),
+        Down => Some(Key::Digit3),
+        Left => Some(Key::Digit4),
+        LeftStick => Some(Key::ArrowLeft),
+        RightStick => Some(Key::ArrowRight),
+        RightTrigger => Some(Key::Period),
         _ => None,
     }
 }

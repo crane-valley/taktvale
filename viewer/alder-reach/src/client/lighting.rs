@@ -92,7 +92,10 @@ impl Look {
     }
     pub fn record(self) -> Value {
         json!({"light":self.name(),"quality":if self.lean{"lean"}else{"full"},"wind":self.wind,"hud":!self.clean,
-        "samples":if self.lean{1}else{4},"shadow":self.shadow(),"lamp_shadow":self.lamp_side(),"fill":self.fill})
+        "samples":self.samples(),"shadow":self.shadow(),"lamp_shadow":self.lamp_side(),"fill":self.fill})
+    }
+    pub fn samples(self) -> u32 {
+        if self.lean { 1 } else { 4 }
     }
     pub fn shadow(self) -> u32 {
         if self.lean { 1024 } else { 2048 }

@@ -1,37 +1,27 @@
-use crate::math::{Camera, V, View};
-use std::collections::BTreeSet;
+use crate::{
+    Key,
+    math::{Camera, V, View},
+};
 use taktvale_action::space3::Input;
-use winit::keyboard::KeyCode as Key;
+use taktvale_client::shell::input::Keys;
+
+#[derive(Default)]
 pub(crate) struct Controls {
-    pub(crate) keys: BTreeSet<Key>,
-    pub(crate) jump: bool,
+    pub(crate) keys: Keys,
     pub(crate) drag: bool,
-    pub(crate) cursor: Option<(f64, f64)>,
 }
 impl Controls {
-    pub(crate) fn empty() -> Self {
-        Self {
-            keys: BTreeSet::new(),
-            jump: false,
-            drag: false,
-            cursor: None,
-        }
+    fn axis(&self, plus: [Key; 2], minus: [Key; 2]) -> f32 {
+        let any = |keys: [Key; 2]| f32::from(u8::from(keys.iter().any(|&k| self.keys.has(k))));
+        any(plus) - any(minus)
     }
-    pub(crate) fn axis(&self, plus: Key, minus: Key) -> i8 {
-        i8::from(self.keys.contains(&plus)) - i8::from(self.keys.contains(&minus))
-    }
-    pub(crate) fn axes(&self) -> (i8, i8) {
-        let x = self.axis(Key::KeyD, Key::KeyA) + self.axis(Key::ArrowRight, Key::ArrowLeft);
-        let z = self.axis(Key::KeyS, Key::KeyW) + self.axis(Key::ArrowDown, Key::ArrowUp);
-        (x.clamp(-1, 1), z.clamp(-1, 1))
-    }
-    pub(crate) fn input(&mut self, camera: Camera) -> Input {
-        let jump = std::mem::take(&mut self.jump);
+    pub(crate) fn input(&self, camera: Camera) -> Input {
         if camera.view == View::Free {
             return Input::default();
         }
-        let (x, z) = self.axes();
-        let dir = V(x as f32, 0., z as f32);
+        let x = self.axis([Key::D, Key::ArrowRight], [Key::A, Key::ArrowLeft]);
+        let z = self.axis([Key::S, Key::ArrowDown], [Key::W, Key::ArrowUp]);
+        let dir = V(x, 0., z);
         let local = if camera.view == View::Orbit {
             dir.unit().offset(camera.azimuth)
         } else {
@@ -47,7 +37,7 @@ impl Controls {
         Input {
             x: quantize(local.0),
             z: quantize(local.2),
-            jump,
+            jump: false,
         }
     }
 }

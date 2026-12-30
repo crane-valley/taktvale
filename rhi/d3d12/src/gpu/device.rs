@@ -10,7 +10,7 @@ use super::{
     screen::Screen,
     support::{Tiers, support, tiers},
 };
-use crate::{IN_FLIGHT, Options, platform::Platform};
+use crate::{IN_FLIGHT, Options, Validation, platform::Platform};
 use std::{
     collections::VecDeque,
     sync::{
@@ -45,6 +45,17 @@ pub struct Config {
     pub options: Options,
     pub barriers: Barriers,
     pub within: Option<Support>,
+}
+
+/// Which adapter and driver a device uses.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Identity {
+    pub name: String,
+    pub vendor: u32,
+    pub device: u32,
+    pub driver: String,
+    pub software: bool,
+    pub validation: Validation,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -329,6 +340,9 @@ impl Direct3d12 {
     pub fn messages(&self) -> Result<u64> {
         let own = self.core.platform.0.check_messages();
         Ok(own.map_err(|e| Error::Invalid(format!("{e:#}")))? + self.dxgi_messages()?)
+    }
+    pub fn identity(&self) -> Result<Identity> {
+        self.core.platform.0.identity()
     }
     pub fn describe(&self) -> String {
         format!(

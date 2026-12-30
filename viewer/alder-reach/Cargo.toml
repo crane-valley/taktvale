@@ -4,10 +4,13 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-include = ["src/**", "tests/**", "build.rs", "Cargo.toml", "Cargo.lock"]
+include = ["src/**", "shaders/**", "tests/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 
 [build-dependencies]
 taktvale-localization = { path = "../../localization" }
+
+[target.'cfg(windows)'.build-dependencies]
+taktvale-shaders = { path = "../../tools/shaders" }
 
 [dependencies]
 taktvale-action = { path = "../../action" }
@@ -19,10 +22,7 @@ png = "0.18"
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-localization = { path = "../../localization", default-features = false, features = ["layout"] }
-taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] }
-taktvale-shell = { path = "../../shell" }
-taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
-winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+taktvale-client = { path = "../../client" }
 
 [lints.rust]
 unsafe_code = "forbid"

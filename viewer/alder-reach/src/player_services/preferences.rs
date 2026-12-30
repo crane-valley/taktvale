@@ -1,6 +1,6 @@
 use super::{pad::SLOTS, strings::Text};
 use serde::{Deserialize, Serialize};
-use taktvale_windows::player::{
+use taktvale_client::windows::player::{
     Inactive, Language,
     pad::{Family, Input},
 };

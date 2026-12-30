@@ -10,14 +10,15 @@ mod props;
 mod settings;
 mod still;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     Controls, Key,
-    gpu::{Frame, Gpu, Mode},
+    gpu::{Easel, Frame, Mode},
+    lighting::{self, Look},
     math::*,
     mesh::*,
-    shell::{self, Screen},
+    play,
 };
 use anyhow::{Context, Result, bail, ensure};
 const FAIR: &str = include_str!("../../scenes/alder-fair.json");
@@ -31,14 +32,13 @@ struct Pose {
     work: u8,
     from: V,
 }
-struct Village {
-    menu: crate::player_services::Menu,
+pub(crate) struct Village {
+    pub menu: crate::player_services::Menu,
     world: Camp,
-    terrain: Mesh,
-    opening: Option<crate::gpu::Ready>,
     props: props::Lots,
-    camera: Camera,
-    controls: Controls,
+    pub camera: Camera,
+    pub controls: Controls,
+    pub look: Look,
     poses: [Pose; 4],
     seat: usize,
     target: usize,
@@ -47,7 +47,7 @@ struct Village {
     budget: u64,
     mode: Mode,
     help: bool,
-    paused: bool,
+    pub paused: bool,
     hide: bool,
     inspecting: bool,
     message: Option<Notice>,
@@ -58,7 +58,7 @@ struct Village {
     host: Option<host::Host>,
     link: Option<crate::online::Link>,
     full: bool,
-    fps: Option<u16>,
+    pub fps: Option<u16>,
     clock: u32,
     ready: u32,
 }
@@ -72,22 +72,17 @@ fn starting(args: &[String]) -> Result<Plan> {
     Ok(p)
 }
 
-impl Village {
-    fn replay(p: &Plan, n: usize, _late: bool) -> Result<Self> {
-        if let Some(ticket) = Gpu::begin(_late) {
-            let mut village = Self::new(simulate(p, n)?, n as u64)?;
-            village.opening = Some(crate::gpu::Ready::prepare(ticket)?);
-            return Ok(village);
-        }
-        Self::new(simulate(p, n)?, n as u64)
-    }
+pub(crate) fn terrain() -> Mesh {
+    let mut mesh = alder::build(Mesh::default());
+    mesh.cutaway = true;
+    mesh
+}
 
-    fn new(world: Camp, count: u64) -> Result<Self> {
-        let terrain = alder::build(Mesh::default());
-        Ok(Self::with_terrain(world, count, terrain))
+impl Village {
+    fn replay(p: &Plan, n: usize) -> Result<Self> {
+        Ok(Self::new(simulate(p, n)?, n as u64))
     }
-    fn with_terrain(world: Camp, count: u64, mut terrain: Mesh) -> Self {
-        terrain.cutaway = true;
+    fn new(world: Camp, count: u64) -> Self {
         let props = props::lots(&world);
         let mut camera = Camera::new(View::Orbit);
         camera.radius = 4.1;
@@ -103,11 +98,10 @@ impl Village {
         });
         Self {
             world,
-            terrain,
-            opening: None,
             props,
             camera,
-            controls: Controls::empty(),
+            controls: Controls::default(),
+            look: lighting::get(),
             menu: crate::player_services::Menu::silent(settings::BINDINGS).with_dialogue(
                 M::Tale,
                 &[
@@ -140,7 +134,7 @@ impl Village {
             host: None,
             link: None,
             full: false,
-            fps: crate::lighting::get().fps,
+            fps: lighting::get().fps,
             clock: 0,
             ready: 0,
         }
@@ -159,7 +153,7 @@ impl Village {
     fn seconds(&self) -> f32 {
         (self.frames % 216000) as f32 / 60.
     }
-    fn lens(&self, aspect: f32) -> Lens {
+    pub fn lens(&self, aspect: f32) -> Lens {
         let p = self.focus();
         if self.camera.view == View::Fixed {
             let away = V(0.05, 1., 0.46).unit();
@@ -190,7 +184,7 @@ impl Village {
         self.message = Some(notice.into());
         self.ttl = 145;
     }
-    fn connected(&self) -> bool {
+    pub fn connected(&self) -> bool {
         self.link.is_some()
     }
     fn racing(&self) -> bool {
@@ -204,7 +198,7 @@ impl Village {
             .as_ref()
             .is_some_and(|s| s.role == store::session::Role::Observer)
     }
-    fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         if let Some(link) = &self.link {
             return link.busy();
         }
@@ -389,13 +383,13 @@ impl Village {
         };
         let item = ITEMS[self.item];
         match key {
-            Key::KeyE if (100..FIRST_BUILDING).contains(&id) => self.order(Task::Gather(id)),
-            Key::KeyT if !(100..FIRST_BUILDING).contains(&id) => self.order(Task::Give {
+            Key::E if (100..FIRST_BUILDING).contains(&id) => self.order(Task::Gather(id)),
+            Key::T if !(100..FIRST_BUILDING).contains(&id) => self.order(Task::Give {
                 to: id,
                 item,
                 count: 1,
             }),
-            Key::KeyR if id >= FIRST_BUILDING => self.order(Task::Take {
+            Key::R if id >= FIRST_BUILDING => self.order(Task::Take {
                 from: id,
                 item,
                 count: 1,
@@ -468,8 +462,8 @@ impl Village {
         lens: Lens,
         markers: bool,
         hud: bool,
-        draw: impl FnOnce(&Frame<'_>) -> Result<R>,
-    ) -> Result<R> {
+        draw: impl FnOnce(&Frame<'_>) -> R,
+    ) -> R {
         self.frame_at(mode, lens, markers, hud, [1280, 720], draw)
     }
 
@@ -480,16 +474,17 @@ impl Village {
         markers: bool,
         hud: bool,
         size: [u32; 2],
-        draw: impl FnOnce(&Frame<'_>) -> Result<R>,
-    ) -> Result<R> {
+        draw: impl FnOnce(&Frame<'_>) -> R,
+    ) -> R {
         let moving = props::compose(self, mode, markers);
         let hud = hud && !self.menu.visible();
-        let overlay = if hud && !self.hide && !crate::lighting::get().clean && mode != Mode::Depth {
+        let overlay = if hud && !self.hide && !self.look.clean && mode != Mode::Depth {
             panel::draw(self, lens, size).0
         } else {
             vec![]
         };
         draw(&Frame {
+            look: self.look,
             settings: self.menu.visible().then_some(&self.menu),
             lens,
             focus: self.focus(),
@@ -499,50 +494,22 @@ impl Village {
             overlay: &overlay,
         })
     }
-}
-
-impl Screen for Village {
-    fn open_device(&mut self, window: std::sync::Arc<winit::window::Window>) -> Result<Gpu> {
-        Gpu::window(window, &self.terrain, self.opening.take())
-    }
-    fn playback(&self) -> Option<shell::Playback> {
-        Some(shell::Playback {
-            fps: self.fps,
-            paused: self.paused && !self.busy(),
-        })
-    }
-    fn finish(&mut self, gpu: &Gpu) -> Result<()> {
-        gpu.finish()
-    }
-    fn title(&self) -> &'static str {
-        "Taktvale  |  Alder Reach"
-    }
-    fn tick(&self) -> u32 {
+    pub fn tick(&self) -> u32 {
         self.frames
     }
-    fn controls(&mut self) -> &mut Controls {
-        &mut self.controls
+    pub fn cursor(&self) -> u64 {
+        self.count
     }
-    fn camera(&mut self) -> &mut Camera {
-        &mut self.camera
+    pub fn picture<R>(&self, size: [u32; 2], draw: impl FnOnce(&Frame<'_>) -> R) -> R {
+        let lens = self.lens(size[0] as f32 / size[1] as f32);
+        self.frame_at(self.mode, lens, !self.look.clean, true, size, draw)
     }
-    fn geometry(&self) -> &Mesh {
-        &self.terrain
-    }
-    fn menu(&mut self) -> &mut crate::player_services::Menu {
-        &mut self.menu
-    }
-    fn blur(&mut self) {
-        self.controls = Controls::empty();
+
+    pub fn blur(&mut self) {
+        self.controls = Controls::default();
         self.menu.blur();
     }
-    fn service_due(&self) -> bool {
-        self.connected() || self.busy()
-    }
-    fn settings_open(&self) -> bool {
-        self.menu.visible()
-    }
-    fn translate(&mut self, key: Key, pressed: bool) -> Option<Key> {
+    pub fn translate(&mut self, key: Key, pressed: bool) -> Option<Key> {
         let visible = self.menu.visible();
         let action = self.menu.input(key, pressed);
         if self.menu.visible() != visible {
@@ -550,8 +517,10 @@ impl Screen for Village {
         }
         action
     }
-    fn button(&mut self, key: Key) -> Result<()> {
+    pub fn button(&mut self, key: Key) -> Result<()> {
         match key {
+            Key::F5 => self.look.light = (self.look.light + 1) % 3,
+            Key::F6 => self.look.fill = !self.look.fill,
             Key::F11 => {
                 self.fps = match self.fps {
                     Some(30) => Some(60),
@@ -559,9 +528,10 @@ impl Screen for Village {
                     Some(120) => None,
                     _ => Some(30),
                 };
+                self.flash(Notice::Rate(self.fps));
             }
-            Key::KeyP if !self.full => self.paused = !self.paused,
-            Key::KeyC => {
+            Key::P if !self.full => self.paused = !self.paused,
+            Key::C => {
                 self.camera.view = if self.camera.view == View::Orbit {
                     View::Fixed
                 } else {
@@ -569,7 +539,7 @@ impl Screen for Village {
                 }
             }
             Key::F1 => self.hide = !self.hide,
-            Key::KeyH => {
+            Key::H => {
                 self.help = !self.help;
                 self.hide = false;
             }
@@ -601,7 +571,7 @@ impl Screen for Village {
                 };
                 self.target = 0;
             }
-            Key::KeyQ => self.target = (self.target + 1) % self.targets().len().max(1),
+            Key::Q => self.target = (self.target + 1) % self.targets().len().max(1),
             Key::Tab if !self.racing() => self.item = (self.item + 1) % ITEMS.len(),
             Key::Period if self.paused && self.script.is_some() => {
                 self.next()?;
@@ -610,16 +580,16 @@ impl Screen for Village {
                 }
             }
             _ if self.script.is_some() || self.paused || self.watching() => {}
-            Key::KeyJ if self.connected() => self.flash(M::HostTime),
-            Key::KeyE | Key::KeyR | Key::KeyT => self.interact(key)?,
-            Key::KeyF => self.order(Task::Eat)?,
-            Key::KeyB => self.order(Task::Craft(Item::Board))?,
-            Key::KeyX => self.order(Task::Craft(Item::Axe))?,
-            Key::KeyV => self.build(Structure::Storehouse)?,
-            Key::KeyG => self.build(Structure::Hearth)?,
-            Key::KeyN => self.build(Structure::Cabin)?,
-            Key::KeyJ => self.submit(Input::Advance(600))?,
-            Key::KeyU => {
+            Key::J if self.connected() => self.flash(M::HostTime),
+            Key::E | Key::R | Key::T => self.interact(key)?,
+            Key::F => self.order(Task::Eat)?,
+            Key::B => self.order(Task::Craft(Item::Board))?,
+            Key::X => self.order(Task::Craft(Item::Axe))?,
+            Key::V => self.build(Structure::Storehouse)?,
+            Key::G => self.build(Structure::Hearth)?,
+            Key::N => self.build(Structure::Cabin)?,
+            Key::J => self.submit(Input::Advance(600))?,
+            Key::U => {
                 if let Some(i) = self
                     .world
                     .regions()
@@ -638,7 +608,7 @@ impl Screen for Village {
         }
         Ok(())
     }
-    fn update(&mut self, dt: Duration) -> Result<()> {
+    pub fn update(&mut self, dt: Duration) -> Result<()> {
         self.poll_link()?;
         if let Some(h) = &mut self.host
             && let Some(p) = h.poll()?
@@ -646,7 +616,7 @@ impl Screen for Village {
             self.accept(p);
         }
         if !self.paused {
-            self.budget += dt.as_nanos().min(250_000_000) as u64 * 60;
+            self.budget += dt.as_nanos().min(1_000_000_000) as u64 * 60;
             while self.budget >= 1_000_000_000 && !self.paused {
                 self.budget -= 1_000_000_000;
                 self.step()?;
@@ -657,29 +627,13 @@ impl Screen for Village {
         }
         Ok(())
     }
-    fn present(&self, gpu: &Gpu) -> Result<bool> {
-        self.frame_at(
-            self.mode,
-            self.lens(gpu.aspect()),
-            !crate::lighting::get().clean,
-            true,
-            gpu.dimensions(),
-            |f| gpu.present(f),
-        )
-    }
 }
 
 fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
-    if smoke {
-        g.paused = true;
-    }
     if !smoke {
         g.menu.start("alder-reach.json", g.connected());
     }
-    if let Some(opening) = &mut g.opening {
-        opening.start_window_queue();
-    }
-    let mut g = shell::run(g, smoke)?;
+    let mut g = play::run(g, smoke)?;
     if let Some(host) = &mut g.host
         && let Some(result) = host.finish()?
     {
@@ -712,39 +666,14 @@ fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
 }
 
 fn durable(store: Store) -> Result<()> {
-    let mut g = Village::new(store.camp().clone(), store.cursor())?;
+    let mut g = Village::new(store.camp().clone(), store.cursor());
     g.host = Some(host::Host::start(store)?);
     g.paused = true;
     launch(g, false, None)
 }
 
-fn startup(args: &[String]) -> Result<()> {
-    use crate::gpu::{H, W};
-    let (probe, args) = crate::startup::Probe::parse(args)?;
-    let p = starting(args)?;
-    let mut g = Village::replay(&p, p.inputs.len(), probe.late)?;
-    if probe.present
-        && let Some(opening) = &mut g.opening
-    {
-        opening.start_window_queue();
-    }
-    let report = probe.run([W,H], |window, clock| {
-        let present = window.is_some();
-        let (gpu, setup) = Gpu::start(window, &g.terrain, [W,H], g.opening.take())?;
-        let look = crate::lighting::get();
-        let render = g.frame(g.mode, g.lens(gpu.aspect()), !look.clean, true, |frame| {
-            gpu.opening(frame, present, setup, clock)
-        })?;
-        let state = serde_json::json!({"cursor":g.count,"world":g.world.view(),"presentation":look.record(),"geometry":gpu.stream_view()});
-        Ok((state, render))
-    })?;
-    println!("{report}");
-    Ok(())
-}
-
 pub fn run(args: &[String]) -> Result<()> {
     match args {
-        [op, rest @ ..] if op == "startup" => startup(rest),
         [op, addr, seat] if op == "join" || op == "join-smoke" => {
             online::join(addr, seat, op == "join-smoke")
         }
@@ -760,7 +689,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let demo = op == "demo";
             let p = if demo { plan(rest)? } else { starting(rest)? };
             let n = if demo { 0 } else { p.inputs.len() };
-            let mut g = Village::replay(&p, n, false)?;
+            let mut g = Village::replay(&p, n)?;
             if demo {
                 g.script = Some(p);
             }
@@ -773,7 +702,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 "Provide a new recording file"
             );
             let n = p.inputs.len();
-            let mut g = Village::replay(&p, n, false)?;
+            let mut g = Village::replay(&p, n)?;
             g.record = Some(p);
             g.paused = true;
             launch(g, false, Some(Path::new(path)))

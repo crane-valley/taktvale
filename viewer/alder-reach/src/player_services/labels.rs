@@ -1,7 +1,7 @@
 use super::Menu;
 use crate::game_text::{Message, line};
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
-use taktvale_windows::player::{
+use std::{cell::RefCell, collections::VecDeque, sync::Arc};
+use taktvale_client::windows::player::{
     Language,
     text::{self, Mask},
 };
@@ -9,7 +9,7 @@ use taktvale_windows::player::{
 const MAX_MASKS: usize = 128;
 const MAX_RUNS: usize = 256 * 1024;
 
-type Entry = (Language, String, u16, Option<Rc<Mask>>);
+type Entry = (Language, String, u16, Option<Arc<Mask>>);
 
 fn runs(entry: &Entry) -> usize {
     entry.3.as_ref().map_or(0, |m| m.runs.capacity())
@@ -19,7 +19,7 @@ fn runs(entry: &Entry) -> usize {
 pub(super) struct Fonts(RefCell<VecDeque<Entry>>);
 
 impl Fonts {
-    pub(super) fn get(&self, language: Language, label: &str, height: u16) -> Option<Rc<Mask>> {
+    pub(super) fn get(&self, language: Language, label: &str, height: u16) -> Option<Arc<Mask>> {
         if label.is_empty() || label.len() > 1024 {
             return None;
         }
@@ -36,7 +36,7 @@ impl Fonts {
                 language,
                 label.to_owned(),
                 height,
-                text::label(language, label, height).map(Rc::new),
+                text::label(language, label, height).map(Arc::new),
             );
             let size = runs(&entry);
             if size > MAX_RUNS {
@@ -55,7 +55,7 @@ impl Fonts {
 }
 
 pub(crate) struct Ink {
-    mask: Rc<Mask>,
+    mask: Arc<Mask>,
     pixel: f32,
     density: f32,
 }
