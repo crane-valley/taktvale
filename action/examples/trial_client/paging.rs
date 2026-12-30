@@ -1,7 +1,11 @@
 //! Listing tools and fetching the fragments of one result use different protocols.
+#[path = "../../src/mcp/limits.rs"]
+mod limits;
 #[path = "../../src/mcp/message.rs"]
 mod message;
 
+pub use limits::MAX_FRAME;
+use limits::{MAX_DOCUMENT, PAGE_BYTES};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -10,9 +14,7 @@ use std::{
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-pub const MAX_FRAME: usize = 1 << 20;
 const MAX_CATALOG_PAGES: usize = 32;
-const MAX_DOCUMENT: usize = 4 << 20;
 
 pub fn decode(bytes: &[u8]) -> Result<Value> {
     Ok(serde_json::from_slice::<message::Unique>(bytes)?.0)
@@ -27,12 +29,20 @@ pub fn read(reader: &mut impl BufRead, id: u32) -> Result<Value> {
         return Err("Oversized or truncated response".into());
     }
     let mut reply = decode(&line)?;
-    if reply["jsonrpc"] != "2.0"
-        || reply["id"] != id
-        || reply.get("error").is_some()
-        || !reply["result"].is_object()
-    {
-        return Err("Unexpected or rejected JSON-RPC response".into());
+    if reply["jsonrpc"] != "2.0" || reply["id"] != id {
+        return Err("Unexpected JSON-RPC response".into());
+    }
+    if let Some(error) = reply.get("error") {
+        if reply.get("result").is_none()
+            && let (Some(code), Some(message)) = (error["code"].as_i64(), error["message"].as_str())
+        {
+            let message: String = message.chars().take(256).collect();
+            return Err(format!("JSON-RPC {code} {message:?}").into());
+        }
+        return Err("Malformed JSON-RPC error".into());
+    }
+    if !reply["result"].is_object() {
+        return Err("Missing JSON-RPC result".into());
     }
     Ok(reply["result"].take())
 }
@@ -94,7 +104,7 @@ pub fn assemble(mut result: Value, mut fetch: impl FnMut(Value) -> Result<Value>
         .as_u64()
         .filter(|n| *n <= MAX_DOCUMENT as u64)
         .ok_or("Invalid document size")?;
-    for _ in 0..=MAX_DOCUMENT / 16_384 {
+    for _ in 0..=MAX_DOCUMENT / PAGE_BYTES {
         let page = &result["page"];
         let bytes = page["json"].as_str().ok_or("Missing fragment")?;
         if result["api"] != 1
@@ -103,7 +113,8 @@ pub fn assemble(mut result: Value, mut fetch: impl FnMut(Value) -> Result<Value>
             || page["total_bytes"] != total
             || page["offset"] != text.len()
             || bytes.is_empty()
-            || bytes.len() > 16_384
+            || bytes.len() > PAGE_BYTES
+            || text.len() + bytes.len() > total as usize
         {
             return Err("Inconsistent result page".into());
         }

@@ -19,8 +19,14 @@
       "action/src/check.rs",
       "action/src/protocol.rs",
       "action/src/scenario/project/replay.rs",
+      "action/src/scenario/project/diagnostic.rs",
+      "action/src/scenario/project/expect.rs",
       "action/src/mcp/message.rs"
     ]
+  },
+  {
+    "id": "crate:action/replay",
+    "needs": ["shared:project-check"]
   },
   {
     "id": "shared:wildlife",
@@ -293,6 +299,7 @@
     "inputs": [
       "docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json",
       "docs/workflow-edits.json",
+      "action/src/mcp/message.rs", "action/examples/alder-reach.json",
       "action/examples/emberford.json", "action/examples/hearthstead.json",
       "viewer/bellback/examples/trail.json", "viewer/cameras/hearthstead.json",
       "toolchain.lock", "tools/check.sh", "tools/viewer.sh"

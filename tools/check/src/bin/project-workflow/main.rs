@@ -68,6 +68,18 @@ impl Game {
         Ok(inputs)
     }
 
+    fn preflight(self, root: &Path, edits: &edits::Project) -> Result<()> {
+        let mut base = self.inputs_from(root)?;
+        if let Alder = self
+            && base["source"].get("map").is_none()
+        {
+            base["source"]["map"] =
+                load(&root.join("action/examples/alder-reach.json"))?["map"].take();
+        }
+        edits.apply(&base)?;
+        Ok(())
+    }
+
     fn edit(self, base: &Value, change: Change) -> Result<Value> {
         let (path, old, new) = match (self, change) {
             (Emberford, Change::Camera) => ("/view/shots/0/camera/azimuth", -95, -94),
@@ -468,6 +480,14 @@ fn main() -> Result<()> {
         [flag, file] if flag == "--edits" => Some(edits::Batch::read(Path::new(file))?),
         _ => bail!("Expected --edits FILE"),
     };
+    if let Some(spec) = &batch {
+        for project in &spec.projects {
+            project
+                .game
+                .preflight(&checkout, project)
+                .with_context(|| project.game.name())?;
+        }
+    }
     fs::create_dir(&output).context("Expected a fresh output directory")?;
     if let Some(spec) = &batch {
         save(&output.join("edits.json"), &json!(spec))?;
@@ -525,7 +545,7 @@ fn main() -> Result<()> {
             "Edit request changed"
         );
         report["edits_sha256"] = json!(key);
-        report["summary"] = edits::summary(spec, &report)?;
+        report["summary"] = edits::summary(spec, &report, &tools.scratch)?;
     }
     save(&output.join("report.json"), &report)?;
     println!(

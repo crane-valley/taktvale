@@ -11,11 +11,12 @@ use std::{
 };
 
 const FIXTURE: &str = "tests/consumer";
-const DIRECT: [&str; 6] = [
+const DIRECT: [&str; 7] = [
     "taktvale-d3d12",
     "taktvale-history",
     "taktvale-localization",
     "taktvale-pack",
+    "taktvale-replay",
     "taktvale-view",
     "taktvale-windows",
 ];
@@ -177,6 +178,7 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
         "src/models.rs",
         "src/frames.rs",
         "src/reference.rs",
+        "src/replay.rs",
     ] {
         fs::write(dir.join(file), fixture(file)?)?;
     }
@@ -209,6 +211,28 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
         "cannot resolve the locked Git consumer"
     );
     verify(&serde_json::from_slice(&meta.stdout)?, &source)?;
+    ensure!(
+        exercise(dir, "replay")? == "changed 2 scored 3",
+        "missing independent project replay"
+    );
+    let mut check = client(dir, "check")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let sent = serde_json::to_writer(
+        check.stdin.take().context("missing check stdin")?,
+        &json!({"version":1,"game":"buttons","observed":{"sample":true}}),
+    );
+    let reply = check.wait_with_output()?;
+    sent?;
+    let checked: Value = serde_json::from_slice(&reply.stdout)?;
+    ensure!(
+        reply.status.success()
+            && checked["status"] == "ok"
+            && checked["observed"]["outcome"] == "scored"
+            && checked["observed"]["view"]["score"] == 2,
+        "consumer check CLI failed"
+    );
     ensure!(exercise(dir, "save")? == "saved 2 1", "missing save");
     let file = dir.join("checkpoint.bin");
     let saved = fs::read(&file)?;
@@ -239,6 +263,7 @@ fn run(root: &Path, mode: &str) -> Result<Value> {
         "mode": mode,
         "checkpoint_tick": 2,
         "resumed_tick": 4,
+        "first_replay_change": 2,
         "changed_pixels": null,
         "presented": null,
         "submitted_buffers": null,

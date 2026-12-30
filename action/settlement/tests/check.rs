@@ -5,6 +5,21 @@ use serde_json::{Value, json};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_taktvale-settlement-check");
 const OTHER: &str = "emberford";
 
+#[cfg(unix)]
+#[test]
+fn non_utf8_arguments_report_usage() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::Command};
+    let reply = Command::new(PROGRAM)
+        .arg("inspect")
+        .arg(OsStr::from_bytes(&[0xff]))
+        .output()
+        .unwrap();
+    assert_eq!(reply.status.code(), Some(2));
+    let error: Value = serde_json::from_slice(&reply.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "usage");
+    assert_eq!(error["usage"], "check | inspect BOUNDARY");
+}
+
 #[test]
 fn prefix_and_complete_replay_match_the_suite() {
     common::sample(

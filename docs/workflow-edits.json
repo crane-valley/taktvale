@@ -7,7 +7,7 @@
         {"path": "/source/boss/moves/1/damage", "from": 35, "to": 33},
         {"path": "/view/shots/1/camera/fov", "from": 45, "to": 49}
       ],
-      "expect": {"boundary": 1232, "kind": "events", "path": "/combat/strikes/0/damage"}
+      "expect": {"boundary": 1232, "kind": "events", "path": "/combat/strikes/0/damage", "expected": 35, "observed": 33}
     },
     {
       "game": "alder-reach",
@@ -15,7 +15,7 @@
         {"path": "/source/steps/11/advance", "from": 600, "to": 720},
         {"path": "/view/shots/1/fov_y", "from": 46, "to": 48}
       ],
-      "expect": {"boundary": 83, "kind": "input", "path": "/advance"}
+      "expect": {"boundary": 83, "kind": "input", "path": "/advance", "expected": 600, "observed": 720}
     }
   ]
 }

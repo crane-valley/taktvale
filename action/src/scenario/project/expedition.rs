@@ -59,17 +59,21 @@ impl Replay for Expedition {
     type Input = Commands;
     type Events = Events;
     const GAME: &'static str = "emberford";
+    const SUCCESS: &'static str = "won";
     const POSITION: &'static str = "tick";
     const MAX: u32 = frontier::MAX_TICKS;
     const NAV_BUDGET: Option<u32> = Some(frontier::NAV_BUDGET);
     const SAMPLE: (&'static str, &'static str) = ("mission", frontier::SAMPLE);
 
     fn open(kind: &str, source: &Value) -> Result<Self, Fault> {
-        let bytes = serde_json::to_vec(source).unwrap();
         let mut placement = None;
         let (mission, tape) = match kind {
-            "mission" => (Mission::read(&bytes).map_err(Fault::new)?, None),
+            "mission" => (
+                super::replay::diagnostic::read(source, Mission::read)?,
+                None,
+            ),
             "brief" => {
+                let bytes = serde_json::to_vec(source).unwrap();
                 if bytes.len() > compose::MAX_BRIEF {
                     return Err(Fault::new("input_limit"));
                 }
@@ -86,13 +90,13 @@ impl Replay for Expedition {
                 (guide.save.mission.clone(), Some(guide.save))
             }
             "save" => {
-                let save = Save::read(&bytes).map_err(Fault::new)?;
+                let save = super::replay::diagnostic::read(source, Save::read)?;
                 // A short inspection cannot vouch for the unchecked suffix of a journal.
                 save.verify().map_err(Fault::new)?;
                 (save.mission.clone(), Some(save))
             }
             "world_save" => {
-                let save = WorldSave::read(&bytes).map_err(Fault::new)?;
+                let save = super::replay::diagnostic::read(source, WorldSave::read)?;
                 let world = save.verify().map_err(Fault::new)?;
                 placement = Some((world.anchor(), world.first_tick()));
                 (

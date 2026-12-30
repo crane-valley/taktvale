@@ -2,7 +2,11 @@
 
 Taktvale is a game engine research project for cooperative action games and persistent worlds. A player and a coding agent can replay the same inputs, inspect a single tick and check what changed after an edit.
 
-**[Edit a game on Windows](docs/game-editing.md)** · Change a mission in JSON, replay the first affected hit and make a verified ZIP. No proof toolchain or graphics device is needed for these checks.
+**[Edit a game on Windows](docs/game-editing.md)** · Change a mission in JSON, replay the first affected hit and make a verified ZIP. For a headless edit on Linux, try the [shell example](docs/game-editing.md#check-a-change-on-linux).
+
+With just the executable, run `taktvale --read-only project source emberford` or `taktvale --read-only project source alder-reach`. Keep the returned `request.observed` as the original, edit a copy and [check the result](docs/project-operations.md#verify-an-intended-change). The [MCP project tools](docs/project-operations.md#local-mcp) expose the same sources and limits.
+
+The project commands know these two games. For your own rules, [implement the Rust replay adapter](docs/external-consumer.md#replay-your-own-inputs) in a separate binary. Recovery, packaging and MCP registration still belong to the host.
 
 [Engine design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Engine development](docs/development.md) · [MCP tools](docs/mcp.md)
 

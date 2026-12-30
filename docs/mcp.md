@@ -12,7 +12,7 @@ The process needs no model account, network listener or project configuration fi
 
 For one read-only workflow across Emberford and Alder Reach, launch with
 `["mcp", "--projects"]`. Follow `nextCursor` on `tools/list` to discover
-[project check and inspect](project-operations.md#local-mcp). This mode
+[project source, schema, check and inspect](project-operations.md#local-mcp). This mode
 accepts inline inputs only and rejects write grants. The catalog below
 describes the default `mcp` session.
 
@@ -83,7 +83,7 @@ Use `tools/list` for input schemas. Resolve local [JSON Schema references](https
 | `taktvale_windup_preview` | An `actor` label and integer `ticks`. |
 | `taktvale_windup_undo` | An `actor` and current edit `revision`. Returns a preview only. |
 | `taktvale_windup_apply` | A reviewed edit or undo `id` and the full `preview`. |
-| `taktvale_page` | A result `revision` and byte `offset` from the previous page. |
+| `taktvale_page` | Use `page.revision` as `revision` and `page.next_offset` as the next byte `offset`. |
 
 ## Approve one proposed write
 
@@ -111,6 +111,8 @@ A minimal client sends the following messages in order, waiting for the initiali
 
 Read `result.structuredContent` or parse the JSON in the text content. The API status distinguishes `ok`, `invalid`, `failed`, `refused`, `incomplete` and `error`. All except `ok` set `isError`. Malformed frames and unknown methods or tools produce protocol errors. Only protocol messages go to standard output.
 
-Results over 16,384 bytes return a first fragment under `page`, retaining the API and status. Append each decoded `page.json` string in order. While `truncated` is true, call `taktvale_page` with the same `revision` and the returned `next_offset`. The last offset is null. Check the assembled UTF-8 byte count against `total_bytes` and its SHA-256 against `revision` before parsing. The assembled object equals the compact CLI result without the trailing LF.
+Results over 16,384 bytes return a first fragment under `page`, retaining the API and status. Append each decoded `page.json` string in order. While `truncated` is true, call `taktvale_page` with the same `revision` and set `offset` to the returned `next_offset`. The final `next_offset` is null. Check the assembled UTF-8 byte count against `total_bytes` and its SHA-256 against `revision` before parsing. The assembled object equals the compact CLI result without the trailing LF.
+
+The server and [trial client](project-operations.md#local-mcp) cap the compact result at 4 MiB. An oversized result clears the previous snapshot and returns `status: "error"`, `error.code: "result_limit"` and the original `command_status`. A write may already have completed. Never retry a write automatically. Verify the selected state through the appropriate read or recovery operation.
 
 One session retains only its most recent large result. Small calls leave it intact. A different large result or a restart invalidates the previous revision. On `stale_page`, discard the partial result and repeat the original read. Page retrieval never reruns gameplay or rereads a changing history.

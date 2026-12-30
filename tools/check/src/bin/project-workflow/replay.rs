@@ -15,6 +15,10 @@ impl Case<'_> {
     }
 
     fn replay(&self, doc: &Value, at: Option<u64>, different: bool) -> Result<Value> {
+        self.checked_replay(doc, at, if different { &[3] } else { &[0] })
+    }
+
+    fn checked_replay(&self, doc: &Value, at: Option<u64>, codes: &[i32]) -> Result<Value> {
         let reader = match self.game {
             Emberford => "taktvale-expedition-check",
             Alder => "taktvale-settlement-check",
@@ -23,21 +27,28 @@ impl Case<'_> {
             None => vec!["check".to_owned()],
             Some(n) => vec!["inspect".into(), n.to_string()],
         };
-        let code = if different { 3 } else { 0 };
-        let reply = call(
+        let (code, bytes) = runner::run(
             self.tools
                 .cmd("taktvale")
                 .args(["--read-only", "project"])
                 .args(&args),
             Some(doc),
-            code,
+            codes,
         )?;
+        let reply: Value = serde_json::from_slice(&bytes)?;
+        let status = match code {
+            0 => "ok",
+            3 => "failed",
+            5 => "incomplete",
+            _ => bail!("Unexpected result code {code}"),
+        };
         ensure!(
             reply["api"] == 1
                 && reply["version"] == 1
                 && reply["game"] == self.game.name()
                 && reply["operation"] == args[0]
-                && reply["status"] == if different { "failed" } else { "ok" },
+                && reply["status"] == status
+                && reply.get("error").is_none(),
             "Unexpected replay result at {at:?}"
         );
         let dedicated = call(self.tools.cmd(reader).args(&args), Some(doc), code)?;
@@ -117,7 +128,11 @@ impl Case<'_> {
         let edited = change.source();
         let mut doc = self.request();
         doc["expected"] = base["observed"].clone();
-        let result = self.replay(&doc, None, edited)?;
+        let result = if edited && self.project.is_some() {
+            self.checked_replay(&doc, None, &[0, 3, 5])?
+        } else {
+            self.replay(&doc, None, edited)?
+        };
         let diff = &result["comparison"];
         // The settlement content ID covers the map. Orders can change independently.
         let content_changed = match self.game {
@@ -141,19 +156,17 @@ impl Case<'_> {
             return Ok(Value::Null);
         }
         if let Some(project) = self.project {
-            project.check_difference(first)?;
-            let boundary = first["boundary"].as_u64().context("No replay difference")?;
-            if let Some(prev) = boundary.checked_sub(1) {
-                let before = self.replay(&doc, Some(prev), false)?;
-                ensure!(
-                    before["comparison"]["first_difference"].is_null()
-                        && before["comparison"]["through"] == prev,
-                    "Earlier difference"
-                );
-            }
-            let at = self.replay(&doc, Some(boundary), true)?;
-            verify_difference(first, &at, boundary)?;
-            return Ok(json!({"first_difference":first}));
+            project.check_difference(diff)?;
+            let controls = project.check_sources(&self.inputs, &result, |source| {
+                let mut pair = self.request();
+                pair["expected"] = request(self.game, source)["observed"].take();
+                self.checked_replay(&pair, None, &[0, 3, 5])
+            })?;
+            self.verify_changes(&doc, &result)?;
+            let mut diagnosis = diff.clone();
+            diagnosis["controls"] = controls;
+            diagnosis["unavailable"] = result["unavailable"].clone();
+            return Ok(diagnosis);
         }
         let event = match self.game {
             Emberford => {
@@ -189,28 +202,82 @@ impl Case<'_> {
                         && first["observed"] == end["content"],
                     "Wrong first settlement difference: {first}"
                 );
-                // The map masks any later difference in a paired state comparison.
-                for n in 1..=71 {
-                    let step = self.replay(&doc, Some(n), true)?;
-                    let old = &step["expected"]["transition"];
-                    let new = &step["observed"]["transition"];
+                let before = self.replay(&doc, Some(70), true)?;
+                let at = self.replay(&doc, Some(71), true)?;
+                for field in ["first_input_difference", "first_event_difference"] {
                     ensure!(
-                        [old, new].iter().all(|t| t["index"] == n - 1
-                            && t["input"].is_object()
-                            && t["events"]["receipts"].is_array()),
-                        "Missing transition at {n}"
+                        before["comparison"].get(field) == Some(&Value::Null),
+                        "Earlier {field}"
                     );
-                    if n < 71 {
-                        ensure!(old == new, "Earlier change at input {}", n - 1);
-                    } else {
-                        check_receipt(old, new)?;
-                    }
+                    verify_named(field, &diff[field], &at, 71)?;
                 }
-                json!({"boundary":71,"input_index":70,"path":"/receipts/0/effect",
-                    "expected":"moved","observed":{"harvested":{"count":1,"item":"timber","source":120}}})
+                check_receipt(&at["expected"]["transition"], &at["observed"]["transition"])?;
+                let mut event = diff["first_event_difference"].clone();
+                ensure!(
+                    event["kind"] == "events" && event["path"] == "/receipts/0/effect",
+                    "Wrong receipt path"
+                );
+                event.as_object_mut().unwrap().remove("kind");
+                event
             }
         };
         Ok(json!({"first_difference":first,"first_event":event}))
+    }
+
+    fn verify_changes(&self, doc: &Value, report: &Value) -> Result<()> {
+        let diff = &report["comparison"];
+        if diff["first_difference"].is_null() {
+            // Appending inputs may preserve every transition in the common prefix.
+            let through = diff["through"]
+                .as_u64()
+                .context("Missing common boundary")?;
+            ensure!(
+                report["status"] == "incomplete"
+                    && report["unavailable"]["boundary"] == through + 1,
+                "No replay difference"
+            );
+            self.replay(doc, Some(through), false)?;
+            let next = self.checked_replay(doc, Some(through + 1), &[5])?;
+            ensure!(
+                next["unavailable"] == report["unavailable"],
+                "Inconsistent prefix end"
+            );
+            return Ok(());
+        }
+        let mut inspections = BTreeMap::new();
+        for key in [
+            "first_difference",
+            "first_input_difference",
+            "first_event_difference",
+            "first_state_difference",
+        ] {
+            let change = diff.get(key).context("Missing comparison field")?;
+            if change.is_null() {
+                continue;
+            }
+            let n = change["boundary"].as_u64().context("Missing boundary")?;
+            for at in n.saturating_sub(1)..=n {
+                if let std::collections::btree_map::Entry::Vacant(slot) = inspections.entry(at) {
+                    slot.insert(
+                        self.replay(
+                            doc,
+                            Some(at),
+                            at >= diff["first_difference"]["boundary"]
+                                .as_u64()
+                                .context("Missing first boundary")?,
+                        )?,
+                    );
+                }
+            }
+            if n > 0 {
+                ensure!(
+                    inspections[&(n - 1)]["comparison"].get(key) == Some(&Value::Null),
+                    "Earlier {key}"
+                );
+            }
+            verify_named(key, change, &inspections[&n], n)?;
+        }
+        Ok(())
     }
 }
 
@@ -229,7 +296,7 @@ fn check_receipt(old: &Value, new: &Value) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn verify_difference(first: &Value, at: &Value, boundary: u64) -> Result<()> {
+pub(super) fn verify_named(key: &str, first: &Value, at: &Value, boundary: u64) -> Result<()> {
     let path = string(&first["path"])?;
     let kind = string(&first["kind"])?;
     ensure!(
@@ -238,7 +305,7 @@ pub(super) fn verify_difference(first: &Value, at: &Value, boundary: u64) -> Res
             && first.get("input_index").is_some()
             && first.get("expected").is_some()
             && first.get("observed").is_some()
-            && at["comparison"]["first_difference"] == *first
+            && at["comparison"][key] == *first
             && first["input_index"] == json!(boundary.checked_sub(1))
             && first["expected"] != first["observed"],
         "Inconsistent difference at {boundary}"

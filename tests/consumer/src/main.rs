@@ -8,6 +8,7 @@ mod glb;
 mod models;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod reference;
+mod replay;
 
 use anyhow::{Result, bail, ensure};
 use std::{env, fs, io::Write};
@@ -67,7 +68,10 @@ fn restore(bytes: &[u8]) -> Result<Run> {
     Ok(Run::new(cursor, *score))
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<std::process::ExitCode> {
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("check")) {
+        return Ok(taktvale_replay::run_cli::<replay::Buttons>());
+    }
     let x = State::xinput(0x1000, [0; 2], [0; 4]);
     let report = [1, 128, 128, 128, 128, 0x28, 0, 0, 0, 0];
     let dual = State::dualsense(&report).unwrap();
@@ -98,6 +102,7 @@ fn main() -> Result<()> {
     assert!(!mesh.data.is_empty() && mesh.data != actor(0).data);
 
     match env::args().nth(1).as_deref() {
+        Some("replay") => replay::check(inputs)?,
         Some("inspect") => models::inspect()?,
         Some("models") => models::check()?,
         Some("save") => {
@@ -137,8 +142,10 @@ fn main() -> Result<()> {
         #[cfg(all(windows, target_arch = "x86_64"))]
         Some("sound") => desktop::sound()?,
         _ => {
-            bail!("expected inspect, models, save, resume, frames, gallery, warp, window or sound")
+            bail!(
+                "expected check, replay, inspect, models, save, resume, frames, gallery, warp, window or sound"
+            )
         }
     }
-    Ok(())
+    Ok(std::process::ExitCode::SUCCESS)
 }

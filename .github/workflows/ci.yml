@@ -53,7 +53,8 @@ jobs:
             echo 'compound=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              tests/consumer formats/pack host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
+              tests/consumer action/replay action/src/check.rs action/src/protocol.rs action/src/mcp/message.rs action/src/scenario/project \
+              formats/pack host/history localization render shell rhi/windows rhi/vulkan rhi/d3d12 tools/forest-shaders \
               tools/conformance tools/hand tools/shaders \
               viewer/presentation viewer/src viewer/art/warden.tvr action/src/space3/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
@@ -158,6 +159,9 @@ jobs:
         if: steps.scope.outputs.consumer == 'true'
         run: |
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/tools/check/target"
+          cargo fmt --manifest-path action/replay/Cargo.toml --check
+          cargo clippy --locked --manifest-path action/replay/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path action/replay/Cargo.toml
           cargo fmt --manifest-path tests/consumer/Cargo.toml --check
           cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
           cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . portable

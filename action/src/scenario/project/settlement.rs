@@ -30,28 +30,43 @@ impl Replay for Settlement {
     type Input = Input;
     type Events = Reply;
     const GAME: &'static str = "alder-reach";
+    const SUCCESS: &'static str = "plan_replayed";
     const POSITION: &'static str = "input_cursor";
     const MAX: u32 = camp::MAX_ACTIONS as u32;
     const SAMPLE: (&'static str, &'static str) = ("plan", camp::SAMPLE);
 
     fn open(kind: &str, source: &Value) -> Result<Self, Fault> {
-        let bytes = serde_json::to_vec(source).unwrap();
         let plan = match kind {
             "plan" => {
-                let plan = Plan::read(&bytes).map_err(Fault::new)?;
-                if json!(plan) != *source {
-                    return Err(Fault::new("invalid_camp"));
+                let plan = super::replay::diagnostic::read(source, Plan::read)?;
+                let canonical = json!(plan);
+                if canonical != *source {
+                    return Err(crate::protocol::mismatch(
+                        "invalid_camp",
+                        source,
+                        &canonical,
+                    ));
                 }
                 plan
             }
             "brief" => {
-                let brief = Brief::read(&bytes).map_err(Fault::new)?;
+                let brief = super::replay::diagnostic::read(source, Brief::read).map_err(|e| {
+                    match e.code {
+                        "invalid_step" | "step_limit" => Fault::at(e.code, "steps"),
+                        "brief_version" => Fault::at(e.code, "version"),
+                        _ => e,
+                    }
+                })?;
                 let mut canonical = json!(brief);
                 if source.get("map").is_none() {
                     canonical.as_object_mut().unwrap().remove("map");
                 }
                 if canonical != *source {
-                    return Err(Fault::new("invalid_camp_brief"));
+                    return Err(crate::protocol::mismatch(
+                        "invalid_camp_brief",
+                        source,
+                        &canonical,
+                    ));
                 }
                 brief
                     .compose()

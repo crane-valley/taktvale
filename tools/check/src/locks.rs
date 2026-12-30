@@ -9,6 +9,7 @@ const ROOTS: &[&str] = &[
     "action",
     "action/expedition",
     "action/observer",
+    "action/replay",
     "action/settlement",
     "formats/encounter",
     "formats/encounter-index",

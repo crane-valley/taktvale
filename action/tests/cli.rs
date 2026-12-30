@@ -69,6 +69,18 @@ fn game_editing_help_is_a_read_only_entry_point() {
         assert_eq!(invoke(args, &[], 0), help);
     }
     assert_eq!(help["quickstart"], "docs/game-editing.md");
+    for path in [
+        "frontier sample",
+        "camp compose",
+        "project source",
+        "project schema",
+        "project store-schema",
+        "project recover",
+        "project write",
+    ] {
+        assert!(help["commands"][path].is_string());
+    }
+    assert_eq!(help["project"]["write_requires"], "host_approval");
     let example = &help["project"]["example"];
     let checked = invoke(
         &["--read-only", "project", "check"],
@@ -103,6 +115,13 @@ fn game_editing_help_is_a_read_only_entry_point() {
         assert_eq!(entry["file"], file);
         let document: Value = serde_json::from_str(bytes).unwrap();
         let request = json!({"version":1, "game":game, "observed":{source:document}});
+        let editable = invoke(&["--read-only", "project", "source", game], &[], 0);
+        assert_eq!(editable["request"], request);
+        assert_eq!(entry["sample_matches_file"], game == "emberford");
+        assert_eq!(
+            entry["sample_matches_file"],
+            editable["sample_matches_source"]
+        );
         let seen = invoke(
             &["--read-only", "project", "inspect", "1"],
             request.to_string().as_bytes(),

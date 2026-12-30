@@ -161,9 +161,16 @@ impl Case<'_> {
             }
         };
         let at = if self.project.is_some() {
-            diagnosis["first_difference"]["input_index"]
-                .as_u64()
-                .unwrap_or(0)
+            [
+                "first_input_difference",
+                "first_event_difference",
+                "first_state_difference",
+            ]
+            .into_iter()
+            .filter_map(|name| diagnosis[name]["input_index"].as_u64())
+            .min()
+            .or_else(|| diagnosis["through"].as_u64().map(|n| n.saturating_sub(1)))
+            .unwrap_or(0)
         } else {
             at
         };
